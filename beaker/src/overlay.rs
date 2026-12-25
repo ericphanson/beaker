@@ -14,7 +14,7 @@ const FONT: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
 const BIRD: Rgb<u8> = Rgb([255, 214, 51]);
 const HEAD: Rgb<u8> = Rgb([92, 200, 255]);
 const EYE: Rgb<u8> = Rgb([255, 255, 255]);
-const BEAK: Rgb<u8> = Rgb([255, 122, 89]);
+const BEAK: Rgb<u8> = Rgb([255, 106, 77]);
 const DARK: Rgb<u8> = Rgb([16, 16, 16]);
 
 /// Line width and text height as shares of the picture's longer side.
@@ -39,7 +39,7 @@ pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: 
     let mut mark = |found: &Found, colour| {
         let bbox = on_picture(found.bbox);
         // Small boxes get thin lines, so that something of the bird can still be seen.
-        let width = line.min(bbox.width().max(bbox.height()) / 25.0).max(1.0);
+        let width = line.min(bbox.width().max(bbox.height()) / 25.0).max(1.5);
         stroke(&mut picture, &outline(&bbox), width, colour);
         if let Some(angle) = found.angle_degrees {
             stroke(&mut picture, &arrow(&bbox, angle, width), width, colour);
