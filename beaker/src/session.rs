@@ -208,7 +208,7 @@ fn fastest_device(md5: &str) -> Device {
 }
 
 fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Session> {
-    let failed = |why: &dyn fmt::Display| {
+    let failed = |why: String| {
         let advice = match device {
             Device::Cuda if cfg!(feature = "cuda") => {
                 "Are the NVIDIA driver, CUDA and cuDNN installed? If not, use --device cpu."
@@ -220,7 +220,7 @@ fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<S
             Device::Auto | Device::Cpu => "Is this a whole ONNX file?",
         };
         let path = file.path.display();
-        anyhow!("cannot open {path} on {device}: {why}. {advice}")
+        anyhow!("cannot open {path} on {device}: {}. {advice}", why.trim())
     };
     let cache = match device {
         Device::Coreml => coreml_cache(&file.md5),
@@ -228,7 +228,7 @@ fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<S
     };
     let accelerator = provider(device, cache.as_deref());
     if accelerator.is_none() && device != Device::Cpu {
-        return Err(failed(&"this beaker cannot use it here"));
+        return Err(failed("this beaker cannot use it here".into()));
     }
     start(&file.path, accelerator, threads)
         .or_else(|error| {
@@ -239,7 +239,7 @@ fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<S
             log::debug!("Trying CoreML without a cache, because of: {error}");
             start(&file.path, provider(device, None), threads)
         })
-        .map_err(|error| failed(&error))
+        .map_err(|error| failed(error.to_string()))
 }
 
 /// What makes ONNX Runtime use `device`, if this beaker and this machine can. The CPU needs nothing.
@@ -281,11 +281,15 @@ fn start(
     accelerator: Option<ExecutionProviderDispatch>,
     threads: Option<usize>,
 ) -> ort::Result<Session> {
-    // An arena would save 5 % of the time, but the cutout model would then hold on to 1.5 GB between
-    // photos instead of 0.4 GB.
+    // An arena would save 5 % of the CPU time, but the cutout model would then hold on to 1.5 GB
+    // between photos instead of 0.4 GB.
     let cpu = CPU::default().with_arena_allocator(false).build();
     let providers: Vec<_> = accelerator.into_iter().chain([cpu]).collect();
-    let mut builder = Session::builder(environment()?)?.with_execution_providers(providers)?;
+    // Threads that spin while they wait take a quarter or more of the CPU time from the threads that
+    // read and write photos, and the model is no faster for it.
+    let mut builder = Session::builder(environment()?)?
+        .with_execution_providers(providers)?
+        .with_intra_op_spinning(false)?;
     if let Some(threads) = threads {
         builder = builder.with_intra_threads(threads)?;
     }
