@@ -5,12 +5,12 @@ use std::process::ExitCode;
 use anyhow::Result;
 
 use crate::cli::Models;
-use crate::models::{cache_dir, is_here, known, locate, Choice};
+use crate::models::{cache_dir, fetch, is_here, known};
 
 pub fn run(args: &Models) -> Result<ExitCode> {
     for model in known() {
         if args.download && !is_here(model) {
-            locate(model.role, &Choice::default())?;
+            fetch(model)?;
         }
         println!(
             "{:<8} {:<34} {:>4} MB  {}",

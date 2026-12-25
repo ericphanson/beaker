@@ -1,10 +1,26 @@
 //! Opening a model on a device.
 
-use anyhow::Result;
-use ndarray::{Array4, ArrayD};
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use fast_image_resize::images::{CroppedImage, Image, ImageRef};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use half::f16;
+use log::Level;
+use ndarray::{Array4, ArrayD, Axis};
+use once_cell::sync::OnceCell;
+use ort::environment::Environment;
+use ort::ep::{ExecutionProviderDispatch, CPU};
+use ort::logging::LogLevel;
+use ort::session::Session;
+use ort::value::{DynValue, Tensor, TensorElementType};
 use serde::Serialize;
 
-use crate::models::ModelFile;
+use crate::geometry::PixelRect;
+use crate::models::{self, ModelFile};
 
 /// Where a model runs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, clap::ValueEnum)]
@@ -16,6 +32,17 @@ pub enum Device {
     Cpu,
     Coreml,
     Cuda,
+}
+
+impl fmt::Display for Device {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            Device::Auto => "the fastest device",
+            Device::Cpu => "the CPU",
+            Device::Coreml => "CoreML",
+            Device::Cuda => "CUDA",
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -38,29 +65,71 @@ pub struct ModelRun {
 /// A model with one float image input `[batch, 3, height, width]`.
 pub struct Model {
     pub run: ModelRun,
+    session: Session,
+    /// The input's shape. Negative sizes are free.
+    shape: [i64; 4],
+    half_input: bool,
 }
 
 impl Model {
     pub fn open(file: &ModelFile, options: Options) -> Result<Self> {
-        let _ = (file, options);
-        todo!()
+        let start = Instant::now();
+        let (session, device) = match options.device {
+            Device::Auto => open_on_fastest(file, options.threads)?,
+            device => (open_on(file, device, options.threads)?, device),
+        };
+        let (shape, half_input) = image_shape(&session)
+            .with_context(|| format!("beaker cannot use the model {}", file.path.display()))?;
+        let run = ModelRun {
+            name: file.name.clone(),
+            md5: file.md5.clone(),
+            device,
+            load_seconds: start.elapsed().as_secs_f64(),
+        };
+        log::debug!(
+            "Opened {} on {device} in {:.2} s",
+            run.name,
+            run.load_seconds
+        );
+        Ok(Self {
+            run,
+            session,
+            shape,
+            half_input,
+        })
     }
 
     /// Height and width the model wants, or `None` if it takes any size.
     pub fn input_size(&self) -> Option<(usize, usize)> {
-        todo!()
+        let [_, _, height, width] = self.shape;
+        Some((height.try_into().ok()?, width.try_into().ok()?))
     }
 
     /// A value stored in the model file, such as `beaker.classes`.
     pub fn metadata(&self, key: &str) -> Option<String> {
-        let _ = key;
-        todo!()
+        self.session.metadata().ok()?.custom(key)
     }
 
-    /// The outputs in the model's order, as 32-bit floats.
+    /// The outputs in the model's order, as 32-bit floats. Whole numbers keep their value: a mask
+    /// of bytes comes out as 0 to 255.
     pub fn infer(&mut self, input: Array4<f32>) -> Result<Vec<ArrayD<f32>>> {
-        let _ = input;
-        todo!()
+        ensure!(
+            fits(self.shape, input.shape()),
+            "{} takes an input of {:?} (negative: any size), not {:?}",
+            self.run.name,
+            self.shape,
+            input.shape()
+        );
+        let input = if self.half_input {
+            Tensor::from_array(input.mapv(f16::from_f32))?.into_dyn()
+        } else {
+            Tensor::from_array(input)?.into_dyn()
+        };
+        let outputs = self
+            .session
+            .run(ort::inputs![input])
+            .with_context(|| format!("{} failed on {}", self.run.name, self.run.device))?;
+        outputs.values().map(|output| floats(&output)).collect()
     }
 }
 
@@ -68,11 +137,436 @@ impl Model {
 /// per channel. Shared by all models; bilinear with antialiasing, which is what they were trained on.
 pub fn image_input(
     pixels: &image::RgbImage,
-    region: Option<crate::geometry::PixelRect>,
+    region: Option<PixelRect>,
     (height, width): (usize, usize),
     mean: [f32; 3],
     sd: [f32; 3],
 ) -> Result<Array4<f32>> {
-    let _ = (pixels, region, height, width, mean, sd);
-    todo!()
+    let small = resized(pixels, region, height as u32, width as u32)?;
+    let mut input = Array4::zeros((1, 3, height, width));
+    for (channel, mut plane) in input.axis_iter_mut(Axis(1)).enumerate() {
+        let values: [f32; 256] =
+            std::array::from_fn(|byte| (byte as f32 / 255.0 - mean[channel]) / sd[channel]);
+        let bytes = small.iter().skip(channel).step_by(3);
+        for (value, &byte) in plane.iter_mut().zip(bytes) {
+            *value = values[usize::from(byte)];
+        }
+    }
+    Ok(input)
+}
+
+fn resized(
+    pixels: &image::RgbImage,
+    region: Option<PixelRect>,
+    height: u32,
+    width: u32,
+) -> Result<Vec<u8>> {
+    let region = region.unwrap_or(PixelRect {
+        x: 0,
+        y: 0,
+        width: pixels.width(),
+        height: pixels.height(),
+    });
+    ensure!(region.width > 0 && region.height > 0, "an empty region");
+    let photo = ImageRef::new(
+        pixels.width(),
+        pixels.height(),
+        pixels.as_raw(),
+        PixelType::U8x3,
+    )?;
+    let crop = CroppedImage::new(&photo, region.x, region.y, region.width, region.height)?;
+    let mut small = Image::new(width, height, PixelType::U8x3);
+    let bilinear = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
+    Resizer::new().resize(&crop, &mut small, &bilinear)?;
+    Ok(small.into_vec())
+}
+
+/// Opens a model on the fastest device that is here, or else on the CPU.
+fn open_on_fastest(file: &ModelFile, threads: Option<usize>) -> Result<(Session, Device)> {
+    let device = fastest_device(&file.md5);
+    match open_on(file, device, threads) {
+        Err(error) if device != Device::Cpu => {
+            log::warn!("Using the CPU instead of {device}: {error:#}");
+            Ok((open_on(file, Device::Cpu, threads)?, Device::Cpu))
+        }
+        session => Ok((session?, device)),
+    }
+}
+
+fn fastest_device(md5: &str) -> Device {
+    let coreml_helps = models::known()
+        .iter()
+        .find(|known| known.md5 == md5)
+        .is_none_or(|known| known.coreml);
+    if provider(Device::Cuda, None).is_some() {
+        Device::Cuda
+    } else if coreml_helps && provider(Device::Coreml, None).is_some() {
+        Device::Coreml
+    } else {
+        Device::Cpu
+    }
+}
+
+fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Session> {
+    let failed = |why: String| {
+        let advice = match device {
+            Device::Cuda if cfg!(feature = "cuda") => {
+                "Are the NVIDIA driver, CUDA and cuDNN installed? If not, use --device cpu."
+            }
+            Device::Cuda => {
+                "Use --device cpu, or build beaker with `cargo build --release --features cuda`."
+            }
+            Device::Coreml => "CoreML is part of macOS. If it does not work, use --device cpu.",
+            Device::Auto | Device::Cpu => "Is this a whole ONNX file?",
+        };
+        let path = file.path.display();
+        anyhow!("cannot open {path} on {device}: {}. {advice}", why.trim())
+    };
+    let cache = match device {
+        Device::Coreml => coreml_cache(&file.md5),
+        _ => None,
+    };
+    let accelerator = provider(device, cache.as_deref());
+    if accelerator.is_none() && device != Device::Cpu {
+        return Err(failed("this beaker cannot use it here".into()));
+    }
+    start(&file.path, accelerator, threads)
+        .or_else(|error| {
+            if cache.is_none() {
+                return Err(error);
+            }
+            // Two beakers that compile a model at the same time get in each other's way.
+            log::debug!("Trying CoreML without a cache, because of: {error}");
+            start(&file.path, provider(device, None), threads)
+        })
+        .map_err(|error| failed(error.to_string()))
+}
+
+/// What makes ONNX Runtime use `device`, if this beaker and this machine can. The CPU needs nothing.
+fn provider(
+    device: Device,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] coreml_cache: Option<&Path>,
+) -> Option<ExecutionProviderDispatch> {
+    #[cfg(any(feature = "cuda", target_os = "macos"))]
+    use ort::ep::{self, ExecutionProvider};
+    match device {
+        #[cfg(feature = "cuda")]
+        Device::Cuda if ep::CUDA::is_available().unwrap_or(false) => {
+            Some(ep::CUDA::default().build().error_on_failure())
+        }
+        #[cfg(target_os = "macos")]
+        Device::Coreml if ep::CoreML::is_available().unwrap_or(false) => {
+            let mut provider = ep::CoreML::default();
+            if let Some(folder) = coreml_cache {
+                provider = provider.with_model_cache_dir(folder.display());
+            }
+            Some(provider.build().error_on_failure())
+        }
+        _ => None,
+    }
+}
+
+/// Where CoreML keeps a model it has compiled. Other models, and other versions of ONNX Runtime
+/// (for which beaker's version stands in), need their own.
+fn coreml_cache(md5: &str) -> Option<PathBuf> {
+    let version = env!("CARGO_PKG_VERSION");
+    let folder = dirs::cache_dir()?.join(format!("beaker/coreml/{md5}-{version}"));
+    std::fs::create_dir_all(&folder).ok()?;
+    Some(folder)
+}
+
+/// Opens a model with `accelerator`, and the CPU for whatever that cannot do.
+fn start(
+    path: &Path,
+    accelerator: Option<ExecutionProviderDispatch>,
+    threads: Option<usize>,
+) -> ort::Result<Session> {
+    // An arena would save 5 % of the CPU time, but the cutout model would then hold on to 1.5 GB
+    // between photos instead of 0.4 GB.
+    let cpu = CPU::default().with_arena_allocator(false).build();
+    let providers: Vec<_> = accelerator.into_iter().chain([cpu]).collect();
+    // Threads that spin while they wait take a quarter or more of the CPU time from the threads that
+    // read and write photos, and the model is no faster for it.
+    let mut builder = Session::builder(environment()?)?
+        .with_execution_providers(providers)?
+        .with_intra_op_spinning(false)?;
+    if let Some(threads) = threads {
+        builder = builder.with_intra_threads(threads)?;
+    }
+    builder.commit_from_file(path)
+}
+
+/// ONNX Runtime for this process. Sessions keep only a weak reference to it, so it is held here.
+fn environment() -> ort::Result<&'static Environment> {
+    static ENVIRONMENT: OnceCell<Environment> = OnceCell::new();
+    ENVIRONMENT.get_or_try_init(|| {
+        let environment = ort::init()
+            .with_name("beaker")
+            .with_telemetry(false)
+            .with_logger(Arc::new(|level, _, _, _, message| {
+                log::log!(our_level(level), "ONNX Runtime: {message}")
+            }))
+            .build()?;
+        let wanted = [LogLevel::Verbose, LogLevel::Warning, LogLevel::Error]
+            .into_iter()
+            .find(|&level| log::log_enabled!(our_level(level)));
+        environment.set_log_level(wanted.unwrap_or(LogLevel::Fatal));
+        Ok(environment)
+    })
+}
+
+/// ONNX Runtime is talkative, and what it calls an error also reaches us as an `Err`.
+fn our_level(level: LogLevel) -> Level {
+    match level {
+        LogLevel::Verbose | LogLevel::Info => Level::Trace,
+        LogLevel::Warning => Level::Debug,
+        LogLevel::Error => Level::Info,
+        LogLevel::Fatal => Level::Error,
+    }
+}
+
+/// The shape of a model's only input, and whether it takes 16-bit floats.
+fn image_shape(session: &Session) -> Result<([i64; 4], bool)> {
+    let [input] = session.inputs() else {
+        bail!("it has {} inputs instead of one", session.inputs().len());
+    };
+    let shape = input.dtype().tensor_shape().map(|shape| shape.to_vec());
+    let half = match input.dtype().tensor_type() {
+        Some(TensorElementType::Float32) => Some(false),
+        Some(TensorElementType::Float16) => Some(true),
+        _ => None,
+    };
+    match (shape.as_deref(), half) {
+        (Some(&[batch, channels, height, width]), Some(half)) if channels == 3 || channels < 0 => {
+            Ok(([batch, channels, height, width], half))
+        }
+        _ => bail!(
+            "its input is {}, not float images of [batch, 3, height, width]",
+            input.dtype()
+        ),
+    }
+}
+
+/// Whether an input of `actual` size suits a model that wants `wanted`, where negative is any size.
+fn fits(wanted: [i64; 4], actual: &[usize]) -> bool {
+    wanted
+        .iter()
+        .zip(actual)
+        .all(|(&wanted, &actual)| wanted < 0 || wanted == actual as i64)
+}
+
+fn floats(output: &DynValue) -> Result<ArrayD<f32>> {
+    Ok(match output.dtype().tensor_type() {
+        Some(TensorElementType::Float32) => output.try_extract_array::<f32>()?.to_owned(),
+        Some(TensorElementType::Float16) => output.try_extract_array::<f16>()?.mapv(f16::to_f32),
+        Some(TensorElementType::Uint8) => output.try_extract_array::<u8>()?.mapv(f32::from),
+        _ => bail!("beaker cannot read a model output of {}", output.dtype()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{Rgb, RgbImage};
+    use ndarray::{array, s};
+    use std::fs;
+
+    // Types of numbers in an ONNX file
+    const FLOAT: u64 = 1;
+    const UINT8: u64 = 2;
+    const INT64: u64 = 7;
+    const FLOAT16: u64 = 10;
+
+    /// A small ONNX file, written by hand: each output is the input, cast to the output's type.
+    fn onnx_file(input: u64, shape: [Option<u64>; 4], outputs: &[u64]) -> Vec<u8> {
+        fn number(field: u64, value: u64) -> Vec<u8> {
+            [varint(field << 3), varint(value)].concat()
+        }
+        fn varint(mut value: u64) -> Vec<u8> {
+            let mut bytes = Vec::new();
+            while value >= 128 {
+                bytes.push(value as u8 | 128);
+                value >>= 7;
+            }
+            bytes.push(value as u8);
+            bytes
+        }
+        fn part(field: u64, content: &[&[u8]]) -> Vec<u8> {
+            let content = content.concat();
+            let head = [varint(field << 3 | 2), varint(content.len() as u64)].concat();
+            [head, content].concat()
+        }
+        let tensor = |field: u64, name: &str, kind: u64| {
+            let sizes = shape.map(|size| part(1, &[&size.map_or(vec![], |size| number(1, size))]));
+            let shape = part(2, &[&sizes.concat()]);
+            let kind = part(1, &[&number(1, kind), &shape]);
+            part(field, &[&part(1, &[name.as_bytes()]), &part(2, &[&kind])])
+        };
+        let name = |index: usize| format!("output{index}");
+        let casts = outputs.iter().enumerate().map(|(index, &kind)| {
+            let to = part(5, &[&part(1, &[b"to"]), &number(3, kind), &number(20, 2)]);
+            let (from, name) = (part(1, &[b"photo"]), part(2, &[name(index).as_bytes()]));
+            part(1, &[&from, &name, &part(4, &[b"Cast"]), &to])
+        });
+        let casts: Vec<u8> = casts.flatten().collect();
+        let declared = outputs.iter().enumerate();
+        let declared = declared.flat_map(|(index, &kind)| tensor(12, &name(index), kind));
+        let declared: Vec<u8> = declared.collect();
+        let graph = [
+            casts,
+            part(2, &[b"graph"]),
+            tensor(11, "photo", input),
+            declared,
+        ];
+        let classes = [
+            part(1, &[b"beaker.classes"]),
+            part(2, &["bird,tête".as_bytes()]),
+        ];
+        [
+            number(1, 8),
+            part(7, &[&graph.concat()]),
+            part(8, &[&number(2, 17)]),
+            part(14, &[&classes.concat()]),
+        ]
+        .concat()
+    }
+
+    fn open(content: &[u8], device: Device) -> Result<Model> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("test.onnx");
+        fs::write(&path, content)?;
+        let file = ModelFile {
+            path,
+            name: "test".into(),
+            md5: format!("{:x}", md5::compute(content)),
+        };
+        let threads = Some(1);
+        Model::open(&file, Options { device, threads })
+    }
+
+    const TWO_BY_TWO: [Option<u64>; 4] = [Some(1), Some(3), Some(2), Some(2)];
+
+    fn input() -> Array4<f32> {
+        Array4::from_shape_fn((1, 3, 2, 2), |(_, c, y, x)| (4 * c + 2 * y + x) as f32)
+    }
+
+    #[test]
+    fn outputs_of_all_types_become_floats_in_order() {
+        let file = onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT16, UINT8, FLOAT]);
+        let mut model = open(&file, Device::Cpu).unwrap();
+        let input = input() + 0.5;
+        let outputs = model.infer(input.clone()).unwrap();
+        assert_eq!(outputs[0], input.clone().into_dyn());
+        assert_eq!(outputs[1], input.mapv(f32::floor).into_dyn());
+        assert_eq!(outputs[2], input.into_dyn());
+    }
+
+    #[test]
+    fn a_model_may_take_16_bit_floats() {
+        let file = onnx_file(FLOAT16, TWO_BY_TWO, &[FLOAT]);
+        let mut model = open(&file, Device::Cpu).unwrap();
+        assert_eq!(model.infer(input()).unwrap(), [input().into_dyn()]);
+    }
+
+    #[test]
+    fn inputs_of_the_wrong_size_are_refused() {
+        let mut model = open(&onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]), Device::Cpu).unwrap();
+        assert_eq!(model.input_size(), Some((2, 2)));
+        let error = model.infer(Array4::zeros((1, 3, 2, 4))).unwrap_err();
+        assert!(error.to_string().contains("[1, 3, 2, 4]"), "{error}");
+    }
+
+    #[test]
+    fn a_model_may_take_any_size() {
+        let shape = [None, Some(3), None, None];
+        let mut model = open(&onnx_file(FLOAT, shape, &[FLOAT]), Device::Cpu).unwrap();
+        assert_eq!(model.input_size(), None);
+        let outputs = model.infer(Array4::zeros((2, 3, 5, 7))).unwrap();
+        assert_eq!(outputs[0].shape(), [2, 3, 5, 7]);
+    }
+
+    #[test]
+    fn metadata_is_read() {
+        let model = open(&onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]), Device::Cpu).unwrap();
+        assert_eq!(model.metadata("beaker.classes").unwrap(), "bird,tête");
+        assert_eq!(model.metadata("beaker.threshold"), None);
+    }
+
+    #[test]
+    fn unsuitable_models_are_refused_when_opened() {
+        let grey = [Some(1), Some(1), Some(2), Some(2)];
+        for file in [
+            onnx_file(INT64, TWO_BY_TWO, &[FLOAT]),
+            onnx_file(FLOAT, grey, &[FLOAT]),
+        ] {
+            let error = open(&file, Device::Cpu).err().unwrap();
+            assert!(format!("{error:#}").contains("not float images"));
+        }
+        assert!(open(b"<html>", Device::Cpu).is_err());
+    }
+
+    #[test]
+    fn auto_says_what_it_chose() {
+        let model = open(&onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]), Device::Auto).unwrap();
+        assert_ne!(model.run.device, Device::Auto);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_missing_device_is_an_error_with_advice() {
+        let file = onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]);
+        let error = open(&file, Device::Coreml).err().unwrap();
+        assert!(error.to_string().contains("--device cpu"), "{error}");
+        #[cfg(not(feature = "cuda"))]
+        assert!(open(&file, Device::Cuda).is_err());
+    }
+
+    #[test]
+    fn values_are_normalised_per_channel() {
+        let pixels = RgbImage::from_raw(2, 1, vec![0, 51, 255, 255, 102, 0]).unwrap();
+        let input = image_input(&pixels, None, (1, 2), [0.0, 0.2, 0.5], [1.0, 0.1, 0.5]).unwrap();
+        let expected = array![[[[0.0, 1.0]], [[0.0, 2.0]], [[1.0, -1.0]]]];
+        assert!((input - expected).iter().all(|d: &f32| d.abs() < 1e-6));
+    }
+
+    #[test]
+    fn shrinking_looks_at_every_pixel() {
+        // One bright column in eight. Without antialiasing, it would vanish or fill a pixel.
+        let pixels = RgbImage::from_fn(64, 8, |x, _| Rgb([if x % 8 == 3 { 255 } else { 0 }; 3]));
+        let input = image_input(&pixels, None, (1, 8), [0.0; 3], [1.0; 3]).unwrap();
+        // The columns next to the edges have no neighbour to share the edge's weight with
+        for &value in input.slice(s![0, .., 0, 1..7]) {
+            assert!((value - 0.125).abs() < 0.01, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_region_is_like_a_cropped_photo() {
+        let pixels = RgbImage::from_fn(60, 40, |x, y| Rgb([x as u8 * 4, y as u8 * 6, 90]));
+        let region = PixelRect {
+            x: 10,
+            y: 5,
+            width: 30,
+            height: 20,
+        };
+        let crop = image::imageops::crop_imm(&pixels, 10, 5, 30, 20).to_image();
+        let input = |pixels, region| image_input(pixels, region, (7, 9), [0.0; 3], [1.0; 3]);
+        let from_region = input(&pixels, Some(region)).unwrap();
+        assert_eq!(from_region, input(&crop, None).unwrap());
+        assert_eq!(from_region.shape(), [1, 3, 7, 9]);
+    }
+
+    #[test]
+    fn impossible_regions_are_refused() {
+        let pixels = RgbImage::new(10, 10);
+        for (x, width) in [(5, 6), (5, 0)] {
+            let region = PixelRect {
+                x,
+                y: 0,
+                width,
+                height: 10,
+            };
+            assert!(image_input(&pixels, Some(region), (2, 2), [0.0; 3], [1.0; 3]).is_err());
+        }
+    }
 }

@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 
-use crate::models::{known, ENVIRONMENT};
+use crate::models::known;
 
 pub fn run() -> Result<ExitCode> {
     println!("beaker {}", env!("CARGO_PKG_VERSION"));
@@ -12,8 +12,10 @@ pub fn run() -> Result<ExitCode> {
         println!("{:<8} {}", model.role.name(), model.name);
     }
     println!("{}", env!("CARGO_PKG_REPOSITORY"));
-    for name in ENVIRONMENT {
-        if let Some(value) = std::env::var_os(name) {
+    // What else decides which models run.
+    for (name, value) in std::env::vars_os() {
+        let name = name.to_string_lossy();
+        if name.starts_with("BEAKER_") || name == "ONNX_MODEL_CACHE_DIR" {
             println!("{name}={}", value.to_string_lossy());
         }
     }
