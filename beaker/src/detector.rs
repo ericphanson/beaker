@@ -272,36 +272,33 @@ fn search(
     Ok(birds)
 }
 
-/// Overlapping parts of the photo, none smaller than the network's input. Empty if the photo is
-/// too small to be worth cutting up.
-fn tiles(
-    (width, height): (u32, u32),
-    (input_height, input_width): (usize, usize),
-) -> Vec<PixelRect> {
-    /// First pixels of `count` tiles over a side, and their length.
-    fn cut(side: u32, count: u32) -> (Vec<u32>, u32) {
-        let length = side as f32 / (count as f32 - (count - 1) as f32 * TILE_OVERLAP);
-        let length = (length.ceil() as u32).min(side);
-        let start = |i| (side - length) * i / (count - 1).max(1);
-        ((0..count).map(start).collect(), length)
-    }
-    for count in (2..=MOST_TILES).rev() {
-        let (across, tile_width) = cut(width, count);
-        let (down, tile_height) = cut(height, count);
-        if tile_width as usize >= input_width && tile_height as usize >= input_height {
-            let place = |y: u32, x: u32| PixelRect {
-                x,
-                y,
-                width: tile_width,
-                height: tile_height,
-            };
-            return down
-                .iter()
-                .flat_map(|&y| across.iter().map(move |&x| place(y, x)))
-                .collect();
-        }
-    }
-    Vec::new()
+/// Overlapping squares that cover the photo. The network never sees them enlarged, so a small photo
+/// has fewer or none.
+fn tiles((width, height): (u32, u32), (rows, columns): (usize, usize)) -> Vec<PixelRect> {
+    let longest = width.max(height) as f32;
+    let side = (2..=MOST_TILES)
+        .rev()
+        .map(|count| (longest / (count as f32 - (count - 1) as f32 * TILE_OVERLAP)).ceil() as u32)
+        .find(|&side| side as usize >= rows.max(columns));
+    let Some(side) = side else {
+        return Vec::new();
+    };
+    let starts = |length: u32| {
+        // How many tiles reach over this side of the photo; a pixel less overlap does not matter.
+        let count = (length as f32 / side as f32 - TILE_OVERLAP) / (1.0 - TILE_OVERLAP);
+        let count = (count - 0.01).ceil().max(1.0) as u32;
+        let last = length.saturating_sub(side);
+        (0..count).map(move |i| last * i / (count - 1).max(1))
+    };
+    let tile = |x, y| PixelRect {
+        x,
+        y,
+        width: side.min(width),
+        height: side.min(height),
+    };
+    starts(height)
+        .flat_map(|y| starts(width).map(move |x| tile(x, y)))
+        .collect()
 }
 
 /// One box per thing, from looks at overlapping parts of the photo.
@@ -815,24 +812,28 @@ mod tests {
     #[test]
     fn tiles_cover_the_photo_at_native_size() {
         for (width, height, count) in [
-            (6000, 4000, 9),
+            (6000, 4000, 6),
             (2048, 1536, 9),
             (1400, 1100, 4),
-            (1000, 4000, 0),
-            (500, 400, 0),
+            (1000, 4000, 3),
+            (4000, 400, 3),
+            (2600, 2600, 9),
+            (1000, 700, 0),
         ] {
             let tiles = tiles((width, height), (576, 576));
             assert_eq!(tiles.len(), count, "{width} x {height}");
             for t in &tiles {
-                assert!(t.width >= 576 && t.height >= 576);
+                assert!(t.width >= 576 && t.height >= 576.min(height));
                 assert!(t.x + t.width <= width && t.y + t.height <= height);
             }
-            for (x, y) in [(0, 0), (width - 1, height - 1), (width / 3, height / 2)] {
-                let holds = |t: &PixelRect| {
+            let holds = |(x, y): (u32, u32)| {
+                tiles.iter().any(|t| {
                     (t.x..t.x + t.width).contains(&x) && (t.y..t.y + t.height).contains(&y)
-                };
-                assert!(tiles.is_empty() || tiles.iter().any(holds));
-            }
+                })
+            };
+            let steps = |side: u32| (0..side).step_by(50).chain([side - 1]);
+            let mut points = steps(height).flat_map(|y| steps(width).map(move |x| (x, y)));
+            assert!(tiles.is_empty() || points.all(holds));
         }
     }
 
@@ -900,7 +901,7 @@ mod tests {
         // One small bird, one in the overlap of four tiles, and one that no tile holds whole.
         let world = [
             bird(200.0, 200.0, 130.0, 0.5),
-            bird(1000.0, 700.0, 130.0, 0.6),
+            bird(960.0, 900.0, 130.0, 0.6),
             bird(900.0, 300.0, 1500.0, 0.7),
         ];
         let bodies = |birds: &[Bird]| birds.iter().map(|b| b.body).collect::<Vec<_>>();
@@ -913,7 +914,7 @@ mod tests {
                 ..Options::default()
             },
         );
-        assert_eq!(looks, 10);
+        assert_eq!(looks, 7);
         assert_eq!(bodies(&with), [world[2].body, world[1].body, world[0].body]);
     }
 

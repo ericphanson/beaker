@@ -17,9 +17,14 @@ const EYE: Rgb<u8> = Rgb([255, 255, 255]);
 const BEAK: Rgb<u8> = Rgb([255, 122, 89]);
 const DARK: Rgb<u8> = Rgb([16, 16, 16]);
 
-/// Line width and text height as shares of the picture's longer side, and their least in pixels.
-const LINE: (f32, f32) = (0.0028, 1.5);
-const TEXT: (f32, f32) = (0.024, 15.0);
+/// Line width and text height as shares of the picture's longer side.
+const LINE: f32 = 0.0028;
+const TEXT: f32 = 0.024;
+/// Text next to a small bird shrinks to this share of the bird, but not below `SMALL_TEXT` of the
+/// picture's longer side or `LEAST_TEXT` pixels.
+const TEXT_OF_BIRD: f32 = 0.3;
+const SMALL_TEXT: f32 = 0.014;
+const LEAST_TEXT: f32 = 14.0;
 
 type Point = (f32, f32);
 
@@ -28,7 +33,7 @@ pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: 
     let mut picture = shrunk(pixels, longest_side);
     let longest = picture.width().max(picture.height()) as f32;
     let scale = longest / pixels.width().max(pixels.height()) as f32;
-    let line = (longest * LINE.0).max(LINE.1);
+    let line = (longest * LINE).max(1.5);
     let on_picture = |b: BBox| BBox::new(b.x1 * scale, b.y1 * scale, b.x2 * scale, b.y2 * scale);
 
     let mut mark = |found: &Found, colour| {
@@ -50,15 +55,19 @@ pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: 
     }
 
     let font = FontRef::try_from_slice(FONT).expect("the font is part of the program");
-    let height = (longest * TEXT.0).max(TEXT.1);
-    let mut taken = Vec::new();
+    // Labels keep off the heads and off each other.
+    let heads = birds.iter().filter_map(|bird| bird.head);
+    let mut taken: Vec<BBox> = heads.map(|head| on_picture(head.bbox)).collect();
     for (bird, text) in birds
         .iter()
         .zip(labels)
         .filter(|(_, text)| !text.is_empty())
     {
-        let size = (text_width(&font, height, text) + height * 0.5, height * 1.1);
         let bbox = on_picture(bird.body.bbox);
+        let height = (bbox.width().max(bbox.height()) * TEXT_OF_BIRD)
+            .clamp(longest * SMALL_TEXT, longest * TEXT)
+            .max(LEAST_TEXT);
+        let size = (text_width(&font, height, text) + height * 0.5, height * 1.1);
         let plate = place(&bbox, size, line * 1.5, picture.dimensions(), &taken);
         fill(&mut picture, &plate, DARK);
         let (x, y) = (plate.x1 + height * 0.25, plate.y1 + height * 0.05);
