@@ -16,7 +16,7 @@ use crate::session::{image_input, Model};
 const MARGIN: f32 = 0.25;
 
 /// What the model gives below the first value is background, and above the second it is subject.
-/// It leaves a faint haze on backgrounds, and few birds quite reach 1.
+/// It leaves a faint haze on backgrounds, and sees a little through some birds.
 const LEVELS: (f32, f32) = (0.05, 0.95);
 
 /// Opacity that counts as part of the subject for `Mask::bounds`: a tenth can hardly be seen.
