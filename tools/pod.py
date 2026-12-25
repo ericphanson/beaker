@@ -165,7 +165,11 @@ def up(args: argparse.Namespace) -> None:
     while time.time() < started + args.boot_minutes * 60:
         time.sleep(10)
         try:
-            facts = "nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader; nproc; free -g | sed -n 2p"
+            facts = (
+                "nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader; "
+                "nproc; free -g | sed -n 2p; "
+                """python3 -c 'import ctypes; print("cuInit", ctypes.CDLL("libcuda.so.1").cuInit(0))'"""
+            )
             result = ssh(
                 find(args.name), facts, capture_output=True, text=True, timeout=40
             )
@@ -173,7 +177,11 @@ def up(args: argparse.Namespace) -> None:
             continue
         if result.returncode == 0:
             print(f"ready after {time.time() - started:.0f} s\n{result.stdout}")
-            return
+            if "cuInit 0" in result.stdout:
+                return
+            # Some hosts list a GPU that CUDA cannot use.
+            terminate(pod["id"])
+            sys.exit("CUDA does not start on this machine; try again for another one")
     terminate(pod["id"])
     sys.exit(f"no SSH within {args.boot_minutes} minutes")
 
