@@ -7,7 +7,7 @@
 It blurs photos of CUB-200-2011 on purpose, measures the heads and the birds, and prints the tables
 of the section "Sharpness of a bird" in README.md.
 
-usage: uv run regions.py <CUB_200_2011> [--n 100] [--jobs 3]
+usage: uv run regions.py <CUB_200_2011> [--n 100] [--jobs 3]      with segmentations/ beside it
        uv run regions.py --photo PATH [--box X Y WIDTH HEIGHT]
 """
 
@@ -22,7 +22,7 @@ import numpy as np
 
 MARGIN = 10  # reach of both blurs and the Sobel filter
 BLOCK = 8
-NOISY, ONLY_NOISE, SMALLEST = 0.05, 0.35, 32
+NOISY, EVEN, STRONGEST_NOISE, SMALLEST = 0.03, 0.35, 2350, 32
 VERDICTS = ("sharp", "soft", "blurred")
 
 
@@ -63,7 +63,8 @@ def gradients(p, inset):
 
 def survival(gray, weights, x, y, width, height, factor):
     """The share of the edge energy that survives a second blur, in all directions together and in
-    the direction where it is highest; and the energy of the flattest blocks over the mean energy."""
+    the direction where it is highest; by how much the second blur lowers the energy of the flattest
+    blocks relative to the mean; and whether there is only noise."""
     p = patch(gray, x, y, width, height, factor)
     fine = cv2.sepFilter2D(p, -1, DENOISE, DENOISE)
     coarse = cv2.sepFilter2D(fine, -1, REBLUR, REBLUR)
@@ -71,7 +72,12 @@ def survival(gray, weights, x, y, width, height, factor):
         w = np.ones((height, width), np.float32)
     else:
         w = patch(weights, x, y, width, height, factor)[MARGIN:-MARGIN, MARGIN:-MARGIN]
-    tensors = []
+    starts = np.arange(0, height, BLOCK), np.arange(0, width, BLOCK)
+
+    def by_block(values):
+        return np.add.reduceat(np.add.reduceat(values, starts[0], 0), starts[1], 1)
+
+    tensors, energies = [], []
     for image in (fine, coarse):
         gx, gy = gradients(image, MARGIN)
         sums = [
@@ -79,36 +85,34 @@ def survival(gray, weights, x, y, width, height, factor):
             for a, b in ((gx, gx), (gy, gy), (gx, gy))
         ]
         tensors.append(np.array([[sums[0], sums[2]], [sums[2], sums[1]]]))
-        if image is fine:
-            energy = w * (gx * gx + gy * gy)
+        energies.append(by_block(w * (gx * gx + gy * gy)))
     before, after = tensors
     if np.trace(before) <= 0:
         return None
     overall = np.trace(after) / np.trace(before)
+    means = [np.trace(t) / w.sum(dtype=np.float64) for t in tensors]
     # Shared energy keeps a direction with hardly any edges from deciding.
     before, after = (t + 0.02 * np.trace(t) * np.eye(2) for t in tensors)
     worst = np.linalg.eigvals(np.linalg.solve(before, after)).real.max()
 
-    starts = np.arange(0, height, BLOCK), np.arange(0, width, BLOCK)
-    blocks = [
-        np.add.reduceat(np.add.reduceat(m, starts[0], 0), starts[1], 1)
-        for m in (energy, w)
-    ]
-    whole = blocks[1] >= BLOCK * BLOCK / 2
-    lively = np.sort(blocks[0][whole] / blocks[1][whole])
-    enough = len(lively) * BLOCK**2 >= SMALLEST**2
-    flattest = lively[: len(lively) // 10].mean() if enough else 0.0
-    return (
-        overall,
-        worst,
-        flattest / (energy.sum(dtype=np.float64) / w.sum(dtype=np.float64)),
-    )
+    area = by_block(w)
+    middles = fine[MARGIN + BLOCK // 2 :: BLOCK, MARGIN + BLOCK // 2 :: BLOCK]
+    middles = middles[: len(starts[0]), : len(starts[1])]
+    # Where the photo is blown out or black, its noise is cut off too.
+    usable = (area >= BLOCK * BLOCK / 2) & (middles >= 5) & (middles <= 250)
+    blocks = np.stack([e[usable] / area[usable] for e in energies])
+    flattest = np.zeros(2)
+    if blocks.shape[1] * BLOCK**2 >= SMALLEST**2:
+        order = np.argsort(blocks[0])[: blocks.shape[1] // 10]
+        flattest = blocks[:, order].mean(1) / means
+    only_noise = flattest[0] > EVEN and means[0] < STRONGEST_NOISE
+    return overall, worst, flattest[0] - flattest[1], only_noise
 
 
 def edge_width(gray, box, mask=None):
     """Width of the region's edges in pixels, or None if there are none."""
     x, y, w, h = box
-    widest, cleanest, factor = 0.0, 1.0, 1
+    widest, all_noise, factor = 0.0, True, 1
     while True:
         x0, y0, x1, y1 = (
             -(-x // factor),
@@ -121,15 +125,15 @@ def edge_width(gray, box, mask=None):
         found = survival(gray, mask, x0, y0, x1 - x0, y1 - y0, factor)
         if found is None:
             break
-        _, worst, noise = found
+        _, worst, noise, only_noise = found
         worst = min(worst, 0.9999)
         width = 2 * worst / np.sqrt(1 - worst**2)
         widest = max(widest, np.sqrt(max(factor**2 * (width**2 - 1) + 1, 0)))
-        cleanest = min(cleanest, noise)
-        if noise <= NOISY:
+        all_noise &= only_noise
+        if noise <= NOISY and not only_noise:
             break
         factor *= 2
-    return widest if cleanest <= ONLY_NOISE else None
+    return None if all_noise else widest
 
 
 def blur_score(ratio):
@@ -137,7 +141,12 @@ def blur_score(ratio):
 
 
 def measure(gray, box, mask=None):
-    """blur, resolved, verdict"""
+    """blur, resolved, verdict. A mask of zeros and ones shrinks the box to its own extent."""
+    if mask is not None:
+        x, y, w, h = box
+        rows, columns = np.nonzero(mask[y : y + h, x : x + w])
+        x, y = x + columns.min(), y + rows.min()
+        box = x, y, np.ptp(columns) + 1, np.ptp(rows) + 1
     width = edge_width(gray, box, mask)
     if width is None:
         return 100.0, 0.0, "blurred"
@@ -277,7 +286,7 @@ def test_photo(job):
     for name, image in blurs(photo, angle):
         gray = grey(to_bytes(image)[..., ::-1])
         box = pixels_of(head, 1, gray.shape)
-        overall, _, _ = survival(gray, None, *box, 1)
+        overall = survival(gray, None, *box, 1)[0]
         rows.append(("measures", name, "core/ring", -core_over_ring(gray, box)))
         rows.append(("measures", name, "all directions", blur_score(overall)))
         rows.append(("measures", name, "sharpness.rs", measure(gray, box)[0]))
@@ -310,6 +319,20 @@ def test_photo(job):
                     if region == "head" and scale == 4:
                         plain = blur_score(survival(gray, None, *box, 1)[1])
                         rows.append(("full size only", name, noise, plain))
+
+    # The same bird in front of a blown-out sky, which shows no noise.
+    masks = path.parents[3] / "segmentations"
+    mask = cv2.imread(str(masks / path.parent.name / f"{path.stem}.png"), 0)
+    share = np.float32(mask)[y0:y1, x0:x1, None] / 255
+    scene = photo[y0:y1, x0:x1] * share + 300 * (1 - share)
+    scene = cv2.resize(scene, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
+    for sigma in (0, 2, 4, 8):
+        image = gauss(scene, float(np.hypot(4 * sigma, 0.7)))
+        for noise in (0, 4, 10):
+            gray = grey(camera(image, noise, rng)[..., ::-1])
+            for region, corners in zip(("head", "bird"), moved, strict=True):
+                verdict = measure(gray, pixels_of(corners, 4, gray.shape))[2]
+                rows.append((f"{region}, white sky", sigma, noise, verdict))
     return rows
 
 
@@ -329,7 +352,7 @@ def report(rows):
     found = defaultdict(list)
     for *key, value in rows:
         found[tuple(key)].append(value)
-    names = list(dict.fromkeys(name for _, name, _, _ in rows))
+    names = list(dict.fromkeys(name for kind, name, _, _ in rows if kind == "measures"))
     seen_by_camera = [name for name in names if ("head", name, (4, 0)) in found]
 
     print("\nHeads at the size of CUB: AUC (median for sharpness.rs)")
@@ -370,22 +393,37 @@ def report(rows):
         ],
     )
 
+    def shares(seen):
+        return " / ".join(f"{100 * seen.count(v) / len(seen):.0f}" for v in VERDICTS)
+
     for region in ("head", "bird"):
         print(f"\nVerdicts on a {region}, % sharp / soft / blurred, all noise levels")
 
-        def shares(name, scale, region=region):
-            seen = [v for n in noises for _, v in found[region, name, (scale, n)]]
-            return " / ".join(
-                f"{100 * seen.count(v) / len(seen):.0f}" for v in VERDICTS
-            )
+        def pooled(name, scale, region=region):
+            return [v for n in noises for _, v in found[region, name, (scale, n)]]
 
         table(
             ("Blur at CUB size", "4x", "2x", "1x"),
             [
-                (name, *(shares(name, scale) for scale in (4, 2, 1)))
+                (name, *(shares(pooled(name, scale)) for scale in (4, 2, 1)))
                 for name in seen_by_camera
             ],
         )
+
+    print("\nBefore a white sky, at 4x: % sharp / soft / blurred by sensor noise")
+    regions = ("head", "bird")
+    table(
+        ("Blur at CUB size", *(f"{region}, {n}" for region in regions for n in noises)),
+        [
+            (f"{sigma} px",)
+            + tuple(
+                shares(found[f"{region}, white sky", sigma, n])
+                for region in regions
+                for n in noises
+            )
+            for sigma in (0, 2, 4, 8)
+        ],
+    )
 
 
 def main():
