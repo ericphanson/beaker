@@ -1,0 +1,416 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "opencv-python-headless"]
+# ///
+"""Python reference for beaker/src/sharpness.rs, and the tests behind its choices.
+
+It blurs photos of CUB-200-2011 on purpose, measures the heads and the birds, and prints the tables
+of the section "Sharpness of a bird" in README.md.
+
+usage: uv run regions.py <CUB_200_2011> [--n 100] [--jobs 3]
+       uv run regions.py --photo PATH [--box X Y WIDTH HEIGHT]
+"""
+
+import argparse
+import random
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+MARGIN = 10  # reach of both blurs and the Sobel filter
+BLOCK = 8
+NOISY, ONLY_NOISE, SMALLEST = 0.05, 0.35, 32
+VERDICTS = ("sharp", "soft", "blurred")
+
+
+def half_gauss(sigma):
+    x = np.arange(-3 * sigma, 3 * sigma + 1)
+    w = np.exp(-0.5 * (x / sigma) ** 2).astype(np.float32)
+    return w / w.sum()
+
+
+DENOISE, REBLUR = half_gauss(1), half_gauss(2)
+
+
+def patch(gray, x, y, width, height, factor):
+    """A rectangle and its margin, from a photo made `factor` times smaller by averaging."""
+    rows, cols = gray.shape[0] // factor, gray.shape[1] // factor
+    x0, y0 = max(x - MARGIN, 0), max(y - MARGIN, 0)
+    x1, y1 = min(x + width + MARGIN, cols), min(y + height + MARGIN, rows)
+    part = gray[y0 * factor : y1 * factor, x0 * factor : x1 * factor]
+    if factor > 1:
+        part = cv2.resize(part, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)
+    sides = (
+        y0 - y + MARGIN,
+        y + height + MARGIN - y1,
+        x0 - x + MARGIN,
+        x + width + MARGIN - x1,
+    )
+    return cv2.copyMakeBorder(part, *sides, cv2.BORDER_REPLICATE)
+
+
+def gradients(p, inset):
+    left, centre, right = p[:, :-2], p[:, 1:-1], p[:, 2:]
+    across, along = right - left, left + 2 * centre + right
+    gx = across[:-2] + 2 * across[1:-1] + across[2:]
+    gy = along[2:] - along[:-2]
+    cut = slice(inset - 1, 1 - inset or None)
+    return gx[cut, cut], gy[cut, cut]
+
+
+def survival(gray, weights, x, y, width, height, factor):
+    """The share of the edge energy that survives a second blur, in all directions together and in
+    the direction where it is highest; and the energy of the flattest blocks over the mean energy."""
+    p = patch(gray, x, y, width, height, factor)
+    fine = cv2.sepFilter2D(p, -1, DENOISE, DENOISE)
+    coarse = cv2.sepFilter2D(fine, -1, REBLUR, REBLUR)
+    if weights is None:
+        w = np.ones((height, width), np.float32)
+    else:
+        w = patch(weights, x, y, width, height, factor)[MARGIN:-MARGIN, MARGIN:-MARGIN]
+    tensors = []
+    for image in (fine, coarse):
+        gx, gy = gradients(image, MARGIN)
+        sums = [
+            float((w * a * b).sum(dtype=np.float64))
+            for a, b in ((gx, gx), (gy, gy), (gx, gy))
+        ]
+        tensors.append(np.array([[sums[0], sums[2]], [sums[2], sums[1]]]))
+        if image is fine:
+            energy = w * (gx * gx + gy * gy)
+    before, after = tensors
+    if np.trace(before) <= 0:
+        return None
+    overall = np.trace(after) / np.trace(before)
+    # Shared energy keeps a direction with hardly any edges from deciding.
+    before, after = (t + 0.02 * np.trace(t) * np.eye(2) for t in tensors)
+    worst = np.linalg.eigvals(np.linalg.solve(before, after)).real.max()
+
+    starts = np.arange(0, height, BLOCK), np.arange(0, width, BLOCK)
+    blocks = [
+        np.add.reduceat(np.add.reduceat(m, starts[0], 0), starts[1], 1)
+        for m in (energy, w)
+    ]
+    whole = blocks[1] >= BLOCK * BLOCK / 2
+    lively = np.sort(blocks[0][whole] / blocks[1][whole])
+    enough = len(lively) * BLOCK**2 >= SMALLEST**2
+    flattest = lively[: len(lively) // 10].mean() if enough else 0.0
+    return (
+        overall,
+        worst,
+        flattest / (energy.sum(dtype=np.float64) / w.sum(dtype=np.float64)),
+    )
+
+
+def edge_width(gray, box, mask=None):
+    """Width of the region's edges in pixels, or None if there are none."""
+    x, y, w, h = box
+    widest, cleanest, factor = 0.0, 1.0, 1
+    while True:
+        x0, y0, x1, y1 = (
+            -(-x // factor),
+            -(-y // factor),
+            (x + w) // factor,
+            (y + h) // factor,
+        )
+        if factor > 1 and min(x1 - x0, y1 - y0) < SMALLEST:
+            break
+        found = survival(gray, mask, x0, y0, x1 - x0, y1 - y0, factor)
+        if found is None:
+            break
+        _, worst, noise = found
+        worst = min(worst, 0.9999)
+        width = 2 * worst / np.sqrt(1 - worst**2)
+        widest = max(widest, np.sqrt(max(factor**2 * (width**2 - 1) + 1, 0)))
+        cleanest = min(cleanest, noise)
+        if noise <= NOISY:
+            break
+        factor *= 2
+    return widest if cleanest <= ONLY_NOISE else None
+
+
+def blur_score(ratio):
+    return 100 * float(np.clip((ratio - 0.15) / 0.85, 0, 1))
+
+
+def measure(gray, box, mask=None):
+    """blur, resolved, verdict"""
+    width = edge_width(gray, box, mask)
+    if width is None:
+        return 100.0, 0.0, "blurred"
+    pixels = min(box[2:])
+    limits = max(0.09 * pixels**0.5, 1.26), max(0.18 * pixels**0.5, 1.76)
+    verdict = VERDICTS[int(width > limits[0]) + int(width >= limits[1])]
+    return blur_score(width / np.hypot(width, 2)), pixels / width, verdict
+
+
+def grey(rgb):
+    return rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+
+
+# Test photos -----------------------------------------------------------------------------------------
+
+
+def head_boxes(cub):
+    """path, head box, bird box; the head's from the keypoints round it, as in detector/pack.py"""
+
+    def table(name):
+        return [line.split(" ", 1) for line in (cub / name).read_text().splitlines()]
+
+    parts = dict(table("parts/parts.txt"))
+    on_head = {"beak", "crown", "forehead", "left eye", "nape", "right eye", "throat"}
+    points = defaultdict(list)
+    for photo, rest in table("parts/part_locs.txt"):
+        part, x, y, visible = rest.split()
+        if visible == "1" and parts[part] in on_head:
+            points[photo].append((float(x), float(y)))
+    birds = {k: np.array(v.split(), float) for k, v in table("bounding_boxes.txt")}
+    for photo, path in table("images.txt"):
+        x, y, w, h = birds[photo]
+        if len(points[photo]) < 3:
+            continue
+        p = np.array(points[photo])
+        extent = np.linalg.norm(p[:, None] - p[None], axis=-1).max()
+        size = np.sqrt(w * h)
+        margin = np.clip(0.15 * extent, 0.02 * size, 0.08 * size)
+        head = (*(p.min(0) - margin), *(p.max(0) + margin))
+        yield cub / "images" / path, head, (x, y, x + w, y + h)
+
+
+def pixels_of(box, scale, shape):
+    x0, y0, x1, y1 = np.array(box) * scale
+    x0, y0 = max(int(x0), 0), max(int(y0), 0)
+    return (
+        x0,
+        y0,
+        min(int(np.ceil(x1)), shape[1]) - x0,
+        min(int(np.ceil(y1)), shape[0]) - y0,
+    )
+
+
+def to_bytes(image):
+    return np.clip(np.rint(image), 0, 255).astype(np.uint8)
+
+
+def gauss(image, sigma):
+    return cv2.GaussianBlur(image, (0, 0), sigma, borderType=cv2.BORDER_REPLICATE)
+
+
+def motion(image, length, angle):
+    size = 2 * int(np.ceil(length / 2)) + 3
+    kernel = np.zeros((size, size), np.float32)
+    for t in np.linspace(-length / 2, length / 2, int(20 * length)):
+        x, y = size // 2 + t * np.cos(angle), size // 2 + t * np.sin(angle)
+        kernel += np.outer(
+            np.clip(1 - abs(np.arange(size) - y), 0, 1),
+            np.clip(1 - abs(np.arange(size) - x), 0, 1),
+        )
+    return cv2.filter2D(
+        image, -1, kernel / kernel.sum(), borderType=cv2.BORDER_REPLICATE
+    )
+
+
+def defocus(image, radius):
+    size = 2 * int(np.ceil(radius)) + 1
+    grid = (np.arange(size * 8) + 0.5) / 8 - size / 2
+    inside = grid[:, None] ** 2 + grid[None] ** 2 <= radius**2
+    kernel = inside.reshape(size, 8, size, 8).mean((1, 3)).astype(np.float32)
+    return cv2.filter2D(
+        image, -1, kernel / kernel.sum(), borderType=cv2.BORDER_REPLICATE
+    )
+
+
+def jpeg(image, quality):
+    return cv2.imdecode(
+        cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])[1], 1
+    )
+
+
+def camera(image, noise, rng):
+    """What a sensor behind a colour filter makes of the image: noise that is no longer white."""
+    h, w = (n // 2 * 2 for n in image.shape[:2])
+    raw = np.empty((h, w), np.float32)
+    for y, x, channel in ((0, 0, 0), (0, 1, 1), (1, 0, 1), (1, 1, 2)):
+        raw[y::2, x::2] = image[y:h:2, x:w:2, channel]
+    raw += rng.normal(0, noise, raw.shape).astype(np.float32)
+    # OpenCV names a pattern by its second row and column.
+    return jpeg(cv2.cvtColor(to_bytes(raw), cv2.COLOR_BayerBG2RGB_EA), 90)
+
+
+# The measure of beaker 0.5 and 0.6 for one detection ------------------------------------------------
+
+
+def core_over_ring(gray, box):
+    x, y, w, h = box
+    crop = cv2.sepFilter2D(gray[y : y + h, x : x + w], -1, DENOISE, DENOISE)
+    gx, gy = gradients(np.pad(crop, 1, mode="edge"), 1)
+    energy = gx**2 + gy**2
+    cx, cy = round(w * 0.2), round(h * 0.2)
+    core = np.zeros_like(energy, bool)
+    core[cy : h - cy, cx : w - cx] = True
+    return energy[core].mean() / (energy[~core].mean() + 1e-6)
+
+
+# Tests -----------------------------------------------------------------------------------------------
+
+
+def blurs(image, angle, k=1):
+    yield "none", image
+    for sigma in (1, 2, 4, 8):
+        yield f"Gaussian {sigma} px", gauss(image, sigma * k)
+    for radius in (2, 4):
+        yield f"defocus {radius} px", defocus(image, radius * k)
+    for length in (6, 12):
+        yield f"motion {length} px", motion(image, length * k, angle)
+
+
+def test_photo(job):
+    seed, (path, head, bird) = job
+    rng = np.random.default_rng(seed)
+    angle = rng.uniform(0, np.pi)
+    photo = cv2.imread(str(path)).astype(np.float32)
+    rows = []
+
+    for name, image in blurs(photo, angle):
+        gray = grey(to_bytes(image)[..., ::-1])
+        box = pixels_of(head, 1, gray.shape)
+        overall, _, _ = survival(gray, None, *box, 1)
+        rows.append(("measures", name, "core/ring", -core_over_ring(gray, box)))
+        rows.append(("measures", name, "all directions", blur_score(overall)))
+        rows.append(("measures", name, "sharpness.rs", measure(gray, box)[0]))
+
+    # The same scene as a camera with 4 times the pixels would take it.
+    x, y, w, h = pixels_of(bird, 1, photo.shape)
+    x0, y0, x1, y1 = max(x - 30, 0), max(y - 30, 0), x + w + 30, y + h + 30
+    scene = cv2.resize(
+        photo[y0:y1, x0:x1], None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC
+    )
+    moved = [np.array(b) - (x0, y0, x0, y0) for b in (head, bird)]
+    for name, image in blurs(scene, angle, 4):
+        if name in ("defocus 2 px", "defocus 4 px", "motion 6 px"):
+            continue
+        image = gauss(image, 0.7)
+        for noise in (0, 4, 10):
+            full = camera(image, noise, rng)
+            for scale in (4, 2, 1):
+                size = tuple(n * scale // 4 for n in full.shape[1::-1])
+                seen = full
+                if scale < 4:
+                    seen = jpeg(
+                        cv2.resize(full, size, interpolation=cv2.INTER_AREA), 90
+                    )
+                gray = grey(seen[..., ::-1])
+                for region, corners in zip(("head", "bird"), moved, strict=True):
+                    box = pixels_of(corners, scale, gray.shape)
+                    blur, _, verdict = measure(gray, box)
+                    rows.append((region, name, (scale, noise), (blur, verdict)))
+                    if region == "head" and scale == 4:
+                        plain = blur_score(survival(gray, None, *box, 1)[1])
+                        rows.append(("full size only", name, noise, plain))
+    return rows
+
+
+def auc(sharp, blurred):
+    """The chance that a blurred photo scores blurrier than a sharp one."""
+    s, b = np.array(sharp)[:, None], np.array(blurred)[None]
+    return ((b > s) + 0.5 * (b == s)).mean()
+
+
+def table(head, rows):
+    print("\n| " + " | ".join(head) + " |\n" + "|---" * len(head) + "|")
+    for row in rows:
+        print("| " + " | ".join(row) + " |")
+
+
+def report(rows):
+    found = defaultdict(list)
+    for *key, value in rows:
+        found[tuple(key)].append(value)
+    names = list(dict.fromkeys(name for _, name, _, _ in rows))
+    seen_by_camera = [name for name in names if ("head", name, (4, 0)) in found]
+
+    print("\nHeads at the size of CUB: AUC (median for sharpness.rs)")
+    kinds = ("core/ring", "all directions", "sharpness.rs")
+
+    def against_sharp(name, kind):
+        return auc(found["measures", "none", kind], found["measures", name, kind])
+
+    table(
+        ("Blur", *kinds, "median"),
+        [
+            (name, *(f"{against_sharp(name, k):.2f}" for k in kinds))
+            + (f"{np.median(found['measures', name, 'sharpness.rs']):.0f}",)
+            for name in names
+        ],
+    )
+
+    print(
+        "\nHeads at 4 times the size of CUB: median blur by sensor noise (0..255 scale)"
+    )
+    noises = (0, 4, 10)
+    table(
+        (
+            "Blur",
+            *(f"full size only, {n}" for n in noises),
+            *(f"sharpness.rs, {n}" for n in noises),
+        ),
+        [
+            (
+                name,
+                *(f"{np.median(found['full size only', name, n]):.0f}" for n in noises),
+            )
+            + tuple(
+                f"{np.median([b for b, _ in found['head', name, (4, n)]]):.0f}"
+                for n in noises
+            )
+            for name in seen_by_camera
+        ],
+    )
+
+    for region in ("head", "bird"):
+        print(f"\nVerdicts on a {region}, % sharp / soft / blurred, all noise levels")
+
+        def shares(name, scale, region=region):
+            seen = [v for n in noises for _, v in found[region, name, (scale, n)]]
+            return " / ".join(
+                f"{100 * seen.count(v) / len(seen):.0f}" for v in VERDICTS
+            )
+
+        table(
+            ("Blur at CUB size", "4x", "2x", "1x"),
+            [
+                (name, *(shares(name, scale) for scale in (4, 2, 1)))
+                for name in seen_by_camera
+            ],
+        )
+
+
+def main():
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
+    p.add_argument("cub", type=Path, nargs="?", help="the unpacked CUB_200_2011")
+    p.add_argument("--n", type=int, default=100, help="photos (100)")
+    p.add_argument("--jobs", type=int, default=3, help="processes (3)")
+    p.add_argument("--photo", type=Path)
+    p.add_argument("--box", type=int, nargs=4)
+    args = p.parse_args()
+    cv2.setNumThreads(1)
+
+    if args.photo:
+        gray = grey(cv2.imread(str(args.photo))[..., ::-1])
+        box = args.box or (0, 0, gray.shape[1], gray.shape[0])
+        print("blur {:.2f}, resolved {:.1f}, {}".format(*measure(gray, box)))
+        return
+    photos = list(head_boxes(args.cub))
+    random.Random(0).shuffle(photos)
+    with ProcessPoolExecutor(args.jobs) as pool:
+        rows = pool.map(test_photo, enumerate(photos[: args.n]))
+        report([row for photo in rows for row in photo])
+
+
+if __name__ == "__main__":
+    main()
