@@ -394,7 +394,7 @@ impl<'a> Remote<'a> {
         let bar = progress_bar(&self.name, have, body.content_length());
         let copied = copy(body.into_reader(), &mut file, &bar, writing);
         bar.finish_and_clear();
-        progress::remove_progress_bar(&bar);
+        progress::global_mp().remove(&bar);
         copied?;
         Ok(file.sync_all().with_context(writing)?)
     }
@@ -466,7 +466,7 @@ fn progress_bar(name: &str, have: u64, to_come: Option<u64>) -> ProgressBar {
         Some(bytes) => ProgressBar::new(have + bytes),
         None => ProgressBar::no_length(),
     };
-    progress::add_progress_bar(bar.clone());
+    progress::global_mp().add(bar.clone());
     bar.set_style(
         ProgressStyle::with_template(
             "Downloading {msg} [{bar:30}] {bytes} of {total_bytes}, {eta} left",

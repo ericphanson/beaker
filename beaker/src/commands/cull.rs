@@ -308,12 +308,7 @@ fn add_card(
             STANDARD.encode(jpeg)
         )
     };
-    let link = source
-        .path
-        .canonicalize()
-        .ok()
-        .and_then(|path| reqwest::Url::from_file_path(path).ok())
-        .map_or(String::new(), |url| url.to_string());
+    let link = std::path::absolute(&source.path).map_or(String::new(), |path| file_url(&path));
     let name = escape(&source.relative.to_string_lossy());
     let _ = write!(
         sheet,
@@ -325,6 +320,22 @@ fn add_card(
         escape(&place.judgement()),
         picture("whole", whole),
     );
+}
+
+fn file_url(path: &Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let mut url = String::from("file://");
+    if !path.starts_with('/') {
+        url.push('/'); // C:/photos
+    }
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/:._~-".contains(&byte) {
+            url.push(char::from(byte));
+        } else {
+            let _ = write!(url, "%{byte:02X}");
+        }
+    }
+    url
 }
 
 fn escape(text: &str) -> String {

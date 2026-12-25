@@ -4,15 +4,12 @@ members = [
     "beaker",
 ]
 
-[workspace.dependencies]
-
 # ───────────────────────────────────────────────────────────────
 # Profiles (moved from beaker/Cargo.toml for workspace compatibility)
 # ───────────────────────────────────────────────────────────────
 [profile.release]
 lto            = true
 codegen-units  = 1
-panic          = "abort"
 strip          = true
 rpath          = true
 
