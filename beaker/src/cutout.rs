@@ -12,7 +12,8 @@ use rayon::prelude::*;
 use crate::geometry::{BBox, PixelRect};
 use crate::session::{image_input, Model};
 
-/// Room round a bird, as a share of its longer side: the model finds the subject by its background.
+/// Room round a bird, as a share of its longer side. The model needs some background to tell the bird
+/// from it, and a detected box can miss the tip of a wing.
 const MARGIN: f32 = 0.25;
 
 /// What the model gives below the first value is background, and above the second it is subject.
