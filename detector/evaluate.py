@@ -14,10 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
+import metrics
 import numpy as np
 import torch
-
-import metrics
 from data import BIRD, Pack, decode
 from model import COCO_BIRD, coco_model, load, normalise
 

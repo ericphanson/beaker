@@ -1,7 +1,6 @@
 """Checks of the parts that would be wrong without looking wrong."""
 
 import numpy as np
-
 from data import BIRD, Labels
 from metrics import auc, average_precision, bird_report, match
 

@@ -14,12 +14,11 @@ import time
 from pathlib import Path
 
 import torch
+from data import BalancedBatches, Pack, TrainSet, collate
+from model import bird_model, criterion, normalise
 from rfdetr.main import populate_args
 from rfdetr.util.get_param_dicts import get_param_dict
 from torch.utils.data import DataLoader
-
-from data import BalancedBatches, Pack, TrainSet, collate
-from model import bird_model, criterion, normalise
 
 
 def parameter_groups(model, lr: float, encoder_lr: float) -> list[dict]:

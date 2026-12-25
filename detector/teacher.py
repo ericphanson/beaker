@@ -19,10 +19,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
+import metrics
 import numpy as np
 import pandas as pd
-
-import metrics
 from data import ANY, BEAK, BIRD, EYE, HEAD, Labels, Pack, decode
 from evaluate import Detector, ahead
 

@@ -1,7 +1,6 @@
 """How good a detector is, from its boxes and the labels of a pack. No model code in here."""
 
 import numpy as np
-
 from data import BEAK, BIRD, EYE, HEAD
 
 

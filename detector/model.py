@@ -4,13 +4,12 @@ from pathlib import Path
 
 import torch
 import torch.nn.functional as F
+from data import ANY, CLASSES
 from rfdetr import RFDETRLarge, RFDETRMedium, RFDETRNano, RFDETRSmall
 from rfdetr.models.lwdetr import SetCriterion
 from rfdetr.models.matcher import HungarianMatcher
 from rfdetr.util import box_ops
 from torch import nn
-
-from data import ANY, CLASSES
 
 SIZES = {
     "nano": RFDETRNano,
