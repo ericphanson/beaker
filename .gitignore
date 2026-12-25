@@ -1,3 +1,6 @@
+# Local credentials (see .envrc.local.example)
+.envrc.local
+
 data
 .venv
 *.pt

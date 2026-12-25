@@ -1,0 +1,18 @@
+# Local credentials (example)
+# Copy this to .envrc.local and fill in your values.
+# .envrc.local is gitignored and won't be committed.
+
+# Runpod: https://console.runpod.io/user/settings -> API Keys
+# Use the read-only key for queries, and the full-access key only to create or terminate pods.
+export RUNPOD_READ_ONLY_API_KEY=''
+export RUNPOD_FULL_ACCESS_API_KEY=''
+
+# Bunny storage zone: https://dash.bunny.net -> Storage -> zone -> FTP & API Access
+# BUNNY_STORAGE_KEY is the zone's password, not the account API key.
+export BUNNY_STORAGE_KEY=''
+export BUNNY_STORAGE_ZONE=''
+export BUNNY_STORAGE_ENDPOINT='storage.bunnycdn.com'
+
+# Bunny pull zone: hostname, and the token authentication key if token auth is on
+export BUNNY_PULL_ENDPOINT=''
+export BUNNY_AUTH_PRIVATE_TOKEN=''
