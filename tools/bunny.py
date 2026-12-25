@@ -8,14 +8,16 @@
     tools/bunny.py ls [PATH]              list a folder
     tools/bunny.py put LOCAL REMOTE       upload a file, or a folder recursively
     tools/bunny.py get REMOTE LOCAL       download a file, or a folder recursively
+    tools/bunny.py sign FOLDER [--hours]  a base URL that can read that folder until it expires
 
 Paths are relative to `beaker/`. The storage zone is shared with other projects and its key can
 change all of it, so this tool refuses any path outside `beaker/`, and it has no delete command.
-For the same reason the key never goes to a rented machine: `tools/pod.py` moves data over SSH.
-Credentials come from the environment (see `.envrc.local.example`).
+For the same reason the key never goes to a rented machine: `sign` makes a read-only link to one
+folder for that. Treat the link as a secret until it expires. Credentials come from the environment (see `.envrc.local.example`).
 """
 
 import argparse
+import base64
 import hashlib
 import os
 import sys
@@ -113,6 +115,16 @@ def download(http: httpx.Client, remote: str, local: Path) -> None:
     print(f"got {remote}", flush=True)
 
 
+def sign(folder: str, hours: float) -> str:
+    """Append `/file` to the result to read a file in `folder`. Bunny's directory token, in the path."""
+    scope = f"/{remote_path(folder)}/"
+    expires = int(time.time() + hours * 3600)
+    text = f"{env('BUNNY_AUTH_PRIVATE_TOKEN')}{scope}{expires}token_path={scope}"
+    token = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest()).decode().rstrip("=")
+    signature = f"bcdn_token={token}&token_path={quote(scope, safe='')}&expires={expires}"
+    return f"https://{host('BUNNY_PULL_ENDPOINT')}/{signature}{quote(scope.rstrip('/'))}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -123,8 +135,14 @@ def main() -> None:
     get = commands.add_parser("get")
     get.add_argument("remote")
     get.add_argument("local", type=Path)
+    signer = commands.add_parser("sign")
+    signer.add_argument("folder")
+    signer.add_argument("--hours", type=float, default=6)
     args = parser.parse_args()
 
+    if args.command == "sign":
+        print(sign(args.folder, args.hours))
+        return
     with client() as http, ThreadPoolExecutor(8) as pool:
         if args.command == "ls":
             for item in listing(http, remote_path(args.path)):
