@@ -352,8 +352,7 @@ mod tests {
         for name in names {
             fs::write(folder.path().join(name), "").unwrap();
         }
-        let again = cutouts(&folder, &[""], None);
-        assert_eq!(again[..3], names[..3]);
+        assert_eq!(cutouts(&folder, &[""], None), names);
     }
 
     #[test]

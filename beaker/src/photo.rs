@@ -1,7 +1,7 @@
 //! Finding photos and reading them.
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -10,6 +10,7 @@ use std::{fs, io};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use chrono::{NaiveDate, NaiveDateTime};
 use exif::{Exif, In, Tag, Value};
+use glob::{MatchOptions, Pattern};
 use image::metadata::Orientation;
 use image::{
     imageops, DynamicImage, GrayImage, ImageBuffer, ImageDecoder, ImageError, ImageFormat,
@@ -124,7 +125,13 @@ impl Search {
         } else if argument.contains(['*', '?', '[']) {
             let base = path.ancestors().skip(1).find(|folder| folder.is_dir());
             let base = base.unwrap_or(Path::new(""));
-            let files = self.matches(base, path.strip_prefix(base)?)?;
+            let levels = path.strip_prefix(base)?.iter();
+            let pattern: Vec<Pattern> = levels
+                .map(|level| Pattern::new(&text(level)))
+                .collect::<Result<_, _>>()
+                .context("no such file, nor a valid pattern")?;
+            let mut files = Vec::new();
+            self.matches(base, &pattern, &mut files)?;
             ensure!(!files.is_empty(), "no photos match this pattern");
             self.add_all(base, files)
         } else {
@@ -136,18 +143,16 @@ impl Search {
     /// Collects the photos in `folder`, leaving out hidden files and folders and symlinked folders.
     /// Returns whether there are folders in it.
     fn list(&mut self, folder: &Path, files: &mut Vec<PathBuf>) -> Result<bool> {
-        let entries =
-            fs::read_dir(folder).map_err(|error| anyhow!("cannot read this folder: {error}"))?;
         let mut subfolders = false;
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_name().as_encoded_bytes().starts_with(b".") {
+        for (name, is_folder) in entries(folder)? {
+            let path = folder.join(&name);
+            if name.as_encoded_bytes().starts_with(b".") {
                 continue;
-            } else if entry.file_type()?.is_dir() {
+            } else if is_folder {
                 subfolders = true;
                 if self.recursive {
-                    self.list_or_report(&path, files);
+                    let listed = self.list(&path, files);
+                    self.report(&path, listed);
                 }
             } else if is_photo(&path) && path.is_file() {
                 files.push(path);
@@ -156,40 +161,49 @@ impl Search {
         Ok(subfolders)
     }
 
-    /// Like `list`, for a folder that the user did not name.
-    fn list_or_report(&mut self, folder: &Path, files: &mut Vec<PathBuf>) {
-        if let Err(problem) = self.list(folder, files) {
-            let folder = folder.display().to_string();
-            self.found.problems.push((folder, problem));
-        }
-    }
-
-    /// The photos that match `pattern` in the folder `base`, which may have `[` in its name.
-    fn matches(&mut self, base: &Path, pattern: &Path) -> Result<Vec<PathBuf>> {
-        let pattern = Path::new(&glob::Pattern::escape(&base.to_string_lossy())).join(pattern);
-        let options = glob::MatchOptions {
-            require_literal_leading_dot: true,
-            ..Default::default()
+    /// Collects the photos below `folder` that match `pattern`, which has an item for each level.
+    /// A folder that matches stands for the photos in it. This does not leave the walk to `glob`,
+    /// which panics at names that are not Unicode and gets lost where symlinks form circles.
+    fn matches(
+        &mut self,
+        folder: &Path,
+        pattern: &[Pattern],
+        files: &mut Vec<PathBuf>,
+    ) -> Result<()> {
+        let Some((level, below)) = pattern.split_first() else {
+            return self.list(folder, files).map(drop);
         };
-        let paths = glob::glob_with(&pattern.to_string_lossy(), options)
-            .context("no such file, nor a valid pattern")?;
-        let mut files = Vec::new();
-        for path in paths {
-            match path {
-                Ok(path) => {
-                    let mut below = path.ancestors().take_while(|above| *above != base);
-                    if below.any(|above| above.is_symlink() && above.is_dir()) {
-                        continue;
-                    } else if path.is_dir() {
-                        self.list_or_report(&path, &mut files);
-                    } else if path.is_file() && is_photo(&path) {
-                        files.push(path);
-                    }
-                }
-                Err(error) => log::warn!("{error}"),
+        let any_depth = level.as_str() == "**";
+        if any_depth {
+            self.matches(folder, below, files)?;
+        }
+        let options = MatchOptions {
+            require_literal_leading_dot: true,
+            ..MatchOptions::new()
+        };
+        for (name, is_folder) in entries(folder)? {
+            let path = folder.join(&name);
+            if !level.matches_with(&text(&name), options) {
+                continue;
+            } else if is_folder {
+                let matched = self.matches(&path, if any_depth { pattern } else { below }, files);
+                self.report(&path, matched);
+            } else if below.is_empty() && is_photo(&path) && path.is_file() {
+                files.push(path);
             }
         }
-        Ok(files)
+        Ok(())
+    }
+
+    /// Notes, once, what went wrong with a folder that the user did not name.
+    fn report<T>(&mut self, folder: &Path, result: Result<T>) {
+        let folder = folder.display().to_string();
+        let problems = &mut self.found.problems;
+        if let Err(problem) = result {
+            if problems.iter().all(|(known, _)| *known != folder) {
+                problems.push((folder, problem));
+            }
+        }
     }
 
     /// Adds `files`, found below `base`, by name.
@@ -248,9 +262,15 @@ impl Search {
         stem.match_indices('_')
             .filter(|&(at, _)| is_output_suffix(&stem[at..]))
             .any(|(at, _)| {
+                let photo = &stem[..at];
+                // `Outputs` numbers whole file names, as in `a.jpg-2`.
+                let numbered = photo
+                    .rsplit_once('-')
+                    .filter(|(file, last)| is_number(last) && is_photo(Path::new(file)));
                 (0..=folder.components().count()).any(|outer| {
                     let folder: PathBuf = folder.components().skip(outer).collect();
-                    self.names_in(base.join(folder)).contains(&stem[..at])
+                    let names = self.names_in(base.join(folder));
+                    names.contains(photo) || numbered.is_some_and(|(file, _)| names.contains(file))
                 })
             })
     }
@@ -266,6 +286,17 @@ impl Search {
                 .collect()
         })
     }
+}
+
+/// The names in a folder, and whether they are folders, which symlinks to folders are not.
+fn entries(folder: &Path) -> Result<Vec<(OsString, bool)>> {
+    let entry = |entry: io::Result<fs::DirEntry>| {
+        let entry = entry?;
+        Ok((entry.file_name(), entry.file_type()?.is_dir()))
+    };
+    fs::read_dir(or_here(folder))
+        .and_then(|entries| entries.map(entry).collect())
+        .map_err(|error| anyhow!("cannot read this folder: {error}"))
 }
 
 /// The path without symlinks; as it is if that fails, which is for `read` to report.
@@ -300,14 +331,17 @@ fn is_photo(path: &Path) -> bool {
     has_extension(path, &PHOTO) || is_raw(path)
 }
 
+fn is_number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Whether beaker, or a version before 0.7, appends this to a photo's name.
 fn is_output_suffix(suffix: &str) -> bool {
     let Some(crop) = suffix.strip_prefix("_crop") else {
         return ["_cutout", "_mask", "_boxes", "_bounding-box"].contains(&suffix);
     };
-    let number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
     let class = match crop.rsplit_once('-') {
-        Some((class, last)) if number(last) => class,
+        Some((class, last)) if is_number(last) => class,
         _ => crop,
     };
     class.is_empty()
@@ -323,10 +357,11 @@ enum Part {
     Text(String),
 }
 
-/// Sorts IMG_2 before IMG_10, and IMG_2 before IMG_2-1.
+/// Sorts IMG_2 before IMG_10, IMG_2 before IMG_2-1, and the photo a.jpg before those in the folder a.
 fn natural_key(path: &Path) -> (Vec<Vec<Part>>, PathBuf) {
     let stem = path.with_extension("");
-    let names = stem.iter().chain(path.extension()).map(|name| {
+    let extension = [OsStr::new(""), path.extension().unwrap_or_default()];
+    let names = stem.iter().chain(extension).map(|name| {
         let letters: Vec<char> = text(name).to_lowercase().chars().collect();
         letters
             .chunk_by(|a, b| a.is_ascii_digit() == b.is_ascii_digit())
@@ -712,6 +747,70 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_comes_whole_after_the_photo_of_its_name() {
+        let folder = folder(&["a/b.jpg", "a/z.jpg", "a.jpg", "a-1.jpg"]);
+        assert_eq!(
+            relative(&find_in(&folder, &[""], true)),
+            ["a.jpg", "a/b.jpg", "a/z.jpg", "a-1.jpg"]
+        );
+    }
+
+    #[test]
+    fn patterns_go_level_by_level() {
+        let folder = folder(&[
+            "day/a.jpg",
+            "day/b.JPG",
+            "day/x/a.jpg",
+            "day/x/y/a.jpg",
+            "day/.trash/a.jpg",
+            "day/x.txt",
+        ]);
+        let matches = |pattern| find_in(&folder, &[pattern], false);
+        assert_eq!(relative(&matches("day/*.jpg")), ["a.jpg"]);
+        assert_eq!(relative(&matches("day/*/a.*")), ["x/a.jpg"]);
+        assert_eq!(relative(&matches("day/?")), ["x/a.jpg"]);
+        assert_eq!(relative(&matches("day/.t*/*")), [".trash/a.jpg"]);
+        assert_eq!(relative(&matches("d*/**/y/*")), ["day/x/y/a.jpg"]);
+        let all = ["a.jpg", "b.JPG", "x/a.jpg", "x/y/a.jpg"];
+        assert_eq!(relative(&matches("day/**")), all);
+        assert_eq!(relative(&matches("day/**/*")), all);
+    }
+
+    #[test]
+    fn a_leading_dot_is_no_folder_to_keep() {
+        // Tests run in the package's folder, and the example photos are beside it.
+        let found = find(&["./../example*.jpg".into()], false, None);
+        assert!(relative(&found).contains(&"example.jpg"), "{found:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_that_is_not_unicode_is_found() {
+        use std::os::unix::ffi::OsStrExt;
+        let folder = folder(&["a.jpg"]);
+        let odd = folder.path().join(OsStr::from_bytes(b"a\xff.jpg"));
+        fs::write(&odd, "").unwrap();
+        for argument in ["", "*", "**/a*.jpg"] {
+            let found = find_in(&folder, &[argument], false);
+            assert_eq!(found.photos.len(), 2, "{argument}");
+            assert_eq!(found.photos[1].path, odd);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_in_a_circle_are_not_followed() {
+        let folder = folder(&["day/a.jpg", "day/x/b.jpg"]);
+        for name in ["day/1", "day/2", "day/x/3"] {
+            std::os::unix::fs::symlink(folder.path(), folder.path().join(name)).unwrap();
+        }
+        for argument in ["day", "day/**/*.jpg", "day/**"] {
+            let found = find_in(&folder, &[argument], true);
+            assert_eq!(relative(&found), ["a.jpg", "x/b.jpg"], "{argument}");
+        }
+    }
+
+    #[test]
     fn beakers_own_outputs_are_left_out_unless_named() {
         let folder = folder(&[
             "a.jpg",
@@ -720,6 +819,7 @@ mod tests {
             "a_crop_eyes-3.jpg",
             "a_bounding-box.jpg",
             "a.jpg_mask.png",
+            "a.jpg-2_mask.png",
             "b_cutout.png",
             "a_crop-nest.jpg",
             "a_mask-2.png",
@@ -729,19 +829,19 @@ mod tests {
         let photos = ["a.jpg", "a_crop-nest.jpg", "a_mask-2.png", "b_cutout.png"];
         let found = find_in(&folder, &[""], false);
         assert_eq!(relative(&found), photos);
-        assert_eq!(found.own_outputs, 5);
+        assert_eq!(found.own_outputs, 6);
 
         // `old` was an --output-dir.
         let found = find_in(&folder, &[""], true);
         assert_eq!(relative(&found)[4..], ["old/b_boxes.jpg"]);
-        assert_eq!(found.own_outputs, 6);
+        assert_eq!(found.own_outputs, 7);
 
         let found = find_in(&folder, &["*.png", "a_cutout.png"], false);
         assert_eq!(
             relative(&found),
             ["a_mask-2.png", "b_cutout.png", "a_cutout.png"]
         );
-        assert_eq!(found.own_outputs, 1);
+        assert_eq!(found.own_outputs, 2);
 
         let found = find_in(&folder, &["*_bounding-box.jpg"], false);
         assert!(found.photos.is_empty());
@@ -804,10 +904,12 @@ mod tests {
         let locked = folder.path().join("locked");
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
         let as_root = fs::read_dir(&locked).is_ok();
-        let found = find_in(&folder, &[""], true);
+        let arguments = ["", "**/*.jpg", "**/*"];
+        let searches = arguments.map(|argument| find_in(&folder, &[argument], true));
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-        if !as_root {
-            assert_eq!(relative(&found), ["a.jpg", "x/c.jpg"]);
+        for found in searches.iter().filter(|_| !as_root) {
+            assert_eq!(relative(found), ["a.jpg", "x/c.jpg"]);
+            assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
             let (argument, problem) = &found.problems[0];
             assert!(argument.ends_with("locked"));
             assert!(problem.to_string().contains("Permission denied"));
