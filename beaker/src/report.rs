@@ -7,6 +7,7 @@ use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
 use serde::Serialize;
 
 use crate::outputs::save_bytes;
+use crate::photo::Source;
 use crate::session::ModelRun;
 
 /// What a command found out about one photo.
@@ -30,11 +31,33 @@ pub struct Report<F> {
     pub findings: F,
 }
 
+impl<F> Report<F> {
+    pub fn map<G>(self, f: impl FnOnce(F) -> G) -> Report<G> {
+        Report {
+            photo: self.photo,
+            width: self.width,
+            height: self.height,
+            taken: self.taken,
+            folder: self.folder,
+            findings: f(self.findings),
+        }
+    }
+}
+
 /// A photo that failed.
 #[derive(Debug, Clone, Serialize)]
 pub struct Failure {
     pub photo: String,
     pub error: String,
+}
+
+impl Failure {
+    pub fn new(source: &Source, error: &anyhow::Error) -> Self {
+        Self {
+            photo: source.path.display().to_string(),
+            error: format!("{error:#}"),
+        }
+    }
 }
 
 /// How the results came about.

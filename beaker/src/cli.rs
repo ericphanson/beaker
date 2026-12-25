@@ -28,7 +28,7 @@ pub struct Cli {
 pub enum Command {
     /// Find birds and their heads, eyes and beaks; say how sharp they are; crop them
     Detect(Detect),
-    /// Sort bursts: rank the shots of each by how sharp the bird is
+    /// Pick the shots to keep: finds series of similar shots and ranks each by how sharp the bird is
     Cull(Cull),
     /// Remove the background
     Cutout(Cutout),
@@ -201,23 +201,25 @@ pub struct Cull {
     #[command(flatten)]
     pub photos: Photos,
 
-    /// Photos taken within this many seconds of the one before belong to the same burst
-    #[arg(long, value_name = "SECONDS", default_value_t = 2.0)]
+    /// A longer pause than this between two photos starts a new series, and so does zooming or
+    /// turning the camera
+    #[arg(long, value_name = "SECONDS", default_value_t = 5.0)]
     pub gap: f64,
 
-    /// How many photos to keep of each burst
+    /// How many photos to keep of each series
     #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
 
-    /// Save a web page that shows the bursts side by side
+    /// Save a web page that shows the series side by side, for a look at the choice
     #[arg(long, value_name = "FILE")]
     pub sheet: Option<PathBuf>,
 
-    /// Write the verdict as a star rating in PHOTO.xmp, for Lightroom, darktable and others
+    /// Write star ratings to PHOTO.xmp files: 5 for a sharp photo to keep, 3 for a soft one, 1 for
+    /// the rest
     #[arg(long)]
     pub xmp: bool,
 
-    /// Copy the photos worth keeping to this folder
+    /// Copy the photos to keep to this folder
     #[arg(long, value_name = "FOLDER")]
     pub copy_to: Option<PathBuf>,
 

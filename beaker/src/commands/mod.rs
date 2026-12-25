@@ -1,11 +1,11 @@
 //! One file per command, and the loop they share.
 
-use std::io::{IsTerminal, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use serde::Serialize;
 
 use crate::cli::{Cli, Command, Common, ModelArgs};
@@ -15,8 +15,9 @@ use crate::photo::{self, Photo, Source};
 use crate::pipeline::{self, Workers};
 use crate::progress;
 use crate::report::{count, save_section, Failure, Findings, Report, Run};
-use crate::session::Model;
+use crate::session::{Model, ModelRun};
 
+pub mod cull;
 pub mod cutout;
 pub mod detect;
 pub mod models_list;
@@ -34,7 +35,7 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Detect(args) => detect::run(args, &cli.common),
         Command::Cutout(args) => cutout::run(args, &cli.common),
         Command::Quality(args) => quality::run(args, &cli.common),
-        Command::Cull(_) => bail!("not built yet"),
+        Command::Cull(args) => cull::run(args, &cli.common),
         Command::Models(args) => models_list::run(args),
         Command::Version => version::run(),
     }
@@ -81,23 +82,48 @@ impl<'a> Job<'a> {
         })
     }
 
-    /// Reads every photo, gives it to `infer` one at a time and then to `write`, and reports.
-    /// `write` runs on several threads and returns the findings and the files it saved.
+    /// Runs a command that says all about a photo as soon as it is done. `write` runs on several
+    /// threads and returns the findings and the names of the files it saved.
     pub fn run<B: Send, F: Findings>(
         self,
-        models: Vec<crate::session::ModelRun>,
-        mut infer: impl FnMut(&Photo) -> Result<B>,
+        models: Vec<ModelRun>,
+        infer: impl FnMut(&Photo) -> Result<B>,
         write: impl Fn(&Saver, &Photo, B) -> Result<F> + Sync,
     ) -> Result<ExitCode> {
         let run = Run::new(models);
-        let total = self.sources.len() + self.failures.len();
-        let mut failed = self.failures.len();
+        let mut failed = 0;
+        let told = self.each(
+            infer,
+            |saver, photo, answer| {
+                let report = saver.report(photo, write(saver, photo, answer)?);
+                self.record(saver, &report, &run)?;
+                Ok(report)
+            },
+            |source, result| match result {
+                Ok(report) => self.tell(&report),
+                Err(error) => {
+                    failed += 1;
+                    self.tell_failure(&Failure::new(source, &error))
+                }
+            },
+        );
+        self.finish(told, failed)
+    }
+
+    /// Reads every photo, gives it to `infer` one at a time and then to `write`, and hands the
+    /// results to `done` in the order of the photos, until that fails.
+    pub fn each<B: Send, C: Send>(
+        &self,
+        mut infer: impl FnMut(&Photo) -> Result<B>,
+        write: impl Fn(&Saver, &Photo, B) -> Result<C> + Sync,
+        mut done: impl FnMut(&Source, Result<C>) -> io::Result<()>,
+    ) -> io::Result<()> {
         for failure in &self.failures {
             self.tell_failure(failure)?;
         }
-        let bar = (self.sources.len() > 1 && std::io::stderr().is_terminal())
+        let bar = (self.sources.len() > 1 && io::stderr().is_terminal())
             .then(|| progress::photos(self.sources.len()));
-        let mut broken_pipe = None;
+        let mut stopped = Ok(());
         let cancel = AtomicBool::new(false);
         pipeline::run(
             &self.sources,
@@ -105,40 +131,11 @@ impl<'a> Job<'a> {
             &cancel,
             |source| photo::read(&source.path),
             |_, photo| infer(&photo).map(|answer| (photo, answer)),
-            |source, (photo, answer)| {
-                let saver = Saver {
-                    source,
-                    outputs: &self.outputs,
-                };
-                let findings = write(&saver, &photo, answer)?;
-                let folder = saver.path("", "x").parent().map(Path::to_path_buf);
-                let report = Report {
-                    photo: source.path.clone(),
-                    width: photo.pixels.width(),
-                    height: photo.pixels.height(),
-                    taken: photo.taken,
-                    folder,
-                    findings,
-                };
-                if self.common.metadata {
-                    save_section(&saver.path("", "beaker.toml"), self.name, &report, &run)?;
-                }
-                Ok(report)
-            },
+            |source, (photo, answer)| write(&self.saver(source), &photo, answer),
             |_, source, result| {
-                let told = match result {
-                    Ok(report) => self.tell(&report),
-                    Err(error) => {
-                        failed += 1;
-                        self.tell_failure(&Failure {
-                            photo: source.path.display().to_string(),
-                            error: format!("{error:#}"),
-                        })
-                    }
-                };
-                if let Err(error) = told {
-                    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                    broken_pipe.get_or_insert(error);
+                if stopped.is_ok() {
+                    stopped = done(source, result);
+                    cancel.store(stopped.is_err(), Ordering::Relaxed);
                 }
                 if let Some(bar) = &bar {
                     bar.inc(1);
@@ -148,14 +145,21 @@ impl<'a> Job<'a> {
         if let Some(bar) = bar {
             bar.finish_and_clear();
         }
-        match broken_pipe {
+        stopped
+    }
+
+    /// The exit code, once all is told and `failed` of the photos could not be handled.
+    pub fn finish(&self, told: io::Result<()>, failed: usize) -> Result<ExitCode> {
+        match told {
+            Ok(()) => {}
             // The reader, such as `head`, has seen enough.
-            Some(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
                 return Ok(ExitCode::SUCCESS)
             }
-            Some(error) => return Err(error).context("cannot write to standard output"),
-            None => {}
+            Err(error) => return Err(error).context("cannot write to standard output"),
         }
+        let total = self.sources.len() + self.failures.len();
+        let failed = failed + self.failures.len();
         if failed > 0 {
             log::warn!("{failed} of {} failed", count(total, "photo"));
         }
@@ -163,7 +167,22 @@ impl<'a> Job<'a> {
         Ok(ExitCode::from(u8::from(bad)))
     }
 
-    fn tell<F: Findings>(&self, report: &Report<F>) -> std::io::Result<()> {
+    pub fn saver<'b>(&'b self, source: &'b Source) -> Saver<'b> {
+        Saver {
+            source,
+            outputs: &self.outputs,
+        }
+    }
+
+    /// Writes the photo's TOML file, if asked for.
+    pub fn record<F: Findings>(&self, saver: &Saver, report: &Report<F>, run: &Run) -> Result<()> {
+        if self.common.metadata {
+            save_section(&saver.path("", "beaker.toml"), self.name, report, run)?;
+        }
+        Ok(())
+    }
+
+    pub fn tell<F: Findings>(&self, report: &Report<F>) -> io::Result<()> {
         if self.common.json {
             print_json(report)
         } else if self.common.verbosity.is_silent() {
@@ -177,7 +196,7 @@ impl<'a> Job<'a> {
         }
     }
 
-    fn tell_failure(&self, failure: &Failure) -> std::io::Result<()> {
+    pub fn tell_failure(&self, failure: &Failure) -> io::Result<()> {
         log::error!("{}: {}", failure.photo, failure.error);
         if self.common.json {
             print_json(failure)?;
@@ -188,13 +207,24 @@ impl<'a> Job<'a> {
 
 /// Names the files made from one photo.
 pub struct Saver<'a> {
-    source: &'a Source,
+    pub source: &'a Source,
     outputs: &'a Outputs,
 }
 
 impl Saver<'_> {
     pub fn path(&self, suffix: &str, extension: &str) -> PathBuf {
         self.outputs.path(self.source, suffix, extension)
+    }
+
+    pub fn report<F>(&self, photo: &Photo, findings: F) -> Report<F> {
+        Report {
+            photo: self.source.path.clone(),
+            width: photo.pixels.width(),
+            height: photo.pixels.height(),
+            taken: photo.taken,
+            folder: self.path("", "x").parent().map(Path::to_path_buf),
+            findings,
+        }
     }
 }
 
@@ -207,15 +237,15 @@ pub fn name_of(path: &Path) -> String {
 }
 
 /// Prints one line above the progress bar. Flushed, so that a reader sees each photo as it is done.
-fn print(line: &str) -> std::io::Result<()> {
+fn print(line: &str) -> io::Result<()> {
     progress::global_mp().suspend(|| {
-        let mut out = std::io::stdout().lock();
+        let mut out = io::stdout().lock();
         writeln!(out, "{line}")?;
         out.flush()
     })
 }
 
-fn print_json(value: &impl Serialize) -> std::io::Result<()> {
+fn print_json(value: &impl Serialize) -> io::Result<()> {
     print(&serde_json::to_string(value)?)
 }
 

@@ -56,6 +56,7 @@ pub struct Photo {
     pub icc_profile: Option<Vec<u8>>,
     /// When the shutter opened, by the camera's clock, with fractions of a second if recorded.
     pub taken: Option<NaiveDateTime>,
+    pub focal_mm: Option<f32>,
     /// Seconds spent reading and decoding.
     pub seconds: f64,
 }
@@ -278,7 +279,7 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
         .is_some_and(|extension| extensions.contains(&extension.to_lowercase().as_str()))
 }
 
-fn is_raw(path: &Path) -> bool {
+pub fn is_raw(path: &Path) -> bool {
     has_extension(path, &RAW)
 }
 
@@ -376,6 +377,7 @@ fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
         alpha,
         icc_profile: icc_profile.filter(|profile| profile.get(16..20) == Some(b"RGB ")),
         taken: taken(blocks),
+        focal_mm: focal_length(blocks),
         seconds: 0.0,
     })
 }
@@ -444,6 +446,14 @@ fn taken(blocks: &[Exif]) -> Option<NaiveDateTime> {
         time.second.into(),
         time.nanosecond.unwrap_or(0),
     )
+}
+
+/// In millimetres, as the lens has it engraved.
+fn focal_length(blocks: &[Exif]) -> Option<f32> {
+    match tag(blocks, Tag::FocalLength)? {
+        Value::Rational(values) => Some(values.first()?.to_f32()).filter(|f| f.is_normal()),
+        _ => None,
+    }
 }
 
 /// What the start of a JPEG says.

@@ -35,6 +35,7 @@ pub mod quality_types;
 pub mod quality_visualization;
 pub mod report;
 pub mod rfdetr;
+pub mod series;
 pub mod session;
 pub mod shared_metadata;
 pub mod sharpness;

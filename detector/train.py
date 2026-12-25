@@ -15,7 +15,7 @@ from pathlib import Path
 
 import torch
 from data import BalancedBatches, Pack, TrainSet, collate
-from model import bird_model, criterion, normalise
+from model import Criterion, bird_model, normalise
 from rfdetr.main import populate_args
 from rfdetr.util.get_param_dicts import get_param_dict
 from torch.utils.data import DataLoader
@@ -56,7 +56,12 @@ def main() -> None:
     parser.add_argument(
         "--photos", type=int, required=True, help="how many photos to train on in all"
     )
-    parser.add_argument("--batch", type=int, default=16)
+    parser.add_argument(
+        "--batch",
+        type=int,
+        default=20,
+        help="photos of 576 px per step; more if they are smaller. 20 need 21 GB",
+    )
     parser.add_argument(
         "--sizes", type=int, nargs="+", default=[448, 512, 576, 640, 704, 768]
     )
@@ -97,13 +102,17 @@ def main() -> None:
             layer.group_detr = args.groups
     model.to(device).train()
     ema = copy.deepcopy(model).eval().requires_grad_(False)
-    loss_of = criterion(model).to(device).train()
+    averages, lives = (
+        [v for v in m.state_dict().values() if v.is_floating_point()]
+        for m in (ema, model)
+    )
+    loss_of = Criterion(model.group_detr)
     optimiser = torch.optim.AdamW(
         parameter_groups(model, args.lr, args.encoder_lr), fused=True
     )
     rates = [group["lr"] for group in optimiser.param_groups]
 
-    steps, step = args.photos // args.batch, 0
+    step = seen = 0
     if (args.out / "last.pth").exists():
         saved = torch.load(
             args.out / "last.pth", map_location="cpu", weights_only=False
@@ -111,12 +120,12 @@ def main() -> None:
         model.load_state_dict(saved["model"])
         ema.load_state_dict(saved["ema"])
         optimiser.load_state_dict(saved["optimiser"])
-        step = saved["step"]
-        print(f"continuing at step {step}")
+        step, seen = saved["step"], saved["photos"]
+        print(f"continuing after {seen} photos")
 
     pack = Pack(args.data / args.labels, "train")
     batches = BalancedBatches(
-        pack.table, args.batch, args.sizes, steps, start=step, seed=args.seed
+        pack.table, args.batch, args.sizes, args.photos, start=seen, seed=args.seed
     )
     loader = DataLoader(
         TrainSet(pack, args.mosaic, args.seed),
@@ -134,61 +143,66 @@ def main() -> None:
         )
         + "\n"
     )
-    totals, count, waited, since = {}, 0, 0.0, time.time()
+    # The GPU waits for Python in between; compiled layers ask less of it.
+    for layer in [
+        *model.backbone[0].encoder.encoder.encoder.layer,
+        *model.transformer.decoder.layers,
+    ]:
+        layer.compile()
+    totals, count, waited, since, before = {}, 0, 0.0, time.time(), seen
     ready = time.time()
     for photos, targets in loader:
         waited += time.time() - ready
         warm = min(1.0, (step + 1) / 1000)
-        cosine = 0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * step / steps))
+        cosine = 0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * seen / args.photos))
         for group, rate in zip(optimiser.param_groups, rates, strict=True):
             group["lr"] = rate * warm * cosine
         photos = normalise(photos.to(device, non_blocking=True))
-        targets = [
-            {k: v.to(device, non_blocking=True) for k, v in t.items()} for t in targets
-        ]
+        targets = {
+            k: v.to(device, non_blocking=True) if torch.is_tensor(v) else v
+            for k, v in targets.items()
+        }
         with torch.autocast(device, torch.bfloat16):
             outputs = model(photos)
         outputs = as_float(outputs)
-        losses = loss_of(outputs, targets)
-        loss = sum(losses[k] * w for k, w in loss_of.weight_dict.items() if k in losses)
+        loss, parts = loss_of(outputs, targets)
         optimiser.zero_grad(set_to_none=True)
         loss.backward()
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 0.1)
         if torch.isfinite(norm):
             optimiser.step()
         step += 1
+        seen += len(photos)
         with torch.no_grad():
             decay = 0.9998 * (1 - math.exp(-step / 2000))
-            for average, live in zip(
-                ema.state_dict().values(), model.state_dict().values(), strict=True
-            ):
-                if average.is_floating_point():
-                    average.lerp_(live, 1 - decay)
-        for name in ("loss_ce", "loss_bbox", "loss_giou", "loss_orient"):
-            totals[name] = totals.get(name, 0) + losses[name].detach()
+            torch._foreach_lerp_(averages, lives, 1 - decay)
+        for name, value in parts.items():
+            totals[name] = totals.get(name, 0) + value.detach()
         count += 1
-        if step % 100 == 0 or step == steps:
+        if step % 100 == 0 or seen >= args.photos:
             entry = {
                 name: round(float(total) / count, 4) for name, total in totals.items()
             }
             entry |= {
                 "step": step,
-                "of": steps,
-                "photos_per_s": round(count * args.batch / (time.time() - since), 1),
+                "photos": seen,
+                "of": args.photos,
+                "photos_per_s": round((seen - before) / (time.time() - since), 1),
                 "waiting_for_data": round(waited / (time.time() - since), 3),
                 "gpu_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1),
             }
             log.write(json.dumps(entry) + "\n")
             log.flush()
             print(entry, flush=True)
-            totals, count, waited, since = {}, 0, 0.0, time.time()
-        if step % args.save_every == 0 or step == steps:
+            totals, count, waited, since, before = {}, 0, 0.0, time.time(), seen
+        if step % args.save_every == 0 or seen >= args.photos:
             state = {
                 "model": model.state_dict(),
                 "ema": ema.state_dict(),
                 "optimiser": optimiser.state_dict(),
             }
-            torch.save(state | {"step": step, "size": args.size}, args.out / "last.tmp")
+            state |= {"step": step, "photos": seen, "size": args.size}
+            torch.save(state, args.out / "last.tmp")
             (args.out / "last.tmp").rename(args.out / "last.pth")
         ready = time.time()
     torch.save(

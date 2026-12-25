@@ -286,47 +286,55 @@ class TrainSet(Dataset):
 
 
 def collate(batch):
+    """Stacks the photos and joins their labels; `photo` and `ignore_photo` say whose they are."""
     photos = torch.from_numpy(np.stack([pixels for pixels, _ in batch])).permute(
         0, 3, 1, 2
     )
     size = photos.shape[-1]
-    targets = []
-    for _, labels in batch:
-        boxes = torch.from_numpy(labels.boxes) / size
-        targets.append(
-            {
-                "boxes": torch.cat(
-                    [(boxes[:, :2] + boxes[:, 2:]) / 2, boxes[:, 2:] - boxes[:, :2]], 1
-                ),
-                "labels": torch.from_numpy(labels.classes),
-                "orient": torch.from_numpy(np.nan_to_num(labels.orient)),
-                "has_orient": torch.from_numpy(np.isfinite(labels.orient)),
-                "ignore": torch.from_numpy(labels.ignore) / size,
-                "ignore_classes": torch.from_numpy(labels.ignore_classes),
-            }
-        )
-    return photos, targets
+    labels = [labels for _, labels in batch]
+
+    def join(name: str) -> torch.Tensor:
+        return torch.from_numpy(np.concatenate([getattr(one, name) for one in labels]))
+
+    def owners(counts: list[int]) -> torch.Tensor:
+        return torch.from_numpy(np.repeat(np.arange(len(batch)), counts))
+
+    boxes, orient = join("boxes") / size, join("orient")
+    counts = [len(one.classes) for one in labels]
+    return photos, {
+        "boxes": torch.cat(
+            [(boxes[:, :2] + boxes[:, 2:]) / 2, boxes[:, 2:] - boxes[:, :2]], 1
+        ),
+        "labels": join("classes"),
+        "orient": torch.nan_to_num(orient),
+        "has_orient": torch.isfinite(orient),
+        "photo": owners(counts),
+        "ignore": join("ignore") / size,
+        "ignore_classes": join("ignore_classes"),
+        "ignore_photo": owners([len(one.ignore) for one in labels]),
+        "counts": np.array(counts),
+    }
 
 
 class BalancedBatches(Sampler):
-    """Batches of (photo, size, draw), with sources mixed by weight and one size per batch."""
+    """Batches of (photo, size, draw), with sources mixed by weight and one size per batch.
+
+    A batch has `batch` photos of 576 px, or as many of another size as have the same number of
+    pixels, so that every step fills the GPU. A resumed run goes on after the `start` photos it has
+    seen.
+    """
 
     def __init__(
         self,
         table: pd.DataFrame,
         batch: int,
         sizes: list[int],
-        batches: int,
-        start=0,
-        seed=0,
+        photos: int,
+        start: int = 0,
+        seed: int = 0,
     ):
-        self.batch, self.sizes, self.batches, self.start, self.seed = (
-            batch,
-            sizes,
-            batches,
-            start,
-            seed,
-        )
+        self.counts = {size: round(batch * (576 / size) ** 2) for size in sizes}
+        self.photos, self.start, self.seed = photos, start, seed
         weights = {
             name: w for name, w in WEIGHTS.items() if (table.source == name).any()
         }
@@ -334,23 +342,20 @@ class BalancedBatches(Sampler):
         self.chance = np.array(list(weights.values())) / sum(weights.values())
         self.rows = {name: np.flatnonzero(table.source == name) for name in self.names}
 
-    def __len__(self) -> int:
-        return self.batches - self.start
-
     def __iter__(self):
         rng = np.random.default_rng(self.seed)
         order = {name: rng.permutation(rows) for name, rows in self.rows.items()}
         used = dict.fromkeys(self.names, 0)
-        for step in range(self.batches):
-            size = int(rng.choice(self.sizes))
+        done = 0
+        while done < self.photos:
+            size = int(rng.choice(list(self.counts)))
             batch = []
-            for name in rng.choice(self.names, self.batch, p=self.chance):
+            for name in rng.choice(self.names, self.counts[size], p=self.chance):
                 rows = order[name]
                 batch.append(
                     (int(rows[used[name] % len(rows)]), size, used[name] // len(rows))
                 )
                 used[name] += 1
-            if (
-                step >= self.start
-            ):  # a resumed run continues with the photos it had not reached
+            if done >= self.start:
                 yield batch
+            done += len(batch)

@@ -1,0 +1,415 @@
+//! `beaker cull`
+
+use std::fmt::Write as _;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anyhow::{bail, ensure, Context, Result};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::{crop_imm, resize, thumbnail, FilterType};
+use image::RgbImage;
+use serde::Serialize;
+
+use super::detect::{judge, Judged};
+use super::{open, Job, Saver};
+use crate::cli::{Common, Cull};
+use crate::detector::{Bird, Detector};
+use crate::models::Role;
+use crate::outputs::save_bytes;
+use crate::photo::{self, Photo, Source};
+use crate::report::{count, Failure, Findings, Report, Run};
+use crate::series::{better, group, Shot};
+use crate::sharpness::Verdict;
+
+/// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
+const WHOLE_SIDE: u32 = 360;
+const HEAD_SIDE: u32 = 480;
+/// Space round the head on each side, in lengths of the head.
+const HEAD_MARGIN: f32 = 0.3;
+
+const SHEET: &str = include_str!("sheet.html");
+
+/// What one photo shows.
+struct Look {
+    shot: Shot,
+    birds: usize,
+    best: Option<Judged>,
+    /// JPEGs of the whole photo and of the head, for the sheet.
+    pictures: Option<(Vec<u8>, Option<Vec<u8>>)>,
+}
+
+/// A photo's place among the shots like it.
+#[derive(Debug, Serialize)]
+struct Place {
+    /// Counts from 1, in the order of the photos.
+    series: usize,
+    /// 1 is the best shot of the series.
+    rank: usize,
+    of: usize,
+    keep: bool,
+    birds: usize,
+    /// Of the sharpest bird, small ones in the background aside.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sharpness: Option<Judged>,
+}
+
+pub fn run(args: &Cull, common: &Common) -> Result<ExitCode> {
+    ensure!(
+        args.gap >= 0.0,
+        "--gap is a number of seconds, so {} makes no sense",
+        args.gap
+    );
+    if let Some(sheet) = &args.sheet {
+        let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
+        ensure!(is_html, "--sheet makes a web page: end its name in .html");
+    }
+    let mut job = Job::new("cull", &args.photos.photos, common)?;
+    if let Some(folder) = args.copy_to.as_deref().and_then(|f| f.canonicalize().ok()) {
+        // Copies made by an earlier run.
+        job.sources
+            .retain(|s| !s.path.canonicalize().is_ok_and(|p| p.starts_with(&folder)));
+    }
+    let mut detector = Detector::new(open(Role::Detect, &args.model, common)?)?;
+    let run = Run::new(vec![detector.model.run.clone()]);
+
+    let mut failed = 0;
+    let mut looks = Vec::new();
+    let options = args.search.options(0);
+    let told = job.each(
+        |photo| detector.find(&photo.pixels, options),
+        |saver, photo, birds| {
+            let look = look(photo, saver.source, &birds, args.sheet.is_some())?;
+            Ok(saver.report(photo, look))
+        },
+        |source, result| match result {
+            Ok(report) => {
+                looks.push((source.clone(), report));
+                Ok(())
+            }
+            Err(error) => {
+                failed += 1;
+                job.tell_failure(&Failure::new(source, &error))
+            }
+        },
+    );
+    if told.is_err() {
+        return job.finish(told, failed);
+    }
+
+    let shots: Vec<Shot> = looks.iter().map(|(_, r)| r.findings.shot.clone()).collect();
+    let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
+    let mut sheet = String::new();
+    let (mut series_count, mut kept) = (0, 0);
+    let told = (|| {
+        for mut series in group(&shots, args.gap) {
+            series_count += 1;
+            let of = series.len();
+            let mut series: Vec<_> = series.drain(..).filter_map(|i| looks[i].take()).collect();
+            // Stable, so among equals the earlier shot wins.
+            series.sort_by(|(_, a), (_, b)| {
+                let key = |look: &Look| look.best.map(|j| (j.part, j.sharpness));
+                better(key(&a.findings), key(&b.findings))
+            });
+            sheet += "<section>";
+            for (k, (source, report)) in series.into_iter().enumerate() {
+                let mut pictures = None;
+                let report = report.map(|look| {
+                    pictures = look.pictures;
+                    Place {
+                        series: series_count,
+                        rank: k + 1,
+                        of,
+                        keep: k < args.keep.into() && look.best.is_some(),
+                        birds: look.birds,
+                        sharpness: look.best,
+                    }
+                });
+                kept += usize::from(report.findings.keep);
+                if let Some(pictures) = pictures {
+                    add_card(&mut sheet, &source, &report.findings, &pictures);
+                }
+                let saver = job.saver(&source);
+                match save(args, &saver, &source, &report)
+                    .and_then(|()| job.record(&saver, &report, &run))
+                {
+                    Ok(()) => job.tell(&report)?,
+                    Err(error) => {
+                        failed += 1;
+                        job.tell_failure(&Failure::new(&source, &error))?;
+                    }
+                }
+            }
+            sheet += "</section>\n";
+        }
+        io::Result::Ok(())
+    })();
+    log::info!(
+        "{} to keep, from {} series",
+        count(kept, "photo"),
+        series_count
+    );
+    if let Some(path) = &args.sheet {
+        save_bytes(path, SHEET.replace("{{series}}", &sheet).as_bytes())?;
+    }
+    job.finish(told, failed)
+}
+
+fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool) -> Result<Look> {
+    let main = main_bird(birds, photo);
+    let pictures = if with_pictures {
+        let head = main.map(|(bird, _)| bird.head.unwrap_or(bird.body).bbox);
+        Some((
+            jpeg(&shrunk(&photo.pixels, WHOLE_SIDE))?,
+            head.and_then(|bbox| {
+                let rect = bbox
+                    .padded(HEAD_MARGIN)
+                    .square_pixels(photo.pixels.width(), photo.pixels.height())?;
+                let crop = crop_imm(&photo.pixels, rect.x, rect.y, rect.width, rect.height);
+                Some(jpeg(&shrunk(&crop.to_image(), HEAD_SIDE)))
+            })
+            .transpose()?,
+        ))
+    } else {
+        None
+    };
+    Ok(Look {
+        shot: Shot {
+            folder: source.path.parent().unwrap_or(Path::new("")).to_path_buf(),
+            taken: photo.taken,
+            focal_mm: photo.focal_mm,
+            portrait: photo.pixels.height() > photo.pixels.width(),
+        },
+        birds: birds.len(),
+        best: main.map(|(_, judged)| judged),
+        pictures,
+    })
+}
+
+/// The sharpest bird, leaving out those less than half as long as the largest.
+fn main_bird<'a>(birds: &'a [Bird], photo: &Photo) -> Option<(&'a Bird, Judged)> {
+    let area = |bird: &Bird| bird.body.bbox.area();
+    let largest = birds.iter().map(area).fold(0.0, f32::max);
+    birds
+        .iter()
+        .filter(|bird| area(bird) >= largest / 4.0)
+        .filter_map(|bird| Some((bird, judge(bird, photo)?)))
+        .min_by(|(_, a), (_, b)| better(Some((a.part, a.sharpness)), Some((b.part, b.sharpness))))
+}
+
+fn save(args: &Cull, saver: &Saver, source: &Source, report: &Report<Place>) -> Result<()> {
+    if args.xmp {
+        if let Some(stars) = report.findings.stars() {
+            save_stars(&saver.path("", "xmp"), stars)?;
+        }
+    }
+    if let Some(folder) = args.copy_to.as_ref().filter(|_| report.findings.keep) {
+        let to = folder.join(&source.relative);
+        copy(&source.path, &to)?;
+        for raw in raw_twins(&source.path) {
+            copy(
+                &raw,
+                &to.with_file_name(raw.file_name().unwrap_or_default()),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies a file. Does nothing if the copy is there, and fails if something else is.
+fn copy(from: &Path, to: &Path) -> Result<()> {
+    if to.exists() {
+        let same = fs::metadata(from)?.len() == fs::metadata(to)?.len()
+            && fs::read(from)? == fs::read(to)?;
+        ensure!(same, "{} exists and is another photo", to.display());
+        return Ok(());
+    }
+    save_bytes(to, &fs::read(from)?).with_context(|| format!("cannot copy {}", from.display()))
+}
+
+/// The RAW files that the camera wrote with a JPEG.
+fn raw_twins(path: &Path) -> Vec<PathBuf> {
+    let folder = match path.parent() {
+        Some(folder) if folder != Path::new("") => folder,
+        _ => Path::new("."),
+    };
+    let mut twins: Vec<PathBuf> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|other| photo::is_raw(other) && other.file_stem() == path.file_stem())
+        .filter(|other| other.file_name() != path.file_name())
+        .collect();
+    twins.sort();
+    twins
+}
+
+/// Marks the files that beaker may write again.
+const TOOLKIT: &str = "x:xmptk=\"beaker\"";
+
+fn save_stars(path: &Path, stars: u8) -> Result<()> {
+    match fs::read_to_string(path) {
+        Ok(text) if !text.contains(TOOLKIT) => bail!(
+            "{} has edits by another program, so the stars were not saved",
+            path.display()
+        ),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            return Err(error).with_context(|| format!("cannot read {}", path.display()))
+        }
+        _ => {}
+    }
+    let text = format!(
+        r#"<?xpacket begin="{}" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/" {TOOLKIT}>
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="{stars}"/>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>
+"#,
+        '\u{feff}'
+    );
+    save_bytes(path, text.as_bytes())
+}
+
+fn shrunk(pixels: &RgbImage, longest_side: u32) -> RgbImage {
+    let (width, height) = pixels.dimensions();
+    let share = f64::from(longest_side) / f64::from(width.max(height));
+    if share >= 1.0 {
+        return pixels.clone();
+    }
+    let to = |side: u32| ((f64::from(side) * share).round() as u32).max(1);
+    let (width, height) = (to(width), to(height));
+    // `thumbnail` is fast but uneven at small ratios.
+    if share < 0.25 {
+        thumbnail(pixels, width, height)
+    } else {
+        resize(pixels, width, height, FilterType::Triangle)
+    }
+}
+
+fn jpeg(pixels: &RgbImage) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    JpegEncoder::new_with_quality(&mut bytes, 82).encode_image(pixels)?;
+    Ok(bytes)
+}
+
+fn add_card(
+    sheet: &mut String,
+    source: &Source,
+    place: &Place,
+    (whole, head): &(Vec<u8>, Option<Vec<u8>>),
+) {
+    let picture = |class, jpeg: &[u8]| {
+        format!(
+            r#"<img class="{class}" alt="" loading="lazy" src="data:image/jpeg;base64,{}">"#,
+            STANDARD.encode(jpeg)
+        )
+    };
+    let link = source
+        .path
+        .canonicalize()
+        .ok()
+        .and_then(|path| reqwest::Url::from_file_path(path).ok())
+        .map_or(String::new(), |url| url.to_string());
+    let name = escape(&source.relative.to_string_lossy());
+    let _ = write!(
+        sheet,
+        r#"<figure><button aria-pressed="{}" aria-label="Keep {name}">{}</button><figcaption><a href="{}" target="_blank">{name}</a><span>{}</span></figcaption>{}</figure>"#,
+        place.keep,
+        head.as_ref()
+            .map_or(String::new(), |head| picture("head", head)),
+        escape(&link),
+        escape(&place.judgement()),
+        picture("whole", whole),
+    );
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+impl Place {
+    /// `None` for a photo without a bird, about which beaker knows nothing.
+    fn stars(&self) -> Option<u8> {
+        let sharp = self.sharpness?.verdict == Verdict::Sharp;
+        Some(match (self.keep, sharp) {
+            (true, true) => 5,
+            (true, false) => 3,
+            (false, _) => 1,
+        })
+    }
+
+    fn judgement(&self) -> String {
+        match self.sharpness {
+            None if self.birds == 0 => "no birds".to_string(),
+            None => "nothing to judge".to_string(),
+            Some(judged) => judged.to_string(),
+        }
+    }
+}
+
+impl Findings for Place {
+    fn line(&self) -> String {
+        format!(
+            "series {}, {} of {}{}, {}",
+            self.series,
+            self.rank,
+            self.of,
+            if self.keep { ", keep" } else { "" },
+            self.judgement()
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stars_do_not_replace_another_programs_edits() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.xmp");
+        save_stars(&path, 5).unwrap();
+        save_stars(&path, 1).unwrap();
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains("xmp:Rating=\"1\""));
+        fs::write(&path, "<x:xmpmeta x:xmptk=\"darktable\"/>").unwrap();
+        assert!(save_stars(&path, 5).is_err());
+        assert!(fs::read_to_string(&path).unwrap().contains("darktable"));
+    }
+
+    #[test]
+    fn a_copy_never_replaces_another_photo() {
+        let folder = tempfile::tempdir().unwrap();
+        let [a, b, to] = ["a", "b", "to/a"].map(|name| folder.path().join(name));
+        fs::write(&a, "1").unwrap();
+        fs::write(&b, "2").unwrap();
+        copy(&a, &to).unwrap();
+        copy(&a, &to).unwrap();
+        assert!(copy(&b, &to).is_err());
+        assert_eq!(fs::read_to_string(&to).unwrap(), "1");
+    }
+
+    #[test]
+    fn the_raw_file_of_a_jpeg_is_found() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["a.jpg", "a.CR3", "ab.CR3", "a.xmp"] {
+            fs::write(folder.path().join(name), "").unwrap();
+        }
+        let twins = raw_twins(&folder.path().join("a.jpg"));
+        assert_eq!(twins, [folder.path().join("a.CR3")]);
+        assert!(raw_twins(&twins[0]).is_empty());
+    }
+
+    #[test]
+    fn names_cannot_break_the_page() {
+        assert_eq!(escape(r#"<b>"&"#), "&lt;b&gt;&quot;&amp;");
+    }
+}

@@ -46,6 +46,17 @@ pub struct Judged {
     pub sharpness: Sharpness,
 }
 
+impl std::fmt::Display for Judged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let part = self.part.name();
+        write!(
+            f,
+            "{part} {} (blur {:.0})",
+            self.verdict, self.sharpness.blur
+        )
+    }
+}
+
 pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
     let (width, height) = photo.pixels.dimensions();
     let (part, found) = match bird.head {
@@ -163,12 +174,7 @@ impl Findings for Birds {
             } else {
                 ""
             };
-            line += &format!(
-                ", {whose}{} {} (blur {:.0})",
-                best.part.name(),
-                best.verdict,
-                best.sharpness.blur
-            );
+            line += &format!(", {whose}{best}");
         }
         let crops: usize = self.birds.iter().map(|seen| seen.crops.len()).sum();
         if crops > 0 {

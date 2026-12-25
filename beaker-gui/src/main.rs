@@ -1,9 +1,4 @@
-mod app;
-mod recent_files;
-mod style;
-mod views;
-
-use app::BeakerApp;
+use beaker_gui::{style, BeakerApp};
 use clap::Parser;
 
 #[derive(Parser)]

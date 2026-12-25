@@ -56,9 +56,15 @@ def crops(args: argparse.Namespace) -> None:
     print(len(rows), "crops")
 
 
+ABSENT, SURE_HEAD = 0.1, 0.5
+
+
 def part_thresholds(teacher: Detector, data: Path) -> dict[int, tuple[float, float]]:
-    """Per class, on held-out crops: the score above which 97% of boxes are right, and the score
-    below which so few true parts hide that the rest can count as absent (2% of them)."""
+    """Per class, the score below which a part counts as absent, and the score above which it is
+    labelled, which is where 97% of the boxes on held-out crops are right.
+
+    Those crops are sharp and nearly all show a head, so they cannot say what a low score means for
+    a blurred bird or one that hides its head. Hence the two constants."""
     pack = Pack(data / "crops.parquet", "dev")
     seen = {c: ([], [], 0) for c in (HEAD, EYE, BEAK)}
     for i in range(len(pack)):
@@ -85,11 +91,12 @@ def part_thresholds(teacher: Detector, data: Path) -> dict[int, tuple[float, flo
             if (precision >= 0.97).any()
             else grid[precision.argmax()]
         )
-        low = min(high, max(0.05, grid[np.flatnonzero(recall >= recall[0] - 0.02)[-1]]))
-        chosen[c] = (float(low), float(high))
+        if c == HEAD:
+            high = max(high, SURE_HEAD)
+        chosen[c] = (ABSENT, float(high))
         at = int(np.argmin(abs(grid - high)))
         print(
-            f"class {c}: label at {high:.2f} (recall {recall[at]:.3f}), nothing below {low:.2f}",
+            f"class {c}: label at {high:.2f} (recall {recall[at]:.3f}), nothing below {ABSENT}",
             flush=True,
         )
     return chosen
@@ -278,9 +285,10 @@ def label(args: argparse.Namespace) -> None:
             if n % 100 == 0:
                 print(n * 32, "of", len(todo), counts, flush=True)
     out = table.copy()
-    for i in todo:
-        for name in ("boxes", "classes", "orient", "ignore", "ignore_classes"):
-            out.at[i, name] = getattr(new[i], name).ravel()
+    for name in ("boxes", "classes", "orient", "ignore", "ignore_classes"):
+        # A column at a time: assigned to one cell, some arrays of one number turn into the number.
+        found = {i: getattr(new[i], name).ravel() for i in todo}
+        out[name] = pd.Series(out[name].to_dict() | found, dtype=object)
     out["known"] = 0b1111
     out.to_parquet(args.data / "train-parts.parquet")
     (args.data / "train-parts.json").write_text(

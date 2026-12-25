@@ -41,12 +41,6 @@ fn test_constants() {
 #[ignore = "Requires model download - run with: cargo test -- --ignored"]
 fn test_detection_with_real_image() {
     // Test that detection works with a real image and produces at least 1 detection
-    // This test exercises the full detection pipeline including:
-    // - Image loading
-    // - Running beaker detection
-    // - TOML parsing
-    // - Bounding box image generation
-    //
     // Run with: cargo test -- --ignored test_detection_with_real_image
 
     use beaker_gui::views::detection::DetectionView;
@@ -77,6 +71,7 @@ fn test_detection_with_real_image() {
             detection.confidence
         );
     }
+    assert!(view.detections().iter().any(|d| d.sharpness.is_some()));
 
     eprintln!(
         "✓ Successfully detected {} object(s)",
