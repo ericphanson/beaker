@@ -31,7 +31,7 @@ impl Scorer {
 fn photo_score(outputs: &[ArrayD<f32>]) -> Result<f32> {
     let score = outputs.first().and_then(|output| output.first());
     let score = score.context("the quality model gave no score")?;
-    anyhow::ensure!(!score.is_nan(), "the quality model's score is not a number");
+    anyhow::ensure!(score.is_finite(), "the quality model's score is {score}");
     Ok(score.clamp(0.0, 100.0))
 }
 
@@ -52,7 +52,9 @@ mod tests {
     fn a_model_without_a_score_is_an_error() {
         assert!(photo_score(&[]).is_err());
         assert!(photo_score(&[arr1(&[]).into_dyn()]).is_err());
-        assert!(photo_score(&[arr1(&[f32::NAN]).into_dyn()]).is_err());
+        for score in [f32::NAN, f32::INFINITY] {
+            assert!(photo_score(&[arr1(&[score]).into_dyn()]).is_err());
+        }
     }
 
     #[test]
