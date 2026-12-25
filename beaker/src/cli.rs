@@ -306,7 +306,7 @@ fn color(text: &str) -> Result<[u8; 3], String> {
         value.to_be_bytes()[1..].to_vec()
     } else {
         text.split(',')
-            .map(|part| part.trim().parse())
+            .map(|part| part.trim().parse::<u8>())
             .collect::<Result<_, _>>()
             .map_err(|_| wrong())?
     };
