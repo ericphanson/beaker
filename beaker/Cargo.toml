@@ -36,7 +36,6 @@ md5     = "0.8"
 ureq    = { version = "3.6", default-features = false, features = ["rustls"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "http2"] }
 base64  = "0.22"
-cached = { version = "0.53", features = ["proc_macro"] }
 flate2  = "1.1"
 colored = "3.0.0"
 indicatif = "0.18"
@@ -45,8 +44,6 @@ indicatif-log-bridge = "0.2.3"
 serde_json = "1"
 imageproc = "0.25.0"
 ab_glyph = "0.2.31"
-toml_edit = {version = "0.23.3", features = ["serde"]}
-fs2 = "0.4"
 fast_image_resize = { version = "5", features = ["rayon"] }
 kamadak-exif = "0.6"
 rayon = "1.10"
