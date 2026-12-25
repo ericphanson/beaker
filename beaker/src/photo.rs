@@ -1,17 +1,35 @@
 //! Finding photos and reading them.
 
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
+use std::{fs, io};
 
-use anyhow::Result;
-use chrono::NaiveDateTime;
-use image::{GrayImage, RgbImage};
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use chrono::{NaiveDate, NaiveDateTime};
+use exif::{Exif, In, Tag, Value};
+use image::metadata::Orientation;
+use image::{DynamicImage, GrayImage, ImageDecoder, ImageFormat, ImageReader, RgbImage};
+
+/// Extensions of photos, in lower case.
+const PHOTO: [&str; 7] = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"];
+/// Extensions of camera RAW files, which are read through the JPEG preview they hold.
+const RAW: [&str; 8] = ["cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2"];
+
+/// The most bytes of pixels a photo may take: 357 megapixels at 8 bits per channel.
+const MOST_BYTES: u64 = 1 << 30;
+/// A RAW file's preview with a shorter long side than this is a thumbnail, not a photo.
+const LEAST_PREVIEW: u32 = 1000;
 
 /// A photo to handle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     pub path: PathBuf,
     /// The path below the folder the user named, or the bare file name. It is what is kept under
-    /// `--output-dir`, so that subfolders do not collapse into one.
+    /// `--output-dir`, so that subfolders do not collapse into one. The folder named by a pattern
+    /// is the part before the first wildcard.
     pub relative: PathBuf,
 }
 
@@ -19,10 +37,12 @@ pub struct Source {
 #[derive(Debug, Default)]
 pub struct Found {
     pub photos: Vec<Source>,
-    /// Arguments that led to nothing, with the reason.
+    /// Arguments that led to nothing, with the reason. Also folders below them that cannot be read.
     pub problems: Vec<(String, anyhow::Error)>,
     /// Files left out because an earlier run of beaker wrote them.
     pub own_outputs: usize,
+    /// RAW files left out because the camera's own JPEG of the same shot was found beside them.
+    pub raw_twins: usize,
 }
 
 /// A decoded photo, upright.
@@ -32,6 +52,7 @@ pub struct Photo {
     pub pixels: RgbImage,
     /// The file's own transparency, when it has any.
     pub alpha: Option<GrayImage>,
+    /// Only ever an RGB profile; one for grey or CMYK would not fit `pixels`.
     pub icc_profile: Option<Vec<u8>>,
     /// When the shutter opened, by the camera's clock, with fractions of a second if recorded.
     pub taken: Option<NaiveDateTime>,
@@ -39,13 +60,913 @@ pub struct Photo {
     pub seconds: f64,
 }
 
-/// The photos that files, folders and glob patterns in `arguments` stand for.
+/// The photos that files, folders and glob patterns in `arguments` stand for: in the order given,
+/// by name within a folder or pattern, and each only once. What beaker wrote itself is taken only
+/// when the file is named.
 pub fn find(arguments: &[String], recursive: bool, output_dir: Option<&Path>) -> Found {
-    let _ = (arguments, recursive, output_dir);
-    todo!()
+    let mut search = Search {
+        recursive,
+        output_dir: output_dir.and_then(|folder| folder.canonicalize().ok()),
+        taken: HashSet::new(),
+        left_out: HashSet::new(),
+        names: HashMap::new(),
+        found: Found::default(),
+    };
+    for argument in arguments {
+        if let Err(problem) = search.argument(argument) {
+            search.found.problems.push((argument.clone(), problem));
+        }
+    }
+    search.found.own_outputs = search.left_out.difference(&search.taken).count();
+    search.found
 }
 
+struct Search {
+    recursive: bool,
+    output_dir: Option<PathBuf>,
+    /// Real paths of the photos found.
+    taken: HashSet<PathBuf>,
+    /// Real paths of the files that beaker wrote.
+    left_out: HashSet<PathBuf>,
+    /// By folder, the names of the photos in it, with and without extension.
+    names: HashMap<PathBuf, HashSet<String>>,
+    found: Found,
+}
+
+impl Search {
+    fn argument(&mut self, argument: &str) -> Result<()> {
+        let path = Path::new(argument);
+        if path.is_dir() {
+            let mut files = Vec::new();
+            let subfolders = self
+                .list(path, &mut files)
+                .context("cannot read this folder")?;
+            let hint = if subfolders && !self.recursive {
+                "; --recursive also looks in the folders inside it"
+            } else {
+                ""
+            };
+            ensure!(!files.is_empty(), "no photos in this folder{hint}");
+            self.add_all(path, files)
+        } else if path.exists() {
+            ensure!(
+                is_photo(path),
+                "not a kind of file beaker reads: JPEG, PNG, WebP, TIFF, BMP or camera RAW ({}); \
+                 export others, such as HEIC, as JPEG",
+                RAW.join(", ").to_uppercase()
+            );
+            let relative = path.file_name().context("not a file")?.into();
+            self.add(path.into(), relative)
+        } else if argument.contains(['*', '?', '[']) {
+            let base = path.ancestors().skip(1).find(|folder| folder.is_dir());
+            let base = base.unwrap_or(Path::new(""));
+            let files = self.matches(base, path.strip_prefix(base)?)?;
+            ensure!(!files.is_empty(), "no photos match this pattern");
+            self.add_all(base, files)
+        } else {
+            bail!("no such file or folder")
+        }
+    }
+
+    /// Collects the photos in `folder`, leaving out hidden files and folders and symlinked folders.
+    /// Returns whether there are folders in it.
+    fn list(&mut self, folder: &Path, files: &mut Vec<PathBuf>) -> io::Result<bool> {
+        let mut subfolders = false;
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_name().as_encoded_bytes().starts_with(b".") {
+                continue;
+            } else if entry.file_type()?.is_dir() {
+                subfolders = true;
+                if self.recursive {
+                    if let Err(error) = self.list(&path, files) {
+                        let problem = anyhow!("cannot read this folder: {error}");
+                        self.found
+                            .problems
+                            .push((path.display().to_string(), problem));
+                    }
+                }
+            } else if is_photo(&path) && path.is_file() {
+                files.push(path);
+            }
+        }
+        Ok(subfolders)
+    }
+
+    /// The photos that match `pattern` in the folder `base`, which may have `[` in its name.
+    fn matches(&mut self, base: &Path, pattern: &Path) -> Result<Vec<PathBuf>> {
+        let pattern = Path::new(&glob::Pattern::escape(&base.to_string_lossy())).join(pattern);
+        let options = glob::MatchOptions {
+            require_literal_leading_dot: true,
+            ..Default::default()
+        };
+        let paths = glob::glob_with(&pattern.to_string_lossy(), options)
+            .context("no such file, nor a valid pattern")?;
+        let mut files = Vec::new();
+        for path in paths {
+            match path {
+                Ok(path) => {
+                    let mut below = path.ancestors().take_while(|above| *above != base);
+                    if below.any(|above| above.is_symlink() && above.is_dir()) {
+                        continue;
+                    } else if path.is_dir() {
+                        self.list(&path, &mut files)?;
+                    } else if path.is_file() && is_photo(&path) {
+                        files.push(path);
+                    }
+                }
+                Err(error) => log::warn!("{error}"),
+            }
+        }
+        Ok(files)
+    }
+
+    /// Adds `files`, found below `base`, by name.
+    fn add_all(&mut self, base: &Path, files: Vec<PathBuf>) -> Result<()> {
+        let twins: HashSet<PathBuf> = files
+            .iter()
+            .filter(|file| !is_raw(file))
+            .map(|file| file.with_extension(""))
+            .collect();
+        let mut sources: Vec<Source> = files
+            .into_iter()
+            .map(|path| {
+                let relative = path.strip_prefix(base).unwrap_or(&path).to_path_buf();
+                Source { path, relative }
+            })
+            .collect();
+        sources.sort_by_cached_key(|source| natural_key(&source.relative));
+
+        let real_base = or_here(base).canonicalize()?;
+        let output_dir = self
+            .output_dir
+            .clone()
+            .filter(|folder| folder.starts_with(&real_base) && *folder != real_base);
+        let mut any = false;
+        for Source { path, relative } in sources {
+            let real = path.canonicalize()?;
+            if output_dir.as_ref().is_some_and(|dir| real.starts_with(dir))
+                || self.is_own_output(base, &relative)
+            {
+                self.left_out.insert(real);
+            } else if is_raw(&path) && twins.contains(&path.with_extension("")) {
+                self.found.raw_twins += 1;
+            } else {
+                any = true;
+                self.add(path, relative)?;
+            }
+        }
+        ensure!(
+            any,
+            "beaker wrote all the photos here; to use them, name the files"
+        );
+        Ok(())
+    }
+
+    fn add(&mut self, path: PathBuf, relative: PathBuf) -> Result<()> {
+        if self.taken.insert(path.canonicalize()?) {
+            self.found.photos.push(Source { path, relative });
+        }
+        Ok(())
+    }
+
+    /// Whether the name is that of another photo plus one of beaker's suffixes. The other photo is
+    /// in the same folder, or in the matching one if `--output-dir` was a folder below `base`.
+    fn is_own_output(&mut self, base: &Path, relative: &Path) -> bool {
+        let stem = relative.file_stem().unwrap_or_default().to_string_lossy();
+        let folder = relative.parent().unwrap_or(Path::new(""));
+        stem.match_indices('_')
+            .filter(|&(at, _)| is_output_suffix(&stem[at..]))
+            .any(|(at, _)| {
+                (0..=folder.components().count()).any(|outer| {
+                    let folder: PathBuf = folder.components().skip(outer).collect();
+                    self.names_in(base.join(folder)).contains(&stem[..at])
+                })
+            })
+    }
+
+    fn names_in(&mut self, folder: PathBuf) -> &HashSet<String> {
+        self.names.entry(folder).or_insert_with_key(|folder| {
+            let entries = fs::read_dir(or_here(folder)).into_iter().flatten();
+            let paths = entries.flatten().map(|entry| entry.path());
+            paths
+                .filter(|path| is_photo(path))
+                .flat_map(|path| [path.file_stem().map(text), path.file_name().map(text)])
+                .flatten()
+                .collect()
+        })
+    }
+}
+
+fn text(name: &OsStr) -> String {
+    name.to_string_lossy().into_owned()
+}
+
+/// `folder`, or `.` when it is empty, as the parent of a bare file name is.
+pub(crate) fn or_here(folder: &Path) -> &Path {
+    if folder.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        folder
+    }
+}
+
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    path.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|extension| extensions.contains(&extension.to_lowercase().as_str()))
+}
+
+fn is_raw(path: &Path) -> bool {
+    has_extension(path, &RAW)
+}
+
+fn is_photo(path: &Path) -> bool {
+    has_extension(path, &PHOTO) || is_raw(path)
+}
+
+/// Whether beaker, or a version before 0.7, appends this to a photo's name.
+fn is_output_suffix(suffix: &str) -> bool {
+    let Some(crop) = suffix.strip_prefix("_crop") else {
+        return ["_cutout", "_mask", "_boxes", "_bounding-box"].contains(&suffix);
+    };
+    let number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let class = match crop.rsplit_once('-') {
+        Some((class, last)) if number(last) => class,
+        _ => crop,
+    };
+    class.is_empty()
+        || class
+            .strip_prefix(['-', '_'])
+            .is_some_and(|class| ["bird", "head", "eye", "eyes", "beak"].contains(&class))
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    /// How many digits, and which, without leading zeros.
+    Number(usize, String),
+    Text(String),
+}
+
+/// Sorts IMG_2 before IMG_10, and IMG_2 before IMG_2-1.
+fn natural_key(path: &Path) -> (Vec<Vec<Part>>, PathBuf) {
+    let stem = path.with_extension("");
+    let names = stem.iter().chain(path.extension()).map(|name| {
+        let letters: Vec<char> = text(name).to_lowercase().chars().collect();
+        letters
+            .chunk_by(|a, b| a.is_ascii_digit() == b.is_ascii_digit())
+            .map(|part| {
+                if part[0].is_ascii_digit() {
+                    let digits: String = part.iter().skip_while(|d| **d == '0').collect();
+                    Part::Number(digits.len(), digits)
+                } else {
+                    Part::Text(part.iter().collect())
+                }
+            })
+            .collect()
+    });
+    (names.collect(), path.into())
+}
+
+/// Reads a photo. The decoder is chosen by content, except that RAW files, which look like TIFF, are
+/// known by extension; what is read of them is the largest JPEG preview inside.
 pub fn read(path: &Path) -> Result<Photo> {
-    let _ = path;
-    todo!()
+    let start = Instant::now();
+    let photo = fs::read(path)
+        .map_err(anyhow::Error::from)
+        .and_then(|bytes| {
+            if is_raw(path) {
+                decode_raw(&bytes)
+            } else {
+                decode(&bytes, &exif_of(&bytes))
+            }
+        })
+        .map_err(|error| anyhow!("cannot read {}: {error:#}", path.display()))?;
+    Ok(Photo {
+        seconds: start.elapsed().as_secs_f64(),
+        ..photo
+    })
+}
+
+/// Decodes a photo; the first of `blocks` that has a tag decides about it.
+fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
+    ensure!(!bytes.is_empty(), "the file is empty");
+    use ImageFormat::{Bmp, Jpeg, Png, Tiff, WebP};
+    let format = image::guess_format(bytes)
+        .ok()
+        .filter(|format| [Jpeg, Png, WebP, Tiff, Bmp].contains(format))
+        .context("its content is not JPEG, PNG, WebP, TIFF or BMP")?;
+    ensure!(
+        format != Jpeg || !is_cut_short(bytes),
+        "the file is cut short"
+    );
+    let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    ensure!(
+        decoder.total_bytes() <= MOST_BYTES,
+        "{width} x {height} pixels are too many"
+    );
+    let icc_profile = decoder.icc_profile().ok().flatten();
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation(blocks).unwrap_or(Orientation::NoTransforms));
+    let (pixels, alpha) = split_alpha(image);
+    Ok(Photo {
+        pixels,
+        alpha,
+        icc_profile: icc_profile.filter(|profile| profile.get(16..20) == Some(b"RGB ")),
+        taken: taken(blocks),
+        seconds: 0.0,
+    })
+}
+
+/// Puts the photo on mid grey if any of it is transparent.
+fn split_alpha(image: DynamicImage) -> (RgbImage, Option<GrayImage>) {
+    if !image.color().has_alpha() {
+        return (image.into_rgb8(), None);
+    }
+    let image = image.into_rgba8();
+    let alpha = GrayImage::from_fn(image.width(), image.height(), |x, y| {
+        [image.get_pixel(x, y)[3]].into()
+    });
+    if alpha.iter().all(|&a| a == 255) {
+        return (DynamicImage::from(image).into_rgb8(), None);
+    }
+    let pixels = RgbImage::from_fn(image.width(), image.height(), |x, y| {
+        let [r, g, b, a] = image.get_pixel(x, y).0.map(u32::from);
+        [r, g, b]
+            .map(|c| ((c * a + 128 * (255 - a) + 127) / 255) as u8)
+            .into()
+    });
+    (pixels, Some(alpha))
+}
+
+fn exif_of(bytes: &[u8]) -> Vec<Exif> {
+    lenient(|reader| reader.read_from_container(&mut Cursor::new(bytes)))
+        .into_iter()
+        .collect()
+}
+
+/// Reads EXIF, keeping what can be understood of a damaged block.
+fn lenient(read: impl FnOnce(&exif::Reader) -> Result<Exif, exif::Error>) -> Option<Exif> {
+    read(exif::Reader::new().continue_on_error(true))
+        .or_else(|error| error.distill_partial_result(|_| ()))
+        .ok()
+}
+
+/// The tag from the first block that has it. Canon CR3 files keep the tags that belong in the EXIF
+/// directory in the main one of a separate block.
+fn tag(blocks: &[Exif], tag: Tag) -> Option<&Value> {
+    let places = [tag, Tag(exif::Context::Tiff, tag.number())];
+    blocks.iter().find_map(|block| {
+        let mut fields = places.iter().map(|&tag| block.get_field(tag, In::PRIMARY));
+        Some(&fields.find_map(|field| field)?.value)
+    })
+}
+
+fn orientation(blocks: &[Exif]) -> Option<Orientation> {
+    let value = tag(blocks, Tag::Orientation)?.get_uint(0)?;
+    Orientation::from_exif(value.try_into().ok()?)
+}
+
+fn taken(blocks: &[Exif]) -> Option<NaiveDateTime> {
+    let ascii = |name| match tag(blocks, name)? {
+        Value::Ascii(lines) => lines.first(),
+        _ => None,
+    };
+    let mut time = exif::DateTime::from_ascii(ascii(Tag::DateTimeOriginal)?).ok()?;
+    if let Some(fraction) = ascii(Tag::SubSecTimeOriginal) {
+        let _ = time.parse_subsec(fraction);
+    }
+    NaiveDate::from_ymd_opt(time.year.into(), time.month.into(), time.day.into())?.and_hms_nano_opt(
+        time.hour.into(),
+        time.minute.into(),
+        time.second.into(),
+        time.nanosecond.unwrap_or(0),
+    )
+}
+
+/// What the start of a JPEG says.
+struct JpegHeader {
+    width: u32,
+    height: u32,
+    /// Where the compressed pixels start.
+    scan: usize,
+}
+
+/// `None` if it is no JPEG, or a lossless one, which is how some cameras store RAW data.
+fn jpeg_header(jpeg: &[u8]) -> Option<JpegHeader> {
+    let (mut at, mut size) = (2, None);
+    loop {
+        let &[0xff, marker, high, low] = jpeg.get(at..at + 4)? else {
+            return None;
+        };
+        let segment = jpeg.get(at + 4..)?;
+        match (marker, segment) {
+            (0xc0..=0xc2, &[8, h1, h0, w1, w0, ..]) => size = Some(([w1, w0], [h1, h0])),
+            (0xda, _) => {
+                let (width, height) = size?;
+                return Some(JpegHeader {
+                    width: u16::from_be_bytes(width).into(),
+                    height: u16::from_be_bytes(height).into(),
+                    scan: at,
+                });
+            }
+            (0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe, _) => {}
+            _ => return None,
+        }
+        at += 2 + usize::from(u16::from_be_bytes([high, low]));
+    }
+}
+
+/// Whether the end marker is missing. The decoder would fill the missing part with grey and say
+/// nothing.
+fn is_cut_short(jpeg: &[u8]) -> bool {
+    jpeg_header(jpeg).is_some_and(|header| {
+        let mut pairs = jpeg[header.scan..].windows(2);
+        pairs.rposition(|pair| pair == [0xff, 0xd9]).is_none()
+    })
+}
+
+/// Reads the largest JPEG inside a RAW file. RAW formats differ in how they point to it, but all
+/// store it in one piece.
+fn decode_raw(bytes: &[u8]) -> Result<Photo> {
+    let (jpeg, header) = bytes
+        .windows(3)
+        .enumerate()
+        .filter(|(_, start)| *start == [0xff, 0xd8, 0xff])
+        .filter_map(|(at, _)| Some((&bytes[at..], jpeg_header(&bytes[at..])?)))
+        .max_by_key(|(_, header)| header.width * header.height)
+        .context("this RAW file has no JPEG preview; export it as JPEG")?;
+    ensure!(
+        header.width.max(header.height) >= LEAST_PREVIEW,
+        "this RAW file has only a small preview ({} x {}); export it as JPEG",
+        header.width,
+        header.height
+    );
+    let mut blocks = exif_of(jpeg);
+    blocks.extend(raw_exif(bytes));
+    decode(jpeg, &blocks)
+}
+
+/// The metadata of a RAW file. Most are TIFF files, some with a magic number of their own; a CR3 file
+/// has boxes that each hold a small TIFF file.
+fn raw_exif(bytes: &[u8]) -> Vec<Exif> {
+    let tiffs = if bytes.get(4..12) == Some(b"ftypcrx ") {
+        let boxed = |name| {
+            let start = bytes.windows(4).position(|here| here == name)? + 4;
+            Some(bytes[start..].chunks(1 << 16).next()?.to_vec())
+        };
+        [boxed(b"CMT1"), boxed(b"CMT2")]
+    } else {
+        [Some(bytes.to_vec()), None]
+    };
+    let read = |mut tiff: Vec<u8>| {
+        match tiff.get(..2)? {
+            b"II" => tiff.splice(2..4, [42, 0]),
+            b"MM" => tiff.splice(2..4, [0, 42]),
+            _ => return None,
+        };
+        lenient(|reader| reader.read_raw(tiff))
+    };
+    tiffs.into_iter().flatten().filter_map(read).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use exif::experimental::Writer;
+    use exif::Field;
+    use image::codecs::jpeg::JpegEncoder;
+    use image::{ImageBuffer, ImageEncoder, Luma, Rgb, Rgba};
+    use tempfile::{tempdir, TempDir};
+
+    // --- find ---
+
+    fn folder(files: &[&str]) -> TempDir {
+        let folder = tempdir().unwrap();
+        for file in files {
+            let path = folder.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        folder
+    }
+
+    /// Finds with arguments below `folder` and an output folder `out`.
+    fn find_in(folder: &TempDir, arguments: &[&str], recursive: bool) -> Found {
+        let inside = |name: &str| folder.path().join(name).to_str().unwrap().to_string();
+        let arguments: Vec<String> = arguments.iter().map(|name| inside(name)).collect();
+        find(&arguments, recursive, Some(&folder.path().join("out")))
+    }
+
+    fn relative(found: &Found) -> Vec<&str> {
+        let paths = found.photos.iter().map(|photo| photo.relative.to_str());
+        paths.map(Option::unwrap).collect()
+    }
+
+    #[test]
+    fn photos_come_in_the_order_given_and_by_natural_name() {
+        let names = [
+            "day/IMG_10.jpg",
+            "day/IMG_2.JPG",
+            "day/IMG_2-1.jpg",
+            "day/img_3.png",
+            "day/IMG_002.tif",
+            "day/notes.txt",
+            "z.jpg",
+            "a.jpg",
+        ];
+        let sorted = [
+            "IMG_2.JPG",
+            "IMG_002.tif",
+            "IMG_2-1.jpg",
+            "img_3.png",
+            "IMG_10.jpg",
+        ];
+        let folder = folder(&names);
+        let found = find_in(&folder, &["z.jpg", "day", "a.jpg"], false);
+        assert_eq!(relative(&found)[1..6], sorted);
+        assert_eq!(relative(&found).first(), Some(&"z.jpg"));
+        assert_eq!(relative(&found).last(), Some(&"a.jpg"));
+        assert_eq!(found.photos[1].path, folder.path().join("day/IMG_2.JPG"));
+        assert!(found.problems.is_empty());
+        assert_eq!(relative(&find_in(&folder, &["day/*"], false)), sorted);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn each_photo_comes_once() {
+        let folder = folder(&["day/a.jpg", "day/b.jpg"]);
+        std::os::unix::fs::symlink(folder.path().join("day/b.jpg"), folder.path().join("b.jpg"))
+            .unwrap();
+        let arguments = ["b.jpg", "day", "day/../day/a.jpg", "day/*.jpg", "day"];
+        let found = find_in(&folder, &arguments, false);
+        assert_eq!(relative(&found), ["b.jpg", "a.jpg"]);
+        assert!(found.problems.is_empty(), "{:?}", found.problems);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn subfolders_are_searched_only_with_recursive_and_some_never() {
+        let folder = folder(&[
+            "day/a.jpg",
+            "day/x/b.jpg",
+            "day/x/y/c.jpg",
+            "day/._a.jpg",
+            "day/.trash/d.jpg",
+            "elsewhere/e.jpg",
+            "out/f.jpg",
+        ]);
+        let link = folder.path().join("day/link");
+        std::os::unix::fs::symlink(folder.path().join("elsewhere"), link).unwrap();
+        let found = find_in(&folder, &["day"], false);
+        assert_eq!(relative(&found), ["a.jpg"]);
+        let below = ["a.jpg", "x/b.jpg", "x/y/c.jpg"];
+        assert_eq!(relative(&find_in(&folder, &["day"], true)), below);
+        assert_eq!(relative(&find_in(&folder, &["day/**/*.jpg"], false)), below);
+        let all = find_in(&folder, &[""], true);
+        assert_eq!(
+            relative(&all),
+            [
+                "day/a.jpg",
+                "day/x/b.jpg",
+                "day/x/y/c.jpg",
+                "elsewhere/e.jpg"
+            ]
+        );
+        // The output folder is searched when it is named.
+        assert_eq!(relative(&find_in(&folder, &["out"], false)), ["f.jpg"]);
+    }
+
+    #[test]
+    fn beakers_own_outputs_are_left_out_unless_named() {
+        let folder = folder(&[
+            "a.jpg",
+            "a_cutout.png",
+            "a_crop-head-12.jpg",
+            "a_crop_eyes-3.jpg",
+            "a_bounding-box.jpg",
+            "a.jpg_mask.png",
+            "b_cutout.png",
+            "a_crop-nest.jpg",
+            "a_mask-2.png",
+            "old/a_boxes.jpg",
+            "old/b_boxes.jpg",
+        ]);
+        let photos = ["a.jpg", "a_crop-nest.jpg", "a_mask-2.png", "b_cutout.png"];
+        let found = find_in(&folder, &[""], false);
+        assert_eq!(relative(&found), photos);
+        assert_eq!(found.own_outputs, 5);
+
+        // `old` was an --output-dir.
+        let found = find_in(&folder, &[""], true);
+        assert_eq!(relative(&found)[4..], ["old/b_boxes.jpg"]);
+        assert_eq!(found.own_outputs, 6);
+
+        let found = find_in(&folder, &["*.png", "a_cutout.png"], false);
+        assert_eq!(
+            relative(&found),
+            ["a_mask-2.png", "b_cutout.png", "a_cutout.png"]
+        );
+        assert_eq!(found.own_outputs, 1);
+
+        let found = find_in(&folder, &["*_bounding-box.jpg"], false);
+        assert!(found.photos.is_empty());
+        assert!(found.problems[0].1.to_string().contains("name the files"));
+    }
+
+    #[test]
+    fn a_raw_file_gives_way_to_the_jpeg_beside_it() {
+        let folder = folder(&["a.CR2", "a.JPG", "b.CR2", "sub/a.nef"]);
+        let found = find_in(&folder, &[""], true);
+        assert_eq!(relative(&found), ["a.JPG", "b.CR2", "sub/a.nef"]);
+        assert_eq!(found.raw_twins, 1);
+        let found = find_in(&folder, &["*.CR2"], false);
+        assert_eq!(relative(&found), ["a.CR2", "b.CR2"]);
+        let found = find_in(&folder, &["a.JPG", "a.CR2"], false);
+        assert_eq!(relative(&found), ["a.JPG", "a.CR2"]);
+    }
+
+    #[test]
+    fn what_leads_to_nothing_is_a_problem_and_the_rest_goes_on() {
+        let folder = folder(&["a.jpg", "b.heic", "empty/x.txt", "outer/inner/c.jpg"]);
+        let arguments = [
+            "missing.jpg",
+            "b.heic",
+            "empty",
+            "outer",
+            "*.png",
+            "a[.jpg",
+            "a.jpg",
+        ];
+        let found = find_in(&folder, &arguments, false);
+        assert_eq!(relative(&found), ["a.jpg"]);
+        let problems: Vec<String> = found
+            .problems
+            .iter()
+            .map(|(argument, problem)| {
+                let name = Path::new(argument).file_name().unwrap().to_str().unwrap();
+                format!("{name}: {problem}")
+            })
+            .collect();
+        let expected = [
+            "missing.jpg: no such file or folder",
+            "b.heic: not a kind of file beaker reads: JPEG",
+            "empty: no photos in this folder",
+            "outer: no photos in this folder; --recursive",
+            "*.png: no photos match this pattern",
+            "a[.jpg: no such file, nor a valid pattern",
+        ];
+        assert_eq!(problems.len(), expected.len(), "{problems:?}");
+        for (problem, expected) in problems.iter().zip(expected) {
+            assert!(problem.starts_with(expected), "{problem}");
+        }
+    }
+
+    #[test]
+    fn names_with_wildcards_are_files_first() {
+        let folder = folder(&["a[1].jpg", "a1.jpg", "b*.jpg", "bc.jpg", "[2024]/d.jpg"]);
+        let arguments = ["a[1].jpg", "b*.jpg", "[2024]/*.jpg"];
+        let found = find_in(&folder, &arguments, false);
+        assert_eq!(relative(&found), ["a[1].jpg", "b*.jpg", "d.jpg"]);
+        assert!(found.problems.is_empty());
+    }
+
+    // --- read ---
+
+    /// Left half red, right half blue.
+    fn red_blue(width: u32, height: u32) -> RgbImage {
+        RgbImage::from_fn(width, height, |x, _| {
+            Rgb(if x < width / 2 {
+                [250, 10, 10]
+            } else {
+                [10, 10, 250]
+            })
+        })
+    }
+
+    fn jpeg(pixels: &RgbImage) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let encoder = JpegEncoder::new_with_quality(&mut bytes, 95);
+        pixels.write_with_encoder(encoder).unwrap();
+        bytes
+    }
+
+    fn png<P>(pixels: &ImageBuffer<P, Vec<P::Subpixel>>, icc_profile: Vec<u8>) -> Vec<u8>
+    where
+        P: image::PixelWithColorType,
+        [P::Subpixel]: image::EncodableLayout,
+    {
+        let mut bytes = Vec::new();
+        let mut encoder = image::codecs::png::PngEncoder::new(&mut bytes);
+        encoder.set_icc_profile(icc_profile).unwrap();
+        pixels.write_with_encoder(encoder).unwrap();
+        bytes
+    }
+
+    fn ascii(tag: Tag, text: &str) -> Field {
+        let value = Value::Ascii(vec![text.into()]);
+        let ifd_num = In::PRIMARY;
+        Field {
+            tag,
+            ifd_num,
+            value,
+        }
+    }
+
+    fn turned(orientation: u16) -> Field {
+        Field {
+            tag: Tag::Orientation,
+            ifd_num: In::PRIMARY,
+            value: Value::Short(vec![orientation]),
+        }
+    }
+
+    fn exif_block(fields: &[Field], little_endian: bool) -> Vec<u8> {
+        let mut writer = Writer::new();
+        fields.iter().for_each(|field| writer.push_field(field));
+        let mut block = Cursor::new(Vec::new());
+        writer.write(&mut block, little_endian).unwrap();
+        block.into_inner()
+    }
+
+    fn with_exif(jpeg: &[u8], fields: &[Field]) -> Vec<u8> {
+        let block = [b"Exif\0\0", &exif_block(fields, false)[..]].concat();
+        let length = (block.len() as u16 + 2).to_be_bytes();
+        [&jpeg[..2], &[0xff, 0xe1], &length, &block, &jpeg[2..]].concat()
+    }
+
+    fn read_bytes(name: &str, bytes: &[u8]) -> Result<Photo> {
+        let folder = tempdir().unwrap();
+        let path = folder.path().join(name);
+        fs::write(&path, bytes).unwrap();
+        read(&path)
+    }
+
+    fn time(fraction_ms: u32) -> Option<NaiveDateTime> {
+        NaiveDate::from_ymd_opt(2025, 7, 25)?.and_hms_milli_opt(15, 14, 38, fraction_ms)
+    }
+
+    fn is_red(pixels: &RgbImage, x: u32, y: u32) -> bool {
+        let [r, _, b] = pixels.get_pixel(x, y).0;
+        r > 200 && b < 60
+    }
+
+    #[test]
+    fn a_turned_photo_is_read_upright_with_its_time() {
+        let bytes = with_exif(
+            &jpeg(&red_blue(32, 16)),
+            &[
+                turned(6),
+                ascii(Tag::DateTimeOriginal, "2025:07:25 15:14:38"),
+                ascii(Tag::SubSecTimeOriginal, "07"),
+            ],
+        );
+        // The extension is wrong on purpose.
+        let photo = read_bytes("a.png", &bytes).unwrap();
+        assert_eq!(photo.pixels.dimensions(), (16, 32));
+        assert!(is_red(&photo.pixels, 8, 2) && !is_red(&photo.pixels, 8, 30));
+        assert_eq!(photo.taken, time(70));
+        assert!(photo.alpha.is_none() && photo.seconds > 0.0);
+    }
+
+    #[test]
+    fn a_senseless_time_or_orientation_is_no_error() {
+        let fields = [
+            turned(0),
+            ascii(Tag::DateTimeOriginal, "0000:00:00 00:00:00"),
+        ];
+        let photo = read_bytes("a.jpg", &with_exif(&jpeg(&red_blue(32, 16)), &fields)).unwrap();
+        assert_eq!(photo.pixels.dimensions(), (32, 16));
+        assert_eq!(photo.taken, None);
+    }
+
+    #[test]
+    fn transparency_shows_mid_grey_and_is_kept() {
+        let pixels =
+            image::RgbaImage::from_fn(3, 1, |x, _| Rgba([200, 0, 100, [0, 128, 255][x as usize]]));
+        let photo = read_bytes("a.png", &png(&pixels, vec![])).unwrap();
+        let expected = [128, 128, 128, 164, 64, 114, 200, 0, 100];
+        assert_eq!(photo.pixels.into_raw(), expected);
+        assert_eq!(photo.alpha.unwrap().into_raw(), [0, 128, 255]);
+
+        let opaque = image::RgbaImage::from_pixel(2, 2, Rgba([1, 2, 3, 255]));
+        let photo = read_bytes("a.png", &png(&opaque, vec![])).unwrap();
+        assert_eq!(photo.pixels.get_pixel(1, 1).0, [1, 2, 3]);
+        assert!(photo.alpha.is_none());
+    }
+
+    #[test]
+    fn grey_and_16_bits_become_8_bit_rgb() {
+        let grey = ImageBuffer::from_pixel(2, 2, Luma([0x8080_u16]));
+        let photo = read_bytes("a.png", &png(&grey, vec![])).unwrap();
+        assert_eq!(photo.pixels.get_pixel(0, 0).0, [128, 128, 128]);
+        let deep = ImageBuffer::from_pixel(2, 2, Rgb([0_u16, 0x4040, 0xffff]));
+        let photo = read_bytes("a.png", &png(&deep, vec![])).unwrap();
+        assert_eq!(photo.pixels.get_pixel(0, 0).0, [0, 64, 255]);
+    }
+
+    #[test]
+    fn only_an_rgb_profile_is_kept() {
+        let profile = |space: &[u8]| [&[0; 16], space, &[0; 108]].concat();
+        for (space, kept) in [(b"RGB ", true), (b"GRAY", false), (b"CMYK", false)] {
+            let bytes = png(&red_blue(4, 4), profile(space));
+            let photo = read_bytes("a.png", &bytes).unwrap();
+            assert_eq!(photo.icc_profile, kept.then(|| profile(space)));
+        }
+    }
+
+    #[test]
+    fn a_cmyk_jpeg_has_the_right_colours() {
+        // Red, written by Pillow, which like Photoshop stores the inks inverted.
+        let bytes =
+            b"\xff\xd8\xff\xee\0\x0e\x41\x64\x6f\x62\x65\0\x64\0\0\0\0\0\xff\xdb\0\x43\0\x03\x02\
+            \x02\x03\x02\x02\x03\x03\x03\x03\x04\x03\x03\x04\x05\x08\x05\x05\x04\x04\x05\x0a\x07\
+            \x07\x06\x08\x0c\x0a\x0c\x0c\x0b\x0a\x0b\x0b\x0d\x0e\x12\x10\x0d\x0e\x11\x0e\x0b\x0b\
+            \x10\x16\x10\x11\x13\x14\x15\x15\x15\x0c\x0f\x17\x18\x16\x14\x18\x12\x14\x15\x14\xff\
+            \xc0\0\x14\x08\0\x08\0\x08\x04\x43\x11\0\x4d\x11\0\x59\x11\0\x4b\x11\0\xff\xc4\0\x14\
+            \0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x09\xff\xc4\0\x14\x10\x01\0\0\0\0\0\0\0\0\0\0\0\
+            \0\0\0\0\0\xff\xda\0\x0e\x04\x43\0\x4d\0\x59\0\x4b\0\0\x3f\0\x54\xc5\x50\xaa\x2a\x6f\
+            \xff\xd9";
+        let photo = read_bytes("a.jpg", bytes).unwrap();
+        let [r, g, b] = photo.pixels.get_pixel(4, 4).0;
+        assert!(r > 250 && g < 5 && b < 5, "{r} {g} {b}");
+    }
+
+    #[test]
+    fn errors_name_the_file_and_the_reason() {
+        let whole = with_exif(&jpeg(&red_blue(64, 64)), &[turned(1)]);
+        let png = png(&red_blue(64, 64), vec![]);
+        for (bytes, reason) in [
+            (&whole[..whole.len() * 9 / 10], "the file is cut short"),
+            (&whole[..whole.len() - 2], "the file is cut short"),
+            (&whole[..100], ""),
+            (&png[..png.len() / 2], ""),
+            (b"", "the file is empty"),
+            (b"Not a photo", "its content is not JPEG"),
+        ] {
+            let error = read_bytes("a.jpg", bytes).unwrap_err().to_string();
+            println!("{error}");
+            assert!(error.starts_with("cannot read /"), "{error}");
+            assert!(error.contains(&format!("a.jpg: {reason}")), "{error}");
+        }
+        let error = read(Path::new("nowhere/a.jpg")).unwrap_err().to_string();
+        assert!(error.starts_with("cannot read nowhere/a.jpg: "), "{error}");
+    }
+
+    // --- RAW ---
+
+    #[test]
+    fn a_raw_file_is_read_through_its_largest_preview() {
+        let thumbnail = jpeg(&red_blue(160, 120));
+        let preview = jpeg(&red_blue(1200, 800));
+        // Sensor data as a lossless JPEG, larger than the preview.
+        let sensor = b"\xff\xd8\xff\xc3\x00\x0e\x0e\x10\x00\x20\x00\x02\x01\x00\x00\x00\xff\xda";
+        let when = ascii(Tag::DateTimeOriginal, "2025:07:25 15:14:38");
+        let cases = [
+            ("a.CR2", *b"II*\0"),
+            ("a.orf", *b"IIRO"),
+            ("a.rw2", *b"IIU\0"),
+        ];
+        for (name, magic) in cases {
+            let mut tiff = exif_block(&[turned(8), when.clone()], true);
+            tiff[..4].copy_from_slice(&magic);
+            let file = [&tiff, &thumbnail, &preview, &sensor[..], &[7; 999]].concat();
+            let photo = read_bytes(name, &file).unwrap();
+            assert_eq!(photo.pixels.dimensions(), (800, 1200), "{name}");
+            assert!(is_red(&photo.pixels, 400, 1190), "{name}");
+            assert_eq!(photo.taken, time(0), "{name}");
+        }
+
+        let small = [&exif_block(&[when], false), &thumbnail[..]].concat();
+        let error = read_bytes("a.nef", &small).unwrap_err().to_string();
+        assert!(
+            error.contains("only a small preview (160 x 120)"),
+            "{error}"
+        );
+        let error = read_bytes("a.dng", sensor).unwrap_err().to_string();
+        assert!(error.contains("no JPEG preview"), "{error}");
+    }
+
+    #[test]
+    fn metadata_of_cr3_and_raf_files_is_found() {
+        let preview = jpeg(&red_blue(1200, 800));
+        let time_tag = Tag(exif::Context::Tiff, Tag::DateTimeOriginal.number());
+        let when = |tag| ascii(tag, "2025:07:25 15:14:38");
+        let cr3 = [
+            b"\0\0\0\x18ftypcrx \0\0\0\x01crx isom....CMT1",
+            &exif_block(&[turned(6)], true)[..],
+            b"....CMT2",
+            &exif_block(&[when(time_tag)], true),
+            &preview,
+        ];
+        let turned_preview = with_exif(&preview, &[turned(6), when(Tag::DateTimeOriginal)]);
+        let raf = [b"FUJIFILMCCD-RAW 0201", &turned_preview[..]];
+        for (name, bytes) in [("a.cr3", cr3.concat()), ("a.raf", raf.concat())] {
+            let photo = read_bytes(name, &bytes).unwrap();
+            assert_eq!(photo.pixels.dimensions(), (800, 1200), "{name}");
+            assert_eq!(photo.taken, time(0), "{name}");
+        }
+    }
 }
