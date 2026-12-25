@@ -179,8 +179,8 @@ impl ModelProcessor for CutoutProcessor {
         let input_array = preprocess_image_for_isnet_v2(&img)?;
 
         // Prepare input for the model
-        let input_name = session.inputs[0].name.clone();
-        let output_name = session.outputs[0].name.clone();
+        let input_name = session.inputs()[0].name().to_string();
+        let output_name = session.outputs()[0].name().to_string();
         let input_value = Value::from_array(input_array)
             .map_err(|e| anyhow::anyhow!("Failed to create input value: {}", e))?;
 

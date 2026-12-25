@@ -16,5 +16,13 @@ panic          = "abort"
 strip          = true
 rpath          = true
 
+# Optimised like a release build but without link-time optimisation, for tests: every integration
+# test links its own binary, and LTO makes each of those links slow.
+[profile.fast]
+inherits       = "release"
+lto            = false
+codegen-units  = 16
+strip          = false
+
 [profile.dev]
 rpath = true

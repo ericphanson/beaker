@@ -4,38 +4,16 @@ use env_logger::Env;
 use log::{error, info, Level};
 use std::collections::BTreeMap;
 
-mod blur_detection;
-mod cache_common;
-mod color_utils;
-mod config;
-mod cutout_postprocessing;
-mod cutout_preprocessing;
-mod cutout_processing;
-mod detection;
-mod detection_obj;
-mod image_input;
-mod mask_encoding;
-mod model_access;
-mod model_processing;
-mod onnx_session;
-mod output_manager;
-mod progress;
-mod quality_processing;
-mod quality_types;
-mod quality_visualization;
-mod rfdetr;
-mod shared_metadata;
-
-use color_utils::{colors, symbols};
-use config::{
+use beaker::color_utils::{self, colors, symbols};
+use beaker::config::{
     CutoutCommand, CutoutConfig, DetectCommand, DetectionConfig, GlobalArgs, QualityCommand,
     QualityConfig,
 };
-use cutout_processing::{get_default_cutout_model_info, run_cutout_processing};
-use detection::{get_default_detect_model_info, run_detection};
-use progress::global_mp;
-use quality_processing::{get_default_quality_model_info, run_quality_processing};
-use shared_metadata::RELEVANT_ENV_VARS;
+use beaker::cutout_processing::{get_default_cutout_model_info, run_cutout_processing};
+use beaker::detection::{get_default_detect_model_info, run_detection};
+use beaker::progress::global_mp;
+use beaker::quality_processing::{get_default_quality_model_info, run_quality_processing};
+use beaker::shared_metadata::RELEVANT_ENV_VARS;
 use std::io::Write;
 
 #[derive(clap::Subcommand)]

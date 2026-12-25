@@ -40,11 +40,17 @@ enum DetectionModelVariants {
     Orientation,
 }
 
-impl DetectionModelVariants {
-    /// Determine the model variant from output dimensions
-    fn from_outputs(_output_dimensions: &[i64], _n_outputs: usize) -> Self {
-        // Only RF-DETR orientation model is supported now
-        DetectionModelVariants::Orientation
+/// Side of the square image a detection model takes, read from the shape of its input
+fn model_input_size(session: &Session) -> Result<u32> {
+    let input = &session.inputs()[0];
+    debug!("Input: {}, type: {:?}", input.name(), input.dtype());
+    match input.dtype() {
+        ort::value::ValueType::Tensor { shape, .. } if shape.len() == 4 && shape[3] > 0 => {
+            Ok(shape[3] as u32)
+        }
+        other => Err(anyhow::anyhow!(
+            "Expected a detection model with a fixed-size [1, 3, H, W] input, but its input is {other:?}"
+        )),
     }
 }
 
@@ -746,64 +752,9 @@ impl ModelProcessor for DetectionProcessor {
             orig_height
         );
 
-        // Preprocess the image
-        // Query the model size from the session:
-        let input_md = &session.inputs[0];
-
-        let dimensions = match &input_md.input_type {
-            ort::value::ValueType::Tensor {
-                ty: _,
-                shape,
-                dimension_symbols: _,
-            } => shape.to_vec(),
-            _ => {
-                debug!(
-                    "Unexpected input type: {:?}. Defaulting to 640x640",
-                    input_md.input_type
-                );
-                vec![1, 3, 640, 640] // Default to 1 batch, 3 channels, 640x640
-            }
-        };
-
-        debug!("Input: {}, shape: {:?}", input_md.name, dimensions);
-        let model_size = dimensions[3] as u32; // Assuming square input, use width
-
-        let output0_name = session.outputs[0].name.clone();
-        let output_dimensions = match &session.outputs[0].output_type {
-            ort::value::ValueType::Tensor {
-                ty,
-                shape,
-                dimension_symbols: _,
-            } => {
-                debug!("Output: {output0_name}, type: {ty:?}, shape: {shape:?}");
-                shape.to_vec()
-            }
-            _ => {
-                debug!("Unexpected output type for {output0_name}. Defaulting to 1x1x1x1");
-                vec![1, 1, 1, 1]
-            }
-        };
-
-        for (i, output) in session.outputs.iter().enumerate() {
-            match &output.output_type {
-                ort::value::ValueType::Tensor {
-                    ty,
-                    shape,
-                    dimension_symbols,
-                } => {
-                    debug!(
-                        "Output {}: {}, type: {:?}, shape: {:?}, dimension_symbols: {:?}",
-                        i, output.name, ty, shape, dimension_symbols
-                    );
-                }
-                other => {
-                    debug!("Unexpected output type {:?} for {}", other, output.name);
-                }
-            };
-        }
-        let n_outputs = session.outputs.len();
-        let model_variant = DetectionModelVariants::from_outputs(&output_dimensions, n_outputs);
-        debug!("Output dimensions: {output_dimensions:?}, model variant: {model_variant:?}");
+        let model_size = model_input_size(session)?;
+        let input_name = session.inputs()[0].name().to_string();
+        let model_variant = DetectionModelVariants::Orientation;
 
         let input_tensor = preprocess_image_for_model(&model_variant, &img, model_size)?;
 
@@ -812,7 +763,7 @@ impl ModelProcessor for DetectionProcessor {
         let input_value = Value::from_array(input_tensor)
             .map_err(|e| anyhow::anyhow!("Failed to create input value: {}", e))?;
         let outputs = session
-            .run(ort::inputs![input_md.name.clone() => &input_value])
+            .run(ort::inputs![input_name.as_str() => &input_value])
             .map_err(|e| anyhow::anyhow!("Failed to run inference: {}", e))?;
         let inference_time = inference_start.elapsed();
 

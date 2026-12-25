@@ -2,13 +2,100 @@ use crate::cache_common;
 use crate::color_utils::symbols;
 use anyhow::Result;
 use log::Level;
+use once_cell::sync::OnceCell;
 use ort::{
-    execution_providers::{CPUExecutionProvider, CoreMLExecutionProvider, ExecutionProvider},
+    environment::Environment,
+    ep::{ExecutionProviderDispatch, CPU},
     logging::LogLevel,
     session::Session,
 };
 use serde::Serialize;
 use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+/// The process-wide ONNX Runtime environment. Sessions keep only a weak reference to it, so it is
+/// held here for the life of the process.
+fn environment() -> Result<&'static Environment> {
+    static ENVIRONMENT: OnceCell<Environment> = OnceCell::new();
+    ENVIRONMENT.get_or_try_init(|| {
+        ort::init()
+            .with_name("beaker")
+            .with_telemetry(false)
+            .build()
+            .map_err(|e| anyhow::anyhow!("Failed to initialise ONNX Runtime: {e}"))
+    })
+}
+
+/// Whether this build and machine can run models with CoreML
+#[cfg(target_os = "macos")]
+pub fn coreml_available() -> bool {
+    matches!(<ort::ep::CoreML as ort::ep::ExecutionProvider>::is_available(), Ok(true))
+}
+#[cfg(not(target_os = "macos"))]
+pub fn coreml_available() -> bool {
+    false
+}
+
+/// Whether this build was compiled with the `cuda` feature
+#[cfg(feature = "cuda")]
+pub fn cuda_available() -> bool {
+    matches!(<ort::ep::CUDA as ort::ep::ExecutionProvider>::is_available(), Ok(true))
+}
+#[cfg(not(feature = "cuda"))]
+pub fn cuda_available() -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn coreml_provider(cache_dir: Option<&Path>) -> ExecutionProviderDispatch {
+    let provider = ort::ep::CoreML::default();
+    match cache_dir.and_then(Path::to_str) {
+        Some(dir) => provider.with_model_cache_dir(dir).build(),
+        None => provider.build(),
+    }
+}
+
+/// Execution providers for a device, in order of preference. The CPU is always the last resort.
+fn execution_providers(
+    device: &str,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] coreml_cache: Option<&Path>,
+) -> (Vec<String>, Vec<ExecutionProviderDispatch>) {
+    let mut names = Vec::new();
+    let mut providers = Vec::new();
+    match device {
+        "cpu" => {}
+        "coreml" => {
+            #[cfg(target_os = "macos")]
+            if coreml_available() {
+                names.push("CoreMLExecutionProvider".to_string());
+                providers.push(coreml_provider(coreml_cache));
+            }
+            if providers.is_empty() {
+                log::warn!("{}CoreML not available, using the CPU", symbols::warning());
+            }
+        }
+        "cuda" => {
+            #[cfg(feature = "cuda")]
+            if cuda_available() {
+                // error_on_failure: a missing CUDA library should be reported, not hidden behind
+                // a slow run on the CPU
+                names.push("CUDAExecutionProvider".to_string());
+                providers.push(ort::ep::CUDA::default().build().error_on_failure());
+            }
+            if providers.is_empty() {
+                log::warn!(
+                    "{}CUDA not available (build with `--features cuda`), using the CPU",
+                    symbols::warning()
+                );
+            }
+        }
+        other => log::warn!("{}Unknown device '{other}', using the CPU", symbols::warning()),
+    }
+    names.push("CPUExecutionProvider".to_string());
+    providers.push(CPU::default().build());
+    (names, providers)
+}
 
 /// Generate stable CoreML cache directory based on model content and ORT version
 fn get_stable_coreml_cache_dir(model_bytes: &[u8]) -> Result<std::path::PathBuf> {
@@ -109,6 +196,10 @@ pub struct DeviceSelection {
 /// Determine optimal device based on user preference
 pub fn determine_optimal_device(requested_device: &str, tool_name: &str) -> DeviceSelection {
     match requested_device {
+        "auto" if cuda_available() => DeviceSelection {
+            device: "cuda".to_string(),
+            reason: "Auto-selected CUDA (available)".to_string(),
+        },
         "auto" => {
             match tool_name {
                 "detect" => DeviceSelection {
@@ -119,20 +210,14 @@ pub fn determine_optimal_device(requested_device: &str, tool_name: &str) -> Devi
                     device: "cpu".to_string(),
                     reason: "Quality is faster on CPU than CoreML".to_string(),
                 },
-                _other_tool => {
-                    // For auto, prefer CoreML if available, otherwise CPU
-                    let coreml = CoreMLExecutionProvider::default();
-                    match coreml.is_available() {
-                        Ok(true) => DeviceSelection {
-                            device: "coreml".to_string(),
-                            reason: "Auto-selected CoreML (available)".to_string(),
-                        },
-                        _ => DeviceSelection {
-                            device: "cpu".to_string(),
-                            reason: "Auto-selected CPU (CoreML not available)".to_string(),
-                        },
-                    }
-                }
+                _other_tool if coreml_available() => DeviceSelection {
+                    device: "coreml".to_string(),
+                    reason: "Auto-selected CoreML (available)".to_string(),
+                },
+                _other_tool => DeviceSelection {
+                    device: "cpu".to_string(),
+                    reason: "Auto-selected CPU (CoreML not available)".to_string(),
+                },
             }
         }
         other => DeviceSelection {
@@ -243,53 +328,8 @@ pub fn create_onnx_session(
         None
     };
 
-    // Create execution providers (simplified from cutout pattern)
-    let mut execution_providers = match config.device {
-        "coreml" => match CoreMLExecutionProvider::default().is_available() {
-            Ok(true) => {
-                let coreml_provider = if let Some(cache_dir) = &coreml_cache_dir {
-                    if let Some(cache_path_str) = cache_dir.to_str() {
-                        log::debug!("🗂️  Configuring CoreML model cache: {cache_path_str}");
-                        CoreMLExecutionProvider::default().with_model_cache_dir(cache_path_str)
-                    } else {
-                        CoreMLExecutionProvider::default()
-                    }
-                } else {
-                    CoreMLExecutionProvider::default()
-                };
-
-                vec![
-                    coreml_provider.build(),
-                    CPUExecutionProvider::default().build(),
-                ]
-            }
-            _ => {
-                log::warn!(
-                    "{}CoreML not available, falling back to CPU",
-                    symbols::warning()
-                );
-                vec![CPUExecutionProvider::default().build()]
-            }
-        },
-        "cpu" => {
-            log::debug!("🖥️  Using CPU execution provider");
-            vec![CPUExecutionProvider::default().build()]
-        }
-        _ => {
-            log::warn!(
-                "{}Unknown device '{}', using CPU",
-                symbols::warning(),
-                config.device
-            );
-            vec![CPUExecutionProvider::default().build()]
-        }
-    };
-
-    // Store EP info for logging before moving the vector
-    let ep_names: Vec<String> = execution_providers
-        .iter()
-        .map(|ep| format!("{ep:?}"))
-        .collect();
+    let (ep_names, mut execution_providers) =
+        execution_providers(config.device, coreml_cache_dir.as_deref());
 
     // Choose the ORT log level based on what is enabled for us
     let ort_log_level = [
@@ -306,7 +346,7 @@ pub fn create_onnx_session(
 
     let mut build_session_with_retry = |bytes: &[u8]| -> Result<Session> {
         for retry_count in 0..=3 {
-            let mut builder = Session::builder()
+            let mut builder = Session::builder(environment()?)
                 .map_err(|e| anyhow::anyhow!("Failed to create session builder: {}", e))?;
             if let Some(threads) = config.threads {
                 builder = builder
@@ -314,7 +354,7 @@ pub fn create_onnx_session(
                     .map_err(|e| anyhow::anyhow!("Failed to set intra-op threads: {}", e))?;
             }
             let result = builder
-                .with_logger(Box::new(|level, _, _, _, msg| {
+                .with_logger(Arc::new(|level, _: &str, _: &str, _: &str, msg: &str| {
                     // we will just relog to our standard logger with `log!`
                     // after choosing the appropriate log level
                     let log_level = log_level_from_ort(level);
@@ -359,34 +399,8 @@ pub fn create_onnx_session(
                                     ));
                                 }
 
-                                // Update the execution providers with the new cache directory
-                                execution_providers = match config.device {
-                                    "coreml" => {
-                                        match CoreMLExecutionProvider::default().is_available() {
-                                            Ok(true) => {
-                                                if let Some(cache_path_str) =
-                                                    unique_cache_dir.to_str()
-                                                {
-                                                    log::debug!("🗂️  Configuring CoreML with unique cache: {cache_path_str}");
-                                                    vec![CoreMLExecutionProvider::default()
-                                                        .with_model_cache_dir(cache_path_str)
-                                                        .build()]
-                                                } else {
-                                                    vec![CoreMLExecutionProvider::default().build()]
-                                                }
-                                            }
-                                            Ok(false) => {
-                                                log::warn!("{} CoreML is not available, falling back to CPU", symbols::operation_failed());
-                                                vec![CPUExecutionProvider::default().build()]
-                                            }
-                                            Err(e) => {
-                                                log::warn!("{} Failed to check CoreML availability: {e}, falling back to CPU", symbols::operation_failed());
-                                                vec![CPUExecutionProvider::default().build()]
-                                            }
-                                        }
-                                    }
-                                    _ => vec![CPUExecutionProvider::default().build()],
-                                };
+                                execution_providers =
+                                    self::execution_providers(config.device, Some(&unique_cache_dir)).1;
 
                                 continue; // Retry the operation with new cache directory
                             }

@@ -290,8 +290,8 @@ pub fn compute_quality_raw_from_image(
     let input_array = preprocess_image_for_quality(img)?;
 
     // Run ONNX inference
-    let input_name = session.inputs[0].name.clone();
-    let output_name = session.outputs[0].name.clone();
+    let input_name = session.inputs()[0].name().to_string();
+    let output_name = session.outputs()[0].name().to_string();
     let input_value = Value::from_array(input_array.clone())
         .map_err(|e| anyhow::anyhow!("Failed to create input value: {}", e))?;
     let outputs = session
