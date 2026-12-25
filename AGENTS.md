@@ -147,7 +147,7 @@ just --list
 - **Inline trivial wrappers**: Replace 1-line wrapper functions with direct calls to avoid unnecessary indirection
 
 ### Code Style Standards for Rust code
-- **Emoji handling**: All emojis must go through `color_utils::symbols` functions to respect no-color settings
+- **Output**: No emojis. Colour only through `env_logger` styles, which respect `NO_COLOR`, `--no-color` and pipes
 - **Consistent formatting**: Use `cargo fmt` for automatic code formatting
 - **Clear error messages**: Include context and suggestions in error messages
 
@@ -155,7 +155,7 @@ just --list
 - **Small diff**: Minimize the number of changed lines
 - **Simple and targeted**: Address one specific issue per PR
 - **Breaking changes are acceptable**: Don't prioritize backwards compatibility at this development stage
-- **Preserve example files**: Do not delete `example-no-bg.png` and `example_crop.jpg` as they are used in README and documentation
+- **Preserve example files**: Do not delete `example-no-bg.png` and the `example*.jpg` files, which the README and the tests use
 - **No test artifacts**: Do not commit test output files (*.beaker.toml, *.beaker.json), temporary files, or build artifacts
 - **CI validation**: Always run `just ci` before finalizing to ensure CI passes on first attempt
 
@@ -193,14 +193,14 @@ If you encounter download or connection issues:
 Contact your network administrator to allowlist the required URLs.
 
 ### Build Failures
-- **Network Issues**: Build script downloads ONNX models. For network/firewall errors, see Network and Firewall Issues above.
+- **Network Issues**: `ort` downloads ONNX Runtime during the first build. For network/firewall errors, see Network and Firewall Issues above.
 - **Update toolchain**: `rustup update`
 - **Clear build cache**: `cargo clean` then rebuild
 - **Try offline mode**: `cargo build --offline` (may fail if dependencies missing)
 
 ### Test Failures
 - **Check test images**: Ensure `example.jpg`, `example-2-birds.jpg` are present
-- **Check disk space**: Model caching requires ~100MB
+- **Check the models**: `beaker models` lists them; `just models` downloads them (~220 MB)
 - **Verify environment**: Check `ONNX_MODEL_CACHE_DIR` if set
 
 ### Pre-commit Issues

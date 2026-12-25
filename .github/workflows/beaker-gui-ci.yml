@@ -5,11 +5,13 @@ on:
     branches: [ main ]
     paths:
       - 'beaker-gui/**'
+      - 'beaker/**'
       - '.github/workflows/beaker-gui-ci.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'beaker-gui/**'
+      - 'beaker/**'
       - '.github/workflows/beaker-gui-ci.yml'
   workflow_dispatch:
 

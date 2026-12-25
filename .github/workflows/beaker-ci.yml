@@ -3,24 +3,16 @@ name: Beaker CI
 on:
   push:
     branches: [ main ]
-    paths:
+    paths: &paths
       - 'beaker/**'
-      - 'beaker-stamp/**'
-      - 'beaker-stamp-derive/**'
       - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'justfile'
-      - '!beaker-gui/justfile'
+      - 'example*.jpg'
       - '.github/workflows/beaker-ci.yml'
   pull_request:
     branches: [ main ]
-    paths:
-      - 'beaker/**'
-      - 'beaker-stamp/**'
-      - 'beaker-stamp-derive/**'
-      - 'Cargo.toml'
-      - 'justfile'
-      - '!beaker-gui/justfile'
-      - '.github/workflows/beaker-ci.yml'
+    paths: *paths
   workflow_dispatch:
 
 # Cancel old runs when new commits are pushed to the same PR/branch
@@ -31,11 +23,11 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: "1"
+  ONNX_MODEL_CACHE_DIR: ${{ github.workspace }}/.models
 
 jobs:
-  # Lint job - runs once on Linux only
-  lint:
-    name: Lint
+  test:
+    name: Lint and test (Linux)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -45,19 +37,29 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Install just
-        uses: extractions/setup-just@v4
+      - name: Install just and cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: "lint"
+          prefix-key: "v3"
+          shared-key: "test"
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Run lint checks
-        run: just ci-lint
+      - name: Cache models
+        uses: actions/cache@v6
+        with:
+          path: .models
+          key: models-${{ hashFiles('beaker/src/models.rs') }}
+          restore-keys: models-
 
-  # Build and smoke test - runs on all platforms
+      - run: just lint
+      - run: just models
+      - run: just test
+
   build:
     name: Build (${{ matrix.target }})
     strategy:
@@ -73,7 +75,6 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
     runs-on: ${{ matrix.os }}
-
     steps:
       - uses: actions/checkout@v7
 
@@ -82,49 +83,35 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Install just
-        uses: extractions/setup-just@v4
+      - name: Install just and cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: "v2"
+          prefix-key: "v3"
           shared-key: ${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Cache ONNX models
+      - name: Cache models
         uses: actions/cache@v6
         with:
-          path: |
-            ~/.cache/onnx-models
-            ~/Library/Caches/onnx-models
-            ~\AppData\Local\onnx-models\Cache
-          key: onnx-models-v1
-          restore-keys: onnx-models-
+          path: .models
+          key: models-${{ hashFiles('beaker/src/models.rs') }}
+          restore-keys: models-
+          enableCrossOsArchive: true
 
-      - name: Set ONNX cache directory
+      - run: just build-release ${{ matrix.target }}
         shell: bash
-        run: |
-          if [ "$RUNNER_OS" == "Windows" ]; then
-            echo "ONNX_MODEL_CACHE_DIR=$HOME/AppData/Local/onnx-models/Cache" >> $GITHUB_ENV
-          else
-            echo "ONNX_MODEL_CACHE_DIR=$HOME/.cache/onnx-models" >> $GITHUB_ENV
-          fi
 
-      - name: Build release
+      # Paths, file names and time stamps differ between systems, so the unit tests run everywhere.
+      - run: just ci-dev ${{ matrix.target }}
         shell: bash
-        run: just build-release ${{ matrix.target }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Show binary info
-        if: runner.os != 'Windows'
-        run: just build-info ${{ matrix.target }}
-
-      # Smoke tests - verify binary runs and models work on each platform
-      - name: Run smoke tests
+      - run: just smoke-test ${{ matrix.target }}
         shell: bash
-        run: just smoke-test ${{ matrix.target }} "auto"
 
       - name: Upload binary
         uses: actions/upload-artifact@v7
@@ -135,90 +122,3 @@ jobs:
             target/${{ matrix.target }}/release/beaker.exe
           retention-days: 7
           if-no-files-found: ignore
-
-  # Full test suite - Linux only
-  test:
-    name: Tests (Linux)
-    runs-on: ubuntu-latest
-    needs: lint
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: "v2"
-          shared-key: "x86_64-unknown-linux-gnu"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Cache ONNX models
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/onnx-models
-          key: onnx-models-v1
-          restore-keys: onnx-models-
-
-      - name: Set ONNX cache directory
-        run: echo "ONNX_MODEL_CACHE_DIR=$HOME/.cache/onnx-models" >> $GITHUB_ENV
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-
-      # Run all tests (unit + integration) with nextest for ~5x speedup
-      # Nextest will handle building test binaries with proper environment
-      - name: Run all tests with nextest
-        run: cargo nextest run --release --all --no-fail-fast
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  test-cli:
-    name: CLI Tests (Linux)
-    runs-on: ubuntu-latest
-    needs: lint
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install just
-        uses: extractions/setup-just@v4
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: "v2"
-          shared-key: "x86_64-unknown-linux-gnu"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Cache ONNX models
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/onnx-models
-          key: onnx-models-v1
-          restore-keys: onnx-models-
-
-      - name: Set ONNX cache directory
-        run: echo "ONNX_MODEL_CACHE_DIR=$HOME/.cache/onnx-models" >> $GITHUB_ENV
-
-      - name: Build release binary
-        run: just build-release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Preload models
-        run: just preload-models "" "auto"
-
-      - name: Test CLI help
-        run: just test-cli-help
-
-      - name: Test CLI detect
-        run: just test-cli-detect "" "auto"
-
-      - name: Test execution providers
-        run: just test-execution-providers "" "linux"
