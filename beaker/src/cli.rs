@@ -18,7 +18,7 @@ use crate::session::{Device, Options};
 )]
 pub struct Cli {
     #[command(flatten)]
-    pub common: Common,
+    pub general: General,
 
     #[command(subcommand)]
     pub command: Command,
@@ -42,27 +42,8 @@ pub enum Command {
 
 /// Options that all commands share.
 #[derive(Args, Debug, Clone)]
-pub struct Common {
-    /// Write results here instead of next to each photo; subfolders are kept
-    #[arg(short, long, global = true, value_name = "FOLDER")]
-    pub output_dir: Option<PathBuf>,
-
-    /// Also look in subfolders
-    #[arg(short, long, global = true)]
-    pub recursive: bool,
-
-    /// Save the results of each photo in PHOTO.beaker.toml
-    #[arg(long, global = true)]
-    pub metadata: bool,
-
-    /// Print one JSON object per photo instead of text
-    #[arg(long, global = true)]
-    pub json: bool,
-
-    /// Exit with success unless every photo failed
-    #[arg(long, global = true)]
-    pub permissive: bool,
-
+#[command(next_help_heading = "General options")]
+pub struct General {
     /// Where the models run
     #[arg(long, global = true, value_enum, default_value_t)]
     pub device: Device,
@@ -79,7 +60,7 @@ pub struct Common {
     pub verbosity: Verbosity<WarnLevel>,
 }
 
-impl Common {
+impl General {
     pub fn session(&self) -> Options {
         Options {
             device: self.device,
@@ -88,11 +69,33 @@ impl Common {
     }
 }
 
+/// Which photos, and what becomes of the results.
 #[derive(Args, Debug, Clone)]
+#[command(next_help_heading = "Photos and results")]
 pub struct Photos {
     /// Photos, folders, or patterns such as "*.jpg"
-    #[arg(required = true, value_name = "PHOTOS")]
+    #[arg(required = true, value_name = "PHOTOS", help_heading = None)]
     pub photos: Vec<String>,
+
+    /// Also look in subfolders
+    #[arg(short, long)]
+    pub recursive: bool,
+
+    /// Write results here instead of next to each photo; subfolders are kept
+    #[arg(short, long, value_name = "FOLDER")]
+    pub output_dir: Option<PathBuf>,
+
+    /// Save the results of each photo in PHOTO.beaker.toml
+    #[arg(long)]
+    pub metadata: bool,
+
+    /// Print one JSON object per photo instead of text
+    #[arg(long)]
+    pub json: bool,
+
+    /// Exit with success unless every photo failed
+    #[arg(long)]
+    pub permissive: bool,
 }
 
 /// Another model than beaker's own.
@@ -146,9 +149,6 @@ impl Search {
 
 #[derive(Args, Debug, Clone)]
 pub struct Detect {
-    #[command(flatten)]
-    pub photos: Photos,
-
     /// Save square crops of these parts: bird, head, eye, beak or all, separated by commas
     #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts)]
     pub crop: Vec<Parts>,
@@ -165,14 +165,14 @@ pub struct Detect {
     pub search: Search,
 
     #[command(flatten)]
+    pub photos: Photos,
+
+    #[command(flatten)]
     pub model: ModelArgs,
 }
 
 #[derive(Args, Debug, Clone)]
 pub struct Cutout {
-    #[command(flatten)]
-    pub photos: Photos,
-
     /// Put the bird on a plain colour, such as white, "#d0e8f0" or 208,232,240, and save a JPEG
     #[arg(long, value_name = "COLOUR", alias = "background-color", value_parser = color)]
     pub background: Option<[u8; 3]>,
@@ -193,14 +193,14 @@ pub struct Cutout {
     pub search: Search,
 
     #[command(flatten)]
+    pub photos: Photos,
+
+    #[command(flatten)]
     pub model: ModelArgs,
 }
 
 #[derive(Args, Debug, Clone)]
 pub struct Cull {
-    #[command(flatten)]
-    pub photos: Photos,
-
     /// A longer pause than this between two photos starts a new series, and so does zooming or
     /// turning the camera
     #[arg(long, value_name = "SECONDS", default_value_t = 5.0)]
@@ -225,6 +225,9 @@ pub struct Cull {
 
     #[command(flatten)]
     pub search: Search,
+
+    #[command(flatten)]
+    pub photos: Photos,
 
     #[command(flatten)]
     pub model: ModelArgs,
@@ -321,12 +324,12 @@ mod tests {
     }
 
     #[test]
-    fn shared_options_go_before_or_after_the_command() {
+    fn general_options_go_before_or_after_the_command() {
         for line in [
-            ["beaker", "--metadata", "detect", "a.jpg"],
-            ["beaker", "detect", "a.jpg", "--metadata"],
+            ["beaker", "--no-color", "detect", "a.jpg"],
+            ["beaker", "detect", "a.jpg", "--no-color"],
         ] {
-            assert!(Cli::try_parse_from(line).unwrap().common.metadata);
+            assert!(Cli::try_parse_from(line).unwrap().general.no_color);
         }
     }
 

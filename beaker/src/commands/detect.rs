@@ -7,7 +7,7 @@ use image::imageops::crop_imm;
 use serde::Serialize;
 
 use super::{name_of, open, Job, Saver};
-use crate::cli::{Common, Detect, Parts};
+use crate::cli::{Detect, General, Parts};
 use crate::detector::{Bird, Class, Detector, Found};
 use crate::models::Role;
 use crate::outputs::save_rgb;
@@ -71,9 +71,9 @@ pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
     })
 }
 
-pub fn run(args: &Detect, common: &Common) -> Result<ExitCode> {
-    let job = Job::new("detect", &args.photos.photos, common)?;
-    let mut detector = Detector::new(open(Role::Detect, &args.model, common)?)?;
+pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
+    let job = Job::new("detect", &args.photos, general);
+    let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let model = detector.model.run.clone();
     let options = args.search.options(usize::from(!args.crop.is_empty()) * 8);
     job.run(

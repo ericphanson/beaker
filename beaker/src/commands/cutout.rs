@@ -8,7 +8,7 @@ use image::GrayImage;
 use serde::Serialize;
 
 use super::{name_of, open, Job, Saver};
-use crate::cli::{Common, Cutout, ModelArgs};
+use crate::cli::{Cutout, General, ModelArgs};
 use crate::cutout::{cut, on_background, Cutter, Mask};
 use crate::detector::Detector;
 use crate::geometry::{BBox, PixelRect};
@@ -23,34 +23,37 @@ const LEAST_PEAK: f32 = 0.5;
 /// Margin kept by `--trim`, as a share of the longer side.
 const TRIM_MARGIN: f32 = 0.05;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct Cut {
     /// Birds found; the cutout shows all of them. None with `--any-subject`.
     #[serde(skip_serializing_if = "Option::is_none")]
     birds: Option<usize>,
     /// How sure the model was of its surest pixel.
-    peak: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    peak: Option<f32>,
     /// The subject's share of the photo.
     share: f64,
     /// The subject's place in the photo.
     #[serde(skip_serializing_if = "Option::is_none")]
     bounds: Option<PixelRect>,
-    cutout: String,
+    /// None if there was nothing to cut out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cutout: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     mask: Option<String>,
     /// The mask itself, so that the TOML file can stand on its own.
-    #[serde(skip)]
-    pub encoded: Option<MaskEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    encoded_mask: Option<MaskEntry>,
 }
 
-pub fn run(args: &Cutout, common: &Common) -> Result<ExitCode> {
-    let job = Job::new("cutout", &args.photos.photos, common)?;
-    let mut cutter = Cutter::new(open(Role::Cutout, &args.model, common)?)?;
+pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
+    let job = Job::new("cutout", &args.photos, general);
+    let mut cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
     let mut models = vec![cutter.model.run.clone()];
     let mut detector = if args.any_subject {
         None
     } else {
-        let detector = Detector::new(open(Role::Detect, &ModelArgs::default(), common)?)?;
+        let detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
         models.push(detector.model.run.clone());
         Some(detector)
     };
@@ -69,18 +72,21 @@ pub fn run(args: &Cutout, common: &Common) -> Result<ExitCode> {
                 }
                 None => None,
             };
-            anyhow::ensure!(
-                regions.as_ref().is_none_or(|r| !r.is_empty()),
-                "no bird found; use --any-subject to cut out something else"
-            );
+            let birds = regions.as_ref().map(Vec::len);
+            if birds == Some(0) {
+                return Ok((None, birds));
+            }
             let mask = cutter.mask(&photo.pixels, regions.as_deref().unwrap_or_default())?;
-            anyhow::ensure!(
-                mask.peak >= LEAST_PEAK,
-                "nothing stands out from the background"
-            );
-            Ok((mask, regions.map(|r| r.len())))
+            Ok((Some(mask), birds))
         },
-        |saver, photo, (mask, birds)| save(args, saver, photo, mask, birds),
+        |saver, photo, (mask, birds)| match mask {
+            Some(mask) if mask.peak >= LEAST_PEAK => save(args, saver, photo, mask, birds),
+            mask => Ok(Cut {
+                birds,
+                peak: mask.map(|mask| mask.peak),
+                ..Cut::default()
+            }),
+        },
     )
 }
 
@@ -123,14 +129,20 @@ fn save(
     }
     let binary: Vec<u8> = mask.alpha.iter().map(|&a| u8::from(a >= 128)).collect();
     let (width, height) = mask.alpha.dimensions();
+    let encoded_mask = args
+        .photos
+        .metadata
+        .then(|| encode_mask_to_entry(&binary, width, height, 0))
+        .transpose()
+        .map_err(anyhow::Error::msg)?;
     Ok(Cut {
         birds,
-        peak: mask.peak,
+        peak: Some(mask.peak),
         share: binary.iter().map(|&b| f64::from(b)).sum::<f64>() / binary.len() as f64,
         bounds,
-        cutout: name_of(&path),
+        cutout: Some(name_of(&path)),
         mask: mask_path.as_deref().map(name_of),
-        encoded: encode_mask_to_entry(&binary, width, height, 0).ok(),
+        encoded_mask,
     })
 }
 
@@ -144,9 +156,11 @@ fn with_margin(rect: PixelRect, alpha: &GrayImage) -> PixelRect {
 
 impl Findings for Cut {
     fn line(&self) -> String {
-        match self.birds {
-            Some(birds) => format!("{} cut out, saved {}", count(birds, "bird"), self.cutout),
-            None => format!("subject cut out, saved {}", self.cutout),
+        match (&self.cutout, self.birds) {
+            (Some(name), Some(birds)) => format!("{} cut out, saved {name}", count(birds, "bird")),
+            (Some(name), None) => format!("subject cut out, saved {name}"),
+            (None, Some(0)) => "no birds; --any-subject cuts out something else".to_string(),
+            (None, _) => "nothing stands out from the background".to_string(),
         }
     }
 }

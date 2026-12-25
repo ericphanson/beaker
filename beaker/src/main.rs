@@ -25,10 +25,10 @@ fn main() -> ExitCode {
 fn start_log(cli: &Cli) {
     let mut builder = env_logger::Builder::new();
     match std::env::var("RUST_LOG") {
-        Ok(filter) if !cli.common.verbosity.is_present() => builder.parse_filters(&filter),
-        _ => builder.filter_level(cli.common.verbosity.log_level_filter()),
+        Ok(filter) if !cli.general.verbosity.is_present() => builder.parse_filters(&filter),
+        _ => builder.filter_level(cli.general.verbosity.log_level_filter()),
     };
-    if cli.common.no_color {
+    if cli.general.no_color {
         builder.write_style(WriteStyle::Never);
     }
     let logger = builder

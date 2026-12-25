@@ -363,3 +363,16 @@ fn with_time(jpeg: &[u8], time: &str) -> Vec<u8> {
     out.extend(&jpeg[2..]);
     out
 }
+
+#[test]
+fn a_photo_without_a_bird_is_a_result_not_a_failure() {
+    let folder = Folder::new();
+    image::RgbImage::from_pixel(400, 300, image::Rgb([90, 120, 160]))
+        .save(folder.path("sky.png"))
+        .unwrap();
+    for command in ["detect", "cutout", "cull"] {
+        let found = folder.json(&[command, "."]);
+        assert_eq!(found.len(), 1, "{command}");
+    }
+    assert_eq!(folder.files(), ["sky.png"]);
+}

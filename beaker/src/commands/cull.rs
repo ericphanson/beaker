@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use super::detect::{judge, Judged};
 use super::{open, Job, Saver};
-use crate::cli::{Common, Cull};
+use crate::cli::{Cull, General};
 use crate::detector::{Bird, Detector};
 use crate::models::Role;
 use crate::outputs::save_bytes;
@@ -56,7 +56,7 @@ struct Place {
     sharpness: Option<Judged>,
 }
 
-pub fn run(args: &Cull, common: &Common) -> Result<ExitCode> {
+pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     ensure!(
         args.gap >= 0.0,
         "--gap is a number of seconds, so {} makes no sense",
@@ -66,13 +66,13 @@ pub fn run(args: &Cull, common: &Common) -> Result<ExitCode> {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
         ensure!(is_html, "--sheet makes a web page: end its name in .html");
     }
-    let mut job = Job::new("cull", &args.photos.photos, common)?;
+    let mut job = Job::new("cull", &args.photos, general);
     if let Some(folder) = args.copy_to.as_deref().and_then(|f| f.canonicalize().ok()) {
         // Copies made by an earlier run.
         job.sources
             .retain(|s| !s.path.canonicalize().is_ok_and(|p| p.starts_with(&folder)));
     }
-    let mut detector = Detector::new(open(Role::Detect, &args.model, common)?)?;
+    let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let run = Run::new(vec![detector.model.run.clone()]);
 
     let mut failed = 0;

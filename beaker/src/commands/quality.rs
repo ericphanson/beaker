@@ -6,7 +6,7 @@ use anyhow::Result;
 use serde::Serialize;
 
 use super::{open, Job};
-use crate::cli::{Common, Quality};
+use crate::cli::{General, Quality};
 use crate::models::Role;
 use crate::quality::Scorer;
 use crate::report::Findings;
@@ -21,9 +21,9 @@ pub struct Scores {
     sharpness: Option<Sharpness>,
 }
 
-pub fn run(args: &Quality, common: &Common) -> Result<ExitCode> {
-    let job = Job::new("quality", &args.photos.photos, common)?;
-    let mut scorer = Scorer::new(open(Role::Quality, &args.model, common)?)?;
+pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
+    let job = Job::new("quality", &args.photos, general);
+    let mut scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
     let model = scorer.model.run.clone();
     job.run(
         vec![model],

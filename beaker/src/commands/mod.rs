@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use crate::cli::{Cli, Command, Common, ModelArgs};
+use crate::cli::{Cli, Command, General, ModelArgs, Photos};
 use crate::models::{self, Role};
 use crate::outputs::Outputs;
 use crate::photo::{self, Photo, Source};
@@ -25,40 +25,41 @@ pub mod quality;
 pub mod version;
 
 pub fn run(cli: &Cli) -> Result<ExitCode> {
-    if let Some(threads) = cli.common.threads {
+    if let Some(threads) = cli.general.threads {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads.into())
             .build_global()
             .context("cannot limit the number of threads")?;
     }
     match &cli.command {
-        Command::Detect(args) => detect::run(args, &cli.common),
-        Command::Cutout(args) => cutout::run(args, &cli.common),
-        Command::Quality(args) => quality::run(args, &cli.common),
-        Command::Cull(args) => cull::run(args, &cli.common),
+        Command::Detect(args) => detect::run(args, &cli.general),
+        Command::Cutout(args) => cutout::run(args, &cli.general),
+        Command::Quality(args) => quality::run(args, &cli.general),
+        Command::Cull(args) => cull::run(args, &cli.general),
         Command::Models(args) => models_list::run(args),
         Command::Version => version::run(),
     }
 }
 
-pub fn open(role: Role, args: &ModelArgs, common: &Common) -> Result<Model> {
-    Model::open(&models::locate(role, &args.choice())?, common.session())
+pub fn open(role: Role, args: &ModelArgs, general: &General) -> Result<Model> {
+    Model::open(&models::locate(role, &args.choice())?, general.session())
 }
 
 /// The photos of a run, and where their results go.
 pub struct Job<'a> {
     /// The command's name, which is also its section in the TOML files.
     pub name: &'static str,
-    pub common: &'a Common,
+    pub photos: &'a Photos,
+    general: &'a General,
     pub sources: Vec<Source>,
     pub outputs: Outputs,
     failures: Vec<Failure>,
 }
 
 impl<'a> Job<'a> {
-    pub fn new(name: &'static str, photos: &[String], common: &'a Common) -> Result<Self> {
-        let output_dir = common.output_dir.as_deref();
-        let found = photo::find(photos, common.recursive, output_dir);
+    pub fn new(name: &'static str, photos: &'a Photos, general: &'a General) -> Self {
+        let output_dir = photos.output_dir.as_deref();
+        let found = photo::find(&photos.photos, photos.recursive, output_dir);
         if found.own_outputs > 0 {
             log::warn!(
                 "Left out {} that beaker made; name a file to use it anyway",
@@ -73,13 +74,14 @@ impl<'a> Job<'a> {
                 error: format!("{error:#}"),
             })
             .collect();
-        Ok(Self {
+        Self {
             name,
-            common,
+            photos,
+            general,
             outputs: Outputs::new(&found.photos, output_dir),
             sources: found.photos,
             failures,
-        })
+        }
     }
 
     /// Runs a command that says all about a photo as soon as it is done. `write` runs on several
@@ -127,7 +129,7 @@ impl<'a> Job<'a> {
         let cancel = AtomicBool::new(false);
         pipeline::run(
             &self.sources,
-            workers(self.common.threads),
+            workers(self.general.threads),
             &cancel,
             |source| photo::read(&source.path),
             |_, photo| infer(&photo).map(|answer| (photo, answer)),
@@ -163,7 +165,7 @@ impl<'a> Job<'a> {
         if failed > 0 {
             log::warn!("{failed} of {} failed", count(total, "photo"));
         }
-        let bad = failed > 0 && (failed == total || !self.common.permissive);
+        let bad = failed > 0 && (failed == total || !self.photos.permissive);
         Ok(ExitCode::from(u8::from(bad)))
     }
 
@@ -176,16 +178,16 @@ impl<'a> Job<'a> {
 
     /// Writes the photo's TOML file, if asked for.
     pub fn record<F: Findings>(&self, saver: &Saver, report: &Report<F>, run: &Run) -> Result<()> {
-        if self.common.metadata {
+        if self.photos.metadata {
             save_section(&saver.path("", "beaker.toml"), self.name, report, run)?;
         }
         Ok(())
     }
 
     pub fn tell<F: Findings>(&self, report: &Report<F>) -> io::Result<()> {
-        if self.common.json {
+        if self.photos.json {
             print_json(report)
-        } else if self.common.verbosity.is_silent() {
+        } else if self.general.verbosity.is_silent() {
             Ok(())
         } else {
             print(&format!(
@@ -198,7 +200,7 @@ impl<'a> Job<'a> {
 
     pub fn tell_failure(&self, failure: &Failure) -> io::Result<()> {
         log::error!("{}: {}", failure.photo, failure.error);
-        if self.common.json {
+        if self.photos.json {
             print_json(failure)?;
         }
         Ok(())
