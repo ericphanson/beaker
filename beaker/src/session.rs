@@ -167,7 +167,17 @@ fn resized(
         width: pixels.width(),
         height: pixels.height(),
     });
-    ensure!(region.width > 0 && region.height > 0, "an empty region");
+    // The resizer's own check overflows, and a region that is far too wide then crashes beaker
+    let inside = |start: u32, length: u32, limit: u32| {
+        length > 0 && start.checked_add(length).is_some_and(|end| end <= limit)
+    };
+    ensure!(
+        inside(region.x, region.width, pixels.width())
+            && inside(region.y, region.height, pixels.height()),
+        "{region:?} is not in a photo of {}x{} pixels",
+        pixels.width(),
+        pixels.height()
+    );
     let photo = ImageRef::new(
         pixels.width(),
         pixels.height(),
@@ -217,10 +227,15 @@ fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<S
                 "Use --device cpu, or build beaker with `cargo build --release --features cuda`."
             }
             Device::Coreml => "CoreML is part of macOS. If it does not work, use --device cpu.",
-            Device::Auto | Device::Cpu => "Is this a whole ONNX file?",
+            Device::Auto | Device::Cpu => {
+                "Is this a whole ONNX file? If beaker downloaded it, delete it to download it again."
+            }
         };
         let path = file.path.display();
-        anyhow!("cannot open {path} on {device}: {}. {advice}", why.trim())
+        anyhow!(
+            "cannot open {path} on {device}: {}. {advice}",
+            why.trim().trim_end_matches('.')
+        )
     };
     let cache = match device {
         Device::Coreml => coreml_cache(&file.md5),
@@ -285,8 +300,8 @@ fn start(
     // between photos instead of 0.4 GB.
     let cpu = CPU::default().with_arena_allocator(false).build();
     let providers: Vec<_> = accelerator.into_iter().chain([cpu]).collect();
-    // Threads that spin while they wait take a quarter or more of the CPU time from the threads that
-    // read and write photos, and the model is no faster for it.
+    // Threads that spin while they wait use a third to a half of a model's CPU time, which the threads
+    // that read and write photos need. On a busy machine, the model is hardly faster for it.
     let mut builder = Session::builder(environment()?)?
         .with_execution_providers(providers)?
         .with_intra_op_spinning(false)?;
@@ -559,7 +574,7 @@ mod tests {
     #[test]
     fn impossible_regions_are_refused() {
         let pixels = RgbImage::new(10, 10);
-        for (x, width) in [(5, 6), (5, 0)] {
+        for (x, width) in [(5, 6), (5, 0), (10, 1), (1, u32::MAX)] {
             let region = PixelRect {
                 x,
                 y: 0,

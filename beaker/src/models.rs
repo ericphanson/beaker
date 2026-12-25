@@ -1,8 +1,8 @@
 //! Which model file to use, and how it gets onto this machine.
 
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -294,12 +294,18 @@ impl<'a> Remote<'a> {
         let lock_path = beside(&self.path, "lock");
         let lock = OpenOptions::new()
             .create(true)
+            .read(true) // Windows locks no file that is open for appending only
             .append(true)
             .open(&lock_path)
             .with_context(|| format!("cannot write {}", lock_path.display()))?;
-        if lock.try_lock().is_err() {
-            log::warn!("Another beaker is downloading {}: waiting", self.name);
-            lock.lock()?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
+                log::warn!("Another beaker is downloading {}: waiting", self.name);
+                lock.lock()?;
+            }
+            // Some network drives have no locks
+            Err(TryLockError::Error(error)) => log::warn!("Downloading without a lock: {error}"),
         }
         if let Some(file) = self.cached()? {
             return Ok(file);
@@ -347,15 +353,17 @@ impl<'a> Remote<'a> {
     /// Asks once for what is missing from `part`.
     fn request(&self, part: &Path) -> Result<(), Stop> {
         let writing = || format!("cannot write {}", part.display());
+        // Not for appending, because Windows would refuse to empty it
         let mut file = OpenOptions::new()
             .create(true)
-            .append(true)
+            .write(true)
+            .truncate(false)
             .open(part)
             .with_context(writing)?;
-        let mut have = file.metadata().with_context(writing)?.len();
+        let mut have = file.seek(SeekFrom::End(0)).with_context(writing)?;
         // Without a checksum, nobody would notice if the two halves came from different files.
         if have > 0 && self.md5.is_none() {
-            file.set_len(0).with_context(writing)?;
+            empty(&mut file).with_context(writing)?;
             have = 0;
         }
 
@@ -365,14 +373,14 @@ impl<'a> Remote<'a> {
         }
         let response = match request.call() {
             Err(ureq::Error::StatusCode(416)) => {
-                file.set_len(0).with_context(writing)?;
+                empty(&mut file).with_context(writing)?;
                 let error = anyhow!("the server does not know the part that is here");
                 return Err(Stop::Broken(error));
             }
             response => response?,
         };
         if have > 0 && response.status() != 206 {
-            file.set_len(0).with_context(writing)?;
+            empty(&mut file).with_context(writing)?;
             have = 0;
         }
         let body = response.into_body();
@@ -415,9 +423,18 @@ impl From<ureq::Error> for Stop {
             ureq::Error::StatusCode(code) => {
                 Stop::Final(anyhow!("the server refuses (HTTP {code})"))
             }
+            ureq::Error::Io(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset
+                ) =>
+            {
+                Stop::Broken(anyhow!("the server hung up ({error})"))
+            }
             ureq::Error::Io(error) => Stop::Final(anyhow!(
                 "cannot reach the server ({error}). Is this machine online?"
             )),
+            ureq::Error::Timeout(_) => Stop::Final(anyhow!("the server does not answer ({error})")),
             error => Stop::Final(anyhow!(error)),
         }
     }
@@ -430,6 +447,11 @@ fn agent() -> ureq::Agent {
         .timeout_per_read(Some(Duration::from_secs(60)))
         .build()
         .into()
+}
+
+fn empty(file: &mut File) -> io::Result<()> {
+    file.set_len(0)?;
+    file.rewind()
 }
 
 fn copy(
@@ -466,6 +488,9 @@ fn progress_bar(name: &str, have: u64, to_come: Option<u64>) -> ProgressBar {
     );
     bar.set_message(name.to_string());
     bar.set_position(have);
+    // What an earlier run downloaded says nothing about the speed of this one
+    bar.tick();
+    bar.reset_eta();
     bar
 }
 
@@ -741,6 +766,18 @@ mod tests {
     }
 
     #[test]
+    fn a_moment_of_trouble_at_the_server_is_survived() {
+        let hangs_up = vec![];
+        let busy = answer("503 Service Unavailable", "Content-Length: 0\r\n", b"");
+        for trouble in [hangs_up, busy] {
+            let cache = tempfile::tempdir().unwrap();
+            let (url, _) = serve(vec![trouble, whole(MODEL)]);
+            let file = get(&url, None, cache.path()).unwrap();
+            assert_eq!(fs::read(file.path).unwrap(), MODEL);
+        }
+    }
+
+    #[test]
     fn a_server_may_ignore_that_we_have_a_part() {
         let cache = tempfile::tempdir().unwrap();
         let (url, _) = serve(vec![whole(MODEL)]);
@@ -764,6 +801,15 @@ mod tests {
         damaged.set_modified(later).unwrap();
         assert_eq!(get(&url, Some(&md5), cache.path()).unwrap(), file);
         assert_eq!(fs::read(&file.path).unwrap(), MODEL);
+    }
+
+    #[test]
+    fn what_was_here_before_does_not_count_as_speed() {
+        let bar = progress_bar("model", 1_000_000_000, Some(1_000_000));
+        thread::sleep(Duration::from_millis(100));
+        bar.inc(1000);
+        bar.tick();
+        assert!(bar.per_sec() < 1e6, "{} bytes per second", bar.per_sec());
     }
 
     #[test]
