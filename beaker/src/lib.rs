@@ -27,6 +27,7 @@ pub mod overlay;
 pub mod photo;
 pub mod pipeline;
 pub mod progress;
+pub mod quality;
 pub mod quality_processing;
 pub mod quality_types;
 pub mod quality_visualization;
