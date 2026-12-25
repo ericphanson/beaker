@@ -39,44 +39,41 @@ struct Place {
     real_folder: PathBuf,
     /// Which of the possible names is the photo's own; see `name`.
     choice: usize,
+    /// How many photos have this file name but for case. They take turns at the numbered names.
+    namesakes: usize,
+}
+
+impl Place {
+    fn new(folder: PathBuf) -> Self {
+        Place {
+            real_folder: real(or_here(&folder)),
+            folder,
+            choice: 0,
+            namesakes: 1,
+        }
+    }
+
+    fn key(&self, photo: &Path, choice: usize) -> String {
+        key(&self.real_folder.join(name(photo, choice)))
+    }
 }
 
 impl Outputs {
     pub fn new(sources: &[Source], output_dir: Option<&Path>) -> Self {
+        let paths = sources.iter().map(|source| &source.path);
         let folders = match output_dir {
             Some(output_dir) => folders_in(output_dir, sources),
-            None => sources.iter().map(|s| parent(&s.path).into()).collect(),
+            None => paths.clone().map(|path| path.with_file_name("")).collect(),
         };
-        let mut places: Vec<Place> = folders
-            .into_iter()
-            .map(|folder| Place {
-                real_folder: real(&folder),
-                folder,
-                choice: 0,
-            })
-            .collect();
-        let names = loop {
-            let mut photos_by_name: HashMap<String, Vec<usize>> = HashMap::new();
-            for (i, (place, source)) in places.iter().zip(sources).enumerate() {
-                let name = key(&place.real_folder.join(name(&source.path, place.choice)));
-                photos_by_name.entry(name).or_default().push(i);
-            }
-            if photos_by_name.len() == sources.len() {
-                break photos_by_name.into_keys().collect();
-            }
-            for photos in photos_by_name.values().filter(|photos| photos.len() > 1) {
-                // A name with an extension stays with the first photo that chose it.
-                let owner = photos.iter().find(|&&i| places[i].choice > 0).copied();
-                for &i in photos.iter().filter(|&&i| Some(i) != owner) {
-                    places[i].choice += 1;
-                }
-            }
-        };
-        let paths = sources.iter().map(|source| &source.path);
+        let places = folders.into_iter().map(Place::new);
+        let mut places: Vec<(&PathBuf, Place)> = paths.clone().zip(places).collect();
         Outputs {
-            names,
-            inputs: paths.clone().flat_map(|path| input_keys(path)).collect(),
-            places: paths.cloned().zip(places).collect(),
+            names: choose_names(&mut places),
+            inputs: paths.flat_map(|path| input_keys(path)).collect(),
+            places: places
+                .into_iter()
+                .map(|(path, place)| (path.clone(), place))
+                .collect(),
         }
     }
 
@@ -86,15 +83,42 @@ impl Outputs {
         let place = &self.places[&source.path];
         let mut choice = place.choice;
         loop {
-            let name = name(&source.path, choice);
-            let file = format!("{name}{suffix}.{extension}");
+            let file = format!("{}{suffix}.{extension}", name(&source.path, choice));
             let is_input = self.inputs.contains(&key(&place.real_folder.join(&file)));
             let is_anothers =
-                choice != place.choice && self.names.contains(&key(&place.real_folder.join(&name)));
+                choice != place.choice && self.names.contains(&place.key(&source.path, choice));
             if !is_input && !is_anothers {
                 return place.folder.join(file);
             }
-            choice += 1;
+            choice += place.namesakes;
+        }
+    }
+}
+
+/// Gives each photo a name that no other has, and returns the keys of these names.
+fn choose_names(places: &mut [(&PathBuf, Place)]) -> HashSet<String> {
+    let mut namesakes: HashMap<String, usize> = HashMap::new();
+    for (path, place) in places.iter() {
+        *namesakes.entry(place.key(path, 1)).or_default() += 1;
+    }
+    for (path, place) in places.iter_mut() {
+        place.namesakes = namesakes[&place.key(path, 1)];
+    }
+    loop {
+        let mut photos_by_name: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, (path, place)) in places.iter().enumerate() {
+            let name = place.key(path, place.choice);
+            photos_by_name.entry(name).or_default().push(i);
+        }
+        if photos_by_name.len() == places.len() {
+            return photos_by_name.into_keys().collect();
+        }
+        for photos in photos_by_name.values().filter(|photos| photos.len() > 1) {
+            // A name with an extension stays with the first photo that chose it.
+            let owner = photos.iter().find(|&&i| places[i].1.choice > 0).copied();
+            for &i in photos.iter().filter(|&&i| Some(i) != owner) {
+                places[i].1.choice += 1;
+            }
         }
     }
 }
@@ -378,6 +402,46 @@ mod tests {
                 "a.jpg_cutout.png"
             ]
         );
+    }
+
+    #[test]
+    fn whatever_the_names_no_output_is_a_photo_or_anothers_output() {
+        let names = [
+            "a.jpg",
+            "A.JPG",
+            "a.png",
+            "a.jpg.png",
+            "a_cutout.png",
+            "a.jpg_cutout.png",
+            "a.jpg-2.webp",
+            "a.jpg-2_cutout.png",
+        ];
+        let lower = |path: PathBuf| path.to_str().unwrap().to_lowercase();
+        for chosen in 0..1 << names.len() {
+            let paths = names
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| chosen >> i & 1 == 1);
+            let sources: Vec<Source> = paths
+                .map(|(_, name)| Source {
+                    path: Path::new("/nowhere").join(name),
+                    relative: name.into(),
+                })
+                .collect();
+            let inputs: HashSet<String> = sources.iter().map(|s| lower(s.path.clone())).collect();
+            for output_dir in [None, Some(Path::new("/nowhere"))] {
+                let outputs = Outputs::new(&sources, output_dir);
+                let mut seen = HashSet::new();
+                for source in &sources {
+                    for (suffix, extension) in [("_cutout", "png"), ("_mask", "png"), ("", "toml")]
+                    {
+                        let output = lower(outputs.path(source, suffix, extension));
+                        assert!(!inputs.contains(&output), "{output} from {sources:?}");
+                        assert!(seen.insert(output.clone()), "{output} from {sources:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[cfg(unix)]

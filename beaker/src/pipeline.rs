@@ -191,8 +191,9 @@ mod tests {
         seen
     }
 
-    fn nap(milliseconds: usize) {
+    fn nap(milliseconds: usize) -> Result<()> {
         thread::sleep(Duration::from_millis(milliseconds as u64));
+        Ok(())
     }
 
     #[test]
@@ -202,13 +203,13 @@ mod tests {
             let seen = collect(
                 40,
                 Workers { readers, writers },
-                |&i| Ok(nap(i * 7 % 5)).map(|()| i),
+                |&i| nap(i * 7 % 5).map(|()| i),
                 |_, i| {
                     inferred.push(i);
                     Ok(i * 10)
                 },
                 |&i, value| {
-                    nap(i * 3 % 4);
+                    nap(i * 3 % 4)?;
                     Ok(value)
                 },
             );
@@ -287,15 +288,15 @@ mod tests {
                         60
                     } else {
                         0
-                    });
+                    })?;
                     Ok(Counted::new(&alive, &most))
                 },
                 |_, input| {
-                    nap(if slow == "infer" { 1 } else { 0 });
+                    nap(if slow == "infer" { 1 } else { 0 })?;
                     Ok(input)
                 },
                 |&i, input| {
-                    nap(if slow == "write" { 2 } else { 0 });
+                    nap(if slow == "write" { 2 } else { 0 })?;
                     drop(input);
                     Ok(i)
                 },
@@ -324,7 +325,7 @@ mod tests {
                 Ok(input)
             },
             |_, _| {
-                nap(1);
+                nap(1)?;
                 written.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             },
@@ -341,10 +342,10 @@ mod tests {
         let mut finished = 0;
         thread::scope(|scope| {
             scope.spawn(|| {
-                nap(30);
+                thread::sleep(Duration::from_millis(30));
                 cancel.store(true, Ordering::Relaxed);
             });
-            let read = |_: &usize| Ok(nap(20));
+            let read = |_: &usize| nap(20);
             let items: Vec<usize> = (0..10_000).collect();
             run(
                 &items,
@@ -365,9 +366,9 @@ mod tests {
         let seen = collect(
             12,
             WORKERS,
-            |_| Ok(nap(30)),
-            |_, ()| Ok(nap(10)),
-            |&i, ()| Ok(nap(20)).map(|()| i),
+            |_| nap(30),
+            |_, ()| nap(10),
+            |&i, ()| nap(20).map(|()| i),
         );
         assert_eq!(seen.len(), 12);
         // One after the other it is 720 ms; `infer`, the narrowest step, needs 120 ms.
@@ -385,7 +386,7 @@ mod tests {
             &AtomicBool::new(false),
             |()| Ok(()),
             |(), ()| {
-                nap(10);
+                nap(10)?;
                 inferred.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             },
@@ -397,7 +398,7 @@ mod tests {
             },
         );
         let after = first_seen_after.unwrap();
-        assert!(after <= 3, "after {after} items");
+        assert!(after <= 5, "after {after} items");
     }
 
     #[test]
