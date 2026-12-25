@@ -44,6 +44,9 @@ imageproc = "0.25.0"
 ab_glyph = "0.2.31"
 toml_edit = {version = "0.23.3", features = ["serde"]}
 fs2 = "0.4"
+fast_image_resize = { version = "5", features = ["rayon"] }
+kamadak-exif = "0.6"
+rayon = "1.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Add Core ML only where the pre-built binary exists

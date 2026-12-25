@@ -30,7 +30,10 @@ fn environment() -> Result<&'static Environment> {
 /// Whether this build and machine can run models with CoreML
 #[cfg(target_os = "macos")]
 pub fn coreml_available() -> bool {
-    matches!(<ort::ep::CoreML as ort::ep::ExecutionProvider>::is_available(), Ok(true))
+    matches!(
+        <ort::ep::CoreML as ort::ep::ExecutionProvider>::is_available(),
+        Ok(true)
+    )
 }
 #[cfg(not(target_os = "macos"))]
 pub fn coreml_available() -> bool {
@@ -40,7 +43,10 @@ pub fn coreml_available() -> bool {
 /// Whether this build was compiled with the `cuda` feature
 #[cfg(feature = "cuda")]
 pub fn cuda_available() -> bool {
-    matches!(<ort::ep::CUDA as ort::ep::ExecutionProvider>::is_available(), Ok(true))
+    matches!(
+        <ort::ep::CUDA as ort::ep::ExecutionProvider>::is_available(),
+        Ok(true)
+    )
 }
 #[cfg(not(feature = "cuda"))]
 pub fn cuda_available() -> bool {
@@ -90,7 +96,10 @@ fn execution_providers(
                 );
             }
         }
-        other => log::warn!("{}Unknown device '{other}', using the CPU", symbols::warning()),
+        other => log::warn!(
+            "{}Unknown device '{other}', using the CPU",
+            symbols::warning()
+        ),
     }
     names.push("CPUExecutionProvider".to_string());
     providers.push(CPU::default().build());
@@ -200,26 +209,24 @@ pub fn determine_optimal_device(requested_device: &str, tool_name: &str) -> Devi
             device: "cuda".to_string(),
             reason: "Auto-selected CUDA (available)".to_string(),
         },
-        "auto" => {
-            match tool_name {
-                "detect" => DeviceSelection {
-                    device: "cpu".to_string(),
-                    reason: "Multi-detect does not work on CoreML currently".to_string(),
-                },
-                "quality" => DeviceSelection {
-                    device: "cpu".to_string(),
-                    reason: "Quality is faster on CPU than CoreML".to_string(),
-                },
-                _other_tool if coreml_available() => DeviceSelection {
-                    device: "coreml".to_string(),
-                    reason: "Auto-selected CoreML (available)".to_string(),
-                },
-                _other_tool => DeviceSelection {
-                    device: "cpu".to_string(),
-                    reason: "Auto-selected CPU (CoreML not available)".to_string(),
-                },
-            }
-        }
+        "auto" => match tool_name {
+            "detect" => DeviceSelection {
+                device: "cpu".to_string(),
+                reason: "Multi-detect does not work on CoreML currently".to_string(),
+            },
+            "quality" => DeviceSelection {
+                device: "cpu".to_string(),
+                reason: "Quality is faster on CPU than CoreML".to_string(),
+            },
+            _other_tool if coreml_available() => DeviceSelection {
+                device: "coreml".to_string(),
+                reason: "Auto-selected CoreML (available)".to_string(),
+            },
+            _other_tool => DeviceSelection {
+                device: "cpu".to_string(),
+                reason: "Auto-selected CPU (CoreML not available)".to_string(),
+            },
+        },
         other => DeviceSelection {
             device: other.to_string(),
             reason: format!("User explicitly chose {other}"),
@@ -399,8 +406,11 @@ pub fn create_onnx_session(
                                     ));
                                 }
 
-                                execution_providers =
-                                    self::execution_providers(config.device, Some(&unique_cache_dir)).1;
+                                execution_providers = self::execution_providers(
+                                    config.device,
+                                    Some(&unique_cache_dir),
+                                )
+                                .1;
 
                                 continue; // Retry the operation with new cache directory
                             }
