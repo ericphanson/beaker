@@ -40,8 +40,12 @@ PREFIX = "beaker-"
 
 
 def call(method: str, path: str, **kwargs) -> dict:
-    name = "RUNPOD_READ_ONLY_API_KEY" if method == "GET" else "RUNPOD_FULL_ACCESS_API_KEY"
-    key = os.environ.get(name) or sys.exit(f"{name} is not set; load it from .envrc.local")
+    name = (
+        "RUNPOD_READ_ONLY_API_KEY" if method == "GET" else "RUNPOD_FULL_ACCESS_API_KEY"
+    )
+    key = os.environ.get(name) or sys.exit(
+        f"{name} is not set; load it from .envrc.local"
+    )
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "beaker-tools/0.1"}
     response = httpx.request(method, API + path, headers=headers, timeout=60, **kwargs)
     if response.is_error:
@@ -50,7 +54,9 @@ def call(method: str, path: str, **kwargs) -> dict:
 
 
 def pods() -> list[dict]:
-    return [pod for pod in call("GET", "/pods")["pods"] if pod["name"].startswith(PREFIX)]
+    return [
+        pod for pod in call("GET", "/pods")["pods"] if pod["name"].startswith(PREFIX)
+    ]
 
 
 def find(name: str) -> dict:
@@ -78,14 +84,18 @@ def remote(pod: dict) -> tuple[list[str], str, str]:
         "ConnectTimeout": 15,
         "ServerAliveInterval": 15,
     }
-    flags = [flag for key, value in options.items() for flag in ("-o", f"{key}={value}")]
+    flags = [
+        flag for key, value in options.items() for flag in ("-o", f"{key}={value}")
+    ]
     login = f"{direct['username']}@{direct['host']}"
     return ["-F", "/dev/null", "-i", str(KEY), *flags], str(direct["port"]), login
 
 
 def ssh(pod: dict, command: str, **kwargs) -> subprocess.CompletedProcess:
     options, port, login = remote(pod)
-    return subprocess.run(["ssh", *options, "-p", port, login, command], check=False, **kwargs)
+    return subprocess.run(
+        ["ssh", *options, "-p", port, login, command], check=False, **kwargs
+    )
 
 
 def terminate(pod_id: str) -> None:
@@ -118,14 +128,19 @@ def create(args: argparse.Namespace, gpu: str) -> dict | None:
         "cmd": ["bash", "-c", start],
         "restarts": {"policy": "NEVER", "terminateOnExit": True},
         # A backup in case the container never reaches the command above.
-        "stopAt": (datetime.now(UTC) + timedelta(hours=args.hours + 0.25)).isoformat(timespec="seconds"),
+        "stopAt": (datetime.now(UTC) + timedelta(hours=args.hours + 0.25)).isoformat(
+            timespec="seconds"
+        ),
     }
-    key = os.environ.get("RUNPOD_FULL_ACCESS_API_KEY") or sys.exit("RUNPOD_FULL_ACCESS_API_KEY is not set")
+    key = os.environ.get("RUNPOD_FULL_ACCESS_API_KEY") or sys.exit(
+        "RUNPOD_FULL_ACCESS_API_KEY is not set"
+    )
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "beaker-tools/0.1"}
     response = httpx.post(f"{API}/pods", json=body, headers=headers, timeout=120)
     if response.is_error:
         print(f"{gpu}: HTTP {response.status_code} {response.text[:200]}", flush=True)
-        if response.status_code in (400, 401, 403, 422):
+        # RunPod answers 400 both when it has no machine free and when the request is wrong.
+        if "available" not in response.text and response.status_code < 500:
             sys.exit(1)
         return None
     return response.json()
@@ -136,7 +151,9 @@ def up(args: argparse.Namespace) -> None:
     if any(pod["name"] == PREFIX + args.name for pod in pods()):
         sys.exit(f"a pod named {args.name} already exists")
     give_up = time.time() + args.wait_minutes * 60
-    while not (pod := next(filter(None, (create(args, gpu) for gpu in args.gpu)), None)):
+    while not (
+        pod := next(filter(None, (create(args, gpu) for gpu in args.gpu)), None)
+    ):
         if time.time() > give_up:
             sys.exit("no machine was free")
         time.sleep(30)
@@ -149,7 +166,9 @@ def up(args: argparse.Namespace) -> None:
         time.sleep(10)
         try:
             facts = "nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader; nproc; free -g | sed -n 2p"
-            result = ssh(find(args.name), facts, capture_output=True, text=True, timeout=40)
+            result = ssh(
+                find(args.name), facts, capture_output=True, text=True, timeout=40
+            )
         except (ConnectionError, subprocess.TimeoutExpired):
             continue
         if result.returncode == 0:
@@ -160,20 +179,33 @@ def up(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     make = commands.add_parser("up")
     make.add_argument("name")
-    make.add_argument("--gpu", action="append", required=True, help="repeat for fallbacks, best first")
-    make.add_argument("--hours", type=float, required=True, help="the pod terminates itself after this")
+    make.add_argument(
+        "--gpu", action="append", required=True, help="repeat for fallbacks, best first"
+    )
+    make.add_argument(
+        "--hours",
+        type=float,
+        required=True,
+        help="the pod terminates itself after this",
+    )
     make.add_argument("--max-price", type=float, default=0.40, help="dollars per hour")
     make.add_argument("--disk", type=int, default=60, help="GB")
     make.add_argument("--vcpu", type=int, default=8)
     make.add_argument("--ram", type=int, default=24, help="GB")
     make.add_argument("--image", default=IMAGE)
-    make.add_argument("--secure", action="store_true", help="RunPod's own data centres; costs more")
+    make.add_argument(
+        "--secure", action="store_true", help="RunPod's own data centres; costs more"
+    )
     make.add_argument("--boot-minutes", type=float, default=10)
-    make.add_argument("--wait-minutes", type=float, default=0, help="keep trying for a free machine")
+    make.add_argument(
+        "--wait-minutes", type=float, default=0, help="keep trying for a free machine"
+    )
     commands.add_parser("list")
     run = commands.add_parser("ssh")
     run.add_argument("name")
@@ -194,7 +226,14 @@ def main() -> None:
         up(args)
     elif args.command == "list":
         for pod in pods():
-            print(pod["name"], pod["id"], pod["status"], f"${pod['cost']}/h", "since", pod["createdAt"])
+            print(
+                pod["name"],
+                pod["id"],
+                pod["status"],
+                f"${pod['cost']}/h",
+                "since",
+                pod["createdAt"],
+            )
         print(f"balance ${balance():.2f}")
     elif args.command == "down":
         terminate(find(args.name)["id"])

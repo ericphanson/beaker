@@ -58,7 +58,10 @@ def storage_url(remote: str) -> str:
 
 def client() -> httpx.Client:
     return httpx.Client(
-        headers={"AccessKey": env("BUNNY_STORAGE_KEY"), "User-Agent": "beaker-tools/0.1"},
+        headers={
+            "AccessKey": env("BUNNY_STORAGE_KEY"),
+            "User-Agent": "beaker-tools/0.1",
+        },
         timeout=httpx.Timeout(60, read=600, write=600),
         limits=httpx.Limits(max_connections=16),
     )
@@ -74,7 +77,9 @@ def files_below(http: httpx.Client, remote: str) -> list[tuple[str, int]]:
     found = []
     for item in listing(http, remote):
         path = f"{remote}/{item['ObjectName']}"
-        found += files_below(http, path) if item["IsDirectory"] else [(path, item["Length"])]
+        found += (
+            files_below(http, path) if item["IsDirectory"] else [(path, item["Length"])]
+        )
     return found
 
 
@@ -120,13 +125,23 @@ def sign(folder: str, hours: float) -> str:
     scope = f"/{remote_path(folder)}/"
     expires = int(time.time() + hours * 3600)
     text = f"{env('BUNNY_AUTH_PRIVATE_TOKEN')}{scope}{expires}token_path={scope}"
-    token = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest()).decode().rstrip("=")
-    signature = f"bcdn_token={token}&token_path={quote(scope, safe='')}&expires={expires}"
-    return f"https://{host('BUNNY_PULL_ENDPOINT')}/{signature}{quote(scope.rstrip('/'))}"
+    token = (
+        base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest())
+        .decode()
+        .rstrip("=")
+    )
+    signature = (
+        f"bcdn_token={token}&token_path={quote(scope, safe='')}&expires={expires}"
+    )
+    return (
+        f"https://{host('BUNNY_PULL_ENDPOINT')}/{signature}{quote(scope.rstrip('/'))}"
+    )
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("ls").add_argument("path", nargs="?", default="")
     put = commands.add_parser("put")
@@ -152,16 +167,23 @@ def main() -> None:
             remote = remote_path(args.remote)
             if args.local.is_dir():
                 files = [p for p in sorted(args.local.rglob("*")) if p.is_file()]
-                jobs = [(p, f"{remote}/{p.relative_to(args.local).as_posix()}") for p in files]
+                jobs = [
+                    (p, f"{remote}/{p.relative_to(args.local).as_posix()}")
+                    for p in files
+                ]
             else:
                 jobs = [(args.local, remote)]
             list(pool.map(lambda job: upload(http, *job), jobs))
         else:
             remote = remote_path(args.remote)
-            files = files_below(http, remote) if "." not in PurePosixPath(remote).name else []
-            jobs = [(path, args.local / Path(path).relative_to(remote)) for path, _ in files] or [
-                (remote, args.local)
-            ]
+            files = (
+                files_below(http, remote)
+                if "." not in PurePosixPath(remote).name
+                else []
+            )
+            jobs = [
+                (path, args.local / Path(path).relative_to(remote)) for path, _ in files
+            ] or [(remote, args.local)]
             list(pool.map(lambda job: download(http, *job), jobs))
 
 
