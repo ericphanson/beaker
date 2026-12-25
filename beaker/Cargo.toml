@@ -21,9 +21,10 @@ clap   = { version = "4.5", features = ["derive"] }
 clap-verbosity-flag = "3.0"
 log = "0.4"
 env_logger = "0.11"
-ort    = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "download-binaries", "tls-rustls", "api-24"] }
+ort    = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "half", "download-binaries", "tls-rustls", "api-24"] }
 image  = { version = "0.25.4", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff", "rayon"] }
 ndarray = "0.17"
+half    = "2"
 anyhow  = "1.0"
 serde   = { version = "1.0", features = ["derive"] }
 toml    = "0.9"
@@ -31,6 +32,7 @@ chrono  = { version = "0.4", features = ["serde"] }
 glob    = "0.3"
 dirs    = "6.0"
 md5     = "0.8"
+ureq    = { version = "3.6", default-features = false, features = ["rustls"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "http2"] }
 base64  = "0.22"
 cached = { version = "0.53", features = ["proc_macro"] }

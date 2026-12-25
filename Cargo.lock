@@ -274,6 +274,7 @@ dependencies = [
  "flate2",
  "fs2",
  "glob",
+ "half",
  "image",
  "imageproc",
  "indicatif",
@@ -292,6 +293,7 @@ dependencies = [
  "tempfile",
  "toml 0.9.5",
  "toml_edit 0.23.3",
+ "ureq",
 ]
 
 [[package]]
@@ -1760,6 +1762,7 @@ version = "2.0.0-rc.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37c87aa7a90b7ff3e0fe36cccd475df8d67f15f07f4d6c370c4b38464232813c"
 dependencies = [
+ "half",
  "ndarray",
  "ort-sys",
  "smallvec",
