@@ -11,15 +11,18 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use chrono::{NaiveDate, NaiveDateTime};
 use exif::{Exif, In, Tag, Value};
 use image::metadata::Orientation;
-use image::{DynamicImage, GrayImage, ImageDecoder, ImageFormat, ImageReader, RgbImage};
+use image::{
+    imageops, DynamicImage, GrayImage, ImageBuffer, ImageDecoder, ImageError, ImageFormat,
+    ImageReader, Pixel, RgbImage,
+};
 
 /// Extensions of photos, in lower case.
 const PHOTO: [&str; 7] = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"];
 /// Extensions of camera RAW files, which are read through the JPEG preview they hold.
 const RAW: [&str; 8] = ["cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2"];
 
-/// The most bytes of pixels a photo may take: 357 megapixels at 8 bits per channel.
-const MOST_BYTES: u64 = 1 << 30;
+/// A larger photo is an error, not a reason to run out of memory.
+const MOST_PIXELS: u64 = 400_000_000;
 /// A RAW file's preview with a shorter long side than this is a thumbnail, not a photo.
 const LEAST_PREVIEW: u32 = 1000;
 
@@ -69,7 +72,8 @@ pub fn find(arguments: &[String], recursive: bool, output_dir: Option<&Path>) ->
         recursive,
         output_dir: output_dir.and_then(|folder| folder.canonicalize().ok()),
         taken: HashSet::new(),
-        left_out: HashSet::new(),
+        own_outputs: HashSet::new(),
+        raw_twins: HashSet::new(),
         names: HashMap::new(),
         found: Found::default(),
     };
@@ -78,17 +82,18 @@ pub fn find(arguments: &[String], recursive: bool, output_dir: Option<&Path>) ->
             search.found.problems.push((argument.clone(), problem));
         }
     }
-    search.found.own_outputs = search.left_out.difference(&search.taken).count();
+    search.found.own_outputs = search.own_outputs.difference(&search.taken).count();
+    search.found.raw_twins = search.raw_twins.difference(&search.taken).count();
     search.found
 }
 
 struct Search {
     recursive: bool,
     output_dir: Option<PathBuf>,
-    /// Real paths of the photos found.
+    // Real paths of the photos found, and of those left out.
     taken: HashSet<PathBuf>,
-    /// Real paths of the files that beaker wrote.
-    left_out: HashSet<PathBuf>,
+    own_outputs: HashSet<PathBuf>,
+    raw_twins: HashSet<PathBuf>,
     /// By folder, the names of the photos in it, with and without extension.
     names: HashMap<PathBuf, HashSet<String>>,
     found: Found,
@@ -99,9 +104,7 @@ impl Search {
         let path = Path::new(argument);
         if path.is_dir() {
             let mut files = Vec::new();
-            let subfolders = self
-                .list(path, &mut files)
-                .context("cannot read this folder")?;
+            let subfolders = self.list(path, &mut files)?;
             let hint = if subfolders && !self.recursive {
                 "; --recursive also looks in the folders inside it"
             } else {
@@ -117,7 +120,8 @@ impl Search {
                 RAW.join(", ").to_uppercase()
             );
             let relative = path.file_name().context("not a file")?.into();
-            self.add(path.into(), relative)
+            self.add(path.into(), relative);
+            Ok(())
         } else if argument.contains(['*', '?', '[']) {
             let base = path.ancestors().skip(1).find(|folder| folder.is_dir());
             let base = base.unwrap_or(Path::new(""));
@@ -125,15 +129,18 @@ impl Search {
             ensure!(!files.is_empty(), "no photos match this pattern");
             self.add_all(base, files)
         } else {
+            path.try_exists()?;
             bail!("no such file or folder")
         }
     }
 
     /// Collects the photos in `folder`, leaving out hidden files and folders and symlinked folders.
     /// Returns whether there are folders in it.
-    fn list(&mut self, folder: &Path, files: &mut Vec<PathBuf>) -> io::Result<bool> {
+    fn list(&mut self, folder: &Path, files: &mut Vec<PathBuf>) -> Result<bool> {
+        let entries =
+            fs::read_dir(folder).map_err(|error| anyhow!("cannot read this folder: {error}"))?;
         let mut subfolders = false;
-        for entry in fs::read_dir(folder)? {
+        for entry in entries {
             let entry = entry?;
             let path = entry.path();
             if entry.file_name().as_encoded_bytes().starts_with(b".") {
@@ -141,18 +148,21 @@ impl Search {
             } else if entry.file_type()?.is_dir() {
                 subfolders = true;
                 if self.recursive {
-                    if let Err(error) = self.list(&path, files) {
-                        let problem = anyhow!("cannot read this folder: {error}");
-                        self.found
-                            .problems
-                            .push((path.display().to_string(), problem));
-                    }
+                    self.list_or_report(&path, files);
                 }
             } else if is_photo(&path) && path.is_file() {
                 files.push(path);
             }
         }
         Ok(subfolders)
+    }
+
+    /// Like `list`, for a folder that the user did not name.
+    fn list_or_report(&mut self, folder: &Path, files: &mut Vec<PathBuf>) {
+        if let Err(problem) = self.list(folder, files) {
+            let folder = folder.display().to_string();
+            self.found.problems.push((folder, problem));
+        }
     }
 
     /// The photos that match `pattern` in the folder `base`, which may have `[` in its name.
@@ -172,7 +182,7 @@ impl Search {
                     if below.any(|above| above.is_symlink() && above.is_dir()) {
                         continue;
                     } else if path.is_dir() {
-                        self.list(&path, &mut files)?;
+                        self.list_or_report(&path, &mut files);
                     } else if path.is_file() && is_photo(&path) {
                         files.push(path);
                     }
@@ -206,16 +216,16 @@ impl Search {
             .filter(|folder| folder.starts_with(&real_base) && *folder != real_base);
         let mut any = false;
         for Source { path, relative } in sources {
-            let real = path.canonicalize()?;
+            let real = real_or_same(&path);
             if output_dir.as_ref().is_some_and(|dir| real.starts_with(dir))
                 || self.is_own_output(base, &relative)
             {
-                self.left_out.insert(real);
+                self.own_outputs.insert(real);
             } else if is_raw(&path) && twins.contains(&path.with_extension("")) {
-                self.found.raw_twins += 1;
+                self.raw_twins.insert(real);
             } else {
                 any = true;
-                self.add(path, relative)?;
+                self.add(path, relative);
             }
         }
         ensure!(
@@ -225,11 +235,10 @@ impl Search {
         Ok(())
     }
 
-    fn add(&mut self, path: PathBuf, relative: PathBuf) -> Result<()> {
-        if self.taken.insert(path.canonicalize()?) {
+    fn add(&mut self, path: PathBuf, relative: PathBuf) {
+        if self.taken.insert(real_or_same(&path)) {
             self.found.photos.push(Source { path, relative });
         }
-        Ok(())
     }
 
     /// Whether the name is that of another photo plus one of beaker's suffixes. The other photo is
@@ -258,6 +267,11 @@ impl Search {
                 .collect()
         })
     }
+}
+
+/// The path without symlinks; as it is if that fails, which is for `read` to report.
+fn real_or_same(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.into())
 }
 
 fn text(name: &OsStr) -> String {
@@ -343,7 +357,7 @@ pub fn read(path: &Path) -> Result<Photo> {
                 decode(&bytes, &exif_of(&bytes))
             }
         })
-        .map_err(|error| anyhow!("cannot read {}: {error:#}", path.display()))?;
+        .map_err(|error| anyhow!("cannot read {}: {error}", path.display()))?;
     Ok(Photo {
         seconds: start.elapsed().as_secs_f64(),
         ..photo
@@ -362,24 +376,36 @@ fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
         format != Jpeg || !is_cut_short(bytes),
         "the file is cut short"
     );
-    let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    // The default limit turns away phone photos of 200 megapixels.
+    reader.no_limits();
+    let mut decoder = reader.into_decoder().map_err(explain)?;
     let (width, height) = decoder.dimensions();
     ensure!(
-        decoder.total_bytes() <= MOST_BYTES,
+        u64::from(width) * u64::from(height) <= MOST_PIXELS,
         "{width} x {height} pixels are too many"
     );
     let icc_profile = decoder.icc_profile().ok().flatten();
-    let mut image = DynamicImage::from_decoder(decoder)?;
-    image.apply_orientation(orientation(blocks).unwrap_or(Orientation::NoTransforms));
+    let image = DynamicImage::from_decoder(decoder).map_err(explain)?;
     let (pixels, alpha) = split_alpha(image);
+    let orientation = orientation(blocks).unwrap_or(Orientation::NoTransforms);
     Ok(Photo {
-        pixels,
-        alpha,
+        pixels: upright(pixels, orientation),
+        alpha: alpha.map(|alpha| upright(alpha, orientation)),
         icc_profile: icc_profile.filter(|profile| profile.get(16..20) == Some(b"RGB ")),
         taken: taken(blocks),
         focal_mm: focal_length(blocks),
         seconds: 0.0,
     })
+}
+
+fn explain(error: ImageError) -> anyhow::Error {
+    match error {
+        ImageError::IoError(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+            anyhow!("the file is cut short")
+        }
+        error => error.into(),
+    }
 }
 
 /// Puts the photo on mid grey if any of it is transparent.
@@ -401,6 +427,52 @@ fn split_alpha(image: DynamicImage) -> (RgbImage, Option<GrayImage>) {
             .into()
     });
     (pixels, Some(alpha))
+}
+
+/// Turns the photo the way the camera was held.
+fn upright<P>(mut image: ImageBuffer<P, Vec<u8>>, held: Orientation) -> ImageBuffer<P, Vec<u8>>
+where
+    P: Pixel<Subpixel = u8> + 'static,
+{
+    match held {
+        Orientation::NoTransforms => {}
+        Orientation::Rotate180 => imageops::rotate180_in_place(&mut image),
+        Orientation::FlipHorizontal => imageops::flip_horizontal_in_place(&mut image),
+        Orientation::FlipVertical => imageops::flip_vertical_in_place(&mut image),
+        Orientation::Rotate90 => return quarter_turn(&image, true, false),
+        Orientation::Rotate270 => return quarter_turn(&image, false, true),
+        Orientation::Rotate90FlipH => return quarter_turn(&image, false, false),
+        Orientation::Rotate270FlipH => return quarter_turn(&image, true, true),
+    }
+    image
+}
+
+/// Swaps rows and columns, and then left and right, or top and bottom, if asked. It goes block by
+/// block because `image` goes along the rows of a photo while filling the columns of another, which
+/// misses the cache at each pixel and takes longer than decoding.
+fn quarter_turn<P>(
+    image: &ImageBuffer<P, Vec<u8>>,
+    mirror_x: bool,
+    mirror_y: bool,
+) -> ImageBuffer<P, Vec<u8>>
+where
+    P: Pixel<Subpixel = u8> + 'static,
+{
+    const BLOCK: u32 = 64;
+    let (width, height) = image.dimensions();
+    let mut turned = ImageBuffer::new(height, width);
+    for top in (0..height).step_by(BLOCK as usize) {
+        for left in (0..width).step_by(BLOCK as usize) {
+            for y in top..height.min(top + BLOCK) {
+                for x in left..width.min(left + BLOCK) {
+                    let to_x = if mirror_x { height - 1 - y } else { y };
+                    let to_y = if mirror_y { width - 1 - x } else { x };
+                    turned.put_pixel(to_x, to_y, *image.get_pixel(x, y));
+                }
+            }
+        }
+    }
+    turned
 }
 
 fn exif_of(bytes: &[u8]) -> Vec<Exif> {
@@ -489,8 +561,8 @@ fn jpeg_header(jpeg: &[u8]) -> Option<JpegHeader> {
     }
 }
 
-/// Whether the end marker is missing. The decoder would fill the missing part with grey and say
-/// nothing.
+/// Whether the end marker is missing. The decoder accepts a progressive JPEG without its last part,
+/// and shows it blurred.
 fn is_cut_short(jpeg: &[u8]) -> bool {
     jpeg_header(jpeg).is_some_and(|header| {
         let mut pairs = jpeg[header.scan..].windows(2);
@@ -548,7 +620,7 @@ mod tests {
     use exif::experimental::Writer;
     use exif::Field;
     use image::codecs::jpeg::JpegEncoder;
-    use image::{ImageBuffer, ImageEncoder, Luma, Rgb, Rgba};
+    use image::{ImageEncoder, Luma, Rgb, Rgba};
     use tempfile::{tempdir, TempDir};
 
     // --- find ---
@@ -734,6 +806,24 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_subfolder_is_reported_and_the_rest_found() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = folder(&["a.jpg", "locked/b.jpg", "x/c.jpg"]);
+        let locked = folder.path().join("locked");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let as_root = fs::read_dir(&locked).is_ok();
+        let found = find_in(&folder, &[""], true);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        if !as_root {
+            assert_eq!(relative(&found), ["a.jpg", "x/c.jpg"]);
+            let (argument, problem) = &found.problems[0];
+            assert!(argument.ends_with("locked"));
+            assert!(problem.to_string().contains("Permission denied"));
+        }
+    }
+
     #[test]
     fn names_with_wildcards_are_files_first() {
         let folder = folder(&["a[1].jpg", "a1.jpg", "b*.jpg", "bc.jpg", "[2024]/d.jpg"]);
@@ -842,6 +932,17 @@ mod tests {
     }
 
     #[test]
+    fn all_orientations_agree_with_the_image_crate() {
+        let pixels = RgbImage::from_fn(70, 41, |x, y| Rgb([x as u8, y as u8, 0]));
+        for held in (1..=8).filter_map(Orientation::from_exif) {
+            let mut expected = DynamicImage::from(pixels.clone());
+            expected.apply_orientation(held);
+            let turned = upright(pixels.clone(), held);
+            assert!(turned == expected.into_rgb8(), "{held:?}");
+        }
+    }
+
+    #[test]
     fn a_senseless_time_or_orientation_is_no_error() {
         let fields = [
             turned(0),
@@ -912,12 +1013,11 @@ mod tests {
             (&whole[..whole.len() * 9 / 10], "the file is cut short"),
             (&whole[..whole.len() - 2], "the file is cut short"),
             (&whole[..100], ""),
-            (&png[..png.len() / 2], ""),
+            (&png[..png.len() / 2], "the file is cut short"),
             (b"", "the file is empty"),
             (b"Not a photo", "its content is not JPEG"),
         ] {
             let error = read_bytes("a.jpg", bytes).unwrap_err().to_string();
-            println!("{error}");
             assert!(error.starts_with("cannot read /"), "{error}");
             assert!(error.contains(&format!("a.jpg: {reason}")), "{error}");
         }
