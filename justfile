@@ -23,6 +23,7 @@ fmt:
 # Run clippy with strict settings
 clippy target="":
     #!/usr/bin/env bash
+    set -euo pipefail
     if [ -n "{{target}}" ]; then
         cargo clippy --all-targets --target {{target}} -- -D warnings
     else
@@ -43,6 +44,7 @@ lint target="":
 # Build release binary for target
 build-release target="":
     #!/usr/bin/env bash
+    set -euo pipefail
     if [ -n "{{target}}" ]; then
         cargo build --release --target {{target}}
     else
@@ -52,6 +54,7 @@ build-release target="":
 # Build and show binary info (Unix-like systems)
 build-info target="":
     #!/usr/bin/env bash
+    set -euo pipefail
     just build-release {{target}}
 
     if [ -n "{{target}}" ]; then
@@ -80,6 +83,7 @@ build-info target="":
 # Run all tests with nextest (recommended - ~5x faster via parallelization)
 test target="":
     #!/usr/bin/env bash
+    set -euo pipefail
     if [ -n "{{target}}" ]; then
         cargo nextest run --release --all --target {{target}}
     else
@@ -89,6 +93,7 @@ test target="":
 # Run all tests with standard cargo test (legacy - slower but works without nextest)
 test-legacy target="":
     #!/usr/bin/env bash
+    set -euo pipefail
     if [ -n "{{target}}" ]; then
         cargo test --release --all --target {{target}} --verbose
     else
@@ -98,7 +103,7 @@ test-legacy target="":
 # Pre-download models by running a simple detect command
 preload-models target="" device="auto":
     #!/usr/bin/env bash
-    set +e  # Don't exit on error
+    set -euo pipefail
 
     if [ -n "{{target}}" ]; then
         BINARY="target/{{target}}/release/beaker"
@@ -117,6 +122,7 @@ preload-models target="" device="auto":
 # Test CLI help command
 test-cli-help target="":
     #!/usr/bin/env bash
+    set -euo pipefail
     if [ -n "{{target}}" ]; then
         BINARY="target/{{target}}/release/beaker"
     else
@@ -130,6 +136,7 @@ test-cli-help target="":
 # Test CLI detect command
 test-cli-detect target="" device="auto":
     #!/usr/bin/env bash
+    set -euo pipefail
     if [ -n "{{target}}" ]; then
         BINARY="target/{{target}}/release/beaker"
     else
@@ -144,6 +151,7 @@ test-cli-detect target="" device="auto":
 # Test execution providers with different devices
 test-execution-providers target="" os="linux":
     #!/usr/bin/env bash
+    set -euo pipefail
     if [ -n "{{target}}" ]; then
         BINARY="target/{{target}}/release/beaker"
     else
@@ -172,6 +180,7 @@ test-execution-providers target="" os="linux":
 # Test CLI cutout command
 test-cli-cutout target="" device="auto":
     #!/usr/bin/env bash
+    set -euo pipefail
     if [ -n "{{target}}" ]; then
         BINARY="target/{{target}}/release/beaker"
     else
@@ -223,12 +232,13 @@ ci-lint target="":
 # NOTE: Full 'just ci' is still required before creating PR
 ci-dev target="":
     #!/usr/bin/env bash
+    set -euo pipefail
     echo "Running developer CI (incremental, skips integration tests)..."
     if [ -n "{{target}}" ]; then
         cargo clippy --all-targets --target {{target}} -- -D warnings
-        cargo nextest run --release --lib --bins --target {{target}} --failure-output=immediate-final
+        cargo nextest run --cargo-profile fast --lib --bins --target {{target}} --failure-output=immediate-final
     else
         cargo clippy --all-targets -- -D warnings
-        cargo nextest run --release --lib --bins --failure-output=immediate-final
+        cargo nextest run --cargo-profile fast --lib --bins --failure-output=immediate-final
     fi
     echo "✓ Dev CI passed! Run 'just ci' before finalizing PR."
