@@ -2,7 +2,7 @@
 
 use std::array;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use image::RgbImage;
 use ndarray::ArrayD;
 use serde::Serialize;
@@ -21,8 +21,9 @@ const SD: [f32; 3] = [0.229, 0.224, 0.225];
 
 /// Two boxes of a class from one look at the photo are the same thing above this overlap.
 const SAME_IN_ONE_LOOK: f32 = 0.7;
-/// The same for boxes from different looks, which agree less well.
-const SAME_IN_TWO_LOOKS: f32 = 0.5;
+/// The same for boxes from two looks, by class. They agree less well, least of all on eyes and
+/// beaks, whose boxes are mostly margin.
+const SAME_IN_TWO_LOOKS: [f32; 4] = [0.5, 0.5, 0.1, 0.1];
 /// A box cut by the edge of a tile is dropped when more than this share of it is in a whole box.
 const CUT_AND_COVERED: f32 = 0.5;
 
@@ -137,6 +138,11 @@ impl Network {
         );
         let known: Vec<&str> = CLASSES.split(',').collect();
         let index = |name| known.iter().position(|k| k == name);
+        let squashed_angles = match value("beaker.angle_space", "squashed").as_str() {
+            "squashed" => true,
+            "photo" => false,
+            other => bail!("the model measures angles in \"{other}\""),
+        };
         Ok(Self {
             input: input.unwrap_or((side, side)),
             classes: names
@@ -144,7 +150,7 @@ impl Network {
                 .zip(thresholds)
                 .map(|(name, threshold)| Some((index(name)?, threshold)))
                 .collect(),
-            squashed_angles: value("beaker.angle_space", "squashed") == "squashed",
+            squashed_angles,
         })
     }
 
@@ -156,7 +162,7 @@ impl Network {
         bird_threshold: Option<f32>,
     ) -> Result<Boxes> {
         let [boxes, logits, directions] = outputs else {
-            anyhow::bail!(
+            bail!(
                 "a detector has 3 outputs, but this model has {}",
                 outputs.len()
             );
@@ -315,7 +321,7 @@ fn join(looks: Vec<(PixelRect, Boxes)>, photo: (u32, u32)) -> Boxes {
                 .push(*found);
             }
         }
-        let same = |a: &Found, b: &Found| a.bbox.iou(&b.bbox) > SAME_IN_TWO_LOOKS;
+        let same = |a: &Found, b: &Found| a.bbox.iou(&b.bbox) > SAME_IN_TWO_LOOKS[class];
         let mut kept = distinct(whole, same);
         cut.retain(|part| {
             !kept
@@ -623,6 +629,7 @@ mod tests {
             ("beaker.thresholds", "0.4,0.4"),
             ("beaker.thresholds", "0.4,0.4,high,0.4"),
             ("beaker.input_size", "large"),
+            ("beaker.angle_space", "round"),
             ("beaker.classes", "dog,cat,cow,hen"),
         ] {
             let network = Network::new(None, |k| (k == key).then(|| value.to_string()));
@@ -938,6 +945,16 @@ mod tests {
     }
 
     #[test]
+    fn an_eye_seen_twice_is_one_eye() {
+        let coarse = found(100.0, 100.0, 130.0, 130.0, 0.5);
+        let fine = found(108.0, 106.0, 122.0, 120.0, 0.8);
+        let other = found(150.0, 100.0, 165.0, 115.0, 0.7);
+        let look = |eyes: Vec<Found>| (PHOTO, [vec![], vec![], eyes, vec![]]);
+        let looks = vec![look(vec![coarse]), look(vec![fine, other])];
+        assert_eq!(join(looks, (3000, 2000))[2], [fine, other]);
+    }
+
+    #[test]
     fn close_ups_add_parts_of_small_birds() {
         // The small bird's eye is too small for the first look. The big bird fills the photo.
         let world = [
@@ -979,5 +996,32 @@ mod tests {
         assert_eq!(birds, [first, second]);
         refine(&mut birds, 1, vec![nearly_second.clone()]);
         assert_eq!(birds[1], nearly_second);
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn the_magpie_in_the_example_is_found() {
+        use crate::{models, session};
+        let file = models::locate(models::Role::Detect, &models::Choice::default()).unwrap();
+        let model = Model::open(&file, session::Options::default()).unwrap();
+        let photo = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg")).unwrap();
+        let options = Options {
+            close_ups: 1,
+            ..Options::default()
+        };
+        let birds = Detector::new(model)
+            .unwrap()
+            .find(&photo.to_rgb8(), options)
+            .unwrap();
+        let [bird] = &birds[..] else {
+            panic!("one bird, not {birds:?}");
+        };
+        let truth = BBox::new(361.0, 382.0, 1010.0, 760.0);
+        assert!(bird.body.bbox.iou(&truth) > 0.85, "{bird:?}");
+        // It walks to the right, with its tail lower than its head.
+        assert!((290.0..350.0).contains(&bird.body.angle_degrees.unwrap()));
+        assert!(bird.head.unwrap().bbox.contains((860.0, 425.0)));
+        assert!(bird.beak.unwrap().bbox.contains((925.0, 425.0)));
+        assert_eq!(bird.eyes.len(), 1);
     }
 }
