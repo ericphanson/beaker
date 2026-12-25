@@ -4,7 +4,8 @@ use anyhow::{anyhow, ensure, Context, Result};
 use fast_image_resize::images::TypedImage;
 use fast_image_resize::pixels::F32;
 use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
-use image::{GrayImage, Rgb, RgbImage, Rgba, RgbaImage};
+use image::{GrayImage, Luma, Rgb, RgbImage, Rgba, RgbaImage};
+use imageproc::region_labelling::{connected_components, Connectivity};
 use ndarray::{Array2, ArrayView2, Axis, Ix4};
 use rayon::prelude::*;
 
@@ -63,20 +64,22 @@ impl Cutter {
             alpha: GrayImage::new(width, height),
             peak: 0.0,
         };
-        let mut views: Vec<PixelRect> = regions
-            .iter()
-            .filter_map(|region| with_margin(region, width, height))
-            .collect();
         if regions.is_empty() {
-            views.push(PixelRect {
+            let whole = PixelRect {
                 x: 0,
                 y: 0,
                 width,
                 height,
-            });
+            };
+            let opacity = self.look(pixels, whole)?;
+            mask.join(whole, opacity.view())?;
         }
-        for view in views {
-            let opacity = self.look(pixels, view)?;
+        for region in regions {
+            let Some(view) = with_margin(region, width, height) else {
+                continue;
+            };
+            let mut opacity = self.look(pixels, view)?;
+            remove_strangers(&mut opacity, region, view);
             mask.join(view, opacity.view())?;
         }
         Ok(mask)
@@ -90,7 +93,10 @@ impl Cutter {
         let map = map
             .into_dimensionality::<Ix4>()
             .context("the cutout model must give [1, 1, height, width]")?;
-        ensure!(map.dim().1 == 1, "the cutout model must give one channel");
+        ensure!(
+            map.dim().1 == 1 && map.iter().all(|value| (-0.01..=1.01).contains(value)),
+            "the cutout model must give one opacity from 0 to 1 for each pixel"
+        );
         Ok(map.index_axis_move(Axis(0), 0).index_axis_move(Axis(0), 0))
     }
 }
@@ -114,6 +120,35 @@ fn with_margin(region: &PixelRect, width: u32, height: u32) -> Option<PixelRect>
     )
     .padded(MARGIN)
     .pixels(width, height)
+}
+
+/// Clears what stands apart from the bird in `region`, such as half of a neighbour at the border of
+/// the view. Pieces that lie mostly in the region stay: a branch may cut a bird in two.
+fn remove_strangers(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect) {
+    let (rows, columns) = opacity.dim();
+    let seen = GrayImage::from_fn(columns as u32, rows as u32, |x, y| {
+        Luma([u8::from(opacity[[y as usize, x as usize]] > LEVELS.0)])
+    });
+    let pieces = connected_components(&seen, Connectivity::Eight, Luma([0]));
+    let in_region = |x: u32, y: u32| {
+        let x = view.x + (u64::from(x) * u64::from(view.width) / columns as u64) as u32;
+        let y = view.y + (u64::from(y) * u64::from(view.height) / rows as u64) as u32;
+        (region.x..region.x + region.width).contains(&x)
+            && (region.y..region.y + region.height).contains(&y)
+    };
+    let count = pieces.iter().max().map_or(0, |last| *last as usize + 1);
+    let (mut inside, mut size) = (vec![0_u32; count], vec![0_u32; count]);
+    for (x, y, piece) in pieces.enumerate_pixels() {
+        size[piece.0[0] as usize] += 1;
+        inside[piece.0[0] as usize] += u32::from(in_region(x, y));
+    }
+    let bird = (1..count).max_by_key(|piece| inside[*piece]);
+    for ((y, x), value) in opacity.indexed_iter_mut() {
+        let piece = pieces.get_pixel(x as u32, y as u32).0[0] as usize;
+        if Some(piece) != bird && inside[piece] * 2 < size[piece] {
+            *value = 0.0;
+        }
+    }
 }
 
 impl Mask {
@@ -353,6 +388,35 @@ mod tests {
     }
 
     #[test]
+    fn neighbours_go_and_pieces_of_the_bird_stay() {
+        let blob = |x: std::ops::Range<usize>, y: std::ops::Range<usize>| (x, y);
+        let (body, tail) = (blob(10..25, 10..20), blob(12..16, 24..28));
+        let (neighbour, overhang) = (blob(33..40, 5..30), blob(26..28, 12..14));
+        let pieces = [&body, &tail, &neighbour, &overhang];
+        let mut opacity = Array2::from_shape_fn((40, 40), |(y, x)| {
+            f32::from(u8::from(
+                pieces
+                    .iter()
+                    .any(|(xs, ys)| xs.contains(&x) && ys.contains(&y)),
+            ))
+        });
+        // The view is 80 pixels wide for 40 values; the region is the middle of it.
+        remove_strangers(
+            &mut opacity,
+            &rect(116, 116, 48, 48),
+            rect(100, 100, 80, 80),
+        );
+        assert_eq!(opacity[[15, 12]], 1.0);
+        assert_eq!(opacity[[26, 14]], 1.0);
+        assert_eq!(opacity[[13, 27]], 1.0);
+        assert_eq!(opacity[[10, 35]], 0.0);
+        // A box that misses most of the bird does not lose it.
+        remove_strangers(&mut opacity, &rect(116, 116, 8, 8), rect(100, 100, 80, 80));
+        assert_eq!(opacity[[15, 20]], 1.0);
+        assert_eq!(opacity[[26, 14]], 0.0);
+    }
+
+    #[test]
     fn haze_goes_and_noise_is_not_stretched() {
         let mut mask = empty_mask(64, 64);
         let faint = Array2::from_shape_fn((16, 16), |(y, x)| 0.04 * ((x + y) % 2) as f32);
@@ -395,7 +459,7 @@ mod tests {
         let subject = |x: u32, y: u32| [180.0 + (x % 40) as f32, 90.0, 40.0 + (y / 4) as f32];
         let background = |x: u32| [20.0, 150.0 + (x / 4) as f32, 230.0];
         let mask = GrayImage::from_fn(size, size, |x, y| {
-            image::Luma([(disc(x, y, size, soft) * 255.0).round() as u8])
+            Luma([(disc(x, y, size, soft) * 255.0).round() as u8])
         });
         let photo = RgbImage::from_fn(size, size, |x, y| {
             let alpha = f32::from(mask.get_pixel(x, y).0[0]) / 255.0;
@@ -430,7 +494,7 @@ mod tests {
     #[test]
     fn solid_pixels_stay_and_clear_ones_hide_nothing() {
         let photo = RgbImage::from_fn(30, 20, |x, y| Rgb([x as u8, y as u8, 200]));
-        let mask = GrayImage::from_fn(30, 20, |x, _| image::Luma([if x < 15 { 255 } else { 0 }]));
+        let mask = GrayImage::from_fn(30, 20, |x, _| Luma([if x < 15 { 255 } else { 0 }]));
         for (x, y, out) in cut(&photo, &mask).enumerate_pixels() {
             let expected = if x < 15 {
                 [x as u8, y as u8, 200, 255]
@@ -458,6 +522,35 @@ mod tests {
         );
         assert!(three_numbers("0.5").is_err());
         assert!(three_numbers("a,b,c").is_err());
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn the_model_finds_the_magpie_and_nothing_in_noise() {
+        let file = crate::models::locate(crate::models::Role::Cutout, &Default::default()).unwrap();
+        let mut cutter = Cutter::new(Model::open(&file, Default::default()).unwrap()).unwrap();
+        let photo = image::open("../example.jpg").unwrap().to_rgb8();
+        let magpie = rect(360, 380, 650, 400);
+        let mask = cutter.mask(&photo, &[magpie]).unwrap();
+        let bounds = mask.bounds().unwrap();
+        let bounds = BBox::new(
+            bounds.x as f32,
+            bounds.y as f32,
+            (bounds.x + bounds.width) as f32,
+            (bounds.y + bounds.height) as f32,
+        );
+        assert!(
+            bounds.iou(&BBox::new(360.0, 380.0, 1010.0, 780.0)) > 0.85,
+            "{bounds:?}"
+        );
+        assert!(mask.peak > 0.9);
+
+        let mut state = 1_u32;
+        let noise = RgbImage::from_fn(400, 300, |_, _| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            Rgb([(state >> 24) as u8; 3])
+        });
+        assert_eq!(cutter.mask(&noise, &[]).unwrap().bounds(), None);
     }
 
     /// `cargo test --release --lib cutout::tests::speed -- --ignored --nocapture`
