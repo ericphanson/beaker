@@ -1,0 +1,140 @@
+//! What is written about each photo: a line of text, a JSON object, or a section of a TOML file.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
+use serde::Serialize;
+
+use crate::outputs::save_bytes;
+use crate::session::ModelRun;
+
+/// What a command found out about one photo.
+pub trait Findings: Serialize + Send {
+    /// One line for a person, without the photo's name.
+    fn line(&self) -> String;
+}
+
+/// One photo's results.
+#[derive(Debug, Clone, Serialize)]
+pub struct Report<F> {
+    pub photo: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken: Option<NaiveDateTime>,
+    /// Folder that holds the files named below.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
+    #[serde(flatten)]
+    pub findings: F,
+}
+
+/// A photo that failed.
+#[derive(Debug, Clone, Serialize)]
+pub struct Failure {
+    pub photo: String,
+    pub error: String,
+}
+
+/// How the results came about.
+#[derive(Debug, Clone, Serialize)]
+pub struct Run {
+    pub beaker: &'static str,
+    pub time: String,
+    pub command: Vec<String>,
+    pub models: Vec<ModelRun>,
+}
+
+impl Run {
+    pub fn new(models: Vec<ModelRun>) -> Self {
+        let now: DateTime<Utc> = Utc::now();
+        Self {
+            beaker: env!("CARGO_PKG_VERSION"),
+            time: now.to_rfc3339_opts(SecondsFormat::Secs, true),
+            command: std::env::args().collect(),
+            models,
+        }
+    }
+}
+
+/// Replaces one command's section in a photo's TOML file and keeps the other commands' sections.
+pub fn save_section<F: Serialize>(
+    path: &Path,
+    command: &str,
+    report: &Report<F>,
+    run: &Run,
+) -> Result<()> {
+    let mut file: toml::Table = match std::fs::read_to_string(path) {
+        Ok(text) => text
+            .parse()
+            .with_context(|| format!("{} is not valid TOML; delete it to go on", path.display()))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+        Err(error) => return Err(error).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let mut section = toml::Table::try_from(report).context("cannot write the results as TOML")?;
+    section.insert("run".to_string(), toml::Value::try_from(run)?);
+    file.insert(command.to_string(), section.into());
+    save_bytes(path, toml::to_string_pretty(&file)?.as_bytes())
+}
+
+/// `1 bird`, `2 birds`.
+pub fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Serialize)]
+    struct Birds {
+        birds: Vec<u32>,
+    }
+
+    #[test]
+    fn a_section_replaces_its_own_and_keeps_the_others() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.beaker.toml");
+        std::fs::write(
+            &path,
+            "[cutout]\nmask = \"a_mask.png\"\n[detect]\nold = 1\n",
+        )
+        .unwrap();
+        let report = Report {
+            photo: "a.jpg".into(),
+            width: 4,
+            height: 3,
+            taken: None,
+            folder: None,
+            findings: Birds { birds: vec![7] },
+        };
+        save_section(&path, "detect", &report, &Run::new(vec![])).unwrap();
+        let file: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+        assert_eq!(file["cutout"]["mask"].as_str(), Some("a_mask.png"));
+        assert_eq!(file["detect"]["birds"][0].as_integer(), Some(7));
+        assert!(file["detect"].get("old").is_none());
+        assert_eq!(
+            file["detect"]["run"]["beaker"].as_str(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+    }
+
+    #[test]
+    fn a_broken_file_is_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.beaker.toml");
+        std::fs::write(&path, "[[[").unwrap();
+        let report = Report {
+            photo: "a.jpg".into(),
+            width: 4,
+            height: 3,
+            taken: None,
+            folder: None,
+            findings: Birds { birds: vec![] },
+        };
+        let error = save_section(&path, "detect", &report, &Run::new(vec![])).unwrap_err();
+        assert!(error.to_string().contains("not valid TOML"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[[[");
+    }
+}

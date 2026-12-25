@@ -7,6 +7,29 @@ use serde::Serialize;
 use crate::geometry::BBox;
 use crate::session::Model;
 
+/// What a box is round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Class {
+    Bird,
+    Head,
+    Eye,
+    Beak,
+}
+
+impl Class {
+    pub const ALL: [Class; 4] = [Class::Bird, Class::Head, Class::Eye, Class::Beak];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Class::Bird => "bird",
+            Class::Head => "head",
+            Class::Eye => "eye",
+            Class::Beak => "beak",
+        }
+    }
+}
+
 /// One box of any class.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Found {
@@ -29,6 +52,18 @@ pub struct Bird {
     pub eyes: Vec<Found>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beak: Option<Found>,
+}
+
+impl Bird {
+    /// This bird's boxes of one class.
+    pub fn parts(&self, class: Class) -> Vec<Found> {
+        match class {
+            Class::Bird => vec![self.body],
+            Class::Head => self.head.into_iter().collect(),
+            Class::Eye => self.eyes.clone(),
+            Class::Beak => self.beak.into_iter().collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]

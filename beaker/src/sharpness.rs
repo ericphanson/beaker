@@ -26,6 +26,17 @@ pub enum Verdict {
     TooSmall,
 }
 
+impl std::fmt::Display for Verdict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Verdict::Sharp => "sharp",
+            Verdict::Soft => "soft",
+            Verdict::Blurred => "blurred",
+            Verdict::TooSmall => "too small to judge",
+        })
+    }
+}
+
 impl Sharpness {
     pub fn verdict(&self) -> Verdict {
         todo!()

@@ -12,6 +12,16 @@ pub enum Role {
     Quality,
 }
 
+impl Role {
+    pub fn name(self) -> &'static str {
+        match self {
+            Role::Detect => "detect",
+            Role::Cutout => "cutout",
+            Role::Quality => "quality",
+        }
+    }
+}
+
 /// A model beaker knows and can download.
 #[derive(Debug, Clone, Copy)]
 pub struct Known {
@@ -38,6 +48,23 @@ pub struct ModelFile {
     /// The known model's name, or the file's stem for the user's own.
     pub name: String,
     pub md5: String,
+}
+
+/// Environment variables that change what beaker does.
+pub const ENVIRONMENT: &[&str] = &["ONNX_MODEL_CACHE_DIR"];
+
+pub fn cache_dir() -> Result<PathBuf> {
+    todo!()
+}
+
+pub fn known() -> &'static [Known] {
+    todo!()
+}
+
+/// Whether the model has been downloaded.
+pub fn is_here(model: &Known) -> bool {
+    let _ = model;
+    todo!()
 }
 
 /// The model beaker uses for `role` unless told otherwise.

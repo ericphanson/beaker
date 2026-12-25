@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use image::{RgbImage, RgbaImage};
+use image::{GrayImage, RgbImage, RgbaImage};
 
 use crate::photo::Source;
 
@@ -35,6 +35,12 @@ pub fn save_rgb(path: &Path, pixels: &RgbImage, icc_profile: Option<&[u8]>) -> R
 /// Saves a PNG with transparency, keeping the colour profile.
 pub fn save_rgba(path: &Path, pixels: &RgbaImage, icc_profile: Option<&[u8]>) -> Result<()> {
     let _ = (path, pixels, icc_profile);
+    todo!()
+}
+
+/// Saves a mask as PNG.
+pub fn save_gray(path: &Path, pixels: &GrayImage) -> Result<()> {
+    let _ = (path, pixels);
     todo!()
 }
 

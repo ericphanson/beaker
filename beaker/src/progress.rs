@@ -4,7 +4,7 @@
 //! across the entire application without needing to thread it through function
 //! parameters.
 
-use indicatif::MultiProgress;
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use once_cell::sync::Lazy;
 use std::sync::Arc;
 
@@ -28,4 +28,11 @@ pub fn add_progress_bar(pb: indicatif::ProgressBar) {
 // Remove a progress bar from the global multi-progress instance
 pub fn remove_progress_bar(pb: &indicatif::ProgressBar) {
     global_mp().remove(pb);
+}
+
+/// A bar on standard error that counts photos.
+pub fn photos(total: usize) -> ProgressBar {
+    let style = ProgressStyle::with_template("{bar:30} {pos}/{len} photos, {eta} left")
+        .expect("the template is valid");
+    global_mp().add(ProgressBar::new(total as u64).with_style(style))
 }

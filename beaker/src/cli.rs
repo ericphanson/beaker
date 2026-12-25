@@ -1,0 +1,354 @@
+//! The command line.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+use clap_verbosity_flag::{Verbosity, WarnLevel};
+
+use crate::detector::Class;
+use crate::models::Choice;
+use crate::session::{Device, Options};
+
+#[derive(Parser)]
+#[command(
+    name = "beaker",
+    version,
+    about = "Finds birds in photos, picks the sharpest shots, and cuts birds out",
+    arg_required_else_help = true
+)]
+pub struct Cli {
+    #[command(flatten)]
+    pub common: Common,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Find birds and their heads, eyes and beaks; say how sharp they are; crop them
+    Detect(Detect),
+    /// Sort bursts: rank the shots of each by how sharp the bird is
+    Cull(Cull),
+    /// Remove the background
+    Cutout(Cutout),
+    /// Score whole photos for technical quality and blur
+    Quality(Quality),
+    /// List beaker's models, or download them for use without a network
+    Models(Models),
+    /// Show the version, the models and the settings from the environment
+    Version,
+}
+
+/// Options that all commands share.
+#[derive(Args, Debug, Clone)]
+pub struct Common {
+    /// Write results here instead of next to each photo; subfolders are kept
+    #[arg(short, long, global = true, value_name = "FOLDER")]
+    pub output_dir: Option<PathBuf>,
+
+    /// Also look in subfolders
+    #[arg(short, long, global = true)]
+    pub recursive: bool,
+
+    /// Save the results of each photo in PHOTO.beaker.toml
+    #[arg(long, global = true)]
+    pub metadata: bool,
+
+    /// Print one JSON object per photo instead of text
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    /// Exit with success unless every photo failed
+    #[arg(long, global = true)]
+    pub permissive: bool,
+
+    /// Where the models run
+    #[arg(long, global = true, value_enum, default_value_t)]
+    pub device: Device,
+
+    /// Use at most this many CPU threads
+    #[arg(long, global = true, value_name = "N", value_parser = clap::value_parser!(u16).range(1..))]
+    pub threads: Option<u16>,
+
+    /// Print without colour
+    #[arg(long, global = true)]
+    pub no_color: bool,
+
+    #[command(flatten)]
+    pub verbosity: Verbosity<WarnLevel>,
+}
+
+impl Common {
+    pub fn session(&self) -> Options {
+        Options {
+            device: self.device,
+            threads: self.threads.map(usize::from),
+        }
+    }
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Photos {
+    /// Photos, folders, or patterns such as "*.jpg"
+    #[arg(required = true, value_name = "PHOTOS")]
+    pub photos: Vec<String>,
+}
+
+/// Another model than beaker's own.
+#[derive(Args, Debug, Clone, Default)]
+#[command(next_help_heading = "Use another model")]
+pub struct ModelArgs {
+    /// ONNX file to use
+    #[arg(long, value_name = "FILE", conflicts_with = "model_url")]
+    pub model_path: Option<PathBuf>,
+
+    /// Address to download an ONNX file from
+    #[arg(long, value_name = "URL")]
+    pub model_url: Option<String>,
+
+    /// MD5 checksum the download must have
+    #[arg(long, value_name = "MD5", requires = "model_url")]
+    pub model_checksum: Option<String>,
+}
+
+impl ModelArgs {
+    pub fn choice(&self) -> Choice {
+        Choice {
+            path: self.model_path.clone(),
+            url: self.model_url.clone(),
+            md5: self.model_checksum.clone(),
+        }
+    }
+}
+
+/// How hard to look for birds.
+#[derive(Args, Debug, Clone, Copy)]
+pub struct Search {
+    /// Least confidence for a bird, 0 to 1 [default: the model's best]
+    #[arg(long, value_name = "SHARE", value_parser = share)]
+    pub confidence: Option<f32>,
+
+    /// Also search the photo in tiles, to find birds that are small in the frame (slower)
+    #[arg(long)]
+    pub small_birds: bool,
+}
+
+impl Search {
+    pub fn options(&self, close_ups: usize) -> crate::detector::Options {
+        crate::detector::Options {
+            confidence: self.confidence,
+            tiles: self.small_birds,
+            close_ups,
+        }
+    }
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Detect {
+    #[command(flatten)]
+    pub photos: Photos,
+
+    /// Save square crops of these parts: bird, head, eye, beak or all, separated by commas
+    #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts)]
+    pub crop: Vec<Parts>,
+
+    /// Margin round each crop, as a share of the box
+    #[arg(long, value_name = "SHARE", default_value_t = 0.25)]
+    pub padding: f32,
+
+    /// Save a copy of the photo with the boxes drawn on it
+    #[arg(long, alias = "bounding-box")]
+    pub boxes: bool,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub model: ModelArgs,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Cutout {
+    #[command(flatten)]
+    pub photos: Photos,
+
+    /// Put the bird on a plain colour, such as white, "#d0e8f0" or 208,232,240, and save a JPEG
+    #[arg(long, value_name = "COLOUR", alias = "background-color", value_parser = color)]
+    pub background: Option<[u8; 3]>,
+
+    /// Trim the result to the bird
+    #[arg(long)]
+    pub trim: bool,
+
+    /// Also save the mask, white where the bird is
+    #[arg(long, alias = "save-mask")]
+    pub mask: bool,
+
+    /// Cut out the main subject of the photo, bird or not
+    #[arg(long)]
+    pub any_subject: bool,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub model: ModelArgs,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Cull {
+    #[command(flatten)]
+    pub photos: Photos,
+
+    /// Photos taken within this many seconds of the one before belong to the same burst
+    #[arg(long, value_name = "SECONDS", default_value_t = 2.0)]
+    pub gap: f64,
+
+    /// How many photos to keep of each burst
+    #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
+    pub keep: u16,
+
+    /// Save a web page that shows the bursts side by side
+    #[arg(long, value_name = "FILE")]
+    pub sheet: Option<PathBuf>,
+
+    /// Write the verdict as a star rating in PHOTO.xmp, for Lightroom, darktable and others
+    #[arg(long)]
+    pub xmp: bool,
+
+    /// Copy the photos worth keeping to this folder
+    #[arg(long, value_name = "FOLDER")]
+    pub copy_to: Option<PathBuf>,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub model: ModelArgs,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Quality {
+    #[command(flatten)]
+    pub photos: Photos,
+
+    #[command(flatten)]
+    pub model: ModelArgs,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Models {
+    /// Download the models that are not on this machine yet
+    #[arg(long)]
+    pub download: bool,
+}
+
+/// One entry of `--crop`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Parts {
+    All,
+    One(Class),
+}
+
+impl Parts {
+    pub fn includes(self, class: Class) -> bool {
+        self == Parts::All || self == Parts::One(class)
+    }
+}
+
+fn parts(text: &str) -> Result<Parts, String> {
+    let text = text.trim().to_lowercase();
+    if text == "all" {
+        return Ok(Parts::All);
+    }
+    Class::ALL
+        .into_iter()
+        .find(|class| class.name() == text)
+        .map(Parts::One)
+        .ok_or_else(|| "expected bird, head, eye, beak or all".to_string())
+}
+
+fn share(text: &str) -> Result<f32, String> {
+    match text.parse::<f32>() {
+        Ok(value) if (0.0..=1.0).contains(&value) => Ok(value),
+        _ => Err("expected a number from 0 to 1".to_string()),
+    }
+}
+
+/// A colour name, `#rgb`, `#rrggbb` or `r,g,b`.
+fn color(text: &str) -> Result<[u8; 3], String> {
+    let text = text.trim().to_lowercase();
+    let named = [
+        ("white", [255; 3]),
+        ("black", [0; 3]),
+        ("grey", [128; 3]),
+        ("gray", [128; 3]),
+        ("green", [0, 177, 64]),
+        ("blue", [0, 71, 187]),
+    ];
+    if let Some((_, value)) = named.iter().find(|(name, _)| *name == text) {
+        return Ok(*value);
+    }
+    let wrong = || "expected a name such as white, #rrggbb, or r,g,b".to_string();
+    let numbers: Vec<u8> = if let Some(hex) = text.strip_prefix('#') {
+        let wide: String = match hex.len() {
+            3 => hex.chars().flat_map(|c| [c, c]).collect(),
+            6 => hex.to_string(),
+            _ => return Err(wrong()),
+        };
+        let value = u32::from_str_radix(&wide, 16).map_err(|_| wrong())?;
+        value.to_be_bytes()[1..].to_vec()
+    } else {
+        text.split(',')
+            .map(|part| part.trim().parse())
+            .collect::<Result<_, _>>()
+            .map_err(|_| wrong())?
+    };
+    numbers.try_into().map_err(|_| wrong())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn the_command_line_is_consistent() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn shared_options_go_before_or_after_the_command() {
+        for line in [
+            ["beaker", "--metadata", "detect", "a.jpg"],
+            ["beaker", "detect", "a.jpg", "--metadata"],
+        ] {
+            assert!(Cli::try_parse_from(line).unwrap().common.metadata);
+        }
+    }
+
+    #[test]
+    fn colors_in_every_notation() {
+        for text in ["#d0e8f0", "208,232,240", " 208, 232, 240 "] {
+            assert_eq!(color(text), Ok([208, 232, 240]));
+        }
+        assert_eq!(color("#FFF"), Ok([255; 3]));
+        for text in ["", "#ff", "1,2", "1,2,3,4", "256,0,0", "whit", "#éé"] {
+            assert!(color(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn crops_accept_a_list() {
+        let cli = Cli::try_parse_from(["beaker", "detect", "--crop", "head, Eye", "a.jpg"]);
+        let Command::Detect(detect) = cli.unwrap().command else {
+            panic!()
+        };
+        assert_eq!(
+            detect.crop,
+            [Parts::One(Class::Head), Parts::One(Class::Eye)]
+        );
+        assert!(Cli::try_parse_from(["beaker", "detect", "--crop=wing", "a.jpg"]).is_err());
+    }
+}

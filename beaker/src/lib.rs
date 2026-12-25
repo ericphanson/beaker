@@ -5,7 +5,9 @@
 
 pub mod blur_detection;
 pub mod cache_common;
+pub mod cli;
 pub mod color_utils;
+pub mod commands;
 pub mod config;
 pub mod cutout;
 pub mod cutout_postprocessing;
@@ -31,6 +33,7 @@ pub mod quality;
 pub mod quality_processing;
 pub mod quality_types;
 pub mod quality_visualization;
+pub mod report;
 pub mod rfdetr;
 pub mod session;
 pub mod shared_metadata;
