@@ -1,9 +1,13 @@
 //! The PaQ-2-PiQ score: how much people tend to like a photo's technical quality.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use image::RgbImage;
+use ndarray::ArrayD;
 
-use crate::session::Model;
+use crate::session::{image_input, Model};
+
+/// Height and width for a model that takes any size, as in quality_model/run_onnx.py.
+const SIZE: (usize, usize) = (224, 224);
 
 pub struct Scorer {
     pub model: Model,
@@ -11,13 +15,56 @@ pub struct Scorer {
 
 impl Scorer {
     pub fn new(model: Model) -> Result<Self> {
-        let _ = model;
-        todo!()
+        Ok(Self { model })
     }
 
     /// The whole photo's score, about 0 (bad) to 100 (good).
     pub fn score(&mut self, pixels: &RgbImage) -> Result<f32> {
-        let _ = pixels;
-        todo!()
+        let size = self.model.input_size().unwrap_or(SIZE);
+        // The model was trained on values from 0 to 1, without normalisation.
+        let input = image_input(pixels, None, size, [0.0; 3], [1.0; 3])?;
+        photo_score(&self.model.infer(input)?)
+    }
+}
+
+/// The model's only output is the photo's score, followed by those of 20 × 20 blocks.
+fn photo_score(outputs: &[ArrayD<f32>]) -> Result<f32> {
+    let score = outputs.first().and_then(|output| output.first());
+    let score = score.context("the quality model gave no score")?;
+    anyhow::ensure!(!score.is_nan(), "the quality model's score is not a number");
+    Ok(score.clamp(0.0, 100.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ndarray::{arr1, arr2};
+
+    #[test]
+    fn the_first_value_is_the_photo_s_score() {
+        let output = arr2(&[[71.5, 12.0, 99.0]]).into_dyn();
+        assert_eq!(photo_score(&[output]).unwrap(), 71.5);
+        assert_eq!(photo_score(&[arr1(&[-3.0]).into_dyn()]).unwrap(), 0.0);
+        assert_eq!(photo_score(&[arr1(&[104.0]).into_dyn()]).unwrap(), 100.0);
+    }
+
+    #[test]
+    fn a_model_without_a_score_is_an_error() {
+        assert!(photo_score(&[]).is_err());
+        assert!(photo_score(&[arr1(&[]).into_dyn()]).is_err());
+        assert!(photo_score(&[arr1(&[f32::NAN]).into_dyn()]).is_err());
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn agrees_with_the_python_reference() {
+        use crate::models::{locate, Choice, Role};
+
+        let file = locate(Role::Quality, &Choice::default()).unwrap();
+        let mut scorer = Scorer::new(Model::open(&file, Default::default()).unwrap()).unwrap();
+        let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg");
+        let score = scorer.score(&image::open(photo).unwrap().to_rgb8());
+        // From quality_model/run_onnx.py
+        assert!((score.unwrap() - 74.6).abs() < 0.5);
     }
 }
