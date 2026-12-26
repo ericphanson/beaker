@@ -85,6 +85,9 @@ python export.py --checkpoint long/final.pth --out onnx --name NAME --thresholds
 ../tools/shrink.py onnx/NAME.onnx --out onnx/NAME-small.onnx
 ```
 
+The thresholds of v2 were chosen on photos like those it was trained with. On others 0.5, 0.42, 0.36 and
+0.25 do [better](../evaluation/detector/RESULTS.md), so beaker uses these. Give them to the next export.
+
 The 8-bit file is a quarter of the size, as fast, and within .002 of the AP of the full one on every
 source. Calculating in 8 bits too would save 30% of the time on a CPU, but costs up to .004 in AP and
 0.35° in the direction of the body.

@@ -16,10 +16,11 @@ const THRESHOLDS: &str = "0.4,0.4,0.4,0.4";
 const SIDE: usize = 576;
 
 /// The thresholds in the file of the released model, which were best on photos like those it was
-/// trained with, and what does better on others: 0.5 for birds, and fewer beaks missed.
+/// trained with, and what does better on others. The next file should bring these itself.
 const REPLACED: (&str, &str) = ("0.46,0.42,0.36,0.42", "0.5,0.42,0.36,0.25");
 
-/// Of the birds with less confidence than this, 6 in 10 are right, and of the others 98 in 100.
+/// In photos with birds, 1 in 3 of the boxes with less confidence than this is no bird, and 1 in 45
+/// of the others.
 const SURE: f32 = 0.7;
 
 // ImageNet's, which every RF-DETR was trained with.

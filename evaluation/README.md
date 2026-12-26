@@ -51,5 +51,5 @@ evidence of its folder.
 | Measure only the inner 60% of a head box | twigs in the corners made a blurred head look sharp: 2 of 18 made photos | `sharpness/` |
 | Never say "sharp" of a bird without a visible head | in-focus branches in its box: 2 of 3 made photos | `sharpness/` |
 | Judge the eye where there is one | right in 14 of 14 pairs, against 18 of 19 for heads | `sharpness/`, `series/` |
-| A confident head is evidence for a bird just under the threshold | a large toucan was "no birds", its head at 0.73 | `detector/` |
+| A confident head is evidence for a bird just under the threshold | a large toucan was "no birds", its head at 0.73 | `detector/`: dropped, 9 birds more and 23 false ones |
 | A larger input for a mask, or a check against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence: 1 of 24 photos | `cutout/` |

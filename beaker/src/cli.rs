@@ -142,11 +142,12 @@ impl ModelArgs {
 /// How hard to look for birds.
 #[derive(Args, Debug, Clone, Copy)]
 pub struct Search {
-    /// Least confidence for a bird, 0 to 1 [default: the model's best]
+    /// Least confidence for a bird, 0 to 1 [default: 0.5]; below 0.7 it is reported as doubtful
     #[arg(long, value_name = "SHARE", value_parser = share)]
     pub confidence: Option<f32>,
 
-    /// Also search the photo in tiles, to find birds that are small in the frame (slower)
+    /// Also search the photo in tiles, to find birds that are small in the frame (slower; changes
+    /// nothing in photos of up to 1035 pixels)
     #[arg(long)]
     pub small_birds: bool,
 }

@@ -93,6 +93,9 @@ another.
 ### What the results mean
 
 - **Boxes** are in pixels of the upright photo: a camera's rotation tag is applied first.
+- **"Doubtful"** is a bird with a confidence below 0.7. In photos with birds, 1 in 3 of these is wrong
+  (with `--small-birds` 1 in 2), and 1 in 45 of the others. `--confidence 0.7` leaves them out, and with
+  them many real birds.
 - **Directions** are in degrees, 0 to the right, counting towards the bottom of the photo. A bird's
   runs from tail to head, a head's from the eye to the bill.
 - **Blur** runs from 0, sharp, to 100. It is measured on the head at full size, and depends little on
@@ -122,10 +125,17 @@ beaker on your photos.
 ## Limits
 
 - The detector misses many birds that are tiny in the frame: it finds 7 in 10 of those shorter than 5%
-  of the photo's side in flocks, and 4 in 10 in everyday scenes. `--small-birds` finds more.
+  of the photo's side in flocks, and 4 in 10 in everyday scenes and in photos by camera traps. In the
+  latter `--small-birds` finds 6 in 10, and 1 or 2 more false birds in 10 photos, most of them called
+  doubtful. In photos of up to 1035 pixels it changes nothing.
+- Some things look like a bird to it. In photos without one that had already fooled another program, it
+  sees a bird in 1 of 5 and a sure one in 1 of 10; in ordinary photos without one, in fewer than 1 of 100.
+- Where a head lies in the boxes of two birds, 1 in 11 goes to the wrong one.
+- The detector is untested at night, on phones and with long lenses.
+  [All results](./evaluation/detector/RESULTS.md)
 - The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos. Trust the order
   within a series more than the words.
-- Many of beaker's rules have not been tested on large, varied data yet.
+- Many of beaker's other rules have not been tested on large, varied data yet.
   [How they will be](./evaluation/README.md)
 
 ## Models and licence
