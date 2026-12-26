@@ -226,3 +226,46 @@ fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> 
     };
     Ok(Saved { text, errors })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn copies_replace_no_file_and_do_not_go_among_the_photos() {
+        let (day, best) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let photos = ["a.jpg", "b.jpg", "c.jpg"].map(|name| {
+            let path = day.path().join(name);
+            fs::write(&path, name).unwrap();
+            Source {
+                path,
+                relative: name.into(),
+            }
+        });
+        fs::write(best.path().join("b.jpg"), "another").unwrap();
+        let fates = [(0, true), (1, true), (2, false)].map(|(photo, keep)| Fate {
+            photo,
+            keep,
+            stars: None,
+        });
+        let post = Post {
+            news: channel().0,
+            ctx: egui::Context::default(),
+        };
+        let copy = |to: &tempfile::TempDir| {
+            save_all(&photos, &fates, &Target::Folder(to.path().into()), &post)
+        };
+        assert_eq!(copy(&best).unwrap().errors.len(), 1);
+        let text = |name: &str| fs::read_to_string(best.path().join(name)).unwrap();
+        assert_eq!(
+            (text("a.jpg"), text("b.jpg")),
+            ("a.jpg".into(), "another".into())
+        );
+        assert_eq!(fs::read_dir(best.path()).unwrap().count(), 2);
+
+        let refused = copy(&day).err().unwrap().to_string();
+        assert!(refused.contains("copy them to another folder"), "{refused}");
+        assert_eq!(fs::read_dir(day.path()).unwrap().count(), 3);
+    }
+}

@@ -252,9 +252,11 @@ impl Photos {
         if let Some(i) = self.choice.current() {
             ui.label(self.where_in_all(i));
         }
+        if self.choice.series_count() == 0 {
+            return;
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let has_photos = self.choice.series_count() > 0;
-            if ui.add_enabled(has_photos, Button::new("Save…")).clicked() {
+            if ui.button("Save…").clicked() {
                 self.saving = Some(Saving::default());
             }
             self.names_button(ui);
@@ -448,7 +450,18 @@ impl Photos {
                 ui.vertical_centered(|ui| ui.add(bar));
                 ui.ctx().request_repaint_after(SOON);
             }
-            State::Done => say(ui, "There are no photos here", "Open another folder."),
+            State::Done => {
+                let problem = |i: usize| {
+                    let problem = self.choice.answer_of(i)?.as_ref().err()?;
+                    Some(format!(
+                        "{}: {problem}\n",
+                        self.choice.files[i].path.display()
+                    ))
+                };
+                let problems: String = self.choice.failed().filter_map(problem).collect();
+                let text = problems + "\nOpen another folder, or other photos.";
+                say(ui, "There are no photos to show", &text);
+            }
             State::Stopped(problem) => {
                 say(ui, "Beaker cannot judge the photos", problem);
                 let button = ui.vertical_centered(|ui| ui.button("Try again")).inner;

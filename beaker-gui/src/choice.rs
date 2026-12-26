@@ -43,6 +43,8 @@ pub struct Choice {
     pub is_unsaved: bool,
     /// `None` until there is a photo to show.
     current: Option<usize>,
+    /// Whether the photographer has chosen a photo. Until then the best of the first series is shown.
+    has_begun: bool,
     only_kept: bool,
 }
 
@@ -88,8 +90,9 @@ impl Choice {
         if !failed.is_empty() {
             self.series.push(failed);
         }
-        // A file that cannot be read is not the first thing to show, if photos are still to come.
-        if self.current.is_none() && (!self.places.is_empty() || self.answered() == self.photos) {
+        // A file that cannot be read is shown first only if all photos are like it.
+        let is_done = self.photos > 0 && self.answered() == self.photos;
+        if !self.has_begun && (is_done || !self.places.is_empty()) {
             self.current = self.series.first().map(|series| series[0]);
         }
         self.settle();
@@ -102,6 +105,7 @@ impl Choice {
 
     pub fn go_to(&mut self, photo: usize) {
         self.current = Some(photo);
+        self.has_begun = true;
     }
 
     pub fn answer_of(&self, photo: usize) -> Option<&Result<Seen, String>> {
@@ -137,6 +141,7 @@ impl Choice {
             Some(keep) => self.decisions.insert(photo, keep),
             None => self.decisions.remove(&photo),
         };
+        self.has_begun = true;
         self.is_unsaved = true;
         self.settle();
     }
@@ -439,16 +444,22 @@ pub mod tests {
         assert_eq!(choice.current(), None);
         choice.answer(0, Ok(seen(0, Some(40.0))));
         assert_eq!((choice.current(), choice.keeps(0)), (Some(0), true));
+        choice.answer(1, Ok(seen(1, Some(30.0))));
+        assert_eq!((choice.current(), choice.keeps(0)), (Some(1), false));
+        choice.go_to(0);
         choice.answer(2, Ok(seen(2, Some(20.0))));
-        // The one shown stays, though it is no longer the best.
-        assert_eq!((choice.current(), choice.keeps(0)), (Some(0), false));
-        assert_eq!((choice.strip(), choice.answered()), (vec![2, 0], 3));
+        // Now the photographer looks at this one, and it stays.
+        assert_eq!((choice.current(), choice.keeps(2)), (Some(0), true));
+        assert_eq!((choice.strip(), choice.answered()), (vec![2, 1, 0], 4));
     }
 
     #[test]
-    fn if_nothing_can_be_read_that_is_what_is_shown() {
-        let choice = Choice::new(vec![], problem());
+    fn without_photos_there_is_nothing_to_show() {
+        let mut choice = Choice::new(vec![source("0.jpg")], problem());
+        assert_eq!(choice.current(), None);
+        choice.answer(0, Err("it is cut short".into()));
         assert_eq!((choice.current(), choice.series_count()), (Some(0), 0));
-        assert_eq!(Choice::new(vec![], vec![]).current(), None);
+        let choice = Choice::new(vec![], problem());
+        assert_eq!((choice.current(), choice.failed().count()), (None, 1));
     }
 }

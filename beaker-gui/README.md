@@ -4,6 +4,12 @@ A window to go through a day of bird photos and pick the ones to keep. It shows 
 with the proposal of `beaker cull`, whose code it uses, and lets you compare shots at 100%: the bird's
 head stays at the same place of the screen from shot to shot.
 
+![A jacana at 100%, above the strip with the shots of its series](docs/window.jpg)
+
+(The series is made from one public-domain
+[photo of a Madagascar jacana](https://www.inaturalist.org/photos/452184974), shifted and blurred.
+"keep?" is beaker's proposal; "keep" and "reject" are the photographer's decisions.)
+
 ```bash
 cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 ```

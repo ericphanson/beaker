@@ -210,11 +210,15 @@ impl eframe::App for App {
         self.show(ctx);
     }
 
-    /// Lets a save that was asked for go on to its end.
+    /// Lets a save that was asked for go on to its end, but nothing else.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         for saver in self.savers.drain(..) {
             let _ = saver.join();
         }
+        // The usual way out takes ONNX Runtime apart while a thread may still load a model with it,
+        // which crashes.
+        // SAFETY: it ends the process, and nothing runs after it.
+        unsafe { libc::_exit(0) }
     }
 }
 
@@ -285,10 +289,10 @@ mod tests {
             press(&mut window, keys);
             window.get_by_label(place);
         };
-        goes(&[], "Series 1 of 3, shot 2 of 3, sharpest first");
+        goes(&[], "Series 1 of 3, shot 1 of 3, sharpest first");
         goes(
             &[Key::ArrowRight],
-            "Series 1 of 3, shot 3 of 3, sharpest first",
+            "Series 1 of 3, shot 2 of 3, sharpest first",
         );
         goes(&[Key::K], "Only the 3 kept");
         goes(
@@ -319,7 +323,7 @@ mod tests {
         );
         assert_eq!(files(), 12);
         let text = |name: &str| fs::read_to_string(folder.path().join(name)).unwrap();
-        for (photo, stars) in [(0, 1), (2, 5), (4, 5)] {
+        for (photo, stars) in [(0, 1), (2, 1), (4, 5)] {
             assert!(text(&format!("{photo}.xmp")).contains(&format!("\"{stars}\"")));
             assert_eq!(text(&format!("{photo}.jpg")), format!("{photo}.jpg"));
         }
@@ -331,14 +335,21 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut window = window(folder.path());
         press(&mut window, &[Key::X]);
-        let ctx = window.ctx.clone();
-        window.state_mut().try_open(vec!["elsewhere".into()], &ctx);
-        window.run();
+        let drop = |window: &mut Harness<App>| {
+            let file = egui::DroppedFile {
+                path: Some("elsewhere".into()),
+                ..Default::default()
+            };
+            window.input_mut().dropped_files.push(file);
+            window.step();
+            window.input_mut().dropped_files.clear();
+            window.run();
+        };
+        drop(&mut window);
         click(&mut window, "Go back");
-        window.get_by_label("Series 1 of 3, shot 2 of 3, sharpest first");
-        window.state_mut().try_open(vec!["elsewhere".into()], &ctx);
-        window.run();
+        window.get_by_label("Series 1 of 3, shot 1 of 3, sharpest first");
+        drop(&mut window);
         click(&mut window, "Open the others without saving");
-        wait_for(&mut window, "no such file or folder");
+        wait_for(&mut window, "There are no photos to show");
     }
 }
