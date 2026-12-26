@@ -142,11 +142,13 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
 **Finding birds** ([results](./evaluation/detector/RESULTS.md))
 
 - Birds shorter than 5% of the photo's side are often missed: beaker finds 7 in 10 of them in flocks, and 4
-  in 10 in everyday scenes and in photos by camera traps. In the latter `--small-birds` finds 6 in 10, and 1
-  or 2 more false birds in 10 photos, most of them called doubtful. In photos of up to 1035 pixels it
-  changes nothing.
+  in 10 in everyday scenes and in photos by camera traps.
+- `--small-birds` finds 6 in 10 of the latter, at a price: 1 or 2 more false birds in 10 photos, most of them
+  called doubtful. In photos by camera traps without a bird it sees one in 18 of 100, against 4 without it.
+  In photos of up to 1035 pixels it changes nothing.
 - In photos without a bird that had already fooled another program, beaker sees one in 1 of 5, and is sure of
-  it in 1 of 10. In ordinary photos without one it does so in fewer than 1 of 100.
+  it in 1 of 10. In photos of other animals it does so in 1 of 50, and in ordinary photos without a bird in
+  fewer than 1 of 100.
 - Where a head lies in the boxes of two birds, 1 in 11 goes to the wrong one.
 - Night, phones and long lenses are untested.
 

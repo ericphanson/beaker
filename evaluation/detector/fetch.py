@@ -886,6 +886,30 @@ OPENED = {
     "donana-ba0784b3",
 }
 
+# Photos of the parts still shut whose photographers are in the training pack. Commons names them under
+# "Credit", which commons() does not read; that was found after the split was made and used.
+TRAINED_ON = {
+    "commons-15074332",
+    "commons-24490379",
+    "commons-25293766",
+    "commons-25332727",
+    "commons-25741936",
+    "commons-27827441",
+    "commons-42875177",
+    "commons-59889597",
+    "commons-63875366",
+    "commons-64946518",
+    "commons-87353194",
+    "commons-129220493",
+    "commons-148287844",
+    "commons-152556996",
+    "commons-152557166",
+    "commons-152557201",
+    "commons-152557211",
+    "commons-152557212",
+    "commons-152557213",
+}
+
 
 def select(out: Path, packs: Path) -> None:
     packed = pd.concat(
@@ -986,7 +1010,7 @@ def select(out: Path, packs: Path) -> None:
                 if p["source"] == "commons":
                     p["url"] = f"https://commons.wikimedia.org/?curid={p['id'][8:]}"
 
-    photos = [p for p in photos if p["id"] not in OPENED]
+    photos = [p for p in photos if p["id"] not in OPENED | TRAINED_ON]
     labels = pd.DataFrame(
         [
             (p["id"], KINDS.index(kind), bird, *box, skip)
