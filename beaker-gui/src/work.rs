@@ -7,7 +7,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::{slice, thread};
 
-use anyhow::{Error, Result};
+use anyhow::{ensure, Error, Result};
 use beaker::commands::{cull, identify, workers};
 use beaker::detector::{self, Bird, Detector};
 use beaker::models::{self, Role};
@@ -206,15 +206,30 @@ pub enum Target {
 /// Writes down what `beaker cull --xmp` or `--copy-to` would.
 pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) {
     thread::spawn(move || {
-        let saved = save_all(&photos, &fates, &target, &post);
+        let saved = save_all(&photos, fates, &target, &post);
         post.send(News::Saved(saved.map_err(|error| tell(&error))));
     });
 }
 
-fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> Result<Saved> {
+fn save_all(
+    photos: &[Source],
+    mut fates: Vec<Fate>,
+    target: &Target,
+    post: &Post,
+) -> Result<Saved> {
     let outputs = match target {
         Target::Stars => Outputs::new(photos, None),
-        Target::Folder(folder) => cull::copies(photos, folder)?,
+        Target::Folder(folder) => {
+            // If the folder is among what was opened, so are the copies made earlier.
+            let there = photo::take_results(&mut photos.to_vec(), folder);
+            fates.retain(|fate| !there.contains(&photos[fate.photo]));
+            ensure!(
+                !fates.is_empty(),
+                "the photos are in {} already; copy them to another folder",
+                folder.display()
+            );
+            cull::copies(photos, folder)?
+        }
     };
     let (mut saved, mut others, mut errors) = (0, 0, Vec::new());
     for (k, fate) in fates.iter().enumerate() {
@@ -268,6 +283,14 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
+    /// For news that nobody hears.
+    fn post() -> Post {
+        Post {
+            news: channel().0,
+            ctx: egui::Context::default(),
+        }
+    }
+
     #[test]
     fn errors_do_not_speak_of_the_command_line() {
         for (error, told) in [
@@ -297,12 +320,13 @@ mod tests {
             keep,
             stars: None,
         });
-        let post = Post {
-            news: channel().0,
-            ctx: egui::Context::default(),
-        };
         let copy = |to: &tempfile::TempDir| {
-            save_all(&photos, &fates, &Target::Folder(to.path().into()), &post)
+            save_all(
+                &photos,
+                fates.to_vec(),
+                &Target::Folder(to.path().into()),
+                &post(),
+            )
         };
         assert_eq!(copy(&best).unwrap().errors.len(), 1);
         let text = |name: &str| fs::read_to_string(best.path().join(name)).unwrap();
@@ -331,5 +355,38 @@ mod tests {
         let (folder, problem) = &found.problems[0];
         assert!(folder.ends_with("c"));
         assert_eq!(tell(problem), "no photos in this folder");
+    }
+
+    #[test]
+    fn copies_among_the_photos_are_not_copied_again() {
+        let day = tempfile::tempdir().unwrap();
+        let [card, best] = ["card", "best"].map(|name| day.path().join(name));
+        fs::create_dir(&card).unwrap();
+        fs::write(card.join("a.jpg"), "a").unwrap();
+        let copy = |to: &Path| {
+            let photos = find(&[day.path().into()]).photos;
+            let fates = (0..photos.len()).map(|photo| Fate {
+                photo,
+                keep: true,
+                stars: None,
+            });
+            save_all(
+                &photos,
+                fates.collect(),
+                &Target::Folder(to.into()),
+                &post(),
+            )
+        };
+        // There would be nothing to do, and the choice would count as saved.
+        assert!(copy(&card).is_err());
+        for _ in 0..3 {
+            let saved = copy(&best).unwrap();
+            assert!(
+                saved.text.ends_with("has 1 photo to keep."),
+                "{}",
+                saved.text
+            );
+            assert_eq!(fs::read_dir(&best).unwrap().count(), 1);
+        }
     }
 }
