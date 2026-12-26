@@ -12,8 +12,10 @@ usage: uv run regions.py <CUB_200_2011> [--n 100] [--jobs 3]      with segmentat
 """
 
 import argparse
+import itertools
 import random
 from collections import defaultdict
+from contextlib import contextmanager
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -27,7 +29,9 @@ BLOCK, FLATTEST = 8, 0.1
 NOISY, EVEN, STRONGEST_NOISE, SMALLEST = 0.03, 0.35, 2350, 32
 WORST, SHARED = True, 0.02  # the worst direction decides, and the energy it gets
 BLACK, BLOWN_OUT = 5, 250
-SHARP, BLURRED = (0.09, 1.26), (0.18, 1.76)  # times √side, and at least
+SHARP, BLURRED = (0.12, 1.1), (0.20, 1.3)  # times √side, and at least
+MIDDLE = 0.6  # of a head's box, on each side; its corners show what is behind the bird
+TIE = 5  # points of blur: of two shots that differ by less, `beaker cull` keeps both
 VERDICTS = ("sharp", "soft", "blurred")
 
 
@@ -169,9 +173,16 @@ def measure(gray, box, mask=None):
     pixels = min(box[2:])
     return (
         blur_score(width / np.hypot(width, 2)),
-        pixels / width,
+        pixels / max(width, 1e-6),
         verdict(width, pixels),
     )
+
+
+def middle(box):
+    """The part of a head's box, given by two corners, that is measured."""
+    x0, y0, x1, y1 = box
+    dx, dy = (x1 - x0) * (1 - MIDDLE) / 2, (y1 - y0) * (1 - MIDDLE) / 2
+    return x0 + dx, y0 + dy, x1 - dx, y1 - dy
 
 
 def grey(rgb):
@@ -283,6 +294,19 @@ def core_over_ring(gray, box):
 
 # Tests -----------------------------------------------------------------------------------------------
 
+BACKGROUNDS = {"white": 300, "black": -50}  # beyond what a photo can hold
+
+
+@contextmanager
+def every_block_counts():
+    global BLACK, BLOWN_OUT
+    before = BLACK, BLOWN_OUT
+    BLACK, BLOWN_OUT = -1, 256
+    try:
+        yield
+    finally:
+        BLACK, BLOWN_OUT = before
+
 
 def blurs(image, angle, k=1):
     yield "none", image
@@ -303,9 +327,10 @@ def test_photo(job):
 
     for name, image in blurs(photo, angle):
         gray = grey(to_bytes(image)[..., ::-1])
-        box = pixels_of(head, 1, gray.shape)
+        whole = pixels_of(head, 1, gray.shape)
+        rows.append(("measures", name, "core/ring", -core_over_ring(gray, whole)))
+        box = pixels_of(middle(head), 1, gray.shape)
         overall = survival(gray, None, *box, 1)[0]
-        rows.append(("measures", name, "core/ring", -core_over_ring(gray, box)))
         rows.append(("measures", name, "all directions", blur_score(overall)))
         rows.append(("measures", name, "sharpness.rs", measure(gray, box)[0]))
 
@@ -315,7 +340,7 @@ def test_photo(job):
     scene = cv2.resize(
         photo[y0:y1, x0:x1], None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC
     )
-    moved = [np.array(b) - (x0, y0, x0, y0) for b in (head, bird)]
+    moved = [np.array(b) - (x0, y0, x0, y0) for b in (middle(head), bird)]
     for name, image in blurs(scene, angle, 4):
         if name in ("defocus 2 px", "defocus 4 px", "motion 6 px"):
             continue
@@ -330,27 +355,29 @@ def test_photo(job):
                         cv2.resize(full, size, interpolation=cv2.INTER_AREA), 90
                     )
                 gray = grey(seen[..., ::-1])
-                for region, corners in zip(("head", "bird"), moved, strict=True):
-                    box = pixels_of(corners, scale, gray.shape)
-                    blur, _, verdict = measure(gray, box)
-                    rows.append((region, name, (scale, noise), (blur, verdict)))
-                    if region == "head" and scale == 4:
-                        plain = blur_score(survival(gray, None, *box, 1)[1])
-                        rows.append(("full size only", name, noise, plain))
+                box = pixels_of(moved[0], scale, gray.shape)
+                blur, _, verdict = measure(gray, box)
+                rows.append(("head", name, (scale, noise), (blur, verdict)))
+                if scale == 4:
+                    plain = blur_score(survival(gray, None, *box, 1)[1])
+                    rows.append(("full size only", name, noise, plain))
 
-    # The same bird in front of a blown-out sky, which shows no noise.
+    # The same bird in front of a blown-out sky or in the dark, which show no noise.
     masks = path.parents[3] / "segmentations"
     mask = cv2.imread(str(masks / path.parent.name / f"{path.stem}.png"), 0)
     share = np.float32(mask)[y0:y1, x0:x1, None] / 255
-    scene = photo[y0:y1, x0:x1] * share + 300 * (1 - share)
-    scene = cv2.resize(scene, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
-    for sigma in (0, 2, 4, 8):
-        image = gauss(scene, float(np.hypot(4 * sigma, 0.7)))
-        for noise in (0, 4, 10):
+    for name, level in BACKGROUNDS.items():
+        scene = photo[y0:y1, x0:x1] * share + level * (1 - share)
+        scene = cv2.resize(scene, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
+        for sigma, noise in itertools.product((0, 2, 4, 8), (0, 10)):
+            image = gauss(scene, float(np.hypot(4 * sigma, 0.7)))
             gray = grey(camera(image, noise, rng)[..., ::-1])
             for region, corners in zip(("head", "bird"), moved, strict=True):
-                verdict = measure(gray, pixels_of(corners, 4, gray.shape))[2]
-                rows.append((f"{region}, white sky", sigma, noise, verdict))
+                box = pixels_of(corners, 4, gray.shape)
+                rows.append((name, sigma, (region, noise, True), measure(gray, box)[0]))
+                with every_block_counts():
+                    blur = measure(gray, box)[0]
+                rows.append((name, sigma, (region, noise, False), blur))
     return rows
 
 
@@ -414,31 +441,40 @@ def report(rows):
     def shares(seen):
         return " / ".join(f"{100 * seen.count(v) / len(seen):.0f}" for v in VERDICTS)
 
-    for region in ("head", "bird"):
-        print(f"\nVerdicts on a {region}, % sharp / soft / blurred, all noise levels")
-
-        def pooled(name, scale, region=region):
-            return [v for n in noises for _, v in found[region, name, (scale, n)]]
-
-        table(
-            ("Blur at CUB size", "4x", "2x", "1x"),
-            [
-                (name, *(shares(pooled(name, scale)) for scale in (4, 2, 1)))
-                for name in seen_by_camera
-            ],
-        )
-
-    print("\nBefore a white sky, at 4x: % sharp / soft / blurred by sensor noise")
-    regions = ("head", "bird")
+    print("\nVerdicts on a head, % sharp / soft / blurred, all noise levels")
     table(
-        ("Blur at CUB size", *(f"{region}, {n}" for region in regions for n in noises)),
+        ("Blur at CUB size", "4x", "2x", "1x"),
         [
-            (f"{sigma} px",)
+            (name,)
             + tuple(
-                shares(found[f"{region}, white sky", sigma, n])
-                for region in regions
-                for n in noises
+                shares([v for n in noises for _, v in found["head", name, (scale, n)]])
+                for scale in (4, 2, 1)
             )
+            for name in seen_by_camera
+        ],
+    )
+
+    print("\nBefore a plain background, at 4x: median blur by sensor noise, and in")
+    print("brackets if black and blown-out blocks count too")
+    columns = [(region, n) for region in ("head", "bird") for n in (0, 10)]
+    table(
+        (
+            "Background",
+            "Blur at CUB size",
+            *(f"{region}, {n}" for region, n in columns),
+        ),
+        [
+            (name, f"{sigma} px")
+            + tuple(
+                "{:.0f} ({:.0f})".format(
+                    *(
+                        np.median(found[name, sigma, (*c, rule)])
+                        for rule in (True, False)
+                    )
+                )
+                for c in columns
+            )
+            for name in BACKGROUNDS
             for sigma in (0, 2, 4, 8)
         ],
     )

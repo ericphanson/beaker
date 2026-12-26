@@ -169,6 +169,37 @@ blown-out and black blocks; the four numbers of the verdict. One that changes no
 with an interval of the difference that includes 0, is removed. `EVEN` and `STRONGEST_NOISE` are for
 regions of nothing but noise or grass: if no dev crop changes its verdict without them, they go.
 
+## Frozen for test1
+
+Written on 26 December 2026, when dev was known ([results](results/dev-variants.csv)) and before test1 was
+opened. One opening compares three programs:
+
+- `now`: beaker 0.6.1, before this evaluation;
+- `repaired`: this commit;
+- `box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76`: the repaired region with the old limits, to tell what each
+  of the two changes does.
+
+| Rule in `repaired` | Passes if | If not |
+|---|---|---|
+| `cull` keeps both of two shots whose blur differs by less than 5 | the visibly sharper photo of a pair is dropped less often than by `now`, with an interval of the difference that excludes 0 | one shot is kept, as before |
+| … and otherwise takes the lower blur | at least 85% of the pairs that `cull` decides are in the right order | documentation gives the measured share |
+| Blur orders squares of known blur | at least 95% from 2 px, 80% from 1 to 2 px | documentation says from which difference |
+| Verdicts by the middle 60% of the head, with new limits | the four limits of question 2: 5%, 20%, 10%, kappa 0.15 | whichever of the three programs has the highest kappa on the same crops stays, and documentation says how often each word is wrong |
+| Limits that grow with the head | kappa is higher than with 1.2 and 1.9 px at any size | the same limits at any size |
+| No verdict under 32 px in the middle, 54 px of head | labellers agree better at 48–64 px than at 24–32 px | documentation calls it a choice |
+| No verdict without a visible head | more than 20% of those that `now` calls sharp are not sharp to people | the verdict comes back |
+| Every bird with a head before any without in `cull` | people prefer the headless photo in at most 20% of the pairs | stays, since no alternative was better on dev, and documentation says so |
+| Blur instead of a simple measure | no simple measure is 2 points better both among the `inat` crops and on pairs with two heads | the simple measure is a candidate for test2 |
+| Head instead of the whole bird | the head's AUC is more than 2 points higher | documentation makes no claim |
+| Noise 4 and 10, JPEG quality 75 | at most 10% of the crops go from sharp to blurred or back | documentation names the noise |
+| Blur of a whole photo is no longer printed | PaQ-2-PiQ or the Laplacian is as good within 0.02 in two of three sources | it is printed again |
+
+"Passes" needs the whole interval, as above; an estimate on the good side alone is "not shown". The plan's
+own limits are reported beside these, also where they are missed.
+
+Test1 has 3 of its 248 `commons` photos, so it says nothing about ISO, focal length or the reviewers'
+words. It is opened without them.
+
 ## What this data cannot show
 
 - **Phones against long lenses, for birds.** 5 of 1,005 `commons` photos come from a phone, and `inat` comes
@@ -195,3 +226,16 @@ photos were seen; no limit was changed after that.
 | Photos of blurred birds are made worse too | Noise that passes for detail makes a blurred bird "sharp"; on sharp ones it would not show. |
 | The interval of a share is at least Clopper and Pearson's | Resampling gives an empty interval when there are no errors. |
 | Question 7 | The candidates were named after this plan was written. |
+
+Made on 26 December 2026 after dev was labelled and scored, before test1 was opened:
+
+| Change | Why |
+|---|---|
+| Visible noise and cause of blur are not used as subgroups | The two judges agree on them too little: kappa 0.31 and 0.52. |
+| The control "made sharp" does not count | It is a crop at a third of its size or less, whatever its blur. A look at the ten shows that about half are still not sharp. The judges are not wrong there, the control is. |
+| The middle 60% of the head is measured although it failed question 7 | The order of pairs lost one pair of 50. But it is the repair of question 2: "sharp" for a blurred head came from what is behind the head. |
+| The limits of the verdict were fitted on dev (`limits.py`) | Question 2 failed. |
+| Question 3 is decided among the crops of one source and on pairs | All blurred crops are from `inat`, most sharp ones from `commons`. A measure that tells the sources apart, as PaQ-2-PiQ does, seems to tell sharp from blurred. The limit of the plan is reported all the same. |
+| Shares count only crops with a verdict from the variant itself | Variants withhold verdicts on different crops. |
+| Of pairs, three more numbers: those that `cull` decides, the sharper photo dropped, only one kept | Ties. |
+| Four of test1's 996 label lines were seen, without photo or key | A command that showed the format of the answers printed them. They changed nothing. The judges' remarks on test1, which name no verdict, were read too. |

@@ -748,13 +748,22 @@ fn cull_takes_a_raw_file_and_its_jpeg_for_one_shot() {
 }
 
 #[test]
+fn cull_keeps_shots_that_it_cannot_tell_apart() {
+    let folder = Folder::new();
+    burst(&folder, &[0.0, 0.3, 4.0]);
+    let kept: Vec<_> = folder
+        .json(&["cull", "."])
+        .iter()
+        .map(|shot| (shot["rank"].as_u64(), shot["keep"].as_bool()))
+        .collect();
+    let [yes, no] = [true, false].map(Some);
+    assert_eq!(kept, [(Some(1), yes), (Some(2), yes), (Some(3), no)]);
+}
+
+#[test]
 fn cull_tells_about_copies_that_it_would_not_make_now() {
-    let folder = Folder::with(&[(ONE, "1.jpg"), (ONE, "2.jpg"), (ONE, "3.jpg")]);
-    for (k, name) in ["1.jpg", "2.jpg", "3.jpg"].into_iter().enumerate() {
-        let photo = fs::read(folder.path(name)).unwrap();
-        let photo = with_time(&photo, &format!("2026:05:01 06:00:0{k}"));
-        fs::write(folder.path(name), photo).unwrap();
-    }
+    let folder = Folder::new();
+    burst(&folder, &[0.0, 2.0, 4.0]);
     folder.json(&["cull", ".", "--keep=3", "--copy-to=best"]);
     let files = folder.files();
     let output = folder.beaker(&["cull", ".", "--copy-to=best"]);
@@ -781,6 +790,24 @@ fn a_sheet_replaces_only_a_sheet() {
     assert_eq!(fs::read(folder.path("index.html")).unwrap(), b"<p>mine");
     for _ in 0..2 {
         folder.json(&["cull", "a.jpg", "--sheet=sheet.html"]);
+    }
+}
+
+/// Shots of one bird, a second apart, each blurred by so many pixels: 1.jpg, 2.jpg, ...
+fn burst(folder: &Folder, blurs: &[f32]) {
+    let photo = image::open(Path::new("..").join(ONE)).unwrap();
+    for (k, &sigma) in blurs.iter().enumerate() {
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        let blurred = if sigma > 0.0 {
+            photo.blur(sigma)
+        } else {
+            photo.clone()
+        };
+        blurred
+            .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+            .unwrap();
+        let shot = with_time(jpeg.get_ref(), &format!("2026:05:01 06:00:0{k}"));
+        fs::write(folder.path(&format!("{}.jpg", k + 1)), shot).unwrap();
     }
 }
 

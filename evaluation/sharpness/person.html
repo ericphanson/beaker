@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>How sharp are these pictures?</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.4 system-ui, sans-serif; background: #808080; color: #111 }
+  body { margin: 0 auto; padding: .6rem 1rem; max-width: 1700px }
+  header { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap }
+  h1 { font-size: 1.15rem; margin: 0 }
+  #count { margin-left: auto; font-variant-numeric: tabular-nums }
+  #pictures { display: flex; gap: 1.5rem; margin: .8rem 0; min-height: 400px; align-items: flex-start; flex-wrap: wrap }
+  figure { margin: 0 }
+  figure div { display: flex; gap: .6rem; align-items: flex-start }
+  img { display: block; image-rendering: pixelated }
+  button { font: inherit; padding: .35rem .8rem; border-radius: 6px; border: 1px solid #555; background: #ddd; color: #111; cursor: pointer }
+  button[aria-pressed=true] { background: #14498c; color: #fff }
+  kbd { background: #0002; border-radius: 3px; padding: 0 .35em }
+  p { margin: .4rem 0; max-width: 70rem }
+  nav { display: flex; gap: .5rem; flex-wrap: wrap; margin: .6rem 0; align-items: center }
+</style>
+<header><h1 id="ask"></h1><span id="count"></span></header>
+<p id="help"></p>
+<nav id="answers"></nav>
+<div id="pictures"></div>
+<nav>
+  <button id="back">Back <kbd>←</kbd></button>
+  <button id="next">Next <kbd>→</kbd></button>
+  <button id="save">Save the answers as CSV</button>
+  <span id="done"></span>
+</nav>
+<script type="application/json" id="items">{{items}}</script>
+<script>
+const items = JSON.parse(document.getElementById("items").textContent)
+const file = "{{part}}-person.csv", store = "beaker-sharpness-{{part}}"
+const $ = id => document.getElementById(id)
+const key = item => `${item.sheet} ${item.item}`
+let given = {}, saved = true
+try { given = JSON.parse(localStorage.getItem(store)) || {} } catch {}
+let at = items.findIndex(item => !given[key(item)])
+if (at < 0) at = items.length - 1
+
+const questions = {
+  one: {
+    ask: "How sharp is the bird's head, or the bird if there is no head?",
+    help: "Blur only; noise, light and beauty do not count. A small picture is drawn with larger pixels: ask whether it is as clear as so few pixels can be. A large one has two views, all of it and a part at full size.",
+    choices: [
+      ["1", "sharp", "Sharp: clean edges, fine detail"],
+      ["2", "soft", "Soft: a little smeared, but I would use the photo"],
+      ["3", "blurred", "Blurred: I would reject the photo for it"],
+      ["0", "unsure", "Cannot tell, or no bird"],
+    ],
+  },
+  two: {
+    ask: "In which picture is the bird's head sharper?",
+    help: "Blur only. If one of them shows no head, compare the birds.",
+    choices: [["a", "a", "A"], ["b", "b", "B"], ["s", "same", "Same: I see no difference"], ["0", "unsure", "Cannot be compared"]],
+  },
+}
+
+function show() {
+  const item = items[at], question = questions[item.kind], answer = given[key(item)]
+  $("ask").textContent = question.ask
+  $("help").textContent = question.help
+  $("count").textContent = `${at + 1} of ${items.length}, ${Object.keys(given).length} answered`
+  $("answers").replaceChildren(...question.choices.map(([k, word, text]) => {
+    const button = document.createElement("button")
+    button.innerHTML = `<kbd>${k}</kbd> ${text}`
+    button.setAttribute("aria-pressed", answer === word)
+    button.onclick = () => keep(word)
+    return button
+  }))
+  $("pictures").replaceChildren(...item.pictures.map((views, k) => {
+    const figure = document.createElement("figure"), row = document.createElement("div")
+    if (item.kind === "two") figure.append("AB"[k])
+    for (const view of views) {
+      const image = new Image()
+      image.width = view.width; image.height = view.height; image.src = view.src; image.alt = view.scale
+      const cell = document.createElement("span")
+      cell.append(view.scale, image)
+      row.append(cell)
+    }
+    figure.append(row)
+    return figure
+  }))
+  const left = items.length - Object.keys(given).length
+  $("done").textContent = left ? "" : saved ? "All answered and saved." : "All answered. Save them now."
+}
+
+function keep(word) {
+  given[key(items[at])] = word
+  saved = false
+  try { localStorage.setItem(store, JSON.stringify(given)) } catch {}
+  go(1)
+}
+
+function go(by) {
+  at = Math.max(0, Math.min(items.length - 1, at + by))
+  show()
+}
+
+function save() {
+  const lines = ["sheet,item,sharpness,sharper"]
+  for (const item of items) {
+    const word = given[key(item)]
+    if (word) lines.push([item.sheet, item.item, item.kind === "one" ? word : "", item.kind === "two" ? word : ""].join())
+  }
+  const link = document.createElement("a")
+  link.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }))
+  link.download = file
+  link.click()
+  saved = true
+  show()
+}
+
+$("back").onclick = () => go(-1)
+$("next").onclick = () => go(1)
+$("save").onclick = save
+addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const k = event.key.toLowerCase()
+  const choice = questions[items[at].kind].choices.find(c => c[0] === k)
+  if (choice) keep(choice[1])
+  else if (k === "arrowleft") go(-1)
+  else if (k === "arrowright") go(1)
+  else return
+  event.preventDefault()
+})
+addEventListener("beforeunload", event => { if (!saved) event.preventDefault() })
+show()
+</script>
+</html>

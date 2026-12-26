@@ -75,7 +75,7 @@ def test_a_change_of_the_measure_is_undone():
     change = answers.parse("box=inner60,NOISY=0.06,SHARP=0.1/1.3")
     with answers.changed(change):
         assert (regions.NOISY, regions.SHARP) == (0.06, (0.1, 1.3))
-    assert (regions.NOISY, regions.SHARP) == (0.03, (0.09, 1.26))
+    assert (regions.NOISY, regions.SHARP) == (0.03, (0.12, 1.1))
     assert answers.parse("now") is None
     for wrong in ("NOISE=1", "box=tail", "SHARP=1"):
         with pytest.raises(SystemExit):
@@ -238,6 +238,10 @@ def run(module, monkeypatch, *arguments):
 
 def test_from_the_judges_to_the_report(world, monkeypatch, capsys):
     folder = world / "photos"
+    (world / "labels").mkdir()
+    said = [(i, "soft") for i in range(10)] + [(i, "blurred") for i in range(60, 80)]
+    person = [{"sheet": f"s{i}", "item": 1, "sharpness": word} for i, word in said]
+    write(world / "labels/dev-person.csv", person)
     run(
         label,
         monkeypatch,
@@ -279,7 +283,32 @@ def test_from_the_judges_to_the_report(world, monkeypatch, capsys):
     auc = (39 * 40 + 36) / (40 * 40)
     assert value("3", "AUC on labelled crops")[0] == pytest.approx(auc, abs=1e-4)
     assert value("6", "AUC, 4 or 5 votes against 0 or 1", "vizwiz")[0] == 1
+    # The person calls 10 crops soft that the judges call sharp, and agrees on 20 blurred ones.
+    chance = 20 * 20 / 30**2
+    what = "the person and a judge, beyond chance"
+    kappa = value("labels", what, variant="sharpness, judge 1")[0]
+    assert kappa == pytest.approx((20 / 30 - chance) / (1 - chance), abs=1e-4)
+    assert value("2, by the person", "blurred to people, sharp to beaker")[0] == 0
     capsys.readouterr()
+
+
+def test_ties():
+    head = {"part": "head", "pixels": 99, "verdict": "soft"}
+    place = [score.place_in_cull(head | {"blur": blur}) for blur in (20, 24, 30)]
+    place.append(score.place_in_cull(head | {"blur": 22, "part": "bird"}))
+    place.append(score.place_in_cull(head | {"blur": 20, "pixels": 9}))
+    place.append(score.place_in_cull(None))
+
+    def kept(i, j):
+        return score.kept_alone([place[i], place[j]], 5)
+
+    assert (kept(0, 1), kept(0, 2), kept(2, 1)) == (0, 1, -1)
+    assert (kept(3, 3), kept(3, 0), kept(3, 4), kept(4, 5)) == (0, -1, 1, 1)
+    assert (score.tie_of("now"), score.tie_of("repaired"), score.tie_of("TIE=9")) == (
+        0,
+        5,
+        9,
+    )
 
 
 def test_a_sealed_part_stays_shut(world, monkeypatch):

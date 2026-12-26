@@ -68,6 +68,9 @@ pub enum Verdict {
     Blurred,
     /// Too few pixels to tell.
     TooSmall,
+    /// A bird without a visible head. People often find a bird blurred when branches or water in its
+    /// box are sharp, and nothing here tells the two apart.
+    NoHead,
 }
 
 impl std::fmt::Display for Verdict {
@@ -77,6 +80,7 @@ impl std::fmt::Display for Verdict {
             Verdict::Soft => "soft",
             Verdict::Blurred => "blurred",
             Verdict::TooSmall => "too small to judge",
+            Verdict::NoHead => "no head to judge",
         })
     }
 }
@@ -99,18 +103,19 @@ impl Sharpness {
         }
     }
 
-    /// Meant for a head or a bird. A large region is not looked at pixel by pixel, so its edges may
-    /// be wider: 1.4 times as wide in one of twice the size.
+    /// Meant for the middle of a head. A large region is not looked at pixel by pixel, so its edges
+    /// may be wider: 1.4 times as wide in one of twice the size. evaluation/sharpness has the crops
+    /// that the four numbers were fitted to.
     pub fn verdict(&self) -> Verdict {
         if self.pixels < SMALLEST {
             return Verdict::TooSmall;
         }
         let pixels = self.pixels as f32;
         let width = pixels / self.resolved;
-        // In a small region these are blurs of 45 and 60.
-        if width <= (0.09 * pixels.sqrt()).max(1.26) {
+        // In a small region these are blurs of 39 and 46.
+        if width <= (0.12 * pixels.sqrt()).max(1.1) {
             Verdict::Sharp
-        } else if width < (0.18 * pixels.sqrt()).max(1.76) {
+        } else if width < (0.20 * pixels.sqrt()).max(1.3) {
             Verdict::Soft
         } else {
             Verdict::Blurred

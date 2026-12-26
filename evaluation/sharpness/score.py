@@ -32,7 +32,7 @@ import numpy as np
 from scipy.stats import beta, rankdata
 
 import answers
-from answers import corners, main_bird, read_lines
+from answers import corners, main_bird, read_lines, regions
 
 HERE = Path(__file__).parent
 TIMES = 2000  # resamples
@@ -54,13 +54,17 @@ MEASURES = (
 
 
 class Share:
-    """The share of the rows in which a column is true."""
+    """The share of the rows in which a column is true, among those in which another one is."""
 
-    def __init__(self, column: str):
-        self.column = column
+    def __init__(self, column: str, among: str | None = None):
+        self.column, self.among = column, among
+
+    def values(self, table) -> np.ndarray:
+        values = table[self.column]
+        return values if self.among is None else values[table[self.among]]
 
     def __call__(self, table) -> float:
-        values = table[self.column]
+        values = self.values(table)
         return float(np.mean(values)) if len(values) else NAN
 
 
@@ -85,6 +89,14 @@ def kappa(a: np.ndarray, b: np.ndarray) -> float:
         return NAN
     by_chance = np.abs(a[:, None] - b[None]).mean()
     return float(1 - np.abs(a - b).mean() / by_chance) if by_chance else NAN
+
+
+def plain_kappa(a: np.ndarray, b: np.ndarray) -> float:
+    """Cohen's, for answers without an order"""
+    by_chance = sum(np.mean(a == word) * np.mean(b == word) for word in np.unique(a))
+    return (
+        float((np.mean(a == b) - by_chance) / (1 - by_chance)) if by_chance < 1 else NAN
+    )
 
 
 def auc_of(measure: str, positive: str = "positive"):
@@ -180,10 +192,13 @@ class Report:
         points = {name: metric(table) for name, metric in metrics.items()}
         for name, metric in metrics.items():
             low, high = middle_95(drawn[name])
-            if isinstance(metric, Share):
-                exact = exact_95(points[name], count)
+            mine = about
+            if isinstance(metric, Share) and np.isfinite(points[name]):
+                rows = len(metric.values(table))
+                exact = exact_95(points[name], rows)
                 low, high = np.nanmin([low, exact[0]]), np.nanmax([high, exact[1]])
-            self.one(about, name, points[name], low, high, None if apart else limit)
+                mine = about | {"rows": rows}
+            self.one(mine, name, points[name], low, high, None if apart else limit)
         for name in list(metrics)[1:]:
             low, high = middle_95(drawn[first] - drawn[name])
             value = points[first] - points[name]
@@ -253,9 +268,26 @@ def place_in_cull(sharpness: dict | None) -> float:
     """`better` in series.rs as one number, less is better."""
     if sharpness is None:
         return 3000.0
-    if sharpness["verdict"] == "too_small":
+    if sharpness["pixels"] < regions.SMALLEST:
         return 2000.0 - min(sharpness["pixels"], 999)
     return sharpness["blur"] + (0 if sharpness["part"] == "head" else 1000)
+
+
+def tie_of(variant: str) -> float:
+    """Shots that differ by less are both kept. The program "now" kept one."""
+    change = answers.parse(variant)
+    if change is None:
+        return 0 if variant == "now" else regions.TIE
+    return change.get(
+        "TIE", regions.TIE if change.get("box", "middle") == "middle" else 0
+    )
+
+
+def kept_alone(places: list[float], tie: float) -> int:
+    """1 if `cull` keeps only the first of two shots, −1 if only the second, 0 if both"""
+    apart = places[1] - places[0]
+    judged = max(places) < 1100 and (places[0] < 1000) == (places[1] < 1000)
+    return 0 if judged and abs(apart) < tie else int(np.sign(apart))
 
 
 class Answers:
@@ -268,7 +300,7 @@ class Answers:
             return {row["photo"]: row for row in read_lines(place / name)}
 
         self.birds = read("detect.jsonl")
-        self.crops = read("crops.jsonl")
+        self.crops = read("crops.jsonl", of_base) | read("crops.jsonl")
         self.squares = read("squares.jsonl")
         self.worse = read("worse.jsonl")
         # Not all of them change with the measure.
@@ -294,7 +326,9 @@ class Answers:
             "width": edge(sharpness),
             "pixels": sharpness["pixels"],
             "place": place_in_cull(sharpness),
-            "blur of the head": judged["head"],
+            "blur of the head": sharpness["blur"]
+            if sharpness["part"] == "head"
+            else None,
             "blur of the bird": judged["bird"],
         }
 
@@ -360,14 +394,22 @@ def crops_table(files: dict, answered: dict[str, Answers], labels: list[dict]) -
         row |= first.others(name)
         if label:
             row["extra"] = label["extra"]
-            for i in (1, 2):
-                row[f"said_{i}"] = VERDICTS.get(label[f"sharpness_{i}"])
+            for i in (1, 2, "person"):
+                row[f"said_{i}"] = VERDICTS.get(label.get(f"sharpness_{i}"))
             row["said"] = VERDICTS.get(both(label, "sharpness"))
             for question in ("cause", "grain", "plumage", "elsewhere", "shows"):
                 row[question] = both(label, question)
         rows.append(row)
     table = rows_of(rows)
-    for name in ("said", "said_1", "said_2", "iso", "focal", "quality"):
+    for name in (
+        "said",
+        "said_1",
+        "said_2",
+        "said_person",
+        "iso",
+        "focal",
+        "quality",
+    ):
         table.setdefault(name, np.full(len(table["group"]), NAN))
     for name in (
         "cause",
@@ -414,12 +456,20 @@ def question_1(report, files, answered, labels, truths):
             truth = {"first": 1, "second": -1}.get(row["said"], 0)
             row[f"right@{variant}"] = float((1 + better * truth) / 2)
             row[f"apart@{variant}"] = abs(sides[0]["blur"] - sides[1]["blur"]) > 15
+            alone = kept_alone([side["place"] for side in sides], tie_of(variant))
+            row[f"decided@{variant}"] = alone != 0
+            row[f"lost@{variant}"] = alone * truth < 0
             for kind in ("head", "bird"):
                 blur = [side[f"blur of the {kind}"] for side in sides]
                 known = None not in blur
                 right = (1 + np.sign(blur[1] - blur[0]) * truth) / 2 if known else NAN
                 row[f"right by the {kind}@{variant}"] = float(right)
             if variant == next(iter(answered)):
+                other = [a.others(label[k]) for k in ("photo", "other")]
+                for name in MEASURES:
+                    if all(np.isfinite(o.get(name, NAN)) for o in other):
+                        right = np.sign(other[1][name] - other[0][name]) * truth
+                        row[f"right by {name}"] = float((1 + right) / 2)
                 row["heads"] = sum(side["part"] == "head" for side in sides)
                 row["pixels"] = min(side["pixels"] for side in sides)
                 if row["heads"] == 1:
@@ -451,6 +501,16 @@ def question_1(report, files, answered, labels, truths):
                 limit,
                 f"head {name} px",
             )
+        # What `cull` does with them, ties included
+        said = np.isin(pairs["said"], ["first", "second", "same"])
+        clear = pick(pairs, said & (pairs["extra"] == ""))
+        what = "pairs that cull decides, in the right order"
+        among = {v: Share(f"right@{v}", f"decided@{v}") for v in answered}
+        report.add("1", what, seen, among, limit)
+        lost = {v: Share(f"lost@{v}") for v in answered}
+        report.add("1", "the visibly sharper photo is dropped", clear, lost)
+        kept = {v: Share(f"decided@{v}") for v in answered}
+        report.add("1", "cull keeps only one", clear, kept)
         same = pick(pairs, (pairs["said"] == "same") & (pairs["extra"] == ""))
         apart = {v: Share(f"apart@{v}") for v in answered}
         report.add(
@@ -505,11 +565,11 @@ def question_1(report, files, answered, labels, truths):
 
 def verdict_shares(report, question, crops, variants, subgroup="all"):
     """The wrong verdicts of question 2. "Too small" is an answer withheld, not a wrong one."""
-    given = np.all([np.isfinite(crops[f"verdict@{v}"]) for v in variants], axis=0)
-    crops = pick(crops, given & np.isfinite(crops["said"]))
+    crops = pick(crops, np.isfinite(crops["said"]))
     for v in variants:
         said = crops[f"verdict@{v}"]
         crops |= {
+            f"given@{v}": np.isfinite(said),
             f"blurred@{v}": said == 2,
             f"sharp@{v}": said == 0,
             f"else@{v}": said > 0,
@@ -520,14 +580,15 @@ def verdict_shares(report, question, crops, variants, subgroup="all"):
         ("sharp to people, not sharp to beaker", sharp, "else", 0.20),
         ("blurred to people, sharp to beaker", blurred, "sharp", 0.10),
     ):
-        shares = {v: Share(f"{column}@{v}") for v in variants}
+        shares = {v: Share(f"{column}@{v}", f"given@{v}") for v in variants}
         report.add(question, what, table, shares, ("most", most), subgroup)
 
 
 def with_other_limits(crops, variant, fitted) -> dict:
     """The verdicts of question 2's two alternatives, from the same boxes."""
     width = crops[f"width@{variant}"]
-    fixed = np.where(width <= 1.26, 0.0, np.where(width < 1.76, 1.0, 2.0))
+    least, most = (1.26, 1.76) if variant == "now" else fitted["widths"]
+    fixed = np.where(width <= least, 0.0, np.where(width < most, 1.0, 2.0))
     crops = crops | {"verdict@same limits at any size": fixed}
     if fitted:
         value = crops[fitted["measure"]]
@@ -549,6 +610,9 @@ def question_2(report, crops, variants, fitted):
         return
     with_small, labelled = labelled, pick(labelled, labelled["extra"] == "")
     verdict_shares(report, "2", labelled, variants)
+    if np.isfinite(labelled["said_person"]).any():
+        by_person = labelled | {"said": labelled["said_person"]}
+        verdict_shares(report, "2, by the person", by_person, variants)
 
     def ours(variant):
         def metric(t):
@@ -570,6 +634,9 @@ def question_2(report, crops, variants, fitted):
         ("most", 0.15),
         apart=first,
     )
+    if len(variants) > 1:
+        what = "kappa with the labellers, by variant"
+        report.add("2", what, judged, {v: ours(v) for v in variants})
     compared = with_other_limits(labelled, first, fitted)
     names = [n.split("@")[1] for n in compared if n.startswith("verdict@")]
     names = [first] + [n for n in names if n not in variants]
@@ -630,7 +697,11 @@ def sources_of_truth(crops):
     commons = pick(crops, (crops["source"] == "commons") & (crops["truth"] != ""))
     inat = pick(crops, np.isin(crops["truth"], ["blurry", "not said"]))
     labelled = pick(crops, np.isin(crops["said"], [0, 2]) & (crops["shows"] != "none"))
-    yield "labelled crops", labelled | {"positive": labelled["said"] == 2}
+    labelled |= {"positive": labelled["said"] == 2}
+    yield "labelled crops", labelled
+    # Most of the sharp ones come from Commons and all blurred ones from iNaturalist, so what tells the
+    # two sources apart seems to tell sharp from blurred.
+    yield "labelled crops of inat", pick(labelled, labelled["source"] == "inat")
     yield "commons", commons | {"positive": commons["truth"] == "not sharp"}
     yield "inat", inat | {"positive": inat["truth"] == "blurry"}
 
@@ -639,7 +710,7 @@ def usable(table: dict, names) -> dict:
     return pick(table, np.all([np.isfinite(table[n]) for n in names], axis=0))
 
 
-def question_3(report, crops, variants, fitted):
+def question_3(report, crops, pairs, variants, fitted):
     first = f"blur@{variants[0]}"
     others = [*MEASURES, "whole photo"]
     for source, table in sources_of_truth(crops):
@@ -652,6 +723,13 @@ def question_3(report, crops, variants, fitted):
         best = fitted and fitted["measure"]
         limit = ("least", 0.02) if best and source == "labelled crops" else None
         report.add("3", f"AUC on {source}", table, metrics, limit, "all", best or True)
+    if len(pairs["group"]):
+        seen = np.isin(pairs["said"], ["first", "second"]) & (pairs["heads"] == 2)
+        names = [f"right by {m}" for m in MEASURES if f"right by {m}" in pairs]
+        table = usable(pick(pairs, seen & (pairs["extra"] == "")), names)
+        metrics = {variants[0]: Share(f"right@{variants[0]}")}
+        metrics |= {n.removeprefix("right by "): Share(n) for n in names}
+        report.add("3", "bird pairs in the right order, two heads", table, metrics)
 
 
 def question_4(report, crops, pairs, variants):
@@ -661,7 +739,7 @@ def question_4(report, crops, pairs, variants):
         if not len(table["group"]) or any(n not in table for n in names):
             continue
         table = usable(table, names)
-        limit = ("least", 0.02) if source != "inat" else None
+        limit = ("least", 0.02) if source in ("labelled crops", "commons") else None
         metrics = {"head": auc_of(names[0]), "bird": auc_of(names[1])}
         report.add(
             "4", f"AUC on {source}, head or bird", table, metrics, limit, apart=True
@@ -690,10 +768,11 @@ def headless(report, crops, variants):
         return
     verdict_shares(report, "4, no head found", alone, variants)
     alone["wrong"] = alone["said"] > 0
-    called = np.isfinite(alone["said"]) & (alone[f"verdict@{first}"] == 0)
     what = "sharp to beaker, not sharp to people"
-    share = {first: Share("wrong")}
-    report.add("4, no head found", what, pick(alone, called), share, ("most", 0.20))
+    for v in variants:  # Those that never say it have no row.
+        called = np.isfinite(alone["said"]) & (alone[f"verdict@{v}"] == 0)
+        share = {v: Share("wrong")}
+        report.add("4, no head found", what, pick(alone, called), share, ("most", 0.20))
 
 
 def question_5(report, crops, answered, labels):
@@ -825,6 +904,34 @@ def agreement(report, labels):
                 if made:
                     table = rows_of(made)
                     report.add("labels", title, table, {question: Share("same")})
+            table = rows_of(
+                [
+                    {k: r[f"{question}_{i}"] for i, k in ((1, "a"), (2, "b"))}
+                    | {"group": r["photo"]}
+                    for r in asked(labels, kind)
+                ]
+            )
+            metric = {question: lambda t: plain_kappa(t["a"], t["b"])}
+            report.add("labels", "agreement beyond chance (Cohen)", table, metric)
+        question, allowed = (
+            names[0],
+            ("sharp", "soft", "blurred", "first", "second", "same"),
+        )
+        for i in (1, 2):
+            pairs = [
+                (r.get(f"{question}_person"), r[f"{question}_{i}"]) for r in labels
+            ]
+            made = [
+                {"a": a, "b": b, "group": r["photo"]}
+                for (a, b), r in zip(pairs, labels)
+                if r["kind"] == kind and a in allowed and b in allowed
+            ]
+            if made:
+                what = "the person and a judge, beyond chance"
+                metric = {
+                    f"{question}, judge {i}": lambda t: plain_kappa(t["a"], t["b"])
+                }
+                report.add("labels", what, rows_of(made), metric, ("least", 0.6))
     known = [row for row in labels if row["control"]]
     for control in sorted({row["control"] for row in known}):
         made = [
@@ -861,7 +968,7 @@ def everything(folder: Path, part: str, variants: list[str], base: str) -> Repor
     )
     question_2(report, crops, variants, fitted)
     more, crops = crops, pick(crops, crops["extra"] == "")
-    question_3(report, crops, variants, fitted)
+    question_3(report, crops, pairs, variants, fitted)
     question_4(report, crops, pairs, variants)
     headless(report, pick(more, more["extra"] != "small"), variants)
     question_5(report, crops, answered, labels)
@@ -874,16 +981,8 @@ FITTED = HERE / "fitted.json"
 
 def fit(options):
     """The simple measure that tells the labelled dev crops apart best, and two limits for it."""
-    folder = options.folder
-    files = {
-        r["path"]: r for r in answers.photos(folder, "dev", answers.BIRDS).to_dicts()
-    }
-    answered = {options.base: Answers(folder, "dev", options.base, options.base)}
-    crops = crops_table(files, answered, read_labels("dev"))
-    use = (
-        np.isfinite(crops["said"]) & (crops["shows"] != "none") & (crops["extra"] == "")
-    )
-    crops = pick(crops, use)
+    crops = labelled_crops(options.folder, [options.base], options.base)
+    crops = pick(crops, np.isfinite(crops["said"]))
     measures = [name for name in MEASURES if name in crops]
     crops = usable(crops, measures)
     told = pick(crops, crops["said"] != 1)
@@ -903,19 +1002,33 @@ def fit(options):
         "limits": [float(x) for x in limits],
         "AUC on dev": scores,
     }
-    FITTED.write_text(json.dumps(found, indent=1) + "\n")
+    known = json.loads(FITTED.read_text()) if FITTED.exists() else {}
+    FITTED.write_text(json.dumps(known | found, indent=1) + "\n")
     print(found)
+
+
+def labelled_crops(folder: Path, variants: list[str], base: str) -> dict:
+    """The dev crops that show a bird and that chance drew, with what the variants say"""
+    files = {
+        r["path"]: r for r in answers.photos(folder, "dev", answers.BIRDS).to_dicts()
+    }
+    answered = {v: Answers(folder, "dev", v, base) for v in variants}
+    crops = crops_table(files, answered, read_labels("dev"))
+    return pick(crops, (crops["shows"] != "none") & (crops["extra"] == ""))
 
 
 def check(options):
     """regions.py must give the program's numbers."""
     folder, apart, verdicts = options.folder, [], 0
-    for row in read_lines(folder / "runs" / options.base / "dev" / "detect.jsonl"):
+    (program,) = options.variant
+    change = answers.parse(answers.UNCHANGED) if program == "now" else {}
+    for row in read_lines(folder / "runs" / program / "dev" / "detect.jsonl"):
         bird = main_bird(row)
         if not bird or "sharpness" not in bird:
             continue
         gray = answers.grey(answers.read_photo(folder / row["photo"]))
-        again = answers.judge_again(row, gray, "head")
+        with answers.changed(change):
+            again = answers.judge_again(row, gray, change.get("box", "middle"))
         ours, theirs = again["birds"][0]["sharpness"], bird["sharpness"]
         apart.append(abs(ours["blur"] - theirs["blur"]))
         verdicts += ours["verdict"] != theirs["verdict"]
@@ -939,8 +1052,10 @@ CONSTANTS = {
     "SMALLEST": "16 64",
     "BLACK": "-1 10",
     "BLOWN_OUT": "256 245",
-    "SHARP": "0/1.26 0.045/1.26 0.18/1.26 0.09/0 0.09/0.63 0.09/2.52",
-    "BLURRED": "0/1.76 0.09/1.76 0.36/1.76 0.18/0 0.18/0.88 0.18/3.52",
+    "SHARP": "0/1.1 0.06/1.1 0.24/1.1 0.12/0 0.12/0.55 0.12/2.2",
+    "BLURRED": "0/1.3 0.1/1.3 0.4/1.3 0.2/0 0.2/0.65 0.2/2.6",
+    "MIDDLE": "1 0.3 0.8",
+    "TIE": "0 2.5 10",
 }
 
 
@@ -959,7 +1074,8 @@ def constants(options):
     ]
     if new:
         answers.answer_changes(options.folder, "dev", new, options.base)
-    report = everything(options.folder, "dev", [options.base, *changes], options.base)
+    first = options.variant[0]
+    report = everything(options.folder, "dev", [first, *changes], options.base)
     moved = [
         r for r in report.rows if r["subgroup"] == "all" and "−" in r.get("variant", "")
     ]

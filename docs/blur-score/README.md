@@ -6,8 +6,12 @@ in Python and prints the tables below; the two agree to within 0.001 points on 3
 them with a mask.
 
 `blur` runs from 0, sharp, to 100, no fine detail left. `beaker detect` and `beaker cull` measure the
-head, or the whole bird if they find no head. `beaker quality` measures the whole photo, background
-included, and gives no verdict.
+middle of the head: 60% of its box in width and height, because the corners show what is behind the bird.
+If they find no head, they measure the whole bird and give no verdict. `beaker quality --json` has the
+blur of the whole photo, background included.
+
+How well this agrees with what people see is tested in
+[evaluation/sharpness](../../evaluation/sharpness/RESULTS.md).
 
 ## Why a ratio
 
@@ -38,18 +42,20 @@ An edge of width `w` gives `r = w / √(w² + 2²)`, so `w = 2r / √(1 − r²)
 - `blur = 100 · (r − 0.15) / 0.85`, cut off at 0 and 100;
 - `resolved = short side / w`, the number of edge widths that fit across the region.
 
-The verdict compares `w` with two limits that grow with the short side `s`, because nobody looks at a large region pixel by pixel:
+The verdict compares `w` with two limits that grow with the short side `s` of the measured part, because nobody looks at a large region pixel by pixel. They were [fitted](../../evaluation/sharpness/limits.py) to what two AI judges said of 153 heads:
 
-| Verdict | Edge width | In a region up to 100 px |
+| Verdict | Edge width | In a region up to 42 px |
 |---|---|---|
-| Sharp | up to 1.26 px, or 0.09·√s if larger | blur up to 45 |
-| Blurred | from 1.76 px, or 0.18·√s if larger | blur from 60 |
+| Sharp | up to 1.1 px, or 0.12·√s if larger | blur up to 39 |
+| Blurred | from 1.3 px, or 0.20·√s if larger | blur from 46 |
 | Soft | between them | |
-| Too small | `s` below 32 px | |
+| Too small | `s` below 32 px, so a head below 54 px | |
+
+`beaker cull` keeps both of two shots whose blur differs by less than 5.
 
 ## Evidence
 
-All tables use 100 photos of CUB-200-2011, with boxes round the head from its keypoints. The blur is synthetic.
+All tables use 100 photos of CUB-200-2011, with boxes round the head from its keypoints, of which the middle is measured. The blur is synthetic.
 
 **It finds blur of every kind.** The first column is the triage of beaker 0.6, which compared the energy in a box's core with that in its rim. Cells are AUC, the chance that a blurred head scores blurrier than another, unblurred one; the last column is the median `blur`, which is 34 for the unblurred heads.
 
@@ -102,8 +108,8 @@ The first row is a hard case, because an enlarged photo is softer than what a ca
 
 ## Limits
 
-- The limits of the verdict were chosen on these photos. No person rated any of them.
-- A region of heavy noise under 64 px cannot be halved, so noise can still lower its blur.
+- The limits of the verdict were fitted to the words of two AI judges. No person has checked them yet.
+- A region of heavy noise under 64 px, which is a head under 107 px, cannot be halved, so noise can still lower its blur.
 - Faint texture that fills a region evenly counts as noise.
 - The block edges of a JPEG count as detail. From quality 75 this hardly matters. At 30, half of the birds with a blur of 4 px came out soft, and at 10 most came out sharp (30 photos enlarged 3 times).
 - The verdict is meant for heads and birds. For a whole photo the limits are too generous.

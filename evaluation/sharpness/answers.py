@@ -167,13 +167,20 @@ def resized(box: np.ndarray, times: float) -> np.ndarray:
 # Changes of the measure -----------------------------------------------------------------------------
 
 
+# What beaker measures of a head: "middle", or something else that was tried. The verdict on "middle"
+# goes by its own size, that on the others by the size of the head. Without a head, only "middle" gives
+# no verdict: that is how beaker is now.
+UNCHANGED = "box=head,SHARP=0.09/1.26,BLURRED=0.18/1.76"  # beaker 0.6.1 and 0.7.0
+BOXES = ("middle", "head", "inner60", "eye", "eye3", "bird")
+
+
 def parse(variant: str) -> dict | None:
     """ "box=eye,NOISY=0.06" as a dictionary; None if it is the name of a program."""
     if "=" not in variant:
         return None
     change = dict(entry.split("=", 1) for entry in variant.split(","))
     for key, value in change.items():
-        if key == "box" and value in ("head", "inner60", "eye", "eye3", "bird"):
+        if key == "box" and value in BOXES:
             continue
         if not (key.isupper() and hasattr(regions, key)):
             raise SystemExit(f"{variant}: regions.py has no {key}, or no {value}")
@@ -206,6 +213,9 @@ def region(bird: dict, box: str) -> tuple[str, np.ndarray, np.ndarray]:
     if box == "bird" or "head" not in bird:
         return "bird", whole, whole
     head = corners(bird["head"]["bbox"])
+    if box == "middle":
+        middle = np.array(regions.middle(head))
+        return "head", middle, middle
     if box == "inner60":
         return "head", resized(head, 0.6), head
     if box.startswith("eye") and bird.get("eyes"):
@@ -228,6 +238,7 @@ def judged(gray: np.ndarray, box: np.ndarray, size: np.ndarray | None = None) ->
         verdict = "blurred"
     else:
         verdict = regions.verdict(min(w, h) / resolved, pixels)
+        resolved *= pixels / min(w, h)  # in the part, not in the box that was measured
     return {"verdict": verdict, "blur": blur, "resolved": resolved, "pixels": pixels}
 
 
@@ -240,6 +251,8 @@ def judge_again(row: dict, gray: np.ndarray, box: str) -> dict:
         raise ValueError(f"{row['photo']} has another size than beaker says")
     part, measured, size = region(bird, box)
     sharpness = {"part": part} | judged(gray, measured, size)
+    if box == "middle" and part == "bird":
+        sharpness["verdict"] = "no_head"
     return row | {"birds": [bird | {"sharpness": sharpness}]}
 
 
@@ -484,7 +497,11 @@ def answer_again(job) -> list[tuple[str, str, dict]]:
                 made.append((variant, file, row))
             else:
                 made.append(
-                    (variant, file, judge_again(rows, gray, change.get("box", "head")))
+                    (
+                        variant,
+                        file,
+                        judge_again(rows, gray, change.get("box", "middle")),
+                    )
                 )
             if file == "detect.jsonl" and (bird := main_bird(rows)):
                 for kind in ("head", "bird"):

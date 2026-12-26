@@ -34,7 +34,7 @@ pub enum Command {
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
     Collage(Collage),
-    /// Score whole photos for technical quality and blur
+    /// Score whole photos for technical quality
     Quality(Quality),
     /// List beaker's models, or download them for use without a network
     Models(Models),
@@ -221,7 +221,8 @@ pub struct Cull {
     #[arg(long, value_name = "SECONDS", default_value_t = 5.0)]
     pub gap: f64,
 
-    /// How many photos to keep of each series
+    /// How many photos to keep of each series. If more are as sharp as the last of them, so that
+    /// their blur differs by less than 5, beaker cannot choose and keeps them too
     #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
 
@@ -229,8 +230,8 @@ pub struct Cull {
     #[arg(long, value_name = "FILE")]
     pub sheet: Option<PathBuf>,
 
-    /// Write star ratings to PHOTO.xmp files: 5 for a sharp photo to keep, 3 for a soft one, 1 for
-    /// the rest
+    /// Write star ratings to PHOTO.xmp files: 5 for a sharp photo to keep, 3 for another one to keep,
+    /// 1 for the rest
     #[arg(long)]
     pub xmp: bool,
 

@@ -8,10 +8,10 @@ cuts birds out of their background. Everything runs on your own machine.
 | Command | What it does |
 |---|---|
 | `beaker detect` | finds birds and their heads, eyes and beaks, says how sharp they are, and crops them |
-| `beaker cull` | sorts photos into series and picks the sharpest of each |
+| `beaker cull` | sorts photos into series and picks the sharpest of each, or several if it cannot tell |
 | `beaker cutout` | removes the background |
 | `beaker collage` | puts the birds of many photos in one picture |
-| `beaker quality` | scores whole photos for technical quality and blur |
+| `beaker quality` | scores whole photos for technical quality |
 | `beaker models` | lists the models, or downloads them for later use without a network |
 
 ![A magpie with a box round its body and one round its head, and arrows for their directions](./example_bounding-box.jpg)
@@ -50,7 +50,7 @@ beaker quality --json photos/ > scores.jsonl # one JSON object per photo
 Each photo gives one line:
 
 ```
-in/example.jpg: 1 bird, head soft (blur 46), saved 2 crops
+in/example.jpg: 1 bird, head soft (blur 44), saved 2 crops
 ```
 
 Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
@@ -79,10 +79,13 @@ another.
 - **Boxes** are in pixels of the upright photo: a camera's rotation tag is applied first.
 - **Directions** are in degrees, 0 to the right, counting towards the bottom of the photo. A bird's
   runs from tail to head, a head's from the eye to the bill.
-- **Blur** runs from 0, sharp, to 100. It is measured on the head at full size, and depends little on
-  contrast and noise. [How it works](./docs/blur-score/README.md)
+- **Blur** runs from 0, sharp, to 100. It is measured on the middle of the head at full size, and depends
+  little on contrast and noise. [How it works](./docs/blur-score/README.md)
+- **Sharp**, **soft** and **blurred** are given to heads of some 55 pixels or more. A bird without a visible
+  head gets no such word, only its blur.
 - **Series** are shots with the same zoom and orientation, each at most 5 seconds after the one
-  before (`--gap`). The best shot has the sharpest head.
+  before (`--gap`). The best shot has the sharpest head. Shots whose blur is within 5 of it are kept too,
+  because such a small difference does not show which is sharper.
 
 ### Files
 

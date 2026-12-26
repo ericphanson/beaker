@@ -7,17 +7,24 @@
     uv run label.py sheets FOLDER --part dev         # after score.py run
     uv run label.py sheets FOLDER --part dev --more  # Commons photos that were downloaded since
     uv run label.py read FOLDER --part dev labels/dev-A.csv labels/dev-B.csv
+    uv run label.py person FOLDER --part dev         # the same questions for a person
 
 `sheets` draws the crops that beaker judges and writes FOLDER/labels/sheets/<a neutral name>/*.png,
 and the key to FOLDER/labels/keys/<part>.csv, which the judges do not get. Mixed in are controls whose
 answer is known, and a tenth of the items a second time. INSTRUCTIONS.md, copied to FOLDER/labels,
 tells the judges what to do. Their answers are in labels/, and `read` writes labels-<part>.csv.
+
+`person` writes data/<part>-person.html, a page that works without a network, with 150 of the crops and
+100 of the pairs. It saves <part>-person.csv, which belongs in labels/; `score.py report` then says how
+far the judges agree with the person.
 """
 
 import argparse
+import base64
 import collections
 import csv
 import hashlib
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -42,6 +49,7 @@ SMALL = {(24, 32): 20, (32, 48): 10}  # short sides in pixels
 HEADLESS = 30
 # How many controls of each kind. dpdd and realblur are squares of which physics says which is sharper.
 CONTROLS = {"made sharp": 10, "made blurred": 10}
+FOR_PERSON = {"one": 150, "two": 100}
 PAIRS = {"dpdd": 8, "realblur": 8, "blurred on purpose": 8, "the same twice": 4}
 # Not "dev" and "test1": a judge who reads the folder's name learns nothing.
 NAMES = {"dev": "oak", "test1": "elm", "test2": "ash", "test3": "fir"}
@@ -452,6 +460,50 @@ def write(sheets, out: Path, key: Path, rows: list[dict], first: int):
         print(f"  {kind}, {what}{', again' if repeat else ''}: {n}")
 
 
+def person(options):
+    """Crops and pairs that the judges had too, without the rare ones, the controls and the repeats"""
+    crops = Crops(options.folder, options.part)
+    with (options.folder / "labels/keys" / f"{options.part}.csv").open(newline="") as f:
+        key = [
+            r
+            for r in csv.DictReader(f)
+            if r["repeat"] == "0" and not r["control"] and not r["extra"]
+        ]
+    items = []
+    for kind, most in FOR_PERSON.items():
+        rows = [r for r in key if r["kind"] == kind]
+        for row in sorted(rows, key=lambda r: number("person", r["name"]))[:most]:
+            names = [row["photo"], *filter(None, [row["other"]])]
+            pictures = crops.two(*names) if kind == "two" else crops.one(*names)
+            pictures = pictures["pictures"]()
+            if row["swapped"] == "True":
+                pictures.reverse()
+            drawn = [
+                [as_data(scale, pixels) for scale, pixels in parts]
+                for parts in views(pictures)
+            ]
+            items.append(
+                {k: row[k] for k in ("kind", "sheet", "item")} | {"pictures": drawn}
+            )
+    out = HERE / "data" / f"{options.part}-person.html"  # which Git ignores
+    out.parent.mkdir(exist_ok=True)
+    page = (HERE / "person.html").read_text()
+    page = page.replace("{{items}}", json.dumps(items)).replace(
+        "{{part}}", options.part
+    )
+    out.write_text(page)
+    print(f"{out}: {len(items)} questions, {out.stat().st_size / 1e6:.0f} MB")
+
+
+def as_data(scale: str, pixels: np.ndarray) -> dict:
+    """A picture for the page, which repeats the pixels itself"""
+    height, width = pixels.shape[:2]
+    times = int(scale[1:]) if scale[0] == "x" else 1
+    png = cv2.imencode(".png", pixels[::times, ::times])[1]
+    source = "data:image/png;base64," + base64.b64encode(png).decode()
+    return {"scale": scale, "width": width, "height": height, "src": source}
+
+
 # Answers ------------------------------------------------------------------------------------------------
 
 
@@ -470,15 +522,21 @@ def answers_of(judge: Path) -> dict:
 def read(options):
     if len(options.judges) != 2:
         raise SystemExit("name the answers of two judges")
-    given = [answers_of(judge) for judge in options.judges]
+    given = {str(i): answers_of(judge) for i, judge in enumerate(options.judges, 1)}
+    # A person answers fewer questions, about some of the items.
+    person = HERE / "labels" / f"{options.part}-person.csv"
+    if person.exists():
+        given["person"] = answers_of(person)
     missing, odd, table = collections.Counter(), collections.Counter(), []
     with (options.folder / "labels/keys" / f"{options.part}.csv").open(newline="") as f:
         key = list(csv.DictReader(f))
     for row in key:
-        for i, judge in enumerate(given, 1):
+        for i, judge in given.items():
             said = judge.get((row["sheet"], row["item"]))
             missing[i] += said is None
             for question, allowed in QUESTIONS[row["kind"]].items():
+                if i == "person" and question not in ("sharpness", "sharper"):
+                    continue
                 word = (said or {}).get(question, "")
                 if said is not None and word not in allowed:
                     odd[i, question] += 1
@@ -491,9 +549,8 @@ def read(options):
         table.append(
             {k: v for k, v in row.items() if k not in ("sheet", "item", "swapped")}
         )
-    print(
-        f"{len(table)} items; not answered by judge 1 and 2: {missing[1]}, {missing[2]}"
-    )
+    print(f"{len(table)} items; not answered: {dict(missing)}")
+    del missing["person"]
     print("answers that are not allowed:", dict(odd) or "none")
     if any(missing.values()) and not options.incomplete:
         raise SystemExit("not written; --incomplete writes what there is")
@@ -506,7 +563,7 @@ def read(options):
 
 def main():
     arguments = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    arguments.add_argument("step", choices=["sheets", "read"])
+    arguments.add_argument("step", choices=["sheets", "read", "person"])
     arguments.add_argument("folder", type=Path)
     arguments.add_argument(
         "judges", type=Path, nargs="*", help="a CSV file each, or a folder of them"
@@ -515,7 +572,7 @@ def main():
     arguments.add_argument("--more", action="store_true")
     arguments.add_argument("--incomplete", action="store_true")
     options = arguments.parse_args()
-    {"sheets": sheets, "read": read}[options.step](options)
+    {"sheets": sheets, "read": read, "person": person}[options.step](options)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,200 @@
+question,what,subgroup,variant,value,low,high,rows,groups,limit,outcome
+labels,the same answer from both,all,sharpness,0.8397,0.7896,0.8820,262,262,,
+labels,the same answer twice,all,sharpness,0.9808,0.8974,1.0000,52,26,,
+labels,the same answer from both,all,cause,0.6565,0.5954,0.7138,262,262,,
+labels,the same answer twice,all,cause,1.0000,0.9315,1.0000,52,26,,
+labels,the same answer from both,all,grain,0.7328,0.6749,0.7863,262,262,,
+labels,the same answer twice,all,grain,1.0000,0.9315,1.0000,52,26,,
+labels,the same answer from both,all,plumage,0.8511,0.8022,0.8931,262,262,,
+labels,the same answer twice,all,plumage,1.0000,0.9315,1.0000,52,26,,
+labels,the same answer from both,all,elsewhere,0.9771,0.9508,0.9924,262,262,,
+labels,the same answer twice,all,elsewhere,1.0000,0.9315,1.0000,52,26,,
+labels,the same answer from both,all,shows,0.8550,0.8064,0.8953,262,262,,
+labels,the same answer twice,all,shows,1.0000,0.9315,1.0000,52,26,,
+labels,the same answer from both,all,sharper,0.7638,0.6803,0.8346,127,127,,
+labels,the same answer twice,all,sharper,1.0000,0.8677,1.0000,26,13,,
+labels,the same answer from both,all,keep,0.8740,0.8035,0.9291,127,127,,
+labels,the same answer twice,all,keep,1.0000,0.8677,1.0000,26,13,,
+labels,control: blurred on purpose,all,right,1.0000,0.7941,1.0000,16,8,,
+labels,control: dpdd,all,right,1.0000,0.7941,1.0000,16,8,,
+labels,control: made blurred,all,right,1.0000,0.8316,1.0000,20,10,,
+labels,control: made sharp,all,right,0.4000,0.1000,0.7000,20,10,,
+labels,control: realblur,all,right,1.0000,0.7941,1.0000,16,8,,
+labels,control: the same twice,all,right,0.6250,0.2449,0.9148,8,4,,
+1,bird pairs in the right order,all,now,0.7800,0.6404,0.8847,50,43,≥ 0.85,fails
+1,bird pairs in the right order,two heads,now,0.8043,0.6609,0.9111,46,40,≥ 0.85,not shown
+1,bird pairs in the right order,one head,,,,,7,,,too few
+1,bird pairs in the right order,no head,,,,,1,,,too few
+1,bird pairs in the right order,head under 64 px,now,0.6364,0.3079,0.9091,11,11,≥ 0.85,not shown
+1,bird pairs in the right order,head 64 to 200 px,now,0.8333,0.6262,0.9583,24,24,≥ 0.85,not shown
+1,bird pairs in the right order,head 200 and up px,now,0.9091,0.5872,1.0000,11,11,≥ 0.85,not shown
+1,"no difference seen, blur apart by over 15",all,now,0.1026,0.0244,0.2422,39,36,≤ 0.1,fails
+1,"squares in the right order, 2 px and up",all,now,0.9862,0.9733,0.9990,687,21,≥ 0.95,passes
+1,"squares in the right order, 2 px and up","flat or moved, not counted",now,0.8650,0.7919,0.9620,137,15,,
+1,"squares in the right order, 2 px and up",focus,now,0.9751,0.9524,0.9957,382,8,≥ 0.95,passes
+1,"squares in the right order, 2 px and up",motion,now,1.0000,0.9880,1.0000,305,13,≥ 0.95,passes
+1,"squares in the right order, 1 to 2 px",all,now,1.0000,0.9860,1.0000,262,19,≥ 0.8,passes
+1,"squares in the right order, 1 to 2 px","flat or moved, not counted",now,0.9444,0.8638,0.9847,72,16,,
+1,"squares in the right order, 1 to 2 px",focus,now,1.0000,0.9702,1.0000,122,7,≥ 0.8,passes
+1,"squares in the right order, 1 to 2 px",motion,now,1.0000,0.9740,1.0000,140,12,≥ 0.8,passes
+2,"sharp to people, blurred to beaker",all,now,0.0000,0.0000,0.0587,61,47,≤ 0.05,not shown
+2,"sharp to people, not sharp to beaker",all,now,0.1148,0.0474,0.2222,61,47,≤ 0.2,not shown
+2,"blurred to people, sharp to beaker",all,now,0.2105,0.1071,0.3389,57,56,≤ 0.1,fails
+2,kappa between the labellers − with them,all,labellers,0.8486,0.7853,0.9021,189,154,,
+2,kappa between the labellers − with them,all,now,0.4904,0.3855,0.5861,189,154,,
+2,kappa between the labellers − with them,all,labellers − now,0.3581,0.2608,0.4611,189,154,≤ 0.15,fails
+2,kappa with the labellers,all,now,0.4904,0.3902,0.5821,197,161,,
+2,kappa with the labellers,all,same limits at any size,0.4986,0.3953,0.5919,197,161,,
+2,kappa with the labellers,all,PaQ-2-PiQ,0.6710,0.5804,0.7501,197,161,,
+2,kappa with the labellers,all,now − same limits at any size,-0.0082,-0.0710,0.0563,197,161,,
+2,kappa with the labellers,all,now − PaQ-2-PiQ,-0.1805,-0.2779,-0.0848,197,161,,
+"2, alternatives","sharp to people, blurred to beaker",all,now,0.0000,0.0000,0.0587,61,47,≤ 0.05,not shown
+"2, alternatives","sharp to people, blurred to beaker",all,same limits at any size,0.0000,0.0000,0.0587,61,47,≤ 0.05,not shown
+"2, alternatives","sharp to people, blurred to beaker",all,PaQ-2-PiQ,0.0492,0.0000,0.1371,61,47,≤ 0.05,not shown
+"2, alternatives","sharp to people, blurred to beaker",all,now − same limits at any size,0.0000,0.0000,0.0000,61,47,,
+"2, alternatives","sharp to people, blurred to beaker",all,now − PaQ-2-PiQ,-0.0492,-0.1129,0.0000,61,47,,
+"2, alternatives","sharp to people, not sharp to beaker",all,now,0.1148,0.0474,0.2222,61,47,≤ 0.2,not shown
+"2, alternatives","sharp to people, not sharp to beaker",all,same limits at any size,0.2131,0.0968,0.3368,61,47,≤ 0.2,fails
+"2, alternatives","sharp to people, not sharp to beaker",all,PaQ-2-PiQ,0.1311,0.0577,0.2422,61,47,≤ 0.2,not shown
+"2, alternatives","sharp to people, not sharp to beaker",all,now − same limits at any size,-0.0984,-0.1806,-0.0182,61,47,,
+"2, alternatives","sharp to people, not sharp to beaker",all,now − PaQ-2-PiQ,-0.0164,-0.0923,0.0536,61,47,,
+"2, alternatives","blurred to people, sharp to beaker",all,now,0.2105,0.1071,0.3389,57,56,≤ 0.1,fails
+"2, alternatives","blurred to people, sharp to beaker",all,same limits at any size,0.1579,0.0702,0.2787,57,56,≤ 0.1,fails
+"2, alternatives","blurred to people, sharp to beaker",all,PaQ-2-PiQ,0.0175,0.0000,0.0939,57,56,≤ 0.1,passes
+"2, alternatives","blurred to people, sharp to beaker",all,now − same limits at any size,0.0526,0.0000,0.1167,57,56,,
+"2, alternatives","blurred to people, sharp to beaker",all,now − PaQ-2-PiQ,0.1930,0.1053,0.3036,57,56,,
+2,no verdict,all,now,0.0406,0.0141,0.0784,197,161,,
+2,kappa between the labellers,under 24 px,,,,,2,,,
+2,kappa between the labellers,24 to 32 px,labellers,0.5619,0.3315,0.7811,23,19,,
+2,kappa between the labellers,32 to 48 px,labellers,0.7500,0.4390,1.0000,22,21,≥ 1e-09,passes
+2,kappa between the labellers,48 to 64 px,labellers,0.6403,0.3525,0.8676,20,20,,
+2,kappa between the labellers,64 to 128 px,labellers,0.7250,0.5702,0.8451,59,53,,
+2,kappa between the labellers,128 to 256 px,labellers,0.8864,0.7864,0.9675,69,63,,
+2,kappa between the labellers,256 and up px,labellers,0.9165,0.7975,1.0000,48,39,,
+2,"kappa between the labellers, 48 to 64 px − 24 to 32 px",all,48 to 64,0.6403,0.3529,0.8944,43,37,,
+2,"kappa between the labellers, 48 to 64 px − 24 to 32 px",all,24 to 32,0.5619,0.3262,0.7849,43,37,,
+2,"kappa between the labellers, 48 to 64 px − 24 to 32 px",all,48 to 64 − 24 to 32,0.0784,-0.2659,0.4177,43,37,≥ 1e-09,not shown
+2,"sharp to people, blurred to beaker",short side under 64 px,,,,,1,,,too few
+2,"sharp to people, not sharp to beaker",short side under 64 px,,,,,1,,,too few
+2,"blurred to people, sharp to beaker",short side under 64 px,now,0.3077,0.0769,0.6143,13,13,≤ 0.1,not shown
+2,"sharp to people, blurred to beaker",short side 64 to 128 px,now,0.0000,0.0000,0.2849,11,11,≤ 0.05,not shown
+2,"sharp to people, not sharp to beaker",short side 64 to 128 px,now,0.3636,0.0909,0.6921,11,11,≤ 0.2,not shown
+2,"blurred to people, sharp to beaker",short side 64 to 128 px,now,0.1429,0.0000,0.4281,14,14,≤ 0.1,not shown
+2,"sharp to people, blurred to beaker",short side 128 to 256 px,now,0.0000,0.0000,0.1765,19,18,≤ 0.05,not shown
+2,"sharp to people, not sharp to beaker",short side 128 to 256 px,now,0.1579,0.0000,0.3958,19,18,≤ 0.2,not shown
+2,"blurred to people, sharp to beaker",short side 128 to 256 px,now,0.1364,0.0000,0.3491,22,22,≤ 0.1,not shown
+2,"sharp to people, blurred to beaker",short side 256 and up px,now,0.0000,0.0000,0.1157,30,22,≤ 0.05,not shown
+2,"sharp to people, not sharp to beaker",short side 256 and up px,now,0.0000,0.0000,0.1157,30,22,≤ 0.2,passes
+2,"blurred to people, sharp to beaker",short side 256 and up px,now,0.3750,0.0852,0.7551,8,8,≤ 0.1,not shown
+2,"sharp to people, blurred to beaker",ISO 1600 and up,,,,,7,,,too few
+2,"sharp to people, not sharp to beaker",ISO 1600 and up,,,,,7,,,too few
+2,"blurred to people, sharp to beaker",ISO 1600 and up,,,,,0,,,too few
+2,"sharp to people, blurred to beaker",200 mm and up,now,0.0000,0.0000,0.1089,32,20,≤ 0.05,not shown
+2,"sharp to people, not sharp to beaker",200 mm and up,now,0.0938,0.0000,0.2502,32,20,≤ 0.2,not shown
+2,"blurred to people, sharp to beaker",200 mm and up,,,,,1,,,too few
+2,"sharp to people, blurred to beaker",JPEG quality under 90,,,,,1,,,too few
+2,"sharp to people, not sharp to beaker",JPEG quality under 90,,,,,1,,,too few
+2,"blurred to people, sharp to beaker",JPEG quality under 90,,,,,2,,,too few
+2,"sharp to people, blurred to beaker",cause: focus,,,,,0,,,too few
+2,"sharp to people, not sharp to beaker",cause: focus,,,,,0,,,too few
+2,"blurred to people, sharp to beaker",cause: focus,now,0.1250,0.0312,0.2899,32,31,≤ 0.1,not shown
+2,"sharp to people, blurred to beaker",cause: motion,,,,,0,,,too few
+2,"sharp to people, not sharp to beaker",cause: motion,,,,,0,,,too few
+2,"blurred to people, sharp to beaker",cause: motion,,,,,3,,,too few
+2,"sharp to people, blurred to beaker",grain: none,now,0.0000,0.0000,0.0771,46,35,≤ 0.05,not shown
+2,"sharp to people, not sharp to beaker",grain: none,now,0.0652,0.0000,0.1790,46,35,≤ 0.2,passes
+2,"blurred to people, sharp to beaker",grain: none,now,0.2222,0.0833,0.3915,36,36,≤ 0.1,not shown
+2,"sharp to people, blurred to beaker",grain: some,,,,,4,,,too few
+2,"sharp to people, not sharp to beaker",grain: some,,,,,4,,,too few
+2,"blurred to people, sharp to beaker",grain: some,,,,,6,,,too few
+2,"sharp to people, blurred to beaker",grain: strong,,,,,0,,,too few
+2,"sharp to people, not sharp to beaker",grain: strong,,,,,0,,,too few
+2,"blurred to people, sharp to beaker",grain: strong,,,,,0,,,too few
+2,"sharp to people, blurred to beaker",plumage: plain,now,0.0000,0.0000,0.0755,47,38,≤ 0.05,not shown
+2,"sharp to people, not sharp to beaker",plumage: plain,now,0.1277,0.0435,0.2574,47,38,≤ 0.2,not shown
+2,"blurred to people, sharp to beaker",plumage: plain,now,0.2188,0.0928,0.3997,32,32,≤ 0.1,not shown
+2,"sharp to people, blurred to beaker",plumage: patterned,now,0.0000,0.0000,0.2646,12,11,≤ 0.05,not shown
+2,"sharp to people, not sharp to beaker",plumage: patterned,now,0.0000,0.0000,0.2646,12,11,≤ 0.2,not shown
+2,"blurred to people, sharp to beaker",plumage: patterned,,,,,7,,,too few
+2,"sharp to people, blurred to beaker",something else is sharper,,,,,0,,,too few
+2,"sharp to people, not sharp to beaker",something else is sharper,,,,,0,,,too few
+2,"blurred to people, sharp to beaker",something else is sharper,now,0.5000,0.2109,0.7891,12,12,≤ 0.1,fails
+2,"sharp to people, blurred to beaker",head,now,0.0000,0.0000,0.0596,60,46,≤ 0.05,not shown
+2,"sharp to people, not sharp to beaker",head,now,0.1167,0.0462,0.2257,60,46,≤ 0.2,not shown
+2,"blurred to people, sharp to beaker",head,now,0.1667,0.0697,0.3136,42,42,≤ 0.1,not shown
+3,AUC on labelled crops,all,now,0.9153,0.8564,0.9669,122,101,,
+3,AUC on labelled crops,all,laplacian,0.8925,0.8331,0.9458,122,101,,
+3,AUC on labelled crops,all,tenengrad,0.8468,0.7709,0.9137,122,101,,
+3,AUC on labelled crops,all,tenengrad / variance,0.7024,0.6105,0.7988,122,101,,
+3,AUC on labelled crops,all,plain ratio,0.8968,0.8319,0.9539,122,101,,
+3,AUC on labelled crops,all,PaQ-2-PiQ,0.9661,0.9241,0.9931,122,101,,
+3,AUC on labelled crops,all,whole photo,0.8253,0.7446,0.9006,122,101,,
+3,AUC on labelled crops,all,now − laplacian,0.0228,-0.0437,0.0866,122,101,,
+3,AUC on labelled crops,all,now − tenengrad,0.0685,-0.0039,0.1440,122,101,,
+3,AUC on labelled crops,all,now − tenengrad / variance,0.2129,0.1441,0.2846,122,101,,
+3,AUC on labelled crops,all,now − plain ratio,0.0185,0.0000,0.0451,122,101,,
+3,AUC on labelled crops,all,now − PaQ-2-PiQ,-0.0508,-0.1175,0.0134,122,101,≥ 0.02,fails
+3,AUC on labelled crops,all,now − whole photo,0.0901,0.0364,0.1542,122,101,,
+3,AUC on commons,all,now,0.8706,0.7419,0.9688,44,29,,
+3,AUC on commons,all,laplacian,0.7206,0.5285,0.9143,44,29,,
+3,AUC on commons,all,tenengrad,0.6912,0.5285,0.9189,44,29,,
+3,AUC on commons,all,tenengrad / variance,0.7824,0.6623,0.9314,44,29,,
+3,AUC on commons,all,plain ratio,0.8147,0.6205,0.9542,44,29,,
+3,AUC on commons,all,PaQ-2-PiQ,0.7000,0.4894,0.8800,44,29,,
+3,AUC on commons,all,whole photo,0.6500,0.3604,0.8528,44,29,,
+3,AUC on commons,all,now − laplacian,0.1500,-0.0051,0.3211,44,29,,
+3,AUC on commons,all,now − tenengrad,0.1794,0.0252,0.3120,44,29,,
+3,AUC on commons,all,now − tenengrad / variance,0.0882,-0.0510,0.2289,44,29,,
+3,AUC on commons,all,now − plain ratio,0.0559,-0.0215,0.1667,44,29,,
+3,AUC on commons,all,now − PaQ-2-PiQ,0.1706,0.0138,0.3236,44,29,,
+3,AUC on commons,all,now − whole photo,0.2206,0.0118,0.5000,44,29,,
+3,AUC on inat,all,now,0.7044,0.6570,0.7524,447,249,,
+3,AUC on inat,all,laplacian,0.6434,0.5995,0.6855,447,249,,
+3,AUC on inat,all,tenengrad,0.6738,0.6245,0.7209,447,249,,
+3,AUC on inat,all,tenengrad / variance,0.5998,0.5511,0.6483,447,249,,
+3,AUC on inat,all,plain ratio,0.6809,0.6296,0.7313,447,249,,
+3,AUC on inat,all,PaQ-2-PiQ,0.6963,0.6494,0.7410,447,249,,
+3,AUC on inat,all,whole photo,0.6323,0.5848,0.6813,447,249,,
+3,AUC on inat,all,now − laplacian,0.0610,0.0223,0.0983,447,249,,
+3,AUC on inat,all,now − tenengrad,0.0306,-0.0106,0.0729,447,249,,
+3,AUC on inat,all,now − tenengrad / variance,0.1045,0.0743,0.1333,447,249,,
+3,AUC on inat,all,now − plain ratio,0.0235,0.0062,0.0404,447,249,,
+3,AUC on inat,all,now − PaQ-2-PiQ,0.0081,-0.0498,0.0684,447,249,,
+3,AUC on inat,all,now − whole photo,0.0721,0.0275,0.1141,447,249,,
+4,"AUC on labelled crops, head or bird",all,head,0.9277,0.8597,0.9816,105,86,,
+4,"AUC on labelled crops, head or bird",all,bird,0.8800,0.8057,0.9454,105,86,,
+4,"AUC on labelled crops, head or bird",all,head − bird,0.0477,0.0112,0.0933,105,86,≥ 0.02,not shown
+4,"AUC on commons, head or bird",all,head,0.8618,0.7363,0.9638,44,29,,
+4,"AUC on commons, head or bird",all,bird,0.7912,0.5541,0.9671,44,29,,
+4,"AUC on commons, head or bird",all,head − bird,0.0706,-0.0980,0.2690,44,29,≥ 0.02,not shown
+4,"AUC on inat, head or bird",all,head,0.6955,0.6462,0.7473,390,234,,
+4,"AUC on inat, head or bird",all,bird,0.6873,0.6367,0.7382,390,234,,
+4,"AUC on inat, head or bird",all,head − bird,0.0082,-0.0221,0.0388,390,234,,
+4,"pairs in the right order, by head or bird",all,head,0.8043,0.6609,0.9091,46,40,,
+4,"pairs in the right order, by head or bird",all,bird,0.8043,0.6609,0.9111,46,40,,
+4,"pairs in the right order, by head or bird",all,head − bird,0.0000,-0.0870,0.0909,46,40,,
+4,one head: the photo without it is preferred,all,now,0.4615,0.1922,0.7487,13,13,≤ 0.2,fails
+"4, no head found","sharp to people, blurred to beaker",all,,,,,5,,,too few
+"4, no head found","sharp to people, not sharp to beaker",all,,,,,5,,,too few
+"4, no head found","blurred to people, sharp to beaker",all,now,0.3333,0.1111,0.5901,18,18,≤ 0.1,fails
+"4, no head found","sharp to beaker, not sharp to people",all,now,0.7727,0.5463,0.9524,22,21,≤ 0.2,fails
+5,"AUC of ""not sharp"" against ""noisy""",all,now,0.8000,0.3750,1.0000,13,8,,
+5,"AUC of ""not sharp"" against ""good, high ISO""",all,now,1.0000,1.0000,1.0000,16,12,,
+5,AUC on commons,all,ISO under 800,0.8016,0.5932,0.9793,32,23,,
+5,AUC on commons,all,ISO 1600 and up,nan,nan,nan,32,23,,
+5,AUC on commons,all,ISO under 800 − ISO 1600 and up,nan,nan,nan,32,23,≤ 0.1,no data
+6,rank correlation with the grades,bid,now,0.5307,0.3848,0.6464,158,16,,
+6,rank correlation with the grades,bid,PaQ-2-PiQ,0.4984,0.3613,0.6005,158,16,,
+6,rank correlation with the grades,bid,now − PaQ-2-PiQ,0.0324,-0.1867,0.2552,158,16,≥ 0.02,not shown
+6,rank correlation with the grades,bid,laplacian,0.4774,0.3224,0.6238,158,16,,
+6,rank correlation with the grades,bid,now − laplacian,0.0533,-0.0921,0.2027,158,16,≥ 0.02,not shown
+6,rank correlation with the grades,spaq,now,0.5319,0.3369,0.6928,82,71,,
+6,rank correlation with the grades,spaq,PaQ-2-PiQ,0.7054,0.5609,0.8010,82,71,,
+6,rank correlation with the grades,spaq,now − PaQ-2-PiQ,-0.1735,-0.3856,0.0370,82,71,≥ 0.02,not shown
+6,rank correlation with the grades,spaq,laplacian,0.3293,0.1064,0.5439,82,71,,
+6,rank correlation with the grades,spaq,now − laplacian,0.2026,-0.0227,0.4293,82,71,≥ 0.02,not shown
+6,"AUC, 4 or 5 votes against 0 or 1",vizwiz,now,0.8916,0.8176,0.9555,144,144,,
+6,"AUC, 4 or 5 votes against 0 or 1",vizwiz,PaQ-2-PiQ,0.9053,0.8516,0.9536,144,144,,
+6,"AUC, 4 or 5 votes against 0 or 1",vizwiz,now − PaQ-2-PiQ,-0.0137,-0.0957,0.0608,144,144,≥ 0.02,not shown
+6,"AUC, 4 or 5 votes against 0 or 1",vizwiz,laplacian,0.5832,0.4765,0.6879,144,144,,
+6,"AUC, 4 or 5 votes against 0 or 1",vizwiz,now − laplacian,0.3084,0.1731,0.4405,144,144,≥ 0.02,passes

@@ -22,7 +22,7 @@ use crate::models::Role;
 use crate::outputs::{save_bytes, Outputs};
 use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
 use crate::report::{count, Failure, Findings, Report, Run};
-use crate::series::{better, group, Shot};
+use crate::series::{better, group, tied, Shot};
 use crate::sharpness::Verdict;
 
 /// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
@@ -121,20 +121,21 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             let of = series.len();
             let mut series: Vec<_> = series.drain(..).filter_map(|i| looks[i].take()).collect();
             // Stable, so among equals the earlier shot wins.
-            series.sort_by(|(_, a), (_, b)| {
-                let key = |look: &Look| look.best.map(|j| (j.part, j.sharpness));
-                better(key(&a.findings), key(&b.findings))
-            });
+            let key = |look: &Look| look.best.map(|j| (j.part, j.sharpness));
+            series.sort_by(|(_, a), (_, b)| better(key(&a.findings), key(&b.findings)));
+            let wanted = usize::from(args.keep);
+            let last = series.get(wanted - 1).and_then(|(_, r)| key(&r.findings));
             sheet += "<section>";
             for (k, (source, report)) in series.into_iter().enumerate() {
                 let mut pictures = None;
+                let as_good = k < wanted || tied(last, key(&report.findings));
                 let report = report.map(|look| {
                     pictures = look.pictures;
                     Place {
                         series: series_count,
                         rank: k + 1,
                         of,
-                        keep: k < args.keep.into() && look.best.is_some(),
+                        keep: as_good && look.best.is_some(),
                         birds: look.birds,
                         sharpness: look.best,
                     }
