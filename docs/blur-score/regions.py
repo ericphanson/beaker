@@ -30,6 +30,8 @@ NOISY, EVEN, SMALLEST = 0.03, 0.35, 32
 WORST, SHARED = True, 0.02  # the worst direction decides, and the energy it gets
 BLACK, BLOWN_OUT = 5, 250
 SHARP, BLURRED = (0, 1.2), (0, 1.9)  # px; the zeros are for limits that grow with √side
+USUAL = 200  # px; in a larger head, edges may be (size / USUAL)^WIDER times as wide
+WIDER = 0.25
 MIDDLE = 0.6  # of a head's box, on each side; its corners show what is behind the bird
 TIE = 0  # points of blur by which two shots must differ for `cull` to keep only one
 VERDICTS = ("sharp", "soft", "blurred")
@@ -156,12 +158,19 @@ def verdict(width, pixels):
     return VERDICTS[int(width > sharp) + int(width >= blurred)]
 
 
+def in_head(width, size):
+    """An edge as wide in a head of the usual size as this one in a head of `size`, the root of its box's
+    area. Heads that are smaller than usual count as usual."""
+    return width / max(size / USUAL, 1) ** WIDER
+
+
 def blur_score(ratio):
     return 100 * float(np.clip((ratio - 0.15) / 0.85, 0, 1))
 
 
-def measure(gray, box, mask=None):
-    """blur, resolved, verdict. A mask of zeros and ones shrinks the box to its own extent."""
+def measure(gray, box, mask=None, head=0):
+    """blur, resolved, verdict. A mask of zeros and ones shrinks the box to its own extent. If the box is
+    the middle of a head, `head` is the size of that, which blur and verdict take into account."""
     if mask is not None:
         x, y, w, h = box
         rows, columns = np.nonzero(mask[y : y + h, x : x + w])
@@ -170,11 +179,11 @@ def measure(gray, box, mask=None):
     width = edge_width(gray, box, mask)
     if width is None:
         return 100.0, 0.0, "blurred"
-    pixels = min(box[2:])
+    pixels, usual = min(box[2:]), in_head(width, head)
     return (
-        blur_score(width / np.hypot(width, 2)),
+        blur_score(usual / np.hypot(usual, 2)),
         pixels / max(width, 1e-6),
-        verdict(width, pixels),
+        verdict(usual, pixels),
     )
 
 
@@ -356,7 +365,9 @@ def test_photo(job):
                     )
                 gray = grey(seen[..., ::-1])
                 box = pixels_of(moved[0], scale, gray.shape)
-                blur, _, verdict = measure(gray, box)
+                size = scale * float(np.sqrt(np.prod(np.subtract(head[2:], head[:2]))))
+                verdict = measure(gray, box, head=size)[2]
+                blur = measure(gray, box)[0]
                 rows.append(("head", name, (scale, noise), (blur, verdict)))
                 if scale == 4:
                     plain = blur_score(survival(gray, None, *box, 1)[1])

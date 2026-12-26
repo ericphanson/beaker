@@ -52,6 +52,13 @@ def words(folder, part):
         compare(part, what, heads, shares)
 
 
+def of_round_1(side):
+    """The place in `cull` that the check gave to small heads: by size, after the others"""
+    if side["pixels"] < score.regions.SMALLEST:
+        return (500 if side["part"] == "head" else 1500) - side["pixels"]
+    return side["place"]
+
+
 def as_opened(side):
     """The place in `cull` before a small head came before a bird without one"""
     if side["pixels"] < score.regions.SMALLEST:
@@ -75,7 +82,7 @@ def order(folder, part):
         if not all(side["found"] for pair in sides.values() for side in pair):
             continue
         places = {
-            "after": [side["place"] for side in sides[MIDDLE]],
+            "after": [of_round_1(side) for side in sides[MIDDLE]],
             "as opened": [as_opened(side) for side in sides[MIDDLE]],
             "before": [as_opened(side) for side in sides["now"]],
         }

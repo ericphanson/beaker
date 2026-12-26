@@ -26,26 +26,26 @@ so the shots that people marked or finished, of which the judges say at most wha
 - **Its order is better than chance, but no expert's.** A shot that the photographer finished stands above another
   of its series in 65% (58 to 72), one that people marked in 60% (52 to 67). Of 72 whole bursts it put the
   photographer's shot first in 15. Drawing lots would do so in 9.
-- **It goes by blur, not by how much the head shows.** So it can prefer a small sharp head to a large one that is a
-  little less sharp. In 27% of the series another shot has more detail across the head, and there the judges would
-  rather keep that one in 65% (58 to 72). [Why it stays so](#blur-or-detail).
+- **It goes by the width of edges in pixels, not by how much the head shows.** So it can prefer a small head to a
+  large one with edges a little wider. In 27% of the series another shot has more detail across the head, and there
+  the judges would rather keep that one in 65% (58 to 72). [Why it stays so](#width-or-detail).
 - **It does not see a bad pose.** Where one shot of a series is spoilt and another is not, it kept the spoilt one in
   24% (9 to 43), few examples. Taking the first shot would have done so in 60%.
 
 ## Which shot is kept
 
-Beaker keeps a head before a bird without one, then the least blur. Each other way was compared with that where it
+Beaker prefers a head to a bird without one, then the narrowest edges in pixels. Each other way was compared with that where it
 keeps another shot, 19 to 158 series in each part. All numbers but the second column are of dev and test-2 together.
 The next three say by how many points more often beaker's shot is spoilt, and a shot that people marked or that the
 photographer finished stands above another one with beaker's order.
 
 | Instead | Judges keep beaker's shot | On test-2 alone | Spoilt | Marked | Finished | Follows |
 |---|---|---|---|---|---|---|
-| The most detail across the head | **35% (28 to 42)** | 34% (25 to 44) | +2 (0 to 4) | **+8 (1 to 14)** | −8 (−19 to 2) | the evidence contradicts itself; the least blur stays |
+| The most detail across the head | **35% (28 to 42)** | 34% (25 to 44) | +2 (0 to 4) | **+8 (1 to 14)** | −8 (−19 to 2) | the evidence contradicts itself; the order stays |
 | Heads of few pixels last, the rule that went on dev | 53% (43 to 62) | 56% (44 to 68) | **−6 (−11 to −2)** | 0 (−2 to 1) | 0 | stays out |
-| Blur of the whole head, not of its middle | 51% (42 to 60) | 43% (30 to 56) | +2 (0 to 6) | −2 (−9 to 4) | +3 (−3 to 10) | undecided, the middle stays |
+| Edges of the whole head, not of its middle | 51% (42 to 60) | 43% (30 to 56) | +2 (0 to 6) | −2 (−9 to 4) | +3 (−3 to 10) | undecided, the middle stays |
 | Heads not before birds without one | **66% (53 to 79)** | 61% (42 to 81) | **−16 (−28 to −6)** | 0 (−2 to 2) | +1 (0 to 1) | a head first stays |
-| The first shot | **56% (50.5 to 61)** | 58% (50 to 66) | **−4 (−7 to −2)** | +5 (−5 to 14) | **+29 (18 to 40)** | the least blur stays |
+| The first shot | **56% (50.5 to 61)** | 58% (50 to 66) | **−4 (−7 to −2)** | +5 (−5 to 14) | **+29 (18 to 40)** | the order stays |
 | The best by PaQ-2-PiQ | 47% (40 to 53) | 53% (43 to 63) | 0 (−2 to 3) | +5 (−5 to 15) | +12 (−4 to 27) | undecided, not adopted |
 
 Bold is clearly on one side. So the choice earns its place next to the first shot, and so does the preference for
@@ -56,7 +56,7 @@ ones, 65% (58 to 72), on test-1 and test-2 together. On test-2 alone the marked 
 The shot that a judge likes best of a whole series is another matter: on test-1 it was the kept one in 44% (35 to
 53), a random one in 42%.
 
-### Blur or detail?
+### Width or detail?
 
 Beaker compares the width of edges in pixels. The other way divides the size of the head by that width, which asks
 how much of the eye and the feathers one would see.
@@ -64,10 +64,14 @@ how much of the eye and the feathers one would see.
 - **For detail:** both judges prefer its shots, by the same 65%, on dev as on test-2, and by 62 to 67% in each
   source; also where both ways judge the largest bird, which the sheets show closely: 68% (60 to 75).
 - **Against it:** the shots that people marked on Wikimedia Commons stand 8 points (1 to 14) lower with it,
-  [8 on dev](labels/known-of-G.csv) and 6 (−6 to 18) on test-2. In that very source the judges prefer detail, by 67% (54 to 79).
+  [8 on dev](labels/known-of-G.csv) and 6 (−6 to 18) on test-2. In that very source the judges prefer detail, by 67%
+  (54 to 79).
 - **Open:** the shots that one photographer finished stand 8 points higher with it, but the interval includes 0.
+- **Known only afterwards**, and no part of the plan: in the second round of
+  [sharpness](../sharpness/RESULTS.md#by-what-to-order-them), of two photos the one that both judges would keep comes
+  first in 73% (66 to 79) by detail and 61% (54 to 67) by width. They are judges of the same kind.
 
-The plan said before the opening that people's own choices can stop a rule, whatever the judges prefer. So blur
+The plan said before the opening that people's own choices can stop a rule, whatever the judges prefer. So the width
 stays. That does not show that it is better: few shots are marked, for reasons that nobody wrote down, and the
 copies were made smaller. Which of the two suits photographers better is open.
 
@@ -136,9 +140,12 @@ fewer spoilt shots are kept than before cannot be said; the 24% is above the 20%
 an interval that includes it. [Dev](labels/results-dev-after.csv), [test-1](labels/results-test-1-after.csv).
 
 Each program answered itself. `score.py check` finds the same series, order and stars by its own copy of the rules.
-Test-2 was asked of commit 17c501b. The repairs merged since change nothing here: on dev, `score.py run` writes the
-same files for the 957 photos of `pairs` and `commons` with those up to 5029b9b, and for the 1,209 of `flickr` with
-those up to a359466.
+
+Test-2 was asked of commit 17c501b, and `score.py` describes that program. Since then `blur` takes the size of large
+heads into account, and the order goes by the width of the edges, which gave the same order until then. With the
+program of 4af7735, `score.py run` gives the same series, order and stars on the 2,166 photos of `flickr`, `pairs`
+and `commons` in dev, but for one series. In its first three shots 5 or 6 pixels of a head are measured, and all had
+a blur of 0, so that the earliest came first; now the one with the narrowest edges does.
 
 ## The labels
 
