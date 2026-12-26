@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
-use std::io::Cursor;
+use std::io::{Cursor, Read as _};
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 use std::{fs, io};
@@ -20,6 +20,7 @@ use image::{
 use rayon::prelude::*;
 
 use crate::mark::{id, made_from, MANY};
+use crate::pipeline::Item;
 
 /// Extensions of photos, in lower case.
 const PHOTO: [&str; 9] = [
@@ -499,6 +500,21 @@ pub fn read(path: &Path) -> Result<Photo> {
         seconds: start.elapsed().as_secs_f64(),
         ..photo
     })
+}
+
+impl Item for Source {
+    fn memory(&self) -> f64 {
+        let of_file = || {
+            let file = fs::File::open(&self.path).ok()?;
+            let size = file.metadata().ok()?.len() as f64;
+            let mut start = Vec::new();
+            file.take(1 << 18).read_to_end(&mut start).ok()?;
+            let pixels = |jpeg: JpegHeader| f64::from(jpeg.width) * f64::from(jpeg.height);
+            // The pixels in a RAW, TIFF or PNG file take about twice its size, or less.
+            Some(size + jpeg_header(&start).map_or(2.0 * size, |jpeg| 3.0 * pixels(jpeg)))
+        };
+        of_file().unwrap_or(0.0)
+    }
 }
 
 /// Decodes a photo; the first of `blocks` that has a tag decides about it.
@@ -1542,6 +1558,22 @@ mod tests {
         progressive[frame.unwrap() + 1] = 0xc2;
         assert!(!jpeg_header(&progressive).unwrap().has_one_scan);
         assert!(jpeg_header(&whole).unwrap().has_one_scan);
+    }
+
+    #[test]
+    fn the_start_of_a_jpeg_tells_how_much_memory_it_takes() {
+        let folder = tempdir().unwrap();
+        let path = folder.path().join("a.jpg");
+        let source = Source {
+            relative: "a.jpg".into(),
+            path: path.clone(),
+        };
+        assert_eq!(source.memory(), 0.0);
+        let bytes = with_exif(&jpeg(&red_blue(640, 480)), &[turned(6)]);
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(source.memory(), (bytes.len() + 3 * 640 * 480) as f64);
+        fs::write(&path, b"No photo").unwrap();
+        assert_eq!(source.memory(), 24.0);
     }
 
     #[test]

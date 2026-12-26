@@ -10,6 +10,15 @@ use std::thread;
 
 use anyhow::{anyhow, Result};
 
+/// Enough for ten photos of 45 megapixels.
+const MOST_MEMORY: f64 = 1.5e9;
+
+/// What goes through the steps.
+pub trait Item: Sync {
+    /// About how many bytes of memory it takes.
+    fn memory(&self) -> f64;
+}
+
 /// How much to do at once.
 #[derive(Debug, Clone, Copy)]
 pub struct Workers {
@@ -20,10 +29,11 @@ pub struct Workers {
 /// Takes every item through `read` (several at a time), `infer` (one at a time, in order, on the
 /// calling thread) and `write` (several at a time), and hands each result to `done` on the calling
 /// thread, in the order of `items`. An error or a panic in one step skips the later steps of that
-/// item only. At most `readers + writers + 2` items are under way at any time, so memory does not
-/// grow with the number of items. Setting `cancel` stops it before the next `infer`: items already
-/// inferred are written and handed over, items only read are dropped.
-pub fn run<I, A, B, C>(
+/// item only. At most `readers + writers + 2` items are under way at any time, and none is begun
+/// while the others take `MOST_MEMORY`, so memory does not grow with their number or size. Setting
+/// `cancel` stops it before the next `infer`: items already inferred are written and handed over,
+/// items only read are dropped.
+pub fn run<I: Item, A, B, C>(
     items: &[I],
     workers: Workers,
     cancel: &AtomicBool,
@@ -32,7 +42,6 @@ pub fn run<I, A, B, C>(
     write: impl Fn(&I, B) -> Result<C> + Sync,
     mut done: impl FnMut(usize, &I, Result<C>),
 ) where
-    I: Sync,
     A: Send,
     B: Send,
     C: Send,
@@ -79,6 +88,7 @@ pub fn run<I, A, B, C>(
         let (read_jobs, write_jobs) = (read_jobs, write_jobs);
 
         let mut open = VecDeque::new(); // items under way, in order
+        let mut memory = Vec::new(); // of each item begun so far
         let mut first = 0; // index in `items` of the front of `open`
         let mut turn = 0; // index of the next item for `infer`
         let mut end = items.len();
@@ -100,8 +110,12 @@ pub fn run<I, A, B, C>(
                 end = turn;
                 open.truncate(end - first);
             }
-            while open.len() < most_open.min(end - first) {
-                let _ = read_jobs.send(first + open.len());
+            while open.len() < most_open.min(end - first)
+                && memory[first..].iter().sum::<f64>() < MOST_MEMORY
+            {
+                let next = first + open.len();
+                memory.push(items[next].memory());
+                let _ = read_jobs.send(next);
                 open.push_back(Stage::Reading);
             }
             if let Some(input) = open.get_mut(turn - first).and_then(Stage::start_writing) {
@@ -165,6 +179,21 @@ mod tests {
         readers: 3,
         writers: 2,
     };
+
+    impl Item for usize {
+        fn memory(&self) -> f64 {
+            0.0
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct Large;
+
+    impl Item for Large {
+        fn memory(&self) -> f64 {
+            MOST_MEMORY
+        }
+    }
 
     /// Runs 0..`count` and returns what `done` saw, with errors as text.
     fn collect<A: Send, B: Send>(
@@ -309,6 +338,25 @@ mod tests {
     }
 
     #[test]
+    fn large_items_are_in_memory_one_at_a_time() {
+        let (alive, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let mut finished = 0;
+        run(
+            &[Large; 20],
+            WORKERS,
+            &AtomicBool::new(false),
+            |_| Ok(Counted::new(&alive, &most)),
+            |_, input| Ok(input),
+            |_, input| {
+                drop(input);
+                Ok(())
+            },
+            |_, _, _| finished += 1,
+        );
+        assert_eq!((finished, most.load(Ordering::SeqCst)), (20, 1));
+    }
+
+    #[test]
     fn cancelling_finishes_what_was_inferred_and_drops_the_rest() {
         let items: Vec<usize> = (0..1000).collect();
         let cancel = AtomicBool::new(false);
@@ -394,17 +442,17 @@ mod tests {
         let inferred = AtomicUsize::new(0);
         let mut first_seen_after = None;
         run(
-            &[(); 10],
+            &[0; 10],
             WORKERS,
             &AtomicBool::new(false),
-            |()| Ok(()),
-            |(), ()| {
+            |_| Ok(()),
+            |_, ()| {
                 nap(10)?;
                 inferred.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             },
-            |(), ()| Ok(()),
-            |index, (), _| {
+            |_, ()| Ok(()),
+            |index, _, _| {
                 if index == 0 {
                     first_seen_after = Some(inferred.load(Ordering::SeqCst));
                 }

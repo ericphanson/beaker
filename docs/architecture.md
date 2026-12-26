@@ -24,7 +24,7 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 |---|---|---|
 | `geometry` | `BBox`, `PixelRect` | nothing |
 | `mark` | what a file that beaker made comes from, and whether it was changed | nothing |
-| `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark` |
+| `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline` |
 | `outputs` | names of output files; saving JPEG, PNG and text safely | `photo` types, `mark` |
 | `pipeline` | decode ahead, run models in order, write behind; progress, errors, cancelling | nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder |
