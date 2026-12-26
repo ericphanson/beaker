@@ -54,6 +54,7 @@ COLUMNS = 4  # shots in a row of a series
 MOST = 12  # shots of a series; of longer ones so many are drawn
 GAP = 4
 TINY = 100  # pixels; the detail of a shorter bird is enlarged
+ROUND_IT = 1.2  # of a head that would not fit, so much more is shown
 # Of each kind at most so many, drawn by hash. What room is left goes to the first two in equal parts,
 # because they decide how often shots are joined wrongly.
 FILL = ["flickr to 5 s", "pairs"]
@@ -338,9 +339,10 @@ def pictures(asking, item):
 
 def middles(asking, item):
     """Where to look closely, as shares of width and height: at the head of the largest bird, or at the
-    bird; where none was found, at the place where another shot has one, or in the middle. And how long
-    the longest of these birds is in pixels."""
-    places, longest = [], 0
+    bird; where none was found, at the place where another shot has one, or in the middle. How long the
+    longest of these birds is in pixels, and how wide and high the largest heads are, or without any the
+    largest birds."""
+    places, longest, heads, birds = [], 0, [(0, 0)], [(0, 0)]
     for name in item["shots"]:
         row = asking.facts.found[name]
         boxes = [(corners(b["bbox"]), b) for b in row.get("birds", [])]
@@ -350,21 +352,26 @@ def middles(asking, item):
         box, bird = max(boxes, key=lambda b: (b[0][2] - b[0][0]) * (b[0][3] - b[0][1]))
         longest = max(longest, box[2] - box[0], box[3] - box[1])
         x1, y1, x2, y2 = corners(bird["head"]["bbox"]) if bird.get("head") else box
+        (heads if bird.get("head") else birds).append((x2 - x1, y2 - y1))
         places.append(((x1 + x2) / 2 / row["width"], (y1 + y2) / 2 / row["height"]))
     known = [p for p in places if p]
     if item["control"] in ("two people", "a stranger"):
         known = []
     middle = known[0] if known else (0.5, 0.5)
-    return [p or middle for p in places], longest
+    largest = np.max(heads if len(heads) > 1 else birds, axis=0)
+    return [p or middle for p in places], longest, largest
 
 
 def detail(image, middle, times, width, height):
-    """A piece of the photo with its own pixels, or those enlarged."""
-    w, h = min(width // times, image.width), min(height // times, image.height)
+    """A piece of the photo with its own pixels, or those enlarged or made smaller."""
+    w, h = min(int(width / times), image.width), min(int(height / times), image.height)
     x = int(np.clip(middle[0] * image.width - w / 2, 0, image.width - w))
     y = int(np.clip(middle[1] * image.height - h / 2, 0, image.height - h))
     piece = image.crop((x, y, x + w, y + h))
-    return piece.resize((w * times, h * times), Image.BICUBIC) if times > 1 else piece
+    if times == 1:
+        return piece
+    size = max(1, round(w * times)), max(1, round(h * times))
+    return piece.resize(size, Image.BICUBIC if times > 1 else Image.LANCZOS)
 
 
 def fitting(image, width, height):
@@ -373,8 +380,14 @@ def fitting(image, width, height):
     return image.resize(size, Image.LANCZOS)
 
 
-def enlargement(longest):
-    return 1 if not longest or longest >= TINY else 2 if longest >= TINY / 2 else 3
+def enlargement(longest, largest, width, height):
+    """How many pixels of the sheet show one of the photo, alike for all shots of a question: more for a
+    small bird, fewer if the largest head would not fit into a piece of this size."""
+    if longest and longest < TINY:
+        return 2 if longest >= TINY / 2 else 3
+    return min(
+        1, *(room / max(side, 1) for room, side in zip((width, height), largest))
+    )
 
 
 def label(draw, x, y, text):
@@ -390,8 +403,12 @@ def draw_sheet(asking, items):
     draw, top, high = ImageDraw.Draw(sheet), 0, SIDE // ROWS[kind]
     for count, item in enumerate(items, 1):
         images = pictures(asking, item)
-        places, longest = middles(asking, item)
-        times = enlargement(longest)
+        places, longest, largest = middles(asking, item)
+        # The smallest pieces: beside a whole of 0.52 of the width, or below one.
+        room = (SIDE // 2 * 0.48 - 4 * GAP, high - GAP)
+        if kind == "more":
+            room = (SIDE // COLUMNS - 2 * GAP, high // 2 - 2 * GAP)
+        times = enlargement(longest, largest * ROUND_IT, *room)
         for k, i in enumerate(item["order"]):
             text = f"{count}{chr(ord('a') + k)}"
             if kind == "two":
@@ -488,8 +505,8 @@ def person(options, asking=None):
     for row in chosen:
         item = row | {"shots": row["shots"].split()}
         images = pictures(asking, item)
-        places, longest = middles(asking, item)
-        times = enlargement(longest)
+        places, longest, largest = middles(asking, item)
+        times = enlargement(longest, largest * ROUND_IT, 420, 300)
         side = 900 if row["kind"] == "two" else 640
         shots = [
             {

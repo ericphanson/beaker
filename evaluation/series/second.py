@@ -5,6 +5,8 @@
 """The second round of PLAN.md: which rule keeps the better shot, and what to expect of the merged program.
 
     alias second="uv run --with-requirements second.py python -I second.py"
+    second known DIR SHARPNESS        what the open parts say about G, by the answers of the first round;
+                                      SHARPNESS is the folder of ../sharpness
     second cases DIR --part dev       how often each alternative keeps another shot than the program
     second sheets DIR --part dev      these cases; the key is DIR/labels/keys/dev-2.csv
     second sheets DIR --part test-2   all that is asked of the sealed part
@@ -26,6 +28,7 @@ from functools import cached_property
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -44,9 +47,13 @@ from score import (  # noqa: E402
     apart,
     apart_by,
     asked,
+    box_area,
     by_rank,
     computed,
+    corners,
+    groups_said,
     judged_series,
+    judgement,
     kept_share,
     leader,
     letters,
@@ -58,6 +65,7 @@ from score import (  # noqa: E402
     over_series,
     pair_answers,
     read_labels,
+    read_lines,
     side,
     together,
     wrongly,
@@ -67,13 +75,20 @@ FACTS, PROGRAM = "facts-2", "merged"  # the names of the runs
 # The merged program, as score.py describes it.
 RULES = "gap=2,zoom=0.5,turned=0,area=0,smallest=0"
 ALTERNATIVES = {
+    "G": "the most detail across the head",
     "B": "small heads last",
     "C": "the whole head measured",
     "D": "heads not first",
     "E": "the first shot",
     "F": "PaQ-2-PiQ",
 }
-CHANGES = {"B": "smallest=32", "C": "judged=whole", "D": "head_first=0"}
+CHANGES = {
+    "G": "detail=1",
+    "B": "smallest=32",
+    "C": "judged=whole",
+    "D": "head_first=0",
+}
+BASES = "AG"  # with which the others are compared: with G if it replaces A
 SIMPLER = "DE"  # than the program
 OWN = (
     "commons",
@@ -158,20 +173,43 @@ class Choices:
         best = min(judged, key=lambda s: (s["part"] != "head", s["blur"]), default=None)
         return best is not None and best["pixels"] < 32
 
+    def judges_the_largest(self, letter, name):
+        """Whether A or G judges the largest bird of a photo, the one that the sheets show closely"""
+        birds = self.facts.found[name].get("birds", [])
+        order = placed_by(letter)
+        best = min(birds, key=lambda bird: order({"birds": [bird]}), default=None)
+        return best is max(birds, key=box_area, default=None)
+
+    def length_of_head(self, name):
+        """In pixels, of the largest bird; 0 if none is seen"""
+        birds = self.facts.found[name].get("birds", [])
+        head = max(birds, key=box_area, default={}).get("head")
+        x1, y1, x2, y2 = corners(head["bbox"]) if head else (0, 0, 0, 0)
+        return max(x2 - x1, y2 - y1)
+
     @cached_property
     def cases(self):
-        """(alternative, source, the shot that the program keeps, the other's) where these differ. Of F
+        """A or G → (alternative, source, the shot that A or G keeps, the other's) where these differ. Of F
         only in series of two, where asking about it costs no further question."""
-        found = []
+        found = {base: [] for base in BASES}
         for source in ("flickr", "pairs", "commons"):
             for names in self.series(source):
-                first = self.kept("A", names)
-                for letter in ALTERNATIVES:
-                    if letter == "F" and len(names) > 2:
-                        continue
-                    if (other := self.kept(letter, names)) != first:
-                        found.append((letter, source, first, other))
+                for base, some in found.items():
+                    first = self.kept(base, names)
+                    for letter in ALTERNATIVES:
+                        if letter == "F" and len(names) > 2:
+                            continue
+                        if (other := self.kept(letter, names)) != first:
+                            some.append((letter, source, first, other))
         return found
+
+    def pairs(self):
+        """The cases as pairs of shots by time, each once, with their source"""
+        return {
+            tuple(self.by_time([first, other])): source
+            for some in self.cases.values()
+            for _, source, first, other in some
+        }
 
 
 def cases(options):
@@ -192,16 +230,161 @@ def cases(options):
     who = {n: p["who"] for n, p in choices.facts.photos.items()}
     count = {s: len(choices.series(s)) for s in ("flickr", "pairs", "commons")}
     print(f"{options.part}: series of two shots or more: {count}")
-    print("| | another shot is kept | people | flickr | pairs | commons | expected |")
-    print("|---|---|---|---|---|---|---|")
+    print(
+        "| | another shot is kept | people | flickr | pairs | commons | expected | than G |"
+    )
+    print("|---|---|---|---|---|---|---|---|")
     for letter, what in ALTERNATIVES.items():
-        some = [case for case in choices.cases if case[0] == letter]
+        some, than_g = (
+            [case for case in choices.cases[base] if case[0] == letter]
+            for base in BASES
+        )
         people = Counter(who[first] for _, _, first, _ in some)
         by = Counter(source for _, source, _, _ in some)
         print(
             f"| {letter}, {what} | {len(some)} | {len(people)} | {by['flickr']} | {by['pairs']}"
-            f" | {by['commons']} | ±{expected(people):.0f} |"
+            f" | {by['commons']} | ±{expected(people):.0f} | {len(than_g)} |"
         )
+    print(f"{len(choices.pairs())} pairs of shots")
+    of_g = [case for case in choices.cases["A"] if case[0] == "G"]
+    for letter, at in (("A", 2), ("G", 3)):
+        some = sum(choices.judges_the_largest(letter, case[at]) for case in of_g)
+        print(f"{letter} judges the largest bird in {some} of its {len(of_g)} shots")
+    large = Counter(
+        source
+        for _, source, *shots in of_g
+        if max(choices.length_of_head(name) for name in shots) > 200
+    )
+    print(f"a head is longer than 200 pixels in {dict(large)} of these cases")
+    width = expected(Counter(who[first] for _, _, first, _ in of_g))
+    for truth in (0.5, 0.55, 0.6):
+        print(
+            f"if judges prefer G in {truth:.0%}, it passes in {luck(truth, width):.0%}"
+        )
+
+
+# ── What is known of G already ───────────────────────────────
+# From open parts and with their old labels. This is why G is asked about, and no proof of it.
+
+
+def known(options):
+    if not options.sharpness:
+        raise SystemExit("name the folder of ../sharpness too")
+    report = Report()
+    for part in ("dev", FIRST_ROUND, f"dev+{FIRST_ROUND}"):
+        labels, choices = read_labels(part, options.labels), Choices(options.dir, part)
+        report.head(f"{part}: the shot that a judge likes best stands above another")
+        for source in ("flickr", "pairs", "commons"):
+            some = [favoured(labels, source, choices.facts, x) for x in "GA"]
+            both_and_gap(report, source, *some)
+        report.head(f"{part}: the shot that people marked or finished does")
+        for source in OWN:
+            some = [rank_of_marked(labels, choices, source, x) for x in "GA"]
+            if some[0].rows:
+                both_and_gap(report, source, *some)
+    pairs = {
+        part: sharpness_pairs(options.sharpness, part, run)
+        for part, run in (("dev", "final"), ("test1", "repaired"))
+    }
+    pairs["both"] = pairs["dev"] + pairs["test1"]
+    for question in ("keep", "sharper"):
+        report.head(
+            f"../sharpness: of two photos, G and A put first what judges {question}"
+        )
+        for part, rows in pairs.items():
+            some = [row for row in rows if row["question"] == question]
+            size = [row for row in some if row["sizes"] > 1.25]
+            for what, of in (
+                (part, some),
+                (f"{part}, heads differ by a quarter", size),
+            ):
+                each, who = np.ones(len(of)), [row["who"] for row in of]
+                both_and_gap(
+                    report, what, *(Share([r[x] for r in of], each, who) for x in "GA")
+                )
+    report.print()
+    report.save(options.labels / "known-of-G.csv")
+
+
+def both_and_gap(report, what, new, old):
+    for name, share in (("G", new), ("A", old), ("G − A", new.minus(old))):
+        report.add(what, name, share)
+
+
+def placed_by(letter):
+    """What sorts by a rule: the answer about a photo → less is better"""
+    rules = Rules.of(f"{RULES},{CHANGES.get(letter, '')}")
+    return lambda row: judgement(row, rules)[0]
+
+
+def favoured(labels, source, facts, letter):
+    """Among the shots that a judge calls one series"""
+    scores, who, of_rule = [], [], placed_by(letter)
+
+    def order(name):
+        return of_rule(facts.found[name])
+
+    for label in asked(labels, "two") + asked(labels, "more"):
+        for judge in JUDGES if label["stratum"].startswith(source) else ():
+            best = letters(label.get(f"best_{judge}") or "")
+            for group in groups_said(label, judge):
+                if (
+                    label.get(f"bird_{judge}") == "yes"
+                    and best & group
+                    and group - best
+                ):
+                    liked, others = (
+                        [label["shots"][i] for i in some]
+                        for some in (best & group, group - best)
+                    )
+                    scores.append(above(order, liked, others))
+                    who.append(label["who"])
+    return Share(scores, np.ones(len(scores)), who)
+
+
+def sharpness_pairs(folder, part, run):
+    """A row for each pair in ../sharpness about which both judges say the same: whether A and G agree"""
+    there = HERE.parent / "sharpness"
+    files = pl.read_parquet(there / "files.parquet")
+    who = dict(zip(files["path"], files["group"]))
+    found = {
+        r["photo"]: r for r in read_lines(folder / f"runs/{run}/{part}/detect.jsonl")
+    }
+    rows = []
+    with open(there / f"labels-{part}.csv", newline="") as lines:
+        labels = [row for row in csv.DictReader(lines) if row["kind"] == "two"]
+    for label in labels:
+        if label["control"] or label["repeat"] != "0":
+            continue
+        photos = (("photo", "box"), ("other", "other_box"))
+        birds = [bird_at(found[label[p]], label[box].split()) for p, box in photos]
+        sizes = [np.sqrt(box_area(bird["head"])) for bird in birds if bird.get("head")]
+        for question in ("keep", "sharper"):
+            first, second = (label[f"{question}_{judge}"] for judge in JUDGES)
+            if first == second and first in ("first", "second"):
+                row = {"question": question, "who": who[label["photo"]]}
+                row["sizes"] = max(sizes) / min(sizes) if len(sizes) == 2 else 1.0
+                for letter in BASES:
+                    one, two = map(placed_by(letter), ({"birds": [b]} for b in birds))
+                    liked, other = (one, two) if first == "first" else (two, one)
+                    row[letter] = float(liked < other)
+                rows.append(row)
+    return rows
+
+
+def bird_at(row, box):
+    """The bird that the judges were shown"""
+    x1, y1, x2, y2 = map(float, box)
+
+    def alike(bird):
+        a1, b1, a2, b2 = map(float, corners(bird["bbox"]))
+        wide, high = min(x2, a2) - max(x1, a1), min(y2, b2) - max(y1, b1)
+        shared = max(wide, 0) * max(high, 0)
+        return shared / ((x2 - x1) * (y2 - y1) + (a2 - a1) * (b2 - b1) - shared)
+
+    best = max(row["birds"], key=alike)
+    assert alike(best) > 0.5, f"another bird in {row['photo']}"
+    return best
 
 
 class Times:
@@ -220,6 +403,13 @@ def expected(people, share=0.5, birds=0.8, alike=0.1):
     size = birds * sum(n * n for n in people.values()) / sum(people.values())
     variance = share * (1 - share) * (1 + alike * max(size - 1, 0)) / cases
     return 196 * np.sqrt(variance)
+
+
+def luck(truth, width):
+    """How often G is preferred on dev and the new part together and not less liked on the new part, if
+    each has an interval of ± `width` points"""
+    drawn = np.random.default_rng(1).normal(truth, width / 196, (100_000, 2))
+    return np.mean((drawn.mean(axis=1) > 0.5) & (drawn[:, 1] >= 0.5))
 
 
 # ── What is asked ────────────────────────────────────────────
@@ -260,11 +450,9 @@ class Second(Questions):
                 if len(names) > 2:
                     more["flickr"].append(names)
         there = {pair for pairs in two.values() for pair in pairs}
-        for _, source, first, other in self.choices.cases:
-            pair = tuple(self.choices.by_time([first, other]))
+        for pair, source in self.choices.pairs().items():
             if pair not in there:
                 two[f"choice {source}"].append(pair)
-                there.add(pair)
         return {"two": dict(two), "more": dict(more)}
 
     def spare_series(self, used):
@@ -351,13 +539,13 @@ def known_people():
         return {row["who"] for row in csv.DictReader(lines) if row["sharpness"] == "1"}
 
 
-def preferences(labels, choices, letter, judges=JUDGES):
-    """A row for each judge of each case: how far he keeps the program's shot rather than the other, and
+def preferences(labels, choices, letter, base="A", judges=JUDGES):
+    """A row for each judge of each case: how far he keeps the shot of `base` rather than the other, and
     whether he throws away the one or the other."""
     by_pair = {frozenset(row["shots"]): row for row in asked(labels, "two")}
     without = known_people() if letter == "C" else ()
     rows = []
-    for alternative, source, first, other in choices.cases:
+    for alternative, source, first, other in choices.cases[base]:
         who = choices.facts.photos[first]["who"]
         if alternative != letter or who in without:
             continue
@@ -373,82 +561,129 @@ def preferences(labels, choices, letter, judges=JUDGES):
             alike = source != "commons" or row.get(f"one_{judge}") == "yes"
             if row.get(f"bird_{judge}") == "yes" and best and alike:
                 score = 0.5 * (1 + (first in best) - (other in best))
-                few = choices.few_pixels(other)
-                rows.append((score, first in no, other in no, who, source, few))
+                group = False
+                if letter == "B":
+                    group = choices.few_pixels(other)
+                elif letter + base == "GA":
+                    group = choices.judges_the_largest("A", first)
+                    group &= choices.judges_the_largest("G", other)
+                rows.append((score, first in no, other in no, who, source, group))
     return rows
 
 
 def preferred(rows):
-    """The share in which the program's shot is kept, 50% if it makes no difference"""
+    """The share in which the shot of A or G is kept, 50% if it makes no difference"""
     return Share([r[0] for r in rows], np.ones(len(rows)), [r[3] for r in rows])
 
 
 def spoilt(rows):
-    """How many more of the program's shots than of the other's are thrown away"""
+    """How many more of the shots of A or G than of the other's are thrown away"""
     each, who = np.ones(len(rows)), [r[3] for r in rows]
     ours, others = (Share([r[k] for r in rows], each, who) for k in (1, 2))
     return ours.minus(others)
 
 
-def decision(letter, both, new, spoilt_both, spoilt_new, marked=()):
-    """What PLAN.md does about an alternative: `both` is the preference for the program's shot on dev and the
-    new part together, `new` that on the new part alone, `marked` by how much more often the shots that
-    people marked or finished rank higher with the program."""
+def decision(letter, base, both, new, spoilt_both, spoilt_new, marked, marked_new):
+    """What PLAN.md does about an alternative to `base`: `both` is the preference for the shot of `base` on
+    dev and the new part together, `new` that on the new part alone; `marked` says by how much more often
+    the shots that people marked, and those that the photographer finished, rank higher with `base`."""
     ahead = both.low > 0.5
     behind = both.high < 0.5 and new.value <= 0.5
     dirtier = spoilt_both[1] > 0 and spoilt_new[0] >= 0
     cleaner = spoilt_both[2] < 0
+    stays = f"{base} stays" + ("" if ahead or cleaner else ", undecided")
+    if any(low > 0 for _, low, _ in marked):
+        return f"{base} stays: people's own choices rank clearly lower"
     if letter == "B" and dirtier and not ahead:
-        return "replaces A: fewer spoilt shots"
-    if behind and not cleaner:
-        return "replaces A: better"
-    pleases = letter != "E" or all(gap <= 0 for gap in marked)
-    if letter in SIMPLER and both.value <= 0.5 and not cleaner and pleases:
-        return "replaces A: simpler and no worse"
-    return "A stays" + ("" if ahead or cleaner else ", undecided")
+        return f"replaces {base}: fewer spoilt shots"
+    if cleaner:
+        return stays
+    if behind:
+        return f"replaces {base}: better"
+    if letter == "G" and both.value < 0.5 and new.value <= 0.5:
+        return f"replaces {base}: preferred, but not clearly"
+    pleases = letter != "E" or all(gap[0] <= 0 for gap in marked_new)
+    if letter in SIMPLER and both.value <= 0.5 and pleases:
+        return f"replaces {base}: simpler and no worse"
+    return stays
 
 
-def question_1(report, dev, new):
-    """`dev` and `new` are (labels, choices)."""
+def question_1(report, dev, new, marks):
+    """`dev`, `new` and `marks` are (labels, choices), the last ones of dev and the new part together for
+    the shots that people marked. G comes first; what remains of A and G is held against the others."""
+    says, share = against(report, dev, new, marks, "G", "A", True)
+    base = "G" if "replaces" in says else "A"
+    print(f"Question 1, G against A: {says}")
     verdicts = {}
-    for letter, what in ALTERNATIVES.items():
-        report.head(f"1. The program against {letter}, {what}")
-        rows = {"dev": preferences(*dev, letter), NEW: preferences(*new, letter)}
-        rows["both"] = rows["dev"] + rows[NEW]
-        shares = {part: preferred(some) for part, some in rows.items()}
-        spoilts = {part: spoilt(some) for part, some in rows.items()}
-        marked = [stands(*new, s, "A") - stands(*new, s, letter) for s in OWN]
-        says = decision(
-            letter, shares["both"], shares[NEW], spoilts["both"], spoilts[NEW], marked
-        )
-        verdicts[letter] = says, shares["both"].value
-        for part in ("both", "dev", NEW):
-            note = says if part == "both" else ""
-            report.add("the program's shot is kept", part, shares[part], note)
-            report.add("spoilt, program − other", part, spoilts[part])
-        for source in ("flickr", "pairs", "commons"):
-            some = [row for row in rows["both"] if row[4] == source]
-            report.add(
-                "the program's shot is kept", "both", preferred(some), "", source
-            )
-        if letter == "B":
-            few = [row[5] for row in rows["both"]]
-            groups = {"both of few pixels": True, "only the program's": False}
-            for group, both_few in groups.items():
-                some = [r for r, few in zip(rows["both"], few) if few == both_few]
-                share = preferred(some)
-                report.add("the program's shot is kept", "both", share, "", group)
-        for judge in JUDGES:
-            some = [
-                row
-                for labels, choices in (dev, new)
-                for row in preferences(labels, choices, letter, [judge])
-            ]
-            group = f"judge {judge}"
-            report.add("the program's shot is kept", "both", preferred(some), "", group)
+    for letter in ALTERNATIVES:
+        for one in BASES:
+            if letter != "G":
+                found = against(report, dev, new, marks, letter, one, one == base)
+                if one == base:
+                    verdicts[letter] = found
     passed = [letter for letter, (says, _) in verdicts.items() if "replaces" in says]
-    best = min(passed, key=lambda letter: verdicts[letter][1], default="A")
+    best = min(passed, key=lambda letter: verdicts[letter][1], default=base)
     print(f"Question 1: {best} chooses the shot from now on")
+    return best
+
+
+def against(report, dev, new, marks, letter, base, counts):
+    """What the plan does about `letter`, and the preference for `base`. Only if it `counts` is it shown
+    beside the numbers."""
+    report.head(f"1. {base} against {letter}, {ALTERNATIVES[letter]}")
+    rows = {
+        part: preferences(*of, letter, base) for part, of in (("dev", dev), (NEW, new))
+    }
+    rows["both"] = rows["dev"] + rows[NEW]
+    shares = {part: preferred(some) for part, some in rows.items()}
+    spoilts = {part: spoilt(some) for part, some in rows.items()}
+    marked, marked_new = (
+        [higher(*of, source, base, letter) for source in OWN] for of in (marks, new)
+    )
+    says = decision(
+        letter,
+        base,
+        shares["both"],
+        shares[NEW],
+        spoilts["both"],
+        spoilts[NEW],
+        marked,
+        marked_new,
+    )
+    kept = f"the shot of {base} is kept"
+    for part in ("both", "dev", NEW):
+        note = says if part == "both" and counts else ""
+        report.add(kept, part, shares[part], note)
+        report.add(f"spoilt, {base} − {letter}", part, spoilts[part])
+    for gaps, part in ((marked, "both"), (marked_new, NEW)):
+        for source, gap in zip(OWN, gaps):
+            what = f"{source}: stands above another, {base} − {letter}"
+            report.add(what, part, gap)
+    groups = {
+        source: [row for row in rows["both"] if row[4] == source]
+        for source in ("flickr", "pairs", "commons")
+    }
+    split = {
+        "BA": ("both of few pixels", "only that of A"),  # which always has few
+        "GA": ("both judge the largest bird", "one judges another"),
+    }
+    for group, names in enumerate(split.get(letter + base, ())):
+        groups[names] = [row for row in rows["both"] if row[5] != bool(group)]
+    for judge in JUDGES:
+        groups[f"judge {judge}"] = [
+            row
+            for labels, choices in (dev, new)
+            for row in preferences(labels, choices, letter, base, [judge])
+        ]
+    for group, some in groups.items():
+        report.add(kept, "both", preferred(some), "", group)
+    return says, shares["both"].value
+
+
+def higher(labels, choices, source, base, letter):
+    """By how much more often a marked or finished shot stands above another with `base`"""
+    first, other = (rank_of_marked(labels, choices, source, x) for x in (base, letter))
+    return first.minus(other)
 
 
 def rank_of_marked(labels, choices, source, letter):
@@ -460,10 +695,6 @@ def rank_of_marked(labels, choices, source, letter):
         choices.facts,
         lambda kept, others: above(order, kept, others),
     )
-
-
-def stands(labels, choices, source, letter):
-    return rank_of_marked(labels, choices, source, letter).value
 
 
 # ── Question 2: how long may a pause be? ─────────────────────
@@ -601,14 +832,16 @@ def report(options):
     if not options.open:
         raise SystemExit(f"{NEW} is sealed. --open shows it, once")
     out, folder, parts = Report(), options.dir, f"{FIRST_ROUND}+{NEW}"
+    # Which marked shots of dev are one series, the judges of the first round said.
+    marks = f"dev+{NEW}"
     labels = {
         part: read_labels(name, options.labels)
-        for part, name in {"dev": "dev-2", NEW: NEW, parts: parts}.items()
+        for part, name in {"dev": "dev-2", NEW: NEW, parts: parts, marks: marks}.items()
     }
     choices = {part: Choices(folder, part) for part in labels}
     options.part, options.variants = NEW, [PROGRAM]
     note_opening(NEW, options)
-    question_1(out, *((labels[part], choices[part]) for part in ("dev", NEW)))
+    question_1(out, *((labels[part], choices[part]) for part in ("dev", NEW, marks)))
     shorter = {
         part: Choices(folder, part, choices[part].facts, gap=1) for part in (NEW, parts)
     }
@@ -631,9 +864,10 @@ def report(options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (cases, sheets, person, report)}
+    steps = {f.__name__: f for f in (known, cases, sheets, person, report)}
     parser.add_argument("step", choices=steps)
     parser.add_argument("dir", type=Path)
+    parser.add_argument("sharpness", type=Path, nargs="?", help="for `known`")
     parser.add_argument("--part", choices=PARTS, default=NEW)
     parser.add_argument("--labels", type=Path, default=HERE / "labels")
     parser.add_argument("--open", action="store_true", help="show the sealed part")

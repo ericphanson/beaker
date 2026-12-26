@@ -54,7 +54,6 @@ AS_USERS = ["flickr", "pairs", "framing", "zebras", "archive"]
 OF_ITS_OWN = ["commons", "archive"]
 NO_PAUSE = 1_000_000
 JUDGES = ["1", "2"]
-WORKERS = 4  # programs at a time
 PERSON = "person"
 FEW = 30  # people; fewer give no verdict
 NAN = float("nan")
@@ -78,23 +77,30 @@ def read_lines(path):
         return [json.loads(line) for line in lines]
 
 
-def ask(beaker, arguments, where, out):
+def ask(options, arguments, where, out):
     """Keeps the program's answers about the photos below `where` in `out`, which is there only once all
     have been answered. Four programs of one thread each do more than one with four, and say the same."""
     if out.exists():
         return
     out.parent.mkdir(parents=True, exist_ok=True)
     folders, asked = sorted(map(str, where.iterdir())), []
-    for k in range(WORKERS):
-        some = folders[k::WORKERS]
+    for k in range(options.workers):
+        some = folders[k :: options.workers]
         if some:
-            command = ["nice", str(beaker), *arguments, *some, "--json", "--permissive"]
+            command = [
+                "nice",
+                str(options.beaker),
+                *arguments,
+                *some,
+                "--json",
+                "--permissive",
+            ]
             command += ["--threads", "1", "--device", "cpu"]
             answers = open(out.with_suffix(f".{k}"), "w+")
             asked.append((subprocess.Popen(command, stdout=answers), answers))
     failed = [program.wait() for program, _ in asked]
     if any(failed):
-        raise SystemExit(f"{beaker} failed: {failed}")
+        raise SystemExit(f"{options.beaker} failed: {failed}")
     unfinished = out.with_suffix(".unfinished")
     with open(unfinished, "w") as all_answers:
         for k, (_, answers) in enumerate(asked):
@@ -139,7 +145,7 @@ def run(options):
         if source in sources:
             where = folder / "photos" / part / source
             ask(
-                options.beaker,
+                options,
                 ["cull", *options.option],
                 where,
                 out / f"{source}.jsonl",
@@ -148,7 +154,7 @@ def run(options):
         if source in sources:
             where = own_folders(folder, part, source, photos)
             arguments = ["cull", *options.option, "--gap", str(NO_PAUSE)]
-            ask(options.beaker, arguments, where, out / f"{source}-own.jsonl")
+            ask(options, arguments, where, out / f"{source}-own.jsonl")
 
 
 def sources_of(photos, options):
@@ -162,9 +168,9 @@ def facts(options):
     out = folder / "runs" / options.facts / part
     for source in sorted(sources_of(photos, options)):
         where = folder / "photos" / part / source
-        ask(options.beaker, ["detect"], where, out / f"{source}-detect.jsonl")
+        ask(options, ["detect"], where, out / f"{source}-detect.jsonl")
         if source not in ("framing", "zebras"):  # which nobody chooses from
-            ask(options.beaker, ["quality"], where, out / f"{source}-quality.jsonl")
+            ask(options, ["quality"], where, out / f"{source}-quality.jsonl")
     looks = out / "looks.jsonl"
     if not looks.exists():
         with open(looks.with_suffix(".unfinished"), "w") as lines:
@@ -207,6 +213,9 @@ class Rules:
         0.0  # ends a series above so many times the median of the ten pauses before it
     )
     alike: int = 256  # bits in which the pictures may differ
+    # The most detail across the head is best, not the least blur: how many widths of an edge its box is
+    # long and high.
+    detail: bool = False
 
     @staticmethod
     def of(text):
@@ -270,6 +279,13 @@ def corners(box):
     return [np.float32(box[k]) for k in ("x1", "y1", "x2", "y2")]
 
 
+def detail_of(bird, judged):
+    """How many widths of an edge fit across the head, or across a bird without one: the root of the area
+    of its box by the width of its edges"""
+    whole = bird["head"] if judged["part"] == "head" else bird
+    return float(np.sqrt(box_area(whole)) * judged["resolved"] / judged["pixels"])
+
+
 def judgement(row, rules):
     """What the rules make of a photo: something that sorts the better photo first, and whether its bird
     is sharp; None for the latter if there is nothing to judge."""
@@ -294,7 +310,10 @@ def judgement(row, rules):
             place = (2, -judged["pixels"])
         else:
             bare = rules.head_first and judged["part"] == "bird"
-            place = (int(bare), judged["blur"])
+            place = (
+                int(bare),
+                -detail_of(bird, judged) if rules.detail else judged["blur"],
+            )
         if best[1] is None or place < best[0]:
             best = place, judged["verdict"] == "sharp"
     return best
@@ -1516,6 +1535,7 @@ def main():
     parser.add_argument("dir", type=Path)
     parser.add_argument("--part", choices=PARTS, default="dev")
     parser.add_argument("--beaker", type=Path, help="the program")
+    parser.add_argument("--workers", type=int, default=4, help="programs at a time")
     parser.add_argument("--sources", nargs="+", help="for `run` and `facts`; all")
     parser.add_argument("--variant", default="now", help="the name of a run")
     parser.add_argument(

@@ -13,7 +13,8 @@ in several questions. Answer each question by itself, whatever you answered befo
 ## How the shots are shown
 
 White lines part the questions. `3a`, `3b` … are the shots of question 3. Each shot has two views: all of it,
-made smaller, and a piece of it at the photo's own pixels, or enlarged where the bird is small. Use the first
+made smaller, and a piece of it at the photo's own pixels, enlarged where the bird is small and made smaller
+where its head would not fit. All pieces of a question are enlarged or made smaller alike. Use the first view
 for what the photo shows, the second for sharpness. The piece can miss the bird; then judge by the whole.
 Little steps along edges come from the enlargement and are not blur.
 

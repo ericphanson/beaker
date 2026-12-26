@@ -20,6 +20,14 @@ class Made(second.Choices):
         super().__init__(None, "dev", facts, gap)
 
 
+def test_which_bird_is_judged():
+    """A takes the small sharp bird, G the large one, which has more pixels."""
+    birds = [bird(50, side=900.0), bird(10, pixels=40, side=100.0)]
+    choices = Made(Shots([("flickr", "p", [{"birds": birds}, {}])]))
+    judged = [choices.judges_the_largest(letter, "0-0") for letter in "AG"]
+    assert judged == [False, True]
+
+
 def pair(facts, k, best, reject="-", **more):
     said = {"bird": "yes", "one": "yes", "best": best, "reject": reject}
     shots = (f"{k}-0", f"{k}-1")
@@ -27,7 +35,7 @@ def pair(facts, k, best, reject="-", **more):
 
 
 def small_and_sharp(count, source="flickr"):
-    """The program keeps b, whose head is small and sharp; B, C and the first shot say a."""
+    """The program keeps b, whose head is small and sharp; G, B, C and the first shot say a."""
     shots = [{"birds": [bird(50)]}, {"birds": [bird(10, pixels=20)]}]
     for shot, whole in zip(shots, (10, 50)):
         shot["birds"][0]["whole_sharpness"] = bird(whole)["sharpness"]
@@ -37,11 +45,13 @@ def small_and_sharp(count, source="flickr"):
 
 def test_who_keeps_what():
     choices = Made(small_and_sharp(1))
-    assert choices.cases == [(x, "flickr", "0-1", "0-0") for x in "BCEF"]
+    assert choices.cases["A"] == [(x, "flickr", "0-1", "0-0") for x in "GBCEF"]
+    assert choices.cases["G"] == [("D", "flickr", "0-0", "0-1")]
+    assert choices.pairs() == {("0-0", "0-1"): "flickr"}
     bare = [{"birds": [bird(50)]}, {"birds": [bird(10, part="bird")]}]
     choices = Made(Shots([("pairs", "p", bare)]))
-    assert ("D", "pairs", "0-0", "0-1") in choices.cases
-    assert Made(small_and_sharp(1), gap=0.5).cases == []
+    assert ("D", "pairs", "0-0", "0-1") in choices.cases["A"]
+    assert not any(Made(small_and_sharp(1), gap=0.5).cases.values())
 
 
 def test_preferences():
@@ -69,17 +79,30 @@ def test_shots_of_commons_have_to_be_alike():
 
 
 def of(best, reject="-", count=40):
+    """What follows if all say the same, or as many as `best` has letters in turn"""
     facts = small_and_sharp(count)
+    said = best if isinstance(best, list) else [best]
     rows = second.preferences(
-        [pair(facts, k, best, reject) for k in range(count)], Made(facts), "B"
+        [pair(facts, k, said[k % len(said)], reject) for k in range(count)],
+        Made(facts),
+        "B",
     )
     return second.preferred(rows), second.spoilt(rows)
+
+
+NOTHING = [(0.0, -0.1, 0.1)] * 2  # what people marked or finished is as high by either
+LEANS = ["a", "a", "a", "b", "b"]  # to the shot that A does not keep
 
 
 @pytest.mark.parametrize(
     "best, reject, letter, says",
     [
+        ("a", "-", "G", "replaces A: better"),
+        (LEANS, "-", "G", "replaces A: preferred, but not clearly"),
+        (LEANS, "a", "G", "A stays"),
+        ("ab", "-", "G", "A stays, undecided"),
         ("a", "-", "B", "replaces A: better"),
+        (LEANS, "-", "B", "A stays, undecided"),
         ("ab", "b", "B", "replaces A: fewer spoilt shots"),
         ("ab", "b", "C", "A stays, undecided"),
         ("b", "-", "B", "A stays"),
@@ -90,18 +113,55 @@ def of(best, reject="-", count=40):
 )
 def test_decisions(best, reject, letter, says):
     share, gap = of(best, reject)
-    assert second.decision(letter, share, share, gap, gap) == says
+    found = second.decision(letter, "A", share, share, gap, gap, NOTHING, NOTHING)
+    assert found == says
 
 
 def test_the_new_part_must_not_disagree():
-    (bad, none), (good, _) = of("a"), of("b")
-    assert second.decision("B", bad, good, none, none) == "A stays, undecided"
+    (bad, none), (good, _), (leaning, _) = of("a"), of("b"), of(LEANS)
+    for letter, both in (("B", bad), ("G", bad), ("G", leaning)):
+        found = second.decision(letter, "A", both, good, none, none, NOTHING, NOTHING)
+        assert found == "A stays, undecided"
+
+
+def test_what_people_chose_can_stop_every_rule():
+    share, none = of("a")
+    lower = [NOTHING[0], (0.1, 0.01, 0.2)]
+    for letter in second.ALTERNATIVES:
+        found = second.decision(letter, "A", share, share, none, none, lower, NOTHING)
+        assert found == "A stays: people's own choices rank clearly lower"
 
 
 def test_the_first_shot_has_to_please_the_photographer_too():
     even, none = of("ab")
-    assert "replaces" in second.decision("E", even, even, none, none, [-0.1, 0.0])
-    assert "stays" in second.decision("E", even, even, none, none, [-0.1, 0.1])
+    worse, same = [(-0.1, -0.2, 0.1), (0.0, -0.1, 0.1)], [NOTHING[0], (0.1, -0.1, 0.3)]
+    says = [
+        second.decision("E", "A", even, even, none, none, NOTHING, marked)
+        for marked in (worse, same)
+    ]
+    assert "replaces" in says[0] and "stays" in says[1]
+
+
+@pytest.mark.parametrize("best, chosen", [("a", "G"), ("b", "A")])
+def test_the_others_are_held_against_what_remains_of_a_and_g(best, chosen):
+    """G, B, C, E and F say a. If the judges do too, G replaces A, and then only D differs from it."""
+    facts = small_and_sharp(40)
+    made = [pair(facts, k, best) for k in range(40)], Made(facts)
+    report = Report()
+    assert second.question_1(report, made, made, made) == chosen
+    says = {(r["question"], r["verdict"]) for r in with_heads(report) if r["verdict"]}
+    decided = [question for question, _ in says if question.startswith("1.")]
+    assert len(decided) == 6
+    assert sum(f"1. {chosen} against" in question for question in decided) >= 5
+
+
+def with_heads(report):
+    head = ""
+    for row in report.rows:
+        if "head" in row:
+            head = row["head"]
+        elif row.get("group") == "all":
+            yield row | {"question": head}
 
 
 def test_no_series_counts_twice():
