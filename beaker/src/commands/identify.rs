@@ -65,7 +65,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         },
         |saver, _, names| {
             if args.xmp {
-                sidecar::update(&saver.outputs.sidecar(saver.source), |sidecar| {
+                sidecar::update(saver.source, saver.outputs, |sidecar| {
                     sidecar.keywords = names.keywords();
                 })?;
             }

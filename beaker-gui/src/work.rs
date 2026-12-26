@@ -130,7 +130,7 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
                 look: cull::look(&photo, source, &birds, false)?,
                 birds,
                 size: photo.pixels.dimensions().into(),
-                stars: sidecar::stars(&outputs.sidecar(source)),
+                stars: sidecar::decided_stars(source, &outputs),
             };
             Ok((seen, post.picture(&photo.pixels, THUMBNAIL)))
         },
@@ -200,18 +200,17 @@ fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> 
     for (k, fate) in fates.iter().enumerate() {
         let photo = &photos[fate.photo];
         let rate = || {
-            sidecar::update(&outputs.sidecar(photo), |sidecar| {
-                sidecar.stars = fate.stars
+            sidecar::update(photo, &outputs, |sidecar| {
+                sidecar.stars = fate.stars;
+                sidecar.is_decided = fate.is_decided;
             })
         };
         let result = match target {
             Target::Stars if fate.stars.is_some() => Some(rate()),
             Target::Stars => {
-                // Takes back stars that beaker gave earlier. It fails where another program wrote
-                // the file, and there is nothing to take back.
-                let _ = rate();
+                // Takes back stars from an earlier time.
                 others += 1;
-                None
+                rate().err().map(Err)
             }
             Target::Folder(_) if fate.keep => Some(cull::copy_shot(photo, &outputs)),
             Target::Folder(_) => {
@@ -273,6 +272,7 @@ mod tests {
         let fates = [(0, true), (1, true), (2, false)].map(|(photo, keep)| Fate {
             photo,
             keep,
+            is_decided: false,
             stars: None,
         });
         let post = Post {
@@ -293,5 +293,38 @@ mod tests {
         let refused = copy(&day).err().unwrap().to_string();
         assert!(refused.contains("copy them to another folder"), "{refused}");
         assert_eq!(fs::read_dir(day.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn only_decisions_are_read_back_and_none_is_written_without_its_photo() {
+        let folder = tempfile::tempdir().unwrap();
+        let day = folder.path().join("day");
+        fs::create_dir(&day).unwrap();
+        let photos = ["a.jpg", "b.jpg"].map(|name| Source {
+            path: day.join(name),
+            relative: name.into(),
+        });
+        let fates = [(0, 1, true), (1, 5, false)].map(|(photo, stars, is_decided)| Fate {
+            photo,
+            keep: stars == 5,
+            is_decided,
+            stars: Some(stars),
+        });
+        for photo in &photos {
+            fs::write(&photo.path, "").unwrap();
+        }
+        let post = Post {
+            news: channel().0,
+            ctx: egui::Context::default(),
+        };
+        let save = || save_all(&photos, &fates, &Target::Stars, &post).unwrap();
+        assert!(save().errors.is_empty());
+        let outputs = Outputs::new(&photos, None);
+        let read = |photo| sidecar::decided_stars(photo, &outputs);
+        assert_eq!(photos.each_ref().map(read), [Some(1), None]);
+
+        fs::rename(&day, folder.path().join("moved")).unwrap();
+        assert_eq!(save().errors.len(), 2);
+        assert!(!day.exists());
     }
 }

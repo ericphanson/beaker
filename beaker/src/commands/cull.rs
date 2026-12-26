@@ -119,7 +119,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let ranked = rank(&all, args.gap, args.keep);
     let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
     let mut sheet = String::new();
-    let (mut kept, mut old_copies) = (0, 0);
+    let (mut kept, mut old_copies, mut decided) = (0, 0, 0);
     let mut told = Ok(());
     for series in &ranked {
         sheet += "<section>";
@@ -137,7 +137,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             if let Some(copies) = copies.as_ref().filter(|_| !report.findings.keep) {
                 old_copies += usize::from(has_copy(&source, copies));
             }
-            let saved = save(args, &job, &source, copies.as_ref(), &report)
+            let saved = save(args, &job, &source, copies.as_ref(), &report, &mut decided)
                 .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run));
             // Whether or not the line can be printed, the other photos get their copies and stars.
             told = told.and(match saved {
@@ -160,6 +160,12 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             "{} also holds {} of an earlier run that this one would not keep",
             folder.display(),
             count(old_copies, "photo")
+        );
+    }
+    if decided > 0 {
+        log::warn!(
+            "Left the stars of {} as you decided in beaker-gui",
+            count(decided, "photo")
         );
     }
     if let Some(path) = &args.sheet {
@@ -242,19 +248,25 @@ fn sharpest<'a>(birds: &'a [Bird], photo: &Photo) -> Option<(&'a Bird, Judged)> 
         .min_by(|(_, a), (_, b)| better(Some((a.part, a.sharpness)), Some((b.part, b.sharpness))))
 }
 
+/// Counts in `decided` the photos whose stars are the photographer's and stay.
 fn save(
     args: &Cull,
     job: &Job,
     source: &Source,
     copies: Option<&Outputs>,
     report: &Report<Place>,
+    decided: &mut usize,
 ) -> Result<()> {
     if let Some(copies) = copies.filter(|_| report.findings.keep) {
         copy_shot(source, copies)?;
     }
-    if let Some(stars) = report.findings.stars().filter(|_| args.xmp) {
-        sidecar::update(&job.outputs.sidecar(source), |sidecar| {
-            sidecar.stars = Some(stars);
+    if args.xmp {
+        sidecar::update(source, &job.outputs, |sidecar| {
+            if sidecar.is_decided {
+                *decided += 1;
+            } else {
+                sidecar.stars = report.findings.stars();
+            }
         })?;
     }
     Ok(())

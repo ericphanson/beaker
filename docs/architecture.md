@@ -8,7 +8,8 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 1. **Never harm a photo.** No output path may equal an input path of the run, and a file is replaced
    only if beaker made it from the same photo and nobody changed it since. What beaker makes carries a
    mark with the photo's name and a checksum of the rest of the file. Outputs are written to a temporary
-   name and renamed.
+   name and renamed. An XMP file has no mark: beaker changes only one that it can have written word for
+   word, and only the window changes stars that the file calls the photographer's.
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
    (with `--permissive`: only when every photo failed). A run that saves files also goes on when nobody
    reads its output any more, as after `| head`.
@@ -39,7 +40,7 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 | `series` | which photos were taken in quick succession; which of them is sharpest | capture times, `sharpness` types |
 | `collage` | a place on a canvas for each bird, by outline | `cutout`, `geometry` |
 | `overlay` | draw boxes on a photo | `detector` types |
-| `sidecar` | stars and keywords in XMP files beside photos; leaves those of other programs alone | `outputs` |
+| `sidecar` | stars and keywords in XMP files beside photos, and whose the stars are; leaves files of other programs alone | `outputs`, `photo` types |
 | `report` | what is written to TOML and JSON | the types above |
 | `cli`, `commands/*` | arguments, and one file per command | everything |
 

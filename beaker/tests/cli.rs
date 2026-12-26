@@ -4,6 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use beaker::outputs::Outputs;
+use beaker::photo::Source;
+use beaker::sidecar;
 use image::GenericImageView;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -893,6 +896,32 @@ fn stars_and_names_share_a_sidecar_in_either_order() {
     assert_eq!(output.status.code(), Some(1));
     assert!(errors(&output).contains("c.xmp has edits by another program"));
     assert_eq!(read("c/c.xmp"), "theirs");
+}
+
+#[test]
+fn stars_go_with_the_bird_but_those_of_the_photographer_stay() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let read = || fs::read_to_string(folder.path("a.xmp")).unwrap();
+    folder.json(&["cull", "--xmp", "a.jpg"]);
+    assert!(read().contains("xmp:Rating=\"5\""), "{}", read());
+    folder.json(&["cull", "--xmp", "--confidence=0.99", "a.jpg"]);
+    assert!(!read().contains("xmp:Rating"), "{}", read());
+
+    let photo = Source {
+        path: folder.path("a.jpg"),
+        relative: "a.jpg".into(),
+    };
+    let outputs = Outputs::new(std::slice::from_ref(&photo), None);
+    sidecar::update(&photo, &outputs, |sidecar| {
+        sidecar.stars = Some(1);
+        sidecar.is_decided = true;
+    })
+    .unwrap();
+    let decided = read();
+    let output = folder.beaker(&["cull", "--xmp", "a.jpg"]);
+    let told = errors(&output);
+    assert!(told.contains("Left the stars of 1 photo"), "{told}");
+    assert_eq!(read(), decided);
 }
 
 /// The JPEG with an EXIF block that says when it was taken.
