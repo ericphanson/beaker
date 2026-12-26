@@ -298,6 +298,7 @@ def question_1(report, table, scope):
 
 TWO_HEADS = "pairs with two heads"
 NEARER, GAIN = "words nearer to the judges, where the two differ", f"{SIZED} − {NOW}"
+GAINS = {GAIN: lambda t: float(t["gain"] @ t["weight"] / t["weight"].sum())}
 
 
 def with_gain(given: dict) -> dict:
@@ -316,12 +317,11 @@ def question_2(report, table, scope):
     """Limits that take the size of the head into account, against those of now"""
     question, given = f"2, {scope}", judged(table)
     rows = with_gain(given)
-    gain = {GAIN: lambda t: float(t["gain"] @ t["weight"] / t["weight"].sum())}
     kappas = {n: with_judges(n) for n in RULES}
     for name, group in GROUPS.items():
         # What was added counts only among large heads, where all are drawn in which the rules differ.
         some = pick(rows, group(rows) & (~rows["more"] | (LARGE_HEADS in name)))
-        report.add(question, NEARER, some, gain, ("least", 1e-9), name)
+        report.add(question, NEARER, some, GAINS, ("least", 1e-9), name)
         drawn = pick(given, group(given) & ~given["more"])
         report.add(question, "kappa with the judges", drawn, kappas, None, name)
         some = pick(table, group(table) & ~table["more"])
@@ -466,13 +466,36 @@ def worded(bird: dict, rule: str) -> float | None:
     return float(word(by_size(bird["width"], size)))
 
 
+def apart_from_first_round(report, folder, parts):
+    """Questions 2 and 3 once more, on fewer photos. The unseen photos of test1 are partly by people whose
+    other photos the judges saw in the first round, which the protocol does not allow."""
+    group = {
+        row["path"]: row["group"]
+        for part in parts
+        for row in answers.photos(folder, part, answers.BIRDS).to_dicts()
+    }
+    first = [row for part in ("dev", "test1") for row in parts[part]]
+    known = {group[row["photo"]] for row in first if not row["control"]}
+    for scope, wanted in (
+        ("photographers new to the judges", lambda name: group[name] not in known),
+        ("test2's own photos", lambda name: name.startswith("test2/")),
+    ):
+        asked = [r for r in parts["test2"] if not r["control"] and wanted(r["photo"])]
+        rows = with_gain(judged(heads_table(folder, asked)))
+        for name in (LARGE_HEADS, f"{LARGE_HEADS}, inat"):
+            some = pick(rows, GROUPS[name](rows))
+            report.add(f"2, {scope}", NEARER, some, GAINS, None, name)
+        question_3(report, pairs_table(folder, asked), scope)
+
+
 def after(options):
     """The program as it is now against the one that was tested"""
     folder, report = options.folder, score.Report()
     parts = {part: score.read_labels(part) for part in ("dev", "test1", "test2")}
     rules = LARGE, NOW
-    for part, labels in parts.items():
-        table = heads_table(folder, labels)
+    tables = {part: heads_table(folder, labels) for part, labels in parts.items()}
+    tables["test2 and test1"] = joined(tables["test2"], tables["test1"])
+    for part, table in tables.items():
         table = pick(table, ~table["more"])
         for name in ("all", LARGE_HEADS, SMALL_HEADS):
             some = pick(table, GROUPS[name](table))
@@ -490,6 +513,7 @@ def after(options):
                 called["said so"] = called["said"] == other
                 what = f"called {name}: {said} to both"
                 report.add(part, what, called, {LARGE: Weighted("said so")})
+    apart_from_first_round(report, folder, parts)
     # Photos made worse, as the programs of the first round saw them. The measure is the same.
     for part, program in (("dev", "final"), ("test1", "repaired")):
         seen = score.Answers(folder, part, program, "now")
@@ -527,7 +551,7 @@ def after(options):
     report.save(HERE / "results/after-test2.csv")
     report.print()
     print()
-    gains = with_gain(judged(heads_table(folder, parts["test2"])))
+    gains = with_gain(judged(tables["test2"]))
     for name in (LARGE_HEADS, SMALL_HEADS):
         gain = pick(gains, GROUPS[name](gains))["gain"]
         print(

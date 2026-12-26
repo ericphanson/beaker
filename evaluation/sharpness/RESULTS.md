@@ -5,7 +5,8 @@ examined and repaired on dev, then test1 was opened, once; what that left open w
 the rules of the detector, of sharpness and of series in one program ([record](OPENED.md)). Test3 is closed.
 
 Brackets hold 95% intervals, `n` counts heads, birds, pairs or squares. The sheets for test2 had more of what is rare,
-and its shares are weighted accordingly.
+and its shares are weighted accordingly. As planned, "test2" also has photos of test1 that no judge had seen: 34 single
+birds, 6 more large heads, and 73 of the 268 pairs.
 
 **The labels are by two AI judges** who worked alone and saw neither beaker's answer nor each other's. No person has
 labelled anything for this evaluation, so its numbers are agreement with them. [How a person can](#a-persons-labels).
@@ -15,12 +16,12 @@ Two sources bring words of people with them, which say less ([below](#words-of-p
 
 - **The measure works.** Beaker puts photos of the same place, blurred by a known amount, in the right order in 95 to
   100 of 100 cases on each part, and noise or JPEG compression hardly ever turns "sharp" into "blurred".
-- **The words are a hint, not a judgement.** The program that was opened missed two of the plan's four limits: it did
-  not call "sharp" a quarter of the heads that both judges do, and it agrees with them far less than they with each
-  other. A sharp head is almost never "blurred" (1 of 186), a blurred one rarely "sharp" (1 in 30).
-- **New: in a large head an edge may be wider.** On test2 this is nearer to the judges, as the plan asked. Of the
-  sharp heads from 200 pixels, 1 in 12 is now "soft", instead of 1 in 5. For smaller heads the same rule is not shown
-  to be better. They keep their limits, and there 1 in 3 is "soft".
+- **The words are a hint, not a judgement.** The program that was opened missed two of the plan's four limits: of the
+  heads that both judges call sharp, it called a quarter soft, and it agrees with the judges far less than they with
+  each other. A sharp head is almost never "blurred" (1 of 186), a blurred one rarely "sharp" (1 in 30).
+- **New: in a large head an edge may be wider.** This met the plan's condition, but [only just](#how-firm-that-is). Of
+  the sharp heads from 200 pixels, 1 in 10 is now "soft", instead of 1 in 5. For smaller heads the same rule is not
+  shown to be better. They keep their limits, and there 1 in 3 is "soft".
 - **`beaker cull` puts the sharper of two photos first in 78% of pairs**, under the limit of 85%, and the one that the
   judges would keep in 61%. With the detail across the head, size / width of the edges, that would be 73%. The
   [evaluation of series](../series/RESULTS.md) decides about it.
@@ -57,15 +58,16 @@ well there.
 
 So the README calls the words a hint and gives the shares. With the words of now, which differ from 200 px up:
 
-| Now | all heads, test2 | from 200 px, test2 | smaller, test2 and test1 |
-|---|---|---|---|
-| Sharp to both, not "sharp" | 19.1% (12.7–26.2), n = 153 | 8.3% (3.2–15.7), n = 97 | 34.3% (23.9–45.9), n = 79 |
-| Sharp to both, "blurred" | 0% (0–2.4), n = 153 | 0% (0–3.7), n = 97 | 0% (0–4.6), n = 79 |
-| Blurred to both, "sharp" | 3.3% (0.5–10.5), n = 83 | 0% (0–26.7), n = 13 | 4.5% (1.3–11.0), n = 106 |
-| Kappa with a judge, below that between the judges | 0.314 (0.249–0.381), n = 460 | | |
+| Now | test2 | with test1 | … from 200 px | … smaller |
+|---|---|---|---|---|
+| Sharp to both, not "sharp" | 19.1% (12.7–26.2), n = 153 | 20.5% (14.9–27.0), n = 186 | 10.3% (5.3–17.7), n = 107 | 34.3% (23.9–45.9), n = 79 |
+| Sharp to both, "blurred" | 0% (0–2.4), n = 153 | 0.5% (0–3.0), n = 186 | 0.9% (0–5.1), n = 107 | 0% (0–4.6), n = 79 |
+| Blurred to both, "sharp" | 3.3% (0.5–10.5), n = 83 | 3.6% (1.0–9.1), n = 127 | 0% (0–18.5), n = 21 | 4.5% (1.3–11.0), n = 106 |
+| Kappa with a judge, below that between the judges | 0.314 (0.249–0.381), n = 460 | 0.291 (0.235–0.350), n = 594 | | |
 
-**This is not a second test.** The words of now were taken because test2 spoke for them, so its numbers may flatter them.
-Even so, for all heads the kappa misses its limit, and neither the first nor the third row is shown to meet its own.
+**This is not a second test.** The words of now were taken because test1 and test2 spoke for them, so these numbers may
+flatter them. Even so the kappa misses its limit, and the first row does not meet its own: 19.1% is undecided, and
+20.5% misses it. The README quotes the last three columns.
 
 What a word means, among the heads of test2 that both judges call the same. It depends on how many sharp heads there are;
 the photos of a careful photographer have more.
@@ -106,8 +108,24 @@ Before and after, for all heads with a word. Dev and test1 chose the rule, so on
 | Blurred to both, "sharp" | 0 → 0%, n = 36 | 4.5 → 4.5%, n = 44 | 3.3 → 3.3%, n = 83 | 0 |
 | Kappa with a judge | 0.628 → 0.686 | 0.617 → 0.635 | 0.532 → 0.555 | +0.023 (0.004 to 0.044) |
 
-An earlier form, limits that grow with √side in all heads, was fitted on dev in the first round and failed on test1:
-kappa 0.613 against 0.615 for fixed limits, which called 6 of 39 soft heads blurred instead of 15.
+An earlier form, limits that grow with √side in all heads, was fitted on dev in the first round and failed on test1: a
+kappa of 0.613 against 0.615 for fixed limits. It called 15 of 39 soft heads blurred, the fixed limits 6.
+
+### How firm that is
+
+The condition was met by a hair: the interval begins at 0.03 words, about what one head of 33 weighs. And the protocol
+was broken: 4 of the 33 heads are by photographers whose other photos the judges saw in the first round, from which
+the rule was made. The plan names test1 as the source of these heads, but does not mention the photographers.
+
+| Heads from 200 px in which the rules differ | Nearer to the judges |
+|---|---|
+| All, as the plan counts | +0.33 (0.03 to 0.62), n = 33 |
+| Without those 4 | +0.34 (0.00 to 0.65), n = 29 |
+| Photos of test2 alone | +0.35 (−0.05 to 0.70), n = 23 |
+
+The gain is about the same each time, but neither of the smaller samples alone would have met the condition. These numbers were
+calculated after the opening, so they decide nothing: the rule stays, as the frozen plan says. What speaks for it beside
+test2 is dev and test1, which chose it (+0.71). It is likely, not proven, and the first rule to test on new photos.
 
 ### The change of the first round
 
@@ -141,6 +159,10 @@ they would keep.
 agrees less with what they call sharper. The gain is all in pairs in which one head is larger. `cull` still goes by
 the width; the evaluation of series decides. Limits that grow with the head are no better order than the width (78.5%
 and 62.4%).
+
+Of the 73 pairs from test1, 65 are by photographers whose other photos the judges saw in the first round. Without them
+the result is the same: the width puts the sharper one first in 78.1% (66.9–88.1) of 80 pairs, and size / width agrees
+more often with "keep", by 10.7 points (3.9 to 18.1), n = 159.
 
 On dev and test1 the width was right in 79.0% (66.3–90.0) of 50 pairs and 75% of 56 (42, after the [order of small
 heads](#what-the-check-changed) was repaired), and missed the limit of 85% there too. PaQ-2-PiQ and the variance of
@@ -180,7 +202,7 @@ one before this evaluation. Numbers are from [dev.csv](results/dev.csv), [test1.
 | Less blur is sharper: squares that differ by 2 px or more, at least 95% right | 98.5% (97.2–99.8), n = 687 | 99.9% (99.2–100), n = 727 | 99.5% (98.8–100), n = 830 | **passed** twice | kept |
 | … by 1 to 2 px, at least 80% | 100% (98.6–100), n = 262 | 97.7% (95.1–99.3), n = 263 | 95.0% (88.9–100), n = 179 | **passed** twice | kept |
 | … pairs of birds, at least 85% | 79.0% (66.3–90.0), n = 50 | 71.4% (57.8–83.3), n = 56 | 77.9% (68.2–86.3), n = 101 | **failed** twice | kept, since nothing else did better in this; README gives the share |
-| Edges may be wider in heads from 200 px: nearer to the judges | chose the rule | chose the rule | +0.33 words (0.03–0.62), n = 33 | **passed** | new |
+| Edges may be wider in heads from 200 px: nearer to the judges | chose the rule | chose the rule | +0.33 words (0.03–0.62), n = 33 | **passed**, [only just](#how-firm-that-is) | new |
 | … and narrower in smaller heads | | | +0.18 (−0.02 to 0.37), n = 91 | undecided | not adopted |
 | At most 20% of the sharp are not "sharp" | 11.7% (4.6–22.6), n = 60 | 27.3% (12.9–45.5), n = 33 | 25.6% when opened; 19.1% (12.7–26.2) now, n = 153 | **failed**; undecided for the words of now | README gives the shares |
 | At most 5% of the sharp are "blurred" | 0% (0–6.0), n = 60 | 3.0% (0–15.8), n = 33 | 0% (0–2.4), n = 153 | **passed** | |
@@ -289,7 +311,8 @@ Two limits for PaQ-2-PiQ, fitted on dev, make three words too. Their kappa is 0.
 ## Limits
 
 - **The labels are by AI judges.**
-- **The words of now have no test of their own.** Test2 decided for them and also gives their shares.
+- **The words of now have no test of their own.** Test2 decided for them, [only just](#how-firm-that-is), and also gives
+  their shares.
 - **Smaller heads are judged too strictly**, and beaker has no better rule for them. The stricter limits tried on
   test2 would have made this worse.
 - **Few large blurred heads.** Test2 has 13 that both judges call blurred. None was "sharp", but up to 27% could be.
@@ -332,6 +355,10 @@ After test2 was open, `second.py after` was written for the tables above. It dec
 compares the program as it became with the one that was tested: it measures the same width on all
 1,759 birds of test2, gives each the word of the plan's rule, another one than before to 27, and `cull` keeps the same
 photo in all 268 pairs.
+
+The second round was recomputed with separate code too, from the judges' own files, and every number held. The check
+found the photographers who occur in both rounds, and added to `second.py after` what is left without them. It changed
+no rule.
 
 ## What is still open
 

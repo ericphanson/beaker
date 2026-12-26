@@ -10,8 +10,8 @@ middle of the head: 60% of its box in width and height, because the corners show
 If they find no head, they measure the whole bird and give no verdict. `beaker quality --json` has the
 blur of the whole photo, background included.
 
-In a head of more than 200 px, `blur` is what the same edges would have in a head of 200 px, because people let an edge be
-wider there ([below](#the-size-of-the-head)).
+In a head of more than 200 px, `blur` is what the same edges would have in a head of 200 px, because a soft edge shows less
+there ([below](#the-size-of-the-head)).
 
 How well this agrees with what people see is tested in
 [evaluation/sharpness](../../evaluation/sharpness/RESULTS.md).
@@ -58,7 +58,7 @@ The verdict compares `w` with two limits. They were [fitted](../../evaluation/sh
 
 The judges went mostly by a head's pixels, and a little by how much of the head an edge takes up. So in a head whose size, the root of its box's area, is more than 200 px, `w` is divided by (size / 200)^¼ before `blur` and the verdict are taken from it: edges may be 1.19 times as wide in a head of 400 px, 1.41 times in one of 800. `resolved` stays as it was, so `pixels / resolved` is the plain width.
 
-On photos on which nobody had chosen anything, this was [nearer to the judges](../../evaluation/sharpness/RESULTS.md#limits-that-grow-with-the-head) in large heads. Stricter limits for smaller heads were not shown to be better, nor were limits that grow with the square root of the side.
+On new photos this was nearer to the judges in large heads, but [only just](../../evaluation/sharpness/RESULTS.md#how-firm-that-is). Stricter limits for smaller heads were not shown to be better, nor were limits that grow with the square root of the side.
 
 ## Evidence
 

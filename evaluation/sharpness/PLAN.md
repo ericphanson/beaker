@@ -465,4 +465,5 @@ uv run second.py report FOLDER --open
 | The size counts in heads from 200 px, not in smaller ones | The table of question 2 says so: all three conditions for large heads are met, neither of those for smaller ones. |
 | So `blur` is as if a head had *at most* 200 px; in smaller heads it stays the plain one | The plan's sentence for the README was written for the rule in all heads. |
 | `score.py` ranks shots by the width of their edges instead of by `blur` | The same order as before, now that `blur` depends on the size. |
+| Found by the check: 65 of the 73 pairs from test1, and 4 of the 33 heads that decide about large ones, are by photographers whose other photos were judged in the first round | "Nothing was chosen by them", above, is true of the photos, not of their photographers. No decision was taken anew. [RESULTS.md](RESULTS.md#how-firm-that-is) has the numbers without them. |
 | `second.py after` and `check` | The tables of [RESULTS.md](RESULTS.md) on the program as it is now, and the comparison of that program with this rule. They decide nothing. `score.py check` now also runs on a part that was opened. |

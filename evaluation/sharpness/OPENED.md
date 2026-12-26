@@ -5,6 +5,8 @@ The results are those of the first program in brackets. Before the opening, a co
 of the judges' answers printed four of test1's 996 lines, without photo or key.
 
 Test2 was opened by `second.py`, with all questions of the second round at once; the last line is about its squares.
+The line on question 2 has all heads together. The plan decides about large and smaller ones apart: 0.333 (0.031 to
+0.618) passes, [only just](RESULTS.md#how-firm-that-is), and 0.176 (-0.022 to 0.367) is not shown.
 The words were changed afterwards as the plan says for this outcome. The new program then ran on the open part, only
 to check that it does so (`second.py check`).
 

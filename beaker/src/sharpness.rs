@@ -107,7 +107,7 @@ impl Sharpness {
     }
 
     /// The same edges in a head of `size` pixels, the root of its box's area. In a head larger than 200
-    /// pixels an edge may be a little wider before people call it soft, 1.19 times in one twice as
+    /// pixels an edge may be a little wider before it looks soft, 1.19 times in one twice as
     /// large. So `blur` becomes that of a head of 200 pixels. For smaller heads the test did not show
     /// that the size counts.
     pub fn in_head(self, size: f32) -> Self {
