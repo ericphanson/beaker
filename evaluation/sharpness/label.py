@@ -6,12 +6,12 @@
 
     uv run label.py sheets FOLDER --part dev         # after score.py run
     uv run label.py sheets FOLDER --part dev --more  # Commons photos that were downloaded since
-    uv run label.py read FOLDER --part dev JUDGE-1 JUDGE-2
+    uv run label.py read FOLDER --part dev labels/dev-A.csv labels/dev-B.csv
 
 `sheets` draws the crops that beaker judges and writes FOLDER/labels/sheets/<a neutral name>/*.png,
 and the key to FOLDER/labels/keys/<part>.csv, which the judges do not get. Mixed in are controls whose
 answer is known, and a tenth of the items a second time. INSTRUCTIONS.md, copied to FOLDER/labels,
-tells the judges what to do. Each hands in a folder with CSV files. `read` writes labels-<part>.csv.
+tells the judges what to do. Their answers are in labels/, and `read` writes labels-<part>.csv.
 """
 
 import argparse
@@ -456,9 +456,9 @@ def write(sheets, out: Path, key: Path, rows: list[dict], first: int):
 
 
 def answers_of(judge: Path) -> dict:
-    """(sheet, item) → answers, from all CSV files in the judge's folder"""
+    """(sheet, item) → answers, from a CSV file or from all of those in a folder"""
     given = {}
-    for path in sorted(judge.glob("*.csv")):
+    for path in sorted(judge.glob("*.csv")) if judge.is_dir() else [judge]:
         with path.open(newline="", encoding="utf-8-sig") as f:
             for row in csv.DictReader(f, skipinitialspace=True):
                 row = {k: (v or "").strip().lower() for k, v in row.items() if k}
@@ -469,7 +469,7 @@ def answers_of(judge: Path) -> dict:
 
 def read(options):
     if len(options.judges) != 2:
-        raise SystemExit("name the folders of two judges")
+        raise SystemExit("name the answers of two judges")
     given = [answers_of(judge) for judge in options.judges]
     missing, odd, table = collections.Counter(), collections.Counter(), []
     with (options.folder / "labels/keys" / f"{options.part}.csv").open(newline="") as f:
@@ -509,7 +509,7 @@ def main():
     arguments.add_argument("step", choices=["sheets", "read"])
     arguments.add_argument("folder", type=Path)
     arguments.add_argument(
-        "judges", type=Path, nargs="*", help="a folder of CSV files each"
+        "judges", type=Path, nargs="*", help="a CSV file each, or a folder of them"
     )
     arguments.add_argument("--part", required=True, choices=list(NAMES))
     arguments.add_argument("--more", action="store_true")
