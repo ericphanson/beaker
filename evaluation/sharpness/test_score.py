@@ -292,18 +292,24 @@ def test_from_the_judges_to_the_report(world, monkeypatch, capsys):
     capsys.readouterr()
 
 
-def test_ties():
-    head = {"part": "head", "pixels": 99, "verdict": "soft"}
-    place = [score.place_in_cull(head | {"blur": blur}) for blur in (20, 24, 30)]
-    place.append(score.place_in_cull(head | {"blur": 22, "part": "bird"}))
-    place.append(score.place_in_cull(head | {"blur": 20, "pixels": 9}))
-    place.append(score.place_in_cull(None))
+def test_the_order_and_the_ties_of_cull():
+    def place(blur, part="head", pixels=99):
+        row = {"part": part, "pixels": pixels, "blur": blur}
+        return score.place_in_cull(row)
 
-    def kept(i, j):
-        return score.kept_alone([place[i], place[j]], 5)
+    # The test in series.rs has the same order.
+    order = [place(20), place(80), place(50, pixels=20), place(5, pixels=9)]
+    order += [place(10, "bird"), place(5, "bird", 9), score.place_in_cull(None)]
+    assert order == sorted(set(order))
 
-    assert (kept(0, 1), kept(0, 2), kept(2, 1)) == (0, 1, -1)
-    assert (kept(3, 3), kept(3, 0), kept(3, 4), kept(4, 5)) == (0, -1, 1, 1)
+    def kept(first, second):
+        return score.kept_alone([first, second], 5)
+
+    assert kept(place(20), place(24)) == 0
+    assert (kept(place(20), place(30)), kept(place(30), place(24))) == (1, -1)
+    assert kept(place(22, "bird"), place(22, "bird")) == 0
+    assert kept(place(22, "bird"), place(20)) == -1
+    assert kept(place(9, pixels=20), place(9, pixels=19)) == 1
     assert (score.tie_of("now"), score.tie_of("box=eye,TIE=9")) == (0, 9)
 
 

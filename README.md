@@ -112,8 +112,8 @@ another.
   family, or neither; `--json` has the five best guesses. The place stays on your machine and out of
   the results.
 - **Series** are shots taken at most 2 seconds after one another (`--gap`), without zooming to more than
-  twice or less than half the focal length. First comes the shot
-  whose head has the least blur; one that shows no head comes after all that do.
+  twice or less than half the focal length. First comes the shot whose head has the least blur; those that
+  show no head come last.
 
 ### Files
 
@@ -159,7 +159,8 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
 **Sharpness** ([results](./evaluation/sharpness/RESULTS.md))
 
 - Beaker's words for blur are a hint, not a judgement. Of 33 heads that both judges called sharp, it called 9
-  soft and 1 blurred. Of 44 that both called blurred, it called 2 sharp.
+  soft and 1 blurred. Of 44 that both called blurred, it called 2 sharp. A third of the 201 birds were too
+  small, or showed no head, and got no such word.
 - In 56 pairs in which both judges saw the same difference, it chose the sharper photo 40 times.
 
 **Choosing shots** ([results](./evaluation/series/RESULTS.md))

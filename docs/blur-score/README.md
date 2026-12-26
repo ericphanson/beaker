@@ -115,7 +115,7 @@ The first row is a hard case, because an enlarged photo is softer than what a ca
 
 - The limits of the verdict were fitted to the words of two AI judges. No person has checked them yet.
 - A region of heavy noise under 64 px, which is a head under 107 px, cannot be halved, so noise can still lower its blur.
-- Faint texture that fills a region evenly counts as noise.
+- Texture that fills a region evenly counts as noise, faint or strong. The grass in focus of `example.jpg` (`--box 594 660 100 100`) has a blur of 100. It had 8 while a rule told strong texture from noise; the [evaluation](../../evaluation/sharpness/RESULTS.md#constants) removed that rule because no verdict on 1,047 birds needed it.
 - The block edges of a JPEG count as detail. Down to quality 30 it hardly matters: of [98 heads saved again](../../evaluation/sharpness/results/dev-final.csv) at that quality, 4 changed their verdict and none went from sharp to blurred or back.
 - The verdict is meant for the middle of a head. For a whole bird or photo the limits do not hold.
 - It judges pixels. The same bird with more, softer pixels gets a harsher word, see the last table.

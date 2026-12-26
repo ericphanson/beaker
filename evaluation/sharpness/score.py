@@ -268,9 +268,10 @@ def place_in_cull(sharpness: dict | None) -> float:
     """`better` in series.rs as one number, less is better."""
     if sharpness is None:
         return 3000.0
+    first = 0 if sharpness["part"] == "head" else 1000
     if sharpness["pixels"] < regions.SMALLEST:
-        return 2000.0 - min(sharpness["pixels"], 999)
-    return sharpness["blur"] + (0 if sharpness["part"] == "head" else 1000)
+        return first + 500.0 - sharpness["pixels"]
+    return first + sharpness["blur"]
 
 
 def tie_of(variant: str) -> float:
@@ -281,7 +282,7 @@ def tie_of(variant: str) -> float:
 def kept_alone(places: list[float], tie: float) -> int:
     """1 if `cull` keeps only the first of two shots, −1 if only the second, 0 if both"""
     apart = places[1] - places[0]
-    judged = max(places) < 1100 and (places[0] < 1000) == (places[1] < 1000)
+    judged = all(place % 1000 <= 100 for place in places)
     return 0 if judged and abs(apart) < tie else int(np.sign(apart))
 
 
