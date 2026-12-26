@@ -1,7 +1,7 @@
 //! Arranging birds on a canvas by their outlines.
 //!
 //! The birds are packed round the centre, large ones first. Then each in turn grows a little, if
-//! there is room, and moves to where its neighbours press on it least, until none can grow. This is
+//! there is room, and moves to where its neighbours press on it least, a few times over. This is
 //! done several times with slightly different sizes, and the fullest canvas wins.
 //!
 //! Pairs are `[across, down]`; the four sides are left, top, right and bottom, so that the sides of
@@ -9,8 +9,9 @@
 
 use std::array::from_fn;
 
+use image::imageops::crop_imm;
 use image::{GrayImage, Luma, RgbaImage};
-use imageproc::distance_transform::Norm;
+use imageproc::distance_transform::{euclidean_squared_distance_transform, Norm};
 use imageproc::morphology::dilate;
 use imageproc::region_labelling::{connected_components, Connectivity};
 use rayon::prelude::*;
@@ -30,7 +31,8 @@ const TRIES: u64 = 8;
 const VARIETY: f32 = 0.1;
 /// How much a bird is drawn to the side from which it looks inwards.
 const INWARD: f32 = 0.3;
-/// One step of growth, and how much more than the others a bird may grow to fill a hole.
+/// Steps of growth, the size of one, and how much more than the others a bird may grow in all.
+const ROUNDS: u32 = 15;
 const GROWTH: f32 = 1.03;
 const EXTRA: f32 = 1.35;
 /// A bird that would have to be enlarged by more than this to match the others is left out.
@@ -48,16 +50,14 @@ const SOFT: u8 = 3;
 const CUT_AT_EDGE: f32 = 0.05;
 /// So is one that ends in a straight line of this share elsewhere: the model saw no more of it.
 const CUT_ELSEWHERE: f32 = 0.35;
-/// What fills more than this share of its box is a piece of the photo: an ellipse fills 0.79.
-const BOX: f32 = 0.85;
 
 /// A bird to place.
 #[derive(Debug, Clone)]
 pub struct Shape {
     /// Not 0 where the bird is. A reduced picture.
     mask: GrayImage,
-    /// Pixels of the bird.
-    area: f32,
+    /// The share of its box that the bird fills.
+    fill: f32,
     /// Width and height of the bird in pixels. It never gets larger than this.
     pub size: [u32; 2],
     /// From -1, looking left, to 1, looking right.
@@ -74,7 +74,7 @@ pub enum LeftOut {
     Cut,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Collage {
     /// As asked for, or smaller if the birds have too few pixels.
     pub size: [u32; 2],
@@ -124,43 +124,40 @@ impl Shape {
     /// `cutout` is trimmed to the bird, and `at_edge` says on which sides that is the edge of the
     /// photo.
     pub fn new(cutout: &RgbaImage, at_edge: [bool; 4], facing: f32) -> Self {
-        let size = [cutout.width(), cutout.height()];
+        let (width, height) = cutout.dimensions();
         let opacity = |x: u32, y: u32| cutout.get_pixel(x, y).0[3];
-        // Solid pixels along each side; the outermost ones may be soft.
-        let line = |side: usize| {
-            let last = size[side % 2] - 1;
-            let at = if side < 2 {
-                2.min(last)
-            } else {
-                last.saturating_sub(2)
-            };
-            let solid = |&along: &u32| match side % 2 {
-                0 => opacity(at, along) >= 128,
-                _ => opacity(along, at) >= 128,
-            };
-            (0..size[1 - side % 2]).filter(solid).count() as f32
-        };
-        let longest = size[0].max(size[1]) as f32;
+        let visible = cutout.pixels().filter(|p| p.0[3] >= VISIBLE).count();
+        // A line along each side, a little inside, as the outermost pixels may be soft.
+        let (right, bottom) = (width.saturating_sub(3), height.saturating_sub(3));
+        let lines = [
+            (2.min(width - 1), 0, 1, height),
+            (0, 2.min(height - 1), width, 1),
+            (right, 0, 1, height),
+            (0, bottom, width, 1),
+        ];
+        let longest = width.max(height) as f32;
         Self {
-            mask: reduced(size, |x, y| opacity(x, y) >= VISIBLE),
-            area: cutout.pixels().filter(|p| p.0[3] >= VISIBLE).count() as f32,
-            size,
+            mask: reduced([width, height], |x, y| opacity(x, y) >= VISIBLE),
+            fill: visible as f32 / (width as f32 * height as f32),
+            size: [width, height],
             facing,
             cut: from_fn(|side| {
-                line(side) > longest * [CUT_ELSEWHERE, CUT_AT_EDGE][usize::from(at_edge[side])]
+                let (x, y, width, height) = lines[side];
+                let line = crop_imm(cutout, x, y, width, height).to_image();
+                let solid = line.pixels().filter(|p| p.0[3] >= 128).count() as f32;
+                solid > longest * [CUT_ELSEWHERE, CUT_AT_EDGE][usize::from(at_edge[side])]
             }),
         }
     }
 
-    /// Whether it is rather a piece of the photo than a bird.
-    pub fn is_box(&self) -> bool {
-        self.area > BOX * self.size[0] as f32 * self.size[1] as f32
+    fn area(&self) -> f32 {
+        self.fill * self.size[0] as f32 * self.size[1] as f32
     }
 
     /// How large it looks, as a length in its pixels. Long tails and wings count, but not in full.
     fn look(&self) -> f32 {
         let longest = self.size[0].max(self.size[1]) as f32;
-        self.area.sqrt().powf(0.6) * (longest / 2.0).powf(0.4)
+        self.area().sqrt().powf(0.6) * (longest / 2.0).powf(0.4)
     }
 }
 
@@ -168,23 +165,17 @@ impl Shape {
 /// others.
 pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
     if shapes.is_empty() {
-        return Collage {
-            size: canvas,
-            places: Vec::new(),
-        };
+        return Collage::default();
     }
     let looks: Vec<f32> = shapes.iter().map(Shape::look).collect();
     let usual = median(&looks);
     // The scale of each bird that makes it as large as it should be, up to a common factor.
-    let even: Vec<f32> = looks
-        .iter()
+    let even = looks.iter();
+    let even: Vec<f32> = even
         .map(|look| (look / usual).sqrt().clamp(0.7, 1.5) / look)
         .collect();
-    let areas: Vec<f32> = shapes
-        .iter()
-        .zip(&even)
-        .map(|(s, e)| s.area * e * e)
-        .collect();
+    let areas = shapes.iter().zip(&even);
+    let areas: Vec<f32> = areas.map(|(s, e)| s.area() * e * e).collect();
     // A guess at how much of the canvas birds will cover, by their number.
     let cover = (0.52 - 0.35 / (shapes.len() as f32).sqrt()).max(0.3);
     let canvas = canvas.map(|side| side as f32);
@@ -200,22 +191,20 @@ pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
     chosen.sort_by(|&a, &b| areas[b].total_cmp(&areas[a]));
     let (mut used, mut corners) = ([0.0; 4], Vec::new());
     chosen.retain(|&k| {
-        let Shape {
-            cut, size: full, ..
-        } = shapes[k];
-        let scale = (even[k] * common).min(1.0);
-        let along: [f32; 4] =
-            from_fn(|side| full[1 - side % 2] as f32 * scale / size[1 - side % 2]);
+        places[k] = Err(LeftOut::Cut);
+        let (cut, scale) = (shapes[k].cut, (even[k] * common).min(1.0));
+        // The share of each side that it takes. One that is too long will be made smaller.
+        let along: [f32; 4] = from_fn(|side| {
+            let axis = 1 - side % 2;
+            let share = shapes[k].size[axis] as f32 * scale / size[axis];
+            share.min(if cut[side] { 0.9 } else { 0.0 })
+        });
         let is_corner = (cut[0] || cut[2]) && (cut[1] || cut[3]);
         let fits = !(cut[0] && cut[2] || cut[1] && cut[3] || is_corner && corners.contains(&cut))
-            && (0..4).all(|side| !cut[side] || used[side] + along[side] < 0.95);
+            && (0..4).all(|side| used[side] + along[side] < 0.95);
         if fits {
-            (0..4)
-                .filter(|&side| cut[side])
-                .for_each(|side| used[side] += along[side]);
+            used = from_fn(|side| used[side] + along[side]);
             corners.push(cut);
-        } else {
-            places[k] = Err(LeftOut::Cut);
         }
         fits
     });
@@ -225,30 +214,24 @@ pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
     let share = (size[0] * size[1] / chosen.len().max(1) as f32).sqrt();
     let share = share.min(size[0]).min(size[1]);
     let cell = (share / CELLS[0]).min((size[0] * size[1]).sqrt() / CELLS[1]);
-    let table = Table::new(
-        size.map(|side| (side / cell).round() as i32),
-        GAP * share / cell,
-    );
-    let cells: [f32; 2] = from_fn(|axis| table.size[axis] as f32 / size[axis]);
-    let birds: Vec<Bird> = chosen
-        .iter()
-        .map(|&k| Bird::new(&shapes[k], even[k], cells, &table))
-        .collect();
+    let table = Table::new(size, cell, GAP * share / cell);
+    let birds = chosen.iter().map(|&k| Bird {
+        shape: &shapes[k],
+        even: even[k],
+        scale: 0.0,
+        stamp: Stamp::default(),
+        at: [0; 2],
+    });
+    let birds: Vec<Bird> = birds.collect();
     let tries: Vec<_> = (0..TRIES)
         .into_par_iter()
         .map(|k| {
-            attempt(
-                &table,
-                &birds,
-                common,
-                Dice(seed.wrapping_mul(TRIES).wrapping_add(k)),
-            )
+            let dice = Dice(seed.wrapping_mul(TRIES).wrapping_add(k));
+            attempt(table.clone(), birds.clone(), common, dice)
         })
         .collect();
-    let best = tries
-        .into_iter()
-        .reduce(|a, b| if b.0 > a.0 { b } else { a });
-    let birds = best.map_or(Vec::new(), |best| best.1);
+    let fullest = tries.into_iter().max_by_key(|(covered, _)| *covered);
+    let (_, birds) = fullest.expect("there are some tries");
 
     // The cover was a guess: the canvas may be larger if no bird is as large as it could be.
     let largest = birds.iter().map(|bird| bird.scale).fold(1e-3, f32::max);
@@ -260,12 +243,11 @@ pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
         } = shapes[k];
         let [(x, width), (y, height)] = from_fn(|axis| {
             let side = ((full[axis] as f32 * bird.scale * zoom) as u32).clamp(1, size[axis]);
-            let at = match (cut[axis], cut[axis + 2]) {
-                (true, _) => 0,
-                (_, true) => size[axis],
-                _ => (bird.at[axis] as f32 / cells[axis] * zoom).round() as u32,
-            };
-            (at.min(size[axis] - side), side)
+            let last = size[axis] - side;
+            let at = (bird.at[axis] as f32 * cell * zoom).round() as u32;
+            // Exactly, where the edge of the canvas is that of the photo.
+            let at = if cut[axis + 2] { last } else { at.min(last) };
+            (at, side)
         });
         places[k] = Ok(PixelRect {
             x,
@@ -283,57 +265,40 @@ fn median(values: &[f32]) -> f32 {
     values[values.len() / 2]
 }
 
-/// One arrangement and how good it is.
+/// One arrangement, and how many cells it covers.
 fn attempt<'a>(
-    table: &Table,
-    birds: &[Bird<'a>],
+    mut table: Table,
+    mut birds: Vec<Bird<'a>>,
     guess: f32,
     mut dice: Dice,
-) -> (f32, Vec<Bird<'a>>) {
-    let (mut table, mut birds) = (table.clone(), birds.to_vec());
+) -> (usize, Vec<Bird<'a>>) {
     for bird in &mut birds {
         bird.even *= 1.0 + VARIETY * (2.0 * dice.roll() - 1.0);
     }
-    // The largest common scale at which there is room for all.
-    let (mut fits, mut too_large) = (0.0, 1.6 * guess);
-    let mut packed = None;
-    while packed.is_none() || too_large - fits > 0.02 * too_large {
-        let common = (fits + too_large) / 2.0;
-        if table.pack(&mut birds, common) {
-            (fits, packed) = (common, Some(birds.clone()));
-        } else {
-            too_large = common;
+    // The largest common scale at which there is room for all. The last ones tried make each a dot.
+    let (mut common, mut step, mut packed) = (0.0, 0.8 * guess, Vec::new());
+    for _ in 0..8 {
+        if table.pack(&mut birds, common + step) {
+            (common, packed) = (common + step, birds.clone());
         }
+        step /= 2.0;
     }
-    birds = packed.unwrap_or_default();
-    birds.iter().for_each(|bird| table.change(bird, 1));
-
-    // Rounding may leave a bird just below its largest scale.
-    let is_full = |bird: &Bird| bird.scale > 0.999 * bird.most;
-    let mut growing = true;
-    while growing {
-        growing = false;
-        let others = birds.iter().filter(|bird| !is_full(bird));
-        let least = others
-            .map(|bird| bird.scale / bird.even)
-            .fold(f32::INFINITY, f32::min);
+    birds = packed;
+    birds.iter().for_each(|bird| table.mark(bird, 1));
+    for _ in 0..ROUNDS {
         for bird in &mut birds {
-            let common = bird.scale / bird.even;
-            let may_grow = !is_full(bird) && common * GROWTH <= least * EXTRA;
-            if may_grow && table.fit(bird, common * GROWTH) {
-                growing = true;
-            } else {
-                table.fit(bird, common);
+            let now = bird.scale / bird.even;
+            if !table.fit(bird, (now * GROWTH).min(common * EXTRA)) {
+                table.fit(bird, now);
             }
         }
     }
-    let score = table.score(&birds);
-    table.center(&mut birds);
-    (score, birds)
+    let covered = table.birds.iter().filter(|&&cell| cell > 0).count();
+    (covered, birds)
 }
 
-/// The cells of a bird at some size.
-#[derive(Debug, Clone, Default)]
+/// The cells that a bird touches at some size.
+#[derive(Clone, Default)]
 struct Stamp {
     size: [i32; 2],
     cells: Vec<[i32; 2]>,
@@ -342,79 +307,63 @@ struct Stamp {
 }
 
 impl Stamp {
-    /// Covers each cell that the bird touches.
     fn new(mask: &GrayImage, size: [f32; 2]) -> Self {
-        let share = [
-            size[0] / mask.width() as f32,
-            size[1] / mask.height() as f32,
-        ];
-        let size = size.map(|side| side.ceil().max(1.0) as i32);
-        let mut on = vec![false; (size[0] * size[1]) as usize];
-        let touched = |k: u32, axis: usize| {
-            let last = ((k + 1) as f32 * share[axis] - 1e-3) as i32;
-            (k as f32 * share[axis]) as i32..=last.min(size[axis] - 1)
+        let [columns, rows] = size.map(|side| side.ceil().max(1.0) as u32);
+        // The part of the mask under a cell.
+        let under = |cell: u32, side: f32, all: u32| {
+            let each = all as f32 / side;
+            let first = ((cell as f32 * each) as u32).min(all - 1);
+            first..(((cell + 1) as f32 * each).ceil() as u32).clamp(first + 1, all)
         };
-        for (x, y, _) in mask.enumerate_pixels().filter(|(_, _, p)| p.0[0] > 0) {
-            for row in touched(y, 1) {
-                for column in touched(x, 0) {
-                    on[(row * size[0] + column) as usize] = true;
-                }
-            }
-        }
-        let is_on = |x: i32, y: i32| {
-            (0..size[0]).contains(&x) && (0..size[1]).contains(&y) && on[(y * size[0] + x) as usize]
-        };
+        let grid = GrayImage::from_fn(columns, rows, |x, y| {
+            let is_on = |v| under(x, size[0], mask.width()).any(|u| mask.get_pixel(u, v).0[0] > 0);
+            Luma([under(y, size[1], mask.height()).any(is_on).into()])
+        });
+        let is_on = |x: i32, y: i32| is_set(&grid, x, y);
         let is_probe = |&[x, y]: &[i32; 2]| {
             let around = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]];
             x % 4 == 0 && y % 4 == 0 || !around.iter().all(|&[x, y]| is_on(x, y))
         };
-        let all = (0..size[1]).flat_map(|y| (0..size[0]).map(move |x| [x, y]));
-        let cells: Vec<[i32; 2]> = all.filter(|&[x, y]| is_on(x, y)).collect();
-        let probes = cells.iter().copied().filter(is_probe).collect();
+        let cells = grid.enumerate_pixels().filter(|(_, _, p)| p.0[0] > 0);
+        let cells: Vec<[i32; 2]> = cells.map(|(x, y, _)| [x as i32, y as i32]).collect();
         Self {
-            size,
+            size: [columns as i32, rows as i32],
+            probes: cells.iter().copied().filter(is_probe).collect(),
             cells,
-            probes,
         }
     }
+}
+
+/// Whether a cell is in the grid and not 0.
+fn is_set(grid: &GrayImage, x: i32, y: i32) -> bool {
+    grid.get_pixel_checked(x as u32, y as u32)
+        .is_some_and(|cell| cell.0[0] > 0)
 }
 
 /// A bird on the table.
 #[derive(Clone)]
 struct Bird<'a> {
     shape: &'a Shape,
-    /// Its size in cells at scale 1.
-    full: [f32; 2],
     /// The scale at which it looks as large as the others, up to a common factor.
     even: f32,
-    /// The largest scale: that of the photo, or what fits on the table.
-    most: f32,
     scale: f32,
     stamp: Stamp,
     /// The cell of its top left corner.
     at: [i32; 2],
 }
 
-impl<'a> Bird<'a> {
-    fn new(shape: &'a Shape, even: f32, cells: [f32; 2], table: &Table) -> Self {
-        let full: [f32; 2] = from_fn(|axis| shape.size[axis] as f32 * cells[axis]);
-        let fits = |axis| (table.size[axis] as f32 - 4.0 * table.gap).max(1.0) / full[axis];
-        Bird {
-            shape,
-            full,
-            even,
-            most: fits(0).min(fits(1)).min(1.0),
-            scale: 0.0,
-            stamp: Stamp::default(),
-            at: [0; 2],
-        }
-    }
-
-    /// Gives it a new size, with its centre where it was, if there is room.
+impl Bird<'_> {
+    /// Gives it a new size, but none larger than in the photo or than the table, with its centre
+    /// where it was, if there is room.
     fn resize(&mut self, common: f32, table: &Table) {
-        self.scale = (common * self.even).min(self.most);
+        let [across, down] = from_fn(|axis| {
+            let room = (table.size[axis] as f32 - 4.0 * table.gap).max(1.0);
+            room * table.cell / self.shape.size[axis] as f32
+        });
+        self.scale = (common * self.even).min(1.0).min(across).min(down);
         let old = self.stamp.size;
-        self.stamp = Stamp::new(&self.shape.mask, self.full.map(|side| side * self.scale));
+        let size = self.shape.size.map(|side| side as f32 * self.scale);
+        self.stamp = Stamp::new(&self.shape.mask, size.map(|side| side / table.cell));
         let room = table.room(self);
         self.at = from_fn(|axis| {
             let at = self.at[axis] + (old[axis] - self.stamp.size[axis]) / 2;
@@ -436,19 +385,26 @@ impl<'a> Bird<'a> {
 #[derive(Clone)]
 struct Table {
     size: [i32; 2],
+    /// Side of a cell in pixels.
+    cell: f32,
     /// Free cells between birds. There are at least twice as many at the edges.
     gap: f32,
-    /// How many birds are on each cell.
-    covered: Vec<u8>,
+    /// Not 0 where a bird is.
+    birds: GrayImage,
 }
 
 /// First and last.
 type Span = [i32; 2];
 
 impl Table {
-    fn new(size: [i32; 2], gap: f32) -> Self {
-        let covered = vec![0; (size[0] * size[1]) as usize];
-        Self { size, gap, covered }
+    fn new(size: [f32; 2], cell: f32, gap: f32) -> Self {
+        let size = size.map(|side| (side / cell).round() as u32);
+        Self {
+            size: size.map(|side| side as i32),
+            cell,
+            gap,
+            birds: GrayImage::new(size[0], size[1]),
+        }
     }
 
     /// Where the left and the top of a bird may be.
@@ -464,21 +420,19 @@ impl Table {
         })
     }
 
-    /// Puts a bird on the table (1) or takes it off (-1).
-    fn change(&mut self, bird: &Bird, by: i8) {
+    /// Puts a bird on the table (1) or takes it off (0).
+    fn mark(&mut self, bird: &Bird, value: u8) {
         for [x, y] in &bird.stamp.cells {
-            let cell = (y + bird.at[1]) * self.size[0] + x + bird.at[0];
-            let count = &mut self.covered[cell as usize];
-            *count = count.wrapping_add_signed(by);
+            let (x, y) = (x + bird.at[0], y + bird.at[1]);
+            self.birds.put_pixel(x as u32, y as u32, Luma([value]));
         }
     }
 
     /// Places all birds, each as near to the centre as it can be, as if the table were empty, and
     /// says whether that was possible.
     fn pack(&self, birds: &mut [Bird], common: f32) -> bool {
-        let [columns, rows] = self.size;
         // Cells on birds or too near to them.
-        let mut taken = vec![false; self.covered.len()];
+        let mut taken = GrayImage::new(self.birds.width(), self.birds.height());
         let reach = self.gap.ceil() as i32;
         let near: Vec<[i32; 2]> = (-reach..=reach)
             .flat_map(|y| (-reach..=reach).map(move |x| [x, y]))
@@ -486,25 +440,22 @@ impl Table {
             .collect();
         birds.iter_mut().all(|bird| {
             bird.resize(common, self);
-            let [xs, ys] = self.room(bird);
-            let mut best = (f32::INFINITY, [0; 2]);
-            for y in (ys[0]..=ys[1]).step_by(2) {
-                for x in (xs[0]..=xs[1]).step_by(2) {
-                    let (outward, distance) = bird.outward([x, y], self);
-                    let cost = distance + INWARD * outward;
-                    let start = y * columns + x;
-                    let is_free = |[x, y]: &[i32; 2]| !taken[(start + y * columns + x) as usize];
-                    if cost < best.0 && bird.stamp.probes.iter().all(is_free) {
-                        best = (cost, [x, y]);
-                    }
+            let best = cheapest(self.room(bird), 2, |at, least| {
+                let (outward, distance) = bird.outward(at, self);
+                let cost = distance + INWARD * outward;
+                let is_taken = |[x, y]: &[i32; 2]| is_set(&taken, at[0] + x, at[1] + y);
+                if cost < least && !bird.stamp.probes.iter().any(is_taken) {
+                    cost
+                } else {
+                    f32::INFINITY
                 }
-            }
+            });
             bird.at = best.1;
             for [x, y] in &bird.stamp.probes {
                 for [dx, dy] in &near {
                     let (x, y) = (x + dx + bird.at[0], y + dy + bird.at[1]);
-                    if (0..columns).contains(&x) && (0..rows).contains(&y) {
-                        taken[(y * columns + x) as usize] = true;
+                    if let Some(cell) = taken.get_pixel_mut_checked(x as u32, y as u32) {
+                        cell.0[0] = 1;
                     }
                 }
             }
@@ -515,130 +466,79 @@ impl Table {
     /// Resizes a bird and moves it a little, to where its neighbours press on it least. If they are
     /// too near there, all stays as it was.
     fn fit(&mut self, bird: &mut Bird, common: f32) -> bool {
-        self.change(bird, -1);
+        self.mark(bird, 0);
         let mut new = bird.clone();
         new.resize(common, self);
-        let fits = self.settle(&mut new) >= self.gap;
+        let room = self.room(&new);
+        let spans: [Span; 2] = from_fn(|axis| {
+            let ([first, last], at) = (room[axis], new.at[axis]);
+            [(at - STEP).max(first), (at + STEP).min(last)]
+        });
+        let reach = (self.gap * 3.0) as i32;
+        let [xs, ys] = from_fn(|axis| {
+            let [first, last] = spans[axis];
+            [first - reach, last + new.stamp.size[axis] + reach]
+        });
+        let distances = self.distances([xs, ys], new.shape.cut);
+        let probes = |[x, y]: [i32; 2]| {
+            let (x, y) = (x - xs[0], y - ys[0]);
+            let probes = new.stamp.probes.iter();
+            probes.map(move |[dx, dy]| ((y + dy) * (xs[1] - xs[0]) + x + dx) as usize)
+        };
+        let push = |distance: &f32| {
+            let near = self.gap / (distance + self.gap / 2.0);
+            near * near + if *distance < 1.0 { 20.0 } else { 0.0 }
+        };
+        let push: Vec<f32> = distances.iter().map(push).collect();
+        let best = cheapest(spans, 1, |at, _| {
+            let sum: f32 = probes(at).map(|k| push[k]).sum();
+            sum / new.stamp.probes.len() as f32 + INWARD / 2.0 * new.outward(at, self).0
+        });
+        let nearest = probes(best.1).map(|k| distances[k]);
+        let fits = nearest.fold(f32::INFINITY, f32::min) >= self.gap;
         if fits {
+            new.at = best.1;
             *bird = new;
         }
-        self.change(bird, 1);
+        self.mark(bird, 1);
         fits
     }
 
-    /// Moves a bird that is not on the table, and returns its distance to the nearest neighbour.
-    fn settle(&self, bird: &mut Bird) -> f32 {
-        let room = self.room(bird);
-        let [xs, ys]: [Span; 2] = from_fn(|axis| {
-            let [first, last] = room[axis];
-            [
-                (bird.at[axis] - STEP).max(first),
-                (bird.at[axis] + STEP).min(last),
-            ]
-        });
-        let reach = (self.gap * 3.0) as i32;
-        let window = |span: Span, size: i32| [span[0] - reach, span[1] + size + reach];
-        let [across, down] = [
-            window(xs, bird.stamp.size[0]),
-            window(ys, bird.stamp.size[1]),
-        ];
-        let distances = self.distances(across, down, bird.shape.cut);
-        let push = |&distance: &f32| {
-            let near = self.gap / (distance + self.gap / 2.0);
-            near * near + if distance < 1.0 { 20.0 } else { 0.0 }
-        };
-        let push: Vec<f32> = distances.iter().map(push).collect();
-        let columns = across[1] - across[0];
-        let index = |x: i32, y: i32| (y - down[0]) * columns + x - across[0];
-        let probes = bird.stamp.probes.iter().map(|[x, y]| y * columns + x);
-        let probes: Vec<i32> = probes.collect();
-        let mut best = (f32::INFINITY, bird.at);
-        for y in ys[0]..=ys[1] {
-            for x in xs[0]..=xs[1] {
-                let start = index(x, y);
-                let sum: f32 = probes.iter().map(|k| push[(start + k) as usize]).sum();
-                let outward = bird.outward([x, y], self).0;
-                let cost = sum / probes.len() as f32 + INWARD / 2.0 * outward;
-                if cost < best.0 {
-                    best = (cost, [x, y]);
-                }
-            }
-        }
-        bird.at = best.1;
-        let start = index(bird.at[0], bird.at[1]);
-        let distances = probes.iter().map(|k| distances[(start + k) as usize]);
-        distances.fold(f32::INFINITY, f32::min)
-    }
-
     /// The distance from each cell in a part of the table, row by row, to the nearest bird, or to
-    /// the margin on the sides where this bird is not `cut`. It is measured in whole steps along
-    /// rows, columns and diagonals, which is at most 8 % off.
-    fn distances(&self, xs: Span, ys: Span, cut: [bool; 4]) -> Vec<f32> {
-        const DIAGONAL: f32 = std::f32::consts::SQRT_2;
+    /// the margin on the sides where this bird is not `cut`.
+    fn distances(&self, [xs, ys]: [Span; 2], cut: [bool; 4]) -> Vec<f32> {
         let margin = self.gap as i32;
         let is_free = |at: i32, axis: usize| {
             (cut[axis] || at >= margin) && (cut[axis + 2] || at < self.size[axis] - margin)
         };
-        let columns = (xs[1] - xs[0]) as usize;
-        let mut values = vec![1e3_f32; columns * (ys[1] - ys[0]) as usize];
-        for (y, row) in (ys[0]..).zip(values.chunks_mut(columns)) {
-            let in_table = (0..self.size[1]).contains(&y);
-            for (x, value) in (xs[0]..).zip(row) {
-                let covered = in_table
-                    && (0..self.size[0]).contains(&x)
-                    && self.covered[(y * self.size[0] + x) as usize] > 0;
-                if covered || !is_free(x, 0) || !is_free(y, 1) {
-                    *value = 0.0;
-                }
-            }
-        }
-        // From the top left, and then the same from the bottom right.
-        for _ in 0..2 {
-            for start in (0..values.len()).step_by(columns) {
-                let (above, row) = values.split_at_mut(start);
-                let above = &above[start.saturating_sub(columns)..];
-                for (value, near) in row[1..columns].iter_mut().zip(above.windows(3)) {
-                    let across = near[0].min(near[2]) + DIAGONAL;
-                    *value = value.min(near[1] + 1.0).min(across);
-                }
-                let mut last = f32::INFINITY;
-                for value in &mut row[..columns] {
-                    *value = value.min(last + 1.0);
-                    last = *value;
-                }
-            }
-            values.reverse();
-        }
-        values
+        let [columns, rows] = [xs, ys].map(|[first, last]| (last - first) as u32);
+        let part = GrayImage::from_fn(columns, rows, |x, y| {
+            let (x, y) = (xs[0] + x as i32, ys[0] + y as i32);
+            Luma([u8::from(
+                is_set(&self.birds, x, y) || !is_free(x, 0) || !is_free(y, 1),
+            )])
+        });
+        let squares = euclidean_squared_distance_transform(&part);
+        squares.iter().map(|square| square.sqrt() as f32).collect()
     }
+}
 
-    /// Higher for a fuller table without large holes, and for birds that look inwards.
-    fn score(&self, birds: &[Bird]) -> f32 {
-        let covered = self.covered.iter().filter(|&&count| count > 0).count();
-        let [columns, rows] = self.size;
-        let distances = self.distances([0, columns], [0, rows], [false; 4]);
-        let hole = distances.into_iter().fold(0.0, f32::max) / self.gap;
-        let outward: f32 = birds.iter().map(|bird| bird.outward(bird.at, self).0).sum();
-        covered as f32 / self.covered.len() as f32
-            - 0.01 * hole
-            - 0.05 * outward / birds.len() as f32
-    }
-
-    /// Moves all birds together to the middle, except towards edges where some must stay.
-    fn center(&self, birds: &mut [Bird]) {
-        for axis in 0..2 {
-            let is_cut = |bird: &Bird| bird.shape.cut[axis] || bird.shape.cut[axis + 2];
-            if !birds.iter().any(is_cut) {
-                let first = birds.iter().map(|bird| bird.at[axis]).min();
-                let last = birds
-                    .iter()
-                    .map(|bird| bird.at[axis] + bird.stamp.size[axis])
-                    .max();
-                let by = (self.size[axis] - last.unwrap_or(0) - first.unwrap_or(0)) / 2;
-                birds.iter_mut().for_each(|bird| bird.at[axis] += by);
+/// The place with the least cost, and that cost. `cost` also gets the least so far.
+fn cheapest(
+    [xs, ys]: [Span; 2],
+    step: usize,
+    cost: impl Fn([i32; 2], f32) -> f32,
+) -> (f32, [i32; 2]) {
+    let mut best = (f32::INFINITY, [xs[0], ys[0]]);
+    for y in (ys[0]..=ys[1]).step_by(step) {
+        for x in (xs[0]..=xs[1]).step_by(step) {
+            let cost = cost([x, y], best.0);
+            if cost < best.0 {
+                best = (cost, [x, y]);
             }
         }
     }
+    best
 }
 
 /// Numbers that look random and are the same in each run (SplitMix64).
@@ -704,7 +604,7 @@ mod tests {
             let shapes: Vec<Shape> = (0..count).map(|k| bird(900 + k * 20, 0.0)).collect();
             let places = places(&shapes, CANVAS);
             let area = |(place, shape): (&PixelRect, &Shape)| {
-                shape.area * (place.width as f32 / shape.size[0] as f32).powi(2)
+                shape.area() * (place.width as f32 / shape.size[0] as f32).powi(2)
             };
             let covered: f32 = places.iter().zip(&shapes).map(area).sum();
             let share = covered / (CANVAS[0] * CANVAS[1]) as f32;
@@ -772,6 +672,25 @@ mod tests {
     }
 
     #[test]
+    fn a_long_cut_bird_gets_smaller_to_fit_its_edge() {
+        let mut long = bird(1200, 0.0);
+        long.size[1] = 300;
+        long.cut = [false, false, false, true];
+        let canvas = [400, 1200];
+        let place = places(&[long], canvas)[0];
+        assert!(place.width > 250, "{place:?}");
+        assert_eq!(place.y + place.height, canvas[1]);
+    }
+
+    #[test]
+    fn it_ends_when_birds_do_not_fit_even_as_dots() {
+        let post = RgbaImage::from_pixel(5, 3540, Rgba([255; 4]));
+        let mut post = Shape::new(&post, [false; 4], 0.0);
+        post.cut = [false, false, false, true];
+        assert_eq!(arrange(&vec![post; 18], [100, 6000], 0).places.len(), 18);
+    }
+
+    #[test]
     fn birds_fit_on_a_narrow_canvas() {
         for count in [1, 3] {
             for place in places(&vec![bird(800, 0.0); count], [6000, 100]) {
@@ -810,9 +729,8 @@ mod tests {
         });
         let shape = Shape::new(&half, [false; 4], 0.0);
         assert_eq!(shape.cut, [false, false, false, true]);
-        assert!(!shape.is_box());
         let full = RgbaImage::from_pixel(9, 9, Rgba([255; 4]));
-        assert!(Shape::new(&full, [false; 4], 0.0).is_box());
+        assert_eq!(Shape::new(&full, [false; 4], 0.0).cut, [true; 4]);
         // The end of a tail is a cut only where the photo ends.
         assert_eq!(bird(200, 0.0).cut, [false; 4]);
     }

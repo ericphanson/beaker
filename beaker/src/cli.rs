@@ -356,6 +356,8 @@ fn size(text: &str) -> Result<[u32; 2], String> {
         .collect();
     match sides[..] {
         [width, height] if width.min(height) < 100 => Err("at least 100x100".to_string()),
+        // A JPEG cannot be longer.
+        [width, height] if width.max(height) > 65_535 => Err("at most 65535 a side".to_string()),
         // More would need more memory than most machines have.
         [width, height] if u64::from(width) * u64::from(height) > 200_000_000 => {
             Err("at most 200 megapixels".to_string())
@@ -447,7 +449,8 @@ mod tests {
             "3x2x1",
             "-5x5",
             "20x3000",
-            "99999x99999",
+            "99999x1000",
+            "60000x60000",
             "3000x2000px",
         ] {
             assert!(size(text).is_err(), "{text}");

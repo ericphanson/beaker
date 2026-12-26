@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{fs, io, process};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, ensure, Result};
 use flate2::Crc;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
@@ -277,8 +277,9 @@ pub fn save_gray(path: &Path, pixels: &GrayImage, photo: &Photo) -> Result<()> {
     save(path, pixels, pixels.dimensions(), color, &mark, [&None; 2])
 }
 
-/// Saves as JPEG or PNG, marked for `is_collage`.
+/// Saves as JPEG or PNG, marked for `check_collage`.
 pub fn save_collage(path: &Path, picture: &DynamicImage) -> Result<()> {
+    check_collage(path)?;
     let size = (picture.width(), picture.height());
     let color = picture.color().into();
     save(
@@ -291,9 +292,14 @@ pub fn save_collage(path: &Path, picture: &DynamicImage) -> Result<()> {
     )
 }
 
-/// Whether this is a picture that `save_collage` made.
-pub fn is_collage(path: &Path) -> bool {
-    made_from(path).as_deref() == Some(MANY)
+/// Fails if there is a file that `save_collage` did not make.
+pub fn check_collage(path: &Path) -> Result<()> {
+    ensure!(
+        path.symlink_metadata().is_err() || made_from(path).as_deref() == Some(MANY),
+        "{} exists and is not a collage by beaker; choose another --output",
+        path.display()
+    );
+    Ok(())
 }
 
 fn save(
@@ -696,18 +702,29 @@ mod tests {
     }
 
     #[test]
-    fn collages_are_recognised() {
+    fn a_collage_replaces_only_a_collage() {
         let folder = tempdir().unwrap();
         let picture = RgbImage::from_pixel(300, 200, Rgb([9, 8, 7]));
         for name in ["a.png", "a.jpg"] {
             let path = folder.path().join(name);
-            assert!(!is_collage(&path));
+            let save = || save_collage(&path, &picture.clone().into());
             save_rgb(&path, &picture, &photo(&path, None, None)).unwrap();
-            assert!(!is_collage(&path));
-            save_collage(&path, &picture.clone().into()).unwrap();
-            assert!(is_collage(&path));
+            assert!(save().unwrap_err().to_string().contains("not a collage"));
+            fs::remove_file(&path).unwrap();
+            save().unwrap();
             assert_eq!(photo::read(&path).unwrap().pixels.dimensions(), (300, 200));
+            save().unwrap();
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_collage_does_not_replace_a_symlink_to_a_missing_file() {
+        let folder = tempdir().unwrap();
+        let link = folder.path().join("a.png");
+        std::os::unix::fs::symlink("elsewhere.png", &link).unwrap();
+        assert!(save_collage(&link, &RgbImage::new(9, 9).into()).is_err());
+        assert!(link.is_symlink());
     }
 
     #[test]

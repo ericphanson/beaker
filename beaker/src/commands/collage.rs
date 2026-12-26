@@ -1,6 +1,5 @@
 //! `beaker collage`
 
-use std::borrow::Cow;
 use std::io;
 use std::process::ExitCode;
 
@@ -11,6 +10,7 @@ use image::imageops::{crop_imm, overlay};
 use image::{DynamicImage, RgbaImage};
 use moxcms::{CmsError, ColorProfile, Layout, TransformOptions};
 use serde::Serialize;
+use serde_json::json;
 
 use super::{open, print, print_json, Job};
 use crate::cli::{Background, Collage, General, ModelArgs, Photos};
@@ -19,12 +19,10 @@ use crate::cutout::{cut, on_background, Cutter, Mask};
 use crate::detector::{Bird, Detector};
 use crate::geometry::PixelRect;
 use crate::models::Role;
-use crate::outputs::{is_collage, save_collage};
-use crate::photo::Photo;
+use crate::outputs::{check_collage, save_collage};
+use crate::photo::{real, Photo};
 use crate::report::{count, Failure, Findings};
 
-/// Below this the model saw nothing that stands out.
-const LEAST_PEAK: f32 = 0.5;
 /// What spans less than this share of the box of the bird is something else, such as a toy next to
 /// it.
 const LEAST_SPAN: f32 = 0.25;
@@ -32,40 +30,20 @@ const LEAST_SPAN: f32 = 0.25;
 const SPARE: f32 = 6.0;
 
 /// A bird, or some that overlap, without the photo round it.
-struct Cut {
-    pixels: RgbaImage,
-    shape: Shape,
-}
+type Cut = (RgbaImage, Shape);
 
 /// What became of the birds in one photo.
 #[derive(Debug, Serialize)]
 struct Used {
-    birds: Vec<Placed>,
+    /// Their places in the collage.
+    birds: Vec<PixelRect>,
     /// Why other birds are not in the collage.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     left_out: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
-struct Placed {
-    /// The place in the collage.
-    #[serde(flatten)]
-    place: PixelRect,
-    /// 1 is as large as in the photo.
-    scale: f32,
-}
-
-/// The collage itself, told after the photos.
-#[derive(Serialize)]
-struct Made<'a> {
-    collage: Cow<'a, str>,
-    width: u32,
-    height: u32,
-    birds: usize,
-}
-
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
-    check_output(args)?;
+    check_arguments(args)?;
     let photos = Photos {
         photos: args.photos.clone(),
         recursive: args.recursive,
@@ -75,6 +53,12 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         permissive: args.permissive,
     };
     let job = Job::new("collage", &photos, general)?;
+    let output = real(&args.output);
+    ensure!(
+        job.sources.iter().all(|photo| real(&photo.path) != output),
+        "{} is also one of the photos; choose another --output",
+        args.output.display()
+    );
     let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
     let mut cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
     let options = args.search.options(0);
@@ -116,23 +100,20 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         return job.finish(told, failed);
     }
 
-    let shapes: Vec<Shape> = cuts.iter().map(|cut| cut.shape.clone()).collect();
+    let shapes: Vec<Shape> = cuts.iter().map(|(_, shape)| shape.clone()).collect();
     let collage = arrange(&shapes, args.size, args.seed);
     let [width, height] = collage.size;
     let mut canvas = RgbaImage::new(width, height);
     let mut places = cuts.iter().zip(&collage.places);
     for (report, count) in &mut reports {
         let used = &mut report.findings;
-        for (cut, place) in places.by_ref().take(*count) {
-            let [full_width, full_height] = cut.shape.size;
+        for ((pixels, shape), place) in places.by_ref().take(*count) {
+            let [full_width, full_height] = shape.size;
             match place {
                 Ok(place) => {
-                    let pixels = resized(&cut.pixels, place.width, place.height)?;
+                    let pixels = resized(pixels, [place.width, place.height])?;
                     overlay(&mut canvas, &pixels, place.x.into(), place.y.into());
-                    used.birds.push(Placed {
-                        place: *place,
-                        scale: place.width as f32 / full_width as f32,
-                    });
+                    used.birds.push(*place);
                 }
                 Err(LeftOut::Small) => used.left_out.push(format!(
                     "too small beside the others ({full_width} x {full_height} pixels)"
@@ -152,36 +133,31 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         Background::Plain(color) => on_background(&canvas, color).into(),
     };
     save_collage(&args.output, &picture)?;
-    let made = Made {
-        collage: args.output.to_string_lossy(),
-        width,
-        height,
-        birds,
-    };
-    job.finish(told.and_then(|()| tell(&made, args, general)), failed)
-}
 
-fn tell(made: &Made, args: &Collage, general: &General) -> io::Result<()> {
-    if args.json {
-        print_json(made)
-    } else if general.verbosity.is_silent() {
-        Ok(())
-    } else {
-        let (name, birds) = (&made.collage, count(made.birds, "bird"));
-        let Made { width, height, .. } = made;
-        let why = if [*width, *height] == args.size {
+    let name = args.output.to_string_lossy();
+    let told = told.and_then(|()| {
+        if args.json {
+            let made = json!({"collage": name, "width": width, "height": height, "birds": birds});
+            return print_json(&made);
+        }
+        if general.verbosity.is_silent() {
+            return Ok(());
+        }
+        let why = if collage.size == args.size {
             ""
         } else {
             ", as large as it can be without enlarging them"
         };
+        let birds = count(birds, "bird");
         print(&format!(
             "{name}: {birds} on {width} x {height} pixels{why}"
         ))
-    }
+    });
+    job.finish(told, failed)
 }
 
 /// Fails if the collage could not be saved, or would replace something else.
-fn check_output(args: &Collage) -> Result<()> {
+fn check_arguments(args: &Collage) -> Result<()> {
     let extension = args.output.extension().unwrap_or_default();
     let extension = extension.to_string_lossy().to_lowercase();
     ensure!(
@@ -192,12 +168,7 @@ fn check_output(args: &Collage) -> Result<()> {
         extension == "png" || args.background != Background::Transparent,
         "a JPEG cannot be transparent: end the name of the --output in .png"
     );
-    ensure!(
-        !args.output.exists() || is_collage(&args.output),
-        "{} exists and is not a collage by beaker; choose another --output",
-        args.output.display()
-    );
-    Ok(())
+    check_collage(&args.output)
 }
 
 /// The birds, together where their boxes overlap, or all together. Those less than half as long as
@@ -223,57 +194,51 @@ fn groups(birds: &[Bird], all_together: bool) -> Vec<Vec<&Bird>> {
 /// Cuts out some birds, or takes all that a ready cutout shows. `None` if they are not clear.
 fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &mut Cutter) -> Result<Option<Cut>> {
     let (width, height) = photo.pixels.dimensions();
-    let mask = match &photo.alpha {
-        Some(alpha) => Mask {
-            alpha: alpha.clone(),
-            peak: 1.0,
-        },
-        None => {
-            let boxes = birds.iter().map(|bird| bird.body.bbox);
-            let regions: Vec<_> = boxes.filter_map(|b| b.pixels(width, height)).collect();
-            let mut mask = cutter.mask(&photo.pixels, &regions)?;
-            tidy(&mut mask.alpha);
-            mask
-        }
+    let ready = photo.with_alpha();
+    let mut least = 0.0;
+    let mask = if let Some(alpha) = photo.alpha.clone() {
+        Mask { alpha, peak: 1.0 }
+    } else {
+        let boxes = birds.iter().map(|bird| bird.body.bbox);
+        least = LEAST_SPAN * boxes.clone().map(|b| b.area()).sum::<f32>();
+        let regions: Vec<_> = boxes.filter_map(|b| b.pixels(width, height)).collect();
+        let mut mask = cutter.mask(&photo.pixels, &regions)?;
+        tidy(&mut mask.alpha);
+        mask
     };
-    let Some(bounds) = mask.bounds().filter(|_| mask.peak >= LEAST_PEAK) else {
+    let is_clear = |span: &PixelRect| span.width as f32 * span.height as f32 >= least;
+    let Some(bounds) = mask.bounds().filter(is_clear) else {
         return Ok(None);
     };
     let PixelRect { x, y, .. } = bounds;
-    let pixels = cut(&photo.pixels, &mask.alpha);
-    let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
-
     let at_edge = [
         x <= 2,
         y <= 2,
         x + bounds.width + 2 >= width,
         y + bounds.height + 2 >= height,
     ];
-    let is_trimmed = photo.alpha.is_some() && at_edge == [true; 4];
+    // The edges of a trimmed cutout say nothing about the photo.
+    let is_trimmed = ready.is_some() && at_edge == [true; 4];
     let angles = birds.iter().filter_map(|bird| {
         let head = bird.head.and_then(|head| head.angle_degrees);
         head.or(bird.body.angle_degrees)
     });
     let right: f32 = angles.map(|angle| angle.to_radians().cos()).sum();
+
+    let pixels = ready.unwrap_or_else(|| cut(&photo.pixels, &mask.alpha));
+    let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
     let shape = Shape::new(
         &pixels,
-        // The edges of a trimmed cutout say nothing about the photo.
         at_edge.map(|at_edge| at_edge && !is_trimmed),
         right / birds.len().max(1) as f32,
     );
-    let boxes: f32 = birds.iter().map(|bird| bird.body.bbox.area()).sum();
-    let span = bounds.width as f32 * bounds.height as f32;
-    if photo.alpha.is_none() && (shape.is_box() || span < LEAST_SPAN * boxes) {
-        return Ok(None);
-    }
     if let Some(profile) = &photo.icc_profile {
         to_srgb(&mut pixels, profile).unwrap_or_else(|error| {
-            log::warn!(
-                "Cannot use the colour profile of a photo, so its colours may be off: {error}"
-            )
+            let photo = photo.path.display();
+            log::warn!("{photo}: colours may be off, as its colour profile does not work: {error}")
         });
     }
-    Ok(Some(Cut { pixels, shape }))
+    Ok(Some((pixels, shape)))
 }
 
 /// Photos of different cameras meet in one picture, which can have only one profile.
@@ -288,19 +253,19 @@ fn to_srgb(pixels: &mut RgbaImage, profile: &[u8]) -> Result<(), CmsError> {
 /// Shrinks the birds that have many more pixels than the canvas has for each.
 fn save_memory(cuts: &mut [Cut], [width, height]: [u32; 2]) -> Result<()> {
     let most = SPARE * width as f32 * height as f32 / cuts.len() as f32;
-    for cut in cuts {
-        let (width, height) = cut.pixels.dimensions();
+    for (pixels, shape) in cuts {
+        let [width, height] = shape.size;
         let times = (width as f32 * height as f32 / most).sqrt();
         // Not a little after each photo.
         if times > 1.5 {
-            let side = |side: u32| ((side as f32 / times) as u32).max(1);
-            cut.pixels = resized(&cut.pixels, side(width), side(height))?;
+            shape.size = [width, height].map(|side| ((side as f32 / times) as u32).max(1));
+            *pixels = resized(pixels, shape.size)?;
         }
     }
     Ok(())
 }
 
-fn resized(pixels: &RgbaImage, width: u32, height: u32) -> Result<RgbaImage> {
+fn resized(pixels: &RgbaImage, [width, height]: [u32; 2]) -> Result<RgbaImage> {
     let from = ImageRef::new(pixels.width(), pixels.height(), pixels, PixelType::U8x4)?;
     let mut to = Image::new(width, height, PixelType::U8x4);
     // By default this weighs colours by opacity.
@@ -310,10 +275,8 @@ fn resized(pixels: &RgbaImage, width: u32, height: u32) -> Result<RgbaImage> {
 
 impl Findings for Used {
     fn line(&self) -> String {
-        let birds = self.birds.iter().map(|bird| {
-            let PixelRect { width, height, .. } = bird.place;
-            format!("{width} x {height} pixels")
-        });
+        let birds = self.birds.iter();
+        let birds = birds.map(|bird| format!("{} x {} pixels", bird.width, bird.height));
         let left_out = self.left_out.iter().map(|why| format!("left out: {why}"));
         let parts: Vec<String> = birds.chain(left_out).collect();
         if parts.is_empty() {
