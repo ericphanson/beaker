@@ -543,6 +543,16 @@ fn metadata_collects_the_commands_in_one_file() {
     assert_eq!(model["md5"].as_str().unwrap().len(), 32);
 }
 
+/// On a Mac, ort hands models to CoreML unless told not to, and compiles them in each run.
+#[test]
+fn the_cpu_is_only_the_cpu() {
+    let folder = Folder::with(&[("example.jpg", "a.jpg")]);
+    let output = folder.beaker(&["detect", "a.jpg", "--device", "cpu", "-vv"]);
+    let log = errors(&output);
+    assert!(log.contains("on the CPU"), "{log}");
+    assert!(!log.contains("CoreML"), "{log}");
+}
+
 #[test]
 fn a_wrong_model_is_explained() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);

@@ -16,6 +16,7 @@ use once_cell::sync::OnceCell;
 use ort::environment::Environment;
 use ort::ep::{ExecutionProviderDispatch, CPU};
 use ort::logging::LogLevel;
+use ort::session::builder::AutoDevicePolicy;
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use serde::Serialize;
@@ -330,7 +331,9 @@ fn start(
     let providers: Vec<_> = accelerator.into_iter().chain([cpu]).collect();
     // Threads that spin while they wait use a third to a half of a model's CPU time, which the threads
     // that read and write photos need. On a busy machine, the model is hardly faster for it.
+    // Without a policy, ort adds CoreML on a Mac, also for the CPU, and compiles the model in each run.
     let mut builder = Session::builder(environment()?)?
+        .with_auto_device(AutoDevicePolicy::PreferCPU)?
         .with_execution_providers(providers)?
         .with_intra_op_spinning(false)?;
     if let Some(threads) = threads {
