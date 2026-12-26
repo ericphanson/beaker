@@ -164,9 +164,25 @@ def scores(result: pd.DataFrame) -> dict:
     }
 
 
+def region(lat: np.ndarray, lon: np.ndarray) -> pd.Series:
+    """Rectangles on the map, so the borders are rough."""
+    parts = {
+        "North America": (lon < -50) & (lat >= 25),
+        "Central and South America": lon < -30,
+        "Europe": (lon < 45) & (lat >= 36),
+        "Africa": lon < 52,
+        "Asia": (lat > -10) & (lon < 150),
+        "Oceania": lon >= 52,
+    }
+    names = list(parts)
+    found = np.select(list(parts.values()), names, default="unknown")
+    return pd.Series(pd.Categorical(found, categories=[*names, "unknown"]))
+
+
 def slices(table: pd.DataFrame, species: pd.DataFrame) -> dict[str, pd.Series]:
     """Ways to cut the test photos: how common the species is, how large the bird is, and so on."""
     known = species.reindex(table.label).reset_index(drop=True)
+    table = table.reset_index(drop=True)
     bird = np.maximum(table.x1 - table.x0, table.y1 - table.y0)
 
     def cut(values, edges, unit):
@@ -182,6 +198,7 @@ def slices(table: pd.DataFrame, species: pd.DataFrame) -> dict[str, pd.Series]:
             known.train_photos, [30, 50, 80, 130, None], "photos"
         ),
         "longer side of the bird": cut(bird, [0, 60, 120, 240, 480, None], "px"),
+        "part of the world": region(table.lat.to_numpy(), table.lon.to_numpy()),
         "birds in the photo": cut(table.birds, [1, 2, 5, None], "birds"),
     }
 
@@ -267,15 +284,14 @@ def main() -> None:
                     f"{target:.0%}": answers(result[chosen], thresholds[name, target])
                     for target in TARGETS
                 }
-            chosen = (test.table["sample"] == "balanced").to_numpy() & labelled
-            entry["balanced photos by"] = {
-                kind: {
-                    str(k): scores(result[chosen & (values == k).to_numpy()])
-                    for k in values.cat.categories
-                    if (chosen & (values == k).to_numpy()).any()
+                entry[s]["by"] = {
+                    kind: {
+                        str(k): scores(result[chosen & labelled & (values == k)])
+                        for k in values.cat.categories
+                        if (chosen & labelled & (values == k)).sum() >= 50
+                    }
+                    for kind, values in kinds.items()
                 }
-                for kind, values in kinds.items()
-            }
             report[f"test, {name}"] = entry
         test.table.to_parquet(args.out / "test-photos.parquet")
     text = json.dumps(report, indent=1)
