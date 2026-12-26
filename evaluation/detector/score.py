@@ -49,7 +49,7 @@ LOOKS = {
 }
 SAME = 0.5  # IoU of a reported and a labelled bird
 SURE = 0.7  # confidence below which beaker calls a bird doubtful
-TILED = 1037  # pixels of the longer side: smaller photos get no tiles
+TILED = 1036  # pixels of the longer side: smaller photos get no tiles
 NOT_ALL_BOXED = {
     "iberbirds"
 }  # though it says so: development photos have flocks without boxes
@@ -257,6 +257,7 @@ def correct(truth: Truth, judged: pd.DataFrame) -> None:
         elif r["question"] == "photo" and truth.photo["count"] == 0:
             living = answer == "living" or r["more"] in ("1", "2", "3")
             truth.contents = "living" if living else answer
+            truth.birds_complete &= not living
         elif r["question"] == "photo":
             if answer in ("likeness", "neither") and len(truth.birds):
                 truth.skip[:] = True
@@ -943,7 +944,13 @@ def show(args: argparse.Namespace) -> None:
             table if {n.partition(":")[0] for n in names} == {"new"} else told(table)
             for names, table in zip(lists, found, strict=True)
         ]
-        pd.concat(kept).round(2).to_csv(args.csv, index=False)
+        table = pd.concat(kept).round(2).drop_duplicates()
+        if args.csv.suffix == ".parquet":
+            numbers = table.select_dtypes("number").columns
+            table = table.astype(dict.fromkeys(numbers, "float32"))
+            table.to_parquet(args.csv, compression="zstd", index=False)
+        else:
+            table.to_csv(args.csv, index=False)
     print("\n".join(as_text(table) for table in found))
 
 
@@ -1035,7 +1042,7 @@ def main() -> None:
     tell = commands.add_parser("show")
     tell.add_argument("names", nargs="+", metavar="NAME[:LOOK]")
     tell.add_argument("--subgroups", choices=("all", "each"), default="all")
-    tell.add_argument("--csv", type=Path)
+    tell.add_argument("--csv", type=Path, help="or .parquet, for all the numbers")
     tell.add_argument("--judged", type=Path, default=HERE / "judged.csv")
     tell.add_argument("--processes", type=int, default=3)
     tell.add_argument("--open", action="store_true", help="open a sealed part")

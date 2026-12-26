@@ -172,6 +172,7 @@ def test_judged_photos():
     assert measure(name, empty, answer([])) == 0
     score.correct(empty, judged("photo", [LEFT], "living", more="0"))
     assert measure(name, empty, answer([LEFT])) is None
+    assert measure("false birds per 100 photos", empty, answer([LEFT])) is None
 
 
 def test_intervals_come_from_groups():

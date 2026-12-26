@@ -129,7 +129,8 @@ beaker on your photos.
   latter `--small-birds` finds 6 in 10, and 1 or 2 more false birds in 10 photos, most of them called
   doubtful. In photos of up to 1035 pixels it changes nothing.
 - Some things look like a bird to it. In photos without one that had already fooled another program, it
-  sees a bird in 1 of 5 and a sure one in 1 of 10; in ordinary photos without one, in fewer than 1 of 100.
+  sees a bird in 1 of 5 and a sure one in 1 of 10; in photos of other animals in 1 of 50, and in ordinary
+  photos without one in fewer than 1 of 100.
 - Where a head lies in the boxes of two birds, 1 in 11 goes to the wrong one.
 - The detector is untested at night, on phones and with long lenses.
   [All results](./evaluation/detector/RESULTS.md)
