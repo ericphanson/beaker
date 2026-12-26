@@ -39,7 +39,7 @@ beaker detect --small-birds flock.jpg        # also search in tiles: slower, fin
 
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
 beaker cull --copy-to best/ burst/           # copy the photos to keep
-beaker cull --xmp burst/                     # star ratings for Lightroom, darktable and others
+beaker cull --xmp burst/                     # star ratings for photo programs
 
 beaker cutout photo.jpg                      # a transparent PNG
 beaker cutout --background white --trim photo.jpg
@@ -92,6 +92,10 @@ the JPEG instead of the raw file of the same name. HEIC is not supported: export
 
 Crops, cutouts and pictures with boxes keep the photo's EXIF data, such as the time, the camera, the
 copyright and, if the photo has it, the place where it was taken.
+
+`--xmp` writes `photo.xmp` beside `photo.jpg`. [darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/)
+reads it when it imports the photo, digiKam if "Compatible filenames for commercial programs" is set,
+and Lightroom only for raw files.
 
 ### Speed
 
