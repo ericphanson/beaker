@@ -30,3 +30,14 @@ for a larger question.
 
 **Passed:** 30 strips of 197 became 2, and no photo was newly spoiled or rescued, of 175 that changed
 ([sealed-1-strips.md](./reports/sealed-1-strips.md)).
+
+## The program after the merge with the detector's rules
+
+The numbers of sealed-1 were made with the detector's old rules, the weights in full precision, and without the
+repair above. Since then the program has changed in all three. Sealed-1 is used again to measure the program that
+people get (a359466), against the one that was published (`after`) and the one just before the merge with the
+detector's rules (eeea560). It is a confirmation: no rule is chosen or changed on it.
+
+Written before the results were seen: the published numbers hold if the program spoils at most 1 point more or
+less than `after`, with the whole 95% interval. Whatever comes out, RESULTS.md and the README then state the
+numbers of a359466.
