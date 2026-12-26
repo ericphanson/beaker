@@ -1367,6 +1367,7 @@ def constants(options):
     report.head("As it is")
     for what, share in now.items():
         report.add(what, base.name, share)
+    series = [n for n, p in base.users.items() if p.stars and p.rank == 1 and p.of > 1]
     for constant, changes in CONSTANTS.items():
         report.head(constant)
         for change in changes:
@@ -1381,6 +1382,11 @@ def constants(options):
                 report.add(
                     what, f"{change} − {base.name}", gap, "differs" if moved else ""
                 )
+            if constant not in OF_SERIES:
+                other = [variant.users[name].rank > 1 for name in series]
+                who = [facts.photos[name]["who"] for name in series]
+                share = Share(other, np.ones(len(series)), who)
+                report.add("another shot is kept", change, share)
             if constant in (
                 "zoom",
                 "turned camera",
