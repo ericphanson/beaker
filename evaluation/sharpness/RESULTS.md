@@ -24,7 +24,8 @@ Two sources bring words of people with them, which say less ([below](#words-of-p
   shown to be better. They keep their limits, and there 1 in 3 is "soft".
 - **`beaker cull` puts the sharper of two photos first in 78% of pairs**, under the limit of 85%, and the one that the
   judges would keep in 61%. With the detail across the head, size / width of the edges, that would be 73%. The
-  [evaluation of series](../series/RESULTS.md) decides about it.
+  [evaluation of series](../series/RESULTS.md#width-or-detail) left the order as it is, and the question open: the shots
+  that people marked speak against detail, but not firmly.
 
 ## What beaker does now
 
@@ -157,7 +158,7 @@ they would keep.
 
 **The evidence is for size / width.** It agrees more often with what the judges would keep, and nothing shows that it
 agrees less with what they call sharper. The gain is all in pairs in which one head is larger. `cull` still goes by
-the width; the evaluation of series decides. Limits that grow with the head are no better order than the width (78.5%
+the width, by the plan of the [evaluation of series](../series/RESULTS.md#width-or-detail). Limits that grow with the head are no better order than the width (78.5%
 and 62.4%).
 
 Of the 73 pairs from test1, 65 are by photographers whose other photos the judges saw in the first round. Without them
@@ -363,5 +364,5 @@ no rule.
 ## What is still open
 
 - A person's labels for 150 dev crops and 100 pairs, to know whether the judges see what people see.
-- By what `cull` should order shots: the evaluation of series.
+- By what `cull` should order shots. The [evaluation of series](../series/RESULTS.md#width-or-detail) could not settle it.
 - Whether anything serves smaller heads better. Test3 is closed; nothing in it has been looked at.

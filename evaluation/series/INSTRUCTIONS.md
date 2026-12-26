@@ -2,8 +2,8 @@
 
 You get a folder of sheets, PNG files with a few numbered questions each. Each question shows two or more
 shots, in no particular order. Imagine that they are yours, that you are clearing out your photos, and that
-you want to keep no more than you need. Say what you see: your own judgement is asked for. Answer each
-question by itself, whatever you answered before.
+you want to keep no more than you need. Say what you see: your own judgement is asked for. Some shots come up
+in several questions. Answer each question by itself, whatever you answered before.
 
 - Open the sheets one by one, in the order of their names, at their own size. Do not shrink them.
 - Judge by eye. Do not run a program on the pictures, do not measure them.
@@ -13,11 +13,14 @@ question by itself, whatever you answered before.
 ## How the shots are shown
 
 White lines part the questions. `3a`, `3b` … are the shots of question 3. Each shot has two views: all of it,
-made smaller, and a piece of it at the photo's own pixels, or enlarged where the bird is small. Use the first
+made smaller, and a piece of it at the photo's own pixels, enlarged where the bird is small and made smaller
+where its head would not fit. All pieces of a question are enlarged or made smaller alike. Use the first view
 for what the photo shows, the second for sharpness. The piece can miss the bird; then judge by the whole.
 Little steps along edges come from the enlargement and are not blur.
 
 Most shots show birds, some show something else. Judge those by their main thing.
+
+A folder may hold both kinds of sheets below, or only the first.
 
 ## Sheets named `two-…`: two shots, beside each other
 
@@ -36,6 +39,10 @@ Most shots show birds, some show something else. Judge those by their main thing
 - `no`: each shows something that you would miss without it: another subject, another behaviour, a clearly
   different pose, or another view, such as close by and from afar.
 - `unsure`: you cannot tell, for example because the subject is too small to see.
+
+For `best` everything counts that matters to you in a photo: whether the subject is sharp, its pose, what hides
+it, the light, the frame. Look for the difference, also in the second view, before you say `ab`. Answer it even
+if you would rather keep both.
 
 A **fault** spoils the photo: the subject is blurred, cut off, hidden, turned away so that nothing of it can
 be recognised, or far too dark or bright. A shot that is only less good than another has no fault.

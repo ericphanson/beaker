@@ -5,6 +5,12 @@ A part is opened once, for all questions of [PLAN.md](PLAN.md) together. Failure
 | Date | Part | Commit of beaker | Commit of the plan | Programs | Result |
 |---|---|---|---|---|---|
 | 2026-12-26 | test-1 | bb6f172 | 2d522dc | frozen, now | pause of 5 s: fails; turned camera: undecided, goes; zoom of more than twice: undecided, stays; choice: passes; kept rejects: fails; one star: passes. [Numbers](labels/results-test-1-frozen.csv) |
+| 2026-12-26 | test-2 | 17c501b | 85aef91 | merged | most detail across the head: preferred by the judges, stopped by the shots that people marked, so the least blur stays; small heads last: does not come back; a head first: stays; whole head, PaQ-2-PiQ: undecided, not adopted; first shot: no better; pause of 2 s: fails, of 1 s: undecided, so 2 s stays. [Numbers](labels/results-test-2-merged.csv) |
 
-`now` was built from commit 4815596. `test-2` and `test-3` are closed. A pair was taken out of
-`test-2`, unseen, because the detector had learned from one of its photos.
+`now` was built from commit 4815596. A pair was taken out of `test-2`, unseen, because the detector had
+learned from one of its photos. The run of `test-2` notes commit 04e6eef, but its program is, byte for byte,
+that of 17c501b, with which dev and test-1 were run. `test-3` is closed.
+
+After test-2 was open, all numbers that decided something were computed again from the judges' own files, with separate
+code. Every one held. `second.py after` was then written, to show how firm the reason is for which detail was not
+adopted. It decides nothing.

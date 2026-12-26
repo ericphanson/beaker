@@ -223,7 +223,8 @@ pub struct Cutout {
 pub struct Cull {
     /// A longer pause than this between two photos starts a new series, and so does zooming to more
     /// than twice or less than half the focal length. More seconds leave fewer photos to look at,
-    /// and put more shots into one series that show different things
+    /// and put more shots into one series that show different things. At 2, this is so in one of seven
+    /// pairs of neighbours
     #[arg(long, value_name = "SECONDS", default_value_t = cull::GAP)]
     pub gap: f64,
 
