@@ -40,3 +40,16 @@ A failure is written down where users see it, under the rule's limits.
 
 Photos are not in the repository. Each folder has a script that fetches them, and the list of files
 with checksums.
+
+## Candidates
+
+Changes that came up in reviews and look right on a few photos. Each is adopted or dropped on the
+evidence of its folder.
+
+| Change | Because | Decided in |
+|---|---|---|
+| Measure only the inner 60% of a head box | twigs in the corners made a blurred head look sharp: 2 of 18 made photos | `sharpness/` |
+| Never say "sharp" of a bird without a visible head | in-focus branches in its box: 2 of 3 made photos | `sharpness/` |
+| Judge the eye where there is one | right in 14 of 14 pairs, against 18 of 19 for heads | `sharpness/`, `series/` |
+| A confident head is evidence for a bird just under the threshold | a large toucan was "no birds", its head at 0.73 | `detector/` |
+| A larger input for a mask, or a check against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence: 1 of 24 photos | `cutout/` |

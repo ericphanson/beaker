@@ -5,7 +5,7 @@ Commands and facts. [`AGENTS.md`](../AGENTS.md) has the standards, and
 
 ## Set up
 
-Rust 1.89 or later (`rustup update`), and two tools as binaries:
+Rust 1.93 or later (`rustup update`), and two tools as binaries:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
@@ -35,8 +35,8 @@ profile is optimised but links in seconds.
 | `beaker/tests/cli.rs` | end-to-end tests: the real program with the real models |
 | `beaker-gui/` | desktop app on the same library |
 | `detector/` | data, training, evaluation and export of the detector |
-| `tools/` | renting GPUs, storing datasets, benchmarks |
-| `detect_rfdetr/`, `quality_model/`, `cutout_model/`, `pose_model/`, `quantizations/` | how the other models were made, and experiments |
+| `tools/` | renting GPUs, storing datasets, benchmarks, shrinking and releasing models |
+| `detect_rfdetr/`, `quality_model/`, `cutout_model/`, `pose_model/` | how the other models were made, and experiments |
 
 ## Tests
 

@@ -1,8 +1,8 @@
 """Checks of the parts that would be wrong without looking wrong."""
 
 import numpy as np
-from data import BIRD, Labels
-from metrics import auc, average_precision, bird_report, match
+from data import BIRD, HEAD, Labels
+from metrics import auc, average_precision, best_threshold, bird_report, match
 
 
 def photo(boxes, scores, truth, ignore=()):
@@ -61,3 +61,11 @@ def test_a_box_cut_by_the_edge_becomes_an_ignored_region():
     cut = labels.clip(100, 100, smallest=3)
     assert cut.boxes.tolist() == [[0, 0, 50, 50]]
     assert cut.ignore.tolist() == [[0, 0, 20, 10]]
+
+
+def test_each_class_gets_its_own_threshold():
+    truth = [[0, 0, 10, 10], [20, 20, 40, 40]]
+    one = photo([*truth, [60, 60, 70, 70]], [0.7, 0.5, 0.4], truth)
+    assert 0.4 < best_threshold([one]) <= 0.5
+    one["classes"][:] = one["labels"].classes[:] = HEAD
+    assert 0.4 < best_threshold([one], HEAD) <= 0.5

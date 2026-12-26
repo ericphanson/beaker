@@ -32,6 +32,8 @@ pub enum Command {
     Cull(Cull),
     /// Remove the background
     Cutout(Cutout),
+    /// Arrange the birds of many photos in one picture
+    Collage(Collage),
     /// Score whole photos for technical quality and blur
     Quality(Quality),
     /// List beaker's models, or download them for use without a network
@@ -48,7 +50,7 @@ pub struct General {
     #[arg(long, global = true, value_enum, default_value_t)]
     pub device: Device,
 
-    /// Use at most this many CPU threads
+    /// Run the models on at most this many CPU threads; reading and saving photos takes a few more
     #[arg(long, global = true, value_name = "N", value_parser = threads)]
     pub threads: Option<usize>,
 
@@ -87,7 +89,7 @@ impl General {
 pub struct Photos {
     /// Photos, folders, or patterns such as "*.jpg"
     #[arg(required = true, value_name = "PHOTOS", help_heading = None)]
-    pub photos: Vec<String>,
+    pub photos: Vec<PathBuf>,
 
     /// Also look in subfolders
     #[arg(short, long)]
@@ -161,7 +163,8 @@ impl Search {
 
 #[derive(Args, Debug, Clone)]
 pub struct Detect {
-    /// Save square crops of these parts: bird, head, eye, beak or all, separated by commas
+    /// Save crops of these parts: bird, head, eye, beak or all, separated by commas. They are square
+    /// unless the photo is too small for it
     #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts)]
     pub crop: Vec<Parts>,
 
@@ -169,7 +172,7 @@ pub struct Detect {
     #[arg(long, value_name = "SHARE", default_value_t = 0.25)]
     pub padding: f32,
 
-    /// Save a copy of the photo with the boxes drawn on it
+    /// Save a copy of each photo that has birds, with boxes drawn round them
     #[arg(long, alias = "bounding-box")]
     pub boxes: bool,
 
@@ -231,7 +234,7 @@ pub struct Cull {
     #[arg(long)]
     pub xmp: bool,
 
-    /// Copy the photos to keep to this folder
+    /// Copy the photos to keep to this folder, with the RAW files beside them; subfolders are kept
     #[arg(long, value_name = "FOLDER")]
     pub copy_to: Option<PathBuf>,
 
@@ -243,6 +246,46 @@ pub struct Cull {
 
     #[command(flatten)]
     pub model: ModelArgs,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Collage {
+    /// Photos, folders, or patterns such as "*.jpg". Cutouts, which have transparent parts, are used
+    /// as they are
+    #[arg(required = true, value_name = "PHOTOS")]
+    pub photos: Vec<PathBuf>,
+
+    /// Save the collage here, as .png or .jpg
+    #[arg(short, long, value_name = "FILE", default_value = "collage.png")]
+    pub output: PathBuf,
+
+    /// Width and height in pixels. The collage gets smaller, in the same shape, rather than show
+    /// birds larger than in their photos
+    #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "3000x2000", value_parser = size)]
+    pub size: [u32; 2],
+
+    /// A colour, such as white, "#d0e8f0" or 208,232,240, or transparent
+    #[arg(long, value_name = "COLOUR", default_value = "white", value_parser = background)]
+    pub background: Background,
+
+    /// Another number gives another arrangement
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub seed: u64,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    /// Also look in subfolders
+    #[arg(short, long)]
+    pub recursive: bool,
+
+    /// Print one JSON object per photo, and one for the collage, instead of text
+    #[arg(long)]
+    pub json: bool,
+
+    /// Exit with success unless every photo failed
+    #[arg(long)]
+    pub permissive: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -290,6 +333,35 @@ fn share(text: &str) -> Result<f32, String> {
     match text.parse::<f32>() {
         Ok(value) if (0.0..=1.0).contains(&value) => Ok(value),
         _ => Err("expected a number from 0 to 1".to_string()),
+    }
+}
+
+/// What is behind the birds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Background {
+    Transparent,
+    Plain([u8; 3]),
+}
+
+fn background(text: &str) -> Result<Background, String> {
+    if text.trim().eq_ignore_ascii_case("transparent") {
+        return Ok(Background::Transparent);
+    }
+    color(text).map(Background::Plain)
+}
+
+fn size(text: &str) -> Result<[u32; 2], String> {
+    let sides: Vec<u32> = (text.split(['x', 'X']))
+        .map_while(|side| side.trim().parse().ok())
+        .collect();
+    match sides[..] {
+        [width, height] if width.min(height) < 100 => Err("at least 100x100".to_string()),
+        // More would need more memory than most machines have.
+        [width, height] if u64::from(width) * u64::from(height) > 200_000_000 => {
+            Err("at most 200 megapixels".to_string())
+        }
+        [width, height] => Ok([width, height]),
+        _ => Err("expected width and height, such as 3000x2000".to_string()),
     }
 }
 
@@ -362,6 +434,23 @@ mod tests {
         assert_eq!(color("#FFF"), Ok([255; 3]));
         for text in ["", "#ff", "1,2", "1,2,3,4", "256,0,0", "whit", "#éé"] {
             assert!(color(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn sizes_have_limits() {
+        assert_eq!(size("3000x2000"), Ok([3000, 2000]));
+        assert_eq!(size("800 X 600"), Ok([800, 600]));
+        for text in [
+            "3000",
+            "axb",
+            "3x2x1",
+            "-5x5",
+            "20x3000",
+            "99999x99999",
+            "3000x2000px",
+        ] {
+            assert!(size(text).is_err(), "{text}");
         }
     }
 

@@ -5,8 +5,9 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 
 ## Rules
 
-1. **Never harm a photo.** No output path may equal an input path of the run. Outputs are written to a
-   temporary name and renamed.
+1. **Never harm a photo.** No output path may equal an input path of the run, and a file is replaced
+   only if beaker made it from the same photo and nobody changed it since. What beaker makes carries a
+   mark with the photo's name and a checksum. Outputs are written to a temporary name and renamed.
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
    (with `--permissive`: only when every photo failed).
 3. **Say what happened.** Each photo gives one line on stdout, or one JSON object with `--json`.
@@ -22,8 +23,9 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 | Module | Job | Knows about |
 |---|---|---|
 | `geometry` | `BBox`, `PixelRect` | nothing |
-| `photo` | find photos in arguments; read one (pixels, colour profile, capture time) | `image`, EXIF |
-| `outputs` | names of output files; saving JPEG, PNG and text safely | `photo::Source` |
+| `mark` | what a file that beaker made comes from, and whether it was changed | nothing |
+| `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark` |
+| `outputs` | names of output files; saving JPEG, PNG and text safely | `photo` types, `mark` |
 | `pipeline` | decode ahead, run models in order, write behind; progress, errors, cancelling | nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder |
 | `session` | open a model on a device; what it ran on | ONNX Runtime |
@@ -32,6 +34,7 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | mask from pixels; cut out without the background's colour | `session` |
 | `series` | which photos show the same scene; which of them is best | capture times, `sharpness` types |
+| `collage` | a place on a canvas for each bird, by outline | `cutout`, `geometry` |
 | `overlay` | draw boxes on a photo | `detector` types |
 | `report` | what is written to TOML and JSON | the types above |
 | `cli`, `commands/*` | arguments, and one file per command | everything |

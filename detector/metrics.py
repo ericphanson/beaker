@@ -132,7 +132,7 @@ def empty_report(photos: list[dict], threshold: float) -> dict:
     return {"photos": len(photos), "with a bird box": float((top >= threshold).mean())}
 
 
-def parts_report(photos: list[dict], threshold: float) -> dict:
+def parts_report(photos: list[dict], thresholds: list[float]) -> dict:
     """Head, eye, beak and direction on photos of one bird (CUB)."""
     report = {}
     for c, name in ((HEAD, "head"), (EYE, "eye"), (BEAK, "beak")):
@@ -154,7 +154,7 @@ def parts_report(photos: list[dict], threshold: float) -> dict:
             if len(truth) and len(head):
                 # The best box's distance to the nearest true part, in head sizes. A miss is infinite.
                 error = np.inf
-                if len(score) and score.max() >= threshold:
+                if len(score) and score.max() >= thresholds[c]:
                     middle = boxes[score.argmax()].reshape(2, 2).mean(0)
                     near = np.linalg.norm(
                         truth.reshape(-1, 2, 2).mean(1) - middle, axis=1
@@ -198,14 +198,14 @@ def auc(positive: np.ndarray, negative: np.ndarray) -> float:
     return float((ranks[:n].sum() - n * (n - 1) / 2) / (n * len(negative)))
 
 
-def best_threshold(photos: list[dict]) -> float:
-    """The score that gives birds the best F1. Choose it on development photos, never on the test set."""
+def best_threshold(photos: list[dict], wanted: int = BIRD) -> float:
+    """The score that gives a class the best F1. Choose it on development photos, never on the test set."""
     grid = np.arange(0.1, 0.8, 0.02)
     scores, verdicts, truths = [], [], 0
     for photo in photos:
-        labels, mine = photo["labels"], photo["classes"] == BIRD
-        truth = labels.boxes[labels.classes == BIRD]
-        ignore = labels.ignore[np.isin(labels.ignore_classes, (BIRD, -1))]
+        labels, mine = photo["labels"], photo["classes"] == wanted
+        truth = labels.boxes[labels.classes == wanted]
+        ignore = labels.ignore[np.isin(labels.ignore_classes, (wanted, -1))]
         verdict, _ = match(
             photo["boxes"][mine], photo["scores"][mine], truth, ignore, 0.5
         )
