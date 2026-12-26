@@ -67,18 +67,31 @@ of the largest bird, or at its body where it sees no head, or where another of t
 labeller cannot know that. But a head that beaker misses may be missing from the piece too, which favours
 beaker.
 
-A tenth of the questions comes twice. Mixed in are 40 controls with a known answer: 10 times the same file
-saved twice, 10 pairs by different people, 8 pairs and 7 series with one shot blurred on purpose, 5 series
-with a shot by somebody else. How many each labeller gets right is reported.
+**Samples.** 130 sheets for each part, so most questions are samples, drawn by hash and weighted back:
+
+| | dev | test-1 |
+|---|---|---|
+| pairs of `flickr`, up to 5 s | 126 of 200 | 105 of 164 |
+| pairs of `flickr`, 5 to 30 s | 60 of 436 | 60 of 389 |
+| pairs of `flickr`, longer | 20 of 311 | 20 of 298 |
+| pairs of `pairs` | 126 of 320 | 105 of 320 |
+| pairs of `framing`, camera turned | 41 of 41 | 32 of 32 |
+| pairs of `framing`, zoom only | 45 of 129 | 45 of 137 |
+| first and last of a series of `flickr` | 4 of 4 | 5 of 5 |
+| series of `commons` | 113 of 113 | 117 of 117 |
+| series of `flickr`, three shots or more | 25 of 52 | 25 of 40 |
+| series of `archive`, three shots or more | – | 15 of 86 |
+
+The series of `flickr` and `archive` are those that beaker makes. A tenth of the questions comes twice.
+Mixed in are 40 controls with a known answer: 10 times the same file saved twice, 10 pairs by different
+people, 8 pairs and 7 series with one shot blurred on purpose, 5 series with a shot by somebody else. How
+many each labeller gets right is reported.
 
 Where the labellers differ, each answer counts half. "Cannot tell" is reported and left out.
 
 ## 1. Do series match what a person would call one?
 
 A series is a stretch without a cut, so pairs of neighbours decide.
-
-**Sample per part.** All pairs up to 5 s from `flickr` (164 to 251), `pairs` (319 to 326) and `framing`
-(169 to 188); from `flickr` also 100 of 5 to 30 s and 50 longer, drawn by hash and weighted back.
 
 **Metrics**, on birds, except in `framing`:
 - *Wrongly joined*: share of joined pairs of which one does not do for both. The harm: the only shot of a
@@ -105,9 +118,10 @@ the one that wrongly cuts fewer is better.
 share none are joined. The bursts of `archive` are no test of grouping: while the parts were counted, it
 was seen from times and zoom that the rules cut 77 of the 113.
 
-**Expected intervals** (95%, simulated with the make-up of the parts, three quarters birds, correlation 0.1
-within a person): wrongly joined ±3 points at 10%, with `flickr` alone ±6; wrongly cut ±10; zoom ±8; the
-turned camera has only 24 to 33 pairs, so more. A part can tell 6% from 10%, but not 8%.
+**Expected intervals** (95%, `score.py expect`: three quarters birds, correlation 0.1 within a person), in
+points, for dev and test-1: wrongly joined ±4 and ±5 at 10%, with `flickr` alone ±7; wrongly cut ±12; zoom
+±13 and ±14; the turned camera ±15 and ±18. So a part shows that beaker passes if it joins 5% wrongly, but
+not if it joins 7%; and that the camera's turn is a good reason to cut if it is one in 7 of 10 pairs.
 
 ## 2. Is the kept shot the one a person would keep?
 
@@ -133,10 +147,10 @@ least blur of the whole photo. Dev shows which is the strongest; the tests compa
   At one in five, a user has to check every series himself. Here the estimate decides, not its interval,
   which will be wide.
 
-**Expected intervals.** *Chance*: ±11 points in `archive` (35 to 37 series), ±9 to 10 in `commons` (80 to
-117 series, before the labellers leave some out). A part can show that the choice beats chance if the truth
-is above some 60%, but not which of two good rules is better. *Rejects*: ±9 at 20% if 75 series have a
-choice; dev shows how many do.
+**Expected intervals.** *Chance*: ±10 points in `archive` (37 series in test-1), ±8 to 9 in `commons`,
+before the labellers leave some out. A part can show that the choice beats chance if the truth is above
+some 60%, but not which of two good rules is better. *Rejects*: ±9 at 20% if 75 series have a choice; dev
+shows how many do.
 
 ## 3. Do the stars mean something?
 
@@ -188,3 +202,19 @@ more; source. Groups of fewer than 30 people are reported without a verdict.
   `commons` is reduced. Only `archive` has full size.
 - **Whether zoom and turning part series of birds.** Tested on subjects of every kind.
 - **Whether people agree with the stars.** No published ratings include the shots that were turned down.
+
+## Changed before the first label
+
+On 2026-12-26, before a labeller answered and before anybody looked at a photo, a sheet or a result of a
+test part. Not blind to dev: tries of `score.py` with made-up answers printed real results where people's
+own labels count, the marks of `commons` and the animals of `zebras`.
+
+- **The zoom was invisible to beaker.** `fetch.py` had written it into the photos in a form that EXIF does
+  not allow. It is a fraction now, as cameras write it, and beaker reads every time and every known zoom in
+  dev.
+- **130 sheets for each part** instead of all pairs, so the intervals of question 1 are wider than planned.
+- **A new detector**, with a threshold of its own for each class. The rules of `cull` did not change; their
+  description above did, because it had the 32 pixels in the wrong place.
+- **More is asked and fixed**: controls and repeats; which pairs are better or have a fault; the eye as a
+  candidate; an alternative may join at most 2 points more wrongly; *rejects* are decided by the estimate.
+- **Provisional** until a person has answered.
