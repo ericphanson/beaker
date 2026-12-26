@@ -18,14 +18,22 @@ cuts birds out of their background. Everything runs on your own machine.
 
 ## Install
 
-With [Rust](https://rustup.rs) installed:
+Beaker runs on Linux, Windows, and Macs with Apple silicon. From version 0.7.0 on, each
+[release](https://github.com/ericphanson/beaker/releases/latest) has the program ready to run:
+
+```bash
+# Linux with glibc 2.38 or newer, such as Ubuntu 24.04. On a Mac: aarch64-apple-darwin
+curl -L https://github.com/ericphanson/beaker/releases/latest/download/beaker-x86_64-unknown-linux-gnu.tar.gz | tar xz ./beaker
+```
+
+Or build it with [Rust](https://rustup.rs):
 
 ```bash
 cargo install --git https://github.com/ericphanson/beaker beaker
 ```
 
-It runs on Linux, Windows, and Macs with Apple silicon. The models are downloaded when a command first
-needs them: 31 MB for `detect` and `cull`, 91 MB more for `cutout` and `collage`, 12 MB for `quality`.
+The models are downloaded when a command first needs them: 31 MB for `detect` and `cull`, 91 MB more for
+`cutout` and `collage`, 12 MB for `quality`.
 
 ## Use
 
@@ -68,6 +76,14 @@ photos with results.
 beaker collage photos/ -o collage.png
 beaker collage *.jpg -o poster.jpg --size 4000x6000 --background '#dce8f2'
 ```
+
+![28 birds of many colours, cut out of their photos and laid out side by side without touching](./example_collage.jpg)
+
+<details><summary>The photos, all from iNaturalist and in the public domain (CC0)</summary>
+
+[Antipodean Albatross](https://www.inaturalist.org/photos/471455831), [Black-chested Jay](https://www.inaturalist.org/photos/223627503), [Boat-billed Heron](https://www.inaturalist.org/photos/283675835), [Brown-hooded Gull](https://www.inaturalist.org/photos/395926639), [Crane Hawk](https://www.inaturalist.org/photos/586105959), [Greater Hoopoe-Lark](https://www.inaturalist.org/photos/353332640), [Green-backed Kingfisher](https://www.inaturalist.org/photos/477467504), [Ibisbill](https://www.inaturalist.org/photos/502354968), [Javan Banded-Pitta](https://www.inaturalist.org/photos/740805620), [Lovely Fairywren](https://www.inaturalist.org/photos/744937315), [Madagascar Jacana](https://www.inaturalist.org/photos/452184974), [Maghreb Magpie](https://www.inaturalist.org/photos/462343295), [Pale Yellow Robin](https://www.inaturalist.org/photos/458573194), [Purple-backed Fairywren](https://www.inaturalist.org/photos/615404377), [Red Kite](https://www.inaturalist.org/photos/715111857), [Red-breasted Nuthatch](https://www.inaturalist.org/photos/738809291), [Red-crested Cardinal](https://www.inaturalist.org/photos/539850216), [Red-headed Barbet](https://www.inaturalist.org/photos/250107360), [Rusty-naped Pitta](https://www.inaturalist.org/photos/358956142), [Scaly Ground-Roller](https://www.inaturalist.org/photos/454716246), [Sooty Oystercatcher](https://www.inaturalist.org/photos/445193484), [Southern Emuwren](https://www.inaturalist.org/photos/454357842), [Southern Lapwing](https://www.inaturalist.org/photos/262790996), [Striated Caracara](https://www.inaturalist.org/photos/348290378), [Sulphur-crested Cockatoo](https://www.inaturalist.org/photos/216475738), [Swallow-tailed Gull](https://www.inaturalist.org/photos/114114264), [White-tailed Trogon](https://www.inaturalist.org/photos/470848488), [Whitehead's Trogon](https://www.inaturalist.org/photos/599774071)
+
+</details>
 
 Beaker cuts out each bird and fits them together by their outlines. Cutouts that you already have, with a
 transparent background, are used as they are. Birds are never enlarged, so the picture is smaller than

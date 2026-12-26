@@ -21,6 +21,22 @@ import onnx
 from onnx import TensorProto, helper, numpy_helper
 
 
+def widen(model: onnx.ModelProto) -> None:
+    """Undo an earlier `--bits 16`."""
+    half = {
+        t.name: t for t in model.graph.initializer if t.data_type == TensorProto.FLOAT16
+    }
+    for node in list(model.graph.node):
+        if node.op_type == "Cast" and node.input[0] in half:
+            tensor = half.pop(node.input[0])
+            values = numpy_helper.to_array(tensor).astype(np.float32)
+            model.graph.initializer.remove(tensor)
+            model.graph.initializer.append(
+                numpy_helper.from_array(values, node.output[0])
+            )
+            model.graph.node.remove(node)
+
+
 def shrink(model: onnx.ModelProto, bits: int) -> None:
     tensors, nodes = [], []
     for tensor in model.graph.initializer:
@@ -66,6 +82,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     model = onnx.load(args.model)
+    widen(model)
     shrink(model, args.bits)
     onnx.save(model, args.out)
     before, after = (path.stat().st_size / 1e6 for path in (args.model, args.out))

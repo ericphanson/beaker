@@ -3,6 +3,7 @@ name: Beaker CI
 on:
   push:
     branches: [ main ]
+    tags: [ 'beaker-v*' ]
     paths: &paths
       - 'beaker/**'
       - 'Cargo.toml'
@@ -112,12 +113,41 @@ jobs:
       - run: just smoke-test ${{ matrix.target }}
         shell: bash
 
-      - name: Upload binary
-        uses: actions/upload-artifact@v7
+      - name: Pack
+        shell: bash
+        run: |
+          mkdir pack
+          cp LICENSE NOTICE pack
+          cp target/${{ matrix.target }}/release/beaker pack 2>/dev/null || cp target/${{ matrix.target }}/release/beaker.exe pack
+          tar -czf beaker-${{ matrix.target }}.tar.gz -C pack .
+
+      - uses: actions/upload-artifact@v7
         with:
           name: beaker-${{ matrix.target }}
-          path: |
-            target/${{ matrix.target }}/release/beaker
-            target/${{ matrix.target }}/release/beaker.exe
+          path: beaker-${{ matrix.target }}.tar.gz
           retention-days: 7
-          if-no-files-found: ignore
+
+  # A tag beaker-v1.2.3 puts the programs on the release of that name, which is created if missing.
+  release:
+    if: startsWith(github.ref, 'refs/tags/beaker-v')
+    needs: [ test, build ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag is the version of the program
+        run: grep -qx "version *= *\"${TAG#beaker-v}\"" beaker/Cargo.toml
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: beaker-*
+          merge-multiple: true
+          path: dist
+      - run: |
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+          gh release view "$TAG" > /dev/null || gh release create "$TAG" --verify-tag --title "Beaker ${TAG#beaker-v}" --generate-notes
+          gh release upload "$TAG" dist/*

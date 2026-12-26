@@ -35,8 +35,8 @@ profile is optimised but links in seconds.
 | `beaker/tests/cli.rs` | end-to-end tests: the real program with the real models |
 | `beaker-gui/` | desktop app on the same library |
 | `detector/` | data, training, evaluation and export of the detector |
-| `tools/` | renting GPUs, storing datasets, benchmarks |
-| `detect_rfdetr/`, `quality_model/`, `cutout_model/`, `pose_model/`, `quantizations/` | how the other models were made, and experiments |
+| `tools/` | renting GPUs, storing datasets, benchmarks, shrinking and releasing models |
+| `detect_rfdetr/`, `quality_model/`, `cutout_model/`, `pose_model/` | how the other models were made, and experiments |
 
 ## Tests
 
