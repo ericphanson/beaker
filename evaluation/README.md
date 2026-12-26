@@ -8,7 +8,7 @@ alternatives.
 | Folder | Rules |
 |---|---|
 | `sharpness/` | the blur measure and its verdicts |
-| `series/` | what forms a series, and which shot is kept |
+| `series/` | what forms a series, and which shot is kept: [results](series/RESULTS.md) |
 | `detector/` | thresholds, tiles, close-ups, joining boxes, which part belongs to which bird |
 | `cutout/` | margins, levels, stray pieces, edge colours, "no bird here": [results](./cutout/RESULTS.md) |
 

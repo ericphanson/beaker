@@ -106,8 +106,8 @@ another.
   gives a species name only if 98 of 100 such names are right (`--sure`), and otherwise the genus, the
   family, or neither; `--json` has the five best guesses. The place stays on your machine and out of
   the results.
-- **Series** are shots with the same zoom and orientation, each at most 5 seconds after the one
-  before (`--gap`). The best shot has the sharpest head.
+- **Series** are shots taken at most 2 seconds after one another (`--gap`), without zooming to more than
+  twice or less than half the focal length. First comes the shot with the sharpest head.
 
 ### Files
 
@@ -135,8 +135,16 @@ beaker on your photos.
 - `identify` knows 7,306 species, two thirds of the world's birds, and hardly any pets or poultry. One
   in ten birds that it does not know gets the name of a wrong species. A wrong place hurts more than
   none: use `--anywhere` for zoos and aviaries.
-- The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos. Trust the order
-  within a series more than the words.
+- `cull` goes by time and zoom, not by what the photos show. Of two neighbours that it joins, about one in
+  eight shows something that you would miss. Of those that belong together it joins a third, in whole
+  outings a quarter. Look at the `--sheet` before you delete anything.
+- `cull` sees how sharp a bird is, not whether its pose is good or its head hidden. The shot that people
+  marked or the photographer finished stood above another of its series in 64% of cases, but came first in
+  only 6 of one photographer's 37 bursts. Where one shot was spoilt and another was not, it kept the
+  spoilt one in 39% of the test (10 to 74%: few examples).
+- What belongs together and what is spoilt was judged by two AI models and not yet by a person, so these
+  numbers are provisional. [How they were measured](./evaluation/series/RESULTS.md)
+- The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos.
 - On varied photos one cutout in five has to be done again: over a tenth of the bird is missing, as much
   of something else is left, or one of several birds is not there. It is one in nine where a bird fills
   most of the photo, one in three with several birds or something in front of the bird, and one in two

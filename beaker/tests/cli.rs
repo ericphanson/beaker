@@ -587,7 +587,7 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
     pixels
         .write_to(&mut plain, image::ImageFormat::Jpeg)
         .unwrap();
-    for (name, time) in [("2.jpg", "06:00:01"), ("3.jpg", "06:30:00")] {
+    for (name, time) in [("2.jpg", "06:00:01"), ("3.jpg", "06:00:04")] {
         let photo = with_time(plain.get_ref(), &format!("2026:05:01 {time}"));
         fs::write(folder.path(name), photo).unwrap();
     }
@@ -631,11 +631,18 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
     ];
     assert_eq!(folder.files(), files);
     assert_eq!(fs::read(folder.path("1.jpg")).unwrap(), before);
+    for (file, stars) in [("1.xmp", 1), ("2.xmp", 5), ("3.xmp", 5)] {
+        let text = fs::read_to_string(folder.path(file)).unwrap();
+        assert!(text.contains(&format!("xmp:Rating=\"{stars}\"")), "{file}");
+    }
     let sheet = fs::read_to_string(folder.path("sheet.html")).unwrap();
     assert_eq!(sheet.matches("<figure>").count(), 3);
     // A second run finds the same photos, not the copies.
     assert_eq!(folder.json(&arguments).len(), 3);
     assert_eq!(folder.files(), files);
+    // The third shot came 3 s after the second.
+    let joined = folder.json(&["cull", ".", "--gap=3"]);
+    assert!(joined.iter().all(|shot| shot["of"] == 3), "{joined:?}");
 }
 
 #[test]

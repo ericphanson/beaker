@@ -316,7 +316,7 @@ impl Choice {
         let fate = |(&photo, &place): (&usize, &Place)| {
             let keep = self.keeps(photo);
             // Without a bird beaker has no opinion, but the photographer may have one.
-            let own = self.decision(photo).map(|keep| if keep { 3 } else { 1 });
+            let own = self.decision(photo).map(|keep| if keep { 5 } else { 1 });
             Fate {
                 photo,
                 keep,
@@ -375,7 +375,6 @@ pub mod tests {
                     folder: "day".into(),
                     taken: day.and_hms_opt(6, second / 60, second % 60),
                     focal_mm: None,
-                    portrait: false,
                 },
                 birds: usize::from(blur.is_some()),
                 best: sharpness.map(|sharpness| Judged {
@@ -537,7 +536,7 @@ pub mod tests {
             choice.go_to(photo);
             choice.decide(Some(keep));
         }
-        let own = [Some(1), Some(3), Some(1), Some(1), Some(5), Some(3)];
+        let own = [Some(1), Some(5), Some(1), Some(1), Some(5), Some(5)];
         assert_eq!(stars(&choice), own);
         choice.decide(Some(false));
         assert_eq!(stars(&choice)[5], Some(1));

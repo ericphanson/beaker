@@ -24,12 +24,11 @@ use crate::outputs::{save_bytes, Outputs};
 use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
-use crate::sharpness::Verdict;
 use crate::sidecar::{self, escape};
 
 /// How many seconds may lie between the shots of a series, and how many of them to keep, unless told
 /// otherwise.
-pub const GAP: f64 = 5.0;
+pub const GAP: f64 = 2.0;
 pub const KEEP: u16 = 1;
 
 /// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
@@ -56,12 +55,12 @@ pub struct Look {
 pub struct Place {
     /// Counts from 1, in the order of the photos.
     pub series: usize,
-    /// 1 is the best shot of the series.
+    /// 1 is the sharpest shot of the series.
     pub rank: usize,
     pub of: usize,
     pub keep: bool,
     pub birds: usize,
-    /// Of the sharpest bird, small ones in the background aside.
+    /// Of the sharpest bird.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<Judged>,
 }
@@ -177,7 +176,7 @@ fn save_sheet(path: &Path, series: &str) -> Result<()> {
     save_bytes(path, page.as_bytes(), |path| origin.may_write(path))
 }
 
-/// The photos by series, each with its index in `looks`: the best of a series first, and the series
+/// The photos by series, each with its index in `looks`: the sharpest of a series first, and the series
 /// in the order of the photos.
 pub fn rank(looks: &[&Look], gap: f64, keep: u16) -> Vec<Vec<(usize, Place)>> {
     let shots: Vec<Shot> = looks.iter().map(|look| look.shot.clone()).collect();
@@ -205,8 +204,8 @@ pub fn rank(looks: &[&Look], gap: f64, keep: u16) -> Vec<Vec<(usize, Place)>> {
 }
 
 pub fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool) -> Result<Look> {
-    let main = main_bird(birds, photo);
-    let head = main.map(|(bird, _)| bird.head.unwrap_or(bird.body).bbox);
+    let best = sharpest(birds, photo);
+    let head = best.map(|(bird, _)| bird.head.unwrap_or(bird.body).bbox);
     let pictures = if with_pictures {
         Some((
             jpeg(&shrunk(&photo.pixels, WHOLE_SIDE))?,
@@ -227,22 +226,17 @@ pub fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool)
             folder: source.path.parent().unwrap_or(Path::new("")).to_path_buf(),
             taken: photo.taken,
             focal_mm: photo.focal_mm,
-            portrait: photo.pixels.height() > photo.pixels.width(),
         },
         birds: birds.len(),
-        best: main.map(|(_, judged)| judged),
+        best: best.map(|(_, judged)| judged),
         head,
         pictures,
     })
 }
 
-/// The sharpest bird, leaving out those less than half as long as the largest.
-fn main_bird<'a>(birds: &'a [Bird], photo: &Photo) -> Option<(&'a Bird, Judged)> {
-    let area = |bird: &Bird| bird.body.bbox.area();
-    let largest = birds.iter().map(area).fold(0.0, f32::max);
+fn sharpest<'a>(birds: &'a [Bird], photo: &Photo) -> Option<(&'a Bird, Judged)> {
     birds
         .iter()
-        .filter(|bird| area(bird) >= largest / 4.0)
         .filter_map(|bird| Some((bird, judge(bird, photo)?)))
         .min_by(|(_, a), (_, b)| better(Some((a.part, a.sharpness)), Some((b.part, b.sharpness))))
 }
@@ -404,12 +398,8 @@ fn file_url(path: &Path) -> String {
 impl Place {
     /// `None` for a photo without a bird, about which beaker knows nothing.
     pub fn stars(&self) -> Option<u8> {
-        let sharp = self.sharpness?.verdict == Verdict::Sharp;
-        Some(match (self.keep, sharp) {
-            (true, true) => 5,
-            (true, false) => 3,
-            (false, _) => 1,
-        })
+        self.sharpness?;
+        Some(if self.keep { 5 } else { 1 })
     }
 
     pub fn judgement(&self) -> String {
@@ -437,6 +427,30 @@ impl Findings for Place {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stars_tell_what_to_keep_not_how_sharp_it_is() {
+        let blurred = Judged {
+            part: crate::detector::Class::Head,
+            verdict: crate::sharpness::Verdict::Blurred,
+            sharpness: crate::sharpness::Sharpness {
+                blur: 90.0,
+                resolved: 1.0,
+                pixels: 300,
+            },
+        };
+        let place = |keep, sharpness| Place {
+            series: 1,
+            rank: 1,
+            of: 2,
+            keep,
+            birds: 1,
+            sharpness,
+        };
+        assert_eq!(place(true, Some(blurred)).stars(), Some(5));
+        assert_eq!(place(false, Some(blurred)).stars(), Some(1));
+        assert_eq!(place(false, None).stars(), None);
+    }
 
     #[test]
     fn a_sheet_is_known_as_beakers_own() {

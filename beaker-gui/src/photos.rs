@@ -559,7 +559,7 @@ impl Photos {
                 quiet(
                     ui,
                     "Into an XMP file beside each photo, where photo programs look for them: 5 for a \
-                     sharp photo to keep, 3 for another one to keep, 1 for the rest.",
+                     photo to keep, 1 for the rest.",
                 );
                 if ui.button("Copy the kept photos to a folder…").clicked() {
                     let start = parent_of(&self.choice.files);
