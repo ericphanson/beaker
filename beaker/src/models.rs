@@ -23,11 +23,11 @@ const KNOWN: &[Known] = &[
     },
     Known {
         role: Role::Cutout,
-        name: "isnet-general-use",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v1/isnet-general-use.onnx",
-        md5: "fc16ebd8b0c10d971d3513d564d01e29",
-        bytes: 178_648_008,
-        coreml: true,
+        name: "birefnet-lite-768",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v2/birefnet-lite-768.onnx",
+        md5: "92fe7068f5719f9ebe40bffe06322602",
+        bytes: 91_234_949,
+        coreml: false, // not measured; it is made of operations that CoreML is not known to take
     },
     Known {
         role: Role::Quality,
