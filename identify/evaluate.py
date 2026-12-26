@@ -6,7 +6,7 @@ Writes answer.pt (temperature, weight of the place, thresholds; for export.py) a
 
 Two kinds of photos are scored apart: `balanced` has as many of a rare species as of a common one,
 `natural` is what people post. Both count equally when the numbers are fitted, and a threshold has
-to hold on both.
+to hold on both. A third kind, `unlisted`, shows species that the model does not know.
 """
 
 import argparse
@@ -23,7 +23,7 @@ from model import Answer, load_picture, load_place
 from train import predict
 
 LEVELS = ("species", "genus", "family")
-TARGETS = (0.90, 0.95)
+TARGETS = (0.90, 0.95, 0.98)
 SAMPLES = ("balanced", "natural")
 
 
@@ -31,7 +31,7 @@ class Split:
     """The photos of one split: logits, places and truth on the GPU."""
 
     def __init__(
-        self, table: pd.DataFrame, picture: torch.Tensor, place_model, groups: dict
+        self, table: pd.DataFrame, picture: torch.Tensor, place_model, names: dict
     ):
         self.table = table
         self.picture = picture
@@ -43,9 +43,9 @@ class Split:
         self.label = torch.from_numpy(table.label.to_numpy(np.int64)).cuda()
         self.truth = {"species": self.label}
         for level in LEVELS[1:]:
-            # -1 stays -1: a species that has no label. Its genus may have one, but it is rare.
-            index = torch.cat([groups[level], torch.tensor([-1], device="cuda")])
-            self.truth[level] = index[self.label]
+            # A bird without a label may still belong to a genus or family that has one.
+            index = pd.Index(names[level]).get_indexer(table[level])
+            self.truth[level] = torch.from_numpy(index).cuda()
 
     def scores(
         self, answer: Answer, rows: torch.Tensor, use_place: bool
@@ -140,7 +140,9 @@ def answers(result: pd.DataFrame, cuts: list[float]) -> dict:
         named = left[left[f"{level}_sure"] >= cut]
         out[level] = {
             "named": round(len(named) / len(result), 4),
-            "right": round(float(named[f"{level}_right"].mean()), 4),
+            "right": round(float(named[f"{level}_right"].mean()), 4)
+            if len(named)
+            else None,
         }
         left = left[left[f"{level}_sure"] < cut]
     out["only bird"] = round(len(left) / len(result), 4)
@@ -218,10 +220,10 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
 
     species = pd.read_parquet(args.data / "species.parquet").set_index("label")
-    groups = {
-        level: torch.from_numpy(pd.factorize(species[level])[0]).cuda()
-        for level in LEVELS[1:]
-    }
+    groups, names = {}, {}
+    for level in LEVELS[1:]:
+        index, names[level] = pd.factorize(species[level])
+        groups[level] = torch.from_numpy(index).cuda()
     table = read(args.data)
     place_model = load_place(args.place)
     picture, side = load_picture(args.picture)
@@ -232,7 +234,7 @@ def main() -> None:
         cache = args.out / f"{name}-logits.pt"
         if not cache.exists():
             torch.save(predict(picture, args.data / "crops.bin", rows, side), cache)
-        return Split(rows, torch.load(cache), place_model, groups)
+        return Split(rows, torch.load(cache), place_model, names)
 
     dev = split("dev")
     answer = Answer().cuda()
@@ -292,6 +294,14 @@ def main() -> None:
                     }
                     for kind, values in kinds.items()
                 }
+            chosen = (test.table["sample"] == "unlisted").to_numpy()
+            entry["species without a label"] = {
+                "photos": int(chosen.sum()),
+                "answers": {
+                    f"{target:.0%}": answers(result[chosen], thresholds[name, target])
+                    for target in TARGETS
+                },
+            }
             report[f"test, {name}"] = entry
         test.table.to_parquet(args.out / "test-photos.parquet")
     text = json.dumps(report, indent=1)

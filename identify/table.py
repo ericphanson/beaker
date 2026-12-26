@@ -8,12 +8,13 @@ https://www.inaturalist.org/taxa/inaturalist-taxonomy.dwca.zip. Writes:
 
   species.parquet    one row per label, sorted by family, genus and scientific name
   groups.parquet     the genera and families of those species, with English names
-  photos.parquet     the chosen photos: `split` (by observer) and `sample` (balanced or natural)
+  photos.parquet     the chosen photos: `split` (by observer) and `sample` (see below)
   sightings.parquet  every research-grade observation of a labelled species: place, day and split
 
 No observer is in two splits. `balanced` takes about the same number of photos of every species,
 spread over observers, places and months. `natural` takes photos as people post them, so common
-species dominate, and species that have no label are in it too (label -1).
+species dominate, and species that have no label are in it too (label -1). `unlisted` has a few
+photos of every species without a label, to see what the model says then.
 """
 
 import argparse
@@ -101,6 +102,7 @@ def main() -> None:
     parser.add_argument("--dev", type=int, default=6)
     parser.add_argument("--test", type=int, default=10)
     parser.add_argument("--natural", type=int, default=20000, help="photos a split")
+    parser.add_argument("--unlisted", type=int, default=3, help="photos a species")
     args = parser.parse_args()
     work = args.out / "work"
     work.mkdir(parents=True, exist_ok=True)
@@ -162,7 +164,12 @@ def main() -> None:
         SELECT 'natural' AS sample, * EXCLUDE (turn) FROM (
             SELECT *, row_number() OVER (PARTITION BY split ORDER BY hash(photo, 1)) AS turn
             FROM candidate WHERE split != 'train')
-        LEFT JOIN label USING (species) WHERE turn <= {args.natural};
+        LEFT JOIN label USING (species) WHERE turn <= {args.natural}
+        UNION ALL BY NAME
+        SELECT 'unlisted' AS sample, * EXCLUDE (turn) REPLACE ('test' AS split) FROM (
+            SELECT *, row_number() OVER (PARTITION BY species ORDER BY dice) AS turn
+            FROM candidate WHERE species NOT IN (SELECT species FROM label))
+        WHERE turn <= {args.unlisted};
         COPY label TO '{args.out / "species.parquet"}';
         COPY (SELECT t.rank, t.name, coalesce(e.english, '') AS english
             FROM taxon t LEFT JOIN english e USING (id)
@@ -171,8 +178,9 @@ def main() -> None:
             QUALIFY row_number() OVER (PARTITION BY rank, name ORDER BY active DESC) = 1
             ORDER BY rank, name) TO '{args.out / "groups.parquet"}';
         COPY (SELECT photo, extension, width, height, license, sample, split,
-                coalesce(label, -1)::INT AS label, species, observer, lat, lon, accuracy, day
-            FROM chosen ORDER BY hash(photo, 2)) TO '{args.out / "photos.parquet"}';
+                coalesce(label, -1)::INT AS label, bird.genus, bird.family, species, observer,
+                lat, lon, accuracy, day
+            FROM chosen JOIN bird ON bird.id = chosen.species ORDER BY hash(photo, 2), sample) TO '{args.out / "photos.parquet"}';
         COPY (SELECT label::SMALLINT AS label, lat, lon, accuracy, dayofyear(day)::SMALLINT AS day,
                 split, observer
             FROM sighting JOIN label USING (species)
