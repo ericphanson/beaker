@@ -17,8 +17,8 @@ hundred, with 95% intervals that resample photographers and series.
 | Surest pixel below 50% | that look at a bird, or the photo, not shown | the photo not shown; no rule for single looks; field `peak` gone |
 | `bounds` and `--trim` start at | 10% opacity | 50% |
 
-An earlier version of this page said that the threshold on the surest pixel stops 2 of 52 false detections. In
-those two photos nothing reaches 50%, so no variant shows anything.
+Of 52 false detections on dev 2 show nothing, but not because of the threshold for single looks: nothing in
+those photos reaches 50%, so no variant shows anything.
 
 Dev has 2,450 photos with birds. Spoiled fell from 14.4% (12.9 to 16.1) to 12.9% (11.4 to 14.5), by 1.5 points
 (0.8 to 2.2). Trimming that leaves over a fifth too much fell from 1.6% to 0.8%.
@@ -112,6 +112,10 @@ fault (5%; 1 to 14), in 57 beaker was.
 - **What the bird touches** within its box stays: a branch, a cage, a face.
 - **What reaches out of the box** is cut off straight: toes, a tail. Photos that lack over a tenth of their
   birds grew by 0.3 points (0.1 to 0.6).
+- **Birds that the photo cuts off** lacked a strip at its edge in 96 of 431 photos of dev, as boxes often end a
+  few pixels before it. A repair chosen on dev moves such boxes to the edge: 10 of 431 are left there, and 2 of
+  197 on sealed-1 instead of 30. It spoils no photo in either. It came after sealed-1 was opened, so this is
+  weaker proof ([OPENED.md](./OPENED.md)), and all other numbers on this page are of the program without it.
 - **False detections:** 22 of 1,120 photos without birds (2.0%; 1.2 to 2.8) give a cutout. These photos show
   people, rooms and streets, not empty branches.
 - **Not tested:** what the rule of the box does to `collage`, which takes a bird that ends in a straight line for

@@ -23,7 +23,10 @@ the edge: 96 of 431 such photos of dev ([dev-strips.md](./reports/dev-strips.md)
 0.5, 1, 2 and 4% of the box's longer side, 1% was chosen (`AT_EDGE` in `cutout.rs`): 10 of 431 are left, and no
 photo is newly spoiled.
 
-It is then tried on sealed-1 with `strips.py`, with the value and this bar committed before: at least half of
-the strips go, and it does not spoil more photos than it rescues. Sealed-1 was open already, though nobody had
-looked at strips there. That is weaker than a part that nobody has opened; sealed-2 is kept for a larger
-question.
+It was then tried on sealed-1 with `strips.py`, with the value and this bar committed before (d549387): at
+least half of the strips go, and it does not spoil more photos than it rescues. Sealed-1 was open already,
+though nobody had looked at strips there. That is weaker than a part that nobody has opened; sealed-2 is kept
+for a larger question.
+
+**Passed:** 30 strips of 197 became 2, and no photo was newly spoiled or rescued, of 175 that changed
+([sealed-1-strips.md](./reports/sealed-1-strips.md)).
