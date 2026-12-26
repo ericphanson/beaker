@@ -13,12 +13,12 @@ before the first label and after dev, both before a test part was opened: the la
 
 ## Photos
 
-12,216 photos by 2,294 people. Photos / people in each part:
+12,214 photos by 2,293 people. Photos / people in each part:
 
 | Source | dev | test-1 | test-2 | test-3 | People's labels |
 |---|---|---|---|---|---|
 | `flickr` | 1,209 / 149 | 1,109 / 151 | 1,292 / 157 | 1,247 / 152 | none |
-| `pairs` | 640 / 320 | 640 / 320 | 638 / 319 | 652 / 326 | none |
+| `pairs` | 640 / 320 | 640 / 320 | 636 / 318 | 652 / 326 | none |
 | `framing` | 340 / 67 | 338 / 64 | 376 / 73 | 358 / 64 | none |
 | `commons` | 317 / 55 | 305 / 61 | 216 / 47 | 253 / 51 | which shot is good, weak |
 | `archive` | none | 687 / 1 | 599 / 1 | 552 / 1 | which shot was kept, strong |
@@ -44,6 +44,9 @@ upload and of scanning are out.
 `uv run evaluation/series/fetch.py photos DIR` gets the photos, `counts` prints the make-up. Nobody but the
 photographer of `archive` is in two parts. Series with a copy of a photo that beaker was trained on are
 out. Copies were sought with a hash of 256 bits: between parts none are left, but a crop could escape it.
+It missed two, which `fetch.py trained` found after test-1 was opened, by their numbers on Flickr: a pair of
+test-2, now out, and one of test-1, about which nothing was asked. The detector also learned from photos by 26
+of the people in `flickr` and `pairs`.
 
 ## Labels
 

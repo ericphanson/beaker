@@ -6,6 +6,7 @@
 
     uv run evaluation/series/fetch.py photos DIR [--part dev]   get the photos listed in files.parquet
     uv run evaluation/series/fetch.py counts                    make-up of the parts
+    uv run evaluation/series/fetch.py trained PACK ROWS COCO    listed photos that the detector learned from
 
 How the list was made, in this order:
 
@@ -52,6 +53,8 @@ SEED = "beaker-series-1"
 # Hashes of 256 bits that differ in no more than this are copies of one photo. Of 671 photos within 48
 # bits of a training photo, 4 were copies on closer comparison, all of them within 8.
 SAME = 8
+# Two copies that the hash missed, at 13 and 18 bits: `trained` finds them by their numbers on Flickr.
+TRAINED_ON = {"flickr-5218507714", "flickr-9655589717"}
 Image.MAX_IMAGE_PIXELS = None
 
 ALBUMS = "https://huggingface.co/datasets/thaoshibe/YFCC100M-Albums/resolve/main/"
@@ -183,9 +186,10 @@ def list_flickr(meta):
             if np.abs(birds - taken).min() <= 600
         ]
 
-    with gzip.open(meta / "near-birds.jsonl.gz", "wt") as out, ThreadPoolExecutor(
-        3
-    ) as pool:
+    with (
+        gzip.open(meta / "near-birds.jsonl.gz", "wt") as out,
+        ThreadPoolExecutor(3) as pool,
+    ):
         for photos in pool.map(near, paths):
             out.writelines(json.dumps(photo) + "\n" for photo in photos)
 
@@ -915,6 +919,7 @@ def choose(root, known):
         print(
             f"{len(seen)} photos are like one that beaker was trained on; their series are out"
         )
+        seen |= TRAINED_ON
         series = [s for s in series if not any(p["id"] in seen for p in s)]
     photos = [p for s in series for p in s]
     for photo in photos:
@@ -1000,10 +1005,37 @@ def counts():
         )
 
 
+def trained(pack, rows, coco):
+    """Looks for the photos of the list, and for other photos by the same people, among those that the
+    detector learned from. Only Open Images and COCO tell where on Flickr a photo is from. `pack` is
+    train.parquet of detector/pack.py, `rows` train_rows.parquet of the photos from Open Images, `coco`
+    instances_train2017.json."""
+    learned = set(pl.read_parquet(pack, columns=["id"])["id"])
+    where = {}  # number on Flickr → id in the pack
+    people = set()
+    page = re.compile(r"flickr\.com/photos/([^/]+)/(\d+)")
+    for row in pl.read_parquet(rows, columns=["item_id", "attribution"]).to_dicts():
+        if row["item_id"] in learned and (found := page.search(row["attribution"])):
+            people.add(key("flickr", found[1])[:12])
+            where[found[2]] = row["item_id"]
+    for image in json.loads(Path(coco).read_text())["images"]:
+        if f"coco-{image['id']}" in learned:
+            number = image["flickr_url"].rsplit("/", 1)[1].split("_")[0]
+            where[number] = f"coco-{image['id']}"
+    listed = pl.read_parquet(LIST).filter(pl.col("source").is_in(["flickr", "pairs"]))
+    for photo in listed.to_dicts():
+        if copy := where.get(photo["id"].removeprefix("flickr-")):
+            print(f"{photo['part']}, {photo['set']}: {photo['id']} is {copy}")
+    others = listed.filter(pl.col("who").is_in(list(people)))
+    print(f"{others['who'].n_unique()} people have other photos there")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("step", choices=["photos", "counts", "list", "choose"])
+    steps = ["photos", "counts", "list", "choose", "trained"]
+    parser.add_argument("step", choices=steps)
     parser.add_argument("dir", type=Path, nargs="?", help="where the photos go")
+    parser.add_argument("more", type=Path, nargs="*", help="for `trained`")
     parser.add_argument("--part", choices=PARTS)
     parser.add_argument("--source", choices=SOURCES)
     parser.add_argument(
@@ -1014,6 +1046,8 @@ def main():
         return counts()
     if args.dir is None:
         parser.error("name the folder")
+    if args.step == "trained":
+        return trained(args.dir, *args.more)
     if args.step == "photos":
         return photos(args.dir, args.part, args.source)
     if args.step == "choose":

@@ -124,11 +124,14 @@ beaker on your photos.
 - The detector misses many birds that are tiny in the frame: it finds 7 in 10 of those shorter than 5%
   of the photo's side in flocks, and 4 in 10 in everyday scenes. `--small-birds` finds more.
 - `cull` goes by time and zoom, not by what the photos show. Of two neighbours that it joins, about one in
-  eight shows something that you would miss, and it joins only a third of those that belong together. Look
-  at the `--sheet` before you delete anything.
-- `cull` sees how sharp a bird is, not whether its pose is good or its head hidden. Of two shots it puts
-  the better one first in 64% of cases, but the photographer's own choice came first in only 6 of 37 bursts.
-  [How this was measured](./evaluation/series/RESULTS.md)
+  eight shows something that you would miss. Of those that belong together it joins a third, in whole
+  outings a quarter. Look at the `--sheet` before you delete anything.
+- `cull` sees how sharp a bird is, not whether its pose is good or its head hidden. The shot that people
+  marked or the photographer finished stood above another of its series in 64% of cases, but came first in
+  only 6 of one photographer's 37 bursts. Where one shot was spoilt and another was not, it kept the
+  spoilt one in 39% of the test (10 to 74%: few examples).
+- What belongs together and what is spoilt was judged by two AI models and not yet by a person, so these
+  numbers are provisional. [How they were measured](./evaluation/series/RESULTS.md)
 - The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos.
 - Many of beaker's rules have not been tested on large, varied data yet.
   [How they will be](./evaluation/README.md)

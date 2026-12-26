@@ -11,8 +11,8 @@ yet. Least so the order within a series, which is held against shots that people
 
 - **Do not delete by the stars alone.** Of the neighbours that `cull` puts into one series, about one in
   eight shows something that one would miss without it: 12% (8 to 18), both parts together.
-- **It spares little work.** Of 100 photos of whole outings, 91 are left if one of each series is kept. It
-  joins only a third of the pairs of which one shot would do.
+- **It spares little work.** Of 100 photos of whole outings, 91 are left if one of each series is kept. Of
+  the pairs of which one shot would do it joins a third, in whole outings a quarter.
 - **Its order is better than chance, but no expert's.** A shot that people marked, or that the photographer
   finished, stands above another of its series in 64% (54 to 73). But of 37 whole bursts it put the
   photographer's shot first in 6. Drawing lots would do so in 5.
@@ -32,7 +32,7 @@ yet. Least so the order within a series, which is held against shots that people
 | That against the least blur of the whole photo | better in one source at least | −1 point (−12 to 10) | +11 (−3 to 24); +5 (−9 to 18) | passed, by estimate | stays |
 | That against the first shot | – | +6 (−7 to 19) | +14 (3 to 25); +16 (1 to 30) | better | stays |
 | A reject is kept | at most 20%, and less often than the first shot is one | 41% (11 to 72), first shot 17%; 12 people | 39% (10 to 74), first shot 69%; 13 people | **failed** | in the limits |
-| Heads before birds without one | without it, more rejects are kept | +43 points (12 to 73) | not tested | – | stays |
+| Heads before birds without one | without it, more rejects are kept | +43 points (12 to 73) | not a question of the opening; [read afterwards](labels/results-test-1-head-first.csv): +6 (−18 to 32) | – | stays, on the evidence of dev |
 | Birds of less than a quarter of the largest one's area do not count | changes any metric | 3 of 351 choices, no metric | – | no effect | gone |
 | Heads and birds of fewer than 32 pixels last | changes any metric | 72 of 351 choices, no metric | – | no effect on dev, but see below | gone |
 | One star for the rest | both judges would keep it and reject the kept shot, at most 10% | 2.5% (0 to 6) | 2.8% (1 to 6) | **passed** | stays |
@@ -44,12 +44,14 @@ yet. Least so the order within a series, which is held against shots that people
 [before](labels/constants-now.csv) and [after](labels/constants-frozen.csv) the changes on dev.
 
 **Two criteria were changed after dev and before the opening**, as PLAN.md says. The turned camera goes by either.
-Without it 6 points (3 to 11) fewer pairs are cut wrongly on test-1, and no more joined wrongly. The zoom stays
-by the changed one only: by the first, a rule that is undecided would have gone. The 5 s fail by either.
+Without it 6 points (3 to 11) fewer pairs are cut wrongly on test-1, and no more joined wrongly; on dev 2 (1 to
+4) fewer are cut and 2 (0 to 4) more joined wrongly. The zoom stays by the changed one only: by the first, a rule
+that is undecided would have gone. The 5 s fail by either.
 
 **Other ways to group** did no better on dev. A pause of 10 s cuts 11 points (5 to 19) fewer pairs wrongly, but
 joins 3 points more wrongly, over the 2 allowed. A pause by the photographer's own rhythm joins 26% wrongly.
-Similar pictures, by the loosest hash that joins no more wrongly than beaker, miss twice as many pairs.
+Similar pictures, by the loosest hash that joins no more wrongly than beaker, miss twice as many pairs; next to the
+2 s of now they do as well, joining 10% wrongly instead of 11% and cutting 63% instead of 60%.
 **Judging the eye**, or three times its box, instead of the head moved no metric by more than its interval, so
 it is not adopted. No size of bird, number of birds, light or camera differs in *wrongly joined* by more than
 the intervals.
@@ -71,16 +73,16 @@ program answered itself, and score.py finds the same series, order and stars by 
 [Dev](labels/results-dev-after.csv), [test-1](labels/results-test-1-after.csv).
 
 **The kept rejects may have become worse.** On test-1 the program before kept 16% (0 to 44) and would have
-passed. Without the rule of the 32 pixels it keeps 17 points (0 to 45) more, and 6 points (−15 to 28) fewer on dev.
-Both rest on some ten series. Nothing is put back on the evidence of a part that is open, so this is the first
-question for the next one. [Test-1](labels/results-test-1-now.csv) and [dev](labels/results-dev-now.csv) with
-one rule less each.
+passed; the one tested keeps 23 points (0 to 53) more. Without the rule of the 32 pixels alone it is 17 points
+(0 to 45) more, and on dev 6 points (−15 to 28) fewer. Each rests on some ten series. Nothing is put back on the
+evidence of a part that is open, so this is the first question for the next one.
+[Test-1](labels/results-test-1-now.csv) and [dev](labels/results-dev-now.csv) with one rule less each.
 
 ## The labels
 
-- **The judges agree with each other**: Cohen's kappa is 0.82 on dev and 0.85 on test-1 for whether one shot
-  would do, 0.87 and 0.83 for faults, 0.79 and 0.83 for series, and 1.00 for whether there is a bird. In 94%
-  and 91% they share a best shot.
+- **The judges agree with each other**: Cohen's kappa is 0.81 on dev and 0.84 on test-1 for whether one shot
+  would do, 0.81 and 0.77 for faults, 0.77 and 0.82 for series, and 1.00 for whether there is a bird. In 94%
+  and 91% they share a best shot. The controls do not count here.
 - **That is no ceiling for people.** Both are the same kind of model and may err alike. On dev one of them says
   far more often that both shots are needed: beaker joins 21% wrongly by the one and 11% by the other. On
   test-1 both say 21%.
@@ -100,6 +102,8 @@ one rule less each.
 - The judges' own favourite is the kept shot no more often than a random one, 43% on test-1 for both. They often
   called it a coin toss.
 - Whole bursts at full size are by one photographer.
+- The detector learned from photos by 26 of the people, though not from the photos asked about here, as far as
+  numbers on Flickr and a hash can tell.
 - Whether whole series drift from one subject to another is open: only 5 people had five shots or more.
 
 ## Next

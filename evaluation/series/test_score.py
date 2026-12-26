@@ -413,6 +413,22 @@ def test_kappa():
     assert score.kappa(pairs) == pytest.approx(0.4)
 
 
+def test_agreement_leaves_out_the_controls(capsys):
+    facts, _ = world()
+    said = [{"bird": "yes", "one": one} for one in ("yes", "no")]
+    asked = [
+        question(facts, "two", "pairs", (f"{k}-0", f"{k}-1"), said) for k in range(4)
+    ]
+    known = [
+        question(facts, "two", "control", shots, [said[1]] * 2, control="two people")
+        for shots in [("10-0", "11-0"), ("12-0", "13-0")]
+    ]
+    score.agreement(asked + known)
+    told = capsys.readouterr().out
+    assert "| 1 and 2 | one | 0.00 | 0.00 | 4 |" in told
+    assert "| 1 | two people | 2 | 2 |" in told
+
+
 def test_controls():
     def row(control, truth, **said):
         return {"control": control, "truth": truth} | {
@@ -432,6 +448,19 @@ def test_a_sealed_part_stays_shut(tmp_path, monkeypatch):
     )
     with pytest.raises(SystemExit, match="sealed"):
         score.main()
+
+
+def test_an_opening_is_noted_once_and_in_the_table(tmp_path, monkeypatch):
+    monkeypatch.setattr(score, "HERE", tmp_path)
+    monkeypatch.setattr(score, "commit", lambda folder: "abc")
+    opened = tmp_path / "OPENED.md"
+    opened.write_text("Title\n\n| Date | Part |\n|---|---|\n\nMore.\n")
+    options = type("Options", (), dict(dir=tmp_path, variants=["now", "gap=1"]))
+    for _ in range(2):
+        score.note_opening("test-2", options)
+    lines = opened.read_text().split("\n")
+    assert len(lines) == 8 and "| test-2 | ? | abc | now, gap=1 |" in lines[4]
+    assert lines[5:] == ["", "More.", ""]
 
 
 @pytest.mark.parametrize(

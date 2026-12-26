@@ -1185,15 +1185,14 @@ def said(row, judge):
 
 
 def agreement(labels):
-    """Cohen's kappa between the judges, with the person, and of each judge with himself; and how many of
-    the controls each got right."""
+    """Cohen's kappa between the judges, with the person, and of each judge with himself, without the
+    controls, on which it is easy to agree; and how many of these each got right."""
     print(
         "\n### Agreement\n\n| | question | same | kappa | answers |\n|---|---|---|---|---|"
     )
     first_time = {
         (r["name"], j): dict(said(r, j))
-        for r in labels
-        if r["repeat"] == "0"
+        for r in asked(labels, "two") + asked(labels, "more")
         for j in (*JUDGES, PERSON)
     }
     comparisons = {
@@ -1444,11 +1443,12 @@ def note_opening(part, options):
         f"labels/results-{part}-{options.variants[0]}.csv",
     ]
     path = HERE / "OPENED.md"
-    text = path.read_text().rstrip("\n")
+    text = path.read_text()
     if f"| {part} |" in text:
         print(f"{part} was opened before, so nothing here can be a test")
         return
-    path.write_text(text + f"\n| {' | '.join(row)} |\n")
+    table, after = re.fullmatch(r"(.*\n\|[^\n]*\n)(.*)", text, re.S).groups()
+    path.write_text(f"{table}| {' | '.join(row)} |\n{after}")
 
 
 def expect(options):
