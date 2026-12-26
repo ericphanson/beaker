@@ -255,9 +255,9 @@ def corners(box):
     return [np.float32(box[k]) for k in ("x1", "y1", "x2", "y2")]
 
 
-def verdict(sharpness, smallest):
+def verdict(sharpness):
     pixels = sharpness["pixels"]
-    if pixels < smallest:
+    if pixels < 32:
         return "too_small"
     width = pixels / sharpness["resolved"] if sharpness["resolved"] else math.inf
     if width <= max(0.09 * math.sqrt(pixels), 1.26):
@@ -285,14 +285,13 @@ def judgement(row, rules):
             judged = min(eyes, key=lambda e: e["blur"], default=judged)
         if judged is None:
             continue
-        says = verdict(judged, rules.smallest)
-        if says == "too_small":
+        if judged["pixels"] < rules.smallest:
             place = (2, -judged["pixels"])
         else:
             bare = rules.head_first and judged["part"] == "bird"
             place = (int(bare), judged["blur"])
         if best[1] is None or place < best[0]:
-            best = place, says == "sharp"
+            best = place, verdict(judged) == "sharp"
     return best
 
 
@@ -430,7 +429,7 @@ def check(options):
             f" {len({p.series for p in theirs.values()})} series"
         )
     verdicts = [
-        (verdict(s, 32), s["verdict"])
+        (verdict(s), s["verdict"])
         for row in facts.found.values()
         for s in [b.get("sharpness") for b in row.get("birds", [])]
         if s

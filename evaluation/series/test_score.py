@@ -25,7 +25,7 @@ def bird(blur, part="head", pixels=300, side=100.0, at=0.0, eye=None):
         "pixels": pixels,
         "resolved": pixels / (blur / 25 + 0.5),
     }
-    sharpness["verdict"] = score.verdict(sharpness, 32)
+    sharpness["verdict"] = score.verdict(sharpness)
     eyes = [sharpness | {"blur": eye, "part": "eye"}] if eye is not None else []
     return {
         "bbox": {"x1": at, "y1": 0.0, "x2": at + side, "y2": side},
