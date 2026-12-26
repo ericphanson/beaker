@@ -2,8 +2,8 @@
 
 You get a folder of sheets, PNG files with a few numbered questions each. Each question shows two or more
 shots, in no particular order. Imagine that they are yours, that you are clearing out your photos, and that
-you want to keep no more than you need. Say what you see. There is no list of right answers to look for, and
-what you answer to one question says nothing about the next.
+you want to keep no more than you need. Say what you see: your own judgement is asked for. Answer each
+question by itself, whatever you answered before.
 
 - Open the sheets one by one, in the order of their names, at their own size. Do not shrink them.
 - Judge by eye. Do not run a program on the pictures, do not measure them.
