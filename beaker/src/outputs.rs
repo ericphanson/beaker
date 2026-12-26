@@ -641,6 +641,7 @@ mod tests {
             exif,
             taken: None,
             focal_mm: None,
+            place: None,
             seconds: 0.0,
         }
     }

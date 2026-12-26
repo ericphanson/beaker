@@ -12,10 +12,12 @@ use crate::models::{cache_dir, fetch, is_here, known, others};
 pub fn run(args: &Models) -> Result<ExitCode> {
     let mut text = String::new();
     for model in known() {
-        if args.download {
+        if args.download && model.is_published() {
             fetch(model)?;
         }
-        let state = if is_here(model) {
+        let state = if !model.is_published() {
+            "not published yet"
+        } else if is_here(model) {
             "downloaded"
         } else {
             "not downloaded yet"

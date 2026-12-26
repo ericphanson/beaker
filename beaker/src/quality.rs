@@ -16,7 +16,7 @@ pub struct Scorer {
 impl Scorer {
     pub fn new(model: Model) -> Result<Self> {
         ensure!(
-            model.output_ranks() == [2],
+            model.input_ranks() == [4] && model.output_ranks() == [2],
             "{} does not score photos",
             model.run.name
         );
@@ -28,7 +28,7 @@ impl Scorer {
         let size = self.model.input_size().unwrap_or(SIZE);
         // The model was trained on values from 0 to 1, without normalisation.
         let input = image_input(pixels, None, size, [0.0; 3], [1.0; 3])?;
-        photo_score(&self.model.infer(input)?)
+        photo_score(&self.model.infer(input, None)?)
     }
 }
 

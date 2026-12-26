@@ -37,7 +37,19 @@ const KNOWN: &[Known] = &[
         bytes: 11_801_186,
         coreml: false,
     },
+    SPECIES,
 ];
+
+/// Not published yet. The owner puts the file on a release and fills in its address, MD5 and size;
+/// until then, `beaker identify` needs --model-path or BEAKER_IDENTIFY_MODEL_PATH.
+const SPECIES: Known = Known {
+    role: Role::Identify,
+    name: "bird-species-v1",
+    url: "",
+    md5: "",
+    bytes: 0,
+    coreml: false,
+};
 
 /// What a model is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -45,6 +57,7 @@ pub enum Role {
     Detect,
     Cutout,
     Quality,
+    Identify,
 }
 
 impl Role {
@@ -53,6 +66,7 @@ impl Role {
             Role::Detect => "detect",
             Role::Cutout => "cutout",
             Role::Quality => "quality",
+            Role::Identify => "identify",
         }
     }
 }
@@ -67,6 +81,13 @@ pub struct Known {
     pub bytes: u64,
     /// Whether it runs on CoreML, and faster than on the CPU.
     pub coreml: bool,
+}
+
+impl Known {
+    /// Whether there is a file to download.
+    pub fn is_published(&self) -> bool {
+        !self.url.is_empty()
+    }
 }
 
 /// What the user asked for on the command line. Empty means the environment decides
@@ -122,6 +143,12 @@ pub fn locate(role: Role, choice: &Choice) -> Result<ModelFile> {
 
 /// Finds the file of a known model, downloading it if it is not here yet.
 pub fn fetch(known: &Known) -> Result<ModelFile> {
+    ensure!(
+        known.is_published(),
+        "the model {} is not published yet; name a copy of the file with --model-path or {}",
+        known.name,
+        variable_name(known.role, "PATH")
+    );
     Remote::known(known, &cache_dir()?).get()
 }
 
@@ -201,6 +228,7 @@ fn variable_name(role: Role, what: &str) -> String {
         Role::Detect => "DETECT",
         Role::Cutout => "CUTOUT",
         Role::Quality => "QUALITY",
+        Role::Identify => "IDENTIFY",
     };
     format!("BEAKER_{role}_MODEL_{what}")
 }
@@ -644,10 +672,10 @@ mod tests {
 
     #[test]
     fn known_models_are_well_formed() {
-        for role in [Role::Detect, Role::Cutout, Role::Quality] {
+        for role in [Role::Detect, Role::Cutout, Role::Quality, Role::Identify] {
             assert_eq!(default_model(role).role, role);
         }
-        for known in known() {
+        for known in known().iter().filter(|known| known.is_published()) {
             assert!(known.url.starts_with("https://"), "{}", known.name);
             // These also have to be good names for files, and lowercase to compare equal
             assert_eq!(url_stem(known.name), known.name);
@@ -655,6 +683,17 @@ mod tests {
             let twins = KNOWN.iter().filter(|other| other.md5 == known.md5);
             assert_eq!(twins.count(), 1, "{}", known.name);
         }
+    }
+
+    #[test]
+    fn a_model_that_is_not_published_can_be_named() {
+        let known = Known {
+            url: "",
+            ..*default_model(Role::Identify)
+        };
+        let error = fetch(&known).unwrap_err().to_string();
+        assert!(error.contains("not published yet"), "{error}");
+        assert!(error.contains("BEAKER_IDENTIFY_MODEL_PATH"), "{error}");
     }
 
     #[test]

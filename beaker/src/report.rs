@@ -1,5 +1,6 @@
 //! What is written about each photo: a line of text, a JSON object, or a section of a TOML file.
 
+use std::ffi::OsString;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -74,12 +75,26 @@ impl Run {
         Self {
             beaker: env!("CARGO_PKG_VERSION"),
             time: now.to_rfc3339_opts(SecondsFormat::Secs, true),
-            command: std::env::args_os()
-                .map(|argument| argument.to_string_lossy().into_owned())
-                .collect(),
+            command: without_place(std::env::args_os()),
             models,
         }
     }
+}
+
+/// The command line without the place that follows `--near`, which could be the user's home.
+fn without_place(arguments: impl Iterator<Item = OsString>) -> Vec<String> {
+    let mut is_place = false;
+    let hide = |argument: OsString| {
+        let text = argument.to_string_lossy().into_owned();
+        if std::mem::replace(&mut is_place, text == "--near") {
+            "...".to_string()
+        } else if text.starts_with("--near=") {
+            "--near=...".to_string()
+        } else {
+            text
+        }
+    };
+    arguments.map(hide).collect()
 }
 
 /// Replaces one command's section in a photo's TOML file and keeps the other commands' sections.
@@ -146,6 +161,19 @@ mod tests {
         assert_eq!(
             file["detect"]["run"]["beaker"].as_str(),
             Some(env!("CARGO_PKG_VERSION"))
+        );
+    }
+
+    #[test]
+    fn the_recorded_command_does_not_tell_the_place() {
+        let told = |line: &str| without_place(line.split(' ').map(OsString::from)).join(" ");
+        assert_eq!(
+            told("identify --near 52.1,4.3 a.jpg"),
+            "identify --near ... a.jpg"
+        );
+        assert_eq!(
+            told("identify --near=52.1,4.3 -r a"),
+            "identify --near=... -r a"
         );
     }
 

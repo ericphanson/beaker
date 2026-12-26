@@ -1,7 +1,7 @@
 # How beaker is built
 
-Beaker takes photos of birds and answers four questions: where the birds are, how sharp they are,
-which shot of a burst to keep, and what the bird looks like without its background.
+Beaker takes photos of birds and answers five questions: where the birds are, which species they are,
+how sharp they are, which shot of a burst to keep, and what the bird looks like without its background.
 
 ## Rules
 
@@ -32,9 +32,11 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 | `sharpness` | how much fine detail a region has | nothing |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | mask from pixels; cut out without the background's colour | `session` |
+| `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session` |
 | `series` | which photos show the same scene; which of them is best | capture times, `sharpness` types |
 | `collage` | a place on a canvas for each bird, by outline | `cutout`, `geometry` |
 | `overlay` | draw boxes on a photo | `detector` types |
+| `sidecar` | stars and keywords in XMP files beside photos; leaves those of other programs alone | `outputs` |
 | `report` | what is written to TOML and JSON | the types above |
 | `cli`, `commands/*` | arguments, and one file per command | everything |
 

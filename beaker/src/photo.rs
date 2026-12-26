@@ -87,8 +87,28 @@ pub struct Photo {
     /// When the shutter opened, by the camera's clock, with fractions of a second if recorded.
     pub taken: Option<NaiveDateTime>,
     pub focal_mm: Option<f32>,
+    pub place: Option<Place>,
     /// Seconds spent reading and decoding.
     pub seconds: f64,
+}
+
+/// Where a photo was taken, in degrees; south and west are negative.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+impl Place {
+    /// `None` for what is not on the map, and for 0,0, which cameras write while they search for
+    /// satellites.
+    pub fn new(latitude: f64, longitude: f64) -> Option<Self> {
+        let is_on_map = latitude.abs() <= 90.0 && longitude.abs() <= 180.0;
+        (is_on_map && (latitude, longitude) != (0.0, 0.0)).then_some(Self {
+            latitude,
+            longitude,
+        })
+    }
 }
 
 /// The photos that files, folders and glob patterns in `arguments` stand for: in the order given,
@@ -506,6 +526,7 @@ fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
         exif: exif_for_results(blocks),
         taken: taken(blocks),
         focal_mm: focal_length(blocks),
+        place: place(blocks),
         seconds: 0.0,
     })
 }
@@ -646,6 +667,35 @@ fn focal_length(blocks: &[Exif]) -> Option<f32> {
     }
 }
 
+/// `None` unless both halves make sense: without its hemisphere, a place could be on the other side
+/// of the world.
+fn place(blocks: &[Exif]) -> Option<Place> {
+    let degrees = |value, hemisphere, [positive, negative]: [u8; 2]| {
+        let Value::Rational(parts) = tag(blocks, value)? else {
+            return None;
+        };
+        let Value::Ascii(letters) = tag(blocks, hemisphere)? else {
+            return None;
+        };
+        let part = |k| parts.get(k).map_or(0.0, exif::Rational::to_f64);
+        let (minutes, seconds) = (part(1), part(2));
+        // Also false for 0/0.
+        if !(minutes <= 60.0 && seconds <= 60.0) {
+            return None;
+        }
+        let size = parts.first()?.to_f64() + minutes / 60.0 + seconds / 3600.0;
+        match letters.first()?.first()?.to_ascii_uppercase() {
+            letter if letter == positive => Some(size),
+            letter if letter == negative => Some(-size),
+            _ => None,
+        }
+    };
+    Place::new(
+        degrees(Tag::GPSLatitude, Tag::GPSLatitudeRef, *b"NS")?,
+        degrees(Tag::GPSLongitude, Tag::GPSLongitudeRef, *b"EW")?,
+    )
+}
+
 /// Metadata for pictures made from the upright photo: when, how and by whom it was taken. What
 /// describes the file is left out, such as the size, the thumbnail, and the notes of the camera's
 /// maker, whose offsets hold only in the original.
@@ -782,9 +832,10 @@ fn raw_exif(bytes: &[u8]) -> Vec<Exif> {
             let start = bytes.windows(4).position(|here| here == name)? + 4;
             Some(bytes[start..].chunks(1 << 16).next()?.to_vec())
         };
-        [boxed(b"CMT1"), boxed(b"CMT2")]
+        // The main tags, those of EXIF, and the place.
+        [boxed(b"CMT1"), boxed(b"CMT2"), boxed(b"CMT4")]
     } else {
-        [Some(bytes.to_vec()), None]
+        [Some(bytes.to_vec()), None, None]
     };
     let read = |mut tiff: Vec<u8>| {
         match tiff.get(..2)? {
@@ -1295,6 +1346,68 @@ mod tests {
         assert_eq!(photo.taken, None);
     }
 
+    /// The four tags of a place. `context` is where they are.
+    fn gps(context: exif::Context, refs: [&str; 2], parts: [[(u32, u32); 3]; 2]) -> Vec<Field> {
+        let field = |number, value| Field {
+            tag: Tag(context, number),
+            ifd_num: In::PRIMARY,
+            value,
+        };
+        let letter = |k: usize| Value::Ascii(vec![refs[k].into()]);
+        let numbers = |k: usize| Value::Rational(parts[k].map(exif::Rational::from).to_vec());
+        vec![
+            field(1, letter(0)),
+            field(2, numbers(0)),
+            field(3, letter(1)),
+            field(4, numbers(1)),
+        ]
+    }
+
+    const SYDNEY: [[(u32, u32); 3]; 2] =
+        [[(33, 1), (513, 10), (0, 1)], [(151, 1), (12, 1), (36, 1)]];
+
+    fn place_of(refs: [&str; 2], parts: [[(u32, u32); 3]; 2]) -> Option<(f64, f64)> {
+        let fields = gps(exif::Context::Gps, refs, parts);
+        let photo = read_bytes("a.jpg", &with_exif(&jpeg(&red_blue(32, 16)), &fields)).unwrap();
+        let round = |degrees: f64| (degrees * 1000.0).round() / 1000.0;
+        photo.place.map(|p| (round(p.latitude), round(p.longitude)))
+    }
+
+    #[test]
+    fn a_place_is_in_its_hemisphere() {
+        for (refs, place) in [
+            (["S", "E"], (-33.855, 151.21)),
+            (["N", "W"], (33.855, -151.21)),
+            (["s", "e"], (-33.855, 151.21)),
+        ] {
+            assert_eq!(place_of(refs, SYDNEY), Some(place), "{refs:?}");
+        }
+    }
+
+    #[test]
+    fn a_senseless_place_is_none() {
+        let zero = [[(0, 1); 3]; 2];
+        let off = |latitude, longitude| {
+            let part = |degrees| [degrees, (0, 1), (0, 1)];
+            [part(latitude), part(longitude)]
+        };
+        for (refs, parts) in [
+            (["N", "E"], zero),
+            (["N", "E"], [[(0, 0); 3]; 2]),
+            (["N", "E"], off((91, 1), (5, 1))),
+            (["N", "E"], off((52, 1), (181, 1))),
+            (["N", "E"], off((52, 1), (5, 0))),
+            (["N", "E"], [[(52, 1), (99, 1), (0, 1)], SYDNEY[1]]),
+            (["", "E"], SYDNEY),
+            (["?", "E"], SYDNEY),
+            (["E", "N"], SYDNEY),
+        ] {
+            assert_eq!(place_of(refs, parts), None, "{refs:?} {parts:?}");
+        }
+        assert_eq!(place_of(["N", "E"], off((0, 1), (9, 1))), Some((0.0, 9.0)));
+        assert_eq!(Place::new(f64::NAN, 5.0), None);
+    }
+
     #[test]
     fn transparency_shows_mid_grey_and_is_kept() {
         let pixels =
@@ -1487,12 +1600,15 @@ mod tests {
             &exif_block(&[turned(6)], true)[..],
             b"....CMT2",
             &exif_block(&[when(time_tag)], true),
+            b"....CMT4",
+            &exif_block(&gps(exif::Context::Tiff, ["S", "E"], SYDNEY), true),
             &preview,
         ];
         let turned_preview = with_exif(&preview, &[turned(6), when(Tag::DateTimeOriginal)]);
         let raf = [b"FUJIFILMCCD-RAW 0201", &turned_preview[..]];
         for (name, bytes) in [("a.cr3", cr3.concat()), ("a.raf", raf.concat())] {
             let photo = read_bytes(name, &bytes).unwrap();
+            assert_eq!(photo.place.is_some(), name == "a.cr3");
             assert_eq!(photo.pixels.dimensions(), (800, 1200), "{name}");
             assert_eq!(photo.taken, time(0), "{name}");
             let blocks = [exif::Reader::new().read_raw(photo.exif.unwrap()).unwrap()];

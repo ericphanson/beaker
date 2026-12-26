@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use beaker::models::{default_model, Role};
 use image::GenericImageView;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -299,7 +300,7 @@ fn an_output_folder_used_twice_keeps_the_results_of_both_runs() {
 #[test]
 fn missing_photos_are_told_before_a_model_is_opened() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
-    for command in ["detect", "cutout", "quality", "cull"] {
+    for command in ["detect", "cutout", "quality", "cull", "identify"] {
         for photos in [&["nope.jpg"][..], &["a.jpg", "nope.jpg"]] {
             let arguments = [&[command, "--json", "--model-path=none.onnx"][..], photos].concat();
             let output = folder.beaker(&arguments);
@@ -484,7 +485,7 @@ fn models_and_version_need_no_photo() {
         let output = folder.beaker(&[command]);
         assert!(output.status.success(), "{}", errors(&output));
         let text = String::from_utf8_lossy(&output.stdout).into_owned();
-        for role in ["detect", "cutout", "quality"] {
+        for role in ["detect", "cutout", "quality", "identify"] {
             assert!(text.contains(role), "{text}");
         }
     }
@@ -678,6 +679,72 @@ fn a_sheet_replaces_only_a_sheet() {
     }
 }
 
+/// Tests that need the species model end early, and pass, while there is none.
+fn is_species_model_here() -> bool {
+    let is_here = std::env::var_os("BEAKER_IDENTIFY_MODEL_PATH").is_some()
+        || default_model(Role::Identify).is_published();
+    if !is_here {
+        eprintln!(
+            "SKIPPED: the species model is not published yet. To run this test, name a copy with \
+             BEAKER_IDENTIFY_MODEL_PATH"
+        );
+    }
+    is_here
+}
+
+#[test]
+fn identify_names_a_bird_and_keeps_the_place_to_itself() {
+    if !is_species_model_here() {
+        return;
+    }
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let output = folder.beaker(&["identify", "a.jpg", "--metadata", "--near", "50.123,8.456"]);
+    assert!(output.status.success(), "{}", errors(&output));
+    let line = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        line.starts_with("a.jpg: Eurasian Magpie (Pica pica) 9"),
+        "{line}"
+    );
+    let text = fs::read_to_string(folder.path("a.beaker.toml")).unwrap();
+    assert!(text.contains("place = \"near\""), "{text}");
+    assert!(!text.contains("50.1") && !text.contains("8.45"), "{text}");
+    let file: toml::Table = text.parse().unwrap();
+    assert_eq!(
+        file["identify"]["run"]["models"].as_array().unwrap().len(),
+        2
+    );
+
+    let found = folder.json(&["identify", "a.jpg"]);
+    assert_eq!(found[0]["place"], "unknown");
+    let guesses = found[0]["birds"][0]["guesses"].as_array().unwrap();
+    assert_eq!(guesses.len(), 5);
+    assert_eq!(guesses[0]["scientific"], "Pica pica");
+}
+
+#[test]
+fn stars_and_names_share_a_sidecar_in_either_order() {
+    if !is_species_model_here() {
+        return;
+    }
+    let folder = Folder::with(&[(ONE, "a/a.jpg"), (ONE, "b/b.jpg"), (ONE, "c/c.jpg")]);
+    let stars = &["cull", "--xmp"][..];
+    let names = &["identify", "--near=50,8", "--xmp"][..];
+    for (command, photo) in [(stars, "a"), (names, "a"), (names, "b"), (stars, "b")] {
+        folder.json(&[command, &[photo]].concat());
+    }
+    let read = |name| fs::read_to_string(folder.path(name)).unwrap();
+    let text = read("a/a.xmp");
+    assert_eq!(text, read("b/b.xmp"));
+    for part in ["xmp:Rating=", ">Eurasian Magpie<", ">Pica pica<"] {
+        assert!(text.contains(part), "{text}");
+    }
+    fs::write(folder.path("c/c.xmp"), "theirs").unwrap();
+    let output = folder.beaker(&[names, &["c"]].concat());
+    assert_eq!(output.status.code(), Some(1));
+    assert!(errors(&output).contains("c.xmp has edits by another program"));
+    assert_eq!(read("c/c.xmp"), "theirs");
+}
+
 /// The JPEG with an EXIF block that says when it was taken.
 fn with_time(jpeg: &[u8], time: &str) -> Vec<u8> {
     let mut tiff = b"II*\0\x08\0\0\0".to_vec();
@@ -782,6 +849,8 @@ fn a_model_for_another_job_is_refused() {
         ("quality", "cutout"),
         ("detect", "quality"),
         ("cutout", "detect"),
+        ("identify", "detect"),
+        ("identify", "quality"),
     ] {
         let output = folder.beaker(&[command, "--model-path", model(other), "a.jpg"]);
         assert!(!output.status.success(), "{command} took the {other} model");

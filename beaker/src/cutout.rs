@@ -97,7 +97,7 @@ impl Cutter {
     /// How much of the subject the model sees in each part of `view`, 0 to 1.
     fn look(&mut self, pixels: &RgbImage, view: PixelRect) -> Result<Array2<f32>> {
         let input = image_input(pixels, Some(view), self.size, self.mean, self.sd)?;
-        let output = self.model.infer(input)?.into_iter().next();
+        let output = self.model.infer(input, None)?.into_iter().next();
         let map = output.context("the cutout model gave no output")?;
         let map = map
             .into_dimensionality::<Ix4>()

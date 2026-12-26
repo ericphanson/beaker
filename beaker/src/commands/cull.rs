@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{crop_imm, resize, thumbnail, FilterType};
@@ -23,6 +23,7 @@ use crate::photo::{is_raw, made_from, real, take_results, take_twins, Photo, Sou
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
 use crate::sharpness::Verdict;
+use crate::sidecar::{self, escape};
 
 /// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
 const WHOLE_SIDE: u32 = 360;
@@ -239,7 +240,9 @@ fn save(
 ) -> Result<()> {
     if args.xmp {
         if let Some(stars) = report.findings.stars() {
-            save_stars(&job.outputs.sidecar(source), stars)?;
+            sidecar::update(&job.outputs.sidecar(source), |sidecar| {
+                sidecar.stars = Some(stars);
+            })?;
         }
     }
     if let Some(to) = copy_to.filter(|_| report.findings.keep) {
@@ -293,34 +296,6 @@ fn raw_twins(path: &Path) -> Vec<PathBuf> {
         .collect();
     twins.sort();
     twins
-}
-
-/// Marks the files that beaker may write again.
-const TOOLKIT: &str = "x:xmptk=\"beaker\"";
-
-fn save_stars(path: &Path, stars: u8) -> Result<()> {
-    match fs::read_to_string(path) {
-        Ok(text) if !text.contains(TOOLKIT) => bail!(
-            "{} has edits by another program, so the stars were not saved",
-            path.display()
-        ),
-        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            return Err(error).with_context(|| format!("cannot read {}", path.display()))
-        }
-        _ => {}
-    }
-    let text = format!(
-        r#"<?xpacket begin="{}" id="W5M0MpCehiHzreSzNTczkc9d"?>
-<x:xmpmeta xmlns:x="adobe:ns:meta/" {TOOLKIT}>
- <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-  <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="{stars}"/>
- </rdf:RDF>
-</x:xmpmeta>
-<?xpacket end="w"?>
-"#,
-        '\u{feff}'
-    );
-    save_bytes(path, text.as_bytes())
 }
 
 fn shrunk(pixels: &RgbImage, longest_side: u32) -> RgbImage {
@@ -390,13 +365,6 @@ fn file_url(path: &Path) -> String {
     url
 }
 
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
 impl Place {
     /// `None` for a photo without a bird, about which beaker knows nothing.
     fn stars(&self) -> Option<u8> {
@@ -433,20 +401,6 @@ impl Findings for Place {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stars_do_not_replace_another_programs_edits() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("a.xmp");
-        save_stars(&path, 5).unwrap();
-        save_stars(&path, 1).unwrap();
-        assert!(fs::read_to_string(&path)
-            .unwrap()
-            .contains("xmp:Rating=\"1\""));
-        fs::write(&path, "<x:xmpmeta x:xmptk=\"darktable\"/>").unwrap();
-        assert!(save_stars(&path, 5).is_err());
-        assert!(fs::read_to_string(&path).unwrap().contains("darktable"));
-    }
 
     #[test]
     fn a_copy_never_replaces_another_photo() {

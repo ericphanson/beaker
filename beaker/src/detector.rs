@@ -130,7 +130,7 @@ impl Detector {
         let Self { model, network } = self;
         let look = |region: PixelRect| {
             let input = image_input(pixels, Some(region), network.input, MEAN, SD)?;
-            network.read(&model.infer(input)?, region, options.confidence)
+            network.read(&model.infer(input, None)?, region, options.confidence)
         };
         search(pixels.dimensions(), network.input, options, look)
     }
