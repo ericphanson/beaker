@@ -430,13 +430,13 @@ mod tests {
     }
 
     #[test]
-    fn haze_goes_and_noise_is_not_stretched() {
+    fn haze_goes_and_the_bird_is_solid() {
         let mut mask = empty_mask(64, 64);
-        let faint = Array2::from_shape_fn((16, 16), |(y, x)| 0.04 * ((x + y) % 2) as f32);
-        mask.join(rect(0, 0, 64, 64), faint.view()).unwrap();
-        assert!(mask.alpha.iter().all(|alpha| *alpha == 0));
-        assert_eq!(mask.peak, 0.04);
-        assert_eq!(mask.bounds(), None);
+        let bird = Array2::from_shape_fn((16, 16), |(_, x)| if x < 4 { 0.96 } else { 0.04 });
+        mask.join(rect(0, 0, 64, 64), bird.view()).unwrap();
+        assert_eq!(mask.alpha.get_pixel(4, 30).0[0], 255);
+        assert_eq!(mask.alpha.get_pixel(40, 30).0[0], 0);
+        assert_eq!(mask.peak, 0.96);
     }
 
     #[test]
@@ -445,6 +445,7 @@ mod tests {
         let doubtful = Array2::from_elem((16, 16), 0.3);
         mask.join(rect(0, 0, 32, 64), doubtful.view()).unwrap();
         assert_eq!(mask.peak, 0.3);
+        assert_eq!(mask.bounds(), None);
         assert!(mask.alpha.iter().all(|alpha| *alpha == 0));
     }
 
