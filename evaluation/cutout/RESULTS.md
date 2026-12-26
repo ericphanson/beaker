@@ -14,8 +14,11 @@ hundred, with 95% intervals that resample photographers and series.
 |---|---|---|
 | What the model finds beside a bird | dropped if it is a separate piece, mostly outside the box | dropped if it lies outside the box |
 | Opacity | stretched: 5% became 0, 95% became 100% | as the model gives it |
-| Surest pixel below 50% | nothing shown | no such rule; field `peak` gone |
+| Surest pixel below 50% | that look at a bird, or the photo, not shown | the photo not shown; no rule for single looks; field `peak` gone |
 | `bounds` and `--trim` start at | 10% opacity | 50% |
+
+An earlier version of this page said that the threshold on the surest pixel stops 2 of 52 false detections. In
+those two photos nothing reaches 50%, so no variant shows anything.
 
 Dev has 2,450 photos with birds. Spoiled fell from 14.4% (12.9 to 16.1) to 12.9% (11.4 to 14.5), by 1.5 points
 (0.8 to 2.2). Trimming that leaves over a fifth too much fell from 1.6% to 0.8%.
@@ -37,7 +40,7 @@ false detections again, after a judge had found 6 birds among them.
 | Views joined by maximum, another bird near | the mean | 12.3 (7.3 to 17.6) | 15.2 (9.9 to 20.5) | passed |
 | Opacity as it is | stretched; hazy photos | -0.1 (-0.3 to 0.0) | -0.2 (-0.5 to 0.0) | passed: stretching needed 5 points |
 | `bounds` from 50% | from 10%; faults in trimming | 0.4 (0.2 to 0.7) | 0.2 (-0.2 to 0.6) | passed; 1 of 1,058 too tight |
-| No threshold on the surest pixel | 50%; false detections it stops | 2 of 52 | 0 of 22 | undecided: the plan asks for 30. It also spoiled nothing, so it stays out |
+| No threshold on the surest pixel of a look | 50%; false detections it stops | 0 of 52 | 0 of 22 | undecided: the plan asks for 30. It also spoiled nothing, so it stays out |
 | BiRefNet_lite | ISNet | 12.5 (10.9 to 14.0) | 16.1 (13.7 to 18.5) | passed |
 | Colours, edges 4, 8 and 16 pixels wide | the photo's; the error is lower by | 50, 46, 38% | 48, 44, 36% | passed, bar 25% |
 | | the nearest solid pixel's | 25, 29, 30% | 29, 33, 34% | passed |
@@ -75,6 +78,16 @@ the photos shown twice. Of the controls with known answers they missed one or tw
 forgotten birds and one of 8 without an outline, and nothing else. A photo was left out if either rejected it:
 209 and 159.
 
+Open Images calls roast and raw fowl birds, and its outlines were not judged. Beaker finds none of them, so
+4 photos of dev and 5 of sealed-1 count as spoiled that should not be there
+([fowl.txt](./fowl.txt)). Without them 284 of 1,342 photos of sealed-1 are spoiled (21.2%), and of the birds
+that fill 60% of the photo or more 35 of 354 (9.9% instead of 11.1%). Only the comparison with the whole photo
+changes, in favour of one look per bird: the other variants miss them all.
+
+**One film is in two parts.** The clips 18ad3117 (dev) and 5d518b42 (sealed-1) of OVIS show the same herd of
+zebras with a small bird above it, 4 frames each. All variants spoil the 4 frames of sealed-1; without them it is 285 of
+1,343 (21.2%). [OPENED.md](./OPENED.md) lists what to leave out of the next parts.
+
 Afterwards one AI judge looked at 60 of the 289 spoiled photos of sealed-1, by chance: in 3 the label was at
 fault (5%; 1 to 14), in 57 beaker was.
 
@@ -101,7 +114,8 @@ fault (5%; 1 to 14), in 57 beaker was.
   birds grew by 0.3 points (0.1 to 0.6).
 - **False detections:** 22 of 1,120 photos without birds (2.0%; 1.2 to 2.8) give a cutout. These photos show
   people, rooms and streets, not empty branches.
-- **Not tested:** photos taken at night and with phones, which have no outlines; the 5% that `--trim` leaves
+- **Not tested:** what the rule of the box does to `collage`, which takes a bird that ends in a straight line for
+  one that the photo cuts off; photos taken at night and with phones, which have no outlines; the 5% that `--trim` leaves
   round the bird; the 10% at which `collage` crops its birds.
 - The judges are the same kind of AI and may share errors. Outlines of VOC and Open Images were not judged.
 - Colours were tested on made edges only. Where a bird is far larger than the model's 768 pixels, edges are

@@ -1,6 +1,6 @@
 # The runs of this evaluation: a name, what BEAKER_TRY changes (- for the program as it is), and options.
 #
-# On dev, the program as it was (beaker-base, commit db90a81): rules against their plain alternatives.
+# On dev, the program as it was (beaker-base, commit 94b289a): rules against their plain alternatives.
 base            -
 margin-0        margin=0
 whole           -                      --any-subject

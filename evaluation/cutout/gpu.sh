@@ -10,7 +10,7 @@
 #   gpu.sh times POD PART VARIANT [SET] [-- OPTIONS]
 #                                    seconds per photo, with nothing else running
 #
-# DATA is the folder with the photos. DATA/bin holds three programs: beaker-base, built from commit db90a81;
+# DATA is the folder with the photos. DATA/bin holds three programs: beaker-base, built from commit 94b289a;
 # beaker-variants, from the same commit with variants.patch; and beaker-after, from the branch as it is now.
 # Beside them are the libonnxruntime_providers_*.so of `cargo build --features cuda`, and in models/ the files
 # of beaker's cache of models.

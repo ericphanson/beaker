@@ -15,6 +15,10 @@ use crate::session::{image_input, Model};
 /// the bird from it.
 const MARGIN: f32 = 0.25;
 
+/// A box that ends this close to the edge of the photo reaches it, as a share of the box's longer side.
+/// Boxes are not exact, and a strip of a bird that the photo cuts off would be missing.
+const AT_EDGE: f32 = 0.01;
+
 /// Opacity from which a pixel counts as part of the subject.
 pub const HALF: u8 = 128;
 
@@ -68,7 +72,7 @@ impl Cutter {
                 continue;
             };
             let mut opacity = self.look(pixels, view)?;
-            clear_outside(&mut opacity, region, view);
+            clear_outside(&mut opacity, &up_to_the_edge(region, width, height), view);
             join(&mut mask, view, opacity.view())?;
         }
         Ok(mask)
@@ -109,6 +113,25 @@ fn with_margin(region: &PixelRect, width: u32, height: u32) -> Option<PixelRect>
     )
     .padded(MARGIN)
     .pixels(width, height)
+}
+
+/// The region, moved to the edge of the photo where it ends within `AT_EDGE` of it.
+fn up_to_the_edge(region: &PixelRect, width: u32, height: u32) -> PixelRect {
+    let room = (AT_EDGE * region.width.max(region.height) as f32) as u32;
+    let side = |start: u32, length: u32, last: u32| {
+        let end = start + length;
+        let start = if start <= room { 0 } else { start };
+        let end = if end + room >= last { last } else { end };
+        (start, end - start)
+    };
+    let (x, width) = side(region.x, region.width, width);
+    let (y, height) = side(region.y, region.height, height);
+    PixelRect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 /// Clears what lies outside the box of the bird. The model also takes what the bird touches: its perch,
@@ -368,6 +391,17 @@ mod tests {
     }
 
     #[test]
+    fn a_box_that_almost_reaches_the_edge_of_the_photo_reaches_it() {
+        // 1% of 300 pixels is room for 3.
+        assert_eq!(
+            up_to_the_edge(&rect(3, 4, 300, 193), 1000, 200),
+            rect(0, 4, 303, 196)
+        );
+        let apart = rect(4, 4, 300, 192);
+        assert_eq!(up_to_the_edge(&apart, 308, 200), apart);
+    }
+
+    #[test]
     fn views_are_joined_by_maximum_where_they_belong() {
         let mut mask = GrayImage::new(50, 40);
         let full = Array2::ones((8, 8));
@@ -380,6 +414,8 @@ mod tests {
         assert_eq!(bounds(&mask, faint), Some(rect(5, 6, 45, 34)));
         assert_eq!(bounds(&mask, HALF), Some(rect(5, 6, 20, 10)));
         assert_eq!(bounds(&GrayImage::new(5, 5), 1), None);
+        let unsure = GrayImage::from_pixel(5, 5, image::Luma([HALF - 1]));
+        assert_eq!(bounds(&unsure, HALF), None);
     }
 
     #[test]
