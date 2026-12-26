@@ -34,7 +34,7 @@ cargo install --git https://github.com/ericphanson/beaker beaker
 ```
 
 The models are downloaded when a command first needs them: 31 MB for `detect` and `cull`, 30 MB more for
-`identify`, 91 MB more for `cutout` and `collage`, 12 MB for `quality`.
+`identify`, 46 MB more for `cutout` and `collage`, 12 MB for `quality`.
 
 ## Use
 
@@ -142,8 +142,8 @@ beaker on your photos.
   most of the photo, one in three with several birds or something in front of the bird, and one in two
   where the birds are shorter than a tenth of the photo's side. Beaker cannot tell which.
   [How this was measured](./evaluation/cutout/RESULTS.md)
-- `cutout` shows nothing outside the box that `detect` finds, so toes or a tail that reach out of it are
-  cut off. What the bird touches within the box, such as a branch, can stay.
+- `cutout` shows nothing outside the box that `detect` finds, so toes, a tail or a wing that reach out
+  of it are cut off. What the bird touches within the box, such as a branch, can stay.
 - Many of beaker's rules have not been tested on large, varied data yet.
   [How they will be](./evaluation/README.md)
 

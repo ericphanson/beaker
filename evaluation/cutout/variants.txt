@@ -47,3 +47,6 @@ after-pieces    low=0,high=1,peak=0,visible=128
 after-levels    outside=1,clip=0,peak=0,visible=128
 after-peak      outside=1,clip=0,low=0,high=1,visible=128
 after-visible   outside=1,clip=0,low=0,high=1,peak=0
+# Later: the same program again, and with the weights of the model stored in 8 bits.
+after-again     after
+after-8-bit     after                  --model-path MODELS/birefnet-lite-768-8-bit.onnx

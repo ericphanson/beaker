@@ -58,6 +58,11 @@ bar was set when dev's numbers were known; sealed-1 confirms them, but they are 
 - A warning where a detected box holds little opacity. It had to find half of the missing birds and warn in at
   most 1% of the good photos. A limit of 10% finds 38%; one of 15% finds 55%, but warns in 1.5%.
 
+**Taken on dev, later: weights stored in 8 bits.** The same network with half the download spoils 0.1 points fewer
+photos (-0.3 to 0.0; [table](./reports/dev-8-bit.md)). No sealed part was opened for it, as no rule changed. The
+program run a second time with the same model differs by 0.0 (0.0 to 0.1), as a GPU does not round the same way
+twice.
+
 **Constants** on dev, halved and doubled:
 
 - The margin that the model sees may be 12% (0.2 points more spoiled; -0.4 to 0.7) or 50% (0.0; -0.6 to 0.7) as
