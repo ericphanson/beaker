@@ -84,8 +84,8 @@ another.
 - **Sharp** is a head with a blur up to 43, **blurred** one from 63, **soft** one between them. Heads under
   some 55 pixels and birds without a visible head get no such word.
 - **Series** are shots with the same zoom and orientation, each at most 5 seconds after the one
-  before (`--gap`). The best shot has the head with the least blur; one that shows no head comes after all
-  that do.
+  before (`--gap`). The best shot has the head with the least blur. Heads too small to judge come next, the
+  larger first, and birds without a visible head last.
 
 ### Files
 
@@ -112,7 +112,7 @@ beaker on your photos.
   of the photo's side in flocks, and 4 in 10 in everyday scenes. `--small-birds` finds more.
 - Beaker's words for blur are a hint, not a judgement. In [a test](./evaluation/sharpness/RESULTS.md) with
   two AI judges, 33 heads were sharp to both; beaker called 9 of them soft and 1 blurred. Of 44 that were
-  blurred to both, it called 2 sharp.
+  blurred to both, it called 2 sharp. These are heads that got a word: a third of the 201 birds got none.
 - `beaker cull` does not always keep the sharper photo. In 56 pairs in which both judges saw the same
   difference, it chose the sharper photo 40 times.
 - Many of beaker's rules have not been tested on large, varied data yet.

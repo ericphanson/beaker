@@ -59,13 +59,16 @@ pub fn group(shots: &[Shot], gap: f64) -> Vec<Vec<usize>> {
 }
 
 /// What speaks for a bird: its head is seen, there are enough pixels to judge, and it is sharp.
-/// Blur of a head and blur of a whole bird do not compare, so the first two come first.
+/// Blur of a head and blur of a whole bird do not compare, so every head comes before any bird
+/// without one.
 pub fn better(a: Option<(Class, Sharpness)>, b: Option<(Class, Sharpness)>) -> Ordering {
+    let small = |s: Sharpness| s.verdict() == Verdict::TooSmall;
     let rank = |bird: Option<(Class, Sharpness)>| match bird {
-        None => (3, 0.0),
-        Some((_, s)) if s.verdict() == Verdict::TooSmall => (2, -(s.pixels as f32)),
-        Some((Class::Head, s)) => (0, s.blur),
-        Some((_, s)) => (1, s.blur),
+        Some((Class::Head, s)) if !small(s) => (0, s.blur),
+        Some((Class::Head, s)) => (1, -(s.pixels as f32)),
+        Some((_, s)) if !small(s) => (2, s.blur),
+        Some((_, s)) => (3, -(s.pixels as f32)),
+        None => (4, 0.0),
     };
     let (a, b) = (rank(a), rank(b));
     a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
@@ -136,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sharp_head_beats_a_soft_head_beats_a_sharp_back() {
+    fn every_head_beats_a_sharp_back() {
         let s = |blur, pixels| Sharpness {
             blur,
             resolved: 1.0,
@@ -145,8 +148,10 @@ mod tests {
         let order = [
             Some((Class::Head, s(20.0, 300))),
             Some((Class::Head, s(80.0, 300))),
-            Some((Class::Bird, s(10.0, 900))),
+            Some((Class::Head, s(50.0, 20))),
             Some((Class::Head, s(5.0, 9))),
+            Some((Class::Bird, s(10.0, 900))),
+            Some((Class::Bird, s(5.0, 9))),
             None,
         ];
         for pair in order.windows(2) {
