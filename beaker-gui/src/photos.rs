@@ -12,7 +12,7 @@ use beaker::models::{self, Role};
 use beaker::photo::Source;
 use beaker::report::count;
 use egui::{
-    text::LayoutJob, Align, Align2, Button, Color32, FontId, Key, Label, Layout, Modifiers,
+    text::LayoutJob, Align, Align2, Button, Color32, Event, FontId, Key, Label, Layout, Modifiers,
     Painter, Pos2, Rect, RichText, Stroke, TextFormat, TextureHandle, Vec2,
 };
 
@@ -115,8 +115,6 @@ impl Photos {
 
     fn hear(&mut self) {
         while let Ok(news) = self.news.try_recv() {
-            // The next frame shows it.
-            self.post.ctx.request_repaint();
             match news {
                 News::Found(found) => {
                     self.left_out = left_out(&found.left_out).unwrap_or_default();
@@ -252,6 +250,19 @@ impl Photos {
 
     /// Shows all below the menu.
     pub fn show(&mut self, ctx: &egui::Context, is_covered: bool) {
+        // Keys and clicks are about the photo that is on the screen, and news can bring another one. So
+        // news waits for a frame without them, which egui draws at once.
+        let is_act = |event: &Event| {
+            matches!(
+                event,
+                Event::Key { repeat: false, .. }
+                    | Event::PointerButton { .. }
+                    | Event::AccessKitActionRequest(_)
+            )
+        };
+        if !ctx.input(|input| input.events.iter().any(is_act)) {
+            self.hear();
+        }
         if self.saving.is_none() && !is_covered {
             self.keys(ctx);
         }
@@ -268,9 +279,6 @@ impl Photos {
         let ground = egui::CentralPanel::default().frame(ground);
         ground.show(ctx, |ui| self.photo(ui));
         self.save(ctx);
-        // Last, because keys and clicks are about the photo that was on the screen, and news can bring
-        // another one.
-        self.hear();
     }
 
     /// The menu, but for the ways to open something.

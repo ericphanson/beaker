@@ -353,18 +353,20 @@ mod tests {
         let by_key = |window: &mut Harness<App>| window.press_key(Key::X);
         let by_click = |window: &mut Harness<App>| window.get_by_label("Reject").click();
         for reject in [by_key, by_click] {
-            let mut window = window(folder.path());
-            window.run();
-            // A sharper shot of the same series, which takes the place of the one shown.
-            let news = judgement(6, Ok(seen(3, Some(5.0))), &window.ctx);
-            send(window.state().photos.as_ref().unwrap(), news);
-            reject(&mut window);
-            window.run();
-            let choice = &window.state().photos.as_ref().unwrap().choice;
-            assert_eq!(
-                (choice.decision(2), choice.decision(6)),
-                (Some(false), None)
-            );
+            for (frames, shown, other) in [(0, 2, 6), (1, 6, 2)] {
+                let mut window = window(folder.path());
+                window.run();
+                // A sharper shot of the same series, which takes the place of the one shown.
+                let news = judgement(6, Ok(seen(3, Some(5.0))), &window.ctx);
+                send(window.state().photos.as_ref().unwrap(), news);
+                (0..frames).for_each(|_| window.step());
+                window.get_by_label_contains(&format!("{shown}.jpg"));
+                reject(&mut window);
+                window.run();
+                let choice = &window.state().photos.as_ref().unwrap().choice;
+                let decisions = [shown, other].map(|i| choice.decision(i));
+                assert_eq!(decisions, [Some(false), None]);
+            }
         }
     }
 
