@@ -15,7 +15,7 @@ use glob::{MatchOptions, Pattern};
 use image::metadata::Orientation;
 use image::{
     imageops, DynamicImage, GrayImage, ImageBuffer, ImageDecoder, ImageError, ImageFormat,
-    ImageReader, ImageResult, Pixel, RgbImage,
+    ImageReader, ImageResult, Pixel, RgbImage, Rgba, RgbaImage,
 };
 use rayon::prelude::*;
 
@@ -572,6 +572,20 @@ fn split_alpha(image: DynamicImage) -> (RgbImage, Option<GrayImage>) {
     (pixels, Some(alpha))
 }
 
+impl Photo {
+    /// The photo as it was before `split_alpha`, if any of it is transparent.
+    pub fn with_alpha(&self) -> Option<RgbaImage> {
+        let alpha = self.alpha.as_ref()?;
+        Some(RgbaImage::from_fn(alpha.width(), alpha.height(), |x, y| {
+            let a = alpha.get_pixel(x, y).0[0];
+            let bare = |c: u8| 128 + (i32::from(c) - 128) * 255 / i32::from(a.max(1));
+            let [r, g, b] = self.pixels.get_pixel(x, y).0;
+            let [r, g, b] = [r, g, b].map(|c| bare(c).clamp(0, 255) as u8);
+            Rgba([r, g, b, a])
+        }))
+    }
+}
+
 /// Turns the photo the way the camera was held.
 fn upright<P>(mut image: ImageBuffer<P, Vec<u8>>, held: Orientation) -> ImageBuffer<P, Vec<u8>>
 where
@@ -857,7 +871,7 @@ mod tests {
     use super::*;
     use crate::mark::Origin;
     use image::codecs::jpeg::JpegEncoder;
-    use image::{ImageEncoder, Luma, Rgb, Rgba};
+    use image::{ImageEncoder, Luma, Rgb};
     use tempfile::{tempdir, TempDir};
 
     // --- find ---

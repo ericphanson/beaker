@@ -919,6 +919,39 @@ fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
     let clear = make(&["--background=transparent", "--size=500x500"]).to_rgba8();
     assert_eq!(clear.dimensions(), (500, 500));
     assert_eq!(clear.get_pixel(0, 0).0, [0; 4]);
+    // Alone it is a photo, and stays.
+    for photo in ["a.jpg", "broken.jpg", "ready.png"] {
+        fs::remove_file(folder.path(photo)).unwrap();
+    }
+    let before = fs::read(folder.path("collage.png")).unwrap();
+    let told = folder.beaker(&["collage", "."]);
+    assert!(errors(&told).contains("one of the photos"));
+    assert_eq!(fs::read(folder.path("collage.png")).unwrap(), before);
+}
+
+#[test]
+fn collage_keeps_the_colors_of_cutouts() {
+    let folder = Folder::new();
+    // Dark, with a yellow rim that one can see through.
+    let cutout = image::RgbaImage::from_fn(200, 200, |x, y| {
+        image::Rgba(match (x as f32 - 99.5).hypot(y as f32 - 99.5) {
+            distance if distance < 90.0 => [40, 40, 40, 255],
+            distance if distance < 100.0 => [250, 220, 0, 120],
+            _ => [0; 4],
+        })
+    });
+    cutout.save(folder.path("disc.png")).unwrap();
+    let told = folder.json(&["collage", "disc.png", "--background=transparent"]);
+    let [left, top] = ["x", "y"].map(|side| told[0]["birds"][0][side].as_u64().unwrap() as u32);
+    let collage = image::open(folder.path("collage.png")).unwrap();
+    for (x, y, pixel) in cutout.enumerate_pixels().filter(|p| p.2 .0[3] > 0) {
+        let made = collage.get_pixel(left + x, top + y);
+        let is_near = |(a, b): (&u8, &u8)| a.abs_diff(*b) < 4;
+        assert!(
+            made.0.iter().zip(&pixel.0).all(is_near),
+            "{made:?} {pixel:?}"
+        );
+    }
 }
 
 #[test]

@@ -724,6 +724,16 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_collage_does_not_replace_a_symlink_to_a_missing_file() {
+        let folder = tempdir().unwrap();
+        let link = folder.path().join("a.png");
+        std::os::unix::fs::symlink("elsewhere.png", &link).unwrap();
+        assert!(save_collage(&link, &RgbImage::new(9, 9).into()).is_err());
+        assert!(link.is_symlink());
+    }
+
     #[test]
     fn a_failed_save_leaves_no_trace_and_says_where() {
         let folder = folder(&["file", "taken/x.txt"]);

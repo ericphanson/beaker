@@ -265,7 +265,7 @@ pub struct Identify {
     /// How many of 100 names should be right. With fewer, more birds get the name of a species instead
     /// of a genus or family
     // At 95 a single name can be a guess: where the place is known, a probability of 42% is enough.
-    #[arg(long, value_name = "NUMBER", default_value = "98", value_parser = ["90", "95", "98"])]
+    #[arg(long, value_name = "NUMBER", default_value = "98", value_parser = ["95", "98"])]
     pub sure: String,
 
     /// Write the English and scientific names of the species to PHOTO.xmp files, as keywords
@@ -401,6 +401,8 @@ fn size(text: &str) -> Result<[u32; 2], String> {
         .collect();
     match sides[..] {
         [width, height] if width.min(height) < 100 => Err("at least 100x100".to_string()),
+        // A JPEG cannot be longer.
+        [width, height] if width.max(height) > 65_535 => Err("at most 65535 a side".to_string()),
         // More would need more memory than most machines have.
         [width, height] if u64::from(width) * u64::from(height) > 200_000_000 => {
             Err("at most 200 megapixels".to_string())
@@ -492,7 +494,8 @@ mod tests {
             "3x2x1",
             "-5x5",
             "20x3000",
-            "99999x99999",
+            "99999x1000",
+            "60000x60000",
             "3000x2000px",
         ] {
             assert!(size(text).is_err(), "{text}");
