@@ -53,11 +53,20 @@ fn change(change: impl FnOnce(&mut Line)) {
 
 /// Clears what the other commands of a pipe may have drawn where `out` goes on.
 pub fn wipe(out: &mut (impl Write + IsTerminal)) -> io::Result<()> {
-    let is_alone = io::stdin().is_terminal() && io::stdout().is_terminal();
-    if out.is_terminal() && !is_alone {
-        out.write_all(b"\r\x1b[2K")?;
+    if out.is_terminal() {
+        out.write_all(wiper().as_bytes())?;
     }
     Ok(())
+}
+
+/// Clears the line of the terminal, if beaker is in a pipe.
+fn wiper() -> &'static str {
+    let is_alone = io::stdin().is_terminal() && io::stdout().is_terminal();
+    if is_alone {
+        ""
+    } else {
+        "\x1b[G\x1b[2K"
+    }
 }
 
 #[derive(Default)]
@@ -169,10 +178,10 @@ impl Line {
             Some(_) => "{spinner} {bar:20} {wide_msg}",
             None => "{spinner} {wide_msg}",
         };
-        let style = ProgressStyle::with_template(template).expect("the template is valid");
+        let template = wiper().to_string() + template;
+        let style = ProgressStyle::with_template(&template).expect("the template is valid");
         let style = style.tick_chars("|/-\\ ");
         let bar = self.bar.get_or_insert_with(|| {
-            let _ = wipe(&mut io::stderr());
             let bar = ProgressBar::no_length().with_style(style.clone());
             let bar = BARS.add(bar.with_message(text.to_string()));
             if moves {
