@@ -18,14 +18,22 @@ cuts birds out of their background. Everything runs on your own machine.
 
 ## Install
 
-With [Rust](https://rustup.rs) installed:
+Beaker runs on Linux, Windows, and Macs with Apple silicon. From version 0.7.0 on, each
+[release](https://github.com/ericphanson/beaker/releases/latest) has the program ready to run:
+
+```bash
+# Linux with glibc 2.38 or newer, such as Ubuntu 24.04. On a Mac: aarch64-apple-darwin
+curl -L https://github.com/ericphanson/beaker/releases/latest/download/beaker-x86_64-unknown-linux-gnu.tar.gz | tar xz ./beaker
+```
+
+Or build it with [Rust](https://rustup.rs):
 
 ```bash
 cargo install --git https://github.com/ericphanson/beaker beaker
 ```
 
-It runs on Linux, Windows, and Macs with Apple silicon. The models are downloaded when a command first
-needs them: 31 MB for `detect` and `cull`, 91 MB more for `cutout` and `collage`, 12 MB for `quality`.
+The models are downloaded when a command first needs them: 31 MB for `detect` and `cull`, 91 MB more for
+`cutout` and `collage`, 12 MB for `quality`.
 
 ## Use
 
