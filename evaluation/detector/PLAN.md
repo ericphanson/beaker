@@ -1,0 +1,154 @@
+# Detector: plan
+
+Does each rule in `beaker/src/detector.rs` beat its plain alternative on real photos? The rules start
+where the network ends: thresholds, joining boxes, tiles, close-ups, and which part belongs to which bird.
+
+Written before beaker saw any of these photos. The detector to test is the one that will be released;
+results of an older one do not count. Changes after the first opening go in [OPENED.md](OPENED.md).
+
+## Photos
+
+`fetch.py` gets them; `files.parquet` lists them with checksums and split, `labels.parquet` their labels.
+
+| Source | Dev | Sealed parts | Labels, by people | Good for | Bias |
+|---|---|---|---|---|---|
+| PASCAL VOC 2007 and 2012 (`voc07`, `voc12`) | 567 | 281, 272, 273 | every bird boxed; heads, eyes and beaks of each in 665 photos (PASCAL-Part) | thresholds, joining, owners | Flickr before 2012; 500 pixels, so never tiled |
+| Open Images | 443 | 230, 227, 231 | the only bird boxed | thresholds, doubles | 1,024 pixels, never tiled |
+| Open Images without birds (`oi-no-bird`) | 608 | 285, 293, 301 | a machine said "bird", people said no | false birds | harder than a user's empty photos |
+| Birdsnap | 607 | 301, 294, 295 | one bird boxed; points on its eyes and beak | close-ups, part thresholds, pieces | North American portraits; other birds not boxed |
+| Doñana camera traps | 315 | 164, 143, 137 | every bird boxed | tiles, night | one park, 62 places |
+| IBERBIRDS | 156 | 81, 76, 76 | every bird boxed | tiles | ten large species against the sky |
+| Wikimedia Commons | 229 | 120, 119, 121 | the number of birds only | owners, joining, tiles, once labelled | chosen by the photographer or a visitor as a good photo |
+
+No photographer, outing or place is in two parts, as far as it can be known: Open Images and VOC 2007 name
+the Flickr user, Commons the author, IBERBIRDS the outing, Doñana the place. VOC 2012 names nobody, and
+Birdsnap only what is in the photo's EXIF data. Left out: photos that look like one in beaker's training or
+test pack, and Open Images' photographers who are in it. Visual Genome is not used, since many of its birds
+are boxed twice: in 9 of 9 development photos where a head lay in two birds' boxes, both were the same bird.
+
+What 20 development photos of each source showed:
+
+- **PASCAL**: boxes and parts are good. One photo has a bird without a box.
+- **Open Images**: one "bird" is a toy; in one photo a second bird has no box.
+- **Without birds**: no living bird; two show drawn ones.
+- **Birdsnap**: all good. Points lie on the eye and the beak; the head's box is drawn round the points.
+- **IBERBIRDS**: all good but easy: one bird, 18 times in an empty sky.
+- **Doñana**: all boxes fit. Many birds are far, half hidden or blurred; in one night photo none can be seen.
+- **Commons**: several birds in every photo. In three, more birds than counted stand in the background. By eye,
+  a head lies in a neighbour's box in about 8.
+
+Five photos that were seen while the split was being written, and then fell into sealed parts, were removed
+(`OPENED` in `fetch.py`).
+
+The photos keep their own licences and are not passed on. Birdsnap names no licence. IBERBIRDS calls itself
+CC BY, but its photos used here come from the Macaulay Library, and whether its authors could license them is
+unclear.
+
+## Labels still to make, before a part is opened
+
+1. **Commons**: every bird, head, eye and beak, and whose they are. Without them the question "which head
+   belongs to which bird" rests on 10, 10 and 18 contested heads in the three parts. Two judges work apart
+   and do not see beaker's answer; a third decides where they differ. Mixed in are the PASCAL-Part photos of
+   the same split with several birds (61 in dev, about 30 in a part), whose answers are known. The judges'
+   agreement with each other and with PASCAL-Part is reported: it is the ceiling.
+2. **Without birds**: a living bird, a likeness of one, or neither. Likenesses are counted apart: a box on a
+   painted goose is no error that a user must fix.
+3. **Open Images**: is it a living bird, and the only one?
+
+## Measures
+
+Reported and labelled birds are paired one to one, at an IoU of 0.5 or more. Labels marked `skip` are neither
+missed nor wrong.
+
+- **Missed**, **false**: birds left over on either side. False birds count only where `birds_complete`.
+- **Double**: a false bird at IoU 0.5 or more with a labelled bird that is already paired. **Piece**: a false
+  bird that lies at least half in a labelled bird.
+- **Head right**: each centre lies in the other's box. **Eye right**: the labelled centre lies in the reported
+  box, or within a tenth of the head's longer side of its centre. **Beak right**: the same, within a quarter.
+- **Owner right**: a right head, eye or beak was given to the reported bird that is paired with its owner.
+- Parts are judged only on birds with a labelled head and `parts_complete`. PASCAL-Part labels none on 78 of
+  its 974 birds, mostly small ones.
+- **Contested**: a labelled part that lies at least half in the boxes of two birds.
+
+"Points" are per hundred. Size means the square root of the box's share of the photo.
+
+## Rules
+
+A variant is a build of the same commit with one constant or line changed; `--small-birds` and `--crop=all`
+switch tiles and close-ups on. All rules are judged in one opening, by the output of `beaker detect --json`.
+Differences are paired by photo.
+
+| Rule | Plain alternative | Judged by | Fails if | If it fails |
+|---|---|---|---|---|
+| **Bird threshold** of the model file | 0.5 | missed and false birds; photos without birds that get one | more than 1 in 20 birds of size 10% or more is missed, or 1 in 20 photos without birds gets one: the user must then check every photo. Or F1 is no better than at 0.5, or 2 points below the best threshold for these photos | 0.5 if as good; else choose again on dev; else print doubtful birds as doubtful |
+| **Part thresholds** | 0.5 | heads, eyes and beaks, right and wrong | more than 1 in 20 reported heads is wrong, because sharpness is judged there; or F1 as above | the same; a doubtful head is not reported, and the body is judged |
+| **One look, birds and heads: IoU 0.7** | 0.5 | neighbours kept that 0.5 loses; doubles that 0.7 adds | it adds more doubles than it keeps neighbours, or more than 1 in 100 birds is double | 0.5 |
+| **Eyes and beaks: IoU 0.1** | 0.5 | birds with one visible eye that get two; birds with two that lose one | it loses more second eyes than it removes doubles | 0.5 |
+| **Between looks: IoU 0.5; cut boxes give way to whole ones** | IoU 0.5 alone | doubles and pieces of birds of size 20% or more, with `--small-birds` | more than 1 in 100 such birds has a double or piece, or the rule for cut boxes removes no more pieces than it loses birds | drop the rule for cut boxes; else ignore every box cut by a tile's edge |
+| **Tiles**, at most 3 | none | missed birds below size 5%; false birds | fewer than 10 points more are found: a photo takes 7 to 10 looks instead of one. Or there is more than one more false bird in 10 photos | 2 tiles if as good; else drop `--small-birds` |
+| **Tiles overlap by 20%** | 0 | missed birds, and pieces | no fewer missed or in pieces than at 0 | 0, which saves looks |
+| **Close-up** of birds that gain 1.3 times | none | right eyes gained and lost, where a close-up is made | fewer than 5 points more birds get a right eye, or more than 1 in 100 loses a right head | only for birds with enough pixels, if dev shows such a limit; else none |
+| **Owner of a head**: best total score, by share inside and direction | the nearest bird; the same without direction; one after the other, best first | contested heads with the right owner | more than 1 in 20 has the wrong owner, or it is less than 3 points better than the nearest | the simplest of the alternatives that is as good; if all are over 1 in 20, a contested head is not reported |
+| **Owner of eyes and beaks**: by the head | the nearest head | contested eyes and beaks with the right owner | the same | the same |
+| **A head found by two close-ups** stays with the surer bird | both keep it | heads reported twice, and right heads lost | it loses more right heads than it removes copies | both keep it |
+
+"Better" means that the 95% interval of the difference also excludes 0. If the interval holds both 0 and the
+bar, the result is "undecided", which is not a pass: the rule goes to the next part unchanged, and the parts
+are pooled. A rule also fails where a subgroup of 100 birds or more is worse with a 99% interval that
+excludes 0. It is then repaired for that subgroup on dev, or switched off there.
+
+**Dev, before the first opening.** Each rule off, each constant halved and doubled: thresholds; IoU 0.35 and
+off in one look, 0.25 and off between looks, 0.05 and 0.2 for parts; share of a cut box that is covered 0.25
+and off; tiles 2 and 6; overlap 0.1 and 0.4; margin 0.125 and 0.5; gain 1 and 2.6; agreement 0.25 and off;
+an unseen head's trust 0.25 and 1; the weight of the direction 0.5 and 2. A constant without a measurable
+effect goes.
+
+## Subgroups and the intervals to expect
+
+Subgroups: source; size below 5, 5 to 10, 10 to 20, 20 to 40 and over 40%; the bird's longer side in real
+pixels, below 200, 400 and above; one, 2 to 4, and more birds; light below 60; no colour (`grey`, mostly
+infrared). For close-ups the pixels matter most: a bird with fewer pixels than the network's input is only
+enlarged.
+
+Half-widths of 95% intervals, in points, from the photos and groups of the sealed parts. The outcomes are
+simulated with the rates given, correlated by 0.1 within a group.
+
+| Question | Assumed | Birds or photos per part | One part | All three |
+|---|---|---|---|---|
+| birds of size 10% or more that are missed: PASCAL, Open Images | 10% | 559, 522, 567 | 2.7 | 1.5 |
+| the same, Doñana | 10% | 56, 60, 59 | 8.6 | 5.6 |
+| two bird thresholds | 3 gained, 1 lost | 915, 911, 840 | 1.9 | 1.1 |
+| photos without birds that get one | 5% | 285, 293, 301 | 2.5 | 1.4 |
+| one bird reported twice | 1% | 532, 521, 526 | 0.8 | 0.5 |
+| heads that are wrong: Birdsnap, PASCAL-Part | 5% | 474, 459, 486 | 2.0 | 1.2 |
+| tiles, birds below size 5% | 20 gained, 2 lost | 138, 175, 76 | 13 | 8.5 |
+| tiles, size 5 to 10% | 5 gained, 2 lost | 100, 84, 75 | 6.2 | 3.9 |
+| pieces of birds of size 20% or more | 1% | 210, 215, 202 | 1.2 | 0.8 |
+| eyes, with or without a close-up | 8 gained, 2 lost | 181, 149, 186 | 4.9 | 2.6 |
+| owners of contested heads, against the nearest bird: PASCAL-Part | 10 gained, 3 lost | 10, 10, 18 | 15 | 11 |
+| the same with Commons, if 48 of its photos in a part have such heads | 10 gained, 3 lost | about 76 | 7.7 | |
+
+One part can therefore settle the thresholds, doubles, pieces and part errors. For tiles and close-ups it can
+only show an effect well above the bar; a smaller one needs the parts pooled. The owner rule cannot be judged
+before Commons is labelled, and then only a large difference shows.
+
+## What this cannot show
+
+- **Neighbours that overlap by more than an IoU of 0.5**, the birds that 0.7 is meant to save. The sealed
+  parts hold 10 labelled pairs, 2 of them above 0.7. Open Images' flocks, which beaker was trained on, have
+  310 pairs among 57,280 birds. The test can show whether 0.7 adds doubles, not whether it saves birds. That
+  takes photos chosen for overlapping birds, labelled by people. Without them the protocol asks for 0.5.
+- **Small birds in ordinary large photos.** Those below size 5% are nearly all Doñana's: one park, seen by
+  camera traps. Until Commons is labelled, the result for tiles holds only there. Drone photos (SOD4SB) have
+  birds of 16 pixels in 3,840, and Google Drive refused the download: too many users.
+- **Phones and long lenses.** Only Birdsnap's photos still name their camera; four are from phones.
+- **Night**: 79 photos without colour from Doñana in the sealed parts together.
+- **Two visible eyes**: 13, 11 and 16 birds in Birdsnap.
+- **That no photo was used in training.** RF-DETR began with weights from COCO and Objects365.
+  COCO is not used here; Objects365 lists no photographers and was not compared. Crops of a training photo are
+  not recognised as copies either.
+- **Which photographer** took a photo of VOC 2012 or Birdsnap. A few may be in two parts.
+
+Better data exists behind forms or accounts: NABirds (parts, single birds), Animal Kingdom, and CHIRP (1,176
+birds in 879 frames with 13 points each), whose server refuses scripts. CHIRP would help the owner rule most:
+a person can download it.
