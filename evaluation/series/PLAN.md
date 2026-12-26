@@ -175,8 +175,8 @@ interval of the difference on one side of 0, and does not make the other worse; 
 test part.
 
 The variants are computed by rules written once more in `score.py`, from what the program says of each
-photo. `score.py check` shows that these give the program's own series, order and stars for every photo of
-dev. The final numbers come from the program.
+photo. `score.py check` compares them with the program: on all 2,619 photos of dev they give the same series,
+order and stars. The final numbers come from the program.
 
 ## Subgroups
 
