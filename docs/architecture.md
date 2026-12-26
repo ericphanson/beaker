@@ -5,9 +5,9 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 
 ## Rules
 
-1. **Never harm a photo.** No output path may equal an input path of the run, and a file that beaker
-   did not make from the same photo is never replaced. Images and TOML files that beaker makes carry a
-   mark that names their photo. Outputs are written to a temporary name and renamed.
+1. **Never harm a photo.** No output path may equal an input path of the run, and a file is replaced
+   only if beaker made it from the same photo and nobody changed it since. What beaker makes carries a
+   mark with the photo's name and a checksum. Outputs are written to a temporary name and renamed.
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
    (with `--permissive`: only when every photo failed).
 3. **Say what happened.** Each photo gives one line on stdout, or one JSON object with `--json`.
@@ -23,8 +23,9 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 | Module | Job | Knows about |
 |---|---|---|
 | `geometry` | `BBox`, `PixelRect` | nothing |
-| `photo` | find photos in arguments, and know what beaker made of them; read one (pixels, colour profile, EXIF) | `image`, EXIF |
-| `outputs` | names of output files; saving JPEG, PNG and text safely | `photo` types and marks |
+| `mark` | what a file that beaker made comes from, and whether it was changed | nothing |
+| `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark` |
+| `outputs` | names of output files; saving JPEG, PNG and text safely | `photo` types, `mark` |
 | `pipeline` | decode ahead, run models in order, write behind; progress, errors, cancelling | nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder |
 | `session` | open a model on a device; what it ran on | ONNX Runtime |

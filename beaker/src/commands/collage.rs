@@ -18,9 +18,10 @@ use crate::collage::{arrange, tidy, LeftOut, Shape};
 use crate::cutout::{cut, on_background, Cutter, Mask};
 use crate::detector::{Bird, Detector};
 use crate::geometry::PixelRect;
+use crate::mark::Origin;
 use crate::models::Role;
-use crate::outputs::{is_collage, save_collage};
-use crate::photo::Photo;
+use crate::outputs::save_collage;
+use crate::photo::{real, Photo};
 use crate::report::{count, Failure, Findings};
 
 /// Below this the model saw nothing that stands out.
@@ -75,6 +76,12 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         permissive: args.permissive,
     };
     let job = Job::new("collage", &photos, general)?;
+    let output = real(&args.output);
+    ensure!(
+        job.sources.iter().all(|photo| real(&photo.path) != output),
+        "{} is one of the photos; choose another --output",
+        args.output.display()
+    );
     let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
     let mut cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
     let options = args.search.options(0);
@@ -193,8 +200,8 @@ fn check_output(args: &Collage) -> Result<()> {
         "a JPEG cannot be transparent: end the name of the --output in .png"
     );
     ensure!(
-        !args.output.exists() || is_collage(&args.output),
-        "{} exists and is not a collage by beaker; choose another --output",
+        Origin::many().may_write(&args.output),
+        "{} exists and is not a collage as beaker made it; choose another --output",
         args.output.display()
     );
     Ok(())

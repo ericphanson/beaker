@@ -6,8 +6,9 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
 use serde::Serialize;
 
+use crate::mark::Origin;
 use crate::outputs::save_bytes;
-use crate::photo::{mark, Source};
+use crate::photo::Source;
 use crate::session::ModelRun;
 
 /// What a command found out about one photo.
@@ -90,18 +91,20 @@ pub fn save_section<F: Serialize>(
     report: &Report<F>,
     run: &Run,
 ) -> Result<()> {
-    let mut file: toml::Table = match std::fs::read_to_string(path) {
-        Ok(text) => text
-            .parse()
-            .with_context(|| format!("{} is not valid TOML; delete it to go on", path.display()))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
-        Err(error) => return Err(error).with_context(|| format!("cannot read {}", path.display())),
+    let old = match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        text => Some(text.with_context(|| format!("cannot read {}", path.display()))?),
     };
+    let mut file: toml::Table = (old.as_deref().unwrap_or_default().parse())
+        .with_context(|| format!("{} is not valid TOML; delete it to go on", path.display()))?;
     let mut section = toml::Table::try_from(report).context("cannot write the results as TOML")?;
     section.insert("run".to_string(), toml::Value::try_from(run)?);
     file.insert(command.to_string(), section.into());
-    let text = format!("# {}{}", mark(path, photo), toml::to_string_pretty(&file)?);
-    save_bytes(path, text.as_bytes())
+    let text = toml::to_string_pretty(&file)?;
+    let mark = Origin::new(path, photo, report.taken).mark(text.as_bytes());
+    // Another command may have added its section meanwhile.
+    let is_as_read = |path: &Path| std::fs::read_to_string(path).ok() == old;
+    save_bytes(path, format!("# {mark}{text}").as_bytes(), is_as_read)
 }
 
 /// `1 bird`, `2 birds`.
@@ -112,7 +115,7 @@ pub fn count(n: usize, noun: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::photo::made_from;
+    use crate::mark::made_from;
 
     #[derive(Serialize)]
     struct Birds {
@@ -139,6 +142,7 @@ mod tests {
         };
         save_section(&path, &photo, "detect", &report, &Run::new(vec![])).unwrap();
         assert!(made_from(&path).unwrap().ends_with("/a.jpg"));
+        assert!(Origin::new(&path, &photo, None).may_write(&path));
         let file: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         assert_eq!(file["cutout"]["mask"].as_str(), Some("a_mask.png"));
         assert_eq!(file["detect"]["birds"][0].as_integer(), Some(7));

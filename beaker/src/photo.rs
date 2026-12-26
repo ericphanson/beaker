@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 use std::{fs, io};
@@ -17,15 +17,20 @@ use image::{
     imageops, DynamicImage, GrayImage, ImageBuffer, ImageDecoder, ImageError, ImageFormat,
     ImageReader, ImageResult, Pixel, RgbImage,
 };
+use rayon::prelude::*;
+
+use crate::mark::{id, made_from, MANY};
 
 /// Extensions of photos, in lower case.
-const PHOTO: [&str; 7] = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"];
+const PHOTO: [&str; 9] = [
+    "jpg", "jpeg", "jpe", "jfif", "png", "webp", "bmp", "tif", "tiff",
+];
 /// Extensions of camera RAW files, which are read through the JPEG preview they hold.
 const RAW: [&str; 8] = ["cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2"];
 /// Extensions of photos that beaker cannot read.
-const UNREADABLE: [&str; 15] = [
-    "heic", "heif", "hif", "avif", "jxl", "jp2", "gif", "crw", "pef", "srw", "nrw", "x3f", "3fr",
-    "iiq", "rwl",
+const UNREADABLE: [&str; 26] = [
+    "heic", "heif", "hif", "avif", "jxl", "jp2", "gif", "psd", "crw", "pef", "srw", "nrw", "x3f",
+    "3fr", "fff", "iiq", "rwl", "sr2", "srf", "mrw", "erf", "dcr", "kdc", "mef", "mos", "gpr",
 ];
 
 /// A larger photo is an error, not a reason to run out of memory.
@@ -64,8 +69,10 @@ pub struct Found {
 /// Why a file is left out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
-    /// Beaker made it from another photo of the run, or it is in the folder for results.
-    Result,
+    /// Beaker made it from another photo of the run.
+    Made,
+    /// It is in the folder for results.
+    InResults,
     /// Its shot is there as a JPEG too.
     Twin,
     /// Beaker cannot read this kind of photo.
@@ -114,23 +121,52 @@ pub fn find(arguments: &[PathBuf], recursive: bool, output_dir: Option<&Path>) -
 
     let id = |photo: &Source| id(&photo.path).to_lowercase();
     let ids: HashSet<String> = photos.iter().map(id).collect();
-    let origins: Vec<_> = photos.iter().map(|photo| made_from(&photo.path)).collect();
+    let origins = photos.par_iter().map(|photo| made_from(&photo.path));
+    let origins: Vec<_> = origins.collect();
     let only_collages = origins.iter().all(|from| from.as_deref() == Some(MANY));
     let mut origins = origins.into_iter();
-    let results = photos.extract_if(.., |photo| match origins.next().flatten() {
+    let made = photos.extract_if(.., |photo| match origins.next().flatten() {
         Some(from) if from == MANY => !only_collages,
         Some(from) => from != id(photo) && ids.contains(&from),
         None => false,
     });
-    let results = results.map(|photo| (real_or_same(&photo.path), Why::Result));
-    found.left_out.extend(results);
+    let made = made.collect();
+    found.leave_out(made, Why::Made);
     found.photos = photos;
     found
 }
 
+impl Found {
+    /// Leaves out what is no shot of its own when shots are compared: RAW files beside a JPEG, also
+    /// when both are named; what beaker made, unless there is nothing else; and what is in the folder
+    /// for `copies`.
+    pub fn keep_shots(&mut self, copies: Option<&Path>) {
+        let twins = take_twins(&mut self.photos);
+        self.leave_out(twins, Why::Twin);
+        let is_made = |photo: &Source| {
+            made_from(&photo.path).is_some_and(|from| from != id(&photo.path).to_lowercase())
+        };
+        if !self.photos.iter().all(is_made) {
+            let made = self.photos.extract_if(.., |photo| is_made(photo));
+            let made = made.collect();
+            self.leave_out(made, Why::Made);
+        }
+        if let Some(folder) = copies {
+            let mut old = take_results(&mut self.photos, folder);
+            old.extend(take_copies(&mut self.photos, folder));
+            self.leave_out(old, Why::InResults);
+        }
+    }
+
+    fn leave_out(&mut self, files: Vec<Source>, why: Why) {
+        let files = files.iter().map(|file| (real_or_same(&file.path), why));
+        self.left_out.extend(files);
+    }
+}
+
 /// Takes out what is in a folder for results, except when the user named that folder, or a folder or
 /// file in it.
-pub fn take_results(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
+fn take_results(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
     let Ok(folder) = folder.canonicalize() else {
         return Vec::new(); // There is no such folder yet.
     };
@@ -142,9 +178,26 @@ pub fn take_results(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
         .collect()
 }
 
+/// Takes out copies in `folder` of photos that are elsewhere, though the user, or the shell, named them.
+fn take_copies(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
+    let folder = real(folder);
+    let is_in = |photo: &Source| real_or_same(&photo.path).starts_with(&folder);
+    // `cull` compares all bytes before it takes one for a copy of the other.
+    let key = |photo: &Source| {
+        let length = fs::metadata(&photo.path).ok()?.len();
+        Some((photo.path.file_name()?.to_owned(), length))
+    };
+    let elsewhere = photos.iter().filter(|photo| !is_in(photo));
+    let elsewhere: HashSet<_> = elsewhere.filter_map(key).collect();
+    let is_copy = |photo: &Source| key(photo).is_some_and(|key| elsewhere.contains(&key));
+    photos
+        .extract_if(.., |photo| is_in(photo) && is_copy(photo))
+        .collect()
+}
+
 /// Takes out RAW files, and others that beaker cannot read as they are, whose shot is among the
 /// photos as a JPEG too.
-pub fn take_twins(photos: &mut Vec<Source>) -> Vec<Source> {
+fn take_twins(photos: &mut Vec<Source>) -> Vec<Source> {
     let shot = |photo: &Source| real_or_same(&photo.path).with_extension("");
     let is_plain = |photo: &Source| has_extension(&photo.path, &PHOTO);
     let plain: HashSet<PathBuf> = photos.iter().filter(|p| is_plain(p)).map(shot).collect();
@@ -244,7 +297,9 @@ impl Search<'_> {
                 }
                 let path = folder.join(&entry.name);
                 if !entry.is_folder {
-                    if takes_files && (is_photo(&path) || is_unreadable(&path)) && path.is_file() {
+                    // A link that leads nowhere is a photo that cannot be read.
+                    let is_file = || path.metadata().map_or(true, |found| found.is_file());
+                    if takes_files && (is_photo(&path) || is_unreadable(&path)) && is_file() {
                         files.push(path);
                     }
                 } else if left > 0 {
@@ -280,16 +335,15 @@ impl Search<'_> {
             .collect();
         photos.sort_by_cached_key(|photo| natural_key(&photo.relative));
 
-        let mut leave_out = |files: Vec<Source>, why| {
-            let files = files.iter().map(|file| (real_or_same(&file.path), why));
-            self.found.left_out.extend(files);
-        };
         if let Some(folder) = self.output_dir {
-            leave_out(take_results(&mut photos, folder), Why::Result);
+            let results = take_results(&mut photos, folder);
+            self.found.leave_out(results, Why::InResults);
         }
-        leave_out(take_twins(&mut photos), Why::Twin);
+        let twins = take_twins(&mut photos);
+        self.found.leave_out(twins, Why::Twin);
         let unreadable = photos.extract_if(.., |photo| is_unreadable(&photo.path));
-        leave_out(unreadable.collect(), Why::Unreadable);
+        let unreadable = unreadable.collect();
+        self.found.leave_out(unreadable, Why::Unreadable);
         ensure!(
             !photos.is_empty(),
             "no photos here, apart from those left out"
@@ -320,56 +374,6 @@ fn entries(folder: &Path) -> Result<Vec<Entry>> {
         .map_err(|error| anyhow!("cannot read this folder: {error}"))
 }
 
-/// Starts the line that beaker puts into each image and TOML file it makes, before the name of the
-/// photo.
-const MARK: &str = "beaker: made from ";
-/// What stands for the photos of a collage.
-pub(crate) const MANY: &str = "many photos";
-
-/// The line for a file made from `photo`. It names the photo's folder too if that is another one.
-pub(crate) fn mark(file: &Path, photo: &Path) -> String {
-    let id = id(photo);
-    let from = match id.rsplit_once('/') {
-        Some((_, name)) if real(parent(file)) == real(parent(photo)) => name,
-        _ => &id,
-    };
-    format!("{MARK}{from}\n")
-}
-
-/// The line for a file made from the photos of a run.
-pub(crate) fn mark_of_many() -> String {
-    format!("{MARK}{MANY}\n")
-}
-
-/// What beaker made a file from: the `id` of a photo in lower case, or `MANY`. `None` if beaker did
-/// not make it.
-pub(crate) fn made_from(file: &Path) -> Option<String> {
-    let mut start = Vec::new();
-    let opened = fs::File::open(file).ok()?;
-    opened.take(2048).read_to_end(&mut start).ok()?;
-    let is_mark = |part: &[u8]| part == MARK.as_bytes();
-    let at = start.windows(MARK.len()).position(is_mark)? + MARK.len();
-    let line = start[at..].split(|&byte| byte == b'\n').next()?;
-    let from = String::from_utf8_lossy(line).into_owned();
-    if from == MANY {
-        return Some(from);
-    }
-    let id = if from.contains('/') {
-        from
-    } else {
-        id(&file.with_file_name(from))
-    };
-    Some(id.to_lowercase())
-}
-
-/// The photo's name after that of its folder. A whole path would tell more about the user than
-/// belongs in a picture to share, and would change when a folder is moved.
-pub(crate) fn id(photo: &Path) -> String {
-    let folder = real(parent(photo));
-    let [folder, name] = [folder.file_name(), photo.file_name()].map(Option::unwrap_or_default);
-    format!("{}/{}", text(folder), text(name)).replace(char::is_control, "?")
-}
-
 /// The path without symlinks; as it is if that fails, which is for `read` to report.
 fn real_or_same(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.into())
@@ -396,7 +400,7 @@ pub(crate) fn parent(path: &Path) -> &Path {
     or_here(path.parent().unwrap_or(path))
 }
 
-fn text(name: &OsStr) -> String {
+pub(crate) fn text(name: &OsStr) -> String {
     name.to_string_lossy().into_owned()
 }
 
@@ -800,6 +804,7 @@ fn raw_exif(bytes: &[u8]) -> Vec<Exif> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mark::Origin;
     use image::codecs::jpeg::JpegEncoder;
     use image::{ImageEncoder, Luma, Rgb, Rgba};
     use tempfile::{tempdir, TempDir};
@@ -1008,7 +1013,8 @@ mod tests {
             ("crops/gone.jpg", "day/gone.jpg"),
         ] {
             fs::create_dir_all(parent(&path(file))).unwrap();
-            fs::write(path(file), mark(&path(file), &path(photo))).unwrap();
+            let origin = Origin::new(&path(file), &path(photo), None);
+            fs::write(path(file), origin.mark(b"")).unwrap();
         }
         let all = ["day/a.jpg", "day/a_cutout.png", "day/x.jpg"];
         let results = ["a.jpg", "head.png", "x_cutout.png"];
@@ -1035,7 +1041,7 @@ mod tests {
             photos.sort();
             photos.retain(|photo| photo != "late/a.jpg");
             assert_eq!(photos, [&["crops/gone.jpg"], &all[..]].concat());
-            assert_eq!(left_out(&found, Why::Result), results);
+            assert_eq!(left_out(&found, Why::Made), results);
         }
         // Without their photos they are photos like others; `late/a.jpg` is another one.
         let found = find_in(&folder, &["day/head.png", "crops", "late"], false);
@@ -1047,7 +1053,7 @@ mod tests {
     fn a_result_that_took_the_place_of_its_photo_is_a_photo() {
         let folder = folder(&["b.jpg"]);
         let photo = folder.path().join("a.jpg");
-        fs::write(&photo, mark(&photo, &photo)).unwrap();
+        fs::write(&photo, Origin::new(&photo, &photo, None).mark(b"")).unwrap();
         assert_eq!(
             relative(&find_in(&folder, &[""], false)),
             ["a.jpg", "b.jpg"]
@@ -1057,7 +1063,8 @@ mod tests {
     #[test]
     fn a_collage_is_left_out_beside_photos() {
         let folder = folder(&["a.jpg"]);
-        fs::write(folder.path().join("collage.png"), mark_of_many()).unwrap();
+        let collage = folder.path().join("collage.png");
+        fs::write(collage, Origin::many().mark(b"")).unwrap();
         for arguments in [&[""][..], &["collage.png", "a.jpg"]] {
             assert_eq!(relative(&find_in(&folder, arguments, false)), ["a.jpg"]);
         }
@@ -1070,10 +1077,19 @@ mod tests {
         let folder = folder(&["day/a.jpg", "out/b.jpg", "out/x/c.jpg"]);
         let found = find_in(&folder, &[""], true);
         assert_eq!(relative(&found), ["day/a.jpg"]);
-        assert_eq!(left_out(&found, Why::Result), ["b.jpg", "c.jpg"]);
+        assert_eq!(left_out(&found, Why::InResults), ["b.jpg", "c.jpg"]);
         assert_eq!(relative(&find_in(&folder, &["out/x"], true)), ["c.jpg"]);
         let found = find_in(&folder, &["out", "out/b.jpg"], true);
         assert_eq!(relative(&found), ["b.jpg", "x/c.jpg"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_nowhere_is_not_passed_over() {
+        let folder = folder(&["a.jpg"]);
+        std::os::unix::fs::symlink("gone.jpg", folder.path().join("b.jpg")).unwrap();
+        let found = find_in(&folder, &[""], false);
+        assert_eq!(relative(&found), ["a.jpg", "b.jpg"]);
     }
 
     #[test]

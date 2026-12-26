@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{crop_imm, resize, thumbnail, FilterType};
@@ -14,12 +14,13 @@ use image::RgbImage;
 use serde::Serialize;
 
 use super::detect::{judge, Judged};
-use super::{open, Job};
+use super::{find, open, Job};
 use crate::cli::{Cull, General};
 use crate::detector::{Bird, Detector};
+use crate::mark::Origin;
 use crate::models::Role;
 use crate::outputs::{save_bytes, Outputs};
-use crate::photo::{is_raw, made_from, real, take_results, take_twins, Photo, Source};
+use crate::photo::{is_raw, real, Photo, Source};
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
 use crate::sharpness::Verdict;
@@ -66,33 +67,23 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
         ensure!(is_html, "--sheet makes a web page: end its name in .html");
         ensure!(
-            !sheet.exists() || made_from(sheet).is_some(),
-            "{} exists and is not a sheet by beaker; choose another name",
+            Origin::many().may_write(sheet),
+            "{} exists and is not a sheet as beaker made it; choose another name",
             sheet.display()
         );
     }
-    let mut job = Job::new("cull", &args.photos, general)?;
-    // A RAW file and its JPEG are one shot, also when both are named.
-    take_twins(&mut job.sources);
-    let copies = match &args.copy_to {
-        Some(folder) => {
-            // Copies made by an earlier run.
-            take_results(&mut job.sources, folder);
-            let folder = folder.display();
-            ensure!(
-                !job.sources.is_empty(),
-                "all photos here are in {folder}, where copies go"
-            );
-            let copies = Outputs::new(&job.sources, args.copy_to.as_deref());
-            let mut sources = job.sources.iter();
-            ensure!(
-                !sources.any(|source| real(&copy_of(source, &copies)) == real(&source.path)),
-                "the photos are in {folder} already; copy them to another folder"
-            );
-            Some(copies)
-        }
-        None => None,
-    };
+    let mut found = find(&args.photos);
+    found.keep_shots(args.copy_to.as_deref());
+    let job = Job::with(found, "cull", &args.photos, general)?;
+    let copies = (args.copy_to.as_deref()).map(|to| (to, Outputs::new(&job.sources, Some(to))));
+    if let Some((folder, copies)) = &copies {
+        let mut sources = job.sources.iter();
+        ensure!(
+            !sources.any(|source| real(&copy_of(source, copies)) == real(&source.path)),
+            "the photos are in {} already; copy them to another folder",
+            folder.display()
+        );
+    }
     let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let run = Run::new(vec![detector.model.run.clone()]);
 
@@ -152,12 +143,12 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
                 if let Some(pictures) = pictures {
                     add_card(&mut sheet, &source, &report.findings, &pictures);
                 }
-                let copy_of = copies.as_ref().map(|copies| copy_of(&source, copies));
+                let copy_of = copies.as_ref().map(|(_, copies)| copy_of(&source, copies));
                 if let Some(copy) = copy_of.as_ref().filter(|_| !report.findings.keep) {
                     old_copies += usize::from(is_copy(&source.path, copy).unwrap_or(false));
                 }
                 match save(args, &job, &source, copy_of, &report)
-                    .and_then(|()| job.record(&job.saver(&source), &report, &run))
+                    .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run))
                 {
                     Ok(()) => job.tell(&report)?,
                     Err(error) => {
@@ -183,9 +174,17 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         );
     }
     if let Some(path) = &args.sheet {
-        save_bytes(path, SHEET.replace("{{series}}", &sheet).as_bytes())?;
+        save_sheet(path, &sheet)?;
     }
     job.finish(told, failed)
+}
+
+fn save_sheet(path: &Path, series: &str) -> Result<()> {
+    let (start, rest) = SHEET.split_once("{{mark}}\n").expect("the page has a mark");
+    let rest = rest.replace("{{series}}", series);
+    let origin = Origin::many();
+    let page = format!("{start}{}{rest}", origin.mark(rest.as_bytes()));
+    save_bytes(path, page.as_bytes(), |path| origin.may_write(path))
 }
 
 fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool) -> Result<Look> {
@@ -237,11 +236,6 @@ fn save(
     copy_to: Option<PathBuf>,
     report: &Report<Place>,
 ) -> Result<()> {
-    if args.xmp {
-        if let Some(stars) = report.findings.stars() {
-            save_stars(&job.outputs.sidecar(source), stars)?;
-        }
-    }
     if let Some(to) = copy_to.filter(|_| report.findings.keep) {
         copy(&source.path, &to)?;
         for raw in raw_twins(&source.path) {
@@ -250,6 +244,9 @@ fn save(
                 &to.with_file_name(raw.file_name().unwrap_or_default()),
             )?;
         }
+    }
+    if let Some(stars) = report.findings.stars().filter(|_| args.xmp) {
+        save_stars(&job.outputs.sidecar(source), stars)?;
     }
     Ok(())
 }
@@ -267,15 +264,17 @@ fn is_copy(from: &Path, to: &Path) -> io::Result<bool> {
 
 /// Copies a file. Does nothing if the copy is there, and fails if something else is.
 fn copy(from: &Path, to: &Path) -> Result<()> {
-    if to.exists() {
+    let is_free = |to: &Path| to.symlink_metadata().is_err();
+    if !is_free(to) {
         ensure!(
-            is_copy(from, to)?,
-            "{} exists and is another photo",
+            is_copy(from, to).unwrap_or(false),
+            "{} exists and is another file, so there is no copy",
             to.display()
         );
         return Ok(());
     }
-    save_bytes(to, &fs::read(from)?).with_context(|| format!("cannot copy {}", from.display()))
+    let bytes = fs::read(from).with_context(|| format!("cannot read {}", from.display()))?;
+    save_bytes(to, &bytes, is_free)
 }
 
 /// The RAW files that the camera wrote with a JPEG.
@@ -295,23 +294,24 @@ fn raw_twins(path: &Path) -> Vec<PathBuf> {
     twins
 }
 
-/// Marks the files that beaker may write again.
-const TOOLKIT: &str = "x:xmptk=\"beaker\"";
-
+/// Saves the stars where no other program has saved anything.
 fn save_stars(path: &Path, stars: u8) -> Result<()> {
-    match fs::read_to_string(path) {
-        Ok(text) if !text.contains(TOOLKIT) => bail!(
-            "{} has edits by another program, so the stars were not saved",
-            path.display()
-        ),
-        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            return Err(error).with_context(|| format!("cannot read {}", path.display()))
-        }
-        _ => {}
-    }
-    let text = format!(
+    let is_ours = |path: &Path| match fs::read_to_string(path) {
+        Ok(text) => (1..=5).any(|stars| text == xmp(stars)),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    };
+    ensure!(
+        is_ours(path),
+        "{} has edits by another program, so the stars were not saved",
+        path.display()
+    );
+    save_bytes(path, xmp(stars).as_bytes(), is_ours)
+}
+
+fn xmp(stars: u8) -> String {
+    format!(
         r#"<?xpacket begin="{}" id="W5M0MpCehiHzreSzNTczkc9d"?>
-<x:xmpmeta xmlns:x="adobe:ns:meta/" {TOOLKIT}>
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="beaker">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="{stars}"/>
  </rdf:RDF>
@@ -319,8 +319,7 @@ fn save_stars(path: &Path, stars: u8) -> Result<()> {
 <?xpacket end="w"?>
 "#,
         '\u{feff}'
-    );
-    save_bytes(path, text.as_bytes())
+    )
 }
 
 fn shrunk(pixels: &RgbImage, longest_side: u32) -> RgbImage {
@@ -443,9 +442,14 @@ mod tests {
         assert!(fs::read_to_string(&path)
             .unwrap()
             .contains("xmp:Rating=\"1\""));
-        fs::write(&path, "<x:xmpmeta x:xmptk=\"darktable\"/>").unwrap();
-        assert!(save_stars(&path, 5).is_err());
-        assert!(fs::read_to_string(&path).unwrap().contains("darktable"));
+        for edited in [
+            "<x:xmpmeta x:xmptk=\"darktable\"/>",
+            &xmp(5).replace("/>", " xmp:Label=\"Red\"/>"),
+        ] {
+            fs::write(&path, edited).unwrap();
+            assert!(save_stars(&path, 5).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+        }
     }
 
     #[test]

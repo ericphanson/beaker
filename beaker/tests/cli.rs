@@ -203,7 +203,7 @@ fn files_that_beaker_did_not_make_stay_and_are_told_once() {
         let output = folder.beaker(command);
         assert!(output.status.success(), "{}", errors(&output));
         let told = errors(&output);
-        assert_eq!(told.matches("did not make").count(), 1, "{told}");
+        assert_eq!(told.matches("Kept ").count(), 1, "{told}");
     }
     for (bytes, name) in &before {
         assert!(fs::read(folder.path(name)).unwrap() == *bytes, "{name}");
@@ -219,6 +219,55 @@ fn files_that_beaker_did_not_make_stay_and_are_told_once() {
     // The next run replaces its own files.
     folder.json(&["detect", "--crop=head", "--metadata", "a.jpg", "b.jpg"]);
     assert_eq!(folder.files(), after);
+}
+
+#[test]
+fn results_that_were_edited_stay() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let make = || {
+        folder.json(&["detect", "--crop=head", "--metadata", "a.jpg"]);
+        folder.beaker(&["cull", "--xmp", "a.jpg"]);
+        folder.beaker(&["cull", "--sheet=sheet.html", "a.jpg"]);
+        folder.files()
+    };
+    let first = make();
+    assert_eq!(make(), first, "nothing was edited yet");
+    // The mark is still there, as it is after some editors.
+    let mut edited = Vec::new();
+    for name in first.iter().filter(|name| *name != "a.jpg") {
+        let mut bytes = fs::read(folder.path(name)).unwrap();
+        let near_the_end = bytes.len() - 40;
+        bytes[near_the_end] ^= 1;
+        fs::write(folder.path(name), &bytes).unwrap();
+        edited.push((name, bytes));
+    }
+    assert_eq!(edited.len(), 4, "{first:?}");
+    let second = make();
+    for (name, bytes) in edited {
+        assert!(fs::read(folder.path(name)).unwrap() == bytes, "{name}");
+    }
+    assert!(second.contains(&"a.jpg_crop-head.jpg".to_string()));
+}
+
+#[test]
+fn photos_of_one_name_from_folders_of_one_name_keep_their_results_in_an_output_folder() {
+    let folder = Folder::with(&[
+        (ONE, "card1/100/a.jpg"),
+        ("example-2-birds.jpg", "card2/100/a.jpg"),
+    ]);
+    let run = |day: &str| folder.json(&["detect", "--boxes", "-o", "out", day]);
+    run("card1/100");
+    run("card2/100");
+    assert_eq!(fs::read_dir(folder.path("out")).unwrap().count(), 2);
+    // Another card in the same place, whose numbers start again.
+    for time in ["2026:05:01 06:00:00", "2026:06:01 06:00:00"] {
+        let photo = with_time(&fs::read(Path::new("..").join(ONE)).unwrap(), time);
+        fs::write(folder.path("card1/100/a.jpg"), photo).unwrap();
+        for _ in 0..2 {
+            run("card1/100");
+        }
+    }
+    assert_eq!(fs::read_dir(folder.path("out")).unwrap().count(), 4);
 }
 
 #[test]
@@ -349,6 +398,16 @@ fn pictures_made_from_a_photo_keep_its_metadata() {
     }
     // The same time, but no other shots of the series.
     assert_eq!(folder.json(&["cull", "."]).len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_name_with_a_line_break_gives_one_line() {
+    let folder = Folder::with(&[(ONE, "a\nb.jpg")]);
+    let output = folder.beaker(&["detect", "."]);
+    let told = String::from_utf8(output.stdout).unwrap();
+    assert!(told.starts_with("./a?b.jpg: 1 bird, head"), "{told}");
+    assert_eq!(told.lines().count(), 1);
 }
 
 /// Macs and Windows have no such names.
@@ -610,7 +669,53 @@ fn cull_copies_from_wherever_the_photos_are() {
         &["100/i.jpg", "--copy-to=100"],
         "copy them to another folder",
     );
-    refuse(&["-r", "trip", "--copy-to=trip/raw"], "where copies go");
+    refuse(
+        &["-r", "trip", "--copy-to=trip/raw"],
+        "in the folder for results",
+    );
+}
+
+#[test]
+fn cull_leaves_out_what_beaker_made_also_without_its_photo() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
+    folder.json(&["detect", "--crop=bird", "."]);
+    fs::remove_file(folder.path("b.jpg")).unwrap();
+    let output = folder.beaker(&["cull", ".", "--json"]);
+    assert_eq!(lines(&output).len(), 1);
+    let told = errors(&output);
+    assert!(told.contains("Left out 2 images that beaker"), "{told}");
+    // They can be compared among themselves.
+    let crops = ["cull", "a_crop-bird.jpg", "b_crop-bird.jpg"];
+    assert_eq!(folder.json(&crops).len(), 2);
+}
+
+#[test]
+fn cull_never_copies_a_copy_and_tells_what_it_leaves_out() {
+    let folder = Folder::with(&[(ONE, "day/1.jpg"), ("example-2-birds.jpg", "best/mine.jpg")]);
+    let copy = |photos: &[&str]| {
+        let output = folder.beaker(&[&["cull", "--json", "--copy-to=best"], photos].concat());
+        assert_eq!(lines(&output).len(), 1, "{photos:?}");
+        errors(&output)
+    };
+    copy(&["day"]);
+    let files = ["best/1.jpg", "best/mine.jpg", "day/1.jpg"];
+    assert_eq!(folder.files(), files);
+    // What the shell makes of `*/1.jpg`.
+    let told = copy(&["best/1.jpg", "day/1.jpg"]);
+    assert!(told.contains("Left out 1 image in the folder"), "{told}");
+    assert_eq!(folder.files(), files);
+    let told = copy(&["-r", "."]);
+    assert!(told.contains("Left out 2 images in the folder"), "{told}");
+}
+
+#[test]
+fn stars_that_cannot_be_saved_do_not_stop_the_copy() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    fs::write(folder.path("a.xmp"), "<x:xmpmeta x:xmptk=\"darktable\"/>").unwrap();
+    let output = folder.beaker(&["cull", "--xmp", "--copy-to=best", "a.jpg"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(errors(&output).contains("a.xmp"), "{}", errors(&output));
+    assert_eq!(folder.files(), ["a.jpg", "a.xmp", "best/a.jpg"]);
 }
 
 #[test]
@@ -750,6 +855,13 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
         assert!(errors(&told).contains(hint), "{}", errors(&told));
     }
     assert_eq!(fs::read(folder.path("b.jpg")).unwrap(), before);
+
+    let picture = image::DynamicImage::new_rgb8(400, 300);
+    beaker::outputs::save_collage(&folder.path("old.png"), &picture).unwrap();
+    let told = folder.beaker(&["collage", "old.png", "-o", "old.png"]);
+    assert_eq!(told.status.code(), Some(1));
+    assert!(errors(&told).contains("one of the photos"));
+    fs::remove_file(folder.path("old.png")).unwrap();
 
     image::RgbImage::from_pixel(400, 300, image::Rgb([90, 120, 160]))
         .save(folder.path("sky.png"))

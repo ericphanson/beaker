@@ -53,11 +53,13 @@ in/example.jpg: 1 bird, head soft (blur 46), saved 2 crops
 ```
 
 Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
-`example_boxes.jpg`, `example_cutout.png`. Beaker replaces only files that it made from the same
-photo, which it knows by a mark inside them; where another file is in the way, the result gets the
-next free name. Given a photo and its results together, it takes only the photo. `--metadata` saves
-everything it found in `example.beaker.toml`, and `--recursive` looks in subfolders.
-`beaker help detect` has the rest.
+`example_boxes.jpg`, `example_cutout.png`. `--metadata` saves everything it found in
+`example.beaker.toml`, and `--recursive` looks in subfolders. `beaker help detect` has the rest.
+
+Beaker replaces only files that it made from the same photo and that nobody changed or made read-only
+since, which it knows by a mark inside them. Where another file is in the way, the result gets the next
+free name. Given a photo and its results together, it takes only the photo, and `cull` never compares
+photos with results.
 
 ### Collage
 
@@ -84,8 +86,8 @@ another.
 ### Files
 
 JPEG, PNG, WebP, BMP and TIFF. Of raw files (CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2), beaker uses the
-preview that the camera stored in them, so boxes refer to the preview. HEIC is not supported: export
-such photos as JPEG.
+preview that the camera stored in them, so boxes refer to the preview. In a folder with both, it uses
+the JPEG instead of the raw file of the same name. HEIC is not supported: export such photos as JPEG.
 
 Crops, cutouts and pictures with boxes keep the photo's EXIF data, such as the time, the camera, the
 copyright and, if the photo has it, the place where it was taken.

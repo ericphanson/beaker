@@ -7,13 +7,13 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{ensure, Context, Result};
-use log::Level;
+use chrono::NaiveDateTime;
 use serde::Serialize;
 
 use crate::cli::{cores, Cli, Command, General, ModelArgs, Photos};
 use crate::models::{self, Role};
 use crate::outputs::Outputs;
-use crate::photo::{self, Photo, Source, Why};
+use crate::photo::{self, Found, Photo, Source, Why};
 use crate::pipeline::{self, Workers};
 use crate::progress;
 use crate::report::{count, save_section, Failure, Findings, Report, Run};
@@ -61,10 +61,17 @@ pub struct Job<'a> {
 }
 
 impl<'a> Job<'a> {
-    /// Finds the photos, and tells which are missing before any model is opened.
     pub fn new(name: &'static str, photos: &'a Photos, general: &'a General) -> Result<Self> {
-        let output_dir = photos.output_dir.as_deref();
-        let found = photo::find(&photos.photos, photos.recursive, output_dir);
+        Self::with(find(photos), name, photos, general)
+    }
+
+    /// Tells which photos are missing, before any model is opened.
+    pub fn with(
+        found: Found,
+        name: &'static str,
+        photos: &'a Photos,
+        general: &'a General,
+    ) -> Result<Self> {
         tell_left_out(&found.left_out);
         let failures: Vec<Failure> = found
             .problems
@@ -78,7 +85,7 @@ impl<'a> Job<'a> {
             name,
             photos,
             general,
-            outputs: Outputs::new(&found.photos, output_dir),
+            outputs: Outputs::new(&found.photos, photos.output_dir.as_deref()),
             sources: found.photos,
             failures,
         };
@@ -136,7 +143,7 @@ impl<'a> Job<'a> {
             &cancel,
             |source| photo::read(&source.path),
             |_, photo| infer(&photo).map(|answer| (photo, answer)),
-            |source, (photo, answer)| write(&self.saver(source), &photo, answer),
+            |source, (photo, answer)| write(&self.saver(source, photo.taken), &photo, answer),
             |_, source, result| {
                 if stopped.is_ok() {
                     stopped = done(source, result);
@@ -172,9 +179,10 @@ impl<'a> Job<'a> {
         Ok(ExitCode::from(u8::from(bad)))
     }
 
-    pub fn saver<'b>(&'b self, source: &'b Source) -> Saver<'b> {
+    pub fn saver<'b>(&'b self, source: &'b Source, taken: Option<NaiveDateTime>) -> Saver<'b> {
         Saver {
             source,
+            taken,
             outputs: &self.outputs,
         }
     }
@@ -194,7 +202,9 @@ impl<'a> Job<'a> {
         } else if self.general.verbosity.is_silent() {
             Ok(())
         } else {
-            print(&format!("{}: {}", report.photo, report.findings.line()))
+            // A name can have a line break.
+            let line = format!("{}: {}", report.photo, report.findings.line());
+            print(&line.replace(char::is_control, "?"))
         }
     }
 
@@ -207,42 +217,55 @@ impl<'a> Job<'a> {
     }
 }
 
+pub fn find(photos: &Photos) -> Found {
+    let output_dir = photos.output_dir.as_deref();
+    photo::find(&photos.photos, photos.recursive, output_dir)
+}
+
 /// Says once which files a run leaves out, and what to do about it.
 fn tell_left_out(files: &BTreeMap<PathBuf, Why>) {
-    let mut parts = Vec::new();
-    let mut add = |reason, noun: &str, hint| {
-        let number = files.values().filter(|&&why| why == reason).count();
-        if number > 0 {
-            parts.push(format!("{} {hint}", count(number, noun)));
-        }
-        parts.len()
-    };
-    let hint = "that beaker made (to use one, name it without its photo)";
-    add(Why::Result, "image", hint);
     let unreadable = files.iter().filter(|(_, why)| **why == Why::Unreadable);
     let kinds: BTreeSet<String> = unreadable
         .filter_map(|(path, _)| Some(path.extension()?.to_string_lossy().to_uppercase()))
         .collect();
     let kinds: Vec<String> = kinds.into_iter().collect();
-    let noun = format!("{} file", kinds.join("/"));
-    let hint = "that beaker cannot read (export them as JPEG)";
-    let is_news = add(Why::Unreadable, &noun, hint) > 0;
-    add(Why::Twin, "file", "beside a JPEG of the same shot");
+    let kinds = format!("{} file", kinds.join("/"));
+    let parts: Vec<String> = [
+        (
+            Why::Made,
+            "image",
+            "that beaker made (to use one, name it without photos)",
+        ),
+        (Why::InResults, "image", "in the folder for results"),
+        (
+            Why::Unreadable,
+            &kinds,
+            "that beaker cannot read (export them as JPEG)",
+        ),
+        (Why::Twin, "file", "beside a JPEG of the same name"),
+    ]
+    .into_iter()
+    .filter_map(|(reason, noun, which)| {
+        let number = files.values().filter(|&&why| why == reason).count();
+        (number > 0).then(|| format!("{} {which}", count(number, noun)))
+    })
+    .collect();
     if !parts.is_empty() {
-        let level = if is_news { Level::Warn } else { Level::Info };
-        log::log!(level, "Left out {}", parts.join(", "));
+        log::warn!("Left out {}", parts.join(", "));
     }
 }
 
 /// Names the files made from one photo.
 pub struct Saver<'a> {
     pub source: &'a Source,
+    taken: Option<NaiveDateTime>,
     outputs: &'a Outputs,
 }
 
 impl Saver<'_> {
     pub fn path(&self, suffix: &str, extension: &str) -> PathBuf {
-        self.outputs.path(self.source, suffix, extension)
+        self.outputs
+            .path(self.source, self.taken, suffix, extension)
     }
 
     pub fn report<F>(&self, photo: &Photo, findings: F) -> Report<F> {
