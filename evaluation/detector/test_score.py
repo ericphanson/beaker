@@ -188,6 +188,16 @@ def test_intervals_come_from_groups():
     assert a["value"] == 50 and b["value"] == 0
     assert a["high"] - a["low"] == pytest.approx(2 * 196 * (0.25 / 40) ** 0.5, abs=4)
     assert b["change"] == -50 and b["change high"] < -30
+    assert (b["only first"], b["only this"]) == (100, 0)
+
+
+def test_variants_are_compared_with_the_rules_that_they_change():
+    lists = score.comparisons("test1")
+    assert lists[1] == ["new:plain", "new:tiles", "new:close"]
+    for names in lists[2:]:
+        old = names[0].startswith("base:")
+        assert all(name.startswith("new-") != old for name in names[1:])
+    assert "new:tiles" in lists[3]
 
 
 def test_a_sealed_part_stays_shut(monkeypatch, tmp_path, capsys):

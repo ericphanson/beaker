@@ -15,17 +15,22 @@ const CLASSES: &str = "bird,head,eye,beak";
 const THRESHOLDS: &str = "0.4,0.4,0.4,0.4";
 const SIDE: usize = 576;
 
+/// The thresholds in the file of the released model, which were best on photos like those it was
+/// trained with, and what does better on others: 0.5 for birds, and fewer beaks missed.
+const REPLACED: (&str, &str) = ("0.46,0.42,0.36,0.42", "0.5,0.42,0.36,0.25");
+
+/// Of the birds with less confidence than this, 6 in 10 are right, and of the others 98 in 100.
+const SURE: f32 = 0.7;
+
 // ImageNet's, which every RF-DETR was trained with.
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const SD: [f32; 3] = [0.229, 0.224, 0.225];
 
-/// Two boxes of a class from one look at the photo are the same thing above this overlap. Birds may
-/// hide each other, but eyes and beaks keep apart: where their boxes meet, one is a loose guess.
-const SAME_IN_ONE_LOOK: [f32; 4] = [0.7, 0.7, 0.1, 0.1];
-/// The same for boxes from two looks, which agree less well.
-const SAME_IN_TWO_LOOKS: [f32; 4] = [0.5, 0.5, 0.1, 0.1];
-/// A box cut by the edge of a tile is dropped when more than this share of it is in a whole box.
-const CUT_AND_COVERED: f32 = 0.5;
+// Every rule and number from here on was compared with simpler ones: evaluation/detector/RESULTS.md.
+
+/// Two boxes of a class are the same thing above this overlap. Birds may hide each other, but eyes
+/// and beaks keep apart: where their boxes meet, one is a loose guess.
+const SAME: [f32; 4] = [0.5, 0.5, 0.1, 0.1];
 
 /// Tiles along the longer side of the photo.
 const MOST_TILES: u32 = 3;
@@ -33,11 +38,9 @@ const MOST_TILES: u32 = 3;
 const TILE_OVERLAP: f32 = 0.2;
 
 /// Space round the bird on each side of a close-up, in lengths of the bird.
-const CLOSE_UP_MARGIN: f32 = 0.25;
+const CLOSE_UP_MARGIN: f32 = 0.125;
 /// A close-up that enlarges the bird by less than this is not worth its time.
 const CLOSE_UP_GAIN: f32 = 1.3;
-/// The bird in a close-up is the same bird above this overlap.
-const CLOSE_UP_AGREEMENT: f32 = 0.5;
 
 /// What a box is round.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -87,6 +90,10 @@ pub struct Bird {
 }
 
 impl Bird {
+    pub fn is_doubtful(&self) -> bool {
+        self.body.confidence < SURE
+    }
+
     /// This bird's boxes of one class.
     pub fn parts(&self, class: Class) -> Vec<Found> {
         match class {
@@ -165,7 +172,10 @@ impl Network {
             .parse()
             .with_context(|| format!("the model's input size is \"{side}\""))?;
         let names = value("beaker.classes", CLASSES);
-        let thresholds = value("beaker.thresholds", THRESHOLDS);
+        let mut thresholds = value("beaker.thresholds", THRESHOLDS);
+        if thresholds == REPLACED.0 {
+            thresholds = REPLACED.1.to_string();
+        }
         let thresholds: Vec<f32> = thresholds
             .split(',')
             .map(|text| text.trim().parse())
@@ -262,10 +272,7 @@ impl Network {
                 }
             }
         }
-        Ok(array::from_fn(|class| {
-            let same = |a: &Found, b: &Found| a.bbox.iou(&b.bbox) > SAME_IN_ONE_LOOK[class];
-            distinct(mem::take(&mut found[class]), |f| f.confidence, same)
-        }))
+        Ok(distinct(found))
     }
 }
 
@@ -276,20 +283,18 @@ fn degrees((x, y): (f32, f32)) -> Option<f32> {
     some.then(|| y.atan2(x).to_degrees().rem_euclid(360.0) % 360.0)
 }
 
-/// The most confident of each group of boxes that are the `same`, best first.
-fn distinct<T>(
-    mut boxes: Vec<T>,
-    confidence: impl Fn(&T) -> f32,
-    same: impl Fn(&T, &T) -> bool,
-) -> Vec<T> {
-    boxes.sort_by(|a, b| confidence(b).total_cmp(&confidence(a)));
-    let mut kept: Vec<T> = Vec::new();
-    for found in boxes {
-        if !kept.iter().any(|better| same(better, &found)) {
-            kept.push(found);
+/// The most confident of the boxes that are round the same thing, best first.
+fn distinct(mut boxes: Boxes) -> Boxes {
+    for (boxes, same) in boxes.iter_mut().zip(SAME) {
+        let mut all = mem::take(boxes);
+        all.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+        for found in all {
+            if !(boxes.iter()).any(|better| better.bbox.iou(&found.bbox) > same) {
+                boxes.push(found);
+            }
         }
     }
-    kept
+    boxes
 }
 
 /// Look at the photo, its tiles and its largest birds, as the options say.
@@ -357,27 +362,16 @@ fn tiles((width, height): (u32, u32), (rows, columns): (usize, usize)) -> Vec<Pi
         .collect()
 }
 
-/// One box per thing, from looks at overlapping parts of the photo.
+/// One box per thing, from looks at overlapping parts of the photo. Boxes cut by the edge of a tile
+/// do not count: another tile or the whole photo shows the bird better.
 fn join(looks: Vec<(PixelRect, Boxes)>, photo: (u32, u32)) -> Boxes {
-    array::from_fn(|class| {
-        // Boxes with the number of their look.
-        type Seen = (usize, Found);
-        let numbered = looks.iter().enumerate();
-        let (mut cut, whole): (Vec<Seen>, Vec<Seen>) = numbered
-            .flat_map(|(look, (_, boxes))| boxes[class].iter().map(move |found| (look, *found)))
-            .partition(|(look, found)| is_cut(&found.bbox, looks[*look].0, photo));
-        let confidence = |seen: &Seen| seen.1.confidence;
-        // Boxes from one look were told apart when it was read.
-        let same =
-            |a: &Seen, b: &Seen| a.0 != b.0 && a.1.bbox.iou(&b.1.bbox) > SAME_IN_TWO_LOOKS[class];
-        let covers = |a: &Seen, b: &Seen| b.1.bbox.share_inside(&a.1.bbox) > CUT_AND_COVERED;
-        let mut kept = distinct(whole, confidence, same);
-        cut.retain(|part| !kept.iter().any(|whole| covers(whole, part)));
-        // Two tiles can each show another piece of one bird
-        let pieces = |a: &Seen, b: &Seen| a.0 != b.0 && (covers(a, b) || covers(b, a));
-        kept.extend(distinct(cut, confidence, |a, b| same(a, b) || pieces(a, b)));
-        kept.into_iter().map(|(_, found)| found).collect()
-    })
+    let mut all = Boxes::default();
+    for (region, boxes) in looks {
+        for (all, boxes) in all.iter_mut().zip(boxes) {
+            all.extend((boxes.into_iter()).filter(|found| !is_cut(&found.bbox, region, photo)));
+        }
+    }
+    distinct(all)
 }
 
 /// Whether the box touches an edge of the region that lies inside the photo.
@@ -402,17 +396,22 @@ fn close_up(bird: BBox, regions: &[PixelRect], (width, height): (u32, u32)) -> O
     ((seen / area(&region)).sqrt() >= CLOSE_UP_GAIN).then_some(region)
 }
 
-/// Replace a bird by the same bird in a close-up, if it is there.
+/// Replace a bird by the same bird in a close-up, if it is there. It keeps its parts if the close-up
+/// shows no head.
 fn refine(birds: &mut [Bird], i: usize, closer: Vec<Bird>) {
     let overlap = |bird: &Bird, j: usize| bird.body.bbox.iou(&birds[j].body.bbox);
     let same = closer
         .into_iter()
-        .filter(|bird| overlap(bird, i) > CLOSE_UP_AGREEMENT)
+        .filter(|bird| overlap(bird, i) > 0.0)
         // Not if it is rather one of its neighbours, or that bird would be reported twice.
         .filter(|bird| (0..birds.len()).all(|j| overlap(bird, j) <= overlap(bird, i)))
         .max_by(|a, b| overlap(a, i).total_cmp(&overlap(b, i)));
     if let Some(mut bird) = same {
-        bird.body.confidence = bird.body.confidence.max(birds[i].body.confidence);
+        let known = &birds[i];
+        bird.body.confidence = bird.body.confidence.max(known.body.confidence);
+        if bird.head.is_none() && known.head.is_some() {
+            (bird.head, bird.eyes, bird.beak) = (known.head, known.eyes.clone(), known.beak);
+        }
         birds[i] = bird;
     }
 }
@@ -424,7 +423,7 @@ fn settle(birds: &mut [Bird]) {
         let bird = &mut rest[0];
         let is_taken = |head: Found| {
             let mut heads = before.iter().filter_map(|other| other.head);
-            heads.any(|other| other.bbox.iou(&head.bbox) > SAME_IN_ONE_LOOK[HEAD])
+            heads.any(|other| other.bbox.iou(&head.bbox) > SAME[HEAD])
         };
         if bird.head.is_some_and(is_taken) {
             (bird.head, bird.eyes, bird.beak) = (None, Vec::new(), None);
@@ -461,10 +460,6 @@ fn attach([bodies, heads, eyes, beaks]: Boxes) -> Vec<Bird> {
 
 /// How well a head fits a bird: it lies in the bird's box, towards the end the bird points to.
 fn head_fits(head: &Found, bird: &Found) -> f32 {
-    let inside = head.bbox.share_inside(&bird.bbox);
-    if inside < 0.5 {
-        return 0.0;
-    }
     let ((x, y), (bird_x, bird_y)) = (head.bbox.center(), bird.bbox.center());
     // From -1 at the bird's back end to 1 at its front end.
     let forward = bird.angle_degrees.map_or(0.0, |angle| {
@@ -474,91 +469,38 @@ fn head_fits(head: &Found, bird: &Found) -> f32 {
         (across * cos + down * sin).clamp(-1.0, 1.0)
     });
     // The direction is wrong now and then, so it decides only between birds.
-    inside * (2.0 + forward) * head.confidence
+    head.bbox.share_inside(&bird.bbox) * (2.0 + forward) * head.confidence
 }
 
 /// How well an eye or beak fits a bird: by its head, or a bit less well by its body if no head was
 /// found.
 fn part_fits(part: &Found, bird: &Bird) -> f32 {
     let (whole, trust) = bird.head.map_or((bird.body, 0.5), |head| (head, 1.0));
-    let inside = part.bbox.share_inside(&whole.bbox);
-    if inside < 0.5 {
-        0.0
-    } else {
-        inside * trust * part.confidence
-    }
+    part.bbox.share_inside(&whole.bbox) * trust * part.confidence
 }
 
-/// Pairs parts with places, at most one of each, so that the scores add up to the most. Parts that
-/// score 0 everywhere stay out.
-///
-/// This is the Hungarian method: parts enter one by one, and each may push earlier ones to their
-/// next best place when that is better for all together.
+/// Pairs parts with places, at most one of each, the best fit first. Parts that score 0 everywhere
+/// stay out.
 fn assign(
     parts: &[Found],
     places: usize,
     score: impl Fn(&Found, usize) -> f32,
 ) -> Vec<(Found, usize)> {
-    // Every part also has a place of its own, "nowhere", which scores 0.
-    let columns = places + parts.len();
-    let cost: Vec<Vec<f32>> = parts
-        .iter()
-        .map(|part| {
-            (0..columns)
-                .map(|j| if j < places { -score(part, j) } else { 0.0 })
-                .collect()
-        })
+    let mut fits: Vec<(f32, usize, usize)> = (0..parts.len())
+        .flat_map(|i| (0..places).map(move |place| (i, place)))
+        .map(|(i, place)| (score(&parts[i], place), i, place))
+        .filter(|fit| fit.0 > 0.0)
         .collect();
-    let mut holder: Vec<Option<usize>> = vec![None; columns];
-    let mut row_price = vec![0.0; parts.len()];
-    let mut column_price = vec![0.0; columns];
-    for start in 0..parts.len() {
-        // The cheapest way from the new part to each column, through columns that are taken.
-        let mut distance = vec![f32::INFINITY; columns];
-        let mut from: Vec<Option<usize>> = vec![None; columns];
-        let mut done = vec![false; columns];
-        let (mut row, mut via, mut so_far) = (start, None, 0.0);
-        let mut path = vec![(start, 0.0)];
-        let free = loop {
-            for j in (0..columns).filter(|&j| !done[j]) {
-                let through = so_far + cost[row][j] - row_price[row] - column_price[j];
-                if through < distance[j] {
-                    (distance[j], from[j]) = (through, via);
-                }
-            }
-            let next = (0..columns)
-                .filter(|&j| !done[j])
-                .min_by(|&a, &b| distance[a].total_cmp(&distance[b]))
-                .expect("each part has a place of its own");
-            (via, so_far) = (Some(next), distance[next]);
-            match holder[next] {
-                None => break next,
-                Some(taken) => {
-                    done[next] = true;
-                    path.push((taken, so_far));
-                    row = taken;
-                }
-            }
-        };
-        for (row, distance) in path {
-            row_price[row] += so_far - distance;
+    fits.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let (mut given, mut taken) = (vec![false; parts.len()], vec![false; places]);
+    let mut pairs = Vec::new();
+    for (_, i, place) in fits {
+        if !given[i] && !taken[place] {
+            (given[i], taken[place]) = (true, true);
+            pairs.push((parts[i], place));
         }
-        for j in (0..columns).filter(|&j| done[j]) {
-            column_price[j] -= so_far - distance[j];
-        }
-        let mut column = free;
-        while let Some(previous) = from[column] {
-            holder[column] = holder[previous];
-            column = previous;
-        }
-        holder[column] = Some(start);
     }
-    let mut pairs: Vec<(usize, usize)> = (0..places)
-        .filter_map(|j| Some((holder[j]?, j)))
-        .filter(|&(i, j)| cost[i][j] < 0.0)
-        .collect();
-    pairs.sort_unstable();
-    pairs.into_iter().map(|(i, j)| (parts[i], j)).collect()
+    pairs
 }
 
 #[cfg(test)]
@@ -684,6 +626,17 @@ mod tests {
     }
 
     #[test]
+    fn the_released_model_gets_better_thresholds() {
+        let least = |text: &str| {
+            let network = Network::new(None, |k| (k == "beaker.thresholds").then(|| text.into()));
+            let classes = network.unwrap().classes;
+            classes.iter().map(|c| c.unwrap().1).collect::<Vec<_>>()
+        };
+        assert_eq!(least(REPLACED.0), [0.5, 0.42, 0.36, 0.25]);
+        assert_eq!(least("0.46,0.4,0.4,0.4"), [0.46, 0.4, 0.4, 0.4]);
+    }
+
+    #[test]
     fn a_model_with_broken_metadata_is_refused() {
         for (key, value) in [
             ("beaker.thresholds", "0.4,0.4"),
@@ -787,10 +740,9 @@ mod tests {
 
     #[test]
     fn overlapping_birds_get_their_own_heads() {
-        // The front bird's head lies in both boxes, and is the more certain one. Only the back
-        // bird can own the other head.
-        let front = found(0.0, 0.0, 100.0, 100.0, 0.9);
-        let back = found(20.0, 0.0, 200.0, 100.0, 0.8);
+        // The front bird's head lies in both boxes, and is the more certain one.
+        let front = facing(0.0, found(0.0, 0.0, 100.0, 100.0, 0.9));
+        let back = facing(0.0, found(20.0, 0.0, 200.0, 100.0, 0.8));
         let shared = found(60.0, 10.0, 90.0, 40.0, 0.9);
         let own = found(160.0, 10.0, 190.0, 40.0, 0.5);
         for bodies in [vec![front, back], vec![back, front]] {
@@ -820,8 +772,8 @@ mod tests {
 
     #[test]
     fn eyes_and_beaks_follow_the_head() {
-        let near = found(0.0, 0.0, 100.0, 100.0, 0.9);
-        let far = found(50.0, 0.0, 150.0, 100.0, 0.95);
+        let near = facing(0.0, found(0.0, 0.0, 100.0, 100.0, 0.9));
+        let far = facing(0.0, found(50.0, 0.0, 150.0, 100.0, 0.95));
         let near_head = found(60.0, 0.0, 100.0, 40.0, 0.9);
         let [eye, second, third] =
             [70.0, 80.0, 90.0].map(|x| found(x, 10.0, x + 5.0, 15.0, 1.0 - x / 1000.0));
@@ -845,48 +797,13 @@ mod tests {
     }
 
     #[test]
-    fn assignments_are_the_best_there_are() {
-        fn best(scores: &[Vec<f32>], taken: &mut Vec<bool>) -> f32 {
-            let Some((first, rest)) = scores.split_first() else {
-                return 0.0;
-            };
-            let mut sum = best(rest, taken);
-            for place in 0..taken.len() {
-                if !taken[place] && first[place] > 0.0 {
-                    taken[place] = true;
-                    sum = sum.max(first[place] + best(rest, taken));
-                    taken[place] = false;
-                }
-            }
-            sum
-        }
-        let mut seed = 1u32;
-        let mut random = || {
-            seed = seed.wrapping_mul(48271) % 0x7fff_ffff;
-            seed % 10
-        };
-        for _ in 0..500 {
-            let (count, places) = (random() as usize % 6, random() as usize % 5);
-            // Whole numbers with many zeros and ties.
-            let scores: Vec<Vec<f32>> = (0..count)
-                .map(|_| {
-                    (0..places)
-                        .map(|_| random().saturating_sub(4) as f32)
-                        .collect()
-                })
-                .collect();
-            let parts: Vec<Found> = (0..count)
-                .map(|i| found(0.0, 0.0, 1.0, 1.0, i as f32))
-                .collect();
-            let score = |part: &Found, place: usize| scores[part.confidence as usize][place];
-            let pairs = assign(&parts, places, score);
-            let mut used: Vec<usize> = pairs.iter().map(|&(_, place)| place).collect();
-            used.sort_unstable();
-            used.dedup();
-            assert_eq!(used.len(), pairs.len(), "a place was given twice");
-            let sum: f32 = pairs.iter().map(|(part, place)| score(part, *place)).sum();
-            assert_eq!(sum, best(&scores, &mut vec![false; places]), "{scores:?}");
-        }
+    fn the_best_fit_is_given_first() {
+        let scores = [[5.0, 9.0, 0.0], [4.0, 8.0, 0.0], [0.0, 0.0, 0.0]];
+        let parts = [0.0, 1.0, 2.0].map(|n| found(0.0, 0.0, 1.0, 1.0, n));
+        let score = |part: &Found, place: usize| scores[part.confidence as usize][place];
+        let pairs = assign(&parts, 3, score);
+        assert_eq!(pairs, [(parts[0], 1), (parts[1], 0)]);
+        assert_eq!(assign(&parts, 1, score), [(parts[0], 0)]);
     }
 
     #[test]
@@ -999,42 +916,22 @@ mod tests {
     }
 
     #[test]
-    fn a_bird_cut_by_two_tiles_is_one_bird() {
-        let tile = |x| PixelRect {
-            x,
-            y: 0,
-            width: 1200,
-            height: 1200,
-        };
-        let look = |boxes: Vec<Found>| [boxes, vec![], vec![], vec![]];
-        // The surer box shows the smaller piece.
-        let surer = found(897.0, 300.0, 1200.0, 600.0, 0.87);
-        let larger = found(960.0, 300.0, 1503.0, 600.0, 0.86);
-        let looks = vec![
-            (tile(0), look(vec![surer])),
-            (tile(960), look(vec![larger])),
-        ];
-        let [birds, ..] = join(looks, (3000, 1200));
-        assert_eq!(birds, [surer]);
-    }
-
-    #[test]
-    fn a_cut_box_stays_when_there_is_nothing_better() {
-        let left = PixelRect {
+    fn boxes_cut_by_a_tile_do_not_count() {
+        let tile = PixelRect {
             x: 0,
             y: 0,
             width: 1200,
             height: 2000,
         };
-        let cut = found(1000.0, 100.0, 1200.0, 300.0, 0.6);
-        let look = |boxes: Vec<Found>| [boxes, vec![], vec![], vec![]];
-        let [birds, ..] = join(vec![(left, look(vec![cut]))], (3000, 2000));
-        assert_eq!(birds, [cut]);
-        // A whole box wins, even if it is less certain.
-        let whole = found(1000.0, 100.0, 1400.0, 300.0, 0.4);
-        let looks = vec![(left, look(vec![cut])), (PHOTO, look(vec![whole]))];
-        let [birds, ..] = join(looks, (3000, 2000));
-        assert_eq!(birds, [whole]);
+        let look = |region, birds: &[Found]| (region, [birds.to_vec(), vec![], vec![], vec![]]);
+        let cut = found(900.0, 100.0, 1200.0, 300.0, 0.9);
+        let at_the_photos_edge = found(0.0, 100.0, 200.0, 300.0, 0.6);
+        let whole = found(900.0, 100.0, 1400.0, 300.0, 0.7);
+        let looks = vec![
+            look(tile, &[cut, at_the_photos_edge]),
+            look(PHOTO, &[whole]),
+        ];
+        assert_eq!(join(looks, (3000, 2000))[BIRD], [whole, at_the_photos_edge]);
     }
 
     #[test]
@@ -1048,15 +945,13 @@ mod tests {
     }
 
     #[test]
-    fn neighbours_in_one_look_stay_two_birds() {
-        // They overlap more than a bird does with itself in another look.
+    fn neighbours_that_overlap_stay_two_birds() {
         let birds = [
             found(100.0, 100.0, 500.0, 500.0, 0.9),
-            found(200.0, 100.0, 600.0, 500.0, 0.8),
+            found(240.0, 100.0, 640.0, 500.0, 0.8),
         ];
+        let again = found(230.0, 100.0, 640.0, 500.0, 0.7);
         let look = |birds: &[Found]| (PHOTO, [birds.to_vec(), vec![], vec![], vec![]]);
-        assert_eq!(join(vec![look(&birds)], (3000, 2000))[BIRD], birds);
-        let again = found(200.0, 100.0, 500.0, 500.0, 0.7);
         let looks = vec![look(&birds), look(&[again])];
         assert_eq!(join(looks, (3000, 2000))[BIRD], birds);
     }
@@ -1094,6 +989,21 @@ mod tests {
     }
 
     #[test]
+    fn a_close_up_without_a_head_takes_none_away() {
+        let known = bird(100.0, 100.0, 400.0, 0.5);
+        let closer = Bird {
+            head: None,
+            eyes: Vec::new(),
+            beak: None,
+            ..bird(110.0, 100.0, 400.0, 0.9)
+        };
+        let mut birds = [known.clone()];
+        refine(&mut birds, 0, vec![closer.clone()]);
+        assert_eq!(birds[0].body, closer.body);
+        assert_eq!((birds[0].head, &birds[0].eyes), (known.head, &known.eyes));
+    }
+
+    #[test]
     fn close_ups_do_not_give_one_head_to_two_birds() {
         let sure = found(1000.0, 1000.0, 1200.0, 1160.0, 0.9);
         let unsure = found(1100.0, 1000.0, 1300.0, 1160.0, 0.6);
@@ -1125,7 +1035,6 @@ mod tests {
         let [first, second] = [0.0, 40.0].map(|x| bird(x, 0.0, 200.0, 0.5));
         let mut birds = vec![first.clone(), second.clone()];
         let nearly_second = bird(35.0, 0.0, 200.0, 0.9);
-        assert!(nearly_second.body.bbox.iou(&first.body.bbox) > CLOSE_UP_AGREEMENT);
         refine(&mut birds, 0, vec![nearly_second.clone()]);
         assert_eq!(birds, [first, second]);
         refine(&mut birds, 1, vec![nearly_second.clone()]);

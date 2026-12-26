@@ -4,8 +4,9 @@ Does each rule in `beaker/src/detector.rs` beat its plain alternative on real ph
 where the network ends: thresholds, joining boxes, tiles, close-ups, and which part belongs to which bird.
 
 Written before beaker saw any of these photos, and corrected before a sealed part was opened (see the end).
-The detector is the released one, bird-orientation-detector-v2.0.0. Changes after the first opening go in
-[OPENED.md](OPENED.md).
+The detector is the released one, bird-orientation-detector-v2.0.0. "Rules" below lists those of beaker 0.7,
+[Frozen](#frozen-before-the-first-opening) what became of them on dev and what the first sealed part must show.
+Changes after an opening go in [OPENED.md](OPENED.md), results in [RESULTS.md](RESULTS.md).
 
 | File | What it does |
 |---|---|
@@ -107,11 +108,11 @@ it is come from the program without the patch. `--small-birds` and `--crop=all` 
 rules are judged in one opening, by the output of `beaker detect --json`. Differences are paired by photo.
 
 ```sh
-git archive HEAD | tar x -C SRC && patch -d SRC -p1 < evaluation/detector/variants.patch    # then build SRC
+git archive 12114b3 | tar x -C SRC && patch -d SRC -p1 < evaluation/detector/variants.patch    # then build SRC
 uv run evaluation/detector/score.py run --data DIR --part dev --program BUILT --answers DIR/answers all
 uv run evaluation/detector/sheets.py make --data DIR --part dev
-uv run evaluation/detector/sheets.py collect --data DIR --part dev FIRST.csv SECOND.csv
-uv run evaluation/detector/score.py show --data DIR --part dev base one-50 base:tiles --subgroups each
+uv run evaluation/detector/sheets.py collect --data DIR --part dev FIRST.csv SECOND.csv THIRD.csv
+uv run evaluation/detector/score.py show --data DIR --part dev all --subgroups each --csv FILE
 ```
 
 | Rule | Plain alternative | Judged by | Fails if | If it fails |
@@ -145,6 +146,61 @@ and off; how near a tile's edge a box counts as cut, 0.5% and 2%; tiles 2 and 6;
 and 0.5; gain 1 and 2.6; agreement 0.25 and off; birds that get a close-up 4 and 16; share of a part that must lie
 in its bird 0.25 and 0.75; an unseen head's trust 0.25 and 1; the weight of the direction 0.5 and 2. A constant
 without a measurable effect goes. `variants.txt` lists them all.
+
+## Frozen before the first opening
+
+Written on 26 December 2026, with dev evaluated (2,925 photos, 2,647 labelled birds) and every sealed part shut.
+`base` in `variants.txt` is beaker 0.7, `new` the repaired rules, which are now those of the program. The first
+part is opened with one command, which compares `new` with `base`, and both with each of their alternatives:
+
+```sh
+uv run evaluation/detector/score.py show --data DIR --part test1 all --subgroups each --csv FILE --open
+```
+
+Dev numbers are changes in points with 95% intervals. "Better" and "worse" ask for an interval without 0, and
+"at most" for an interval below the bar; an interval that holds the bar is "undecided". Only the measures named
+here decide.
+
+| Rule now | Compared with | On dev | Passes if |
+|---|---|---|---|
+| **All repaired rules** | those of 0.7 | F1 of birds +0.8 [0.2, 1.5], of beaks +3.4 [2.3, 4.5]; heads and eyes the same | F1 of beaks is better; F1 of birds, heads and eyes is not worse, in any look |
+| **Bird threshold 0.5** | 0.46 | F1 +0.8 [0.2, 1.5]. 4.2% [3.1, 5.2] of birds of size 10% or more are missed, and 20.8% [17.5, 24.0] of photos without birds get one: no threshold keeps both below 5%. In Doñana's photos F1 is 1.9 points lower [99%: 0.5, 4.8], unless tiles are searched | not worse than 0.46 in F1. The two bars of 5% stay, and it will fail the second |
+| **"Doubtful"**: confidence below 0.7 | | in photos with birds, 2.2% [1.4, 3.1] of the sure birds are wrong and 35% [24, 46] of the doubtful | at most 5% of the sure are wrong, and more than 20% of the doubtful |
+| **Heads 0.42, eyes 0.36** | 0.5 | 1.2% [0.6, 2.0] of heads are wrong; right eyes for 3.4 points [2.2, 4.8] more birds than at 0.5 | at most 5% of heads are wrong; more birds get a right eye than at 0.5 |
+| **Beaks 0.25** | 0.42 | F1 +3.4 [2.3, 4.5]; 3.4% [1.9, 5.1] are wrong | F1 is better, and at most 5% are wrong |
+| **One bird or head: IoU 0.5** in all looks | 0.7 in one look | 0.7 finds no bird more and reports 2 of 1,463 twice | 0.7 finds no more birds than it reports twice |
+| **One eye or beak: IoU 0.1** | 0.5 | with tiles, 0.5 gives a second eye to 1.9 points [1.0, 2.9] more of the birds with one | 0.5 gives more of them a second eye |
+| **Boxes cut by a tile's edge do not count** | they count as whole; they give way to whole ones, as in 0.7 | as whole, F1 of birds is 5.4 [3.9, 7.0] lower; giving way, the same, and F1 of eyes 0.7 [0.3, 1.2] lower | F1 of birds is better than as whole, and that of birds and eyes not worse than giving way |
+| **A bird is reported once** | | of birds of size 20% or more, 0.6% [0.3, 1.0] are reported twice, with tiles 1.0% [0.5, 1.5] | at most 1% |
+| **3 tiles** | none; 2 | 19 points [11, 27] more of the birds below size 5% are found, and 9 [3, 15] more than with 2. On photos that get tiles, 12 more false birds [6, 20] per 100 photos; 1 [0, 2] without the doubtful | at least 10 points more are found than without; at most 10 more false birds per 100 such photos |
+| **Tiles overlap by 20%** | 0 | F1 of birds +0.6 [0.0, 1.1] | F1 of birds is better |
+| **Close-ups** with a margin of 1/8 | none | where one is made, 5.4 points [3.1, 8.0] more birds get a right eye; 6 of 559 lose their right head, and 9 gain one | at least 5 points more get a right eye, and right heads are not fewer |
+| **A close-up without a head** leaves the bird its parts | it takes them away | 5 of 947 birds keep their right head | not fewer right heads |
+| **Owner of a head**, best fit first | the nearest bird; without direction; best total score, as in 0.7 | right in 59% [49, 69] of 96 contested heads, against 45% and 53%; best total score: the same. Wrong in 12% [5, 21] of those found | better than the nearest, and not worse than the other two. More than 5% wrong counts as failed |
+| **Owner of eyes and beaks**, by the head | the nearest head | the same; nearest for heads too: 14 points [6, 25] fewer right | not worse than the nearest |
+| **A head found by two close-ups** stays with the surer bird | both keep it | 13 heads fewer are reported twice, and no right one is lost | fewer are reported twice, and no more right heads are lost than that |
+
+What went, for want of a measurable effect: an IoU of its own for one look; the share of a cut box that is covered;
+the best total assignment, which differed in 1 photo of 2,925; the share of a part that must lie in its bird; the
+overlap that a bird in a close-up must have with itself. What did not come: the candidate rule. A head that no
+bird has found 7 birds more and 22 false ones.
+
+Added to the measures, before the opening: sure and doubtful birds; birds of size 20% or more that are found and
+reported again, because half of the "pieces" on dev were a second bird or a loose label; birds that get their right
+head; photos that get tiles; photos with birds; how many birds or parts each rule gains and loses. In IBERBIRDS false
+birds no longer count: some development photos show flocks of which one bird is boxed.
+
+The numbers come from beaker 0.7 with `variants.patch` and the rules `new`, because it can reuse the network's
+answers. The program itself must say the same on 200 development photos; if not, its own answers are the ones to judge.
+
+**Labels.** Two judges answered the sheets of dev and of the first part. On dev they agreed on 94 to 97% of the items
+(kappa 0.83 to 0.98), gave the same answer to all repeats, and were each right on 51 of 57 controls. Both failed on the same
+ones, and both are the same model, so their agreement shows that the answers can be repeated, and the controls that
+they are right. The third judge, who decides where they differ, is again this model, and evaluated dev. It answers the
+sheets of the first part before it sees the other answers, the key, or any result.
+
+After the opening the program changes only like this: a rule that failed gets the simpler alternative measured in the
+same opening, or its claim leaves the documentation.
 
 ## Subgroups and the intervals to expect
 
@@ -211,3 +267,4 @@ had seen its photos, answers or results.
 - Three constants were missing: how near the edge a box counts as cut, the number of close-ups, and the share of a
   part that must lie in its bird.
 - One candidate rule was added.
+- After dev: the section "Frozen" with all it lists.

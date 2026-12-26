@@ -8,6 +8,7 @@
     uv run evaluation/detector/score.py run ... all                   what variants.txt lists for the part
     uv run evaluation/detector/score.py same --data DIR --part dev NAME NAME      do they say the same?
     uv run evaluation/detector/score.py show --data DIR --part dev NAME[:LOOK] ... [--open] [--csv FILE]
+    uv run evaluation/detector/score.py show ... all                  the comparisons of PLAN.md
 
 DIR is the folder of fetch.py. `run` looks in three ways: `plain`, `tiles` (--small-birds) and `close`
 (--crop=all), or in `both` ways at once, and keeps the answers in DIR/runs/NAME/PART. RULES, such as tiles=2,overlap=0, are for a
@@ -28,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from itertools import pairwise
@@ -46,6 +48,11 @@ LOOKS = {
     "both": ["--small-birds", "--crop=all"],
 }
 SAME = 0.5  # IoU of a reported and a labelled bird
+SURE = 0.7  # confidence below which beaker calls a bird doubtful
+TILED = 1037  # pixels of the longer side: smaller photos get no tiles
+NOT_ALL_BOXED = {
+    "iberbirds"
+}  # though it says so: development photos have flocks without boxes
 DRAWS = 2000
 
 # Running ------------------------------------------------------------------------------------------------
@@ -65,12 +72,14 @@ def path_of(data: Path, source: str, key: str) -> Path:
 
 def listed(part: str) -> list[tuple[str, str, list[str]]]:
     """The names, rules and looks in variants.txt; for a sealed part, those that its opening needs."""
-    found = []
+    found, known = [], {"-": ""}
     for line in (HERE / "variants.txt").read_text().splitlines():
         if line and not line.startswith("#"):
             name, rules, looks, *sealed = line.split()
+            # A list of rules may begin with the name of another one.
+            rules = ",".join(known.get(rule, rule) for rule in rules.split(","))
+            known[name] = rules
             if part == "dev" or sealed:
-                rules = "" if rules == "-" else rules
                 found.append((name, rules, looks.split(",")))
     return found
 
@@ -219,7 +228,7 @@ def truths(files: pd.DataFrame, labels: pd.DataFrame, judged: pd.DataFrame) -> d
             boxes_of(birds),
             np.array(skip, bool),
             parts,
-            bool(p["birds_complete"]),
+            bool(p["birds_complete"]) and p["source"] not in NOT_ALL_BOXED,
             bool(p["parts_complete"]),
             p,
         )
@@ -268,6 +277,7 @@ class Answer:
 
     birds: np.ndarray
     parts: list[tuple[int, int, np.ndarray]]  # kind, index of the bird, box
+    confidence: np.ndarray | None = None
 
 
 def corners(found: dict) -> list[float]:
@@ -287,7 +297,8 @@ def answers(path: Path) -> dict[str, Answer]:
                 if part:
                     parts.append((kind, i, np.array(corners(part), float)))
         birds = boxes_of([corners(bird) for bird in report["birds"]])
-        found[Path(report["photo"]).stem] = Answer(birds, parts)
+        confidence = np.array([bird["confidence"] for bird in report["birds"]], float)
+        found[Path(report["photo"]).stem] = Answer(birds, parts, confidence)
     return found
 
 
@@ -358,6 +369,7 @@ def compare(truth: Truth, answer: Answer) -> dict[str, list[dict]]:
                 "right": verdict == "right",
                 "false": verdict in ("false", "double", "piece"),
                 "counts": truth.birds_complete and verdict != "ignored",
+                "sure": answer.confidence is None or answer.confidence[j] >= SURE,
             }
         )
     sizes, lengths = size_of(birds, photo)
@@ -371,13 +383,21 @@ def compare(truth: Truth, answer: Answer) -> dict[str, list[dict]]:
                 "missed": i not in found,
                 "double": double[i],
                 "piece": piece[i],
+                "twice": i in found and double[i] + piece[i] > 0,
                 "crowded": others[i].max(initial=0) > 0.3,
                 # Roughly how much a close-up enlarges it, as beaker reckons.
-                "gain": seen / max(1.5 * lengths[i], 1),
+                "gain": seen / max(1.25 * lengths[i], 1),
             }
         )
     rows["birds"] += [
-        {"size": np.nan, "length": np.nan, "missed": True, "double": 0, "piece": 0}
+        {
+            "size": np.nan,
+            "length": np.nan,
+            "missed": True,
+            "double": 0,
+            "piece": 0,
+            "twice": False,
+        }
     ] * truth.unboxed
 
     parts(rows, truth, answer, owner)
@@ -397,6 +417,7 @@ def compare(truth: Truth, answer: Answer) -> dict[str, list[dict]]:
             "empty": photo["count"] == 0 and truth.contents != "living",
             "likeness": truth.contents == "likeness",
             "reported": len(said) > 0,
+            "sure": any(row["sure"] for row in rows["said"]),
             "said": len(said),
             "heads twice": int((np.triu(iou(heads, heads), 1) > 0.5).sum()),
         }
@@ -432,7 +453,7 @@ def parts(rows: dict, truth: Truth, answer: Answer, owner: dict[int, int]) -> No
         return {
             "size": sizes[bird],
             "length": lengths[bird],
-            "gain": seen / max(1.5 * lengths[bird], 1),
+            "gain": seen / max(1.25 * lengths[bird], 1),
         }
 
     given = defaultdict(int)  # right parts of a kind that a labelled bird got
@@ -560,6 +581,11 @@ MEASURES = [
         ("photos", lambda t: t.birds_complete),
     ),
     Measure(
+        "false birds per 100 photos, the doubtful left out",
+        ("said", lambda t: t["false"] & t.counts & t.sure),
+        ("photos", lambda t: t.birds_complete),
+    ),
+    Measure(
         "birds, F1",
         ("said", lambda t: t.right & t.counts),
         (
@@ -578,11 +604,31 @@ MEASURES = [
         ("photos", lambda t: t.empty_photo & t.reported & ~t.likeness),
         ("photos", lambda t: t.empty_photo & ~t.likeness),
     ),
+    Measure(
+        "photos without birds that get a sure one, %",
+        ("photos", lambda t: t.empty_photo & t.sure),
+        ("photos", lambda t: t.empty_photo),
+    ),
+    Measure(
+        "sure birds that are wrong, %",
+        ("said", lambda t: t["false"] & t.counts & t.sure),
+        ("said", lambda t: t.counts & t.sure),
+    ),
+    Measure(
+        "doubtful birds that are wrong, %",
+        ("said", lambda t: t["false"] & t.counts & ~t.sure),
+        ("said", lambda t: t.counts & ~t.sure),
+    ),
     Measure("doubles per 100 birds", ("birds", "double"), ("birds", None)),
     Measure("pieces per 100 birds", ("birds", "piece"), ("birds", None)),
     Measure(
         "doubles and pieces per 100 birds of size 20% or more",
         ("birds", lambda t: (t.double + t.piece) * (t["size"] >= 0.2)),
+        ("birds", lambda t: t["size"] >= 0.2),
+    ),
+    Measure(
+        "birds of size 20% or more reported twice, %",
+        ("birds", lambda t: t.twice & (t["size"] >= 0.2)),
         ("birds", lambda t: t["size"] >= 0.2),
     ),
     *(
@@ -619,6 +665,11 @@ MEASURES = [
         "birds with two visible eyes that get fewer, %",
         ("found", lambda t: (t.eyes == 2) & (t["said eyes"] < 2)),
         ("found", lambda t: t.eyes == 2),
+    ),
+    Measure(
+        "birds that get their right head, %",
+        ("headed", "right head"),
+        ("headed", None),
     ),
     Measure(
         "birds with a visible eye that get a right one, %",
@@ -686,6 +737,8 @@ def subgroups(files: pd.DataFrame) -> dict[str, object]:
     for low, high in pairwise(LENGTHS):
         name = f"{low} to {high} pixels" if high < 10**6 else f"over {low} pixels"
         groups[name] = lambda t, a=low, b=high: (t.length >= a) & (t.length < b)
+    groups["photos with birds"] = lambda t: t["count"] != 0
+    groups["photos that get tiles"] = lambda t: t.longest >= TILED
     groups["one bird"] = lambda t: t["count"].isin([-1, 1])
     groups["2 to 4 birds"] = lambda t: t["count"].between(2, 4)
     groups["5 or more birds"] = lambda t: t["count"] >= 5
@@ -706,7 +759,8 @@ def tables(truth: dict[str, Truth], answer: dict[str, Answer]) -> Rows:
             all_rows[name] += [{"photo": number} | row for row in rows]
     about = pd.DataFrame([truth[key].photo for key in order])
     about["birds_complete"] = [truth[key].birds_complete for key in order]
-    about = about[["source", "count", "light", "grey", "birds_complete"]]
+    about["longest"] = about[["width", "height"]].max(axis=1)
+    about = about[["source", "count", "light", "grey", "birds_complete", "longest"]]
     found = {}
     for name in (*TABLES, "judged"):
         table = pd.DataFrame(all_rows[name])
@@ -747,6 +801,17 @@ def sums(rows: Rows, m: Measure, mask, photos: int) -> np.ndarray:
     return np.stack([2 * top, bottom], 1)
 
 
+# Tables with the same rows for every variant, so that a row of one can be compared with that of another.
+FIXED = ("birds", "parts", "headed", "photos", "pairs", "contested")
+
+
+def rows_with(rows: Rows, m: Measure, mask) -> np.ndarray:
+    """Which rows count for `top`."""
+    table, what = rows[m.top[0]], m.top[1]
+    values = what(table) if callable(what) else table[what]
+    return np.asarray(values, float) * np.asarray(mask(table), float) > 0
+
+
 def draws(files: pd.DataFrame, seed: int = 0) -> np.ndarray:
     """How often each group is drawn, `DRAWS` times. As many groups of each source as there are."""
     random = np.random.default_rng(seed)
@@ -784,29 +849,63 @@ def show_table(
                 with np.errstate(divide="ignore", invalid="ignore"):
                     drawn = m.scale * again[:, 0] / again[:, 1]
                 value = m.scale * top / bottom
+                low, high = np.nanpercentile(drawn, [2.5, 97.5])
                 row = {
                     "subgroup": name,
                     "measure": m.name,
                     "variant": variant,
                     "value": value,
                     "n": bottom / (2 if m.f1 else 1),
-                    "low": np.nanpercentile(drawn, 2.5),
-                    "high": np.nanpercentile(drawn, 97.5),
+                    "low": low,
+                    "high": high,
                 }
+                there = rows_with(rows, m, mask) if m.top[0] in FIXED else None
                 if first is None:
-                    first = value, drawn
+                    first = value, drawn, there
                 else:
+                    if there is not None:
+                        row["only first"] = int((first[2] & ~there).sum())
+                        row["only this"] = int((there & ~first[2]).sum())
                     change = drawn - first[1]
                     row["change"] = value - first[0]
-                    for key, at in (
-                        ("change low", 2.5),
-                        ("change high", 97.5),
-                        ("99% low", 0.5),
-                        ("99% high", 99.5),
-                    ):
-                        row[key] = np.nanpercentile(change, at)
+                    keys = ("change low", "change high", "99% low", "99% high")
+                    ends = np.nanpercentile(change, [2.5, 97.5, 0.5, 99.5])
+                    row |= dict(zip(keys, ends, strict=True))
                 result.append(row)
     return pd.DataFrame(result)
+
+
+def comparisons(part: str) -> list[list[str]]:
+    """What is compared with the first of each list: the looks, the repaired rules with those of beaker
+    0.7, and each changed rule with the rules that it is a change of."""
+    runs = [(name, look) for name, _, looks in listed(part) for look in looks]
+    runs = [run for run in runs if run[0] != "looks" and run[1] != "both"]
+    lists = [
+        [f"{name}:{look}" for look in ("plain", "tiles", "close")]
+        for name in ("base", "new")
+    ]
+    for first in ("base", "new"):
+        for look in ("plain", "tiles", "close"):
+            changed = [n for n, at in runs if at == look and n != "base"]
+            if first == "new":
+                changed = [n for n in changed if n.startswith("new-")]
+            else:
+                changed = [n for n in changed if not n.startswith("new-")]
+            lists.append([f"{first}:{look}", *(f"{name}:{look}" for name in changed)])
+    return lists
+
+
+def told(table: pd.DataFrame) -> pd.DataFrame:
+    """All photos, and the subgroups of 100 or more where a rule makes a difference, at 99%."""
+    if "change" not in table:
+        return table
+    differs = (table["99% low"] > 0) | (table["99% high"] < 0)
+    return table[(table.subgroup == "all") | (differs & (table.n >= 100))]
+
+
+def rows_of(job: tuple[Path, dict[str, Truth]]) -> Rows:
+    path, truth = job
+    return tables(truth, answers(path))
 
 
 def show(args: argparse.Namespace) -> None:
@@ -821,21 +920,31 @@ def show(args: argparse.Namespace) -> None:
     judged = pd.DataFrame(columns=columns)
     if args.judged.exists():
         judged = pd.read_csv(args.judged, dtype=str, keep_default_na=False)
-    variants = {}
-    for name in args.names:
+    lists = comparisons(args.part) if args.names == ["all"] else [args.names]
+    paths = {}
+    for name in dict.fromkeys(name for names in lists for name in names):
         variant, _, look = name.partition(":")
         path = args.data / "runs" / variant / args.part / f"{look or 'plain'}.jsonl"
         if not path.exists():
             sys.exit(f"{path} is not there; make it with `score.py run`")
-        variants[name] = answers(path)
+        paths[name] = path
     if sealed:
         note_opening(args)
     truth = truths(files, labels, judged)
-    rows = {name: tables(truth, answer) for name, answer in variants.items()}
-    table = show_table(files, rows, args.subgroups)
+    with ProcessPoolExecutor(args.processes) as pool:
+        jobs = [(path, truth) for path in paths.values()]
+        rows = dict(zip(paths, pool.map(rows_of, jobs), strict=True))
+        jobs = [(files, {n: rows[n] for n in names}, args.subgroups) for names in lists]
+        found = list(pool.map(show_table, *zip(*jobs, strict=True)))
     if args.csv:
-        table.round(4).to_csv(args.csv, index=False)
-    print(as_text(table))
+        for names, table in zip(lists, found, strict=True):
+            table.insert(0, "first", names[0])
+        kept = [
+            table if {n.partition(":")[0] for n in names} == {"new"} else told(table)
+            for names, table in zip(lists, found, strict=True)
+        ]
+        pd.concat(kept).round(2).to_csv(args.csv, index=False)
+    print("\n".join(as_text(table) for table in found))
 
 
 def same(args: argparse.Namespace) -> None:
@@ -878,6 +987,8 @@ def as_text(table: pd.DataFrame) -> str:
             line = f"  {r['variant']:28s} {r['value']:6.1f} [{r['low']:.1f}, {r['high']:.1f}]"
             if pd.notna(r.get("change")):
                 line += f"   {r['change']:+.1f} [{r['change low']:+.1f}, {r['change high']:+.1f}]"
+            if pd.notna(r.get("only this")):
+                line += f"   {r['only this']:.0f} more, {r['only first']:.0f} fewer"
             lines.append(line)
     return "\n".join(lines)
 
@@ -926,6 +1037,7 @@ def main() -> None:
     tell.add_argument("--subgroups", choices=("all", "each"), default="all")
     tell.add_argument("--csv", type=Path)
     tell.add_argument("--judged", type=Path, default=HERE / "judged.csv")
+    tell.add_argument("--processes", type=int, default=3)
     tell.add_argument("--open", action="store_true", help="open a sealed part")
     tell.add_argument("--opened", type=Path, help=argparse.SUPPRESS)
     differ = commands.add_parser("same")
