@@ -4,7 +4,8 @@ Does each rule in `beaker/src/cutout.rs` and `commands/cutout.rs` beat its plain
 and is BiRefNet_lite at 768 pixels the right model beyond the 200 CUB photos that chose it?
 
 Written before beaker saw any of these photos, and corrected after its first run on dev, before a sealed
-part was opened: see the end. Changes after the first opening go in `OPENED.md`.
+part was opened: see "Corrected before the first opening". Dev then changed the rules; the last section says
+what sealed-1 compares. Changes after the first opening go in `OPENED.md`.
 
 ## Photos
 
@@ -188,3 +189,56 @@ Beaker has run on dev only, and no bar was moved.
 - **Said more exactly**: the band lies on both sides; "mostly missing" is over half; haze needs complete
   outlines.
 - The detector is now version 2, trained on the same photos as the one this plan was written for.
+
+## After dev: what the first opening compares
+
+Dev judged every rule and constant above (`RESULTS.md`). The program changed, and these comparisons, fixed
+before sealed-1 is opened, take the place of the table under "Rules". `after` is the changed program;
+`variants.txt` lists the others, each with one rule changed.
+
+What changed: a new rule leaves out all that lies outside a bird's detected box, in place of the rule about
+stray pieces; the levels and the threshold on the peak are gone; `bounds` start at an opacity of 50%. No
+limit for a warning met its bar, and an input of 1,024 pixels was not better than 768: both are dropped, and
+not tested further.
+
+Colours got a second kind of truth, as shrunk photos have only the hardest edges, one pixel wide. The soft
+edge of beaker's masks is 2 to 3 pixels wide on most photos of dev, and 11 in the median of the 7 whose birds
+are so large that three or more photo pixels go into one that the model sees. So the birds with fine outlines
+are also put before another photo, in linear light, with edges 4, 8 and 16 pixels wide. The edge lies inside
+the outline, where the photo itself is the bird's true colour.
+
+| Question | Compared with | Passes if |
+|---|---|---|
+| The program as a whole | the one before, `base` | fewer photos are spoiled |
+| Only what is in the box | nothing left out, `after-unclipped`; the old rule, `after-pieces` | 1 point fewer are spoiled than with each |
+| 25% margin, now only for the model to see | `after-margin-0`; the whole photo, `after-whole` | 1 point fewer than with each |
+| One look per bird | `after-once` | 3 points fewer of the photos with 2 birds or more |
+| Joined by maximum | `after-join-mean` | not more photos where another bird is within the margin |
+| No levels | `after-levels` | the levels do not pass their old bar: 5 points fewer hazy |
+| No threshold on the peak | `after-peak` | the threshold does not pass its old bar: a quarter of the false detections stopped |
+| `bounds` at 50% | 10%, `after-visible` | at most 1 in 200 trimmed too tight, and not more faults |
+| BiRefNet_lite | ISNet, `after-isnet` | 1 point fewer |
+| Colour estimate | the photo's colours; the nearest solid pixel's | the error is lower than with both on each kind of edge, and a quarter lower than the photo's on edges of 4, 8 and 16 pixels |
+
+- **Fewer** or **lower**: the 95% interval of the difference excludes 0, and the difference itself reaches the
+  bar. **Not more**: the interval does not lie wholly on the wrong side of 0.
+- **Failed**: the interval excludes the bar, or lies on the wrong side of 0. **Undecided**: all else.
+- **Weaker than before**: on shrunk photos the colour estimate had to be a quarter better than the photo's
+  colours. On dev it was 14% better, so that it failed there; it was also better than both alternatives. This
+  is reported as a failure, whatever sealed-1 says.
+- The mean is a poor rival now: what one view leaves out counts as empty in it.
+- Subgroups as before: 100 photos or more, 99% intervals.
+- The README's limits take their shares from sealed-1.
+- Afterwards one judge, not two, looks at the photos without birds in which beaker detects one, among as many
+  others (`sheets.py make-empty`), and at 60 spoiled photos by chance, for faults of the label.
+
+If a rule fails, the better of its alternatives measured in this opening takes its place, or its claim leaves
+the documentation. Nothing else changes afterwards.
+
+The one opening, after all runs are there:
+
+    score.py report sealed-1 after base after-unclipped after-pieces after-margin-0 after-whole after-once \
+        after-join-mean after-levels after-peak after-visible after-isnet \
+        after-colour-photo after-colour-nearest after-colour-wide --open "QUESTION"
+
+Photos in which a judge finds the outline wrong are left out, as on dev.

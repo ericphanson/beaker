@@ -95,6 +95,17 @@ def test_a_tiny_bird_is_only_found_or_missing():
     assert is_spoiled(score.compare(label, rough, True))
 
 
+def test_the_width_of_an_edge():
+    alpha = np.zeros((900, 900), np.uint8)
+    alpha[300:600, 300:600] = 255
+    for k in range(6):
+        cv2.rectangle(alpha, (300 - k, 300 - k), (599 + k, 599 + k), 255 - 40 * k, 1)
+    found = score.softness(alpha, [[300, 300, 600, 600, 0.9]])
+    assert found["soft"] == pytest.approx(5, rel=0.03)
+    assert found["zoom"] == pytest.approx(450 / 768)
+    assert score.softness(alpha, []) == dict(soft=None, zoom=None)
+
+
 def test_what_is_not_outlined_counts_neither_way():
     label = scene(BIRD)
     label[250:350, 350:500] = score.BOX_ONLY

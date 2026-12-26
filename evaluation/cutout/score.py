@@ -58,6 +58,8 @@ HAZY = 0.01
 CUT = 0.01
 TOO_LONG = 0.2
 TRIM_MARGIN = 0.05  # as in commands/cutout.rs
+MARGIN, MODEL = 0.25, 768  # what the model sees round a bird, and at how many pixels
+
 SHRINK = 4
 FINE = ("cod10k", "entityseg", "big")
 FINE_LEAST = 200
@@ -515,6 +517,21 @@ def compare(
     return facts
 
 
+def softness(alpha: np.ndarray, boxes: list) -> dict:
+    """How wide the soft edge of a mask is, in pixels, and how many pixels of the photo go into one that
+    the model sees; both for one detected bird."""
+    if len(boxes) != 1 or alpha.max() < 255:
+        return dict(soft=None, zoom=None)
+    lines, _ = cv2.findContours(
+        (alpha >= 128).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE
+    )
+    length = sum(cv2.arcLength(line, True) for line in lines)
+    x1, y1, x2, y2 = boxes[0][:4]
+    view = min((1 + 2 * MARGIN) * max(x2 - x1, y2 - y1), max(alpha.shape))
+    mixed = (alpha > 0.02 * 255) & (alpha < 0.98 * 255)
+    return dict(soft=float(mixed.sum() / max(length, 1)), zoom=view / MODEL)
+
+
 def share_of(seen: np.ndarray, box) -> float:
     x1, y1, x2, y2 = box[:4]
     inside = seen[
@@ -607,6 +624,7 @@ def measure(data: Path, variant: str, part: str):
                 boxes.get(name, []),
                 found.get("bounds"),
             )
+            row |= softness(alpha, boxes.get(name, []))
         rows.append(row)
     pl.DataFrame(rows, infer_schema_length=None).write_parquet(folder / "facts.parquet")
     print(f"{len(rows)} photos measured; in {odd} the number of boxes differs")
@@ -941,6 +959,28 @@ def warnings(facts: pl.DataFrame) -> str:
     return table(head, rows)
 
 
+def widths(facts: pl.DataFrame) -> str:
+    """How wide the edges of the masks are."""
+    if "zoom" not in facts.columns:
+        return ""
+    rows = []
+    for low, high in ((0, 0.5), (0.5, 1), (1, 2), (2, 3), (3, 99)):
+        some = facts.filter(pl.col("zoom").is_between(low, high, closed="left"))["soft"]
+        if len(some):
+            low_, middle, high_ = (some.quantile(q) for q in (0.1, 0.5, 0.9))
+            rows.append(
+                [
+                    f"{low} to {high}",
+                    len(some),
+                    f"{middle:.1f} ({low_:.1f} to {high_:.1f})",
+                ]
+            )
+    return table(
+        ["pixels for one of the model's", "photos", "width of the edge, 10% to 90%"],
+        rows,
+    )
+
+
 def with_birds(facts: pl.DataFrame) -> pl.DataFrame:
     return facts.filter((pl.col("birds") > 0) & pl.col("lost").is_not_null())
 
@@ -994,7 +1034,7 @@ def report(data: Path, args: argparse.Namespace):
     show += [shares(birds, BIRDS), shares(fine, TRIM)]
     if len(none):
         show.append(shares(none, NO_BIRDS))
-    show += [by_subgroup(birds, None), warnings(birds)]
+    show += [by_subgroup(birds, None), warnings(birds), widths(birds)]
     show += [
         on_edges(data, parts, args.variant, None),
         seconds(data, parts, args.variant),
