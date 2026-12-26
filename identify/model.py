@@ -25,7 +25,7 @@ class Place(nn.Module):
     in the latitude or longitude means anywhere: what is left is how often a species is reported.
     """
 
-    def __init__(self, labels: int, width: int = 256, depth: int = 4, last: int = 128):
+    def __init__(self, labels: int, width: int = 512, depth: int = 4, last: int = 256):
         super().__init__()
         self.first = nn.Linear(8, width)
         self.blocks = nn.ModuleList(

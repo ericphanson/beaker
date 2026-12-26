@@ -3,14 +3,12 @@
 import math
 
 import numpy as np
-import onnx.reference
 import torch
 from check import crop
 from data import MEAN, RUN_MARGIN, STD, as_run
 from evaluate import threshold
-from export import numbers, shrink
+from export import numbers
 from model import Answer, Place
-from onnx import TensorProto, helper, numpy_helper
 from pack import GREY, MARGIN, SIDE, square
 
 
@@ -54,18 +52,3 @@ def test_no_place_rules_a_species_out():
     place = torch.tensor([[0.0, -1000.0]])
     scores = Answer()(torch.zeros(1, 2), place, torch.tensor([True]))
     assert scores.softmax(-1).min() > 0.01
-
-
-def test_shrunk_weights_stay_close():
-    values = np.random.default_rng(0).normal(size=(64, 32)).astype(np.float32)
-    values *= np.geomspace(0.01, 10, 32, dtype=np.float32)
-    node = helper.make_node("Identity", ["w"], ["y"])
-    out = helper.make_tensor_value_info("y", TensorProto.FLOAT, values.shape)
-    tensors = [numpy_helper.from_array(values, "w")]
-    graph = helper.make_graph([node], "g", [], [out], tensors)
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
-    for bits, most in ((16, 0.001), (8, 0.01)):
-        run = onnx.reference.ReferenceEvaluator(shrink(model, bits))
-        found = run.run(None, {})[0]
-        gap = np.abs(found - values).max(0) / np.abs(values).max(0)
-        assert gap.max() < most

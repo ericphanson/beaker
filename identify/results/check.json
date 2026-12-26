@@ -1,0 +1,18 @@
+{
+ "photos": 1000,
+ "threads": 4,
+ "bird-species-32-bit.onnx": {
+  "ms": 886.8,
+  "top1 plain": 0.882,
+  "top1 place": 0.942,
+  "same answer as the first file": 1.0,
+  "mean change of the confidence": 0.0
+ },
+ "bird-species.onnx": {
+  "ms": 874.7,
+  "top1 plain": 0.882,
+  "top1 place": 0.941,
+  "same answer as the first file": 0.996,
+  "mean change of the confidence": 0.0025
+ }
+}

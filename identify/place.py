@@ -28,12 +28,14 @@ def main() -> None:
     )
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--rounds", type=float, default=8, help="through all sightings")
-    parser.add_argument("--batch", type=int, default=16384)
-    parser.add_argument("--lr", type=float, default=2e-3)
-    parser.add_argument("--width", type=int, default=256)
+    parser.add_argument(
+        "--rounds", type=float, default=10, help="through all sightings"
+    )
+    parser.add_argument("--batch", type=int, default=8192)
+    parser.add_argument("--lr", type=float, default=1.5e-3)
+    parser.add_argument("--width", type=int, default=512)
     parser.add_argument("--depth", type=int, default=4)
-    parser.add_argument("--last", type=int, default=128)
+    parser.add_argument("--last", type=int, default=256)
     args = parser.parse_args()
     torch.manual_seed(0)
 

@@ -1,0 +1,1158 @@
+{
+ "fitted, for an unknown and a known place": {
+  "temperature": [
+   0.7798,
+   0.8947
+  ],
+  "place_weight": [
+   0.6079,
+   0.8144
+  ],
+  "floor": 0.12749604880809784
+ },
+ "input": 336,
+ "dev, without place": {
+  "balanced": {
+   "photos": 36404,
+   "top1": 0.8748,
+   "top5": 0.9612,
+   "genus": 0.9449,
+   "family": 0.9705,
+   "calibration_error": 0.0161
+  },
+  "natural": {
+   "photos": 19350,
+   "top1": 0.8754,
+   "top5": 0.9557,
+   "genus": 0.9327,
+   "family": 0.9628,
+   "calibration_error": 0.0107
+  }
+ },
+ "dev, with place": {
+  "balanced": {
+   "photos": 36404,
+   "top1": 0.9312,
+   "top5": 0.98,
+   "genus": 0.9631,
+   "family": 0.9808,
+   "calibration_error": 0.0176
+  },
+  "natural": {
+   "photos": 19350,
+   "top1": 0.9366,
+   "top5": 0.976,
+   "genus": 0.9543,
+   "family": 0.9733,
+   "calibration_error": 0.0124
+  }
+ },
+ "thresholds": {
+  "90%, without place": [
+   0.3494,
+   0.6588,
+   0.6658
+  ],
+  "95%, without place": [
+   0.6506,
+   0.6868,
+   0.8103
+  ],
+  "98%, without place": [
+   0.8973,
+   0.908,
+   0.9368
+  ],
+  "90%, with place": [
+   0.0469,
+   1.0,
+   1.0
+  ],
+  "95%, with place": [
+   0.4184,
+   1.0,
+   0.6982
+  ],
+  "98%, with place": [
+   0.8861,
+   0.8995,
+   0.9413
+  ]
+ },
+ "test, without place": {
+  "balanced": {
+   "photos": 63391,
+   "top1": 0.8722,
+   "top5": 0.9618,
+   "genus": 0.9454,
+   "family": 0.9699,
+   "calibration_error": 0.0156,
+   "answers": {
+    "90%": {
+     "species": {
+      "named": 0.9584,
+      "right": 0.8983
+     },
+     "genus": {
+      "named": 0.0055,
+      "right": 0.957
+     },
+     "family": {
+      "named": 0.0077,
+      "right": 0.9511
+     },
+     "only bird": 0.0283
+    },
+    "95%": {
+     "species": {
+      "named": 0.838,
+      "right": 0.9487
+     },
+     "genus": {
+      "named": 0.0787,
+      "right": 0.9669
+     },
+     "family": {
+      "named": 0.0211,
+      "right": 0.9686
+     },
+     "only bird": 0.0622
+    },
+    "98%": {
+     "species": {
+      "named": 0.6576,
+      "right": 0.9795
+     },
+     "genus": {
+      "named": 0.149,
+      "right": 0.9887
+     },
+     "family": {
+      "named": 0.039,
+      "right": 0.9875
+     },
+     "only bird": 0.1544
+    }
+   },
+   "by": {
+    "observations of the species": {
+     "30-100 observations": {
+      "photos": 7860,
+      "top1": 0.8174,
+      "top5": 0.9496,
+      "genus": 0.9335,
+      "family": 0.9665,
+      "calibration_error": 0.0171
+     },
+     "100-300 observations": {
+      "photos": 15863,
+      "top1": 0.8875,
+      "top5": 0.9674,
+      "genus": 0.9546,
+      "family": 0.9738,
+      "calibration_error": 0.0249
+     },
+     "300-1000 observations": {
+      "photos": 15379,
+      "top1": 0.8884,
+      "top5": 0.9676,
+      "genus": 0.9512,
+      "family": 0.9744,
+      "calibration_error": 0.0221
+     },
+     "1000-10000 observations": {
+      "photos": 18038,
+      "top1": 0.8692,
+      "top5": 0.9593,
+      "genus": 0.9423,
+      "family": 0.9668,
+      "calibration_error": 0.0104
+     },
+     "10000+ observations": {
+      "photos": 6251,
+      "top1": 0.8709,
+      "top5": 0.9558,
+      "genus": 0.9319,
+      "family": 0.9619,
+      "calibration_error": 0.0079
+     }
+    },
+    "training photos of the species": {
+     "30-50 photos": {
+      "photos": 3820,
+      "top1": 0.7945,
+      "top5": 0.9471,
+      "genus": 0.923,
+      "family": 0.9618,
+      "calibration_error": 0.0174
+     },
+     "50-80 photos": {
+      "photos": 4807,
+      "top1": 0.8436,
+      "top5": 0.9544,
+      "genus": 0.9451,
+      "family": 0.9715,
+      "calibration_error": 0.0179
+     },
+     "80-130 photos": {
+      "photos": 6734,
+      "top1": 0.8816,
+      "top5": 0.9618,
+      "genus": 0.9517,
+      "family": 0.9707,
+      "calibration_error": 0.0253
+     },
+     "130+ photos": {
+      "photos": 48030,
+      "top1": 0.8799,
+      "top5": 0.9637,
+      "genus": 0.9463,
+      "family": 0.9702,
+      "calibration_error": 0.0151
+     }
+    },
+    "longer side of the bird": {
+     "0-60 px": {
+      "photos": 1195,
+      "top1": 0.5506,
+      "top5": 0.7506,
+      "genus": 0.6778,
+      "family": 0.7774,
+      "calibration_error": 0.109
+     },
+     "60-120 px": {
+      "photos": 4584,
+      "top1": 0.7685,
+      "top5": 0.9016,
+      "genus": 0.87,
+      "family": 0.9173,
+      "calibration_error": 0.0325
+     },
+     "120-240 px": {
+      "photos": 13039,
+      "top1": 0.8458,
+      "top5": 0.9488,
+      "genus": 0.9301,
+      "family": 0.9605,
+      "calibration_error": 0.0125
+     },
+     "240-480 px": {
+      "photos": 26122,
+      "top1": 0.8957,
+      "top5": 0.9763,
+      "genus": 0.9626,
+      "family": 0.9824,
+      "calibration_error": 0.0237
+     },
+     "480+ px": {
+      "photos": 18451,
+      "top1": 0.904,
+      "top5": 0.9791,
+      "genus": 0.968,
+      "family": 0.9844,
+      "calibration_error": 0.0303
+     }
+    },
+    "part of the world": {
+     "North America": {
+      "photos": 5450,
+      "top1": 0.8466,
+      "top5": 0.9536,
+      "genus": 0.9314,
+      "family": 0.9618,
+      "calibration_error": 0.0097
+     },
+     "Central and South America": {
+      "photos": 23303,
+      "top1": 0.8825,
+      "top5": 0.967,
+      "genus": 0.948,
+      "family": 0.9763,
+      "calibration_error": 0.0218
+     },
+     "Europe": {
+      "photos": 2699,
+      "top1": 0.8247,
+      "top5": 0.9352,
+      "genus": 0.9129,
+      "family": 0.9522,
+      "calibration_error": 0.0193
+     },
+     "Africa": {
+      "photos": 11081,
+      "top1": 0.8776,
+      "top5": 0.9655,
+      "genus": 0.9513,
+      "family": 0.9716,
+      "calibration_error": 0.02
+     },
+     "Asia": {
+      "photos": 14396,
+      "top1": 0.8715,
+      "top5": 0.9613,
+      "genus": 0.9516,
+      "family": 0.9701,
+      "calibration_error": 0.0191
+     },
+     "Oceania": {
+      "photos": 6370,
+      "top1": 0.8688,
+      "top5": 0.9562,
+      "genus": 0.9383,
+      "family": 0.9579,
+      "calibration_error": 0.0148
+     },
+     "unknown": {
+      "photos": 92,
+      "top1": 0.837,
+      "top5": 0.9348,
+      "genus": 0.8913,
+      "family": 0.9239,
+      "calibration_error": 0.0782
+     }
+    },
+    "birds in the photo": {
+     "1-2 birds": {
+      "photos": 55834,
+      "top1": 0.885,
+      "top5": 0.9716,
+      "genus": 0.956,
+      "family": 0.9773,
+      "calibration_error": 0.0223
+     },
+     "2-5 birds": {
+      "photos": 6181,
+      "top1": 0.8123,
+      "top5": 0.9131,
+      "genus": 0.895,
+      "family": 0.9314,
+      "calibration_error": 0.0203
+     },
+     "5+ birds": {
+      "photos": 1376,
+      "top1": 0.6221,
+      "top5": 0.782,
+      "genus": 0.7435,
+      "family": 0.843,
+      "calibration_error": 0.1212
+     }
+    }
+   }
+  },
+  "natural": {
+   "photos": 19344,
+   "top1": 0.8733,
+   "top5": 0.9575,
+   "genus": 0.9338,
+   "family": 0.9639,
+   "calibration_error": 0.0078,
+   "answers": {
+    "90%": {
+     "species": {
+      "named": 0.9578,
+      "right": 0.9015
+     },
+     "genus": {
+      "named": 0.0054,
+      "right": 0.8952
+     },
+     "family": {
+      "named": 0.0088,
+      "right": 0.9415
+     },
+     "only bird": 0.0279
+    },
+    "95%": {
+     "species": {
+      "named": 0.8524,
+      "right": 0.9494
+     },
+     "genus": {
+      "named": 0.0648,
+      "right": 0.9578
+     },
+     "family": {
+      "named": 0.0242,
+      "right": 0.951
+     },
+     "only bird": 0.0586
+    },
+    "98%": {
+     "species": {
+      "named": 0.6963,
+      "right": 0.9795
+     },
+     "genus": {
+      "named": 0.1364,
+      "right": 0.9811
+     },
+     "family": {
+      "named": 0.0484,
+      "right": 0.9851
+     },
+     "only bird": 0.1189
+    }
+   },
+   "by": {
+    "observations of the species": {
+     "100-300 observations": {
+      "photos": 142,
+      "top1": 0.8944,
+      "top5": 0.9648,
+      "genus": 0.9507,
+      "family": 0.9789,
+      "calibration_error": 0.0461
+     },
+     "300-1000 observations": {
+      "photos": 446,
+      "top1": 0.8789,
+      "top5": 0.9686,
+      "genus": 0.9507,
+      "family": 0.9731,
+      "calibration_error": 0.0428
+     },
+     "1000-10000 observations": {
+      "photos": 3037,
+      "top1": 0.8666,
+      "top5": 0.9598,
+      "genus": 0.9332,
+      "family": 0.9625,
+      "calibration_error": 0.0185
+     },
+     "10000+ observations": {
+      "photos": 15671,
+      "top1": 0.8744,
+      "top5": 0.9567,
+      "genus": 0.9333,
+      "family": 0.9638,
+      "calibration_error": 0.0086
+     }
+    },
+    "training photos of the species": {
+     "80-130 photos": {
+      "photos": 52,
+      "top1": 0.8462,
+      "top5": 0.9423,
+      "genus": 0.9231,
+      "family": 0.9615,
+      "calibration_error": 0.0787
+     },
+     "130+ photos": {
+      "photos": 19238,
+      "top1": 0.8734,
+      "top5": 0.9576,
+      "genus": 0.9338,
+      "family": 0.9639,
+      "calibration_error": 0.0079
+     }
+    },
+    "longer side of the bird": {
+     "0-60 px": {
+      "photos": 737,
+      "top1": 0.578,
+      "top5": 0.7843,
+      "genus": 0.692,
+      "family": 0.8033,
+      "calibration_error": 0.1075
+     },
+     "60-120 px": {
+      "photos": 2280,
+      "top1": 0.7842,
+      "top5": 0.9044,
+      "genus": 0.8658,
+      "family": 0.9289,
+      "calibration_error": 0.0267
+     },
+     "120-240 px": {
+      "photos": 4820,
+      "top1": 0.8739,
+      "top5": 0.9591,
+      "genus": 0.9338,
+      "family": 0.9631,
+      "calibration_error": 0.0122
+     },
+     "240-480 px": {
+      "photos": 6961,
+      "top1": 0.9081,
+      "top5": 0.9793,
+      "genus": 0.9614,
+      "family": 0.9807,
+      "calibration_error": 0.0147
+     },
+     "480+ px": {
+      "photos": 4546,
+      "top1": 0.9122,
+      "top5": 0.9769,
+      "genus": 0.965,
+      "family": 0.9826,
+      "calibration_error": 0.0203
+     }
+    },
+    "part of the world": {
+     "North America": {
+      "photos": 9169,
+      "top1": 0.8792,
+      "top5": 0.9581,
+      "genus": 0.9312,
+      "family": 0.9629,
+      "calibration_error": 0.0085
+     },
+     "Central and South America": {
+      "photos": 2205,
+      "top1": 0.8776,
+      "top5": 0.9601,
+      "genus": 0.9351,
+      "family": 0.9624,
+      "calibration_error": 0.0128
+     },
+     "Europe": {
+      "photos": 3909,
+      "top1": 0.8519,
+      "top5": 0.9488,
+      "genus": 0.9273,
+      "family": 0.9598,
+      "calibration_error": 0.0162
+     },
+     "Africa": {
+      "photos": 957,
+      "top1": 0.8819,
+      "top5": 0.9655,
+      "genus": 0.9425,
+      "family": 0.9718,
+      "calibration_error": 0.0198
+     },
+     "Asia": {
+      "photos": 1779,
+      "top1": 0.86,
+      "top5": 0.9595,
+      "genus": 0.9449,
+      "family": 0.9741,
+      "calibration_error": 0.0155
+     },
+     "Oceania": {
+      "photos": 1291,
+      "top1": 0.9024,
+      "top5": 0.9651,
+      "genus": 0.9481,
+      "family": 0.9651,
+      "calibration_error": 0.0232
+     }
+    },
+    "birds in the photo": {
+     "1-2 birds": {
+      "photos": 15480,
+      "top1": 0.8981,
+      "top5": 0.9747,
+      "genus": 0.9541,
+      "family": 0.9762,
+      "calibration_error": 0.0167
+     },
+     "2-5 birds": {
+      "photos": 2894,
+      "top1": 0.8113,
+      "top5": 0.9133,
+      "genus": 0.8777,
+      "family": 0.9299,
+      "calibration_error": 0.0336
+     },
+     "5+ birds": {
+      "photos": 970,
+      "top1": 0.6629,
+      "top5": 0.8134,
+      "genus": 0.7784,
+      "family": 0.8701,
+      "calibration_error": 0.1096
+     }
+    }
+   }
+  },
+  "species without a label": {
+   "photos": 8956,
+   "answers": {
+    "90%": {
+     "species": {
+      "named": 0.5374,
+      "right": 0.0
+     },
+     "genus": {
+      "named": 0.0157,
+      "right": 0.9362
+     },
+     "family": {
+      "named": 0.0319,
+      "right": 0.9615
+     },
+     "only bird": 0.4149
+    },
+    "95%": {
+     "species": {
+      "named": 0.2609,
+      "right": 0.0
+     },
+     "genus": {
+      "named": 0.1126,
+      "right": 0.9236
+     },
+     "family": {
+      "named": 0.0413,
+      "right": 0.9649
+     },
+     "only bird": 0.5852
+    },
+    "98%": {
+     "species": {
+      "named": 0.094,
+      "right": 0.0
+     },
+     "genus": {
+      "named": 0.087,
+      "right": 0.9487
+     },
+     "family": {
+      "named": 0.0301,
+      "right": 0.9852
+     },
+     "only bird": 0.7889
+    }
+   }
+  }
+ },
+ "test, with place": {
+  "balanced": {
+   "photos": 63391,
+   "top1": 0.9275,
+   "top5": 0.9801,
+   "genus": 0.9632,
+   "family": 0.98,
+   "calibration_error": 0.0163,
+   "answers": {
+    "90%": {
+     "species": {
+      "named": 1.0,
+      "right": 0.9275
+     },
+     "genus": {
+      "named": 0.0,
+      "right": null
+     },
+     "family": {
+      "named": 0.0,
+      "right": null
+     },
+     "only bird": 0.0
+    },
+    "95%": {
+     "species": {
+      "named": 0.9683,
+      "right": 0.9461
+     },
+     "genus": {
+      "named": 0.0,
+      "right": null
+     },
+     "family": {
+      "named": 0.0093,
+      "right": 0.9577
+     },
+     "only bird": 0.0224
+    },
+    "98%": {
+     "species": {
+      "named": 0.8155,
+      "right": 0.9806
+     },
+     "genus": {
+      "named": 0.0569,
+      "right": 0.9881
+     },
+     "family": {
+      "named": 0.0209,
+      "right": 0.994
+     },
+     "only bird": 0.1067
+    }
+   },
+   "by": {
+    "observations of the species": {
+     "30-100 observations": {
+      "photos": 7860,
+      "top1": 0.8628,
+      "top5": 0.969,
+      "genus": 0.944,
+      "family": 0.9747,
+      "calibration_error": 0.0279
+     },
+     "100-300 observations": {
+      "photos": 15863,
+      "top1": 0.9322,
+      "top5": 0.9825,
+      "genus": 0.9689,
+      "family": 0.9834,
+      "calibration_error": 0.0217
+     },
+     "300-1000 observations": {
+      "photos": 15379,
+      "top1": 0.9411,
+      "top5": 0.9837,
+      "genus": 0.9707,
+      "family": 0.9852,
+      "calibration_error": 0.0151
+     },
+     "1000-10000 observations": {
+      "photos": 18038,
+      "top1": 0.9393,
+      "top5": 0.9805,
+      "genus": 0.9645,
+      "family": 0.9781,
+      "calibration_error": 0.0113
+     },
+     "10000+ observations": {
+      "photos": 6251,
+      "top1": 0.9288,
+      "top5": 0.9778,
+      "genus": 0.9506,
+      "family": 0.9707,
+      "calibration_error": 0.0129
+     }
+    },
+    "training photos of the species": {
+     "30-50 photos": {
+      "photos": 3820,
+      "top1": 0.8518,
+      "top5": 0.9673,
+      "genus": 0.9382,
+      "family": 0.9715,
+      "calibration_error": 0.0308
+     },
+     "50-80 photos": {
+      "photos": 4807,
+      "top1": 0.885,
+      "top5": 0.9732,
+      "genus": 0.9536,
+      "family": 0.9788,
+      "calibration_error": 0.0236
+     },
+     "80-130 photos": {
+      "photos": 6734,
+      "top1": 0.9247,
+      "top5": 0.9798,
+      "genus": 0.9639,
+      "family": 0.9797,
+      "calibration_error": 0.0287
+     },
+     "130+ photos": {
+      "photos": 48030,
+      "top1": 0.9381,
+      "top5": 0.9818,
+      "genus": 0.9661,
+      "family": 0.9808,
+      "calibration_error": 0.0127
+     }
+    },
+    "longer side of the bird": {
+     "0-60 px": {
+      "photos": 1195,
+      "top1": 0.7389,
+      "top5": 0.8636,
+      "genus": 0.7808,
+      "family": 0.8393,
+      "calibration_error": 0.0486
+     },
+     "60-120 px": {
+      "photos": 4584,
+      "top1": 0.8687,
+      "top5": 0.9472,
+      "genus": 0.9121,
+      "family": 0.9433,
+      "calibration_error": 0.027
+     },
+     "120-240 px": {
+      "photos": 13039,
+      "top1": 0.9118,
+      "top5": 0.9726,
+      "genus": 0.9535,
+      "family": 0.9735,
+      "calibration_error": 0.017
+     },
+     "240-480 px": {
+      "photos": 26122,
+      "top1": 0.9409,
+      "top5": 0.9882,
+      "genus": 0.9747,
+      "family": 0.9886,
+      "calibration_error": 0.0163
+     },
+     "480+ px": {
+      "photos": 18451,
+      "top1": 0.9463,
+      "top5": 0.9895,
+      "genus": 0.9783,
+      "family": 0.9906,
+      "calibration_error": 0.0178
+     }
+    },
+    "part of the world": {
+     "North America": {
+      "photos": 5450,
+      "top1": 0.9127,
+      "top5": 0.9756,
+      "genus": 0.9516,
+      "family": 0.9706,
+      "calibration_error": 0.0143
+     },
+     "Central and South America": {
+      "photos": 23303,
+      "top1": 0.9322,
+      "top5": 0.983,
+      "genus": 0.9652,
+      "family": 0.985,
+      "calibration_error": 0.0187
+     },
+     "Europe": {
+      "photos": 2699,
+      "top1": 0.8944,
+      "top5": 0.9667,
+      "genus": 0.9329,
+      "family": 0.9604,
+      "calibration_error": 0.0229
+     },
+     "Africa": {
+      "photos": 11081,
+      "top1": 0.9381,
+      "top5": 0.9827,
+      "genus": 0.9707,
+      "family": 0.9839,
+      "calibration_error": 0.016
+     },
+     "Asia": {
+      "photos": 14396,
+      "top1": 0.9201,
+      "top5": 0.9783,
+      "genus": 0.9648,
+      "family": 0.9789,
+      "calibration_error": 0.0206
+     },
+     "Oceania": {
+      "photos": 6370,
+      "top1": 0.9359,
+      "top5": 0.979,
+      "genus": 0.9633,
+      "family": 0.9743,
+      "calibration_error": 0.0132
+     },
+     "unknown": {
+      "photos": 92,
+      "top1": 0.837,
+      "top5": 0.9348,
+      "genus": 0.8913,
+      "family": 0.9239,
+      "calibration_error": 0.0782
+     }
+    },
+    "birds in the photo": {
+     "1-2 birds": {
+      "photos": 55834,
+      "top1": 0.9376,
+      "top5": 0.9869,
+      "genus": 0.972,
+      "family": 0.9864,
+      "calibration_error": 0.0156
+     },
+     "2-5 birds": {
+      "photos": 6181,
+      "top1": 0.8809,
+      "top5": 0.9448,
+      "genus": 0.9212,
+      "family": 0.9456,
+      "calibration_error": 0.0281
+     },
+     "5+ birds": {
+      "photos": 1376,
+      "top1": 0.7231,
+      "top5": 0.8626,
+      "genus": 0.7936,
+      "family": 0.8757,
+      "calibration_error": 0.1176
+     }
+    }
+   }
+  },
+  "natural": {
+   "photos": 19344,
+   "top1": 0.9363,
+   "top5": 0.977,
+   "genus": 0.9544,
+   "family": 0.9739,
+   "calibration_error": 0.0123,
+   "answers": {
+    "90%": {
+     "species": {
+      "named": 0.9999,
+      "right": 0.9353
+     },
+     "genus": {
+      "named": 0.0,
+      "right": null
+     },
+     "family": {
+      "named": 0.0,
+      "right": null
+     },
+     "only bird": 0.0001
+    },
+    "95%": {
+     "species": {
+      "named": 0.9708,
+      "right": 0.9533
+     },
+     "genus": {
+      "named": 0.0,
+      "right": null
+     },
+     "family": {
+      "named": 0.0072,
+      "right": 0.9714
+     },
+     "only bird": 0.0219
+    },
+    "98%": {
+     "species": {
+      "named": 0.8522,
+      "right": 0.983
+     },
+     "genus": {
+      "named": 0.038,
+      "right": 0.9755
+     },
+     "family": {
+      "named": 0.0257,
+      "right": 0.9779
+     },
+     "only bird": 0.0841
+    }
+   },
+   "by": {
+    "observations of the species": {
+     "100-300 observations": {
+      "photos": 142,
+      "top1": 0.9296,
+      "top5": 0.9789,
+      "genus": 0.9718,
+      "family": 0.9859,
+      "calibration_error": 0.0436
+     },
+     "300-1000 observations": {
+      "photos": 446,
+      "top1": 0.9462,
+      "top5": 0.9776,
+      "genus": 0.9753,
+      "family": 0.9888,
+      "calibration_error": 0.0296
+     },
+     "1000-10000 observations": {
+      "photos": 3037,
+      "top1": 0.9388,
+      "top5": 0.9819,
+      "genus": 0.9595,
+      "family": 0.9763,
+      "calibration_error": 0.0174
+     },
+     "10000+ observations": {
+      "photos": 15671,
+      "top1": 0.9358,
+      "top5": 0.9761,
+      "genus": 0.9526,
+      "family": 0.9729,
+      "calibration_error": 0.0118
+     }
+    },
+    "training photos of the species": {
+     "80-130 photos": {
+      "photos": 52,
+      "top1": 0.9038,
+      "top5": 0.9808,
+      "genus": 0.9615,
+      "family": 0.9808,
+      "calibration_error": 0.0793
+     },
+     "130+ photos": {
+      "photos": 19238,
+      "top1": 0.9365,
+      "top5": 0.9771,
+      "genus": 0.9543,
+      "family": 0.9739,
+      "calibration_error": 0.0122
+     }
+    },
+    "longer side of the bird": {
+     "0-60 px": {
+      "photos": 737,
+      "top1": 0.7531,
+      "top5": 0.8779,
+      "genus": 0.7883,
+      "family": 0.8507,
+      "calibration_error": 0.0719
+     },
+     "60-120 px": {
+      "photos": 2280,
+      "top1": 0.8741,
+      "top5": 0.939,
+      "genus": 0.9022,
+      "family": 0.9456,
+      "calibration_error": 0.0269
+     },
+     "120-240 px": {
+      "photos": 4820,
+      "top1": 0.9376,
+      "top5": 0.9782,
+      "genus": 0.9539,
+      "family": 0.9745,
+      "calibration_error": 0.0202
+     },
+     "240-480 px": {
+      "photos": 6961,
+      "top1": 0.9576,
+      "top5": 0.9895,
+      "genus": 0.9753,
+      "family": 0.9872,
+      "calibration_error": 0.0121
+     },
+     "480+ px": {
+      "photos": 4546,
+      "top1": 0.9633,
+      "top5": 0.9916,
+      "genus": 0.9758,
+      "family": 0.9872,
+      "calibration_error": 0.0139
+     }
+    },
+    "part of the world": {
+     "North America": {
+      "photos": 9169,
+      "top1": 0.9342,
+      "top5": 0.9748,
+      "genus": 0.9519,
+      "family": 0.9738,
+      "calibration_error": 0.0115
+     },
+     "Central and South America": {
+      "photos": 2205,
+      "top1": 0.9447,
+      "top5": 0.981,
+      "genus": 0.9596,
+      "family": 0.9751,
+      "calibration_error": 0.0213
+     },
+     "Europe": {
+      "photos": 3909,
+      "top1": 0.9294,
+      "top5": 0.9737,
+      "genus": 0.9468,
+      "family": 0.966,
+      "calibration_error": 0.0166
+     },
+     "Africa": {
+      "photos": 957,
+      "top1": 0.9509,
+      "top5": 0.9864,
+      "genus": 0.9687,
+      "family": 0.9833,
+      "calibration_error": 0.0214
+     },
+     "Asia": {
+      "photos": 1779,
+      "top1": 0.9314,
+      "top5": 0.982,
+      "genus": 0.9635,
+      "family": 0.9843,
+      "calibration_error": 0.0218
+     },
+     "Oceania": {
+      "photos": 1291,
+      "top1": 0.9558,
+      "top5": 0.9822,
+      "genus": 0.9628,
+      "family": 0.9752,
+      "calibration_error": 0.016
+     }
+    },
+    "birds in the photo": {
+     "1-2 birds": {
+      "photos": 15480,
+      "top1": 0.9582,
+      "top5": 0.9904,
+      "genus": 0.9724,
+      "family": 0.9849,
+      "calibration_error": 0.0141
+     },
+     "2-5 birds": {
+      "photos": 2894,
+      "top1": 0.878,
+      "top5": 0.9413,
+      "genus": 0.9036,
+      "family": 0.944,
+      "calibration_error": 0.0356
+     },
+     "5+ birds": {
+      "photos": 970,
+      "top1": 0.7608,
+      "top5": 0.8691,
+      "genus": 0.8186,
+      "family": 0.8887,
+      "calibration_error": 0.1036
+     }
+    }
+   }
+  },
+  "species without a label": {
+   "photos": 8956,
+   "answers": {
+    "90%": {
+     "species": {
+      "named": 0.9893,
+      "right": 0.0
+     },
+     "genus": {
+      "named": 0.0,
+      "right": null
+     },
+     "family": {
+      "named": 0.0,
+      "right": null
+     },
+     "only bird": 0.0107
+    },
+    "95%": {
+     "species": {
+      "named": 0.4345,
+      "right": 0.0
+     },
+     "genus": {
+      "named": 0.0,
+      "right": null
+     },
+     "family": {
+      "named": 0.0514,
+      "right": 0.9826
+     },
+     "only bird": 0.5142
+    },
+    "98%": {
+     "species": {
+      "named": 0.1123,
+      "right": 0.0
+     },
+     "genus": {
+      "named": 0.0448,
+      "right": 0.9626
+     },
+     "family": {
+      "named": 0.0203,
+      "right": 0.989
+     },
+     "only bird": 0.8226
+    }
+   }
+  }
+ }
+}
