@@ -20,6 +20,9 @@ const MARGIN: f32 = 0.25;
 /// It leaves a faint haze on backgrounds, and sees a little through some birds.
 const LEVELS: (f32, f32) = (0.05, 0.95);
 
+/// A view in which the model gives nothing above this shows no subject.
+const SUBJECT: f32 = 0.5;
+
 /// Opacity that counts as part of the subject for `Mask::bounds`: a tenth can hardly be seen.
 const VISIBLE: u8 = 25;
 
@@ -27,7 +30,7 @@ const VISIBLE: u8 = 25;
 #[derive(Debug, Clone)]
 pub struct Mask {
     pub alpha: GrayImage,
-    /// Highest value the model gave, 0 to 1. Below about 0.5 it saw no subject.
+    /// Highest value the model gave, 0 to 1. Below 0.5 it saw no subject, and `alpha` is empty.
     pub peak: f32,
 }
 
@@ -143,7 +146,9 @@ fn remove_strangers(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRe
         size[piece.0[0] as usize] += 1;
         inside[piece.0[0] as usize] += u32::from(in_region(x, y));
     }
-    let bird = (1..count).max_by_key(|piece| inside[*piece]);
+    let bird = (1..count)
+        .filter(|piece| inside[*piece] > 0)
+        .max_by_key(|piece| inside[*piece]);
     for ((y, x), value) in opacity.indexed_iter_mut() {
         let piece = pieces.get_pixel(x as u32, y as u32).0[0] as usize;
         if Some(piece) != bird && inside[piece] * 2 < size[piece] {
@@ -153,10 +158,14 @@ fn remove_strangers(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRe
 }
 
 impl Mask {
-    /// Adds what the model saw in `view`; where views overlap, the higher opacity stays.
+    /// Adds what the model saw in `view`; where views overlap, the higher opacity stays. A view
+    /// without a subject adds nothing, or it would leave a ghost beside the other birds.
     fn join(&mut self, view: PixelRect, opacity: ArrayView2<f32>) -> Result<()> {
         let peak = opacity.iter().copied().fold(0.0, f32::max);
         self.peak = self.peak.max(peak.min(1.0));
+        if peak < SUBJECT {
+            return Ok(());
+        }
         let opacity = enlarge(opacity, view.width, view.height)?;
         let (dark, light) = LEVELS;
         let stride = self.alpha.width() as usize;
@@ -415,6 +424,9 @@ mod tests {
         remove_strangers(&mut opacity, &rect(116, 116, 8, 8), rect(100, 100, 80, 80));
         assert_eq!(opacity[[15, 20]], 1.0);
         assert_eq!(opacity[[26, 14]], 0.0);
+        // Where the model sees no bird, its neighbour does not stand in for it.
+        remove_strangers(&mut opacity, &rect(116, 160, 8, 8), rect(100, 100, 80, 80));
+        assert!(opacity.iter().all(|value| *value == 0.0));
     }
 
     #[test]
@@ -425,6 +437,15 @@ mod tests {
         assert!(mask.alpha.iter().all(|alpha| *alpha == 0));
         assert_eq!(mask.peak, 0.04);
         assert_eq!(mask.bounds(), None);
+    }
+
+    #[test]
+    fn a_view_without_a_subject_adds_no_ghost() {
+        let mut mask = empty_mask(64, 64);
+        let doubtful = Array2::from_elem((16, 16), 0.3);
+        mask.join(rect(0, 0, 32, 64), doubtful.view()).unwrap();
+        assert_eq!(mask.peak, 0.3);
+        assert!(mask.alpha.iter().all(|alpha| *alpha == 0));
     }
 
     #[test]
