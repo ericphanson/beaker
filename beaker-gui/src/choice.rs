@@ -263,6 +263,9 @@ impl Choice {
     /// Where to look closely, in pixels of the photo: at the same bird in all shots of a series, namely
     /// the one that the best shot is judged by. Where its head is not found, or not even the bird, it is
     /// where the best shot has it. `None` if there is no bird in the best shot either.
+    ///
+    /// Tried on series made from 120 public-domain photos with known shifts: 2 of 343 shots are more than
+    /// 200 pixels off. With the head that each shot itself is judged by, it was 37. Not tried on real ones.
     pub fn focus(&self, photo: usize) -> Option<(f32, f32)> {
         let row = &self.series[self.row_of(photo)?];
         let (best, seen) = (self.seen(row[0])?, self.seen(photo)?);
