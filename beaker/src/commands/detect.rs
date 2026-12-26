@@ -65,7 +65,7 @@ pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
         Some(head) => (Class::Head, head.bbox.scaled(MIDDLE)),
         None => (Class::Bird, bird.body.bbox),
     };
-    let sharpness = measure(&photo.pixels, Some(bbox.pixels(width, height)?), None)?;
+    let sharpness = measure(&photo.pixels, Some(bbox.pixels(width, height)?))?;
     let verdict = match part {
         Class::Head => sharpness.verdict(),
         _ => Verdict::NoHead,

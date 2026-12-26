@@ -31,7 +31,7 @@ has these tests, on 400 photos. The idea is that of Crete et al. (2007).
 
 Three refinements make this work on birds in real photos.
 
-1. **Only the region's own pixels count**, or those of a mask, whose extent is then the region. The filters read 10 px beyond it.
+1. **Only the region's own pixels count.** The filters read 10 px beyond it.
 2. **The direction with the highest ratio counts.** Motion blurs edges in one direction and leaves the others sharp, so a sum over all directions hides it. The sums of `gx²`, `gy²` and `gx·gy` before and after the second blur give the ratio in every direction, and the highest one is an eigenvalue of a 2×2 matrix. Each direction also gets 2% of the total energy, so that one without edges cannot decide.
 3. **Noise is averaged away, not subtracted.** It shows in the flattest tenth of the 8×8 blocks. Their mean energy, relative to that of all blocks, falls after the second blur if they hold noise, and hardly changes if they hold the texture of plumage. If it falls by more than 0.03, the region is measured again at half the size, and so on while its short side stays at 32 px or more. Noise only makes edges look narrower, so the widest estimate is kept. Blocks that are blown out or black are left out, because their noise is cut off.
 

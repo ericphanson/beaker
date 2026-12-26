@@ -32,7 +32,7 @@ pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
         |_, photo, quality| {
             Ok(Scores {
                 quality,
-                sharpness: measure(&photo.pixels, None, None),
+                sharpness: measure(&photo.pixels, None),
             })
         },
     )
