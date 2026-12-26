@@ -614,6 +614,10 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
     ];
     assert_eq!(folder.files(), files);
     assert_eq!(fs::read(folder.path("1.jpg")).unwrap(), before);
+    for (file, stars) in [("1.xmp", 1), ("2.xmp", 5), ("3.xmp", 5)] {
+        let text = fs::read_to_string(folder.path(file)).unwrap();
+        assert!(text.contains(&format!("xmp:Rating=\"{stars}\"")), "{file}");
+    }
     let sheet = fs::read_to_string(folder.path("sheet.html")).unwrap();
     assert_eq!(sheet.matches("<figure>").count(), 3);
     // A second run finds the same photos, not the copies.

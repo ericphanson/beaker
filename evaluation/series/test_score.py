@@ -294,6 +294,32 @@ def test_the_kept_shot(sharpest, chance):
     assert found["first", "middle shot"]["value"] == 0
 
 
+def test_the_kept_shot_of_whole_bursts():
+    """Without labels: the photographer's own choice counts, and the series are drawn, as all are his."""
+    shots = [{"birds": [bird(b)], "kept": b == 10} for b in (50, 10, 50, 50)]
+    facts = Shots([("archive", "one", shots)] * 40)
+    for name, photo in facts.photos.items():
+        photo["series"] = name.split("-")[0]
+    said = {"bird": "yes", "groups": "abcd", "best": "b", "reject": "a"}
+    labels = [
+        question(facts, "more", "archive", [f"{k}-{i}" for i in range(4)], [said] * 2)
+        for k in range(15)
+    ]
+    report, variants = score.Report(), [Named(facts), Named(facts, "area=0")]
+    score.question_2(report, labels, facts, variants)
+    score.question_3(report, labels, facts, variants)
+    found = {
+        (r["what"], r["variant"]): r for r in report.rows if r.get("group") == "all"
+    }
+    assert found["chance", "now"]["verdict"] == "passes"
+    assert found["chance", "now"]["people"] == 40
+    assert found["chance", "largest file"]["value"] == 0.5
+    assert found["first", "a random shot"]["value"] == 0.25
+    assert found["first", "now"]["value"] == 1
+    assert found["a reject is kept", "first shot"]["value"] == 1
+    assert found["a reject is kept", "now"]["people"] == 15
+
+
 def test_only_shots_of_one_series_count():
     shots = [
         {"kept": k in (0, 3), "birds": [bird(10 * k + 10)], "at": k} for k in range(4)
