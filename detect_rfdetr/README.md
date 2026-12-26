@@ -46,9 +46,7 @@ The `output5` run was done on a CUDA machine. Its `log.txt` has 28 epochs (0–2
 
 `onnx_export/run_export.py` loads `output5/checkpoint_best_regular.pth`, exports ONNX with outputs `dets`, `labels`, `orients`, simplifies it, and checks that ONNX Runtime can run it. It writes `onnx_export/export_output/inference_model.sim.onnx`.
 
-`../quantizations/rfdetr.py` copies that file and applies dynamic INT8 quantization. The quantizer names its output `unknown-dynamic-int8.onnx` for this model; the released file was renamed to `rfdetr-medium-dynamic-int8.onnx`.
-
-`create_release.sh` creates a GitHub release and uploads the files in a folder.
+[`quantizations/rfdetr.py`](https://github.com/ericphanson/beaker/tree/221631b/quantizations/rfdetr.py) copied that file and applied dynamic INT8 quantization. The quantizer named its output `unknown-dynamic-int8.onnx` for this model; the released file was renamed to `rfdetr-medium-dynamic-int8.onnx`.
 
 ## Steps
 
@@ -64,9 +62,6 @@ uv run python train.py
 
 # Export to ONNX
 cd onnx_export && uv run python run_export.py && cd ..
-
-# Quantize
-cd ../quantizations && uv run python rfdetr.py
 ```
 
 ## Reproducibility

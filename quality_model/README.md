@@ -17,5 +17,6 @@ Supplied by paq2piq, `RoIPoolModel-fit.10.bs.120.pth`.
 1. download model
 2. `uv run python export.py` - creates `RoIPoolModel.onnx`
 3. `uv run run_onnx.py` - check onnx model works
-4. in `../quantizations`, run `quality.py` to quantize
+4. quantize: ONNX Runtime's `quantize_dynamic(..., weight_type=QuantType.QUInt8)`, last done with
+   [`quantizations/quality.py`](https://github.com/ericphanson/beaker/tree/221631b/quantizations/quality.py)
 5. Can use this with `run_onnx.py` to check results
