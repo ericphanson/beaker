@@ -14,7 +14,7 @@ use serde_json::json;
 
 use super::{open, print, print_json, Job};
 use crate::cli::{Background, Collage, General, ModelArgs, Photos};
-use crate::collage::{arrange, tidy, LeftOut, Shape};
+use crate::collage::{arrange, clear_haze, LeftOut, Shape};
 use crate::cutout::{cut, on_background, Cutter, Mask};
 use crate::detector::{Bird, Detector};
 use crate::geometry::PixelRect;
@@ -203,7 +203,7 @@ fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &mut Cutter) -> Result<Option
         least = LEAST_SPAN * boxes.clone().map(|b| b.area()).sum::<f32>();
         let regions: Vec<_> = boxes.filter_map(|b| b.pixels(width, height)).collect();
         let mut mask = cutter.mask(&photo.pixels, &regions)?;
-        tidy(&mut mask.alpha);
+        clear_haze(&mut mask.alpha);
         mask
     };
     let is_clear = |span: &PixelRect| span.width as f32 * span.height as f32 >= least;
