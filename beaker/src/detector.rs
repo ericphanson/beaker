@@ -284,6 +284,7 @@ fn search(
         }
     }
     birds.sort_by(|a, b| b.body.confidence.total_cmp(&a.body.confidence));
+    settle(&mut birds);
     Ok(birds)
 }
 
@@ -371,6 +372,21 @@ fn refine(birds: &mut [Bird], i: usize, closer: Vec<Bird>) {
     if let Some(mut bird) = same {
         bird.body.confidence = bird.body.confidence.max(birds[i].body.confidence);
         birds[i] = bird;
+    }
+}
+
+/// Close-ups may give one head to two neighbours. The more certain bird, which comes first, keeps it.
+fn settle(birds: &mut [Bird]) {
+    for i in 1..birds.len() {
+        let (before, rest) = birds.split_at_mut(i);
+        let bird = &mut rest[0];
+        let is_taken = |head: Found| {
+            let mut heads = before.iter().filter_map(|other| other.head);
+            heads.any(|other| other.bbox.iou(&head.bbox) > SAME_IN_ONE_LOOK[HEAD])
+        };
+        if bird.head.is_some_and(is_taken) {
+            (bird.head, bird.eyes, bird.beak) = (None, Vec::new(), None);
+        }
     }
 }
 
@@ -1013,6 +1029,33 @@ mod tests {
             (plain, 1),
             "only the largest bird may have one"
         );
+    }
+
+    #[test]
+    fn close_ups_do_not_give_one_head_to_two_birds() {
+        let sure = found(1000.0, 1000.0, 1200.0, 1160.0, 0.9);
+        let unsure = found(1100.0, 1000.0, 1300.0, 1160.0, 0.6);
+        let head = found(1110.0, 1000.0, 1180.0, 1070.0, 0.9);
+        let eye = found(1130.0, 1010.0, 1150.0, 1030.0, 0.9);
+        // Heads show only in a close-up, and each close-up shows one bird.
+        let look = |region: PixelRect| {
+            let bird = match region.x + region.width / 2 {
+                _ if region.width == 3000 => {
+                    return Ok([vec![unsure, sure], vec![], vec![], vec![]])
+                }
+                ..1150 => sure,
+                _ => unsure,
+            };
+            Ok([vec![bird], vec![head], vec![eye], vec![]])
+        };
+        let options = Options {
+            close_ups: 2,
+            ..Options::default()
+        };
+        let birds = search((3000, 2000), (576, 576), options, look).unwrap();
+        assert_eq!((birds[0].body, birds[1].body), (sure, unsure));
+        assert_eq!((birds[0].head, birds[1].head), (Some(head), None));
+        assert_eq!((birds[0].eyes.len(), birds[1].eyes.len()), (1, 0));
     }
 
     #[test]
