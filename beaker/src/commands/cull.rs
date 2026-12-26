@@ -117,6 +117,13 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     }
 
     let all: Vec<&Look> = looks.iter().map(|(_, report)| &report.findings).collect();
+    let timeless = all.iter().filter(|look| look.shot.taken.is_none()).count();
+    if timeless > 0 && all.len() > 1 {
+        log::warn!(
+            "Found no capture time in {}; each such photo is a series of its own",
+            count(timeless, "photo")
+        );
+    }
     let ranked = rank(&all, args.gap, args.keep);
     let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
     let mut sheet = String::new();

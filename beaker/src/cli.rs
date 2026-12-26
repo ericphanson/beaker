@@ -38,7 +38,7 @@ pub enum Command {
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
     Collage(Collage),
-    /// Score whole photos for technical quality
+    /// Score whole photos for technical quality, from 0 to 100; higher is better
     Quality(Quality),
     /// List beaker's models, or download them for use without a network
     Models(Models),

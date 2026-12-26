@@ -978,6 +978,10 @@ fn a_photo_without_a_bird_is_a_result_not_a_failure() {
         assert_eq!(found.len(), 1, "{command}");
     }
     assert_eq!(folder.files(), ["sky.png"]);
+    // Two of them cannot be compared without their times.
+    fs::copy(folder.path("sky.png"), folder.path("sky2.png")).unwrap();
+    let told = errors(&folder.beaker(&["cull", "."]));
+    assert!(told.contains("no capture time in 2 photos"), "{told}");
 }
 
 #[test]
