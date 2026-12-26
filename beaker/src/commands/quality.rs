@@ -16,18 +16,16 @@ use crate::sharpness::{measure, Sharpness};
 pub struct Scores {
     /// PaQ-2-PiQ, 0 to 100, higher is better.
     quality: f32,
-    /// Of the whole photo, background included. Only in what `--json` and `--metadata` give: it tells
-    /// little that `quality` does not.
+    /// Of the whole photo, background included. Only in what `--json` gives: it tells little that
+    /// `quality` does not.
     #[serde(skip_serializing_if = "Option::is_none")]
     sharpness: Option<Sharpness>,
 }
 
 pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
-    let job = Job::new("quality", &args.photos, general)?;
+    let job = Job::new(&args.photos, general)?;
     let mut scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
-    let model = scorer.model.run.clone();
     job.run(
-        vec![model],
         |photo| scorer.score(&photo.pixels),
         |_, photo, quality| {
             Ok(Scores {

@@ -49,15 +49,13 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         // A RAW file and its JPEG share a sidecar.
         found.keep_shots(None);
     }
-    let mut job = Job::with(found, "identify", &args.photos, general)?;
+    let mut job = Job::with(found, &args.photos, general)?;
     job.saves |= args.xmp;
     let mut namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
     let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
-    let models = vec![detector.model.run.clone(), namer.model.run.clone()];
     let options = args.search.options(0);
     let mut unplaced = 0;
     let done = job.run(
-        models,
         |photo| {
             let birds = detector.find(&photo.pixels, options)?;
             let names = name(&mut namer, photo, birds, args.near, args.anywhere)?;
@@ -259,6 +257,5 @@ mod tests {
         assert_eq!(magpie["english"], "Eurasian Magpie");
         assert_eq!(unknown["rank"], "bird");
         assert!(unknown.get("scientific").is_none() && unknown["guesses"].is_array());
-        assert!(toml::Table::try_from(names(&[MAGPIE, UNKNOWN])).is_ok());
     }
 }

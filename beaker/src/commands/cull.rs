@@ -23,7 +23,7 @@ use crate::models::Role;
 use crate::outputs::{save_bytes, Outputs};
 use crate::overlay::shrunk;
 use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
-use crate::report::{count, Failure, Findings, Report, Run};
+use crate::report::{count, Failure, Findings, Report};
 use crate::series::{better, group, Shot};
 use crate::sidecar::{self, escape};
 
@@ -84,14 +84,13 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     }
     let mut found = find(&args.photos);
     found.keep_shots(args.copy_to.as_deref());
-    let mut job = Job::with(found, "cull", &args.photos, general)?;
+    let mut job = Job::with(found, &args.photos, general)?;
     job.saves |= args.xmp || args.copy_to.is_some() || args.sheet.is_some();
     let copies = args.copy_to.as_ref();
     let copies = copies
         .map(|to| self::copies(&job.sources, to))
         .transpose()?;
     let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
-    let run = Run::new(vec![detector.model.run.clone()]);
 
     let mut failed = 0;
     let mut looks = Vec::new();
@@ -146,8 +145,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             if let Some(copies) = copies.as_ref().filter(|_| !report.findings.keep) {
                 old_copies += usize::from(has_copy(&source, copies));
             }
-            let saved = save(args, &job, &source, copies.as_ref(), &report, &mut decided)
-                .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run));
+            let saved = save(args, &job, &source, copies.as_ref(), &report, &mut decided);
             // Whether or not the line can be printed, the other photos get their copies and stars.
             told = told.and(match saved {
                 Ok(()) => job.tell(&report),

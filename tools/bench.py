@@ -22,9 +22,9 @@ from pathlib import Path
 COMMANDS = {
     "detect": ["detect"],
     "detect, heads cropped": ["detect", "--crop=head"],
-    "detect, all results": ["detect", "--crop=all", "--metadata"],
+    "detect, all results": ["detect", "--crop=all", "--boxes"],
     "cutout": ["cutout"],
-    "quality": ["quality", "--metadata"],
+    "quality": ["quality"],
     "cull": ["cull"],
 }
 

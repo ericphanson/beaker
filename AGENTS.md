@@ -154,7 +154,7 @@ just --list
 - **Simple and targeted**: Address one specific issue per PR
 - **Breaking changes are acceptable**: Don't prioritize backwards compatibility at this development stage
 - **Preserve example files**: Do not delete `example-no-bg.png` and the `example*.jpg` files, which the README and the tests use
-- **No test artifacts**: Do not commit test output files (*.beaker.toml, *.beaker.json), temporary files, or build artifacts
+- **No test artifacts**: Do not commit test output files (crops, cutouts, lines of JSON), temporary files, or build artifacts
 - **CI validation**: Always run `just ci` before finalizing to ensure CI passes on first attempt
 
 ### Test Environment Variable Isolation

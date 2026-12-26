@@ -41,7 +41,7 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 | `collage` | a place on a canvas for each bird, by outline | `cutout`, `geometry` |
 | `overlay` | draw boxes on a photo | `detector` types |
 | `sidecar` | stars and keywords in XMP files beside photos, and whose the stars are; leaves files of other programs alone | `outputs`, `photo` types |
-| `report` | what is written to TOML and JSON | the types above |
+| `report` | what is printed about each photo | the types above |
 | `cli`, `commands/*` | arguments, and one file per command | everything |
 
 Modules above `report` are a library: no printing, no arguments, no paths they invent themselves.

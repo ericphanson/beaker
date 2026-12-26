@@ -18,10 +18,6 @@ target/
 example-raw.rw2
 beaker/*-notes.md
 
-# Beaker output files - test artifacts that should not be committed
-*.beaker.toml
-*.beaker.json
-
 # Stamp files - test artifacts that should not be committed
 *.stamp
 

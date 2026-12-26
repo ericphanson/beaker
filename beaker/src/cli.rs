@@ -103,10 +103,6 @@ pub struct Photos {
     #[arg(short, long, value_name = "FOLDER")]
     pub output_dir: Option<PathBuf>,
 
-    /// Save the results of each photo in PHOTO.beaker.toml
-    #[arg(long)]
-    pub metadata: bool,
-
     /// Print one JSON object per photo instead of text
     #[arg(long)]
     pub json: bool,

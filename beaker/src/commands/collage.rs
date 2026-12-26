@@ -49,11 +49,10 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         photos: args.photos.clone(),
         recursive: args.recursive,
         output_dir: None,
-        metadata: false,
         json: args.json,
         permissive: args.permissive,
     };
-    let mut job = Job::new("collage", &photos, general)?;
+    let mut job = Job::new(&photos, general)?;
     job.saves = true;
     let output = real(&args.output);
     ensure!(

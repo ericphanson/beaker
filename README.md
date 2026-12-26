@@ -74,8 +74,8 @@ in/example.jpg: 1 bird, head soft (blur 44), saved 2 crops
 ```
 
 Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
-`example_boxes.jpg`, `example_cutout.png`. `--metadata` saves everything it found in
-`example.beaker.toml`, and `--recursive` looks in subfolders. `beaker help detect` has the rest.
+`example_boxes.jpg`, `example_cutout.png`. `--json` prints everything it found, and `--recursive`
+looks in subfolders. `beaker help detect` has the rest.
 
 Beaker replaces only files that it made from the same photo and that nobody changed or made read-only
 since, which it knows by a mark inside them. Where another file is in the way, the result gets the next

@@ -12,7 +12,6 @@ use crate::cli::{Cutout, General, ModelArgs};
 use crate::cutout::{bounds, cut, on_background, Cutter, HALF};
 use crate::detector::Detector;
 use crate::geometry::{BBox, PixelRect};
-use crate::mask_encoding::{encode_mask_to_entry, MaskEntry};
 use crate::models::Role;
 use crate::outputs::{save_gray, save_rgb, save_rgba};
 use crate::photo::Photo;
@@ -36,26 +35,20 @@ pub struct Cut {
     cutout: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     mask: Option<String>,
-    /// The mask itself, so that the TOML file can stand on its own.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    encoded_mask: Option<MaskEntry>,
 }
 
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
-    let mut job = Job::new("cutout", &args.photos, general)?;
+    let mut job = Job::new(&args.photos, general)?;
     job.saves = true;
     let mut cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
-    let mut models = vec![cutter.model.run.clone()];
     let mut detector = if args.any_subject {
         None
     } else {
-        let detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
-        models.push(detector.model.run.clone());
-        Some(detector)
+        let model = open(Role::Detect, &ModelArgs::default(), general)?;
+        Some(Detector::new(model)?)
     };
     let options = args.search.options(0);
     job.run(
-        models,
         |photo| {
             let regions = match &mut detector {
                 Some(detector) => {
@@ -126,21 +119,13 @@ fn save(
     if let Some(path) = &mask_path {
         save_gray(path, &shown, photo)?;
     }
-    let binary: Vec<u8> = mask.iter().map(|&a| u8::from(a >= HALF)).collect();
-    let (width, height) = mask.dimensions();
-    let encoded_mask = args
-        .photos
-        .metadata
-        .then(|| encode_mask_to_entry(&binary, width, height, 0))
-        .transpose()
-        .map_err(anyhow::Error::msg)?;
+    let subject = mask.iter().filter(|&&opacity| opacity >= HALF).count();
     Ok(Cut {
         birds,
-        share: binary.iter().map(|&b| f64::from(b)).sum::<f64>() / binary.len() as f64,
+        share: subject as f64 / mask.len() as f64,
         bounds: Some(bounds),
         cutout: Some(name_of(&path)),
         mask: mask_path.as_deref().map(name_of),
-        encoded_mask,
     })
 }
 

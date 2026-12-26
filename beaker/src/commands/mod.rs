@@ -12,12 +12,12 @@ use serde::Serialize;
 
 use crate::cli::{cores, Cli, Command, General, ModelArgs, Photos};
 use crate::models::{self, Role};
-use crate::outputs::{check_is_there, Outputs};
+use crate::outputs::Outputs;
 use crate::photo::{self, Found, Photo, Source, Why};
 use crate::pipeline::{self, Workers};
 use crate::progress;
-use crate::report::{count, save_section, Failure, Findings, Report, Run};
-use crate::session::{Model, ModelRun};
+use crate::report::{count, Failure, Findings, Report};
+use crate::session::Model;
 
 pub mod collage;
 pub mod cull;
@@ -53,8 +53,6 @@ pub fn open(role: Role, args: &ModelArgs, general: &General) -> Result<Model> {
 
 /// The photos of a run, and where their results go.
 pub struct Job<'a> {
-    /// The command's name, which is also its section in the TOML files.
-    pub name: &'static str,
     pub photos: &'a Photos,
     general: &'a General,
     pub sources: Vec<Source>,
@@ -65,17 +63,12 @@ pub struct Job<'a> {
 }
 
 impl<'a> Job<'a> {
-    pub fn new(name: &'static str, photos: &'a Photos, general: &'a General) -> Result<Self> {
-        Self::with(find(photos), name, photos, general)
+    pub fn new(photos: &'a Photos, general: &'a General) -> Result<Self> {
+        Self::with(find(photos), photos, general)
     }
 
     /// Tells which photos are missing, before any model is opened.
-    pub fn with(
-        found: Found,
-        name: &'static str,
-        photos: &'a Photos,
-        general: &'a General,
-    ) -> Result<Self> {
+    pub fn with(found: Found, photos: &'a Photos, general: &'a General) -> Result<Self> {
         if let Some(text) = left_out(&found.left_out) {
             log::warn!("{text}");
         }
@@ -88,12 +81,11 @@ impl<'a> Job<'a> {
             })
             .collect();
         let job = Self {
-            name,
             photos,
             general,
             outputs: Outputs::new(&found.photos, photos.output_dir.as_deref()),
             sources: found.photos,
-            saves: photos.metadata,
+            saves: false,
             failures,
         };
         for failure in &job.failures {
@@ -108,19 +100,13 @@ impl<'a> Job<'a> {
     /// threads and returns the findings and the names of the files it saved.
     pub fn run<B: Send, F: Findings>(
         self,
-        models: Vec<ModelRun>,
         infer: impl FnMut(&Photo) -> Result<B>,
         write: impl Fn(&Saver, &Photo, B) -> Result<F> + Sync,
     ) -> Result<ExitCode> {
-        let run = Run::new(models);
         let mut failed = 0;
         let told = self.each(
             infer,
-            |saver, photo, answer| {
-                let report = saver.report(photo, write(saver, photo, answer)?);
-                self.record(saver, &report, &run)?;
-                Ok(report)
-            },
+            |saver, photo, answer| Ok(saver.report(photo, write(saver, photo, answer)?)),
             |source, result| match result {
                 Ok(report) => self.tell(&report),
                 Err(error) => {
@@ -190,18 +176,6 @@ impl<'a> Job<'a> {
             taken,
             outputs: &self.outputs,
         }
-    }
-
-    /// Writes the photo's TOML file, if asked for.
-    pub fn record<F: Findings>(&self, saver: &Saver, report: &Report<F>, run: &Run) -> Result<()> {
-        if self.photos.metadata {
-            if self.photos.output_dir.is_none() {
-                check_is_there(&saver.source.path)?;
-            }
-            let path = saver.path("", "beaker.toml");
-            save_section(&path, &saver.source.path, self.name, report, run)?;
-        }
-        Ok(())
     }
 
     pub fn tell<F: Findings>(&self, report: &Report<F>) -> io::Result<()> {
@@ -343,49 +317,5 @@ pub fn workers(threads: Option<usize>) -> Workers {
     Workers {
         readers: each,
         writers: each,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::Parser;
-    use std::fs;
-
-    #[test]
-    fn no_folder_is_made_anew_for_a_photo_that_was_moved() {
-        let folder = tempfile::tempdir().unwrap();
-        let [day, moved] = ["day", "moved"].map(|name| folder.path().join(name));
-        fs::create_dir(&day).unwrap();
-        fs::write(day.join("a.jpg"), "").unwrap();
-        let cli = Cli::parse_from(["beaker", "cull", "--metadata", day.to_str().unwrap()]);
-        let Command::Cull(args) = &cli.command else {
-            unreachable!()
-        };
-        let job = Job::new("cull", &args.photos, &cli.general).unwrap();
-        let report = Report {
-            photo: "a.jpg".into(),
-            width: 4,
-            height: 3,
-            taken: None,
-            folder: String::new(),
-            findings: cull::Place {
-                series: 1,
-                rank: 1,
-                of: 1,
-                keep: false,
-                birds: 0,
-                sharpness: None,
-            },
-        };
-        let record = || {
-            let saver = job.saver(&job.sources[0], None);
-            job.record(&saver, &report, &Run::new(vec![]))
-        };
-        record().unwrap();
-        fs::rename(&day, &moved).unwrap();
-        let error = record().unwrap_err().to_string();
-        assert!(error.contains("a.jpg is no longer there"), "{error}");
-        assert!(!day.exists() && moved.join("a.beaker.toml").exists());
     }
 }
