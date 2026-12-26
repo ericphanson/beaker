@@ -16,6 +16,7 @@ use beaker::photo::{self, Found, Photo, Source};
 use beaker::report::{count, Findings};
 use beaker::session::{self, Model};
 use beaker::species::Namer;
+use beaker::watch::Watch;
 use beaker::{overlay, pipeline, sidecar};
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use image::RgbImage;
@@ -137,11 +138,15 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
     }
     let mut detector = Detector::new(open(Role::Detect)?)?;
     let outputs = Outputs::new(&photos, None);
-    let cancel = AtomicBool::new(false);
+    let stop = AtomicBool::new(false);
+    let watch = Watch {
+        stop: &stop,
+        ..Watch::default()
+    };
     pipeline::run(
-        &photos,
+        photos.into_iter(),
         workers(None),
-        &cancel,
+        &watch,
         |source| photo::read(&source.path),
         |_, photo| {
             let birds = detector.find(&photo.pixels, detector::Options::default())?;
@@ -159,7 +164,7 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
         |i, _, result| {
             let news = News::Judged(i, result.map_err(|error| tell(&error)));
             if !post.send(news) {
-                cancel.store(true, Ordering::Relaxed);
+                stop.store(true, Ordering::Relaxed);
             }
         },
     );

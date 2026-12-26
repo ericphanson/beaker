@@ -18,6 +18,7 @@ use crate::pipeline::{self, Workers};
 use crate::progress;
 use crate::report::{count, save_section, Failure, Findings, Report, Run};
 use crate::session::{Model, ModelRun};
+use crate::watch::Watch;
 
 pub mod collage;
 pub mod cull;
@@ -106,7 +107,7 @@ impl<'a> Job<'a> {
 
     /// Runs a command that says all about a photo as soon as it is done. `write` runs on several
     /// threads and returns the findings and the names of the files it saved.
-    pub fn run<B: Send, F: Findings>(
+    pub fn run<B: Send, F: Findings + 'static>(
         self,
         models: Vec<ModelRun>,
         infer: impl FnMut(&Photo) -> Result<B>,
@@ -134,7 +135,7 @@ impl<'a> Job<'a> {
 
     /// Reads every photo, gives it to `infer` one at a time and then to `write`, and hands the
     /// results to `done` in the order of the photos, until that fails.
-    pub fn each<B: Send, C: Send>(
+    pub fn each<B: Send, C: Send + 'static>(
         &self,
         mut infer: impl FnMut(&Photo) -> Result<B>,
         write: impl Fn(&Saver, &Photo, B) -> Result<C> + Sync,
@@ -143,18 +144,22 @@ impl<'a> Job<'a> {
         let bar = (self.sources.len() > 1 && io::stderr().is_terminal())
             .then(|| progress::photos(self.sources.len()));
         let mut stopped = Ok(());
-        let cancel = AtomicBool::new(false);
+        let stop = AtomicBool::new(false);
+        let watch = Watch {
+            stop: &stop,
+            ..Watch::default()
+        };
         pipeline::run(
-            &self.sources,
+            self.sources.clone().into_iter(),
             workers(self.general.threads),
-            &cancel,
+            &watch,
             |source| photo::read(&source.path),
             |_, photo| infer(&photo).map(|answer| (photo, answer)),
             |source, (photo, answer)| write(&self.saver(source, photo.taken), &photo, answer),
             |_, source, result| {
                 if stopped.is_ok() {
-                    stopped = done(source, result);
-                    cancel.store(stopped.is_err(), Ordering::Relaxed);
+                    stopped = done(&source, result);
+                    stop.store(stopped.is_err(), Ordering::Relaxed);
                 }
                 if let Some(bar) = &bar {
                     bar.inc(1);

@@ -2,19 +2,20 @@
 
 use std::any::Any;
 use std::collections::VecDeque;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver};
-use std::sync::Mutex;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 
 use anyhow::{anyhow, Result};
+
+use crate::watch::{Event, Step, Watch, WAKE};
 
 /// Enough for ten photos of 45 megapixels.
 const MOST_MEMORY: f64 = 1.5e9;
 
 /// What goes through the steps.
-pub trait Item: Sync {
+pub trait Item: Send + 'static {
     /// About how many bytes of memory it takes.
     fn memory(&self) -> f64;
 }
@@ -27,24 +28,28 @@ pub struct Workers {
 }
 
 /// Takes every item through `read` (several at a time), `infer` (one at a time, in order, on the
-/// calling thread) and `write` (several at a time), and hands each result to `done` on the calling
-/// thread, in the order of `items`. An error or a panic in one step skips the later steps of that
-/// item only. At most `readers + writers + 2` items are under way at any time, and none is begun
-/// while the others take `MOST_MEMORY`, so memory does not grow with their number or size. Setting
-/// `cancel` stops it before the next `infer`: items already inferred are written and handed over,
-/// items only read are dropped.
+/// calling thread) and `write` (several at a time), and hands each to `done` on the calling thread, in
+/// order, with its number and its result. An error or a panic in one step skips the later steps of that
+/// item only.
+///
+/// `items` has a thread of its own, so results do not wait for an item that is long in coming, as from a
+/// pipe. At most `readers + writers + 2` items are under way at any time, and none is begun while the
+/// others take `MOST_MEMORY`, so memory does not grow with their number or size.
+///
+/// Told to stop, it does so before the next `infer`: items already inferred are written and handed over,
+/// items only read are dropped, and nobody waits for `items`.
 pub fn run<I: Item, A, B, C>(
-    items: &[I],
+    items: impl Iterator<Item = I> + Send + 'static,
     workers: Workers,
-    cancel: &AtomicBool,
+    watch: &Watch,
     read: impl Fn(&I) -> Result<A> + Sync,
     mut infer: impl FnMut(&I, A) -> Result<B>,
     write: impl Fn(&I, B) -> Result<C> + Sync,
-    mut done: impl FnMut(usize, &I, Result<C>),
+    mut done: impl FnMut(usize, I, Result<C>),
 ) where
-    A: Send,
+    A: Send + 'static,
     B: Send,
-    C: Send,
+    C: Send + 'static,
 {
     let readers = workers.readers.max(1);
     let writers = workers.writers.max(1);
@@ -52,98 +57,153 @@ pub fn run<I: Item, A, B, C>(
     // the channels.
     let most_open = readers + writers + 2;
 
-    // The threads answer every job with exactly one event, so the loop below never waits in vain.
-    let (read_jobs, to_read) = channel::<usize>();
-    let (write_jobs, to_write) = channel::<(usize, B)>();
-    let (events, news) = channel::<(usize, Stage<A, C>)>();
+    let (room, freed) = channel();
+    let (read_jobs, to_read) = channel::<(usize, I)>();
+    let (write_jobs, to_write) = channel::<(usize, I, B)>();
+    let (events, news) = channel::<News<I, A, C>>();
     let (to_read, to_write) = (Mutex::new(to_read), Mutex::new(to_write));
+    let tell = |index, step| watch.tell(Event::Photo { index, step });
 
+    // It is not in the scope below and has only a weak handle to the readers, because nobody is to wait
+    // for an item that may never come.
+    let read_jobs = Arc::new(read_jobs);
+    thread::spawn({
+        let (events, read_jobs) = (events.clone(), Arc::downgrade(&read_jobs));
+        move || {
+            let feed = || feed(items, most_open, &freed, &read_jobs);
+            let _ = events.send(News::End(catch_unwind(AssertUnwindSafe(feed))));
+        }
+    });
     thread::scope(|scope| {
-        for _ in 0..readers.min(items.len()) {
+        for _ in 0..readers {
             let events = events.clone();
             scope.spawn(|| {
                 let events = events;
-                while let Some(index) = next_job(&to_read) {
-                    let input = if cancel.load(Ordering::Relaxed) {
-                        Err(anyhow!("cancelled"))
-                    } else {
-                        attempt(|| read(&items[index]))
-                    };
-                    let _ = events.send((index, Stage::Read(input)));
+                while let Some((index, item)) = next_job(&to_read) {
+                    let input = watch.check().and_then(|()| {
+                        attempt(|| {
+                            tell(index, Step::Reading);
+                            read(&item)
+                        })
+                    });
+                    let _ = events.send(News::Stage(index, Stage::Read(item, input)));
                 }
             });
         }
-        for _ in 0..writers.min(items.len()) {
+        for _ in 0..writers {
             let events = events.clone();
             scope.spawn(|| {
                 let events = events;
-                while let Some((index, output)) = next_job(&to_write) {
-                    let result = attempt(|| write(&items[index], output));
-                    let _ = events.send((index, Stage::Finished(result)));
+                while let Some((index, item, output)) = next_job(&to_write) {
+                    let result = attempt(|| {
+                        tell(index, Step::Saving);
+                        write(&item, output)
+                    });
+                    let _ = events.send(News::Stage(index, Stage::Finished(item, result)));
                 }
             });
         }
-        drop(events);
         // Moved here so that they close, and the threads end, even when `done` panics.
-        let (read_jobs, write_jobs) = (read_jobs, write_jobs);
+        let (_read_jobs, write_jobs, room) = (read_jobs, write_jobs, room);
 
-        let mut open = VecDeque::new(); // items under way, in order
-        let mut memory = Vec::new(); // of each item begun so far
-        let mut first = 0; // index in `items` of the front of `open`
-        let mut turn = 0; // index of the next item for `infer`
-        let mut end = items.len();
+        let mut open = VecDeque::new(); // items under way of which there was news, in order
+        let mut first = 0; // number of the front of `open`
+        let mut turn = 0; // number of the next item for `infer`
+        let mut end = None; // how many items there are, once that is known
         let mut woken_by = None;
-        while first < end {
-            for (index, stage) in woken_by.take().into_iter().chain(news.try_iter()) {
-                // An item that `cancel` dropped is no longer open.
-                if let Some(open) = open.get_mut(index - first) {
-                    *open = stage;
+        while end.is_none_or(|end| first < end) {
+            for news in woken_by.take().into_iter().chain(news.try_iter()) {
+                match news {
+                    News::End(Ok(items)) => end = end.or(Some(items)),
+                    News::End(Err(panic)) => resume_unwind(panic),
+                    // Those after the end were dropped.
+                    News::Stage(index, stage) if end.is_none_or(|end| index < end) => {
+                        let place = index - first;
+                        open.resize_with(open.len().max(place + 1), || Stage::Busy);
+                        open[place] = stage;
+                    }
+                    News::Stage(..) => {}
                 }
             }
-            while let Some(Stage::Finished(result)) =
-                open.pop_front_if(|stage| matches!(stage, Stage::Finished(_)))
+            while let Some(Stage::Finished(item, result)) =
+                open.pop_front_if(|stage| matches!(stage, Stage::Finished(..)))
             {
-                done(first, &items[first], result);
+                let step = match result {
+                    Ok(_) => Step::Done,
+                    Err(_) => Step::Failed,
+                };
+                done(first, item, result);
+                tell(first, step);
+                let _ = room.send(());
                 first += 1;
             }
-            if cancel.load(Ordering::Relaxed) {
-                end = turn;
-                open.truncate(end - first);
+            if watch.is_stopped() {
+                end = Some(turn);
+                open.truncate(turn - first);
             }
-            while open.len() < most_open.min(end - first)
-                && memory[first..].iter().sum::<f64>() < MOST_MEMORY
-            {
-                let next = first + open.len();
-                memory.push(items[next].memory());
-                let _ = read_jobs.send(next);
-                open.push_back(Stage::Reading);
-            }
-            if let Some(input) = open.get_mut(turn - first).and_then(Stage::start_writing) {
-                match input.and_then(|input| attempt(|| infer(&items[turn], input))) {
-                    Ok(output) => drop(write_jobs.send((turn, output))),
-                    Err(error) => open[turn - first] = Stage::Finished(Err(error)),
+            let next = open.get_mut(turn - first);
+            if let Some((item, input)) = next.and_then(Stage::take_input) {
+                let output = input.and_then(|input| {
+                    tell(turn, Step::Looking);
+                    attempt(|| infer(&item, input))
+                });
+                match output {
+                    Ok(output) => drop(write_jobs.send((turn, item, output))),
+                    Err(error) => open[turn - first] = Stage::Finished(item, Err(error)),
                 }
                 turn += 1;
-            } else if first < end {
-                woken_by = Some(news.recv().expect("every job is answered"));
+            } else if end.is_none_or(|end| first < end) {
+                woken_by = news.recv_timeout(WAKE).ok();
             }
         }
     });
 }
 
-/// How far an item is.
-enum Stage<A, C> {
-    Reading,
-    Read(Result<A>),
-    Writing,
-    Finished(Result<C>),
+/// Gives the items to the readers, each when the bounds allow it, and returns how many there were.
+fn feed<I: Item>(
+    items: impl Iterator<Item = I>,
+    most_open: usize,
+    freed: &Receiver<()>,
+    read_jobs: &Weak<Sender<(usize, I)>>,
+) -> usize {
+    let mut memory = VecDeque::new(); // of the items under way, in order
+    let mut count = 0;
+    for item in items {
+        memory.push_back(item.memory());
+        if let Some(read_jobs) = read_jobs.upgrade() {
+            let _ = read_jobs.send((count, item));
+        }
+        count += 1;
+        while memory.len() == most_open || memory.iter().sum::<f64>() >= MOST_MEMORY {
+            if freed.recv().is_err() {
+                return count; // The run is over.
+            }
+            memory.pop_front();
+        }
+    }
+    count
 }
 
-impl<A, C> Stage<A, C> {
+/// What the threads tell the calling one.
+enum News<I, A, C> {
+    /// How many items there were, or why their source broke.
+    End(thread::Result<usize>),
+    Stage(usize, Stage<I, A, C>),
+}
+
+/// How far an item is.
+enum Stage<I, A, C> {
+    /// A thread has it.
+    Busy,
+    Read(I, Result<A>),
+    Finished(I, Result<C>),
+}
+
+impl<I, A, C> Stage<I, A, C> {
     /// Hands out what was read, once.
-    fn start_writing(&mut self) -> Option<Result<A>> {
-        match std::mem::replace(self, Stage::Writing) {
-            Stage::Read(input) => Some(input),
+    fn take_input(&mut self) -> Option<(I, Result<A>)> {
+        match std::mem::replace(self, Stage::Busy) {
+            Stage::Read(item, input) => Some((item, input)),
             other => {
                 *self = other;
                 None
@@ -172,7 +232,7 @@ fn panic_message(panic: &(dyn Any + Send)) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
     const WORKERS: Workers = Workers {
@@ -186,7 +246,6 @@ mod tests {
         }
     }
 
-    #[derive(Clone, Copy)]
     struct Large;
 
     impl Item for Large {
@@ -196,28 +255,34 @@ mod tests {
     }
 
     /// Runs 0..`count` and returns what `done` saw, with errors as text.
-    fn collect<A: Send, B: Send>(
+    fn collect<A: Send + 'static, B: Send>(
         count: usize,
         workers: Workers,
         read: impl Fn(&usize) -> Result<A> + Sync,
         infer: impl FnMut(&usize, A) -> Result<B>,
         write: impl Fn(&usize, B) -> Result<usize> + Sync,
     ) -> Vec<Result<usize, String>> {
-        let items: Vec<usize> = (0..count).collect();
         let mut seen = Vec::new();
         run(
-            &items,
+            0..count,
             workers,
-            &AtomicBool::new(false),
+            &Watch::default(),
             read,
             infer,
             write,
             |index, item, result| {
-                assert_eq!((index, index), (*item, seen.len()));
+                assert_eq!((index, index), (item, seen.len()));
                 seen.push(result.map_err(|error| error.to_string()));
             },
         );
         seen
+    }
+
+    fn stopped_by(stop: &AtomicBool) -> Watch<'_> {
+        Watch {
+            stop,
+            ..Watch::default()
+        }
     }
 
     fn nap(milliseconds: usize) -> Result<()> {
@@ -288,18 +353,22 @@ mod tests {
         assert_eq!(seen.len(), 20);
     }
 
-    /// Counts how many copies are alive, and the most there ever were.
-    struct Counted<'a>(&'a AtomicUsize);
+    fn counter() -> &'static AtomicUsize {
+        Box::leak(Box::default())
+    }
 
-    impl<'a> Counted<'a> {
-        fn new(alive: &'a AtomicUsize, most: &AtomicUsize) -> Self {
+    /// Counts how many copies are alive, and the most there ever were.
+    struct Counted(&'static AtomicUsize);
+
+    impl Counted {
+        fn new(alive: &'static AtomicUsize, most: &AtomicUsize) -> Self {
             let now = alive.fetch_add(1, Ordering::SeqCst) + 1;
             most.fetch_max(now, Ordering::SeqCst);
             Counted(alive)
         }
     }
 
-    impl Drop for Counted<'_> {
+    impl Drop for Counted {
         fn drop(&mut self) {
             self.0.fetch_sub(1, Ordering::SeqCst);
         }
@@ -308,7 +377,7 @@ mod tests {
     #[test]
     fn few_items_are_in_memory_whichever_step_is_slow() {
         for slow in ["first read", "infer", "write"] {
-            let (alive, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            let (alive, most) = (counter(), counter());
             let seen = collect(
                 60,
                 WORKERS,
@@ -318,7 +387,7 @@ mod tests {
                     } else {
                         0
                     })?;
-                    Ok(Counted::new(&alive, &most))
+                    Ok(Counted::new(alive, most))
                 },
                 |_, input| {
                     nap(if slow == "infer" { 1 } else { 0 })?;
@@ -339,13 +408,13 @@ mod tests {
 
     #[test]
     fn large_items_are_in_memory_one_at_a_time() {
-        let (alive, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let (alive, most) = (counter(), counter());
         let mut finished = 0;
         run(
-            &[Large; 20],
+            (0..20).map(|_| Large),
             WORKERS,
-            &AtomicBool::new(false),
-            |_| Ok(Counted::new(&alive, &most)),
+            &Watch::default(),
+            |_| Ok(Counted::new(alive, most)),
             |_, input| Ok(input),
             |_, input| {
                 drop(input);
@@ -357,19 +426,18 @@ mod tests {
     }
 
     #[test]
-    fn cancelling_finishes_what_was_inferred_and_drops_the_rest() {
-        let items: Vec<usize> = (0..1000).collect();
-        let cancel = AtomicBool::new(false);
-        let (alive, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    fn stopping_finishes_what_was_inferred_and_drops_the_rest() {
+        let stop = AtomicBool::new(false);
+        let (alive, most) = (counter(), counter());
         let written = AtomicUsize::new(0);
         let mut handed_over = Vec::new();
         run(
-            &items,
+            0..1000,
             WORKERS,
-            &cancel,
-            |_| Ok(Counted::new(&alive, &most)),
+            &stopped_by(&stop),
+            |_| Ok(Counted::new(alive, most)),
             |&i, input| {
-                cancel.store(i == 10, Ordering::Relaxed);
+                stop.store(i == 10, Ordering::Relaxed);
                 Ok(input)
             },
             |_, _| {
@@ -384,28 +452,101 @@ mod tests {
         assert_eq!(alive.load(Ordering::SeqCst), 0);
     }
 
-    #[test]
-    fn cancelling_from_outside_ends_a_run_that_waits_for_reads() {
-        let cancel = AtomicBool::new(false);
+    /// Hands over what `items` gives until it is stopped after `milliseconds`, and returns how much.
+    fn stopped_after(
+        milliseconds: usize,
+        items: impl Iterator<Item = usize> + Send + 'static,
+    ) -> usize {
+        let stop = AtomicBool::new(false);
         let mut finished = 0;
         thread::scope(|scope| {
             scope.spawn(|| {
-                thread::sleep(Duration::from_millis(30));
-                cancel.store(true, Ordering::Relaxed);
+                nap(milliseconds).unwrap();
+                stop.store(true, Ordering::Relaxed);
             });
-            let read = |_: &usize| nap(20);
-            let items: Vec<usize> = (0..10_000).collect();
             run(
-                &items,
+                items,
                 WORKERS,
-                &cancel,
-                read,
+                &stopped_by(&stop),
+                |_| nap(20),
                 |_, ()| Ok(()),
                 |_, ()| Ok(()),
                 |_, _, _| finished += 1,
             );
         });
+        finished
+    }
+
+    #[test]
+    fn stopping_from_outside_ends_a_run_that_waits_for_reads() {
+        let finished = stopped_after(30, 0..10_000);
         assert!(finished < 100, "{finished}");
+    }
+
+    #[test]
+    fn a_silent_source_holds_up_neither_results_nor_the_end() {
+        let (silent, silence) = channel();
+        let items = (0..5).chain(std::iter::from_fn(move || silence.recv().ok()));
+        let start = Instant::now();
+        assert_eq!(stopped_after(500, items), 5);
+        assert!(start.elapsed() < Duration::from_secs(10));
+        drop(silent);
+    }
+
+    #[test]
+    fn no_more_is_asked_of_an_endless_source_than_is_needed() {
+        let pulled = counter();
+        let items = (0..).inspect(move |_| {
+            pulled.fetch_add(1, Ordering::SeqCst);
+        });
+        let finished = stopped_after(200, items);
+        let pulled = pulled.load(Ordering::SeqCst);
+        assert!(pulled <= finished + 8, "{pulled} for {finished}");
+    }
+
+    #[test]
+    fn a_panic_of_the_source_reaches_the_caller() {
+        let items = (0..5).inspect(|&i| assert!(i < 3, "broken"));
+        let caught = catch_unwind(AssertUnwindSafe(|| {
+            run(
+                items,
+                WORKERS,
+                &Watch::default(),
+                |_| Ok(()),
+                |_, ()| Ok(()),
+                |_, ()| Ok(()),
+                |_, _, _| (),
+            )
+        }));
+        assert_eq!(panic_message(&*caught.unwrap_err()), "broken");
+    }
+
+    #[test]
+    fn each_step_of_an_item_is_told() {
+        use Step::*;
+        let told = Mutex::new(vec![vec![]; 3]);
+        run(
+            0..3,
+            WORKERS,
+            &Watch {
+                tell: &|event| {
+                    if let Event::Photo { index, step } = event {
+                        told.lock().unwrap()[index].push(step);
+                    }
+                },
+                ..Watch::default()
+            },
+            |&i| if i == 1 { Err(anyhow!("no")) } else { Ok(()) },
+            |&i, ()| if i == 2 { Err(anyhow!("no")) } else { Ok(()) },
+            |_, ()| Ok(()),
+            |_, _, _| (),
+        );
+        let steps = [
+            vec![Reading, Looking, Saving, Done],
+            vec![Reading, Failed],
+            vec![Reading, Looking, Failed],
+        ];
+        assert_eq!(told.into_inner().unwrap(), steps);
     }
 
     #[test]
@@ -442,9 +583,9 @@ mod tests {
         let inferred = AtomicUsize::new(0);
         let mut first_seen_after = None;
         run(
-            &[0; 10],
+            0..10,
             WORKERS,
-            &AtomicBool::new(false),
+            &Watch::default(),
             |_| Ok(()),
             |_, ()| {
                 nap(10)?;
@@ -464,12 +605,11 @@ mod tests {
 
     #[test]
     fn a_panic_in_done_reaches_the_caller_and_leaves_no_thread_waiting() {
-        let items = [0; 50];
         let caught = catch_unwind(AssertUnwindSafe(|| {
             run(
-                &items,
+                0..50,
                 WORKERS,
-                &AtomicBool::new(false),
+                &Watch::default(),
                 |_| Ok(()),
                 |_, ()| Ok(()),
                 |_, ()| Ok(()),

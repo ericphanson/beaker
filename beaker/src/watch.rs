@@ -1,0 +1,220 @@
+//! What beaker is doing, told as it happens, and a way to stop it.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use anyhow::{ensure, Result};
+
+use crate::models::Role;
+use crate::session::Device;
+
+/// How long beaker waits, for whatever it may be, before it looks at `stop` again.
+pub const WAKE: Duration = Duration::from_millis(100);
+
+/// Told from any thread, so what is told of two photos can come in any order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Event {
+    /// Photos found so far.
+    Searching { photos: usize },
+    /// Another beaker is downloading the model.
+    Waiting { role: Role },
+    /// Bytes. Not all servers say how many there are.
+    Downloading {
+        role: Role,
+        done: u64,
+        total: Option<u64>,
+    },
+    /// Takes up to a second, and much longer when CoreML sees a model for the first time.
+    Opening { role: Role },
+    Opened {
+        role: Role,
+        device: Device,
+        seconds: f64,
+    },
+    /// Photos are counted from 0.
+    Photo { index: usize, step: Step },
+}
+
+/// What happens to a photo now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Reading,
+    /// A model looks at it.
+    Looking,
+    Saving,
+    Done,
+    Failed,
+}
+
+/// Who hears what beaker does, and can stop it. By default nobody does.
+///
+/// ```
+/// use std::sync::atomic::AtomicBool;
+/// use beaker::watch::Watch;
+///
+/// let stop = AtomicBool::new(false); // another thread may set it
+/// let watch = Watch { tell: &|event| eprintln!("{event:?}"), stop: &stop };
+/// ```
+#[derive(Clone, Copy)]
+pub struct Watch<'a> {
+    pub tell: &'a (dyn Fn(Event) + Sync),
+    pub stop: &'a AtomicBool,
+}
+
+impl Default for Watch<'_> {
+    fn default() -> Self {
+        static NEVER: AtomicBool = AtomicBool::new(false);
+        Self {
+            tell: &|_| (),
+            stop: &NEVER,
+        }
+    }
+}
+
+impl Watch<'_> {
+    pub fn tell(&self, event: Event) {
+        (self.tell)(event);
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    /// Fails once beaker is to stop.
+    pub fn check(&self) -> Result<()> {
+        ensure!(!self.is_stopped(), "stopped");
+        Ok(())
+    }
+}
+
+/// `Pace` forgets what is older than this,
+const RECENT: Duration = Duration::from_secs(60);
+/// but keeps at least this many counts, and tells nothing before it has them.
+const FEW: usize = 4;
+
+/// How fast a count goes up, and how long the rest will take. It is about the last minute, so that a slow
+/// beginning is forgotten, and starts at the first count, so that the time before does not matter.
+#[derive(Debug, Clone, Default)]
+pub struct Pace {
+    /// What the count was when.
+    counts: VecDeque<(Instant, u64)>,
+}
+
+impl Pace {
+    /// Notes that so many are done now.
+    pub fn note(&mut self, done: u64) {
+        self.note_at(Instant::now(), done);
+    }
+
+    fn note_at(&mut self, now: Instant, done: u64) {
+        if done < self.done() {
+            // Such as a download that begins again.
+            self.counts.clear();
+        }
+        self.counts.push_back((now, done));
+        while self.counts.len() > FEW && now - self.counts[1].0 >= RECENT {
+            self.counts.pop_front();
+        }
+    }
+
+    fn done(&self) -> u64 {
+        self.counts.back().map_or(0, |&(_, done)| done)
+    }
+
+    /// How many are done in a second.
+    pub fn speed(&self) -> Option<f64> {
+        let (&(start, before), &(end, done)) = self.counts.front().zip(self.counts.back())?;
+        let seconds = (end - start).as_secs_f64();
+        let is_known = self.counts.len() >= FEW && seconds >= 1.0 && done > before;
+        is_known.then(|| (done - before) as f64 / seconds)
+    }
+
+    /// Such as `17 min left`, until `all` are done.
+    pub fn left(&self, all: u64) -> Option<String> {
+        let seconds = all.saturating_sub(self.done()) as f64 / self.speed()?;
+        let minutes = (seconds / 60.0).round();
+        Some(if seconds < 90.0 {
+            format!("{seconds:.0} s left")
+        } else if minutes < 90.0 {
+            format!("{minutes} min left")
+        } else {
+            format!("{} h {} min left", (minutes / 60.0).floor(), minutes % 60.0)
+        })
+    }
+
+    /// Such as `35 of 1,240, 1.2 a second, 17 min left`.
+    pub fn line(&self, all: u64) -> String {
+        let mut line = format!("{} of {}", grouped(self.done()), grouped(all));
+        if let Some((speed, left)) = self.speed().zip(self.left(all)) {
+            line += &if speed < 1.0 {
+                format!(", {:.1} s each, {left}", 1.0 / speed)
+            } else {
+                format!(", {speed:.1} a second, {left}")
+            };
+        }
+        line
+    }
+}
+
+/// `1,240`
+pub fn grouped(n: u64) -> String {
+    if n < 1000 {
+        n.to_string()
+    } else {
+        format!("{},{:03}", grouped(n / 1000), n % 1000)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pace after these counts, each with its time in seconds.
+    fn pace(counts: &[(f64, u64)]) -> Pace {
+        let start = Instant::now();
+        let mut pace = Pace::default();
+        for &(seconds, done) in counts {
+            pace.note_at(start + Duration::from_secs_f64(seconds), done);
+        }
+        pace
+    }
+
+    #[test]
+    fn a_line_tells_speed_and_time_left_once_they_are_known() {
+        assert_eq!(Pace::default().line(1240), "0 of 1,240");
+        let early = pace(&[(9.0, 1), (9.5, 2), (10.0, 3)]);
+        assert_eq!(early.line(1240), "3 of 1,240");
+        let burst = pace(&[(9.0, 1), (9.0, 2), (9.0, 3), (9.1, 4)]);
+        assert_eq!(burst.line(5), "4 of 5");
+        // The nine seconds before the first photo do not count.
+        let known = pace(&[(9.0, 1), (9.5, 2), (10.0, 3), (10.5, 4)]);
+        assert_eq!(known.line(1240), "4 of 1,240, 2.0 a second, 10 min left");
+        assert_eq!(known.line(10), "4 of 10, 2.0 a second, 3 s left");
+        assert_eq!(known.left(20_000).unwrap(), "2 h 47 min left");
+        let slow = pace(&[(0.0, 1), (4.0, 2), (8.0, 3), (12.0, 4)]);
+        assert_eq!(slow.line(14), "4 of 14, 4.0 s each, 40 s left");
+    }
+
+    #[test]
+    fn a_slow_beginning_is_forgotten() {
+        let slow = (1..=10).map(|n| (n as f64 * 10.0, n));
+        let fast = (1..=140).map(|n| (100.0 + n as f64 * 0.5, 10 + n));
+        let pace = pace(&slow.chain(fast).collect::<Vec<_>>());
+        assert_eq!(pace.speed(), Some(2.0));
+    }
+
+    #[test]
+    fn what_was_here_before_is_no_speed() {
+        let resumed = [(0.0, 500), (0.5, 510), (1.0, 520), (2.0, 540)];
+        assert_eq!(pace(&resumed).speed(), Some(20.0));
+        let anew = [(3.0, 0), (4.0, 1), (5.0, 2), (6.0, 3)];
+        assert_eq!(pace(&[resumed, anew].concat()).speed(), Some(1.0));
+    }
+
+    #[test]
+    fn long_numbers_are_grouped() {
+        let numbers = [0, 999, 1000, 1_234_567].map(grouped);
+        assert_eq!(numbers, ["0", "999", "1,000", "1,234,567"]);
+    }
+}
