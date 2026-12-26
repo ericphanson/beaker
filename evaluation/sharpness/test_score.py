@@ -309,6 +309,7 @@ def test_sheets_do_not_overlap():
         for i, width in zip(range(count), [1, 2, 1, 1, 2] * 5)
     ]
     sheets = label.arrange(items)
+    label.arrange(items[::2])  # must not change the first arrangement
     assert sum(map(len, sheets)) == 34
     for sheet in sheets:
         cells = [(i["row"], i["column"] + k) for i in sheet for k in range(i["width"])]

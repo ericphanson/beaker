@@ -347,22 +347,23 @@ def as_jpeg(pixels: np.ndarray, quality: int) -> bytes:
 # All answers of a variant -------------------------------------------------------------------------------
 
 
-def simple_measures(gray: np.ndarray, box: np.ndarray | None) -> dict:
+def sharpness_of_pixels(gray: np.ndarray) -> float:
+    """Variance of the Laplacian"""
+    return float(cv2.Laplacian(gray, cv2.CV_32F)[1:-1, 1:-1].var())
+
+
+def simple_measures(gray: np.ndarray, box: np.ndarray) -> dict:
     """What question 3 compares blur with. More is sharper, except for the ratio."""
-    height, width = gray.shape
-    whole = np.array([0, 0, width, height], float)
-    x, y, w, h = pixels_of(whole if box is None else box, width, height)
-    inside = gray[y : y + h, x : x + w]
+    x, y, w, h = pixels_of(box, *gray.shape[::-1])
     # Read beyond the box, as beaker does.
     around = regions.patch(gray, x, y, w, h, 1, 1)
     gx, gy = regions.gradients(around, 1)
     energy = float((gx**2 + gy**2).mean())
-    laplacian = cv2.Laplacian(around, cv2.CV_32F)[1:-1, 1:-1]
     ratio = regions.survival(gray, None, x, y, w, h, 1)
     return {
-        "laplacian": float(laplacian.var()),
+        "laplacian": sharpness_of_pixels(around),
         "tenengrad": energy,
-        "tenengrad / variance": energy / max(float(inside.var()), 1e-9),
+        "tenengrad / variance": energy / max(float(around.var()), 1e-9),
         "plain ratio": regions.blur_score(ratio[0]) if ratio else 100.0,
     }
 
@@ -444,9 +445,13 @@ def spoiled(folder: Path, name: str) -> bytes:
 
 
 def measure_simply(folder: Path, name: str, box: np.ndarray | None) -> dict:
+    """Of the judged box of a bird, or of a whole photo from a source that has grades for those."""
     gray = grey(read_photo(folder / name))
-    row = {"photo": name, "whole": simple_measures(gray, None)}
-    return row if box is None else row | {"part": simple_measures(gray, box)}
+    if name.split("/")[1] in WHOLE:
+        return {"photo": name, "whole": {"laplacian": sharpness_of_pixels(gray)}}
+    return {"photo": name} | (
+        {} if box is None else {"part": simple_measures(gray, box)}
+    )
 
 
 def all_of(gray: np.ndarray) -> np.ndarray:

@@ -398,7 +398,11 @@ def bins(values: np.ndarray, *limits):
 def question_1(report, files, answered, labels, truths):
     rows = []
     for label in asked(labels, "two"):
-        row = {"group": files[label["photo"]]["group"], "said": both(label, "sharper")}
+        row = {
+            "group": files[label["photo"]]["group"],
+            "said": both(label, "sharper"),
+            "extra": label["extra"],
+        }
         for variant, a in answered.items():
             sides = [
                 a.bird(label["photo"], box_of(label["box"])),
@@ -428,12 +432,14 @@ def question_1(report, files, answered, labels, truths):
             )
     pairs = rows_of(rows)
     if rows:
-        seen = pick(pairs, np.isin(pairs["said"], ["first", "second"]))
+        # Pairs with one head were added, and count only where the table is of those.
+        with_added = pick(pairs, np.isin(pairs["said"], ["first", "second"]))
+        seen = pick(with_added, with_added["extra"] == "")
         order = {v: Share(f"right@{v}") for v in answered}
         limit = ("least", 0.85)
         report.add("1", "bird pairs in the right order", seen, order, limit)
         for name, heads in (("two heads", [2]), ("one head", [1]), ("no head", [0])):
-            part = pick(seen, np.isin(seen["heads"], heads))
+            part = pick(with_added, np.isin(with_added["heads"], heads))
             report.add("1", "bird pairs in the right order", part, order, limit, name)
         for name, mask in bins(seen["pixels"], 64, 200):
             part = pick(seen, mask & (seen["heads"] == 2))
@@ -445,7 +451,7 @@ def question_1(report, files, answered, labels, truths):
                 limit,
                 f"head {name} px",
             )
-        same = pick(pairs, pairs["said"] == "same")
+        same = pick(pairs, (pairs["said"] == "same") & (pairs["extra"] == ""))
         apart = {v: Share(f"apart@{v}") for v in answered}
         report.add(
             "1",
@@ -674,22 +680,20 @@ def question_4(report, crops, pairs, variants):
         share = {variants[0]: Share("headless is preferred")}
         what = "one head: the photo without it is preferred"
         report.add("4", what, table, share, ("most", 0.20))
-    alone = pick(
-        crops, (crops[f"part@{variants[0]}"] == "bird") & (crops["shows"] != "none")
-    )
-    if len(alone["group"]):
-        verdict_shares(report, "4, no head found", alone, variants)
-        people = np.isfinite(alone["said"])
-        for v in variants:
-            alone[f"wrong@{v}"] = alone["said"] > 0
-        sharp = pick(alone, people & (alone[f"verdict@{variants[0]}"] == 0))
-        report.add(
-            "4, no head found",
-            "sharp to beaker, not sharp to people",
-            sharp,
-            {variants[0]: Share(f"wrong@{variants[0]}")},
-            ("most", 0.20),
-        )
+
+
+def headless(report, crops, variants):
+    """The verdicts on birds without a head, of which more were labelled than chance would give"""
+    first = variants[0]
+    alone = pick(crops, (crops[f"part@{first}"] == "bird") & (crops["shows"] != "none"))
+    if not len(alone["group"]):
+        return
+    verdict_shares(report, "4, no head found", alone, variants)
+    alone["wrong"] = alone["said"] > 0
+    called = np.isfinite(alone["said"]) & (alone[f"verdict@{first}"] == 0)
+    what = "sharp to beaker, not sharp to people"
+    share = {first: Share("wrong")}
+    report.add("4, no head found", what, pick(alone, called), share, ("most", 0.20))
 
 
 def question_5(report, crops, answered, labels):
@@ -856,9 +860,10 @@ def everything(folder: Path, part: str, variants: list[str], base: str) -> Repor
         report, files, answered, labels, answers.true_blurs(folder, part)
     )
     question_2(report, crops, variants, fitted)
-    crops = pick(crops, crops["extra"] == "")
+    more, crops = crops, pick(crops, crops["extra"] == "")
     question_3(report, crops, variants, fitted)
     question_4(report, crops, pairs, variants)
+    headless(report, pick(more, more["extra"] != "small"), variants)
     question_5(report, crops, answered, labels)
     question_6(report, files, answered)
     return report

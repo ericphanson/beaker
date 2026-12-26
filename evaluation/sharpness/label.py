@@ -5,6 +5,7 @@
 """A blind labelling job: sheets of crops without source, label or beaker's answer.
 
     uv run label.py sheets FOLDER --part dev         # after score.py run
+    uv run label.py sheets FOLDER --part dev --more  # Commons photos that were downloaded since
     uv run label.py read FOLDER --part dev JUDGE-1 JUDGE-2
 
 `sheets` draws the crops that beaker judges and writes FOLDER/labels/sheets/<a neutral name>/*.png,
@@ -29,13 +30,16 @@ from answers import corners, main_bird, pixels_of, read_lines, read_photo
 
 HERE = Path(__file__).parent
 SHEETS = 130  # at most, for one part
+MORE = 30  # at most, for photos that arrive later
 MOST_PAIRS = 120  # so that half of the sheets are left for single crops
 WIDE, HIGH = 400, 450  # of a cell; a sheet has three by two
 PICTURE = 384  # pixels of the longer side of a picture
 STRIP = 40  # above each picture, for its number
 LARGEST = 3  # times that a small crop is enlarged
 MARGIN = 0.1  # round the box, in lengths of the box
-SMALL = 20  # more crops of each size that beaker may call too small
+# More items than chance gives, for questions about rare ones. score.py keeps them out of the rest.
+SMALL = {(24, 32): 20, (32, 48): 10}  # short sides in pixels
+HEADLESS = 30
 # How many controls of each kind. dpdd and realblur are squares of which physics says which is sharper.
 CONTROLS = {"made sharp": 10, "made blurred": 10}
 PAIRS = {"dpdd": 8, "realblur": 8, "blurred on purpose": 8, "the same twice": 4}
@@ -152,12 +156,13 @@ class Crops:
             "pictures": lambda: [shown(self.folder, name, self.birds[name], part)],
         }
 
-    def two(self, first: str, second: str) -> dict:
+    def two(self, first: str, second: str, extra: str = "") -> dict:
         part = self.part_of(first, second)
         return {
             "kind": "two",
             "photo": first,
             "other": second,
+            "extra": extra,
             "box": self.box(first),
             "other_box": self.box(second),
             "pictures": lambda: [
@@ -190,15 +195,27 @@ class Crops:
             for pair in photos.values()
             if all(len(self.rows.get(name, {}).get("birds", [])) == 1 for name in pair)
         ]
-        return [self.two(*pair) for pair in one_bird]
-
-    def small(self, taken: set[str]) -> list[dict]:
-        names = [n for n in self.order(self.birds, "small") if n not in taken]
+        # Those with one head are rare, so all of them are asked about.
+        heads = [sum("head" in self.birds[name] for name in pair) for pair in one_bird]
+        rest = zip(one_bird[MOST_PAIRS:], heads[MOST_PAIRS:])
+        print(f"{len(one_bird)} pairs with one bird in each photo")
         return [
-            self.one(name, "small")
-            for low, high in ((24, 32), (32, 48), (48, 64))
-            for name in [n for n in names if low <= self.side(n) < high][:SMALL]
+            *(self.two(*pair) for pair in one_bird[:MOST_PAIRS]),
+            *(self.two(*pair, "one head") for pair, count in rest if count == 1),
         ]
+
+    def rare(self, taken: set[str]) -> list[dict]:
+        """Small crops, and birds without a head"""
+        names = [n for n in self.order(self.birds, "rare") if n not in taken]
+        groups = [
+            ("small", most, [n for n in names if low <= self.side(n) < high])
+            for (low, high), most in SMALL.items()
+        ]
+        headless = [
+            n for n in names if "head" not in self.birds[n] and self.side(n) >= 48
+        ]
+        groups.append(("headless", HEADLESS, headless))
+        return [self.one(n, extra) for extra, most, of in groups for n in of[:most]]
 
     def controls(self, taken: set[str]) -> list[dict]:
         """From large crops, made smaller, which makes them sharper."""
@@ -270,10 +287,9 @@ class Crops:
         def pictures():
             bird = self.birds[name]
             crop, _ = shown(self.folder, name, bird, self.part_of(name))
-            times = max(2, -(-max(crop.shape[:2]) // 190))
-            small = reduced(crop, times * 2 if how == "made sharp" else times)
-            sigma = max(3, 0.04 * min(small.shape[:2]))
-            blurred = cv2.GaussianBlur(small, (0, 0), sigma)
+            least, side = (3, 120) if how == "made sharp" else (2, 190)
+            small = reduced(crop, max(least, -(-max(crop.shape[:2]) // side)))
+            blurred = cv2.GaussianBlur(small, (0, 0), 4 if how == "made blurred" else 2)
             made = {
                 "made sharp": [small],
                 "made blurred": [blurred],
@@ -308,9 +324,9 @@ def arrange(items: list[dict]) -> list[list[dict]]:
                 free[len(sheets) - 1, row] = 3
             spots = [(len(sheets) - 1, 0)]
         s, row = min(spots)
-        item["row"], item["column"] = row, 3 - free[s, row]
+        # A copy, because the same items are arranged again and again
+        sheets[s].append(item | {"row": row, "column": 3 - free[s, row]})
         free[s, row] -= width
-        sheets[s].append(item)
     return sheets
 
 
@@ -350,37 +366,68 @@ def prepared(items: list[dict]) -> list[dict]:
     return sorted([*items, *second], key=lambda i: (i["kind"], i["at"]))
 
 
+KEY = (
+    "name kind sheet item repeat swapped control truth extra photo other box other_box"
+)
+
+
 def sheets(options):
     crops = Crops(options.folder, options.part)
-    singles, possible = crops.singles(), crops.pairs()
-    pairs = possible[:MOST_PAIRS]
+    out = options.folder / "labels/sheets" / NAMES[options.part]
+    key = options.folder / "labels/keys" / f"{options.part}.csv"
+    singles = crops.singles()
+    if options.more:
+        with key.open(newline="") as f:
+            old = list(csv.DictReader(f))
+        asked = {row["photo"] for row in old}
+        singles = [
+            i for i in singles if "/commons/" in i["photo"] and i["photo"] not in asked
+        ]
+        best, count = fitting(singles, [], MORE)
+        first = max(int(row["sheet"][-3:]) for row in old if row["kind"] == "one") + 1
+        write(best, out.with_name(out.name + "-more"), key, old, first)
+        print(f"{count} of {len(singles)} more single crops")
+        return
+    pairs = crops.pairs()
     taken = {i["photo"] for i in singles[: SHEETS * 3]} | {
         i[side] for i in pairs for side in ("photo", "other")
     }
-    more = crops.small(taken | {i["photo"] for i in singles})
+    more = crops.rare(taken)
     controls = crops.controls(taken | {i["photo"] for i in more})
-    # As many single crops as there is room for
-    few, many, best = 0, len(singles), []
+    # Single crops that may be needed for something rare are not drawn twice.
+    rare = {i["photo"] for i in more}
+    singles = [i for i in singles if i["photo"] not in rare]
+    best, count = fitting(singles, [*pairs, *more, *controls], SHEETS)
+    write(best, out, key, [], 1)
+    print(f"{count} of {len(singles)} single crops")
+
+
+def fitting(singles: list[dict], others: list[dict], most: int) -> tuple[list, int]:
+    """Sheets with the `others` and as many single crops as there is room for, and how many"""
+    few, many, best = 0, len(singles), ([], 0)
     while few <= many:
         half = (few + many) // 2
-        made = arrange(prepared([*singles[:half], *pairs, *more, *controls]))
-        if len(made) <= SHEETS:
-            few, best, count = half + 1, made, half
+        made = arrange(prepared([*singles[:half], *others]))
+        if len(made) <= most:
+            few, best = half + 1, (made, half)
         else:
             many = half - 1
-    out = options.folder / "labels/sheets" / NAMES[options.part]
+    return best
+
+
+def write(sheets, out: Path, key: Path, rows: list[dict], first: int):
+    """The sheets, numbered from `first`, and the key, with `rows` that were there before"""
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.png"):
         old.unlink()
-    key, numbers = [], collections.Counter()
-    for items in best:
+    made, numbers = [], collections.Counter()
+    for items in sheets:
         kind = items[0]["kind"]
+        name = f"{kind}-{numbers[kind] + first:03}"
         numbers[kind] += 1
-        name = f"{kind}-{numbers[kind]:03}"
         sheet = np.full((2 * HIGH, 3 * WIDE, 3), 128, np.uint8)
-        for i, item in enumerate(
-            sorted(items, key=lambda i: (i["row"], i["column"])), 1
-        ):
+        places = sorted(items, key=lambda i: (i["row"], i["column"]))
+        for i, item in enumerate(places, 1):
             pictures = item["pictures"]()
             if item["swapped"]:
                 pictures.reverse()
@@ -388,24 +435,18 @@ def sheets(options):
                 label = str(i) if kind == "one" else f"{i}{'AB'[k]}"
                 row = item["row"] if kind == "one" else k
                 draw(sheet, item["column"], row, label, parts)
-            key.append(item | {"sheet": name, "item": i})
+            made.append(item | {"sheet": name, "item": i})
         cv2.imwrite(str(out / f"{name}.png"), sheet)
-    shutil.copy(HERE / "INSTRUCTIONS.md", options.folder / "labels")
-    to = options.folder / "labels/keys" / f"{options.part}.csv"
-    to.parent.mkdir(parents=True, exist_ok=True)
-    names = "name kind sheet item repeat swapped control truth extra photo other box other_box"
-    with to.open("w", newline="") as f:
-        table = csv.DictWriter(f, names.split(), extrasaction="ignore", restval="")
+    shutil.copy(HERE / "INSTRUCTIONS.md", out.parents[1])
+    key.parent.mkdir(parents=True, exist_ok=True)
+    with key.open("w", newline="") as f:
+        table = csv.DictWriter(f, KEY.split(), extrasaction="ignore", restval="")
         table.writeheader()
-        table.writerows(key)
+        table.writerows([*rows, *made])
+    print(f"{len(sheets)} sheets in {out}")
     kinds = collections.Counter(
         (i["kind"], i.get("control") or i.get("extra") or "asked", i["repeat"])
-        for i in key
-    )
-    print(f"{len(best)} sheets in {out}")
-    print(
-        f"{count} of {len(singles)} single crops; {len(pairs)} of {len(possible)} pairs with one bird "
-        "in each photo"
+        for i in made
     )
     for (kind, what, repeat), n in sorted(kinds.items()):
         print(f"  {kind}, {what}{', again' if repeat else ''}: {n}")
@@ -471,6 +512,7 @@ def main():
         "judges", type=Path, nargs="*", help="a folder of CSV files each"
     )
     arguments.add_argument("--part", required=True, choices=list(NAMES))
+    arguments.add_argument("--more", action="store_true")
     arguments.add_argument("--incomplete", action="store_true")
     options = arguments.parse_args()
     {"sheets": sheets, "read": read}[options.step](options)
