@@ -83,8 +83,10 @@ impl Post {
 /// What went wrong, without advice about the command line.
 fn tell(error: &Error) -> String {
     let text = format!("{error:#}");
-    let parts = text.split_inclusive([';', '\n']);
-    let parts: String = parts.filter(|part| !part.contains(" --")).collect();
+    let parts = text.split_inclusive([';', '\n']).enumerate();
+    // What went wrong comes first, and may name a folder like "1 May -- Texel".
+    let parts = parts.filter(|(k, part)| *k == 0 || !part.contains(" --"));
+    let parts: String = parts.map(|(_, part)| part).collect();
     parts.trim_end_matches([';', '\n']).to_string()
 }
 
@@ -253,6 +255,7 @@ mod tests {
             ("no; use --this, or --that", "no"),
             ("a: b\nGo on, or --go.", "a: b"),
             ("a--b; c", "a--b; c"),
+            ("a -- b/c.xmp: d; use --this", "a -- b/c.xmp: d"),
         ] {
             assert_eq!(tell(&anyhow::anyhow!(error)), told);
         }
