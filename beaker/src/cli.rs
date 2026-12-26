@@ -161,7 +161,8 @@ impl Search {
 
 #[derive(Args, Debug, Clone)]
 pub struct Detect {
-    /// Save square crops of these parts: bird, head, eye, beak or all, separated by commas
+    /// Save crops of these parts: bird, head, eye, beak or all, separated by commas. They are square
+    /// unless the photo is too small for it
     #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts)]
     pub crop: Vec<Parts>,
 
@@ -169,7 +170,7 @@ pub struct Detect {
     #[arg(long, value_name = "SHARE", default_value_t = 0.25)]
     pub padding: f32,
 
-    /// Save a copy of the photo with the boxes drawn on it
+    /// Save a copy of each photo that has birds, with boxes drawn round them
     #[arg(long, alias = "bounding-box")]
     pub boxes: bool,
 

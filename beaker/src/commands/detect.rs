@@ -85,7 +85,7 @@ pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
 
 fn save(args: &Detect, saver: &Saver, photo: &Photo, birds: Vec<Bird>) -> Result<Birds> {
     let icc = photo.icc_profile.as_deref();
-    let boxes_image = if args.boxes {
+    let boxes_image = if args.boxes && !birds.is_empty() {
         let labels: Vec<String> = birds
             .iter()
             .map(|bird| match judge(bird, photo) {
@@ -100,13 +100,14 @@ fn save(args: &Detect, saver: &Saver, photo: &Photo, birds: Vec<Bird>) -> Result
     } else {
         None
     };
-    let many = birds.len() > 1;
+    let total = birds.len();
+    let digits = total.to_string().len(); // so that the names sort
     let birds = birds
         .into_iter()
         .enumerate()
         .map(|(k, bird)| {
-            let number = if many {
-                format!("-{}", k + 1)
+            let number = if total > 1 {
+                format!("-{:0digits$}", k + 1)
             } else {
                 String::new()
             };
