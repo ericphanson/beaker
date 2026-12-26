@@ -172,12 +172,17 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
     thread::spawn(move || {
         let monitor = post.ctx.input(|input| {
             let points = input.viewport().monitor_size?;
-            Some((points * input.pixels_per_point).max_elem().round() as u32)
+            Some(points * input.pixels_per_point)
         });
-        // The graphics card skips pixels of a picture much larger than its place, which feigns detail.
-        let side = monitor.map_or(SCREEN, |side| side.min(SCREEN));
         let full = photo::read(&path).map(|photo| {
-            let screen = post.picture(&photo.pixels, side);
+            let (width, height) = photo.pixels.dimensions();
+            let size = egui::vec2(width as f32, height as f32);
+            // The graphics card skips pixels of a picture much larger than its place, which feigns
+            // detail. So this one fits the monitor in both directions.
+            let side = monitor.map_or(SCREEN, |monitor| {
+                (size * (monitor / size).min_elem()).max_elem().round() as u32
+            });
+            let screen = post.picture(&photo.pixels, side.min(SCREEN));
             Arc::new(Full { photo, screen })
         });
         post.send(News::Read(i, full.map_err(|error| tell(&error))));
@@ -413,5 +418,23 @@ mod tests {
             let _ = post.ctx.run(card, |_| {});
             assert_eq!(post.picture(&photo, SCREEN).size()[0], side as usize);
         }
+    }
+
+    #[test]
+    fn a_whole_photo_is_read_no_larger_than_the_monitor_shows_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("upright.png");
+        RgbImage::new(400, 600).save(&path).unwrap();
+        let (news, heard) = channel();
+        let post = Post { news, ..post() };
+        let mut input = egui::RawInput::default();
+        let viewport = input.viewports.get_mut(&input.viewport_id).unwrap();
+        viewport.monitor_size = Some(egui::vec2(300.0, 200.0));
+        let _ = post.ctx.run(input, |_| {});
+        read(0, path, post);
+        let Ok(News::Read(_, Ok(full))) = heard.recv() else {
+            panic!("it cannot be read");
+        };
+        assert_eq!(full.screen.size(), [133, 200]);
     }
 }
