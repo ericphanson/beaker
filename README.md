@@ -59,6 +59,18 @@ next free name. Given a photo and its results together, it takes only the photo.
 everything it found in `example.beaker.toml`, and `--recursive` looks in subfolders.
 `beaker help detect` has the rest.
 
+### Collage
+
+```bash
+beaker collage photos/ -o collage.png
+beaker collage *.jpg -o poster.jpg --size 4000x6000 --background '#dce8f2'
+```
+
+Beaker cuts out each bird and fits them together by their outlines. Cutouts that you already have, with a
+transparent background, are used as they are. Birds are never enlarged, so the picture is smaller than
+`--size` if the photos have too few pixels. The same photos give the same collage; `--seed 1` gives
+another.
+
 ### What the results mean
 
 - **Boxes** are in pixels of the upright photo: a camera's rotation tag is applied first.
