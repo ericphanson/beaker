@@ -14,7 +14,7 @@ use glob::{MatchOptions, Pattern};
 use image::metadata::Orientation;
 use image::{
     imageops, DynamicImage, GrayImage, ImageBuffer, ImageDecoder, ImageError, ImageFormat,
-    ImageReader, Pixel, RgbImage,
+    ImageReader, ImageResult, Pixel, RgbImage,
 };
 
 /// Extensions of photos, in lower case.
@@ -407,14 +407,7 @@ fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
         .ok()
         .filter(|format| [Jpeg, Png, WebP, Tiff, Bmp].contains(format))
         .context("its content is not JPEG, PNG, WebP, TIFF or BMP")?;
-    ensure!(
-        format != Jpeg || !is_cut_short(bytes),
-        "the file is cut short"
-    );
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    // The default limit turns away phone photos of 200 megapixels.
-    reader.no_limits();
-    let mut decoder = reader.into_decoder().map_err(explain)?;
+    let mut decoder = decoder(bytes, format).map_err(explain)?;
     let (width, height) = decoder.dimensions();
     ensure!(
         u64::from(width) * u64::from(height) <= MOST_PIXELS,
@@ -422,6 +415,10 @@ fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
     );
     let icc_profile = decoder.icc_profile().ok().flatten();
     let image = DynamicImage::from_decoder(decoder).map_err(explain)?;
+    ensure!(
+        format != Jpeg || !is_cut_short(bytes, &image),
+        "the file is cut short"
+    );
     let (pixels, alpha) = split_alpha(image);
     let orientation = orientation(blocks).unwrap_or(Orientation::NoTransforms);
     Ok(Photo {
@@ -432,6 +429,13 @@ fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
         focal_mm: focal_length(blocks),
         seconds: 0.0,
     })
+}
+
+fn decoder(bytes: &[u8], format: ImageFormat) -> ImageResult<impl ImageDecoder + '_> {
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    // The default limit turns away phone photos of 200 megapixels.
+    reader.no_limits();
+    reader.into_decoder()
 }
 
 fn explain(error: ImageError) -> anyhow::Error {
@@ -567,25 +571,31 @@ fn focal_length(blocks: &[Exif]) -> Option<f32> {
 struct JpegHeader {
     width: u32,
     height: u32,
+    /// Whether the first scan holds all colours at full detail.
+    has_one_scan: bool,
     /// Where the compressed pixels start.
     scan: usize,
 }
 
 /// `None` if it is no JPEG, or a lossless one, which is how some cameras store RAW data.
 fn jpeg_header(jpeg: &[u8]) -> Option<JpegHeader> {
-    let (mut at, mut size) = (2, None);
+    let (mut at, mut size, mut colours) = (2, None, 0);
     loop {
         let &[0xff, marker, high, low] = jpeg.get(at..at + 4)? else {
             return None;
         };
         let segment = jpeg.get(at + 4..)?;
         match (marker, segment) {
-            (0xc0..=0xc2, &[8, h1, h0, w1, w0, ..]) => size = Some(([w1, w0], [h1, h0])),
-            (0xda, _) => {
+            (0xc0..=0xc2, &[8, h1, h0, w1, w0, n, ..]) => {
+                size = Some(([w1, w0], [h1, h0]));
+                colours = if marker == 0xc2 { 0 } else { n };
+            }
+            (0xda, &[n, ..]) => {
                 let (width, height) = size?;
                 return Some(JpegHeader {
                     width: u16::from_be_bytes(width).into(),
                     height: u16::from_be_bytes(height).into(),
+                    has_one_scan: n == colours,
                     scan: at,
                 });
             }
@@ -596,13 +606,21 @@ fn jpeg_header(jpeg: &[u8]) -> Option<JpegHeader> {
     }
 }
 
-/// Whether the end marker is missing. The decoder accepts a progressive JPEG without its last part,
-/// and shows it blurred.
-fn is_cut_short(jpeg: &[u8]) -> bool {
-    jpeg_header(jpeg).is_some_and(|header| {
-        let mut pairs = jpeg[header.scan..].windows(2);
-        pairs.rposition(|pair| pair == [0xff, 0xd9]).is_none()
-    })
+/// Whether more than the end marker is missing of a JPEG that the decoder shows as `image`: it blurs
+/// or greys what is not there, and does not tell.
+fn is_cut_short(jpeg: &[u8], image: &DynamicImage) -> bool {
+    let Some(header) = jpeg_header(jpeg) else {
+        return false;
+    };
+    let mut pairs = jpeg[header.scan..].windows(2);
+    if pairs.rposition(|pair| pair == [0xff, 0xd9]).is_some() {
+        return false;
+    }
+    // At a sudden end the decoder drops the row of blocks it is in, and at the marker it fills the
+    // row up. So the two agree only where nothing is missing.
+    let ended = [jpeg, b"\xff\xd9"].concat();
+    let again = decoder(&ended, ImageFormat::Jpeg).and_then(DynamicImage::from_decoder);
+    !header.has_one_scan || again.ok().as_ref() != Some(image)
 }
 
 /// Reads the largest JPEG inside a RAW file. RAW formats differ in how they point to it, but all
@@ -1116,7 +1134,6 @@ mod tests {
         let png = png(&red_blue(64, 64), vec![]);
         for (bytes, reason) in [
             (&whole[..whole.len() * 9 / 10], "the file is cut short"),
-            (&whole[..whole.len() - 2], "the file is cut short"),
             (&whole[..100], ""),
             (&png[..png.len() / 2], "the file is cut short"),
             (b"", "the file is empty"),
@@ -1128,6 +1145,27 @@ mod tests {
         }
         let error = read(Path::new("nowhere/a.jpg")).unwrap_err().to_string();
         assert!(error.starts_with("cannot read nowhere/a.jpg: "), "{error}");
+    }
+
+    #[test]
+    fn a_jpeg_without_its_end_marker_is_read() {
+        let whole = jpeg(&red_blue(64, 64));
+        let pixels = read_bytes("a.jpg", &whole).unwrap().pixels;
+        let short = |missing| read_bytes("a.jpg", &whole[..whole.len() - missing]);
+        assert!(short(2).unwrap().pixels == pixels);
+        for missing in [3, 4, 5, 10, 50, 80] {
+            let error = short(missing).unwrap_err().to_string();
+            assert!(
+                error.contains("the file is cut short"),
+                "{missing}: {error}"
+            );
+        }
+        // Of a progressive one, all of the last pass could be missing.
+        let frame = whole.windows(2).position(|pair| pair == [0xff, 0xc0]);
+        let mut progressive = whole.clone();
+        progressive[frame.unwrap() + 1] = 0xc2;
+        assert!(!jpeg_header(&progressive).unwrap().has_one_scan);
+        assert!(jpeg_header(&whole).unwrap().has_one_scan);
     }
 
     // --- RAW ---
