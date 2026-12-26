@@ -48,7 +48,8 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         // A RAW file and its JPEG share a sidecar.
         found.keep_shots(None);
     }
-    let job = Job::with(found, "identify", &args.photos, general)?;
+    let mut job = Job::with(found, "identify", &args.photos, general)?;
+    job.saves |= args.xmp;
     let mut namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
     let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
     let models = vec![detector.model.run.clone(), namer.model.run.clone()];

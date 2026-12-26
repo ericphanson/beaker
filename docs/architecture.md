@@ -10,7 +10,8 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
    mark with the photo's name and a checksum of the rest of the file. Outputs are written to a temporary
    name and renamed.
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
-   (with `--permissive`: only when every photo failed).
+   (with `--permissive`: only when every photo failed). A run that saves files also goes on when nobody
+   reads its output any more, as after `| head`.
 3. **Say what happened.** Each photo gives one line on stdout, or one JSON object with `--json`.
    Diagnostics go to stderr.
 4. **Pixels are upright, and coordinates are pixels.** EXIF orientation is applied when a photo is

@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use image::GenericImageView;
 use serde_json::Value;
@@ -30,14 +30,18 @@ impl Folder {
         self.0.path().join(name)
     }
 
-    fn beaker(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_beaker"))
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_beaker"));
+        command
             .args(arguments)
             .args(["--threads", "2"])
             .env_remove("RUST_LOG")
-            .current_dir(&self.0)
-            .output()
-            .unwrap()
+            .current_dir(&self.0);
+        command
+    }
+
+    fn beaker(&self, arguments: &[&str]) -> Output {
+        self.command(arguments).output().unwrap()
     }
 
     /// The JSON objects that a run which must succeed prints.
@@ -170,6 +174,28 @@ fn a_second_run_does_not_use_the_results_of_the_first() {
         "{first:?}"
     );
     assert_eq!(run(), first);
+}
+
+#[test]
+fn the_work_is_done_also_when_nobody_reads_about_it() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg"), (ONE, "c.jpg")]);
+    let unread = |arguments: &[&str]| {
+        let mut command = folder.command(arguments);
+        let mut run = command.stdout(Stdio::piped()).spawn().unwrap();
+        drop(run.stdout.take());
+        run.wait().unwrap().code()
+    };
+    let keep = ["--keep=3", "--xmp", "--copy-to=best", "--sheet=sheet.html"];
+    assert_eq!(unread(&[&["cull", "."], &keep[..]].concat()), Some(0));
+    let sheet = fs::read_to_string(folder.path("sheet.html")).unwrap();
+    assert_eq!(sheet.matches("<figure>").count(), 3);
+    let crop = ["detect", "--crop=head", "a.jpg", "b.jpg", "c.jpg", "no.jpg"];
+    assert_eq!(unread(&crop), Some(1), "one argument is no photo");
+    for name in ["a", "b", "c"] {
+        for file in ["best/NAME.jpg", "NAME.xmp", "NAME_crop-head.jpg"] {
+            assert!(folder.path(&file.replace("NAME", name)).exists(), "{name}");
+        }
+    }
 }
 
 #[test]

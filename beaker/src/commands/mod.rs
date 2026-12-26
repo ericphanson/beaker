@@ -59,6 +59,8 @@ pub struct Job<'a> {
     general: &'a General,
     pub sources: Vec<Source>,
     pub outputs: Outputs,
+    /// Whether the run saves files. Then it goes on when nobody reads what it prints any more.
+    pub saves: bool,
     failures: Vec<Failure>,
 }
 
@@ -91,6 +93,7 @@ impl<'a> Job<'a> {
             general,
             outputs: Outputs::new(&found.photos, photos.output_dir.as_deref()),
             sources: found.photos,
+            saves: photos.metadata,
             failures,
         };
         for failure in &job.failures {
@@ -169,9 +172,7 @@ impl<'a> Job<'a> {
         match told {
             Ok(()) => {}
             // The reader, such as `head`, has seen enough.
-            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
-                return Ok(ExitCode::SUCCESS)
-            }
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
             Err(error) => return Err(error).context("cannot write to standard output"),
         }
         let total = self.sources.len() + self.failures.len();
@@ -201,7 +202,7 @@ impl<'a> Job<'a> {
     }
 
     pub fn tell<F: Findings>(&self, report: &Report<F>) -> io::Result<()> {
-        if self.photos.json {
+        self.or_go_on(if self.photos.json {
             print_json(report)
         } else if self.general.verbosity.is_silent() {
             Ok(())
@@ -209,15 +210,23 @@ impl<'a> Job<'a> {
             // A name can have a line break.
             let line = format!("{}: {}", report.photo, report.findings.line());
             print(&line.replace(char::is_control, "?"))
-        }
+        })
     }
 
     pub fn tell_failure(&self, failure: &Failure) -> io::Result<()> {
         log::error!("{}: {}", failure.photo, failure.error);
         if self.photos.json {
-            print_json(failure)?;
+            return self.or_go_on(print_json(failure));
         }
         Ok(())
+    }
+
+    /// A reader that has seen enough, such as `head`, ends only a run that is for the reader alone.
+    fn or_go_on(&self, told: io::Result<()>) -> io::Result<()> {
+        match told {
+            Err(error) if self.saves && error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            told => told,
+        }
     }
 }
 

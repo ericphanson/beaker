@@ -82,7 +82,8 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     }
     let mut found = find(&args.photos);
     found.keep_shots(args.copy_to.as_deref());
-    let job = Job::with(found, "cull", &args.photos, general)?;
+    let mut job = Job::with(found, "cull", &args.photos, general)?;
+    job.saves |= args.xmp || args.copy_to.is_some() || args.sheet.is_some();
     let copies = args.copy_to.as_ref();
     let copies = copies
         .map(|to| self::copies(&job.sources, to))
@@ -119,37 +120,36 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
     let mut sheet = String::new();
     let (mut kept, mut old_copies) = (0, 0);
-    let told = (|| {
-        for series in &ranked {
-            sheet += "<section>";
-            for &(i, place) in series {
-                let (source, report) = looks[i].take().expect("each photo is in one series");
-                let mut pictures = None;
-                let report = report.map(|look| {
-                    pictures = look.pictures;
-                    place
-                });
-                kept += usize::from(report.findings.keep);
-                if let Some(pictures) = pictures {
-                    add_card(&mut sheet, &source, &report.findings, &pictures);
-                }
-                if let Some(copies) = copies.as_ref().filter(|_| !report.findings.keep) {
-                    old_copies += usize::from(has_copy(&source, copies));
-                }
-                match save(args, &job, &source, copies.as_ref(), &report)
-                    .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run))
-                {
-                    Ok(()) => job.tell(&report)?,
-                    Err(error) => {
-                        failed += 1;
-                        job.tell_failure(&Failure::new(&source, &error))?;
-                    }
-                }
+    let mut told = Ok(());
+    for series in &ranked {
+        sheet += "<section>";
+        for &(i, place) in series {
+            let (source, report) = looks[i].take().expect("each photo is in one series");
+            let mut pictures = None;
+            let report = report.map(|look| {
+                pictures = look.pictures;
+                place
+            });
+            kept += usize::from(report.findings.keep);
+            if let Some(pictures) = pictures {
+                add_card(&mut sheet, &source, &report.findings, &pictures);
             }
-            sheet += "</section>\n";
+            if let Some(copies) = copies.as_ref().filter(|_| !report.findings.keep) {
+                old_copies += usize::from(has_copy(&source, copies));
+            }
+            let saved = save(args, &job, &source, copies.as_ref(), &report)
+                .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run));
+            // Whether or not the line can be printed, the other photos get their copies and stars.
+            told = told.and(match saved {
+                Ok(()) => job.tell(&report),
+                Err(error) => {
+                    failed += 1;
+                    job.tell_failure(&Failure::new(&source, &error))
+                }
+            });
         }
-        io::Result::Ok(())
-    })();
+        sheet += "</section>\n";
+    }
     log::info!(
         "{} to keep, from {} series",
         count(kept, "photo"),
