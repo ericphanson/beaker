@@ -1,0 +1,1382 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy>=2", "pillow", "polars", "scipy"]
+# ///
+"""Every number of PLAN.md: beaker's series, order and stars against the labels, with 95% intervals.
+
+    alias score="uv run --with-requirements score.py python -I score.py"
+    score run DIR --part dev --variant now --beaker FILE   ask the program; goes on where it stopped
+    score facts DIR --part dev --beaker FILE               what its rules know of each photo, from a
+                                                           program built with facts.patch
+    score check DIR --part dev                             the rules below against the program's answers
+    score fit DIR                                          thresholds of the alternatives, on dev
+    score constants DIR                                    each constant off, halved, doubled, on dev
+    score report DIR --part dev --variants now gap=10 [--open]
+    score expect DIR --part dev                            how wide the intervals will be
+
+DIR holds photos/ from fetch.py. The program's answers are kept in DIR/runs/VARIANT/PART, so that metrics
+can change without asking again. A variant is the name of a run, or changes to the rules, such as
+"gap=10,zoom=0.2", which are computed from the facts. `report` compares the others with the first, photo
+by photo. It shows a sealed part only with --open, and then adds a line to OPENED.md.
+"""
+
+import argparse
+import csv
+import datetime as dt
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from dataclasses import dataclass, fields, replace
+from pathlib import Path
+from statistics import median
+
+import numpy as np
+import polars as pl
+from PIL import Image, ImageStat
+from scipy.stats import beta
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from fetch import PARTS, dhash  # noqa: E402
+
+TIMES = 4000  # resamples
+# As users have them, one folder per outing, and with a folder for each series that is known already.
+AS_USERS = ["flickr", "pairs", "framing", "zebras", "archive"]
+OF_ITS_OWN = ["commons", "archive"]
+NO_PAUSE = 1_000_000
+JUDGES = ["1", "2"]
+PERSON = "person"
+FEW = 30  # people; fewer give no verdict
+NAN = float("nan")
+
+
+# ── Asking the program ───────────────────────────────────────
+
+
+def listed(part):
+    """The photos of a part by name, each with its time, in the order of their names within a set."""
+    rows = pl.read_parquet(HERE / "files.parquet").filter(part=part).to_dicts()
+    for row in rows:
+        row["when"] = dt.datetime.fromisoformat(row["taken"])
+    return {row["id"]: row for row in rows}
+
+
+def read_lines(path):
+    with open(path) as lines:
+        return [json.loads(line) for line in lines]
+
+
+def ask(beaker, arguments, out):
+    """Keeps the program's answers in `out`, which is there only if it answered about all photos."""
+    if out.exists():
+        return
+    out.parent.mkdir(parents=True, exist_ok=True)
+    unfinished = out.with_suffix(".unfinished")
+    command = ["nice", str(beaker), *arguments, "--json", "--recursive", "--permissive"]
+    command += ["--threads", "4", "--device", "cpu"]
+    with open(unfinished, "w") as answers:
+        subprocess.run(command, stdout=answers, check=True)
+    rows = read_lines(unfinished)
+    print(f"{out}: {len(rows)} photos, {sum('error' in r for r in rows)} failed")
+    unfinished.rename(out)
+
+
+def own_folders(folder, part, source, photos):
+    """The same files again, with a folder for each series; links that take no space."""
+    top = folder / "links" / part / source
+    for name, photo in photos.items():
+        if photo["source"] == source:
+            one = top / (photo["series"] or photo["set"]) / f"{name}.jpg"
+            one.parent.mkdir(parents=True, exist_ok=True)
+            if not one.exists():
+                os.link(
+                    folder / f"photos/{part}/{source}/{photo['set']}/{name}.jpg", one
+                )
+    return top
+
+
+def run(options):
+    folder, part = options.dir.resolve(), options.part
+    photos = listed(part)
+    out = folder / "runs" / options.variant / part
+    out.mkdir(parents=True, exist_ok=True)
+    program = hashlib.sha256(options.beaker.read_bytes()).hexdigest()
+    about = {"program": program, "commit": commit(), "options": options.option}
+    note = out / "run.json"
+    if note.exists() and json.loads(note.read_text())["program"] != program:
+        raise SystemExit(f"{out} holds the answers of another program; delete it first")
+    note.write_text(json.dumps(about) + "\n")
+    sources = {photo["source"] for photo in photos.values()}
+    for source in AS_USERS:
+        if source in sources:
+            where = folder / "photos" / part / source
+            ask(
+                options.beaker,
+                ["cull", *options.option, where],
+                out / f"{source}.jsonl",
+            )
+    for source in OF_ITS_OWN:
+        if source in sources:
+            where = own_folders(folder, part, source, photos)
+            arguments = ["cull", *options.option, "--gap", str(NO_PAUSE), where]
+            ask(options.beaker, arguments, out / f"{source}-own.jsonl")
+
+
+def facts(options):
+    folder, part = options.dir.resolve(), options.part
+    photos = listed(part)
+    out = folder / "runs/facts" / part
+    for source in sorted({photo["source"] for photo in photos.values()}):
+        where = folder / "photos" / part / source
+        ask(options.beaker, ["detect", where], out / f"{source}-detect.jsonl")
+        if source not in ("framing", "zebras"):  # which nobody chooses from
+            ask(options.beaker, ["quality", where], out / f"{source}-quality.jsonl")
+    looks = out / "looks.jsonl"
+    if not looks.exists():
+        with open(looks.with_suffix(".unfinished"), "w") as lines:
+            for name, p in photos.items():
+                path = folder / f"photos/{part}/{p['source']}/{p['set']}/{name}.jpg"
+                with Image.open(path) as image:
+                    image.draft("L", (160, 160))
+                    light = ImageStat.Stat(image.convert("L")).mean[0]
+                look = {"id": name, "hash": dhash(path).hex(), "light": light}
+                lines.write(json.dumps(look) + "\n")
+        looks.with_suffix(".unfinished").rename(looks)
+
+
+def commit():
+    done = subprocess.run(
+        ["git", "-C", HERE, "rev-parse", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout.strip()
+
+
+# ── The rules once more ──────────────────────────────────────
+# Written after beaker/src/series.rs and cull.rs, to try variants without running the detector again.
+# `check` compares them with the program on every photo. The final numbers come from the program.
+
+
+@dataclass(frozen=True)
+class Rules:
+    gap: float = 5.0  # seconds; below 0 nothing is joined
+    zoom: float = 0.1
+    turned: bool = True
+    head_first: bool = True
+    smallest: int = 32
+    area: float = 0.25
+    judged: str = "head"  # or "eye", "eye3", "body"; a head stands in for an eye that is not found
+    rhythm: float = (
+        0.0  # ends a series above so many times the median of the ten pauses before it
+    )
+    alike: int = 256  # bits in which the pictures may differ
+
+    @staticmethod
+    def of(text):
+        """`gap=10,zoom=0.2` as rules, or None if it is something else, such as the name of a run."""
+        if "=" not in text:
+            return None
+        kinds = {f.name: type(f.default) for f in fields(Rules)}
+        changes = dict(change.split("=") for change in text.split(","))
+        try:
+            return Rules(
+                **{
+                    k: v in ("1", "True") if kinds[k] is bool else kinds[k](v)
+                    for k, v in changes.items()
+                }
+            )
+        except (KeyError, ValueError) as error:
+            raise SystemExit(f"{text} does not name rules: {error}") from error
+
+
+class Facts:
+    """What the rules know of each photo of one part."""
+
+    def __init__(self, folder, part):
+        self.photos = listed(part)
+        self.found, self.quality, self.looks = {}, {}, {}
+        where = folder / "runs/facts" / part
+        for path in sorted(where.glob("*-detect.jsonl")):
+            self.found |= {Path(r["photo"]).stem: r for r in read_lines(path)}
+        for path in sorted(where.glob("*-quality.jsonl")):
+            self.quality |= {Path(r["photo"]).stem: r for r in read_lines(path)}
+        for look in read_lines(where / "looks.jsonl"):
+            self.looks[look["id"]] = look | {"hash": int(look["hash"], 16)}
+        if set(self.found) != set(self.photos):
+            raise SystemExit(f"there are not facts of every photo in {part}")
+
+    def alike(self, a, b):
+        return (self.looks[a]["hash"] ^ self.looks[b]["hash"]).bit_count()
+
+    def largest(self, name):
+        """The share of the picture that its largest bird fills, 0 without a bird."""
+        row = self.found[name]
+        areas = [box_area(bird) for bird in row.get("birds", [])]
+        return max(areas, default=0.0) / (row["width"] * row["height"])
+
+
+def box_area(bird):
+    x1, y1, x2, y2 = corners(bird["bbox"])
+    return np.float32((x2 - x1) * (y2 - y1))
+
+
+def corners(box):
+    return [np.float32(box[k]) for k in ("x1", "y1", "x2", "y2")]
+
+
+def verdict(sharpness, smallest):
+    pixels = sharpness["pixels"]
+    if pixels < smallest:
+        return "too_small"
+    width = pixels / sharpness["resolved"] if sharpness["resolved"] else math.inf
+    if width <= max(0.09 * math.sqrt(pixels), 1.26):
+        return "sharp"
+    return "soft" if width < max(0.18 * math.sqrt(pixels), 1.76) else "blurred"
+
+
+def judgement(row, rules):
+    """What the rules make of a photo: something that sorts the better photo first, and whether its bird
+    is sharp; None for the latter if there is nothing to judge."""
+    birds = row.get("birds", [])
+    largest = max((box_area(b) for b in birds), default=0)
+    best = (3, 0.0), None
+    for bird in birds:
+        if box_area(bird) < largest * np.float32(rules.area):
+            continue
+        judged = bird.get("sharpness")
+        if rules.judged == "body":
+            judged = bird.get("body_sharpness")
+        elif rules.judged != "head":
+            eyes = [
+                e for e in bird.get(f"{rules.judged}_sharpness") or [] if e is not None
+            ]
+            eyes = [e for e in eyes if e["pixels"] >= rules.smallest]
+            judged = min(eyes, key=lambda e: e["blur"], default=judged)
+        if judged is None:
+            continue
+        says = verdict(judged, rules.smallest)
+        if says == "too_small":
+            place = (2, -judged["pixels"])
+        else:
+            bare = rules.head_first and judged["part"] == "bird"
+            place = (int(bare), judged["blur"])
+        if best[1] is None or place < best[0]:
+            best = place, says == "sharp"
+    return best
+
+
+def follows(a, b, pauses, facts, rules):
+    """Whether shot `b`, the next in time, goes on with the series of `a`."""
+    pause = (facts.photos[b]["when"] - facts.photos[a]["when"]).total_seconds()
+    limit = rules.gap
+    if rules.rhythm and pauses:
+        # Many cameras note whole seconds only.
+        limit = rules.rhythm * max(median(pauses[-10:]), 1.0)
+    first, second = facts.found[a], facts.found[b]
+    zooms = first.get("focal_mm"), second.get("focal_mm")
+    if all(zooms):
+        one, other = map(np.float32, zooms)
+        if abs(one - other) > np.float32(rules.zoom) * max(one, other):
+            return False
+    upright = [r["height"] > r["width"] for r in (first, second)]
+    if rules.turned and upright[0] != upright[1]:
+        return False
+    return pause <= limit and (rules.alike >= 256 or facts.alike(a, b) <= rules.alike)
+
+
+def computed(facts, rules, own):
+    """The program's answers as the rules above give them: photo → its place."""
+    folders = defaultdict(list)
+    for name in facts.found:  # in the order in which the program reads them
+        photo = facts.photos[name]
+        if photo["source"] in (OF_ITS_OWN if own else AS_USERS):
+            one = photo["set"]
+            if own:
+                one = photo["series"] or one
+            folders[photo["source"], one].append(name)
+    if own and rules.gap >= 0:
+        rules = replace(rules, gap=NO_PAUSE, rhythm=0.0, alike=256)
+    places = {}
+    for key, names in folders.items():
+        names.sort(key=lambda name: facts.photos[name]["when"])
+        series, pauses = [[names[0]]], []
+        for a, b in zip(names, names[1:]):
+            if follows(a, b, pauses, facts, rules):
+                series[-1].append(b)
+            else:
+                series.append([b])
+            whens = [facts.photos[n]["when"] for n in (a, b)]
+            pauses.append((whens[1] - whens[0]).total_seconds())
+        for one in series:
+            judged = {name: judgement(facts.found[name], rules) for name in one}
+            order = sorted(one, key=lambda name: judged[name][0])
+            for k, name in enumerate(order):
+                sharp = judged[name][1]
+                stars = None if sharp is None else 1 if k else 5 if sharp else 3
+                places[name] = Place((*key, one[0]), k + 1, len(one), stars)
+    return places
+
+
+# ── Answers ──────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Place:
+    series: tuple
+    rank: int
+    of: int
+    stars: int | None  # without a bird there are none
+
+
+def read_run(folder, name, part, own):
+    places = {}
+    for source in OF_ITS_OWN if own else AS_USERS:
+        path = folder / "runs" / name / part / f"{source}{'-own' if own else ''}.jsonl"
+        if not path.exists():
+            continue
+        for row in read_lines(path):
+            if "error" in row:
+                raise SystemExit(f"{name} failed on {row['photo']}: {row['error']}")
+            sharp = row.get("sharpness")
+            stars = 1 if not row["keep"] else 5
+            if stars == 5 and sharp and sharp["verdict"] != "sharp":
+                stars = 3
+            place = Place(
+                (source, row["series"]),
+                row["rank"],
+                row["of"],
+                stars if sharp else None,
+            )
+            places[Path(row["photo"]).stem] = place
+    return places
+
+
+class Variant:
+    """The answers of the program, or of changed rules: `users` with a folder for each outing, `own` with
+    one for each series that is known already."""
+
+    def __init__(self, text, folder, part, facts):
+        self.name = text
+        rules = Rules.of(text)
+        if rules:
+            self.users, self.own = (
+                computed(facts, rules, own) for own in (False, True)
+            )
+        else:
+            self.users, self.own = (
+                read_run(folder, text, part, own) for own in (False, True)
+            )
+        if not self.users:
+            raise SystemExit(f"{text} was not run on {part}")
+
+    def joined(self, a, b):
+        return self.users[a].series == self.users[b].series
+
+
+def check(options):
+    """Compares series, order and stars of the rules above with those of the program."""
+    facts = Facts(options.dir, options.part)
+    wrong = 0
+    for own in (False, True):
+        ours = computed(facts, Rules(), own)
+        theirs = read_run(options.dir, options.variant, options.part, own)
+
+        def partition(places):
+            by = defaultdict(set)
+            for name, place in places.items():
+                by[place.series].add(name)
+            return {name: by[place.series] for name, place in places.items()}
+
+        a, b = partition(ours), partition(theirs)
+        assert set(ours) == set(theirs), "not the same photos"
+        for name in ours:
+            same = a[name] == b[name] and (ours[name].rank, ours[name].stars) == (
+                theirs[name].rank,
+                theirs[name].stars,
+            )
+            wrong += not same
+        print(
+            f"{'a folder per series' if own else 'as users'}: {len(ours)} photos in"
+            f" {len({p.series for p in theirs.values()})} series"
+        )
+    verdicts = [
+        (verdict(s, 32), s["verdict"])
+        for row in facts.found.values()
+        for s in [b.get("sharpness") for b in row.get("birds", [])]
+        if s
+    ]
+    differ = sum(ours != theirs for ours, theirs in verdicts)
+    print(
+        f"{wrong} photos have another place, {differ} of {len(verdicts)} birds another verdict"
+    )
+    return int(wrong + differ > 0)
+
+
+# ── Labels ───────────────────────────────────────────────────
+
+
+def read_labels(part, where=HERE):
+    """What label.py wrote: a row for each question, with the answers of each judge. Letters stand for
+    the shots in the order of `shots`."""
+    path = where / f"labels-{part}.csv"
+    if not path.exists():
+        raise SystemExit(f"{path.name} is missing; label.py writes it")
+    with open(path, newline="") as lines:
+        rows = list(csv.DictReader(lines))
+    for row in rows:
+        row["shots"] = row["shots"].split()
+        row["weight"] = float(row["weight"] or 1)
+    return rows
+
+
+def asked(labels, kind):
+    """No controls, and not the second time that something was asked."""
+    return [
+        r
+        for r in labels
+        if r["kind"] == kind and not r["control"] and r["repeat"] == "0"
+    ]
+
+
+def letters(text):
+    return {ord(c) - ord("a") for c in text if c.isalpha()}
+
+
+# ── Shares and their intervals ───────────────────────────────
+# Every metric is a share: a sum over rows divided by another. `wins` and `tries` hold a number for each
+# row, `who` whom the row belongs to. Whole people are drawn, the same ones for each variant.
+
+
+def exact(share, count):
+    """Clopper and Pearson's. Resampling cannot tell none in ten from none in a thousand."""
+    hits = round(share * count)
+    low = beta.ppf(0.025, hits, count - hits + 1) if hits else 0.0
+    high = beta.ppf(0.975, hits + 1, count - hits) if hits < count else 1.0
+    return float(low), float(high)
+
+
+class Share:
+    def __init__(self, wins, tries, who):
+        wins, tries = np.asarray(wins, float), np.asarray(tries, float)
+        self.rows = int((tries > 0).sum())
+        names, index = np.unique(np.asarray(who, str), return_inverse=True)
+        self.people = len(np.unique(index[tries > 0]))
+        self.value = wins.sum() / tries.sum() if tries.sum() else NAN
+        self.draws = np.full(TIMES, NAN)
+        if not self.people:
+            self.low = self.high = NAN
+            return
+        by_who = [np.bincount(index, v, len(names)) for v in (wins, tries)]
+        rng = np.random.default_rng(
+            1
+        )  # so that shares of the same rows get the same draws
+        drawn = rng.multinomial(len(names), np.full(len(names), 1 / len(names)), TIMES)
+        total = drawn @ by_who[1]
+        np.divide(drawn @ by_who[0], total, out=self.draws, where=total > 0)
+        self.low, self.high = np.nanpercentile(self.draws, [2.5, 97.5])
+        if self.value in (0.0, 1.0):
+            self.low, self.high = exact(self.value, self.people)
+
+    def minus(self, other):
+        gap = self.draws - other.draws
+        gap = gap[np.isfinite(gap)]
+        low, high = np.percentile(gap, [2.5, 97.5]) if len(gap) else (NAN, NAN)
+        return self.value - other.value, low, high
+
+
+class Report:
+    def __init__(self):
+        self.rows = []
+
+    def head(self, text):
+        self.rows.append({"head": text})
+
+    def add(self, what, name, share, verdict="", group="all"):
+        if isinstance(share, tuple):
+            value, low, high = share
+            rows = people = ""
+        else:
+            value, low, high = share.value, share.low, share.high
+            rows, people = share.rows, share.people
+            if group != "all" and people < FEW:
+                verdict = "few people"
+        about = {"what": what, "group": group, "variant": name, "value": value}
+        about |= {"low": low, "high": high, "rows": rows, "people": people}
+        self.rows.append(about | {"verdict": verdict})
+
+    def print(self):
+        def number(x):
+            return "–" if not np.isfinite(x) else f"{100 * x:.1f}"
+
+        for row in self.rows:
+            if "head" in row:
+                print(f"\n### {row['head']}\n")
+                print("| | group | variant | % | 95% | rows | people | |")
+                print("|---|---|---|---|---|---|---|---|")
+                continue
+            span = f"{number(row['low'])} to {number(row['high'])}"
+            cells = [
+                row["what"],
+                row["group"],
+                row["variant"],
+                number(row["value"]),
+                span,
+            ]
+            print(
+                "| "
+                + " | ".join(
+                    map(str, [*cells, row["rows"], row["people"], row["verdict"]])
+                )
+                + " |"
+            )
+
+    def save(self, path):
+        names = "question what group variant value low high rows people verdict".split()
+        question = ""
+        with open(path, "w", newline="") as lines:
+            out = csv.DictWriter(lines, names, lineterminator="\n", restval="")
+            out.writeheader()
+            for row in self.rows:
+                if "head" in row:
+                    question = row["head"]
+                    continue
+                numbers = {k: f"{row[k]:.4f}" for k in ("value", "low", "high")}
+                out.writerow(row | numbers | {"question": question})
+
+
+def side(low, high, limit, above):
+    """For a share that must stay below a limit, or with `above` stay above it: all of the interval
+    decides."""
+    if not np.isfinite([low, high]).all():
+        return "no data"
+    if low > limit:
+        return "passes" if above else "fails"
+    if high < limit:
+        return "fails" if above else "passes"
+    return "undecided"
+
+
+# ── Groups of photos ─────────────────────────────────────────
+
+PHONE = re.compile(
+    r"iphone|ipad|ipod|galaxy|\bSM-|\bGT-|\bSCH-|\bSGH-|\bSPH-|nexus|pixel|\bhtc|nokia|lumia|motorola|\bmoto\b"
+    r"|\bXT\d{3,4}|droid|xperia|\bpalm\b|blackberry|\bLG-|huawei|oneplus|\bmi \d|redmi|hero|desire",
+    re.I,
+)
+CHANGEABLE = re.compile(
+    r"\bEOS\b|digital rebel|kiss digital|\bNIKON D\d|\bNIKON Z|\bNIKON 1\b|\*ist|PENTAX K|\bK-?(?:[1357]\d?|x|r|m|100D|110D|10D|20D|200D|2000)\b"
+    r"|DSLR|\bSLT-|\bILCE-|\bILCA-|\bNEX-|\bE-(?:\d{1,3}|M\d+|P\w*)\b|\bDMC-(?:G|L1|L10)|\bDC-(?:G|S)"
+    r"|\bX-(?:T|E|Pro|H|M|A)\w*|FinePix ?S[1235] ?Pro|\bNX\d+|SIGMA SD|LEICA M|\bOM-|MAXXUM|DYNAX",
+    re.I,
+)
+
+
+def camera(photo):
+    name = photo["camera"] or ""
+    if not name.strip():
+        return "unknown"
+    if CHANGEABLE.search(name):
+        return "changeable lens"
+    return "phone" if PHONE.search(name) else "compact"
+
+
+DARK = 100  # mean brightness, of 255; near the median of dev
+
+
+def pause_group(seconds):
+    if seconds <= 1:
+        return "up to 1 s"
+    return "to 5 s" if seconds <= 5 else "to 30 s" if seconds <= 30 else "longer"
+
+
+def groups_of(names, facts):
+    """The subgroups to which a pair or a series belongs."""
+    photos = [facts.photos[n] for n in names]
+    size = max(facts.largest(n) for n in names)
+    birds = max(len(facts.found[n].get("birds", [])) for n in names)
+    pauses = [
+        (b["when"] - a["when"]).total_seconds() for a, b in zip(photos, photos[1:])
+    ]
+    light = np.mean([facts.looks[n]["light"] for n in names])
+    long = (
+        "2 shots" if len(names) == 2 else "3 to 5" if len(names) <= 5 else "more shots"
+    )
+    return [
+        photos[0]["source"],
+        "pause " + pause_group(max(pauses)),
+        "no bird found"
+        if not size
+        else "bird below 2%"
+        if size < 0.02
+        else "bird above 2%",
+        *(["one bird"] if birds == 1 else ["several birds"] if birds else []),
+        camera(photos[0]),
+        "dark" if light < DARK else "bright",
+        long,
+    ]
+
+
+# ── Question 1: do series match what a person would call one? ──
+
+
+def pair_answers(labels, strata, only_birds=True):
+    """A row for each judge who could tell, so that each counts half where they differ."""
+    rows = []
+    for label in asked(labels, "two"):
+        if not label["stratum"].startswith(strata):
+            continue
+        for judge in JUDGES:
+            one = label.get(f"one_{judge}")
+            if (
+                one not in ("yes", "no")
+                or only_birds
+                and label[f"bird_{judge}"] != "yes"
+            ):
+                continue
+            rows.append(
+                {
+                    "shots": label["shots"],
+                    "who": label["who"],
+                    "one": one == "yes",
+                    "weight": label["weight"] / len(JUDGES),
+                    "stratum": label["stratum"],
+                }
+            )
+    return rows
+
+
+def wrongly(rows, variant):
+    """Shares of joined pairs that should be apart, and of pairs that belong together but are cut."""
+    joined = np.array([variant.joined(*row["shots"]) for row in rows], bool)
+    one = np.array([row["one"] for row in rows], bool)
+    weight = np.array([row["weight"] for row in rows], float)
+    who = [row["who"] for row in rows]
+    return (
+        Share(weight * (joined & ~one), weight * joined, who),
+        Share(weight * (~joined & one), weight * one, who),
+    )
+
+
+def question_1(report, labels, facts, variants):
+    first = variants[0]
+    report.head("1. Series")
+    rows = pair_answers(labels, ("flickr", "pairs"))
+    shares = {v.name: wrongly(rows, v) for v in variants}
+    joined, cut = shares[first.name]
+    report.add(
+        "wrongly joined", first.name, joined, side(joined.low, joined.high, 0.10, False)
+    )
+    report.add("wrongly cut", first.name, cut)
+    by_source = {}
+    for source in ("flickr", "pairs"):
+        some = [r for r in rows if r["stratum"].startswith(source)]
+        by_source[source] = wrongly(some, first)
+        joined = by_source[source][0]
+        says = side(joined.low, joined.high, 0.10, False)
+        report.add("wrongly joined", first.name, joined, says, source)
+        report.add("wrongly cut", first.name, by_source[source][1], "", source)
+    # Different people, so the draws are independent.
+    a, b = (
+        np.random.default_rng(k).permutation(by_source[s][0].draws)
+        for k, s in enumerate(by_source)
+    )
+    if np.isfinite(a).any() and np.isfinite(b).any():
+        low, high = np.nanpercentile(a - b, [2.5, 97.5])
+        value = by_source["flickr"][0].value - by_source["pairs"][0].value
+        differ = "flickr decides" if low > 0 or high < 0 else "both decide"
+        report.add(
+            "wrongly joined, flickr − pairs", first.name, (value, low, high), differ
+        )
+    for other in variants[1:]:
+        joined, cut = shares[other.name]
+        report.add("wrongly joined", other.name, joined)
+        report.add(
+            "wrongly joined",
+            f"{other.name} − {first.name}",
+            joined.minus(shares[first.name][0]),
+        )
+        report.add("wrongly cut", other.name, cut)
+        gain = shares[first.name][1].minus(cut)
+        worse = joined.value > shares[first.name][0].value + 1e-9
+        says = "better" if gain[0] >= 0.05 and gain[1] > 0 and not worse else ""
+        report.add("wrongly cut", f"{first.name} − {other.name}", gain, says)
+    for group, some in subgroups(rows, facts):
+        if group not in ("flickr", "pairs", "2 shots"):
+            joined, cut = wrongly(some, first)
+            report.add("wrongly joined", first.name, joined, "", group)
+            report.add("wrongly cut", first.name, cut, "", group)
+
+    report.head("1. Zoom, turned camera, drift")
+    rows = pair_answers(labels, ("framing",), only_birds=False)
+    for what in ("zoom", "turned"):
+        some = [r for r in rows if what in r["stratum"]]
+        weight = [r["weight"] for r in some]
+        apart = Share(
+            [w * (not r["one"]) for w, r in zip(weight, some)],
+            weight,
+            [r["who"] for r in some],
+        )
+        report.add(
+            f"{what}: one does not do for both",
+            "labels",
+            apart,
+            side(apart.low, apart.high, 0.5, True),
+        )
+    rows = pair_answers(labels, ("drift",))
+    weight = [r["weight"] for r in rows]
+    drift = Share(
+        [w * (not r["one"]) for w, r in zip(weight, rows)],
+        weight,
+        [r["who"] for r in rows],
+    )
+    report.add("first and last of five or more: one does not do", "labels", drift)
+
+    report.head("1. Zebras and giraffes, labelled by people")
+    pairs = neighbours(facts, "zebras")
+    animals = [[set(facts.photos[n]["animals"] or []) for n in pair] for pair in pairs]
+    who = [facts.photos[a]["who"] for a, _ in pairs]
+    same = np.array([bool(a & b) for a, b in animals])
+    other = np.array([bool(a and b and not a & b) for a, b in animals])
+    for variant in variants:
+        joined = np.array([variant.joined(*pair) for pair in pairs])
+        report.add(
+            "same animal, but cut", variant.name, Share(same & ~joined, same, who)
+        )
+        report.add(
+            "no animal shared, but joined",
+            variant.name,
+            Share(other & joined, other, who),
+        )
+
+
+def neighbours(facts, source):
+    """Two shots in a row of one outing."""
+    by = defaultdict(list)
+    for name, photo in facts.photos.items():
+        if photo["source"] == source:
+            by[photo["set"]].append(name)
+    pairs = []
+    for names in by.values():
+        names.sort(key=lambda n: (facts.photos[n]["when"], n))
+        pairs += zip(names, names[1:])
+    return pairs
+
+
+def subgroups(rows, facts):
+    by = defaultdict(list)
+    for row in rows:
+        for group in groups_of(row["shots"], facts):
+            by[group].append(row)
+    return sorted(by.items())
+
+
+# ── Question 2: is the kept shot the one a person would keep? ──
+# An order gives each photo a number, the best the least. Other orders sort within the series that the
+# program made.
+
+
+def orders(variants, facts, own):
+    """The choices to compare: those of the variants, and simple ones."""
+
+    def rank(variant):
+        places = variant.own if own else variant.users
+        return lambda name: places[name].rank
+
+    def when(name):
+        return facts.photos[name]["when"].timestamp()
+
+    def whole_blur(name):
+        return (facts.quality[name].get("sharpness") or {}).get("blur", 100.0)
+
+    return {v.name: rank(v) for v in variants} | {
+        "first shot": when,
+        "largest file": lambda name: -facts.photos[name]["bytes"],
+        "PaQ-2-PiQ": lambda name: -facts.quality[name]["quality"],
+        "least blur of the photo": whole_blur,
+    }
+
+
+def above(order, kept, others):
+    """How often a kept shot comes before another; a tie is half."""
+    pairs = [(order(k), order(o)) for k in kept for o in others]
+    return float(np.mean([1.0 if a < b else 0.5 if a == b else 0.0 for a, b in pairs]))
+
+
+def middle_of(names, facts):
+    """The shot in the middle, by time; the earlier of two."""
+    names = sorted(names, key=lambda n: (facts.photos[n]["when"], n))
+    return names[(len(names) - 1) // 2]
+
+
+def leader(names, name_of_order, order, facts):
+    if name_of_order == "middle shot":
+        return middle_of(names, facts)
+    return min(names, key=lambda n: (order(n), facts.photos[n]["when"], n))
+
+
+def kept_series(source, labels, facts, places):
+    """(shots, weight, who, cut) of each series with a shot that people kept, as far as the program and,
+    for `commons`, a judge put them in one."""
+    if source == "archive":
+        by = defaultdict(list)
+        for name, photo in facts.photos.items():
+            if photo["source"] == source and photo["kept"] is not None:
+                by[photo["series"]].append(name)
+        wholes = [(names, 1.0, series) for series, names in by.items()]
+    else:
+        wholes = []
+        for label in asked(labels, "two") + asked(labels, "more"):
+            if not label["stratum"].startswith("commons"):
+                continue
+            for judge in JUDGES:
+                for group in groups_said(label, judge):
+                    names = [label["shots"][i] for i in sorted(group)]
+                    wholes.append((names, label["weight"] / len(JUDGES), label["who"]))
+    for names, weight, who in wholes:
+        by = defaultdict(list)
+        for name in names:
+            by[places[name].series].append(name)
+        for shots in by.values():
+            kept = [n for n in shots if facts.photos[n]["kept"]]
+            others = [n for n in shots if not facts.photos[n]["kept"]]
+            if kept and others:
+                yield kept, others, weight, who
+
+
+def groups_said(label, judge):
+    """The shots that a judge put in one series, as sets of numbers."""
+    if label["kind"] == "two":
+        return [{0, 1}] if label.get(f"one_{judge}") == "yes" else []
+    said = label.get(f"groups_{judge}") or ""
+    return [letters(word) for word in said.split() if len(letters(word)) > 1]
+
+
+def rejects(labels, facts, places, strata=("flickr", "pairs", "archive")):
+    """Of each series of birds that the program made, those shots that a judge saw: (shots, rejected
+    ones, best ones, label, judge)."""
+    for label in asked(labels, "two") + asked(labels, "more"):
+        if not label["stratum"].startswith(strata):
+            continue
+        by = defaultdict(list)
+        for i, name in enumerate(label["shots"]):
+            by[places[name].series].append(i)
+        for shown in by.values():
+            # Two of a longer series are asked about for question 1 only.
+            whole = places[label["shots"][shown[0]]].of
+            if len(shown) < 2 or label["kind"] == "two" and whole != 2:
+                continue
+            names = [label["shots"][i] for i in shown]
+            for judge in JUDGES:
+                if label.get(f"bird_{judge}") != "yes" or not label.get(
+                    f"best_{judge}"
+                ):
+                    continue
+                no, best = (
+                    {
+                        label["shots"][i]
+                        for i in letters(label[f"{q}_{judge}"])
+                        if i in shown
+                    }
+                    for q in ("reject", "best")
+                )
+                yield names, no, best, label, judge
+
+
+def question_2(report, labels, facts, variants):
+    first = variants[0]
+    all_orders = orders(variants, facts, own=True)
+    for source in OF_ITS_OWN:
+        rows = list(kept_series(source, labels, facts, first.own))
+        if not rows:
+            continue
+        report.head(f"2. The kept shot, {source}")
+        weight = np.array([w for _, _, w, _ in rows])
+        who = [w for _, _, _, w in rows]
+        chance = {
+            name: Share(
+                weight * [above(order, k, o) for k, o, _, _ in rows], weight, who
+            )
+            for name, order in all_orders.items()
+        }
+        mine = chance[first.name]
+        report.add("chance", first.name, mine, side(mine.low, mine.high, 0.5, True))
+        for name, share in chance.items():
+            if name != first.name:
+                report.add("chance", name, share)
+                report.add("chance", f"{first.name} − {name}", mine.minus(share))
+        for name in [*all_orders, "middle shot"]:
+            order = all_orders.get(name)
+            hits = [leader(k + o, name, order, facts) in k for k, o, _, _ in rows]
+            report.add("first", name, Share(weight * hits, weight, who))
+        random = [len(k) / len(k + o) for k, o, _, _ in rows]
+        report.add("first", "a random shot", Share(weight * random, weight, who))
+        by = defaultdict(list)
+        for i, (k, o, _, _) in enumerate(rows):
+            for group in groups_of(
+                sorted(k + o, key=lambda n: facts.photos[n]["when"]), facts
+            ):
+                by[group].append(i)
+        for group, some in sorted(by.items()):
+            if group == source:
+                continue
+            values = [above(all_orders[first.name], *rows[i][:2]) for i in some]
+            share = Share(weight[some] * values, weight[some], [who[i] for i in some])
+            report.add("chance", first.name, share, "", group)
+
+    report.head("2. Rejects")
+    rows = [r for r in rejects(labels, facts, first.users) if 0 < len(r[1]) < len(r[0])]
+    all_orders = orders(variants, facts, own=False)
+
+    def share_of(some, name):
+        weight = [label["weight"] / len(JUDGES) for _, _, _, label, _ in some]
+        who = [who_of(label) for _, _, _, label, _ in some]
+        if name == "a random shot":
+            hits = [len(no) / len(names) for names, no, _, _, _ in some]
+        else:
+            order = all_orders.get(name)
+            hits = [
+                leader(names, name, order, facts) in no for names, no, _, _, _ in some
+            ]
+        return Share(np.multiply(weight, hits), weight, who)
+
+    mine, start = share_of(rows, first.name), share_of(rows, "first shot")
+    bad = mine.value > 0.20 or mine.value >= start.value
+    report.add("a reject is kept", first.name, mine, "fails" if bad else "passes")
+    for name in [*list(all_orders)[1:], "middle shot", "a random shot"]:
+        share = share_of(rows, name)
+        report.add("a reject is kept", name, share)
+        report.add("a reject is kept", f"{first.name} − {name}", mine.minus(share))
+    by = defaultdict(list)
+    for row in rows:
+        for group in groups_of(row[0], facts):
+            by[group].append(row)
+    for group, some in sorted(by.items()):
+        report.add(
+            "a reject is kept", first.name, share_of(some, first.name), "", group
+        )
+
+
+def who_of(label):
+    """All of `archive` is by one person, so there its series are drawn."""
+    return label["name"] if label["stratum"].startswith("archive") else label["who"]
+
+
+# ── Question 3: do the stars mean something? ─────────────────
+
+
+def question_3(report, labels, facts, variants):
+    report.head("3. Stars")
+    for variant in variants:
+        places = variant.users
+        both = defaultdict(dict)
+        kept = []
+        for names, no, best, label, judge in rejects(labels, facts, places):
+            top = min(names, key=lambda n: places[n].rank)
+            one_star = {n for n in names if places[n].stars == 1} - {top}
+            regret = bool(best & one_star) and top in no
+            both[label["name"], tuple(names)][judge] = regret, label
+            if places[top].stars in (3, 5):
+                kept.append((places[top].stars, top in no, label))
+        both = [said for said in both.values() if len(said) == len(JUDGES)]
+        labelled = [next(iter(said.values()))[1] for said in both]
+        weight = np.array([label["weight"] for label in labelled])
+        regret = [all(r for r, _ in said.values()) for said in both]
+        share = Share(weight * regret, weight, [who_of(label) for label in labelled])
+        says = side(share.low, share.high, 0.10, False)
+        report.add(
+            "both keep a one-star shot and reject the kept one",
+            variant.name,
+            share,
+            says,
+        )
+        weight = np.array([label["weight"] / len(JUDGES) for _, _, label in kept])
+        who = [who_of(label) for _, _, label in kept]
+        no = np.array([no for _, no, _ in kept], bool)
+        stars = np.array([stars for stars, _, _ in kept])
+        three, five = (
+            Share(weight * (no & (stars == n)), weight * (stars == n), who)
+            for n in (3, 5)
+        )
+        report.add("kept with three stars, rejected", variant.name, three)
+        report.add("kept with five stars, rejected", variant.name, five)
+        gap = three.minus(five)
+        report.add("three − five", variant.name, gap, side(gap[1], gap[2], 0.0, True))
+
+
+# ── How far the judges agree ─────────────────────────────────
+
+
+def kappa(pairs):
+    """Cohen's, for two answers to each question."""
+    if not pairs:
+        return NAN
+    a, b = zip(*pairs)
+    same = np.mean([x == y for x, y in pairs])
+    chance = sum(a.count(v) * b.count(v) for v in set(a)) / len(a) ** 2
+    return (same - chance) / (1 - chance) if chance < 1 else NAN
+
+
+def said(row, judge):
+    """(question, answer) of one judge, as far as he could tell. A pair also says which two of a series
+    belong together, and a series which two shots do."""
+    if row["kind"] == "two":
+        for question in ("bird", "one"):
+            if row.get(f"{question}_{judge}") in ("yes", "no"):
+                yield (question, 0), row[f"{question}_{judge}"]
+    elif row.get(f"groups_{judge}"):
+        groups = [letters(word) for word in row[f"groups_{judge}"].split()]
+        for i in range(1, len(row["shots"])):
+            yield (
+                ("same series as the shot before", i),
+                any({i - 1, i} <= g for g in groups),
+            )
+    if row.get(f"best_{judge}"):
+        for i in range(len(row["shots"])):
+            yield ("reject", i), i in letters(row[f"reject_{judge}"])
+        yield ("best", 0), row[f"best_{judge}"]
+
+
+def agreement(labels):
+    """Cohen's kappa between the judges, with the person, and of each judge with himself; and how many of
+    the controls each got right."""
+    print(
+        "\n### Agreement\n\n| | question | same | kappa | answers |\n|---|---|---|---|---|"
+    )
+    first_time = {
+        (r["name"], j): dict(said(r, j))
+        for r in labels
+        if r["repeat"] == "0"
+        for j in (*JUDGES, PERSON)
+    }
+    comparisons = {
+        "1 and 2": [],
+        "1 and the person": [],
+        "2 and the person": [],
+        "1 twice": [],
+        "2 twice": [],
+    }
+    for (name, judge), answers in first_time.items():
+        if judge == "1":
+            comparisons["1 and 2"].append((answers, first_time[name, "2"]))
+        if judge in JUDGES:
+            comparisons[f"{judge} and the person"].append(
+                (answers, first_time[name, PERSON])
+            )
+    for row in labels:
+        if row["repeat"] == "1":
+            for judge in JUDGES:
+                again = dict(said(row, judge))
+                comparisons[f"{judge} twice"].append(
+                    (first_time[row["name"], judge], again)
+                )
+    for who, compared in comparisons.items():
+        by = defaultdict(list)
+        for a, b in compared:
+            for key in a.keys() & b.keys():
+                by[key[0]].append((a[key], b[key]))
+        for question, pairs in sorted(by.items()):
+            if question == "best":  # ties are allowed, so any shot in common counts
+                same = np.mean([bool(letters(a) & letters(b)) for a, b in pairs])
+                print(
+                    f"| {who} | a best shot in common | {same:.2f} | | {len(pairs)} |"
+                )
+            else:
+                same = np.mean([a == b for a, b in pairs])
+                print(
+                    f"| {who} | {question} | {same:.2f} | {kappa(pairs):.2f} | {len(pairs)} |"
+                )
+    print("\n| judge | control | right | of |\n|---|---|---|---|")
+    for judge in JUDGES:
+        right = defaultdict(list)
+        for row in labels:
+            if row["control"]:
+                right[row["control"]].append(is_right(row, judge))
+        for control, hits in sorted(right.items()):
+            print(f"| {judge} | {control} | {sum(hits)} | {len(hits)} |")
+    unsure = {
+        j: np.mean(
+            [r.get(f"one_{j}") == "unsure" for r in asked(labels, "two")] or [NAN]
+        )
+        for j in JUDGES
+    }
+    print(
+        "\nCannot tell whether one will do: "
+        + ", ".join(f"{j} {v:.1%}" for j, v in unsure.items())
+    )
+
+
+def is_right(row, judge):
+    """Whether a judge saw what is known of a control. `truth` holds the letter of the odd shot."""
+    control, odd = row["control"], letters(row["truth"])
+    best, no = (letters(row.get(f"{q}_{judge}") or "") for q in ("best", "reject"))
+    if control == "the same twice":
+        return row[f"one_{judge}"] == "yes"
+    if control == "two people":
+        return row[f"one_{judge}"] == "no"
+    if control.startswith("blurred"):
+        return bool(best) and not best & odd and odd <= no
+    groups = [letters(word) for word in (row.get(f"groups_{judge}") or "").split()]
+    return bool(groups) and not any(odd < group for group in groups)
+
+
+# ── Commands ─────────────────────────────────────────────────
+
+# PLAN.md names these. `T` is set by `fit`.
+SIMPLE = ["gap=-1", "gap=1", "gap=2", "gap=10", "gap=30", "rhythm=3"]
+FREE = ["gap=1000000,alike=T", "gap=30,alike=T"]
+CONSTANTS = {
+    "pause": ["gap=1000000", "gap=2.5", "gap=10"],
+    "zoom": ["zoom=1", "zoom=0.05", "zoom=0.2"],
+    "turned camera": ["turned=0"],
+    "head first": ["head_first=0"],
+    "pixels": ["smallest=0", "smallest=16", "smallest=64"],
+    "area": ["area=0", "area=0.125", "area=0.5"],
+    "judged": ["judged=body", "judged=eye", "judged=eye3"],
+}
+
+
+def loosest(rows, facts, text, most):
+    """The highest threshold with which no larger share of the joined pairs is wrong than `most`."""
+    best = 0
+    for bits in range(0, 257, 4):
+        rules = Rules.of(text.replace("T", str(bits)))
+        variant = PairsOnly(facts, rules)
+        joined, _ = wrongly(rows, variant)
+        if not joined.rows or joined.value <= most + 1e-9:
+            best = bits
+    return best
+
+
+class PairsOnly:
+    """Answers whether two neighbours are joined, without making all series."""
+
+    def __init__(self, facts, rules):
+        self.facts, self.rules = facts, rules
+
+    def joined(self, a, b):
+        return follows(a, b, [], self.facts, self.rules)
+
+
+def fit(options):
+    facts = Facts(options.dir, "dev")
+    rows = pair_answers(read_labels("dev", options.labels), ("flickr", "pairs"))
+    now, _ = wrongly(rows, PairsOnly(facts, Rules()))
+    fitted = {t: t.replace("T", str(loosest(rows, facts, t, now.value))) for t in FREE}
+    (options.labels / "fitted.json").write_text(json.dumps(fitted, indent=1) + "\n")
+    print(
+        f"beaker joins {now.value:.1%} wrongly; alternatives that join no more so: {fitted}"
+    )
+
+
+def alternatives(options):
+    """The simple ways to group shots, and those with thresholds that `fit` set."""
+    fitted = options.labels / "fitted.json"
+    if not fitted.exists():
+        raise SystemExit(f"{fitted} is missing; `score.py fit` writes it")
+    return SIMPLE + list(json.loads(fitted.read_text()).values())
+
+
+def constants(options):
+    """What each constant changes, on dev."""
+    facts, labels = Facts(options.dir, "dev"), read_labels("dev", options.labels)
+    base = Variant(options.variant, options.dir, "dev", facts)
+    pairs = pair_answers(labels, ("flickr", "pairs"))
+    kept = list(kept_series("commons", labels, facts, base.own))
+    chosen = [
+        r for r in rejects(labels, facts, base.users) if 0 < len(r[1]) < len(r[0])
+    ]
+
+    def metrics(variant):
+        weight = np.array([w for _, _, w, _ in kept])
+        order = orders([variant], facts, own=True)[variant.name]
+        chance = Share(
+            weight * [above(order, k, o) for k, o, _, _ in kept],
+            weight,
+            [r[3] for r in kept],
+        )
+        order = orders([variant], facts, own=False)[variant.name]
+        weight = np.array([r[3]["weight"] for r in chosen])
+        hits = [
+            leader(names, variant.name, order, facts) in no
+            for names, no, _, _, _ in chosen
+        ]
+        reject = Share(weight * hits, weight, [who_of(r[3]) for r in chosen])
+        joined, cut = wrongly(pairs, variant)
+        return {
+            "wrongly joined": joined,
+            "wrongly cut": cut,
+            "chance, commons": chance,
+            "a reject is kept": reject,
+        }
+
+    report, now = Report(), metrics(base)
+    report.head("As it is")
+    for what, share in now.items():
+        report.add(what, base.name, share)
+    for constant, changes in CONSTANTS.items():
+        report.head(constant)
+        for change in changes:
+            for what, share in metrics(
+                Variant(change, options.dir, "dev", facts)
+            ).items():
+                gap = share.minus(now[what])
+                moved = gap[1] > 0 or gap[2] < 0
+                report.add(
+                    what, f"{change} − {base.name}", gap, "differs" if moved else ""
+                )
+    report.print()
+    report.save(options.labels / "constants-dev.csv")
+
+
+def report(options):
+    part = options.part
+    if part != "dev" and not options.open:
+        raise SystemExit(
+            f"{part} is sealed. --open shows it, once, and says so in OPENED.md"
+        )
+    facts, labels = Facts(options.dir, part), read_labels(part, options.labels)
+    names = options.variants
+    variants = [Variant(name, options.dir, part, facts) for name in names]
+    grouping = variants + [
+        Variant(name, options.dir, part, facts)
+        for name in alternatives(options)
+        if name not in names
+    ]
+    if part != "dev":
+        note_opening(part, options)
+    out = Report()
+    question_1(out, labels, facts, grouping)
+    question_2(out, labels, facts, variants)
+    question_3(out, labels, facts, variants)
+    print(f"# {part}: {', '.join(names)}")
+    agreement(labels)
+    out.print()
+    out.save(options.labels / f"results-{part}.csv")
+
+
+def note_opening(part, options):
+    run_of = options.dir / "runs" / options.variants[0] / part / "run.json"
+    program = json.loads(run_of.read_text())["commit"] if run_of.exists() else "?"
+    row = [
+        dt.date.today().isoformat(),
+        part,
+        program,
+        commit(),
+        ", ".join(options.variants),
+    ]
+    path = HERE / "OPENED.md"
+    text = path.read_text().rstrip("\n")
+    path.write_text(text + f"\n| {' | '.join(row)} | results-{part}.csv |\n")
+
+
+def expect(options):
+    """How wide the 95% intervals will be: the questions of a part answered at random many times over,
+    three quarters of them about birds, answers of one person correlated by 0.1."""
+    with open(options.dir / f"labels/keys/{options.part}.csv", newline="") as lines:
+        key = [
+            r for r in csv.DictReader(lines) if not r["control"] and r["repeat"] == "0"
+        ]
+    rng, facts = np.random.default_rng(3), listed(options.part)
+
+    def width(rows, truth, birds=0.75, alike=0.1):
+        people, who = np.unique([r["who"] for r in rows], return_inverse=True)
+        weight = np.array([float(r["weight"]) for r in rows])
+        found = []
+        for _ in range(TIMES):
+            own = rng.beta(
+                truth * (1 / alike - 1), (1 - truth) * (1 / alike - 1), len(people)
+            )
+            is_bird = weight * (rng.random(len(rows)) < birds)
+            if is_bird.sum():
+                found.append(
+                    (is_bird * (rng.random(len(rows)) < own[who])).sum() / is_bird.sum()
+                )
+        return 196 * np.std(found)
+
+    def near(rows):
+        return [r for r in rows if r["stratum"] in ("flickr to 5 s", "pairs")]
+
+    two = [r for r in key if r["kind"] == "two"]
+    lines = [("wrongly joined, at 10%", near(two), 0.1, 0.75)]
+    lines += [
+        (
+            "the same, flickr alone",
+            [r for r in near(two) if r["stratum"] != "pairs"],
+            0.1,
+            0.75,
+        )
+    ]
+    lines += [
+        (
+            "wrongly cut, at 50%",
+            [r for r in two if r["stratum"].startswith(("flickr", "pairs"))],
+            0.5,
+            0.4,
+        )
+    ]
+    lines += [
+        (
+            f"{w}, at 60%",
+            [
+                r
+                for r in two
+                if r["stratum"].startswith("framing") and w in r["stratum"]
+            ],
+            0.6,
+            1.0,
+        )
+        for w in ("zoom", "turned")
+    ]
+    for name, rows, truth, birds in lines:
+        print(f"| {name} | {len(rows)} | ±{width(rows, truth, birds):.0f} |")
+    for source in OF_ITS_OWN:
+        by = defaultdict(list)
+        for photo in facts.values():
+            if photo["source"] == source and photo["kept"] is not None:
+                by[photo["series"] or photo["set"]].append(photo["kept"])
+        shown = [n for n in by.values() if any(n) and not all(n)]
+        if not shown:
+            continue
+        found = []
+        for _ in range(TIMES):
+            each = []
+            for kept in shown:
+                order, kept = rng.random(len(kept)), np.array(kept)
+                each.append(np.mean(order[kept][:, None] < order[~kept][None]))
+            found.append(np.mean(each))
+        print(
+            f"| chance, {source}, all in one series | {len(shown)} | ±{196 * np.std(found):.0f} |"
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    steps = {f.__name__: f for f in (run, facts, check, fit, constants, report, expect)}
+    parser.add_argument("step", choices=steps)
+    parser.add_argument("dir", type=Path)
+    parser.add_argument("--part", choices=PARTS, default="dev")
+    parser.add_argument("--beaker", type=Path, help="the program")
+    parser.add_argument("--variant", default="now", help="the name of a run")
+    parser.add_argument(
+        "--variants", nargs="+", default=["now"], help="names of runs, or rules"
+    )
+    parser.add_argument("--option", action="append", default=[], help="for the program")
+    parser.add_argument(
+        "--labels",
+        type=Path,
+        default=HERE,
+        help="folder of labels-PART.csv and results",
+    )
+    parser.add_argument("--open", action="store_true", help="show a sealed part")
+    options = parser.parse_args()
+    return steps[options.step](options)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

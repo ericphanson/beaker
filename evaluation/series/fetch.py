@@ -34,11 +34,13 @@ import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 import polars as pl
 from PIL import Image
+from PIL.TiffImagePlugin import IFDRational
 
 LIST = Path(__file__).with_name("files.parquet")
 AGENT = {"User-Agent": "beaker-tools/0.1"}
@@ -679,7 +681,8 @@ def with_exif(jpeg, photo):
     if part:
         inner[37521] = part
     if photo.get("focal_mm"):
-        inner[37386] = photo["focal_mm"]
+        # A fraction, as cameras write it; a plain number would be stored in a way that EXIF does not allow.
+        inner[37386] = IFDRational(Fraction(photo["focal_mm"]).limit_denominator(1000))
     exif.get_ifd(0x8769).update(inner)
     block = exif.tobytes()
     if not block.startswith(b"Exif\0\0"):

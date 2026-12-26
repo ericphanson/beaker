@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Which shots would you keep?</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.4 system-ui, sans-serif; background: #1b1b1b; color: #eee }
+  body { margin: 0 auto; padding: .6rem 1rem; max-width: 1900px }
+  header { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap }
+  h1 { font-size: 1.15rem; margin: 0 }
+  #count { margin-left: auto; font-variant-numeric: tabular-nums }
+  #shots { display: grid; gap: .6rem; margin: .5rem 0 }
+  figure { margin: 0; padding: .3rem; border: 3px solid transparent; border-radius: 6px; background: #262626; text-align: center }
+  figure img { display: block; margin: 0 auto .3rem; max-width: 100% }
+  .whole { max-height: 58vh }
+  .many .whole { max-height: 34vh }
+  .near { max-height: 26vh }
+  .many .near { max-height: 20vh }
+  figure[data-is=best] { border-color: #58c46b }
+  figure[data-is=reject] { border-color: #e2574c; opacity: .75 }
+  button { font: inherit; padding: .35rem .8rem; border-radius: 6px; border: 1px solid #777; background: #333; color: inherit; cursor: pointer }
+  button[aria-pressed=true] { background: #2f6fba; border-color: #8cbcf0 }
+  kbd { background: #444; border-radius: 3px; padding: 0 .35em }
+  p { margin: .4rem 0 }
+  nav { display: flex; gap: .5rem; flex-wrap: wrap }
+</style>
+<header><h1 id="ask"></h1><span id="count"></span></header>
+<p id="help"></p>
+<nav id="answers"></nav>
+<div id="shots"></div>
+<nav>
+  <button id="back">Back <kbd>←</kbd></button>
+  <button id="next">Next <kbd>Enter</kbd></button>
+  <button id="save">Save the answers as CSV</button>
+  <span id="done"></span>
+</nav>
+<script type="application/json" id="items">{{items}}</script>
+<script>
+const items = JSON.parse(document.getElementById("items").textContent)
+const file = "series-{{part}}-person.csv", store = "beaker-series-{{part}}"
+const $ = id => document.getElementById(id)
+const key = item => `${item.sheet} ${item.item}`
+let given = {}, at = 0, saved = true
+try { given = JSON.parse(localStorage.getItem(store)) || {} } catch {}
+const first = items.findIndex(item => !given[key(item)])
+at = first < 0 ? items.length - 1 : first
+
+const choices = [["y", "yes", "yes", "One will do"], ["n", "yes", "no", "I would miss one"], ["u", "yes", "unsure", "Cannot tell"]]
+
+function keep(answer) {
+  given[key(items[at])] = answer
+  saved = false
+  try { localStorage.setItem(store, JSON.stringify(given)) } catch {}
+}
+
+function show() {
+  const item = items[at], two = item.kind === "two", answer = given[key(item)]
+  $("ask").textContent = two ? "Would one of the two do for both?" : "Which one would you keep, and which have a fault?"
+  $("help").innerHTML = two
+    ? "One will do if both show the same in much the same way, so that you would not miss the other. If neither shows a live bird, press <kbd>b</kbd> first and still answer."
+    : "Click once: keep, if only one (several if equal). Twice: a fault spoils it, and you would throw it away even if it were the only one. Keys <kbd>a</kbd>, <kbd>b</kbd> … do the same."
+  $("count").textContent = `${at + 1} of ${items.length}, ${Object.keys(given).length} answered`
+  $("answers").replaceChildren()
+  if (two) {
+    const none = document.createElement("button")
+    none.innerHTML = "<kbd>b</kbd> No live bird"
+    none.setAttribute("aria-pressed", bird === "no")
+    none.onclick = () => { bird = bird === "no" ? "yes" : "no"; show() }
+    $("answers").append(none)
+    for (const [k, , one, text] of choices) {
+      const button = document.createElement("button")
+      button.innerHTML = `<kbd>${k}</kbd> ${text}`
+      button.setAttribute("aria-pressed", answer?.one === one)
+      button.onclick = () => { keep({ bird, one }); go(1) }
+      $("answers").append(button)
+    }
+  }
+  $("shots").className = two ? "" : "many"
+  const wide = two ? 2 : Math.min(item.shots.length, item.shots.length > 8 ? 6 : 4)
+  $("shots").style.gridTemplateColumns = `repeat(${wide}, minmax(0, 1fr))`
+  $("shots").replaceChildren(...item.shots.map((shot, k) => {
+    const figure = document.createElement("figure"), letter = String.fromCharCode(97 + k)
+    for (const view of ["whole", "near"]) {
+      const image = new Image()
+      image.src = shot[view]; image.className = view; image.alt = `${letter}, ${view}`
+      figure.append(image)
+    }
+    if (!two) {
+      const is = marks[k]
+      figure.dataset.is = is
+      figure.append(`${letter}${is ? `: ${is === "best" ? "keep" : "fault"}` : ""}`)
+      figure.style.cursor = "pointer"
+      figure.onclick = () => turn(k)
+    }
+    return figure
+  }))
+  const left = items.length - Object.keys(given).length
+  $("done").textContent = left ? "" : saved ? "All answered and saved." : "All answered. Save them now."
+}
+
+let bird = "yes", marks = []
+
+function load() {
+  const item = items[at], answer = given[key(item)]
+  bird = answer?.bird || "yes"
+  marks = item.shots.map((_, k) => {
+    const letter = String.fromCharCode(97 + k)
+    return answer?.best?.includes(letter) ? "best" : answer?.reject?.includes(letter) ? "reject" : ""
+  })
+  show()
+}
+
+function turn(k) {
+  marks[k] = { "": "best", best: "reject", reject: "" }[marks[k]]
+  show()
+}
+
+function go(by) {
+  at = Math.max(0, Math.min(items.length - 1, at + by))
+  load()
+}
+
+function next() {
+  const item = items[at]
+  if (item.kind === "more") {
+    const those = what => marks.map((is, k) => is === what ? String.fromCharCode(97 + k) : "").join("")
+    if (!those("best")) { $("done").textContent = "Click the shot that you would keep."; return }
+    keep({ best: those("best"), reject: those("reject") || "-" })
+  } else if (!given[key(item)]) { $("done").textContent = "Press y, n or u."; return }
+  go(1)
+}
+
+function save() {
+  const lines = ["sheet,item,bird,one,groups,best,reject"]
+  for (const item of items) {
+    const a = given[key(item)]
+    if (a) lines.push([item.sheet, item.item, a.bird || "", a.one || "", "", a.best || "", a.reject || ""].join())
+  }
+  const link = document.createElement("a")
+  link.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }))
+  link.download = file
+  link.click()
+  saved = true
+  show()
+}
+
+$("back").onclick = () => go(-1)
+$("next").onclick = next
+$("save").onclick = save
+addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const item = items[at], k = event.key.toLowerCase()
+  if (k === "arrowleft") go(-1)
+  else if (k === "enter" || k === "arrowright") next()
+  else if (item.kind === "two") {
+    const choice = choices.find(c => c[0] === k)
+    if (k === "b") { bird = bird === "no" ? "yes" : "no"; show() }
+    else if (choice) { keep({ bird, one: choice[2] }); go(1) }
+    else return
+  } else if (k.length === 1 && k >= "a" && k.charCodeAt(0) - 97 < item.shots.length) turn(k.charCodeAt(0) - 97)
+  else return
+  event.preventDefault()
+})
+addEventListener("beforeunload", event => { if (!saved) event.preventDefault() })
+load()
+</script>
+</html>

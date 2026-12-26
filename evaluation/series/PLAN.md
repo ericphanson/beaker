@@ -1,12 +1,14 @@
 # Plan: which shots form a series, and which one is kept
 
 `beaker cull` starts a new series after a pause of more than 5 s, when the zoom changes by more than
-10%, or when the camera is turned upright or back. In each series it prefers a shot with a visible head,
-then one with enough pixels, then the least blur. In each photo it judges the sharpest bird, but none
-with less than a quarter of the largest one's area. Stars: 5 kept and sharp, 3 kept and not sharp, 1 the
-rest, none without a bird.
+10%, or when the camera is turned upright or back. It judges the head of a bird, or all of it when no head
+is seen. In each series it prefers a head to a bird without one, then the least blur. After these come
+heads and birds of fewer than 32 pixels, the largest first, and photos without a bird. In each photo it
+judges the bird that is best by the same order, but none with less than a quarter of the largest one's
+area. Stars: 5 kept and sharp, 3 kept and not sharp, 1 the rest, none without a bird.
 
-Written before any test photo was opened and before beaker ran on any of these photos.
+Written before any test photo was opened and before beaker ran on any of these photos. Changed once since,
+before the first label: the last section says how.
 
 ## Photos
 
@@ -50,9 +52,23 @@ the same series in dev, and again in each opened part, without seeing their answ
 agreement with that person on dev, corrected for chance (Cohen's kappa), is below 0.6 is not used; if none
 is left, a person labels or the question stays open. All agreements are reported as the ceiling.
 
-- **Pairs**, two shots in a row: Is there a live bird? Would one of the two do for both? (Yes, no, cannot
-  tell.)
-- **Series**, all shots in random order: Which would you keep? Which would you reject?
+**Every result is provisional until that person, beaker's author, has answered on dev.** `label.py person`
+makes the page for it, which works without a network. The AI labellers stand in for him until then.
+
+- **Pairs**, two shots in random order: Is there a live bird? Would one of the two do for both? (Yes, no,
+  cannot tell.) Which is better? Which has a fault that spoils it?
+- **Series**, up to 12 shots in random order, 12 drawn at random from longer ones: Which belong together?
+  Which is best? Which have a fault?
+
+[INSTRUCTIONS.md](INSTRUCTIONS.md) is all that a labeller is told. `label.py sheets` draws the questions,
+six pairs or up to three series on a sheet of 1200 pixels: each shot whole, and beside it a piece at the
+file's own pixels, by which sharpness is judged. Beaker's detector says where that piece lies: at the head
+of the largest bird, or at its body where it sees no head. A labeller cannot know that, but a head that
+beaker misses may be missing from the piece too, which favours beaker.
+
+A tenth of the questions comes twice. Mixed in are 40 controls with a known answer: 10 times the same file
+saved twice, 10 pairs by different people, 8 pairs and 7 series with one shot blurred on purpose, 5 series
+with a shot by somebody else. How many each labeller gets right is reported.
 
 Where the labellers differ, each answer counts half. "Cannot tell" is reported and left out.
 
