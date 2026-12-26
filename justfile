@@ -29,9 +29,9 @@ lint target="": fmt-check (clippy target)
 build-release target="":
     cargo build --release {{ if target != "" { "--target " + target } else { "" } }}
 
-# Run all tests, among them the end-to-end tests with the real models
+# Run all tests, among them those with the real models
 test target="":
-    cargo nextest run --cargo-profile fast --all --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
+    cargo nextest run --cargo-profile fast --all --run-ignored all -E 'not test(=cutout::tests::speed)' --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
 
 # Download beaker's models
 models:

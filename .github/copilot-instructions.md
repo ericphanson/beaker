@@ -43,7 +43,8 @@ profile is optimised but links in seconds.
 - Unit tests sit in the module they test. They use no network and no model.
 - `beaker/tests/cli.rs` runs the program in a temporary folder. Settings from the environment are
   given to that process only.
-- A test that needs a downloaded model outside `cli.rs` is `#[ignore]`d.
+- A test that needs a downloaded model outside `cli.rs` is `#[ignore]`d; `just test` and
+  `just gui-test` run it.
 
 ## Do not commit
 

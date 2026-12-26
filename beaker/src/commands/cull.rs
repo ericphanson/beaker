@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use image::codecs::jpeg::JpegEncoder;
-use image::imageops::{crop_imm, resize, thumbnail, FilterType};
+use image::imageops::crop_imm;
 use image::RgbImage;
 use serde::Serialize;
 
@@ -21,6 +21,7 @@ use crate::geometry::BBox;
 use crate::mark::Origin;
 use crate::models::Role;
 use crate::outputs::{save_bytes, Outputs};
+use crate::overlay::shrunk;
 use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
@@ -326,22 +327,6 @@ fn raw_twins(path: &Path) -> Vec<PathBuf> {
         .collect();
     twins.sort();
     twins
-}
-
-fn shrunk(pixels: &RgbImage, longest_side: u32) -> RgbImage {
-    let (width, height) = pixels.dimensions();
-    let share = f64::from(longest_side) / f64::from(width.max(height));
-    if share >= 1.0 {
-        return pixels.clone();
-    }
-    let to = |side: u32| ((f64::from(side) * share).round() as u32).max(1);
-    let (width, height) = (to(width), to(height));
-    // `thumbnail` is fast but uneven at small ratios.
-    if share < 0.25 {
-        thumbnail(pixels, width, height)
-    } else {
-        resize(pixels, width, height, FilterType::Triangle)
-    }
 }
 
 fn jpeg(pixels: &RgbImage) -> Result<Vec<u8>> {

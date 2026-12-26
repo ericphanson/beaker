@@ -930,7 +930,10 @@ fn a_photo_without_a_bird_is_a_result_not_a_failure() {
 
 #[test]
 fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
-    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-no-bg.png", "ready.png")]);
+    let folder = Folder::with(&[
+        ("example-2-birds.jpg", "a.jpg"),
+        ("example-no-bg.png", "ready.png"),
+    ]);
     fs::write(folder.path("broken.jpg"), "hello").unwrap();
     let make = |extra: &[&str]| {
         let output = folder.beaker(&[&["collage", ".", "--json"], extra].concat());
@@ -942,7 +945,8 @@ fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
             .filter_map(|photo| photo["birds"].as_array());
         assert_eq!(birds.map(Vec::len).sum::<usize>(), 2, "{told:?}");
         assert_eq!(told[3]["collage"], "collage.png");
-        assert_eq!(told[3]["birds"], 2);
+        // The two of the first photo overlap and share one place.
+        assert_eq!(told[3]["birds"], 3);
         assert_eq!(told.len(), 4);
         let picture = image::open(folder.path("collage.png")).unwrap();
         assert_eq!(told[3]["width"], picture.width());
