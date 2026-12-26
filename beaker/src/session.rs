@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -150,6 +151,14 @@ impl Model {
             .with_context(|| format!("{} failed on {}", self.run.name, self.run.device))?;
         outputs.values().map(|output| floats(&output)).collect()
     }
+}
+
+/// Numbers in a model's metadata, with commas in between.
+pub fn numbers<T: FromStr, const N: usize>(text: &str) -> Result<[T; N]> {
+    let numbers: Option<Vec<T>> = text.split(',').map(|n| n.trim().parse().ok()).collect();
+    numbers
+        .and_then(|numbers| numbers.try_into().ok())
+        .with_context(|| format!("\"{text}\" should be numbers, {N} of them"))
 }
 
 /// An image squashed to `height` × `width` as `[1, 3, height, width]`, with `(value / 255 - mean) / sd`
@@ -517,6 +526,14 @@ pub(crate) mod tests {
         assert_eq!(outputs[0], input.clone().into_dyn());
         assert_eq!(outputs[1], input.mapv(f32::floor).into_dyn());
         assert_eq!(outputs[2], input.into_dyn());
+    }
+
+    #[test]
+    fn numbers_are_read_from_metadata() {
+        let mean: [f32; 3] = numbers("0.485, 0.456,0.406").unwrap();
+        assert_eq!(mean, [0.485, 0.456, 0.406]);
+        assert!(numbers::<f32, 3>("0.5").is_err());
+        assert!(numbers::<f32, 3>("a,b,c").is_err());
     }
 
     #[test]

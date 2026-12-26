@@ -15,8 +15,8 @@ pub struct Sidecar {
     pub keywords: Vec<String>,
 }
 
-/// Changes what a sidecar says. One that holds anything but beaker's own words is left alone, and is
-/// an error.
+/// Changes what a sidecar says. One that beaker cannot have written like this is left alone, and is an
+/// error.
 pub fn update(path: &Path, change: impl FnOnce(&mut Sidecar)) -> Result<()> {
     let old = match fs::read_to_string(path) {
         Ok(text) => Some(text),

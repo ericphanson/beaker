@@ -1,6 +1,6 @@
 //! Masks: which pixels belong to a bird.
 
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use fast_image_resize::images::TypedImage;
 use fast_image_resize::pixels::F32;
 use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
@@ -10,7 +10,7 @@ use ndarray::{Array2, ArrayView2, Axis, Ix4};
 use rayon::prelude::*;
 
 use crate::geometry::{BBox, PixelRect};
-use crate::session::{image_input, Model};
+use crate::session::{image_input, numbers, Model};
 
 /// Room round a bird, as a share of its longer side. The model needs some background to tell the bird
 /// from it, and a detected box can miss the tip of a wing.
@@ -52,7 +52,7 @@ impl Cutter {
         );
         let size = model.input_size().unwrap_or((1024, 1024));
         let channels = |key: &str, isnet: f32| match model.metadata(key) {
-            Some(text) => three_numbers(&text).with_context(|| format!("the model's {key}")),
+            Some(text) => numbers(&text).with_context(|| format!("the model's {key}")),
             None => Ok([isnet; 3]),
         };
         let mean = channels("beaker.mean", 0.5)?;
@@ -108,16 +108,6 @@ impl Cutter {
         );
         Ok(map.index_axis_move(Axis(0), 0).index_axis_move(Axis(0), 0))
     }
-}
-
-fn three_numbers(text: &str) -> Result<[f32; 3]> {
-    let numbers: Vec<f32> = text
-        .split(',')
-        .map(|number| number.trim().parse())
-        .collect::<Result<_, _>>()?;
-    numbers
-        .try_into()
-        .map_err(|_| anyhow!("expected three numbers, got {text:?}"))
 }
 
 fn with_margin(region: &PixelRect, width: u32, height: u32) -> Option<PixelRect> {
@@ -540,16 +530,6 @@ mod tests {
         assert_eq!(flat.get_pixel(0, 0).0, [0, 100, 100]);
         assert_eq!(flat.get_pixel(1, 0).0, [40, 80, 100]);
         assert_eq!(flat.get_pixel(2, 0).0, [200, 0, 100]);
-    }
-
-    #[test]
-    fn normalisation_is_read_from_metadata_text() {
-        assert_eq!(
-            three_numbers("0.485, 0.456,0.406").unwrap(),
-            [0.485, 0.456, 0.406]
-        );
-        assert!(three_numbers("0.5").is_err());
-        assert!(three_numbers("a,b,c").is_err());
     }
 
     #[test]

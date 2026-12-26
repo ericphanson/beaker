@@ -2,7 +2,6 @@
 //! `identify/README.md` describes the model.
 
 use std::collections::HashMap;
-use std::str::FromStr;
 
 use anyhow::{ensure, Context, Result};
 use image::{imageops, Rgb, RgbImage};
@@ -11,11 +10,14 @@ use serde::Serialize;
 
 use crate::geometry::BBox;
 use crate::photo::Place;
-use crate::session::{image_input, Model};
+use crate::session::{image_input, numbers, Model};
 
 /// Birds that the model sees at a time: a flock at once would need gigabytes.
 const BATCH: usize = 8;
 const GUESSES: usize = 5;
+/// A larger square round a bird, which one as long as a panorama would need, is cut from a smaller
+/// copy of the photo. This is 24 times what the model sees, so no detail is lost.
+const LARGEST: f64 = 8192.0;
 
 /// How finely a bird is named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -147,9 +149,14 @@ impl Facts {
             .iter()
             .map(|s| s[0].split(' ').next().unwrap_or(s[0]));
         let least = |place| numbers(&value(&format!("thresholds_{sure}{place}"))?);
+        let [margin] = numbers(&value("crop_margin")?)?;
+        ensure!(
+            (0.0..=1.0).contains(&margin),
+            "its beaker.crop_margin is {margin}, not a share of the bird's length"
+        );
         Ok(Self {
             side: numbers::<_, 1>(&value("input_size")?)?[0],
-            margin: numbers::<_, 1>(&value("crop_margin")?)?[0],
+            margin,
             fill: numbers(&value("pad_rgb")?)?,
             mean: numbers(&value("mean")?)?,
             sd: numbers(&value("std")?)?,
@@ -172,6 +179,19 @@ impl Facts {
     fn square(&self, pixels: &RgbImage, bird: BBox) -> RgbImage {
         let [x1, y1, x2, y2] = [bird.x1, bird.y1, bird.x2, bird.y2].map(f64::from);
         let side = (x2 - x1).max(y2 - y1) * (1.0 + 2.0 * self.margin);
+        if side > LARGEST {
+            let times = (side / LARGEST).ceil() as u32;
+            let [width, height] = [pixels.width(), pixels.height()].map(|n| n.div_ceil(times));
+            let across = width as f32 / pixels.width() as f32;
+            let down = height as f32 / pixels.height() as f32;
+            let bird = BBox::new(
+                bird.x1 * across,
+                bird.y1 * down,
+                bird.x2 * across,
+                bird.y2 * down,
+            );
+            return self.square(&imageops::thumbnail(pixels, width, height), bird);
+        }
         let [left, top] = [x1 + x2, y1 + y2].map(|sum| ((sum - side) / 2.0).floor() as i64);
         let side = (side.round_ties_even() as u32).max(1);
         let mut square = RgbImage::from_pixel(side, side, Rgb(self.fill));
@@ -234,14 +254,6 @@ impl Groups {
         };
         order.into_iter().take(count).map(name).collect()
     }
-}
-
-/// Numbers with commas in between.
-fn numbers<T: FromStr, const N: usize>(text: &str) -> Result<[T; N]> {
-    let numbers: Option<Vec<T>> = text.split(',').map(|n| n.trim().parse().ok()).collect();
-    numbers
-        .and_then(|numbers| numbers.try_into().ok())
-        .with_context(|| format!("\"{text}\" should be numbers, {N} of them"))
 }
 
 #[cfg(test)]
@@ -329,6 +341,25 @@ mod tests {
                 .collect();
             assert!(gaps.iter().all(|gap| *gap < 2.5), "{gaps:?}");
             assert!(gaps.iter().sum::<f32>() / 75.0 < 0.5, "{gaps:?}");
+        }
+    }
+
+    #[test]
+    fn a_bird_as_long_as_a_panorama_does_not_take_all_memory() {
+        // Red, then blue, in a square that would need 1.9 GB.
+        let color = |x| [Rgb([200, 0, 0]), Rgb([0, 0, 200])][usize::from(x >= 10_000)];
+        let photo = RgbImage::from_fn(20_000, 100, |x, _| color(x));
+        let facts = facts("", None).unwrap();
+        let square = facts.square(&photo, BBox::new(0.0, 0.0, 20_000.0, 100.0));
+        let side = square.width();
+        assert!(side <= 8192, "{side}");
+        // The bird takes the middle 80%, and one row in 250.
+        let at =
+            |x: f32, y: f32| *square.get_pixel((x * side as f32) as u32, (y * side as f32) as u32);
+        assert_eq!([at(0.11, 0.5), at(0.49, 0.5)], [color(0); 2]);
+        assert_eq!([at(0.51, 0.5), at(0.89, 0.5)], [color(19_999); 2]);
+        for (x, y) in [(0.09, 0.5), (0.91, 0.5), (0.5, 0.49), (0.5, 0.51)] {
+            assert_eq!(at(x, y), Rgb(facts.fill), "{x} {y}");
         }
     }
 
@@ -440,6 +471,7 @@ mod tests {
                 "\"0,0\" should be numbers, 3 of them",
             ),
             ("beaker.input_size", Some("big"), "\"big\" should be"),
+            ("beaker.crop_margin", Some("inf"), "crop_margin is inf"),
         ] {
             let error = format!("{:#}", facts(key, value).err().unwrap());
             assert!(error.contains(hint), "{error}");
