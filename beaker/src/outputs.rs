@@ -7,14 +7,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{fs, io, process};
 
 use anyhow::{anyhow, bail, Result};
+use chrono::NaiveDateTime;
 use flate2::Crc;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ExtendedColorType, GrayImage, ImageEncoder, RgbImage, RgbaImage};
 
-use crate::photo::{
-    id, is_photo, is_raw, made_from, mark, mark_of_many, or_here, parent, real, Photo, Source, MANY,
-};
+use crate::mark::Origin;
+use crate::photo::{is_photo, is_raw, or_here, parent, real, Photo, Source};
 
 const JPEG_QUALITY: u8 = 95;
 
@@ -54,10 +54,10 @@ struct Place {
 }
 
 impl Place {
-    fn new(photo: PathBuf, folder: PathBuf) -> Self {
+    fn new(photo: PathBuf, folder: PathBuf, real_folder: PathBuf) -> Self {
         Place {
             photo,
-            real_folder: real(or_here(&folder)),
+            real_folder,
             // Without a slash at the end.
             folder: folder.components().collect(),
             choice: 0,
@@ -80,7 +80,10 @@ impl Outputs {
         };
         let mut places: Vec<Place> = paths()
             .zip(folders)
-            .map(|(path, folder)| Place::new(here(path), folder))
+            .map(|(path, folder)| {
+                let real_folder = real(or_here(&folder));
+                Place::new(here(path), folder, real_folder)
+            })
             .collect();
         let inputs = paths().map(|path| real(path));
         let inputs = inputs.chain(places.iter().map(|place| place.photo.clone()));
@@ -92,7 +95,7 @@ impl Outputs {
         for home in homes {
             let entries = fs::read_dir(home).into_iter().flatten().flatten();
             let photos = entries.map(|entry| entry.path()).filter(|p| is_photo(p));
-            all.extend(photos.map(|photo| Place::new(photo, home.into())));
+            all.extend(photos.map(|photo| Place::new(photo, home.into(), home.into())));
         }
         let mut names = choose_names(&mut all);
         let mut all: HashMap<_, _> = all.into_iter().map(|p| (p.photo.clone(), p)).collect();
@@ -113,10 +116,16 @@ impl Outputs {
     }
 
     /// `path(photo.jpg, "_cutout", "png")` is `photo_cutout.png`, next to the photo or in the
-    /// output folder, or the next free name. `source` must be one of those given to `new`.
-    pub fn path(&self, source: &Source, suffix: &str, extension: &str) -> PathBuf {
+    /// output folder, or the next free name. `source` must be one of those given to `new`; `taken` is
+    /// the time in its metadata.
+    pub fn path(
+        &self,
+        source: &Source,
+        taken: Option<NaiveDateTime>,
+        suffix: &str,
+        extension: &str,
+    ) -> PathBuf {
         let place = &self.places[&source.path];
-        let photo = id(&source.path);
         let mut choice = place.choice;
         let mut kept = None;
         loop {
@@ -128,14 +137,15 @@ impl Outputs {
                 continue;
             }
             let path = place.folder.join(file);
-            if path.symlink_metadata().is_ok() && made_from(&path) != Some(photo.to_lowercase()) {
+            if !Origin::new(&path, &source.path, taken).may_write(&path) {
                 kept.get_or_insert(path);
                 continue;
             }
             if let Some(kept) = kept.filter(|_| !self.has_warned.swap(true, Ordering::Relaxed)) {
                 log::warn!(
-                    "Kept {}, which beaker did not make from {photo}; the new file is {}",
+                    "Kept {}, which is not as beaker made it from {}; the new file is {}",
                     kept.display(),
+                    source.path.display(),
                     path.display()
                 );
             }
@@ -259,41 +269,33 @@ fn folders_in(output_dir: &Path, sources: &[Source]) -> Vec<PathBuf> {
 /// Saves a picture made from `photo` as JPEG or PNG, by the extension of `path`, with the photo's
 /// colour profile and metadata.
 pub fn save_rgb(path: &Path, pixels: &RgbImage, photo: &Photo) -> Result<()> {
-    let (color, mark) = (ExtendedColorType::Rgb8, mark(path, &photo.path));
     let extras = [&photo.icc_profile, &photo.exif];
-    save(path, pixels, pixels.dimensions(), color, &mark, extras)
+    let (size, color) = (pixels.dimensions(), ExtendedColorType::Rgb8);
+    save(path, pixels, size, color, extras, &origin(path, photo))
 }
 
 /// The same for a PNG with transparency.
 pub fn save_rgba(path: &Path, pixels: &RgbaImage, photo: &Photo) -> Result<()> {
-    let (color, mark) = (ExtendedColorType::Rgba8, mark(path, &photo.path));
     let extras = [&photo.icc_profile, &photo.exif];
-    save(path, pixels, pixels.dimensions(), color, &mark, extras)
+    let (size, color) = (pixels.dimensions(), ExtendedColorType::Rgba8);
+    save(path, pixels, size, color, extras, &origin(path, photo))
 }
 
 /// Saves a mask of `photo` as a grey PNG.
 pub fn save_gray(path: &Path, pixels: &GrayImage, photo: &Photo) -> Result<()> {
-    let (color, mark) = (ExtendedColorType::L8, mark(path, &photo.path));
-    save(path, pixels, pixels.dimensions(), color, &mark, [&None; 2])
+    let (size, color) = (pixels.dimensions(), ExtendedColorType::L8);
+    save(path, pixels, size, color, [&None; 2], &origin(path, photo))
 }
 
-/// Saves as JPEG or PNG, marked for `is_collage`.
+fn origin(path: &Path, photo: &Photo) -> Origin {
+    Origin::new(path, &photo.path, photo.taken)
+}
+
+/// Saves a picture made from many photos as JPEG or PNG.
 pub fn save_collage(path: &Path, picture: &DynamicImage) -> Result<()> {
     let size = (picture.width(), picture.height());
-    let color = picture.color().into();
-    save(
-        path,
-        picture.as_bytes(),
-        size,
-        color,
-        &mark_of_many(),
-        [&None; 2],
-    )
-}
-
-/// Whether this is a picture that `save_collage` made.
-pub fn is_collage(path: &Path) -> bool {
-    made_from(path).as_deref() == Some(MANY)
+    let (pixels, color) = (picture.as_bytes(), picture.color().into());
+    save(path, pixels, size, color, [&None; 2], &Origin::many())
 }
 
 fn save(
@@ -301,8 +303,8 @@ fn save(
     pixels: &[u8],
     size: (u32, u32),
     color: ExtendedColorType,
-    mark: &str,
     extras: [&Option<Vec<u8>>; 2],
+    origin: &Origin,
 ) -> Result<()> {
     let mut bytes = Vec::new();
     let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
@@ -320,9 +322,11 @@ fn save(
     // The mark is a comment after the 20 bytes that start a JPEG, and "Software" after the 33 bytes
     // that start a PNG, in the kind of chunk that has room for letters of any language.
     let (at, mark) = if bytes.starts_with(b"\xff") {
+        let mark = origin.mark(&bytes[20..]);
         let length = (mark.len() as u16 + 2).to_be_bytes();
         (20, [b"\xff\xfe", &length[..], mark.as_bytes()].concat())
     } else {
+        let mark = origin.mark(&bytes[33..]);
         let chunk = [b"iTXtSoftware\0\0\0\0\0", mark.as_bytes()].concat();
         let length = (chunk.len() as u32 - 4).to_be_bytes();
         let mut crc = Crc::new();
@@ -330,7 +334,7 @@ fn save(
         (33, [&length[..], &chunk, &crc.sum().to_be_bytes()].concat())
     };
     bytes.splice(at..at, mark);
-    save_bytes(path, &bytes)
+    save_bytes(path, &bytes, |path| origin.may_write(path))
 }
 
 fn encode(
@@ -350,15 +354,21 @@ fn encode(
 }
 
 /// Writes a file under a temporary name in the same folder and then renames it, so that a reader
-/// never sees half of it and a failure leaves the old one. Creates the folder.
-pub fn save_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
+/// never sees half of it and a failure leaves the old one. Creates the folder. `may_write` looks at
+/// what is there just before, because another run may have saved a file since the name was chosen.
+pub fn save_bytes(path: &Path, bytes: &[u8], may_write: impl Fn(&Path) -> bool) -> Result<()> {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let folder = parent(path);
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let temporary = folder.join(format!(".beaker-{}-{count}.tmp", process::id()));
     fs::create_dir_all(folder)
         .and_then(|()| fs::write(&temporary, bytes))
-        .and_then(|()| fs::rename(&temporary, path))
+        .and_then(|()| match may_write(path) {
+            true => fs::rename(&temporary, path),
+            false => Err(io::Error::other(
+                "another file was saved there meanwhile; run beaker again",
+            )),
+        })
         .map_err(|error| {
             let _ = fs::remove_file(&temporary);
             let hint = match error.kind() {
@@ -374,6 +384,7 @@ pub fn save_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mark::{id, made_from};
     use crate::photo;
     use image::{GenericImageView, Rgb, Rgba};
     use tempfile::{tempdir, TempDir};
@@ -392,7 +403,7 @@ mod tests {
     fn make(folder: &TempDir, file: &str, photo: &str) {
         let [file, photo] = [file, photo].map(|name| folder.path().join(name));
         fs::create_dir_all(parent(&file)).unwrap();
-        fs::write(&file, mark(&file, &photo)).unwrap();
+        fs::write(&file, Origin::new(&file, &photo, None).mark(b"")).unwrap();
     }
 
     /// Where the cutouts of the photos that `arguments` lead to go, below the folder.
@@ -405,7 +416,7 @@ mod tests {
         photos
             .iter()
             .map(|photo| {
-                let path = outputs.path(photo, "_cutout", "png");
+                let path = outputs.path(photo, None, "_cutout", "png");
                 let path = path.strip_prefix(folder.path()).unwrap();
                 path.to_str().unwrap().replace('\\', "/")
             })
@@ -603,7 +614,7 @@ mod tests {
                 for source in &sources {
                     for (suffix, extension) in [("_cutout", "png"), ("_mask", "png"), ("", "toml")]
                     {
-                        let output = lower(outputs.path(source, suffix, extension));
+                        let output = lower(outputs.path(source, None, suffix, extension));
                         assert!(!inputs.contains(&output), "{output} from {sources:?}");
                         assert!(seen.insert(output.clone()), "{output} from {sources:?}");
                     }
@@ -669,6 +680,7 @@ mod tests {
                 Some(id(&from.path).to_lowercase()),
                 "{name}"
             );
+            assert!(origin(&path, &from).may_write(&path), "{name}");
             let read = photo::read(&path).unwrap();
             assert_eq!(read.icc_profile.as_ref(), Some(&profile), "{name}");
             let kept = exif::Reader::new().read_raw(read.exif.unwrap()).unwrap();
@@ -696,16 +708,17 @@ mod tests {
     }
 
     #[test]
-    fn collages_are_recognised() {
+    fn collages_and_pictures_of_a_photo_do_not_replace_each_other() {
         let folder = tempdir().unwrap();
         let picture = RgbImage::from_pixel(300, 200, Rgb([9, 8, 7]));
         for name in ["a.png", "a.jpg"] {
             let path = folder.path().join(name);
-            assert!(!is_collage(&path));
-            save_rgb(&path, &picture, &photo(&path, None, None)).unwrap();
-            assert!(!is_collage(&path));
-            save_collage(&path, &picture.clone().into()).unwrap();
-            assert!(is_collage(&path));
+            let photo = photo(&folder.path().join("photo.jpg"), None, None);
+            for _ in 0..2 {
+                save_collage(&path, &picture.clone().into()).unwrap();
+            }
+            let error = save_rgb(&path, &picture, &photo).unwrap_err().to_string();
+            assert!(error.contains("another file was saved there"), "{error}");
             assert_eq!(photo::read(&path).unwrap().pixels.dimensions(), (300, 200));
         }
     }
@@ -714,11 +727,11 @@ mod tests {
     fn a_failed_save_leaves_no_trace_and_says_where() {
         let folder = folder(&["file", "taken/x.txt"]);
         for name in ["file/a.txt", "taken"] {
-            let error = save_bytes(&folder.path().join(name), b"new").unwrap_err();
+            let error = save_bytes(&folder.path().join(name), b"new", |_| true).unwrap_err();
             assert!(error.to_string().contains(name), "{error}");
         }
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
-        save_bytes(&folder.path().join("file"), b"new").unwrap();
+        save_bytes(&folder.path().join("file"), b"new", |_| true).unwrap();
         assert_eq!(fs::read(folder.path().join("file")).unwrap(), b"new");
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
     }
@@ -731,7 +744,7 @@ mod tests {
         let day = folder.path().join("day");
         fs::set_permissions(&day, fs::Permissions::from_mode(0o555)).unwrap();
         let as_root = fs::write(day.join("probe"), "").is_ok();
-        let result = save_bytes(&day.join("a_cutout.png"), b"new");
+        let result = save_bytes(&day.join("a_cutout.png"), b"new", |_| true);
         fs::set_permissions(&day, fs::Permissions::from_mode(0o755)).unwrap();
         if !as_root {
             let error = result.unwrap_err().to_string();

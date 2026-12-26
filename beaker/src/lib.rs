@@ -7,6 +7,7 @@ pub mod commands;
 pub mod cutout;
 pub mod detector;
 pub mod geometry;
+pub mod mark;
 pub mod mask_encoding;
 pub mod models;
 pub mod outputs;

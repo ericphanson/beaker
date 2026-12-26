@@ -234,7 +234,7 @@ pub struct Cull {
     #[arg(long)]
     pub xmp: bool,
 
-    /// Copy the photos to keep to this folder; subfolders are kept
+    /// Copy the photos to keep to this folder, with the RAW files beside them; subfolders are kept
     #[arg(long, value_name = "FOLDER")]
     pub copy_to: Option<PathBuf>,
 
