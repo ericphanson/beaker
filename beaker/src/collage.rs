@@ -10,6 +10,8 @@
 use std::array::from_fn;
 
 use image::{GrayImage, Luma, RgbaImage};
+use imageproc::distance_transform::Norm;
+use imageproc::morphology::dilate;
 use imageproc::region_labelling::{connected_components, Connectivity};
 use rayon::prelude::*;
 
@@ -39,7 +41,9 @@ const VISIBLE: u8 = 40;
 /// Below the first opacity there is haze, not bird, and above the second there is only bird.
 const LEVELS: [f32; 2] = [0.35, 0.8];
 /// A piece that stands apart and has less than this share of the whole is no part of the bird.
-const SPECK: f32 = 0.08;
+const SPECK: f32 = 0.15;
+/// How far soft edges reach out from solid parts, in pixels of the reduced picture.
+const SOFT: u8 = 3;
 /// Along the edge of the photo, a bird is cut off over more than this share of its length.
 const CUT_AT_EDGE: f32 = 0.05;
 /// So is one that ends in a straight line of this share elsewhere: the model saw no more of it.
@@ -84,28 +88,36 @@ pub fn tidy(alpha: &mut GrayImage) {
     for a in alpha.iter_mut() {
         *a = ((f32::from(*a) / 255.0 - dark) / (light - dark) * 255.0) as u8;
     }
-    let [width, height] = [alpha.width(), alpha.height()];
-    let small = reduced([width, height], |x, y| alpha.get_pixel(x, y).0[0]);
-    let pieces = connected_components(&small, Connectivity::Eight, Luma([0]));
+    let (width, height) = alpha.dimensions();
+    let solid = reduced([width, height], |x, y| alpha.get_pixel(x, y).0[0] >= 128);
+    let pieces = connected_components(&solid, Connectivity::Eight, Luma([0]));
     let mut sizes = vec![0; pieces.iter().max().map_or(0, |last| *last as usize) + 1];
     pieces.iter().for_each(|&piece| sizes[piece as usize] += 1);
     sizes[0] = 0;
     let least = SPECK * sizes.iter().sum::<i32>() as f32;
+    let bird = GrayImage::from_fn(solid.width(), solid.height(), |x, y| {
+        let size = sizes[pieces.get_pixel(x, y).0[0] as usize];
+        Luma([if size as f32 > least { 255 } else { 0 }])
+    });
+    let near = dilate(&bird, Norm::LInf, SOFT);
     for (x, y, a) in alpha.enumerate_pixels_mut() {
-        let piece = pieces.get_pixel(x * small.width() / width, y * small.height() / height);
-        if (sizes[piece.0[0] as usize] as f32) <= least {
+        if near
+            .get_pixel(x * near.width() / width, y * near.height() / height)
+            .0[0]
+            == 0
+        {
             a.0[0] = 0;
         }
     }
 }
 
 /// A small picture of where the bird is, with its thin parts.
-fn reduced([width, height]: [u32; 2], opacity: impl Fn(u32, u32) -> u8) -> GrayImage {
+fn reduced([width, height]: [u32; 2], is_bird: impl Fn(u32, u32) -> bool) -> GrayImage {
     let share = (OUTLINE as f32 / width.max(height) as f32).min(1.0);
     let side = |side: u32| ((side as f32 * share).ceil() as u32).max(1);
     let mut small = GrayImage::new(side(width), side(height));
     for y in 0..height {
-        for x in (0..width).filter(|&x| opacity(x, y) >= VISIBLE) {
+        for x in (0..width).filter(|&x| is_bird(x, y)) {
             let (x, y) = (x * small.width() / width, y * small.height() / height);
             small.put_pixel(x, y, Luma([255]));
         }
@@ -135,7 +147,7 @@ impl Shape {
         };
         let longest = size[0].max(size[1]) as f32;
         Self {
-            mask: reduced(size, opacity),
+            mask: reduced(size, |x, y| opacity(x, y) >= VISIBLE),
             area: cutout.pixels().filter(|p| p.0[3] >= VISIBLE).count() as f32,
             size,
             facing,
@@ -768,6 +780,7 @@ mod tests {
 
     #[test]
     fn haze_and_specks_go() {
+        // A large and a small piece, a speck, thick haze round it, and thin haze.
         let mut alpha = GrayImage::from_fn(600, 400, |x, y| {
             let in_box = |left, top, side| {
                 (left..left + side).contains(&x) && (top..top + side).contains(&y)
@@ -776,6 +789,7 @@ mod tests {
                 () if in_box(100, 100, 200) => 250,
                 () if in_box(450, 100, 100) => 250,
                 () if in_box(580, 380, 15) => 250,
+                () if in_box(450, 250, 150) => 140,
                 () if x < 100 => 70,
                 () => 0,
             }])
@@ -783,7 +797,7 @@ mod tests {
         tidy(&mut alpha);
         let at = |x, y| alpha.get_pixel(x, y).0[0];
         assert_eq!((at(150, 150), at(500, 150)), (255, 255));
-        assert_eq!((at(50, 150), at(585, 385)), (0, 0));
+        assert_eq!((at(50, 150), at(585, 385), at(500, 320)), (0, 0, 0));
     }
 
     #[test]
