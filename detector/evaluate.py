@@ -31,8 +31,13 @@ class Detector:
         if path.endswith(".onnx"):
             import onnxruntime
 
+            wanted = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+            have = onnxruntime.get_available_providers()
+            options = onnxruntime.SessionOptions()
+            # The default is a thread per core of the machine, however few a container may use
+            options.intra_op_num_threads = 8
             self.session = onnxruntime.InferenceSession(
-                path, providers=onnxruntime.get_available_providers()
+                path, options, providers=[p for p in wanted if p in have]
             )
         elif path.startswith("coco-"):
             self.model, self.columns = (
