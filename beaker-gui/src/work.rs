@@ -22,10 +22,10 @@ use image::RgbImage;
 
 use crate::choice::{Fate, Seen};
 
-/// Longest sides of the small picture kept of each photo, and of the one shown when all of a photo is
-/// in view.
+/// Longest sides of the small picture kept of each photo, and at most of the one shown when all of a
+/// photo is in view.
 const THUMBNAIL: u32 = 256;
-const SCREEN: u32 = 2560;
+const SCREEN: u32 = 4096;
 
 pub enum News {
     Found(Found),
@@ -71,8 +71,10 @@ impl Post {
         is_heard
     }
 
+    /// Hands a picture to the graphics card, no larger than the card takes.
     fn picture(&self, pixels: &RgbImage, longest_side: u32) -> TextureHandle {
-        let small = overlay::shrunk(pixels, longest_side);
+        let most = self.ctx.input(|input| input.max_texture_side);
+        let small = overlay::shrunk(pixels, longest_side.min(most as u32));
         let size = [small.width() as usize, small.height() as usize];
         let image = ColorImage::from_rgb(size, small.as_raw());
         self.ctx
@@ -168,8 +170,14 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
 /// Decodes one photo.
 pub fn read(i: usize, path: PathBuf, post: Post) {
     thread::spawn(move || {
+        let monitor = post.ctx.input(|input| {
+            let points = input.viewport().monitor_size?;
+            Some((points * input.pixels_per_point).max_elem().round() as u32)
+        });
+        // The graphics card skips pixels of a picture much larger than its place, which feigns detail.
+        let side = monitor.map_or(SCREEN, |side| side.min(SCREEN));
         let full = photo::read(&path).map(|photo| {
-            let screen = post.picture(&photo.pixels, SCREEN);
+            let screen = post.picture(&photo.pixels, side);
             Arc::new(Full { photo, screen })
         });
         post.send(News::Read(i, full.map_err(|error| tell(&error))));
@@ -391,6 +399,19 @@ mod tests {
                 saved.text
             );
             assert_eq!(fs::read_dir(&best).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_picture_is_no_larger_than_the_graphics_card_takes() {
+        let (post, photo) = (post(), RgbImage::new(5000, 10));
+        for (most, side) in [(2048, 2048), (16384, SCREEN)] {
+            let card = egui::RawInput {
+                max_texture_side: Some(most),
+                ..Default::default()
+            };
+            let _ = post.ctx.run(card, |_| {});
+            assert_eq!(post.picture(&photo, SCREEN).size()[0], side as usize);
         }
     }
 }
