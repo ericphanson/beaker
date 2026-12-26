@@ -15,8 +15,8 @@ answer is known, and a tenth of the items a second time. INSTRUCTIONS.md, copied
 tells the judges what to do. Their answers are in labels/, and `read` writes labels-<part>.csv.
 
 `person` writes data/<part>-person.html, a page that works without a network, with 150 of the crops and
-100 of the pairs. It saves <part>-person.csv, which belongs in labels/; `score.py report` then says how
-far the judges agree with the person.
+100 of the pairs. It saves <part>-person.csv, which belongs in labels/. After another `read`, `score.py
+report` says how far the judges and beaker agree with the person.
 """
 
 import argparse
