@@ -45,5 +45,5 @@ dropped files.
 | `src/picture.rs` | the large photo |
 | `src/recent.rs`, `src/style.rs` | what was opened last; colours and font |
 
-`just gui-ci` checks the format and runs clippy, the build and the tests, which need no model and no
-screen.
+`just gui-ci` checks the format and runs clippy, the build and the tests. One test needs the model that
+finds birds; none needs a screen.
