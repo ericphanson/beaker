@@ -233,8 +233,8 @@ fn can_drop() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::choice::tests::sources;
-    use crate::photos::tests::{judged, send};
+    use crate::choice::tests::{seen, sources};
+    use crate::photos::tests::{judged, judgement, send};
     use crate::work::{News, Saved};
     use egui_kittest::{kittest::Queryable, Harness};
     use std::fs;
@@ -345,6 +345,27 @@ mod tests {
         hold(Key::ArrowRight, "Series 1 of 3, shot 3 of 3");
         hold(Key::V, "Kept photo 1 of 2");
         hold(Key::X, "Only the 1 kept");
+    }
+
+    #[test]
+    fn decisions_are_about_the_photo_that_was_on_the_screen() {
+        let folder = tempfile::tempdir().unwrap();
+        let by_key = |window: &mut Harness<App>| window.press_key(Key::X);
+        let by_click = |window: &mut Harness<App>| window.get_by_label("Reject").click();
+        for reject in [by_key, by_click] {
+            let mut window = window(folder.path());
+            window.run();
+            // A sharper shot of the same series, which takes the place of the one shown.
+            let news = judgement(6, Ok(seen(3, Some(5.0))), &window.ctx);
+            send(window.state().photos.as_ref().unwrap(), news);
+            reject(&mut window);
+            window.run();
+            let choice = &window.state().photos.as_ref().unwrap().choice;
+            assert_eq!(
+                (choice.decision(2), choice.decision(6)),
+                (Some(false), None)
+            );
+        }
     }
 
     #[test]

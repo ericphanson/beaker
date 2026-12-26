@@ -112,6 +112,8 @@ impl Photos {
 
     fn hear(&mut self) {
         while let Ok(news) = self.news.try_recv() {
+            // The next frame shows it.
+            self.post.ctx.request_repaint();
             match news {
                 News::Found(found) => {
                     self.left_out = left_out(&found.left_out).unwrap_or_default();
@@ -253,7 +255,6 @@ impl Photos {
 
     /// Shows all below the menu.
     pub fn show(&mut self, ctx: &egui::Context, is_covered: bool) {
-        self.hear();
         if self.saving.is_none() && !is_covered {
             self.keys(ctx);
         }
@@ -270,6 +271,9 @@ impl Photos {
         let ground = egui::CentralPanel::default().frame(ground);
         ground.show(ctx, |ui| self.photo(ui));
         self.save(ctx);
+        // Last, because keys and clicks are about the photo that was on the screen, and news can bring
+        // another one.
+        self.hear();
     }
 
     /// The menu, but for the ways to open something.
@@ -692,6 +696,7 @@ fn time(seconds: f64) -> String {
 pub mod tests {
     use super::*;
     use crate::choice::tests::{answers, sources};
+    use crate::choice::Seen;
     use beaker::photo::Found;
     use egui_kittest::kittest::Queryable;
     use std::sync::mpsc::sync_channel;
@@ -705,13 +710,16 @@ pub mod tests {
         };
         let _ = open.post.news.send(News::Found(found));
         for (i, answer) in answers().enumerate() {
-            let image = egui::ColorImage::new([6, 4], Color32::GRAY);
-            let thumbnail = ctx.load_texture("photo", image, egui::TextureOptions::LINEAR);
-            let answer = answer.map(|seen| (seen, thumbnail));
-            let _ = open.post.news.send(News::Judged(i, answer));
+            send(&open, judgement(i, answer, ctx));
         }
         let _ = open.post.news.send(News::Done);
         open
+    }
+
+    pub fn judgement(i: usize, answer: Result<Seen, String>, ctx: &egui::Context) -> News {
+        let image = egui::ColorImage::new([6, 4], Color32::GRAY);
+        let thumbnail = ctx.load_texture("photo", image, egui::TextureOptions::LINEAR);
+        News::Judged(i, answer.map(|seen| (seen, thumbnail)))
     }
 
     /// Lets the window hear something.
