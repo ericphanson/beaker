@@ -1,0 +1,160 @@
+# Plan: which shots form a series, and which one is kept
+
+`beaker cull` starts a new series after a pause of more than 5 s, when the zoom changes by more than
+10%, or when the camera is turned upright or back. In each series it prefers a shot with a visible head,
+then one with enough pixels, then the least blur. In each photo it judges the sharpest bird, but none
+with less than a quarter of the largest one's area. Stars: 5 kept and sharp, 3 kept and not sharp, 1 the
+rest, none without a bird.
+
+Written before any test photo was opened and before beaker ran on any of these photos.
+
+## Photos
+
+12,216 photos by 2,294 people. Photos / people in each part:
+
+| Source | dev | test-1 | test-2 | test-3 | People's labels |
+|---|---|---|---|---|---|
+| `flickr` | 1,209 / 149 | 1,109 / 151 | 1,292 / 157 | 1,247 / 152 | none |
+| `pairs` | 640 / 320 | 640 / 320 | 638 / 319 | 652 / 326 | none |
+| `framing` | 340 / 67 | 338 / 64 | 376 / 73 | 358 / 64 | none |
+| `commons` | 317 / 55 | 305 / 61 | 216 / 47 | 253 / 51 | which shot is good, weak |
+| `archive` | none | 687 / 1 | 599 / 1 | 552 / 1 | which shot was kept, strong |
+| `zebras` | 113 / 7 | 114 / 7 | 119 / 7 | 102 / 6 | which animal it is |
+
+- **flickr**: stretches of the YFCC100M set in which the camera's file numbers have no gap, so no shot was
+  held back. At most 1024 pixels, no zoom.
+- **pairs**: from the same set, of each further person two uploads in a row, 1 to 5 s apart. Shots between
+  them may be missing, so they differ more than two shots in a row do.
+- **framing**: two uploads to Wikimedia Commons in a row, at most 5 s apart, between which the zoom changed
+  or the camera was turned. Of anything, because birds gave too few.
+- **commons**: shots of birds and what the same person took within 30 s, of which people marked some as
+  Quality, Featured or Valued Image. Uploads are already a choice, and an unmarked shot was perhaps never
+  proposed. Copies 1280 to 3840 pixels wide.
+- **archive**: 113 whole bursts of birds as raw files at full size; in 108 the photographer finished
+  exactly one shot. One taste and one place. The test parts share no day.
+- **zebras**: photos from cars in which people identified zebras and giraffes. No birds.
+
+Words chose the Flickr photos. Of 60 thumbnails each looked at in dev, 43 in `flickr` and 48 in `pairs`
+showed a live bird; the labellers sort out the rest. A few capture times on Flickr are wrong; times of
+upload and of scanning are out.
+
+`uv run evaluation/series/fetch.py photos DIR` gets the photos, `counts` prints the make-up. Nobody but the
+photographer of `archive` is in two parts. Series with a copy of a photo that beaker was trained on are
+out. Copies were sought with a hash of 256 bits: between parts none are left, but a crop could escape it.
+
+## Labels
+
+Nobody has published which shots people count as one series. Two AI labellers answer independently, not
+seeing times, file names, sources or what beaker says. A person answers 100 of the same pairs and 50 of
+the same series in dev, and again in each opened part, without seeing their answers. A labeller whose
+agreement with that person on dev, corrected for chance (Cohen's kappa), is below 0.6 is not used; if none
+is left, a person labels or the question stays open. All agreements are reported as the ceiling.
+
+- **Pairs**, two shots in a row: Is there a live bird? Would one of the two do for both? (Yes, no, cannot
+  tell.)
+- **Series**, all shots in random order: Which would you keep? Which would you reject?
+
+Where the labellers differ, each answer counts half. "Cannot tell" is reported and left out.
+
+## 1. Do series match what a person would call one?
+
+A series is a stretch without a cut, so pairs of neighbours decide.
+
+**Sample per part.** All pairs up to 5 s from `flickr` (164 to 251), `pairs` (319 to 326) and `framing`
+(169 to 188); from `flickr` also 100 of 5 to 30 s and 50 longer, drawn by hash and weighted back.
+
+**Metrics**, on birds, except in `framing`:
+- *Wrongly joined*: share of joined pairs of which one does not do for both. The harm: the only shot of a
+  bird gets one star, and may be deleted.
+- *Wrongly cut*: share of the pairs of which one would do that are cut. The harm: more photos to look at.
+- *Drift*: the first and last shot of each joined series of five or more get the same question.
+
+**Alternatives.** Never join; pauses of 1, 2, 10 and 30 s; a pause above 3 times the median of the ten
+before; similar pictures (hash), alone and with a pause. Free thresholds are set on dev so that as many
+pairs are wrongly joined as with beaker. Then the one that wrongly cuts fewer is better.
+
+**Failure:**
+- More than 10% wrongly joined: whoever deletes by the stars would lose one moment in ten joins. The whole
+  interval above 10% is a failure, the whole interval below it a pass, anything else undecided, and said
+  so. `flickr` and `pairs` count together; if they differ by more than their intervals, `flickr` decides.
+- An alternative wrongly cuts at least 5 points fewer pairs, the interval of the difference above 0.
+- *Zoom* and *turned camera*, each on its pairs in `framing`: the rule stays only if one shot does **not**
+  do for both in more than half of them, with the whole interval. Otherwise it cuts as many good series as
+  bad ones, and goes.
+
+**Reported, not decisive.** `zebras`: how many pairs that show the same animal are cut, and how many that
+share none are joined. The bursts of `archive` are no test of grouping: while the parts were counted, it
+was seen from times and zoom that the rules cut 77 of the 113.
+
+**Expected intervals** (95%, simulated with the make-up of the parts, three quarters birds, correlation 0.1
+within a person): wrongly joined ±3 points at 10%, with `flickr` alone ±6; wrongly cut ±10; zoom ±8; the
+turned camera has only 24 to 33 pairs, so more. A part can tell 6% from 10%, but not 8%.
+
+## 2. Is the kept shot the one a person would keep?
+
+For `archive` and `commons` each series gets a folder of its own and `--gap 1000000`; what the zoom still
+cuts counts as separate series. Of `commons` only shots count that the labellers put in one series. For the
+rejects, beaker groups as it does for users.
+
+**Metrics:**
+- *Chance*: how likely a kept or marked shot ranks above another of its series. A random order gives 50%.
+- *First*: how often the shot in first place is the kept one. In `archive` a random shot is in 12 to 14%.
+- *Rejects*: among series of `flickr`, `pairs` and `archive` in which the labellers reject one shot and not
+  another, how often beaker keeps a reject.
+
+**Alternatives.** A random shot, the first, the middle one, the largest file, the best by PaQ-2-PiQ, the
+least blur of the whole photo. Dev shows which is the strongest; the tests compare with that one.
+
+**Failure:**
+- *Chance* is not above 50% with the whole interval in `archive` and in `commons`: the choice has not earned
+  its place, and the first shot is as good.
+- The strongest alternative does as well or better in both: it replaces the rule. If the two disagree, the
+  result holds for one photographer, and is reported so.
+- Beaker keeps a reject in more than 20% of the series, or no less often than the first shot is one.
+  At one in five, a user has to check every series himself.
+
+**Expected intervals.** *Chance*: ±11 points in `archive` (35 to 37 series), ±9 to 10 in `commons` (80 to
+117 series, before the labellers leave some out). A part can show that the choice beats chance if the truth
+is above some 60%, but not which of two good rules is better. *Rejects*: ±9 at 20% if 75 series have a
+choice; dev shows how many do.
+
+## 3. Do the stars mean something?
+
+On the series of question 2.
+
+- **One star.** Failure: in more than 10% of the series both labellers would keep a one-star shot and
+  reject the one beaker kept. Then `--xmp` writes no single star, because programs offer to delete those.
+- **Five against three.** Failure: labellers do not reject kept shots with three stars more often than
+  those with five, the interval of the difference above 0. Then all kept shots get the same stars.
+
+## Every constant
+
+On dev, each is switched off, halved and doubled with the rest unchanged: the pause of 5 s, the 10% of
+zoom, the turned camera, the head first, the 32 pixels, the quarter of the area. One that changes no metric
+by more than its interval goes. `archive` has no dev part, so only `commons` and the labellers judge the
+constants of the choice.
+
+## Subgroups
+
+Pause (up to 1 s, 5 s, 30 s, longer); birds below and above 2% of the picture; one bird or more; phones,
+compact cameras, cameras with changeable lenses; dark and bright, by mean brightness; series of 2, 3 to 5,
+more; source. Groups of fewer than 30 people are reported without a verdict.
+
+## If it fails
+
+1. An alternative that is as good and simpler replaces the rule.
+2. Otherwise the rule is repaired on dev and the next part is opened. Candidates: a pause that follows the
+   photographer's rhythm; joining across a pause when the pictures match.
+3. If no repair holds, `cull` shows series and order but writes no stars.
+4. If that is of no use either, the feature goes. What failed stands under the limits of `cull`.
+
+## What cannot be answered
+
+- **Whether the choice suits photographers in general.** Whole bursts at full size with the
+  photographer's pick were found from one person only. The set made for this, Princeton's photo triage
+  (15,545 photos, 5,953 series), is gone from its server, and no copy was found. Ten or more photographers
+  giving whole shoots and their picks would settle it.
+- **Whether fine blur picks well for many people.** `flickr` and `pairs` are too small to show it, and
+  `commons` is reduced. Only `archive` has full size.
+- **Whether zoom and turning part series of birds.** Tested on subjects of every kind.
+- **Whether people agree with the stars.** No published ratings include the shots that were turned down.
