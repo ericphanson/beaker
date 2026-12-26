@@ -96,13 +96,11 @@ def main() -> None:
         for name, columns in hidden.items():
             here = place.clone()
             here[:, columns] = math.nan
-            logits = torch.cat([model(x).half() for x in here.split(20000)])
             losses, ranks = [], []
-            for some, right in zip(
-                logits.split(20000), truth.split(20000), strict=True
-            ):
-                losses.append(F.cross_entropy(some.float(), right, reduction="none"))
-                ranks.append((some > some.gather(1, right[:, None])).sum(1))
+            for some, right in zip(here.split(20000), truth.split(20000), strict=True):
+                logits = model(some)
+                losses.append(F.cross_entropy(logits, right, reduction="none"))
+                ranks.append((logits > logits.gather(1, right[:, None])).sum(1))
             ranks = torch.cat(ranks).float()
             report[name] = {
                 "loss": round(torch.cat(losses).mean().item(), 3),
