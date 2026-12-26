@@ -1,0 +1,279 @@
+question,what,group,variant,value,low,high,rows,people,verdict
+1. Series,wrongly joined,all,after,0.1128,0.0616,0.1733,218,77,undecided
+1. Series,wrongly cut,all,after,0.6048,0.5145,0.6918,376,142,
+1. Series,wrongly joined,flickr,after,0.0606,0.0211,0.1143,132,34,undecided
+1. Series,wrongly cut,flickr,after,0.6514,0.5133,0.7667,220,57,
+1. Series,wrongly joined,pairs,after,0.1628,0.0714,0.2667,86,43,undecided
+1. Series,wrongly cut,pairs,after,0.5385,0.4357,0.6463,156,85,
+1. Series,"wrongly joined, flickr − pairs",all,after,-0.1022,-0.2141,0.0016,,,both decide
+1. Series,wrongly joined,all,frozen,0.1618,0.1123,0.2166,388,139,
+1. Series,wrongly joined,all,frozen − after,0.0490,-0.0035,0.1039,,,
+1. Series,wrongly cut,all,frozen,0.3048,0.2022,0.4045,376,142,
+1. Series,wrongly cut,all,after − frozen,0.3000,0.2282,0.3841,,,
+1. Series,wrongly joined,flickr,frozen,0.0707,0.0286,0.1250,198,44,undecided
+1. Series,wrongly cut,flickr,frozen,0.4827,0.3230,0.6158,220,57,
+1. Series,wrongly joined,all,now,0.1618,0.1123,0.2166,388,139,
+1. Series,wrongly joined,all,now − after,0.0490,-0.0035,0.1039,,,
+1. Series,wrongly cut,all,now,0.3048,0.2022,0.4045,376,142,
+1. Series,wrongly cut,all,after − now,0.3000,0.2282,0.3841,,,
+1. Series,wrongly joined,flickr,now,0.0707,0.0286,0.1250,198,44,undecided
+1. Series,wrongly cut,flickr,now,0.4827,0.3230,0.6158,220,57,
+1. Series,wrongly joined,all,gap=-1,nan,nan,nan,0,0,
+1. Series,wrongly joined,all,gap=-1 − after,nan,nan,nan,,,
+1. Series,wrongly cut,all,gap=-1,1.0000,0.9744,1.0000,376,142,
+1. Series,wrongly cut,all,after − gap=-1,-0.3952,-0.4855,-0.3082,,,
+1. Series,wrongly joined,flickr,gap=-1,nan,nan,nan,0,0,few people
+1. Series,wrongly cut,flickr,gap=-1,1.0000,0.9373,1.0000,220,57,
+1. Series,wrongly joined,all,gap=1,0.0808,0.0348,0.1401,152,51,
+1. Series,wrongly joined,all,gap=1 − after,-0.0320,-0.0799,0.0107,,,
+1. Series,wrongly cut,all,gap=1,0.7254,0.6464,0.7997,376,142,
+1. Series,wrongly cut,all,after − gap=1,-0.1206,-0.1677,-0.0786,,,
+1. Series,wrongly joined,flickr,gap=1,0.0481,0.0111,0.0930,104,27,few people
+1. Series,wrongly cut,flickr,gap=1,0.7217,0.6000,0.8263,220,57,
+1. Series,wrongly joined,all,gap=2,0.1128,0.0616,0.1733,218,77,
+1. Series,wrongly joined,all,gap=2 − after,0.0000,0.0000,0.0000,,,
+1. Series,wrongly cut,all,gap=2,0.6048,0.5145,0.6918,376,142,
+1. Series,wrongly cut,all,after − gap=2,0.0000,0.0000,0.0000,,,
+1. Series,wrongly joined,flickr,gap=2,0.0606,0.0211,0.1143,132,34,undecided
+1. Series,wrongly cut,flickr,gap=2,0.6514,0.5133,0.7667,220,57,
+1. Series,wrongly joined,all,gap=10,0.2140,0.1471,0.2844,432,156,
+1. Series,wrongly joined,all,gap=10 − after,0.1012,0.0345,0.1728,,,
+1. Series,wrongly cut,all,gap=10,0.1685,0.0754,0.2656,376,142,
+1. Series,wrongly cut,all,after − gap=10,0.4363,0.3528,0.5279,,,
+1. Series,wrongly joined,flickr,gap=10,0.1918,0.0837,0.3132,228,54,undecided
+1. Series,wrongly cut,flickr,gap=10,0.2868,0.1335,0.4299,220,57,
+1. Series,wrongly joined,all,gap=30,0.3079,0.2312,0.3827,477,168,
+1. Series,wrongly joined,all,gap=30 − after,0.1952,0.1114,0.2770,,,
+1. Series,wrongly cut,all,gap=30,0.0324,0.0000,0.1004,376,142,
+1. Series,wrongly cut,all,after − gap=30,0.5724,0.4805,0.6601,,,
+1. Series,wrongly joined,flickr,gap=30,0.3536,0.2399,0.4627,273,66,fails
+1. Series,wrongly cut,flickr,gap=30,0.0551,0.0000,0.1669,220,57,
+1. Series,wrongly joined,all,rhythm=3,0.3104,0.1860,0.4245,315,100,
+1. Series,wrongly joined,all,rhythm=3 − after,0.1976,0.0702,0.3096,,,
+1. Series,wrongly cut,all,rhythm=3,0.3350,0.2561,0.4263,376,142,
+1. Series,wrongly cut,all,after − rhythm=3,0.2698,0.1657,0.3727,,,
+1. Series,wrongly joined,flickr,rhythm=3,0.3559,0.1929,0.4839,229,57,fails
+1. Series,wrongly cut,flickr,rhythm=3,0.1922,0.0915,0.3070,220,57,
+1. Series,wrongly joined,all,zoom=1,0.1128,0.0616,0.1733,218,77,
+1. Series,wrongly joined,all,zoom=1 − after,0.0000,0.0000,0.0000,,,
+1. Series,wrongly cut,all,zoom=1,0.6048,0.5145,0.6918,376,142,
+1. Series,wrongly cut,all,after − zoom=1,0.0000,0.0000,0.0000,,,
+1. Series,wrongly joined,flickr,zoom=1,0.0606,0.0211,0.1143,132,34,undecided
+1. Series,wrongly cut,flickr,zoom=1,0.6514,0.5133,0.7667,220,57,
+1. Series,wrongly joined,all,turned=0,0.1128,0.0616,0.1733,218,77,
+1. Series,wrongly joined,all,turned=0 − after,0.0000,0.0000,0.0000,,,
+1. Series,wrongly cut,all,turned=0,0.6048,0.5145,0.6918,376,142,
+1. Series,wrongly cut,all,after − turned=0,0.0000,0.0000,0.0000,,,
+1. Series,wrongly joined,flickr,turned=0,0.0606,0.0211,0.1143,132,34,undecided
+1. Series,wrongly cut,flickr,turned=0,0.6514,0.5133,0.7667,220,57,
+1. Series,wrongly joined,all,"gap=1000000,alike=104",0.1013,0.0296,0.1955,190,71,
+1. Series,wrongly joined,all,"gap=1000000,alike=104 − after",-0.0115,-0.0955,0.0798,,,
+1. Series,wrongly cut,all,"gap=1000000,alike=104",0.6342,0.5459,0.7159,376,142,
+1. Series,wrongly cut,all,"after − gap=1000000,alike=104",-0.0294,-0.1145,0.0523,,,
+1. Series,wrongly joined,flickr,"gap=1000000,alike=104",0.1056,0.0000,0.2733,108,30,undecided
+1. Series,wrongly cut,flickr,"gap=1000000,alike=104",0.7104,0.5859,0.8146,220,57,
+1. Series,wrongly joined,all,"gap=30,alike=104",0.1013,0.0296,0.1955,190,71,
+1. Series,wrongly joined,all,"gap=30,alike=104 − after",-0.0115,-0.0955,0.0798,,,
+1. Series,wrongly cut,all,"gap=30,alike=104",0.6342,0.5459,0.7159,376,142,
+1. Series,wrongly cut,all,"after − gap=30,alike=104",-0.0294,-0.1145,0.0523,,,
+1. Series,wrongly joined,flickr,"gap=30,alike=104",0.1056,0.0000,0.2733,108,30,undecided
+1. Series,wrongly cut,flickr,"gap=30,alike=104",0.7104,0.5859,0.8146,220,57,
+1. Series,"photos left, one of each series",flickr,after,0.8983,0.8586,0.9316,1209,149,
+1. Series,"photos left, one of each series",flickr,frozen,0.8420,0.7987,0.8797,1209,149,
+1. Series,"photos left, one of each series",flickr,now,0.8420,0.7987,0.8797,1209,149,
+1. Series,"photos left, one of each series",flickr,gap=-1,1.0000,0.9755,1.0000,1209,149,
+1. Series,"photos left, one of each series",flickr,gap=1,0.9247,0.8894,0.9540,1209,149,
+1. Series,"photos left, one of each series",flickr,gap=2,0.8983,0.8586,0.9316,1209,149,
+1. Series,"photos left, one of each series",flickr,gap=10,0.7229,0.6803,0.7612,1209,149,
+1. Series,"photos left, one of each series",flickr,gap=30,0.4739,0.4409,0.5063,1209,149,
+1. Series,"photos left, one of each series",flickr,rhythm=3,0.5021,0.4706,0.5332,1209,149,
+1. Series,"photos left, one of each series",flickr,zoom=1,0.8983,0.8586,0.9316,1209,149,
+1. Series,"photos left, one of each series",flickr,turned=0,0.8983,0.8586,0.9316,1209,149,
+1. Series,"photos left, one of each series",flickr,"gap=1000000,alike=104",0.8296,0.7925,0.8627,1209,149,
+1. Series,"photos left, one of each series",flickr,"gap=30,alike=104",0.8553,0.8213,0.8852,1209,149,
+1. Series,wrongly joined,judge 1,after,0.1706,0.0996,0.2550,109,77,
+1. Series,wrongly cut,judge 1,after,0.6008,0.5044,0.6905,175,125,
+1. Series,wrongly joined,judge 2,after,0.0549,0.0124,0.1087,109,77,
+1. Series,wrongly cut,judge 2,after,0.6082,0.5196,0.6934,201,142,
+1. Series,wrongly joined,bird above 2%,after,0.1261,0.0640,0.2005,176,62,
+1. Series,wrongly cut,bird above 2%,after,0.6081,0.5058,0.7038,298,116,
+1. Series,wrongly joined,bird below 2%,after,0.0551,0.0000,0.1533,40,15,few people
+1. Series,wrongly cut,bird below 2%,after,0.6013,0.3966,0.7834,76,31,
+1. Series,wrongly joined,bright,after,0.0909,0.0385,0.1558,116,38,
+1. Series,wrongly cut,bright,after,0.5646,0.4185,0.6909,179,70,
+1. Series,wrongly joined,changeable lens,after,0.1203,0.0617,0.1962,176,64,
+1. Series,wrongly cut,changeable lens,after,0.4722,0.3624,0.5746,260,98,
+1. Series,wrongly joined,compact,after,0.0928,0.0000,0.2471,34,10,few people
+1. Series,wrongly cut,compact,after,0.8361,0.7035,0.9367,104,40,
+1. Series,wrongly joined,dark,after,0.1351,0.0506,0.2378,102,43,
+1. Series,wrongly cut,dark,after,0.6405,0.5248,0.7456,197,82,
+1. Series,wrongly joined,no bird found,after,0.0000,0.0000,0.9750,2,1,few people
+1. Series,wrongly cut,no bird found,after,0.0000,0.0000,0.9750,2,1,few people
+1. Series,wrongly joined,one bird,after,0.0742,0.0170,0.1442,130,43,
+1. Series,wrongly cut,one bird,after,0.5542,0.4250,0.6752,218,80,
+1. Series,wrongly joined,pause longer,after,nan,nan,nan,0,0,few people
+1. Series,wrongly cut,pause longer,after,1.0000,0.0250,1.0000,2,1,few people
+1. Series,wrongly joined,pause to 30 s,after,nan,nan,nan,0,0,few people
+1. Series,wrongly cut,pause to 30 s,after,1.0000,0.8049,1.0000,33,17,few people
+1. Series,wrongly joined,pause to 5 s,after,0.1779,0.0633,0.3164,66,31,
+1. Series,wrongly cut,pause to 5 s,after,0.7280,0.6349,0.8196,200,92,
+1. Series,wrongly joined,pause up to 1 s,after,0.0808,0.0358,0.1367,152,51,
+1. Series,wrongly cut,pause up to 1 s,after,0.0000,0.0000,0.0711,141,50,
+1. Series,wrongly joined,phone,after,0.0000,0.0000,0.8419,4,2,few people
+1. Series,wrongly cut,phone,after,0.3333,0.0000,0.5000,6,2,few people
+1. Series,wrongly joined,several birds,after,0.1691,0.0800,0.2763,86,34,
+1. Series,wrongly cut,several birds,after,0.6682,0.5363,0.7793,156,67,
+1. Series,wrongly joined,unknown,after,0.0000,0.0000,0.9750,4,1,few people
+1. Series,wrongly cut,unknown,after,0.6960,0.0000,1.0000,6,2,few people
+1. Series,one does not do for both,pause to 1 s,labels,0.0808,0.0358,0.1367,152,51,
+1. Series,one does not do for both,pause to 2 s,labels,0.1779,0.0645,0.3109,66,31,
+1. Series,one does not do for both,pause to 3 s,labels,0.2538,0.1286,0.3861,74,36,
+1. Series,one does not do for both,pause to 5 s,labels,0.2487,0.1430,0.3613,116,54,
+1. Series,one does not do for both,pause to 10 s,labels,0.3750,0.0909,0.6250,24,11,few people
+1. Series,one does not do for both,pause to 30 s,labels,0.6000,0.4038,0.8000,45,20,few people
+1. Series,one does not do for both,pause longer,labels,0.9231,0.8235,1.0000,26,11,few people
+1. Series,first and last of five or more: one does not do,all,labels,0.1667,0.0000,0.2500,6,2,
+1. Zoom and turned camera,zoom by more than 10%: one does not do for both,all,labels,0.3293,0.1807,0.4758,132,39,fails
+1. Zoom and turned camera,zoom by more than 2 times: one does not do for both,all,labels,0.7378,0.4416,1.0000,32,12,undecided
+1. Zoom and turned camera,camera turned: one does not do for both,all,labels,0.5244,0.3658,0.6806,82,31,undecided
+1. Zoom and turned camera,"camera turned, zoom less than 2 times: one does not do for both",all,labels,0.4265,0.2566,0.5938,68,26,undecided
+1. Zoom and turned camera,"pairs of any subject, wrongly joined",all,after,0.1863,0.1137,0.2631,266,90,
+1. Zoom and turned camera,zoom by more than 10% − pairs that are joined,all,labels,0.1430,-0.0255,0.3097,,,
+1. Zoom and turned camera,zoom by more than 2 times − pairs that are joined,all,labels,0.5515,0.2435,0.7891,,,more often
+1. Zoom and turned camera,camera turned − pairs that are joined,all,labels,0.3381,0.1638,0.5134,,,more often
+1. Zoom and turned camera,"camera turned, zoom less than 2 times − pairs that are joined",all,labels,0.2402,0.0555,0.4318,,,more often
+1. Zoom and turned camera,one does not do for both,zoom 1 to 1.25 times,labels,0.1111,0.0000,0.3750,18,8,few people
+1. Zoom and turned camera,one does not do for both,zoom 1.25 to 1.5 times,labels,0.1364,0.0000,0.3500,22,10,few people
+1. Zoom and turned camera,one does not do for both,zoom 1.5 to 2 times,labels,0.2187,0.0526,0.4643,32,14,few people
+1. Zoom and turned camera,"zoom by 10% to 2 times, not turned",all,labels,0.1667,0.0429,0.3125,72,27,
+1. Zoom and turned camera,"birds, camera turned within 5 s: one does not do",all,labels,0.5141,0.2681,0.7466,20,9,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,after,0.6667,0.3125,0.9525,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,after,0.0612,0.0000,0.1311,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,frozen,0.4167,0.2143,0.6252,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,frozen,0.2449,0.1000,0.4318,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,now,0.4167,0.2143,0.6252,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,now,0.2449,0.1000,0.4318,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,gap=-1,1.0000,0.5407,1.0000,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,gap=-1,0.0000,0.0000,0.4096,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,gap=1,0.7778,0.5000,0.9583,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,gap=1,0.0204,0.0000,0.0541,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,gap=2,0.6667,0.3125,0.9525,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,gap=2,0.0612,0.0000,0.1311,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,gap=10,0.2500,0.1429,0.4286,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,gap=10,0.5102,0.2955,0.6765,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,gap=30,0.0278,0.0000,0.0789,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,gap=30,0.8571,0.7500,0.9783,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,rhythm=3,0.3056,0.1923,0.4167,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,rhythm=3,0.5306,0.4098,0.7083,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,zoom=1,0.6667,0.3125,0.9525,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,zoom=1,0.0612,0.0000,0.1311,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,turned=0,0.6667,0.3125,0.9525,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,turned=0,0.0612,0.0000,0.1311,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,"gap=1000000,alike=104",0.5278,0.3636,0.7500,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,"gap=1000000,alike=104",0.2653,0.0476,0.4706,49,7,
+"1. Zebras and giraffes, labelled by people","same animal, but cut",all,"gap=30,alike=104",0.5278,0.3636,0.7500,36,6,
+"1. Zebras and giraffes, labelled by people","no animal shared, but joined",all,"gap=30,alike=104",0.2041,0.0476,0.3509,49,7,
+"2. The kept shot, commons",chance,all,after,0.6233,0.5072,0.7294,174,46,passes
+"2. The kept shot, commons",chance,all,frozen,0.6278,0.5126,0.7340,160,44,
+"2. The kept shot, commons",chance,all,after − frozen,-0.0045,-0.0307,0.0177,,,
+"2. The kept shot, commons",chance,all,now,0.6162,0.4942,0.7280,148,40,
+"2. The kept shot, commons",chance,all,after − now,0.0071,-0.0362,0.0480,,,
+"2. The kept shot, commons",chance,all,first shot,0.5737,0.4807,0.6622,174,46,
+"2. The kept shot, commons",chance,all,after − first shot,0.0496,-0.0757,0.1725,,,
+"2. The kept shot, commons",chance,all,largest file,0.5442,0.4313,0.6547,174,46,
+"2. The kept shot, commons",chance,all,after − largest file,0.0791,-0.0708,0.2294,,,
+"2. The kept shot, commons",chance,all,PaQ-2-PiQ,0.5151,0.4070,0.6158,174,46,
+"2. The kept shot, commons",chance,all,after − PaQ-2-PiQ,0.1081,-0.0479,0.2583,,,
+"2. The kept shot, commons",chance,all,least blur of the photo,0.6374,0.5304,0.7355,174,46,
+"2. The kept shot, commons",chance,all,after − least blur of the photo,-0.0141,-0.1156,0.0972,,,
+"2. The kept shot, commons",first,all,after,0.5747,0.4425,0.6982,174,46,
+"2. The kept shot, commons",first,all,frozen,0.5875,0.4615,0.7055,160,44,
+"2. The kept shot, commons",first,all,now,0.5878,0.4538,0.7102,148,40,
+"2. The kept shot, commons",first,all,first shot,0.5287,0.4197,0.6335,174,46,
+"2. The kept shot, commons",first,all,largest file,0.5402,0.4242,0.6538,174,46,
+"2. The kept shot, commons",first,all,PaQ-2-PiQ,0.4943,0.3869,0.6000,174,46,
+"2. The kept shot, commons",first,all,least blur of the photo,0.6322,0.5190,0.7369,174,46,
+"2. The kept shot, commons",first,all,middle shot,0.5230,0.4066,0.6446,174,46,
+"2. The kept shot, commons",first,all,a random shot,0.4834,0.4583,0.5077,174,46,
+"2. The kept shot, commons",chance,2 shots,after,0.6198,0.4754,0.7619,121,41,
+"2. The kept shot, commons",chance,3 to 5,after,0.6507,0.5000,0.7748,47,19,few people
+"2. The kept shot, commons",chance,bird above 2%,after,0.6350,0.5186,0.7427,170,44,
+"2. The kept shot, commons",chance,bird below 2%,after,0.1250,0.0000,0.2500,4,2,few people
+"2. The kept shot, commons",chance,bright,after,0.6587,0.5044,0.7888,98,30,
+"2. The kept shot, commons",chance,changeable lens,after,0.6172,0.4944,0.7237,166,44,
+"2. The kept shot, commons",chance,compact,after,0.6667,0.0000,1.0000,6,3,few people
+"2. The kept shot, commons",chance,dark,after,0.5776,0.4180,0.7156,76,28,few people
+"2. The kept shot, commons",chance,more shots,after,0.4778,0.2000,0.8333,6,3,few people
+"2. The kept shot, commons",chance,no bird found,after,nan,nan,nan,0,0,few people
+"2. The kept shot, commons",chance,one bird,after,0.6353,0.5075,0.7585,136,38,
+"2. The kept shot, commons",chance,pause longer,after,1.0000,0.1581,1.0000,2,2,few people
+"2. The kept shot, commons",chance,pause to 30 s,after,0.6309,0.4935,0.7675,89,29,few people
+"2. The kept shot, commons",chance,pause to 5 s,after,0.5735,0.3281,0.7715,34,15,few people
+"2. The kept shot, commons",chance,pause up to 1 s,after,0.6286,0.3826,0.8327,49,18,few people
+"2. The kept shot, commons",chance,several birds,after,0.5803,0.3490,0.7654,38,16,few people
+"2. The kept shot, commons",chance,unknown,after,1.0000,0.0250,1.0000,2,1,few people
+2. Rejects,a reject is kept,all,after,0.1309,0.0000,0.5498,8,5,passes
+2. Rejects,a reject is kept,all,frozen,0.4053,0.1116,0.7219,19,12,
+2. Rejects,a reject is kept,all,after − frozen,-0.2744,-0.6122,0.0765,,,
+2. Rejects,a reject is kept,all,now,0.3494,0.0969,0.6667,19,12,
+2. Rejects,a reject is kept,all,after − now,-0.2185,-0.6250,0.2586,,,
+2. Rejects,a reject is kept,all,first shot,0.3928,0.0000,1.0000,8,5,
+2. Rejects,a reject is kept,all,after − first shot,-0.2618,-0.7500,0.0000,,,
+2. Rejects,a reject is kept,all,largest file,0.2618,0.0000,0.7500,8,5,
+2. Rejects,a reject is kept,all,after − largest file,-0.1309,-0.6874,0.5279,,,
+2. Rejects,a reject is kept,all,PaQ-2-PiQ,0.2618,0.0000,0.7500,8,5,
+2. Rejects,a reject is kept,all,after − PaQ-2-PiQ,-0.1309,-0.6874,0.5279,,,
+2. Rejects,a reject is kept,all,least blur of the photo,0.1309,0.0000,0.5498,8,5,
+2. Rejects,a reject is kept,all,after − least blur of the photo,0.0000,0.0000,0.0000,,,
+2. Rejects,a reject is kept,all,middle shot,0.3928,0.0000,1.0000,8,5,
+2. Rejects,a reject is kept,all,after − middle shot,-0.2618,-0.7500,0.0000,,,
+2. Rejects,a reject is kept,all,a random shot,0.4643,0.3815,0.5000,8,5,
+2. Rejects,a reject is kept,all,after − a random shot,-0.3333,-0.5000,0.1000,,,
+2. Rejects,a reject is kept,2 shots,after,0.1667,0.0000,1.0000,6,4,few people
+2. Rejects,a reject is kept,3 to 5,after,0.0000,0.0000,0.9750,2,1,few people
+2. Rejects,a reject is kept,bird above 2%,after,0.0000,0.0000,0.7076,6,3,few people
+2. Rejects,a reject is kept,bird below 2%,after,0.5000,0.0000,1.0000,2,2,few people
+2. Rejects,a reject is kept,bright,after,0.2156,0.0000,1.0000,5,3,few people
+2. Rejects,a reject is kept,changeable lens,after,0.0000,0.0000,0.6024,7,4,few people
+2. Rejects,a reject is kept,compact,after,1.0000,0.0250,1.0000,1,1,few people
+2. Rejects,a reject is kept,dark,after,0.0000,0.0000,0.8419,3,2,few people
+2. Rejects,a reject is kept,flickr,after,0.0000,0.0000,0.9750,2,1,few people
+2. Rejects,a reject is kept,no bird found,after,nan,nan,nan,0,0,few people
+2. Rejects,a reject is kept,one bird,after,0.0000,0.0000,0.8419,4,2,few people
+2. Rejects,a reject is kept,pairs,after,0.1667,0.0000,1.0000,6,4,few people
+2. Rejects,a reject is kept,pause longer,after,nan,nan,nan,0,0,few people
+2. Rejects,a reject is kept,pause to 30 s,after,nan,nan,nan,0,0,few people
+2. Rejects,a reject is kept,pause to 5 s,after,0.0000,0.0000,0.6024,7,4,few people
+2. Rejects,a reject is kept,pause up to 1 s,after,1.0000,0.0250,1.0000,1,1,few people
+2. Rejects,a reject is kept,phone,after,nan,nan,nan,0,0,few people
+2. Rejects,a reject is kept,several birds,after,0.2500,0.0000,1.0000,4,3,few people
+2. Rejects,a reject is kept,unknown,after,nan,nan,nan,0,0,few people
+2. The shot that a judge would keep,is kept,all,after,0.5012,0.3872,0.6180,144,70,
+2. The shot that a judge would keep,is kept,all,frozen,0.5446,0.4611,0.6285,257,129,
+2. The shot that a judge would keep,is kept,all,after − frozen,-0.0435,-0.1319,0.0470,,,
+2. The shot that a judge would keep,is kept,all,now,0.5281,0.4439,0.6119,257,129,
+2. The shot that a judge would keep,is kept,all,after − now,-0.0270,-0.1432,0.0917,,,
+2. The shot that a judge would keep,is kept,all,first shot,0.4355,0.3275,0.5472,144,70,
+2. The shot that a judge would keep,is kept,all,after − first shot,0.0657,-0.0961,0.2223,,,
+2. The shot that a judge would keep,is kept,all,largest file,0.4324,0.3186,0.5453,144,70,
+2. The shot that a judge would keep,is kept,all,after − largest file,0.0688,-0.0801,0.2245,,,
+2. The shot that a judge would keep,is kept,all,PaQ-2-PiQ,0.4800,0.3675,0.5929,144,70,
+2. The shot that a judge would keep,is kept,all,after − PaQ-2-PiQ,0.0211,-0.1297,0.1715,,,
+2. The shot that a judge would keep,is kept,all,least blur of the photo,0.5009,0.3893,0.6189,144,70,
+2. The shot that a judge would keep,is kept,all,after − least blur of the photo,0.0003,-0.1423,0.1427,,,
+2. The shot that a judge would keep,is kept,all,middle shot,0.4810,0.3692,0.5918,144,70,
+2. The shot that a judge would keep,is kept,all,after − middle shot,0.0202,-0.1450,0.1802,,,
+2. The shot that a judge would keep,is kept,all,a random shot,0.4729,0.4564,0.4881,144,70,
+2. The shot that a judge would keep,is kept,all,after − a random shot,0.0282,-0.0856,0.1443,,,
+3. Stars,both keep a one-star shot and reject the kept one,all,after,0.0000,0.0000,0.0499,82,72,passes
+3. Stars,"kept, not called sharp: rejected",all,after,0.0370,0.0000,0.0991,72,32,
+3. Stars,"kept, called sharp: rejected",all,after,0.0251,0.0000,0.0816,90,41,
+3. Stars,not sharp − sharp,all,after,0.0119,-0.0582,0.0881,,,fails
+3. Stars,both keep a one-star shot and reject the kept one,all,frozen,0.0251,0.0000,0.0570,144,130,passes
+3. Stars,"kept, not called sharp: rejected",all,frozen,0.0263,0.0000,0.0714,126,61,
+3. Stars,"kept, called sharp: rejected",all,frozen,0.0522,0.0069,0.1091,160,73,
+3. Stars,not sharp − sharp,all,frozen,-0.0259,-0.0909,0.0378,,,fails
+3. Stars,both keep a one-star shot and reject the kept one,all,now,0.0174,0.0000,0.0446,144,130,passes
+3. Stars,"kept, not called sharp: rejected",all,now,0.0160,0.0000,0.0544,70,34,
+3. Stars,"kept, called sharp: rejected",all,now,0.0435,0.0097,0.0862,216,99,
+3. Stars,not sharp − sharp,all,now,-0.0276,-0.0788,0.0213,,,fails

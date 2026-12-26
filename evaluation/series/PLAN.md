@@ -9,6 +9,7 @@ area. Stars: 5 kept and sharp, 3 kept and not sharp, 1 the rest, none without a 
 
 Written before any test photo was opened and before beaker ran on any of these photos. Changed twice since,
 before the first label and after dev, both before a test part was opened: the last two sections say how.
+[RESULTS.md](RESULTS.md) says what came out.
 
 ## Photos
 

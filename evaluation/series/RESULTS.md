@@ -43,6 +43,10 @@ yet. Least so the order within a series, which is held against shots that people
 [test-1](labels/results-test-1-frozen.csv), and each constant off, halved and doubled,
 [before](labels/constants-now.csv) and [after](labels/constants-frozen.csv) the changes on dev.
 
+**Two criteria were changed after dev and before the opening**, as PLAN.md says. The turned camera goes by either.
+Without it 6 points (3 to 11) fewer pairs are cut wrongly on test-1, and no more joined wrongly. The zoom stays
+by the changed one only: by the first, a rule that is undecided would have gone. The 5 s fail by either.
+
 **Other ways to group** did no better on dev. A pause of 10 s cuts 11 points (5 to 19) fewer pairs wrongly, but
 joins 3 points more wrongly, over the 2 allowed. A pause by the photographer's own rhythm joins 26% wrongly.
 Similar pictures, by the loosest hash that joins no more wrongly than beaker, miss twice as many pairs.
@@ -52,20 +56,22 @@ the intervals.
 
 ## Before and after
 
-| On test-1 | Before | After |
-|---|---|---|
-| joined wrongly | 21% (14 to 28) | 14% (6 to 22) |
-| cut wrongly | 48% (36 to 58) | 70% (61 to 78) |
-| photos left of whole outings, one of each series | 86% (82 to 90) | 93% (90 to 96) |
-| the better shot ranks higher, marked shots | 59% (48 to 70) | 64% (54 to 73) |
-| the same, the photographer's shots | 61% (50 to 71) | 64% (54 to 73) |
-| a reject is kept | 16% (0 to 44), 21 answers | 49% (0 to 100), 9 answers |
+| | Dev, before | Dev, after | Test-1, before | Test-1, after |
+|---|---|---|---|---|
+| joined wrongly | 16% (11 to 22) | 11% (6 to 17) | 21% (14 to 28) | 14% (6 to 22) |
+| cut wrongly | 31% (20 to 40) | 60% (51 to 69) | 48% (36 to 58) | 70% (61 to 78) |
+| photos left of whole outings, one of each series | 84% (80 to 88) | 90% (86 to 93) | 86% (82 to 90) | 93% (90 to 96) |
+| the better shot ranks higher, marked shots | 62% (49 to 73) | 62% (51 to 73) | 59% (48 to 70) | 64% (54 to 73) |
+| the same, the photographer's shots | – | – | 61% (50 to 71) | 64% (54 to 73) |
+| a reject is kept | 35% (10 to 67), 19 answers | 13% (0 to 55), 8 answers | 16% (0 to 44), 21 answers | 49% (0 to 100), 9 answers |
 
-"After" is the program with 2 s and without the turned camera. No decision hung on that column, because test-1
-was open by then.
+The shorter pause costs a photographer six or seven more photos of 100 to look at, and hides fewer moments.
+"After" has 2 s and no turned camera. No decision hung on its column for test-1, which was open by then. Each
+program answered itself, and score.py finds the same series, order and stars by its own copy of the rules.
+[Dev](labels/results-dev-after.csv), [test-1](labels/results-test-1-after.csv).
 
-**The kept rejects may have become worse.** On test-1 the program before kept 16% (0 to 44) and would have passed.
-Without the rule of the 32 pixels it keeps 17 points (0 to 45) more, and 6 points (−15 to 28) fewer on dev.
+**The kept rejects may have become worse.** On test-1 the program before kept 16% (0 to 44) and would have
+passed. Without the rule of the 32 pixels it keeps 17 points (0 to 45) more, and 6 points (−15 to 28) fewer on dev.
 Both rest on some ten series. Nothing is put back on the evidence of a part that is open, so this is the first
 question for the next one. [Test-1](labels/results-test-1-now.csv) and [dev](labels/results-dev-now.csv) with
 one rule less each.
@@ -73,15 +79,15 @@ one rule less each.
 ## The labels
 
 - **The judges agree with each other**: Cohen's kappa is 0.82 on dev and 0.85 on test-1 for whether one shot
-  would do, 0.87 and 0.83 for faults, 0.79 and 0.83 for series, and 1.00 for whether there is a bird. In 94% and 91%
-  they share a best shot.
+  would do, 0.87 and 0.83 for faults, 0.79 and 0.83 for series, and 1.00 for whether there is a bird. In 94%
+  and 91% they share a best shot.
 - **That is no ceiling for people.** Both are the same kind of model and may err alike. On dev one of them says
   far more often that both shots are needed: beaker joins 21% wrongly by the one and 11% by the other. On
   test-1 both say 21%.
 - **Their answers to repeated questions say nothing.** All but one are the same, but both report that
   they recognised many of the pairs.
-- **All 40 controls in each part are right**, for both. They were easy: another person's photo, the same file twice, a
-  strong blur.
+- **All 40 controls in each part are right**, for both. They were easy: another person's photo, the same file
+  twice, a strong blur.
 
 ## Limits
 
@@ -91,14 +97,15 @@ one rule less each.
 - Series with a reject are rare: 19 answers by 12 people on dev, 21 by 13 on test-1.
 - The two sources differ on dev and not on test-1, so the share of wrong joins depends much on who took the
   photos.
-- The judges' own favourite is no more often the kept shot (44%) than a random one (42%). They often called it
-  a coin toss.
+- The judges' own favourite is the kept shot no more often than a random one, 43% on test-1 for both. They often
+  called it a coin toss.
 - Whole bursts at full size are by one photographer.
 - Whether whole series drift from one subject to another is open: only 5 people had five shots or more.
 
 ## Next
 
-Test-2 can settle, in this order: whether the rule of the 32 pixels goes back; whether a pause of 1 or 2 s joins less
-than 10% wrongly; whether kept shots that are not sharp deserve fewer stars, which at 2 s looks so on test-1,
-12 points (2 to 23), but not on dev, 1 point (−6 to 9). The first needs a sample made for it: more series with
-a spoilt shot.
+Test-2 can settle, in this order: whether the rule of the 32 pixels goes back; whether a pause of 1 or 2 s
+joins less than 10% wrongly; whether kept shots that are not sharp deserve fewer stars, which at 2 s looks so
+on test-1, 12 points (2 to 23), but not on dev, 1 point (−6 to 9). The first needs a sample made for it: more
+series with a spoilt shot. The author's answers come before all of these: `label.py person` makes his page for
+dev and for test-1.
