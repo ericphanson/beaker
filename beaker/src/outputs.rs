@@ -312,7 +312,7 @@ mod tests {
             .map(|photo| {
                 let path = outputs.path(photo, "_cutout", "png");
                 let path = path.strip_prefix(folder.path()).unwrap();
-                path.to_str().unwrap().into()
+                path.to_str().unwrap().replace('\\', "/")
             })
             .collect()
     }

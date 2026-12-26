@@ -677,9 +677,9 @@ mod tests {
         find(&arguments, recursive, Some(&folder.path().join("out")))
     }
 
-    fn relative(found: &Found) -> Vec<&str> {
-        let paths = found.photos.iter().map(|photo| photo.relative.to_str());
-        paths.map(Option::unwrap).collect()
+    fn relative(found: &Found) -> Vec<String> {
+        let name = |photo: &Source| photo.relative.to_str().unwrap().replace('\\', "/");
+        found.photos.iter().map(name).collect()
     }
 
     #[test]
@@ -704,8 +704,8 @@ mod tests {
         let folder = folder(&names);
         let found = find_in(&folder, &["z.jpg", "day", "a.jpg"], false);
         assert_eq!(relative(&found)[1..6], sorted);
-        assert_eq!(relative(&found).first(), Some(&"z.jpg"));
-        assert_eq!(relative(&found).last(), Some(&"a.jpg"));
+        assert_eq!(relative(&found)[0], "z.jpg");
+        assert_eq!(relative(&found).pop().unwrap(), "a.jpg");
         assert_eq!(found.photos[1].path, folder.path().join("day/IMG_2.JPG"));
         assert!(found.problems.is_empty());
         assert_eq!(relative(&find_in(&folder, &["day/*"], false)), sorted);
@@ -790,7 +790,10 @@ mod tests {
     fn a_leading_dot_is_no_folder_to_keep() {
         // Tests run in the package's folder, and the example photos are beside it.
         let found = find(&["./../example*.jpg".into()], false, None);
-        assert!(relative(&found).contains(&"example.jpg"), "{found:?}");
+        assert!(
+            relative(&found).iter().any(|name| name == "example.jpg"),
+            "{found:?}"
+        );
     }
 
     #[cfg(target_os = "linux")]

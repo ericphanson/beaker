@@ -31,7 +31,7 @@ build-release target="":
 
 # Run all tests, among them the end-to-end tests with the real models
 test target="":
-    cargo nextest run --cargo-profile fast --all --no-fail-fast --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
+    cargo nextest run --cargo-profile fast --all --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
 
 # Download beaker's models
 models:
