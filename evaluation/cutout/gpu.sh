@@ -5,13 +5,15 @@
 #   gpu.sh push POD PART             photos, labels, programs and models
 #   gpu.sh run POD PART VARIANT [SET] [-- OPTIONS]
 #                                    cut out, measure, and fetch the results into DATA/runs/VARIANT/PART;
-#                                    SET is for a build of variants.patch, such as margin=0.5
+#                                    SET is for a build of variants.patch, such as margin=0.5, or `after`
+#   gpu.sh all POD PART [NAME...]    run what variants.txt lists, or these of it; what is there stays
 #   gpu.sh times POD PART VARIANT [SET] [-- OPTIONS]
 #                                    seconds per photo, with nothing else running
 #
-# DATA is the folder with the photos. DATA/bin holds beaker-base, beaker-variants, the
-# libonnxruntime_providers_*.so that `cargo build --features cuda` puts beside the program, and in models/
-# the files of beaker's cache of models.
+# DATA is the folder with the photos. DATA/bin holds three programs: beaker-base, built from commit db90a81;
+# beaker-variants, from the same commit with variants.patch; and beaker-after, from the branch as it is now.
+# Beside them are the libonnxruntime_providers_*.so of `cargo build --features cuda`, and in models/ the files
+# of beaker's cache of models.
 set -euo pipefail
 : "${DATA:?is the folder with the photos}"
 here=$(cd "$(dirname "$0")" && pwd)
@@ -42,8 +44,11 @@ run | times)
     shift
     set_=""
     if [ $# -gt 0 ] && [ "$1" != -- ]; then set_=$1; shift; fi
-    program=beaker-base
-    [ -z "$set_" ] || program=beaker-variants
+    case $set_ in
+    "") program=beaker-base ;;
+    after) program=beaker-after set_="" ;;
+    *) program=beaker-variants ;;
+    esac
     commit=$(git -C "$here" rev-parse --short HEAD)
     # ONNX Runtime would start a thread per core of the host.
     more="--jobs ${JOBS:-3}" after="python3 -I score.py --data /root/data measure $variant $part"
@@ -51,14 +56,20 @@ run | times)
     pod ssh "$name" "cd /root/data && export ONNX_MODEL_CACHE_DIR=/root/bin/models \
         LD_LIBRARY_PATH=\$(python3 -c 'import glob, site; print(\":\".join(d for p in site.getsitepackages() for d in sorted(glob.glob(p + \"/nvidia/*/lib\"), key=lambda d: \"cu13\" not in d)))') && \
         python3 -I score.py --data /root/data $command $variant $part --beaker /root/bin/$program \
-            --device cuda --threads 2 $more --commit $commit --set '$set_' $* && $after && \
-        tar -cf /root/results.tar runs/$variant/$part runs/boxes/$part.jsonl"
-    pod pull "$name" /root/results.tar "$DATA/results.tar"
-    tar -xf "$DATA/results.tar" -C "$DATA"
-    rm "$DATA/results.tar"
+            --device cuda --threads 2 $more --commit $commit --set '$set_' $* && $after"
+    pod ssh "$name" "tar -cf - -C /root/data runs/$variant/$part runs/boxes/$part.jsonl" | tar -xf - -C "$DATA"
+    ;;
+all)
+    while read -r variant set_ options; do
+        [[ $variant = [a-z]* ]] || continue
+        [ $# -eq 0 ] || [[ " $* " = *" $variant "* ]] || continue
+        [ ! -e "$DATA/runs/$variant/$part/facts.parquet" ] || continue
+        [ "$set_" != - ] || set_=""
+        "$0" run "$name" "$part" "$variant" ${set_:+"$set_"} -- ${options//MODELS//root/bin/models} </dev/null
+    done <"$here/variants.txt"
     ;;
 *)
-    sed -n '2,14p' "$0"
+    sed -n '2,16p' "$0"
     exit 1
     ;;
 esac

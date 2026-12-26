@@ -146,6 +146,26 @@ def test_the_truth_of_a_shrunk_photo():
     assert errors[0] < 0.1 < errors[1] < errors[2]
 
 
+def test_a_soft_edge_before_another_photo():
+    photo = np.full((400, 600, 3), (40, 40, 200), np.uint8)
+    label = scene((100, 100, 300, 200))
+    behind = np.full((90, 90, 3), (220, 120, 30), np.uint8)
+    for width in score.SOFT:
+        made = score.soft_edged(photo, label, behind, width)
+        opacity, picture = made["opacity"][0], made["photo"]
+        assert opacity.shape == picture.shape[:2] == (200 + 2 * 37, 300 + 2 * 37)
+        assert (picture[opacity == 1] == (40, 40, 200)).all()
+        assert (picture[opacity == 0] == (220, 120, 30)).all()
+        middle = opacity[opacity.shape[0] // 2]
+        assert (np.diff(middle[:180]) >= 0).all()
+        assert ((middle > 0) & (middle < 1)).sum() == pytest.approx(2 * width, abs=2)
+        # What the photo shows is wrong along the edge, and the bird's own colour is right.
+        alpha = np.round(opacity * 255).astype(np.uint8)
+        right = np.full(picture.shape, (40, 40, 200), np.uint8)
+        assert score.colour_error(np.dstack([right, alpha]), made)["colour"] == 0
+        assert score.colour_error(np.dstack([picture, alpha]), made)["colour"] > 10
+
+
 def test_colours():
     truth = soft_disc()
     alpha = np.round(truth["opacity"][0] * 255).astype(np.uint8)
@@ -281,6 +301,12 @@ def test_a_report_counts_what_was_made_up(world, monkeypatch, capsys):
     text = capsys.readouterr().out
     assert "| spoiled | 3 of 14 | 21.4%" in text
     assert "| spoiled | 0 | 4 | +28.6 points" in text
+    # One judge saw a bird where there should be none.
+    (score.HERE / "checks" / "dev-empty.csv").write_text("id,rejected\ndev-16,true\n")
+    command(monkeypatch, world, "report", "dev", "one", "two", "--brief")
+    text = capsys.readouterr().out
+    assert "| a bird detected | 1 of 3 |" in text
+    assert "| two | +28.6 (" in text and "# two against one" not in text
 
 
 def test_a_sealed_part_stays_shut(world, monkeypatch, capsys):
@@ -310,7 +336,7 @@ def test_a_model_that_knows_the_opacity(tmp_path):
     session = onnxruntime.InferenceSession(tmp_path / "known.onnx")
     image = np.random.default_rng(1).normal(size=(1, 3, 30, 40)).astype(np.float32)
     (out,) = session.run(None, {"image": image})
-    assert np.allclose((out[0, 0] - 0.05) / 0.9, opacity, atol=1e-6)
+    assert np.allclose(out[0, 0], opacity, atol=1e-6)
 
 
 def test_seconds_per_photo(tmp_path, monkeypatch, capsys):

@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use super::{name_of, open, Job, Saver};
 use crate::cli::{Cutout, General, ModelArgs};
-use crate::cutout::{cut, on_background, Cutter, Mask};
+use crate::cutout::{bounds, cut, on_background, Cutter, HALF};
 use crate::detector::Detector;
 use crate::geometry::{BBox, PixelRect};
 use crate::mask_encoding::{encode_mask_to_entry, MaskEntry};
@@ -18,8 +18,6 @@ use crate::outputs::{save_gray, save_rgb, save_rgba};
 use crate::photo::Photo;
 use crate::report::{count, Findings};
 
-/// Below this the model saw nothing that stands out.
-const LEAST_PEAK: f32 = 0.5;
 /// Margin kept by `--trim`, as a share of the longer side.
 const TRIM_MARGIN: f32 = 0.05;
 
@@ -28,9 +26,6 @@ pub struct Cut {
     /// Birds found; the cutout shows all of them. None with `--any-subject`.
     #[serde(skip_serializing_if = "Option::is_none")]
     birds: Option<usize>,
-    /// How sure the model was of its surest pixel.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    peak: Option<f32>,
     /// The subject's share of the photo.
     share: f64,
     /// The subject's place in the photo.
@@ -80,10 +75,9 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
             Ok((Some(mask), birds))
         },
         |saver, photo, (mask, birds)| match mask {
-            Some(mask) if mask.peak >= LEAST_PEAK => save(args, saver, photo, mask, birds),
-            mask => Ok(Cut {
+            Some(mask) => save(args, saver, photo, mask, birds),
+            None => Ok(Cut {
                 birds,
-                peak: mask.map(|mask| mask.peak),
                 ..Cut::default()
             }),
         },
@@ -94,19 +88,24 @@ fn save(
     args: &Cutout,
     saver: &Saver,
     photo: &Photo,
-    mut mask: Mask,
+    mut mask: GrayImage,
     birds: Option<usize>,
 ) -> Result<Cut> {
     if let Some(alpha) = &photo.alpha {
-        for (m, a) in mask.alpha.iter_mut().zip(alpha.iter()) {
+        for (m, a) in mask.iter_mut().zip(alpha.iter()) {
             *m = (u16::from(*m) * u16::from(*a) / 255) as u8;
         }
     }
-    let bounds = mask.bounds();
-    let mut cutout = cut(&photo.pixels, &mask.alpha);
-    let mut shown = mask.alpha.clone();
-    if let (true, Some(rect)) = (args.trim, bounds) {
-        let rect = with_margin(rect, &mask.alpha);
+    let Some(bounds) = bounds(&mask, HALF) else {
+        return Ok(Cut {
+            birds,
+            ..Cut::default()
+        });
+    };
+    let mut cutout = cut(&photo.pixels, &mask);
+    let mut shown = mask.clone();
+    if args.trim {
+        let rect = with_margin(bounds, &mask);
         cutout = crop_imm(&cutout, rect.x, rect.y, rect.width, rect.height).to_image();
         shown = crop_imm(&shown, rect.x, rect.y, rect.width, rect.height).to_image();
     }
@@ -126,8 +125,8 @@ fn save(
     if let Some(path) = &mask_path {
         save_gray(path, &shown, photo)?;
     }
-    let binary: Vec<u8> = mask.alpha.iter().map(|&a| u8::from(a >= 128)).collect();
-    let (width, height) = mask.alpha.dimensions();
+    let binary: Vec<u8> = mask.iter().map(|&a| u8::from(a >= HALF)).collect();
+    let (width, height) = mask.dimensions();
     let encoded_mask = args
         .photos
         .metadata
@@ -136,9 +135,8 @@ fn save(
         .map_err(anyhow::Error::msg)?;
     Ok(Cut {
         birds,
-        peak: Some(mask.peak),
         share: binary.iter().map(|&b| f64::from(b)).sum::<f64>() / binary.len() as f64,
-        bounds,
+        bounds: Some(bounds),
         cutout: Some(name_of(&path)),
         mask: mask_path.as_deref().map(name_of),
         encoded_mask,

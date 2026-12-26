@@ -14,8 +14,8 @@ use serde::Serialize;
 
 use super::{open, print, print_json, Job};
 use crate::cli::{Background, Collage, General, ModelArgs, Photos};
-use crate::collage::{arrange, tidy, LeftOut, Shape};
-use crate::cutout::{cut, on_background, Cutter, Mask};
+use crate::collage::{arrange, tidy, LeftOut, Shape, VISIBLE};
+use crate::cutout::{bounds, cut, on_background, Cutter};
 use crate::detector::{Bird, Detector};
 use crate::geometry::PixelRect;
 use crate::mark::Origin;
@@ -24,8 +24,6 @@ use crate::outputs::save_collage;
 use crate::photo::{real, Photo};
 use crate::report::{count, Failure, Findings};
 
-/// Below this the model saw nothing that stands out.
-const LEAST_PEAK: f32 = 0.5;
 /// What spans less than this share of the box of the bird is something else, such as a toy next to
 /// it.
 const LEAST_SPAN: f32 = 0.25;
@@ -231,23 +229,20 @@ fn groups(birds: &[Bird], all_together: bool) -> Vec<Vec<&Bird>> {
 fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &mut Cutter) -> Result<Option<Cut>> {
     let (width, height) = photo.pixels.dimensions();
     let mask = match &photo.alpha {
-        Some(alpha) => Mask {
-            alpha: alpha.clone(),
-            peak: 1.0,
-        },
+        Some(alpha) => alpha.clone(),
         None => {
             let boxes = birds.iter().map(|bird| bird.body.bbox);
             let regions: Vec<_> = boxes.filter_map(|b| b.pixels(width, height)).collect();
             let mut mask = cutter.mask(&photo.pixels, &regions)?;
-            tidy(&mut mask.alpha);
+            tidy(&mut mask);
             mask
         }
     };
-    let Some(bounds) = mask.bounds().filter(|_| mask.peak >= LEAST_PEAK) else {
+    let Some(bounds) = bounds(&mask, VISIBLE) else {
         return Ok(None);
     };
     let PixelRect { x, y, .. } = bounds;
-    let pixels = cut(&photo.pixels, &mask.alpha);
+    let pixels = cut(&photo.pixels, &mask);
     let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
 
     let at_edge = [

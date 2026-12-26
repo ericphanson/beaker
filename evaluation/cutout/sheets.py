@@ -6,6 +6,8 @@
 
     uv run --with-requirements sheets.py python -I sheets.py --data DATA make PART
     uv run --with-requirements sheets.py python -I sheets.py --data DATA grade PART ANSWERS ANSWERS
+    uv run --with-requirements sheets.py python -I sheets.py --data DATA make-empty PART
+    uv run --with-requirements sheets.py python -I sheets.py --data DATA grade-empty PART ANSWERS
 
 `make` draws all photos of COCONut and EntitySeg with their outlines, a sample of those without birds,
 controls whose answers are known (`controls.csv`), and a tenth of the photos twice, in random order. The
@@ -14,6 +16,10 @@ goes to DATA/keys, which judges do not get.
 
 `grade` takes the answers of two judges, compares them with the key and with each other, and writes
 `checks/PART.csv`, by which `score.py` leaves out photos.
+
+`make-empty` draws the photos that should show no bird, were on no sheet, and in which beaker detects one,
+and as many others, in random order; `grade-empty` writes `checks/PART-empty.csv`, which names those that do
+show a bird.
 
 Kinds of controls: `good` as outlined by people; `moved` by a third of the bird's length; `cut`, without
 the third of the bird at one end; `other`, an outline of nothing, beside the bird; `forgotten`, without the
@@ -24,6 +30,7 @@ statue or picture. All are photos of dev that were looked at.
 import argparse
 import csv
 import hashlib
+import json
 import math
 import random
 import shutil
@@ -285,8 +292,26 @@ def neutral(part: str) -> str:
     return "set-" + hashlib.sha256(f"beaker sheets {part}".encode()).hexdigest()[:4]
 
 
-def make(data: Path, part: str, only: int | None):
-    shelf, items = Shelf(data), chosen(part)
+def not_so_empty(data: Path, part: str) -> list[tuple[str, str]]:
+    """Photos that should show no bird, though beaker detects one, and as many others."""
+    files = pl.read_parquet(HERE / "files.parquet").filter(
+        (pl.col("split") == part) & pl.col("source").is_in(WITHOUT)
+    )
+    with (HERE / "checks" / f"{part}.csv").open() as file:
+        judged = {row["id"] for row in csv.DictReader(file)}
+    with (data / "runs" / "boxes" / f"{part}.jsonl").open() as file:
+        found = {row["id"] for row in map(json.loads, file) if row["boxes"]}
+    names = sorted(set(files["id"]) - judged)
+    rng = random.Random(f"beaker cutout empty {part}")
+    detected = [name for name in names if name in found]
+    others = [name for name in names if name not in found]
+    items = [(name, "photo") for name in detected + rng.sample(others, len(detected))]
+    rng.shuffle(items)
+    return items
+
+
+def make(data: Path, part: str, items: list[tuple[str, str]], only: int | None):
+    shelf = Shelf(data)
     folder = data / "labels" / "sheets" / neutral(part)
     keys = data / "keys"
     folder.mkdir(parents=True, exist_ok=True)
@@ -343,6 +368,22 @@ def answers(path: Path, key: dict[int, dict]) -> dict[int, dict]:
             f"{path.name}: no answer for {len(missing)} items: {missing[:20]}"
         )
     return found
+
+
+def grade_empty(data: Path, part: str, path: Path):
+    with (data / "keys" / f"{part}-empty.csv").open() as file:
+        key = {int(row["item"]): row for row in csv.DictReader(file)}
+    judge = answers(path, key)
+    with (HERE / "checks" / f"{part}-empty.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("id", "rejected", "bird"))
+        for name, bird in sorted(
+            (row["id"], judge[n]["bird"]) for n, row in key.items()
+        ):
+            writer.writerow((name, str(bird != "no").lower(), bird))
+    print(
+        f"of {len(key)} photos: {Counter(answer['bird'] for answer in judge.values())}"
+    )
 
 
 def rejects(answer: dict) -> bool:
@@ -431,12 +472,22 @@ def main():
     command = commands.add_parser("grade")
     command.add_argument("part", choices=PARTS)
     command.add_argument("answers", type=Path, nargs=2)
+    commands.add_parser("make-empty").add_argument("part", choices=PARTS)
+    command = commands.add_parser("grade-empty")
+    command.add_argument("part", choices=PARTS)
+    command.add_argument("answers", type=Path)
     args = parser.parse_args()
     cv2.setNumThreads(2)
-    if args.command == "make":
-        make(args.data, args.part, args.only)
-    else:
-        grade(args.data, args.part, args.answers)
+    match args.command:
+        case "make":
+            make(args.data, args.part, chosen(args.part), args.only)
+        case "make-empty":
+            items = not_so_empty(args.data, args.part)
+            make(args.data, f"{args.part}-empty", items, None)
+        case "grade":
+            grade(args.data, args.part, args.answers)
+        case "grade-empty":
+            grade_empty(args.data, args.part, args.answers)
 
 
 if __name__ == "__main__":

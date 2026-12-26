@@ -6,11 +6,11 @@
 
     uv run --with-requirements score.py python -I score.py --data DATA COMMAND
 
-    small PART                      shrink photos with fine outlines, whose opacity is then known
+    small PART                      make photos whose opacity and colours are known
     run VARIANT PART --beaker FILE [-- OPTIONS]
                                     cut out all photos of a part; continues where it stopped
     colours VARIANT PART --beaker FILE
-                                    cut out the shrunk photos with the true opacity
+                                    cut those out with their true opacity
     times VARIANT PART --beaker FILE
                                     seconds per photo, on --only photos of each kind
     measure VARIANT PART            compare with the outlines; writes a table with a row per photo
@@ -24,6 +24,7 @@ why, is in PLAN.md.
 import argparse
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -60,6 +61,8 @@ TRIM_MARGIN = 0.05  # as in commands/cutout.rs
 SHRINK = 4
 FINE = ("cod10k", "entityseg", "big")
 FINE_LEAST = 200
+SOFT = (4, 8, 16)  # pixels
+SOFT_MOST = 1500  # pixels; larger photos are shrunk to less than this
 
 DRAWS = 4000
 
@@ -132,28 +135,69 @@ def make_small(data: Path, part: str):
     files = listed(part).filter(
         pl.col("source").is_in(FINE) & (pl.col("largest") >= FINE_LEAST)
     )
-    folder = data / "small" / part
-    for kind in ("photos", "truth"):
-        (folder / kind).mkdir(parents=True, exist_ok=True)
     photos = photo_paths(data / part / "photos")
-    for name in files["id"]:
-        truth = shrunk(
-            read(photos[name], cv2.IMREAD_COLOR),
-            read(data / part / "labels" / f"{name}.png"),
-        )
+    empty = listed(part).filter(pl.col("birds") == 0)["id"].to_list()
+
+    def keep(folder: Path, name: str, truth: dict[str, np.ndarray]):
+        for kind in ("photos", "truth"):
+            (folder / kind).mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(folder / "photos" / f"{name}.png"), truth.pop("photo"))
         np.savez_compressed(folder / "truth" / f"{name}.npz", **truth)
-    print(f"{len(files)} shrunk photos in {folder}")
+
+    for name in files["id"]:
+        photo = read(photos[name], cv2.IMREAD_COLOR)
+        label = read(data / part / "labels" / f"{name}.png")
+        behind = photos[random.Random(name).choice(empty)]
+        keep(data / "small" / part, name, shrunk(photo, label))
+        for width in SOFT:
+            made = soft_edged(photo, label, read(behind, cv2.IMREAD_COLOR), width)
+            keep(data / f"soft-{width}" / part, name, made)
+    print(f"{len(files)} photos shrunk, and with soft edges")
+
+
+def soft_edged(
+    photo: np.ndarray, label: np.ndarray, behind: np.ndarray, width: int
+) -> dict[str, np.ndarray]:
+    """The birds of a photo before another photo, with an edge that is `width` pixels wide. The edge
+    lies inside the outline, so that the photo itself is the true colour of all that is mixed."""
+    drawn = ((label > 0) & (label < BOX_ONLY)).astype(np.uint8)
+    left, top, right, bottom = box_of(drawn)
+    room = max(right - left, bottom - top) // 8
+    window = np.s_[
+        max(top - room, 0) : bottom + room, max(left - room, 0) : right + room
+    ]
+    photo, drawn = photo[window], drawn[window]
+    less = math.ceil(max(photo.shape) / SOFT_MOST)
+    photo, drawn = (
+        cv2.resize(p, None, fx=1 / less, fy=1 / less, interpolation=cv2.INTER_AREA)
+        for p in (photo, drawn)
+    )
+    # The outline can be a pixel or two off.
+    depth = cv2.distanceTransform(drawn, cv2.DIST_L2, cv2.DIST_MASK_PRECISE) - 3
+    x = np.clip(depth / width, 0, 1)
+    opacity = np.round(x * x * (3 - 2 * x) * 255) / 255
+    h, w = opacity.shape
+    scale = max(h / behind.shape[0], w / behind.shape[1])
+    size = [
+        max(math.ceil(side * scale), least) for side, least in zip(behind.shape, (h, w))
+    ]
+    behind = cv2.resize(behind, size[::-1], interpolation=cv2.INTER_AREA)[:h, :w]
+    share = opacity[..., None]
+    light = to_linear(photo) * share + to_linear(behind) * (1 - share)
+    return dict(
+        photo=np.round(to_srgb(light)).astype(np.uint8),
+        opacity=opacity[None].astype(np.float32),
+        colour=np.where(share > 0, photo.astype(np.float32), -1),
+    )
 
 
 def opacity_model(opacity: np.ndarray, path: Path):
-    """A model file that returns this opacity whatever it sees. Beaker stretches opacities from 0.05
-    to 0.95 over 0 to 1, which is undone here."""
+    """A model file that returns this opacity whatever it sees."""
     import onnx
     from onnx import TensorProto, helper, numpy_helper
 
     h, w = opacity.shape
-    wanted = (0.05 + 0.9 * opacity).astype(np.float32)[None, None]
+    wanted = opacity.astype(np.float32)[None, None]
     kind = TensorProto.FLOAT
     graph = helper.make_graph(
         [
@@ -307,15 +351,23 @@ def commit() -> str:
 
 
 def colours(data: Path, args: argparse.Namespace):
-    """Gives beaker the true opacity of each shrunk photo and compares the colours it finds."""
-    small = data / "small" / args.part
+    """Gives beaker the true opacity of each photo whose colours are known, and compares those that it
+    finds."""
     folder = data / "runs" / args.variant / args.part
     made = folder / "made-colours"
     made.mkdir(parents=True, exist_ok=True)
     note(folder, args)
     rows = []
-    for photo in sorted((small / "photos").iterdir()):
-        truth = np.load(small / "truth" / f"{photo.stem}.npz")
+    for photo, width in (
+        (photo, width)
+        for width in (0, *SOFT)
+        for photo in sorted(
+            (
+                data / (f"soft-{width}" if width else "small") / args.part / "photos"
+            ).iterdir()
+        )
+    ):
+        truth = np.load(photo.parents[1] / "truth" / f"{photo.stem}.npz")
         model = made / "opacity.onnx"
         opacity_model(truth["opacity"][0], model)
         command = [args.beaker, "cutout", "--json", "--any-subject", "--device", "cpu"]
@@ -325,7 +377,7 @@ def colours(data: Path, args: argparse.Namespace):
         if "cutout" not in found:
             sys.exit(f"{photo.stem}: {found}")
         result = read(made / found["cutout"])
-        rows.append(dict(id=photo.stem) | colour_error(result, truth))
+        rows.append(dict(id=photo.stem, width=width) | colour_error(result, truth))
         (made / found["cutout"]).unlink()
     shutil.rmtree(made)
     pl.DataFrame(rows).write_parquet(folder / "colours.parquet")
@@ -659,15 +711,18 @@ SUBGROUPS: dict[str, pl.Expr] = {
 
 def load(data: Path, parts: list[str], variant: str, table: str) -> pl.DataFrame:
     """The table of a variant beside what is known of its photos, without those that a judge
-    rejected."""
+    rejected. With `--any-subject` nothing was detected: a column without values."""
     frames = []
     for part in parts:
         path = data / "runs" / variant / part / f"{table}.parquet"
         if not path.exists():
             return pl.DataFrame(schema={"id": pl.String})
         frame = pl.read_parquet(path).join(listed(part), on="id", how="inner")
-        checks = HERE / "checks" / f"{part}.csv"
-        if checks.exists():
+        frame = frame.with_columns(pl.col("^detected$").cast(pl.Int64))
+        for name in (part, f"{part}-empty"):
+            checks = HERE / "checks" / f"{name}.csv"
+            if not checks.exists():
+                continue
             rejected = pl.read_csv(checks).filter(pl.col("rejected"))["id"]
             frame = frame.filter(~pl.col("id").is_in(rejected.implode()))
         frames.append(frame)
@@ -713,6 +768,12 @@ BIRDS: dict[str, Measure] = {
     "nothing shown of detected birds": numbers(
         pl.when(pl.col("detected") > 0).then(~pl.col("shown"))
     ),
+}
+BIRDS_BRIEF = {
+    "- over 10% of the birds missing": "over 10% missing",
+    "- over 10% stray": "over 10% stray",
+    "- a bird mostly missing": "a bird missing",
+    "hazy": "hazy",
 }
 # Judged where the cutout is good.
 TRIM: dict[str, Measure] = {
@@ -811,10 +872,20 @@ def by_subgroup(one: pl.DataFrame, other: pl.DataFrame | None) -> str:
 
 
 def on_edges(data: Path, parts: list[str], first: str, other: str | None) -> str:
-    """Edges and colours of the shrunk photos."""
+    """Edges and colours of the photos where they are known."""
     lines = []
-    for kind, column, digits in (("edges", "edge", 4), ("colours", "colour", 2)):
+    for kind, column, digits, width in (
+        ("edges", "edge", 4, None),
+        *(("colours", "colour", 2, width) for width in (0, *SOFT)),
+    ):
         frames = [load(data, parts, v, kind) for v in (first, other) if v]
+        if width is not None:
+            frames = [
+                f.filter(pl.col("width") == width)
+                if "width" in f.columns
+                else f.clear()
+                for f in frames
+            ]
         if any(frame.is_empty() for frame in frames):
             continue
         if other:
@@ -825,7 +896,8 @@ def on_edges(data: Path, parts: list[str], first: str, other: str | None) -> str
             frames = [frame.filter(pl.Series(good)) for frame in frames]
         values = [frame[column].to_numpy() for frame in frames]
         draw = Groups(frames[0]["group"].to_numpy())
-        text = f"{kind[:-1]} error, {len(values[0])} photos: {first} {plain(draw.mean(values[0]), digits)}"
+        where = f", edge of {width} pixels" if width else ", shrunk"
+        text = f"{kind[:-1]} error{where}, {len(values[0])} photos: {first} {plain(draw.mean(values[0]), digits)}"
         if other:
             higher = draw.mean((values[1] > values[0]).astype(float))
             text += (
@@ -873,6 +945,28 @@ def with_birds(facts: pl.DataFrame) -> pl.DataFrame:
     return facts.filter((pl.col("birds") > 0) & pl.col("lost").is_not_null())
 
 
+def overview(
+    data: Path, parts: list[str], base: pl.DataFrame, others: list[str]
+) -> str:
+    """A line for each variant: OTHER minus the first, in points, with 95% intervals."""
+    rows = []
+    for name in others:
+        other = load(data, parts, name, "facts")
+        if other.is_empty():
+            continue
+        one, two = (with_birds(frame) for frame in paired(base, other))
+        draw, row = Groups(one["group"].to_numpy()), [name]
+        for measure in ("spoiled", *BIRDS_BRIEF):
+            change = BIRDS[measure](two) - BIRDS[measure](one)
+            row.append(percent(draw.mean(change, is_change=True), "", sign=True))
+        rows.append(row)
+    return (
+        table(["against the first", "spoiled", *BIRDS_BRIEF.values()], rows)
+        if rows
+        else ""
+    )
+
+
 def report(data: Path, args: argparse.Namespace):
     parts = args.part.split("+")
     if unknown := set(parts) - set(PARTS):
@@ -905,7 +999,9 @@ def report(data: Path, args: argparse.Namespace):
         on_edges(data, parts, args.variant, None),
         seconds(data, parts, args.variant),
     ]
-    for name in args.others:
+    if args.others:
+        show.append(overview(data, parts, base, args.others))
+    for name in [] if args.brief else args.others:
         other = load(data, parts, name, "facts")
         show.append(f"# {name} against {args.variant}")
         if not other.is_empty():
@@ -975,6 +1071,7 @@ def main():
     command.add_argument("variant")
     command.add_argument("others", nargs="*")
     command.add_argument("--open", metavar="QUESTION")
+    command.add_argument("--brief", action="store_true", help="a line for each OTHER")
     # What follows -- is for beaker.
     words = sys.argv[1:]
     end = words.index("--") if "--" in words else len(words)

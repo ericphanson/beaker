@@ -4,6 +4,7 @@ uv run --with-requirements sheets.py --with pytest python -m pytest test_sheets.
 """
 
 import csv
+import json
 
 import numpy as np
 import pytest
@@ -79,6 +80,33 @@ def test_one_judge_is_enough_to_reject(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit, match="item 1"):
         bad = [("maybe", "right", "yes"), *one[1:]]
         sheets.answers(answer(tmp_path / "1.csv", bad), read_key(tmp_path))
+
+
+def test_photos_that_should_be_empty(tmp_path, monkeypatch):
+    monkeypatch.setattr(sheets, "HERE", tmp_path)
+    names = [f"e{k:02}" for k in range(20)]
+    files = dict(
+        id=[*names, "b"], split="dev", source=["coco-no-bird"] * 20 + ["coconut"]
+    )
+    sheets.pl.DataFrame(files).write_parquet(tmp_path / "files.parquet")
+    (tmp_path / "runs" / "boxes").mkdir(parents=True)
+    with (tmp_path / "runs" / "boxes" / "dev.jsonl").open("w") as file:
+        for name in [*names, "b"]:
+            found = [[0] * 5] * (name in ("e01", "e05", "e07", "b"))
+            print(json.dumps(dict(id=name, boxes=found)), file=file)
+    (tmp_path / "checks").mkdir()
+    # e07 was on the sheets of the two judges.
+    (tmp_path / "checks" / "dev.csv").write_text("id,rejected\ne07,false\n")
+    items = [name for name, _ in sheets.not_so_empty(tmp_path, "dev")]
+    assert len(items) == 4 and {"e01", "e05"} < set(items) and "e07" not in items
+    (tmp_path / "keys").mkdir()
+    rows = "".join(f"001,{k},{name},photo\n" for k, name in enumerate(items, 1))
+    (tmp_path / "keys" / "dev-empty.csv").write_text("sheet,item,id,kind\n" + rows)
+    said = [("yes" if name == "e05" else "no", "-", "-") for name in items]
+    sheets.grade_empty(tmp_path, "dev", answer(tmp_path / "1.csv", said))
+    with (tmp_path / "checks" / "dev-empty.csv").open() as file:
+        birds = [row["id"] for row in csv.DictReader(file) if row["rejected"] == "true"]
+    assert birds == ["e05"]
 
 
 def read_key(folder):

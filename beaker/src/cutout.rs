@@ -4,35 +4,19 @@ use anyhow::{anyhow, ensure, Context, Result};
 use fast_image_resize::images::TypedImage;
 use fast_image_resize::pixels::F32;
 use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
-use image::{GrayImage, Luma, Rgb, RgbImage, Rgba, RgbaImage};
-use imageproc::region_labelling::{connected_components, Connectivity};
+use image::{GrayImage, Rgb, RgbImage, Rgba, RgbaImage};
 use ndarray::{Array2, ArrayView2, Axis, Ix4};
 use rayon::prelude::*;
 
 use crate::geometry::{BBox, PixelRect};
 use crate::session::{image_input, Model};
 
-/// Room round a bird, as a share of its longer side. The model needs some background to tell the bird
-/// from it, and a detected box can miss the tip of a wing.
+/// What the model sees round a bird, as a share of its longer side. It needs some background to tell
+/// the bird from it.
 const MARGIN: f32 = 0.25;
 
-/// What the model gives below the first value is background, and above the second it is subject.
-/// It leaves a faint haze on backgrounds, and sees a little through some birds.
-const LEVELS: (f32, f32) = (0.05, 0.95);
-
-/// A view in which the model gives nothing above this shows no subject.
-const SUBJECT: f32 = 0.5;
-
-/// Opacity that counts as part of the subject for `Mask::bounds`: a tenth can hardly be seen.
-pub const VISIBLE: u8 = 25;
-
-/// Which pixels belong to the subject: 0 is background, 255 is subject. As large as the photo.
-#[derive(Debug, Clone)]
-pub struct Mask {
-    pub alpha: GrayImage,
-    /// Highest value the model gave, 0 to 1. Below 0.5 it saw no subject, and `alpha` is empty.
-    pub peak: f32,
-}
+/// Opacity from which a pixel counts as part of the subject.
+pub const HALF: u8 = 128;
 
 pub struct Cutter {
     pub model: Model,
@@ -65,14 +49,11 @@ impl Cutter {
         })
     }
 
-    /// The mask of the birds in `regions` (each looked at on its own, and joined), or of the main
-    /// subject of the whole photo when there are none.
-    pub fn mask(&mut self, pixels: &RgbImage, regions: &[PixelRect]) -> Result<Mask> {
+    /// The opacity of the birds in `regions` (each looked at on its own, and joined), or of the main
+    /// subject of the whole photo when there are none. It is as large as the photo; 0 is background.
+    pub fn mask(&mut self, pixels: &RgbImage, regions: &[PixelRect]) -> Result<GrayImage> {
         let (width, height) = pixels.dimensions();
-        let mut mask = Mask {
-            alpha: GrayImage::new(width, height),
-            peak: 0.0,
-        };
+        let mut mask = GrayImage::new(width, height);
         if regions.is_empty() {
             let whole = PixelRect {
                 x: 0,
@@ -80,16 +61,15 @@ impl Cutter {
                 width,
                 height,
             };
-            let opacity = self.look(pixels, whole)?;
-            mask.join(whole, opacity.view())?;
+            join(&mut mask, whole, self.look(pixels, whole)?.view())?;
         }
         for region in regions {
             let Some(view) = with_margin(region, width, height) else {
                 continue;
             };
             let mut opacity = self.look(pixels, view)?;
-            remove_strangers(&mut opacity, region, view);
-            mask.join(view, opacity.view())?;
+            clear_outside(&mut opacity, region, view);
+            join(&mut mask, view, opacity.view())?;
         }
         Ok(mask)
     }
@@ -131,81 +111,56 @@ fn with_margin(region: &PixelRect, width: u32, height: u32) -> Option<PixelRect>
     .pixels(width, height)
 }
 
-/// Clears what stands apart from the bird in `region`, such as half of a neighbour at the border of
-/// the view. Pieces that lie mostly in the region stay: a branch may cut a bird in two.
-fn remove_strangers(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect) {
+/// Clears what lies outside the box of the bird. The model also takes what the bird touches: its perch,
+/// its reflection, a hand, another bird.
+fn clear_outside(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect) {
     let (rows, columns) = opacity.dim();
-    let seen = GrayImage::from_fn(columns as u32, rows as u32, |x, y| {
-        Luma([u8::from(opacity[[y as usize, x as usize]] > LEVELS.0)])
-    });
-    let pieces = connected_components(&seen, Connectivity::Eight, Luma([0]));
-    let in_region = |x: u32, y: u32| {
-        let x = view.x + (u64::from(x) * u64::from(view.width) / columns as u64) as u32;
-        let y = view.y + (u64::from(y) * u64::from(view.height) / rows as u64) as u32;
-        (region.x..region.x + region.width).contains(&x)
-            && (region.y..region.y + region.height).contains(&y)
+    let is_inside = |index: usize, count: usize, view: (u32, u32), region: (u32, u32)| {
+        let place = view.0 as f32 + (index as f32 + 0.5) / count as f32 * view.1 as f32;
+        (region.0 as f32..=(region.0 + region.1) as f32).contains(&place)
     };
-    let count = pieces.iter().max().map_or(0, |last| *last as usize + 1);
-    let (mut inside, mut size) = (vec![0_u32; count], vec![0_u32; count]);
-    for (x, y, piece) in pieces.enumerate_pixels() {
-        size[piece.0[0] as usize] += 1;
-        inside[piece.0[0] as usize] += u32::from(in_region(x, y));
-    }
-    let bird = (1..count)
-        .filter(|piece| inside[*piece] > 0)
-        .max_by_key(|piece| inside[*piece]);
     for ((y, x), value) in opacity.indexed_iter_mut() {
-        let piece = pieces.get_pixel(x as u32, y as u32).0[0] as usize;
-        if Some(piece) != bird && inside[piece] * 2 < size[piece] {
+        if !is_inside(x, columns, (view.x, view.width), (region.x, region.width))
+            || !is_inside(y, rows, (view.y, view.height), (region.y, region.height))
+        {
             *value = 0.0;
         }
     }
 }
 
-impl Mask {
-    /// Adds what the model saw in `view`; where views overlap, the higher opacity stays. A view
-    /// without a subject adds nothing, or it would leave a ghost beside the other birds.
-    fn join(&mut self, view: PixelRect, opacity: ArrayView2<f32>) -> Result<()> {
-        let peak = opacity.iter().copied().fold(0.0, f32::max);
-        self.peak = self.peak.max(peak.min(1.0));
-        if peak < SUBJECT {
-            return Ok(());
-        }
-        let opacity = enlarge(opacity, view.width, view.height)?;
-        let (dark, light) = LEVELS;
-        let stride = self.alpha.width() as usize;
-        self.alpha
-            .par_chunks_mut(stride)
-            .skip(view.y as usize)
-            .zip(opacity.par_chunks(view.width as usize))
-            .for_each(|(row, seen)| {
-                for (alpha, seen) in row[view.x as usize..].iter_mut().zip(seen) {
-                    let share = (seen.0 - dark) / (light - dark);
-                    *alpha = (*alpha).max((share * 255.0).round() as u8);
-                }
-            });
-        Ok(())
-    }
+/// Adds what the model saw in `view`; where views overlap, the higher opacity stays.
+fn join(mask: &mut GrayImage, view: PixelRect, opacity: ArrayView2<f32>) -> Result<()> {
+    let opacity = enlarge(opacity, view.width, view.height)?;
+    let stride = mask.width() as usize;
+    mask.par_chunks_mut(stride)
+        .skip(view.y as usize)
+        .zip(opacity.par_chunks(view.width as usize))
+        .for_each(|(row, seen)| {
+            for (alpha, seen) in row[view.x as usize..].iter_mut().zip(seen) {
+                *alpha = (*alpha).max((seen.0 * 255.0).round() as u8);
+            }
+        });
+    Ok(())
+}
 
-    /// The smallest rectangle round the subject.
-    pub fn bounds(&self) -> Option<PixelRect> {
-        let visible = |alpha: &u8| *alpha >= VISIBLE;
-        let rows = self.alpha.par_chunks(self.alpha.width().max(1) as usize);
-        let (left, right, top, bottom) = rows
-            .enumerate()
-            .filter_map(|(y, row)| {
-                let left = row.iter().position(visible)?;
-                let right = row.iter().rposition(visible)?;
-                Some((left, right, y, y))
-            })
-            .reduce_with(|a, b| (a.0.min(b.0), a.1.max(b.1), a.2.min(b.2), a.3.max(b.3)))?;
-        Some(PixelRect {
-            x: left as u32,
-            y: top as u32,
-            width: (right - left + 1) as u32,
-            height: (bottom - top + 1) as u32,
+/// The smallest rectangle round all pixels with this opacity or more.
+pub fn bounds(mask: &GrayImage, least: u8) -> Option<PixelRect> {
+    let is_in = |alpha: &u8| *alpha >= least;
+    let rows = mask.par_chunks(mask.width().max(1) as usize);
+    let (left, right, top, bottom) = rows
+        .enumerate()
+        .filter_map(|(y, row)| {
+            let left = row.iter().position(is_in)?;
+            let right = row.iter().rposition(is_in)?;
+            Some((left, right, y, y))
         })
-    }
+        .reduce_with(|a, b| (a.0.min(b.0), a.1.max(b.1), a.2.min(b.2), a.3.max(b.3)))?;
+    Some(PixelRect {
+        x: left as u32,
+        y: top as u32,
+        width: (right - left + 1) as u32,
+        height: (bottom - top + 1) as u32,
+    })
 }
 
 /// Resizes before rounding to 8 bits, so that a mask made much larger has no steps along its edge.
@@ -365,6 +320,8 @@ fn unmix(seen: Color, alpha: f32, (subject, background): Pair) -> Pair {
 
 #[cfg(test)]
 mod tests {
+    use image::Luma;
+
     use super::*;
 
     fn rect(x: u32, y: u32, width: u32, height: u32) -> PixelRect {
@@ -373,13 +330,6 @@ mod tests {
             y,
             width,
             height,
-        }
-    }
-
-    fn empty_mask(width: u32, height: u32) -> Mask {
-        Mask {
-            alpha: GrayImage::new(width, height),
-            peak: 0.0,
         }
     }
 
@@ -403,79 +353,41 @@ mod tests {
     }
 
     #[test]
-    fn neighbours_go_and_pieces_of_the_bird_stay() {
-        let blob = |x: std::ops::Range<usize>, y: std::ops::Range<usize>| (x, y);
-        let (body, tail) = (blob(10..25, 10..20), blob(12..16, 24..28));
-        let (neighbour, overhang) = (blob(33..40, 5..30), blob(26..28, 12..14));
-        let pieces = [&body, &tail, &neighbour, &overhang];
-        let mut opacity = Array2::from_shape_fn((40, 40), |(y, x)| {
-            f32::from(u8::from(
-                pieces
-                    .iter()
-                    .any(|(xs, ys)| xs.contains(&x) && ys.contains(&y)),
-            ))
-        });
-        // The view is 80 pixels wide for 40 values; the region is the middle of it.
-        remove_strangers(
+    fn what_lies_outside_the_box_of_a_bird_goes() {
+        let mut opacity = Array2::ones((40, 40));
+        // The view is 80 pixels wide for 40 values.
+        clear_outside(
             &mut opacity,
-            &rect(116, 116, 48, 48),
+            &rect(110, 120, 40, 20),
             rect(100, 100, 80, 80),
         );
-        assert_eq!(opacity[[15, 12]], 1.0);
-        assert_eq!(opacity[[26, 14]], 1.0);
-        assert_eq!(opacity[[13, 27]], 1.0);
-        assert_eq!(opacity[[10, 35]], 0.0);
-        // A box that misses most of the bird does not lose it.
-        remove_strangers(&mut opacity, &rect(116, 116, 8, 8), rect(100, 100, 80, 80));
-        assert_eq!(opacity[[15, 20]], 1.0);
-        assert_eq!(opacity[[26, 14]], 0.0);
-        // Where the model sees no bird, its neighbour does not stand in for it.
-        remove_strangers(&mut opacity, &rect(116, 160, 8, 8), rect(100, 100, 80, 80));
-        assert!(opacity.iter().all(|value| *value == 0.0));
-    }
-
-    #[test]
-    fn haze_goes_and_the_bird_is_solid() {
-        let mut mask = empty_mask(64, 64);
-        let bird = Array2::from_shape_fn((16, 16), |(_, x)| if x < 4 { 0.96 } else { 0.04 });
-        mask.join(rect(0, 0, 64, 64), bird.view()).unwrap();
-        assert_eq!(mask.alpha.get_pixel(4, 30).0[0], 255);
-        assert_eq!(mask.alpha.get_pixel(40, 30).0[0], 0);
-        assert_eq!(mask.peak, 0.96);
-    }
-
-    #[test]
-    fn a_view_without_a_subject_adds_no_ghost() {
-        let mut mask = empty_mask(64, 64);
-        let doubtful = Array2::from_elem((16, 16), 0.3);
-        mask.join(rect(0, 0, 32, 64), doubtful.view()).unwrap();
-        assert_eq!(mask.peak, 0.3);
-        assert_eq!(mask.bounds(), None);
-        assert!(mask.alpha.iter().all(|alpha| *alpha == 0));
+        for ((y, x), value) in opacity.indexed_iter() {
+            let inside = (5..25).contains(&x) && (10..20).contains(&y);
+            assert_eq!(*value, f32::from(u8::from(inside)), "{x}, {y}");
+        }
     }
 
     #[test]
     fn views_are_joined_by_maximum_where_they_belong() {
-        let mut mask = empty_mask(50, 40);
+        let mut mask = GrayImage::new(50, 40);
         let full = Array2::ones((8, 8));
-        mask.join(rect(5, 6, 20, 10), full.view()).unwrap();
-        mask.join(rect(20, 10, 30, 30), (&full * 0.5).view())
-            .unwrap();
-        let at = |x, y| mask.alpha.get_pixel(x, y).0[0];
+        join(&mut mask, rect(5, 6, 20, 10), full.view()).unwrap();
+        join(&mut mask, rect(20, 10, 30, 30), (&full * 0.4).view()).unwrap();
+        let at = |x, y| mask.get_pixel(x, y).0[0];
         assert_eq!((at(4, 6), at(5, 6), at(24, 15)), (0, 255, 255));
-        assert_eq!((at(25, 15), at(49, 39), at(24, 16)), (128, 128, 128));
-        assert_eq!(mask.bounds(), Some(rect(5, 6, 45, 34)));
-        assert_eq!(mask.peak, 1.0);
+        let faint = 102;
+        assert_eq!((at(25, 15), at(49, 39), at(24, 16)), (faint, faint, faint));
+        assert_eq!(bounds(&mask, faint), Some(rect(5, 6, 45, 34)));
+        assert_eq!(bounds(&mask, HALF), Some(rect(5, 6, 20, 10)));
+        assert_eq!(bounds(&GrayImage::new(5, 5), 1), None);
     }
 
     #[test]
     fn an_enlarged_mask_has_a_smooth_edge() {
-        let mut mask = empty_mask(640, 640);
+        let mut mask = GrayImage::new(640, 640);
         let small = Array2::from_shape_fn((64, 64), |(y, x)| disc(x as u32, y as u32, 64, 2.0));
-        mask.join(rect(0, 0, 640, 640), small.view()).unwrap();
-        let row: Vec<u8> = (320..640)
-            .map(|x| mask.alpha.get_pixel(x, 320).0[0])
-            .collect();
+        join(&mut mask, rect(0, 0, 640, 640), small.view()).unwrap();
+        let row: Vec<u8> = (320..640).map(|x| mask.get_pixel(x, 320).0[0]).collect();
         assert_eq!((row[0], row[319]), (255, 0));
         assert!(row.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] <= 12));
     }
@@ -560,25 +472,25 @@ mod tests {
         let photo = image::open("../example.jpg").unwrap().to_rgb8();
         let magpie = rect(360, 380, 650, 400);
         let mask = cutter.mask(&photo, &[magpie]).unwrap();
-        let bounds = mask.bounds().unwrap();
-        let bounds = BBox::new(
-            bounds.x as f32,
-            bounds.y as f32,
-            (bounds.x + bounds.width) as f32,
-            (bounds.y + bounds.height) as f32,
+        let bounds = |mask: &GrayImage| bounds(mask, HALF);
+        let found = bounds(&mask).unwrap();
+        let found = BBox::new(
+            found.x as f32,
+            found.y as f32,
+            (found.x + found.width) as f32,
+            (found.y + found.height) as f32,
         );
         assert!(
-            bounds.iou(&BBox::new(360.0, 380.0, 1010.0, 780.0)) > 0.85,
-            "{bounds:?}"
+            found.iou(&BBox::new(360.0, 380.0, 1010.0, 780.0)) > 0.85,
+            "{found:?}"
         );
-        assert!(mask.peak > 0.9);
 
         let mut state = 1_u32;
         let noise = RgbImage::from_fn(400, 300, |_, _| {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             Rgb([(state >> 24) as u8; 3])
         });
-        assert_eq!(cutter.mask(&noise, &[]).unwrap().bounds(), None);
+        assert_eq!(bounds(&cutter.mask(&noise, &[]).unwrap()), None);
     }
 
     /// `cargo test --release --lib cutout::tests::speed -- --ignored --nocapture`
@@ -591,16 +503,16 @@ mod tests {
         let photo = RgbImage::from_fn(width, height, |x, y| Rgb([x as u8, y as u8, (x ^ y) as u8]));
         for _ in 0..3 {
             let start = std::time::Instant::now();
-            let mut mask = empty_mask(width, height);
-            mask.join(rect(0, 0, width, height), small.view()).unwrap();
+            let mut mask = GrayImage::new(width, height);
+            join(&mut mask, rect(0, 0, width, height), small.view()).unwrap();
             let joined = start.elapsed();
-            let cutout = cut(&photo, &mask.alpha);
+            let cutout = cut(&photo, &mask);
             let cut_time = start.elapsed() - joined;
             let flat = on_background(&cutout, [255; 3]);
             println!(
                 "20 MP: mask {joined:.0?}, cut {cut_time:.0?}, background {:.0?}, {} soft pixels",
                 start.elapsed() - joined - cut_time,
-                mask.alpha.iter().filter(|a| (1..255).contains(*a)).count()
+                mask.iter().filter(|a| (1..255).contains(*a)).count()
             );
             assert_eq!(flat.width(), width);
         }
