@@ -178,7 +178,7 @@ def main() -> None:
             QUALIFY row_number() OVER (PARTITION BY rank, name ORDER BY active DESC) = 1
             ORDER BY rank, name) TO '{args.out / "groups.parquet"}';
         COPY (SELECT photo, extension, width, height, license, sample, split,
-                coalesce(label, -1)::INT AS label, bird.genus, bird.family, species, observer,
+                coalesce(label, -1)::INT AS label, bird.genus, bird.family, bird.species, observer,
                 lat, lon, accuracy, day
             FROM chosen JOIN bird ON bird.id = chosen.species ORDER BY hash(photo, 2), sample) TO '{args.out / "photos.parquet"}';
         COPY (SELECT label::SMALLINT AS label, lat, lon, accuracy, dayofyear(day)::SMALLINT AS day,
