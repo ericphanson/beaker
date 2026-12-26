@@ -1,0 +1,305 @@
+question,what,subgroup,variant,value,low,high,rows,groups,limit,outcome
+size,"AUC of width / size^x, sharp against the rest",all,0.00,0.9244,0.8903,0.9527,246,208,,
+size,"AUC of width / size^x, sharp against the rest",all,0.25,0.9497,0.9207,0.9723,246,208,,
+size,"AUC of width / size^x, sharp against the rest",all,0.50,0.9439,0.9132,0.9680,246,208,,
+size,"AUC of width / size^x, sharp against the rest",all,0.75,0.9304,0.8965,0.9582,246,208,,
+size,"AUC of width / size^x, sharp against the rest",all,1.00,0.9145,0.8764,0.9467,246,208,,
+size,"AUC of width / size^x, sharp against the rest",all,0.00 − 0.25,-0.0253,-0.0443,-0.0091,246,208,,
+size,"AUC of width / size^x, sharp against the rest",all,0.00 − 0.50,-0.0195,-0.0458,0.0041,246,208,,
+size,"AUC of width / size^x, sharp against the rest",all,0.00 − 0.75,-0.0060,-0.0374,0.0249,246,208,,
+size,"AUC of width / size^x, sharp against the rest",all,0.00 − 1.00,0.0099,-0.0267,0.0477,246,208,,
+size,"AUC of width / size^x, blurred against the rest",all,0.00,0.9252,0.8907,0.9558,246,208,,
+size,"AUC of width / size^x, blurred against the rest",all,0.25,0.9468,0.9190,0.9700,246,208,,
+size,"AUC of width / size^x, blurred against the rest",all,0.50,0.9497,0.9223,0.9721,246,208,,
+size,"AUC of width / size^x, blurred against the rest",all,0.75,0.9356,0.9046,0.9638,246,208,,
+size,"AUC of width / size^x, blurred against the rest",all,1.00,0.9132,0.8750,0.9471,246,208,,
+size,"AUC of width / size^x, blurred against the rest",all,0.00 − 0.25,-0.0216,-0.0361,-0.0081,246,208,,
+size,"AUC of width / size^x, blurred against the rest",all,0.00 − 0.50,-0.0245,-0.0501,-0.0005,246,208,,
+size,"AUC of width / size^x, blurred against the rest",all,0.00 − 0.75,-0.0105,-0.0448,0.0229,246,208,,
+size,"AUC of width / size^x, blurred against the rest",all,0.00 − 1.00,0.0120,-0.0287,0.0533,246,208,,
+size,the best x,all,fitted,0.3297,0.2402,0.4269,285,239,,
+size,"AUC of width / size^x, sharp against the rest",inat,0.00,0.9178,0.8743,0.9552,202,179,,
+size,"AUC of width / size^x, sharp against the rest",inat,0.25,0.9350,0.8959,0.9666,202,179,,
+size,"AUC of width / size^x, sharp against the rest",inat,0.50,0.9244,0.8831,0.9595,202,179,,
+size,"AUC of width / size^x, sharp against the rest",inat,0.75,0.9033,0.8550,0.9447,202,179,,
+size,"AUC of width / size^x, sharp against the rest",inat,1.00,0.8794,0.8266,0.9266,202,179,,
+size,"AUC of width / size^x, sharp against the rest",inat,0.00 − 0.25,-0.0172,-0.0353,0.0000,202,179,,
+size,"AUC of width / size^x, sharp against the rest",inat,0.00 − 0.50,-0.0065,-0.0357,0.0231,202,179,,
+size,"AUC of width / size^x, sharp against the rest",inat,0.00 − 0.75,0.0145,-0.0233,0.0544,202,179,,
+size,"AUC of width / size^x, sharp against the rest",inat,0.00 − 1.00,0.0385,-0.0082,0.0887,202,179,,
+size,"AUC of width / size^x, blurred against the rest",inat,0.00,0.9110,0.8713,0.9443,202,179,,
+size,"AUC of width / size^x, blurred against the rest",inat,0.25,0.9349,0.9007,0.9617,202,179,,
+size,"AUC of width / size^x, blurred against the rest",inat,0.50,0.9372,0.9022,0.9655,202,179,,
+size,"AUC of width / size^x, blurred against the rest",inat,0.75,0.9182,0.8772,0.9531,202,179,,
+size,"AUC of width / size^x, blurred against the rest",inat,1.00,0.8884,0.8405,0.9306,202,179,,
+size,"AUC of width / size^x, blurred against the rest",inat,0.00 − 0.25,-0.0240,-0.0414,-0.0074,202,179,,
+size,"AUC of width / size^x, blurred against the rest",inat,0.00 − 0.50,-0.0262,-0.0581,0.0042,202,179,,
+size,"AUC of width / size^x, blurred against the rest",inat,0.00 − 0.75,-0.0073,-0.0525,0.0357,202,179,,
+size,"AUC of width / size^x, blurred against the rest",inat,0.00 − 1.00,0.0225,-0.0323,0.0750,202,179,,
+size,the best x,inat,fitted,0.2974,0.1990,0.4016,240,209,,
+size,kappa with the judges,all,usual size 100 px,0.6515,0.5857,0.7093,285,239,,
+size,kappa with the judges,all,usual size 150 px,0.6732,0.6110,0.7318,285,239,,
+size,kappa with the judges,all,usual size 200 px,0.6925,0.6284,0.7495,285,239,,
+size,kappa with the judges,all,usual size 250 px,0.6551,0.5899,0.7120,285,239,,
+size,kappa with the judges,all,usual size 300 px,0.6400,0.5761,0.6965,285,239,,
+"1, dev and test1","sharp to both, not sharp to beaker",all,now,0.2473,0.1637,0.3476,93,77,≤ 0.2,fails
+"1, dev and test1","sharp to both, blurred to beaker",all,now,0.0215,0.0000,0.0755,93,77,≤ 0.05,not shown
+"1, dev and test1","blurred to both, sharp to beaker",all,now,0.0250,0.0000,0.0874,80,80,≤ 0.1,passes
+"1, dev and test1","sharp to both, not sharp to beaker",heads of 200 px and up,now,0.2453,0.1272,0.3828,53,41,≤ 0.2,not shown
+"1, dev and test1","sharp to both, blurred to beaker",heads of 200 px and up,now,0.0377,0.0000,0.1298,53,41,≤ 0.05,not shown
+"1, dev and test1","blurred to both, sharp to beaker",heads of 200 px and up,now,0.0000,0.0000,0.1951,17,17,≤ 0.1,not shown
+"1, dev and test1","sharp to both, not sharp to beaker","heads of 200 px and up, inat",now,0.2941,0.1031,0.5596,17,16,≤ 0.2,not shown
+"1, dev and test1","sharp to both, blurred to beaker","heads of 200 px and up, inat",now,0.0588,0.0000,0.2869,17,16,≤ 0.05,not shown
+"1, dev and test1","blurred to both, sharp to beaker","heads of 200 px and up, inat",now,0.0000,0.0000,0.1951,17,17,≤ 0.1,not shown
+"1, dev and test1","sharp to both, not sharp to beaker",heads of 400 px and up,now,0.1852,0.0000,0.3808,27,19,≤ 0.2,not shown
+"1, dev and test1","sharp to both, blurred to beaker",heads of 400 px and up,now,0.0000,0.0000,0.1277,27,19,≤ 0.05,not shown
+"1, dev and test1","blurred to both, sharp to beaker",heads of 400 px and up,,,,,1,,,too few
+"1, dev and test1","sharp to both, not sharp to beaker",heads under 200 px,now,0.2500,0.1250,0.4120,40,40,≤ 0.2,not shown
+"1, dev and test1","sharp to both, blurred to beaker",heads under 200 px,now,0.0000,0.0000,0.0881,40,40,≤ 0.05,not shown
+"1, dev and test1","blurred to both, sharp to beaker",heads under 200 px,now,0.0317,0.0000,0.1100,63,63,≤ 0.1,not shown
+"1, dev and test1","sharp to both, not sharp to beaker",inat,now,0.2500,0.1373,0.3895,52,50,≤ 0.2,not shown
+"1, dev and test1","sharp to both, blurred to beaker",inat,now,0.0192,0.0000,0.1026,52,50,≤ 0.05,not shown
+"1, dev and test1","blurred to both, sharp to beaker",inat,now,0.0250,0.0000,0.0874,80,80,≤ 0.1,passes
+"1, dev and test1","sharp to both, not sharp to beaker",commons,now,0.2439,0.1110,0.4030,41,27,≤ 0.2,not shown
+"1, dev and test1","sharp to both, blurred to beaker",commons,now,0.0244,0.0000,0.1286,41,27,≤ 0.05,not shown
+"1, dev and test1","blurred to both, sharp to beaker",commons,,,,,0,,,too few
+"1, dev and test1",kappa between the judges − with them,all,judges,0.8466,0.7998,0.8910,285,239,,
+"1, dev and test1",kappa between the judges − with them,all,now,0.6285,0.5630,0.6852,285,239,,
+"1, dev and test1",kappa between the judges − with them,all,judges − now,0.2181,0.1522,0.2925,285,239,≤ 0.15,fails
+"1, dev and test1",sharp to both: no word,all,now,0.0882,0.0385,0.1609,102,86,,
+"1, dev and test1",sharp to both: small,all,now,0.0490,0.0100,0.1107,102,86,,
+"1, dev and test1",sharp to both: headless,all,now,0.0392,0.0093,0.0974,102,86,,
+"1, dev and test1","called sharp, and sharp to both",all,now,0.8140,0.7155,0.8929,86,76,,
+"1, dev and test1",soft to both: no word,all,now,0.3303,0.2430,0.4269,109,105,,
+"1, dev and test1",soft to both: small,all,now,0.1743,0.1083,0.2587,109,105,,
+"1, dev and test1",soft to both: headless,all,now,0.1560,0.0857,0.2379,109,105,,
+"1, dev and test1","called soft, and soft to both",all,now,0.5422,0.4292,0.6538,83,76,,
+"1, dev and test1",blurred to both: no word,all,now,0.3496,0.2580,0.4408,123,120,,
+"1, dev and test1",blurred to both: small,all,now,0.1220,0.0656,0.1932,123,120,,
+"1, dev and test1",blurred to both: headless,all,now,0.2276,0.1500,0.3119,123,120,,
+"1, dev and test1","called blurred, and blurred to both",all,now,0.7922,0.6846,0.8816,77,76,,
+"2, dev and test1","words nearer to the judges, where the two differ",all,by size − now,0.2586,0.0357,0.4677,58,54,≥ 1e-09,passes
+"2, dev and test1",kappa with the judges,all,by size,0.6925,0.6284,0.7495,285,239,,
+"2, dev and test1",kappa with the judges,all,by size in large heads,0.6689,0.6047,0.7267,285,239,,
+"2, dev and test1",kappa with the judges,all,now,0.6285,0.5630,0.6852,285,239,,
+"2, dev and test1",kappa with the judges,all,by size − by size in large heads,0.0236,-0.0187,0.0654,285,239,,
+"2, dev and test1",kappa with the judges,all,by size − now,0.0640,0.0103,0.1182,285,239,,
+"2, dev and test1","sharp to both, not sharp to beaker",all,by size,0.2258,0.1443,0.3242,93,77,≤ 0.2,fails
+"2, dev and test1","sharp to both, not sharp to beaker",all,by size in large heads,0.1720,0.1000,0.2643,93,77,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",all,now,0.2473,0.1637,0.3476,93,77,≤ 0.2,fails
+"2, dev and test1","sharp to both, not sharp to beaker",all,by size − by size in large heads,0.0538,0.0108,0.1059,93,77,,
+"2, dev and test1","sharp to both, not sharp to beaker",all,by size − now,-0.0215,-0.1078,0.0625,93,77,,
+"2, dev and test1","sharp to both, blurred to beaker",all,by size,0.0215,0.0000,0.0755,93,77,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",all,by size in large heads,0.0108,0.0000,0.0585,93,77,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",all,now,0.0215,0.0000,0.0755,93,77,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",all,by size − by size in large heads,0.0108,0.0000,0.0361,93,77,,
+"2, dev and test1","sharp to both, blurred to beaker",all,by size − now,0.0000,-0.0323,0.0312,93,77,,
+"2, dev and test1","blurred to both, sharp to beaker",all,by size,0.0000,0.0000,0.0451,80,80,≤ 0.1,passes
+"2, dev and test1","blurred to both, sharp to beaker",all,by size in large heads,0.0250,0.0000,0.0874,80,80,≤ 0.1,passes
+"2, dev and test1","blurred to both, sharp to beaker",all,now,0.0250,0.0000,0.0874,80,80,≤ 0.1,passes
+"2, dev and test1","blurred to both, sharp to beaker",all,by size − by size in large heads,-0.0250,-0.0625,0.0000,80,80,,
+"2, dev and test1","blurred to both, sharp to beaker",all,by size − now,-0.0250,-0.0625,0.0000,80,80,,
+"2, dev and test1","words nearer to the judges, where the two differ",heads of 200 px and up,by size − now,0.7143,0.3333,1.0000,14,12,≥ 1e-09,passes
+"2, dev and test1",kappa with the judges,heads of 200 px and up,by size,0.7592,0.6539,0.8526,97,80,,
+"2, dev and test1",kappa with the judges,heads of 200 px and up,by size in large heads,0.7592,0.6539,0.8526,97,80,,
+"2, dev and test1",kappa with the judges,heads of 200 px and up,now,0.6524,0.5322,0.7641,97,80,,
+"2, dev and test1",kappa with the judges,heads of 200 px and up,by size − by size in large heads,0.0000,0.0000,0.0000,97,80,,
+"2, dev and test1",kappa with the judges,heads of 200 px and up,by size − now,0.1068,0.0270,0.1974,97,80,,
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 200 px and up,by size,0.1132,0.0377,0.2303,53,41,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 200 px and up,by size in large heads,0.1132,0.0377,0.2303,53,41,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 200 px and up,now,0.2453,0.1272,0.3828,53,41,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 200 px and up,by size − by size in large heads,0.0000,0.0000,0.0000,53,41,,
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 200 px and up,by size − now,-0.1321,-0.2449,-0.0227,53,41,,
+"2, dev and test1","sharp to both, blurred to beaker",heads of 200 px and up,by size,0.0189,0.0000,0.1007,53,41,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",heads of 200 px and up,by size in large heads,0.0189,0.0000,0.1007,53,41,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",heads of 200 px and up,now,0.0377,0.0000,0.1298,53,41,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",heads of 200 px and up,by size − by size in large heads,0.0000,0.0000,0.0000,53,41,,
+"2, dev and test1","sharp to both, blurred to beaker",heads of 200 px and up,by size − now,-0.0189,-0.0638,0.0000,53,41,,
+"2, dev and test1","blurred to both, sharp to beaker",heads of 200 px and up,by size,0.0000,0.0000,0.1951,17,17,≤ 0.1,not shown
+"2, dev and test1","blurred to both, sharp to beaker",heads of 200 px and up,by size in large heads,0.0000,0.0000,0.1951,17,17,≤ 0.1,not shown
+"2, dev and test1","blurred to both, sharp to beaker",heads of 200 px and up,now,0.0000,0.0000,0.1951,17,17,≤ 0.1,not shown
+"2, dev and test1","blurred to both, sharp to beaker",heads of 200 px and up,by size − by size in large heads,0.0000,0.0000,0.0000,17,17,,
+"2, dev and test1","blurred to both, sharp to beaker",heads of 200 px and up,by size − now,0.0000,0.0000,0.0000,17,17,,
+"2, dev and test1","words nearer to the judges, where the two differ","heads of 200 px and up, inat",,,,,5,,,too few
+"2, dev and test1",kappa with the judges,"heads of 200 px and up, inat",by size,0.6771,0.5157,0.8071,59,53,,
+"2, dev and test1",kappa with the judges,"heads of 200 px and up, inat",by size in large heads,0.6771,0.5157,0.8071,59,53,,
+"2, dev and test1",kappa with the judges,"heads of 200 px and up, inat",now,0.6414,0.4761,0.7787,59,53,,
+"2, dev and test1",kappa with the judges,"heads of 200 px and up, inat",by size − by size in large heads,0.0000,0.0000,0.0000,59,53,,
+"2, dev and test1",kappa with the judges,"heads of 200 px and up, inat",by size − now,0.0357,-0.0422,0.1162,59,53,,
+"2, dev and test1","sharp to both, not sharp to beaker","heads of 200 px and up, inat",by size,0.2353,0.0588,0.4990,17,16,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker","heads of 200 px and up, inat",by size in large heads,0.2353,0.0588,0.4990,17,16,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker","heads of 200 px and up, inat",now,0.2941,0.1031,0.5596,17,16,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker","heads of 200 px and up, inat",by size − by size in large heads,0.0000,0.0000,0.0000,17,16,,
+"2, dev and test1","sharp to both, not sharp to beaker","heads of 200 px and up, inat",by size − now,-0.0588,-0.1875,0.0000,17,16,,
+"2, dev and test1","sharp to both, blurred to beaker","heads of 200 px and up, inat",by size,0.0588,0.0000,0.2869,17,16,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker","heads of 200 px and up, inat",by size in large heads,0.0588,0.0000,0.2869,17,16,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker","heads of 200 px and up, inat",now,0.0588,0.0000,0.2869,17,16,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker","heads of 200 px and up, inat",by size − by size in large heads,0.0000,0.0000,0.0000,17,16,,
+"2, dev and test1","sharp to both, blurred to beaker","heads of 200 px and up, inat",by size − now,0.0000,0.0000,0.0000,17,16,,
+"2, dev and test1","blurred to both, sharp to beaker","heads of 200 px and up, inat",by size,0.0000,0.0000,0.1951,17,17,≤ 0.1,not shown
+"2, dev and test1","blurred to both, sharp to beaker","heads of 200 px and up, inat",by size in large heads,0.0000,0.0000,0.1951,17,17,≤ 0.1,not shown
+"2, dev and test1","blurred to both, sharp to beaker","heads of 200 px and up, inat",now,0.0000,0.0000,0.1951,17,17,≤ 0.1,not shown
+"2, dev and test1","blurred to both, sharp to beaker","heads of 200 px and up, inat",by size − by size in large heads,0.0000,0.0000,0.0000,17,17,,
+"2, dev and test1","blurred to both, sharp to beaker","heads of 200 px and up, inat",by size − now,0.0000,0.0000,0.0000,17,17,,
+"2, dev and test1","words nearer to the judges, where the two differ",heads of 400 px and up,,,,,7,,,too few
+"2, dev and test1",kappa with the judges,heads of 400 px and up,by size,0.9235,0.7347,1.0000,30,21,,
+"2, dev and test1",kappa with the judges,heads of 400 px and up,by size in large heads,0.9235,0.7347,1.0000,30,21,,
+"2, dev and test1",kappa with the judges,heads of 400 px and up,now,0.4588,0.0000,0.8142,30,21,,
+"2, dev and test1",kappa with the judges,heads of 400 px and up,by size − by size in large heads,0.0000,0.0000,0.0000,30,21,,
+"2, dev and test1",kappa with the judges,heads of 400 px and up,by size − now,0.4646,0.1004,0.8111,30,21,,
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 400 px and up,by size,0.0000,0.0000,0.1277,27,19,≤ 0.2,passes
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 400 px and up,by size in large heads,0.0000,0.0000,0.1277,27,19,≤ 0.2,passes
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 400 px and up,now,0.1852,0.0000,0.3808,27,19,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 400 px and up,by size − by size in large heads,0.0000,0.0000,0.0000,27,19,,
+"2, dev and test1","sharp to both, not sharp to beaker",heads of 400 px and up,by size − now,-0.1852,-0.3401,0.0000,27,19,,
+"2, dev and test1","sharp to both, blurred to beaker",heads of 400 px and up,by size,0.0000,0.0000,0.1277,27,19,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",heads of 400 px and up,by size in large heads,0.0000,0.0000,0.1277,27,19,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",heads of 400 px and up,now,0.0000,0.0000,0.1277,27,19,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",heads of 400 px and up,by size − by size in large heads,0.0000,0.0000,0.0000,27,19,,
+"2, dev and test1","sharp to both, blurred to beaker",heads of 400 px and up,by size − now,0.0000,0.0000,0.0000,27,19,,
+"2, dev and test1","blurred to both, sharp to beaker",heads of 400 px and up,,,,,1,,,too few
+"2, dev and test1","words nearer to the judges, where the two differ",heads under 200 px,by size − now,0.1136,-0.1364,0.3488,44,42,≥ 1e-09,not shown
+"2, dev and test1",kappa with the judges,heads under 200 px,by size,0.6190,0.5422,0.6921,188,174,,
+"2, dev and test1",kappa with the judges,heads under 200 px,by size in large heads,0.5981,0.5186,0.6685,188,174,,
+"2, dev and test1",kappa with the judges,heads under 200 px,now,0.5981,0.5186,0.6685,188,174,,
+"2, dev and test1",kappa with the judges,heads under 200 px,by size − by size in large heads,0.0208,-0.0427,0.0851,188,174,,
+"2, dev and test1",kappa with the judges,heads under 200 px,by size − now,0.0208,-0.0427,0.0851,188,174,,
+"2, dev and test1","sharp to both, not sharp to beaker",heads under 200 px,by size,0.3750,0.2250,0.5420,40,40,≤ 0.2,fails
+"2, dev and test1","sharp to both, not sharp to beaker",heads under 200 px,by size in large heads,0.2500,0.1250,0.4120,40,40,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",heads under 200 px,now,0.2500,0.1250,0.4120,40,40,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",heads under 200 px,by size − by size in large heads,0.1250,0.0250,0.2250,40,40,,
+"2, dev and test1","sharp to both, not sharp to beaker",heads under 200 px,by size − now,0.1250,0.0250,0.2250,40,40,,
+"2, dev and test1","sharp to both, blurred to beaker",heads under 200 px,by size,0.0250,0.0000,0.1316,40,40,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",heads under 200 px,by size in large heads,0.0000,0.0000,0.0881,40,40,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",heads under 200 px,now,0.0000,0.0000,0.0881,40,40,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",heads under 200 px,by size − by size in large heads,0.0250,0.0000,0.0750,40,40,,
+"2, dev and test1","sharp to both, blurred to beaker",heads under 200 px,by size − now,0.0250,0.0000,0.0750,40,40,,
+"2, dev and test1","blurred to both, sharp to beaker",heads under 200 px,by size,0.0000,0.0000,0.0569,63,63,≤ 0.1,passes
+"2, dev and test1","blurred to both, sharp to beaker",heads under 200 px,by size in large heads,0.0317,0.0000,0.1100,63,63,≤ 0.1,not shown
+"2, dev and test1","blurred to both, sharp to beaker",heads under 200 px,now,0.0317,0.0000,0.1100,63,63,≤ 0.1,not shown
+"2, dev and test1","blurred to both, sharp to beaker",heads under 200 px,by size − by size in large heads,-0.0317,-0.0794,0.0000,63,63,,
+"2, dev and test1","blurred to both, sharp to beaker",heads under 200 px,by size − now,-0.0317,-0.0794,0.0000,63,63,,
+"2, dev and test1","words nearer to the judges, where the two differ",inat,by size − now,0.1667,-0.0785,0.3958,48,46,≥ 1e-09,not shown
+"2, dev and test1",kappa with the judges,inat,by size,0.6424,0.5714,0.7072,240,209,,
+"2, dev and test1",kappa with the judges,inat,by size in large heads,0.6192,0.5462,0.6854,240,209,,
+"2, dev and test1",kappa with the judges,inat,now,0.6091,0.5362,0.6760,240,209,,
+"2, dev and test1",kappa with the judges,inat,by size − by size in large heads,0.0233,-0.0271,0.0727,240,209,,
+"2, dev and test1",kappa with the judges,inat,by size − now,0.0334,-0.0182,0.0862,240,209,,
+"2, dev and test1","sharp to both, not sharp to beaker",inat,by size,0.3077,0.1872,0.4510,52,50,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",inat,by size in large heads,0.2308,0.1200,0.3684,52,50,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",inat,now,0.2500,0.1373,0.3895,52,50,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",inat,by size − by size in large heads,0.0769,0.0189,0.1600,52,50,,
+"2, dev and test1","sharp to both, not sharp to beaker",inat,by size − now,0.0577,-0.0192,0.1400,52,50,,
+"2, dev and test1","sharp to both, blurred to beaker",inat,by size,0.0385,0.0000,0.1321,52,50,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",inat,by size in large heads,0.0192,0.0000,0.1026,52,50,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",inat,now,0.0192,0.0000,0.1026,52,50,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",inat,by size − by size in large heads,0.0192,0.0000,0.0588,52,50,,
+"2, dev and test1","sharp to both, blurred to beaker",inat,by size − now,0.0192,0.0000,0.0588,52,50,,
+"2, dev and test1","blurred to both, sharp to beaker",inat,by size,0.0000,0.0000,0.0451,80,80,≤ 0.1,passes
+"2, dev and test1","blurred to both, sharp to beaker",inat,by size in large heads,0.0250,0.0000,0.0874,80,80,≤ 0.1,passes
+"2, dev and test1","blurred to both, sharp to beaker",inat,now,0.0250,0.0000,0.0874,80,80,≤ 0.1,passes
+"2, dev and test1","blurred to both, sharp to beaker",inat,by size − by size in large heads,-0.0250,-0.0625,0.0000,80,80,,
+"2, dev and test1","blurred to both, sharp to beaker",inat,by size − now,-0.0250,-0.0625,0.0000,80,80,,
+"2, dev and test1","words nearer to the judges, where the two differ",commons,by size − now,0.7000,0.1250,1.0000,10,8,≥ 1e-09,passes
+"2, dev and test1",kappa with the judges,commons,by size,0.4233,-0.0164,0.7017,45,30,,
+"2, dev and test1",kappa with the judges,commons,by size in large heads,0.4727,-0.0164,0.7749,45,30,,
+"2, dev and test1",kappa with the judges,commons,now,0.2628,0.0523,0.4866,45,30,,
+"2, dev and test1",kappa with the judges,commons,by size − by size in large heads,-0.0494,-0.1738,0.0000,45,30,,
+"2, dev and test1",kappa with the judges,commons,by size − now,0.1605,-0.0897,0.4040,45,30,,
+"2, dev and test1","sharp to both, not sharp to beaker",commons,by size,0.1220,0.0312,0.2620,41,27,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",commons,by size in large heads,0.0976,0.0213,0.2313,41,27,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",commons,now,0.2439,0.1110,0.4030,41,27,≤ 0.2,not shown
+"2, dev and test1","sharp to both, not sharp to beaker",commons,by size − by size in large heads,0.0244,0.0000,0.0909,41,27,,
+"2, dev and test1","sharp to both, not sharp to beaker",commons,by size − now,-0.1220,-0.2632,0.0286,41,27,,
+"2, dev and test1","sharp to both, blurred to beaker",commons,by size,0.0000,0.0000,0.0860,41,27,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",commons,by size in large heads,0.0000,0.0000,0.0860,41,27,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",commons,now,0.0244,0.0000,0.1286,41,27,≤ 0.05,not shown
+"2, dev and test1","sharp to both, blurred to beaker",commons,by size − by size in large heads,0.0000,0.0000,0.0000,41,27,,
+"2, dev and test1","sharp to both, blurred to beaker",commons,by size − now,-0.0244,-0.0883,0.0000,41,27,,
+"2, dev and test1","blurred to both, sharp to beaker",commons,,,,,0,,,too few
+"3, dev and test1",sharper: all pairs,all,now,0.7547,0.6616,0.8349,106,94,≥ 0.85,fails
+"3, dev and test1",sharper: pairs with two heads,all,size / width,0.7579,0.6592,0.8438,95,84,,
+"3, dev and test1",sharper: pairs with two heads,all,now,0.7684,0.6706,0.8526,95,84,,
+"3, dev and test1",sharper: pairs with two heads,all,by size,0.8211,0.7290,0.8936,95,84,,
+"3, dev and test1",sharper: pairs with two heads,all,size / width − now,-0.0105,-0.1176,0.0900,95,84,,
+"3, dev and test1",sharper: pairs with two heads,all,size / width − by size,-0.0632,-0.1413,0.0198,95,84,,
+"3, dev and test1",sharper: pairs with two heads,heads of different size,size / width,0.6905,0.5291,0.8293,42,40,,
+"3, dev and test1",sharper: pairs with two heads,heads of different size,now,0.6429,0.4803,0.7845,42,40,,
+"3, dev and test1",sharper: pairs with two heads,heads of different size,by size,0.7857,0.6319,0.9024,42,40,,
+"3, dev and test1",sharper: pairs with two heads,heads of different size,size / width − now,0.0476,-0.1500,0.2558,42,40,,
+"3, dev and test1",sharper: pairs with two heads,heads of different size,size / width − by size,-0.0952,-0.2381,0.0500,42,40,,
+"3, dev and test1",sharper: pairs with two heads,heads of the same size,size / width,0.8113,0.6803,0.9091,53,49,,
+"3, dev and test1",sharper: pairs with two heads,heads of the same size,now,0.8679,0.7466,0.9452,53,49,,
+"3, dev and test1",sharper: pairs with two heads,heads of the same size,by size,0.8491,0.7241,0.9423,53,49,,
+"3, dev and test1",sharper: pairs with two heads,heads of the same size,size / width − now,-0.0566,-0.1569,0.0370,53,49,,
+"3, dev and test1",sharper: pairs with two heads,heads of the same size,size / width − by size,-0.0377,-0.1373,0.0517,53,49,,
+"3, dev and test1",sharper: pairs with two heads,the orders differ,size / width,0.4815,0.2800,0.6805,27,25,,
+"3, dev and test1",sharper: pairs with two heads,the orders differ,now,0.5185,0.3195,0.7200,27,25,,
+"3, dev and test1",sharper: pairs with two heads,the orders differ,by size,0.7037,0.4982,0.8667,27,25,,
+"3, dev and test1",sharper: pairs with two heads,the orders differ,size / width − now,-0.0370,-0.4400,0.3333,27,25,,
+"3, dev and test1",sharper: pairs with two heads,the orders differ,size / width − by size,-0.2222,-0.4815,0.0667,27,25,,
+"3, dev and test1",keep: pairs with two heads,all,size / width,0.7459,0.6759,0.8077,181,151,,
+"3, dev and test1",keep: pairs with two heads,all,now,0.6575,0.5834,0.7263,181,151,,
+"3, dev and test1",keep: pairs with two heads,all,by size,0.7127,0.6393,0.7808,181,151,,
+"3, dev and test1",keep: pairs with two heads,all,size / width − now,0.0884,0.0169,0.1602,181,151,,
+"3, dev and test1",keep: pairs with two heads,all,size / width − by size,0.0331,-0.0281,0.0955,181,151,,
+"3, dev and test1",keep: pairs with two heads,heads of different size,size / width,0.8028,0.6914,0.8889,71,67,,
+"3, dev and test1",keep: pairs with two heads,heads of different size,now,0.5775,0.4544,0.6939,71,67,,
+"3, dev and test1",keep: pairs with two heads,heads of different size,by size,0.6901,0.5692,0.7946,71,67,,
+"3, dev and test1",keep: pairs with two heads,heads of different size,size / width − now,0.2254,0.1029,0.3530,71,67,,
+"3, dev and test1",keep: pairs with two heads,heads of different size,size / width − by size,0.1127,0.0125,0.2174,71,67,,
+"3, dev and test1",keep: pairs with two heads,heads of the same size,size / width,0.7091,0.6148,0.7918,110,99,,
+"3, dev and test1",keep: pairs with two heads,heads of the same size,now,0.7091,0.6148,0.7918,110,99,,
+"3, dev and test1",keep: pairs with two heads,heads of the same size,by size,0.7273,0.6341,0.8108,110,99,,
+"3, dev and test1",keep: pairs with two heads,heads of the same size,size / width − now,0.0000,-0.0748,0.0790,110,99,,
+"3, dev and test1",keep: pairs with two heads,heads of the same size,size / width − by size,-0.0182,-0.0909,0.0556,110,99,,
+"3, dev and test1",keep: pairs with two heads,the orders differ,size / width,0.6739,0.5198,0.8047,46,44,,
+"3, dev and test1",keep: pairs with two heads,the orders differ,now,0.3261,0.1953,0.4802,46,44,,
+"3, dev and test1",keep: pairs with two heads,the orders differ,by size,0.5435,0.3901,0.6910,46,44,,
+"3, dev and test1",keep: pairs with two heads,the orders differ,size / width − now,0.3478,0.0870,0.6000,46,44,,
+"3, dev and test1",keep: pairs with two heads,the orders differ,size / width − by size,0.1304,-0.1087,0.3778,46,44,,
+"4, dev and test1",sharper: right,blur: under 2.5,now,0.5455,0.3221,0.7619,22,21,,
+"4, dev and test1",keep: right,blur: under 2.5,now,0.6429,0.4803,0.7949,42,39,,
+"4, dev and test1",no difference to both,blur: under 2.5,judges,0.3077,0.1872,0.4510,52,47,,
+"4, dev and test1",sharper: right,blur: 2.5 to 5,now,0.7500,0.4281,1.0000,12,12,,
+"4, dev and test1",keep: right,blur: 2.5 to 5,now,0.5862,0.3894,0.7648,29,27,,
+"4, dev and test1",no difference to both,blur: 2.5 to 5,judges,0.3529,0.1975,0.5351,34,32,,
+"4, dev and test1",sharper: right,blur: 5 to 10,now,0.7895,0.5443,0.9474,19,19,,
+"4, dev and test1",keep: right,blur: 5 to 10,now,0.6744,0.5116,0.8140,43,43,,
+"4, dev and test1",no difference to both,blur: 5 to 10,judges,0.3400,0.2121,0.4877,50,50,,
+"4, dev and test1",sharper: right,blur: 10 to 20,now,0.9444,0.7271,1.0000,18,17,,
+"4, dev and test1",keep: right,blur: 10 to 20,now,0.6579,0.4865,0.8049,38,36,,
+"4, dev and test1",no difference to both,blur: 10 to 20,judges,0.2826,0.1556,0.4346,46,44,,
+"4, dev and test1",sharper: right,blur: 20 and up,now,0.8333,0.6262,0.9583,24,24,,
+"4, dev and test1",keep: right,blur: 20 and up,now,0.7241,0.5276,0.8727,29,29,,
+"4, dev and test1",no difference to both,blur: 20 and up,judges,0.1143,0.0286,0.2674,35,35,,
+"4, dev and test1",sharper: right,times as large: under 1.1,now,0.8387,0.6627,0.9677,31,30,,
+"4, dev and test1",keep: right,times as large: under 1.1,now,0.7288,0.5973,0.8475,59,57,,
+"4, dev and test1",no difference to both,times as large: under 1.1,judges,0.3333,0.2278,0.4468,81,77,,
+"4, dev and test1",sharper: right,times as large: 1.1 to 1.25,now,0.9091,0.7084,1.0000,22,21,,
+"4, dev and test1",keep: right,times as large: 1.1 to 1.25,now,0.6863,0.5411,0.8148,51,48,,
+"4, dev and test1",no difference to both,times as large: 1.1 to 1.25,judges,0.2931,0.1809,0.4273,58,54,,
+"4, dev and test1",sharper: right,times as large: 1.25 to 1.5,now,0.5769,0.3692,0.7692,26,25,,
+"4, dev and test1",keep: right,times as large: 1.25 to 1.5,now,0.5714,0.4221,0.7118,49,47,,
+"4, dev and test1",no difference to both,times as large: 1.25 to 1.5,judges,0.2830,0.1679,0.4235,53,51,,
+"4, dev and test1",sharper: right,times as large: 1.5 to 2,now,0.8462,0.5455,1.0000,13,12,,
+"4, dev and test1",keep: right,times as large: 1.5 to 2,now,0.6316,0.3836,0.8421,19,18,,
+"4, dev and test1",no difference to both,times as large: 1.5 to 2,judges,0.1000,0.0000,0.3170,20,19,,
+"4, dev and test1",sharper: right,times as large: 2 and up,,,,,3,,,
+"4, dev and test1",keep: right,times as large: 2 and up,,,,,3,,,
+"4, dev and test1",no difference to both,times as large: 2 and up,,,,,5,,,
+"4, dev and test1",sharper: right,times the detail: under 1.1,size / width,0.3846,0.1386,0.6923,13,13,,
+"4, dev and test1",keep: right,times the detail: under 1.1,size / width,0.5455,0.3635,0.7273,33,33,,
+"4, dev and test1",no difference to both,times the detail: under 1.1,judges,0.4318,0.2791,0.5897,44,43,,
+"4, dev and test1",sharper: right,times the detail: 1.1 to 1.25,size / width,0.6667,0.4468,0.8437,24,23,,
+"4, dev and test1",keep: right,times the detail: 1.1 to 1.25,size / width,0.6923,0.5490,0.8128,52,51,,
+"4, dev and test1",no difference to both,times the detail: 1.1 to 1.25,judges,0.3281,0.2154,0.4569,64,62,,
+"4, dev and test1",sharper: right,times the detail: 1.25 to 1.5,size / width,0.7826,0.5630,0.9254,23,22,,
+"4, dev and test1",keep: right,times the detail: 1.25 to 1.5,size / width,0.7500,0.5780,0.8889,36,34,,
+"4, dev and test1",no difference to both,times the detail: 1.25 to 1.5,judges,0.2444,0.1288,0.3954,45,43,,
+"4, dev and test1",sharper: right,times the detail: 1.5 to 2,size / width,0.9500,0.7513,1.0000,20,20,,
+"4, dev and test1",keep: right,times the detail: 1.5 to 2,size / width,0.9167,0.7753,1.0000,36,36,,
+"4, dev and test1",no difference to both,times the detail: 1.5 to 2,judges,0.2051,0.0769,0.3646,39,39,,
+"4, dev and test1",sharper: right,times the detail: 2 and up,size / width,0.9333,0.6805,1.0000,15,15,,
+"4, dev and test1",keep: right,times the detail: 2 and up,size / width,0.8750,0.6764,1.0000,24,24,,
+"4, dev and test1",no difference to both,times the detail: 2 and up,judges,0.1200,0.0000,0.3122,25,25,,

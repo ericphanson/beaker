@@ -320,6 +320,23 @@ def test_a_report_counts_what_was_made_up(world, monkeypatch, capsys):
     assert "| two | +28.6 (" in text and "# two against one" not in text
 
 
+def test_boxes_of_its_own_go_before_the_shared_ones(world, monkeypatch):
+    """The bird of photo 0 is missing; whether the detector had found it is told by the boxes."""
+    name = "dev-0"
+    alpha = np.zeros((400, 600), np.uint8)
+    cv2.imwrite(str(world / "runs" / "one" / "dev" / "masks" / f"{name}.png"), alpha)
+
+    def unseen():
+        command(monkeypatch, world, "measure", "one", "dev")
+        facts = pl.read_parquet(world / "runs" / "one" / "dev" / "facts.parquet")
+        return facts.filter(pl.col("id") == name)["gone_unseen"].item()
+
+    assert unseen() == 0
+    own = world / "runs" / "one" / "dev" / "boxes.jsonl"
+    own.write_text(json.dumps(dict(id=name, boxes=[])) + "\n")
+    assert unseen() == 1
+
+
 def test_a_sealed_part_stays_shut(world, monkeypatch, capsys):
     command(monkeypatch, world, "measure", "one", "sealed-1")
     with pytest.raises(SystemExit, match="sealed"):

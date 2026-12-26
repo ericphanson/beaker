@@ -17,7 +17,7 @@ const MOST_MEMORY: f64 = 1.5e9;
 /// What goes through the steps.
 pub trait Item: Send + 'static {
     /// About how many bytes of memory it takes.
-    fn memory(&self) -> f64;
+    fn memory(&self) -> Result<f64>;
 }
 
 /// How much to do at once.
@@ -34,7 +34,7 @@ pub struct Workers {
 ///
 /// `items` has a thread of its own, so results do not wait for an item that is long in coming, as from a
 /// pipe. At most `readers + writers + 2` items are under way at any time, and none is begun while the
-/// others take `MOST_MEMORY`, so memory does not grow with their number or size.
+/// others take `MOST_MEMORY`, so together they take no more than that and one item.
 ///
 /// Told to stop, it does so before the next `infer`: items already inferred are written and handed over,
 /// items only read are dropped, and nobody waits for `items`.
@@ -169,7 +169,8 @@ fn feed<I: Item>(
     let mut memory = VecDeque::new(); // of the items under way, in order
     let mut count = 0;
     for item in items {
-        memory.push_back(item.memory());
+        // What is wrong with the item is for `read` to say.
+        memory.push_back(attempt(|| item.memory()).unwrap_or(0.0));
         if let Some(read_jobs) = read_jobs.upgrade() {
             let _ = read_jobs.send((count, item));
         }
@@ -241,16 +242,16 @@ mod tests {
     };
 
     impl Item for usize {
-        fn memory(&self) -> f64 {
-            0.0
+        fn memory(&self) -> Result<f64> {
+            Ok(0.0)
         }
     }
 
     struct Large;
 
     impl Item for Large {
-        fn memory(&self) -> f64 {
-            MOST_MEMORY
+        fn memory(&self) -> Result<f64> {
+            Ok(MOST_MEMORY)
         }
     }
 

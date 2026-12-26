@@ -67,6 +67,28 @@ class Share:
         values = self.values(table)
         return float(np.mean(values)) if len(values) else NAN
 
+    def as_many(self, table) -> float:
+        """How many rows of equal weight would tell as much"""
+        return len(self.values(table))
+
+
+class Weighted(Share):
+    """The same, of rows that stand for `weight` rows each"""
+
+    def weights(self, table) -> np.ndarray:
+        weights = table["weight"]
+        return weights if self.among is None else weights[table[self.among]]
+
+    def __call__(self, table) -> float:
+        weights = self.weights(table)
+        return (
+            float(self.values(table) @ weights / weights.sum()) if len(weights) else NAN
+        )
+
+    def as_many(self, table) -> float:
+        weights = self.weights(table)
+        return weights.sum() ** 2 / (weights**2).sum() if len(weights) else 0
+
 
 def auc(high: np.ndarray, low: np.ndarray) -> float:
     """The chance that a value of `high` is above one of `low`."""
@@ -83,12 +105,14 @@ def ranking(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.corrcoef(rankdata(a), rankdata(b))[0, 1])
 
 
-def kappa(a: np.ndarray, b: np.ndarray) -> float:
+def kappa(a: np.ndarray, b: np.ndarray, weight: np.ndarray | None = None) -> float:
     """Cohen's, over the three verdicts; to be off by two counts twice."""
     if not len(a):
         return NAN
-    by_chance = np.abs(a[:, None] - b[None]).mean()
-    return float(1 - np.abs(a - b).mean() / by_chance) if by_chance else NAN
+    counts = np.bincount((a * 3 + b).astype(int), weight, 9).reshape(3, 3)
+    shares, apart = counts / counts.sum(), np.abs(np.arange(3)[:, None] - np.arange(3))
+    by_chance = (np.outer(shares.sum(1), shares.sum(0)) * apart).sum()
+    return float(1 - (shares * apart).sum() / by_chance) if by_chance else NAN
 
 
 def plain_kappa(a: np.ndarray, b: np.ndarray) -> float:
@@ -146,9 +170,9 @@ def middle_95(values: np.ndarray) -> tuple[float, float]:
     return float(low), float(high)
 
 
-def exact_95(share: float, rows: int) -> tuple[float, float]:
+def exact_95(share: float, rows: float) -> tuple[float, float]:
     """Clopper and Pearson's. Resampling cannot tell none in ten from none in a thousand."""
-    hits = round(share * rows)
+    hits = share * rows if rows % 1 else round(share * rows)
     low = beta.ppf(0.025, hits, rows - hits + 1) if hits else 0.0
     high = beta.ppf(0.975, hits + 1, rows - hits) if hits < rows else 1.0
     return float(low), float(high)
@@ -195,7 +219,7 @@ class Report:
             mine = about
             if isinstance(metric, Share) and np.isfinite(points[name]):
                 rows = len(metric.values(table))
-                exact = exact_95(points[name], rows)
+                exact = exact_95(points[name], metric.as_many(table))
                 low, high = np.nanmin([low, exact[0]]), np.nanmax([high, exact[1]])
                 mine = about | {"rows": rows}
             self.one(mine, name, points[name], low, high, None if apart else limit)
@@ -265,13 +289,33 @@ def edge(sharpness: dict) -> float:
 
 
 def place_in_cull(sharpness: dict | None) -> float:
-    """`better` in series.rs as one number, less is better."""
+    """`better` in series.rs as one number, less is better: the blur without regard to the size of the
+    head. The evaluation of series took out the rule of the first round that small heads go by their size,
+    after those with a word."""
     if sharpness is None:
         return 3000.0
-    first = 0 if sharpness["part"] == "head" else 1000
-    if sharpness["pixels"] < regions.SMALLEST:
-        return first + 500.0 - sharpness["pixels"]
-    return first + sharpness["blur"]
+    width = edge(sharpness)
+    blur = regions.blur_score(width / np.hypot(width, 2))
+    return (0 if sharpness["part"] == "head" else 1000) + blur
+
+
+def about(bird: dict | None) -> dict:
+    """What the program says of one bird. `size` is the root of width times height of the head's box, or
+    of the bird's if there is no head."""
+    sharpness = bird and bird.get("sharpness")
+    if not sharpness or "blur" not in sharpness:
+        return {"found": False, "place": place_in_cull(None)}
+    box = corners((bird["head"] if sharpness["part"] == "head" else bird)["bbox"])
+    return {
+        "found": True,
+        "part": sharpness["part"],
+        "verdict": VERDICTS.get(sharpness["verdict"]),
+        "blur": sharpness["blur"],
+        "width": edge(sharpness),
+        "size": float(np.sqrt(np.prod(box[2:] - box[:2]))),
+        "pixels": sharpness["pixels"],
+        "place": place_in_cull(sharpness),
+    }
 
 
 def tie_of(variant: str) -> float:
@@ -308,24 +352,13 @@ class Answers:
 
     def bird(self, photo: str, like=None) -> dict:
         """What the variant says of the main bird, or of the one with the box `like`."""
-        bird = main_bird(self.birds.get(photo, {}), like)
-        sharpness = bird and bird.get("sharpness")
-        if not sharpness or "blur" not in sharpness:
-            return {"found": False, "place": place_in_cull(None)}
-        crop = {k: self.crops.get(f"{photo}#{k}", {}) for k in ("head", "bird")}
-        judged = {k: (crop[k].get("sharpness") or {}).get("blur") for k in crop}
-        return {
-            "found": True,
-            "part": sharpness["part"],
-            "verdict": VERDICTS.get(sharpness["verdict"]),
-            "blur": sharpness["blur"],
-            "width": edge(sharpness),
-            "pixels": sharpness["pixels"],
-            "place": place_in_cull(sharpness),
-            "blur of the head": sharpness["blur"]
-            if sharpness["part"] == "head"
-            else None,
-            "blur of the bird": judged["bird"],
+        found = about(main_bird(self.birds.get(photo, {}), like))
+        if not found["found"]:
+            return found
+        crop = self.crops.get(f"{photo}#bird", {})
+        return found | {
+            "blur of the head": found["blur"] if found["part"] == "head" else None,
+            "blur of the bird": (crop.get("sharpness") or {}).get("blur"),
         }
 
     def others(self, photo: str) -> dict:
@@ -516,7 +549,11 @@ def question_1(report, files, answered, labels, truths):
             apart,
             ("most", 0.10),
         )
+    order_of_squares(report, answered, truths)
+    return pairs
 
+
+def order_of_squares(report, answered, truths):
     rows = []
     for square in truths:
         if square["sigma"] < 1:
@@ -556,7 +593,6 @@ def question_1(report, files, answered, labels, truths):
             for source, kind in (("dpdd", "focus"), ("realblur", "motion")):
                 here = pick(part, part["source"] == source)
                 report.add("1", f"{what}, {name}", here, order, ("least", least), kind)
-    return pairs
 
 
 def verdict_shares(report, question, crops, variants, subgroup="all"):
@@ -1030,11 +1066,15 @@ def labelled_crops(folder: Path, variants: list[str], base: str, part="dev") -> 
 
 
 def check(options):
-    """regions.py must give the program's numbers."""
+    """regions.py must give the program's numbers, and place_in_cull its order."""
     folder, apart, verdicts = options.folder, [], 0
     (program,) = options.variant
     change = answers.parse(answers.UNCHANGED) if program == "now" else {}
-    for row in read_lines(folder / "runs" / program / "dev" / "detect.jsonl"):
+    runs = folder / "runs" / program / options.part
+    places = {}
+    for row in read_lines(runs / "detect.jsonl"):
+        birds = [bird.get("sharpness") for bird in row.get("birds") or []]
+        places[row["photo"]] = min(map(place_in_cull, [None, *birds]))
         bird = main_bird(row)
         if not bird or "sharpness" not in bird:
             continue
@@ -1049,6 +1089,11 @@ def check(options):
         f"{len(apart)} birds: blur differs by {np.median(apart):.4f} in the median, by up to "
         f"{apart.max():.3f}, by over 0.5 in {np.sum(apart > 0.5)}; {verdicts} other verdicts"
     )
+    pairs = [row["photos"] for row in read_lines(runs / "cull.jsonl")]
+    if pairs:
+        kept = [min(row, key=lambda name: row[name]["rank"]) for row in pairs]
+        same = [places[k] == min(places[n] for n in row) for k, row in zip(kept, pairs)]
+        print(f"{len(pairs)} pairs: cull keeps the photo expected here in {sum(same)}")
 
 
 CONSTANTS = {
@@ -1162,7 +1207,8 @@ def run(options):
             continue
         if options.beaker is None:
             raise SystemExit(f"{variant} is a program: say where with --beaker")
-        answers.answer(options.folder, options.part, variant, options.beaker, worse)
+        asked = options.folder, options.part, variant, options.beaker, worse
+        answers.answer(*asked, options.steps)
         version = subprocess.run(
             [options.beaker, "version"], capture_output=True, text=True, check=True
         )
@@ -1199,12 +1245,18 @@ def main():
         "--base", default="now", help="the program that found the boxes"
     )
     arguments.add_argument("--worse", action="store_true")
+    arguments.add_argument(
+        "--steps", nargs="+", choices=answers.STEPS, default=answers.STEPS
+    )
     arguments.add_argument("--name", help="of the file in results/, if not the part's")
     arguments.add_argument("--open", action="store_true", help="open a sealed part")
     arguments.add_argument("--once-more", action="store_true", help="look again")
     options = arguments.parse_args()
-    if options.step in ("check", "fit", "constants") and options.part != "dev":
+    if options.step in ("fit", "constants") and options.part != "dev":
         raise SystemExit(f"{options.step} is for dev only")
+    if options.step == "check" and options.part != "dev":
+        if f"| {options.part} |" not in (HERE / "OPENED.md").read_text():
+            raise SystemExit(f"{options.part} is sealed")
     steps = {"run": run, "check": check, "fit": fit, "constants": constants}
     steps.get(options.step, print_report)(options)
 

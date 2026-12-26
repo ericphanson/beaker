@@ -35,7 +35,7 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder, `watch` |
 | `session` | open a model on a device; what it ran on | ONNX Runtime |
 | `detector` | boxes from pixels | `session` |
-| `sharpness` | how much fine detail a region has | nothing |
+| `sharpness` | how much fine detail a region has; whether a head is sharp, which depends on its size | nothing |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | mask from pixels and the birds' boxes; cut out without the background's colour | `session` |
 | `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session` |
