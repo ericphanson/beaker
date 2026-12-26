@@ -167,6 +167,16 @@ impl Findings for Birds {
             return "no birds".to_string();
         }
         let mut line = count(self.birds.len(), "bird");
+        match self
+            .birds
+            .iter()
+            .filter(|seen| seen.bird.is_doubtful())
+            .count()
+        {
+            0 => (),
+            _ if self.birds.len() == 1 => line += " (doubtful)",
+            doubtful => line += &format!(" ({doubtful} doubtful)"),
+        }
         let judged = self.birds.iter().filter_map(|seen| seen.sharpness);
         if let Some(best) = judged.min_by(|a, b| a.sharpness.blur.total_cmp(&b.sharpness.blur)) {
             let whose = if self.birds.len() > 1 {
@@ -181,5 +191,41 @@ impl Findings for Birds {
             line += &format!(", saved {}", count(crops, "crop"));
         }
         line
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::BBox;
+
+    #[test]
+    fn doubtful_birds_are_counted() {
+        let line = |confidences: &[f32]| {
+            let seen = |&confidence| Seen {
+                bird: Bird {
+                    body: Found {
+                        bbox: BBox::new(0.0, 0.0, 9.0, 9.0),
+                        confidence,
+                        angle_degrees: None,
+                    },
+                    head: None,
+                    eyes: vec![],
+                    beak: None,
+                },
+                sharpness: None,
+                crops: vec![],
+            };
+            let birds = confidences.iter().map(seen).collect();
+            Birds {
+                birds,
+                boxes_image: None,
+            }
+            .line()
+        };
+        assert_eq!(line(&[0.9]), "1 bird");
+        assert_eq!(line(&[0.6]), "1 bird (doubtful)");
+        assert_eq!(line(&[0.9, 0.7]), "2 birds");
+        assert_eq!(line(&[0.9, 0.6]), "2 birds (1 doubtful)");
     }
 }

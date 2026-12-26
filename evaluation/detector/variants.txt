@@ -1,0 +1,121 @@
+# The runs of this evaluation: a name, what BEAKER_RULES changes (- for nothing), the looks, and "sealed"
+# if a sealed part needs it too. variants.patch says what the rules are called.
+
+base               -                            plain,tiles,close  sealed
+
+# All that the network saw, for the judges' sheets
+looks              looks=1                      both                    sealed
+
+# Rules of beaker 0.7 against their plain alternatives
+bird-50            bird=0.5                     plain,tiles             sealed
+parts-50           head=0.5,eye=0.5,beak=0.5    plain,close             sealed
+one-50             one=0.5                      plain,tiles,close       sealed
+eyes-50            one_part=0.5                 plain,close             sealed
+cut-as-whole       covered=2                    tiles                   sealed
+cut-ignored        cut=0                        tiles                   sealed
+tiles-2            tiles=2                      tiles                   sealed
+overlap-0          overlap=0                    tiles                   sealed
+head-nearest       head_owner=2                 plain,tiles,close       sealed
+head-inside        forward=0                    plain,tiles,close       sealed
+head-best-first    head_owner=1                 plain,tiles,close       sealed
+part-nearest       part_owner=2                 plain,close             sealed
+part-best-first    part_owner=1                 plain,close             sealed
+head-kept-twice    settle=0                     close                   sealed
+
+# A candidate: a head that no bird has makes a faint bird count
+lent               lent=0.23                    plain,tiles
+
+# Constants, halved and doubled, or off
+bird-23            bird=0.23                    plain,tiles
+bird-92            bird=0.92                    plain,tiles
+head-21            head=0.21                    plain,close
+head-84            head=0.84                    plain,close
+eye-18             eye=0.18                     plain,close
+eye-72             eye=0.72                     plain,close
+beak-21            beak=0.21                    plain,close
+beak-84            beak=0.84                    plain,close
+one-35             one=0.35                     plain,tiles
+one-off            one=2                        plain,tiles
+eyes-05            one_part=0.05                plain,close
+eyes-20            one_part=0.2                 plain,close
+two-25             two=0.25                     tiles
+two-off            two=2                        tiles
+two-parts-05       two_part=0.05                tiles
+two-parts-20       two_part=0.2                 tiles
+covered-25         covered=0.25                 tiles
+edge-05            edge=0.005                   tiles
+edge-20            edge=0.02                    tiles
+tiles-6            tiles=6                      tiles
+overlap-10         overlap=0.1                  tiles
+overlap-40         overlap=0.4                  tiles
+margin-12          margin=0.125                 close
+margin-50          margin=0.5                   close
+gain-1             gain=1                       close
+gain-26            gain=2.6                     close
+agree-25           agree=0.25                   close
+agree-off          agree=0                      close
+close-4            close_ups=4                  close
+close-16           close_ups=16                 close
+inside-25          inside=0.25                  plain,close
+inside-75          inside=0.75                  plain,close
+trust-25           trust=0.25                   plain,close
+trust-100          trust=1                      plain,close
+forward-50         forward=0.5                  plain,close
+forward-200        forward=2                    plain,close
+
+# Thresholds
+bird-54            bird=0.54                    plain
+bird-58            bird=0.58                    plain
+bird-62            bird=0.62                    plain
+bird-66            bird=0.66                    plain
+bird-70            bird=0.7                     plain
+bird-74            bird=0.74                    plain
+bird-78            bird=0.78                    plain
+beak-16            beak=0.16                    plain,close
+beak-25            beak=0.25                    plain,close
+beak-33            beak=0.33                    plain
+
+# Rules left out, alone and together
+inside-0           inside=0                     plain,close
+owner-simple       head_owner=1,part_owner=1,forward=0  plain,tiles,close
+ignored-edge-0     cut=0,edge=0                 tiles
+
+# The repaired rules, and each of them changed: "new" stands for its rules, and the last value counts
+new                bird=0.5,beak=0.25,one=0.5,cut=0,margin=0.125,head_owner=1,part_owner=1,inside=0,agree=0,keep=1  plain,tiles,close  sealed
+new-bird-46        new,bird=0.46                plain,tiles             sealed
+new-parts-50       new,head=0.5,eye=0.5,beak=0.5 plain,close             sealed
+new-beak-42        new,beak=0.42                plain,close             sealed
+new-one-70         new,one=0.7                  plain,tiles,close       sealed
+new-eyes-50        new,one_part=0.5,two_part=0.5 plain,tiles,close       sealed
+new-cut-covered    new,cut=1                    tiles                   sealed
+new-cut-as-whole   new,cut=1,covered=2          tiles                   sealed
+new-tiles-2        new,tiles=2                  tiles                   sealed
+new-overlap-0      new,overlap=0                tiles                   sealed
+new-margin-25      new,margin=0.25              close                   sealed
+new-nearest        new,head_owner=2,part_owner=2 plain,tiles,close       sealed
+new-optimal        new,head_owner=0,part_owner=0 plain,tiles,close       sealed
+new-undirected     new,forward=0                plain,tiles,close       sealed
+new-part-nearest   new,part_owner=2             plain,close             sealed
+new-inside-50      new,inside=0.5               plain,close             sealed
+new-trust-100      new,trust=1                  plain,close             sealed
+new-kept-twice     new,settle=0                 close                   sealed
+new-keep-none      new,keep=0                   close                   sealed
+new-agree-50       new,agree=0.5                close                   sealed
+new-one-25         new,one=0.25,two=0.25        plain,tiles
+new-one-off        new,one=2,two=2              plain,tiles
+new-eyes-05        new,one_part=0.05,two_part=0.05 plain,close
+new-eyes-20        new,one_part=0.2,two_part=0.2 plain,close
+new-edge-05        new,edge=0.005               tiles
+new-edge-20        new,edge=0.02                tiles
+new-tiles-6        new,tiles=6                  tiles
+new-overlap-10     new,overlap=0.1              tiles
+new-overlap-40     new,overlap=0.4              tiles
+new-margin-0       new,margin=0                 close
+new-gain-1         new,gain=1                   close
+new-gain-26        new,gain=2.6                 close
+new-close-4        new,close_ups=4              close
+new-close-16       new,close_ups=16             close
+new-forward-50     new,forward=0.5              plain,close
+new-forward-200    new,forward=2                plain,close
+new-trust-25       new,trust=0.25               plain,close
+new-lent           new,lent=0.25                plain,tiles
