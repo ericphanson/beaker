@@ -931,10 +931,10 @@ mod tests {
 
     #[test]
     fn names_with_wildcards_are_files_first() {
-        let folder = folder(&["a[1].jpg", "a1.jpg", "b*.jpg", "bc.jpg", "[2024]/d.jpg"]);
-        let arguments = ["a[1].jpg", "b*.jpg", "[2024]/*.jpg"];
-        let found = find_in(&folder, &arguments, false);
-        assert_eq!(relative(&found), ["a[1].jpg", "b*.jpg", "d.jpg"]);
+        // Windows allows brackets, but no stars
+        let folder = folder(&["a[1].jpg", "a1.jpg", "[2024]/d.jpg", "2/d.jpg"]);
+        let found = find_in(&folder, &["a[1].jpg", "[2024]/*.jpg"], false);
+        assert_eq!(relative(&found), ["a[1].jpg", "d.jpg"]);
         assert!(found.problems.is_empty());
     }
 
@@ -1123,7 +1123,7 @@ mod tests {
             (b"Not a photo", "its content is not JPEG"),
         ] {
             let error = read_bytes("a.jpg", bytes).unwrap_err().to_string();
-            assert!(error.starts_with("cannot read /"), "{error}");
+            assert!(error.starts_with("cannot read "), "{error}");
             assert!(error.contains(&format!("a.jpg: {reason}")), "{error}");
         }
         let error = read(Path::new("nowhere/a.jpg")).unwrap_err().to_string();
