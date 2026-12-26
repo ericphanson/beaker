@@ -1,11 +1,19 @@
 # Sharpness: plan
 
 Written before any test photo was opened and before beaker's answers were compared with any label.
-The [protocol](../README.md) applies. The rules are in [sharpness.rs](../../beaker/src/sharpness.rs)
-and explained in [docs/blur-score](../../docs/blur-score/README.md).
+[Changes](#changes) are listed at the end. The [protocol](../README.md) applies. The rules are in
+[sharpness.rs](../../beaker/src/sharpness.rs) and explained in
+[docs/blur-score](../../docs/blur-score/README.md).
 
 A rule **passes** if its whole 95% interval is on the good side of the limit and **fails** if the
 estimate is on the bad side. Between the two it is **not shown**, and beaker's documentation says so.
+A subgroup fails only if its whole interval is on the bad side.
+
+| File | What it does |
+|---|---|
+| `score.py`, `answers.py` | run the program, keep its answers, and make every number below |
+| `label.py`, `INSTRUCTIONS.md` | make the sheets for the labellers, and read what they answer |
+| `test_score.py` | tests both on made-up answers whose result is known |
 
 ## Data
 
@@ -28,9 +36,23 @@ photos stay together; in `vizwiz` each photo stands alone. Copies of each other 
 photos are removed.
 
 **No public source has people judging the crop of a bird or its head**, which is what beaker judges. So
-`label.py` prepares a blind job: crops without source, label or beaker's answer; two labellers who work
-alone; a tenth asked twice. In each part it takes up to 90 photos of each label (399 to 408), and all
-pairs. A trial on 14 dev pairs left 9 with exactly one bird in each photo.
+`label.py` prepares a blind job: sheets of crops without source, label or beaker's answer; two labellers
+who work alone; a tenth asked twice; controls whose answer is known, unmarked. A crop shows what beaker
+judges, the largest bird's head or, where beaker finds none, the bird, with a tenth of its length round
+it. It is enlarged up to three times by repeating pixels, never smoothed; a crop over 384 px is shown
+whole at a smaller size, and in part at full size.
+
+A part gets at most 130 sheets, which are not enough for all, so a hash draws the sample:
+
+| | dev | test1 |
+|---|---|---|
+| Single crops, in turn from each source and label | 211 of 491 | 228 of 462 |
+| Pairs with exactly one bird in each photo | 120 of 206 | 120 of 206 |
+| Added because they are rare, and used only for the question about them: crops of 24–48 px | 28 | 23 |
+| … birds without a head | 23 | 30 |
+| … pairs with one head | 7 | 8 |
+| Asked twice | 39 | 41 |
+| Controls: made sharp, made blurred, blurred beside itself, twice the same, `dpdd`, `realblur` | 10, 10, 8, 4, 8, 8 | the same |
 
 | To know | with 95% interval | takes, if each has another photographer |
 |---|---|---|
@@ -47,13 +69,16 @@ One part may not reach these numbers. Dev and test1 are labelled first. If an AI
 
 `cull` keeps the head with the lower blur. A wrong choice costs the user the better shot.
 
-- **Metric.** Share of pairs in the right order. Birds: pairs in which both labellers see the same
-  difference. `dpdd` and `realblur`: squares of 256 px on a fixed grid, given to `beaker quality`; the
-  truth is the Gaussian blur that turns the sharp square into the other one.
+- **Metric.** Share of pairs in the right order, that of `cull`. Birds: pairs in which both labellers see
+  the same difference. `dpdd` and `realblur`: squares of 256 px on a fixed grid, given to `beaker
+  quality`; the truth is the Gaussian blur that turns the sharp square into the other one, after a shift
+  and a change of exposure. Squares in which blur explains less than half of the difference are flat or
+  something moved in them; they are reported apart.
 - **Fails** below 85% of bird pairs, below 95% of squares that differ by 2 px or more, or below 80% at 1 to
   2 px. Also if blur differs by more than 15 points in more than 10% of the bird pairs where both
   labellers see no difference: `cull` then chooses by chance while showing a reason.
-- **Interval.** Birds ± 6 points if half of all pairs count, ± 7 if a third. `dpdd` ± 9, `realblur` ± 8.
+- **Interval.** Birds ± 9 points if labellers see a difference in half of the pairs, ± 11 if in a third.
+  `dpdd` ± 9, `realblur` ± 8.
 - **Subgroups.** Focus and motion; both heads found or not; head under 64, 64–200, over 200 px.
 - **On failure.** `cull` calls differences below the size that dev shows to be reliable a tie, and keeps both.
 
@@ -61,7 +86,9 @@ One part may not reach these numbers. Dev and test1 are labelled first. If an AI
 
 A wrong "blurred" makes someone discard a good photo. A wrong "sharp" costs one look.
 
-- **Metric.** Verdict against the labels on which both labellers agree; weighted kappa over all three.
+- **Metric.** Verdict against the labels on which both labellers agree. Linearly weighted kappa over all
+  three verdicts: beaker's with each labeller, averaged, against that between the labellers, on the same
+  crops. "Too small" withholds a verdict: it counts as neither right nor wrong, and its share is reported.
 - **Fails** if, of the crops people call sharp, more than 5% are "blurred" or more than 20% not "sharp";
   if more than 10% of those they call blurred are "sharp"; or if kappa is more than 0.15 below that between
   the labellers.
@@ -69,9 +96,10 @@ A wrong "blurred" makes someone discard a good photo. A wrong "sharp" costs one 
   measure of question 3 with two limits fitted on dev.
 - **Interval.** With 120 sharp crops, only one error or none clears the limit of 5%.
 - **"Too small"**, under 32 px: fails if labellers agree as well at 24–32 px as at 48–64 px, or no better at
-  32–48 px than by chance. How many heads are that small is known once beaker has cut the crops.
+  32–48 px than by chance. For this alone, up to 20 more crops of 24–32 px and 10 of 32–48 px are labelled.
 - **Subgroups.** Short side; ISO 1600 and up; focal length 200 mm and up; JPEG quality under 90; blur kind;
-  plain or patterned plumage. A subgroup fails if its whole interval is on the bad side.
+  visible noise; plain or patterned plumage; something else in the crop, such as a twig, sharper than the
+  bird.
 - **On failure.** New limits from labelled dev crops. If blur orders the crops well but no limit fits, show
   the number without a verdict; if a subgroup fails, answer "cannot tell" there.
 
@@ -79,13 +107,15 @@ A wrong "blurred" makes someone discard a good photo. A wrong "sharp" costs one 
 
 ## 3. Is it better than something simple?
 
-- **Metric.** AUC, the chance that a photo with a complaint scores blurrier than one without: `commons` (not
-  sharp against the rest), `inat` (blurry against not said), and the labelled crops (blurred against sharp).
+- **Metric.** AUC, the chance that a photo with a complaint scores blurrier than one without, by its
+  largest bird: `commons` (not sharp against the rest), `inat` (blurry against not said), and the labelled
+  crops (blurred against sharp).
 - **Alternatives**, in the same box: variance of the Laplacian; Tenengrad; Tenengrad divided by the variance;
   the plain ratio at full size, all directions, without the noise rules; PaQ-2-PiQ of the crop; blur of the
   whole photo. The best is chosen on dev and compared on the test part.
 - **Fails** if the best alternative comes within 2 points or beats it on the labelled crops.
-- **Interval.** ± 5 points on `commons`, ± 3 on `inat`; smaller for the difference between two measures.
+- **Interval.** ± 5 points on `commons` once all its photos are there, ± 3 on `inat`; smaller for the
+  difference between two measures.
 - **On failure.** Use the simpler one.
 
 ## 4. Head or whole bird?
@@ -93,15 +123,17 @@ A wrong "blurred" makes someone discard a good photo. A wrong "sharp" costs one 
 - **Metric.** The same AUC and pair order, with blur of the head's box and of the bird's box, on birds that
   have both. A cut-out bird goes through `beaker quality`.
 - **Fails** if the bird's box is as good within 2 points on `commons` and on the labels: then measure the bird.
-- **No head found.** The verdict limits of question 2 apply to these crops alone. `cull` puts every head before
-  any whole bird: fails if labellers prefer the headless photo in more than 20% of such pairs.
+- **No head found.** The verdict limits of question 2 apply to these crops alone, of which up to 30 more are
+  labelled, as are all pairs with one head. `cull` puts every head before any whole bird: fails if
+  labellers prefer the headless photo in more than 20% of such pairs.
 - **On failure.** Say "no head to judge" instead of a verdict on the bird.
 
 ## 5. Does noise pass for detail, or for blur?
 
 - **Metric.** On `commons`: AUC of "not sharp" against "noisy" and against "good, high ISO". Verdicts on
-  labelled crops by ISO. And on sharp dev and test crops, made worse on purpose: sensor noise of 4 and 10,
-  JPEG quality 75, 50 and 30, half size. This is synthetic and is reported apart.
+  labelled crops by ISO and by visible noise. And on photos whose bird both labellers call sharp, or both
+  blurred, made worse on purpose: sensor noise of 4 and 10, JPEG quality 75, 50 and 30, half size. `beaker
+  detect` runs on the whole changed photo. This is synthetic and is reported apart.
 - **Fails** if AUC at ISO 1600 and up is more than 10 points below that under 800, or if noise or JPEG quality
   75 moves more than 10% of the crops by a whole verdict, from sharp to blurred or back.
 - **Interval.** Each part has 7 to 9 "not sharp" photos from ISO 1600 up: enough for a large effect only.
@@ -117,14 +149,25 @@ A wrong "blurred" makes someone discard a good photo. A wrong "sharp" costs one 
 - **Interval.** About ± 0.1 on `bid`, ± 0.15 on `spaq`, ± 0.08 on `vizwiz`.
 - **On failure.** Stop printing it.
 
+## 7. Candidates
+
+Changes that came up in reviews ([list](../README.md#candidates)). Each is judged on the labelled dev crops
+and pairs and, if adopted, tested as a program on the next sealed part.
+
+| Variant | Adopted if |
+|---|---|
+| `box=inner60`: only the inner 60% of the head's box | AUC on the labels or the order of pairs gains 2 points or more, the interval of the gain excludes 0, and the other loses less than 1 |
+| `box=eye`, `box=eye3`: the eye, or three times its box, where one is found | the same |
+| never "sharp" for a bird without a visible head | more than 20% of the crops without a head that beaker calls sharp are not sharp to the labellers |
+
 ## Constants
 
 On dev, each is switched off, halved and doubled in [regions.py](../../docs/blur-score/regions.py), which
-gives the same numbers as the program: denoising 1 px; second blur 2 px; worst direction and its 2%;
-blocks of 8 px; the flattest tenth; `NOISY`; `EVEN`; `STRONGEST_NOISE`; `SMALLEST`; blown-out and black
-blocks; the four numbers of the verdict. One that changes no metric above by a point, with an interval of
-the difference that includes 0, is removed. `EVEN` and `STRONGEST_NOISE` are for regions of nothing but
-noise or grass: if no dev crop changes its verdict without them, they go.
+gives the same numbers as the program (`score.py check`): denoising 1 px; second blur 2 px; worst
+direction and its 2%; blocks of 8 px; the flattest tenth; `NOISY`; `EVEN`; `STRONGEST_NOISE`; `SMALLEST`;
+blown-out and black blocks; the four numbers of the verdict. One that changes no metric above by a point,
+with an interval of the difference that includes 0, is removed. `EVEN` and `STRONGEST_NOISE` are for
+regions of nothing but noise or grass: if no dev crop changes its verdict without them, they go.
 
 ## What this data cannot show
 
@@ -135,3 +178,20 @@ noise or grass: if no dev crop changes its verdict without them, they go.
 - **Raw files and real bursts.** All bird photos are finished JPEGs, and the pairs are those that people
   chose to upload, so the failures of a real burst are rarer in them.
 - **Kind of blur and plumage** are known only after labelling.
+
+## Changes
+
+Made on 26 December 2026, before anything was labelled for this evaluation and before any sealed part was
+opened. While `score.py` was tried on dev, its results on squares, on `inat`'s own labels and on whole
+photos were seen; no limit was changed after that.
+
+| Change | Why |
+|---|---|
+| Beaker now uses its second detector | The measure and the verdicts are the same, but it finds more birds and heads. The photos it was trained on had been left out already: `select_photos.py` compared with its training and test packs, all 136,205 photos. |
+| Most photos of `commons` are missing: when the sheets were made, 45 of 257 were there for dev and 3 of 248 for test1 | Wikimedia hands out originals slowly; the download goes on. More `inat` crops take their place. Until more arrive, ISO, focal length and the reviewers' words can be looked at on dev only. `label.py sheets --more` puts what comes later on up to 30 more sheets. |
+| At most 130 sheets a part, and so a sample; sheets instead of a page with buttons | Two labellers look at every sheet, one by one. The intervals of question 1 are wider for it. |
+| Labellers also say whether a head is visible, how much noise there is, whether something else is sharper, and which photo of a pair they would keep | For the candidates, and because without `commons` no photo comes with its ISO. |
+| Beaker's kappa is taken with each labeller, not with what they agree on | They agree on the easy crops, which would flatter beaker. |
+| Photos of blurred birds are made worse too | Noise that passes for detail makes a blurred bird "sharp"; on sharp ones it would not show. |
+| The interval of a share is at least Clopper and Pearson's | Resampling gives an empty interval when there are no errors. |
+| Question 7 | The candidates were named after this plan was written. |

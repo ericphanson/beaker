@@ -25,7 +25,7 @@ import numpy as np
 DENOISE, REBLUR = 1.0, 2.0  # px
 BLOCK, FLATTEST = 8, 0.1
 NOISY, EVEN, STRONGEST_NOISE, SMALLEST = 0.03, 0.35, 2350, 32
-WORST, SHARED = True, 0.02  # whether the worst direction decides, and the energy it gets
+WORST, SHARED = True, 0.02  # the worst direction decides, and the energy it gets
 BLACK, BLOWN_OUT = 5, 250
 SHARP, BLURRED = (0.09, 1.26), (0.18, 1.76)  # times √side, and at least
 VERDICTS = ("sharp", "soft", "blurred")
