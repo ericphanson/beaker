@@ -248,7 +248,7 @@ def resized(box: np.ndarray, times: float) -> np.ndarray:
 # What beaker measures of a head: "middle", or something else that was tried. The verdict on "middle"
 # goes by its own size, that on the others by the size of the head. Without a head, only "middle" gives
 # no verdict: that is how beaker is now.
-UNCHANGED = "box=head,SHARP=0.09/1.26,BLURRED=0.18/1.76"  # beaker 0.6.1 and 0.7.0
+UNCHANGED = "box=head,SHARP=0.09/1.26,BLURRED=0.18/1.76,WIDER=0"  # beaker 0.6.1
 BOXES = ("middle", "head", "inner60", "eye", "eye3", "bird")
 
 
@@ -302,20 +302,24 @@ def region(bird: dict, box: str) -> tuple[str, np.ndarray, np.ndarray]:
     return "head", head, head
 
 
-def judged(gray: np.ndarray, box: np.ndarray, size: np.ndarray | None = None) -> dict:
-    """As in sharpness.rs. `size` is the box whose short side the verdict goes by."""
+def judged(
+    gray: np.ndarray, box: np.ndarray, size: np.ndarray | None = None, head: float = 0
+) -> dict:
+    """As in sharpness.rs. `size` is the box whose short side the verdict goes by, `head` the root of the
+    area of the head's box."""
     height, width = gray.shape
     x, y, w, h = pixels_of(box, width, height)
     if min(w, h) <= 0:
         return {}
-    blur, resolved, _ = regions.measure(gray, (x, y, w, h))
+    blur, resolved, _ = regions.measure(gray, (x, y, w, h), head=head)
     pixels = min(pixels_of(box if size is None else size, width, height)[2:])
     if pixels < regions.SMALLEST:
         verdict = "too_small"
     elif resolved == 0:
         verdict = "blurred"
     else:
-        verdict = regions.verdict(min(w, h) / resolved, pixels)
+        edge = regions.in_head(min(w, h) / resolved, head)
+        verdict = regions.verdict(edge, pixels)
         resolved *= pixels / min(w, h)  # in the part, not in the box that was measured
     return {"verdict": verdict, "blur": blur, "resolved": resolved, "pixels": pixels}
 
@@ -328,7 +332,10 @@ def judge_again(row: dict, gray: np.ndarray, box: str) -> dict:
     if gray.shape != (row["height"], row["width"]):
         raise ValueError(f"{row['photo']} has another size than beaker says")
     part, measured, size = region(bird, box)
-    sharpness = {"part": part} | judged(gray, measured, size)
+    head = corners(bird["head"]["bbox"]) if part == "head" else np.zeros(4)
+    sharpness = {"part": part} | judged(
+        gray, measured, size, float(np.sqrt(np.prod(head[2:] - head[:2])))
+    )
     if box == "middle" and part == "bird":
         sharpness["verdict"] = "no_head"
     return row | {"birds": [bird | {"sharpness": sharpness}]}

@@ -111,15 +111,17 @@ another.
 - **Directions** are in degrees, 0 to the right, counting towards the bottom of the photo. A bird's
   runs from tail to head, a head's from the eye to the bill.
 - **Blur** runs from 0, sharp, to 100. It is measured on the middle of the head at full size, and depends
-  little on contrast and noise. [How it works](./docs/blur-score/README.md)
+  little on contrast and noise. In a large head an edge may be a little wider before people call it soft, so
+  heads of more than 200 pixels get the blur that their edges would have in one of 200.
+  [How it works](./docs/blur-score/README.md)
 - **Sharp** is a head with a blur up to 43, **blurred** one from 63, **soft** one between them. Heads under
   some 55 pixels and birds without a visible head get no such word.
 - **Species** come from the bird's looks and, if the photo has them, the place and the day. Beaker
   gives a species name only if 98 of 100 such names are right (`--sure`), and otherwise the genus, the
   family, or neither; `--json` has the five best guesses. The place is not sent anywhere.
 - **Series** are shots taken at most 2 seconds after one another (`--gap`), without zooming to more than
-  twice or less than half the focal length. First comes the shot whose head has the least blur; those that
-  show no head come last. A photo that does not say when it was taken is a series of its own.
+  twice or less than half the focal length. First comes the shot whose head has the narrowest edges, in
+  pixels; those that show no head come last. A photo that does not say when it was taken is a series of its own.
 - **Quality** runs from 0 to 100, higher is better. It is one model's guess at how people would rate the
   photo, whatever it shows.
 
@@ -168,10 +170,14 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
 
 **Sharpness** ([results](./evaluation/sharpness/RESULTS.md))
 
-- Beaker's words for blur are a hint, not a judgement. Of 33 heads that both judges called sharp, it called 9
-  soft and 1 blurred. Of 44 that both called blurred, it called 2 sharp. A third of the 201 birds were too
-  small, or showed no head, and got no such word.
-- In 56 pairs in which both judges saw the same difference, it chose the sharper photo 40 times.
+- Beaker's words for blur are a hint, not a judgement. Of heads that both judges called sharp, it called 8 of
+  97 soft if they had 200 pixels or more, and 27 of 79 if they were smaller. It called 1 of 186 sharp heads
+  blurred, and 1 in 30 blurred ones sharp.
+- A head that is too small or hidden gets no such word: 1 in 15 of the birds that the judges called sharp, 1 in
+  3 of the soft and 2 in 5 of the blurred ones.
+- In 101 pairs in which both judges saw the same difference, it chose the sharper photo in 78% (68 to 86). Of
+  58 pairs from all parts of the test whose blur differed by less than 5, it was right in 35, little better than
+  a coin toss.
 
 **Choosing shots** ([results](./evaluation/series/RESULTS.md))
 

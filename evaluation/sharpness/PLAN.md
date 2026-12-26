@@ -457,3 +457,12 @@ and are counted again, with the limits of the first round. The third part stays 
 uv run label.py read FOLDER --part test2 labels/test2-A labels/test2-B
 uv run second.py report FOLDER --open
 ```
+
+### After the opening
+
+| Change | Why |
+|---|---|
+| The size counts in heads from 200 px, not in smaller ones | The table of question 2 says so: all three conditions for large heads are met, neither of those for smaller ones. |
+| So `blur` is as if a head had *at most* 200 px; in smaller heads it stays the plain one | The plan's sentence for the README was written for the rule in all heads. |
+| `score.py` ranks shots by the width of their edges instead of by `blur` | The same order as before, now that `blur` depends on the size. |
+| `second.py after` and `check` | The tables of [RESULTS.md](RESULTS.md) on the program as it is now, and the comparison of that program with this rule. They decide nothing. `score.py check` now also runs on a part that was opened. |

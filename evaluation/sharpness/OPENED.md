@@ -4,6 +4,10 @@ A part is opened once. Failures are listed too, and [RESULTS.md](RESULTS.md) say
 The results are those of the first program in brackets. Before the opening, a command that showed the format
 of the judges' answers printed four of test1's 996 lines, without photo or key.
 
+Test2 was opened by `second.py`, with all questions of the second round at once; the last line is about its squares.
+The words were changed afterwards as the plan says for this outcome. The new program then ran on the open part, only
+to check that it does so (`second.py check`).
+
 | Date | Part | Question | Commit | Result |
 |---|---|---|---|---|
 | 2026-12-26 | test1 | labels | 42208b9 (repaired, now, box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76) | no limit; see results/ |

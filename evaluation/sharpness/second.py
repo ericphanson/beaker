@@ -10,10 +10,14 @@
     uv run second.py expect FOLDER              # how wide the intervals will be; `sheets` says so too
     uv run label.py read FOLDER --part test2 labels/test2-A labels/test2-B
     uv run second.py report FOLDER --open       # once
+    uv run second.py after FOLDER               # what that changes, for RESULTS.md; it decides nothing
+    uv run second.py check FOLDER               # that the program now does what test2 decided
 
 All need `score.py run FOLDER --part PART --variant merged --beaker PROGRAM --steps detect simple` on dev,
 test1 and test2, and `report` the steps cull and squares too. `sheets` handles test2 unseen and prints only
-how much there is of what. A judge's folder has ash.csv and yew.csv, the answers about the two sets.
+how much there is of what. A judge's folder has ash.csv and yew.csv, the answers about the two sets. `after`
+also needs what the first round ran. `check` needs `--variant sized --steps detect cull` on test2, run with the
+program that came out of the report.
 """
 
 import argparse
@@ -32,7 +36,7 @@ import score
 from score import Weighted, both, box_of, kappa, pick, regions
 
 HERE = Path(__file__).parent
-PROGRAM = "merged"
+PROGRAM, CHANGED = "merged", "sized"
 # The rules for the words. An edge is sharp up to 1.2 px and blurred from 1.9 px, either as it is, or as
 # wide as it would be in a head of the usual size: a head twice as large may have edges 2^¼ as wide. That
 # loosens the limits for larger heads and tightens them for smaller ones, or only the former counts.
@@ -454,6 +458,146 @@ def print_decision(report, scope):
     print(f"Order: {decision_3(report, scope)}")
 
 
+def worded(bird: dict, rule: str) -> float | None:
+    """The word for a bird of score.about, None if it gets none"""
+    if bird["verdict"] is None:
+        return None
+    size = max(bird["size"], USUAL) if rule == LARGE else USUAL
+    return float(word(by_size(bird["width"], size)))
+
+
+def after(options):
+    """The program as it is now against the one that was tested"""
+    folder, report = options.folder, score.Report()
+    parts = {part: score.read_labels(part) for part in ("dev", "test1", "test2")}
+    rules = LARGE, NOW
+    for part, labels in parts.items():
+        table = heads_table(folder, labels)
+        table = pick(table, ~table["more"])
+        for name in ("all", LARGE_HEADS, SMALL_HEADS):
+            some = pick(table, GROUPS[name](table))
+            errors(report, part, some, rules, name)
+            kappas = {rule: with_judges(rule) for rule in rules}
+            report.add(part, "kappa with the judges", judged(some), kappas, None, name)
+        both_ways = {"judges": between_judges, LARGE: with_judges(LARGE)}
+        report.add(
+            part, "kappa between the judges − with them", judged(table), both_ways
+        )
+        for name, number in score.VERDICTS.items():
+            for said, other in score.VERDICTS.items():
+                called = pick(table, table[f"word@{LARGE}"] == number)
+                called = pick(called, np.isfinite(called["said"]))
+                called["said so"] = called["said"] == other
+                what = f"called {name}: {said} to both"
+                report.add(part, what, called, {LARGE: Weighted("said so")})
+    # Photos made worse, as the programs of the first round saw them. The measure is the same.
+    for part, program in (("dev", "final"), ("test1", "repaired")):
+        seen = score.Answers(folder, part, program, "now")
+        for how in answers.WORSE:
+            rows = []
+            for photo, _ in score.wanted_worse(parts[part]):
+                first = answers.main_bird(seen.birds.get(photo, {}))
+                if not first:
+                    continue
+                box = answers.corners(first["bbox"]) / (2 if how == "half size" else 1)
+                birds = (
+                    first,
+                    answers.main_bird(seen.worse.get(f"{photo}#{how}", {}), box),
+                )
+                birds = [score.about(bird) for bird in birds]
+                if not all(bird["found"] for bird in birds):
+                    continue
+                row = {"group": photo}
+                for rule in rules:
+                    one, two = (worded(bird, rule) for bird in birds)
+                    if None in (one, two):
+                        break
+                    row |= {
+                        f"far@{rule}": abs(one - two) == 2,
+                        f"moved@{rule}": one != two,
+                    }
+                else:
+                    rows.append(row)
+            for what, column in (
+                ("from sharp to blurred or back", "far"),
+                ("another word", "moved"),
+            ):
+                shares = {rule: score.Share(f"{column}@{rule}") for rule in rules}
+                report.add(part, f"{how}: {what}", score.rows_of(rows), shares)
+    report.save(HERE / "results/after-test2.csv")
+    report.print()
+    print()
+    gains = with_gain(judged(heads_table(folder, parts["test2"])))
+    for name in (LARGE_HEADS, SMALL_HEADS):
+        gain = pick(gains, GROUPS[name](gains))["gain"]
+        print(
+            f"test2, {name}: {SIZED} is nearer in {sum(gain > 0)} of {len(gain)} where the two differ, "
+            f"farther in {sum(gain < 0)}"
+        )
+    # `detect` and `cull` call the bird with the narrowest edges the sharpest of a photo.
+    print()
+    for part in parts:
+        several, blur, words = 0, 0, 0
+        for row in answers.read_lines(
+            folder / "runs" / PROGRAM / part / "detect.jsonl"
+        ):
+            birds = [score.about(bird) for bird in row.get("birds") or []]
+            birds = [b for b in birds if b["found"] and b["part"] == "head"]
+            if len(birds) < 2:
+                continue
+            several += 1
+            first = min(birds, key=lambda b: b["width"])
+            least = min(birds, key=lambda b: by_size(b["width"], max(b["size"], USUAL)))
+            blur += first is not least
+            words += worded(first, LARGE) != worded(least, LARGE)
+        print(
+            f"{part}: {several} photos with several heads; in {blur} another one has the least blur, in "
+            f"{words} with another word"
+        )
+
+
+def check(options):
+    """CHANGED must see what PROGRAM saw, call it by the words of LARGE, and keep the same photos."""
+    before, after = (
+        {
+            name: {row[key]: row for row in answers.read_lines(runs / f"{name}.jsonl")}
+            for name, key in (("detect", "photo"), ("cull", "pair"))
+        }
+        for runs in (options.folder / "runs" / p / "test2" for p in (PROGRAM, CHANGED))
+    )
+    if not after["detect"] or before["detect"].keys() != after["detect"].keys():
+        raise SystemExit(f"{CHANGED} was not run on the same photos")
+    birds, other, wrong, unlike = 0, 0, [], []
+    for photo, row in after["detect"].items():
+        seen = (r.get("birds") or [] for r in (before["detect"][photo], row))
+        for old, new in zip(*seen, strict=True):
+            old, new = score.about(old), score.about(new)
+            birds += 1
+            if not np.isclose(old["width"], new["width"], rtol=1e-3):
+                unlike.append(photo)
+            expected = old["verdict"]
+            if expected is not None:
+                expected = word(by_size(new["width"], max(new["size"], USUAL)))
+            other += expected != old["verdict"]
+            if new["verdict"] != expected:
+                wrong.append(photo)
+    print(
+        f"{birds} birds, {len(unlike)} of them measured otherwise than before: {unlike}"
+    )
+    print(
+        f"another word than before: {other}; not the word expected: {len(wrong)} {wrong}"
+    )
+    kept = [
+        {
+            pair: {n: p["rank"] for n, p in row["photos"].items()}
+            for pair, row in of.items()
+        }
+        for of in (before["cull"], after["cull"])
+    ]
+    moved = sum(kept[1].get(pair) != ranks for pair, ranks in kept[0].items())
+    print(f"{len(kept[0])} pairs; cull keeps another photo in {moved}")
+
+
 # The numbers behind the plan -----------------------------------------------------------------------------
 
 
@@ -761,7 +905,9 @@ def apart(rows: list[dict], kind: str):
 
 def main():
     arguments = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    arguments.add_argument("step", choices=["choose", "sheets", "expect", "report"])
+    arguments.add_argument(
+        "step", choices=["choose", "sheets", "expect", "report", "after", "check"]
+    )
     arguments.add_argument("folder", type=Path)
     arguments.add_argument("--part", choices=list(SETS), default="test2")
     arguments.add_argument("--open", action="store_true", help="open test2")
@@ -772,6 +918,8 @@ def main():
         "sheets": sheets,
         "expect": expect,
         "report": print_report,
+        "after": after,
+        "check": check,
     }
     steps[options.step](options)
 

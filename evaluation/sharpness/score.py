@@ -289,11 +289,14 @@ def edge(sharpness: dict) -> float:
 
 
 def place_in_cull(sharpness: dict | None) -> float:
-    """`better` in series.rs as one number, less is better. The evaluation of series took out the rule
-    of the first round that small heads go by their size, after those with a word."""
+    """`better` in series.rs as one number, less is better: the blur without regard to the size of the
+    head. The evaluation of series took out the rule of the first round that small heads go by their size,
+    after those with a word."""
     if sharpness is None:
         return 3000.0
-    return (0 if sharpness["part"] == "head" else 1000) + sharpness["blur"]
+    width = edge(sharpness)
+    blur = regions.blur_score(width / np.hypot(width, 2))
+    return (0 if sharpness["part"] == "head" else 1000) + blur
 
 
 def about(bird: dict | None) -> dict:
@@ -1067,7 +1070,7 @@ def check(options):
     folder, apart, verdicts = options.folder, [], 0
     (program,) = options.variant
     change = answers.parse(answers.UNCHANGED) if program == "now" else {}
-    runs = folder / "runs" / program / "dev"
+    runs = folder / "runs" / program / options.part
     places = {}
     for row in read_lines(runs / "detect.jsonl"):
         birds = [bird.get("sharpness") for bird in row.get("birds") or []]
@@ -1249,8 +1252,11 @@ def main():
     arguments.add_argument("--open", action="store_true", help="open a sealed part")
     arguments.add_argument("--once-more", action="store_true", help="look again")
     options = arguments.parse_args()
-    if options.step in ("check", "fit", "constants") and options.part != "dev":
+    if options.step in ("fit", "constants") and options.part != "dev":
         raise SystemExit(f"{options.step} is for dev only")
+    if options.step == "check" and options.part != "dev":
+        if f"| {options.part} |" not in (HERE / "OPENED.md").read_text():
+            raise SystemExit(f"{options.part} is sealed")
     steps = {"run": run, "check": check, "fit": fit, "constants": constants}
     steps.get(options.step, print_report)(options)
 

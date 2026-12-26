@@ -46,10 +46,18 @@ const SHARPEST: f32 = 0.15;
 /// The surviving share stops here, so that widths stay finite.
 const FORMLESS: f32 = 0.9999;
 
+/// A head is sharp with edges up to the first width, in pixels, and blurred from the second. These are
+/// blurs of 43 and 63. evaluation/sharpness has the heads that they were fitted to.
+const SHARP: f32 = 1.2;
+const BLURRED: f32 = 1.9;
+/// In a head larger than this, in pixels, edges may be wider.
+const USUAL_HEAD: f32 = 200.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Sharpness {
     /// 0 is sharp, 100 has no fine detail left. It refers to the photo at full size, relative to the
-    /// edges that are there, in the direction that is most blurred, and noise does not lower it.
+    /// edges that are there, in the direction that is most blurred, and noise does not lower it. In a
+    /// large head it is lower, see `in_head`.
     pub blur: f32,
     /// How many blur widths fit across the region's short side: detail that survives resizing.
     pub resolved: f32,
@@ -85,37 +93,50 @@ impl std::fmt::Display for Verdict {
 impl Sharpness {
     fn new(edge_width: Option<f32>, region: PixelRect) -> Self {
         let pixels = region.width.min(region.height);
-        let Some(width) = edge_width else {
-            return Self {
-                blur: 100.0,
-                resolved: 0.0,
-                pixels,
-            };
-        };
-        let surviving = width / width.hypot(2.0);
+        let width = edge_width.unwrap_or(f32::INFINITY);
         Self {
-            blur: 100.0 * ((surviving - SHARPEST) / (1.0 - SHARPEST)).clamp(0.0, 1.0),
+            blur: blur_of(width),
             resolved: pixels as f32 / width,
             pixels,
         }
     }
 
-    /// Meant for the middle of a head. evaluation/sharpness has the crops that the two limits were
-    /// fitted to. Limits that grow with the head did no better on photos that they were not fitted to.
+    /// How wide the edges are in pixels, whatever `in_head` made of the blur. Infinite if there are none.
+    pub fn edge(&self) -> f32 {
+        self.pixels as f32 / self.resolved
+    }
+
+    /// The same edges in a head of `size` pixels, the root of its box's area. In a head larger than 200
+    /// pixels an edge may be a little wider before people call it soft, 1.19 times in one twice as
+    /// large. So `blur` becomes that of a head of 200 pixels. For smaller heads the test did not show
+    /// that the size counts.
+    pub fn in_head(self, size: f32) -> Self {
+        let wider = (size / USUAL_HEAD).max(1.0).powf(0.25);
+        Self {
+            blur: blur_of(self.edge() / wider),
+            ..self
+        }
+    }
+
+    /// Meant for the middle of a head, after `in_head`.
     pub fn verdict(&self) -> Verdict {
         if self.pixels < SMALLEST {
-            return Verdict::TooSmall;
-        }
-        // These are blurs of 43 and 63.
-        let edge_width = self.pixels as f32 / self.resolved;
-        if edge_width <= 1.2 {
+            Verdict::TooSmall
+        } else if self.blur <= blur_of(SHARP) {
             Verdict::Sharp
-        } else if edge_width < 1.9 {
+        } else if self.blur < blur_of(BLURRED) {
             Verdict::Soft
         } else {
             Verdict::Blurred
         }
     }
+}
+
+/// From the width of the edges in pixels
+fn blur_of(edge: f32) -> f32 {
+    // An edge of width w grows to √(w² + 2²), so this is w / √(w² + 2²).
+    let surviving = 1.0 / (2.0 / edge).hypot(1.0);
+    100.0 * ((surviving - SHARPEST) / (1.0 - SHARPEST)).clamp(0.0, 1.0)
 }
 
 /// Measures a region of a photo, or all of it. With `mask`, which must be as large as the photo,
@@ -664,6 +685,39 @@ mod tests {
             Rgb([if x / 25 % 2 == 0 { 60 } else { 180 }; 3])
         });
         assert_eq!(all(&stripes).verdict(), Verdict::Sharp);
+    }
+
+    #[test]
+    fn the_blur_of_a_large_head_is_that_of_a_usual_one() {
+        let head = all(&blur(&scene(200, 160), 1.0));
+        for size in [50.0, 200.0] {
+            assert!((head.in_head(size).blur - head.blur).abs() < 0.01);
+        }
+        let large = head.in_head(3200.0); // 16 times as large, so edges may be twice as wide
+        assert_eq!((large.resolved, large.pixels), (head.resolved, head.pixels));
+        let narrow = Sharpness::new(Some(head.edge() / 2.0), whole(&scene(200, 160)));
+        assert!((large.blur - narrow.blur).abs() < 0.01, "{large:?}");
+    }
+
+    #[test]
+    fn the_words_change_where_the_readme_says() {
+        for (edge, blur, word) in [
+            (1.1, 39.0, Verdict::Sharp),
+            (1.2, 43.0, Verdict::Sharp),
+            (1.21, 43.0, Verdict::Soft),
+            (1.89, 63.0, Verdict::Soft),
+            (1.9, 63.0, Verdict::Blurred),
+        ] {
+            let head = Sharpness::new(Some(edge), rect(0, 0, 60, 60));
+            assert_eq!((head.verdict(), head.blur.round()), (word, blur));
+        }
+        let shapeless = Sharpness::new(None, rect(0, 0, 60, 60)).in_head(900.0);
+        assert_eq!(
+            (shapeless.verdict(), shapeless.blur),
+            (Verdict::Blurred, 100.0)
+        );
+        let small = Sharpness::new(Some(1.0), rect(0, 0, 31, 60));
+        assert_eq!(small.verdict(), Verdict::TooSmall);
     }
 
     #[test]

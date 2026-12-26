@@ -324,6 +324,20 @@ def test_the_exponent_is_found():
     assert second.exponent(table) == pytest.approx(0.4, abs=0.05)
 
 
+def test_the_size_counts_as_in_the_program():
+    # The test in sharpness.rs has the same numbers.
+    assert [regions.in_head(1.5, size) for size in (0, 50, 200, 3200)] == [1.5] * 3 + [
+        0.75
+    ]
+    width, size = np.meshgrid([1.0, 1.3, 1.5, 2.0, 2.5], [40.0, 199.0, 250.0, 700.0])
+    ours = second.word(second.by_size(width, np.maximum(size, second.USUAL)))
+    for w, s, expected in zip(width.flat, size.flat, ours.flat):
+        assert (
+            regions.verdict(regions.in_head(w, s), 99)
+            == regions.VERDICTS[int(expected)]
+        )
+
+
 def test_a_sample_stands_for_all(monkeypatch):
     monkeypatch.setattr(second, "SHEETS", 3)  # room for 18 pictures
 
@@ -425,28 +439,31 @@ def test_from_the_judges_to_the_report(world, monkeypatch, capsys):
 
 
 def test_the_order_and_the_ties_of_cull():
-    def place(blur, part="head", pixels=99):
-        row = {"part": part, "pixels": pixels, "blur": blur}
+    def place(width, part="head", pixels=99):
+        row = {"part": part, "pixels": pixels, "resolved": pixels / width}
         return score.place_in_cull(row)
 
     # The test in series.rs has the same order.
-    order = [place(20), place(50, pixels=20), place(80)]
-    order += [place(5, "bird", 9), place(10, "bird"), score.place_in_cull(None)]
+    order = [place(1.0), place(1.5, pixels=20), place(3.0)]
+    order += [place(0.8, "bird", 9), place(1.0, "bird"), score.place_in_cull(None)]
     assert order == sorted(set(order))
 
     def kept(first, second):
         return score.kept_alone([first, second], 5)
 
-    assert kept(place(20), place(24)) == 0
-    assert (kept(place(20), place(30)), kept(place(30), place(24))) == (1, -1)
-    assert kept(place(22, "bird"), place(22, "bird")) == 0
-    assert kept(place(22, "bird"), place(20)) == -1
+    assert kept(place(1.0), place(1.1)) == 0
+    assert (kept(place(1.0), place(1.3)), kept(place(1.3), place(1.1))) == (1, -1)
+    assert kept(place(1.0, "bird"), place(1.0, "bird")) == 0
+    assert kept(place(1.0, "bird"), place(2.0)) == -1
     assert (score.tie_of("now"), score.tie_of("box=eye,TIE=9")) == (0, 9)
 
 
 def test_a_sealed_part_stays_shut(world, monkeypatch):
     with pytest.raises(SystemExit, match="sealed"):
         run(score, monkeypatch, "report", world / "photos", "--part", "test1")
+    (world / "OPENED.md").write_text("| 2026-12-26 | test2 | 1 | abc | passes |\n")
+    with pytest.raises(SystemExit, match="test3 is sealed"):
+        run(score, monkeypatch, "check", world / "photos", "--part", "test3")
 
 
 def test_what_opened_md_says():
