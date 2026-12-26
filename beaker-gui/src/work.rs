@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{sync_channel, Sender, SyncSender};
 use std::sync::Arc;
 use std::{slice, thread};
 
@@ -176,9 +176,12 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
     });
 }
 
-/// Names the birds of each photo it is sent.
-pub fn name(post: Post) -> Sender<(usize, Arc<Full>, Vec<Bird>)> {
-    let (jobs, photos) = channel::<(usize, Arc<Full>, Vec<Bird>)>();
+/// A photo whose birds are to be named.
+pub type Unnamed = (usize, Arc<Full>, Vec<Bird>);
+
+/// Names the birds of each photo it is sent. Only one can wait, because each holds all its pixels.
+pub fn name(post: Post) -> SyncSender<Unnamed> {
+    let (jobs, photos) = sync_channel::<Unnamed>(1);
     thread::spawn(move || {
         let namer = open(Role::Identify).and_then(|model| Namer::new(model, identify::SURE));
         let mut namer = match namer {
@@ -282,6 +285,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+    use std::sync::mpsc::channel;
 
     /// For news that nobody hears.
     fn post() -> Post {

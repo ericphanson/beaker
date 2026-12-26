@@ -1,14 +1,13 @@
 //! The open photos: bars with words and buttons, the large photo, and the strip of its series.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, SyncSender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use beaker::commands::cull::Place;
 use beaker::commands::left_out;
-use beaker::detector::Bird;
 use beaker::models::{self, Role};
 use beaker::photo::Source;
 use beaker::report::count;
@@ -20,7 +19,7 @@ use egui::{
 use crate::choice::Choice;
 use crate::picture::{Picture, EVERYTHING};
 use crate::style::{GROUND, QUIET, RED, TEXT};
-use crate::work::{self, Full, News, Post, Saved, Target};
+use crate::work::{self, Full, News, Post, Saved, Target, Unnamed};
 
 /// Memory for photos with all their pixels, in bytes. The one shown and its two neighbours are at hand
 /// in any case.
@@ -65,7 +64,7 @@ enum State {
 
 /// The species, once the photographer has asked for them.
 struct Names {
-    jobs: Sender<(usize, Arc<Full>, Vec<Bird>)>,
+    jobs: SyncSender<Unnamed>,
     /// `None` while the birds of a photo are looked up.
     known: HashMap<usize, Option<String>>,
 }
@@ -190,10 +189,13 @@ impl Photos {
 
         if let (Some(names), Some(i)) = (&mut self.names, self.choice.current()) {
             if let (Some(Ok(full)), Some(seen)) = (self.full.get(&i), self.choice.seen(i)) {
-                names.known.entry(i).or_insert_with(|| {
-                    let _ = names.jobs.send((i, full.clone(), seen.birds.clone()));
-                    None
-                });
+                if let Entry::Vacant(entry) = names.known.entry(i) {
+                    let job = (i, full.clone(), seen.birds.clone());
+                    // While another one waits, this is tried again with each piece of news.
+                    if names.jobs.try_send(job).is_ok() {
+                        entry.insert(None);
+                    }
+                }
             }
         }
     }
@@ -685,8 +687,9 @@ fn time(seconds: f64) -> String {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::choice::tests::answers;
+    use crate::choice::tests::{answers, sources};
     use beaker::photo::Found;
+    use std::sync::mpsc::sync_channel;
 
     /// The photos of `choice::tests`, judged, without a thread that looks for more.
     pub fn judged(photos: Vec<Source>, ctx: &egui::Context) -> Photos {
@@ -727,6 +730,41 @@ pub mod tests {
         }
         let problem = open.full.values().next().unwrap().as_ref().err().unwrap();
         assert!(problem.contains("has changed"), "{problem}");
+    }
+
+    /// The photos of `choice::tests`, judged, with the names of their birds asked for: which photos
+    /// wait for one.
+    fn with_names(folder: &std::path::Path) -> (Photos, Receiver<Unnamed>) {
+        let photos = sources().into_iter().map(|photo| {
+            let path = folder.join(&photo.relative);
+            image::RgbImage::new(600, 400).save(&path).unwrap();
+            Source { path, ..photo }
+        });
+        let mut open = judged(photos.collect(), &egui::Context::default());
+        let (jobs, waiting) = sync_channel(1);
+        let known = HashMap::new();
+        open.names = Some(Names { jobs, known });
+        open.hear();
+        (open, waiting)
+    }
+
+    #[test]
+    fn photos_passed_by_do_not_wait_for_their_names() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut open, waiting) = with_names(folder.path());
+        for i in [2, 0, 1, 4] {
+            open.go_to(Some(i));
+            while !open.full.contains_key(&i) {
+                open.hear();
+                open.read_ahead();
+            }
+            open.read_ahead();
+        }
+        let asked = || Vec::from_iter(waiting.try_iter().map(|(i, ..)| i));
+        assert_eq!(asked(), [2]);
+        // Now there is room for the one that is shown.
+        open.read_ahead();
+        assert_eq!(asked(), [4]);
     }
 
     /// The JPEG with an EXIF block that says at which minute it was taken.
