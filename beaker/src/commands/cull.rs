@@ -48,7 +48,7 @@ pub struct Look {
     /// Of the bird that `best` is about; its body if no head was found.
     pub head: Option<BBox>,
     /// JPEGs of the whole photo and of the head, for the sheet.
-    pictures: Option<(Vec<u8>, Option<Vec<u8>>)>,
+    pub pictures: Option<(Vec<u8>, Option<Vec<u8>>)>,
 }
 
 /// A photo's place among the shots like it.

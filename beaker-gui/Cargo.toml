@@ -5,30 +5,22 @@ edition = "2021"
 
 [workspace]
 
-[[bin]]
-name = "beaker-gui"
-path = "src/main.rs"
-
-[lib]
-name = "beaker_gui"
-path = "src/lib.rs"
-
 [dependencies]
 eframe = "0.30"
 egui = "0.30"
-image = "0.25"
+image = { version = "0.25", default-features = false }
 beaker = { path = "../beaker" }
 clap = { version = "4.5", features = ["derive"] }
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 rfd = "0.15"
-dirs = "5.0"
-chrono = "0.4"
+dirs = "6.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-muda = "0.17"
+winit = "0.30"
 
 [dev-dependencies]
-egui_kittest = { version = "0.30", features = ["wgpu", "snapshot"] }
+chrono = "0.4"
+egui_kittest = "0.30"
 tempfile = "3.8"
