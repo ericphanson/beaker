@@ -189,8 +189,10 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
 
 - On varied photos one cutout in five has to be done again: over a tenth of the bird is missing, as much of
   something else is left, or one of several birds is not there. It is one in nine where a bird fills most of
-  the photo, one in three with several birds or something in front of the bird, and one in two where the
-  birds are shorter than a tenth of the photo's side. Beaker cannot tell which.
+  the photo, more than one in three with several birds or something in front of the bird, and one in two where
+  the birds are shorter than a tenth of the photo's side. Beaker cannot tell which.
+- Most missing birds are ones that `detect` did not find. It drops birds with a confidence below 0.5, now and
+  then a large one.
 - `cutout` shows nothing outside the box that `detect` finds, so toes, a tail or a wing that reach out of it
   are cut off. What the bird touches within the box, such as a branch, can stay.
 

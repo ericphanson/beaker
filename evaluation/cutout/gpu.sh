@@ -38,6 +38,7 @@ fetch)
     for file in "cutout-$part.tar.sha256" "cutout-$part.tar"; do
         printf 'url = "%s/%s"\n' "$link" "$file" | pod ssh "$name" "curl -sSfK - -o /root/$file"
     done
+    # This also finds a faulty machine: one read the same file differently each time.
     pod ssh "$name" "cd /root && echo \"\$(cat cutout-$part.tar.sha256)  cutout-$part.tar\" | sha256sum -c --quiet && \
         tar -xf cutout-$part.tar -C data --strip-components 1 && rm cutout-$part.tar*"
     ;;
