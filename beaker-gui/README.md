@@ -14,8 +14,9 @@ the same bird stays at the same place of the screen from shot to shot.
 cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 ```
 
-Without a name on the command line, open or drop folders and photos in the window. The first start
-downloads the model that finds birds.
+Without a name on the command line, open or drop folders and photos in the window. A folder without
+photos of its own stands for the folders inside it. The first start downloads the model that finds
+birds.
 
 | Key | |
 |---|---|

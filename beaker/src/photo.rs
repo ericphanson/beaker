@@ -187,7 +187,7 @@ impl Found {
 
 /// Takes out what is in a folder for results, except when the user named that folder, or a folder or
 /// file in it.
-fn take_results(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
+pub fn take_results(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
     let Ok(folder) = folder.canonicalize() else {
         return Vec::new(); // There is no such folder yet.
     };

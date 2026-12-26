@@ -1,26 +1,25 @@
 //! The open photos: bars with words and buttons, the large photo, and the strip of its series.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, SyncSender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use beaker::commands::cull::Place;
 use beaker::commands::left_out;
-use beaker::detector::Bird;
 use beaker::models::{self, Role};
 use beaker::photo::Source;
 use beaker::report::count;
 use egui::{
-    text::LayoutJob, Align, Align2, Button, Color32, FontId, Key, Label, Layout, Modifiers,
+    text::LayoutJob, Align, Align2, Button, Color32, Event, FontId, Key, Label, Layout, Modifiers,
     Painter, Pos2, Rect, RichText, Stroke, TextFormat, TextureHandle, Vec2,
 };
 
 use crate::choice::Choice;
 use crate::picture::{Picture, EVERYTHING};
 use crate::style::{GROUND, QUIET, RED, TEXT};
-use crate::work::{self, Full, News, Post, Saved, Target};
+use crate::work::{self, Full, News, Post, Saved, Target, Unnamed};
 
 /// Memory for photos with all their pixels, in bytes. The one shown and its two neighbours are at hand
 /// in any case.
@@ -47,6 +46,8 @@ pub struct Photos {
     thumbnails: HashMap<usize, TextureHandle>,
     full: HashMap<usize, Result<Arc<Full>, String>>,
     picture: Picture,
+    /// The photo that `picture` showed last.
+    shown: Option<usize>,
     /// Where the strip was last scrolled to: the place there, and the photo.
     scrolled_to: Option<(usize, usize)>,
     names: Option<Names>,
@@ -65,7 +66,7 @@ enum State {
 
 /// The species, once the photographer has asked for them.
 struct Names {
-    jobs: Sender<(usize, Arc<Full>, Vec<Bird>)>,
+    jobs: SyncSender<Unnamed>,
     /// `None` while the birds of a photo are looked up.
     known: HashMap<usize, Option<String>>,
 }
@@ -104,6 +105,7 @@ impl Photos {
             thumbnails: HashMap::new(),
             full: HashMap::new(),
             picture: Picture::new(),
+            shown: None,
             scrolled_to: None,
             names: None,
             nameless: None,
@@ -190,30 +192,27 @@ impl Photos {
 
         if let (Some(names), Some(i)) = (&mut self.names, self.choice.current()) {
             if let (Some(Ok(full)), Some(seen)) = (self.full.get(&i), self.choice.seen(i)) {
-                names.known.entry(i).or_insert_with(|| {
-                    let _ = names.jobs.send((i, full.clone(), seen.birds.clone()));
-                    None
-                });
+                if let Entry::Vacant(entry) = names.known.entry(i) {
+                    let job = (i, full.clone(), seen.birds.clone());
+                    // While another one waits, this is tried again with each piece of news.
+                    if names.jobs.try_send(job).is_ok() {
+                        entry.insert(None);
+                    }
+                }
             }
         }
     }
 
-    /// Goes to a photo. The head stays where it is on the screen only within a series.
     fn go_to(&mut self, photo: Option<usize>) {
-        let Some(photo) = photo else {
-            return;
-        };
-        let series = |i: usize| self.choice.place(i).map(|place| place.series);
-        if self.choice.current().and_then(series) != series(photo) {
-            self.picture.moved = Vec2::ZERO;
+        if let Some(photo) = photo {
+            self.choice.go_to(photo);
         }
-        self.choice.go_to(photo);
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
         let focused = ctx.memory(|memory| memory.focused());
         for event in ctx.input(|input| input.events.clone()) {
-            let egui::Event::Key {
+            let Event::Key {
                 key,
                 pressed: true,
                 modifiers: Modifiers::NONE,
@@ -248,7 +247,19 @@ impl Photos {
 
     /// Shows all below the menu.
     pub fn show(&mut self, ctx: &egui::Context, is_covered: bool) {
-        self.hear();
+        // Keys and clicks are about the photo that is on the screen, and news can bring another one. So
+        // news waits for a frame without them, which egui draws at once.
+        let is_act = |event: &Event| {
+            matches!(
+                event,
+                Event::Key { repeat: false, .. }
+                    | Event::PointerButton { .. }
+                    | Event::AccessKitActionRequest(_)
+            )
+        };
+        if !ctx.input(|input| input.events.iter().any(is_act)) {
+            self.hear();
+        }
         if self.saving.is_none() && !is_covered {
             self.keys(ctx);
         }
@@ -349,7 +360,8 @@ impl Photos {
             };
             add(&(place.judgement() + whose), QUIET);
         }
-        if let Some(names) = &self.names {
+        let is_broken = self.choice.seen(i).is_none() || matches!(self.full.get(&i), Some(Err(_)));
+        if let Some(names) = self.names.as_ref().filter(|_| !is_broken) {
             let name = names.known.get(&i).cloned().flatten();
             add(&name.unwrap_or("Looking up the name…".to_string()), TEXT);
         } else if let Some(problem) = &self.nameless {
@@ -440,6 +452,12 @@ impl Photos {
         let Some(i) = self.choice.current() else {
             return self.nothing(ui);
         };
+        // The head stays where it is on the screen only within a series.
+        let series = |photo: usize| self.choice.place(photo).map(|place| place.series);
+        if self.shown.and_then(series) != series(i) {
+            self.picture.moved = Vec2::ZERO;
+        }
+        self.shown = Some(i);
         let seen = match self.choice.answer_of(i) {
             Some(Ok(seen)) => seen,
             Some(Err(problem)) => return say(ui, "This file cannot be read", problem),
@@ -685,8 +703,11 @@ fn time(seconds: f64) -> String {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::choice::tests::answers;
+    use crate::choice::tests::{answers, sources};
+    use crate::choice::Seen;
     use beaker::photo::Found;
+    use egui_kittest::kittest::Queryable;
+    use std::sync::mpsc::sync_channel;
 
     /// The photos of `choice::tests`, judged, without a thread that looks for more.
     pub fn judged(photos: Vec<Source>, ctx: &egui::Context) -> Photos {
@@ -697,13 +718,16 @@ pub mod tests {
         };
         let _ = open.post.news.send(News::Found(found));
         for (i, answer) in answers().enumerate() {
-            let image = egui::ColorImage::new([6, 4], Color32::GRAY);
-            let thumbnail = ctx.load_texture("photo", image, egui::TextureOptions::LINEAR);
-            let answer = answer.map(|seen| (seen, thumbnail));
-            let _ = open.post.news.send(News::Judged(i, answer));
+            send(&open, judgement(i, answer, ctx));
         }
         let _ = open.post.news.send(News::Done);
         open
+    }
+
+    pub fn judgement(i: usize, answer: Result<Seen, String>, ctx: &egui::Context) -> News {
+        let image = egui::ColorImage::new([6, 4], Color32::GRAY);
+        let thumbnail = ctx.load_texture("photo", image, egui::TextureOptions::LINEAR);
+        News::Judged(i, answer.map(|seen| (seen, thumbnail)))
     }
 
     /// Lets the window hear something.
@@ -727,6 +751,80 @@ pub mod tests {
         }
         let problem = open.full.values().next().unwrap().as_ref().err().unwrap();
         assert!(problem.contains("has changed"), "{problem}");
+    }
+
+    #[test]
+    fn the_head_stays_where_it_is_only_within_a_series() {
+        let ctx = egui::Context::default();
+        let mut open = judged(sources(), &ctx);
+        open.hear();
+        let moved_after = |open: &mut Photos, act: fn(&mut Choice)| {
+            let show = |open: &mut Photos| {
+                let _ = ctx.run(Default::default(), |ctx| open.show(ctx, false));
+            };
+            show(open);
+            open.picture.moved = egui::vec2(-300.0, -200.0);
+            act(&mut open.choice);
+            show(open);
+            open.picture.moved
+        };
+        assert_ne!(moved_after(&mut open, |choice| choice.go_to(0)), Vec2::ZERO);
+        // The kept shot of the same series.
+        let only_kept = |choice: &mut Choice| choice.show_only_kept(true);
+        assert_ne!(moved_after(&mut open, only_kept), Vec2::ZERO);
+        let reject = |choice: &mut Choice| choice.decide(Some(false));
+        assert_eq!(moved_after(&mut open, reject), Vec2::ZERO);
+    }
+
+    /// The photos of `choice::tests`, judged, with the names of their birds asked for: which photos
+    /// wait for one.
+    fn with_names(folder: &std::path::Path) -> (Photos, Receiver<Unnamed>) {
+        let photos = sources().into_iter().map(|photo| {
+            let path = folder.join(&photo.relative);
+            image::RgbImage::new(600, 400).save(&path).unwrap();
+            Source { path, ..photo }
+        });
+        let mut open = judged(photos.collect(), &egui::Context::default());
+        let (jobs, waiting) = sync_channel(1);
+        let known = HashMap::new();
+        open.names = Some(Names { jobs, known });
+        open.hear();
+        (open, waiting)
+    }
+
+    #[test]
+    fn a_name_is_awaited_only_where_one_can_come() {
+        let folder = tempfile::tempdir().unwrap();
+        let (open, _waiting) = with_names(folder.path());
+        let show = |ctx: &egui::Context, open: &mut Photos| open.show(ctx, false);
+        let mut window = egui_kittest::Harness::new_state(show, open);
+        for (photo, is_awaited) in [(2, true), (6, false), (0, false)] {
+            let open = window.state_mut();
+            open.full.insert(0, Err("it has changed".into()));
+            open.go_to(Some(photo));
+            window.run();
+            let text = window.query_by_label_contains("Looking up the name");
+            assert_eq!(text.is_some(), is_awaited, "{photo}");
+        }
+    }
+
+    #[test]
+    fn photos_passed_by_do_not_wait_for_their_names() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut open, waiting) = with_names(folder.path());
+        for i in [2, 0, 1, 4] {
+            open.go_to(Some(i));
+            while !open.full.contains_key(&i) {
+                open.hear();
+                open.read_ahead();
+            }
+            open.read_ahead();
+        }
+        let asked = || Vec::from_iter(waiting.try_iter().map(|(i, ..)| i));
+        assert_eq!(asked(), [2]);
+        // Now there is room for the one that is shown.
+        open.read_ahead();
+        assert_eq!(asked(), [4]);
     }
 
     /// The JPEG with an EXIF block that says at which minute it was taken.
