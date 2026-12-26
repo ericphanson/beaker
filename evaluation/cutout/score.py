@@ -316,8 +316,9 @@ def run(data: Path, args: argparse.Namespace):
     folder.mkdir(parents=True, exist_ok=True)
     note(folder, args)
     cut_out([photos[name] for name in names], folder, args, args.options)
-    # Boxes do not depend on the rules that are tested here.
-    boxes = data / "runs" / "boxes" / f"{args.part}.jsonl"
+    # Boxes do not depend on the rules that are tested here, but on those of the detector.
+    shared = data / "runs" / "boxes" / f"{args.part}.jsonl"
+    boxes = folder / "boxes.jsonl" if args.own_boxes else shared
     find_boxes([photos[name] for name in names], boxes, args)
     small = data / "small" / args.part / "photos"
     if small.exists() and not args.only:
@@ -599,13 +600,18 @@ def mask_of(folder: Path, row: dict) -> np.ndarray:
     return np.zeros((row["height"], row["width"]), np.uint8)
 
 
+def boxes_of(data: Path, variant: str, part: str) -> dict[str, list]:
+    """The boxes that a variant found itself, or else those that all share."""
+    own = data / "runs" / variant / part / "boxes.jsonl"
+    shared = data / "runs" / "boxes" / f"{part}.jsonl"
+    listing = own if own.exists() else shared
+    return {row["id"]: row["boxes"] for row in jsonl(listing)}
+
+
 def measure(data: Path, variant: str, part: str):
     folder = data / "runs" / variant / part
     files = {row["id"]: row for row in listed(part).to_dicts()}
-    boxes = {
-        row["id"]: row["boxes"]
-        for row in jsonl(data / "runs" / "boxes" / f"{part}.jsonl")
-    }
+    boxes = boxes_of(data, variant, part)
     rows, odd = [], 0
     for found in jsonl(folder / "cutouts.jsonl"):
         name = found["id"]
@@ -1105,6 +1111,11 @@ def main():
         command.add_argument("--only", type=int, help="this many photos, by chance")
         command.add_argument("--set", default="", help="for a build of variants.patch")
         command.add_argument("--commit", help="where there is no git")
+        command.add_argument(
+            "--own-boxes",
+            action="store_true",
+            help="for a program with other rules of the detector: keep its boxes apart",
+        )
     command = commands.add_parser("measure")
     command.add_argument("variant")
     command.add_argument("part", choices=PARTS)

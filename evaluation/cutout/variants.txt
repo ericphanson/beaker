@@ -50,3 +50,7 @@ after-visible   outside=1,clip=0,low=0,high=1,peak=0
 # Later: the same program again, and with the weights of the model stored in 8 bits.
 after-again     after
 after-8-bit     after                  --model-path MODELS/birefnet-lite-768-8-bit.onnx
+# Later still: the program after the detector's new rules were merged, and just before, both with the weights
+# in 8 bits and the repair at the edge of the photo. They are built on the rented machine (gpu.sh build).
+merged          at=a359466
+unmerged        at=eeea560
