@@ -57,14 +57,15 @@ makes the page for it, which works without a network. The AI labellers stand in 
 
 - **Pairs**, two shots in random order: Is there a live bird? Would one of the two do for both? (Yes, no,
   cannot tell.) Which is better? Which has a fault that spoils it?
-- **Series**, up to 12 shots in random order, 12 drawn at random from longer ones: Which belong together?
+- **Series**, all shots in random order, or 12 drawn at random from longer ones: Which belong together?
   Which is best? Which have a fault?
 
 [INSTRUCTIONS.md](INSTRUCTIONS.md) is all that a labeller is told. `label.py sheets` draws the questions,
 six pairs or up to three series on a sheet of 1200 pixels: each shot whole, and beside it a piece at the
 file's own pixels, by which sharpness is judged. Beaker's detector says where that piece lies: at the head
-of the largest bird, or at its body where it sees no head. A labeller cannot know that, but a head that
-beaker misses may be missing from the piece too, which favours beaker.
+of the largest bird, or at its body where it sees no head, or where another of the shots has a bird. A
+labeller cannot know that. But a head that beaker misses may be missing from the piece too, which favours
+beaker.
 
 A tenth of the questions comes twice. Mixed in are 40 controls with a known answer: 10 times the same file
 saved twice, 10 pairs by different people, 8 pairs and 7 series with one shot blurred on purpose, 5 series
@@ -86,8 +87,9 @@ A series is a stretch without a cut, so pairs of neighbours decide.
 - *Drift*: the first and last shot of each joined series of five or more get the same question.
 
 **Alternatives.** Never join; pauses of 1, 2, 10 and 30 s; a pause above 3 times the median of the ten
-before; similar pictures (hash), alone and with a pause. Free thresholds are set on dev so that as many
-pairs are wrongly joined as with beaker. Then the one that wrongly cuts fewer is better.
+before; similar pictures (hash of 256 bits), alone and with a pause of up to 30 s. The threshold of the
+hash is set on dev, as loose as it can be without joining a larger share wrongly than beaker does. Then
+the one that wrongly cuts fewer is better.
 
 **Failure:**
 - More than 10% wrongly joined: whoever deletes by the stars would lose one moment in ten joins. The whole
@@ -127,7 +129,8 @@ least blur of the whole photo. Dev shows which is the strongest; the tests compa
 - The strongest alternative does as well or better in both: it replaces the rule. If the two disagree, the
   result holds for one photographer, and is reported so.
 - Beaker keeps a reject in more than 20% of the series, or no less often than the first shot is one.
-  At one in five, a user has to check every series himself.
+  At one in five, a user has to check every series himself. Here the estimate decides, not its interval,
+  which will be wide.
 
 **Expected intervals.** *Chance*: ±11 points in `archive` (35 to 37 series), ±9 to 10 in `commons` (80 to
 117 series, before the labellers leave some out). A part can show that the choice beats chance if the truth
@@ -148,7 +151,17 @@ On the series of question 2.
 On dev, each is switched off, halved and doubled with the rest unchanged: the pause of 5 s, the 10% of
 zoom, the turned camera, the head first, the 32 pixels, the quarter of the area. One that changes no metric
 by more than its interval goes. `archive` has no dev part, so only `commons` and the labellers judge the
-constants of the choice.
+constants of the choice. Of `flickr` and `pairs` no zoom is known, so only `framing` and `commons` judge
+that rule, and nothing tells whether it should cut at 5% already.
+
+One candidate from the [list](../README.md#candidates): judge the eye, or three times its box, where one is
+found and has 32 pixels. It is adopted if it raises *chance* in `commons` or lowers *rejects* on dev, the
+interval of the difference on one side of 0, and does not make the other worse; and then has to hold in a
+test part.
+
+The variants are computed by rules written once more in `score.py`, from what the program says of each
+photo. `score.py check` shows that these give the program's own series, order and stars for every photo of
+dev. The final numbers come from the program.
 
 ## Subgroups
 

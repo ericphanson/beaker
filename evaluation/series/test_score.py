@@ -258,14 +258,33 @@ def test_the_kept_shot(sharpest, chance):
 
 
 def test_only_shots_of_one_series_count():
-    shots = [{"kept": k == 0, "birds": [bird(10 * k + 10)]} for k in range(4)]
+    shots = [
+        {"kept": k in (0, 3), "birds": [bird(10 * k + 10)], "at": k} for k in range(4)
+    ]
+    shots[3]["zoom"], shots[2]["zoom"] = 300, 100
     facts = Shots([("commons", "p", shots)])
-    said = [{"groups": "ab cd"}, {"groups": "a b c d"}]
+    said = [{"groups": "ab cd"}, {"groups": "abcd"}]
     labels = [
         question(facts, "more", "commons", [f"0-{k}" for k in range(4)], said, 3.0)
     ]
-    rows = list(score.kept_series("commons", labels, facts, Named(facts).own))
-    assert rows == [(["0-0"], ["0-1"], 1.5, "p")]
+    rows = score.marked_series("commons", labels, facts)
+    assert [(names, weight) for (names,), weight, _ in rows] == [
+        (["0-0", "0-1"], 1.5),
+        (["0-2", "0-3"], 1.5),
+        (["0-0", "0-1", "0-2", "0-3"], 1.5),
+    ]
+    now, no_zoom = Named(facts), Named(facts, "zoom=1")
+
+    def chance(variant):
+        order = score.by_rank(variant.own)
+        return score.kept_share(
+            rows, variant.own, facts, lambda k, o: score.above(order, k, o)
+        )
+
+    # The zoom parts the last shot, so only the first is compared, with one and with two others.
+    assert chance(now).value == 1 and chance(now).rows == 2
+    # Without that rule: 1, 0, and 2 of 4 pairs.
+    assert chance(no_zoom).value == pytest.approx((1 + 0 + 0.5) / 3)
 
 
 def rejecting(facts, count, no, best):

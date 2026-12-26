@@ -14,6 +14,7 @@
     score report DIR --part dev --variants now gap=10 [--open]
     score expect DIR --part dev                            how wide the intervals will be
 
+The program of `facts` is built like this: git apply facts.patch, cargo build, git checkout beaker.
 DIR holds photos/ from fetch.py. The program's answers are kept in DIR/runs/VARIANT/PART, so that metrics
 can change without asking again. A variant is the name of a run, or changes to the rules, such as
 "gap=10,zoom=0.2", which are computed from the facts. `report` compares the others with the first, photo
@@ -50,6 +51,7 @@ AS_USERS = ["flickr", "pairs", "framing", "zebras", "archive"]
 OF_ITS_OWN = ["commons", "archive"]
 NO_PAUSE = 1_000_000
 JUDGES = ["1", "2"]
+WORKERS = 4  # programs at a time
 PERSON = "person"
 FEW = 30  # people; fewer give no verdict
 NAN = float("nan")
@@ -71,18 +73,34 @@ def read_lines(path):
         return [json.loads(line) for line in lines]
 
 
-def ask(beaker, arguments, out):
-    """Keeps the program's answers in `out`, which is there only if it answered about all photos."""
+def ask(beaker, arguments, where, out):
+    """Keeps the program's answers about the photos below `where` in `out`, which is there only once all
+    have been answered. Four programs of one thread each do more than one with four, and say the same."""
     if out.exists():
         return
     out.parent.mkdir(parents=True, exist_ok=True)
+    folders, asked = sorted(map(str, where.iterdir())), []
+    for k in range(WORKERS):
+        some = folders[k::WORKERS]
+        if some:
+            command = ["nice", str(beaker), *arguments, *some, "--json", "--permissive"]
+            command += ["--threads", "1", "--device", "cpu"]
+            answers = open(out.with_suffix(f".{k}"), "w+")
+            asked.append((subprocess.Popen(command, stdout=answers), answers))
+    failed = [program.wait() for program, _ in asked]
+    if any(failed):
+        raise SystemExit(f"{beaker} failed: {failed}")
     unfinished = out.with_suffix(".unfinished")
-    command = ["nice", str(beaker), *arguments, "--json", "--recursive", "--permissive"]
-    command += ["--threads", "4", "--device", "cpu"]
-    with open(unfinished, "w") as answers:
-        subprocess.run(command, stdout=answers, check=True)
+    with open(unfinished, "w") as all_answers:
+        for k, (_, answers) in enumerate(asked):
+            answers.seek(0)
+            all_answers.write(answers.read())
+            out.with_suffix(f".{k}").unlink()
     rows = read_lines(unfinished)
-    print(f"{out}: {len(rows)} photos, {sum('error' in r for r in rows)} failed")
+    print(
+        f"{out}: {len(rows)} photos, {sum('error' in r for r in rows)} failed",
+        flush=True,
+    )
     unfinished.rename(out)
 
 
@@ -106,7 +124,7 @@ def run(options):
     out = folder / "runs" / options.variant / part
     out.mkdir(parents=True, exist_ok=True)
     program = hashlib.sha256(options.beaker.read_bytes()).hexdigest()
-    about = {"program": program, "commit": commit(), "options": options.option}
+    about = {"program": program, "commit": commit("beaker"), "options": options.option}
     note = out / "run.json"
     if note.exists() and json.loads(note.read_text())["program"] != program:
         raise SystemExit(f"{out} holds the answers of another program; delete it first")
@@ -117,14 +135,15 @@ def run(options):
             where = folder / "photos" / part / source
             ask(
                 options.beaker,
-                ["cull", *options.option, where],
+                ["cull", *options.option],
+                where,
                 out / f"{source}.jsonl",
             )
     for source in OF_ITS_OWN:
         if source in sources:
             where = own_folders(folder, part, source, photos)
-            arguments = ["cull", *options.option, "--gap", str(NO_PAUSE), where]
-            ask(options.beaker, arguments, out / f"{source}-own.jsonl")
+            arguments = ["cull", *options.option, "--gap", str(NO_PAUSE)]
+            ask(options.beaker, arguments, where, out / f"{source}-own.jsonl")
 
 
 def facts(options):
@@ -133,9 +152,9 @@ def facts(options):
     out = folder / "runs/facts" / part
     for source in sorted({photo["source"] for photo in photos.values()}):
         where = folder / "photos" / part / source
-        ask(options.beaker, ["detect", where], out / f"{source}-detect.jsonl")
+        ask(options.beaker, ["detect"], where, out / f"{source}-detect.jsonl")
         if source not in ("framing", "zebras"):  # which nobody chooses from
-            ask(options.beaker, ["quality", where], out / f"{source}-quality.jsonl")
+            ask(options.beaker, ["quality"], where, out / f"{source}-quality.jsonl")
     looks = out / "looks.jsonl"
     if not looks.exists():
         with open(looks.with_suffix(".unfinished"), "w") as lines:
@@ -149,13 +168,10 @@ def facts(options):
         looks.with_suffix(".unfinished").rename(looks)
 
 
-def commit():
-    done = subprocess.run(
-        ["git", "-C", HERE, "rev-parse", "--short", "HEAD"],
-        capture_output=True,
-        text=True,
-    )
-    return done.stdout.strip()
+def commit(folder):
+    """The last one that changed `folder`"""
+    command = ["git", "-C", HERE.parents[1], "log", "-1", "--format=%h", "--", folder]
+    return subprocess.run(command, capture_output=True, text=True).stdout.strip()
 
 
 # ── The rules once more ──────────────────────────────────────
@@ -348,7 +364,7 @@ def read_run(folder, name, part, own):
             if stars == 5 and sharp and sharp["verdict"] != "sharp":
                 stars = 3
             place = Place(
-                (source, row["series"]),
+                (source, row["folder"], row["series"]),
                 row["rank"],
                 row["of"],
                 stars if sharp else None,
@@ -517,7 +533,7 @@ class Report:
         for row in self.rows:
             if "head" in row:
                 print(f"\n### {row['head']}\n")
-                print("| | group | variant | % | 95% | rows | people | |")
+                print("| | group | variant | % | 95% | answers | people | |")
                 print("|---|---|---|---|---|---|---|---|")
                 continue
             span = f"{number(row['low'])} to {number(row['high'])}"
@@ -777,76 +793,79 @@ def subgroups(rows, facts):
 
 
 # ── Question 2: is the kept shot the one a person would keep? ──
-# An order gives each photo a number, the best the least. Other orders sort within the series that the
+# An order gives each photo a number, the least to the best. Simple orders sort within the series that the
 # program made.
 
 
-def orders(variants, facts, own):
-    """The choices to compare: those of the variants, and simple ones."""
-
-    def rank(variant):
-        places = variant.own if own else variant.users
-        return lambda name: places[name].rank
-
-    def when(name):
-        return facts.photos[name]["when"].timestamp()
+def orders(facts):
+    """Simple choices to compare with."""
 
     def whole_blur(name):
         return (facts.quality[name].get("sharpness") or {}).get("blur", 100.0)
 
-    return {v.name: rank(v) for v in variants} | {
-        "first shot": when,
+    return {
+        "first shot": lambda name: facts.photos[name]["when"].timestamp(),
         "largest file": lambda name: -facts.photos[name]["bytes"],
         "PaQ-2-PiQ": lambda name: -facts.quality[name]["quality"],
         "least blur of the photo": whole_blur,
     }
 
 
+def by_rank(places):
+    return lambda name: places[name].rank
+
+
 def above(order, kept, others):
     """How often a kept shot comes before another; a tie is half."""
     pairs = [(order(k), order(o)) for k in kept for o in others]
-    return float(np.mean([1.0 if a < b else 0.5 if a == b else 0.0 for a, b in pairs]))
+    return float(np.mean([1.0 if a < b else 0.5 * (a == b) for a, b in pairs]))
 
 
-def middle_of(names, facts):
-    """The shot in the middle, by time; the earlier of two."""
+def leader(names, order, facts):
+    """The first of an order, or the middle one by time, the earlier of two, if there is no order."""
     names = sorted(names, key=lambda n: (facts.photos[n]["when"], n))
-    return names[(len(names) - 1) // 2]
+    return min(names, key=order) if order else names[(len(names) - 1) // 2]
 
 
-def leader(names, name_of_order, order, facts):
-    if name_of_order == "middle shot":
-        return middle_of(names, facts)
-    return min(names, key=lambda n: (order(n), facts.photos[n]["when"], n))
+def together(names, places):
+    """Those of the shots that the program put in one series, for each of its series."""
+    by = defaultdict(list)
+    for name in names:
+        by[places[name].series].append(name)
+    return by.values()
 
 
-def kept_series(source, labels, facts, places):
-    """(shots, weight, who, cut) of each series with a shot that people kept, as far as the program and,
-    for `commons`, a judge put them in one."""
+def over_series(rows, scores_of):
+    """A share over series. `scores_of` gives a number for each series that the program made of the shots of
+    a row. Rows without any stay, so that every variant gets the same draws of people."""
+    scores = [scores_of(*row) for row, _, _ in rows]
+    weight = np.array([weight for _, weight, _ in rows])
+    wins = weight * [sum(some) for some in scores]
+    return Share(
+        wins, weight * [len(some) for some in scores], [who for _, _, who in rows]
+    )
+
+
+def marked_series(source, labels, facts):
+    """((shots,), weight, who) of each series of which people kept some; in `commons` a judge says which
+    shots are one series."""
     if source == "archive":
         by = defaultdict(list)
         for name, photo in facts.photos.items():
             if photo["source"] == source and photo["kept"] is not None:
                 by[photo["series"]].append(name)
-        wholes = [(names, 1.0, series) for series, names in by.items()]
-    else:
-        wholes = []
-        for label in asked(labels, "two") + asked(labels, "more"):
-            if not label["stratum"].startswith("commons"):
-                continue
-            for judge in JUDGES:
-                for group in groups_said(label, judge):
-                    names = [label["shots"][i] for i in sorted(group)]
-                    wholes.append((names, label["weight"] / len(JUDGES), label["who"]))
-    for names, weight, who in wholes:
-        by = defaultdict(list)
-        for name in names:
-            by[places[name].series].append(name)
-        for shots in by.values():
-            kept = [n for n in shots if facts.photos[n]["kept"]]
-            others = [n for n in shots if not facts.photos[n]["kept"]]
-            if kept and others:
-                yield kept, others, weight, who
+        return [((names,), 1.0, series) for series, names in by.items()]
+    return [
+        (
+            ([label["shots"][i] for i in sorted(group)],),
+            label["weight"] / len(JUDGES),
+            label["who"],
+        )
+        for label in asked(labels, "two") + asked(labels, "more")
+        if label["stratum"].startswith(source)
+        for judge in JUDGES
+        for group in groups_said(label, judge)
+    ]
 
 
 def groups_said(label, judge):
@@ -857,109 +876,128 @@ def groups_said(label, judge):
     return [letters(word) for word in said.split() if len(letters(word)) > 1]
 
 
-def rejects(labels, facts, places, strata=("flickr", "pairs", "archive")):
-    """Of each series of birds that the program made, those shots that a judge saw: (shots, rejected
-    ones, best ones, label, judge)."""
+def kept_share(rows, places, facts, score):
+    """`score(kept, others)` over the series that have both."""
+
+    def scores_of(names):
+        found = []
+        for shots in together(names, places):
+            kept = [n for n in shots if facts.photos[n]["kept"]]
+            others = [n for n in shots if n not in kept]
+            if kept and others:
+                found.append(score(kept, others))
+        return found
+
+    return over_series(rows, scores_of)
+
+
+def judged_series(labels):
+    """((shots, rejected ones, best ones, kind), weight, who, label, judge) of what a judge saw of a series
+    of birds."""
     for label in asked(labels, "two") + asked(labels, "more"):
-        if not label["stratum"].startswith(strata):
+        if not label["stratum"].startswith(("flickr", "pairs", "archive")):
             continue
-        by = defaultdict(list)
-        for i, name in enumerate(label["shots"]):
-            by[places[name].series].append(i)
-        for shown in by.values():
-            # Two of a longer series are asked about for question 1 only.
-            whole = places[label["shots"][shown[0]]].of
-            if len(shown) < 2 or label["kind"] == "two" and whole != 2:
-                continue
-            names = [label["shots"][i] for i in shown]
-            for judge in JUDGES:
-                if label.get(f"bird_{judge}") != "yes" or not label.get(
-                    f"best_{judge}"
-                ):
-                    continue
+        for judge in JUDGES:
+            if label.get(f"bird_{judge}") == "yes" and label.get(f"best_{judge}"):
                 no, best = (
-                    {
-                        label["shots"][i]
-                        for i in letters(label[f"{q}_{judge}"])
-                        if i in shown
-                    }
+                    {label["shots"][i] for i in letters(label[f"{q}_{judge}"])}
                     for q in ("reject", "best")
                 )
-                yield names, no, best, label, judge
+                saw = label["shots"], no, best, label["kind"]
+                yield saw, label["weight"] / len(JUDGES), who_of(label), label, judge
+
+
+def whole_series(shots, places, kind):
+    """The program's series among the shots of a question. Two shots of a longer series do not count: they
+    were asked about to see whether they belong together."""
+    for names in together(shots, places):
+        if len(names) > 1 and (kind == "more" or places[names[0]].of == 2):
+            yield names
+
+
+def reject_share(rows, places, score):
+    """`score(shots, rejects)` over the series in which a judge rejects one shot and not another."""
+
+    def scores_of(shots, no, _, kind):
+        some = [(names, no & set(names)) for names in whole_series(shots, places, kind)]
+        return [score(names, no) for names, no in some if 0 < len(no) < len(names)]
+
+    return over_series(rows, scores_of)
+
+
+def in_groups(rows, facts):
+    """The rows of each subgroup."""
+    by = defaultdict(list)
+    for row in rows:
+        names = sorted(row[0][0], key=lambda n: facts.photos[n]["when"])
+        for group in groups_of(names, facts):
+            by[group].append(row)
+    return sorted(by.items())
 
 
 def question_2(report, labels, facts, variants):
     first = variants[0]
-    all_orders = orders(variants, facts, own=True)
+    simple = orders(facts)
     for source in OF_ITS_OWN:
-        rows = list(kept_series(source, labels, facts, first.own))
+        rows = marked_series(source, labels, facts)
         if not rows:
             continue
         report.head(f"2. The kept shot, {source}")
-        weight = np.array([w for _, _, w, _ in rows])
-        who = [w for _, _, _, w in rows]
-        chance = {
-            name: Share(
-                weight * [above(order, k, o) for k, o, _, _ in rows], weight, who
+
+        def chance(rows, places, order):
+            return kept_share(rows, places, facts, lambda k, o: above(order, k, o))
+
+        def is_first(places, order):
+            return kept_share(
+                rows, places, facts, lambda k, o: leader(k + o, order, facts) in k
             )
-            for name, order in all_orders.items()
-        }
-        mine = chance[first.name]
+
+        mine = chance(rows, first.own, by_rank(first.own))
         report.add("chance", first.name, mine, side(mine.low, mine.high, 0.5, True))
-        for name, share in chance.items():
-            if name != first.name:
-                report.add("chance", name, share)
-                report.add("chance", f"{first.name} − {name}", mine.minus(share))
-        for name in [*all_orders, "middle shot"]:
-            order = all_orders.get(name)
-            hits = [leader(k + o, name, order, facts) in k for k, o, _, _ in rows]
-            report.add("first", name, Share(weight * hits, weight, who))
-        random = [len(k) / len(k + o) for k, o, _, _ in rows]
-        report.add("first", "a random shot", Share(weight * random, weight, who))
-        by = defaultdict(list)
-        for i, (k, o, _, _) in enumerate(rows):
-            for group in groups_of(
-                sorted(k + o, key=lambda n: facts.photos[n]["when"]), facts
-            ):
-                by[group].append(i)
-        for group, some in sorted(by.items()):
-            if group == source:
-                continue
-            values = [above(all_orders[first.name], *rows[i][:2]) for i in some]
-            share = Share(weight[some] * values, weight[some], [who[i] for i in some])
-            report.add("chance", first.name, share, "", group)
+        others = {v.name: (v.own, by_rank(v.own)) for v in variants[1:]}
+        others |= {name: (first.own, order) for name, order in simple.items()}
+        for name, (places, order) in others.items():
+            share = chance(rows, places, order)
+            report.add("chance", name, share)
+            report.add("chance", f"{first.name} − {name}", mine.minus(share))
+        own = {first.name: (first.own, by_rank(first.own))}
+        for name, (places, order) in (
+            own | others | {"middle shot": (first.own, None)}
+        ).items():
+            report.add("first", name, is_first(places, order))
+        random = kept_share(rows, first.own, facts, lambda k, o: len(k) / len(k + o))
+        report.add("first", "a random shot", random)
+        for group, some in in_groups(rows, facts):
+            if group != source:
+                share = chance(some, first.own, by_rank(first.own))
+                report.add("chance", first.name, share, "", group)
 
     report.head("2. Rejects")
-    rows = [r for r in rejects(labels, facts, first.users) if 0 < len(r[1]) < len(r[0])]
-    all_orders = orders(variants, facts, own=False)
+    rows = [row[:3] for row in judged_series(labels)]
 
-    def share_of(some, name):
-        weight = [label["weight"] / len(JUDGES) for _, _, _, label, _ in some]
-        who = [who_of(label) for _, _, _, label, _ in some]
-        if name == "a random shot":
-            hits = [len(no) / len(names) for names, no, _, _, _ in some]
-        else:
-            order = all_orders.get(name)
-            hits = [
-                leader(names, name, order, facts) in no for names, no, _, _, _ in some
-            ]
-        return Share(np.multiply(weight, hits), weight, who)
+    def keeps_reject(rows, places, order):
+        return reject_share(
+            rows, places, lambda names, no: leader(names, order, facts) in no
+        )
 
-    mine, start = share_of(rows, first.name), share_of(rows, "first shot")
+    mine = keeps_reject(rows, first.users, by_rank(first.users))
+    start = keeps_reject(rows, first.users, simple["first shot"])
     bad = mine.value > 0.20 or mine.value >= start.value
     report.add("a reject is kept", first.name, mine, "fails" if bad else "passes")
-    for name in [*list(all_orders)[1:], "middle shot", "a random shot"]:
-        share = share_of(rows, name)
+    others = {
+        v.name: keeps_reject(rows, v.users, by_rank(v.users)) for v in variants[1:]
+    }
+    for name, order in (simple | {"middle shot": None}).items():
+        others[name] = keeps_reject(rows, first.users, order)
+    others["a random shot"] = reject_share(
+        rows, first.users, lambda names, no: len(no) / len(names)
+    )
+    for name, share in others.items():
         report.add("a reject is kept", name, share)
         report.add("a reject is kept", f"{first.name} − {name}", mine.minus(share))
-    by = defaultdict(list)
-    for row in rows:
-        for group in groups_of(row[0], facts):
-            by[group].append(row)
-    for group, some in sorted(by.items()):
-        report.add(
-            "a reject is kept", first.name, share_of(some, first.name), "", group
-        )
+    for group, some in in_groups(rows, facts):
+        share = keeps_reject(some, first.users, by_rank(first.users))
+        report.add("a reject is kept", first.name, share, "", group)
 
 
 def who_of(label):
@@ -974,20 +1012,20 @@ def question_3(report, labels, facts, variants):
     report.head("3. Stars")
     for variant in variants:
         places = variant.users
-        both = defaultdict(dict)
-        kept = []
-        for names, no, best, label, judge in rejects(labels, facts, places):
-            top = min(names, key=lambda n: places[n].rank)
-            one_star = {n for n in names if places[n].stars == 1} - {top}
-            regret = bool(best & one_star) and top in no
-            both[label["name"], tuple(names)][judge] = regret, label
-            if places[top].stars in (3, 5):
-                kept.append((places[top].stars, top in no, label))
-        both = [said for said in both.values() if len(said) == len(JUDGES)]
-        labelled = [next(iter(said.values()))[1] for said in both]
-        weight = np.array([label["weight"] for label in labelled])
-        regret = [all(r for r, _ in said.values()) for said in both]
-        share = Share(weight * regret, weight, [who_of(label) for label in labelled])
+        both, kept = defaultdict(list), []
+        for (shots, no, best, kind), weight, who, label, _ in judged_series(labels):
+            for names in whole_series(shots, places, kind):
+                top = min(names, key=by_rank(places))
+                one_star = {n for n in names if places[n].stars == 1} - {top}
+                both[label["name"], tuple(names)].append(
+                    (bool(best & one_star) and top in no, weight, who)
+                )
+                if places[top].stars in (3, 5):
+                    kept.append((places[top].stars, top in no, weight, who))
+        said = [answers for answers in both.values() if len(answers) == len(JUDGES)]
+        weight = np.array([answers[0][1] for answers in said])
+        regret = [all(regret for regret, _, _ in answers) for answers in said]
+        share = Share(weight * regret, weight, [answers[0][2] for answers in said])
         says = side(share.low, share.high, 0.10, False)
         report.add(
             "both keep a one-star shot and reject the kept one",
@@ -995,12 +1033,10 @@ def question_3(report, labels, facts, variants):
             share,
             says,
         )
-        weight = np.array([label["weight"] / len(JUDGES) for _, _, label in kept])
-        who = [who_of(label) for _, _, label in kept]
-        no = np.array([no for _, no, _ in kept], bool)
-        stars = np.array([stars for stars, _, _ in kept])
+        stars, no, weight = (np.array([row[i] for row in kept]) for i in range(3))
+        who = [row[3] for row in kept]
         three, five = (
-            Share(weight * (no & (stars == n)), weight * (stars == n), who)
+            Share(weight * (no * (stars == n)), weight * (stars == n), who)
             for n in (3, 5)
         )
         report.add("kept with three stars, rejected", variant.name, three)
@@ -1130,6 +1166,11 @@ def is_right(row, judge):
 # PLAN.md names these. `T` is set by `fit`.
 SIMPLE = ["gap=-1", "gap=1", "gap=2", "gap=10", "gap=30", "rhythm=3"]
 FREE = ["gap=1000000,alike=T", "gap=30,alike=T"]
+OF_SERIES = [
+    "pause",
+    "zoom",
+    "turned camera",
+]  # the others only choose among the shots of one
 CONSTANTS = {
     "pause": ["gap=1000000", "gap=2.5", "gap=10"],
     "zoom": ["zoom=1", "zoom=0.05", "zoom=0.2"],
@@ -1143,7 +1184,7 @@ CONSTANTS = {
 
 def loosest(rows, facts, text, most):
     """The highest threshold with which no larger share of the joined pairs is wrong than `most`."""
-    best = 0
+    best = -1  # joins nothing
     for bits in range(0, 257, 4):
         rules = Rules.of(text.replace("T", str(bits)))
         variant = PairsOnly(facts, rules)
@@ -1185,36 +1226,28 @@ def alternatives(options):
 def constants(options):
     """What each constant changes, on dev."""
     facts, labels = Facts(options.dir, "dev"), read_labels("dev", options.labels)
-    base = Variant(options.variant, options.dir, "dev", facts)
     pairs = pair_answers(labels, ("flickr", "pairs"))
-    kept = list(kept_series("commons", labels, facts, base.own))
-    chosen = [
-        r for r in rejects(labels, facts, base.users) if 0 < len(r[1]) < len(r[0])
-    ]
+    framing = pair_answers(labels, ("framing",), only_birds=False)
+    marked = marked_series("commons", labels, facts)
+    judged = [row[:3] for row in judged_series(labels)]
 
     def metrics(variant):
-        weight = np.array([w for _, _, w, _ in kept])
-        order = orders([variant], facts, own=True)[variant.name]
-        chance = Share(
-            weight * [above(order, k, o) for k, o, _, _ in kept],
-            weight,
-            [r[3] for r in kept],
-        )
-        order = orders([variant], facts, own=False)[variant.name]
-        weight = np.array([r[3]["weight"] for r in chosen])
-        hits = [
-            leader(names, variant.name, order, facts) in no
-            for names, no, _, _, _ in chosen
-        ]
-        reject = Share(weight * hits, weight, [who_of(r[3]) for r in chosen])
         joined, cut = wrongly(pairs, variant)
+        own, users = by_rank(variant.own), by_rank(variant.users)
         return {
             "wrongly joined": joined,
             "wrongly cut": cut,
-            "chance, commons": chance,
-            "a reject is kept": reject,
+            "chance, commons": kept_share(
+                marked, variant.own, facts, lambda k, o: above(own, k, o)
+            ),
+            "a reject is kept": reject_share(
+                judged,
+                variant.users,
+                lambda names, no: leader(names, users, facts) in no,
+            ),
         }
 
+    base = Variant(options.variant, options.dir, "dev", facts)
     report, now = Report(), metrics(base)
     report.head("As it is")
     for what, share in now.items():
@@ -1222,13 +1255,21 @@ def constants(options):
     for constant, changes in CONSTANTS.items():
         report.head(constant)
         for change in changes:
-            for what, share in metrics(
-                Variant(change, options.dir, "dev", facts)
-            ).items():
+            variant = Variant(change, options.dir, "dev", facts)
+            for what, share in metrics(variant).items():
+                if what.startswith("wrongly") and constant not in OF_SERIES:
+                    continue
                 gap = share.minus(now[what])
                 moved = gap[1] > 0 or gap[2] < 0
                 report.add(
                     what, f"{change} − {base.name}", gap, "differs" if moved else ""
+                )
+            if constant in (
+                "zoom",
+                "turned camera",
+            ):  # as it is, none of these pairs is joined
+                report.add(
+                    "wrongly joined, framing", change, wrongly(framing, variant)[0]
                 )
     report.print()
     report.save(options.labels / "constants-dev.csv")
@@ -1267,7 +1308,7 @@ def note_opening(part, options):
         dt.date.today().isoformat(),
         part,
         program,
-        commit(),
+        commit("evaluation/series/PLAN.md"),
         ", ".join(options.variants),
     ]
     path = HERE / "OPENED.md"
@@ -1299,42 +1340,23 @@ def expect(options):
                 )
         return 196 * np.std(found)
 
-    def near(rows):
-        return [r for r in rows if r["stratum"] in ("flickr to 5 s", "pairs")]
-
-    two = [r for r in key if r["kind"] == "two"]
-    lines = [("wrongly joined, at 10%", near(two), 0.1, 0.75)]
-    lines += [
-        (
-            "the same, flickr alone",
-            [r for r in near(two) if r["stratum"] != "pairs"],
-            0.1,
-            0.75,
+    # What is asked, the strata by the words in their names, the true share, and the share of birds (of
+    # those that belong together, for the second).
+    for name, words, truth, birds in [
+        ("wrongly joined", ("to 5 s", "pairs"), 0.1, 0.75),
+        ("wrongly joined, flickr alone", ("flickr to 5 s",), 0.1, 0.75),
+        ("wrongly cut", ("flickr", "pairs"), 0.5, 0.4),
+        ("zoom", ("zoom",), 0.6, 1.0),
+        ("turned camera", ("turned",), 0.6, 1.0),
+    ]:
+        rows = [
+            r
+            for r in key
+            if r["kind"] == "two" and any(w in r["stratum"] for w in words)
+        ]
+        print(
+            f"| {name}, at {truth:.0%} | {len(rows)} pairs | ±{width(rows, truth, birds):.0f} |"
         )
-    ]
-    lines += [
-        (
-            "wrongly cut, at 50%",
-            [r for r in two if r["stratum"].startswith(("flickr", "pairs"))],
-            0.5,
-            0.4,
-        )
-    ]
-    lines += [
-        (
-            f"{w}, at 60%",
-            [
-                r
-                for r in two
-                if r["stratum"].startswith("framing") and w in r["stratum"]
-            ],
-            0.6,
-            1.0,
-        )
-        for w in ("zoom", "turned")
-    ]
-    for name, rows, truth, birds in lines:
-        print(f"| {name} | {len(rows)} | ±{width(rows, truth, birds):.0f} |")
     for source in OF_ITS_OWN:
         by = defaultdict(list)
         for photo in facts.values():
@@ -1350,9 +1372,8 @@ def expect(options):
                 order, kept = rng.random(len(kept)), np.array(kept)
                 each.append(np.mean(order[kept][:, None] < order[~kept][None]))
             found.append(np.mean(each))
-        print(
-            f"| chance, {source}, all in one series | {len(shown)} | ±{196 * np.std(found):.0f} |"
-        )
+        width_of = 196 * np.std(found)
+        print(f"| chance, {source} | {len(shown)} series | ±{width_of:.0f} |")
 
 
 def main():

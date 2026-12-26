@@ -56,8 +56,8 @@ TINY = 100  # pixels; the detail of a shorter bird is enlarged
 FILL = ["flickr to 5 s", "pairs"]
 QUOTAS = {
     "two": {
-        "flickr 5 to 30 s": 35,
-        "flickr longer": 15,
+        "flickr 5 to 30 s": 60,
+        "flickr longer": 20,
         "framing turned": 40,
         "framing zoom": 45,
         "commons two": 80,
