@@ -37,7 +37,8 @@ without a box is dropped: beaker would not get that far either.
 
 - **Picture**: DINOv2 ViT-S/14 with registers (Apache-2.0), all layers trained, 336 px.
 - **Place**: a small network from latitude, longitude and day of the year to the share each species
-  has of the sightings there, trained on 29 million research-grade observations.
+  has of the sightings there, trained on 29 million research-grade observations. The right species is
+  among its first 100 of 7,306 for 92% of the dev sightings, and for 43% if the place is unknown.
 - **Answer**: `softmax(picture / temperature + weight * log(place))`. A part of the place's
   probability is spread over all species, so no place rules a species out. If the place is unknown,
   the place network gives how often a species is reported at all, and that counts for less.
@@ -53,7 +54,7 @@ python table.py --tables tables --out data
 python pack.py --photos data/photos.parquet --detector DETECTOR.pth --out data      # 30 minutes
 python place.py --data data --out place.pth
 M=vit_small_patch14_reg4_dinov2.lvd142m
-python train.py --data data --out main --model $M --photos 9000000 --batch 384
+python train.py --data data --out main --model $M --photos 9000000 --batch 384 --warmup 1000
 python train.py --data data --out fine --model $M --init main/final.pth --side 336 \
     --photos 1900000 --batch 160 --lr 3e-4 --warmup 300
 python evaluate.py --data data --picture fine/final.pth --place place.pth --out eval
@@ -89,3 +90,82 @@ bilinear filter (`crop` in `check.py`).
 To answer, take the best species; if its probability is below the first threshold, add up the
 probabilities by genus and compare the best with the second; then by family with the third; or else
 say "bird".
+
+`thresholds_95_place` has a 1 for the genus: among the few photos left over by the species, no
+confidence reaches 95%, so the genus is never named.
+
+## Results
+
+All numbers are from [`results/`](results), on photos of observers that neither training nor dev
+has seen, cropped by the detector. The place is where and on which day the photo was taken.
+
+| Test photos | | Species | In the first 5 | Genus | Family |
+|---|---|---|---|---|---|
+| balanced, 63,391 | without place | 87.2% | 96.2% | 94.5% | 97.0% |
+| | with place | 92.8% | 98.0% | 96.3% | 98.0% |
+| natural, 19,344 | without place | 87.3% | 95.8% | 93.4% | 96.4% |
+| | with place | 93.6% | 97.7% | 95.4% | 97.4% |
+
+| Species, balanced | Without place | With place |
+|---|---|---|
+| 30 to 100 observations worldwide | 81.7% | 86.3% |
+| 100 to 300 | 88.8% | 93.2% |
+| 300 to 1000 | 88.8% | 94.1% |
+| 1000 to 10,000 | 86.9% | 93.9% |
+| more | 87.1% | 92.9% |
+
+What beaker would say, natural photos. "Right" is the share of the answers of that kind:
+
+| Thresholds | Species | right | Genus | right | Family | right | Only "bird" |
+|---|---|---|---|---|---|---|---|
+| 90 | 95.8% | 90.2% | 0.5% | 89.5% | 0.9% | 94.2% | 2.8% |
+| 95 | 85.2% | 94.9% | 6.5% | 95.8% | 2.4% | 95.1% | 5.9% |
+| 98 | 69.6% | 98.0% | 13.6% | 98.1% | 4.8% | 98.5% | 11.9% |
+| 90, with place | 100% | 93.5% | | | | | 0.0% |
+| 95, with place | 97.1% | 95.3% | | | 0.7% | 97.1% | 2.2% |
+| 98, with place | 85.2% | 98.3% | 3.8% | 97.6% | 2.6% | 97.8% | 8.4% |
+
+On balanced photos the thresholds hold to within 0.4 points.
+
+**A species that has no label** (8,956 photos of 3,356 species) gets a wrong species name in 54%, 26%
+and 9% of the photos with the thresholds 90, 95 and 98, and in 99%, 43% and 11% if the place is known.
+
+**For comparison**, [BioCLIP 2](https://huggingface.co/imageomics/bioclip-2) (304 million parameters)
+names 69.9% of the balanced and 84.6% of the natural crops, zero-shot with the same list of species and
+no place. That is what a much larger model does without training for the task, not a contest: ours was
+trained on these species, and BioCLIP 2 may have seen the test photos in its training.
+
+**The file**: 8-bit weights change the best species in 2 of 1000 photos, and the accuracy not at all.
+A bird takes 62 ms with four threads and 212 ms with one on a Ryzen 9 7950X. The whole path from the
+full-size photo scores slightly higher than the packed crops: 88.6% against 86.6% on the same 1000
+photos without place, 93.8% against 93.6% with it.
+
+## What the choices rest on
+
+All on dev photos.
+
+- DINOv2 ViT-S beat ConvNeXt-Tiny (ImageNet-22k) by 83.6% to 82.6% after 650,000 photos of 1,133
+  species.
+- 336 px instead of 224 px: 87.5% became 88.4% (balanced, without the place network), for twice the
+  time per bird.
+- Margins from 0 to 20% of the box score within about 0.4 points of each other.
+- Weighing species by how often they are reported lifts natural photos of an unknown place from 82.3%
+  to 87.5% and costs balanced ones 0.9 points.
+- With a known place, the fitted weight is within 0.2 points of the best one for either kind.
+- 8-bit calculations (ONNX Runtime's dynamic quantisation) were 1.7 times faster on an earlier
+  checkpoint, but moved the confidences nine times as much as 8-bit storage does.
+
+## What the numbers cannot tell
+
+- iNaturalist's labels are votes, and one label stands for the whole photo. Of 48 confident
+  "mistakes" on natural photos, about 18 were clearly right about the bird in the crop: the label
+  meant another bird in the photo. With one bird in the photo and a known place, 95.8% of the natural
+  photos are right; with five or more, 76.1%.
+- The place helps to agree with iNaturalist partly because its users know the place too. It hurts
+  where it misleads: with the places of the dev photos shuffled, accuracy is 85% (balanced) and 79%
+  (natural), below the 87.5% without a place. Some island species lose against their common relatives.
+- Research-grade photos show birds that people could name. Blurred, distant or odd birds are rarer
+  here than on a memory card. A bird smaller than 60 px is right in 55% without and 74% with the place.
+- 3% of the test photos have no box and are not counted.
+- Pets and poultry are hardly in the data: iNaturalist's research grade leaves out captive birds.
+- 7,306 species are about two thirds of the world's birds.

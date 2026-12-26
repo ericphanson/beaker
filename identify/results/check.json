@@ -1,0 +1,25 @@
+{
+ "photos": 1000,
+ "threads": 4,
+ "bird-species-v1.onnx": {
+  "ms": 63.4,
+  "top1 plain": 0.886,
+  "top1 place": 0.938,
+  "same answer as the first file": 1.0,
+  "mean change of the confidence": 0.0
+ },
+ "bird-species-v1-half.onnx": {
+  "ms": 63.2,
+  "top1 plain": 0.886,
+  "top1 place": 0.938,
+  "same answer as the first file": 1.0,
+  "mean change of the confidence": 0.0001
+ },
+ "bird-species-v1-int8.onnx": {
+  "ms": 63.5,
+  "top1 plain": 0.886,
+  "top1 place": 0.938,
+  "same answer as the first file": 0.998,
+  "mean change of the confidence": 0.0029
+ }
+}
