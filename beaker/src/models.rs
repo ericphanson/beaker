@@ -23,11 +23,11 @@ const KNOWN: &[Known] = &[
     },
     Known {
         role: Role::Cutout,
-        name: "isnet-general-use",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v1/isnet-general-use.onnx",
-        md5: "fc16ebd8b0c10d971d3513d564d01e29",
-        bytes: 178_648_008,
-        coreml: true,
+        name: "birefnet-lite-768",
+        url: "https://github.com/ericphanson/beaker/raw/refs/heads/eph/ultra-weights/birefnet-lite-768.onnx",
+        md5: "92fe7068f5719f9ebe40bffe06322602",
+        bytes: 91_234_949,
+        coreml: false,
     },
     Known {
         role: Role::Quality,
@@ -132,44 +132,6 @@ pub fn is_here(known: &Known) -> bool {
         .is_ok_and(|file| file.len() == known.bytes)
 }
 
-/// Finds ONNX Runtime for a Mac with an Intel processor, downloading it if it is not here yet.
-///
-/// It is built into beaker on all other machines. The version used there does not exist for Intel
-/// Macs, so they load the last one that Microsoft made for them.
-#[cfg(intel_mac)]
-pub fn onnx_runtime() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("ORT_DYLIB_PATH").filter(|path| !path.is_empty()) {
-        return Ok(path.into());
-    }
-    const NAME: &str = "onnxruntime-osx-x86_64-1.23.2";
-    let cache = cache_dir()?;
-    let library = cache.join("libonnxruntime.1.23.2.dylib");
-    if !library.exists() {
-        let archive = Remote {
-            role: None,
-            name: NAME.to_string(),
-            url: "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-osx-x86_64-1.23.2.tgz",
-            md5: Some("f116a5b3c6778b04bc232e46b9908b1b"),
-            path: cache.join(format!("{NAME}.tgz")),
-        };
-        let unpacked = std::process::Command::new("tar")
-            .arg("-xzf")
-            .arg(archive.get()?.path)
-            .arg("-C")
-            .arg(&cache)
-            .args(["--strip-components", "3"])
-            .arg(format!("./{NAME}/lib/libonnxruntime.1.23.2.dylib"))
-            .status()
-            .context("cannot run tar")?;
-        ensure!(
-            unpacked.success(),
-            "cannot unpack {NAME}.tgz in {}",
-            cache.display()
-        );
-    }
-    Ok(library)
-}
-
 /// Where downloads are kept: `ONNX_MODEL_CACHE_DIR`, or `onnx-models` in the user's cache folder.
 pub fn cache_dir() -> Result<PathBuf> {
     match std::env::var_os("ONNX_MODEL_CACHE_DIR").filter(|value| !value.is_empty()) {
@@ -265,8 +227,7 @@ fn chosen(choice: &Choice, names: &[String; 3]) -> Result<Option<Source>> {
 
 /// A model on the web, and its place in the cache.
 struct Remote<'a> {
-    /// None if it is no model.
-    role: Option<Role>,
+    role: Role,
     name: String,
     url: &'a str,
     md5: Option<&'a str>,
@@ -276,7 +237,7 @@ struct Remote<'a> {
 impl<'a> Remote<'a> {
     fn known(known: &'a Known, cache: &Path) -> Self {
         Self {
-            role: Some(known.role),
+            role: known.role,
             name: known.name.to_string(),
             url: known.url,
             md5: Some(known.md5),
@@ -290,7 +251,7 @@ impl<'a> Remote<'a> {
         let name = url_stem(url);
         let key = md5::compute(format!("{url} {}", md5.unwrap_or_default()));
         Self {
-            role: Some(role),
+            role,
             path: cache.join(format!("{name}-{key:x}.onnx")),
             name,
             url,
@@ -303,16 +264,14 @@ impl<'a> Remote<'a> {
             return Ok(file);
         }
         self.download().map_err(|error| {
-            let another = self.role.map_or(String::new(), |role| {
-                let variable = variable_name(role, "PATH");
-                format!(", or name a copy with --model-path or {variable}")
-            });
             anyhow!(
                 "cannot download {} from {}: {error:#}\n\
-                 To go on without the download, put a copy of the file at {}{another}.",
+                 To go on without the download, put a copy of the file at {}, \
+                 or name a copy with --model-path or {}.",
                 self.name,
                 self.url,
                 self.path.display(),
+                variable_name(self.role, "PATH"),
             )
         })
     }
@@ -677,8 +636,8 @@ mod tests {
 
     #[test]
     fn existing_caches_stay_valid() {
-        let file = Remote::known(default_model(Role::Cutout), Path::new("cache")).path;
-        let name = "isnet-general-use-fc16ebd8b0c10d971d3513d564d01e29.onnx";
+        let file = Remote::known(default_model(Role::Quality), Path::new("cache")).path;
+        let name = "quality-model-v1-8691fda05ee55c8552c412e5e62551cb.onnx";
         assert_eq!(file, Path::new("cache").join(name));
     }
 
