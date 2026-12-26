@@ -10,6 +10,7 @@ cuts birds out of their background. Everything runs on your own machine.
 | `beaker detect` | finds birds and their heads, eyes and beaks, says how sharp they are, and crops them |
 | `beaker cull` | sorts photos into series and picks the sharpest of each |
 | `beaker cutout` | removes the background |
+| `beaker collage` | puts the birds of many photos in one picture |
 | `beaker quality` | scores whole photos for technical quality and blur |
 | `beaker models` | lists the models, or downloads them for later use without a network |
 
@@ -24,7 +25,7 @@ cargo install --git https://github.com/ericphanson/beaker beaker
 ```
 
 It runs on Linux, Windows, and Macs with Apple silicon. The models are downloaded when a command first
-needs them: 33 MB for `detect` and `cull`, 91 MB more for `cutout`, 12 MB for `quality`.
+needs them: 33 MB for `detect` and `cull`, 91 MB more for `cutout` and `collage`, 12 MB for `quality`.
 
 ## Use
 
