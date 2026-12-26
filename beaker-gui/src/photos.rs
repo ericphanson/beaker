@@ -351,7 +351,8 @@ impl Photos {
             };
             add(&(place.judgement() + whose), QUIET);
         }
-        if let Some(names) = &self.names {
+        let is_broken = self.choice.seen(i).is_none() || matches!(self.full.get(&i), Some(Err(_)));
+        if let Some(names) = self.names.as_ref().filter(|_| !is_broken) {
             let name = names.known.get(&i).cloned().flatten();
             add(&name.unwrap_or("Looking up the name…".to_string()), TEXT);
         } else if let Some(problem) = &self.nameless {
@@ -689,6 +690,7 @@ pub mod tests {
     use super::*;
     use crate::choice::tests::{answers, sources};
     use beaker::photo::Found;
+    use egui_kittest::kittest::Queryable;
     use std::sync::mpsc::sync_channel;
 
     /// The photos of `choice::tests`, judged, without a thread that looks for more.
@@ -746,6 +748,22 @@ pub mod tests {
         open.names = Some(Names { jobs, known });
         open.hear();
         (open, waiting)
+    }
+
+    #[test]
+    fn a_name_is_awaited_only_where_one_can_come() {
+        let folder = tempfile::tempdir().unwrap();
+        let (open, _waiting) = with_names(folder.path());
+        let show = |ctx: &egui::Context, open: &mut Photos| open.show(ctx, false);
+        let mut window = egui_kittest::Harness::new_state(show, open);
+        for (photo, is_awaited) in [(2, true), (6, false), (0, false)] {
+            let open = window.state_mut();
+            open.full.insert(0, Err("it has changed".into()));
+            open.go_to(Some(photo));
+            window.run();
+            let text = window.query_by_label_contains("Looking up the name");
+            assert_eq!(text.is_some(), is_awaited, "{photo}");
+        }
     }
 
     #[test]
