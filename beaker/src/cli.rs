@@ -33,7 +33,7 @@ pub enum Command {
     Cull(Cull),
     /// Say which species the birds are
     Identify(Identify),
-    /// Remove the background
+    /// Remove the background: keeps what stands out within the box of each bird
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
     Collage(Collage),

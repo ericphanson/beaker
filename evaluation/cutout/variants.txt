@@ -1,0 +1,49 @@
+# The runs of this evaluation: a name, what BEAKER_TRY changes (- for the program as it is), and options.
+#
+# On dev, the program as it was (beaker-base, commit 94b289a): rules against their plain alternatives.
+base            -
+margin-0        margin=0
+whole           -                      --any-subject
+once            look=once
+join-mean       join=mean
+outside-all     outside=1
+strangers-boxes strangers=boxes
+levels-none     low=0,high=1
+levels-low      high=1
+peak-0          peak=0
+visible-128     visible=128
+isnet           -                      --model-path MODELS/isnet-general-use.onnx
+birefnet-1024   -                      --model-path MODELS/birefnet-lite-1024.onnx
+# Constants, halved and doubled.
+margin-12       margin=0.125
+margin-50       margin=0.5
+outside-25      outside=0.25
+outside-75      outside=0.75
+levels-25       low=0.025,high=0.975
+levels-100      low=0.1,high=0.9
+peak-25         peak=0.25
+peak-75         peak=0.75
+visible-13      visible=13
+visible-51      visible=51
+# A repair tried on dev: nothing is shown that lies outside a bird's box and this much room round it.
+clip-0          outside=1,clip=0
+clip-5          outside=1,clip=0.05
+clip-10         outside=1,clip=0.1
+clip-15         outside=1,clip=0.15
+clip-0-pieces   clip=0
+clip-0-margin-12 outside=1,clip=0,margin=0.125
+clip-0-margin-50 outside=1,clip=0,margin=0.5
+# After dev: the program as it became (beaker-after), and one rule at a time changed or put back. The first
+# line for beaker-variants gives the same masks as beaker-after.
+after           after
+after-whole     after                  --any-subject
+after-isnet     after                  --model-path MODELS/isnet-general-use.onnx
+after-same      outside=1,clip=0,low=0,high=1,peak=0,visible=128
+after-margin-0  outside=1,clip=0,low=0,high=1,peak=0,visible=128,margin=0
+after-once      outside=1,clip=0,low=0,high=1,peak=0,visible=128,look=once
+after-join-mean outside=1,clip=0,low=0,high=1,peak=0,visible=128,join=mean
+after-unclipped outside=1,low=0,high=1,peak=0,visible=128
+after-pieces    low=0,high=1,peak=0,visible=128
+after-levels    outside=1,clip=0,peak=0,visible=128
+after-peak      outside=1,clip=0,low=0,high=1,visible=128
+after-visible   outside=1,clip=0,low=0,high=1,peak=0

@@ -10,7 +10,7 @@ alternatives.
 | `sharpness/` | the blur measure and its verdicts |
 | `series/` | what forms a series, and which shot is kept |
 | `detector/` | thresholds, tiles, close-ups, joining boxes, which part belongs to which bird |
-| `cutout/` | margins, levels, stray pieces, edge colours, "no bird here" |
+| `cutout/` | margins, levels, stray pieces, edge colours, "no bird here": [results](./cutout/RESULTS.md) |
 
 ## Protocol
 
@@ -52,4 +52,4 @@ evidence of its folder.
 | Never say "sharp" of a bird without a visible head | in-focus branches in its box: 2 of 3 made photos | `sharpness/` |
 | Judge the eye where there is one | right in 14 of 14 pairs, against 18 of 19 for heads | `sharpness/`, `series/` |
 | A confident head is evidence for a bird just under the threshold | a large toucan was "no birds", its head at 0.73 | `detector/` |
-| A larger input for a mask, or a check against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence: 1 of 24 photos | `cutout/` |
+| A larger input for a mask, or a check against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence: 1 of 24 photos | `cutout/`: both dropped, [no better or too many false alarms](./cutout/RESULTS.md) |

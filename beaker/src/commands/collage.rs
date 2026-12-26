@@ -14,8 +14,8 @@ use serde_json::json;
 
 use super::{open, print, print_json, Job};
 use crate::cli::{Background, Collage, General, ModelArgs, Photos};
-use crate::collage::{arrange, cut_tidily, LeftOut, Shape};
-use crate::cutout::{on_background, Cutter, Mask};
+use crate::collage::{arrange, cut_tidily, LeftOut, Shape, VISIBLE};
+use crate::cutout::{bounds, on_background, Cutter};
 use crate::detector::{Bird, Detector};
 use crate::geometry::PixelRect;
 use crate::mark::Origin;
@@ -203,16 +203,16 @@ fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &mut Cutter) -> Result<Option
     let mut least = 0.0;
     let ready = photo.with_alpha().zip(photo.alpha.clone());
     let (pixels, mask) = if let Some((pixels, alpha)) = ready {
-        (pixels, Mask { alpha, peak: 1.0 })
+        (pixels, alpha)
     } else {
         let boxes = birds.iter().map(|bird| bird.body.bbox);
         least = LEAST_SPAN * boxes.clone().map(|b| b.area()).sum::<f32>();
         let regions: Vec<_> = boxes.filter_map(|b| b.pixels(width, height)).collect();
         let mut mask = cutter.mask(&photo.pixels, &regions)?;
-        (cut_tidily(&photo.pixels, &mut mask.alpha), mask)
+        (cut_tidily(&photo.pixels, &mut mask), mask)
     };
     let is_clear = |span: &PixelRect| span.width as f32 * span.height as f32 >= least;
-    let Some(bounds) = mask.bounds().filter(is_clear) else {
+    let Some(bounds) = bounds(&mask, VISIBLE).filter(is_clear) else {
         return Ok(None);
     };
     let PixelRect { x, y, .. } = bounds;

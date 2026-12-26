@@ -16,7 +16,7 @@ use imageproc::morphology::dilate;
 use imageproc::region_labelling::{connected_components, Connectivity};
 use rayon::prelude::*;
 
-use crate::cutout::{cut, VISIBLE};
+use crate::cutout::cut;
 use crate::geometry::PixelRect;
 
 /// The space between birds, as a share of the side of the square that each bird has on average, or
@@ -40,6 +40,8 @@ const EXTRA: f32 = 1.35;
 /// A bird that would have to be enlarged by more than this to match the others is left out.
 const TOO_SMALL: f32 = 2.5;
 
+/// Opacity that counts as part of a bird: a tenth can hardly be seen.
+pub const VISIBLE: u8 = 25;
 /// Longest side of `Shape::mask`.
 const OUTLINE: f32 = 256.0;
 /// Below the first opacity there is haze, not bird, and above the second there is only bird.

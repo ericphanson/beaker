@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Runs beaker on the photos of a part on a rented GPU. The machine is rented before and terminated after,
+# with tools/pod.py, which also explains the credentials.
+#
+#   gpu.sh push POD PART             photos, labels, programs and models
+#   gpu.sh run POD PART VARIANT [SET] [-- OPTIONS]
+#                                    cut out, measure, and fetch the results into DATA/runs/VARIANT/PART;
+#                                    SET is for a build of variants.patch, such as margin=0.5, or `after`
+#   gpu.sh all POD PART [NAME...]    run what variants.txt lists, or these of it; what is there stays
+#   gpu.sh times POD PART VARIANT [SET] [-- OPTIONS]
+#                                    seconds per photo, with nothing else running
+#
+# DATA is the folder with the photos. DATA/bin holds three programs: beaker-base, built from commit 94b289a;
+# beaker-variants, from the same commit with variants.patch; and beaker-after, with the rules of commit 403049d.
+# Beside them are the libonnxruntime_providers_*.so of `cargo build --features cuda`, and in models/ the files
+# of beaker's cache of models.
+set -euo pipefail
+: "${DATA:?is the folder with the photos}"
+here=$(cd "$(dirname "$0")" && pwd)
+pod() { "$here/../../tools/pod.py" "$@"; }
+command=$1 name=$2 part=$3
+shift 3
+
+case $command in
+push)
+    archive=$(mktemp --suffix .tar)
+    trap 'rm -f "$archive"' EXIT
+    tar -cf "$archive" -C "$DATA" --exclude 'inat-*' "$part/photos" "$part/labels" "small/$part"
+    tar -rf "$archive" -C "$here" score.py files.parquet
+    pod ssh "$name" 'mkdir -p /root/data'
+    pod push "$name" "$archive" /root/part.tar
+    sum=$(md5sum <"$archive")
+    [ "$(pod ssh "$name" 'md5sum </root/part.tar')" = "$sum" ] || { echo "damaged on the way" >&2; exit 1; }
+    pod ssh "$name" 'tar -xf /root/part.tar -C /root/data && rm /root/part.tar'
+    pod push "$name" "$DATA/bin" /root/
+    (cd "$DATA/bin" && find . -type f -exec md5sum {} +) | pod ssh "$name" 'cd /root/bin && md5sum -c --quiet && chmod +x beaker-*'
+    # ONNX Runtime wants CUDA 13, which needs a driver of version 580 or later.
+    pod ssh "$name" 'pip install -q --break-system-packages --root-user-action ignore \
+        onnx opencv-python-headless polars scipy "numpy>=2" && pip install -q --break-system-packages \
+        --root-user-action ignore --no-deps nvidia-cublas nvidia-cuda-runtime nvidia-cudnn-cu13'
+    ;;
+run | times)
+    variant=$1
+    shift
+    set_=""
+    if [ $# -gt 0 ] && [ "$1" != -- ]; then set_=$1; shift; fi
+    case $set_ in
+    "") program=beaker-base ;;
+    after) program=beaker-after set_="" ;;
+    *) program=beaker-variants ;;
+    esac
+    commit=$(git -C "$here" rev-parse --short HEAD)
+    # ONNX Runtime would start a thread per core of the host.
+    more="--jobs ${JOBS:-3}" after="python3 -I score.py --data /root/data measure $variant $part"
+    [ "$command" = run ] || more="" after=true
+    pod ssh "$name" "cd /root/data && export ONNX_MODEL_CACHE_DIR=/root/bin/models \
+        LD_LIBRARY_PATH=\$(python3 -c 'import glob, site; print(\":\".join(d for p in site.getsitepackages() for d in sorted(glob.glob(p + \"/nvidia/*/lib\"), key=lambda d: \"cu13\" not in d)))') && \
+        python3 -I score.py --data /root/data $command $variant $part --beaker /root/bin/$program \
+            --device cuda --threads 2 $more --commit $commit --set '$set_' $* && $after"
+    pod ssh "$name" "tar -cf - -C /root/data runs/$variant/$part runs/boxes/$part.jsonl" | tar -xf - -C "$DATA"
+    ;;
+all)
+    while read -r variant set_ options; do
+        [[ $variant = [a-z]* ]] || continue
+        [ $# -eq 0 ] || [[ " $* " = *" $variant "* ]] || continue
+        [ ! -e "$DATA/runs/$variant/$part/facts.parquet" ] || continue
+        [ "$set_" != - ] || set_=""
+        "$0" run "$name" "$part" "$variant" ${set_:+"$set_"} -- ${options//MODELS//root/bin/models} </dev/null
+    done <"$here/variants.txt"
+    ;;
+*)
+    sed -n '2,16p' "$0"
+    exit 1
+    ;;
+esac

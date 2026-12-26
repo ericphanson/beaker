@@ -490,6 +490,23 @@ fn cutout_keeps_the_bird_and_nothing_else() {
     assert_eq!(share(|p| p[3] == 0 && (p[0], p[1], p[2]) != (0, 0, 0)), 0.0);
     let mask = image::open(folder.path("a_mask.png")).unwrap().to_luma8();
     assert_eq!(mask.dimensions(), cutout.dimensions());
+    // The magpie stands on grass, which stays behind as what lies outside its box does.
+    let found = folder.json(&["detect", "a.jpg"]);
+    let bbox = &found[0]["birds"][0]["bbox"];
+    let side = |name: &str| bbox[name].as_f64().unwrap();
+    for (x, y, opacity) in mask.enumerate_pixels() {
+        let (x, y) = (f64::from(x), f64::from(y));
+        if opacity.0[0] >= 128 {
+            assert!(
+                (side("x1") - 3.0..side("x2") + 3.0).contains(&x),
+                "{x}, {y}"
+            );
+            assert!(
+                (side("y1") - 3.0..side("y2") + 3.0).contains(&y),
+                "{x}, {y}"
+            );
+        }
+    }
 }
 
 #[test]
