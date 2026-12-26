@@ -9,7 +9,7 @@ area. Stars: 5 kept and sharp, 3 kept and not sharp, 1 the rest, none without a 
 
 Written before any test photo was opened and before beaker ran on any of these photos. Changed twice since,
 before the first label and after dev, both before a test part was opened: the last two sections say how.
-[RESULTS.md](RESULTS.md) says what came out.
+[RESULTS.md](RESULTS.md) says what came out. After that a [second round](#second-round) was planned for test-2.
 
 ## Photos
 
@@ -268,3 +268,129 @@ some answers, but no totals.
 **Reported besides:** each judge alone; the pause in steps; how many photos are left to look at; how often the
 kept shot is one that a judge would keep. Of 21 pairs on the sheets of test-1 the zoom more than doubles, as
 the focal lengths say, so that rule can pass only if it is right in some three of four.
+
+# Second round
+
+Written on 2026-12-26, before anything of test-2 was labelled. The rules for the detector, for sharpness and for
+series, evaluated apart so far, are now one program, that of commit 17c501b. This round measures it on test-2
+and settles what the first left open. Nobody has seen a photo, sheet, label or answer of test-2; only its
+capture times were counted.
+
+[second.py](second.py) draws the questions, computes every number, and says what follows from it by the tables
+below. It was tried on dev, with answers drawn by lot. `score.py check` finds the same series, order and stars
+as the program on all 2,619 photos of dev. Judges, sheets and the meaning of *wrongly joined* and *wrongly cut*
+are those of the first round, and the results are as provisional until a person has answered.
+
+## 1. Which shot of a series is kept?
+
+This matters most, because the rule for small heads was removed on dev and then missed on test-1.
+
+| | Rule | Dev: series in which it keeps another shot than A | by people |
+|---|---|---|---|
+| A | The program: a head before a bird without one, then the least blur. Of a head the middle 60% is measured | | |
+| B | A, but what has fewer than 32 measured pixels comes last, the largest first: heads under 54 pixels | 55 | 49 |
+| C | A, but the whole box of the head is measured, as in the first round | 59 | 52 |
+| D | A without "a head before a bird without one" | 22 | 21 |
+| E | The first shot | 158 | 125 |
+| F | The best by PaQ-2-PiQ of those with a bird; only in series of two shots | 124 | 113 |
+
+Dev has 320 series of two shots or more (`second.py cases`). They are those that the program makes of `flickr`
+and `pairs`. The series of `commons` are known, so there a pause ends none.
+
+**Cases.** Where two rules keep the same shot, no judge can tell them apart. So every series of dev and of
+test-2 in which an alternative keeps another shot is asked about, with these two shots beside each other. In
+`commons`, where they may be 30 s apart, a case counts only if the judge says that one of them would do for
+both.
+
+**Metrics.** Each judge counts half.
+- *Preference*: the share of cases in which A's shot is the one to keep; "either" is a half. At 50% the rules
+  are equally good.
+- *Spoilt*: in how many more of the cases A's shot is thrown away for a fault than the other's.
+
+**Pooled: dev and test-2.** Dev is not neutral: on it the rule for small heads went and "a head first" stayed.
+So test-2 alone must not contradict it. Test-1 stays out, since it raised the question about B. C is judged
+without the people in `commons` whose photos ../sharpness used to choose the middle 60%, 12 in dev and 15 in
+test-2 (`fetch.py known`).
+
+| On dev and test-2 together | B, C, F: a rule, a measurement or a model more | D, E: simpler |
+|---|---|---|
+| *Preference* below 50% with the whole interval, on test-2 alone not above 50%, and A has not clearly fewer *spoilt* | replaces A | replaces A |
+| Otherwise *preference* at most 50%, and A has not clearly fewer *spoilt* | A stays | replaces A; E only if in test-2 neither the marked nor the finished shots rank higher with A |
+| Anything else | A stays | A stays |
+
+B also replaces A if A has clearly more *spoilt*, on test-2 alone not fewer, and *preference* is not clearly for
+A. "Clearly" is with the whole 95% interval. Unless one of the metrics is clearly for A, the documents call the
+comparison undecided. If more than one passes, the one with the lowest *preference* for A replaces it, and the
+others wait for test-3: five comparisons give luck five chances. What a change means:
+
+- B: the rule goes back into `series.rs`. D: least blur decides, whatever was measured.
+- C: `cull` measures the whole head for the order, while "sharp", "soft" and "blurred" stay with its middle.
+- E: `cull` keeps the first shot and the documents say that it does not choose. F: `cull` also runs the quality
+  model.
+
+**Expected intervals** of the preference, if test-2 has as many cases as dev: ±11 points for B, ±10 for C, ±16
+for D, ±6 for E, ±7 for F. So only a large fault of "a head first" would show.
+
+Reported besides: each judge, each source, each part, and for B the cases in which both shots have few pixels.
+
+## 2. How long may a pause be?
+
+2 s, as now, or 1 s. *Wrongly joined* has to be below 10% with the whole interval, in `flickr` and `pairs`
+together, or in `flickr` alone if they differ by more than their intervals.
+
+| | Done |
+|---|---|
+| 2 s passes | it stays |
+| only 1 s passes | it becomes the default |
+| neither passes | 2 s stays, and the documents give the number |
+
+**Pooled: test-1 and test-2.** Neither pause was chosen on test-1: 1 s is among the alternatives of the first
+plan, and 2 s was taken on the evidence of dev before test-1 was opened. Dev stays out because 2 s was chosen on
+it. Test-1 alone is known, 14% (6 to 22) for 2 s and 13% (3 to 26) for 1 s, so test-2 is reported alone too.
+
+All pairs of test-2 that the program joins are asked about: 282 by 179 people up to 2 s, 189 by 111 up to 1 s.
+By themselves they give ±4 and ±5 points at 10%. So a pause passes only if the truth is some 6% or less.
+
+**Whole seconds.** All photos of `flickr` and `pairs` have times in whole seconds. "Up to 2 s" there includes
+pauses of nearly 3 s, which a camera that notes fractions would not join. So the share is also reckoned for
+exact times, with the pairs at the limit counted half. This is reported and decides nothing.
+
+## 3. How often is a spoilt shot kept, and the marked one found?
+
+For the README, so nothing hangs on it. Of A and each alternative, on test-2 alone and with test-1:
+
+- of the series in which a judge throws away one shot and not another, and of all series, how many keep a spoilt
+  one. Series of `flickr` and `pairs`; a series of two shots comes from the questions about two, a longer one
+  from those about more;
+- how often the shot that people marked (`commons`) or the photographer finished (`archive`) stands above
+  another one, and comes first. `archive` needs no judges.
+
+The README gets the numbers of both parts together, because spoilt shots are rare. Test-1 did not shape the
+order of the shots. It did end the rule of the turned camera and bring the 2 s, as fixed beforehand, so for
+question 4 it is not quite neutral; that is why test-2 stands beside it. If a rule of question 1 changes, the
+README gets the numbers of the new one, and if the pause does, all are computed with it.
+
+## 4. Whole outings
+
+For the README, of `flickr`, on test-2 alone and with test-1: how many photos are left if one of each series is
+kept, how many pairs are joined wrongly, and how many cut wrongly.
+
+## Sample
+
+| Test-2 | Asked |
+|---|---|
+| pairs that the program joins, `flickr` and `pairs` | all |
+| pairs of `flickr` that it cuts: up to 5 s, up to 30 s, longer | at most 60, 60 and 20, drawn by hash and weighted back; fewer, but at least 20 each, if the sheets are too many |
+| series of `commons` | all |
+| series of `flickr`, three shots or more | all |
+| cases of question 1 in longer series, if not among these | all |
+
+Dev is a set of sheets of its own with the 271 pairs of question 1. Its answers from the first round are not
+used, since other judges gave them, but show how steady judges are. Each set has at most 130 sheets, at least 40
+controls, and a tenth of the questions twice, with at least a third of the sheets of their kind between them.
+New among the controls is a blur a third as strong, because in the first round nobody missed one; there it
+counts only that the other shot is preferred.
+
+The [instructions](INSTRUCTIONS.md) now say what counts for the better shot, and that shots can come up again.
+
+Not asked again: the turned camera, the zoom, the stars. Test-3 stays closed.

@@ -25,7 +25,7 @@ def bird(blur, part="head", pixels=300, side=100.0, at=0.0, eye=None):
         "pixels": pixels,
         "resolved": pixels / (blur / 25 + 0.5),
     }
-    sharpness["verdict"] = score.verdict(sharpness)
+    sharpness["verdict"] = "sharp" if blur < 43 else "blurred"
     eyes = [sharpness | {"blur": eye, "part": "eye"}] if eye is not None else []
     return {
         "bbox": {"x1": at, "y1": 0.0, "x2": at + side, "y2": side},
@@ -516,7 +516,14 @@ def test_judges_answers_are_read(tmp_path, monkeypatch):
     options = type(
         "Options",
         (),
-        dict(dir=tmp_path, part="dev", out=tmp_path, person=None, incomplete=False),
+        dict(
+            dir=tmp_path,
+            part="dev",
+            name="dev",
+            out=tmp_path,
+            person=None,
+            incomplete=False,
+        ),
     )
     key = tmp_path / "labels/keys/dev.csv"
     key.parent.mkdir(parents=True)
