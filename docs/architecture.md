@@ -32,7 +32,7 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 | `detector` | boxes from pixels | `session` |
 | `sharpness` | how much fine detail a region has | nothing |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
-| `cutout` | mask from pixels; cut out without the background's colour | `session` |
+| `cutout` | mask from pixels and the birds' boxes; cut out without the background's colour | `session` |
 | `series` | which photos show the same scene; which of them is best | capture times, `sharpness` types |
 | `collage` | a place on a canvas for each bird, by outline | `cutout`, `geometry` |
 | `overlay` | draw boxes on a photo | `detector` types |

@@ -125,6 +125,13 @@ beaker on your photos.
   of the photo's side in flocks, and 4 in 10 in everyday scenes. `--small-birds` finds more.
 - The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos. Trust the order
   within a series more than the words.
+- On varied photos, about one cutout in five has to be done again: over a tenth of the bird is missing, or as
+  much of something else is left, or one of several birds is not there. It is one in nine where a bird fills most of the photo,
+  one in three with several birds or with something in front of the bird, and one in two where the birds are
+  shorter than a tenth of the photo's side. Beaker cannot tell which.
+  [How this was measured](./evaluation/cutout/RESULTS.md)
+- `cutout` shows nothing outside the box that `detect` finds, so toes or a tail that reach out of it are cut
+  off. What the bird touches within the box, such as a branch, can stay.
 - Many of beaker's rules have not been tested on large, varied data yet.
   [How they will be](./evaluation/README.md)
 

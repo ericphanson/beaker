@@ -212,7 +212,7 @@ pub fn on_background(cutout: &RgbaImage, color: [u8; 3]) -> RgbImage {
 const BLOCK: u32 = 8;
 /// Blocks in each direction that a wide average takes in: 44 pixels, wider than most soft edges.
 const REACH: u32 = 5;
-/// Where the second estimate looks: skipping every other pixel costs no accuracy.
+/// Where the second estimate looks, in pixels.
 const NEAR: [i64; 5] = [-4, -2, 0, 2, 4];
 
 type Color = [f32; 3];

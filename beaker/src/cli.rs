@@ -30,7 +30,7 @@ pub enum Command {
     Detect(Detect),
     /// Pick the shots to keep: finds series of similar shots and ranks each by how sharp the bird is
     Cull(Cull),
-    /// Remove the background
+    /// Remove the background: keeps what stands out within the box of each bird
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
     Collage(Collage),
