@@ -335,20 +335,31 @@ mod tests {
     }
 
     #[test]
-    fn photos_that_differ_in_extension_or_case_keep_it() {
-        let folder = folder(&["a.jpg", "a.png", "a.jpg.webp", "b.jpg", "B.JPG", "c.jpg"]);
+    fn photos_that_differ_in_extension_keep_it() {
+        let folder = folder(&["a.jpg", "a.png", "a.jpg.webp", "c.jpg"]);
         let names = [
             "a.jpg_cutout.png",
             "a.png_cutout.png",
             "a.jpg.webp_cutout.png",
-            "B.JPG_cutout.png",
-            "b.jpg-2_cutout.png",
             "c_cutout.png",
         ];
         assert_eq!(cutouts(&folder, &[""], None), names);
         let inside = names.map(|name| format!("out/{name}"));
         assert_eq!(cutouts(&folder, &[""], Some("out")), inside);
         // They are recognised in the next run.
+        for name in names {
+            fs::write(folder.path().join(name), "").unwrap();
+        }
+        assert_eq!(cutouts(&folder, &[""], None), names);
+    }
+
+    /// Macs and Windows cannot keep both photos in one folder.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn photos_that_differ_in_case_get_different_names_on_any_system() {
+        let folder = folder(&["b.jpg", "B.JPG"]);
+        let names = ["B.JPG_cutout.png", "b.jpg-2_cutout.png"];
+        assert_eq!(cutouts(&folder, &[""], None), names);
         for name in names {
             fs::write(folder.path().join(name), "").unwrap();
         }

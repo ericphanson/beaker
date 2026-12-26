@@ -31,7 +31,7 @@ build-release target="":
 
 # Run all tests, among them the end-to-end tests with the real models
 test target="":
-    cargo nextest run --cargo-profile fast --all --no-fail-fast --failure-output=immediate-final {{ if target != "" { "--target " + target } else { "" } }}
+    cargo nextest run --cargo-profile fast --all --no-fail-fast --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
 
 # Download beaker's models
 models:
@@ -64,5 +64,5 @@ ci target="" device="auto": (lint target) (build-release target) (test target) (
 
 # Clippy and the unit tests (REQUIRED before pushing)
 ci-dev target="": (clippy target)
-    cargo nextest run --cargo-profile fast --lib --bins --failure-output=immediate-final {{ if target != "" { "--target " + target } else { "" } }}
+    cargo nextest run --cargo-profile fast --lib --bins --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
     @echo "✓ Dev CI passed! Run 'just ci' before finalizing PR."
