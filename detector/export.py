@@ -31,7 +31,8 @@ def describe(model: onnx.ModelProto, args: argparse.Namespace) -> None:
         "beaker.thresholds": ",".join(f"{t:g}" for t in args.thresholds),
         "beaker.angle_space": "squashed",
         "beaker.input_size": str(args.side),
-        "beaker.license": "Apache-2.0",
+        "beaker.license": "For non-commercial research and education only, as are the photos of "
+        "CUB-200-2011 and iNaturalist it learned from. Network: RF-DETR, Apache-2.0.",
     }
     for key, value in facts.items():
         model.metadata_props.add(key=key, value=value)
