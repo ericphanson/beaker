@@ -8,7 +8,8 @@ part was opened. Development: 2,925 photos with 2,647 labelled birds. Test: the 
   lost a tenth of its code.
 - **The detector still sees birds where none are.** Of the photos without birds that had fooled another program, 1 in 5
   gets one. No threshold cures this without losing real birds, so beaker now calls birds below 0.7 "doubtful".
-- **`--small-birds` is a trade**, not a gain for all: it finds more of the tiny birds, and more that are none.
+- **`--small-birds` is a trade**, not a gain for all: it finds more of the tiny birds, and more that are none. In photos by
+  camera traps without a bird it sees one in 18%, against 4% without it.
 - On the sealed part 7 of 16 rules passed, 1 failed, and 8 are undecided: the interval holds the bar.
 
 ## What changed
@@ -82,7 +83,8 @@ Each had no measurable effect, or a simpler rule did at least as well.
   −1.6 [−2.5, −0.8]), a margin of 0 (8 right heads lost, 1 won), and full trust in eyes and beaks without a head
   (4 of 70 contested ones lost). A margin of 1/4 is as good on dev, but gives 7 right eyes less and 1 more on the test part.
 - Which threshold for birds is best depends on the share of photos without birds. With all photos F1 is highest at 0.7: 84.0,
-  against 81.7 at 0.5 (+2.4 [−1.4, 8.0]). In photos with birds nothing is gained above 0.5: 0.54 loses 21 birds, 0.7 loses 138.
+  against 81.7 at 0.5 (+2.4 [−1.4, 8.0]). In photos with birds nothing is gained above 0.5: 0.54 loses 21 birds, and 0.7
+  loses 138.
 - Perhaps better: a threshold for heads of 0.21. It finds 1.6 points more right heads [0.8, 2.4], but F1 is not surely higher
   (+0.4 [−0.2, 1.0]). It was not in the frozen plan, so beaker keeps 0.42 until another sealed part has judged it.
 
@@ -91,6 +93,13 @@ dev, and all 26 on the test part, stand in Doñana's photos of 2,400 pixels; so 
 known. Of both parts' 475 birds below size 5% it finds 60% instead of 43%. Above size 10% it finds hardly any more.
 Close-ups help in photos of 500 pixels too (VOC 2012: 4.6 points more right eyes [1.7, 7.8], then 4.8 [0.8, 9.5]), so they
 have no lower limit.
+
+**Tiles where there is no bird.** The photos without birds above have at most 1,024 pixels and never get tiles, so this was
+measured after the opening, at Doñana's places of dev: 240 photos of 2,400 pixels, half with another animal, half with
+nothing (`empty.py`, `empty.csv`). Beaker sees a bird in 3.8% [2.0, 5.5] of them, and with `--small-birds` in 18.3%
+[11.2, 28.7]: 27 false birds in 100 photos instead of 4. 3.3% [0.8, 6.7] have a sure one, against none. By eye 1 of these
+44 photos does show a bird, which people had missed; the others show logs, stones, boars and badgers. No verdict rests
+on this, but it speaks against `--small-birds` for sorting such photos.
 
 ## Labels
 

@@ -127,7 +127,8 @@ beaker on your photos.
 - The detector misses many birds that are tiny in the frame: it finds 7 in 10 of those shorter than 5%
   of the photo's side in flocks, and 4 in 10 in everyday scenes and in photos by camera traps. In the
   latter `--small-birds` finds 6 in 10, and 1 or 2 more false birds in 10 photos, most of them called
-  doubtful. In photos of up to 1035 pixels it changes nothing.
+  doubtful. In photos by camera traps without a bird it sees one in 18 of 100, against 4 without it. In
+  photos of up to 1035 pixels it changes nothing.
 - Some things look like a bird to it. In photos without one that had already fooled another program, it
   sees a bird in 1 of 5 and a sure one in 1 of 10; in photos of other animals in 1 of 50, and in ordinary
   photos without one in fewer than 1 of 100.
