@@ -10,13 +10,13 @@
 use std::array::from_fn;
 
 use image::imageops::crop_imm;
-use image::{GrayImage, Luma, RgbaImage};
+use image::{GrayImage, Luma, RgbImage, RgbaImage};
 use imageproc::distance_transform::{euclidean_squared_distance_transform, Norm};
 use imageproc::morphology::dilate;
 use imageproc::region_labelling::{connected_components, Connectivity};
 use rayon::prelude::*;
 
-use crate::cutout::VISIBLE;
+use crate::cutout::{cut, VISIBLE};
 use crate::geometry::PixelRect;
 
 /// The space between birds, as a share of the side of the square that each bird has on average, or
@@ -85,8 +85,19 @@ pub struct Collage {
     pub places: Vec<Result<PixelRect, LeftOut>>,
 }
 
+/// Cuts out the bird that a mask shows, and tidies the mask.
+pub fn cut_tidily(photo: &RgbImage, alpha: &mut GrayImage) -> RgbaImage {
+    // First, as a harder edge hides which colours are partly those of the background.
+    let mut cutout = cut(photo, alpha);
+    tidy(alpha);
+    for (pixel, alpha) in cutout.pixels_mut().zip(alpha.iter()) {
+        pixel.0[3] = *alpha;
+    }
+    cutout
+}
+
 /// Clears haze, and specks that stand apart.
-pub fn tidy(alpha: &mut GrayImage) {
+fn tidy(alpha: &mut GrayImage) {
     let [dark, light] = LEVELS;
     for a in alpha.iter_mut() {
         *a = ((f32::from(*a) / 255.0 - dark) / (light - dark) * 255.0) as u8;
@@ -552,7 +563,7 @@ fn cheapest(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::Rgba;
+    use image::{Rgb, Rgba};
 
     const CANVAS: [u32; 2] = [900, 600];
 
@@ -692,6 +703,18 @@ mod tests {
                 assert!(place.height > 50, "{place:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_dark_bird_brings_no_bright_edge_from_the_sky() {
+        // The edge gets softer from 100 on, over 20 pixels.
+        let opacity = |x: u32| 255 - (x.clamp(100, 120) - 100) * 255 / 20;
+        let photo = RgbImage::from_fn(200, 200, |x, _| Rgb([(255 - opacity(x)) as u8; 3]));
+        let mut alpha = GrayImage::from_fn(200, 200, |x, _| Luma([opacity(x) as u8]));
+        let cutout = cut_tidily(&photo, &mut alpha);
+        let seen = cutout.pixels().filter(|p| p.0[3] > 0);
+        let brightest = seen.map(|p| p.0[0]).max();
+        assert!(brightest < Some(20), "{brightest:?}");
     }
 
     #[test]

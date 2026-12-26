@@ -14,8 +14,8 @@ use serde_json::json;
 
 use super::{open, print, print_json, Job};
 use crate::cli::{Background, Collage, General, ModelArgs, Photos};
-use crate::collage::{arrange, tidy, LeftOut, Shape};
-use crate::cutout::{cut, on_background, Cutter, Mask};
+use crate::collage::{arrange, cut_tidily, LeftOut, Shape};
+use crate::cutout::{on_background, Cutter, Mask};
 use crate::detector::{Bird, Detector};
 use crate::geometry::PixelRect;
 use crate::models::Role;
@@ -194,17 +194,16 @@ fn groups(birds: &[Bird], all_together: bool) -> Vec<Vec<&Bird>> {
 /// Cuts out some birds, or takes all that a ready cutout shows. `None` if they are not clear.
 fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &mut Cutter) -> Result<Option<Cut>> {
     let (width, height) = photo.pixels.dimensions();
-    let ready = photo.with_alpha();
     let mut least = 0.0;
-    let mask = if let Some(alpha) = photo.alpha.clone() {
-        Mask { alpha, peak: 1.0 }
+    let ready = photo.with_alpha().zip(photo.alpha.clone());
+    let (pixels, mask) = if let Some((pixels, alpha)) = ready {
+        (pixels, Mask { alpha, peak: 1.0 })
     } else {
         let boxes = birds.iter().map(|bird| bird.body.bbox);
         least = LEAST_SPAN * boxes.clone().map(|b| b.area()).sum::<f32>();
         let regions: Vec<_> = boxes.filter_map(|b| b.pixels(width, height)).collect();
         let mut mask = cutter.mask(&photo.pixels, &regions)?;
-        tidy(&mut mask.alpha);
-        mask
+        (cut_tidily(&photo.pixels, &mut mask.alpha), mask)
     };
     let is_clear = |span: &PixelRect| span.width as f32 * span.height as f32 >= least;
     let Some(bounds) = mask.bounds().filter(is_clear) else {
@@ -218,14 +217,13 @@ fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &mut Cutter) -> Result<Option
         y + bounds.height + 2 >= height,
     ];
     // The edges of a trimmed cutout say nothing about the photo.
-    let is_trimmed = ready.is_some() && at_edge == [true; 4];
+    let is_trimmed = photo.alpha.is_some() && at_edge == [true; 4];
     let angles = birds.iter().filter_map(|bird| {
         let head = bird.head.and_then(|head| head.angle_degrees);
         head.or(bird.body.angle_degrees)
     });
     let right: f32 = angles.map(|angle| angle.to_radians().cos()).sum();
 
-    let pixels = ready.unwrap_or_else(|| cut(&photo.pixels, &mask.alpha));
     let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
     let shape = Shape::new(
         &pixels,
