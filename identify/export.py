@@ -3,8 +3,8 @@
     python export.py --data DIR --picture final.pth --place place.pth --answer answer.pt \\
         --out DIR --name bird-species-v1
 
-Writes NAME.onnx (32-bit), NAME-half.onnx (weights stored in 16 bits, calculations in 32) and
-NAME-int8.onnx (8-bit matrices). check.py scores them. Everything beaker needs is in the metadata;
+Writes NAME.onnx (32-bit), NAME-half.onnx and NAME-int8.onnx, which store the weights in 16 and 8
+bits and calculate in 32. check.py scores them. Everything beaker needs is in the metadata;
 README.md describes the keys.
 """
 
@@ -19,26 +19,46 @@ import pandas as pd
 import torch
 from data import MEAN, RUN_MARGIN, STD
 from model import Answer, Beaker, load_picture, load_place
-from onnxruntime.quantization import QuantType, quantize_dynamic
+from onnx import TensorProto, helper, numpy_helper
 from pack import GREY
 
 
-def halve(model: onnx.ModelProto) -> onnx.ModelProto:
-    """Stores large weights in 16 bits. ONNX Runtime turns them back once, when it loads the file."""
-    casts = []
+def shrink(model: onnx.ModelProto, bits: int) -> onnx.ModelProto:
+    """Stores large weights in fewer bits, and calculates in 32. ONNX Runtime turns them back once,
+    when it loads the file. With 8 bits a matrix has one scale for each row or column, whichever
+    is closer to the truth; everything that is no matrix gets 16 bits."""
+    model = onnx.ModelProto.FromString(model.SerializeToString())
+    tensors, nodes = [], []
     for tensor in model.graph.initializer:
-        if tensor.data_type != onnx.TensorProto.FLOAT or np.prod(tensor.dims) < 1024:
+        if tensor.data_type != TensorProto.FLOAT or np.prod(tensor.dims) < 1024:
+            tensors.append(tensor)
             continue
-        name = tensor.name
-        values = onnx.numpy_helper.to_array(tensor).astype(np.float16)
-        tensor.CopyFrom(onnx.numpy_helper.from_array(values, name + ".half"))
-        casts.append(
-            onnx.helper.make_node(
-                "Cast", [name + ".half"], [name], to=onnx.TensorProto.FLOAT
+        name, values = tensor.name, numpy_helper.to_array(tensor)
+        if bits == 16 or values.ndim != 2:
+            small = numpy_helper.from_array(values.astype(np.float16), name + ".small")
+            tensors.append(small)
+            nodes.append(
+                helper.make_node("Cast", [small.name], [name], to=TensorProto.FLOAT)
             )
-        )
-    nodes = [*casts, *model.graph.node]
-    del model.graph.node[:]
+            continue
+        tries = []
+        for axis in (0, 1):
+            scale = np.maximum(abs(values).max(axis, keepdims=True) / 127, 1e-12)
+            whole = np.round(values / scale).astype(np.int8)
+            tries.append((np.square(whole * scale - values).sum(), whole, scale))
+        _, whole, scale = min(tries, key=lambda t: t[0])
+        tensors += [
+            numpy_helper.from_array(whole, name + ".small"),
+            numpy_helper.from_array(scale.astype(np.float32), name + ".scale"),
+        ]
+        wide = name + ".wide"
+        nodes += [
+            helper.make_node("Cast", [name + ".small"], [wide], to=TensorProto.FLOAT),
+            helper.make_node("Mul", [wide, name + ".scale"], [name]),
+        ]
+    nodes += model.graph.node
+    del model.graph.initializer[:], model.graph.node[:]
+    model.graph.initializer.extend(tensors)
     model.graph.node.extend(nodes)
     return model
 
@@ -137,16 +157,8 @@ def main() -> None:
     for key, value in facts(args, side, saved).items():
         model.metadata_props.add(key=key, value=value)
     onnx.save(model, full)
-    small = args.out / f"{args.name}-int8.onnx"
-    quantize_dynamic(
-        full,
-        small,
-        weight_type=QuantType.QInt8,
-        per_channel=True,
-        op_types_to_quantize=["MatMul"],
-    )
-    onnx.save(halve(onnx.load(small)), small)
-    onnx.save(halve(model), args.out / f"{args.name}-half.onnx")
+    for bits, name in ((16, "half"), (8, "int8")):
+        onnx.save(shrink(model, bits), args.out / f"{args.name}-{name}.onnx")
     for path in sorted(args.out.glob(f"{args.name}*.onnx")):
         session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
         found = session.run(None, {"photo": photo.numpy(), "place": place.numpy()})[0]

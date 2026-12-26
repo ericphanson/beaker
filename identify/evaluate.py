@@ -35,8 +35,8 @@ class Split:
     ):
         self.table = table
         self.picture = picture
-        place = table[["lat", "lon"]].astype(np.float32)
-        place["day"] = pd.to_datetime(table.day).dt.dayofyear.astype(np.float32)
+        place = table[["lat", "lon"]].astype(np.float32).copy()
+        place["day"] = pd.to_datetime(table.day).dt.day_of_year.astype(np.float32)
         self.place = torch.from_numpy(place.to_numpy(np.float32)).cuda()
         self.known = ~self.place[:, :2].isnan().any(1)
         self.place_model = place_model.cuda()

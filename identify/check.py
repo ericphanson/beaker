@@ -85,7 +85,7 @@ def main() -> None:
             box = np.array([row.x0, row.y0, row.x1, row.y1])
             box = box * photo.shape[1] / row.seen_width
             pixels = crop(photo, box, facts)
-            day = pd.Timestamp(row.day).dayofyear if row.day is not None else np.nan
+            day = np.nan if pd.isna(row.day) else pd.Timestamp(row.day).day_of_year
             here = np.array([[row.lat, row.lon, day]], np.float32)
             for name, session in sessions.items():
                 for kind, place in (
