@@ -150,6 +150,9 @@ pub fn find(
     photos.retain(|photo| taken.insert(real_or_same(&photo.path)));
     found.left_out.retain(|path, _| !taken.contains(path));
 
+    // Opening each to see where it comes from takes longer than finding them.
+    let number = photos.len();
+    watch.tell(Event::Searching { photos: number });
     let id = |photo: &Source| id(&photo.path).to_lowercase();
     let ids: HashSet<String> = photos.iter().map(id).collect();
     let origin = |photo: &Source| made_from(&photo.path).filter(|_| !watch.is_stopped());
