@@ -486,6 +486,7 @@ pub fn read(path: &Path) -> Result<Photo> {
     let photo = fs::read(path)
         .map_err(anyhow::Error::from)
         .and_then(|bytes| {
+            ensure!(!bytes.is_empty(), "the file is empty");
             if is_raw(path) {
                 decode_raw(&bytes)
             } else {
@@ -501,13 +502,17 @@ pub fn read(path: &Path) -> Result<Photo> {
 }
 
 /// Decodes a photo; the first of `blocks` that has a tag decides about it.
-fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
-    ensure!(!bytes.is_empty(), "the file is empty");
+fn decode(mut bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
     use ImageFormat::{Bmp, Jpeg, Png, Tiff, WebP};
     let format = image::guess_format(bytes)
         .ok()
         .filter(|format| [Jpeg, Png, WebP, Tiff, Bmp].contains(format))
         .context("its content is not JPEG, PNG, WebP, TIFF or BMP")?;
+    // An interrupted copy can leave zeros in place of the rest, and the decoder of JPEG takes them for
+    // blocks.
+    while format == Jpeg && bytes.last() == Some(&0) {
+        bytes = &bytes[..bytes.len() - 1];
+    }
     let mut decoder = decoder(bytes, format).map_err(explain)?;
     let (width, height) = decoder.dimensions();
     ensure!(
@@ -1498,12 +1503,15 @@ mod tests {
             (&whole[..whole.len() * 9 / 10], "the file is cut short"),
             (&whole[..100], ""),
             (&png[..png.len() / 2], "the file is cut short"),
-            (b"", "the file is empty"),
             (b"Not a photo", "its content is not JPEG"),
         ] {
             let error = read_bytes("a.jpg", bytes).unwrap_err().to_string();
             assert!(error.starts_with("cannot read "), "{error}");
             assert!(error.contains(&format!("a.jpg: {reason}")), "{error}");
+        }
+        for name in ["a.jpg", "a.raf"] {
+            let error = read_bytes(name, b"").unwrap_err().to_string();
+            assert!(error.contains("the file is empty"), "{name}: {error}");
         }
         let error = read(Path::new("nowhere/a.jpg")).unwrap_err().to_string();
         assert!(error.starts_with("cannot read nowhere/a.jpg: "), "{error}");
@@ -1513,14 +1521,20 @@ mod tests {
     fn a_jpeg_without_its_end_marker_is_read() {
         let whole = jpeg(&red_blue(64, 64));
         let pixels = read_bytes("a.jpg", &whole).unwrap().pixels;
-        let short = |missing| read_bytes("a.jpg", &whole[..whole.len() - missing]);
-        assert!(short(2).unwrap().pixels == pixels);
-        for missing in [3, 4, 5, 10, 50, 80] {
-            let error = short(missing).unwrap_err().to_string();
-            assert!(
-                error.contains("the file is cut short"),
-                "{missing}: {error}"
-            );
+        // An interrupted copy can leave zeros where the rest of the file should be.
+        for zeros in [0, 5000] {
+            let short = |missing| {
+                let kept = &whole[..whole.len() - missing];
+                read_bytes("a.jpg", &[kept, &vec![0; zeros]].concat())
+            };
+            assert!(short(2).unwrap().pixels == pixels);
+            for missing in [3, 4, 5, 10, 50, 80] {
+                let error = short(missing).unwrap_err().to_string();
+                assert!(
+                    error.contains("the file is cut short"),
+                    "{missing}: {error}"
+                );
+            }
         }
         // Of a progressive one, all of the last pass could be missing.
         let frame = whole.windows(2).position(|pair| pair == [0xff, 0xc0]);
