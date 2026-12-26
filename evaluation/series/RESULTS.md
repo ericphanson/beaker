@@ -136,6 +136,9 @@ fewer spoilt shots are kept than before cannot be said; the 24% is above the 20%
 an interval that includes it. [Dev](labels/results-dev-after.csv), [test-1](labels/results-test-1-after.csv).
 
 Each program answered itself. `score.py check` finds the same series, order and stars by its own copy of the rules.
+Test-2 was asked of commit 17c501b. The repairs merged since change nothing here: on dev, `score.py run` writes the
+same files for the 957 photos of `pairs` and `commons` with those up to 5029b9b, and for the 1,209 of `flickr` with
+those up to a359466.
 
 ## The labels
 
