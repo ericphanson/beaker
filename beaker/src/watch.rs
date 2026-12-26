@@ -15,7 +15,7 @@ pub const WAKE: Duration = Duration::from_millis(100);
 /// Told from any thread, so what is told of two photos can come in any order.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
-    /// Photos found so far.
+    /// Photos found so far, told now and then.
     Searching { photos: usize },
     /// Another beaker is downloading the model.
     Waiting { role: Role },
@@ -34,6 +34,10 @@ pub enum Event {
     },
     /// Photos are counted from 0.
     Photo { index: usize, step: Step },
+    /// Copies of photos, and stars: for how many of the photos that is done.
+    Saving { done: usize, all: usize },
+    /// The birds of a collage. Takes a second or more.
+    Arranging { birds: usize },
 }
 
 /// What happens to a photo now.

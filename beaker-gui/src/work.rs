@@ -10,7 +10,7 @@ use std::{slice, thread};
 use anyhow::{ensure, Error, Result};
 use beaker::commands::{cull, identify, workers};
 use beaker::detector::{self, Bird, Detector};
-use beaker::models::{self, Role};
+use beaker::models::{self, Choice, Role};
 use beaker::outputs::Outputs;
 use beaker::photo::{self, Found, Photo, Source};
 use beaker::report::{count, Findings};
@@ -94,8 +94,14 @@ pub fn tell(error: &Error) -> String {
 }
 
 fn open(role: Role) -> Result<Model> {
-    let file = models::locate(role, &models::Choice::default())?;
-    Model::open(&file, session::Options::default())
+    let watch = Watch::default();
+    let file = models::locate(role, &Choice::from_env(role), &watch)?;
+    Model::open(&file, session::Options::default(), &watch)
+}
+
+/// How many bytes of a model are here, and how many it has, if it is not here yet.
+pub fn missing(role: Role) -> Option<(u64, u64)> {
+    models::missing(role, &Choice::from_env(role))
 }
 
 /// Finds the photos in `paths` and judges them, as `beaker cull` does.
@@ -110,10 +116,11 @@ pub fn judge(paths: Vec<PathBuf>, post: Post) {
 /// The photos in `paths`. Cameras put photos in folders inside a folder, so one without photos of its
 /// own stands for those inside it.
 fn find(paths: &[PathBuf]) -> Found {
-    let mut found = photo::find(paths, false, None);
+    let watch = Watch::default();
+    let mut found = photo::find(paths, false, None, &watch);
     if !found.problems.is_empty() {
         let leads_nowhere = |path: &PathBuf, recursive| {
-            let found = photo::find(slice::from_ref(path), recursive, None);
+            let found = photo::find(slice::from_ref(path), recursive, None, &watch);
             found.photos.is_empty()
         };
         // One search for all, which finds each photo only once.
@@ -124,7 +131,7 @@ fn find(paths: &[PathBuf]) -> Found {
                 path.clone()
             }
         });
-        found = photo::find(&Vec::from_iter(paths), false, None);
+        found = photo::find(&Vec::from_iter(paths), false, None, &watch);
     }
     found.keep_shots(None);
     found

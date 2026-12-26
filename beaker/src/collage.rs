@@ -9,6 +9,7 @@
 
 use std::array::from_fn;
 
+use anyhow::Result;
 use image::imageops::crop_imm;
 use image::{GrayImage, Luma, RgbImage, RgbaImage};
 use imageproc::distance_transform::{euclidean_squared_distance_transform, Norm};
@@ -18,6 +19,7 @@ use rayon::prelude::*;
 
 use crate::cutout::cut;
 use crate::geometry::PixelRect;
+use crate::watch::{Event, Watch};
 
 /// The space between birds, as a share of the side of the square that each bird has on average, or
 /// of the shorter side of the canvas if that is less.
@@ -183,10 +185,12 @@ impl Shape {
 
 /// Finds a place for each shape. The same arguments give the same places; another `seed` gives
 /// others.
-pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
-    if shapes.is_empty() {
-        return Collage::default();
+pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64, watch: &Watch) -> Result<Collage> {
+    let birds = shapes.len();
+    if birds == 0 {
+        return Ok(Collage::default());
     }
+    watch.tell(Event::Arranging { birds });
     let usual = median(shapes.iter().map(Shape::look));
     let birds = shapes.iter().enumerate().map(|(index, shape)| Bird {
         index,
@@ -232,10 +236,11 @@ pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
     let tries: Vec<_> = (0..TRIES)
         .into_par_iter()
         .map(|k| {
+            watch.check()?;
             let seed = seed.wrapping_mul(TRIES).wrapping_add(k);
-            attempt(table.clone(), birds.clone(), common, seed)
+            Ok(attempt(table.clone(), birds.clone(), common, seed))
         })
-        .collect();
+        .collect::<Result<_>>()?;
     let fullest = tries.into_iter().max_by_key(|(covered, _)| *covered);
     let (_, birds) = fullest.expect("there are some tries");
 
@@ -260,7 +265,7 @@ pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
             height,
         });
     }
-    Collage { size, places }
+    Ok(Collage { size, places })
 }
 
 fn median(values: impl Iterator<Item = f32>) -> f32 {
@@ -568,6 +573,10 @@ mod tests {
     use image::{Rgb, Rgba};
 
     const CANVAS: [u32; 2] = [900, 600];
+
+    fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
+        super::arrange(shapes, canvas, seed, &Watch::default()).unwrap()
+    }
 
     /// A leaning bird with a round body and a thin tail to the left.
     fn bird(length: u32, facing: f32) -> Shape {

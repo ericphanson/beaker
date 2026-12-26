@@ -23,9 +23,11 @@ use crate::models::Role;
 use crate::outputs::{save_bytes, Outputs};
 use crate::overlay::shrunk;
 use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
+use crate::progress;
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
 use crate::sidecar::{self, escape};
+use crate::watch::Event;
 
 /// How many seconds may lie between the shots of a series, and how many of them to keep, unless told
 /// otherwise.
@@ -128,7 +130,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let ranked = rank(&all, args.gap, args.keep);
     let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
     let mut sheet = String::new();
-    let (mut kept, mut old_copies, mut decided) = (0, 0, 0);
+    let (mut done, mut kept, mut old_copies, mut decided) = (0, 0, 0, 0);
     let mut told = Ok(());
     for series in &ranked {
         sheet += "<section>";
@@ -156,6 +158,11 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
                     job.tell_failure(&Failure::new(&source, &error))
                 }
             });
+            if args.xmp || copies.is_some() {
+                done += 1;
+                let all = looks.len();
+                progress::watch().tell(Event::Saving { done, all });
+            }
         }
         sheet += "</section>\n";
     }

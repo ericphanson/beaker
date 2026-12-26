@@ -7,15 +7,18 @@ use anyhow::Result;
 
 use super::print_all;
 use crate::cli::Models;
-use crate::models::{cache_dir, fetch, is_here, known, others};
+use crate::models::{fetch, is_here, known, others, Choice, Role};
+use crate::progress;
 
 pub fn run(args: &Models) -> Result<ExitCode> {
+    // All models are in one folder.
+    let folder = Choice::from_env(Role::Detect).folder()?;
     let mut text = String::new();
     for model in known() {
         if args.download {
-            fetch(model)?;
+            fetch(model, &folder, &progress::watch())?;
         }
-        let state = if is_here(model) {
+        let state = if is_here(model, &folder) {
             "downloaded"
         } else {
             "not downloaded yet"
@@ -28,8 +31,8 @@ pub fn run(args: &Models) -> Result<ExitCode> {
             model.name
         )?;
     }
-    write!(text, "folder   {}", cache_dir()?.display())?;
-    for (name, bytes) in others()? {
+    write!(text, "folder   {}", folder.display())?;
+    for (name, bytes) in others(&folder)? {
         let megabytes = bytes as f64 / 1e6;
         write!(
             text,
