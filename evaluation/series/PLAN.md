@@ -95,7 +95,8 @@ the one that wrongly cuts fewer is better.
 - More than 10% wrongly joined: whoever deletes by the stars would lose one moment in ten joins. The whole
   interval above 10% is a failure, the whole interval below it a pass, anything else undecided, and said
   so. `flickr` and `pairs` count together; if they differ by more than their intervals, `flickr` decides.
-- An alternative wrongly cuts at least 5 points fewer pairs, the interval of the difference above 0.
+- An alternative wrongly cuts at least 5 points fewer pairs, the interval of the difference above 0, and
+  joins at most 2 points more wrongly.
 - *Zoom* and *turned camera*, each on its pairs in `framing`: the rule stays only if one shot does **not**
   do for both in more than half of them, with the whole interval. Otherwise it cuts as many good series as
   bad ones, and goes.
@@ -114,7 +115,7 @@ For `archive` and `commons` each series gets a folder of its own and `--gap 1000
 cuts counts as separate series. Of `commons` only shots count that the labellers put in one series. For the
 rejects, beaker groups as it does for users.
 
-**Metrics:**
+**Metrics**, on birds:
 - *Chance*: how likely a kept or marked shot ranks above another of its series. A random order gives 50%.
 - *First*: how often the shot in first place is the kept one. In `archive` a random shot is in 12 to 14%.
 - *Rejects*: among series of `flickr`, `pairs` and `archive` in which the labellers reject one shot and not

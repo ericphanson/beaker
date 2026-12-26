@@ -602,7 +602,7 @@ def camera(photo):
     return "phone" if PHONE.search(name) else "compact"
 
 
-DARK = 100  # mean brightness, of 255; near the median of dev
+DARK = 120  # mean brightness, of 255; the median of dev
 
 
 def pause_group(seconds):
@@ -719,7 +719,7 @@ def question_1(report, labels, facts, variants):
         )
         report.add("wrongly cut", other.name, cut)
         gain = shares[first.name][1].minus(cut)
-        worse = joined.value > shares[first.name][0].value + 1e-9
+        worse = joined.value > shares[first.name][0].value + 0.02
         says = "better" if gain[0] >= 0.05 and gain[1] > 0 and not worse else ""
         report.add("wrongly cut", f"{first.name} − {other.name}", gain, says)
     for group, some in subgroups(rows, facts):
@@ -847,8 +847,8 @@ def over_series(rows, scores_of):
 
 
 def marked_series(source, labels, facts):
-    """((shots,), weight, who) of each series of which people kept some; in `commons` a judge says which
-    shots are one series."""
+    """((shots,), weight, who) of each series of which people kept some; in `commons` a judge says whether
+    there is a bird, and which shots are one series."""
     if source == "archive":
         by = defaultdict(list)
         for name, photo in facts.photos.items():
@@ -864,6 +864,7 @@ def marked_series(source, labels, facts):
         for label in asked(labels, "two") + asked(labels, "more")
         if label["stratum"].startswith(source)
         for judge in JUDGES
+        if label.get(f"bird_{judge}") == "yes"
         for group in groups_said(label, judge)
     ]
 

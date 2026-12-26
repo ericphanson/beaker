@@ -263,7 +263,7 @@ def test_only_shots_of_one_series_count():
     ]
     shots[3]["zoom"], shots[2]["zoom"] = 300, 100
     facts = Shots([("commons", "p", shots)])
-    said = [{"groups": "ab cd"}, {"groups": "abcd"}]
+    said = [{"bird": "yes", "groups": "ab cd"}, {"bird": "yes", "groups": "abcd"}]
     labels = [
         question(facts, "more", "commons", [f"0-{k}" for k in range(4)], said, 3.0)
     ]
