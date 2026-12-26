@@ -47,8 +47,8 @@ pub struct Photos {
     thumbnails: HashMap<usize, TextureHandle>,
     full: HashMap<usize, Result<Arc<Full>, String>>,
     picture: Picture,
-    /// The photo to which the strip was last scrolled.
-    scrolled_to: Option<usize>,
+    /// Where the strip was last scrolled to: the place there, and the photo.
+    scrolled_to: Option<(usize, usize)>,
     names: Option<Names>,
     /// Why there are none.
     nameless: Option<String>,
@@ -385,14 +385,14 @@ impl Photos {
         area.show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                for i in self.choice.strip() {
+                for (at, i) in self.choice.strip().into_iter().enumerate() {
                     let response = self.thumbnail(ui, i, i == current);
                     if response.clicked() {
                         clicked = Some(i);
                     }
-                    if i == current && self.scrolled_to != Some(i) {
+                    if i == current && self.scrolled_to != Some((at, i)) {
                         response.scroll_to_me(Some(Align::Center));
-                        self.scrolled_to = Some(i);
+                        self.scrolled_to = Some((at, i));
                     }
                 }
             });
@@ -425,15 +425,14 @@ impl Photos {
             painter.rect_stroke(rect.shrink(2.0), 2.0, Stroke::new(2.0_f32, TEXT));
         }
         // What the photographer decided is a filled tag, what beaker proposes an outlined one.
-        let (text, fill, edge) = match self.choice.decision(i) {
-            Some(true) => ("keep", TEXT, TEXT),
-            Some(false) => ("reject", RED, RED),
-            None if keeps => ("keep?", GROUND, TEXT),
+        let (text, ink, fill) = match self.choice.decision(i) {
+            Some(true) => ("keep", GROUND, TEXT),
+            Some(false) => ("reject", GROUND, RED),
+            None if keeps => ("keep?", TEXT, GROUND),
             None => return response,
         };
-        let colour = if fill == GROUND { TEXT } else { GROUND };
         let corner = picture.left_bottom() + egui::vec2(10.0, -22.0);
-        tag(painter, corner, text, 12.0, [colour, fill, edge]);
+        tag(painter, corner, text, 12.0, ink, fill);
         response
     }
 
@@ -456,7 +455,7 @@ impl Photos {
         self.picture.show(ui, i, seen, focus, thumbnail, pixels);
         if !text.is_empty() {
             let corner = ui.max_rect().left_top() + egui::vec2(12.0, 10.0);
-            tag(ui.painter(), corner, text, 14.0, [TEXT, GROUND, GROUND]);
+            tag(ui.painter(), corner, text, 14.0, TEXT, GROUND);
         }
     }
 
@@ -653,11 +652,11 @@ pub fn quiet(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(RichText::new(text).color(QUIET));
 }
 
-/// Text on a plate, legible on any photo. The colours are those of the text, the plate and its edge.
-fn tag(painter: &Painter, corner: Pos2, text: &str, size: f32, [ink, fill, edge]: [Color32; 3]) {
+/// Text on a plate, legible on any photo.
+fn tag(painter: &Painter, corner: Pos2, text: &str, size: f32, ink: Color32, fill: Color32) {
     let text = painter.layout_no_wrap(text.into(), FontId::proportional(size), ink);
     let plate = Rect::from_min_size(corner, text.size()).expand2(egui::vec2(5.0, 1.0));
-    painter.rect(plate, 3.0, fill, Stroke::new(1.0_f32, edge));
+    painter.rect(plate, 3.0, fill, Stroke::new(1.0_f32, ink));
     painter.galley(corner, text, ink);
 }
 
