@@ -249,7 +249,7 @@ pub struct Collage {
     /// Width and height in pixels. The collage gets smaller, in the same shape, rather than show
     /// birds larger than in their photos
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "3000x2000", value_parser = size)]
-    pub size: (u32, u32),
+    pub size: [u32; 2],
 
     /// A colour, such as white, "#d0e8f0" or 208,232,240, or transparent
     #[arg(long, value_name = "COLOUR", default_value = "white", value_parser = background)]
@@ -337,22 +337,19 @@ fn background(text: &str) -> Result<Background, String> {
     color(text).map(Background::Plain)
 }
 
-/// More would need more memory than most machines have.
-const MOST_MEGAPIXELS: u64 = 200;
-
-fn size(text: &str) -> Result<(u32, u32), String> {
-    let parse = |side: &str| side.trim().parse::<u32>().ok().filter(|&side| side >= 100);
-    let sides = text.to_lowercase();
-    let sides = sides.split_once(['x', '×']);
-    let (width, height) = sides
-        .and_then(|(width, height)| Some((parse(width)?, parse(height)?)))
-        .ok_or("expected width and height, each at least 100, such as 3000x2000")?;
-    if u64::from(width) * u64::from(height) > MOST_MEGAPIXELS * 1_000_000 {
-        return Err(format!(
-            "more than {MOST_MEGAPIXELS} megapixels are too many"
-        ));
+fn size(text: &str) -> Result<[u32; 2], String> {
+    let sides: Vec<u32> = (text.split(['x', 'X']))
+        .map_while(|side| side.trim().parse().ok())
+        .collect();
+    match sides[..] {
+        [width, height] if width.min(height) < 100 => Err("at least 100x100".to_string()),
+        // More would need more memory than most machines have.
+        [width, height] if u64::from(width) * u64::from(height) > 200_000_000 => {
+            Err("at most 200 megapixels".to_string())
+        }
+        [width, height] => Ok([width, height]),
+        _ => Err("expected width and height, such as 3000x2000".to_string()),
     }
-    Ok((width, height))
 }
 
 /// A colour name, `#rgb`, `#rrggbb` or `r,g,b`.
@@ -415,6 +412,23 @@ mod tests {
         assert_eq!(color("#FFF"), Ok([255; 3]));
         for text in ["", "#ff", "1,2", "1,2,3,4", "256,0,0", "whit", "#éé"] {
             assert!(color(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn sizes_have_limits() {
+        assert_eq!(size("3000x2000"), Ok([3000, 2000]));
+        assert_eq!(size("800 X 600"), Ok([800, 600]));
+        for text in [
+            "3000",
+            "axb",
+            "3x2x1",
+            "-5x5",
+            "20x3000",
+            "99999x99999",
+            "3000x2000px",
+        ] {
+            assert!(size(text).is_err(), "{text}");
         }
     }
 

@@ -1,15 +1,15 @@
 //! `beaker collage`
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
-use anyhow::{bail, ensure, Result};
+use anyhow::{ensure, Result};
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{PixelType, Resizer};
 use image::imageops::{crop_imm, overlay};
-use image::{DynamicImage, GrayImage, RgbaImage};
-use moxcms::{ColorProfile, Layout, TransformOptions};
+use image::{DynamicImage, RgbaImage};
+use moxcms::{CmsError, ColorProfile, Layout, TransformOptions};
 use serde::Serialize;
 
 use super::{open, print, print_json, Job};
@@ -25,27 +25,17 @@ use crate::report::{count, Failure, Findings};
 
 /// Below this the model saw nothing that stands out.
 const LEAST_PEAK: f32 = 0.5;
-/// Pixels round a bird that tell the colour of its background.
-const SURROUNDINGS: u32 = 48;
 /// A bird is kept with at most this many times the pixels that each has on average on the canvas.
 const SPARE: f32 = 6.0;
 
-/// A bird, or some that overlap, in a photo.
-struct Found {
-    alpha: GrayImage,
-    /// The place of `alpha` in the photo.
-    view: PixelRect,
-    facing: f32,
-}
-
-/// The same without the photo round it.
+/// A bird, or some that overlap, without the photo round it.
 struct Cut {
     pixels: RgbaImage,
     shape: Shape,
 }
 
 /// What became of the birds in one photo.
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Serialize)]
 struct Used {
     birds: Vec<Placed>,
     /// Why other birds are not in the collage.
@@ -62,7 +52,7 @@ struct Placed {
     scale: f32,
 }
 
-/// The collage itself, after the photos.
+/// The collage itself, told after the photos.
 #[derive(Serialize)]
 struct Made<'a> {
     collage: &'a Path,
@@ -72,6 +62,7 @@ struct Made<'a> {
 }
 
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
+    check_output(args)?;
     let photos = Photos {
         photos: args.photos.clone(),
         recursive: args.recursive,
@@ -81,8 +72,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         permissive: args.permissive,
     };
     let mut job = Job::new("collage", &photos, general);
-    check_output(args)?;
-    // Earlier collages lie among the photos.
+    // Earlier collages may lie among the photos.
     job.sources.retain(|source| !is_collage(&source.path));
     let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
     let mut cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
@@ -92,27 +82,27 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     let mut reports = Vec::new();
     let mut cuts = Vec::new();
     let told = job.each(
-        |photo| find(photo, &detector.find(&photo.pixels, options)?, &mut cutter),
-        |saver, photo, found| {
-            let mut used = Used::default();
-            let mut cuts = Vec::new();
-            for found in found {
-                match found
-                    .map(|found| cut_out(photo, found, args.size))
-                    .transpose()?
-                {
-                    Some(cut) if photo.alpha.is_some() || !cut.shape.is_box() => cuts.push(cut),
-                    _ => used
-                        .left_out
-                        .push("does not stand out from the background".into()),
-                }
-            }
+        |photo| {
+            let birds = detector.find(&photo.pixels, options)?;
+            let groups = groups(&birds, photo.alpha.is_some());
+            let cuts = groups
+                .iter()
+                .map(|group| cut_out(photo, group, &mut cutter));
+            cuts.collect::<Result<Vec<_>>>()
+        },
+        |saver, photo, cuts| {
+            let unclear = cuts.iter().filter(|cut| cut.is_none()).count();
+            let used = Used {
+                birds: Vec::new(),
+                left_out: vec!["does not stand out from the background".into(); unclear],
+            };
             Ok((saver.report(photo, used), cuts))
         },
         |source, result| match result {
             Ok((report, new)) => {
-                reports.push((report, new.len()));
-                cuts.extend(new);
+                let before = cuts.len();
+                cuts.extend(new.into_iter().flatten());
+                reports.push((report, cuts.len() - before));
                 save_memory(&mut cuts, args.size).map_err(io::Error::other)
             }
             Err(error) => {
@@ -124,32 +114,28 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     if told.is_err() || (failed > 0 && failed == job.sources.len()) {
         return job.finish(told, failed);
     }
-    ensure!(!cuts.is_empty(), "no birds, so there is no collage");
 
     let shapes: Vec<Shape> = cuts.iter().map(|cut| cut.shape.clone()).collect();
     let collage = arrange(&shapes, args.size, args.seed);
-    let (width, height) = collage.size;
+    let [width, height] = collage.size;
     let mut canvas = RgbaImage::new(width, height);
     let mut places = cuts.iter().zip(&collage.places);
-    let mut birds = 0;
     for (report, count) in &mut reports {
         let used = &mut report.findings;
         for (cut, place) in places.by_ref().take(*count) {
+            let [full_width, full_height] = cut.shape.size;
             match place {
                 Ok(place) => {
                     let pixels = resized(&cut.pixels, place.width, place.height)?;
                     overlay(&mut canvas, &pixels, place.x.into(), place.y.into());
-                    birds += 1;
                     used.birds.push(Placed {
                         place: *place,
-                        scale: place.width as f32 / cut.shape.size.0 as f32,
+                        scale: place.width as f32 / full_width as f32,
                     });
                 }
-                Err(LeftOut::Small) => {
-                    let (width, height) = cut.shape.size;
-                    let why = format!("too small beside the others ({width} x {height} pixels)");
-                    used.left_out.push(why);
-                }
+                Err(LeftOut::Small) => used.left_out.push(format!(
+                    "too small beside the others ({full_width} x {full_height} pixels)"
+                )),
                 Err(LeftOut::Cut) => used.left_out.push(
                     "cut off by the edge of the photo, and no room at the edge of the collage"
                         .into(),
@@ -158,190 +144,152 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         }
     }
     let told = reports.iter().try_for_each(|(report, _)| job.tell(report));
-    ensure!(birds > 0, "no bird is left, so there is no collage");
+    let birds = collage.places.iter().filter(|place| place.is_ok()).count();
+    ensure!(birds > 0, "no birds, so there is no collage");
     let picture = match args.background {
         Background::Transparent => DynamicImage::from(canvas),
         Background::Plain(color) => on_background(&canvas, color).into(),
     };
     save_collage(&args.output, &picture)?;
-    let told = told.and_then(|()| {
-        let output = &args.output;
-        if args.json {
-            print_json(&Made {
-                collage: output,
-                width,
-                height,
-                birds,
-            })
-        } else if general.verbosity.is_silent() {
-            Ok(())
-        } else {
-            let birds = count(birds, "bird");
-            print(&format!(
-                "{}: {birds} on {width} x {height} pixels",
-                output.display()
-            ))
-        }
-    });
-    job.finish(told, failed)
+    let made = Made {
+        collage: &args.output,
+        width,
+        height,
+        birds,
+    };
+    job.finish(told.and_then(|()| tell(&made, args, general)), failed)
+}
+
+fn tell(made: &Made, args: &Collage, general: &General) -> io::Result<()> {
+    if args.json {
+        print_json(made)
+    } else if general.verbosity.is_silent() {
+        Ok(())
+    } else {
+        let (name, birds) = (made.collage.display(), count(made.birds, "bird"));
+        print(&format!(
+            "{name}: {birds} on {} x {} pixels",
+            made.width, made.height
+        ))
+    }
 }
 
 /// Fails if the collage could not be saved, or would replace something else.
 fn check_output(args: &Collage) -> Result<()> {
-    let output: &PathBuf = &args.output;
-    let extension = output.extension().unwrap_or_default().to_ascii_lowercase();
-    let is_jpeg = extension == "jpg" || extension == "jpeg";
+    let extension = args.output.extension().unwrap_or_default();
+    let extension = extension.to_string_lossy().to_lowercase();
     ensure!(
-        is_jpeg || extension == "png",
+        ["png", "jpg", "jpeg"].contains(&extension.as_str()),
         "--output names the picture to make: end it in .png or .jpg"
     );
-    if is_jpeg && args.background == Background::Transparent {
-        bail!("a JPEG cannot be transparent: end the name of the --output in .png");
-    }
     ensure!(
-        !output.exists() || is_collage(output),
+        extension == "png" || args.background != Background::Transparent,
+        "a JPEG cannot be transparent: end the name of the --output in .png"
+    );
+    ensure!(
+        !args.output.exists() || is_collage(&args.output),
         "{} exists and is not a collage by beaker; choose another --output",
-        output.display()
+        args.output.display()
     );
     Ok(())
 }
 
-/// The birds of a photo, together where they overlap, and `None` for those that the model does not
-/// see well. Of a ready cutout, all that it shows.
-fn find(photo: &Photo, birds: &[Bird], cutter: &mut Cutter) -> Result<Vec<Option<Found>>> {
-    let (width, height) = photo.pixels.dimensions();
+/// The birds, together where their boxes overlap, or all together. Those less than half as long as
+/// the largest are in the background and stay there.
+fn groups(birds: &[Bird], all_together: bool) -> Vec<Vec<&Bird>> {
     let area = |bird: &Bird| bird.body.bbox.area();
     let largest = birds.iter().map(area).fold(0.0, f32::max);
-    // Not those in the background, less than half as long as the largest.
     let birds = birds.iter().filter(|bird| area(bird) >= largest / 4.0);
-    let groups = match &photo.alpha {
-        Some(_) => vec![birds.collect()],
-        None => groups(birds),
-    };
-    let mut found = Vec::new();
-    for group in groups {
-        let mask = match &photo.alpha {
-            Some(alpha) => Mask {
-                alpha: alpha.clone(),
-                peak: 1.0,
-            },
-            None => {
-                let boxes = group.iter().map(|bird| bird.body.bbox);
-                let regions: Vec<_> = boxes.filter_map(|b| b.pixels(width, height)).collect();
-                let mut mask = cutter.mask(&photo.pixels, &regions)?;
-                tidy(&mut mask.alpha);
-                mask
-            }
-        };
-        let bounds = mask.bounds().filter(|_| mask.peak >= LEAST_PEAK);
-        found.push(bounds.map(|bounds| {
-            let x = bounds.x.saturating_sub(SURROUNDINGS);
-            let y = bounds.y.saturating_sub(SURROUNDINGS);
-            let view = PixelRect {
-                x,
-                y,
-                width: (bounds.x + bounds.width + SURROUNDINGS).min(width) - x,
-                height: (bounds.y + bounds.height + SURROUNDINGS).min(height) - y,
-            };
-            Found {
-                alpha: crop_imm(&mask.alpha, x, y, view.width, view.height).to_image(),
-                view,
-                facing: facing(&group),
-            }
-        }));
+    if all_together {
+        return vec![birds.collect()];
     }
-    Ok(found)
-}
-
-fn groups<'a>(birds: impl Iterator<Item = &'a Bird>) -> Vec<Vec<&'a Bird>> {
     let mut groups: Vec<Vec<&Bird>> = Vec::new();
     for bird in birds {
-        let touches = |group: &Vec<&Bird>| {
-            (group.iter()).any(|b| b.body.bbox.intersection(&bird.body.bbox) > 0.0)
-        };
-        let (touching, apart): (Vec<_>, Vec<_>) = groups.into_iter().partition(touches);
+        let overlaps = |other: &&Bird| other.body.bbox.intersection(&bird.body.bbox) > 0.0;
+        let (near, apart): (Vec<_>, Vec<_>) =
+            (groups.into_iter()).partition(|group| group.iter().any(overlaps));
         groups = apart;
-        groups.push(touching.into_iter().flatten().chain([bird]).collect());
+        groups.push(near.into_iter().flatten().chain([bird]).collect());
     }
     groups
 }
 
-/// From -1, all looking left, to 1, all looking right.
-fn facing(birds: &[&Bird]) -> f32 {
+/// Cuts out some birds, or takes all that a ready cutout shows. `None` if they are not clear.
+fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &mut Cutter) -> Result<Option<Cut>> {
+    let (width, height) = photo.pixels.dimensions();
+    let mask = match &photo.alpha {
+        Some(alpha) => Mask {
+            alpha: alpha.clone(),
+            peak: 1.0,
+        },
+        None => {
+            let boxes = birds.iter().map(|bird| bird.body.bbox);
+            let regions: Vec<_> = boxes.filter_map(|b| b.pixels(width, height)).collect();
+            let mut mask = cutter.mask(&photo.pixels, &regions)?;
+            tidy(&mut mask.alpha);
+            mask
+        }
+    };
+    let Some(bounds) = mask.bounds().filter(|_| mask.peak >= LEAST_PEAK) else {
+        return Ok(None);
+    };
+    let PixelRect { x, y, .. } = bounds;
+    let pixels = cut(&photo.pixels, &mask.alpha);
+    let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
+
+    let at_edge = [
+        x <= 2,
+        y <= 2,
+        x + bounds.width + 2 >= width,
+        y + bounds.height + 2 >= height,
+    ];
+    let is_trimmed = photo.alpha.is_some() && at_edge == [true; 4];
     let angles = birds.iter().filter_map(|bird| {
         let head = bird.head.and_then(|head| head.angle_degrees);
         head.or(bird.body.angle_degrees)
     });
-    angles.map(|angle| angle.to_radians().cos()).sum::<f32>() / birds.len().max(1) as f32
-}
-
-fn cut_out(photo: &Photo, found: Found, canvas: (u32, u32)) -> Result<Cut> {
-    let Found {
-        alpha,
-        view,
-        facing,
-    } = found;
-    let pixels = crop_imm(&photo.pixels, view.x, view.y, view.width, view.height).to_image();
-    let mask = Mask { alpha, peak: 1.0 };
-    let b = mask.bounds().unwrap_or(view);
-    let pixels = cut(&pixels, &mask.alpha);
-    let pixels = crop_imm(&pixels, b.x, b.y, b.width, b.height).to_image();
-    let alpha = crop_imm(&mask.alpha, b.x, b.y, b.width, b.height).to_image();
-
-    let (width, height) = photo.pixels.dimensions();
-    let (left, top) = (view.x + b.x, view.y + b.y);
-    let mut at_edge = [
-        left <= 2,
-        top <= 2,
-        left + b.width + 2 >= width,
-        top + b.height + 2 >= height,
-    ];
-    if photo.alpha.is_some() && at_edge == [true; 4] {
-        // The picture was trimmed to the bird, which says nothing about the photo.
-        at_edge = [false; 4];
+    let right: f32 = angles.map(|angle| angle.to_radians().cos()).sum();
+    let shape = Shape::new(
+        &pixels,
+        // The edges of a trimmed cutout say nothing about the photo.
+        at_edge.map(|at_edge| at_edge && !is_trimmed),
+        right / birds.len().max(1) as f32,
+    );
+    if photo.alpha.is_none() && shape.is_box() {
+        return Ok(None);
     }
-    let shape = Shape::new(&alpha, at_edge, facing);
-    let excess = (b.width as f32 / canvas.0 as f32).max(b.height as f32 / canvas.1 as f32);
-    let mut pixels = shrunk(pixels, excess)?;
     if let Some(profile) = &photo.icc_profile {
         to_srgb(&mut pixels, profile).unwrap_or_else(|error| {
-            log::warn!("The colours of a photo may be off: its colour profile is damaged ({error})")
+            log::warn!(
+                "Cannot use the colour profile of a photo, so its colours may be off: {error}"
+            )
         });
     }
-    Ok(Cut { pixels, shape })
+    Ok(Some(Cut { pixels, shape }))
 }
 
 /// Photos of different cameras meet in one picture, which can have only one profile.
-fn to_srgb(pixels: &mut RgbaImage, profile: &[u8]) -> Result<(), moxcms::CmsError> {
-    let (from, to) = (
-        ColorProfile::new_from_slice(profile)?,
-        ColorProfile::new_srgb(),
-    );
-    let options = TransformOptions::default();
-    let transform = from.create_transform_8bit(Layout::Rgba, &to, Layout::Rgba, options)?;
-    let before = pixels.clone();
-    transform.transform(&before, pixels)
+fn to_srgb(pixels: &mut RgbaImage, profile: &[u8]) -> Result<(), CmsError> {
+    let profile = ColorProfile::new_from_slice(profile)?;
+    let (rgba, srgb) = (Layout::Rgba, ColorProfile::new_srgb());
+    let transform =
+        profile.create_transform_8bit(rgba, &srgb, rgba, TransformOptions::default())?;
+    transform.transform(&pixels.clone(), pixels)
 }
 
 /// Shrinks the birds that have many more pixels than the canvas has for each.
-fn save_memory(cuts: &mut [Cut], canvas: (u32, u32)) -> Result<()> {
-    let most = SPARE * canvas.0 as f32 * canvas.1 as f32 / cuts.len() as f32;
+fn save_memory(cuts: &mut [Cut], [width, height]: [u32; 2]) -> Result<()> {
+    let most = SPARE * width as f32 * height as f32 / cuts.len() as f32;
     for cut in cuts {
-        let excess = (cut.pixels.width() as f32 * cut.pixels.height() as f32 / most).sqrt();
+        let (width, height) = cut.pixels.dimensions();
+        let times = (width as f32 * height as f32 / most).sqrt();
         // Not a little after each photo.
-        if excess > 1.5 {
-            cut.pixels = shrunk(std::mem::take(&mut cut.pixels), excess)?;
+        if times > 1.5 {
+            let side = |side: u32| ((side as f32 / times) as u32).max(1);
+            cut.pixels = resized(&cut.pixels, side(width), side(height))?;
         }
     }
     Ok(())
-}
-
-fn shrunk(pixels: RgbaImage, times: f32) -> Result<RgbaImage> {
-    if times <= 1.0 {
-        return Ok(pixels);
-    }
-    let side = |side: u32| ((side as f32 / times) as u32).max(1);
-    resized(&pixels, side(pixels.width()), side(pixels.height()))
 }
 
 fn resized(pixels: &RgbaImage, width: u32, height: u32) -> Result<RgbaImage> {
@@ -354,14 +302,15 @@ fn resized(pixels: &RgbaImage, width: u32, height: u32) -> Result<RgbaImage> {
 
 impl Findings for Used {
     fn line(&self) -> String {
-        if self.birds.is_empty() && self.left_out.is_empty() {
-            return "no birds".to_string();
-        }
         let birds = self.birds.iter().map(|bird| {
             let PixelRect { width, height, .. } = bird.place;
             format!("{width} x {height} pixels")
         });
         let left_out = self.left_out.iter().map(|why| format!("left out: {why}"));
-        birds.chain(left_out).collect::<Vec<_>>().join("; ")
+        let parts: Vec<String> = birds.chain(left_out).collect();
+        if parts.is_empty() {
+            return "no birds".to_string();
+        }
+        parts.join("; ")
     }
 }
