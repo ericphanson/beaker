@@ -161,6 +161,18 @@ pub fn is_here(known: &Known) -> bool {
         .is_ok_and(|file| file.len() == known.bytes)
 }
 
+/// How many bytes of the model for `role` are here, and how many it has, if beaker has to download it
+/// first. The user's own model, named in the environment, does not count.
+pub fn missing(role: Role) -> Option<(u64, u64)> {
+    let known = default_model(role);
+    let is_own = |what| std::env::var_os(variable_name(role, what)).is_some_and(|v| !v.is_empty());
+    if is_own("PATH") || is_own("URL") || is_here(known) {
+        return None;
+    }
+    let part = beside(&Remote::known(known, &cache_dir().ok()?).path, "part");
+    Some((fs::metadata(part).map_or(0, |part| part.len()), known.bytes))
+}
+
 /// Where downloads are kept: `ONNX_MODEL_CACHE_DIR`, or `onnx-models` in the user's cache folder.
 pub fn cache_dir() -> Result<PathBuf> {
     match std::env::var_os("ONNX_MODEL_CACHE_DIR").filter(|value| !value.is_empty()) {

@@ -1,106 +1,51 @@
-use beaker_gui::{style, BeakerApp};
+//! A window that goes through photos of birds, series by series, to pick the ones to keep.
+
+use std::path::PathBuf;
+
 use clap::Parser;
 
+mod app;
+mod choice;
+mod photos;
+mod picture;
+mod recent;
+mod style;
+mod work;
+
+/// Goes through photos of birds, series by series, to pick the ones to keep
 #[derive(Parser)]
-#[command(name = "beaker-gui")]
-#[command(about = "Beaker GUI - Bird Image Analysis Tool", long_about = None)]
+#[command(version)]
 struct Args {
-    /// Path to image file
-    #[arg(long)]
-    image: Option<String>,
-
-    /// View to open (detection, etc.)
-    #[arg(long, default_value = "detection")]
-    view: String,
-}
-
-#[cfg(target_os = "macos")]
-fn create_native_menu() -> (muda::Menu, std::sync::mpsc::Receiver<muda::MenuEvent>) {
-    use muda::accelerator::{Accelerator, Code, Modifiers};
-    use muda::MenuId;
-
-    let menu = muda::Menu::new();
-
-    // Application menu (first menu on macOS, automatically named after the app)
-    let app_menu = muda::Submenu::new("Beaker", true);
-    let quit_item = muda::MenuItem::with_id(
-        MenuId::new("quit"),
-        "Quit Beaker",
-        true,
-        Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyQ)),
-    );
-    app_menu.append(&quit_item).unwrap();
-    menu.append(&app_menu).unwrap();
-
-    // File menu
-    let file_menu = muda::Submenu::new("File", true);
-    let open_item = muda::MenuItem::with_id(
-        MenuId::new("open"),
-        "Open...",
-        true,
-        Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyO)),
-    );
-    file_menu.append(&open_item).unwrap();
-    menu.append(&file_menu).unwrap();
-
-    // View menu
-    let view_menu = muda::Submenu::new("View", true);
-    let detection_item = muda::MenuItem::new("Detection", true, None);
-    view_menu.append(&detection_item).unwrap();
-    menu.append(&view_menu).unwrap();
-
-    // Help menu
-    let help_menu = muda::Submenu::new("Help", true);
-    let about_item = muda::MenuItem::new("About", true, None);
-    help_menu.append(&about_item).unwrap();
-    menu.append(&help_menu).unwrap();
-
-    let (tx, rx) = std::sync::mpsc::channel();
-    muda::MenuEvent::set_event_handler(Some(move |event: muda::MenuEvent| {
-        let _ = tx.send(event);
-    }));
-
-    (menu, rx)
+    /// Photos and folders to open
+    photos: Vec<PathBuf>,
 }
 
 fn main() -> eframe::Result {
     let args = Args::parse();
-
+    let recent = dirs::config_dir()
+        .unwrap_or_default()
+        .join("beaker-gui/recent.json");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1200.0, 800.0])
-            .with_min_inner_size([
-                crate::style::MIN_WINDOW_WIDTH,
-                crate::style::MIN_WINDOW_HEIGHT,
-            ]),
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([700.0, 400.0]),
         ..Default::default()
     };
-
+    // The menu that a Mac gets otherwise would quit without a word about decisions not yet saved.
+    #[cfg(target_os = "macos")]
+    let options = eframe::NativeOptions {
+        event_loop_builder: Some(Box::new(|builder| {
+            use winit::platform::macos::EventLoopBuilderExtMacOS;
+            builder.with_default_menu(false);
+        })),
+        ..options
+    };
     eframe::run_native(
-        "Beaker - Bird Image Analysis",
+        "Beaker",
         options,
-        Box::new(move |cc| {
-            style::setup_custom_style(&cc.egui_ctx);
-
-            let use_native_menu =
-                cfg!(target_os = "macos") && std::env::var("USE_EGUI_MENU").is_err();
-
-            #[cfg(target_os = "macos")]
-            {
-                let mut app = BeakerApp::new(use_native_menu, args.image);
-                if use_native_menu {
-                    let (menu, rx) = create_native_menu();
-                    menu.init_for_nsapp();
-                    app.set_menu(menu, rx);
-                }
-                Ok(Box::new(app))
-            }
-
-            #[cfg(not(target_os = "macos"))]
-            {
-                let app = BeakerApp::new(use_native_menu, args.image);
-                Ok(Box::new(app))
-            }
+        Box::new(|cc| {
+            let recent = recent::Recent::load(recent);
+            Ok(Box::new(app::App::new(&cc.egui_ctx, args.photos, recent)))
         }),
     )
 }

@@ -24,9 +24,9 @@ gui-fmt-check:
 gui-lint:
     cd beaker-gui && cargo clippy --all-targets -- -D warnings
 
-# Run GUI with test image
+# Open the window with an example
 gui-run:
-    cd beaker-gui && cargo run --release -- --image ../example.jpg
+    cd beaker-gui && cargo run --release -- ../example.jpg
 
 # Full GUI CI workflow
 gui-ci:

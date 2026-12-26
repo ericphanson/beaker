@@ -1,21 +1,50 @@
 # Beaker GUI
 
-A window that shows what `beaker detect` finds in a photo. It uses the `beaker` crate as a library.
+A window to go through a day of bird photos and pick the ones to keep. It shows them series by series
+with the proposal of `beaker cull`, whose code it uses, and lets you compare shots at 100%: the head of
+the same bird stays at the same place of the screen from shot to shot.
+
+![A jacana at 100%, above the strip with the shots of its series](docs/window.jpg)
+
+(The series is made from one public-domain
+[photo of a Madagascar jacana](https://www.inaturalist.org/photos/452184974), shifted and blurred.
+"keep?" is beaker's proposal; "keep" and "reject" are the photographer's decisions.)
 
 ```bash
-cargo run --release --manifest-path beaker-gui/Cargo.toml -- --image example.jpg
-just gui-ci    # format, clippy, build, tests
+cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 ```
+
+Without a name on the command line, open or drop folders and photos in the window. The first start
+downloads the model that finds birds.
+
+| Key | |
+|---|---|
+| ← → | previous and next shot, the sharpest of a series first |
+| ↑ ↓ | previous and next series |
+| Space, or a click on the photo | the whole photo, or 100% at the bird's head; drag to move it |
+| K, X, U | keep, reject, leave it to beaker |
+| B | show or hide the boxes and the sharpness |
+| V | show only the photos to keep |
+| S | save |
+| Ctrl+O, Ctrl+Q (Cmd on a Mac) | open a folder, quit |
+
+"Names of the birds" adds the species, and downloads another model the first time. "Save…" writes what
+`beaker cull --xmp` and `--copy-to` write, with your decisions in place of beaker's. A photo that you
+keep has 5 stars if it is sharp and 3 if not; one that you reject has 1. Nothing is written before
+that, and the photos themselves are never changed. If you open them again, your decisions are read back
+from the stars.
+
+It needs OpenGL. On Linux the dialogs for files need a desktop portal or `zenity`, and Wayland takes no
+dropped files.
 
 | File | What it does |
 |---|---|
-| `src/main.rs` | arguments, window, macOS menu bar |
-| `src/app.rs` | the open view, opening files |
-| `src/recent_files.rs` | the files opened last |
-| `src/views/welcome.rs` | the first screen: drop or choose a photo |
-| `src/views/detection.rs` | the photo with its boxes, and the list of parts found |
-| `src/style.rs` | colours and spacing |
+| `src/choice.rs` | series, order and decisions, without a window |
+| `src/work.rs` | what takes time, on threads: judging, reading, naming, saving |
+| `src/app.rs` | the window, the first screen, opening files |
+| `src/photos.rs` | the open photos: bars, strip, keys, saving |
+| `src/picture.rs` | the large photo |
+| `src/recent.rs`, `src/style.rs` | what was opened last; colours and font |
 
-Views check their own invariants with `assert!`, and `tests/gui_tests.rs` runs them without a
-window. Linux needs Vulkan (`mesa-vulkan-drivers libvulkan1`). On a Mac, `USE_EGUI_MENU=1` shows
-egui's menu instead of the system's.
+`just gui-ci` checks the format and runs clippy, the build and the tests, which need no model and no
+screen.

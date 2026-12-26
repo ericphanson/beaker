@@ -1,238 +1,388 @@
-use crate::recent_files::{RecentFiles, RecentItemType};
-use crate::views::{DetectionView, WelcomeAction, WelcomeView};
+//! The window: what is open, and how to open something else.
+
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::Receiver;
 
-pub trait View {
-    #[allow(dead_code)]
-    fn show(&mut self, ctx: &egui::Context, ui: &mut egui::Ui);
-    #[allow(dead_code)]
-    fn name(&self) -> &str;
+use beaker::models::{self, Role};
+use egui::{Key, Modifiers, RichText, ViewportCommand};
+
+use crate::photos::{answer, ask, megabytes, quiet, Photos};
+use crate::recent::{title, Recent};
+use crate::style::{GROUND, PANEL, TEXT};
+
+#[derive(Default)]
+pub struct App {
+    photos: Option<Photos>,
+    recent: Recent,
+    dialog: Option<Receiver<Vec<PathBuf>>>,
+    /// What waits until all is saved, or for an answer about what is not.
+    leaving: Option<Leaving>,
 }
 
-impl View for DetectionView {
-    fn show(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        DetectionView::show(self, ctx, ui);
-    }
-
-    fn name(&self) -> &str {
-        "Detection"
-    }
+enum Leaving {
+    Close,
+    Open(Vec<PathBuf>),
 }
 
-enum AppState {
-    Welcome(WelcomeView),
-    Detection(DetectionView),
-}
-
-pub struct BeakerApp {
-    state: AppState,
-    recent_files: RecentFiles,
-    use_native_menu: bool,
-    /// Pending file dialog result from menu (None = no dialog, Some(paths) = selected files)
-    pending_menu_file_dialog: Arc<Mutex<Option<Vec<PathBuf>>>>,
-    #[cfg(target_os = "macos")]
-    menu: Option<muda::Menu>,
-    #[cfg(target_os = "macos")]
-    menu_rx: Option<std::sync::mpsc::Receiver<muda::MenuEvent>>,
-}
-
-impl BeakerApp {
-    pub fn new(use_native_menu: bool, image_path: Option<String>) -> Self {
-        let mut recent_files = RecentFiles::default();
-
-        let state = if let Some(path) = image_path {
-            match DetectionView::new(&path) {
-                Ok(view) => {
-                    // Add to recent files
-                    let _ = recent_files.add(PathBuf::from(&path), RecentItemType::Image);
-                    AppState::Detection(view)
-                }
-                Err(e) => {
-                    eprintln!("Failed to load image: {e}");
-                    AppState::Welcome(WelcomeView::new())
-                }
-            }
-        } else {
-            AppState::Welcome(WelcomeView::new())
+impl App {
+    pub fn new(ctx: &egui::Context, paths: Vec<PathBuf>, recent: Recent) -> Self {
+        crate::style::apply(ctx);
+        // In the options for the window, X11 takes no notice of it.
+        ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+        let mut app = Self {
+            recent,
+            ..Self::default()
         };
+        app.open(paths, ctx);
+        app
+    }
 
-        Self {
-            state,
-            recent_files,
-            use_native_menu,
-            pending_menu_file_dialog: Arc::new(Mutex::new(None)),
-            #[cfg(target_os = "macos")]
-            menu: None,
-            #[cfg(target_os = "macos")]
-            menu_rx: None,
+    fn open(&mut self, paths: Vec<PathBuf>, ctx: &egui::Context) {
+        if paths.is_empty() {
+            return;
+        }
+        let absolute = |path: &PathBuf| std::path::absolute(path).unwrap_or(path.clone());
+        // The list is a convenience, and no reason to keep someone from their photos.
+        let _ = self.recent.add(paths.iter().map(absolute).collect());
+        self.photos = Some(Photos::open(paths, ctx));
+    }
+
+    fn is_saving(&self) -> bool {
+        self.photos.as_ref().is_some_and(Photos::is_saving)
+    }
+
+    fn is_unsaved(&self) -> bool {
+        let photos = self.photos.as_ref();
+        photos.is_some_and(|photos| photos.choice.is_unsaved) || self.is_saving()
+    }
+
+    /// The ways to open something, as buttons.
+    fn ways_to_open(&mut self, ui: &mut egui::Ui) {
+        let folder = ui.button("Open a folder…").clicked();
+        let photos = ui.button("Open photos…").clicked();
+        if folder {
+            self.ask(ui.ctx(), |dialog| dialog.pick_folders());
+        } else if photos {
+            self.ask(ui.ctx(), |dialog| dialog.pick_files());
         }
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn set_menu(&mut self, menu: muda::Menu, rx: std::sync::mpsc::Receiver<muda::MenuEvent>) {
-        self.menu = Some(menu);
-        self.menu_rx = Some(rx);
+    fn ask(&mut self, ctx: &egui::Context, pick: fn(rfd::FileDialog) -> Option<Vec<PathBuf>>) {
+        if self.dialog.is_none() {
+            self.dialog = Some(ask(ctx, move |dialog| pick(dialog).unwrap_or_default()));
+        }
     }
 
-    #[cfg(target_os = "macos")]
-    fn poll_menu_events(&mut self, _ctx: &egui::Context) {
-        if let Some(rx) = &self.menu_rx {
-            while let Ok(event) = rx.try_recv() {
-                if event.id == muda::MenuId::new("quit") {
-                    std::process::exit(0);
-                } else if event.id == muda::MenuId::new("open") {
-                    eprintln!("[BeakerApp] Native menu: Open clicked");
-                    self.spawn_menu_file_dialog();
+    fn menu(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("menu").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.menu_button("Open", |ui| {
+                    self.ways_to_open(ui);
+                    if self.dialog.is_some() {
+                        ui.close_menu();
+                    }
+                });
+                if let Some(photos) = &mut self.photos {
+                    photos.menu(ui);
                 }
-            }
-        }
-    }
-
-    fn show_menu_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
-                ui.menu_button("File", |ui| {
-                    if ui.button("Open...").clicked() {
-                        eprintln!("[BeakerApp] Menu: Open... clicked");
-                        self.spawn_menu_file_dialog();
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    if ui.button("Quit").clicked() {
-                        std::process::exit(0);
-                    }
-                });
-                ui.menu_button("View", |ui| {
-                    if ui.button("Detection").clicked() {
-                        ui.close_menu();
-                    }
-                });
-                ui.menu_button("Help", |ui| {
-                    if ui.button("About").clicked() {
-                        ui.close_menu();
-                    }
-                });
             });
         });
     }
 
-    /// Spawn a file dialog from menu in a separate thread to avoid blocking the UI
-    /// Supports multi-select for both files and folders
-    fn spawn_menu_file_dialog(&self) {
-        let dialog_result = Arc::clone(&self.pending_menu_file_dialog);
-        std::thread::spawn(move || {
-            eprintln!("[BeakerApp] Menu file dialog thread started (multi-select)");
-            let paths = rfd::FileDialog::new()
-                .add_filter("Images", &["jpg", "jpeg", "png"])
-                .add_filter("Beaker metadata", &["toml"])
-                .pick_files();
-
-            let paths_vec: Vec<PathBuf> = paths.unwrap_or_default();
-
-            eprintln!(
-                "[BeakerApp] Menu file dialog result: {} file(s) selected",
-                paths_vec.len()
-            );
-            *dialog_result.lock().unwrap() = Some(paths_vec);
-        });
+    fn welcome(&mut self, ctx: &egui::Context) {
+        let ground = egui::Frame::none().fill(GROUND).inner_margin(40.0);
+        let ground = egui::CentralPanel::default().frame(ground);
+        let mut chosen = Vec::new();
+        let show = |ui: &mut egui::Ui| {
+            ui.set_max_width(700.0);
+            ui.add_space(ui.available_height() * 0.15);
+            ui.label(RichText::new("Pick the best of your bird photos").size(26.0));
+            ui.label("Beaker proposes the sharpest shot of each series. You decide.");
+            ui.add_space(16.0);
+            self.ways_to_open(ui);
+            if can_drop() {
+                quiet(ui, "or drop them here");
+            }
+            if let Some((_, size)) = models::missing(Role::Detect) {
+                let size = megabytes(size);
+                quiet(
+                    ui,
+                    format!("Beaker will first download a model of {size} that finds birds."),
+                );
+            }
+            if !self.recent.items().is_empty() {
+                ui.add_space(24.0);
+                quiet(ui, "Opened last");
+            }
+            for paths in self.recent.items() {
+                let button = egui::Button::new(title(paths)).truncate().frame(false);
+                if ui.add(button).clicked() {
+                    chosen = paths.clone();
+                }
+            }
+        };
+        ground.show(ctx, |ui| ui.vertical_centered(show));
+        self.open(chosen, ctx);
     }
 
-    fn open_image(&mut self, path: PathBuf) {
-        eprintln!("[BeakerApp] Opening image: {path:?}");
-        match DetectionView::new(path.to_str().unwrap()) {
-            Ok(view) => {
-                eprintln!("[BeakerApp] Image loaded successfully, switching to Detection view");
-                let _ = self.recent_files.add(path.clone(), RecentItemType::Image);
-                self.state = AppState::Detection(view);
+    fn show(&mut self, ctx: &egui::Context) {
+        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
+        let dropped = dropped.into_iter().filter_map(|file| file.path);
+        for paths in [
+            dropped.collect(),
+            answer(&mut self.dialog).unwrap_or_default(),
+        ] {
+            if !paths.is_empty() {
+                self.leaving = Some(Leaving::Open(paths));
             }
-            Err(e) => {
-                eprintln!("[BeakerApp] ERROR: Failed to load image: {e}");
-            }
+        }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::O)) {
+            self.ask(ctx, |dialog| dialog.pick_folders());
+        }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Q)) {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        if ctx.input(|input| input.viewport().close_requested()) && self.is_unsaved() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.leaving = Some(Leaving::Close);
+        }
+
+        self.menu(ctx);
+        match &mut self.photos {
+            Some(photos) => photos.show(ctx, self.leaving.is_some()),
+            None => self.welcome(ctx),
+        }
+        self.leave(ctx);
+        if ctx.input(|input| !input.raw.hovered_files.is_empty()) {
+            let layer = egui::LayerId::new(egui::Order::Foreground, "drop".into());
+            let painter = ctx.layer_painter(layer);
+            let screen = ctx.screen_rect();
+            painter.rect_filled(screen, 0.0, PANEL.gamma_multiply(0.9));
+            let font = egui::FontId::proportional(26.0);
+            let middle = egui::Align2::CENTER_CENTER;
+            painter.text(screen.center(), middle, "Let go to open", font, TEXT);
         }
     }
 
-    fn open_folder(&mut self, path: PathBuf) {
-        eprintln!("[BeakerApp] Opening folder: {path:?}");
-        // TODO: Implement folder/bulk mode in future (Proposal A)
-        let _ = self.recent_files.add(path.clone(), RecentItemType::Folder);
-        eprintln!("[BeakerApp] WARNING: Folder mode not yet implemented");
-    }
-
-    fn open_paths(&mut self, paths: Vec<PathBuf>) {
-        eprintln!("[BeakerApp] Opening {} path(s)", paths.len());
-
-        // For now, handle each path individually
-        // In the future, we can implement batch processing for multiple files
-        for path in paths {
-            if path.is_file() {
-                eprintln!("[BeakerApp] Opening file: {path:?}");
-                self.open_image(path);
-                // For now, just open the first file
-                break;
-            } else if path.is_dir() {
-                eprintln!("[BeakerApp] Opening folder: {path:?}");
-                self.open_folder(path);
-                break;
+    /// Closes the window or opens other photos, but asks first if something would be lost.
+    fn leave(&mut self, ctx: &egui::Context) {
+        let Some(leaving) = &self.leaving else {
+            return;
+        };
+        let mut goes = (!self.is_unsaved()).then_some(true);
+        if goes.is_none() {
+            let (title, text) = if self.is_saving() {
+                (
+                    "Beaker is still saving",
+                    "It goes on as soon as that is done.",
+                )
+            } else {
+                let ways = "Save writes it as stars, or copies the photos to keep.";
+                ("Your choice is not saved", ways)
+            };
+            let window = egui::Modal::new("leave".into()).show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label(RichText::new(title).size(20.0));
+                ui.label(text);
+                ui.horizontal(|ui| {
+                    if ui.button("Go back").clicked() {
+                        goes = Some(false);
+                    }
+                    let forget = match leaving {
+                        Leaving::Close => "Close without saving",
+                        Leaving::Open(_) => "Open the others without saving",
+                    };
+                    if ui.button(forget).clicked() {
+                        goes = Some(true);
+                    }
+                });
+            });
+            if window.should_close() {
+                goes = Some(false);
             }
+        }
+        match (goes, self.leaving.take_if(|_| goes.is_some())) {
+            (Some(true), Some(Leaving::Close)) => {
+                self.photos = None;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            (Some(true), Some(Leaving::Open(paths))) => self.open(paths, ctx),
+            _ => {}
         }
     }
 }
 
-impl eframe::App for BeakerApp {
+impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Check for completed menu dialogs (non-blocking)
-        // Extract paths first, then process after releasing the lock
-        let paths = if let Ok(mut result) = self.pending_menu_file_dialog.try_lock() {
-            if let Some(paths) = result.take() {
-                if !paths.is_empty() {
-                    eprintln!(
-                        "[BeakerApp] Menu file dialog completed with {} path(s)",
-                        paths.len()
-                    );
-                    Some(paths)
-                } else {
-                    eprintln!("[BeakerApp] Menu file dialog cancelled");
-                    None
-                }
-            } else {
-                None
+        self.show(ctx);
+    }
+
+    /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which
+    /// crashes.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // SAFETY: it ends the process, and nothing runs after it.
+        unsafe { libc::_exit(0) }
+    }
+}
+
+/// The window toolkit cannot take files on Wayland.
+fn can_drop() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::choice::tests::sources;
+    use crate::photos::tests::{judged, send};
+    use crate::work::{News, Saved};
+    use egui_kittest::{kittest::Queryable, Harness};
+    use std::fs;
+    use std::path::Path;
+    use std::time::Duration;
+
+    /// The window, with the photos of `choice::tests` in `folder`. Their files hold no picture.
+    fn window(folder: &Path) -> Harness<'static, App> {
+        let mut photos = sources();
+        for photo in &mut photos {
+            photo.path = folder.join(&photo.relative);
+            fs::write(&photo.path, photo.relative.to_str().unwrap()).unwrap();
+        }
+        let mut photos = Some(photos);
+        let show = move |ctx: &egui::Context, app: &mut App| {
+            if let Some(photos) = photos.take() {
+                crate::style::apply(ctx);
+                app.photos = Some(judged(photos, ctx));
             }
-        } else {
-            None
+            app.show(ctx);
         };
+        let size = egui::vec2(1280.0, 800.0);
+        Harness::builder()
+            .with_size(size)
+            .build_state(show, App::default())
+    }
 
-        // Process paths after releasing locks
-        if let Some(paths) = paths {
-            self.open_paths(paths);
+    fn press(window: &mut Harness<App>, keys: &[Key]) {
+        for &key in keys {
+            window.press_key(key);
+            window.run();
         }
+    }
 
-        // Handle native menu events on macOS
-        #[cfg(target_os = "macos")]
-        self.poll_menu_events(ctx);
+    fn click(window: &mut Harness<App>, label: &str) {
+        window.get_by_label(label).click();
+        window.run();
+    }
 
-        // Show egui menu if not using native
-        if !self.use_native_menu {
-            self.show_menu_bar(ctx);
+    fn drop_files(window: &mut Harness<App>) {
+        let file = egui::DroppedFile {
+            path: Some("elsewhere".into()),
+            ..Default::default()
+        };
+        window.input_mut().dropped_files.push(file);
+        window.step();
+        window.input_mut().dropped_files.clear();
+        window.run();
+    }
+
+    fn wait_for(window: &mut Harness<App>, label: &str) {
+        for _ in 0..100 {
+            window.run();
+            if window.query_by_label_contains(label).is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
+        panic!("{label} did not appear");
+    }
 
-        egui::CentralPanel::default().show(ctx, |ui| match &mut self.state {
-            AppState::Welcome(welcome_view) => {
-                let action = welcome_view.show(ctx, ui);
-                match action {
-                    WelcomeAction::OpenPaths(paths) => {
-                        eprintln!(
-                            "[BeakerApp] Received action: OpenPaths({} path(s))",
-                            paths.len()
-                        );
-                        self.open_paths(paths);
-                    }
-                    WelcomeAction::None => {}
-                }
-            }
-            AppState::Detection(detection_view) => {
-                detection_view.show(ctx, ui);
-            }
-        });
+    #[test]
+    fn keys_lead_through_the_photos_and_decide() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = window(folder.path());
+        let mut goes = |keys: &[Key], place: &str| {
+            press(&mut window, keys);
+            window.get_by_label_contains(place);
+        };
+        goes(&[], "Series 1 of 3, shot 1 of 3, sharpest first");
+        goes(
+            &[Key::ArrowRight],
+            "Series 1 of 3, shot 2 of 3, sharpest first",
+        );
+        goes(&[Key::K], "Only the 3 kept");
+        goes(
+            &[Key::ArrowDown],
+            "Series 2 of 3, shot 1 of 2, sharpest first",
+        );
+        goes(&[Key::X], "Only the 2 kept");
+        goes(&[Key::U], "Only the 3 kept");
+        goes(&[Key::V, Key::ArrowLeft], "Kept photo 2 of 3");
+        goes(
+            &[Key::V, Key::ArrowDown, Key::ArrowDown, Key::ArrowDown],
+            "it is cut short",
+        );
+    }
+
+    #[test]
+    fn nothing_is_written_without_a_click_and_the_photos_never() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = window(folder.path());
+        press(&mut window, &[Key::X]);
+        let files = || fs::read_dir(folder.path()).unwrap().count();
+        click(&mut window, "Save…");
+        assert_eq!(files(), 7);
+        click(&mut window, "Write stars");
+        wait_for(
+            &mut window,
+            "Wrote the stars of 5 photos. 1 photo without a bird got none.",
+        );
+        assert_eq!(files(), 12);
+        let text = |name: &str| fs::read_to_string(folder.path().join(name)).unwrap();
+        for (photo, stars) in [(0, 1), (2, 1), (4, 5)] {
+            assert!(text(&format!("{photo}.xmp")).contains(&format!("\"{stars}\"")));
+            assert_eq!(text(&format!("{photo}.jpg")), format!("{photo}.jpg"));
+        }
+        assert!(!window.state().is_unsaved());
+    }
+
+    #[test]
+    fn decisions_are_not_lost_by_opening_something_else() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = window(folder.path());
+        press(&mut window, &[Key::X]);
+        drop_files(&mut window);
+        click(&mut window, "Go back");
+        window.get_by_label_contains("Series 1 of 3, shot 1 of 3");
+        drop_files(&mut window);
+        click(&mut window, "Open the others without saving");
+        wait_for(&mut window, "There are no photos to show");
+    }
+
+    #[test]
+    fn a_save_ends_before_something_else_opens() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = window(folder.path());
+        window.run();
+        let hear = |window: &mut Harness<App>, news| {
+            send(window.state().photos.as_ref().unwrap(), news);
+            window.run();
+        };
+        let saved = |errors: &[&str]| {
+            let errors = errors.iter().map(|error| error.to_string()).collect();
+            News::Saved(Ok(Saved {
+                text: String::new(),
+                errors,
+            }))
+        };
+        hear(&mut window, News::Saving(0.5));
+        drop_files(&mut window);
+        window.get_by_label("Beaker is still saving");
+        // What went wrong is not lost.
+        hear(&mut window, saved(&["the disk is full"]));
+        window.get_by_label("Your choice is not saved");
+        window.get_by_label("the disk is full");
+        hear(&mut window, News::Saving(0.5));
+        hear(&mut window, saved(&[]));
+        wait_for(&mut window, "There are no photos to show");
     }
 }

@@ -194,7 +194,7 @@ just ci          # everything, as in CI
 | Folder | What is in it |
 |---|---|
 | [`beaker/`](./beaker/) | the program; [how it is built](./docs/architecture.md) |
-| [`beaker-gui/`](./beaker-gui/) | a window that shows detections |
+| [`beaker-gui/`](./beaker-gui/) | a window to go through a day of photos and pick the ones to keep |
 | [`detector/`](./detector/) | data, training and evaluation of the detector |
 | [`identify/`](./identify/) | data, training and evaluation of the species model |
 | [`detect_rfdetr/`](./detect_rfdetr/) | RF-DETR with directions, which the detector is built on, and the training of the first one |
