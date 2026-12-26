@@ -1,4 +1,5 @@
-//! Which shots belong together, and which of them is best.
+//! Which shots were taken in quick succession, and which of them is sharpest. How far that agrees with
+//! what people would join and keep: evaluation/series/RESULTS.md
 
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -17,7 +18,6 @@ pub struct Shot {
     pub folder: PathBuf,
     pub taken: Option<NaiveDateTime>,
     pub focal_mm: Option<f32>,
-    pub portrait: bool,
 }
 
 impl Shot {
@@ -31,15 +31,12 @@ impl Shot {
             (Some(a), Some(b)) => a.max(b) <= OTHER_VIEW * a.min(b),
             _ => true,
         };
-        self.folder == before.folder
-            && self.portrait == before.portrait
-            && same_zoom
-            && seconds <= gap
+        self.folder == before.folder && same_zoom && seconds <= gap
     }
 }
 
-/// Series of shots of much the same view, each at most `gap` seconds after the one before. A shot
-/// without a time is a series of its own. Gives indices into `shots`: each series by time, the
+/// Series of shots without a great change of zoom, each at most `gap` seconds after the one before. A
+/// shot without a time is a series of its own. Gives indices into `shots`: each series by time, the
 /// series in the order of their first shots.
 pub fn group(shots: &[Shot], gap: f64) -> Vec<Vec<usize>> {
     let mut order: Vec<usize> = (0..shots.len()).collect();
@@ -82,7 +79,6 @@ mod tests {
             folder: "day".into(),
             taken: Some(start + chrono::Duration::milliseconds((second * 1000.0) as i64)),
             focal_mm: Some(focal_mm),
-            portrait: false,
         }
     }
 
@@ -95,12 +91,8 @@ mod tests {
 
     #[test]
     fn another_view_starts_a_series() {
-        let mut shots = vec![shot(0.0, 400.0), shot(1.0, 200.0), shot(2.0, 401.0)];
-        shots.push(Shot {
-            portrait: true,
-            ..shot(3.0, 401.0)
-        });
-        assert_eq!(group(&shots, 5.0), [vec![0, 1], vec![2], vec![3]]);
+        let shots = [(0.0, 400.0), (1.0, 200.0), (2.0, 401.0)].map(|(t, mm)| shot(t, mm));
+        assert_eq!(group(&shots, 5.0), [vec![0, 1], vec![2]]);
     }
 
     #[test]

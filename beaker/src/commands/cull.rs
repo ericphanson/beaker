@@ -46,7 +46,7 @@ struct Look {
 struct Place {
     /// Counts from 1, in the order of the photos.
     series: usize,
-    /// 1 is the best shot of the series.
+    /// 1 is the sharpest shot of the series.
     rank: usize,
     of: usize,
     keep: bool,
@@ -209,7 +209,6 @@ fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool) -> 
             folder: source.path.parent().unwrap_or(Path::new("")).to_path_buf(),
             taken: photo.taken,
             focal_mm: photo.focal_mm,
-            portrait: photo.pixels.height() > photo.pixels.width(),
         },
         birds: birds.len(),
         best: best.map(|(_, judged)| judged),

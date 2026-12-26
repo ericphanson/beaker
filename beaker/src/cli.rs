@@ -28,7 +28,7 @@ pub struct Cli {
 pub enum Command {
     /// Find birds and their heads, eyes and beaks; say how sharp they are; crop them
     Detect(Detect),
-    /// Pick the shots to keep: finds series of similar shots and ranks each by how sharp the bird is
+    /// Sort shots taken in quick succession into series, and each series by how sharp the bird is
     Cull(Cull),
     /// Remove the background
     Cutout(Cutout),
@@ -216,16 +216,18 @@ pub struct Cutout {
 
 #[derive(Args, Debug, Clone)]
 pub struct Cull {
-    /// A longer pause than this between two photos starts a new series, and so does turning the
-    /// camera, or zooming to more than twice or less than half the focal length
-    #[arg(long, value_name = "SECONDS", default_value_t = 5.0)]
+    /// A longer pause than this between two photos starts a new series, and so does zooming to more
+    /// than twice or less than half the focal length. More seconds leave fewer photos to look at,
+    /// and put more shots into one series that show different things
+    #[arg(long, value_name = "SECONDS", default_value_t = 2.0)]
     pub gap: f64,
 
-    /// How many photos to keep of each series
+    /// How many photos to keep of each series, the sharpest first
     #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
 
-    /// Save a web page that shows the series side by side, for a look at the choice
+    /// Save a web page that shows the series side by side. Look at it before you delete anything:
+    /// beaker sees how sharp a bird is, not whether its pose is good or its head hidden
     #[arg(long, value_name = "FILE")]
     pub sheet: Option<PathBuf>,
 
