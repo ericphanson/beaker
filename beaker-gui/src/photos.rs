@@ -46,6 +46,8 @@ pub struct Photos {
     thumbnails: HashMap<usize, TextureHandle>,
     full: HashMap<usize, Result<Arc<Full>, String>>,
     picture: Picture,
+    /// The photo that `picture` showed last.
+    shown: Option<usize>,
     /// Where the strip was last scrolled to: the place there, and the photo.
     scrolled_to: Option<(usize, usize)>,
     names: Option<Names>,
@@ -103,6 +105,7 @@ impl Photos {
             thumbnails: HashMap::new(),
             full: HashMap::new(),
             picture: Picture::new(),
+            shown: None,
             scrolled_to: None,
             names: None,
             nameless: None,
@@ -202,16 +205,10 @@ impl Photos {
         }
     }
 
-    /// Goes to a photo. The head stays where it is on the screen only within a series.
     fn go_to(&mut self, photo: Option<usize>) {
-        let Some(photo) = photo else {
-            return;
-        };
-        let series = |i: usize| self.choice.place(i).map(|place| place.series);
-        if self.choice.current().and_then(series) != series(photo) {
-            self.picture.moved = Vec2::ZERO;
+        if let Some(photo) = photo {
+            self.choice.go_to(photo);
         }
-        self.choice.go_to(photo);
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -450,6 +447,12 @@ impl Photos {
         let Some(i) = self.choice.current() else {
             return self.nothing(ui);
         };
+        // The head stays where it is on the screen only within a series.
+        let series = |photo: usize| self.choice.place(photo).map(|place| place.series);
+        if self.shown.and_then(series) != series(i) {
+            self.picture.moved = Vec2::ZERO;
+        }
+        self.shown = Some(i);
         let seen = match self.choice.answer_of(i) {
             Some(Ok(seen)) => seen,
             Some(Err(problem)) => return say(ui, "This file cannot be read", problem),
@@ -743,6 +746,29 @@ pub mod tests {
         }
         let problem = open.full.values().next().unwrap().as_ref().err().unwrap();
         assert!(problem.contains("has changed"), "{problem}");
+    }
+
+    #[test]
+    fn the_head_stays_where_it_is_only_within_a_series() {
+        let ctx = egui::Context::default();
+        let mut open = judged(sources(), &ctx);
+        open.hear();
+        let moved_after = |open: &mut Photos, act: fn(&mut Choice)| {
+            let show = |open: &mut Photos| {
+                let _ = ctx.run(Default::default(), |ctx| open.show(ctx, false));
+            };
+            show(open);
+            open.picture.moved = egui::vec2(-300.0, -200.0);
+            act(&mut open.choice);
+            show(open);
+            open.picture.moved
+        };
+        assert_ne!(moved_after(&mut open, |choice| choice.go_to(0)), Vec2::ZERO);
+        // The kept shot of the same series.
+        let only_kept = |choice: &mut Choice| choice.show_only_kept(true);
+        assert_ne!(moved_after(&mut open, only_kept), Vec2::ZERO);
+        let reject = |choice: &mut Choice| choice.decide(Some(false));
+        assert_eq!(moved_after(&mut open, reject), Vec2::ZERO);
     }
 
     /// The photos of `choice::tests`, judged, with the names of their birds asked for: which photos
