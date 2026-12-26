@@ -195,6 +195,9 @@ The code is under the [Apache License 2.0](./LICENSE). The models have terms of 
 
 No warranty; the models are provided as they are.
 
+Labels by others that the tests use are under [the terms of those who made them](./evaluation/detector/PLAN.md#photos),
+some for non-commercial use only.
+
 The detector marks birds, heads, eyes and beaks, and says which way birds and heads face. On test photos,
 against the one that came with beaker 0.6, each at the threshold that is best for it:
 

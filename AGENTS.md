@@ -81,9 +81,7 @@ When developing proposals, technical plans, or architectural changes, align with
 3. **REQUIRED before creating PR: `just ci`** - Full CI validation ensures changes will pass CI on first attempt
 4. The justfile is the single source of truth for all development workflows
 
-**For complete build/test commands and validated timings, see [copilot-instructions.md](.github/copilot-instructions.md).**
-
-**For pre-commit troubleshooting and pushing changes, see [copilot-instructions.md](.github/copilot-instructions.md).**
+**All commands, and where things are: [copilot-instructions.md](.github/copilot-instructions.md).**
 
 ### Quick Reference
 
@@ -200,23 +198,17 @@ Contact your network administrator to allowlist the required URLs.
 
 ### Test Failures
 - **Check test images**: Ensure `example.jpg`, `example-2-birds.jpg` are present
-- **Check the models**: `beaker models` lists them; `just models` downloads them (~220 MB)
+- **Check the models**: `beaker models` lists them; `just models` downloads them (~120 MB)
 - **Verify environment**: Check `ONNX_MODEL_CACHE_DIR` if set
 
 ### Pre-commit Issues
 
-**For detailed pre-commit troubleshooting, see [copilot-instructions.md](.github/copilot-instructions.md).**
-
-Brief summary:
 - **Emergency bypass**: Use `git commit --no-verify` sparingly, then immediately fix issues
 - **Common fixes**: Run `cargo fmt`, `cargo clippy --fix --allow-dirty`, `ruff format`, `ruff check --fix`
 - **Reinstall hooks**: `pre-commit clean && pre-commit install`
 
 ### PR Conflicts and Pushing Changes
 
-**For complete pushing workflow and troubleshooting, see [copilot-instructions.md](.github/copilot-instructions.md).**
-
-**Key points:**
 - **Always push your work**: Use `report_progress` before finishing
 - **Resolve conflicts**: Merge `origin/main`, fix conflicts, use `report_progress` again
 - **Fix commit failures**: Address pre-commit issues, then retry `report_progress`

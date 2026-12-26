@@ -1,8 +1,8 @@
 # RF-DETR Detection Model
 
-This directory trains Beaker's detection model: RF-DETR Medium, pretrained on COCO and fine-tuned on CUB-200-2011. The model detects four classes (bird, head, eye, beak) and predicts an orientation angle for bird and head boxes.
+This directory holds the RF-DETR code that [`detector/`](../detector/README.md) builds on, and the training of the detector that came with beaker up to 0.6: RF-DETR Medium, pretrained on COCO and fine-tuned on CUB-200-2011. The model detects four classes (bird, head, eye, beak) and predicts an orientation angle for bird and head boxes.
 
-The released model is `bird-orientation-detector-v1.0.0` (see `beaker/src/detection.rs`). It came from the run in `output5/`.
+It was released as `bird-orientation-detector-v1.0.0`; beaker now uses v2.0.0. It came from the run in `output5/`.
 
 ## Recipe
 

@@ -43,7 +43,9 @@ def main() -> None:
         time.sleep(1)
 
     def rename(file: str, table: pd.DataFrame, keys: list) -> None:
-        new = [names.get(key) or old for key, old in zip(keys, table.english, strict=True)]
+        new = [
+            names.get(key) or old for key, old in zip(keys, table.english, strict=True)
+        ]
         changed = [f"{a or '-'} > {b}" for a, b in zip(table.english, new) if a != b]
         missing = sum(key not in names for key in keys)
         print(f"{file}: {len(changed)} of {len(table)} changed, {missing} not found")
@@ -52,7 +54,9 @@ def main() -> None:
 
     rename("species.parquet", species, list(species.species))
     groups = pd.read_parquet(args.data / "groups.parquet")
-    rename("groups.parquet", groups, list(zip(groups["rank"], groups.name, strict=True)))
+    rename(
+        "groups.parquet", groups, list(zip(groups["rank"], groups.name, strict=True))
+    )
 
 
 if __name__ == "__main__":
