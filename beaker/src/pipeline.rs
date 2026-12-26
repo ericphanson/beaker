@@ -16,7 +16,7 @@ const MOST_MEMORY: f64 = 1.5e9;
 /// What goes through the steps.
 pub trait Item: Sync {
     /// About how many bytes of memory it takes.
-    fn memory(&self) -> f64;
+    fn memory(&self) -> Result<f64>;
 }
 
 /// How much to do at once.
@@ -30,7 +30,7 @@ pub struct Workers {
 /// calling thread) and `write` (several at a time), and hands each result to `done` on the calling
 /// thread, in the order of `items`. An error or a panic in one step skips the later steps of that
 /// item only. At most `readers + writers + 2` items are under way at any time, and none is begun
-/// while the others take `MOST_MEMORY`, so memory does not grow with their number or size. Setting
+/// while the others take `MOST_MEMORY`, so together they take no more than that and one item. Setting
 /// `cancel` stops it before the next `infer`: items already inferred are written and handed over,
 /// items only read are dropped.
 pub fn run<I: Item, A, B, C>(
@@ -114,7 +114,8 @@ pub fn run<I: Item, A, B, C>(
                 && memory[first..].iter().sum::<f64>() < MOST_MEMORY
             {
                 let next = first + open.len();
-                memory.push(items[next].memory());
+                // What is wrong with the item is for `read` to say.
+                memory.push(attempt(|| items[next].memory()).unwrap_or(0.0));
                 let _ = read_jobs.send(next);
                 open.push_back(Stage::Reading);
             }
@@ -181,8 +182,8 @@ mod tests {
     };
 
     impl Item for usize {
-        fn memory(&self) -> f64 {
-            0.0
+        fn memory(&self) -> Result<f64> {
+            Ok(0.0)
         }
     }
 
@@ -190,8 +191,8 @@ mod tests {
     struct Large;
 
     impl Item for Large {
-        fn memory(&self) -> f64 {
-            MOST_MEMORY
+        fn memory(&self) -> Result<f64> {
+            Ok(MOST_MEMORY)
         }
     }
 
