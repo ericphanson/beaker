@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
 use beaker::models::{self, Role};
-use egui::{Key, Modifiers, RichText, ViewportCommand};
+use egui::{Event, Key, Modifiers, RichText, ViewportCommand};
 
 use crate::photos::{answer, ask, megabytes, quiet, Photos};
 use crate::recent::{title, Recent};
@@ -126,6 +126,19 @@ impl App {
     }
 
     fn show(&mut self, ctx: &egui::Context) {
+        // A key held down goes on through the photos, but decides and presses buttons only once.
+        let arrows = [
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::ArrowUp,
+            Key::ArrowDown,
+        ];
+        ctx.input_mut(|input| {
+            input.events.retain(|event| match event {
+                Event::Key { key, repeat, .. } => !repeat || arrows.contains(key),
+                _ => true,
+            })
+        });
         let dropped = ctx.input(|input| input.raw.dropped_files.clone());
         let dropped = dropped.into_iter().filter_map(|file| file.path);
         for paths in [
@@ -328,9 +341,9 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut window = window(folder.path());
         window.run();
-        let mut hold = |key: Key, place: &str| {
+        let hold = |window: &mut Harness<App>, key: Key, place: &str| {
             for _ in 0..2 {
-                let held = egui::Event::Key {
+                let held = Event::Key {
                     key,
                     physical_key: None,
                     pressed: true,
@@ -340,11 +353,16 @@ mod tests {
                 window.input_mut().events.push(held);
                 window.step();
             }
+            window.run();
             window.get_by_label_contains(place);
         };
-        hold(Key::ArrowRight, "Series 1 of 3, shot 3 of 3");
-        hold(Key::V, "Kept photo 1 of 2");
-        hold(Key::X, "Only the 1 kept");
+        hold(&mut window, Key::ArrowRight, "Series 1 of 3, shot 3 of 3");
+        hold(&mut window, Key::K, "Only the 3 kept");
+        hold(&mut window, Key::V, "Kept photo 2 of 3");
+        hold(&mut window, Key::X, "Only the 2 kept");
+        window.get_by_label("Reject").focus();
+        window.run();
+        hold(&mut window, Key::Space, "Only the 1 kept");
     }
 
     #[test]
