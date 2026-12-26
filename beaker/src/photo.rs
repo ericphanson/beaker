@@ -487,7 +487,8 @@ pub fn read(path: &Path) -> Result<Photo> {
     let photo = fs::read(path)
         .map_err(anyhow::Error::from)
         .and_then(|bytes| {
-            ensure!(!bytes.is_empty(), "the file is empty");
+            // An interrupted copy can leave a file of the right size with nothing in it.
+            ensure!(bytes.iter().any(|&byte| byte != 0), "the file is empty");
             if is_raw(path) {
                 decode_raw(&bytes)
             } else {
@@ -1525,8 +1526,8 @@ mod tests {
             assert!(error.starts_with("cannot read "), "{error}");
             assert!(error.contains(&format!("a.jpg: {reason}")), "{error}");
         }
-        for name in ["a.jpg", "a.raf"] {
-            let error = read_bytes(name, b"").unwrap_err().to_string();
+        for (name, bytes) in [("a.jpg", &b""[..]), ("a.raf", b""), ("a.raf", &[0; 5000])] {
+            let error = read_bytes(name, bytes).unwrap_err().to_string();
             assert!(error.contains("the file is empty"), "{name}: {error}");
         }
         let error = read(Path::new("nowhere/a.jpg")).unwrap_err().to_string();
