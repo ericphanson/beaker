@@ -132,8 +132,9 @@ the JPEG instead of the raw file of the same name. HEIC is not supported: export
 Crops, cutouts and pictures with boxes keep the photo's EXIF data, such as the time, the camera, the
 copyright and, if the photo has it, the place where it was taken.
 
-`--xmp` writes `photo.xmp` beside `photo.jpg`: `cull` puts stars there, but leaves those that you
-decided on in beaker-gui, and `identify` keywords. It cannot be combined with `--output-dir`.
+`--xmp` writes `photo.xmp` beside `photo.jpg`, or `photo.jpg.xmp` if another photo of that name lies
+there: `cull` puts stars there, but leaves those that you decided on in beaker-gui, and `identify`
+keywords. It cannot be combined with `--output-dir`.
 [darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/)
 reads it when it imports the photo, digiKam if "Compatible filenames for commercial programs" is
 set, and Lightroom only for raw files.
