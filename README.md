@@ -139,9 +139,8 @@ and Lightroom only for raw files.
 ### Speed
 
 Beaker runs on the processor, or on an NVIDIA card if built with `--features cuda`. `--device coreml`
-tries a Mac's CoreML, which is not known to be faster with these models. `--threads 4` leaves room for
-other programs. `tools/bench.py` measures a build of
-beaker on your photos.
+tries a Mac's CoreML; on the one Mac we timed, a virtual M1, only `identify` was a little faster with it.
+`--threads 4` leaves room for other programs. `tools/bench.py` measures a build of beaker on your photos.
 
 ## Limits
 

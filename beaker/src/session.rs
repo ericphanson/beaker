@@ -22,7 +22,7 @@ use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use serde::Serialize;
 
 use crate::geometry::PixelRect;
-use crate::models::{self, ModelFile};
+use crate::models::ModelFile;
 
 /// Where a model runs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, clap::ValueEnum)]
@@ -220,30 +220,16 @@ fn resized(
     Ok(small.into_vec())
 }
 
-/// Opens a model on the fastest device that is here, or else on the CPU.
+/// Opens a model on an NVIDIA card if beaker can use one, or else on the CPU. Not on CoreML, which is
+/// slower with most of beaker's models and has to compile each of them first.
 fn open_on_fastest(file: &ModelFile, threads: Option<usize>) -> Result<(Session, Device)> {
-    let device = fastest_device(&file.md5);
-    match open_on(file, device, threads) {
-        Err(error) if device != Device::Cpu => {
-            log::warn!("Using the CPU instead of {device}: {error:#}");
-            Ok((open_on(file, Device::Cpu, threads)?, Device::Cpu))
-        }
-        session => Ok((session?, device)),
-    }
-}
-
-fn fastest_device(md5: &str) -> Device {
-    let coreml_helps = models::known()
-        .iter()
-        .find(|known| known.md5 == md5)
-        .is_none_or(|known| known.coreml);
     if provider(Device::Cuda, None).is_some() {
-        Device::Cuda
-    } else if coreml_helps && provider(Device::Coreml, None).is_some() {
-        Device::Coreml
-    } else {
-        Device::Cpu
+        match open_on(file, Device::Cuda, threads) {
+            Ok(session) => return Ok((session, Device::Cuda)),
+            Err(error) => log::warn!("Using the CPU instead of {}: {error:#}", Device::Cuda),
+        }
     }
+    Ok((open_on(file, Device::Cpu, threads)?, Device::Cpu))
 }
 
 fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Session> {

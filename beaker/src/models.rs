@@ -19,7 +19,6 @@ const KNOWN: &[Known] = &[
         url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v2.0.0/bird-orientation-detector-v2.0.0.onnx",
         md5: "2584a6a18bbea49020e3568943784044",
         bytes: 31_360_052,
-        coreml: false,
     },
     Known {
         role: Role::Cutout,
@@ -27,7 +26,6 @@ const KNOWN: &[Known] = &[
         url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v3/birefnet-lite-768-8-bit.onnx",
         md5: "466128ea8a8ad1c282b6338b65ef0d05",
         bytes: 46_401_051,
-        coreml: false, // not measured; it is made of operations that CoreML is not known to take
     },
     Known {
         role: Role::Quality,
@@ -35,7 +33,6 @@ const KNOWN: &[Known] = &[
         url: "https://github.com/ericphanson/beaker/releases/download/quality-model-v1/quality-dynamic-int8.onnx",
         md5: "8691fda05ee55c8552c412e5e62551cb",
         bytes: 11_801_186,
-        coreml: false,
     },
     Known {
         role: Role::Identify,
@@ -43,7 +40,6 @@ const KNOWN: &[Known] = &[
         url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v1.0.0/bird-species-model-v1.0.0.onnx",
         md5: "d21f1df4a77821702f722920355fee03",
         bytes: 29_795_770,
-        coreml: false,
     },
 ];
 
@@ -75,8 +71,6 @@ pub struct Known {
     pub url: &'static str,
     pub md5: &'static str,
     pub bytes: u64,
-    /// Whether it runs on CoreML, and faster than on the CPU.
-    pub coreml: bool,
 }
 
 /// What the user asked for on the command line. Empty means the environment decides
