@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
-use std::thread::JoinHandle;
 
 use beaker::models::{self, Role};
 use egui::{Key, Modifiers, RichText, ViewportCommand};
@@ -16,9 +15,8 @@ pub struct App {
     photos: Option<Photos>,
     recent: Recent,
     dialog: Option<Receiver<Vec<PathBuf>>>,
-    /// What waits for an answer about decisions that are not saved.
+    /// What waits until all is saved, or for an answer about what is not.
     leaving: Option<Leaving>,
-    savers: Vec<JoinHandle<()>>,
 }
 
 enum Leaving {
@@ -49,19 +47,13 @@ impl App {
         self.photos = Some(Photos::open(paths, ctx));
     }
 
-    /// Opens photos, but asks first if decisions would be lost.
-    fn try_open(&mut self, paths: Vec<PathBuf>, ctx: &egui::Context) {
-        if self.is_unsaved() && !paths.is_empty() {
-            self.leaving = Some(Leaving::Open(paths));
-        } else {
-            self.open(paths, ctx);
-        }
+    fn is_saving(&self) -> bool {
+        self.photos.as_ref().is_some_and(Photos::is_saving)
     }
 
     fn is_unsaved(&self) -> bool {
-        self.photos
-            .as_ref()
-            .is_some_and(|photos| photos.choice.is_unsaved)
+        let photos = self.photos.as_ref();
+        photos.is_some_and(|photos| photos.choice.is_unsaved) || self.is_saving()
     }
 
     /// The ways to open something, as buttons.
@@ -83,7 +75,7 @@ impl App {
 
     fn menu(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.menu_button("Open", |ui| {
                     self.ways_to_open(ui);
                     if self.dialog.is_some() {
@@ -134,12 +126,16 @@ impl App {
     }
 
     fn show(&mut self, ctx: &egui::Context) {
-        if let Some(paths) = answer(&mut self.dialog) {
-            self.try_open(paths, ctx);
-        }
         let dropped = ctx.input(|input| input.raw.dropped_files.clone());
         let dropped = dropped.into_iter().filter_map(|file| file.path);
-        self.try_open(dropped.collect(), ctx);
+        for paths in [
+            dropped.collect(),
+            answer(&mut self.dialog).unwrap_or_default(),
+        ] {
+            if !paths.is_empty() {
+                self.leaving = Some(Leaving::Open(paths));
+            }
+        }
         if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::O)) {
             self.ask(ctx, |dialog| dialog.pick_folders());
         }
@@ -153,10 +149,10 @@ impl App {
 
         self.menu(ctx);
         match &mut self.photos {
-            Some(photos) => self.savers.extend(photos.show(ctx, self.leaving.is_some())),
+            Some(photos) => photos.show(ctx, self.leaving.is_some()),
             None => self.welcome(ctx),
         }
-        self.ask_to_leave(ctx);
+        self.leave(ctx);
         if ctx.input(|input| !input.raw.hovered_files.is_empty()) {
             let layer = egui::LayerId::new(egui::Order::Foreground, "drop".into());
             let painter = ctx.layer_painter(layer);
@@ -168,33 +164,44 @@ impl App {
         }
     }
 
-    /// Asks what to do about decisions that are not saved.
-    fn ask_to_leave(&mut self, ctx: &egui::Context) {
+    /// Closes the window or opens other photos, but asks first if something would be lost.
+    fn leave(&mut self, ctx: &egui::Context) {
         let Some(leaving) = &self.leaving else {
             return;
         };
-        let mut answer = None;
-        let window = egui::Modal::new("leave".into()).show(ctx, |ui| {
-            ui.set_width(420.0);
-            ui.label(RichText::new("Your decisions are not saved").size(20.0));
-            ui.label("Save writes them as stars, or copies the photos to keep.");
-            ui.horizontal(|ui| {
-                if ui.button("Go back").clicked() {
-                    answer = Some(false);
-                }
-                let forget = match leaving {
-                    Leaving::Close => "Close without saving",
-                    Leaving::Open(_) => "Open the others without saving",
-                };
-                if ui.button(forget).clicked() {
-                    answer = Some(true);
-                }
+        let mut goes = (!self.is_unsaved()).then_some(true);
+        if goes.is_none() {
+            let (title, text) = if self.is_saving() {
+                (
+                    "Beaker is still saving",
+                    "It goes on as soon as that is done.",
+                )
+            } else {
+                let ways = "Save writes it as stars, or copies the photos to keep.";
+                ("Your choice is not saved", ways)
+            };
+            let window = egui::Modal::new("leave".into()).show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label(RichText::new(title).size(20.0));
+                ui.label(text);
+                ui.horizontal(|ui| {
+                    if ui.button("Go back").clicked() {
+                        goes = Some(false);
+                    }
+                    let forget = match leaving {
+                        Leaving::Close => "Close without saving",
+                        Leaving::Open(_) => "Open the others without saving",
+                    };
+                    if ui.button(forget).clicked() {
+                        goes = Some(true);
+                    }
+                });
             });
-        });
-        if window.should_close() {
-            answer = Some(false);
+            if window.should_close() {
+                goes = Some(false);
+            }
         }
-        match (answer, self.leaving.take_if(|_| answer.is_some())) {
+        match (goes, self.leaving.take_if(|_| goes.is_some())) {
             (Some(true), Some(Leaving::Close)) => {
                 self.photos = None;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -210,13 +217,9 @@ impl eframe::App for App {
         self.show(ctx);
     }
 
-    /// Lets a save that was asked for go on to its end, but nothing else.
+    /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which
+    /// crashes.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        for saver in self.savers.drain(..) {
-            let _ = saver.join();
-        }
-        // The usual way out takes ONNX Runtime apart while a thread may still load a model with it,
-        // which crashes.
         // SAFETY: it ends the process, and nothing runs after it.
         unsafe { libc::_exit(0) }
     }
@@ -231,7 +234,8 @@ fn can_drop() -> bool {
 mod tests {
     use super::*;
     use crate::choice::tests::sources;
-    use crate::photos::tests::judged;
+    use crate::photos::tests::{judged, send};
+    use crate::work::{News, Saved};
     use egui_kittest::{kittest::Queryable, Harness};
     use std::fs;
     use std::path::Path;
@@ -270,6 +274,17 @@ mod tests {
         window.run();
     }
 
+    fn drop_files(window: &mut Harness<App>) {
+        let file = egui::DroppedFile {
+            path: Some("elsewhere".into()),
+            ..Default::default()
+        };
+        window.input_mut().dropped_files.push(file);
+        window.step();
+        window.input_mut().dropped_files.clear();
+        window.run();
+    }
+
     fn wait_for(window: &mut Harness<App>, label: &str) {
         for _ in 0..100 {
             window.run();
@@ -287,7 +302,7 @@ mod tests {
         let mut window = window(folder.path());
         let mut goes = |keys: &[Key], place: &str| {
             press(&mut window, keys);
-            window.get_by_label(place);
+            window.get_by_label_contains(place);
         };
         goes(&[], "Series 1 of 3, shot 1 of 3, sharpest first");
         goes(
@@ -335,21 +350,39 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut window = window(folder.path());
         press(&mut window, &[Key::X]);
-        let drop = |window: &mut Harness<App>| {
-            let file = egui::DroppedFile {
-                path: Some("elsewhere".into()),
-                ..Default::default()
-            };
-            window.input_mut().dropped_files.push(file);
-            window.step();
-            window.input_mut().dropped_files.clear();
+        drop_files(&mut window);
+        click(&mut window, "Go back");
+        window.get_by_label_contains("Series 1 of 3, shot 1 of 3");
+        drop_files(&mut window);
+        click(&mut window, "Open the others without saving");
+        wait_for(&mut window, "There are no photos to show");
+    }
+
+    #[test]
+    fn a_save_ends_before_something_else_opens() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = window(folder.path());
+        window.run();
+        let hear = |window: &mut Harness<App>, news| {
+            send(window.state().photos.as_ref().unwrap(), news);
             window.run();
         };
-        drop(&mut window);
-        click(&mut window, "Go back");
-        window.get_by_label("Series 1 of 3, shot 1 of 3, sharpest first");
-        drop(&mut window);
-        click(&mut window, "Open the others without saving");
+        let saved = |errors: &[&str]| {
+            let errors = errors.iter().map(|error| error.to_string()).collect();
+            News::Saved(Ok(Saved {
+                text: String::new(),
+                errors,
+            }))
+        };
+        hear(&mut window, News::Saving(0.5));
+        drop_files(&mut window);
+        window.get_by_label("Beaker is still saving");
+        // What went wrong is not lost.
+        hear(&mut window, saved(&["the disk is full"]));
+        window.get_by_label("Your choice is not saved");
+        window.get_by_label("the disk is full");
+        hear(&mut window, News::Saving(0.5));
+        hear(&mut window, saved(&[]));
         wait_for(&mut window, "There are no photos to show");
     }
 }

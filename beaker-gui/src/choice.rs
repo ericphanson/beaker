@@ -15,6 +15,17 @@ pub struct Seen {
     pub birds: Vec<Bird>,
     /// Width and height in pixels.
     pub size: [u32; 2],
+    /// Those that beaker wrote beside the photo at an earlier time.
+    pub stars: Option<u8>,
+}
+
+impl Seen {
+    /// The bird that the photo is judged by.
+    fn judged_bird(&self) -> Option<&Bird> {
+        let part = |bird: &Bird| bird.head.unwrap_or(bird.body).bbox;
+        let mut birds = self.birds.iter();
+        birds.find(|bird| Some(part(bird)) == self.look.head)
+    }
 }
 
 /// What becomes of one photo.
@@ -38,8 +49,8 @@ pub struct Choice {
     /// As `beaker cull` forms and sorts them. Last come the files that cannot be read, if any.
     series: Vec<Vec<usize>>,
     places: BTreeMap<usize, Place>,
-    /// What the photographer decided: whether to keep a photo.
-    decisions: BTreeMap<usize, bool>,
+    /// What the photographer decided: whether to keep a photo, or `None` to leave it to beaker.
+    decisions: BTreeMap<usize, Option<bool>>,
     pub is_unsaved: bool,
     /// `None` until there is a photo to show.
     current: Option<usize>,
@@ -125,8 +136,24 @@ impl Choice {
         self.decision(photo).unwrap_or_else(proposed)
     }
 
+    /// What the photographer wants, now or by the stars of an earlier time.
     pub fn decision(&self, photo: usize) -> Option<bool> {
-        self.decisions.get(&photo).copied()
+        let decided = self.decisions.get(&photo).copied();
+        decided.unwrap_or_else(|| self.earlier_decision(photo))
+    }
+
+    /// What the stars written earlier say, if beaker would not propose it.
+    fn earlier_decision(&self, photo: usize) -> Option<bool> {
+        let keep = self.seen(photo)?.stars? >= 3;
+        let place = self.place(photo)?;
+        (place.sharpness.is_none() || place.keep != keep).then_some(keep)
+    }
+
+    /// How many decisions come from stars written earlier.
+    pub fn earlier_decisions(&self) -> usize {
+        let is_earlier =
+            |&&i: &&usize| !self.decisions.contains_key(&i) && self.decision(i).is_some();
+        self.places.keys().filter(is_earlier).count()
     }
 
     /// Notes what the photographer wants with the photo shown; `None` leaves it to beaker.
@@ -137,10 +164,7 @@ impl Choice {
         if self.decision(photo) == keep {
             return;
         }
-        match keep {
-            Some(keep) => self.decisions.insert(photo, keep),
-            None => self.decisions.remove(&photo),
-        };
+        self.decisions.insert(photo, keep);
         self.has_begun = true;
         self.is_unsaved = true;
         self.settle();
@@ -159,12 +183,21 @@ impl Choice {
         !self.only_kept || self.keeps(photo)
     }
 
-    /// Moves on when the photo shown is no longer among those to show.
+    /// Moves on when the photo shown is no longer among those to show, within the series if possible.
     fn settle(&mut self) {
         if self.current().is_none() {
-            let next = self.shot_beside(true).or(self.shot_beside(false));
+            let next = self.shot_beside(true);
+            let series = |photo: Option<usize>| photo.and_then(|photo| self.row_of(photo));
+            let row = series(self.current);
+            let same = next.filter(|_| series(next) == row);
+            let first = || self.first_shown(&self.series[row?]);
+            let next = same.or_else(first).or(next).or(self.shot_beside(false));
             self.current = next.or(self.current);
         }
+    }
+
+    fn first_shown(&self, row: &[usize]) -> Option<usize> {
+        row.iter().copied().find(|&photo| self.shows(photo))
     }
 
     /// The photos to show side by side: the series of the one shown, or all that are kept.
@@ -173,14 +206,13 @@ impl Choice {
             let kept = self.series.iter().flatten().copied();
             return kept.filter(|&photo| self.keeps(photo)).collect();
         }
-        self.row()
-            .map_or(Vec::new(), |row| self.series[row].clone())
+        let row = self.current.and_then(|photo| self.row_of(photo));
+        row.map_or(Vec::new(), |row| self.series[row].clone())
     }
 
-    /// Where in `series` the photo shown is.
-    fn row(&self) -> Option<usize> {
-        let current = self.current?;
-        self.series.iter().position(|row| row.contains(&current))
+    /// Where in `series` a photo is.
+    fn row_of(&self, photo: usize) -> Option<usize> {
+        self.series.iter().position(|row| row.contains(&photo))
     }
 
     /// The next or previous shot; after the last one of a series comes the next series.
@@ -198,8 +230,8 @@ impl Choice {
 
     /// The best shot of the next or previous series.
     pub fn series_beside(&self, next: bool) -> Option<usize> {
-        let row = self.row()?;
-        let first = |row: &Vec<usize>| row.iter().copied().find(|&photo| self.shows(photo));
+        let row = self.row_of(self.current?)?;
+        let first = |row: &Vec<usize>| self.first_shown(row);
         if next {
             self.series[row + 1..].iter().find_map(first)
         } else {
@@ -226,6 +258,37 @@ impl Choice {
         }
         photos.retain(|&photo| self.seen(photo).is_some());
         photos
+    }
+
+    /// Where to look closely, in pixels of the photo: at the same bird in all shots of a series, namely
+    /// the one that the best shot is judged by. Where its head is not found, or not even the bird, it is
+    /// where the best shot has it. `None` if there is no bird in the best shot either.
+    pub fn focus(&self, photo: usize) -> Option<(f32, f32)> {
+        let row = &self.series[self.row_of(photo)?];
+        let (best, seen) = (self.seen(row[0])?, self.seen(photo)?);
+        let model = best.judged_bird()?;
+        let scale = |k: usize| seen.size[k] as f32 / best.size[k] as f32;
+        let here = |(x, y): (f32, f32)| (x * scale(0), y * scale(1));
+        let (x, y) = here(model.body.bbox.center());
+        let area = model.body.bbox.area() * scale(0) * scale(1);
+        // Among gulls round a pelican, size tells more than place.
+        let unlike = |bird: &&Bird| {
+            let at = bird.body.bbox.center();
+            let far = (at.0 - x).hypot(at.1 - y) / area.sqrt();
+            far + (bird.body.bbox.area() / area).ln().abs()
+        };
+        let likest = |a: &&Bird, b: &&Bird| unlike(a).total_cmp(&unlike(b));
+        let head = model.head.unwrap_or(model.body).bbox.center();
+        Some(match seen.birds.iter().min_by(likest) {
+            Some(bird) if bird.head.is_some() && model.head.is_some() => bird.head?.bbox.center(),
+            Some(bird) => {
+                let (from, to) = (model.body.bbox, bird.body.bbox);
+                let x = (head.0 - from.x1) / from.width().max(1.0);
+                let y = (head.1 - from.y1) / from.height().max(1.0);
+                (to.x1 + x * to.width(), to.y1 + y * to.height())
+            }
+            None => here(head),
+        })
     }
 
     /// How many series there are, without the files that cannot be read.
@@ -265,7 +328,7 @@ impl Choice {
 pub mod tests {
     use super::*;
     use beaker::commands::detect::Judged;
-    use beaker::detector::Class;
+    use beaker::detector::{Class, Found};
     use beaker::geometry::BBox;
     use beaker::series::Shot;
     use beaker::sharpness::Sharpness;
@@ -274,6 +337,24 @@ pub mod tests {
         Source {
             path: format!("day/{name}").into(),
             relative: name.into(),
+        }
+    }
+
+    fn found(x: f32, y: f32, side: f32) -> Found {
+        Found {
+            bbox: BBox::new(x, y, x + side, y + side),
+            confidence: 0.9,
+            angle_degrees: None,
+        }
+    }
+
+    /// A bird of 100 pixels at a place, whose head is 20 pixels from its corner.
+    fn bird(x: f32, y: f32) -> Bird {
+        Bird {
+            body: found(x, y, 100.0),
+            head: Some(found(x + 20.0, y + 20.0, 40.0)),
+            eyes: Vec::new(),
+            beak: None,
         }
     }
 
@@ -302,8 +383,9 @@ pub mod tests {
                 head: blur.map(|_| BBox::new(100.0, 80.0, 140.0, 120.0)),
                 pictures: None,
             },
-            birds: Vec::new(),
+            birds: Vec::from_iter(blur.map(|_| bird(80.0, 60.0))),
             size: [600, 400],
+            stars: None,
         }
     }
 
@@ -392,6 +474,56 @@ pub mod tests {
     }
 
     #[test]
+    fn decisions_of_an_earlier_time_are_in_the_stars() {
+        // Beaker proposes 2 and 4; earlier, 2 gave way to 0, and 5, without a bird, was rejected.
+        let earlier = [Some(5), Some(1), Some(1), None, Some(5), Some(1), None];
+        let mut choice = Choice::new(sources(), problem());
+        for ((i, answer), stars) in answers().enumerate().zip(earlier) {
+            choice.answer(i, answer.map(|seen| Seen { stars, ..seen }));
+        }
+        let decisions = |choice: &Choice| Vec::from_iter((0..7).map(|i| choice.decision(i)));
+        let [keep, reject] = [Some(true), Some(false)];
+        assert_eq!(
+            decisions(&choice),
+            [keep, None, reject, None, None, reject, None]
+        );
+        assert_eq!((choice.kept(), choice.earlier_decisions()), (2, 3));
+        let stars = Vec::from_iter(choice.fates().iter().map(|fate| fate.stars));
+        assert_eq!(stars[..3], earlier[..3]);
+        assert!(!choice.is_unsaved);
+        choice.go_to(2);
+        choice.decide(None);
+        assert!(choice.keeps(2) && choice.is_unsaved);
+        assert_eq!(choice.earlier_decisions(), 2);
+    }
+
+    #[test]
+    fn a_close_look_stays_with_the_bird_of_the_best_shot() {
+        let mut choice = day();
+        let mut change = |photo: usize, birds: Vec<Bird>, size| {
+            let old = choice.answers[photo].take().unwrap().ok().unwrap();
+            choice.answers[photo] = Some(Ok(Seen { birds, size, ..old }));
+            choice.focus(photo)
+        };
+        let same = [600, 400];
+        // 2 is the best shot, with its head at 120, 100. In 0 another bird is the sharper one.
+        assert_eq!(
+            change(2, vec![bird(80.0, 60.0)], same),
+            Some((120.0, 100.0))
+        );
+        let two = vec![bird(300.0, 60.0), bird(90.0, 70.0)];
+        assert_eq!(change(0, two, same), Some((130.0, 110.0)));
+        let headless = Bird {
+            head: None,
+            ..bird(60.0, 60.0)
+        };
+        assert_eq!(change(1, vec![headless], same), Some((100.0, 100.0)));
+        // No bird, in a photo of half the size.
+        assert_eq!(change(1, vec![], [300, 200]), Some((60.0, 50.0)));
+        assert_eq!(choice.focus(5), None);
+    }
+
+    #[test]
     fn stars_are_those_of_cull_but_for_the_decisions() {
         let stars = |choice: &Choice| Vec::from_iter(choice.fates().iter().map(|fate| fate.stars));
         let mut choice = day();
@@ -415,15 +547,16 @@ pub mod tests {
         let mut choice = day();
         choice.go_to(1);
         choice.show_only_kept(true);
-        assert_eq!((choice.current(), choice.strip()), (Some(4), vec![2, 4]));
+        // The kept one of the same series.
+        assert_eq!((choice.current(), choice.strip()), (Some(2), vec![2, 4]));
         // A photo that is rejected gives way to another one.
         choice.decide(Some(false));
-        assert_eq!(choice.current(), Some(2));
-        assert_eq!(choice.shot_beside(true), None);
+        assert_eq!(choice.current(), Some(4));
+        assert_eq!(choice.shot_beside(false), None);
         choice.decide(Some(false));
         assert_eq!((choice.current(), choice.at_hand()), (None, vec![]));
         choice.show_only_kept(false);
-        assert_eq!(choice.current(), Some(2));
+        assert_eq!(choice.current(), Some(4));
     }
 
     #[test]

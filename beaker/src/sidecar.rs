@@ -15,6 +15,13 @@ pub struct Sidecar {
     pub keywords: Vec<String>,
 }
 
+/// The stars in a sidecar, if beaker can have written it.
+pub fn stars(path: &Path) -> Option<u8> {
+    let text = fs::read_to_string(path).ok()?;
+    let sidecar = Sidecar::read(&text);
+    sidecar.stars.filter(|_| sidecar.text() == text)
+}
+
 /// Changes what a sidecar says. One that beaker cannot have written like this is left alone, and is an
 /// error.
 pub fn update(path: &Path, change: impl FnOnce(&mut Sidecar)) -> Result<()> {
@@ -134,7 +141,9 @@ mod tests {
     fn another_programs_edits_are_never_replaced() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("a.xmp");
+        assert_eq!(stars(&path), None);
         update(&path, rate(5)).unwrap();
+        assert_eq!(stars(&path), Some(5));
         let ours = fs::read_to_string(&path).unwrap();
         for theirs in [
             "<x:xmpmeta x:xmptk=\"darktable\"/>".to_string(),
@@ -146,6 +155,7 @@ mod tests {
             assert!(update(&path, rate(1)).is_err());
             assert!(update(&path, name(&NAMES)).is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), theirs);
+            assert_eq!(stars(&path), None);
         }
     }
 

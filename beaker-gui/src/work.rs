@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 
-use anyhow::Result;
+use anyhow::{Error, Result};
 use beaker::commands::{cull, identify, workers};
 use beaker::detector::{self, Bird, Detector};
 use beaker::models::{self, Role};
@@ -35,8 +35,10 @@ pub enum News {
     /// No photo can be judged.
     Stopped(String),
     Read(usize, Result<Arc<Full>, String>),
-    /// The names of the birds, or why there are none.
+    /// The names of the birds in a photo.
     Named(usize, String),
+    /// No bird can be named.
+    Nameless(String),
     /// The share of the photos that is saved.
     Saving(f32),
     Saved(Result<Saved, String>),
@@ -78,6 +80,14 @@ impl Post {
     }
 }
 
+/// What went wrong, without advice about the command line.
+fn tell(error: &Error) -> String {
+    let text = format!("{error:#}");
+    let parts = text.split_inclusive([';', '\n']);
+    let parts: String = parts.filter(|part| !part.contains(" --")).collect();
+    parts.trim_end_matches([';', '\n']).to_string()
+}
+
 fn open(role: Role) -> Result<Model> {
     let file = models::locate(role, &models::Choice::default())?;
     Model::open(&file, session::Options::default())
@@ -87,7 +97,7 @@ fn open(role: Role) -> Result<Model> {
 pub fn judge(paths: Vec<PathBuf>, post: Post) {
     thread::spawn(move || {
         if let Err(error) = judge_all(&paths, &post) {
-            post.send(News::Stopped(format!("{error:#}")));
+            post.send(News::Stopped(tell(&error)));
         }
     });
 }
@@ -104,6 +114,7 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
         return Ok(());
     }
     let mut detector = Detector::new(open(Role::Detect)?)?;
+    let outputs = Outputs::new(&photos, None);
     let cancel = AtomicBool::new(false);
     pipeline::run(
         &photos,
@@ -119,11 +130,12 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
                 look: cull::look(&photo, source, &birds, false)?,
                 birds,
                 size: photo.pixels.dimensions().into(),
+                stars: sidecar::stars(&outputs.sidecar(source)),
             };
             Ok((seen, post.picture(&photo.pixels, THUMBNAIL)))
         },
         |i, _, result| {
-            let news = News::Judged(i, result.map_err(|error| format!("{error:#}")));
+            let news = News::Judged(i, result.map_err(|error| tell(&error)));
             if !post.send(news) {
                 cancel.store(true, Ordering::Relaxed);
             }
@@ -140,7 +152,7 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
             let screen = post.picture(&photo.pixels, SCREEN);
             Arc::new(Full { photo, screen })
         });
-        post.send(News::Read(i, full.map_err(|error| format!("{error:#}"))));
+        post.send(News::Read(i, full.map_err(|error| tell(&error))));
     });
 }
 
@@ -148,13 +160,17 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
 pub fn name(post: Post) -> Sender<(usize, Arc<Full>, Vec<Bird>)> {
     let (jobs, photos) = channel::<(usize, Arc<Full>, Vec<Bird>)>();
     thread::spawn(move || {
-        let mut namer = open(Role::Identify).and_then(|model| Namer::new(model, identify::SURE));
+        let namer = open(Role::Identify).and_then(|model| Namer::new(model, identify::SURE));
+        let mut namer = match namer {
+            Ok(namer) => namer,
+            Err(error) => {
+                post.send(News::Nameless(tell(&error)));
+                return;
+            }
+        };
         for (i, full, birds) in photos {
-            let text = match &mut namer {
-                Ok(namer) => identify::name(namer, &full.photo, birds, None, false)
-                    .map_or_else(|error| format!("{error:#}"), |names| names.line()),
-                Err(error) => format!("{error:#}"),
-            };
+            let names = identify::name(&mut namer, &full.photo, birds, None, false);
+            let text = names.map_or_else(|error| tell(&error), |names| names.line());
             post.send(News::Named(i, text));
         }
     });
@@ -167,13 +183,12 @@ pub enum Target {
     Folder(PathBuf),
 }
 
-/// Writes down what `beaker cull --xmp` or `--copy-to` would. Goes on to the end even if nobody
-/// listens.
-pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) -> JoinHandle<()> {
+/// Writes down what `beaker cull --xmp` or `--copy-to` would.
+pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) {
     thread::spawn(move || {
         let saved = save_all(&photos, &fates, &target, &post);
-        post.send(News::Saved(saved.map_err(|error| format!("{error:#}"))));
-    })
+        post.send(News::Saved(saved.map_err(|error| tell(&error))));
+    });
 }
 
 fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> Result<Saved> {
@@ -205,7 +220,7 @@ fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> 
             }
         };
         match result {
-            Some(Err(error)) => errors.push(format!("{error:#}")),
+            Some(Err(error)) => errors.push(tell(&error)),
             result => saved += usize::from(result.is_some()),
         }
         post.send(News::Saving((k + 1) as f32 / fates.len() as f32));
@@ -231,6 +246,17 @@ fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> 
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn errors_do_not_speak_of_the_command_line() {
+        for (error, told) in [
+            ("no; use --this, or --that", "no"),
+            ("a: b\nGo on, or --go.", "a: b"),
+            ("a--b; c", "a--b; c"),
+        ] {
+            assert_eq!(tell(&anyhow::anyhow!(error)), told);
+        }
+    }
 
     #[test]
     fn copies_replace_no_file_and_do_not_go_among_the_photos() {

@@ -55,5 +55,7 @@ pub fn apply(ctx: &egui::Context) {
             state.bg_stroke = Stroke::NONE;
             state.expansion = 0.0;
         }
+        // Also the one that the tab key led to.
+        widgets.active.bg_stroke = Stroke::new(1.0_f32, TEXT);
     });
 }

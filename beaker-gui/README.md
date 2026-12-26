@@ -1,8 +1,8 @@
 # Beaker GUI
 
 A window to go through a day of bird photos and pick the ones to keep. It shows them series by series
-with the proposal of `beaker cull`, whose code it uses, and lets you compare shots at 100%: the bird's
-head stays at the same place of the screen from shot to shot.
+with the proposal of `beaker cull`, whose code it uses, and lets you compare shots at 100%: the head of
+the same bird stays at the same place of the screen from shot to shot.
 
 ![A jacana at 100%, above the strip with the shots of its series](docs/window.jpg)
 
@@ -25,12 +25,14 @@ downloads the model that finds birds.
 | K, X, U | keep, reject, leave it to beaker |
 | B | show or hide the boxes and the sharpness |
 | V | show only the photos to keep |
+| S | save |
 | Ctrl+O, Ctrl+Q (Cmd on a Mac) | open a folder, quit |
 
 "Names of the birds" adds the species, and downloads another model the first time. "Save…" writes what
 `beaker cull --xmp` and `--copy-to` write, with your decisions in place of beaker's. A photo that you
 keep has 5 stars if it is sharp and 3 if not; one that you reject has 1. Nothing is written before
-that, and the photos themselves are never changed.
+that, and the photos themselves are never changed. If you open them again, your decisions are read back
+from the stars.
 
 It needs OpenGL. On Linux the dialogs for files need a desktop portal or `zenity`, and Wayland takes no
 dropped files.

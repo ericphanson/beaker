@@ -14,10 +14,11 @@ use crate::work::Full;
 pub const EVERYTHING: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
 
 /// How the photo is looked at.
-#[derive(Default)]
 pub struct Picture {
     /// Every pixel, not all of the photo.
     pub is_close: bool,
+    /// With boxes round the birds. The window tells the sharpness only with them.
+    pub with_findings: bool,
     /// How far the bird's head is from the middle, in pixels.
     pub moved: Vec2,
     /// The pixels in view, of which photo they are, and which.
@@ -41,21 +42,30 @@ fn place(view: Rect, size: Vec2, close: Option<(Pos2, Vec2)>) -> Rect {
 }
 
 impl Picture {
+    pub fn new() -> Self {
+        Self {
+            is_close: false,
+            with_findings: true,
+            moved: Vec2::ZERO,
+            pixels: None,
+        }
+    }
+
     /// Switches between the whole photo and its pixels.
     pub fn switch(&mut self) {
         self.is_close = !self.is_close;
         self.moved = Vec2::ZERO;
     }
 
-    /// Shows photo `i`; the thumbnail stands in until the photo is read.
+    /// Shows photo `i`, all of it or the place round `focus`; the thumbnail stands in until the photo is read.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         i: usize,
         seen: &Seen,
+        focus: Option<(f32, f32)>,
         thumbnail: &TextureHandle,
         full: Option<&Full>,
-        with_boxes: bool,
     ) {
         let view = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(view, egui::Sense::click_and_drag());
@@ -68,9 +78,8 @@ impl Picture {
         }
 
         let size = vec2(seen.size[0] as f32, seen.size[1] as f32);
-        let middle = |bbox: BBox| Pos2::from(bbox.center());
-        let head = seen.look.head.map_or((size / 2.0).to_pos2(), middle);
-        let close = self.is_close.then_some((head, self.moved));
+        let focus = focus.map_or((size / 2.0).to_pos2(), Pos2::from);
+        let close = self.is_close.then_some((focus, self.moved));
         let screen = Rect::from_min_max((view.min / points).round(), (view.max / points).round());
         let photo = place(screen, size, close);
         let painter = ui.painter().with_clip_rect(view);
@@ -90,7 +99,7 @@ impl Picture {
             None => paint(thumbnail, photo),
         }
 
-        if with_boxes {
+        if self.with_findings {
             let scale = photo.width() / size.x * points;
             let corner = photo.min * points;
             let draw = |bbox: BBox, width: f32, Rgb([r, g, b]): Rgb<u8>| {
