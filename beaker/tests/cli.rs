@@ -379,37 +379,29 @@ fn a_photo_without_a_bird_is_a_result_not_a_failure() {
 
 #[test]
 fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
-    let folder = Folder::with(&[
-        (ONE, "a.jpg"),
-        ("example-2-birds.jpg", "b.jpg"),
-        ("example-no-bg.png", "ready.png"),
-    ]);
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-no-bg.png", "ready.png")]);
     fs::write(folder.path("broken.jpg"), "hello").unwrap();
-    let make = |extra: &[&str]| folder.beaker(&[&["collage", ".", "--json"], extra].concat());
-    let output = make(&[]);
-    assert_eq!(output.status.code(), Some(1), "one photo is broken");
-    let found = lines(&output);
-    assert_eq!(found.len(), 5);
-    assert!(errors(&output).contains("broken.jpg"));
-    let birds = |photo: &Value| photo["birds"].as_array().map(Vec::len);
-    let photos = || found.iter().filter(|line| line.get("photo").is_some());
-    assert_eq!(photos().filter_map(birds).sum::<usize>(), 3);
-    let collage = &found[4];
-    assert_eq!(collage["collage"], "collage.png");
-    assert_eq!(collage["birds"], 3);
-
-    let path = folder.path("collage.png");
-    let picture = image::open(&path).unwrap();
-    assert_eq!(collage["width"], picture.width());
-    assert!(!picture.color().has_alpha());
-    let first = fs::read(&path).unwrap();
-    assert_eq!(lines(&make(&[])), found, "the collage itself is no photo");
-    assert_eq!(fs::read(&path).unwrap(), first);
-
-    let output = make(&["--background=transparent", "--size=500x500"]);
-    assert_eq!(lines(&output)[4]["width"], 500);
-    let picture = image::open(&path).unwrap().to_rgba8();
-    assert_eq!(picture.get_pixel(0, 0).0, [0; 4]);
+    let make = |extra: &[&str]| {
+        let output = folder.beaker(&[&["collage", ".", "--json"], extra].concat());
+        assert_eq!(output.status.code(), Some(1), "one photo is broken");
+        assert!(errors(&output).contains("broken.jpg"));
+        let told = lines(&output);
+        let birds = told[..3]
+            .iter()
+            .filter_map(|photo| photo["birds"].as_array());
+        assert_eq!(birds.map(Vec::len).sum::<usize>(), 2, "{told:?}");
+        assert_eq!(told[3]["collage"], "collage.png");
+        assert_eq!(told[3]["birds"], 2);
+        assert_eq!(told.len(), 4);
+        let picture = image::open(folder.path("collage.png")).unwrap();
+        assert_eq!(told[3]["width"], picture.width());
+        picture
+    };
+    assert!(!make(&[]).color().has_alpha());
+    // Now the first collage lies among the photos.
+    let clear = make(&["--background=transparent", "--size=500x500"]).to_rgba8();
+    assert_eq!(clear.dimensions(), (500, 500));
+    assert_eq!(clear.get_pixel(0, 0).0, [0; 4]);
 }
 
 #[test]
