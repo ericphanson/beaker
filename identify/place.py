@@ -28,7 +28,9 @@ def main() -> None:
     )
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--rounds", type=float, default=10, help="through all sightings")
+    parser.add_argument(
+        "--rounds", type=float, default=10, help="through all sightings"
+    )
     parser.add_argument("--batch", type=int, default=8192)
     parser.add_argument("--lr", type=float, default=1.5e-3)
     parser.add_argument("--width", type=int, default=512)

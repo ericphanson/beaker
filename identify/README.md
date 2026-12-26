@@ -28,7 +28,7 @@ way ("dev"). Nobody's photos are in two splits, in the pictures or in the sighti
 
 Three kinds of photos are scored. `balanced` has up to 10 (dev: 6) of every species; `natural` is a
 random draw from what people post, where common species dominate; `unlisted` shows species with too
-few photos to be learnt.
+few photos to be learnt, by anyone.
 
 `pack.py` keeps the bird that covers most of the photo and that the detector is sure of. A photo
 without a box is dropped: beaker would not get that far either.

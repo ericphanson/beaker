@@ -12,6 +12,7 @@ dependencies = [
     "open-clip-torch",
     "opencv-python-headless",
     "pandas",
+    "pillow",
     "pyarrow",
     "rfdetr",
     "timm",
