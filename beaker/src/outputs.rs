@@ -321,12 +321,11 @@ fn save(
     .map_err(|error| anyhow!("cannot save {}: {error}", path.display()))?;
     // The mark is a comment after the 20 bytes that start a JPEG, and "Software" after the 33 bytes
     // that start a PNG, in the kind of chunk that has room for letters of any language.
+    let mark = origin.mark(&bytes);
     let (at, mark) = if bytes.starts_with(b"\xff") {
-        let mark = origin.mark(&bytes[20..]);
         let length = (mark.len() as u16 + 2).to_be_bytes();
         (20, [b"\xff\xfe", &length[..], mark.as_bytes()].concat())
     } else {
-        let mark = origin.mark(&bytes[33..]);
         let chunk = [b"iTXtSoftware\0\0\0\0\0", mark.as_bytes()].concat();
         let length = (chunk.len() as u32 - 4).to_be_bytes();
         let mut crc = Crc::new();
@@ -706,6 +705,25 @@ mod tests {
         assert!(made_from(&path).is_some());
         let error = save_rgb(&folder.path().join("a.gif"), &pixels, &from).unwrap_err();
         assert!(error.to_string().ends_with("a.gif: neither .jpg nor .png"));
+    }
+
+    #[test]
+    fn a_picture_with_metadata_by_another_program_is_known_but_not_replaced() {
+        let folder = tempdir().unwrap();
+        let from = photo(&folder.path().join("photo.jpg"), None, None);
+        // Blocks of the largest size in a JPEG, and as much text in a PNG.
+        let block = |start: &[u8]| [start, &[b' '; 65_533][..]].concat();
+        let in_jpeg = [0xe1, 0xe1, 0xe2, 0xed].map(|kind| block(&[0xff, kind, 0xff, 0xff]));
+        let in_png = block(&[0, 0, 0xff, 0xf9, b't', b'E', b'X', b't']);
+        for (name, at, metadata) in [("a.jpg", 20, in_jpeg.concat()), ("a.png", 33, in_png)] {
+            let path = folder.path().join(name);
+            save_rgb(&path, &RgbImage::new(9, 9), &from).unwrap();
+            let mut bytes = fs::read(&path).unwrap();
+            bytes.splice(at..at, metadata);
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(made_from(&path), Some(id(&from.path).to_lowercase()));
+            assert!(!origin(&path, &from).may_write(&path), "{name}");
+        }
     }
 
     #[test]

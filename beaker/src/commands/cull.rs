@@ -172,7 +172,8 @@ fn save_sheet(path: &Path, series: &str) -> Result<()> {
     let (start, rest) = SHEET.split_once("{{mark}}").expect("the page has a mark");
     let rest = rest.replace("{{series}}", series);
     let origin = Origin::many();
-    let page = format!("{start}{}{rest}", origin.mark(rest.as_bytes()));
+    let mark = origin.mark(format!("{start}{rest}").as_bytes());
+    let page = format!("{start}{mark}{rest}");
     save_bytes(path, page.as_bytes(), |path| origin.may_write(path))
 }
 

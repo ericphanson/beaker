@@ -116,7 +116,7 @@ pub fn save_section<F: Serialize>(
     section.insert("run".to_string(), toml::Value::try_from(run)?);
     file.insert(command.to_string(), section.into());
     let text = toml::to_string_pretty(&file)?;
-    let mark = Origin::new(path, photo, report.taken).mark(text.as_bytes());
+    let mark = Origin::new(path, photo, report.taken).mark(format!("# {text}").as_bytes());
     // Another command may have added its section meanwhile.
     let is_as_read = |path: &Path| std::fs::read_to_string(path).ok() == old;
     save_bytes(path, format!("# {mark}{text}").as_bytes(), is_as_read)
