@@ -218,6 +218,7 @@ impl Photos {
             let egui::Event::Key {
                 key,
                 pressed: true,
+                repeat,
                 modifiers: Modifiers::NONE,
                 ..
             } = event
@@ -229,6 +230,8 @@ impl Photos {
                 Key::ArrowLeft => self.go_to(self.choice.shot_beside(false)),
                 Key::ArrowDown => self.go_to(self.choice.series_beside(true)),
                 Key::ArrowUp => self.go_to(self.choice.series_beside(false)),
+                // A key held down goes on, but decides only once.
+                _ if repeat => continue,
                 // Otherwise it presses the button that the tab key led to.
                 Key::Space if focused.is_none() => self.picture.switch(),
                 Key::K => self.choice.decide(Some(true)),

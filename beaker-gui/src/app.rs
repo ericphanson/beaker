@@ -324,6 +324,30 @@ mod tests {
     }
 
     #[test]
+    fn a_key_held_down_goes_on_but_decides_only_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = window(folder.path());
+        window.run();
+        let mut hold = |key: Key, place: &str| {
+            for _ in 0..2 {
+                let held = egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                };
+                window.input_mut().events.push(held);
+                window.step();
+            }
+            window.get_by_label_contains(place);
+        };
+        hold(Key::ArrowRight, "Series 1 of 3, shot 3 of 3");
+        hold(Key::V, "Kept photo 1 of 2");
+        hold(Key::X, "Only the 1 kept");
+    }
+
+    #[test]
     fn nothing_is_written_without_a_click_and_the_photos_never() {
         let folder = tempfile::tempdir().unwrap();
         let mut window = window(folder.path());
