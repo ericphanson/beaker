@@ -504,17 +504,20 @@ pub fn read(path: &Path) -> Result<Photo> {
 }
 
 impl Item for Source {
-    fn memory(&self) -> f64 {
-        let of_file = || {
-            let file = fs::File::open(&self.path).ok()?;
-            let size = file.metadata().ok()?.len() as f64;
-            let mut start = Vec::new();
-            file.take(1 << 18).read_to_end(&mut start).ok()?;
-            let pixels = |jpeg: JpegHeader| f64::from(jpeg.width) * f64::from(jpeg.height);
-            // The pixels in a RAW, TIFF or PNG file take about twice its size, or less.
-            Some(size + jpeg_header(&start).map_or(2.0 * size, |jpeg| 3.0 * pixels(jpeg)))
+    fn memory(&self) -> Result<f64> {
+        let file = fs::File::open(&self.path)?;
+        let size = file.metadata()?.len() as f64;
+        let mut start = Vec::new();
+        file.take(1 << 18).read_to_end(&mut start)?;
+        let pixels = if let Some(jpeg) = jpeg_header(&start) {
+            3.0 * f64::from(jpeg.width) * f64::from(jpeg.height)
+        } else {
+            // `decode` can hold them twice: as they are in the file, and as RGB with transparency.
+            // There is no decoder for RAW files, whose preview takes about twice their size, or less.
+            let decoder = ImageReader::open(&self.path)?.into_decoder();
+            2.0 * decoder.map_or(size, |decoder| decoder.total_bytes() as f64)
         };
-        of_file().unwrap_or(0.0)
+        Ok(size + pixels)
     }
 }
 
@@ -1562,19 +1565,21 @@ mod tests {
     }
 
     #[test]
-    fn the_start_of_a_jpeg_tells_how_much_memory_it_takes() {
+    fn the_start_of_a_photo_tells_how_much_memory_it_takes() {
         let folder = tempdir().unwrap();
-        let path = folder.path().join("a.jpg");
-        let source = Source {
-            relative: "a.jpg".into(),
-            path: path.clone(),
-        };
-        assert_eq!(source.memory(), 0.0);
-        let bytes = with_exif(&jpeg(&red_blue(640, 480)), &[turned(6)]);
-        fs::write(&path, &bytes).unwrap();
-        assert_eq!(source.memory(), (bytes.len() + 3 * 640 * 480) as f64);
-        fs::write(&path, b"No photo").unwrap();
-        assert_eq!(source.memory(), 24.0);
+        let turned = with_exif(&jpeg(&red_blue(640, 480)), &[turned(6)]);
+        let cutout = png(&RgbaImage::new(640, 480), vec![]);
+        for (name, bytes, pixels) in [
+            ("a.jpg", &turned[..], 3 * 640 * 480),
+            ("a.png", &cutout, 2 * 4 * 640 * 480),
+            ("a.nef", b"No photo", 2 * 8),
+        ] {
+            let path = folder.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            let relative = name.into();
+            let memory = Source { path, relative }.memory().unwrap();
+            assert_eq!(memory, (bytes.len() + pixels) as f64, "{name}");
+        }
     }
 
     #[test]
