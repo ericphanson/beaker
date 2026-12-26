@@ -161,7 +161,7 @@ def test_judged_owners():
 
 
 def test_judged_photos():
-    told = json.dumps({"missing": 1, "wrong": [2], "extra": []})
+    told = json.dumps({"missing": 1, "wrong": [2], "extra": [], "unsure": []})
     it = truth([], complete=False)
     score.correct(it, judged("whole", [LEFT, RIGHT], told))
     assert measure("birds missed, %", it, answer([LEFT])) == 50

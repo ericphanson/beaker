@@ -257,7 +257,8 @@ def correct(truth: Truth, judged: pd.DataFrame) -> None:
             told = json.loads(answer)  # numbers of boxes, from 1
             left_out = {n - 1 for n in (*told["wrong"], *told["extra"])}
             keep = [i for i in range(len(boxes)) if i not in left_out]
-            truth.birds, truth.skip = boxes[keep], np.zeros(len(keep), bool)
+            truth.birds = boxes[keep]
+            truth.skip = np.array([i + 1 in told["unsure"] for i in keep], bool)
             truth.unboxed, truth.birds_complete = int(told["missing"]), True
 
 

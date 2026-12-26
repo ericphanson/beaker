@@ -41,7 +41,7 @@ def collect(tmp_path, *judges):
     (tmp_path / "keys" / "dev.json").write_text(json.dumps(KEY))
     paths = []
     for n, said in enumerate(judges):
-        rows = [f"{k['sheet']},1,{a}" for k, a in zip(KEY, said, strict=True)]
+        rows = [f"{k['sheet']},1,{a}" for k, a in zip(KEY, said, strict=True) if a]
         paths.append(tmp_path / f"{n}.csv")
         paths[-1].write_text("\n".join(["sheet,item,a,b,c", *rows]))
     out = tmp_path / "judged.csv"
@@ -85,6 +85,19 @@ def test_whole_photos_are_decided_box_by_box(tmp_path):
     assert [boxes[n - 1] for n in told["wrong"]] == [HEAD]
     assert [boxes[n - 1] for n in told["extra"]] == [B]
     assert told["missing"] == 2
+
+
+def test_a_third_judge_may_answer_only_what_is_open(tmp_path):
+    unsure = [*SAID[:5], "-,unsure,1", SAID[6]]
+    said = [None] * 5 + ["3,-,1", None]
+    told = json.loads(collect(tmp_path, SAID, unsure, said).answer["p6"])
+    assert told["unsure"] == [] and len(told["wrong"]) == 1
+
+
+def test_boxes_that_nobody_can_judge(tmp_path):
+    judges = [[*SAID[:5], x, SAID[6]] for x in ("3,-,1", "-,3,1", "-,-,1")]
+    told = json.loads(collect(tmp_path, *judges).answer["p6"])
+    assert len(told["unsure"]) == 1 and told["wrong"] == told["extra"] == []
 
 
 def test_an_answer_that_is_not_allowed_is_named(tmp_path):

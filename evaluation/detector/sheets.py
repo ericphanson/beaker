@@ -705,7 +705,10 @@ CHOICES = {
 COLUMNS = ["sheet", "item", "a", "b", "c"]
 
 
-def read_answers(path: Path, key: list[dict]) -> dict[tuple[str, int], tuple]:
+def read_answers(
+    path: Path, key: list[dict], some: bool = False
+) -> dict[tuple[str, int], tuple]:
+    """The answers by sheet and item. A third judge is asked only `some` items."""
     table = pd.read_csv(path, dtype=str, keep_default_na=False).map(str.strip)
     if list(table.columns) != COLUMNS:
         sys.exit(f"{path} has the columns {list(table.columns)}, not {COLUMNS}")
@@ -713,6 +716,8 @@ def read_answers(path: Path, key: list[dict]) -> dict[tuple[str, int], tuple]:
     found, wrong = {}, []
     for k in key:
         place = k["sheet"], k["item"]
+        if some and place not in given:
+            continue
         try:
             found[place] = parsed(k, given[place])
         except (KeyError, ValueError):
@@ -732,6 +737,8 @@ def numbers(text: str, most: int) -> list[int]:
 def parsed(k: dict, row) -> tuple:
     """An answer that does not depend on the order of the outlines: `A` becomes the box."""
     if k["question"] == "whole":
+        if "unsure" in (row.a, row.b):
+            return ("unsure",) * len(k["boxes"]), None
         wrong, extra = (numbers(t, len(k["boxes"])) for t in (row.a, row.b))
         state = ["wrong" if n in wrong else "extra" if n in extra else "bird"
                  for n in range(1, len(k["boxes"]) + 1)]  # fmt: skip
@@ -804,7 +811,8 @@ def plain(answer: tuple) -> str:
 
 def collect(args: argparse.Namespace) -> None:
     key = json.loads((args.data / "keys" / f"{args.part}.json").read_text())
-    judges = [read_answers(path, key) for path in args.answers]
+    judges = [read_answers(path, key) for path in args.answers[:2]]
+    third = read_answers(args.answers[2], key, True) if len(args.answers) > 2 else {}
     for question in TITLES:
         items = [k for k in key if k["question"] == question]
         places = [(k["sheet"], k["item"]) for k in items]
@@ -836,7 +844,10 @@ def collect(args: argparse.Namespace) -> None:
         if k["truth"] or k["copy"]:
             continue
         place = k["sheet"], k["item"]
-        answer = majority([judge[place] for judge in judges])
+        given = [judge[place] for judge in judges]
+        answer = majority(given) or (
+            majority([*given, third[place]]) if place in third else None
+        )
         if answer is None:
             open_.append(place)
             continue
@@ -877,7 +888,7 @@ def judged_row(part: str, k: dict, answer: tuple) -> dict:
         row["boxes"] = json.dumps(boxes)
         told = {
             name: [n for n, state in enumerate(answer[0], 1) if state == name]
-            for name in ("wrong", "extra")
+            for name in ("wrong", "extra", "unsure")
         }
         missing = answer[1]
         row["answer"] = (
