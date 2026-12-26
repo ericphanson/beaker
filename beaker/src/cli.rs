@@ -48,7 +48,7 @@ pub struct General {
     #[arg(long, global = true, value_enum, default_value_t)]
     pub device: Device,
 
-    /// Use at most this many CPU threads
+    /// Run the models on at most this many CPU threads; reading and saving photos takes a few more
     #[arg(long, global = true, value_name = "N", value_parser = threads)]
     pub threads: Option<usize>,
 

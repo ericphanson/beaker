@@ -109,6 +109,7 @@ heads a direction. On validation photos of CUB-200-2011 (half of its test split)
 | eye   | 0.423 | 0.934 | 0.928 | 0.92 |
 | beak  | 0.402 | 0.924 | 0.908 | 0.92 |
 
+`beaker models` shows where they are kept; `ONNX_MODEL_CACHE_DIR` names another folder.
 To use another model, give `--model-path` or `--model-url`, or set `BEAKER_DETECT_MODEL_PATH`,
 `BEAKER_CUTOUT_MODEL_PATH` or `BEAKER_QUALITY_MODEL_PATH`.
 

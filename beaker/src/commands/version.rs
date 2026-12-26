@@ -4,20 +4,20 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 
+use super::print_all;
 use crate::models::known;
 
 pub fn run() -> Result<ExitCode> {
-    println!("beaker {}", env!("CARGO_PKG_VERSION"));
-    for model in known() {
-        println!("{:<8} {}", model.role.name(), model.name);
-    }
-    println!("{}", env!("CARGO_PKG_REPOSITORY"));
+    let mut lines = vec![format!("beaker {}", env!("CARGO_PKG_VERSION"))];
+    let models = known().iter();
+    lines.extend(models.map(|model| format!("{:<8} {}", model.role.name(), model.name)));
+    lines.push(env!("CARGO_PKG_REPOSITORY").into());
     // What else decides which models run.
     for (name, value) in std::env::vars_os() {
         let name = name.to_string_lossy();
         if name.starts_with("BEAKER_") || name == "ONNX_MODEL_CACHE_DIR" {
-            println!("{name}={}", value.to_string_lossy());
+            lines.push(format!("{name}={}", value.to_string_lossy()));
         }
     }
-    Ok(ExitCode::SUCCESS)
+    print_all(&lines.join("\n"))
 }

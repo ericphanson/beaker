@@ -42,6 +42,11 @@ impl Cutter {
     /// Takes ISNet, or any model that says in its metadata how it wants its pixels: `beaker.mean`
     /// and `beaker.sd`, each three numbers with commas between them.
     pub fn new(model: Model) -> Result<Self> {
+        ensure!(
+            model.output_ranks().first() == Some(&4),
+            "{} does not make masks",
+            model.run.name
+        );
         let size = model.input_size().unwrap_or((1024, 1024));
         let channels = |key: &str, isnet: f32| match model.metadata(key) {
             Some(text) => three_numbers(&text).with_context(|| format!("the model's {key}")),

@@ -2,6 +2,7 @@
 name         = "beaker"
 version      = "0.6.1"
 edition      = "2021"
+rust-version = "1.93"
 description  = "Finds birds in photos, picks the sharpest shots, and cuts birds out"
 readme       = "../README.md"
 license      = "Apache-2.0"

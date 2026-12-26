@@ -247,6 +247,16 @@ fn print(line: &str) -> io::Result<()> {
     })
 }
 
+/// Prints all that a command has to say.
+fn print_all(text: &str) -> Result<ExitCode> {
+    match print(text) {
+        // The reader, such as `head`, has seen enough.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+        told => told.context("cannot write to standard output")?,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn print_json(value: &impl Serialize) -> io::Result<()> {
     print(&serde_json::to_string(value)?)
 }

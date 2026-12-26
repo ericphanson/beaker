@@ -116,6 +116,11 @@ pub struct Detector {
 
 impl Detector {
     pub fn new(model: Model) -> Result<Self> {
+        ensure!(
+            model.output_ranks() == [3, 3, 3],
+            "{} is no detector that beaker can use",
+            model.run.name
+        );
         let network = Network::new(model.input_size(), |key| model.metadata(key))?;
         Ok(Self { model, network })
     }
