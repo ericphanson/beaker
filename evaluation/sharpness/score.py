@@ -11,12 +11,12 @@
     uv run score.py fit FOLDER --part dev                      # limits for the simple measures
     uv run score.py constants FOLDER --part dev                # each constant off, halved, doubled
     uv run score.py report FOLDER --part dev --variants now box=inner60
-    uv run score.py report FOLDER --part test1 --variants now --open
+    uv run score.py report FOLDER --part test1 --variants repaired now --open
 
 `run` asks the program and keeps its answers (answers.py), so that `report` can be repeated without it.
 --worse adds photos made worse on purpose, once labels-<part>.csv says which are sharp or blurred.
-Several variants are compared photo by photo with the first one. The results of a sealed part are
-shown only with --open, which adds them to OPENED.md.
+Several variants are compared photo by photo with the first one, all in results/<part>.csv. The results
+of a sealed part are shown only with --open, which adds those of the first variant to OPENED.md.
 """
 
 import argparse
@@ -1048,7 +1048,6 @@ CONSTANTS = {
     "FLATTEST": "0.05 0.2",
     "NOISY": "9 0.015 0.06",
     "EVEN": "9 0.175 0.7",
-    "STRONGEST_NOISE": "1e9 1175 4700",
     "SMALLEST": "16 64",
     "BLACK": "-1 10",
     "BLOWN_OUT": "256 245",
@@ -1106,7 +1105,12 @@ def summary(rows: list[dict]) -> str:
 def write_down(report: Report, options, commit: str):
     with (HERE / "OPENED.md").open("a") as f:
         for question in dict.fromkeys(row["question"] for row in report.rows):
-            rows = [row for row in report.rows if row["question"] == question]
+            rows = [
+                row
+                for row in report.rows
+                if row["question"] == question
+                and row.get("variant") not in options.variants[1:]
+            ]
             result = summary(rows) or "no limit; see results/"
             f.write(
                 f"| {datetime.date.today()} | {options.part} | {question} | {commit} "
@@ -1132,7 +1136,7 @@ def print_report(options):
     report = everything(options.folder, options.part, options.variants, options.base)
     if options.part != "dev":
         write_down(report, options, git("rev-parse", "--short", "HEAD"))
-    name = options.part if len(options.variants) == 1 else f"{options.part}-variants"
+    name = options.name or options.part
     report.save(HERE / f"results/{name}.csv")
     report.print()
 
@@ -1183,6 +1187,7 @@ def main():
         "--base", default="now", help="the program that found the boxes"
     )
     arguments.add_argument("--worse", action="store_true")
+    arguments.add_argument("--name", help="of the file in results/, if not the part's")
     arguments.add_argument("--open", action="store_true", help="open a sealed part")
     arguments.add_argument("--once-more", action="store_true", help="look again")
     options = arguments.parse_args()

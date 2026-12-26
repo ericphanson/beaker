@@ -171,7 +171,7 @@ regions of nothing but noise or grass: if no dev crop changes its verdict withou
 
 ## Frozen for test1
 
-Written on 26 December 2026, when dev was known ([results](results/dev-variants.csv)) and before test1 was
+Written on 26 December 2026, when dev was known ([results](results/dev.csv)) and before test1 was
 opened. One opening compares three programs:
 
 - `now`: beaker 0.6.1, before this evaluation;
@@ -193,6 +193,13 @@ opened. One opening compares three programs:
 | Head instead of the whole bird | the head's AUC is more than 2 points higher | documentation makes no claim |
 | Noise 4 and 10, JPEG quality 75 | at most 10% of the crops go from sharp to blurred or back | documentation names the noise |
 | Blur of a whole photo is no longer printed | PaQ-2-PiQ or the Laplacian is as good within 0.02 in two of three sources | it is printed again |
+
+The command is
+
+```bash
+uv run score.py report FOLDER --part test1 --open \
+    --variants repaired now box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76
+```
 
 "Passes" needs the whole interval, as above; an estimate on the good side alone is "not shown". The plan's
 own limits are reported beside these, also where they are missed.
@@ -236,6 +243,7 @@ Made on 26 December 2026 after dev was labelled and scored, before test1 was ope
 | The middle 60% of the head is measured although it failed question 7 | The order of pairs lost one pair of 50. But it is the repair of question 2: "sharp" for a blurred head came from what is behind the head. |
 | The limits of the verdict were fitted on dev (`limits.py`) | Question 2 failed. |
 | Question 3 is decided among the crops of one source and on pairs | All blurred crops are from `inat`, most sharp ones from `commons`. A measure that tells the sources apart, as PaQ-2-PiQ does, seems to tell sharp from blurred. The limit of the plan is reported all the same. |
+| `STRONGEST_NOISE` is removed; `EVEN`, `BLACK` and `BLOWN_OUT` stay, although none of them changes a metric by a point | Without `STRONGEST_NOISE`, no verdict changes in 1,047 dev birds and 768 made worse. `EVEN` decides one bird, a shapeless one in noise, and rightly. The other two matter in the synthetic test before a plain background ([tables](../../docs/blur-score/README.md#evidence)): without them a bird blurred by 8 px, in noise of 10, gets a blur of 28 or 42 instead of 99. |
 | Shares count only crops with a verdict from the variant itself | Variants withhold verdicts on different crops. |
 | Of pairs, three more numbers: those that `cull` decides, the sharper photo dropped, only one kept | Ties. |
 | Four of test1's 996 label lines were seen, without photo or key | A command that showed the format of the answers printed them. They changed nothing. The judges' remarks on test1, which name no verdict, were read too. |

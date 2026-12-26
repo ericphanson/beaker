@@ -33,7 +33,7 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 | `sharpness` | how much fine detail a region has | nothing |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | mask from pixels; cut out without the background's colour | `session` |
-| `series` | which photos show the same scene; which of them is best | capture times, `sharpness` types |
+| `series` | which photos show the same scene; which of them is best, and which are too close to tell | capture times, `sharpness` types |
 | `collage` | a place on a canvas for each bird, by outline | `cutout`, `geometry` |
 | `overlay` | draw boxes on a photo | `detector` types |
 | `report` | what is written to TOML and JSON | the types above |

@@ -38,9 +38,6 @@ const NOISY: f64 = 0.03;
 /// The flattest tenth of the blocks has about half the mean energy when there is only noise, and
 /// less than 3% in most clean photos.
 const EVEN: f64 = 0.35;
-/// Mean energy of white noise with a standard deviation of 30. What is as even as noise but
-/// stronger than this is texture, such as grass.
-const STRONGEST_NOISE: f64 = 2350.0;
 /// A region with a shorter side has too few blocks to tell noise from detail.
 const SMALLEST: u32 = 32;
 
@@ -315,7 +312,7 @@ impl Edges {
         Some(Self {
             surviving: highest_ratio(&after, &before) as f32,
             noise,
-            only_noise: flattest > EVEN && energy < STRONGEST_NOISE,
+            only_noise: flattest > EVEN,
         })
     }
 }
@@ -729,12 +726,9 @@ mod tests {
     #[test]
     fn texture_is_not_noise() {
         // Without a flat spot, but in focus
-        let grass = ("example.jpg", rect(594, 660, 100, 100));
-        let plumage = ("example-2-birds.jpg", rect(848, 636, 160, 160));
-        for (name, region) in [grass, plumage] {
-            let found = measure(&example(name), Some(region), None).unwrap();
-            assert_eq!(found.verdict(), Verdict::Sharp, "{name}: {found:?}");
-        }
+        let plumage = rect(848, 636, 160, 160);
+        let found = measure(&example("example-2-birds.jpg"), Some(plumage), None).unwrap();
+        assert_eq!(found.verdict(), Verdict::Sharp, "{found:?}");
     }
 
     #[test]

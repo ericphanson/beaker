@@ -26,7 +26,7 @@ import numpy as np
 # what each is good for.
 DENOISE, REBLUR = 1.0, 2.0  # px
 BLOCK, FLATTEST = 8, 0.1
-NOISY, EVEN, STRONGEST_NOISE, SMALLEST = 0.03, 0.35, 2350, 32
+NOISY, EVEN, SMALLEST = 0.03, 0.35, 32
 WORST, SHARED = True, 0.02  # the worst direction decides, and the energy it gets
 BLACK, BLOWN_OUT = 5, 250
 SHARP, BLURRED = (0.12, 1.1), (0.20, 1.3)  # times √side, and at least
@@ -118,7 +118,7 @@ def survival(gray, weights, x, y, width, height, factor):
         tenth = max(int(blocks.shape[1] * FLATTEST), 1)
         order = np.argsort(blocks[0])[:tenth]
         flattest = blocks[:, order].mean(1) / means
-    only_noise = flattest[0] > EVEN and means[0] < STRONGEST_NOISE
+    only_noise = flattest[0] > EVEN
     return overall, worst, flattest[0] - flattest[1], only_noise
 
 
