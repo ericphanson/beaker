@@ -10,3 +10,7 @@ A part is opened once, for all questions of [PLAN.md](PLAN.md) together. Failure
 `now` was built from commit 4815596. A pair was taken out of `test-2`, unseen, because the detector had
 learned from one of its photos. The run of `test-2` notes commit 04e6eef, but its program is, byte for byte,
 that of 17c501b, with which dev and test-1 were run. `test-3` is closed.
+
+After test-2 was open, all numbers that decided something were computed again from the judges' own files, with separate
+code. Every one held. `second.py after` was then written, to show how firm the reason is for which detail was not
+adopted. It decides nothing.

@@ -14,15 +14,15 @@ Each test part was [opened once](OPENED.md). In brackets are 95% intervals from 
 series where all are by one. The numbers of test-2 are in [one file](labels/results-test-2-merged.csv), made by
 `second.py report`.
 
-**All of this is provisional.** Two AI judges gave the labels, and beaker's author has not answered yet. Least
-so the shots that people marked or finished, of which the judges say at most what is one series.
+**All of this is provisional.** Two AI judges gave the labels, and beaker's author has not answered yet. It is
+least so where people marked or finished shots: there the judges said at most which shots are one series.
 
 ## What it means for a photographer
 
 - **Do not delete by the stars alone.** In one of seven pairs of neighbours that `cull` puts into one series, each
   shot shows something that one would miss without it: 15% (10 to 19).
 - **It spares little work.** Of 100 photos of whole outings, 91 (88 to 93) are left if one of each series is kept.
-  Of the pairs of which one shot would do, it joins a quarter.
+  Of the neighbours of which one would do, it joins only one pair in four.
 - **Its order is better than chance, but no expert's.** A shot that the photographer finished stands above another
   of its series in 65% (58 to 72), one that people marked in 60% (52 to 67). Of 72 whole bursts it put the
   photographer's shot first in 15. Drawing lots would do so in 9.
@@ -34,15 +34,20 @@ so the shots that people marked or finished, of which the judges say at most wha
 
 ## Which shot is kept
 
-Beaker prefers a head to a bird without one, then the narrowest edges in pixels. Each other way was compared with that where it
-keeps another shot, 19 to 158 series in each part. All numbers but the second column are of dev and test-2 together.
-The next three say by how many points more often beaker's shot is spoilt, and a shot that people marked or that the
-photographer finished stands above another one with beaker's order.
+Beaker prefers a head to a bird without one, then the narrowest edges in pixels. Each other way was compared with that
+where it keeps another shot, 19 to 158 series in each part. At 50% the judges like both equally. The last three
+columns are differences in points, beaker's order less the other:
+
+- **spoilt**: how often the shot that it keeps is spoilt; a minus speaks for beaker's;
+- **marked**, **finished**: how often a shot that people marked, or that the photographer finished, stands above
+  another of its series; a plus speaks for beaker's.
+
+The numbers are of dev and test-2 together, but those for *finished* of test-2 only, as dev has no such shots.
 
 | Instead | Judges keep beaker's shot | On test-2 alone | Spoilt | Marked | Finished | Follows |
 |---|---|---|---|---|---|---|
 | The most detail across the head | **35% (28 to 42)** | 34% (25 to 44) | +2 (0 to 4) | **+8 (1 to 14)** | −8 (−19 to 2) | the evidence contradicts itself; the order stays |
-| Heads of few pixels last, the rule that went on dev | 53% (43 to 62) | 56% (44 to 68) | **−6 (−11 to −2)** | 0 (−2 to 1) | 0 | stays out |
+| Heads of few pixels last, the rule that went on dev | 53% (43 to 62) | 56% (44 to 68) | **−6 (−11 to −2)** | −1 (−2 to 0) | 0 | stays out |
 | Edges of the whole head, not of its middle | 51% (42 to 60) | 43% (30 to 56) | +2 (0 to 6) | −2 (−9 to 4) | +3 (−3 to 10) | undecided, the middle stays |
 | Heads not before birds without one | **66% (53 to 79)** | 61% (42 to 81) | **−16 (−28 to −6)** | 0 (−2 to 2) | +1 (0 to 1) | a head first stays |
 | The first shot | **56% (50.5 to 61)** | 58% (50 to 66) | **−4 (−7 to −2)** | +5 (−5 to 14) | **+29 (18 to 40)** | the order stays |
@@ -63,17 +68,30 @@ how much of the eye and the feathers one would see.
 
 - **For detail:** both judges prefer its shots, by the same 65%, on dev as on test-2, and by 62 to 67% in each
   source; also where both ways judge the largest bird, which the sheets show closely: 68% (60 to 75).
-- **Against it:** the shots that people marked on Wikimedia Commons stand 8 points (1 to 14) lower with it,
-  [8 on dev](labels/known-of-G.csv) and 6 (−6 to 18) on test-2. In that very source the judges prefer detail, by 67%
-  (54 to 79).
-- **Open:** the shots that one photographer finished stand 8 points higher with it, but the interval includes 0.
+- **Against it:** the shots that people marked on Wikimedia Commons stand 8 points (1 to 14) lower with it. In that
+  very source the judges prefer detail, by 67% (54 to 79).
+- **Open:** the shots that one photographer finished stand 8 points (−2 to 19) higher with it on test-2, and level on
+  test-1.
 - **Known only afterwards**, and no part of the plan: in the second round of
   [sharpness](../sharpness/RESULTS.md#by-what-to-order-them), of two photos the one that both judges would keep comes
   first in 73% (66 to 79) by detail and 61% (54 to 67) by width. They are judges of the same kind.
 
 The plan said before the opening that people's own choices can stop a rule, whatever the judges prefer. So the width
-stays. That does not show that it is better: few shots are marked, for reasons that nobody wrote down, and the
-copies were made smaller. Which of the two suits photographers better is open.
+stays. That does not show that it is better. Few shots are marked, for reasons that nobody wrote down, on copies that
+were made smaller. And what stopped detail is [not firm](labels/after-test-2.csv), as was reckoned after the opening:
+
+| Marked shots stand lower with detail, points | |
+|---|---|
+| dev and test-2, which decided | 8 (1 to 14) |
+| dev, [known when the plan was written](PLAN.md#g-was-added) | 8 (0.5 to 17) |
+| test-2 | 6 (−6 to 18) |
+| test-1, which the plan left out | 1 (−7 to 10) |
+| all three | 5 (0 to 10), just including 0 |
+| dev and test-2, without 22 of the 79 people, whose photos had chosen the measure of blur in `sharpness/` | 5 (−3 to 14): 11 (2 to 22) on dev, −6 (−18 to 9) on test-2 |
+
+By either of the last two, detail would have replaced the width. The plan had left such people out only where the
+whole head is compared with its middle. A rule is not changed because of numbers reckoned afterwards, so which of the
+two suits photographers better is open.
 
 ## What forms a series
 
@@ -86,10 +104,10 @@ copies were made smaller. Which of the two suits photographers better is open.
 | By more than twice | the same | 74% (44 to 100), 12 people | test-1: 61% (41 to 81), 18 people | undecided | stays |
 | So does turning the camera | the same | 52% (37 to 68) | test-1: 42% (26 to 60), 22 people | undecided; with dev 48% (36 to 60) | gone |
 
-**A shorter pause is no cure.** One shot does not do for both in 7% (2 to 13) of the pairs taken within the same
+**A pause of 1 s is no cure.** One shot does not do for both in 7% (2 to 13) of the pairs taken within the same
 second, in 16% (10 to 23) one second apart, in 15% (9 to 23) two, and in 32% (19 to 48) three. A pause of 1 s would
-leave 93 photos of 100 instead of 91, and join as many wrongly. The times have whole seconds; reckoned for exact
-ones, 2 s joins as many wrongly.
+leave 93 photos of 100 instead of 91, and join as many wrongly. The times have whole seconds, so a pause of less than
+1 s could not be tested. Reckoned for exact times, 2 s joins as many wrongly.
 
 By the first plan, `cull` would write no stars if no repair of a failed pause held. The second plan, also written
 before its part was opened, keeps the 2 s and has the documents say how often they are wrong. That is what was done.
@@ -145,7 +163,8 @@ Test-2 was asked of commit 17c501b, and `score.py` describes that program. Since
 heads into account, and the order goes by the width of the edges, which gave the same order until then. With the
 program of 4af7735, `score.py run` gives the same series, order and stars on the 2,166 photos of `flickr`, `pairs`
 and `commons` in dev, but for one series. In its first three shots 5 or 6 pixels of a head are measured, and all had
-a blur of 0, so that the earliest came first; now the one with the narrowest edges does.
+a blur of 0, so that the earliest came first; now the one with the narrowest edges does. The same happens in one of the
+88 series of `commons` in test-2.
 
 ## The labels
 
@@ -158,7 +177,7 @@ a blur of 0, so that the earliest came first; now the one with the narrowest edg
 | share a best shot, % | 94 | 91 | 93 | 87 |
 
 - **That is no ceiling for people.** All judges are the same kind of model and may err alike.
-- **Their answers to repeated questions say nothing.** All but one are the same, but the judges report that they
+- **Their answers to repeated questions say nothing.** All but two are the same, but the judges report that they
   recognised many of the pairs and let the earlier answer guide the later one.
 - **The controls are too easy to rank the judges.** In the first round each got all 40 right in both parts, in the
   second all 40 on dev and 39 on test-2: both missed the same weak blur. The others were another person's photo, the
@@ -166,7 +185,7 @@ a blur of 0, so that the earliest came first; now the one with the narrowest edg
 
 ## Limits
 
-- The author's own answers are missing. If either judge agrees with him by less than 0.6, that judge is out.
+- The author's own answers are missing. A judge whose kappa with him is below 0.6 is out.
 - Whole bursts at full size are by one photographer, and marked shots are few, from copies made smaller.
 - Dev is not neutral about the choice of the shot: rules were dropped and tried on it. Test-2 alone points the same
   way in each comparison above that is clear.

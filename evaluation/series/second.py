@@ -12,6 +12,7 @@
     second sheets DIR --part test-2   all that is asked of the sealed part
     second person DIR --part dev      a page with fewer of the questions, for a person
     second report DIR --open          every number, and what follows from it by the plan
+    second after DIR                  how firm the reason is that stopped G; written after the opening, decides nothing
 
 Before that, for each part, with the program and the one of facts.patch (see score.py):
 
@@ -697,6 +698,24 @@ def rank_of_marked(labels, choices, source, letter):
     )
 
 
+def after(options):
+    """By how much more often a shot that people marked or finished stands above another with A than with
+    G, in each open part, and without the people whose photos ../sharpness used"""
+    out, known = Report(), known_people()
+    every = f"dev+{FIRST_ROUND}+{NEW}"
+    for part in ("dev", FIRST_ROUND, NEW, f"dev+{NEW}", every):
+        out.head(f"{part}: A − G")
+        labels, choices = read_labels(part, options.labels), Choices(options.dir, part)
+        fewer = [row for row in labels if row["who"] not in known]
+        for people, some in (("all", labels), ("not known to ../sharpness", fewer)):
+            out.add(f"{OWN[0]}, A", people, rank_of_marked(some, choices, OWN[0], "A"))
+            out.add(OWN[0], people, higher(some, choices, OWN[0], "A", "G"))
+        if any(p["source"] == OWN[1] for p in choices.facts.photos.values()):
+            out.add(OWN[1], "all", higher(labels, choices, OWN[1], "A", "G"))
+    out.print()
+    out.save(options.labels / f"after-{NEW}.csv")
+
+
 # ── Question 2: how long may a pause be? ─────────────────────
 
 
@@ -864,7 +883,7 @@ def report(options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (known, cases, sheets, person, report)}
+    steps = {f.__name__: f for f in (known, cases, sheets, person, report, after)}
     parser.add_argument("step", choices=steps)
     parser.add_argument("dir", type=Path)
     parser.add_argument("sharpness", type=Path, nargs="?", help="for `known`")

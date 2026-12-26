@@ -4,7 +4,9 @@
 # ///
 """Made-up photos and answers with a known result: `uv run test_second.py`"""
 
+import csv
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -153,6 +155,23 @@ def test_the_others_are_held_against_what_remains_of_a_and_g(best, chosen):
     decided = [question for question, _ in says if question.startswith("1.")]
     assert len(decided) == 6
     assert sum(f"1. {chosen} against" in question for question in decided) >= 5
+
+
+def test_what_stopped_g_without_people_who_are_known(monkeypatch, tmp_path):
+    """Of two people, the known one marked the shot that A prefers, the other one that of G."""
+    facts = small_and_sharp(2, "commons")
+    for name, photo in facts.photos.items():
+        photo["kept"] = name in ("0-1", "1-0")
+    labels = [pair(facts, k, "ab") | {"stratum": "commons two"} for k in range(2)]
+    made = Made(facts)
+    monkeypatch.setattr(second, "Choices", lambda *_: made)
+    monkeypatch.setattr(second, "read_labels", lambda *_: labels)
+    monkeypatch.setattr(second, "known_people", lambda: {"p0"})
+    second.after(SimpleNamespace(dir=None, labels=tmp_path))
+    with open(tmp_path / f"after-{second.NEW}.csv", newline="") as lines:
+        rows = [row for row in csv.DictReader(lines) if row["what"] == "commons"]
+    found = {row["variant"]: float(row["value"]) for row in rows}
+    assert found == {"all": 0, "not known to ../sharpness": -1}
 
 
 def with_heads(report):

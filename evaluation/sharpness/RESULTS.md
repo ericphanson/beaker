@@ -25,7 +25,7 @@ Two sources bring words of people with them, which say less ([below](#words-of-p
 - **`beaker cull` puts the sharper of two photos first in 78% of pairs**, under the limit of 85%, and the one that the
   judges would keep in 61%. With the detail across the head, size / width of the edges, that would be 73%. The
   [evaluation of series](../series/RESULTS.md#width-or-detail) left the order as it is, and the question open: the shots
-  that people marked speak against detail.
+  that people marked speak against detail, but not firmly.
 
 ## What beaker does now
 
