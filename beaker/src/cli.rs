@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
-use crate::commands::{cull, identify};
 use crate::detector::Class;
 use crate::models::Choice;
 use crate::photo::Place;
+use crate::pipeline::cores;
 use crate::session::{Device, Options};
+use crate::{series, species};
 
 #[derive(Parser)]
 #[command(
@@ -72,10 +73,6 @@ fn threads(text: &str) -> Result<usize, String> {
         Ok(0) | Err(_) => Err("give a number from 1".into()),
         Ok(threads) => Ok(cores().min(threads)),
     }
-}
-
-pub fn cores() -> usize {
-    std::thread::available_parallelism().map_or(1, usize::from)
 }
 
 impl General {
@@ -220,11 +217,11 @@ pub struct Cull {
     /// A longer pause than this between two photos starts a new series, and so does zooming to more
     /// than twice or less than half the focal length. More seconds leave fewer photos to look at,
     /// and put more shots into one series that show different things
-    #[arg(long, value_name = "SECONDS", default_value_t = cull::GAP)]
+    #[arg(long, value_name = "SECONDS", default_value_t = series::GAP)]
     pub gap: f64,
 
     /// How many photos to keep of each series, the sharpest first
-    #[arg(long, value_name = "N", default_value_t = cull::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
+    #[arg(long, value_name = "N", default_value_t = series::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
 
     /// Save a web page that shows the series side by side. Look at it before you delete anything:
@@ -265,7 +262,7 @@ pub struct Identify {
     /// How many of 100 names should be right. With fewer, more birds get the name of a species instead
     /// of a genus or family
     // At 95 a single name can be a guess: where the place is known, a probability of 42% is enough.
-    #[arg(long, value_name = "NUMBER", default_value = identify::SURE, value_parser = ["95", "98"])]
+    #[arg(long, value_name = "NUMBER", default_value = species::SURE, value_parser = ["95", "98"])]
     pub sure: String,
 
     /// Write the English and scientific names of the species to PHOTO.xmp files beside the photos, as
@@ -314,7 +311,7 @@ pub struct Collage {
     #[arg(short, long)]
     pub recursive: bool,
 
-    /// Print one JSON object per photo, and one for the collage, instead of text
+    /// Print one JSON object per photo instead of text
     #[arg(long)]
     pub json: bool,
 

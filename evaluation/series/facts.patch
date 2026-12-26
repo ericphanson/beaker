@@ -1,3 +1,5 @@
+Fits commit ff45f3e.
+
 diff --git a/beaker/src/commands/detect.rs b/beaker/src/commands/detect.rs
 index ced34b0..17185ac 100644
 --- a/beaker/src/commands/detect.rs

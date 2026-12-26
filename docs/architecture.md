@@ -13,7 +13,7 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
    (with `--permissive`: only when every photo failed). A run that saves files also goes on when nobody
    reads its output any more, as after `| head`.
-3. **Say what happened.** Each photo gives one line on stdout, or one JSON object with `--json`.
+3. **Say what happened.** Each photo gives one line on stdout, or one [JSON object](json.md) with `--json`.
    Diagnostics go to stderr.
 4. **Pixels are upright, and coordinates are pixels.** EXIF orientation is applied when a photo is
    read, and every box refers to the upright photo at full size.
@@ -28,20 +28,20 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 | `geometry` | `BBox`, `PixelRect` | nothing |
 | `mark` | what a file that beaker made comes from, and whether it was changed | nothing |
 | `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline` |
-| `outputs` | names of output files; saving JPEG, PNG and text safely | `photo` types, `mark` |
+| `outputs` | names of output files; saving JPEG, PNG and text safely; copying photos | `photo` types, `mark` |
 | `pipeline` | decode ahead, run models in order, write behind; progress, errors, cancelling | nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder |
 | `session` | open a model on a device; what it ran on | ONNX Runtime |
-| `detector` | boxes from pixels | `session` |
 | `sharpness` | how much fine detail a region has | nothing |
+| `detector` | birds and their parts, and how sharp they are | `session`, `sharpness`, `photo` types |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
-| `cutout` | mask from pixels and the birds' boxes; cut out without the background's colour | `session` |
-| `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session` |
-| `series` | which photos were taken in quick succession; which of them is sharpest | capture times, `sharpness` types |
-| `collage` | a place on a canvas for each bird, by outline | `cutout`, `geometry` |
+| `cutout` | mask from a photo and the birds' boxes; cut out without the background's colour | `session`, `photo` types |
+| `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session`, `detector` types |
+| `series` | which photos were taken in quick succession; which of them is sharpest | capture times, `detector` types |
+| `collage` | cuts birds out of many photos and finds each a place on a canvas, by outline | `cutout`, `detector` types |
 | `overlay` | draw boxes on a photo | `detector` types |
 | `sidecar` | stars and keywords in XMP files beside photos, and whose the stars are; leaves files of other programs alone | `outputs`, `photo` types |
-| `report` | what is printed about each photo | the types above |
+| `record` | all that is known about a photo, as a line of JSON | the types above |
 | `cli`, `commands/*` | arguments, and one file per command | everything |
 
-Modules above `report` are a library: no printing, no arguments, no paths they invent themselves.
+Modules above `cli` are a library: no printing, no arguments, no paths they invent themselves.

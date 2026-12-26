@@ -9,15 +9,27 @@
 
 use std::array::from_fn;
 
-use image::imageops::crop_imm;
+use anyhow::Result;
+use fast_image_resize::images::{Image, ImageRef};
+use fast_image_resize::{PixelType, Resizer};
+use image::imageops::{crop_imm, overlay};
 use image::{GrayImage, Luma, RgbImage, RgbaImage};
 use imageproc::distance_transform::{euclidean_squared_distance_transform, Norm};
 use imageproc::morphology::dilate;
 use imageproc::region_labelling::{connected_components, Connectivity};
+use moxcms::{CmsError, ColorProfile, Layout, TransformOptions};
 use rayon::prelude::*;
 
-use crate::cutout::cut;
+use crate::cutout::{bounds, cut, Cutter};
+use crate::detector;
 use crate::geometry::PixelRect;
+use crate::photo::Photo;
+
+/// What spans less than this share of the box of the bird is something else, such as a toy next to
+/// it.
+const LEAST_SPAN: f32 = 0.25;
+/// A bird is kept with at most this many times the pixels that each has on average on the canvas.
+const SPARE: f32 = 6.0;
 
 /// The space between birds, as a share of the side of the square that each bird has on average, or
 /// of the shorter side of the canvas if that is less.
@@ -41,7 +53,7 @@ const EXTRA: f32 = 1.35;
 const TOO_SMALL: f32 = 2.5;
 
 /// Opacity that counts as part of a bird: a tenth can hardly be seen.
-pub const VISIBLE: u8 = 25;
+const VISIBLE: u8 = 25;
 /// Longest side of `Shape::mask`.
 const OUTLINE: f32 = 256.0;
 /// Below the first opacity there is haze, not bird, and above the second there is only bird.
@@ -56,23 +68,205 @@ const CUT_AT_EDGE: f32 = 0.05;
 /// So is one that ends in a straight line of this share elsewhere: the model saw no more of it.
 const CUT_ELSEWHERE: f32 = 0.35;
 
+/// A bird, or some that overlap, without the photo round it.
+pub struct Cut {
+    pixels: RgbaImage,
+    shape: Shape,
+    birds: usize,
+}
+
+/// Many birds on one canvas, which is clear between them.
+pub struct Picture {
+    pub pixels: RgbaImage,
+    pub birds: usize,
+    /// For each photo, where its birds are, and why others are left out.
+    pub photos: Vec<(Vec<PixelRect>, Vec<String>)>,
+}
+
+/// Cuts the birds out of a photo. `None` for some that do not stand out.
+pub fn cut_out(
+    photo: &Photo,
+    birds: &[detector::Bird],
+    cutter: &mut Cutter,
+) -> Result<Vec<Option<Cut>>> {
+    let groups = groups(birds, photo.alpha.is_some());
+    let cuts = groups.iter().map(|group| cut_group(photo, group, cutter));
+    cuts.collect()
+}
+
+/// Arranges what was cut out of each photo on a canvas of this size, or on a smaller one if the birds
+/// have too few pixels. Another `seed` gives another arrangement.
+pub fn compose(photos: &[Vec<Option<Cut>>], size: [u32; 2], seed: u64) -> Result<Picture> {
+    let cuts = photos.iter().flatten().flatten();
+    let collage = arrange(
+        &Vec::from_iter(cuts.map(|cut| cut.shape.clone())),
+        size,
+        seed,
+    );
+    let [width, height] = collage.size;
+    let mut pixels = RgbaImage::new(width, height);
+    let mut birds = 0;
+    let mut all_places = collage.places.into_iter();
+    let mut show = |cuts: &Vec<Option<Cut>>| {
+        let (mut places, mut left_out) = (Vec::new(), Vec::new());
+        for cut in cuts {
+            let Some(cut) = cut else {
+                left_out.push("does not stand out from the background".to_string());
+                continue;
+            };
+            match all_places.next().expect("each shape has a place") {
+                Ok(place) => {
+                    let bird = resized(&cut.pixels, [place.width, place.height])?;
+                    overlay(&mut pixels, &bird, place.x.into(), place.y.into());
+                    places.push(place);
+                    birds += cut.birds;
+                }
+                Err(LeftOut::Small) => {
+                    let [width, height] = cut.shape.size;
+                    left_out.push(format!(
+                        "too small beside the others ({width} x {height} pixels)"
+                    ));
+                }
+                Err(LeftOut::Cut) => left_out.push(
+                    "cut off by the edge of the photo, and no room at the edge of the collage"
+                        .to_string(),
+                ),
+            }
+        }
+        Ok((places, left_out))
+    };
+    let photos = photos.iter().map(&mut show).collect::<Result<_>>()?;
+    Ok(Picture {
+        pixels,
+        birds,
+        photos,
+    })
+}
+
+/// The birds, together where their boxes overlap, or all together. Those less than half as long as
+/// the largest are in the background and stay there.
+fn groups(birds: &[detector::Bird], all_together: bool) -> Vec<Vec<&detector::Bird>> {
+    let area = |bird: &detector::Bird| bird.body.bbox.area();
+    let largest = birds.iter().map(area).fold(0.0, f32::max);
+    let birds = birds.iter().filter(|bird| area(bird) >= largest / 4.0);
+    if all_together {
+        return vec![birds.collect()];
+    }
+    let mut groups: Vec<Vec<&detector::Bird>> = Vec::new();
+    for bird in birds {
+        let overlaps =
+            |other: &&detector::Bird| other.body.bbox.intersection(&bird.body.bbox) > 0.0;
+        let (near, apart): (Vec<_>, Vec<_>) =
+            (groups.into_iter()).partition(|group| group.iter().any(overlaps));
+        groups = apart;
+        groups.push(near.into_iter().flatten().chain([bird]).collect());
+    }
+    groups
+}
+
+/// Cuts out some birds, or takes all that a ready cutout shows. `None` if they are not clear.
+fn cut_group(photo: &Photo, birds: &[&detector::Bird], cutter: &mut Cutter) -> Result<Option<Cut>> {
+    let (width, height) = photo.pixels.dimensions();
+    let mut least = 0.0;
+    let ready = photo.with_alpha().zip(photo.alpha.clone());
+    let (pixels, mask) = if let Some((pixels, alpha)) = ready {
+        (pixels, alpha)
+    } else {
+        let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
+        least = LEAST_SPAN * boxes.iter().map(|b| b.area()).sum::<f32>();
+        let mut mask = cutter.mask(photo, Some(&boxes))?;
+        (cut_tidily(&photo.pixels, &mut mask), mask)
+    };
+    let is_clear = |span: &PixelRect| span.width as f32 * span.height as f32 >= least;
+    let Some(bounds) = bounds(&mask, VISIBLE).filter(is_clear) else {
+        return Ok(None);
+    };
+    let PixelRect { x, y, .. } = bounds;
+    let at_edge = [
+        x <= 2,
+        y <= 2,
+        x + bounds.width + 2 >= width,
+        y + bounds.height + 2 >= height,
+    ];
+    // The edges of a trimmed cutout say nothing about the photo.
+    let is_trimmed = photo.alpha.is_some() && at_edge == [true; 4];
+    let angles = birds.iter().filter_map(|bird| {
+        let head = bird.head.and_then(|head| head.angle_degrees);
+        head.or(bird.body.angle_degrees)
+    });
+    let right: f32 = angles.map(|angle| angle.to_radians().cos()).sum();
+    // The detector may see no bird in a ready cutout.
+    let together = birds.len().max(1);
+
+    let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
+    let shape = Shape::new(
+        &pixels,
+        at_edge.map(|at_edge| at_edge && !is_trimmed),
+        right / together as f32,
+    );
+    if let Some(profile) = &photo.icc_profile {
+        to_srgb(&mut pixels, profile).unwrap_or_else(|error| {
+            let photo = photo.path.display();
+            log::warn!("{photo}: colours may be off, as its colour profile does not work: {error}")
+        });
+    }
+    Ok(Some(Cut {
+        pixels,
+        shape,
+        birds: together,
+    }))
+}
+
+/// Photos of different cameras meet in one picture, which can have only one profile.
+fn to_srgb(pixels: &mut RgbaImage, profile: &[u8]) -> Result<(), CmsError> {
+    let profile = ColorProfile::new_from_slice(profile)?;
+    let (rgba, srgb) = (Layout::Rgba, ColorProfile::new_srgb());
+    let transform =
+        profile.create_transform_8bit(rgba, &srgb, rgba, TransformOptions::default())?;
+    transform.transform(&pixels.clone(), pixels)
+}
+
+/// Shrinks the birds that have many more pixels than the canvas has for each.
+pub fn save_memory(photos: &mut [Vec<Option<Cut>>], [width, height]: [u32; 2]) -> Result<()> {
+    let count = photos.iter().flatten().flatten().count();
+    let most = SPARE * width as f32 * height as f32 / count as f32;
+    for Cut { pixels, shape, .. } in photos.iter_mut().flatten().flatten() {
+        let [width, height] = shape.size;
+        let times = (width as f32 * height as f32 / most).sqrt();
+        // Not a little after each photo.
+        if times > 1.5 {
+            shape.size = [width, height].map(|side| ((side as f32 / times) as u32).max(1));
+            *pixels = resized(pixels, shape.size)?;
+        }
+    }
+    Ok(())
+}
+
+fn resized(pixels: &RgbaImage, [width, height]: [u32; 2]) -> Result<RgbaImage> {
+    let from = ImageRef::new(pixels.width(), pixels.height(), pixels, PixelType::U8x4)?;
+    let mut to = Image::new(width, height, PixelType::U8x4);
+    // By default this weighs colours by opacity.
+    Resizer::new().resize(&from, &mut to, None)?;
+    Ok(RgbaImage::from_raw(width, height, to.into_vec()).expect("four bytes per pixel"))
+}
+
 /// A bird to place.
 #[derive(Debug, Clone)]
-pub struct Shape {
+struct Shape {
     /// Not 0 where the bird is. A reduced picture.
     mask: GrayImage,
     /// The share of its box that the bird fills.
     fill: f32,
     /// Width and height of the bird in pixels. It never gets larger than this.
-    pub size: [u32; 2],
+    size: [u32; 2],
     /// From -1, looking left, to 1, looking right.
-    pub facing: f32,
+    facing: f32,
     /// The sides on which it is cut off.
-    pub cut: [bool; 4],
+    cut: [bool; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LeftOut {
+enum LeftOut {
     /// It has too few pixels.
     Small,
     /// It is cut off, and there is no room at that edge of the canvas.
@@ -80,15 +274,15 @@ pub enum LeftOut {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Collage {
+struct Collage {
     /// As asked for, or smaller if the birds have too few pixels.
-    pub size: [u32; 2],
+    size: [u32; 2],
     /// Where each shape goes.
-    pub places: Vec<Result<PixelRect, LeftOut>>,
+    places: Vec<Result<PixelRect, LeftOut>>,
 }
 
 /// Cuts out the bird that a mask shows, and tidies the mask.
-pub fn cut_tidily(photo: &RgbImage, alpha: &mut GrayImage) -> RgbaImage {
+fn cut_tidily(photo: &RgbImage, alpha: &mut GrayImage) -> RgbaImage {
     // First, as a harder edge hides which colours are partly those of the background.
     let mut cutout = cut(photo, alpha);
     tidy(alpha);
@@ -138,7 +332,7 @@ fn reduced([width, height]: [u32; 2], is_bird: impl Fn(u32, u32) -> bool) -> Gra
 impl Shape {
     /// `cutout` is trimmed to the bird, and `at_edge` says on which sides that is the edge of the
     /// photo.
-    pub fn new(cutout: &RgbaImage, at_edge: [bool; 4], facing: f32) -> Self {
+    fn new(cutout: &RgbaImage, at_edge: [bool; 4], facing: f32) -> Self {
         let (width, height) = cutout.dimensions();
         let longest = width.max(height) as f32;
         let is_bird = |x, y| cutout.get_pixel(x, y).0[3] >= VISIBLE;
@@ -183,7 +377,7 @@ impl Shape {
 
 /// Finds a place for each shape. The same arguments give the same places; another `seed` gives
 /// others.
-pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
+fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
     if shapes.is_empty() {
         return Collage::default();
     }

@@ -19,6 +19,7 @@ use image::{
 };
 use rayon::prelude::*;
 
+use crate::count;
 use crate::mark::{id, made_from, MANY};
 use crate::pipeline::Item;
 
@@ -377,6 +378,37 @@ struct Entry {
     name: OsString,
     is_folder: bool,
     is_link: bool,
+}
+
+/// Which files a run leaves out, and what to do about it.
+pub fn left_out(files: &BTreeMap<PathBuf, Why>) -> Option<String> {
+    let unreadable = files.iter().filter(|(_, why)| **why == Why::Unreadable);
+    let kinds: BTreeSet<String> = unreadable
+        .filter_map(|(path, _)| Some(path.extension()?.to_string_lossy().to_uppercase()))
+        .collect();
+    let kinds: Vec<String> = kinds.into_iter().collect();
+    let kinds = format!("{} file", kinds.join("/"));
+    let parts: Vec<String> = [
+        (
+            Why::Made,
+            "image",
+            "that beaker made (to use one, name it without photos)",
+        ),
+        (Why::InResults, "image", "in the folder for results"),
+        (
+            Why::Unreadable,
+            &kinds,
+            "that beaker cannot read (export them as JPEG)",
+        ),
+        (Why::Twin, "file", "beside a JPEG of the same name"),
+    ]
+    .into_iter()
+    .filter_map(|(reason, noun, which)| {
+        let number = files.values().filter(|&&why| why == reason).count();
+        (number > 0).then(|| format!("{} {which}", count(number, noun)))
+    })
+    .collect();
+    (!parts.is_empty()).then(|| format!("Left out {}", parts.join(", ")))
 }
 
 /// What is in a folder. A symlink to a folder counts as one.

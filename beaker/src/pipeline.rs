@@ -26,6 +26,21 @@ pub struct Workers {
     pub writers: usize,
 }
 
+impl Workers {
+    /// As many as go well with models that run on this many threads.
+    pub fn new(threads: Option<usize>) -> Self {
+        let each = (threads.unwrap_or_else(cores) / 3).clamp(1, 4);
+        Self {
+            readers: each,
+            writers: each,
+        }
+    }
+}
+
+pub fn cores() -> usize {
+    thread::available_parallelism().map_or(1, usize::from)
+}
+
 /// Takes every item through `read` (several at a time), `infer` (one at a time, in order, on the
 /// calling thread) and `write` (several at a time), and hands each result to `done` on the calling
 /// thread, in the order of `items`. An error or a panic in one step skips the later steps of that

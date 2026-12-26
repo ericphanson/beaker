@@ -8,15 +8,15 @@ use std::sync::Arc;
 use std::{slice, thread};
 
 use anyhow::{ensure, Error, Result};
-use beaker::commands::{cull, identify, workers};
 use beaker::detector::{self, Bird, Detector};
 use beaker::models::{self, Role};
-use beaker::outputs::Outputs;
+use beaker::outputs::{self, Outputs};
 use beaker::photo::{self, Found, Photo, Source};
-use beaker::report::{count, Findings};
+use beaker::pipeline::{self, Workers};
+use beaker::series::Shot;
 use beaker::session::{self, Model};
-use beaker::species::Namer;
-use beaker::{overlay, pipeline, sidecar};
+use beaker::species::{self, Namer};
+use beaker::{count, overlay, sidecar};
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use image::RgbImage;
 
@@ -140,16 +140,16 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
     let cancel = AtomicBool::new(false);
     pipeline::run(
         &photos,
-        workers(None),
+        Workers::new(None),
         &cancel,
         |source| photo::read(&source.path),
         |_, photo| {
-            let birds = detector.find(&photo.pixels, detector::Options::default())?;
+            let birds = detector.find(&photo, detector::Options::default())?;
             Ok((photo, birds))
         },
         |source, (photo, birds)| {
             let seen = Seen {
-                look: cull::look(&photo, source, &birds, false)?,
+                shot: Shot::new(&source.path, photo.taken, photo.focal_mm, &birds),
                 birds,
                 size: photo.pixels.dimensions().into(),
                 stars: sidecar::decided_stars(source, &outputs),
@@ -196,7 +196,7 @@ pub type Unnamed = (usize, Arc<Full>, Vec<Bird>);
 pub fn name(post: Post) -> SyncSender<Unnamed> {
     let (jobs, photos) = sync_channel::<Unnamed>(1);
     thread::spawn(move || {
-        let namer = open(Role::Identify).and_then(|model| Namer::new(model, identify::SURE));
+        let namer = open(Role::Identify).and_then(|model| Namer::new(model, species::SURE));
         let mut namer = match namer {
             Ok(namer) => namer,
             Err(error) => {
@@ -204,9 +204,9 @@ pub fn name(post: Post) -> SyncSender<Unnamed> {
                 return;
             }
         };
-        for (i, full, birds) in photos {
-            let names = identify::name(&mut namer, &full.photo, birds, None, false);
-            let text = names.map_or_else(|error| tell(&error), |names| names.line());
+        for (i, full, mut birds) in photos {
+            let names = namer.name(&full.photo, &mut birds, None, false);
+            let text = names.map_or_else(|error| tell(&error), |_| species::line(&birds));
             post.send(News::Named(i, text));
         }
     });
@@ -244,7 +244,7 @@ fn save_all(
                 "the photos are in {} already; copy them to another folder",
                 folder.display()
             );
-            cull::copies(photos, folder)?
+            outputs::copies(photos, folder)?
         }
     };
     let (mut saved, mut others, mut errors) = (0, 0, Vec::new());
@@ -264,9 +264,9 @@ fn save_all(
                 others += usize::from(rated.is_ok());
                 rated.err().map(Err)
             }
-            Target::Folder(_) if fate.keep => Some(cull::copy_shot(photo, &outputs)),
+            Target::Folder(_) if fate.keep => Some(outputs::copy_shot(photo, &outputs)),
             Target::Folder(_) => {
-                others += usize::from(cull::has_copy(photo, &outputs));
+                others += usize::from(outputs::has_copy(photo, &outputs));
                 None
             }
         };

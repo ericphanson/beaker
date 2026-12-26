@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A box with real-valued corners: `(x1, y1)` is the top left.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct BBox {
     pub x1: f32,
     pub y1: f32,
@@ -12,7 +12,7 @@ pub struct BBox {
 }
 
 /// Whole pixels inside an image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PixelRect {
     pub x: u32,
     pub y: u32,

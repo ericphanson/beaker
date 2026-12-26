@@ -1,3 +1,5 @@
+Fits commit 94b289a.
+
 diff --git a/beaker/src/commands/cutout.rs b/beaker/src/commands/cutout.rs
 index 0e9ab1e..e670f42 100644
 --- a/beaker/src/commands/cutout.rs

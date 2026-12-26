@@ -3,39 +3,15 @@
 use std::process::ExitCode;
 
 use anyhow::Result;
-use image::imageops::crop_imm;
-use image::GrayImage;
-use serde::Serialize;
 
-use super::{name_of, open, Job, Saver};
+use super::{name_of, open, Job};
 use crate::cli::{Cutout, General, ModelArgs};
-use crate::cutout::{bounds, cut, on_background, Cutter, HALF};
+use crate::count;
+use crate::cutout::{on_background, Cutter, Subject};
 use crate::detector::Detector;
-use crate::geometry::{BBox, PixelRect};
 use crate::models::Role;
 use crate::outputs::{save_gray, save_rgb, save_rgba};
-use crate::photo::Photo;
-use crate::report::{count, Findings};
-
-/// Margin kept by `--trim`, as a share of the longer side.
-const TRIM_MARGIN: f32 = 0.05;
-
-#[derive(Debug, Default, Serialize)]
-pub struct Cut {
-    /// Birds found; the cutout shows all of them. None with `--any-subject`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    birds: Option<usize>,
-    /// The subject's share of the photo.
-    share: f64,
-    /// The subject's place in the photo.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bounds: Option<PixelRect>,
-    /// None if there was nothing to cut out.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cutout: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    mask: Option<String>,
-}
+use crate::record;
 
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     let mut job = Job::new(&args.photos, general)?;
@@ -49,101 +25,53 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     };
     let options = args.search.options(0);
     job.run(
-        |photo| {
-            let regions = match &mut detector {
-                Some(detector) => {
-                    let (width, height) = photo.pixels.dimensions();
-                    let birds = detector.find(&photo.pixels, options)?;
-                    let rects = birds
-                        .iter()
-                        .filter_map(|b| b.body.bbox.pixels(width, height));
-                    Some(rects.collect::<Vec<_>>())
-                }
-                None => None,
+        |photo, record| {
+            let Some(detector) = &mut detector else {
+                return cutter.mask(photo, None);
             };
-            let birds = regions.as_ref().map(Vec::len);
-            if birds == Some(0) {
-                return Ok((None, birds));
-            }
-            let mask = cutter.mask(&photo.pixels, regions.as_deref().unwrap_or_default())?;
-            Ok((Some(mask), birds))
+            let birds = record.birds.insert(detector.find(photo, options)?);
+            let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
+            cutter.mask(photo, Some(&boxes))
         },
-        |saver, photo, (mask, birds)| match mask {
-            Some(mask) => save(args, saver, photo, mask, birds),
-            None => Ok(Cut {
-                birds,
-                ..Cut::default()
-            }),
+        |source, photo, record, mask| {
+            let Some(subject) = Subject::new(&photo.pixels, mask, args.trim) else {
+                return Ok(());
+            };
+            let path = |suffix, extension| job.outputs.path(source, photo.taken, suffix, extension);
+            let file = path(
+                "_cutout",
+                if args.background.is_some() {
+                    "jpg"
+                } else {
+                    "png"
+                },
+            );
+            match args.background {
+                Some(color) => save_rgb(&file, &on_background(&subject.pixels, color), photo)?,
+                None => save_rgba(&file, &subject.pixels, photo)?,
+            }
+            let mask = args.mask.then(|| path("_mask", "png"));
+            if let Some(mask) = &mask {
+                save_gray(mask, &subject.mask, photo)?;
+            }
+            record.cutout = Some(record::Cutout {
+                file: name_of(&file),
+                mask: mask.as_deref().map(name_of),
+                share: subject.share,
+                bounds: subject.bounds,
+            });
+            Ok(())
+        },
+        |record| match &record.cutout {
+            Some(cutout) if args.any_subject => format!("subject cut out, saved {}", cutout.file),
+            Some(cutout) => {
+                let birds = count(record.birds().len(), "bird");
+                format!("{birds} cut out, saved {}", cutout.file)
+            }
+            None if !args.any_subject && record.birds().is_empty() => {
+                "no birds; --any-subject cuts out something else".to_string()
+            }
+            None => "nothing stands out from the background".to_string(),
         },
     )
-}
-
-fn save(
-    args: &Cutout,
-    saver: &Saver,
-    photo: &Photo,
-    mut mask: GrayImage,
-    birds: Option<usize>,
-) -> Result<Cut> {
-    if let Some(alpha) = &photo.alpha {
-        for (m, a) in mask.iter_mut().zip(alpha.iter()) {
-            *m = (u16::from(*m) * u16::from(*a) / 255) as u8;
-        }
-    }
-    let Some(bounds) = bounds(&mask, HALF) else {
-        return Ok(Cut {
-            birds,
-            ..Cut::default()
-        });
-    };
-    let mut cutout = cut(&photo.pixels, &mask);
-    let mut shown = mask.clone();
-    if args.trim {
-        let rect = with_margin(bounds, &mask);
-        cutout = crop_imm(&cutout, rect.x, rect.y, rect.width, rect.height).to_image();
-        shown = crop_imm(&shown, rect.x, rect.y, rect.width, rect.height).to_image();
-    }
-    let path = match args.background {
-        Some(color) => {
-            let path = saver.path("_cutout", "jpg");
-            save_rgb(&path, &on_background(&cutout, color), photo)?;
-            path
-        }
-        None => {
-            let path = saver.path("_cutout", "png");
-            save_rgba(&path, &cutout, photo)?;
-            path
-        }
-    };
-    let mask_path = args.mask.then(|| saver.path("_mask", "png"));
-    if let Some(path) = &mask_path {
-        save_gray(path, &shown, photo)?;
-    }
-    let subject = mask.iter().filter(|&&opacity| opacity >= HALF).count();
-    Ok(Cut {
-        birds,
-        share: subject as f64 / mask.len() as f64,
-        bounds: Some(bounds),
-        cutout: Some(name_of(&path)),
-        mask: mask_path.as_deref().map(name_of),
-    })
-}
-
-fn with_margin(rect: PixelRect, alpha: &GrayImage) -> PixelRect {
-    let (x, y) = (rect.x as f32, rect.y as f32);
-    BBox::new(x, y, x + rect.width as f32, y + rect.height as f32)
-        .padded(TRIM_MARGIN)
-        .pixels(alpha.width(), alpha.height())
-        .unwrap_or(rect)
-}
-
-impl Findings for Cut {
-    fn line(&self) -> String {
-        match (&self.cutout, self.birds) {
-            (Some(name), Some(birds)) => format!("{} cut out, saved {name}", count(birds, "bird")),
-            (Some(name), None) => format!("subject cut out, saved {name}"),
-            (None, Some(0)) => "no birds; --any-subject cuts out something else".to_string(),
-            (None, _) => "nothing stands out from the background".to_string(),
-        }
-    }
 }

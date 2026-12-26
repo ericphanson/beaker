@@ -238,9 +238,7 @@ mod tests {
         };
         Bird {
             body,
-            head: None,
-            eyes: vec![],
-            beak: None,
+            ..Bird::default()
         }
     }
 

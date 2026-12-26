@@ -1,0 +1,70 @@
+# What `--json` prints
+
+One object per photo, on a line of its own: all that is known about the photo.
+
+```json
+{"photo":"day/a.jpg","width":1280,"height":960,"taken":"2026-05-01T06:00:00","focal_mm":600.0,
+ "birds":[{"bbox":{"x1":361.2,"y1":383.9,"x2":1010.5,"y2":780.3},"confidence":0.95,"angle_degrees":323.7,
+           "head":{"bbox":{"x1":793.1,"y1":383.9,"x2":938.7,"y2":505.0},"confidence":0.92,"angle_degrees":6.1},
+           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":56.2,"pixels":87}}]}
+```
+
+(Here on five lines, so that you can read it.)
+
+A field is missing if beaker has not looked, or found nothing: where there is a `width`, a missing `taken`
+means that the photo does not say. `"birds":[]` means that there are none.
+
+| Field | What it says | From |
+|---|---|---|
+| `photo` | The path, from the folder in which beaker ran | all |
+| `relative` | The path below the folder that you named, unless that is just the file's name | all |
+| `width`, `height` | Of the upright photo, in pixels. All boxes are in these pixels | all |
+| `taken` | When, by the camera's clock | all |
+| `focal_mm` | Focal length | all |
+| `birds` | The birds, the most certain first | all but `quality` |
+| `birds[].number` | From 1, if there are several | |
+| `birds[].bbox` | Its box: `x1`, `y1` is the top left corner, `x2`, `y2` the bottom right one | |
+| `birds[].confidence` | From 0 to 1. Below 0.7 the bird is doubtful | |
+| `birds[].angle_degrees` | From tail to head: 0 is to the right, 90 to the bottom | |
+| `birds[].head`, `birds[].eyes[]`, `birds[].beak` | Each with `bbox` and `confidence`; a head also with `angle_degrees`, from the eye to the bill | |
+| `birds[].sharpness.part` | What was measured: `head`, or `bird` if no head was found | |
+| `birds[].sharpness.verdict` | `sharp`, `soft`, `blurred`, `too_small` to say, or `no_head` | |
+| `birds[].sharpness.blur` | From 0, sharp, to 100 | |
+| `birds[].sharpness.resolved` | How much of the detail is left when the photo is shrunk: the number of blur widths across what was measured | |
+| `birds[].sharpness.pixels` | The shorter side of what was measured | |
+| `birds[].species.rank` | `species`, `genus` or `family`: how finely it is named. `bird` if not even the family is sure | `identify` |
+| `birds[].species.scientific`, `birds[].species.english` | The name. Some genera have no English one | |
+| `birds[].species.probability` | From 0 to 1 | |
+| `birds[].species.guesses[]` | The five most probable species, sure or not, each with `scientific`, `english` and `probability` | |
+| `place` | By which place the birds were named: that in the `photo`, the one you said is `near`, or `unknown`. Never the place itself | `identify` |
+| `birds[].crops[]` | The files with crops | `detect --crop` |
+| `boxes` | The file with boxes drawn on it | `detect --boxes` |
+| `cull.series` | The number of the series | `cull` |
+| `cull.rank`, `cull.of` | The photo's place in the series, 1 being the sharpest, and how many there are | |
+| `cull.keep` | Whether to keep it: `true` or `false` | |
+| `cutout.file` | The file with the cutout | `cutout` |
+| `cutout.mask` | The file with the mask | `cutout --mask` |
+| `cutout.share` | The subject's share of the photo, from 0 to 1 | |
+| `cutout.bounds` | The subject's place in the photo: `x`, `y`, `width`, `height` | |
+| `collage.file` | The collage | `collage` |
+| `collage.places[]` | Where the photo's birds are in it: `x`, `y`, `width`, `height`. Birds that overlap share one place | |
+| `collage.left_out[]` | Why other birds are not in it | |
+| `quality` | From 0 to 100, higher is better | `quality` |
+| `sharpness` | `blur`, `resolved` and `pixels` of the whole photo | `quality` |
+| `error` | Why the photo could not be handled. Then nothing else is said of it | all |
+
+Lines are plain ASCII: `ö` is written `\u00f6`. A photo whose name is not Unicode cannot be named in one,
+and fails.
+
+## Recipes
+
+With [jq](https://jqlang.org):
+
+```bash
+beaker detect --json photos/ > birds.jsonl
+jq -r 'select(.birds[0]) | .photo' birds.jsonl                         # photos with birds
+jq -r 'select(any(.birds[]?; .sharpness.verdict == "sharp")) | .photo' birds.jsonl
+
+beaker identify --json photos/ > names.jsonl
+jq -r '.birds[]?.species | select(.rank == "species") | .english' names.jsonl | sort | uniq -c | sort -n
+```

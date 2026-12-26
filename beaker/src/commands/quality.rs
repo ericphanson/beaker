@@ -3,41 +3,26 @@
 use std::process::ExitCode;
 
 use anyhow::Result;
-use serde::Serialize;
 
 use super::{open, Job};
 use crate::cli::{General, Quality};
 use crate::models::Role;
 use crate::quality::Scorer;
-use crate::report::Findings;
-use crate::sharpness::{measure, Sharpness};
-
-#[derive(Debug, Serialize)]
-pub struct Scores {
-    /// PaQ-2-PiQ, 0 to 100, higher is better.
-    quality: f32,
-    /// Of the whole photo, background included. Only in what `--json` gives: it tells little that
-    /// `quality` does not.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sharpness: Option<Sharpness>,
-}
+use crate::sharpness::measure;
 
 pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
     let job = Job::new(&args.photos, general)?;
     let mut scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
     job.run(
-        |photo| scorer.score(&photo.pixels),
-        |_, photo, quality| {
-            Ok(Scores {
-                quality,
-                sharpness: measure(&photo.pixels, None),
-            })
+        |photo, record| {
+            record.quality = Some(scorer.score(&photo.pixels)?);
+            Ok(())
         },
+        |_, photo, record, ()| {
+            record.sharpness = measure(&photo.pixels, None);
+            Ok(())
+        },
+        // The sharpness tells little that the quality does not.
+        |record| format!("quality {:.0}", record.quality.unwrap_or_default()),
     )
-}
-
-impl Findings for Scores {
-    fn line(&self) -> String {
-        format!("quality {:.0}", self.quality)
-    }
 }

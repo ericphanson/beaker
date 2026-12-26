@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{fs, io, process};
 
-use anyhow::{anyhow, bail, ensure, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use chrono::NaiveDateTime;
 use flate2::Crc;
 use image::codecs::jpeg::JpegEncoder;
@@ -14,7 +14,7 @@ use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ExtendedColorType, GrayImage, ImageEncoder, RgbImage, RgbaImage};
 
 use crate::mark::Origin;
-use crate::photo::{is_photo, is_raw, or_here, parent, real, Photo, Source};
+use crate::photo::{is_photo, is_raw, is_unreadable, or_here, parent, real, Photo, Source};
 
 const JPEG_QUALITY: u8 = 95;
 
@@ -400,6 +400,75 @@ pub fn save_bytes(path: &Path, bytes: &[u8], may_write: impl Fn(&Path) -> bool) 
             };
             anyhow!("cannot save {}: {error}{hint}", path.display())
         })
+}
+
+/// Where the copies of the photos go in `folder`.
+pub fn copies(sources: &[Source], folder: &Path) -> Result<Outputs> {
+    let copies = Outputs::new(sources, Some(folder));
+    let mut sources = sources.iter();
+    ensure!(
+        !sources.any(|source| real(&copy_of(source, &copies)) == real(&source.path)),
+        "the photos are in {} already; copy them to another folder",
+        folder.display()
+    );
+    Ok(copies)
+}
+
+/// Copies a photo and the RAW files beside it.
+pub fn copy_shot(source: &Source, copies: &Outputs) -> Result<()> {
+    let to = copy_of(source, copies);
+    copy(&source.path, &to)?;
+    for raw in raw_twins(&source.path) {
+        copy(
+            &raw,
+            &to.with_file_name(raw.file_name().unwrap_or_default()),
+        )?;
+    }
+    Ok(())
+}
+
+pub fn has_copy(source: &Source, copies: &Outputs) -> bool {
+    is_copy(&source.path, &copy_of(source, copies)).unwrap_or(false)
+}
+
+/// Where a photo's copy goes.
+fn copy_of(source: &Source, copies: &Outputs) -> PathBuf {
+    copies
+        .folder(source)
+        .join(source.path.file_name().unwrap_or_default())
+}
+
+fn is_copy(from: &Path, to: &Path) -> io::Result<bool> {
+    Ok(fs::metadata(from)?.len() == fs::metadata(to)?.len() && fs::read(from)? == fs::read(to)?)
+}
+
+/// Copies a file. Does nothing if the copy is there, and fails if something else is.
+fn copy(from: &Path, to: &Path) -> Result<()> {
+    let is_free = |to: &Path| to.symlink_metadata().is_err();
+    if !is_free(to) {
+        ensure!(
+            is_copy(from, to).unwrap_or(false),
+            "{} exists and is another file, so there is no copy",
+            to.display()
+        );
+        return Ok(());
+    }
+    let bytes = fs::read(from).with_context(|| format!("cannot read {}", from.display()))?;
+    save_bytes(to, &bytes, is_free)
+}
+
+/// The RAW files that the camera wrote with a JPEG, also those that beaker cannot read.
+fn raw_twins(path: &Path) -> Vec<PathBuf> {
+    let mut twins: Vec<PathBuf> = fs::read_dir(parent(path))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|other| is_raw(other) || is_unreadable(other))
+        .filter(|other| other.file_stem() == path.file_stem())
+        .filter(|other| other.file_name() != path.file_name())
+        .collect();
+    twins.sort();
+    twins
 }
 
 #[cfg(test)]
@@ -803,5 +872,31 @@ mod tests {
             assert!(error.contains("--output-dir"), "{error}");
             assert_eq!(fs::read(day.join("a_cutout.png")).unwrap(), b"");
         }
+    }
+
+    #[test]
+    fn a_copy_never_replaces_another_photo() {
+        let folder = tempfile::tempdir().unwrap();
+        let [a, b, to] = ["a", "b", "to/a"].map(|name| folder.path().join(name));
+        fs::write(&a, "1").unwrap();
+        fs::write(&b, "2").unwrap();
+        copy(&a, &to).unwrap();
+        copy(&a, &to).unwrap();
+        assert!(copy(&b, &to).is_err());
+        assert_eq!(fs::read_to_string(&to).unwrap(), "1");
+    }
+
+    #[test]
+    fn the_raw_file_of_a_jpeg_is_found() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["a.jpg", "a.CR3", "a.PEF", "ab.CR3", "a.xmp"] {
+            fs::write(folder.path().join(name), "").unwrap();
+        }
+        let twins = raw_twins(&folder.path().join("a.jpg"));
+        assert_eq!(
+            twins,
+            ["a.CR3", "a.PEF"].map(|name| folder.path().join(name))
+        );
+        assert_eq!(raw_twins(&twins[0]), twins[1..]);
     }
 }
