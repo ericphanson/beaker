@@ -24,7 +24,7 @@ const LEVELS: (f32, f32) = (0.05, 0.95);
 const SUBJECT: f32 = 0.5;
 
 /// Opacity that counts as part of the subject for `Mask::bounds`: a tenth can hardly be seen.
-const VISIBLE: u8 = 25;
+pub const VISIBLE: u8 = 25;
 
 /// Which pixels belong to the subject: 0 is background, 255 is subject. As large as the photo.
 #[derive(Debug, Clone)]

@@ -25,6 +25,9 @@ use crate::report::{count, Failure, Findings};
 
 /// Below this the model saw nothing that stands out.
 const LEAST_PEAK: f32 = 0.5;
+/// What spans less than this share of the box of the bird is something else, such as a toy next to
+/// it.
+const LEAST_SPAN: f32 = 0.25;
 /// A bird is kept with at most this many times the pixels that each has on average on the canvas.
 const SPARE: f32 = 6.0;
 
@@ -165,9 +168,14 @@ fn tell(made: &Made, args: &Collage, general: &General) -> io::Result<()> {
         Ok(())
     } else {
         let (name, birds) = (&made.collage, count(made.birds, "bird"));
+        let Made { width, height, .. } = made;
+        let why = if [*width, *height] == args.size {
+            ""
+        } else {
+            ", as large as it can be without enlarging them"
+        };
         print(&format!(
-            "{name}: {birds} on {} x {} pixels",
-            made.width, made.height
+            "{name}: {birds} on {width} x {height} pixels{why}"
         ))
     }
 }
@@ -253,7 +261,9 @@ fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &mut Cutter) -> Result<Option
         at_edge.map(|at_edge| at_edge && !is_trimmed),
         right / birds.len().max(1) as f32,
     );
-    if photo.alpha.is_none() && shape.is_box() {
+    let boxes: f32 = birds.iter().map(|bird| bird.body.bbox.area()).sum();
+    let span = bounds.width as f32 * bounds.height as f32;
+    if photo.alpha.is_none() && (shape.is_box() || span < LEAST_SPAN * boxes) {
         return Ok(None);
     }
     if let Some(profile) = &photo.icc_profile {
