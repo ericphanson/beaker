@@ -1,0 +1,42 @@
+# Evaluating the rules
+
+Beaker decides many things by rules and thresholds that nobody trained: when a head is "blurred",
+which shots form a series, which head belongs to which bird, how much of a mask is haze. They are
+evaluated like the models: on large, varied data that they were not chosen on, with numbers for the
+alternatives.
+
+| Folder | Rules |
+|---|---|
+| `sharpness/` | the blur measure and its verdicts |
+| `series/` | what forms a series, and which shot is kept |
+| `detector/` | thresholds, tiles, close-ups, joining boxes, which part belongs to which bird |
+| `cutout/` | margins, levels, stray pieces, edge colours, "no bird here" |
+
+## Protocol
+
+1. **Test the program, not a copy of it.** Results come from `beaker … --json` or its files.
+2. **Write the plan first.** Before the test photos are opened, `PLAN.md` in the folder names the
+   question, the metric, the simplest alternative to compare with, the subgroups, and the result that
+   counts as failure.
+3. **Development and test are apart.** They share no photo, photographer, series or place. Nothing in
+   the test set was used to train a model or to choose a rule. The test set comes in three sealed
+   parts of equal make-up.
+4. **A sealed part is opened once.** If the rule fails, it is changed on development data only and
+   tested on the next part. `OPENED.md` lists every opening with its date, commit and result,
+   failures included.
+5. **Large and varied.** At least 1,000 photos per question where such data exists, from more than one
+   source, with small and large birds, phones and long lenses, good and bad light. Where less exists,
+   the result says so.
+6. **Uncertainty is shown.** 95% intervals from resampling whole photographers or series, not single
+   photos. Subgroups are reported, not only the mean.
+7. **Every constant earns its place.** On development data each rule is switched off, and each constant
+   halved and doubled. What makes no measurable difference is removed.
+8. **Labels are honest.** People's labels first. If an AI labels, it does so without seeing beaker's
+   answer, twice and independently, and the agreement is reported as the ceiling.
+
+What to do when a rule fails, in this order: remove it if the simple alternative is as good; repair it on
+development data and open the next part; let beaker say that it does not know; drop the feature.
+A failure is written down where users see it, under the rule's limits.
+
+Photos are not in the repository. Each folder has a script that fetches them, and the list of files
+with checksums.

@@ -10,22 +10,13 @@ if len(sys.argv) != 3:
 input_file = Path(sys.argv[1])
 project_root = Path(sys.argv[2]).resolve()
 
-cutout_files = {
-    "cutout_processing.rs",
-    "cutout_postprocessing.rs",
-    "cutout_preprocessing.rs",
-}
+cutout_files = {"cutout.rs"}
 
-head_files = {
-    "detection_obj.rs",
-    "yolo.rs",
-    "rfdetr.rs",
-    "head_detection.rs",
-}
+detect_files = {"detector.rs", "detect.rs", "overlay.rs"}
 
 # --- Counters ---
 cutout_main = cutout_test = 0
-head_main = head_test = 0
+detect_main = detect_test = 0
 common_main = common_test = 0
 build_main = 0
 
@@ -72,9 +63,9 @@ while i < len(raw_data_lines):
         elif filename in cutout_files:
             cutout_main += main_code
             cutout_test += test_code
-        elif filename in head_files:
-            head_main += main_code
-            head_test += test_code
+        elif filename in detect_files:
+            detect_main += main_code
+            detect_test += test_code
         else:
             common_main += main_code
             common_test += test_code
@@ -96,14 +87,14 @@ for i in range(len(raw_data_lines)):
         break
 
 # --- Build summary ---
-actual_total = cutout_main + head_main + common_main + build_main
-actual_total_excl_build = cutout_main + head_main + common_main
+actual_total = cutout_main + detect_main + common_main + build_main
+actual_total_excl_build = cutout_main + detect_main + common_main
 
 summary_lines = [
     "## Summary",
     "",
     f"- **Cutout Main Code**: {cutout_main} (Tests: {cutout_test})  ",
-    f"- **Head Main Code**: {head_main} (Tests: {head_test})  ",
+    f"- **Detect Main Code**: {detect_main} (Tests: {detect_test})  ",
     f"- **Common Main Code**: {common_main} (Tests: {common_test})  ",
     f"- **Total Main Code**: {actual_total} (Reported: {reported_main_total})  ",
 ]

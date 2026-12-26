@@ -2,8 +2,8 @@
 name         = "beaker"
 version      = "0.6.1"
 edition      = "2021"
-description  = "Process bird images with ML models"
-readme       = "README.md"
+description  = "Finds birds in photos, picks the sharpest shots, and cuts birds out"
+readme       = "../README.md"
 license      = "Apache-2.0"
 repository   = "https://github.com/ericphanson/beaker"
 authors      = ["Eric Hanson"]
