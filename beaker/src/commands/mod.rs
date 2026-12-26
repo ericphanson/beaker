@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use crate::cli::{Cli, Command, General, ModelArgs, Photos};
+use crate::cli::{cores, Cli, Command, General, ModelArgs, Photos};
 use crate::models::{self, Role};
 use crate::outputs::Outputs;
 use crate::photo::{self, Photo, Source};
@@ -27,7 +27,7 @@ pub mod version;
 pub fn run(cli: &Cli) -> Result<ExitCode> {
     if let Some(threads) = cli.general.threads {
         rayon::ThreadPoolBuilder::new()
-            .num_threads(threads.into())
+            .num_threads(threads)
             .build_global()
             .context("cannot limit the number of threads")?;
     }
@@ -251,12 +251,8 @@ fn print_json(value: &impl Serialize) -> io::Result<()> {
     print(&serde_json::to_string(value)?)
 }
 
-fn workers(threads: Option<u16>) -> Workers {
-    let threads = threads.map_or_else(
-        || std::thread::available_parallelism().map_or(1, usize::from),
-        usize::from,
-    );
-    let each = (threads / 3).clamp(1, 4);
+fn workers(threads: Option<usize>) -> Workers {
+    let each = (threads.unwrap_or_else(cores) / 3).clamp(1, 4);
     Workers {
         readers: each,
         writers: each,

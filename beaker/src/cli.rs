@@ -49,8 +49,8 @@ pub struct General {
     pub device: Device,
 
     /// Use at most this many CPU threads
-    #[arg(long, global = true, value_name = "N", value_parser = clap::value_parser!(u16).range(1..))]
-    pub threads: Option<u16>,
+    #[arg(long, global = true, value_name = "N", value_parser = threads)]
+    pub threads: Option<usize>,
 
     /// Print without colour
     #[arg(long, global = true)]
@@ -60,11 +60,23 @@ pub struct General {
     pub verbosity: Verbosity<WarnLevel>,
 }
 
+/// Never more than the machine has cores: thousands of threads bring it to a halt.
+fn threads(text: &str) -> Result<usize, String> {
+    match text.parse() {
+        Ok(0) | Err(_) => Err("give a number from 1".into()),
+        Ok(threads) => Ok(cores().min(threads)),
+    }
+}
+
+pub fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, usize::from)
+}
+
 impl General {
     pub fn session(&self) -> Options {
         Options {
             device: self.device,
-            threads: self.threads.map(usize::from),
+            threads: self.threads,
         }
     }
 }
@@ -330,6 +342,15 @@ mod tests {
             ["beaker", "detect", "a.jpg", "--no-color"],
         ] {
             assert!(Cli::try_parse_from(line).unwrap().general.no_color);
+        }
+    }
+
+    #[test]
+    fn there_are_never_more_threads_than_cores() {
+        assert_eq!(threads("1"), Ok(1));
+        assert_eq!(threads("65535"), Ok(cores()));
+        for text in ["0", "-1", "two", ""] {
+            assert!(threads(text).is_err(), "{text}");
         }
     }
 
