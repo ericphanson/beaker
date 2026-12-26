@@ -20,34 +20,40 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-MARGIN = 10  # reach of both blurs and the Sobel filter
-BLOCK = 8
+# The constants of the measure and of the verdict. evaluation/sharpness/score.py changes them, to see
+# what each is good for.
+DENOISE, REBLUR = 1.0, 2.0  # px
+BLOCK, FLATTEST = 8, 0.1
 NOISY, EVEN, STRONGEST_NOISE, SMALLEST = 0.03, 0.35, 2350, 32
+WORST, SHARED = True, 0.02  # whether the worst direction decides, and the energy it gets
+BLACK, BLOWN_OUT = 5, 250
+SHARP, BLURRED = (0.09, 1.26), (0.18, 1.76)  # times √side, and at least
 VERDICTS = ("sharp", "soft", "blurred")
 
 
 def half_gauss(sigma):
-    x = np.arange(-3 * sigma, 3 * sigma + 1)
-    w = np.exp(-0.5 * (x / sigma) ** 2).astype(np.float32)
+    x = np.arange(-reach(sigma), reach(sigma) + 1)
+    w = np.exp(-0.5 * (x / max(sigma, 1e-9)) ** 2).astype(np.float32)
     return w / w.sum()
 
 
-DENOISE, REBLUR = half_gauss(1), half_gauss(2)
+def reach(sigma):
+    return int(np.ceil(3 * sigma))
 
 
-def patch(gray, x, y, width, height, factor):
+def patch(gray, x, y, width, height, factor, margin):
     """A rectangle and its margin, from a photo made `factor` times smaller by averaging."""
     rows, cols = gray.shape[0] // factor, gray.shape[1] // factor
-    x0, y0 = max(x - MARGIN, 0), max(y - MARGIN, 0)
-    x1, y1 = min(x + width + MARGIN, cols), min(y + height + MARGIN, rows)
+    x0, y0 = max(x - margin, 0), max(y - margin, 0)
+    x1, y1 = min(x + width + margin, cols), min(y + height + margin, rows)
     part = gray[y0 * factor : y1 * factor, x0 * factor : x1 * factor]
     if factor > 1:
         part = cv2.resize(part, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)
     sides = (
-        y0 - y + MARGIN,
-        y + height + MARGIN - y1,
-        x0 - x + MARGIN,
-        x + width + MARGIN - x1,
+        y0 - y + margin,
+        y + height + margin - y1,
+        x0 - x + margin,
+        x + width + margin - x1,
     )
     return cv2.copyMakeBorder(part, *sides, cv2.BORDER_REPLICATE)
 
@@ -65,13 +71,15 @@ def survival(gray, weights, x, y, width, height, factor):
     """The share of the edge energy that survives a second blur, in all directions together and in
     the direction where it is highest; by how much the second blur lowers the energy of the flattest
     blocks relative to the mean; and whether there is only noise."""
-    p = patch(gray, x, y, width, height, factor)
-    fine = cv2.sepFilter2D(p, -1, DENOISE, DENOISE)
-    coarse = cv2.sepFilter2D(fine, -1, REBLUR, REBLUR)
+    margin = reach(DENOISE) + reach(REBLUR) + 1  # of both blurs and the Sobel filter
+    p = patch(gray, x, y, width, height, factor, margin)
+    calm, again = half_gauss(DENOISE), half_gauss(REBLUR)
+    fine = cv2.sepFilter2D(p, -1, calm, calm)
+    coarse = cv2.sepFilter2D(fine, -1, again, again)
     if weights is None:
         w = np.ones((height, width), np.float32)
     else:
-        w = patch(weights, x, y, width, height, factor)[MARGIN:-MARGIN, MARGIN:-MARGIN]
+        w = patch(weights, x, y, width, height, factor, 0)
     starts = np.arange(0, height, BLOCK), np.arange(0, width, BLOCK)
 
     def by_block(values):
@@ -79,7 +87,7 @@ def survival(gray, weights, x, y, width, height, factor):
 
     tensors, energies = [], []
     for image in (fine, coarse):
-        gx, gy = gradients(image, MARGIN)
+        gx, gy = gradients(image, margin)
         sums = [
             float((w * a * b).sum(dtype=np.float64))
             for a, b in ((gx, gx), (gy, gy), (gx, gy))
@@ -92,18 +100,19 @@ def survival(gray, weights, x, y, width, height, factor):
     overall = np.trace(after) / np.trace(before)
     means = [np.trace(t) / w.sum(dtype=np.float64) for t in tensors]
     # Shared energy keeps a direction with hardly any edges from deciding.
-    before, after = (t + 0.02 * np.trace(t) * np.eye(2) for t in tensors)
+    before, after = (t + SHARED * np.trace(t) * np.eye(2) for t in tensors)
     worst = np.linalg.eigvals(np.linalg.solve(before, after)).real.max()
 
     area = by_block(w)
-    middles = fine[MARGIN + BLOCK // 2 :: BLOCK, MARGIN + BLOCK // 2 :: BLOCK]
+    middles = fine[margin + BLOCK // 2 :: BLOCK, margin + BLOCK // 2 :: BLOCK]
     middles = middles[: len(starts[0]), : len(starts[1])]
     # Where the photo is blown out or black, its noise is cut off too.
-    usable = (area >= BLOCK * BLOCK / 2) & (middles >= 5) & (middles <= 250)
+    usable = (area >= BLOCK * BLOCK / 2) & (middles >= BLACK) & (middles <= BLOWN_OUT)
     blocks = np.stack([e[usable] / area[usable] for e in energies])
     flattest = np.zeros(2)
     if blocks.shape[1] * BLOCK**2 >= SMALLEST**2:
-        order = np.argsort(blocks[0])[: blocks.shape[1] // 10]
+        tenth = max(int(blocks.shape[1] * FLATTEST), 1)
+        order = np.argsort(blocks[0])[:tenth]
         flattest = blocks[:, order].mean(1) / means
     only_noise = flattest[0] > EVEN and means[0] < STRONGEST_NOISE
     return overall, worst, flattest[0] - flattest[1], only_noise
@@ -125,15 +134,22 @@ def edge_width(gray, box, mask=None):
         found = survival(gray, mask, x0, y0, x1 - x0, y1 - y0, factor)
         if found is None:
             break
-        _, worst, noise, only_noise = found
-        worst = min(worst, 0.9999)
-        width = 2 * worst / np.sqrt(1 - worst**2)
-        widest = max(widest, np.sqrt(max(factor**2 * (width**2 - 1) + 1, 0)))
+        overall, worst, noise, only_noise = found
+        ratio = min(worst if WORST else overall, 0.9999)
+        width = REBLUR * ratio / np.sqrt(1 - ratio**2)
+        # At full size, with a denoising blur of 1 px, which the limits of the verdict allow for.
+        squared = factor**2 * (width**2 - DENOISE**2) + 1
+        widest = max(widest, np.sqrt(max(squared, 0)))
         all_noise &= only_noise
         if noise <= NOISY and not only_noise:
             break
         factor *= 2
     return None if all_noise else widest
+
+
+def verdict(width, pixels):
+    sharp, blurred = (max(a * pixels**0.5, least) for a, least in (SHARP, BLURRED))
+    return VERDICTS[int(width > sharp) + int(width >= blurred)]
 
 
 def blur_score(ratio):
@@ -151,9 +167,11 @@ def measure(gray, box, mask=None):
     if width is None:
         return 100.0, 0.0, "blurred"
     pixels = min(box[2:])
-    limits = max(0.09 * pixels**0.5, 1.26), max(0.18 * pixels**0.5, 1.76)
-    verdict = VERDICTS[int(width > limits[0]) + int(width >= limits[1])]
-    return blur_score(width / np.hypot(width, 2)), pixels / width, verdict
+    return (
+        blur_score(width / np.hypot(width, 2)),
+        pixels / width,
+        verdict(width, pixels),
+    )
 
 
 def grey(rgb):
@@ -254,7 +272,7 @@ def camera(image, noise, rng):
 
 def core_over_ring(gray, box):
     x, y, w, h = box
-    crop = cv2.sepFilter2D(gray[y : y + h, x : x + w], -1, DENOISE, DENOISE)
+    crop = cv2.GaussianBlur(gray[y : y + h, x : x + w], (7, 7), 1)
     gx, gy = gradients(np.pad(crop, 1, mode="edge"), 1)
     energy = gx**2 + gy**2
     cx, cy = round(w * 0.2), round(h * 0.2)
