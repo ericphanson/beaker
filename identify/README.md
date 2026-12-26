@@ -13,6 +13,7 @@ bird in this photo? Written for one rented GPU with 24 GB; `tools/pod.py` rents 
 | `evaluate.py` | Fits temperature, weight of the place and thresholds on dev; scores the test photos |
 | `export.py`, `check.py` | The ONNX files; the whole path from a full-size photo, on the CPU |
 | `reference.py` | BioCLIP 2 on the same test photos, for comparison |
+| `test_identify.py` | Checks of the parts that would be wrong without looking wrong |
 
 ## Data
 
