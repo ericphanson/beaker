@@ -1,0 +1,354 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy", "opencv-python-headless", "polars", "pytest", "scipy"]
+# ///
+"""Made-up answers with a known result: `uv run test_score.py`"""
+
+import csv
+import json
+import sys
+
+import cv2
+import numpy as np
+import polars as pl
+import pytest
+
+import answers
+import label
+import score
+from answers import regions
+
+
+def test_auc_counts_pairs():
+    high, low = np.array([3.0, 2.0, 2.0]), np.array([1.0, 2.0])
+    pairs = [(h > x) + 0.5 * (h == x) for h in high for x in low]
+    assert score.auc(high, low) == pytest.approx(np.mean(pairs))
+
+
+def test_kappa_is_1_for_the_same_and_0_for_chance():
+    a = np.array([0.0, 1.0, 2.0, 0.0])
+    assert score.kappa(a, a) == 1
+    left, right = np.meshgrid([0.0, 1.0, 2.0], [0.0, 1.0, 2.0])
+    assert score.kappa(left.ravel(), right.ravel()) == pytest.approx(0)
+
+
+def test_whole_groups_are_drawn():
+    # Ten groups of a hundred equal rows know as much as ten rows.
+    group = np.repeat(np.arange(10), 100)
+    table = {"group": group.astype(str), "x": group % 2 == 0}
+    low, high = score.middle_95(score.resample(table, {"x": score.Share("x")})["x"])
+    assert low <= 0.2 and high >= 0.8
+
+
+def test_the_interval_of_none_is_not_empty():
+    # As PLAN.md says: with 120 crops, one error clears the limit of 5%, two do not.
+    assert score.exact_95(0, 120)[1] < score.exact_95(1 / 120, 120)[1] < 0.05
+    assert score.exact_95(2 / 120, 120)[1] > 0.05
+
+
+def test_outcomes():
+    assert score.outcome(0.9, 0.86, 0.95, ("least", 0.85)) == "passes"
+    assert score.outcome(0.9, 0.80, 0.95, ("least", 0.85)) == "not shown"
+    assert score.outcome(0.8, 0.70, 0.90, ("least", 0.85)) == "fails"
+    assert score.outcome(0.8, 0.70, 0.90, ("least", 0.85), whole=False) == "not shown"
+    assert score.outcome(0.02, 0.0, 0.04, ("most", 0.05)) == "passes"
+    assert score.outcome(0.08, 0.06, 0.1, ("most", 0.05), whole=False) == "fails"
+
+
+def texture(seed=0, size=256):
+    noise = np.random.default_rng(seed).normal(0, 1, (size, size)).astype(np.float32)
+    drawn = sum(k * cv2.GaussianBlur(noise, (0, 0), k) * k for k in (1, 2, 4, 8))
+    return 128 + 40 * (drawn - drawn.mean()) / drawn.std()
+
+
+@pytest.mark.parametrize("sigma", [0, 1, 2, 4])
+def test_the_blur_between_two_photos_is_found(sigma):
+    sharp = texture()
+    other = cv2.GaussianBlur(sharp, (0, 0), sigma) if sigma else sharp
+    other = np.roll(other, (2, -3), (0, 1)) * 0.8 + 10
+    found, explained = answers.blur_between(sharp, other)
+    assert found == pytest.approx(sigma, abs=0.25)
+    assert sigma == 0 or explained > 0.9
+
+
+def test_a_change_of_the_measure_is_undone():
+    change = answers.parse("box=inner60,NOISY=0.06,SHARP=0.1/1.3")
+    with answers.changed(change):
+        assert (regions.NOISY, regions.SHARP) == (0.06, (0.1, 1.3))
+    assert (regions.NOISY, regions.SHARP) == (0.03, (0, 1.2))
+    assert answers.parse("now") is None
+    for wrong in ("NOISE=1", "box=tail", "SHARP=1"):
+        with pytest.raises(SystemExit):
+            answers.parse(wrong)
+
+
+def test_boxes():
+    bird = {
+        "bbox": {"x1": 0, "y1": 0, "x2": 200, "y2": 100},
+        "head": {"bbox": {"x1": 100, "y1": 0, "x2": 200, "y2": 100}},
+        "eyes": [{"bbox": {"x1": 140, "y1": 40, "x2": 160, "y2": 60}, "confidence": 1}],
+    }
+    assert answers.region(bird, "inner60")[1].tolist() == [120, 20, 180, 80]
+    assert answers.region(bird, "eye3")[1].tolist() == [120, 20, 180, 80]
+    assert answers.region(bird, "eye")[1].tolist() == [140, 40, 160, 60]
+    assert answers.region(bird, "eye")[2].tolist() == [100, 0, 200, 100]
+    assert answers.region({"bbox": bird["bbox"]}, "eye")[0] == "bird"
+    assert answers.pixels_of(np.array([1.5, -3, 9.2, 70]), 100, 50) == (1, 0, 9, 50)
+
+
+# A made-up part, from the program's files to the report -----------------------------------------------
+
+PEOPLE = ["sharp"] * 40 + ["soft"] * 20 + ["blurred"] * 40
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """100 single photos and 40 pairs. Beaker calls 4 sharp crops blurred and 1 blurred crop sharp, and
+    orders 10 of 40 pairs wrongly."""
+    folder, runs = tmp_path / "photos", tmp_path / "photos/runs/now/dev"
+    runs.mkdir(parents=True)
+    names = [f"dev/inat/{i}.jpg" for i in range(180)]
+    whole = [f"dev/vizwiz/{i}.jpg" for i in range(40)]
+    box = {"x1": 10.0, "y1": 10.0, "x2": 110.0, "y2": 110.0}
+    files, birds, crops, simple, quality = [], [], [], [], []
+    blur = {"sharp": 30.0, "soft": 50.0, "blurred": 80.0}
+    for i, name in enumerate(names):
+        single = i < 100
+        said = (
+            PEOPLE[i]
+            if single
+            else ("sharp" if (i % 2 == 0) != (i >= 160) else "blurred")
+        )
+        verdict = said
+        if single and i < 4:
+            verdict = "blurred"
+        if i == 99:
+            verdict = "sharp"
+        files.append(
+            {
+                "source": "inat",
+                "truth": ("not said" if said == "sharp" else "blurry")
+                if single
+                else None,
+                "pair": None if single else f"pair-{i // 2}",
+                "group": f"g{i // 2}",
+                "path": name,
+            }
+        )
+        sharpness = {
+            "part": "head",
+            "verdict": verdict,
+            "blur": blur[verdict] + i / 1000,
+            "resolved": 60.0,
+            "pixels": 100,
+        }
+        bird = {
+            "bbox": box,
+            "head": {"bbox": box},
+            "confidence": 1.0,
+            "sharpness": sharpness,
+        }
+        birds.append({"photo": name, "width": 200, "height": 200, "birds": [bird]})
+        for kind in ("head", "bird"):
+            crops.append(
+                {"photo": f"{name}#{kind}", "quality": 50, "sharpness": sharpness}
+            )
+        simple.append(
+            {"photo": name, "part": {"laplacian": i % 7, "plain ratio": i % 5}}
+        )
+    for i, name in enumerate(whole):
+        files.append(
+            {
+                "source": "vizwiz",
+                "group": f"w{i}",
+                "path": name,
+                "score": 5.0 if i % 2 else 0.0,
+            }
+        )
+        quality.append(
+            {"photo": name, "quality": 40 + i % 3, "sharpness": {"blur": 60.0 + i % 2}}
+        )
+        simple.append({"photo": name, "whole": {"laplacian": i % 3 + 1}})
+    for file in files:
+        path = folder / file["path"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    schema = pl.read_parquet_schema(answers.HERE / "files.parquet")
+    table = pl.DataFrame([f | {"split": "dev"} for f in files], schema=schema)
+    table.write_parquet(tmp_path / "files.parquet")
+    for name, rows in {
+        "detect": birds,
+        "crops": crops,
+        "simple": simple,
+        "whole": quality,
+    }.items():
+        (runs / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (folder / "runs/truth").mkdir()
+    (folder / "runs/truth/dev.jsonl").touch()
+
+    key, answered = [], []
+    for i in range(140):
+        single = i < 100
+        photo = names[i] if single else names[100 + 2 * (i - 100)]
+        other = "" if single else names[101 + 2 * (i - 100)]
+        row = {"name": f"{i:03}", "kind": "one" if single else "two", "sheet": f"s{i}"}
+        row |= {
+            "item": 1,
+            "repeat": 0,
+            "swapped": i % 2 == 1,
+            "photo": photo,
+            "other": other,
+        }
+        row |= {"control": "", "truth": "", "extra": ""}
+        row |= {"box": "10 10 110 110", "other_box": "" if single else "10 10 110 110"}
+        if single:
+            said = {"shows": "head", "sharpness": PEOPLE[i], "cause": "none"}
+            said |= {"grain": "none", "plumage": "plain", "elsewhere": "no"}
+        else:  # the first is the sharper one, and shown as B when swapped
+            said = {"sharper": "b" if i % 2 else "a", "keep": "same"}
+        key.append(row)
+        answered.append({"sheet": row["sheet"], "item": 1} | said)
+    keys = folder / "labels/keys"
+    keys.mkdir(parents=True)
+    write(keys / "dev.csv", key)
+    for judge in ("one", "two"):
+        (tmp_path / judge).mkdir()
+        write(tmp_path / judge / "singles.csv", [a for a in answered if "shows" in a])
+        write(tmp_path / judge / "pairs.csv", [a for a in answered if "keep" in a])
+    for module in (answers, label, score):
+        monkeypatch.setattr(module, "HERE", tmp_path)
+    monkeypatch.setattr(score, "FITTED", tmp_path / "fitted.json")
+    monkeypatch.setattr(score, "TIMES", 200)
+    monkeypatch.setattr(score.read_labels, "__defaults__", (tmp_path,))
+    return tmp_path
+
+
+def write(path, rows):
+    names = list({name: None for row in rows for name in row})
+    with path.open("w", newline="") as f:
+        out = csv.DictWriter(f, names, restval="")
+        out.writeheader()
+        out.writerows(rows)
+
+
+def run(module, monkeypatch, *arguments):
+    monkeypatch.setattr(sys, "argv", ["x", *map(str, arguments)])
+    module.main()
+
+
+def test_from_the_judges_to_the_report(world, monkeypatch, capsys):
+    folder = world / "photos"
+    (world / "labels").mkdir()
+    said = [(i, "soft") for i in range(10)] + [(i, "blurred") for i in range(60, 80)]
+    person = [{"sheet": f"s{i}", "item": 1, "sharpness": word} for i, word in said]
+    write(world / "labels/dev-person.csv", person)
+    run(
+        label,
+        monkeypatch,
+        "read",
+        folder,
+        world / "one",
+        world / "two",
+        "--part",
+        "dev",
+    )
+    run(score, monkeypatch, "fit", folder, "--part", "dev")
+    run(score, monkeypatch, "report", folder, "--part", "dev")
+    with (world / "results/dev.csv").open() as f:
+        rows = list(csv.DictReader(f))
+
+    def value(question, what, subgroup="all", variant="now"):
+        found = [
+            r
+            for r in rows
+            if (r["question"], r["what"], r["subgroup"], r["variant"])
+            == (question, what, subgroup, variant)
+        ]
+        assert len(found) == 1, (question, what, found)
+        return float(found[0]["value"]), found[0]["outcome"]
+
+    assert value("1", "bird pairs in the right order") == (0.75, "fails")
+    assert value("1", "bird pairs in the right order", "two heads")[0] == 0.75
+    assert value("2", "sharp to people, blurred to beaker") == (0.1, "fails")
+    assert value("2", "sharp to people, not sharp to beaker") == (0.1, "not shown")
+    assert value("2", "blurred to people, sharp to beaker") == (0.025, "not shown")
+    # 1 − mean distance over the distance by chance, counted by hand
+    verdicts = np.array([2] * 4 + [0] * 36 + [1] * 20 + [2] * 39 + [0], float)
+    people = np.array([0] * 40 + [1] * 20 + [2] * 40, float)
+    away = 10 / 100
+    chance = np.mean([abs(a - b) for a in verdicts for b in people])
+    kappa = value("2", "kappa with the labellers")[0]
+    assert kappa == pytest.approx(1 - away / chance, abs=1e-4)
+    # 39 blurred crops score above all sharp ones, and the last above those called sharp.
+    auc = (39 * 40 + 36) / (40 * 40)
+    assert value("3", "AUC on labelled crops")[0] == pytest.approx(auc, abs=1e-4)
+    assert value("6", "AUC, 4 or 5 votes against 0 or 1", "vizwiz")[0] == 1
+    # The person calls 10 crops soft that the judges call sharp, and agrees on 20 blurred ones.
+    chance = 20 * 20 / 30**2
+    what = "the person and a judge, beyond chance"
+    kappa = value("labels", what, variant="sharpness, judge 1")[0]
+    assert kappa == pytest.approx((20 / 30 - chance) / (1 - chance), abs=1e-4)
+    assert value("2, by the person", "blurred to people, sharp to beaker")[0] == 0
+    capsys.readouterr()
+
+
+def test_ties():
+    head = {"part": "head", "pixels": 99, "verdict": "soft"}
+    place = [score.place_in_cull(head | {"blur": blur}) for blur in (20, 24, 30)]
+    place.append(score.place_in_cull(head | {"blur": 22, "part": "bird"}))
+    place.append(score.place_in_cull(head | {"blur": 20, "pixels": 9}))
+    place.append(score.place_in_cull(None))
+
+    def kept(i, j):
+        return score.kept_alone([place[i], place[j]], 5)
+
+    assert (kept(0, 1), kept(0, 2), kept(2, 1)) == (0, 1, -1)
+    assert (kept(3, 3), kept(3, 0), kept(3, 4), kept(4, 5)) == (0, -1, 1, 1)
+    assert (score.tie_of("now"), score.tie_of("box=eye,TIE=9")) == (0, 9)
+
+
+def test_a_sealed_part_stays_shut(world, monkeypatch):
+    with pytest.raises(SystemExit, match="sealed"):
+        run(score, monkeypatch, "report", world / "photos", "--part", "test1")
+
+
+def test_what_opened_md_says():
+    row = {"question": "1", "what": "pairs", "subgroup": "all", "variant": "now"}
+    row |= {
+        "value": 0.8,
+        "low": 0.7,
+        "high": 0.9,
+        "limit": "≥ 0.85",
+        "outcome": "fails",
+    }
+    good = row | {"what": "squares", "outcome": "passes"}
+    assert score.summary([good, row]).startswith(
+        "fails: pairs 0.800 (0.700 to 0.900, limit"
+    )
+
+
+def test_sheets_do_not_overlap():
+    items = [
+        {"kind": kind, "width": width, "at": i, "name": str(i)}
+        for kind, count in (("one", 23), ("two", 11))
+        for i, width in zip(range(count), [1, 2, 1, 1, 2] * 5)
+    ]
+    sheets = label.arrange(items)
+    label.arrange(items[::2])  # must not change the first arrangement
+    assert sum(map(len, sheets)) == 34
+    for sheet in sheets:
+        cells = [(i["row"], i["column"] + k) for i in sheet for k in range(i["width"])]
+        assert len(cells) == len(set(cells)) and all(column < 3 for _, column in cells)
+        assert len({i["kind"] for i in sheet}) == 1
+
+
+def test_a_large_picture_has_two_views():
+    small, large = np.zeros((100, 80, 3), np.uint8), np.zeros((900, 700, 3), np.uint8)
+    [[(scale, pixels)]] = label.views([(small, (40, 50))])
+    assert (scale, pixels.shape) == ("x3", (300, 240, 3))
+    [[whole, part]] = label.views([(large, (0, 0))])
+    assert whole[1].shape == (300, 233, 3) and part[1].shape == (384, 384, 3)
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-q", *sys.argv[1:]]))

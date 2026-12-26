@@ -16,7 +16,8 @@ use crate::sharpness::{measure, Sharpness};
 pub struct Scores {
     /// PaQ-2-PiQ, 0 to 100, higher is better.
     quality: f32,
-    /// Of the whole photo, background included.
+    /// Of the whole photo, background included. Only in what `--json` and `--metadata` give: it tells
+    /// little that `quality` does not.
     #[serde(skip_serializing_if = "Option::is_none")]
     sharpness: Option<Sharpness>,
 }
@@ -39,9 +40,6 @@ pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
 
 impl Findings for Scores {
     fn line(&self) -> String {
-        match self.sharpness {
-            Some(s) => format!("quality {:.0}, blur {:.0}", self.quality, s.blur),
-            None => format!("quality {:.0}, nothing to judge blur by", self.quality),
-        }
+        format!("quality {:.0}", self.quality)
     }
 }

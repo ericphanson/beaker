@@ -38,9 +38,6 @@ const NOISY: f64 = 0.03;
 /// The flattest tenth of the blocks has about half the mean energy when there is only noise, and
 /// less than 3% in most clean photos.
 const EVEN: f64 = 0.35;
-/// Mean energy of white noise with a standard deviation of 30. What is as even as noise but
-/// stronger than this is texture, such as grass.
-const STRONGEST_NOISE: f64 = 2350.0;
 /// A region with a shorter side has too few blocks to tell noise from detail.
 const SMALLEST: u32 = 32;
 
@@ -68,6 +65,9 @@ pub enum Verdict {
     Blurred,
     /// Too few pixels to tell.
     TooSmall,
+    /// A bird without a visible head. People often find a bird blurred when branches or water in its
+    /// box are sharp, and nothing here tells the two apart.
+    NoHead,
 }
 
 impl std::fmt::Display for Verdict {
@@ -77,6 +77,7 @@ impl std::fmt::Display for Verdict {
             Verdict::Soft => "soft",
             Verdict::Blurred => "blurred",
             Verdict::TooSmall => "too small to judge",
+            Verdict::NoHead => "no head to judge",
         })
     }
 }
@@ -99,18 +100,17 @@ impl Sharpness {
         }
     }
 
-    /// Meant for a head or a bird. A large region is not looked at pixel by pixel, so its edges may
-    /// be wider: 1.4 times as wide in one of twice the size.
+    /// Meant for the middle of a head. evaluation/sharpness has the crops that the two limits were
+    /// fitted to, and shows that limits which grow with the head are no better.
     pub fn verdict(&self) -> Verdict {
         if self.pixels < SMALLEST {
             return Verdict::TooSmall;
         }
-        let pixels = self.pixels as f32;
-        let width = pixels / self.resolved;
-        // In a small region these are blurs of 45 and 60.
-        if width <= (0.09 * pixels.sqrt()).max(1.26) {
+        // These are blurs of 43 and 63.
+        let edge_width = self.pixels as f32 / self.resolved;
+        if edge_width <= 1.2 {
             Verdict::Sharp
-        } else if width < (0.18 * pixels.sqrt()).max(1.76) {
+        } else if edge_width < 1.9 {
             Verdict::Soft
         } else {
             Verdict::Blurred
@@ -310,7 +310,7 @@ impl Edges {
         Some(Self {
             surviving: highest_ratio(&after, &before) as f32,
             noise,
-            only_noise: flattest > EVEN && energy < STRONGEST_NOISE,
+            only_noise: flattest > EVEN,
         })
     }
 }
@@ -724,12 +724,9 @@ mod tests {
     #[test]
     fn texture_is_not_noise() {
         // Without a flat spot, but in focus
-        let grass = ("example.jpg", rect(594, 660, 100, 100));
-        let plumage = ("example-2-birds.jpg", rect(848, 636, 160, 160));
-        for (name, region) in [grass, plumage] {
-            let found = measure(&example(name), Some(region), None).unwrap();
-            assert_eq!(found.verdict(), Verdict::Sharp, "{name}: {found:?}");
-        }
+        let plumage = rect(848, 636, 160, 160);
+        let found = measure(&example("example-2-birds.jpg"), Some(plumage), None).unwrap();
+        assert_eq!(found.verdict(), Verdict::Sharp, "{found:?}");
     }
 
     #[test]

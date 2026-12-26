@@ -12,7 +12,7 @@ sharpest shots of a burst, and cuts birds out of their background. Everything ru
 | `beaker cull` | sorts photos into series and picks the sharpest of each |
 | `beaker cutout` | removes the background |
 | `beaker collage` | puts the birds of many photos in one picture |
-| `beaker quality` | scores whole photos for technical quality and blur |
+| `beaker quality` | scores whole photos for technical quality |
 | `beaker models` | lists the models, or downloads them for later use without a network |
 
 ![A magpie with a box round its body and one round its head, and arrows for their directions](./example_bounding-box.jpg)
@@ -63,7 +63,7 @@ beaker quality --json photos/ > scores.jsonl # one JSON object per photo
 Each photo gives one line:
 
 ```
-in/example.jpg: 1 bird, head soft (blur 46), saved 2 crops
+in/example.jpg: 1 bird, head soft (blur 44), saved 2 crops
 ```
 
 Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
@@ -103,14 +103,17 @@ another.
   them many real birds.
 - **Directions** are in degrees, 0 to the right, counting towards the bottom of the photo. A bird's
   runs from tail to head, a head's from the eye to the bill.
-- **Blur** runs from 0, sharp, to 100. It is measured on the head at full size, and depends little on
-  contrast and noise. [How it works](./docs/blur-score/README.md)
+- **Blur** runs from 0, sharp, to 100. It is measured on the middle of the head at full size, and depends
+  little on contrast and noise. [How it works](./docs/blur-score/README.md)
+- **Sharp** is a head with a blur up to 43, **blurred** one from 63, **soft** one between them. Heads under
+  some 55 pixels and birds without a visible head get no such word.
 - **Species** come from the bird's looks and, if the photo has them, the place and the day. Beaker
   gives a species name only if 98 of 100 such names are right (`--sure`), and otherwise the genus, the
   family, or neither; `--json` has the five best guesses. The place stays on your machine and out of
   the results.
 - **Series** are shots taken at most 2 seconds after one another (`--gap`), without zooming to more than
-  twice or less than half the focal length. First comes the shot with the sharpest head.
+  twice or less than half the focal length. First comes the shot
+  whose head has the least blur; one that shows no head comes after all that do.
 
 ### Files
 
@@ -133,37 +136,50 @@ beaker on your photos.
 
 ## Limits
 
-- The detector misses many birds that are tiny in the frame: it finds 7 in 10 of those shorter than 5%
-  of the photo's side in flocks, and 4 in 10 in everyday scenes and in photos by camera traps. In the
-  latter `--small-birds` finds 6 in 10, and 1 or 2 more false birds in 10 photos, most of them called
-  doubtful. In photos of up to 1035 pixels it changes nothing.
-- Some things look like a bird to it. In photos without one that had already fooled another program, it
-  sees a bird in 1 of 5 and a sure one in 1 of 10; in ordinary photos without one, in fewer than 1 of 100.
+Beaker's models and hand-made rules are tested on photos that nobody used to make them. What people had
+not labelled, two AI models judged, so those numbers are provisional. [How it is done](./evaluation/README.md)
+
+**Finding birds** ([results](./evaluation/detector/RESULTS.md))
+
+- Birds shorter than 5% of the photo's side are often missed: beaker finds 7 in 10 of them in flocks, and 4
+  in 10 in everyday scenes and in photos by camera traps. In the latter `--small-birds` finds 6 in 10, and 1
+  or 2 more false birds in 10 photos, most of them called doubtful. In photos of up to 1035 pixels it
+  changes nothing.
+- In photos without a bird that had already fooled another program, beaker sees one in 1 of 5, and is sure of
+  it in 1 of 10. In ordinary photos without one it does so in fewer than 1 of 100.
 - Where a head lies in the boxes of two birds, 1 in 11 goes to the wrong one.
-- The detector is untested at night, on phones and with long lenses.
-  [All results](./evaluation/detector/RESULTS.md)
-- `identify` knows 7,306 species, two thirds of the world's birds, and hardly any pets or poultry. One
-  in ten birds that it does not know gets the name of a wrong species. A wrong place hurts more than
-  none: use `--anywhere` for zoos and aviaries.
+- Night, phones and long lenses are untested.
+
+**Names**
+
+- `identify` knows 7,306 species, two thirds of the world's birds, and hardly any pets or poultry. One in ten
+  birds that it does not know gets the name of a wrong species.
+- A wrong place hurts more than none: use `--anywhere` for zoos and aviaries.
+
+**Sharpness** ([results](./evaluation/sharpness/RESULTS.md))
+
+- Beaker's words for blur are a hint, not a judgement. Of 33 heads that both judges called sharp, it called 9
+  soft and 1 blurred. Of 44 that both called blurred, it called 2 sharp.
+- In 56 pairs in which both judges saw the same difference, it chose the sharper photo 40 times.
+
+**Choosing shots** ([results](./evaluation/series/RESULTS.md))
+
 - `cull` goes by time and zoom, not by what the photos show. Of two neighbours that it joins, about one in
   eight shows something that you would miss. Of those that belong together it joins a third, in whole
   outings a quarter. Look at the `--sheet` before you delete anything.
-- `cull` sees how sharp a bird is, not whether its pose is good or its head hidden. The shot that people
-  marked or the photographer finished stood above another of its series in 64% of cases, but came first in
-  only 6 of one photographer's 37 bursts. Where one shot was spoilt and another was not, it kept the
-  spoilt one in 39% of the test (10 to 74%: few examples).
-- What belongs together and what is spoilt was judged by two AI models and not yet by a person, so these
-  numbers are provisional. [How they were measured](./evaluation/series/RESULTS.md)
-- The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos.
-- On varied photos one cutout in five has to be done again: over a tenth of the bird is missing, as much
-  of something else is left, or one of several birds is not there. It is one in nine where a bird fills
-  most of the photo, one in three with several birds or something in front of the bird, and one in two
-  where the birds are shorter than a tenth of the photo's side. Beaker cannot tell which.
-  [How this was measured](./evaluation/cutout/RESULTS.md)
-- `cutout` shows nothing outside the box that `detect` finds, so toes, a tail or a wing that reach out
-  of it are cut off. What the bird touches within the box, such as a branch, can stay.
-- Some of beaker's rules have not been tested on large, varied data yet.
-  [How they will be](./evaluation/README.md)
+- It does not see a bad pose or a hidden head. The shot that people marked or the photographer finished
+  stood above another of its series in 64% of cases, but came first in only 6 of one photographer's 37
+  bursts. Where one shot was spoilt and another was not, it kept the spoilt one in 39% (10 to 74%: few
+  examples).
+
+**Cutting out** ([results](./evaluation/cutout/RESULTS.md))
+
+- On varied photos one cutout in five has to be done again: over a tenth of the bird is missing, as much of
+  something else is left, or one of several birds is not there. It is one in nine where a bird fills most of
+  the photo, one in three with several birds or something in front of the bird, and one in two where the
+  birds are shorter than a tenth of the photo's side. Beaker cannot tell which.
+- `cutout` shows nothing outside the box that `detect` finds, so toes, a tail or a wing that reach out of it
+  are cut off. What the bird touches within the box, such as a branch, can stay.
 
 ## Models and licence
 

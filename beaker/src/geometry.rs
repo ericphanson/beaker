@@ -75,6 +75,13 @@ impl BBox {
         x >= self.x1 && x <= self.x2 && y >= self.y1 && y <= self.y2
     }
 
+    /// The box made `times` as wide and high round the same centre.
+    pub fn scaled(&self, times: f32) -> BBox {
+        let (x, y) = self.center();
+        let (across, down) = (self.width() / 2.0 * times, self.height() / 2.0 * times);
+        BBox::new(x - across, y - down, x + across, y + down)
+    }
+
     /// The box grown on every side by `share` of its longer side.
     pub fn padded(&self, share: f32) -> BBox {
         let margin = self.width().max(self.height()) * share;
@@ -138,6 +145,12 @@ mod tests {
         assert_eq!(a.share_inside(&b), 0.5);
         assert_eq!(a.iou(&BBox::new(20.0, 20.0, 30.0, 30.0)), 0.0);
         assert_eq!(BBox::new(3.0, 3.0, 3.0, 3.0).iou(&a), 0.0);
+    }
+
+    #[test]
+    fn a_scaled_box_keeps_its_centre() {
+        let middle = BBox::new(10.0, 20.0, 30.0, 60.0).scaled(0.5);
+        assert_eq!(middle, BBox::new(15.0, 30.0, 25.0, 50.0));
     }
 
     #[test]

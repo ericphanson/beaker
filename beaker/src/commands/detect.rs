@@ -14,10 +14,14 @@ use crate::outputs::save_rgb;
 use crate::overlay;
 use crate::photo::Photo;
 use crate::report::{count, Findings};
+use crate::series::better;
 use crate::sharpness::{measure, Sharpness, Verdict};
 
 /// Longest side of the picture that `--boxes` saves.
 const OVERLAY_SIDE: u32 = 2048;
+/// Width and height of what is measured of a head, in those of its box. In the box's corners there is
+/// often a sharp background behind a blurred head.
+const MIDDLE: f32 = 0.6;
 
 #[derive(Debug, Serialize)]
 pub struct Birds {
@@ -48,25 +52,28 @@ pub struct Judged {
 
 impl std::fmt::Display for Judged {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let part = self.part.name();
-        write!(
-            f,
-            "{part} {} (blur {:.0})",
-            self.verdict, self.sharpness.blur
-        )
+        if self.verdict != Verdict::NoHead {
+            write!(f, "{} ", self.part.name())?;
+        }
+        write!(f, "{} (blur {:.0})", self.verdict, self.sharpness.blur)
     }
 }
 
+/// Measures the head, or all of a bird without one, which gets no verdict.
 pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
     let (width, height) = photo.pixels.dimensions();
-    let (part, found) = match bird.head {
-        Some(head) => (Class::Head, head),
-        None => (Class::Bird, bird.body),
+    let (part, bbox) = match bird.head {
+        Some(head) => (Class::Head, head.bbox.scaled(MIDDLE)),
+        None => (Class::Bird, bird.body.bbox),
     };
-    let sharpness = measure(&photo.pixels, Some(found.bbox.pixels(width, height)?), None)?;
+    let sharpness = measure(&photo.pixels, Some(bbox.pixels(width, height)?), None)?;
+    let verdict = match part {
+        Class::Head => sharpness.verdict(),
+        _ => Verdict::NoHead,
+    };
     Some(Judged {
         part,
-        verdict: sharpness.verdict(),
+        verdict,
         sharpness,
     })
 }
@@ -178,8 +185,9 @@ impl Findings for Birds {
             doubtful => line += &format!(" ({doubtful} doubtful)"),
         }
         let judged = self.birds.iter().filter_map(|seen| seen.sharpness);
-        if let Some(best) = judged.min_by(|a, b| a.sharpness.blur.total_cmp(&b.sharpness.blur)) {
-            let whose = if self.birds.len() > 1 {
+        let key = |judged: &Judged| Some((judged.part, judged.sharpness));
+        if let Some(best) = judged.min_by(|a, b| better(key(a), key(b))) {
+            let whose = if self.birds.len() > 1 && best.verdict != Verdict::NoHead {
                 "sharpest "
             } else {
                 ""
@@ -198,6 +206,49 @@ impl Findings for Birds {
 mod tests {
     use super::*;
     use crate::geometry::BBox;
+    use image::{imageops::blur, Rgb, RgbImage};
+
+    fn found(x1: f32, y1: f32, x2: f32, y2: f32) -> Found {
+        Found {
+            bbox: BBox::new(x1, y1, x2, y2),
+            confidence: 0.9,
+            angle_degrees: None,
+        }
+    }
+
+    /// A chequered bird with a head of 200 px: `middle` is drawn in the middle of its box, 120 px wide,
+    /// and `rest` everywhere else.
+    fn judged(rest: f32, middle: f32, with_head: bool) -> Judged {
+        let chequered = RgbImage::from_fn(400, 400, |x, y| {
+            Rgb([if (x / 20 + y / 20) % 2 == 0 { 70 } else { 180 }; 3])
+        });
+        let mut pixels = blur(&chequered, rest);
+        let inside = blur(&chequered, middle);
+        for (x, y, pixel) in pixels.enumerate_pixels_mut() {
+            // Including the 10 px beyond the region that the filters read
+            if (130..270).contains(&x) && (130..270).contains(&y) {
+                *pixel = *inside.get_pixel(x, y);
+            }
+        }
+        let photo = Photo {
+            path: "a.jpg".into(),
+            pixels,
+            alpha: None,
+            icc_profile: None,
+            exif: None,
+            taken: None,
+            place: None,
+            focal_mm: None,
+            seconds: 0.0,
+        };
+        let bird = Bird {
+            body: found(20.0, 20.0, 380.0, 380.0),
+            head: with_head.then(|| found(100.0, 100.0, 300.0, 300.0)),
+            eyes: vec![],
+            beak: None,
+        };
+        judge(&bird, &photo).unwrap()
+    }
 
     #[test]
     fn doubtful_birds_are_counted() {
@@ -227,5 +278,22 @@ mod tests {
         assert_eq!(line(&[0.6]), "1 bird (doubtful)");
         assert_eq!(line(&[0.9, 0.7]), "2 birds");
         assert_eq!(line(&[0.9, 0.6]), "2 birds (1 doubtful)");
+    }
+
+    #[test]
+    fn a_sharp_background_does_not_make_a_blurred_head_sharp() {
+        let head = judged(0.3, 5.0, true);
+        assert_eq!(head.verdict, Verdict::Blurred, "{head:?}");
+        assert_eq!(head.sharpness.pixels, 120);
+        assert_eq!(judged(5.0, 0.3, true).verdict, Verdict::Sharp);
+    }
+
+    #[test]
+    fn a_bird_without_a_head_is_measured_but_not_judged() {
+        let bird = judged(0.3, 0.3, false);
+        assert_eq!((bird.part, bird.verdict), (Class::Bird, Verdict::NoHead));
+        assert!(bird.sharpness.blur < 40.0, "{bird:?}");
+        assert!(bird.to_string().starts_with("no head to judge (blur "));
+        assert!(judged(0.3, 0.3, true).to_string().starts_with("head sharp"));
     }
 }
