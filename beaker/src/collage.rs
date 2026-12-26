@@ -15,9 +15,11 @@ use imageproc::morphology::dilate;
 use imageproc::region_labelling::{connected_components, Connectivity};
 use rayon::prelude::*;
 
+use crate::cutout::VISIBLE;
 use crate::geometry::PixelRect;
 
-/// The space between birds, as a share of the side of the square that each bird has on average.
+/// The space between birds, as a share of the side of the square that each bird has on average, or
+/// of the shorter side of the canvas if that is less.
 const GAP: f32 = 0.05;
 /// Grid cells along the side of that square, and the fewest along that of the canvas.
 const CELLS: [f32; 2] = [60.0, 200.0];
@@ -36,8 +38,6 @@ const TOO_SMALL: f32 = 2.5;
 
 /// Longest side of `Shape::mask`.
 const OUTLINE: u32 = 256;
-/// Opacity that counts as part of a bird.
-const VISIBLE: u8 = 40;
 /// Below the first opacity there is haze, not bird, and above the second there is only bird.
 const LEVELS: [f32; 2] = [0.35, 0.8];
 /// A piece that stands apart and has less than this share of the whole is no part of the bird.
@@ -101,13 +101,8 @@ pub fn tidy(alpha: &mut GrayImage) {
     });
     let near = dilate(&bird, Norm::LInf, SOFT);
     for (x, y, a) in alpha.enumerate_pixels_mut() {
-        if near
-            .get_pixel(x * near.width() / width, y * near.height() / height)
-            .0[0]
-            == 0
-        {
-            a.0[0] = 0;
-        }
+        let (x, y) = (x * near.width() / width, y * near.height() / height);
+        a.0[0] = a.0[0].min(near.get_pixel(x, y).0[0]);
     }
 }
 
@@ -152,13 +147,7 @@ impl Shape {
             size,
             facing,
             cut: from_fn(|side| {
-                line(side)
-                    > longest
-                        * if at_edge[side] {
-                            CUT_AT_EDGE
-                        } else {
-                            CUT_ELSEWHERE
-                        }
+                line(side) > longest * [CUT_ELSEWHERE, CUT_AT_EDGE][usize::from(at_edge[side])]
             }),
         }
     }
@@ -233,7 +222,8 @@ pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
     // Those with the least choice come first.
     chosen.sort_by_key(|&k| shapes[k].cut == [false; 4]);
 
-    let share = (size[0] * size[1] / chosen.len() as f32).sqrt();
+    let share = (size[0] * size[1] / chosen.len().max(1) as f32).sqrt();
+    let share = share.min(size[0]).min(size[1]);
     let cell = (share / CELLS[0]).min((size[0] * size[1]).sqrt() / CELLS[1]);
     let table = Table::new(
         size.map(|side| (side / cell).round() as i32),
@@ -776,6 +766,18 @@ mod tests {
         let left_out = places.iter().filter(|place| **place == Err(LeftOut::Cut));
         assert_eq!(left_out.count(), 2);
         assert_eq!(places[6], Err(LeftOut::Cut));
+        // Nor does it matter if no bird is left.
+        let places = arrange(&shapes[6..7], CANVAS, 0).places;
+        assert_eq!(places, [Err(LeftOut::Cut)]);
+    }
+
+    #[test]
+    fn birds_fit_on_a_narrow_canvas() {
+        for count in [1, 3] {
+            for place in places(&vec![bird(800, 0.0); count], [6000, 100]) {
+                assert!(place.height > 50, "{place:?}");
+            }
+        }
     }
 
     #[test]
@@ -809,12 +811,8 @@ mod tests {
         let shape = Shape::new(&half, [false; 4], 0.0);
         assert_eq!(shape.cut, [false, false, false, true]);
         assert!(!shape.is_box());
-        assert!(Shape::new(
-            &RgbaImage::from_pixel(9, 9, Rgba([255; 4])),
-            [false; 4],
-            0.0
-        )
-        .is_box());
+        let full = RgbaImage::from_pixel(9, 9, Rgba([255; 4]));
+        assert!(Shape::new(&full, [false; 4], 0.0).is_box());
         // The end of a tail is a cut only where the photo ends.
         assert_eq!(bird(200, 0.0).cut, [false; 4]);
     }

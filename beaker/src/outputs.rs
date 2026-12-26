@@ -294,7 +294,7 @@ pub fn save_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
             let _ = fs::remove_file(&temporary);
             let hint = match error.kind() {
                 io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
-                    "; use --output-dir to write elsewhere"
+                    "; write to another folder with --output-dir, or --output"
                 }
                 _ => "",
             };
