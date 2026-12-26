@@ -177,13 +177,17 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
 
 **Choosing shots** ([results](./evaluation/series/RESULTS.md))
 
-- `cull` goes by time and zoom, not by what the photos show. Of two neighbours that it joins, about one in
-  eight shows something that you would miss. Of those that belong together it joins a third, in whole
-  outings a quarter. Look at the `--sheet` before you delete anything.
-- It does not see a bad pose or a hidden head. The shot that people marked or the photographer finished
-  stood above another of its series in 64% of cases, but came first in only 6 of one photographer's 37
-  bursts. Where one shot was spoilt and another was not, it kept the spoilt one in 39% (10 to 74%: few
-  examples).
+- `cull` goes by time and zoom, not by what the photos show. In one of seven pairs of neighbours in a
+  series, each shot shows something that you would miss without it, and a shorter `--gap` does not help. Of
+  the pairs that belong together it joins a quarter. Look at the `--sheet` before you delete anything.
+- Its order is better than chance, not an expert's. The shot that the photographer finished stood above
+  another of its series in 65% of cases, one that people marked in 60%. But it came first in only 15 of one
+  photographer's 72 bursts.
+- It goes by blur alone, so a small sharp head can come before a large one that shows more. Two judges would
+  rather keep the shot with more detail across the head in 65% of the series where that is another one; the
+  shots that people marked speak against it. So this is open.
+- It does not see a bad pose or a hidden head. Where one shot was spoilt and another was not, it kept the
+  spoilt one in 24% (9 to 43%: few examples).
 
 **Cutting out** ([results](./evaluation/cutout/RESULTS.md))
 
