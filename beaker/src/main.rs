@@ -1,23 +1,43 @@
 use std::io::Write;
 use std::process::ExitCode;
+use std::{env, io};
 
-use beaker::cli::Cli;
+use beaker::cli::{self, Cli};
 use beaker::commands;
 use beaker::progress;
-use clap::Parser;
 use env_logger::WriteStyle;
 use log::Level;
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = cli::parse(env::args_os().collect(), is_fed()).unwrap_or_else(|error| error.exit());
     start_log(&cli);
-    match commands::run(&cli) {
+    match commands::run(&cli).map_err(|error| error.downcast::<clap::Error>()) {
         Ok(code) => code,
-        Err(error) => {
+        Err(Ok(error)) => error.exit(),
+        Err(Err(error)) => {
             log::error!("{error:#}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Whether something was put into standard input: not the keyboard, and not nothing, as in a job that
+/// runs by itself.
+#[cfg(unix)]
+fn is_fed() -> bool {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::FileTypeExt;
+    let input = io::stdin().as_fd().try_clone_to_owned();
+    let input = input.and_then(|input| std::fs::File::from(input).metadata());
+    input.is_ok_and(|input| {
+        let kind = input.file_type();
+        kind.is_fifo() || kind.is_socket() || kind.is_file()
+    })
+}
+
+#[cfg(not(unix))]
+fn is_fed() -> bool {
+    !io::IsTerminal::is_terminal(&io::stdin())
 }
 
 /// Messages go to standard error, above the progress bar. `RUST_LOG` decides unless `-v` or `-q` is

@@ -1,6 +1,6 @@
 //! Finding photos and reading them.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{Cursor, Read as _};
 use std::path::{Component, Path, PathBuf};
@@ -22,6 +22,7 @@ use rayon::prelude::*;
 use crate::count;
 use crate::mark::{id, made_from, MANY};
 use crate::pipeline::Item;
+use crate::record::{self, Record};
 
 /// Extensions of photos, in lower case.
 const PHOTO: [&str; 9] = [
@@ -62,6 +63,8 @@ impl Source {
 #[derive(Debug, Default)]
 pub struct Found {
     pub photos: Vec<Source>,
+    /// What lines among the arguments say about some of the photos, by path.
+    pub known: HashMap<PathBuf, Record>,
     /// Arguments that led to nothing, with the reason. Also folders below them that cannot be read.
     pub problems: Vec<(String, anyhow::Error)>,
     /// Real paths of files that are not among the photos.
@@ -120,27 +123,41 @@ impl Place {
     }
 }
 
-/// The photos that files, folders and glob patterns in `arguments` stand for: in the order given,
-/// by name within a folder or pattern, and each only once. What beaker made is taken only without
-/// the photo that it comes from.
+/// The photos that files, folders and glob patterns in `arguments` stand for, and those named in files of
+/// lines, or in standard input for `-`: in the order given, by name within a folder or pattern, and each
+/// only once, as the last line about it says. What beaker made is taken only without the photo that it
+/// comes from, and a RAW file only without its JPEG.
 pub fn find(arguments: &[PathBuf], recursive: bool, output_dir: Option<&Path>) -> Found {
     let mut search = Search {
         recursive,
         output_dir,
         found: Found::default(),
     };
-    let mut photos = Vec::new();
+    let mut photos: Vec<Source> = Vec::new();
+    let mut taken = HashMap::new();
     for argument in arguments {
-        match search.argument(argument) {
-            Ok(more) => photos.extend(more),
-            Err(problem) => search.report(argument, problem),
+        let (more, records) = search.argument(argument).unwrap_or_else(|problem| {
+            search.report(argument, problem);
+            Default::default()
+        });
+        let is_known = !records.is_empty();
+        for photo in more {
+            let next = photos.len();
+            let place = *taken.entry(real_or_same(&photo.path)).or_insert(next);
+            if place == next {
+                photos.push(photo);
+            } else if is_known {
+                photos[place] = photo;
+            }
         }
+        let by_path = records.into_iter().map(|r| (PathBuf::from(&r.photo), r));
+        search.found.known.extend(by_path);
     }
     let mut found = search.found;
-    let mut taken = HashSet::new();
-    photos.retain(|photo| taken.insert(real_or_same(&photo.path)));
-    found.left_out.retain(|path, _| !taken.contains(path));
+    found.left_out.retain(|path, _| !taken.contains_key(path));
 
+    let twins = take_twins(&mut photos);
+    found.leave_out(twins, Why::Twin);
     let id = |photo: &Source| id(&photo.path).to_lowercase();
     let ids: HashSet<String> = photos.iter().map(id).collect();
     let origins = photos.par_iter().map(|photo| made_from(&photo.path));
@@ -159,12 +176,9 @@ pub fn find(arguments: &[PathBuf], recursive: bool, output_dir: Option<&Path>) -
 }
 
 impl Found {
-    /// Leaves out what is no shot of its own when shots are compared: RAW files beside a JPEG, also
-    /// when both are named; what beaker made, unless there is nothing else; and what is in the folder
-    /// for `copies`.
+    /// Leaves out what is no shot of its own when shots are compared: what beaker made, unless there is
+    /// nothing else, and what is in the folder for `copies`.
     pub fn keep_shots(&mut self, copies: Option<&Path>) {
-        let twins = take_twins(&mut self.photos);
-        self.leave_out(twins, Why::Twin);
         let is_made = |photo: &Source| {
             made_from(&photo.path).is_some_and(|from| from != id(&photo.path).to_lowercase())
         };
@@ -235,7 +249,59 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    fn argument(&mut self, path: &Path) -> Result<Vec<Source>> {
+    /// The photos that an argument stands for, and what it says about them if it is lines.
+    fn argument(&mut self, path: &Path) -> Result<(Vec<Source>, Vec<Record>)> {
+        if path == Path::new("-") {
+            let mut bytes = Vec::new();
+            io::stdin().read_to_end(&mut bytes)?;
+            ensure!(
+                record::is_lines(&bytes),
+                "this is not what beaker prints with --json"
+            );
+            return self.lines(path, &bytes);
+        }
+        if path.exists() && !path.is_dir() && !is_photo(path) {
+            let mut bytes = Vec::new();
+            let mut file = fs::File::open(path)?;
+            // The start tells a file of lines from a film.
+            file.by_ref().take(1 << 12).read_to_end(&mut bytes)?;
+            ensure!(
+                record::is_lines(&bytes) && !is_unreadable(path),
+                "neither a kind of photo beaker reads (JPEG, PNG, WebP, TIFF, BMP, and camera RAW: {}; \
+                 export others, such as HEIC, as JPEG) nor what it prints with --json",
+                RAW.join(", ").to_uppercase()
+            );
+            file.read_to_end(&mut bytes)?;
+            return self.lines(path, &bytes);
+        }
+        Ok((self.photos(path)?, Vec::new()))
+    }
+
+    /// The photos in lines, up to the first broken one.
+    fn lines(&mut self, path: &Path, bytes: &[u8]) -> Result<(Vec<Source>, Vec<Record>)> {
+        let (records, problem) = record::read(bytes);
+        if let Some(error) = problem {
+            let line = error.line();
+            let problem =
+                anyhow!("line {line} is broken, so nothing from there on counts: {error}");
+            self.report(path, problem);
+        }
+        let mut photos = Vec::from_iter(records.iter().map(Record::source));
+        let wanted = records.iter().filter(|record| record.error.is_none());
+        let wanted = Vec::from_iter(wanted.map(|record| Path::new(&record.photo)));
+        ensure!(
+            wanted.len() < 2 || wanted.iter().any(|photo| photo.exists()),
+            "none of the {} photos in it is here; run beaker in the folder where it was made",
+            wanted.len()
+        );
+        if let Some(folder) = self.output_dir {
+            let results = take_results(&mut photos, folder);
+            self.found.leave_out(results, Why::InResults);
+        }
+        Ok((photos, records))
+    }
+
+    fn photos(&mut self, path: &Path) -> Result<Vec<Source>> {
         if path.is_dir() {
             let files = self.walk(path, Vec::new())?;
             let is_visible = |name: &OsStr| !name.as_encoded_bytes().starts_with(b".");
@@ -248,12 +314,6 @@ impl Search<'_> {
             ensure!(!files.is_empty(), "no photos in this folder{hint}");
             self.choose(path, files)
         } else if path.exists() {
-            ensure!(
-                is_photo(path),
-                "not a kind of file beaker reads: JPEG, PNG, WebP, TIFF, BMP or camera RAW ({}); \
-                 export others, such as HEIC, as JPEG",
-                RAW.join(", ").to_uppercase()
-            );
             Ok(vec![Source {
                 path: path.into(),
                 relative: path.file_name().context("not a file")?.into(),
@@ -339,7 +399,10 @@ impl Search<'_> {
 
     /// Notes, once, what went wrong with an argument or a folder below it.
     fn report(&mut self, path: &Path, problem: anyhow::Error) {
-        let path = path.display().to_string();
+        let path = match path.display().to_string() {
+            path if path == "-" => "standard input".to_string(),
+            path => path,
+        };
         let problems = &mut self.found.problems;
         if problems.iter().all(|(known, _)| *known != path) {
             problems.push((path, problem));
@@ -1218,8 +1281,8 @@ mod tests {
         assert_eq!(left_out(&found, Why::Twin), ["a.CR2"]);
         let found = find_in(&folder, &["*.CR2"], false);
         assert_eq!(relative(&found), ["a.CR2", "b.CR2"]);
-        let found = find_in(&folder, &["a.JPG", "a.CR2"], false);
-        assert_eq!(relative(&found), ["a.JPG", "a.CR2"]);
+        let found = find_in(&folder, &["a.CR2", "a.JPG"], false);
+        assert_eq!(relative(&found), ["a.JPG"], "also when both are named");
     }
 
     #[test]
@@ -1268,7 +1331,7 @@ mod tests {
             .collect();
         let expected = [
             "missing.jpg: no such file or folder",
-            "b.heic: not a kind of file beaker reads: JPEG",
+            "b.heic: neither a kind of photo beaker reads (JPEG",
             "empty: no photos in this folder",
             "outer: no photos in this folder; --recursive",
             "*.png: no photos match this pattern",

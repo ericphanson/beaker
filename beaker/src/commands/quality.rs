@@ -4,14 +4,17 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 
-use super::{open, Job};
+use super::{find, open, Job};
 use crate::cli::{General, Quality};
 use crate::models::Role;
 use crate::quality::Scorer;
 use crate::sharpness::measure;
 
 pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
-    let job = Job::new(&args.photos, general)?;
+    let job = Job::new(find(&args.photos), &args.photos, general, |record| {
+        (record.quality, record.sharpness) = (None, None);
+        true
+    })?;
     let mut scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
     job.run(
         |photo, record| {

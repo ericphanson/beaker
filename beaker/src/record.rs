@@ -1,11 +1,11 @@
-//! What is known about a photo, as a line of JSON: what every command prints with `--json`.
-//! `docs/json.md` describes the fields.
+//! What is known about a photo, as a line of JSON: what every command prints with `--json`, and takes in
+//! place of the photo. `docs/json.md` describes the fields.
 
 use std::borrow::Cow;
 use std::io;
 use std::path::{Component, PathBuf};
 
-use anyhow::Error;
+use anyhow::{ensure, Error, Result};
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::ser::{Formatter, Serializer};
@@ -119,6 +119,25 @@ impl Record {
         self.birds.as_deref().unwrap_or_default()
     }
 
+    /// Not if somebody looked and found none.
+    pub fn may_have_birds(&self) -> bool {
+        self.birds.as_ref().is_none_or(|birds| !birds.is_empty())
+    }
+
+    /// Fails if the photo is not the one that the record is about: its boxes would be in the wrong places.
+    pub fn check_size(&self, photo: &Photo) -> Result<()> {
+        let now = photo.pixels.dimensions();
+        if let (Some(width), Some(height)) = (self.width, self.height) {
+            ensure!(
+                (width, height) == now,
+                "it is {} x {} pixels now, not {width} x {height}; run beaker detect again",
+                now.0,
+                now.1
+            );
+        }
+        Ok(())
+    }
+
     /// Notes what the photo itself says, unless that is known.
     pub fn note(&mut self, photo: &Photo) {
         if self.width.is_none() || self.height.is_none() {
@@ -129,9 +148,11 @@ impl Record {
         }
     }
 
-    /// The same without what `beaker detect` finds, and what hangs on that.
-    pub fn without_birds(self) -> Self {
-        Self {
+    /// Forgets what `beaker detect` finds, and what hangs on that.
+    pub fn forget_birds(&mut self) {
+        *self = Self {
+            width: None,
+            height: None,
             birds: None,
             place: None,
             cull: None,
@@ -139,8 +160,8 @@ impl Record {
             cutout: None,
             collage: None,
             error: None,
-            ..self
-        }
+            ..std::mem::take(self)
+        };
     }
 
     /// What is left to say of a photo that cannot be handled.

@@ -7,9 +7,11 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{ensure, Context, Error, Result};
+use clap::error::ErrorKind;
 
-use crate::cli::{Cli, Command, General, ModelArgs, Photos};
+use crate::cli::{Cli, Command, General, ModelArgs, Photos, Search};
 use crate::count;
+use crate::detector::{self, Detector};
 use crate::models::{self, Role};
 use crate::outputs::Outputs;
 use crate::photo::{self, left_out, Found, Photo, Source};
@@ -34,7 +36,7 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
             .build_global()
             .context("cannot limit the number of threads")?;
     }
-    match &cli.command {
+    let done = match &cli.command {
         Command::Detect(args) => detect::run(args, &cli.general),
         Command::Cutout(args) => cutout::run(args, &cli.general),
         Command::Quality(args) => quality::run(args, &cli.general),
@@ -43,8 +45,19 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Identify(args) => identify::run(args, &cli.general),
         Command::Models(args) => models_list::run(args),
         Command::Version => version::run(),
+    };
+    match done {
+        // The command before this one in a pipe found none.
+        Err(error) if error.downcast_ref() == Some(&NO_PHOTOS) => {
+            log::warn!("{NO_PHOTOS}");
+            let is_promised = matches!(cli.command, Command::Collage(_));
+            Ok(ExitCode::from(u8::from(is_promised)))
+        }
+        done => done,
     }
 }
+
+const NO_PHOTOS: &str = "no photos came in";
 
 pub fn open(role: Role, args: &ModelArgs, general: &General) -> Result<Model> {
     Model::open(&models::locate(role, &args.choice())?, general.session())
@@ -61,26 +74,39 @@ pub struct Job<'a> {
     /// Photos and arguments, and how many of them failed.
     total: usize,
     failed: Cell<usize>,
+    /// How many had failed before they came here.
+    failed_earlier: usize,
 }
 
 struct Item {
     source: Source,
     record: Record,
+    /// Whether the command needs more than the record.
+    opens: bool,
 }
 
 impl pipeline::Item for Item {
     fn memory(&self) -> f64 {
-        self.source.memory()
+        if self.opens {
+            self.source.memory()
+        } else {
+            0.0
+        }
     }
 }
 
 impl<'a> Job<'a> {
-    pub fn new(photos: &'a Photos, general: &'a General) -> Result<Self> {
-        Self::with(find(photos), photos, general)
-    }
-
-    /// Tells which photos are missing, before any model is opened.
-    pub fn with(found: Found, photos: &'a Photos, general: &'a General) -> Result<Self> {
+    /// Tells which photos are missing, before any model is opened. `plan` clears what the command finds
+    /// out anew from the record of a photo, and says whether it must open the photo for that.
+    pub fn new(
+        mut found: Found,
+        photos: &'a Photos,
+        general: &'a General,
+        plan: impl Fn(&mut Record) -> bool,
+    ) -> Result<Self> {
+        if found.photos.is_empty() && found.problems.is_empty() && found.left_out.is_empty() {
+            return Err(Error::msg(NO_PHOTOS));
+        }
         ensure!(
             !photos.json || !photos.output_dir.as_ref().is_some_and(|folder| folder.to_str().is_none()),
             "the name of the --output-dir is not Unicode, so --json cannot print it; choose another"
@@ -88,11 +114,16 @@ impl<'a> Job<'a> {
         if let Some(text) = left_out(&found.left_out) {
             log::warn!("{text}");
         }
-        let item = |source: Source| Item {
-            record: Record::new(&source),
-            source,
+        let item = |source: Source| {
+            let known = found.known.remove(&source.path);
+            let mut record = known.unwrap_or_else(|| Record::new(&source));
+            Item {
+                opens: plan(&mut record) && record.error.is_none(),
+                record,
+                source,
+            }
         };
-        let job = Self {
+        let mut job = Self {
             photos,
             general,
             outputs: Outputs::new(&found.photos, photos.output_dir.as_deref()),
@@ -100,7 +131,10 @@ impl<'a> Job<'a> {
             items: found.photos.into_iter().map(item).collect(),
             saves: false,
             failed: Cell::new(0),
+            failed_earlier: 0,
         };
+        let failed = |item: &&Item| item.record.error.is_some();
+        job.failed_earlier = job.items.iter().filter(failed).count();
         for (photo, error) in found.problems {
             let record = Record {
                 photo,
@@ -127,10 +161,10 @@ impl<'a> Job<'a> {
         self.finish(told)
     }
 
-    /// Reads every photo, gives it to `infer` one at a time and then to `write`, which runs on several
-    /// threads, and hands the results to `done` in the order of the photos, until that fails. `infer`
-    /// and `write` add what they find out to the photo's record.
-    pub fn each<B: Send, C: Send>(
+    /// Reads every photo that must be opened, gives it to `infer` one at a time and then to `write`,
+    /// which runs on several threads. Hands all to `done` in the order of the photos, until that fails.
+    /// `infer` and `write` add what they find out to the photo's record.
+    pub fn each<B: Send, C: Send + Default>(
         &self,
         mut infer: impl FnMut(&Photo, &mut Record) -> Result<B>,
         write: impl Fn(&Source, &Photo, &mut Record, B) -> Result<C> + Sync,
@@ -146,27 +180,43 @@ impl<'a> Job<'a> {
             Workers::new(self.general.threads),
             &cancel,
             |item| {
+                let path = &item.source.path;
                 ensure!(
-                    !json || item.source.path.to_str().is_some(),
+                    !json || path.to_str().is_some(),
                     "its path is not Unicode, which --json cannot print; rename it"
                 );
-                photo::read(&item.source.path)
+                if !item.opens {
+                    ensure!(path.exists() || item.record.error.is_some(), "no such file");
+                    return Ok(None);
+                }
+                let photo = photo::read(path)?;
+                item.record.check_size(&photo)?;
+                Ok(Some(photo))
             },
             |item, photo| {
                 let mut record = item.record.clone();
+                let Some(photo) = photo else {
+                    return Ok((record, None));
+                };
                 record.note(&photo);
                 let seen = infer(&photo, &mut record)?;
-                Ok((photo, record, seen))
+                Ok((record, Some((photo, seen))))
             },
-            |item, (photo, mut record, seen)| {
-                let made = write(&item.source, &photo, &mut record, seen)?;
+            |item, (mut record, seen)| {
+                let made = match seen {
+                    Some((photo, seen)) => write(&item.source, &photo, &mut record, seen)?,
+                    None => C::default(),
+                };
                 Ok((record, made))
             },
             |_, item, result| {
                 if stopped.is_ok() {
-                    stopped = match result {
-                        Ok((record, made)) => done(&item.source, record, made),
-                        Err(error) => self.fail(&item.record, &error),
+                    stopped = match (result, &item.record.error) {
+                        (Err(error), _) => self.fail(&item.record, &error),
+                        (Ok((record, _)), Some(error)) => {
+                            self.tell(&record, &format!("failed earlier: {error}"))
+                        }
+                        (Ok((record, made)), None) => done(&item.source, record, made),
                     };
                     cancel.store(stopped.is_err(), Ordering::Relaxed);
                 }
@@ -193,6 +243,7 @@ impl<'a> Job<'a> {
         if failed > 0 {
             log::warn!("{failed} of {} failed", count(self.total, "photo"));
         }
+        let failed = failed + self.failed_earlier;
         let bad = failed > 0 && (failed == self.total || !self.photos.permissive);
         Ok(ExitCode::from(u8::from(bad)))
     }
@@ -229,18 +280,71 @@ impl<'a> Job<'a> {
     }
 }
 
+/// Finds birds in the photos of which no line says where they are.
+pub struct Finder {
+    /// `None` if there is no such photo.
+    detector: Option<Detector>,
+    options: detector::Options,
+}
+
+impl Finder {
+    pub fn new(job: &Job, model: &ModelArgs, search: &Search) -> Result<Self> {
+        let is_known = |item: &Item| item.record.birds.is_some();
+        if job.items.iter().any(is_known) {
+            let options = [
+                search.small_birds.then(|| "--small-birds".to_string()),
+                search
+                    .confidence
+                    .map(|share| format!("--confidence {share}")),
+                (model.model_path.as_ref()).map(|path| format!("--model-path {}", path.display())),
+                model
+                    .model_url
+                    .as_ref()
+                    .map(|url| format!("--model-url {url}")),
+            ];
+            let option = options.into_iter().flatten().next();
+            let text = format!(
+                "the lines say already where the birds are. To search again: beaker detect {} --json \
+                 photos/ > birds.jsonl",
+                option.as_deref().unwrap_or_default()
+            );
+            check_usage(option.is_none(), &text)?;
+        }
+        let is_needed = job.items.iter().any(|item| item.opens && !is_known(item));
+        let detector = is_needed.then(|| Detector::new(open(Role::Detect, model, job.general)?));
+        Ok(Self {
+            detector: detector.transpose()?,
+            options: search.options(0),
+        })
+    }
+
+    pub fn find(&mut self, photo: &Photo, record: &mut Record) -> Result<()> {
+        if let (None, Some(detector)) = (&record.birds, &mut self.detector) {
+            record.birds = Some(detector.find(photo, self.options)?);
+        }
+        Ok(())
+    }
+}
+
+/// Fails with `text`, and as clap does for a wrong command line, if this is one.
+fn check_usage(is_right: bool, text: &str) -> Result<()> {
+    if is_right {
+        return Ok(());
+    }
+    Err(clap::Error::raw(ErrorKind::ArgumentConflict, format!("{text}\n")).into())
+}
+
 pub fn find(photos: &Photos) -> Found {
     let output_dir = photos.output_dir.as_deref();
     photo::find(&photos.photos, photos.recursive, output_dir)
 }
 
 fn check_xmp(xmp: bool, photos: &Photos) -> Result<()> {
-    ensure!(
+    check_usage(
         !xmp || photos.output_dir.is_none(),
         "--xmp writes beside each photo, because photo programs look nowhere else; leave out \
-         --output-dir"
-    );
-    Ok(())
+         --output-dir",
+    )
 }
 
 /// A file as it is named in what is printed.

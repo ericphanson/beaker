@@ -6,12 +6,11 @@ use std::process::ExitCode;
 use anyhow::{ensure, Result};
 use image::DynamicImage;
 
-use super::{find, name_of, open, print, Job};
+use super::{check_usage, find, name_of, open, print, Finder, Job};
 use crate::cli::{Background, Collage, General, ModelArgs, Photos};
 use crate::collage::{compose, cut_out, save_memory};
 use crate::count;
 use crate::cutout::{on_background, Cutter};
-use crate::detector::Detector;
 use crate::mark::Origin;
 use crate::models::Role;
 use crate::outputs::save_collage;
@@ -34,17 +33,20 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         "{} is also one of the photos; choose another --output",
         args.output.display()
     );
-    let mut job = Job::with(found, &photos, general)?;
+    let mut job = Job::new(found, &photos, general, |record| {
+        record.collage = None;
+        // Also without a bird, as a ready cutout has none that the detector sees.
+        true
+    })?;
     job.saves = true;
-    let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
+    let mut finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
     let mut cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
-    let options = args.search.options(0);
 
     let (mut records, mut cuts) = (Vec::new(), Vec::new());
     let told = job.each(
         |photo, record| {
-            let birds = record.birds.insert(detector.find(photo, options)?);
-            cut_out(photo, birds, &mut cutter)
+            finder.find(photo, record)?;
+            cut_out(photo, record.birds(), &mut cutter)
         },
         |_, _, _, cut| Ok(cut),
         |_, record, cut| {
@@ -103,14 +105,14 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
 fn check_arguments(args: &Collage) -> Result<()> {
     let extension = args.output.extension().unwrap_or_default();
     let extension = extension.to_string_lossy().to_lowercase();
-    ensure!(
+    check_usage(
         ["png", "jpg", "jpeg"].contains(&extension.as_str()),
-        "--output names the picture to make: end it in .png or .jpg"
-    );
-    ensure!(
+        "--output names the picture to make: end it in .png or .jpg",
+    )?;
+    check_usage(
         extension == "png" || args.background != Background::Transparent,
-        "a JPEG cannot be transparent: end the name of the --output in .png"
-    );
+        "a JPEG cannot be transparent: end the name of the --output in .png",
+    )?;
     ensure!(
         Origin::many().may_write(&args.output),
         "{} exists and is not a collage as beaker made it; choose another --output",

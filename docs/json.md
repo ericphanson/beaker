@@ -1,6 +1,7 @@
-# What `--json` prints
+# What `--json` prints, and what every command takes
 
-One object per photo, on a line of its own: all that is known about the photo.
+One object per photo, on a line of its own: all that is known about the photo. A command that gets such lines
+in place of photos uses what they say, finds out what is missing, and does its own part anew.
 
 ```json
 {"photo":"day/a.jpg","width":1280,"height":960,"taken":"2026-05-01T06:00:00","focal_mm":600.0,
@@ -56,6 +57,22 @@ means that the photo does not say. `"birds":[]` means that there are none.
 Lines are plain ASCII: `ö` is written `\u00f6`. A photo whose name is not Unicode cannot be named in one,
 and fails.
 
+## Lines in place of photos
+
+Name a file of lines, or pipe them in. `-` stands for standard input beside other arguments.
+
+- Paths count from the folder in which beaker runs, so run it where you made the lines.
+- A photo named twice counts once, as the last line about it says. A line wins over the photo in a folder,
+  so `beaker identify birds.jsonl photos/` looks for birds only in the photos that came since.
+- `detect` looks for the birds anew. All others take the birds in a line as they are, and `"birds":[]` as none.
+- A line with an `error` is passed on as it is, and the run exits 1 as if the photo had failed there. `detect`
+  tries the photo again.
+- If a photo has another size than its line says, it fails, because the boxes would be in the wrong places.
+- Of the fields, only `photo` is needed, and of a bird only `bbox`. So you can bring your own boxes:
+  `{"photo":"a.jpg","birds":[{"bbox":{"x1":10,"y1":20,"x2":300,"y2":400}}]}`. Without `sharpness`, though,
+  `cull` has nothing to judge them by.
+- Fields that beaker does not know, in the line or in a bird, pass through untouched.
+
 ## Recipes
 
 With [jq](https://jqlang.org):
@@ -67,4 +84,16 @@ jq -r 'select(any(.birds[]?; .sharpness.verdict == "sharp")) | .photo' birds.jso
 
 beaker identify --json photos/ > names.jsonl
 jq -r '.birds[]?.species | select(.rank == "species") | .english' names.jsonl | sort | uniq -c | sort -n
+
+# The shots of owls alone, compared with each other
+jq -c 'select(any(.birds[]?; .species.english // "" | test("Owl")))' names.jsonl | beaker cull
+
+# Without the doubtful birds; the lines of photos that failed stay as they are
+jq -c '(.birds | values) |= map(select(.confidence >= 0.7))' birds.jsonl | beaker collage -o sure.png
+
+# Try again what failed
+jq -c 'select(.error) | {photo}' birds.jsonl | beaker detect --json
+
+# Share the work between two computers that see the same folder
+split -n l/2 birds.jsonl part-                                         # part-aa and part-ab
 ```

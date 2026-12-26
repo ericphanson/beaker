@@ -1,8 +1,10 @@
 //! The command line.
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
-use clap::{Args, Parser, Subcommand};
+use clap::error::{ContextKind, ContextValue, ErrorKind};
+use clap::{Args, CommandFactory, Error, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 use crate::detector::Class;
@@ -25,6 +27,44 @@ pub struct Cli {
 
     #[command(subcommand)]
     pub command: Command,
+}
+
+/// Reads the command line. Without photos, a command takes them from standard input if that `is_fed`.
+pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
+    let error = match Cli::try_parse_from(&line) {
+        Err(error) => error,
+        cli => return cli,
+    };
+    let about = |kind| match error.get(kind) {
+        Some(ContextValue::String(text)) => text.clone(),
+        Some(ContextValue::Strings(texts)) => texts.join(" "),
+        _ => String::new(),
+    };
+    let mut beaker = Cli::command();
+    beaker.build();
+    match error.kind() {
+        ErrorKind::MissingRequiredArgument if about(ContextKind::InvalidArg) == "<PHOTOS>..." => {
+            if is_fed {
+                line.push("-".into());
+                return Cli::try_parse_from(line);
+            }
+            let mut words = line.iter().skip(1).filter_map(|word| word.to_str());
+            let name = words.find(|word| beaker.find_subcommand(word).is_some());
+            let command = name.and_then(|name| beaker.find_subcommand_mut(name));
+            let command = command.expect("a command misses the photos");
+            let name = command.get_name();
+            let text = format!("Which photos? For those in this folder: beaker {name} .");
+            Err(command.error(error.kind(), text))
+        }
+        ErrorKind::InvalidSubcommand
+            if Path::new(&about(ContextKind::InvalidSubcommand)).exists() =>
+        {
+            let photos = about(ContextKind::InvalidSubcommand);
+            let text = format!("say what to do with {photos}, such as: beaker detect {photos}");
+            Err(beaker.error(error.kind(), text))
+        }
+        _ => Err(error),
+    }
 }
 
 #[derive(Subcommand)]
@@ -88,7 +128,8 @@ impl General {
 #[derive(Args, Debug, Clone)]
 #[command(next_help_heading = "Photos and results")]
 pub struct Photos {
-    /// Photos, folders, or patterns such as "*.jpg"
+    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is standard
+    /// input
     #[arg(required = true, value_name = "PHOTOS", help_heading = None)]
     pub photos: Vec<PathBuf>,
 
@@ -282,8 +323,8 @@ pub struct Identify {
 
 #[derive(Args, Debug, Clone)]
 pub struct Collage {
-    /// Photos, folders, or patterns such as "*.jpg". Cutouts, which have transparent parts, are used
-    /// as they are
+    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is standard
+    /// input. Cutouts, which have transparent parts, are used as they are
     #[arg(required = true, value_name = "PHOTOS")]
     pub photos: Vec<PathBuf>,
 
@@ -445,11 +486,40 @@ fn color(text: &str) -> Result<[u8; 3], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
 
     #[test]
     fn the_command_line_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn photos_can_come_from_standard_input() {
+        let parse = |line: &str, is_fed| {
+            let words = Vec::from_iter(line.split(' ').map(OsString::from));
+            super::parse(words, is_fed).map(|cli| match cli.command {
+                Command::Cull(cull) => cull.photos.photos,
+                _ => panic!(),
+            })
+        };
+        for (line, photos) in [
+            ("beaker cull --gap 5", "-"),
+            ("beaker --no-color cull", "-"),
+            ("beaker cull a.jpg", "a.jpg"),
+        ] {
+            assert_eq!(parse(line, true).unwrap(), [Path::new(photos)]);
+        }
+        for (line, hint) in [
+            (
+                "beaker --no-color cull",
+                "beaker cull .\n\nUsage: beaker cull [OPTIONS]",
+            ),
+            ("beaker src", "such as: beaker detect src"),
+            ("beaker cul", "'cull'"),
+        ] {
+            let error = parse(line, false).unwrap_err();
+            assert_eq!(error.exit_code(), 2);
+            assert!(error.to_string().contains(hint), "{error}");
+        }
     }
 
     #[test]

@@ -4,33 +4,31 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 
-use super::{name_of, open, Job};
+use super::{find, name_of, open, Finder, Job};
 use crate::cli::{Cutout, General, ModelArgs};
 use crate::count;
 use crate::cutout::{on_background, Cutter, Subject};
-use crate::detector::Detector;
 use crate::models::Role;
 use crate::outputs::{save_gray, save_rgb, save_rgba};
 use crate::record;
 
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
-    let mut job = Job::new(&args.photos, general)?;
+    let mut job = Job::new(find(&args.photos), &args.photos, general, |record| {
+        record.cutout = None;
+        record.may_have_birds() || args.any_subject
+    })?;
     job.saves = true;
+    let finder =
+        (!args.any_subject).then(|| Finder::new(&job, &ModelArgs::default(), &args.search));
+    let mut finder = finder.transpose()?;
     let mut cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
-    let mut detector = if args.any_subject {
-        None
-    } else {
-        let model = open(Role::Detect, &ModelArgs::default(), general)?;
-        Some(Detector::new(model)?)
-    };
-    let options = args.search.options(0);
     job.run(
         |photo, record| {
-            let Some(detector) = &mut detector else {
+            let Some(finder) = &mut finder else {
                 return cutter.mask(photo, None);
             };
-            let birds = record.birds.insert(detector.find(photo, options)?);
-            let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
+            finder.find(photo, record)?;
+            let boxes = Vec::from_iter(record.birds().iter().map(|bird| bird.body.bbox));
             cutter.mask(photo, Some(&boxes))
         },
         |source, photo, record, mask| {

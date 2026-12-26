@@ -44,7 +44,7 @@ The models are downloaded when a command first needs them: 31 MB for `detect` an
 
 ## Use
 
-Every command takes photos, folders, or patterns such as `"*.jpg"`.
+Every command takes photos, folders, patterns such as `"*.jpg"`, or [what another one found](#one-after-another).
 
 ```bash
 beaker detect photo.jpg                      # what is there, and how sharp is it?
@@ -64,7 +64,7 @@ beaker cull --xmp burst/                     # star ratings for photo programs
 beaker cutout photo.jpg                      # a transparent PNG
 beaker cutout --background white --trim photo.jpg
 
-beaker quality --json photos/ > scores.jsonl # one JSON object per photo
+beaker quality photos/                       # how would people rate them?
 ```
 
 Each photo gives one line:
@@ -74,13 +74,26 @@ in/example.jpg: 1 bird, head soft (blur 44), saved 2 crops
 ```
 
 Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
-`example_boxes.jpg`, `example_cutout.png`. `--json` prints [everything it
-found](./docs/json.md), and `--recursive` looks in subfolders. `beaker help detect` has the rest.
+`example_boxes.jpg`, `example_cutout.png`. `--recursive` looks in subfolders. `beaker help detect` has the
+rest.
 
 Beaker replaces only files that it made from the same photo and that nobody changed or made read-only
 since, which it knows by a mark inside them. Where another file is in the way, the result gets the next
 free name. Given a photo and its results together, it takes only the photo, and `cull` never compares
 photos with results.
+
+### One after another
+
+With `--json`, a command prints [all that is known](./docs/json.md) about each photo on a line of its own.
+Every command takes such lines in place of photos. It uses what they say and finds out only what is missing:
+
+```bash
+beaker detect --json photos/ > birds.jsonl   # find the birds once
+beaker identify birds.jsonl                  # name them
+beaker cull --gap 5 birds.jsonl              # and try another gap at once, without opening a photo
+
+beaker identify --json photos/ | beaker cull --json --copy-to best/ > all.jsonl
+```
 
 ### Collage
 

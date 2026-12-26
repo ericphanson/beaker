@@ -10,12 +10,11 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::crop_imm;
 use image::RgbImage;
 
-use super::{check_xmp, find, open, Job};
+use super::{check_usage, check_xmp, find, Finder, Job};
 use crate::cli::{Cull, General};
 use crate::count;
-use crate::detector::{Bird, Detector};
+use crate::detector::Bird;
 use crate::mark::Origin;
-use crate::models::Role;
 use crate::outputs::{copies, copy_shot, has_copy, save_bytes, Outputs};
 use crate::overlay::shrunk;
 use crate::photo::Source;
@@ -35,15 +34,11 @@ const SHEET: &str = include_str!("sheet.html");
 type Pictures = (Vec<u8>, Option<Vec<u8>>);
 
 pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
-    ensure!(
-        args.gap >= 0.0,
-        "--gap is a number of seconds, so {} makes no sense",
-        args.gap
-    );
+    check_usage(args.gap >= 0.0, "--gap is a number of seconds from 0")?;
     check_xmp(args.xmp, &args.photos)?;
     if let Some(sheet) = &args.sheet {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
-        ensure!(is_html, "--sheet makes a web page: end its name in .html");
+        check_usage(is_html, "--sheet makes a web page: end its name in .html")?;
         ensure!(
             Origin::many().may_write(sheet),
             "{} exists and is not a sheet as beaker made it; choose another name",
@@ -56,17 +51,16 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let copies = copies
         .map(|to| self::copies(&found.photos, to))
         .transpose()?;
-    let mut job = Job::with(found, &args.photos, general)?;
+    let mut job = Job::new(found, &args.photos, general, |record| {
+        record.cull = None;
+        record.birds.is_none() || record.width.is_none() || args.sheet.is_some()
+    })?;
     job.saves |= args.xmp || args.copy_to.is_some() || args.sheet.is_some();
-    let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
+    let mut finder = Finder::new(&job, &args.model, &args.search)?;
 
-    let options = args.search.options(0);
     let mut seen = Vec::new();
     let told = job.each(
-        |photo, record| {
-            record.birds = Some(detector.find(photo, options)?);
-            Ok(())
-        },
+        |photo, record| finder.find(photo, record),
         |_, photo, record, ()| {
             let pictures = args.sheet.is_some();
             pictures

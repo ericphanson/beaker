@@ -18,7 +18,10 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 4. **Pixels are upright, and coordinates are pixels.** EXIF orientation is applied when a photo is
    read, and every box refers to the upright photo at full size.
 5. **Decode once.** A photo is read a single time per run, and at most a few are in memory.
-6. **Results do not depend on order, speed or machine load.** Photos are handled and reported in the
+6. **Use what is known.** Every command takes the lines of another in place of photos, finds what is missing,
+   and does its own part anew. So `beaker cull photos/` prints the same as
+   `beaker detect --json photos/ | beaker cull`.
+7. **Results do not depend on order, speed or machine load.** Photos are handled and reported in the
    order given, then by name.
 
 ## Modules
@@ -27,7 +30,7 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 |---|---|---|
 | `geometry` | `BBox`, `PixelRect` | nothing |
 | `mark` | what a file that beaker made comes from, and whether it was changed | nothing |
-| `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline` |
+| `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline`, `record` |
 | `outputs` | names of output files; saving JPEG, PNG and text safely; copying photos | `photo` types, `mark` |
 | `pipeline` | decode ahead, run models in order, write behind; progress, errors, cancelling | nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder |

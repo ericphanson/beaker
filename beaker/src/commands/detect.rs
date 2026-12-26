@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use image::imageops::crop_imm;
 
-use super::{name_of, open, Job};
+use super::{find, name_of, open, Job};
 use crate::cli::{Detect, General};
 use crate::count;
 use crate::detector::{line, Bird, Class, Detector, Found};
@@ -20,7 +20,10 @@ use crate::record::Record;
 const OVERLAY_SIDE: u32 = 2048;
 
 pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
-    let mut job = Job::new(&args.photos, general)?;
+    let mut job = Job::new(find(&args.photos), &args.photos, general, |record| {
+        record.forget_birds();
+        true
+    })?;
     job.saves |= args.boxes || !args.crop.is_empty();
     let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let options = args.search.options(usize::from(!args.crop.is_empty()) * 8);

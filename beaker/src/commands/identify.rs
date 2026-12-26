@@ -4,36 +4,36 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 
-use super::{check_xmp, find, open, Job};
+use super::{check_xmp, find, open, Finder, Job};
 use crate::cli::{General, Identify, ModelArgs};
 use crate::count;
-use crate::detector::Detector;
 use crate::models::Role;
 use crate::sidecar;
 use crate::species::{keywords, line, Namer, PlaceFrom};
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     check_xmp(args.xmp, &args.photos)?;
-    let mut found = find(&args.photos);
-    if args.xmp {
-        // A RAW file and its JPEG share a sidecar.
-        found.keep_shots(None);
-    }
-    let mut job = Job::with(found, &args.photos, general)?;
+    let mut job = Job::new(find(&args.photos), &args.photos, general, |record| {
+        record.place = None;
+        for bird in record.birds.iter_mut().flatten() {
+            bird.species = None;
+        }
+        // Names of an earlier run may have to go from the sidecar.
+        record.may_have_birds() || args.xmp
+    })?;
     job.saves |= args.xmp;
+    let mut finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
     let mut namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
-    let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
-    let options = args.search.options(0);
     let mut unplaced = 0;
     let done = job.run(
         |photo, record| {
-            let mut birds = detector.find(photo, options)?;
-            if !birds.is_empty() {
-                let place = namer.name(photo, &mut birds, args.near, args.anywhere)?;
+            finder.find(photo, record)?;
+            if record.may_have_birds() {
+                let birds = record.birds.as_deref_mut().unwrap_or_default();
+                let place = namer.name(photo, birds, args.near, args.anywhere)?;
                 unplaced += usize::from(place == PlaceFrom::Unknown);
                 record.place = Some(place);
             }
-            record.birds = Some(birds);
             Ok(())
         },
         |source, _, record, ()| {
