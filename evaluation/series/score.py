@@ -20,7 +20,7 @@ can change without asking again. A variant is the name of a run, or changes to t
 "gap=10,zoom=0.2", which are computed from the facts. --rules says by which rules the first variant works,
 if not by those of the program that the evaluation began with; the alternatives differ from these in one
 thing each. `report` compares the others with the first, photo by photo. It shows a sealed part only with
---open, and then adds a line to OPENED.md.
+--open, and the first time adds a line to OPENED.md.
 """
 
 import argparse
@@ -1429,7 +1429,7 @@ def report(options):
         title = f"1. Zoom and turned camera, dev and {part}"
         reasons(out, title, both_labels, both_facts, both[0])
     out.print()
-    out.save(options.labels / f"results-{part}.csv")
+    out.save(options.labels / f"results-{part}-{names[0]}.csv")
 
 
 def note_opening(part, options):
@@ -1441,10 +1441,14 @@ def note_opening(part, options):
         program,
         commit("evaluation/series/PLAN.md"),
         ", ".join(options.variants),
+        f"labels/results-{part}-{options.variants[0]}.csv",
     ]
     path = HERE / "OPENED.md"
     text = path.read_text().rstrip("\n")
-    path.write_text(text + f"\n| {' | '.join(row)} | results-{part}.csv |\n")
+    if f"| {part} |" in text:
+        print(f"{part} was opened before, so nothing here can be a test")
+        return
+    path.write_text(text + f"\n| {' | '.join(row)} |\n")
 
 
 def expect(options):

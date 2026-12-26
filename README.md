@@ -97,9 +97,8 @@ another.
   runs from tail to head, a head's from the eye to the bill.
 - **Blur** runs from 0, sharp, to 100. It is measured on the head at full size, and depends little on
   contrast and noise. [How it works](./docs/blur-score/README.md)
-- **Series** are shots with the camera held the same way, each at most 5 seconds after the one before
-  (`--gap`) and at no more than twice or less than half its focal length. The best shot has the sharpest
-  head.
+- **Series** are shots taken at most 2 seconds after one another (`--gap`), without zooming to more than
+  twice or less than half the focal length. First comes the shot with the sharpest head.
 
 ### Files
 
@@ -124,8 +123,13 @@ beaker on your photos.
 
 - The detector misses many birds that are tiny in the frame: it finds 7 in 10 of those shorter than 5%
   of the photo's side in flocks, and 4 in 10 in everyday scenes. `--small-birds` finds more.
-- The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos. Trust the order
-  within a series more than the words.
+- `cull` goes by time and zoom, not by what the photos show. Of two neighbours that it joins, about one in
+  eight shows something that you would miss, and it joins only a third of those that belong together. Look
+  at the `--sheet` before you delete anything.
+- `cull` sees how sharp a bird is, not whether its pose is good or its head hidden. Of two shots it puts
+  the better one first in 64% of cases, but the photographer's own choice came first in only 6 of 37 bursts.
+  [How this was measured](./evaluation/series/RESULTS.md)
+- The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos.
 - Many of beaker's rules have not been tested on large, varied data yet.
   [How they will be](./evaluation/README.md)
 
