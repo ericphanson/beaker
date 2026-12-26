@@ -125,6 +125,25 @@ pub fn fetch(known: &Known) -> Result<ModelFile> {
     Remote::known(known, &cache_dir()?).get()
 }
 
+/// Models in the cache that beaker does not use by itself, with their sizes.
+pub fn others() -> Result<Vec<(String, u64)>> {
+    let cache = cache_dir()?;
+    let used: Vec<PathBuf> = KNOWN
+        .iter()
+        .map(|k| Remote::known(k, &cache).path)
+        .collect();
+    let mut others = Vec::new();
+    for entry in fs::read_dir(&cache).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "onnx") && !used.contains(&path) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            others.push((name, entry.metadata()?.len()));
+        }
+    }
+    others.sort();
+    Ok(others)
+}
+
 /// Whether a known model needs no download. It looks at the size only.
 pub fn is_here(known: &Known) -> bool {
     cache_dir()
@@ -325,7 +344,11 @@ impl<'a> Remote<'a> {
         }
 
         let part = beside(&self.path, "part");
-        self.transfer(&part)?;
+        // It may have been stopped just before the end
+        let right = |md5: &str| md5_of(&part).is_ok_and(|have| have == md5);
+        if !self.md5.is_some_and(right) {
+            self.transfer(&part)?;
+        }
         if let Some(expected) = self.md5 {
             let md5 = md5_of(&part)?;
             if md5 != expected {
@@ -773,6 +796,17 @@ mod tests {
         let file = get(&url, Some(&md5_hex(MODEL)), cache.path()).unwrap();
         assert_eq!(fs::read(file.path).unwrap(), MODEL);
         assert!(server.join().unwrap()[1].contains("range: bytes=20-\r\n"));
+    }
+
+    #[test]
+    fn a_download_stopped_at_its_very_end_is_not_repeated() {
+        let cache = tempfile::tempdir().unwrap();
+        // Nobody answers here
+        let url = "http://127.0.0.1:1/model.onnx";
+        let md5 = md5_hex(MODEL);
+        let path = Remote::new(Role::Detect, url, Some(&md5), cache.path()).path;
+        fs::write(beside(&path, "part"), MODEL).unwrap();
+        assert_eq!(get(url, Some(&md5), cache.path()).unwrap().path, path);
     }
 
     #[test]

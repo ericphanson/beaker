@@ -17,7 +17,7 @@ import cv2
 import metrics
 import numpy as np
 import torch
-from data import BIRD, Pack, decode
+from data import BIRD, CLASSES, Pack, decode
 from model import COCO_BIRD, coco_model, load, normalise
 
 
@@ -137,18 +137,18 @@ def predict(
     return found
 
 
-def report(photos: list[dict], sources: np.ndarray, threshold: float) -> dict:
-    out = {"threshold": threshold}
+def report(photos: list[dict], sources: np.ndarray, thresholds: list[float]) -> dict:
+    out = {"thresholds": thresholds}
     for source in dict.fromkeys(sources):
         chosen = [p for p, s in zip(photos, sources, strict=True) if s == source]
         birds = any((p["labels"].classes == BIRD).any() for p in chosen)
         out[source] = (
-            metrics.bird_report(chosen, threshold)
+            metrics.bird_report(chosen, thresholds[BIRD])
             if birds
-            else metrics.empty_report(chosen, threshold)
+            else metrics.empty_report(chosen, thresholds[BIRD])
         )
         if source == "cub" and any((p["classes"] > 0).any() for p in chosen):
-            out["cub parts"] = metrics.parts_report(chosen, threshold)
+            out["cub parts"] = metrics.parts_report(chosen, thresholds)
     return out
 
 
@@ -164,8 +164,9 @@ def main() -> None:
     parser.add_argument(
         "--threshold",
         type=float,
-        help="by default the best one on the development photos",
+        help="one for all classes; by default the best of each on the development photos",
     )
+    parser.add_argument("--dev", default="train.parquet", help="labels to choose on")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     pack = Pack(args.data / args.labels, args.split)
@@ -179,13 +180,14 @@ def main() -> None:
         path, _, side = rest.partition("@")
         started = time.time()
         detector = Detector(path, int(side or 576))
-        threshold = args.threshold
-        if threshold is None:
-            dev = Pack(args.data / "train.parquet", "dev")
-            threshold = metrics.best_threshold(
-                predict(detector, dev, np.arange(len(dev)))
-            )
-        results[name] = report(predict(detector, pack, rows), sources, threshold)
+        thresholds = [args.threshold] * len(CLASSES)
+        if args.threshold is None:
+            dev = Pack(args.data / args.dev, "dev")
+            photos = predict(detector, dev, np.arange(len(dev)))
+            thresholds = [
+                metrics.best_threshold(photos, c) for c in range(len(CLASSES))
+            ]
+        results[name] = report(predict(detector, pack, rows), sources, thresholds)
         args.out.write_text(json.dumps(results, indent=1))
         print(
             name,

@@ -5,7 +5,7 @@ Commands and facts. [`AGENTS.md`](../AGENTS.md) has the standards, and
 
 ## Set up
 
-Rust 1.89 or later (`rustup update`), and two tools as binaries:
+Rust 1.93 or later (`rustup update`), and two tools as binaries:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin

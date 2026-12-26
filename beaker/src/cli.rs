@@ -50,7 +50,7 @@ pub struct General {
     #[arg(long, global = true, value_enum, default_value_t)]
     pub device: Device,
 
-    /// Use at most this many CPU threads
+    /// Run the models on at most this many CPU threads; reading and saving photos takes a few more
     #[arg(long, global = true, value_name = "N", value_parser = threads)]
     pub threads: Option<usize>,
 
@@ -163,7 +163,8 @@ impl Search {
 
 #[derive(Args, Debug, Clone)]
 pub struct Detect {
-    /// Save square crops of these parts: bird, head, eye, beak or all, separated by commas
+    /// Save crops of these parts: bird, head, eye, beak or all, separated by commas. They are square
+    /// unless the photo is too small for it
     #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts)]
     pub crop: Vec<Parts>,
 
@@ -171,7 +172,7 @@ pub struct Detect {
     #[arg(long, value_name = "SHARE", default_value_t = 0.25)]
     pub padding: f32,
 
-    /// Save a copy of the photo with the boxes drawn on it
+    /// Save a copy of each photo that has birds, with boxes drawn round them
     #[arg(long, alias = "bounding-box")]
     pub boxes: bool,
 

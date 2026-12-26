@@ -436,3 +436,32 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
     assert!(errors(&told).contains("no birds"), "{}", errors(&told));
     assert_eq!(folder.files(), ["a.jpg", "b.jpg", "sky.png"]);
 }
+
+#[test]
+fn a_model_for_another_job_is_refused() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let list = folder.beaker(&["models", "--download"]).stdout;
+    let list = String::from_utf8(list).unwrap();
+    let place = list.lines().find_map(|l| l.strip_prefix("folder   "));
+    let files = fs::read_dir(place.unwrap()).unwrap();
+    let models: Vec<PathBuf> = files.map(|file| file.unwrap().path()).collect();
+    let model = |role: &str| {
+        let line = list.lines().find(|l| l.starts_with(role)).unwrap();
+        let name = line.split_whitespace().nth(1).unwrap();
+        let is_it = |p: &&PathBuf| {
+            let file = p.file_name().unwrap().to_str().unwrap();
+            file.starts_with(name) && file.ends_with(".onnx")
+        };
+        models.iter().find(is_it).unwrap().to_str().unwrap()
+    };
+    for (command, other) in [
+        ("quality", "detect"),
+        ("quality", "cutout"),
+        ("detect", "quality"),
+        ("cutout", "detect"),
+    ] {
+        let output = folder.beaker(&[command, "--model-path", model(other), "a.jpg"]);
+        assert!(!output.status.success(), "{command} took the {other} model");
+        assert!(output.stdout.is_empty());
+    }
+}
