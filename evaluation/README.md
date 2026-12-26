@@ -9,7 +9,7 @@ alternatives.
 |---|---|
 | `sharpness/` | the blur measure and its verdicts: [results](sharpness/RESULTS.md) |
 | `series/` | what forms a series, and which shot is kept: [results](series/RESULTS.md) |
-| `detector/` | thresholds, tiles, close-ups, joining boxes, which part belongs to which bird |
+| `detector/` | thresholds, tiles, close-ups, joining boxes, which part belongs to which bird: [results](detector/RESULTS.md) |
 | `cutout/` | margins, levels, stray pieces, edge colours, "no bird here": [results](./cutout/RESULTS.md) |
 
 ## Protocol

@@ -134,7 +134,7 @@ up to 0.4 false birds fewer in 100 photos. No verdict changed.
   not tested on flocks or on large photos by people.
 - **Neighbours that overlap by more than 0.5** are too few: 23 crowded birds in the test part, of which the old rule would
   have saved one.
-- **The photos without birds are hard ones.** The detector's own test counts 0.7% with a bird of ordinary ones, and 2.1%
+- **The photos without birds are hard ones.** The detector's own test counts 0.5% with a bird of ordinary ones, and 1.8%
   of photos of other animals ([detector](../../detector/README.md)).
 - Of the 81 birds with two visible eyes in both parts, 1 in 4 gets fewer than two.
 - About half the doubles and pieces that dev counts are loose labels or second birds without one.

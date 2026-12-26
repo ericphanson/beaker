@@ -87,7 +87,7 @@ jobs:
       - name: Install just and cargo-nextest
         uses: taiki-e/install-action@v2
         with:
-          tool: just,cargo-nextest
+          tool: just,cargo-nextest,cargo-about
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
@@ -119,6 +119,7 @@ jobs:
         run: |
           mkdir pack
           cp LICENSE NOTICE pack
+          scripts/licences/collect.sh > pack/THIRD-PARTY.txt
           cp target/${{ matrix.target }}/release/beaker pack 2>/dev/null || cp target/${{ matrix.target }}/release/beaker.exe pack
           tar -czf beaker-${{ matrix.target }}.tar.gz -C pack .
 

@@ -167,9 +167,11 @@ def main() -> None:
     parser.add_argument("--model", action="append", required=True)
     parser.add_argument("--limit", type=int, default=3000, help="photos per source")
     parser.add_argument(
-        "--threshold",
+        "--thresholds",
         type=float,
-        help="one for all classes; by default the best of each on the development photos",
+        nargs=len(CLASSES),
+        metavar=tuple(name.upper() for name in CLASSES),
+        help="by default the best of each on the development photos",
     )
     parser.add_argument("--dev", default="train.parquet", help="labels to choose on")
     parser.add_argument("--out", type=Path, required=True)
@@ -185,8 +187,8 @@ def main() -> None:
         path, _, side = rest.partition("@")
         started = time.time()
         detector = Detector(path, int(side or 576))
-        thresholds = [args.threshold] * len(CLASSES)
-        if args.threshold is None:
+        thresholds = args.thresholds
+        if thresholds is None:
             dev = Pack(args.data / args.dev, "dev")
             photos = predict(detector, dev, np.arange(len(dev)))
             thresholds = [

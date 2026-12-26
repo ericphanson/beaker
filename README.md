@@ -15,6 +15,9 @@ sharpest shots of a burst, and cuts birds out of their background. Everything ru
 | `beaker quality` | scores whole photos for technical quality |
 | `beaker models` | lists the models, or downloads them for later use without a network |
 
+[`beaker-gui`](./beaker-gui/) is a window to go through a day of photos and choose for yourself, with
+`cull`'s proposals beside them.
+
 ![A magpie with a box round its body and one round its head, and arrows for their directions](./example_bounding-box.jpg)
 
 ## Install
@@ -25,7 +28,10 @@ Beaker runs on Linux, Windows, and Macs with Apple silicon. From version 0.7.0 o
 ```bash
 # Linux with glibc 2.38 or newer, such as Ubuntu 24.04. On a Mac: aarch64-apple-darwin
 curl -L https://github.com/ericphanson/beaker/releases/latest/download/beaker-x86_64-unknown-linux-gnu.tar.gz | tar xz ./beaker
+sudo mv beaker /usr/local/bin/   # or any folder on your PATH
 ```
+
+On Windows, download `beaker-x86_64-pc-windows-msvc.tar.gz` from the release and unpack `beaker.exe`.
 
 Or build it with [Rust](https://rustup.rs):
 
@@ -53,6 +59,7 @@ beaker identify --xmp photos/                # names as keywords for photo progr
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
 beaker cull --copy-to best/ burst/           # copy the photos to keep
 beaker cull --xmp burst/                     # star ratings for photo programs
+                                             # these two save beaker's choice; for your own, use beaker-gui
 
 beaker cutout photo.jpg                      # a transparent PNG
 beaker cutout --background white --trim photo.jpg
@@ -109,11 +116,12 @@ another.
   some 55 pixels and birds without a visible head get no such word.
 - **Species** come from the bird's looks and, if the photo has them, the place and the day. Beaker
   gives a species name only if 98 of 100 such names are right (`--sure`), and otherwise the genus, the
-  family, or neither; `--json` has the five best guesses. The place stays on your machine and out of
-  the results.
+  family, or neither; `--json` has the five best guesses. The place is not sent anywhere.
 - **Series** are shots taken at most 2 seconds after one another (`--gap`), without zooming to more than
   twice or less than half the focal length. First comes the shot whose head has the least blur; those that
-  show no head come last.
+  show no head come last. A photo that does not say when it was taken is a series of its own.
+- **Quality** runs from 0 to 100, higher is better. It is one model's guess at how people would rate the
+  photo, whatever it shows.
 
 ### Files
 
@@ -130,8 +138,9 @@ and Lightroom only for raw files.
 
 ### Speed
 
-Beaker uses CoreML on a Mac where that is faster, and an NVIDIA card if built with
-`--features cuda`. `--device cpu` and `--threads 4` limit it. `tools/bench.py` measures a build of
+Beaker runs on the processor, or on an NVIDIA card if built with `--features cuda`. `--device coreml`
+tries a Mac's CoreML, which is not known to be faster with these models. `--threads 4` leaves room for
+other programs. `tools/bench.py` measures a build of
 beaker on your photos.
 
 ## Limits
@@ -201,15 +210,16 @@ Labels by others that the tests use are under [the terms of those who made them]
 some for non-commercial use only.
 
 The detector marks birds, heads, eyes and beaks, and says which way birds and heads face. On test photos,
-against the one that came with beaker 0.6, each at the threshold that is best for it:
+against the one that came with beaker 0.6. The new one has beaker's usual thresholds; the old one those that
+are best for it.
 
 | | Beaker 0.6 | Now |
 |---|---|---|
-| Birds found in field photos (iNaturalist 2017) | 62% | 93% |
-| Birds found in flocks | 23% | 79% |
-| Birds found in everyday scenes (COCO) | 29% | 66% |
-| Photos of other animals in which it sees a bird | 87% | 2.1% |
-| Everyday scenes without birds in which it sees one | 92% | 0.7% |
+| Birds found in field photos (iNaturalist 2017) | 62% | 92% |
+| Birds found in flocks | 23% | 76% |
+| Birds found in everyday scenes (COCO) | 29% | 63% |
+| Photos of other animals in which it sees a bird | 87% | 1.8% |
+| Everyday scenes without birds in which it sees one | 92% | 0.5% |
 | Heads: average precision at half overlap (CUB) | .874 | .981 |
 | Direction of the body, median error (CUB) | 3.6° | 2.2° |
 
