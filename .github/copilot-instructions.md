@@ -10,7 +10,7 @@ Rust 1.93 or later (`rustup update`), and two tools as binaries:
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
 curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin   # latest/mac on macOS
-just models   # downloads the models, about 170 MB, for the end-to-end tests
+just models   # downloads the models, about 120 MB, for the end-to-end tests
 ```
 
 ## Commands

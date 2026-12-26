@@ -53,6 +53,17 @@ The photos keep their own licences and are not passed on. Birdsnap names no lice
 CC BY, but its photos used here come from the Macaulay Library, and whether its authors could license them is
 unclear.
 
+`labels.parquet` does pass on labels: a selection, with boxes converted to pixels. They are not under the
+licence of this repository but under the terms of those who made them:
+
+| Labels of | Made by | Terms |
+|---|---|---|
+| [PASCAL VOC 2007 and 2012](http://host.robots.ox.ac.uk/pascal/VOC/), [PASCAL-Part](https://roozbehm.info/pascal-parts/pascal-parts.html) | M. Everingham, L. Van Gool, C. K. I. Williams, J. Winn, A. Zisserman; X. Chen and others | none named |
+| [Open Images V7](https://storage.googleapis.com/openimages/web/index.html) | Google LLC | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Birdsnap](https://thomasberg.org/) | T. Berg, J. Liu, S. W. Lee, M. L. Alexander, D. W. Jacobs, P. N. Belhumeur | none named |
+| [Doñana National Park Dataset](https://doi.org/10.5281/zenodo.23917216) | J. Calzada Samperio, S. Gutiérrez-Zapata, S. Santoro, M. E. Gegundez-Arias, I. Fernández de Viana, L. Straková, A. Kaczówka | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): no commercial use |
+| [IBERBIRDS](https://doi.org/10.5281/zenodo.15090760) | P. Rodríguez, R. Parte Pombo, G. A. González Morales, O. D. Pedrayes, R. Usamentiaga, A. Gacho, D. Santos Lois | CC BY 4.0 |
+
 ## Labels still to make, before a part is opened
 
 `sheets.py` draws at most 130 sheets for a part. Judges choose between boxes that are there, for they cannot draw

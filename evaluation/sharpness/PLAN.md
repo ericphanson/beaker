@@ -248,9 +248,16 @@ Made on 26 December 2026 after dev was labelled and scored, before test1 was ope
 | Of pairs, three more numbers: those that `cull` decides, the sharper photo dropped, only one kept | Ties. |
 | Four of test1's 996 label lines were seen, without photo or key | A command that showed the format of the answers printed them. They changed nothing. The judges' remarks on test1, which name no verdict, were read too. |
 
-Made after test1 was opened, as the table under "Frozen for test1" says, and nothing else:
+Made after test1 was opened, as the table under "Frozen for test1" says:
 
 | Change | Why |
 |---|---|
 | `cull` keeps one shot again when two are nearly as blurred | Keeping both did not lose fewer of the sharper photos by an interval that excludes 0. |
-| The verdict has the same limits at any size, 1.2 and 1.9 px | Limits that grow with the head had a kappa of 0.613, these 0.615. |
+| The verdict has the same limits at any size, 1.2 and 1.9 px | Limits that grow with the head had a kappa of 0.613, these 0.615. The row on verdicts names the old limits instead, with 0.6145 the highest of the three programs; the simpler ones were taken. |
+
+Made when the evaluation was checked, also after test1 was opened:
+
+| Change | Why |
+|---|---|
+| In `cull`, a head too small to judge comes before a bird without a visible head | "Every bird with a head before any without" is what this plan says and tests, but the program did the opposite for small heads, and since it measures the middle of the head, for all under 54 px. The answers of test1 on such pairs were known by then and did not decide it; [RESULTS.md](RESULTS.md#what-the-check-changed) has them. |
+| `after.py` | Compares the verdicts before and after on the same heads. |

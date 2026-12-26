@@ -65,6 +65,7 @@ all)
         [ $# -eq 0 ] || [[ " $* " = *" $variant "* ]] || continue
         [ ! -e "$DATA/runs/$variant/$part/facts.parquet" ] || continue
         [ "$set_" != - ] || set_=""
+        # shellcheck disable=SC2086 # options are several words
         "$0" run "$name" "$part" "$variant" ${set_:+"$set_"} -- ${options//MODELS//root/bin/models} </dev/null
     done <"$here/variants.txt"
     ;;

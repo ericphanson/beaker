@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sharp_head_beats_a_soft_head_beats_a_sharp_back() {
+    fn every_head_beats_a_sharp_back() {
         let s = |blur, pixels| Sharpness {
             blur,
             resolved: 1.0,

@@ -39,33 +39,34 @@ neither "bird" nor "no bird" is taught.
 
 ## Results
 
-The test pack, at 576 pixels. Each detector uses the threshold that is best for it on the dev photos.
+The test pack, at 576 pixels. v2 has the thresholds that beaker uses: 0.5 for birds, 0.42 for heads, 0.36 for
+eyes and 0.25 for beaks. The other two have those that are best for them on the dev photos.
 AP is COCO's average precision over box overlaps from 0.5 to 0.95.
 
 | | | v1 (August 2025) | RF-DETR's COCO weights | **v2** |
 |---|---|---|---|---|
-| One large bird (CUB, 3,000 photos) | AP | .897 | .883 | **.926** |
-| Field photos (iNaturalist 2017, 3,000) | AP | .334 | .634 | **.677** |
-| | birds found | 62% | 90% | **93%** |
-| Everyday scenes (COCO, 125) | AP | .156 | **.478** | .474 |
-| | birds found | 29% | 62% | **66%** |
+| One large bird (CUB, 3,000 photos) | AP | .897 | .883 | **.927** |
+| Field photos (iNaturalist 2017, 3,000) | AP | .334 | .634 | **.676** |
+| | birds found | 62% | 90% | **92%** |
+| Everyday scenes (COCO, 125) | AP | .156 | **.478** | .476 |
+| | birds found | 29% | 62% | **63%** |
 | Flocks (iNaturalist, 719) | AP | .124 | .574 | **.625** |
-| | birds found | 23% | 52% | **79%** |
-| Photos of other animals (2,000) | with a "bird" | 87% | 19% | **2.1%** |
-| Everyday scenes without birds (COCO, 3,000) | with a "bird" | 92% | **0.2%** | 0.7% |
+| | birds found | 23% | 52% | **76%** |
+| Photos of other animals (2,000) | with a "bird" | 87% | 19% | **1.8%** |
+| Everyday scenes without birds (COCO, 3,000) | with a "bird" | 92% | **0.2%** | 0.5% |
 | Heads (CUB) | AP50 | .874 | | **.981** |
 | Eyes (CUB) | centre within 0.1 head | 67% | | **96%** |
-| Beaks (CUB) | centre within 0.1 head | 58% | | **92%** |
+| Beaks (CUB) | centre within 0.1 head | 58% | | **94%** |
 | Direction of the body (CUB) | median error | 3.6° | | **2.2°** |
 | Direction of the head (CUB) | median error | 4.1° | | **2.9°** |
 
 - v1 was trained on CUB alone, so it had never seen a small bird or a photo without one.
 - iNaturalist 2017 does not separate photographers: 89% of its test photos are by people who are in
   the training photos too. That does not flatter v2: against the COCO weights it gains .042 in AP on
-  their photos, and .052 on those of the 829 by others.
+  their photos, and .052 on those of the 829 by others. It finds 4 fewer of 100 birds of the latter.
 - The boxes of the flock photos were proposed by COCO detectors, which favours the COCO weights.
-- At 704 pixels v2 finds 84% of the flock birds instead of 79%, in 1.5 times the time.
-- Of birds shorter than 5% of the photo's side, it finds 71% in the flock photos and 43% in COCO.
+- At 704 pixels v2 finds 5 more of 100 flock birds, in 1.5 times the time.
+- Of birds shorter than 5% of the photo's side, it finds 68% in the flock photos and 36% in COCO.
 - Whether an eye is visible is still a weak point: AUC .69.
 
 ## Run
@@ -85,8 +86,9 @@ python export.py --checkpoint long/final.pth --out onnx --name NAME --thresholds
 ../tools/shrink.py onnx/NAME.onnx --out onnx/NAME-small.onnx
 ```
 
-The thresholds of v2 were chosen on photos like those it was trained with. On others 0.5, 0.42, 0.36 and
-0.25 do [better](../evaluation/detector/RESULTS.md), so beaker uses these. Give them to the next export.
+The export's own thresholds of v2 were chosen on photos like those it was trained with. On others 0.5, 0.42,
+0.36 and 0.25 do [better](../evaluation/detector/RESULTS.md), so beaker uses these. Give them to the next
+export, and to `evaluate.py --thresholds` to score a model as beaker runs it.
 
 The 8-bit file is a quarter of the size, as fast, and within .002 of the AP of the full one on every
 source. Calculating in 8 bits too would save 30% of the time on a CPU, but costs up to .004 in AP and

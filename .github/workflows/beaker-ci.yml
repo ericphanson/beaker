@@ -68,8 +68,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Not ubuntu-latest: a program needs a glibc at least as new as that of the system it was built on.
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04
           - target: aarch64-apple-darwin
             os: macos-latest
           - target: x86_64-pc-windows-msvc
@@ -86,7 +87,7 @@ jobs:
       - name: Install just and cargo-nextest
         uses: taiki-e/install-action@v2
         with:
-          tool: just,cargo-nextest
+          tool: just,cargo-nextest,cargo-about
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
@@ -118,6 +119,7 @@ jobs:
         run: |
           mkdir pack
           cp LICENSE NOTICE pack
+          scripts/licences/collect.sh > pack/THIRD-PARTY.txt
           cp target/${{ matrix.target }}/release/beaker pack 2>/dev/null || cp target/${{ matrix.target }}/release/beaker.exe pack
           tar -czf beaker-${{ matrix.target }}.tar.gz -C pack .
 

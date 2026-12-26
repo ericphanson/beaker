@@ -330,7 +330,7 @@ class CUBtoCOCOConverter:
         coco_data = {
             "info": {
                 "description": f"CUB-200-2011 {split_name} set in COCO format (parts mode with orientation)",
-                "url": "http://www.vision.caltech.edu/visipedia/CUB-200-2011.html",
+                "url": "https://www.vision.caltech.edu/datasets/cub_200_2011/",
                 "version": "1.0",
                 "year": 2011,
                 "contributor": "Wah et al.",

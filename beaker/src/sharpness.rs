@@ -101,7 +101,7 @@ impl Sharpness {
     }
 
     /// Meant for the middle of a head. evaluation/sharpness has the crops that the two limits were
-    /// fitted to, and shows that limits which grow with the head are no better.
+    /// fitted to. Limits that grow with the head did no better on photos that they were not fitted to.
     pub fn verdict(&self) -> Verdict {
         if self.pixels < SMALLEST {
             return Verdict::TooSmall;

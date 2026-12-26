@@ -35,11 +35,10 @@ beaker/*.webp
 beaker/*.tiff
 beaker/*.tif
 *.png
-*_bounding-box.jpg
+*_boxes.*
+*_crop-*.*
 *_cutout.*
+*.xmp
 *.pth
-
-# Exception: example_crop.jpg and example_bounding-box.jpg are shown in README.md and should be committed
-!/example_crop.jpg
-!/example_bounding-box.jpg
+*.onnx
 .models
