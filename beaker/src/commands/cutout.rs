@@ -47,7 +47,7 @@ pub struct Cut {
 }
 
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
-    let job = Job::new("cutout", &args.photos, general);
+    let job = Job::new("cutout", &args.photos, general)?;
     let mut cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
     let mut models = vec![cutter.model.run.clone()];
     let mut detector = if args.any_subject {
@@ -110,22 +110,21 @@ fn save(
         cutout = crop_imm(&cutout, rect.x, rect.y, rect.width, rect.height).to_image();
         shown = crop_imm(&shown, rect.x, rect.y, rect.width, rect.height).to_image();
     }
-    let icc = photo.icc_profile.as_deref();
     let path = match args.background {
         Some(color) => {
             let path = saver.path("_cutout", "jpg");
-            save_rgb(&path, &on_background(&cutout, color), icc)?;
+            save_rgb(&path, &on_background(&cutout, color), photo)?;
             path
         }
         None => {
             let path = saver.path("_cutout", "png");
-            save_rgba(&path, &cutout, icc)?;
+            save_rgba(&path, &cutout, photo)?;
             path
         }
     };
     let mask_path = args.mask.then(|| saver.path("_mask", "png"));
     if let Some(path) = &mask_path {
-        save_gray(path, &shown)?;
+        save_gray(path, &shown, photo)?;
     }
     let binary: Vec<u8> = mask.alpha.iter().map(|&a| u8::from(a >= 128)).collect();
     let (width, height) = mask.alpha.dimensions();

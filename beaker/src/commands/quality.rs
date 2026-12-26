@@ -22,7 +22,7 @@ pub struct Scores {
 }
 
 pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
-    let job = Job::new("quality", &args.photos, general);
+    let job = Job::new("quality", &args.photos, general)?;
     let mut scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
     let model = scorer.model.run.clone();
     job.run(

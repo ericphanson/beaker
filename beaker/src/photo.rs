@@ -1,26 +1,37 @@
 //! Finding photos and reading them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 use std::{fs, io};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use chrono::{NaiveDate, NaiveDateTime};
-use exif::{Exif, In, Tag, Value};
+use exif::experimental::Writer;
+use exif::{Exif, Field, In, Tag, Value};
 use glob::{MatchOptions, Pattern};
 use image::metadata::Orientation;
 use image::{
     imageops, DynamicImage, GrayImage, ImageBuffer, ImageDecoder, ImageError, ImageFormat,
-    ImageReader, Pixel, RgbImage,
+    ImageReader, ImageResult, Pixel, RgbImage,
 };
+use rayon::prelude::*;
+
+use crate::mark::{id, made_from, MANY};
 
 /// Extensions of photos, in lower case.
-const PHOTO: [&str; 7] = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"];
+const PHOTO: [&str; 9] = [
+    "jpg", "jpeg", "jpe", "jfif", "png", "webp", "bmp", "tif", "tiff",
+];
 /// Extensions of camera RAW files, which are read through the JPEG preview they hold.
 const RAW: [&str; 8] = ["cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2"];
+/// Extensions of photos that beaker cannot read.
+const UNREADABLE: [&str; 26] = [
+    "heic", "heif", "hif", "avif", "jxl", "jp2", "gif", "psd", "crw", "pef", "srw", "nrw", "x3f",
+    "3fr", "fff", "iiq", "rwl", "sr2", "srf", "mrw", "erf", "dcr", "kdc", "mef", "mos", "gpr",
+];
 
 /// A larger photo is an error, not a reason to run out of memory.
 const MOST_PIXELS: u64 = 400_000_000;
@@ -37,27 +48,49 @@ pub struct Source {
     pub relative: PathBuf,
 }
 
+impl Source {
+    /// The folder the user named, or the one that holds the file they named.
+    pub fn named(&self) -> &Path {
+        let named = self.path.ancestors().nth(self.relative.iter().count());
+        or_here(named.unwrap_or(Path::new("")))
+    }
+}
+
 /// What the arguments led to.
 #[derive(Debug, Default)]
 pub struct Found {
     pub photos: Vec<Source>,
     /// Arguments that led to nothing, with the reason. Also folders below them that cannot be read.
     pub problems: Vec<(String, anyhow::Error)>,
-    /// Files left out because an earlier run of beaker wrote them.
-    pub own_outputs: usize,
-    /// RAW files left out because the camera's own JPEG of the same shot was found beside them.
-    pub raw_twins: usize,
+    /// Real paths of files that are not among the photos.
+    pub left_out: BTreeMap<PathBuf, Why>,
+}
+
+/// Why a file is left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// Beaker made it from another photo of the run.
+    Made,
+    /// It is in the folder for results.
+    InResults,
+    /// Its shot is there as a JPEG too.
+    Twin,
+    /// Beaker cannot read this kind of photo.
+    Unreadable,
 }
 
 /// A decoded photo, upright.
 #[derive(Debug, Clone)]
 pub struct Photo {
+    pub path: PathBuf,
     /// Transparent parts show mid grey.
     pub pixels: RgbImage,
     /// The file's own transparency, when it has any.
     pub alpha: Option<GrayImage>,
     /// Only ever an RGB profile; one for grey or CMYK would not fit `pixels`.
     pub icc_profile: Option<Vec<u8>>,
+    /// Metadata for the pictures made from this photo.
+    pub exif: Option<Vec<u8>>,
     /// When the shutter opened, by the camera's clock, with fractions of a second if recorded.
     pub taken: Option<NaiveDateTime>,
     pub focal_mm: Option<f32>,
@@ -66,53 +99,132 @@ pub struct Photo {
 }
 
 /// The photos that files, folders and glob patterns in `arguments` stand for: in the order given,
-/// by name within a folder or pattern, and each only once. What beaker wrote itself is taken only
-/// when the file is named.
-pub fn find(arguments: &[String], recursive: bool, output_dir: Option<&Path>) -> Found {
+/// by name within a folder or pattern, and each only once. What beaker made is taken only without
+/// the photo that it comes from.
+pub fn find(arguments: &[PathBuf], recursive: bool, output_dir: Option<&Path>) -> Found {
     let mut search = Search {
         recursive,
-        output_dir: output_dir.and_then(|folder| folder.canonicalize().ok()),
-        taken: HashSet::new(),
-        own_outputs: HashSet::new(),
-        raw_twins: HashSet::new(),
-        names: HashMap::new(),
+        output_dir,
         found: Found::default(),
     };
+    let mut photos = Vec::new();
     for argument in arguments {
-        if let Err(problem) = search.argument(argument) {
-            search.found.problems.push((argument.clone(), problem));
+        match search.argument(argument) {
+            Ok(more) => photos.extend(more),
+            Err(problem) => search.report(argument, problem),
         }
     }
-    search.found.own_outputs = search.own_outputs.difference(&search.taken).count();
-    search.found.raw_twins = search.raw_twins.difference(&search.taken).count();
-    search.found
+    let mut found = search.found;
+    let mut taken = HashSet::new();
+    photos.retain(|photo| taken.insert(real_or_same(&photo.path)));
+    found.left_out.retain(|path, _| !taken.contains(path));
+
+    let id = |photo: &Source| id(&photo.path).to_lowercase();
+    let ids: HashSet<String> = photos.iter().map(id).collect();
+    let origins = photos.par_iter().map(|photo| made_from(&photo.path));
+    let origins: Vec<_> = origins.collect();
+    let only_collages = origins.iter().all(|from| from.as_deref() == Some(MANY));
+    let mut origins = origins.into_iter();
+    let made = photos.extract_if(.., |photo| match origins.next().flatten() {
+        Some(from) if from == MANY => !only_collages,
+        Some(from) => from != id(photo) && ids.contains(&from),
+        None => false,
+    });
+    let made = made.collect();
+    found.leave_out(made, Why::Made);
+    found.photos = photos;
+    found
 }
 
-struct Search {
+impl Found {
+    /// Leaves out what is no shot of its own when shots are compared: RAW files beside a JPEG, also
+    /// when both are named; what beaker made, unless there is nothing else; and what is in the folder
+    /// for `copies`.
+    pub fn keep_shots(&mut self, copies: Option<&Path>) {
+        let twins = take_twins(&mut self.photos);
+        self.leave_out(twins, Why::Twin);
+        let is_made = |photo: &Source| {
+            made_from(&photo.path).is_some_and(|from| from != id(&photo.path).to_lowercase())
+        };
+        if !self.photos.iter().all(is_made) {
+            let made = self.photos.extract_if(.., |photo| is_made(photo));
+            let made = made.collect();
+            self.leave_out(made, Why::Made);
+        }
+        if let Some(folder) = copies {
+            let mut old = take_results(&mut self.photos, folder);
+            old.extend(take_copies(&mut self.photos, folder));
+            self.leave_out(old, Why::InResults);
+        }
+    }
+
+    fn leave_out(&mut self, files: Vec<Source>, why: Why) {
+        let files = files.iter().map(|file| (real_or_same(&file.path), why));
+        self.left_out.extend(files);
+    }
+}
+
+/// Takes out what is in a folder for results, except when the user named that folder, or a folder or
+/// file in it.
+fn take_results(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
+    let Ok(folder) = folder.canonicalize() else {
+        return Vec::new(); // There is no such folder yet.
+    };
+    let is_in = |path: &Path| real_or_same(path).starts_with(&folder);
+    photos
+        .extract_if(.., |photo| {
+            is_in(parent(&photo.path)) && !is_in(photo.named())
+        })
+        .collect()
+}
+
+/// Takes out copies in `folder` of photos that are elsewhere, though the user, or the shell, named them.
+fn take_copies(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
+    let folder = real(folder);
+    let is_in = |photo: &Source| real_or_same(&photo.path).starts_with(&folder);
+    // `cull` compares all bytes before it takes one for a copy of the other.
+    let key = |photo: &Source| {
+        let length = fs::metadata(&photo.path).ok()?.len();
+        Some((photo.path.file_name()?.to_owned(), length))
+    };
+    let elsewhere = photos.iter().filter(|photo| !is_in(photo));
+    let elsewhere: HashSet<_> = elsewhere.filter_map(key).collect();
+    let is_copy = |photo: &Source| key(photo).is_some_and(|key| elsewhere.contains(&key));
+    photos
+        .extract_if(.., |photo| is_in(photo) && is_copy(photo))
+        .collect()
+}
+
+/// Takes out RAW files, and others that beaker cannot read as they are, whose shot is among the
+/// photos as a JPEG too.
+fn take_twins(photos: &mut Vec<Source>) -> Vec<Source> {
+    let shot = |photo: &Source| real_or_same(&photo.path).with_extension("");
+    let is_plain = |photo: &Source| has_extension(&photo.path, &PHOTO);
+    let plain: HashSet<PathBuf> = photos.iter().filter(|p| is_plain(p)).map(shot).collect();
+    photos
+        .extract_if(.., |photo| !is_plain(photo) && plain.contains(&shot(photo)))
+        .collect()
+}
+
+struct Search<'a> {
     recursive: bool,
-    output_dir: Option<PathBuf>,
-    // Real paths of the photos found, and of those left out.
-    taken: HashSet<PathBuf>,
-    own_outputs: HashSet<PathBuf>,
-    raw_twins: HashSet<PathBuf>,
-    /// By folder, the names of the photos in it, with and without extension.
-    names: HashMap<PathBuf, HashSet<String>>,
+    output_dir: Option<&'a Path>,
     found: Found,
 }
 
-impl Search {
-    fn argument(&mut self, argument: &str) -> Result<()> {
-        let path = Path::new(argument);
+impl Search<'_> {
+    fn argument(&mut self, path: &Path) -> Result<Vec<Source>> {
         if path.is_dir() {
-            let mut files = Vec::new();
-            let subfolders = self.list(path, &mut files)?;
-            let hint = if subfolders && !self.recursive {
+            let files = self.walk(path, Vec::new())?;
+            let is_visible = |name: &OsStr| !name.as_encoded_bytes().starts_with(b".");
+            let mut folders = entries(path)?.into_iter().filter(|entry| entry.is_folder);
+            let hint = if !self.recursive && folders.any(|entry| is_visible(&entry.name)) {
                 "; --recursive also looks in the folders inside it"
             } else {
                 ""
             };
             ensure!(!files.is_empty(), "no photos in this folder{hint}");
-            self.add_all(path, files)
+            self.choose(path, files)
         } else if path.exists() {
             ensure!(
                 is_photo(path),
@@ -120,10 +232,11 @@ impl Search {
                  export others, such as HEIC, as JPEG",
                 RAW.join(", ").to_uppercase()
             );
-            let relative = path.file_name().context("not a file")?.into();
-            self.add(path.into(), relative);
-            Ok(())
-        } else if argument.contains(['*', '?', '[']) {
+            Ok(vec![Source {
+                path: path.into(),
+                relative: path.file_name().context("not a file")?.into(),
+            }])
+        } else if text(path.as_os_str()).contains(['*', '?', '[']) {
             let base = path.ancestors().skip(1).find(|folder| folder.is_dir());
             let base = base.unwrap_or(Path::new(""));
             let levels = path.strip_prefix(base)?.iter();
@@ -131,169 +244,130 @@ impl Search {
                 .map(|level| Pattern::new(&text(level)))
                 .collect::<Result<_, _>>()
                 .context("no such file, nor a valid pattern")?;
-            let mut files = Vec::new();
-            self.matches(base, &pattern, &mut files)?;
+            let files = self.walk(base, pattern)?;
             ensure!(!files.is_empty(), "no photos match this pattern");
-            self.add_all(base, files)
+            self.choose(base, files)
         } else {
             path.try_exists()?;
             bail!("no such file or folder")
         }
     }
 
-    /// Collects the photos in `folder`, leaving out hidden files and folders and symlinked folders.
-    /// Returns whether there are folders in it.
-    fn list(&mut self, folder: &Path, files: &mut Vec<PathBuf>) -> Result<bool> {
-        let mut subfolders = false;
-        for (name, is_folder) in entries(folder)? {
-            let path = folder.join(&name);
-            if name.as_encoded_bytes().starts_with(b".") {
-                continue;
-            } else if is_folder {
-                subfolders = true;
-                if self.recursive {
-                    let listed = self.list(&path, files);
-                    self.report(&path, listed);
-                }
-            } else if is_photo(&path) && path.is_file() {
-                files.push(path);
-            }
-        }
-        Ok(subfolders)
-    }
-
-    /// Collects the photos below `folder` that match `pattern`, which has an item for each level.
-    /// A folder that matches stands for the photos in it. This does not leave the walk to `glob`,
-    /// which panics at names that are not Unicode and gets lost where symlinks form circles.
-    fn matches(
-        &mut self,
-        folder: &Path,
-        pattern: &[Pattern],
-        files: &mut Vec<PathBuf>,
-    ) -> Result<()> {
-        let Some((level, below)) = pattern.split_first() else {
-            return self.list(folder, files).map(drop);
-        };
-        let any_depth = level.as_str() == "**";
-        if any_depth {
-            self.matches(folder, below, files)?;
+    /// The photos below `base` that match `pattern`, which has an item for each level. A folder that
+    /// matches stands for the photos in it. This does not leave the walk to `glob`, which panics at
+    /// names that are not Unicode and gets lost where symlinks form circles.
+    fn walk(&mut self, base: &Path, mut pattern: Vec<Pattern>) -> Result<Vec<PathBuf>> {
+        if self.recursive {
+            pattern.push(Pattern::new("**")?);
         }
         let options = MatchOptions {
             require_literal_leading_dot: true,
             ..MatchOptions::new()
         };
-        for (name, is_folder) in entries(folder)? {
-            let path = folder.join(&name);
-            if !level.matches_with(&text(&name), options) {
+        let all = Pattern::new("*")?;
+        let mut files = Vec::new();
+        // Each with the number of levels that are left of the pattern.
+        let mut folders = vec![(base.to_path_buf(), pattern.len())];
+        // Symlinked folders come last, so that photos are found where they are, not through a link.
+        let mut links = BTreeSet::new();
+        let mut visited = HashSet::new();
+        while let Some((folder, left)) = folders.pop().or_else(|| links.pop_first()) {
+            if !visited.insert((real_or_same(or_here(&folder)), left)) {
                 continue;
-            } else if is_folder {
-                let matched = self.matches(&path, if any_depth { pattern } else { below }, files);
-                self.report(&path, matched);
-            } else if below.is_empty() && is_photo(&path) && path.is_file() {
-                files.push(path);
+            }
+            let entries = match entries(&folder) {
+                Ok(entries) => entries,
+                Err(problem) if folder == base => return Err(problem),
+                Err(problem) => {
+                    self.report(&folder, problem);
+                    continue;
+                }
+            };
+            let levels = &pattern[pattern.len() - left..];
+            let is_any_depth = |level: &Pattern| level.as_str() == "**";
+            let any_depth = levels.first().is_some_and(is_any_depth);
+            if any_depth {
+                folders.push((folder.clone(), left - 1));
+            }
+            let takes_files = !any_depth && levels.iter().skip(1).all(is_any_depth);
+            for entry in entries {
+                let level = levels.first().unwrap_or(&all);
+                if !level.matches_with(&text(&entry.name), options) {
+                    continue;
+                }
+                let path = folder.join(&entry.name);
+                if !entry.is_folder {
+                    // A link that leads nowhere is a photo that cannot be read.
+                    let is_file = || path.metadata().map_or(true, |found| found.is_file());
+                    if takes_files && (is_photo(&path) || is_unreadable(&path)) && is_file() {
+                        files.push(path);
+                    }
+                } else if left > 0 {
+                    let left = if any_depth { left } else { left - 1 };
+                    if entry.is_link {
+                        links.insert((path, left));
+                    } else {
+                        folders.push((path, left));
+                    }
+                }
             }
         }
-        Ok(())
+        Ok(files)
     }
 
-    /// Notes, once, what went wrong with a folder that the user did not name.
-    fn report<T>(&mut self, folder: &Path, result: Result<T>) {
-        let folder = folder.display().to_string();
+    /// Notes, once, what went wrong with an argument or a folder below it.
+    fn report(&mut self, path: &Path, problem: anyhow::Error) {
+        let path = path.display().to_string();
         let problems = &mut self.found.problems;
-        if let Err(problem) = result {
-            if problems.iter().all(|(known, _)| *known != folder) {
-                problems.push((folder, problem));
-            }
+        if problems.iter().all(|(known, _)| *known != path) {
+            problems.push((path, problem));
         }
     }
 
-    /// Adds `files`, found below `base`, by name.
-    fn add_all(&mut self, base: &Path, files: Vec<PathBuf>) -> Result<()> {
-        let twins: HashSet<PathBuf> = files
-            .iter()
-            .filter(|file| !is_raw(file))
-            .map(|file| file.with_extension(""))
-            .collect();
-        let mut sources: Vec<Source> = files
+    /// The photos to handle among `files`, which were found below `base`, by name.
+    fn choose(&mut self, base: &Path, files: Vec<PathBuf>) -> Result<Vec<Source>> {
+        let mut photos: Vec<Source> = files
             .into_iter()
             .map(|path| {
                 let relative = path.strip_prefix(base).unwrap_or(&path).to_path_buf();
                 Source { path, relative }
             })
             .collect();
-        sources.sort_by_cached_key(|source| natural_key(&source.relative));
+        photos.sort_by_cached_key(|photo| natural_key(&photo.relative));
 
-        let real_base = or_here(base).canonicalize()?;
-        let output_dir = self
-            .output_dir
-            .clone()
-            .filter(|folder| folder.starts_with(&real_base) && *folder != real_base);
-        let mut any = false;
-        for Source { path, relative } in sources {
-            let real = real_or_same(&path);
-            if output_dir.as_ref().is_some_and(|dir| real.starts_with(dir))
-                || self.is_own_output(base, &relative)
-            {
-                self.own_outputs.insert(real);
-            } else if is_raw(&path) && twins.contains(&path.with_extension("")) {
-                self.raw_twins.insert(real);
-            } else {
-                any = true;
-                self.add(path, relative);
-            }
+        if let Some(folder) = self.output_dir {
+            let results = take_results(&mut photos, folder);
+            self.found.leave_out(results, Why::InResults);
         }
+        let twins = take_twins(&mut photos);
+        self.found.leave_out(twins, Why::Twin);
+        let unreadable = photos.extract_if(.., |photo| is_unreadable(&photo.path));
+        let unreadable = unreadable.collect();
+        self.found.leave_out(unreadable, Why::Unreadable);
         ensure!(
-            any,
-            "beaker wrote all the photos here; to use them, name the files"
+            !photos.is_empty(),
+            "no photos here, apart from those left out"
         );
-        Ok(())
-    }
-
-    fn add(&mut self, path: PathBuf, relative: PathBuf) {
-        if self.taken.insert(real_or_same(&path)) {
-            self.found.photos.push(Source { path, relative });
-        }
-    }
-
-    /// Whether the name is that of another photo plus one of beaker's suffixes. The other photo is
-    /// in the same folder, or in the matching one if `--output-dir` was a folder below `base`.
-    fn is_own_output(&mut self, base: &Path, relative: &Path) -> bool {
-        let stem = relative.file_stem().unwrap_or_default().to_string_lossy();
-        let folder = relative.parent().unwrap_or(Path::new(""));
-        stem.match_indices('_')
-            .filter(|&(at, _)| is_output_suffix(&stem[at..]))
-            .any(|(at, _)| {
-                let photo = &stem[..at];
-                // `Outputs` numbers whole file names, as in `a.jpg-2`.
-                let numbered = photo
-                    .rsplit_once('-')
-                    .filter(|(file, last)| is_number(last) && is_photo(Path::new(file)));
-                (0..=folder.components().count()).any(|outer| {
-                    let folder: PathBuf = folder.components().skip(outer).collect();
-                    let names = self.names_in(base.join(folder));
-                    names.contains(photo) || numbered.is_some_and(|(file, _)| names.contains(file))
-                })
-            })
-    }
-
-    fn names_in(&mut self, folder: PathBuf) -> &HashSet<String> {
-        self.names.entry(folder).or_insert_with_key(|folder| {
-            let entries = fs::read_dir(or_here(folder)).into_iter().flatten();
-            let paths = entries.flatten().map(|entry| entry.path());
-            paths
-                .filter(|path| is_photo(path))
-                .flat_map(|path| [path.file_stem().map(text), path.file_name().map(text)])
-                .flatten()
-                .collect()
-        })
+        Ok(photos)
     }
 }
 
-/// The names in a folder, and whether they are folders, which symlinks to folders are not.
-fn entries(folder: &Path) -> Result<Vec<(OsString, bool)>> {
+struct Entry {
+    name: OsString,
+    is_folder: bool,
+    is_link: bool,
+}
+
+/// What is in a folder. A symlink to a folder counts as one.
+fn entries(folder: &Path) -> Result<Vec<Entry>> {
     let entry = |entry: io::Result<fs::DirEntry>| {
         let entry = entry?;
-        Ok((entry.file_name(), entry.file_type()?.is_dir()))
+        let kind = entry.file_type()?;
+        Ok(Entry {
+            name: entry.file_name(),
+            is_folder: kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()),
+            is_link: kind.is_symlink(),
+        })
     };
     fs::read_dir(or_here(folder))
         .and_then(|entries| entries.map(entry).collect())
@@ -305,7 +379,28 @@ fn real_or_same(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.into())
 }
 
-fn text(name: &OsStr) -> String {
+/// The path without symlinks and `..`. Its last parts need not exist.
+pub(crate) fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| {
+        let mut real = PathBuf::new();
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.into());
+        for part in path.components() {
+            if part == Component::ParentDir {
+                real.pop();
+            } else {
+                real.push(part);
+                real = real.canonicalize().unwrap_or(real);
+            }
+        }
+        real
+    })
+}
+
+pub(crate) fn parent(path: &Path) -> &Path {
+    or_here(path.parent().unwrap_or(path))
+}
+
+pub(crate) fn text(name: &OsStr) -> String {
     name.to_string_lossy().into_owned()
 }
 
@@ -328,27 +423,12 @@ pub fn is_raw(path: &Path) -> bool {
     has_extension(path, &RAW)
 }
 
-fn is_photo(path: &Path) -> bool {
+pub(crate) fn is_photo(path: &Path) -> bool {
     has_extension(path, &PHOTO) || is_raw(path)
 }
 
-fn is_number(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
-}
-
-/// Whether beaker, or a version before 0.7, appends this to a photo's name.
-fn is_output_suffix(suffix: &str) -> bool {
-    let Some(crop) = suffix.strip_prefix("_crop") else {
-        return ["_cutout", "_mask", "_boxes", "_bounding-box"].contains(&suffix);
-    };
-    let class = match crop.rsplit_once('-') {
-        Some((class, last)) if is_number(last) => class,
-        _ => crop,
-    };
-    class.is_empty()
-        || class
-            .strip_prefix(['-', '_'])
-            .is_some_and(|class| ["bird", "head", "eye", "eyes", "beak"].contains(&class))
+pub(crate) fn is_unreadable(path: &Path) -> bool {
+    has_extension(path, &UNREADABLE)
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -394,6 +474,7 @@ pub fn read(path: &Path) -> Result<Photo> {
         })
         .map_err(|error| anyhow!("cannot read {}: {error}", path.display()))?;
     Ok(Photo {
+        path: path.into(),
         seconds: start.elapsed().as_secs_f64(),
         ..photo
     })
@@ -407,14 +488,7 @@ fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
         .ok()
         .filter(|format| [Jpeg, Png, WebP, Tiff, Bmp].contains(format))
         .context("its content is not JPEG, PNG, WebP, TIFF or BMP")?;
-    ensure!(
-        format != Jpeg || !is_cut_short(bytes),
-        "the file is cut short"
-    );
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    // The default limit turns away phone photos of 200 megapixels.
-    reader.no_limits();
-    let mut decoder = reader.into_decoder().map_err(explain)?;
+    let mut decoder = decoder(bytes, format).map_err(explain)?;
     let (width, height) = decoder.dimensions();
     ensure!(
         u64::from(width) * u64::from(height) <= MOST_PIXELS,
@@ -422,16 +496,29 @@ fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
     );
     let icc_profile = decoder.icc_profile().ok().flatten();
     let image = DynamicImage::from_decoder(decoder).map_err(explain)?;
+    ensure!(
+        format != Jpeg || !is_cut_short(bytes, &image),
+        "the file is cut short"
+    );
     let (pixels, alpha) = split_alpha(image);
     let orientation = orientation(blocks).unwrap_or(Orientation::NoTransforms);
     Ok(Photo {
+        path: PathBuf::new(),
         pixels: upright(pixels, orientation),
         alpha: alpha.map(|alpha| upright(alpha, orientation)),
         icc_profile: icc_profile.filter(|profile| profile.get(16..20) == Some(b"RGB ")),
+        exif: exif_for_results(blocks),
         taken: taken(blocks),
         focal_mm: focal_length(blocks),
         seconds: 0.0,
     })
+}
+
+fn decoder(bytes: &[u8], format: ImageFormat) -> ImageResult<impl ImageDecoder + '_> {
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    // The default limit turns away phone photos of 200 megapixels.
+    reader.no_limits();
+    reader.into_decoder()
 }
 
 fn explain(error: ImageError) -> anyhow::Error {
@@ -563,29 +650,86 @@ fn focal_length(blocks: &[Exif]) -> Option<f32> {
     }
 }
 
+/// Metadata for pictures made from the upright photo: when, how and by whom it was taken. What
+/// describes the file is left out, such as the size, the thumbnail, and the notes of the camera's
+/// maker, whose offsets hold only in the original.
+fn exif_for_results(blocks: &[Exif]) -> Option<Vec<u8>> {
+    use exif::Context::{Gps, Interop, Tiff};
+    let mut kept = vec![Field {
+        tag: Tag::Orientation,
+        ifd_num: In::PRIMARY,
+        value: Value::Short(vec![1]),
+    }];
+    for field in blocks.iter().flat_map(Exif::fields) {
+        let tag = match field.tag {
+            Tag(Gps | Interop, _) => field.tag,
+            // The maker's notes, the size, and places in the photo.
+            Tag(_, 0x927c | 0xa002 | 0xa003 | 0x9214 | 0xa214) => continue,
+            // CR3 files have these tags in a block of their own.
+            Tag(_, n @ (0x829a | 0x829d | 0x8822..=0x8833 | 0x9000..=0x9405 | 0xa000..=0xa500)) => {
+                Tag(exif::Context::Exif, n)
+            }
+            // Description, camera, software, date, artist, copyright, rating, and Windows' tags.
+            Tag(
+                _,
+                n @ (0x010e..=0x0110
+                | 0x0131
+                | 0x0132
+                | 0x013b
+                | 0x013c
+                | 0x4746
+                | 0x8298
+                | 0x9c9b..=0x9c9f),
+            ) => Tag(Tiff, n),
+            _ => continue,
+        };
+        let is_new = kept.iter().all(|known| known.tag != tag);
+        if is_new && field.ifd_num == In::PRIMARY && !matches!(field.value, Value::Unknown(..)) {
+            kept.push(Field {
+                tag,
+                ..field.clone()
+            });
+        }
+    }
+    let mut writer = Writer::new();
+    kept.iter().for_each(|field| writer.push_field(field));
+    let mut block = Cursor::new(Vec::new());
+    writer
+        .write(&mut block, blocks.first()?.little_endian())
+        .ok()?;
+    // A JPEG has room for 64 KB, and the encoder does not check.
+    Some(block.into_inner()).filter(|block| kept.len() > 1 && block.len() < 65_000)
+}
+
 /// What the start of a JPEG says.
 struct JpegHeader {
     width: u32,
     height: u32,
+    /// Whether the first scan holds all colours at full detail.
+    has_one_scan: bool,
     /// Where the compressed pixels start.
     scan: usize,
 }
 
 /// `None` if it is no JPEG, or a lossless one, which is how some cameras store RAW data.
 fn jpeg_header(jpeg: &[u8]) -> Option<JpegHeader> {
-    let (mut at, mut size) = (2, None);
+    let (mut at, mut size, mut colours) = (2, None, 0);
     loop {
         let &[0xff, marker, high, low] = jpeg.get(at..at + 4)? else {
             return None;
         };
         let segment = jpeg.get(at + 4..)?;
         match (marker, segment) {
-            (0xc0..=0xc2, &[8, h1, h0, w1, w0, ..]) => size = Some(([w1, w0], [h1, h0])),
-            (0xda, _) => {
+            (0xc0..=0xc2, &[8, h1, h0, w1, w0, n, ..]) => {
+                size = Some(([w1, w0], [h1, h0]));
+                colours = if marker == 0xc2 { 0 } else { n };
+            }
+            (0xda, &[n, ..]) => {
                 let (width, height) = size?;
                 return Some(JpegHeader {
                     width: u16::from_be_bytes(width).into(),
                     height: u16::from_be_bytes(height).into(),
+                    has_one_scan: n == colours,
                     scan: at,
                 });
             }
@@ -596,13 +740,21 @@ fn jpeg_header(jpeg: &[u8]) -> Option<JpegHeader> {
     }
 }
 
-/// Whether the end marker is missing. The decoder accepts a progressive JPEG without its last part,
-/// and shows it blurred.
-fn is_cut_short(jpeg: &[u8]) -> bool {
-    jpeg_header(jpeg).is_some_and(|header| {
-        let mut pairs = jpeg[header.scan..].windows(2);
-        pairs.rposition(|pair| pair == [0xff, 0xd9]).is_none()
-    })
+/// Whether more than the end marker is missing of a JPEG that the decoder shows as `image`: it blurs
+/// or greys what is not there, and does not tell.
+fn is_cut_short(jpeg: &[u8], image: &DynamicImage) -> bool {
+    let Some(header) = jpeg_header(jpeg) else {
+        return false;
+    };
+    let mut pairs = jpeg[header.scan..].windows(2);
+    if pairs.rposition(|pair| pair == [0xff, 0xd9]).is_some() {
+        return false;
+    }
+    // At a sudden end the decoder drops the row of blocks it is in, and at the marker it fills the
+    // row up. So the two agree only where nothing is missing.
+    let ended = [jpeg, b"\xff\xd9"].concat();
+    let again = decoder(&ended, ImageFormat::Jpeg).and_then(DynamicImage::from_decoder);
+    !header.has_one_scan || again.ok().as_ref() != Some(image)
 }
 
 /// Reads the largest JPEG inside a RAW file. RAW formats differ in how they point to it, but all
@@ -652,8 +804,7 @@ fn raw_exif(bytes: &[u8]) -> Vec<Exif> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use exif::experimental::Writer;
-    use exif::Field;
+    use crate::mark::Origin;
     use image::codecs::jpeg::JpegEncoder;
     use image::{ImageEncoder, Luma, Rgb, Rgba};
     use tempfile::{tempdir, TempDir};
@@ -672,14 +823,20 @@ mod tests {
 
     /// Finds with arguments below `folder` and an output folder `out`.
     fn find_in(folder: &TempDir, arguments: &[&str], recursive: bool) -> Found {
-        let inside = |name: &str| folder.path().join(name).to_str().unwrap().to_string();
-        let arguments: Vec<String> = arguments.iter().map(|name| inside(name)).collect();
+        let inside = arguments.iter().map(|name| folder.path().join(name));
+        let arguments: Vec<PathBuf> = inside.collect();
         find(&arguments, recursive, Some(&folder.path().join("out")))
     }
 
     fn relative(found: &Found) -> Vec<String> {
         let name = |photo: &Source| photo.relative.to_str().unwrap().replace('\\', "/");
         found.photos.iter().map(name).collect()
+    }
+
+    fn left_out(found: &Found, why: Why) -> Vec<String> {
+        let files = found.left_out.iter().filter(|(_, is)| **is == why);
+        let name = |path: &PathBuf| text(path.file_name().unwrap());
+        files.map(|(path, _)| name(path)).collect()
     }
 
     #[test]
@@ -735,8 +892,6 @@ mod tests {
             "elsewhere/e.jpg",
             "out/f.jpg",
         ]);
-        let link = folder.path().join("day/link");
-        std::os::unix::fs::symlink(folder.path().join("elsewhere"), link).unwrap();
         let found = find_in(&folder, &["day"], false);
         assert_eq!(relative(&found), ["a.jpg"]);
         let below = ["a.jpg", "x/b.jpg", "x/y/c.jpg"];
@@ -812,7 +967,24 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn symlinks_in_a_circle_are_not_followed() {
+    fn symlinked_folders_are_followed() {
+        let folder = folder(&["day/z.jpg", "elsewhere/e.jpg"]);
+        let link = folder.path().join("day/card");
+        std::os::unix::fs::symlink(folder.path().join("elsewhere"), link).unwrap();
+        for pattern in ["day", "day/**", "day/**/*.jpg"] {
+            let found = find_in(&folder, &[pattern], true);
+            assert_eq!(relative(&found), ["card/e.jpg", "z.jpg"], "{pattern}");
+        }
+        let found = find_in(&folder, &["day/*/*.jpg"], false);
+        assert_eq!(relative(&found), ["card/e.jpg"]);
+        // A photo is found where it is, though the link comes first by name.
+        let found = find_in(&folder, &[""], true);
+        assert_eq!(relative(&found), ["day/z.jpg", "elsewhere/e.jpg"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_in_a_circle_come_to_an_end() {
         let folder = folder(&["day/a.jpg", "day/x/b.jpg"]);
         for name in ["day/1", "day/2", "day/x/3"] {
             std::os::unix::fs::symlink(folder.path(), folder.path().join(name)).unwrap();
@@ -824,41 +996,100 @@ mod tests {
     }
 
     #[test]
-    fn beakers_own_outputs_are_left_out_unless_named() {
+    fn what_beaker_made_is_left_out_beside_its_photo() {
         let folder = folder(&[
-            "a.jpg",
-            "a_cutout.png",
-            "a_crop-head-12.jpg",
-            "a_crop_eyes-3.jpg",
-            "a_bounding-box.jpg",
-            "a.jpg_mask.png",
-            "a.jpg-2_mask.png",
-            "b_cutout.png",
-            "a_crop-nest.jpg",
-            "a_mask-2.png",
-            "old/a_boxes.jpg",
-            "old/b_boxes.jpg",
+            "day/a.jpg",
+            "day/a_cutout.png",
+            "day/x.jpg",
+            "day/x_cutout.png",
+            "late/a.jpg",
         ]);
-        let photos = ["a.jpg", "a_crop-nest.jpg", "a_mask-2.png", "b_cutout.png"];
-        let found = find_in(&folder, &[""], false);
-        assert_eq!(relative(&found), photos);
-        assert_eq!(found.own_outputs, 6);
+        let path = |name: &str| folder.path().join(name);
+        // By their marks, whatever the names.
+        for (file, photo) in [
+            ("day/x_cutout.png", "day/x.jpg"),
+            ("day/head.png", "day/x.jpg"),
+            ("crops/a.jpg", "day/a.jpg"),
+            ("crops/gone.jpg", "day/gone.jpg"),
+        ] {
+            fs::create_dir_all(parent(&path(file))).unwrap();
+            let origin = Origin::new(&path(file), &path(photo), None);
+            fs::write(path(file), origin.mark(b"")).unwrap();
+        }
+        let all = ["day/a.jpg", "day/a_cutout.png", "day/x.jpg"];
+        let results = ["a.jpg", "head.png", "x_cutout.png"];
+        for arguments in [
+            &["day", "crops"][..],
+            &["**/*.*g"],
+            &[
+                "crops/gone.jpg",
+                "crops/a.jpg",
+                "day/head.png",
+                "day/a.jpg",
+                "day/a_cutout.png",
+                "day/x.jpg",
+                "day/x_cutout.png",
+            ],
+        ] {
+            let found = find_in(&folder, arguments, false);
+            let mut photos: Vec<String> = found
+                .photos
+                .iter()
+                .map(|photo| photo.path.strip_prefix(folder.path()).unwrap())
+                .map(|path| path.to_str().unwrap().replace('\\', "/"))
+                .collect();
+            photos.sort();
+            photos.retain(|photo| photo != "late/a.jpg");
+            assert_eq!(photos, [&["crops/gone.jpg"], &all[..]].concat());
+            assert_eq!(left_out(&found, Why::Made), results);
+        }
+        // Without their photos they are photos like others; `late/a.jpg` is another one.
+        let found = find_in(&folder, &["day/head.png", "crops", "late"], false);
+        assert_eq!(relative(&found), ["head.png", "a.jpg", "gone.jpg", "a.jpg"]);
+        assert!(found.left_out.is_empty());
+    }
 
-        // `old` was an --output-dir.
-        let found = find_in(&folder, &[""], true);
-        assert_eq!(relative(&found)[4..], ["old/b_boxes.jpg"]);
-        assert_eq!(found.own_outputs, 7);
-
-        let found = find_in(&folder, &["*.png", "a_cutout.png"], false);
+    #[test]
+    fn a_result_that_took_the_place_of_its_photo_is_a_photo() {
+        let folder = folder(&["b.jpg"]);
+        let photo = folder.path().join("a.jpg");
+        fs::write(&photo, Origin::new(&photo, &photo, None).mark(b"")).unwrap();
         assert_eq!(
-            relative(&found),
-            ["a_mask-2.png", "b_cutout.png", "a_cutout.png"]
+            relative(&find_in(&folder, &[""], false)),
+            ["a.jpg", "b.jpg"]
         );
-        assert_eq!(found.own_outputs, 2);
+    }
 
-        let found = find_in(&folder, &["*_bounding-box.jpg"], false);
-        assert!(found.photos.is_empty());
-        assert!(found.problems[0].1.to_string().contains("name the files"));
+    #[test]
+    fn a_collage_is_left_out_beside_photos() {
+        let folder = folder(&["a.jpg"]);
+        let collage = folder.path().join("collage.png");
+        fs::write(collage, Origin::many().mark(b"")).unwrap();
+        for arguments in [&[""][..], &["collage.png", "a.jpg"]] {
+            assert_eq!(relative(&find_in(&folder, arguments, false)), ["a.jpg"]);
+        }
+        let found = find_in(&folder, &["collage.png"], false);
+        assert_eq!(relative(&found), ["collage.png"]);
+    }
+
+    #[test]
+    fn the_folder_for_results_is_left_out_unless_named() {
+        let folder = folder(&["day/a.jpg", "out/b.jpg", "out/x/c.jpg"]);
+        let found = find_in(&folder, &[""], true);
+        assert_eq!(relative(&found), ["day/a.jpg"]);
+        assert_eq!(left_out(&found, Why::InResults), ["b.jpg", "c.jpg"]);
+        assert_eq!(relative(&find_in(&folder, &["out/x"], true)), ["c.jpg"]);
+        let found = find_in(&folder, &["out", "out/b.jpg"], true);
+        assert_eq!(relative(&found), ["b.jpg", "x/c.jpg"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_nowhere_is_not_passed_over() {
+        let folder = folder(&["a.jpg"]);
+        std::os::unix::fs::symlink("gone.jpg", folder.path().join("b.jpg")).unwrap();
+        let found = find_in(&folder, &[""], false);
+        assert_eq!(relative(&found), ["a.jpg", "b.jpg"]);
     }
 
     #[test]
@@ -866,11 +1097,33 @@ mod tests {
         let folder = folder(&["a.CR2", "a.JPG", "b.CR2", "sub/a.nef"]);
         let found = find_in(&folder, &[""], true);
         assert_eq!(relative(&found), ["a.JPG", "b.CR2", "sub/a.nef"]);
-        assert_eq!(found.raw_twins, 1);
+        assert_eq!(left_out(&found, Why::Twin), ["a.CR2"]);
         let found = find_in(&folder, &["*.CR2"], false);
         assert_eq!(relative(&found), ["a.CR2", "b.CR2"]);
         let found = find_in(&folder, &["a.JPG", "a.CR2"], false);
         assert_eq!(relative(&found), ["a.JPG", "a.CR2"]);
+    }
+
+    #[test]
+    fn kinds_that_beaker_cannot_read_are_noted() {
+        let folder = folder(&[
+            "a.jpg",
+            "a.HEIC",
+            "b.HEIC",
+            "c.avif",
+            "c.txt",
+            "only/d.heic",
+        ]);
+        let found = find_in(&folder, &["", "*"], false);
+        assert_eq!(relative(&found), ["a.jpg"]);
+        assert_eq!(
+            left_out(&found, Why::Unreadable),
+            ["b.HEIC", "c.avif", "d.heic"]
+        );
+        assert_eq!(left_out(&found, Why::Twin), ["a.HEIC"], "exported already");
+        let found = find_in(&folder, &["only"], false);
+        assert_eq!(found.problems.len(), 1);
+        assert_eq!(left_out(&found, Why::Unreadable), ["d.heic"]);
     }
 
     #[test]
@@ -931,10 +1184,10 @@ mod tests {
 
     #[test]
     fn names_with_wildcards_are_files_first() {
-        let folder = folder(&["a[1].jpg", "a1.jpg", "b*.jpg", "bc.jpg", "[2024]/d.jpg"]);
-        let arguments = ["a[1].jpg", "b*.jpg", "[2024]/*.jpg"];
-        let found = find_in(&folder, &arguments, false);
-        assert_eq!(relative(&found), ["a[1].jpg", "b*.jpg", "d.jpg"]);
+        // Windows allows brackets, but no stars
+        let folder = folder(&["a[1].jpg", "a1.jpg", "[2024]/d.jpg", "2/d.jpg"]);
+        let found = find_in(&folder, &["a[1].jpg", "[2024]/*.jpg"], false);
+        assert_eq!(relative(&found), ["a[1].jpg", "d.jpg"]);
         assert!(found.problems.is_empty());
     }
 
@@ -1116,18 +1369,94 @@ mod tests {
         let png = png(&red_blue(64, 64), vec![]);
         for (bytes, reason) in [
             (&whole[..whole.len() * 9 / 10], "the file is cut short"),
-            (&whole[..whole.len() - 2], "the file is cut short"),
             (&whole[..100], ""),
             (&png[..png.len() / 2], "the file is cut short"),
             (b"", "the file is empty"),
             (b"Not a photo", "its content is not JPEG"),
         ] {
             let error = read_bytes("a.jpg", bytes).unwrap_err().to_string();
-            assert!(error.starts_with("cannot read /"), "{error}");
+            assert!(error.starts_with("cannot read "), "{error}");
             assert!(error.contains(&format!("a.jpg: {reason}")), "{error}");
         }
         let error = read(Path::new("nowhere/a.jpg")).unwrap_err().to_string();
         assert!(error.starts_with("cannot read nowhere/a.jpg: "), "{error}");
+    }
+
+    #[test]
+    fn a_jpeg_without_its_end_marker_is_read() {
+        let whole = jpeg(&red_blue(64, 64));
+        let pixels = read_bytes("a.jpg", &whole).unwrap().pixels;
+        let short = |missing| read_bytes("a.jpg", &whole[..whole.len() - missing]);
+        assert!(short(2).unwrap().pixels == pixels);
+        for missing in [3, 4, 5, 10, 50, 80] {
+            let error = short(missing).unwrap_err().to_string();
+            assert!(
+                error.contains("the file is cut short"),
+                "{missing}: {error}"
+            );
+        }
+        // Of a progressive one, all of the last pass could be missing.
+        let frame = whole.windows(2).position(|pair| pair == [0xff, 0xc0]);
+        let mut progressive = whole.clone();
+        progressive[frame.unwrap() + 1] = 0xc2;
+        assert!(!jpeg_header(&progressive).unwrap().has_one_scan);
+        assert!(jpeg_header(&whole).unwrap().has_one_scan);
+    }
+
+    #[test]
+    fn metadata_for_results_fits_the_new_picture() {
+        let mut fields = vec![
+            turned(6),
+            ascii(Tag::Model, "EOS R5"),
+            ascii(Tag::Copyright, "B. Bird"),
+            ascii(Tag::DateTimeOriginal, "2025:07:25 15:14:38"),
+            ascii(Tag::LensModel, "RF 100-500"),
+            ascii(Tag::GPSLatitudeRef, "N"),
+            ascii(Tag::MakerNote, "offsets"),
+        ];
+        let pixels = |tag, side| Field {
+            tag,
+            ifd_num: In::PRIMARY,
+            value: Value::Long(vec![side]),
+        };
+        fields.push(pixels(Tag::PixelXDimension, 16));
+        fields.push(Field {
+            ifd_num: In::THUMBNAIL,
+            ..ascii(Tag::Model, "of the thumbnail")
+        });
+        let bytes = with_exif(&jpeg(&red_blue(32, 16)), &fields);
+        let block = read_bytes("a.jpg", &bytes).unwrap().exif.unwrap();
+        let exif = exif::Reader::new().read_raw(block).unwrap();
+        let kept: Vec<String> = exif
+            .fields()
+            .map(|field| format!("{} {}", field.tag, field.display_value()))
+            .collect();
+        let expected = [
+            "Model \"EOS R5\"",
+            "Orientation row 0 at top and column 0 at left",
+            "Copyright \"B. Bird\"",
+            "DateTimeOriginal 2025-07-25 15:14:38",
+            "LensModel \"RF 100-500\"",
+            "GPSLatitudeRef N",
+        ];
+        assert_eq!(kept, expected);
+
+        // More than a JPEG has room for.
+        fields.push(ascii(Tag::ImageDescription, &"x".repeat(65_100)));
+        let png = {
+            let mut bytes = Vec::new();
+            let mut encoder = image::codecs::png::PngEncoder::new(&mut bytes);
+            encoder
+                .set_exif_metadata(exif_block(&fields, false))
+                .unwrap();
+            red_blue(4, 4).write_with_encoder(encoder).unwrap();
+            bytes
+        };
+        assert_eq!(read_bytes("a.png", &png).unwrap().exif, None);
+        assert_eq!(
+            read_bytes("a.jpg", &jpeg(&red_blue(4, 4))).unwrap().exif,
+            None
+        );
     }
 
     // --- RAW ---
@@ -1182,6 +1511,10 @@ mod tests {
             let photo = read_bytes(name, &bytes).unwrap();
             assert_eq!(photo.pixels.dimensions(), (800, 1200), "{name}");
             assert_eq!(photo.taken, time(0), "{name}");
+            let blocks = [exif::Reader::new().read_raw(photo.exif.unwrap()).unwrap()];
+            assert_eq!(orientation(&blocks), Some(Orientation::NoTransforms));
+            let field = blocks[0].get_field(Tag::DateTimeOriginal, In::PRIMARY);
+            assert!(field.is_some() && taken(&blocks) == time(0), "{name}");
         }
     }
 }

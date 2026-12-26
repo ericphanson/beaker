@@ -8,6 +8,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'justfile'
+      - '.config/**'
       - 'example*.jpg'
       - '.github/workflows/beaker-ci.yml'
   pull_request:

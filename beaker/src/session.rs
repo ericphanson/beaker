@@ -16,7 +16,7 @@ use ort::environment::Environment;
 use ort::ep::{ExecutionProviderDispatch, CPU};
 use ort::logging::LogLevel;
 use ort::session::Session;
-use ort::value::{DynValue, Tensor, TensorElementType};
+use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use serde::Serialize;
 
 use crate::geometry::PixelRect;
@@ -97,6 +97,12 @@ impl Model {
             shape,
             half_input,
         })
+    }
+
+    /// How many dimensions each output has, which tells a detector from a mask or a score.
+    pub fn output_ranks(&self) -> Vec<usize> {
+        let rank = |output: &Outlet| output.dtype().tensor_shape().map_or(0, |shape| shape.len());
+        self.session.outputs().iter().map(rank).collect()
     }
 
     /// Height and width the model wants, or `None` if it takes any size.
@@ -238,7 +244,7 @@ fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<S
         )
     };
     let cache = match device {
-        Device::Coreml => coreml_cache(&file.md5),
+        Device::Coreml if provider(device, None).is_some() => coreml_cache(&file.md5),
         _ => None,
     };
     let accelerator = provider(device, cache.as_deref());
