@@ -92,6 +92,12 @@ def reduced(pixels: np.ndarray, times: int) -> np.ndarray:
     return cv2.resize(pixels[:height, :width], size, interpolation=cv2.INTER_AREA)
 
 
+def as_saved(pixels: np.ndarray) -> np.ndarray:
+    """After it was a JPEG, like the others"""
+    data = np.frombuffer(answers.as_jpeg(pixels, 92), np.uint8)
+    return cv2.imdecode(data, cv2.IMREAD_COLOR)
+
+
 def views(
     pictures: list[tuple[np.ndarray, tuple]],
 ) -> list[list[tuple[str, np.ndarray]]]:
@@ -131,12 +137,12 @@ class Crops:
     """Items made of the birds that beaker found in one part. An item is a dictionary for the key, with
     `pictures`, a function that makes them."""
 
-    def __init__(self, folder: Path, part: str):
+    def __init__(self, folder: Path, part: str, run: str = "now"):
         self.folder, self.part = folder, part
         self.files = {
             r["path"]: r for r in answers.photos(folder, part, answers.BIRDS).to_dicts()
         }
-        found = read_lines(folder / "runs/now" / part / "detect.jsonl")
+        found = read_lines(folder / "runs" / run / part / "detect.jsonl")
         self.rows = {row["photo"]: row for row in found if row.get("birds")}
         self.birds = {name: main_bird(row) for name, row in self.rows.items()}
 
@@ -225,8 +231,8 @@ class Crops:
         groups.append(("headless", HEADLESS, headless))
         return [self.one(n, extra) for extra, most, of in groups for n in of[:most]]
 
-    def controls(self, taken: set[str]) -> list[dict]:
-        """From large crops, made smaller, which makes them sharper."""
+    def large(self, taken: set[str]) -> list[tuple["Crops", str]]:
+        """Photos to make controls of, the best last"""
         large = [
             name
             for name in self.order(self.birds, "control")
@@ -235,7 +241,12 @@ class Crops:
         ]
         # Popped from the end: a photo that is asked about only if there are no others.
         large.sort(key=lambda name: name not in taken)
-        wanted = [k for k, n in (CONTROLS | PAIRS).items() for _ in range(n)]
+        return [(self, name) for name in large]
+
+    def controls(self, large: list[tuple["Crops", str]], counts: dict) -> list[dict]:
+        """From large crops, made smaller, which makes them sharper."""
+        large = list(large)
+        wanted = [k for k, n in counts.items() for _ in range(n)]
         squares = {
             source: self.order(
                 {
@@ -269,8 +280,8 @@ class Crops:
             else:
                 if not large:
                     continue
-                photo = large.pop()
-                pictures = self.changed(photo, control)
+                crops, photo = large.pop()
+                pictures = crops.changed(photo, control)
                 truth = {"made sharp": "sharp", "made blurred": "blurred"}.get(control)
                 about = {"kind": "one" if truth else "two", "photo": photo}
                 if truth is None:
@@ -294,7 +305,10 @@ class Crops:
     def changed(self, name: str, how: str):
         def pictures():
             bird = self.birds[name]
-            crop, _ = shown(self.folder, name, bird, self.part_of(name))
+            crop, middle = shown(self.folder, name, bird, self.part_of(name))
+            if how == "blurred at full size":  # 1 px becomes 2.2 px
+                made = [crop, cv2.GaussianBlur(crop, (0, 0), 2)]
+                return [(as_saved(p), middle) for p in made]
             least, side = (3, 120) if how == "made sharp" else (2, 190)
             small = reduced(crop, max(least, -(-max(crop.shape[:2]) // side)))
             blurred = cv2.GaussianBlur(small, (0, 0), 4 if how == "made blurred" else 2)
@@ -304,9 +318,7 @@ class Crops:
                 "blurred on purpose": [small, blurred],
                 "the same twice": [small, small],
             }[how]
-            # Saved as a JPEG like the others
-            saved = [np.frombuffer(answers.as_jpeg(p, 92), np.uint8) for p in made]
-            return [(cv2.imdecode(p, cv2.IMREAD_COLOR), (0, 0)) for p in saved]
+            return [(as_saved(p), (0, 0)) for p in made]
 
         return pictures
 
@@ -401,7 +413,8 @@ def sheets(options):
         i[side] for i in pairs for side in ("photo", "other")
     }
     more = crops.rare(taken)
-    controls = crops.controls(taken | {i["photo"] for i in more})
+    large = crops.large(taken | {i["photo"] for i in more})
+    controls = crops.controls(large, CONTROLS | PAIRS)
     # Single crops that may be needed for something rare are not drawn twice.
     rare = {i["photo"] for i in more}
     singles = [i for i in singles if i["photo"] not in rare]
@@ -423,8 +436,9 @@ def fitting(singles: list[dict], others: list[dict], most: int) -> tuple[list, i
     return best
 
 
-def write(sheets, out: Path, key: Path, rows: list[dict], first: int):
-    """The sheets, numbered from `first`, and the key, with `rows` that were there before"""
+def write(sheets, out: Path, key: Path, rows: list[dict], first: int, also=()):
+    """The sheets, numbered from `first`, and the key, with `rows` that were there before and the columns
+    `also`. An item with `mirror` is the other way round the second time."""
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.png"):
         old.unlink()
@@ -440,6 +454,8 @@ def write(sheets, out: Path, key: Path, rows: list[dict], first: int):
             if item["swapped"]:
                 pictures.reverse()
             for k, parts in enumerate(views(pictures)):
+                if item["repeat"] and item.get("mirror"):
+                    parts = [(scale, pixels[:, ::-1]) for scale, pixels in parts]
                 label = str(i) if kind == "one" else f"{i}{'AB'[k]}"
                 row = item["row"] if kind == "one" else k
                 draw(sheet, item["column"], row, label, parts)
@@ -448,7 +464,8 @@ def write(sheets, out: Path, key: Path, rows: list[dict], first: int):
     shutil.copy(HERE / "INSTRUCTIONS.md", out.parents[1])
     key.parent.mkdir(parents=True, exist_ok=True)
     with key.open("w", newline="") as f:
-        table = csv.DictWriter(f, KEY.split(), extrasaction="ignore", restval="")
+        names = [*KEY.split(), *also]
+        table = csv.DictWriter(f, names, extrasaction="ignore", restval="")
         table.writeheader()
         table.writerows([*rows, *made])
     print(f"{len(sheets)} sheets in {out}")
@@ -458,6 +475,7 @@ def write(sheets, out: Path, key: Path, rows: list[dict], first: int):
     )
     for (kind, what, repeat), n in sorted(kinds.items()):
         print(f"  {kind}, {what}{', again' if repeat else ''}: {n}")
+    return made
 
 
 def person(options):

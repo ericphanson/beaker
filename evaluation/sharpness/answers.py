@@ -7,6 +7,7 @@ score.py calls this. Each file has one JSON object per line, with the photo's na
     crops.jsonl    beaker quality --json, on the head and on the bird, cut out by detect's boxes
     squares.jsonl  beaker quality --json, on squares of dpdd and realblur
     worse.jsonl    beaker detect --json, on photos made worse on purpose
+    cull.jsonl     beaker cull --json, on the pairs of a series, given the same time of day
     simple.jsonl   other measures of the same boxes and photos, calculated here
 
 A variant is either a program, or a change of the measure such as "box=inner60,NOISY=0.06". The change
@@ -15,6 +16,7 @@ instead of hours. It serves to choose; the final numbers come from a program.
 """
 
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -38,6 +40,7 @@ SQUARES = ("dpdd", "realblur")
 SQUARE = 256
 THREADS = 4
 SIGMAS = np.arange(0, 8.01, 0.25)
+STEPS = ("detect", "cull", "whole", "crops", "squares", "worse", "simple")
 WORSE = (
     "noise 4",
     "noise 10",
@@ -121,6 +124,78 @@ def ask_about_made(beaker: Path, command: str, names: list[str], make, to: Path)
                     path.write_bytes(data)
                     files[name] = path
             ask(beaker, command, files, to)
+
+
+TIME = b"2026:05:01 06:00:00\0"
+# Exif with that time alone: a directory that names a second one, which has the time
+EXIF = (
+    b"Exif\0\0II*\0"
+    + struct.pack("<IHHHIII", 8, 1, 0x8769, 4, 1, 26, 0)
+    + struct.pack("<HHHIII", 1, 0x9003, 2, len(TIME), 44, 0)
+    + TIME
+)
+
+
+def with_time(photo: bytes) -> bytes:
+    """The JPEG or PNG with the time of day that `cull` needs to see a series"""
+    if photo[:2] == b"\xff\xd8":
+        segment = struct.pack(">H", len(EXIF) + 2) + EXIF
+        return photo[:2] + b"\xff\xe1" + segment + photo[2:]
+    if photo[1:4] != b"PNG":
+        raise ValueError("neither a JPEG nor a PNG")
+    chunk = b"eXIf" + EXIF[6:]
+    size, check = (
+        struct.pack(">I", len(chunk) - 4),
+        struct.pack(">I", zlib.crc32(chunk)),
+    )
+    header = 8 + 25  # the signature and the first chunk
+    return photo[:header] + size + chunk + check + photo[header:]
+
+
+def ask_cull(beaker: Path, folder: Path, part: str, to: Path):
+    """Which photo of each pair `cull` keeps. A row has the pair, and for each photo its rank, whether it
+    is kept, and what is said of its sharpest bird."""
+    pairs = (
+        photos(folder, part, BIRDS)
+        .filter(pl.col("pair").is_not_null())
+        .group_by("pair")
+        .agg(pl.col("path").sort())
+        .filter(pl.col("path").list.len() == 2)
+        .sort("pair")
+    )
+    done = {row["pair"] for row in read_lines(to)}
+    left = [row for row in pairs.iter_rows() if row[0] not in done]
+    for i in range(0, len(left), 40):
+        with tempfile.TemporaryDirectory() as temporary:
+            names, wanted = {}, []
+            for n, (pair, paths) in enumerate(left[i : i + 40]):
+                place = Path(temporary) / f"{n:02}"
+                place.mkdir()
+                for path in paths:
+                    copy = place / Path(path).name
+                    copy.write_bytes(with_time((folder / path).read_bytes()))
+                    names[str(copy)] = pair, path
+                    wanted.append(copy)
+            rows = {pair: {"pair": pair, "photos": {}} for pair, _ in names.values()}
+            with to.with_name("log.txt").open("a") as log:
+                answer = subprocess.run(
+                    ["nice", "-n", "15", beaker, "--threads", str(THREADS), "cull"]
+                    + ["--json", "--permissive", *wanted],
+                    stdout=subprocess.PIPE,
+                    stderr=log,
+                    text=True,
+                )
+            for line in answer.stdout.splitlines():
+                row = json.loads(line)
+                pair, path = names[row["photo"]]
+                rows[pair]["photos"][path] = {
+                    key: row.get(key) for key in ("rank", "of", "keep", "sharpness")
+                }
+            for row in rows.values():
+                if [p["of"] for p in row["photos"].values()] != [2, 2]:
+                    raise SystemExit(f"cull saw no series in {row['pair']}: {log.name}")
+            with to.open("a") as out:
+                out.writelines(json.dumps(row) + "\n" for row in rows.values())
 
 
 def png(pixels: np.ndarray) -> bytes:
@@ -384,15 +459,16 @@ def simple_measures(gray: np.ndarray, box: np.ndarray) -> dict:
     }
 
 
-def answer(folder: Path, part: str, variant: str, beaker: Path, worse: list[str]):
+def answer(
+    folder: Path, part: str, variant: str, beaker: Path, worse: list[str], steps=STEPS
+):
     """Asks a program everything that it was not asked before. `worse` names the photos to make worse on
-    purpose."""
+    purpose, `steps` the files to make."""
     out = folder / "runs" / variant / part
     out.mkdir(parents=True, exist_ok=True)
     birds = list(photos(folder, part, BIRDS)["path"])
     whole = [*birds, *photos(folder, part, WHOLE)["path"]]
     pairs = {p["pair"]: p for p in taken_twice(folder, part)}
-    true_blurs(folder, part)
 
     def cut_out(name):
         bird, pixels = main_bird(found[name]), read_photo(folder / name)
@@ -409,34 +485,41 @@ def answer(folder: Path, part: str, variant: str, beaker: Path, worse: list[str]
         yield name, "jpg", spoiled(folder, name)
 
     to = out / "detect.jsonl"
-    ask(beaker, "detect", {n: folder / n for n in todo(birds, to)}, to)
+    if "detect" in steps:
+        ask(beaker, "detect", {n: folder / n for n in todo(birds, to)}, to)
     found = {row["photo"]: row for row in read_lines(to)}
-    to = out / "whole.jsonl"
-    ask(beaker, "quality", {n: folder / n for n in todo(whole, to)}, to)
+    if "cull" in steps:
+        ask_cull(beaker, folder, part, out / "cull.jsonl")
+    if "whole" in steps:
+        to = out / "whole.jsonl"
+        ask(beaker, "quality", {n: folder / n for n in todo(whole, to)}, to)
     # Several pictures are made of one photo, whose name is the start of theirs.
-    to = out / "crops.jsonl"
-    done = {row["photo"].split("#")[0] for row in read_lines(to)}
-    left = [name for name in found if name not in done and main_bird(found[name])]
-    ask_about_made(beaker, "quality", left, cut_out, to)
-    to = out / "squares.jsonl"
-    done = {row["photo"].split("/")[0] for row in read_lines(to)}
-    ask_about_made(
-        beaker, "quality", [p for p in pairs if p not in done], cut_squares, to
-    )
-    to = out / "worse.jsonl"
-    names = todo([f"{name}#{how}" for name in worse for how in WORSE], to)
-    ask_about_made(beaker, "detect", names, spoil, to)
-
-    to = out / "simple.jsonl"
-    boxes = {
-        name: judged_box(found[name]) if name in found else None
-        for name in todo(whole, to)
-    }
-    with ThreadPoolExecutor(3) as pool, to.open("a") as f:
-        for row in pool.map(
-            lambda name: measure_simply(folder, name, boxes[name]), boxes
-        ):
-            f.write(json.dumps(row) + "\n")
+    if "crops" in steps:
+        to = out / "crops.jsonl"
+        done = {row["photo"].split("#")[0] for row in read_lines(to)}
+        left = [name for name in found if name not in done and main_bird(found[name])]
+        ask_about_made(beaker, "quality", left, cut_out, to)
+    if "squares" in steps:
+        true_blurs(folder, part)
+        to = out / "squares.jsonl"
+        done = {row["photo"].split("/")[0] for row in read_lines(to)}
+        left = [pair for pair in pairs if pair not in done]
+        ask_about_made(beaker, "quality", left, cut_squares, to)
+    if "worse" in steps:
+        to = out / "worse.jsonl"
+        names = todo([f"{name}#{how}" for name in worse for how in WORSE], to)
+        ask_about_made(beaker, "detect", names, spoil, to)
+    if "simple" in steps:
+        to = out / "simple.jsonl"
+        boxes = {
+            name: judged_box(found[name]) if name in found else None
+            for name in todo(whole, to)
+        }
+        with ThreadPoolExecutor(3) as pool, to.open("a") as f:
+            for row in pool.map(
+                lambda name: measure_simply(folder, name, boxes[name]), boxes
+            ):
+                f.write(json.dumps(row) + "\n")
 
 
 def box_of_kind(bird: dict, kind: str) -> dict | None:

@@ -1,9 +1,9 @@
 # Sharpness: plan
 
 Written before any test photo was opened and before beaker's answers were compared with any label.
-[Changes](#changes) are listed at the end. The [protocol](../README.md) applies. The rules are in
-[sharpness.rs](../../beaker/src/sharpness.rs) and explained in
-[docs/blur-score](../../docs/blur-score/README.md).
+[Changes](#changes) are listed after the plan, and the [second round](#second-round), on test2, comes last. The
+[protocol](../README.md) applies. The rules are in [sharpness.rs](../../beaker/src/sharpness.rs) and explained
+in [docs/blur-score](../../docs/blur-score/README.md).
 
 A rule **passes** if its whole 95% interval is on the good side of the limit and **fails** if the
 estimate is on the bad side. Between the two it is **not shown**, and beaker's documentation says so.
@@ -13,7 +13,8 @@ A subgroup fails only if its whole interval is on the bad side.
 |---|---|
 | `score.py`, `answers.py` | run the program, keep its answers, and make every number below |
 | `label.py`, `INSTRUCTIONS.md` | make the sheets for the labellers, and read what they answer |
-| `test_score.py` | tests both on made-up answers whose result is known |
+| `second.py` | the same for the second round |
+| `test_score.py` | tests all on made-up answers whose result is known |
 
 ## Data
 
@@ -261,3 +262,198 @@ Made when the evaluation was checked, also after test1 was opened:
 |---|---|
 | In `cull`, a head too small to judge comes before a bird without a visible head | "Every bird with a head before any without" is what this plan says and tests, but the program did the opposite for small heads, and since it measures the middle of the head, for all under 54 px. The answers of test1 on such pairs were known by then and did not decide it; [RESULTS.md](RESULTS.md#what-the-check-changed) has them. |
 | `after.py` | Compares the verdicts before and after on the same heads. |
+
+## Second round
+
+Written on 26 December 2026, before anybody had looked at a photo of test2 or at beaker's answers about it, and
+before anything in it was labelled. The rules for the detector, for sharpness and for series, evaluated apart so
+far, are now one program: beaker 0.7.0, run at commit 0910d7c. (The commits since then, up to 3dea33e, change only the
+device that models run on: 40 of 40 dev photos get the same answer.) This round measures it on test2.
+[second.py](second.py) draws the sample, makes every number and applies the tables below. It was tried on dev and
+test1 only.
+
+The scripts' copy of the rules is the program's: on dev, `score.py check` finds the same blur and word for all
+1,230 birds, and the same photo kept in all 275 pairs. Since the first round neither the measure nor the words have
+changed. The detector finds some other birds and heads, and `cull` ranks small heads by their blur, like the others.
+
+### 1. What are the words worth?
+
+The first round had only 33 heads that both judges call sharp.
+
+- **Metric.** Of the heads that both judges call sharp, the share that beaker calls soft or blurred, and the share
+  it calls blurred. Of those that both call blurred, the share it calls sharp. Kappa. Of all birds that both call
+  sharp, and of those both call blurred, the share without a word, because the head is small or not found.
+- **Limits**, as before: 20%, 5%, 10%, and a kappa at most 0.15 below that between the judges.
+
+| On unseen photos | then the README |
+|---|---|
+| all four pass | says how often each word is right, and no longer calls them a hint |
+| one fails or is not shown | gives the shares, and "a hint" stays |
+| a third or more of the sharp birds get no word | says that too |
+
+Only question 2 can change the words themselves.
+
+### 2. Should the size of the head count?
+
+The main question, raised by a burst of the author's. The words go by the width of the edges in pixels, whatever the
+size of the head.
+
+Dev and test1 have 285 heads with a word from beaker and from both judges
+([before-test2.csv](results/before-test2.csv), made by `second.py choose`). *Size* is the root of width times height
+of the head's box. If the width is divided by a power of the size, how well does it tell the heads apart (AUC, 246
+heads on which the judges agree)?
+
+| Width divided by | 1 (now) | size^¼ | size^½ | size^¾ | size |
+|---|---|---|---|---|---|
+| sharp against the rest | 0.924 | **0.950** | 0.944 | 0.930 | 0.914 |
+| blurred against the rest | 0.925 | 0.947 | **0.950** | 0.936 | 0.913 |
+| sharp against the rest, `inat` alone | 0.918 | **0.935** | 0.924 | 0.903 | 0.879 |
+| blurred against the rest, `inat` alone | 0.911 | 0.935 | **0.937** | 0.918 | 0.888 |
+
+The exponent that fits the judges' words best is 0.33 (0.24 to 0.43), among `inat` alone 0.30 (0.20 to 0.40). The
+candidate takes the round number in that range, **¼**. What it says about people: they judge a head mostly by its
+pixels, and a little by how much of the head an edge takes up. In a head twice as large, edges may be a fifth wider.
+
+| | sharp up to | blurred from | in a head of 100 px | of 400 px | of 800 px |
+|---|---|---|---|---|---|
+| `now` | 1.2 px | 1.9 px | 1.2, 1.9 | 1.2, 1.9 | 1.2, 1.9 |
+| `by size` | 1.2 px · (size / 200 px)^¼ | 1.9 px · (size / 200 px)^¼ | 1.0, 1.6 | 1.4, 2.3 | 1.7, 2.7 |
+
+At 200 px the limits are those of now; among 100, 150, 200, 250 and 300 px, this size gives the highest kappa. Nothing
+else is fitted, and no other form will be tried on test2.
+
+**The rule has two halves, judged apart.** From 200 px up it is more lenient, and its mistakes cost a look at a
+blurred photo. Below, it is stricter, and its mistakes cost a good photo that is called soft. On dev and test1:
+
+| | large heads, from 200 px: `now` | `by size` | smaller heads: `now` | `by size` |
+|---|---|---|---|---|
+| kappa with the judges | 0.65 | 0.76 | 0.60 | 0.62 |
+| sharp to both, not to beaker | 25% of 53 | 11% | 25% of 40 | 38% |
+| blurred to both, sharp to beaker | 0 of 17 | 0 | 3% of 63 | 0 |
+| nearer to the judges where the two differ, in words | | +0.71 (0.33 to 1.00), 14 heads | | +0.11 (−0.14 to 0.35), 44 heads |
+
+- **Metric.** The last row: on heads where the two rules differ, by how much `by size` is nearer to the judges, on
+  average. "Sharp" is two words from "blurred". Where the rules agree, no judge can tell them apart.
+- **The trap.** Most large heads in dev and test1 are sharp ones from `commons`, and any more lenient rule wins on
+  those. Only 5 of the 14 are from `inat`. So `inat` is counted apart too, and more of its large heads are drawn.
+
+| On unseen photos | then |
+|---|---|
+| **Large heads**: nearer to the judges, by an interval above 0; nearer in `inat` alone, by the estimate; and at most 10% of those that both call blurred are "sharp", by the estimate | the size counts in heads from 200 px |
+| … and **smaller heads**: nearer by an interval above 0, and not more of the sharp ones called soft by an interval above 0 | the size counts in all heads |
+| the first line does not hold | the limits stay as they are and the question is closed: limits that grow with the head will have failed twice. The README says how often sharp large heads are called soft or blurred |
+
+The second line is only read if the first holds, so two tests do not double the chance of a false alarm. The stricter
+half is not taken alone. Kappa and the shares of question 1 are given for `now` and both outcomes, for all heads and
+for large ones.
+
+**If the size counts**, a photographer must still be able to read the number. So `blur` changes with the words: it
+becomes the blur that the edges would have in a head of 200 px, and the limits stay at 43 and 63. The README will say: "In
+a large head an edge may be a little wider before people call it soft. So blur is given as if the head were 200
+pixels large." `--json` keeps the plain width, `pixels` divided by `resolved`. A bird without a head and a whole
+photo keep the plain blur. `cull` keeps its order, by the plain width, until the evaluation of series decides
+about it. The program must then give the words of `second.py` on all of test2.
+
+### 3. By what should two shots be ordered?
+
+By the width of the edges, as now, or by the detail across the head, size / width? The evaluation of series asks, and
+decides. Right on dev and test1, of pairs with two heads:
+
+| | pairs | by width, as now | size / width | `by size` |
+|---|---|---|---|---|
+| `sharper` | 95 | 77% | 76% | 82% |
+| … heads of different size | 42 | 64% | 69% | 79% |
+| `keep` | 181 | 66% | 75% | 71% |
+| … heads of different size | 71 | 58% | 80% | 69% |
+
+- **Metric.** Of the pairs in which both judges find the same photo sharper, or would keep the same one, the share in
+  which the order puts it first; the difference between the orders; the same for heads that differ in size by over a
+  quarter, and for pairs that the orders put differently.
+- `cull` chooses the shot to keep, so `keep` counts more. `sharper` tells whether the order still goes by sharpness.
+
+| Size / width against width, on unseen photos | what the evaluation of series is told |
+|---|---|
+| `keep`: right more often, by an interval above 0 | the evidence is for size / width |
+| … but `sharper`: less often, by an interval below 0 | it chooses the larger bird, not the sharper one |
+| `keep`: less often, by an interval below 0 | the order by width is better |
+| `keep`: the interval includes 0 | not shown; no reason from here to change the order |
+
+Of all pairs, with heads or without, the order as now should be right in 85% (`sharper`), as in the first round, where
+it was not. The README gives the share.
+
+### 4. When is the order a coin toss?
+
+The share of pairs in the right order, by how far their blur, their size and their detail are apart, with the share in
+which both judges see no difference. A step whose interval includes 50% is called a coin toss. Only reported: the first
+round showed that keeping both of two similar shots does not save more of the better ones.
+
+### Photos
+
+"Unseen photos" are three kinds:
+
+- **Test2.** Of its 250 `commons` photos 53 are here; Wikimedia hands out no more. The rest is complete.
+- **36 `commons` photos of test1** that arrived after it was opened. No program ran on them before this round, and
+  nobody has seen them. They bring large heads.
+- **Pairs of test1 about which no judge was asked.** Nothing was chosen by them.
+
+They lack phones, raw files and most of `commons`, so ISO and focal length cannot be told apart here either.
+
+**What is pooled.** All decisions go by the unseen photos alone. Beside question 1 stands the result with test1 added, for
+a narrower interval. That is nearly fair: questions, crops and kind of judge are the same, but the limits of 1.2 and
+1.9 px were taken after test1 was opened, from three candidates that did about as well there. For question 2 it would
+not be fair, since dev and test1 chose the candidate. For question 4, which decides nothing, both are added.
+
+### Sample
+
+Two judges who work alone, with the [questions](INSTRUCTIONS.md) of the first round, and two sets of 130 sheets: single
+heads, and pairs. A single head is the largest bird of a photo; of a pair, one photo is taken. A hash draws them, blind to
+everything but the group. The groups come from beaker's answers and, where the rules agree, from a simple measure: the
+variance of the Laplacian in the head's box, crisp from 250, smooth below 75.
+
+| Single heads | drawn | of | each stands for |
+|---|---|---|---|
+| the rules give different words | 118 | 118 | 1 |
+| … large ones from the other photos of pairs, for question 2 alone | 11 | 11 | 1 |
+| crisp | 181 | 181 | 1 |
+| between | 111 | 116 | 1.05 |
+| smooth | 60 | 136 | 2.27 |
+| too small for a word | 40 | 153 | 3.83 |
+| no head found | 40 | 104 | 2.60 |
+
+| Pairs | drawn | of | each stands for |
+|---|---|---|---|
+| width and size / width order them differently | 58 | 58 | 1 |
+| else, heads that differ in size by over a quarter | 56 | 56 | 1 |
+| else, two heads | 137 | 137 | 1 |
+| fewer than two heads | 17 | 37 | 2.18 |
+
+Of the 481 heads with a word, 181 are large, 104 of them from `inat`. Of the 251 pairs with two heads, 94 have heads of
+different size. That is not half, but there are no more. Shares are weighted, and their intervals go by the number of
+heads that would tell as much without weights.
+
+A tenth is asked twice, half a set apart and now mirrored, because the judges of the first round remembered them.
+Unmarked among them are controls of known truth: 24 single heads and 34 pairs. "Made sharp" is now made of heads that
+both judges of the first round called sharp, so that it counts. New are six large heads beside themselves with a blur of
+2 px, which only the piece at full size shows: whoever misses them did not look at it, and cannot judge question 2.
+
+If the judges answer as in the first round (`second.py expect`):
+
+| | expected |
+|---|---|
+| 1, both say sharp | tells as much as 169 heads: 25% would get 19% to 32%; with test1, 19% to 31% |
+| 1, both say blurred | as much as 100: 5% would get 2% to 11% |
+| 2, large heads | the rules differ in 33, 20 of them from `inat`: ±0.20 words |
+| 2, smaller heads | in 96: ±0.18 words, so a gain as small as on dev and test1 will not be shown |
+| 3, `keep` | 222 pairs, 49 of which the orders put differently: 70% of those would get 55% to 82% |
+| 3, `sharper` | 118 pairs, 29 put differently: 49% to 85% |
+
+The sheets were drawn before this was committed, and drawing them again gives the same files. The SHA-256 of their
+key is `be36295d590af4e7500e63e678d10e72df861acce9e84e6c704b29def0ea3ff9`.
+
+Not asked again: noise, whole photos, simple measures, head against bird, small heads. Squares of known blur need no judge
+and are counted again, with the limits of the first round. The third part stays closed.
+
+```bash
+uv run label.py read FOLDER --part test2 labels/test2-A labels/test2-B
+uv run second.py report FOLDER --open
+```
