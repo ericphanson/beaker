@@ -6,7 +6,7 @@ use std::{fs, io};
 
 use anyhow::{ensure, Context, Result};
 
-use crate::outputs::{save_bytes, Outputs};
+use crate::outputs::{check_is_there, save_bytes, Outputs};
 use crate::photo::Source;
 
 /// What a sidecar gives as the program that wrote it, by whose the stars are.
@@ -24,15 +24,32 @@ pub struct Sidecar {
 
 /// The stars that the photographer decided on at an earlier time.
 pub fn decided_stars(photo: &Source, outputs: &Outputs) -> Option<u8> {
-    let (_, sidecar) = load(photo, &outputs.sidecar(photo)).ok()?;
+    let (_, sidecar) = load(photo, outputs, &outputs.sidecar(photo)).ok()?;
     sidecar.filter(|sidecar| sidecar.is_decided)?.stars
 }
 
 /// Changes what a photo's sidecar says. One that beaker cannot have written like this is left alone,
 /// and is an error if there is something to say.
-pub fn update(photo: &Source, outputs: &Outputs, change: impl FnOnce(&mut Sidecar)) -> Result<()> {
-    let path = &outputs.sidecar(photo);
-    let (old, sidecar) = load(photo, path)?;
+pub fn update(
+    photo: &Source,
+    outputs: &Outputs,
+    mut change: impl FnMut(&mut Sidecar),
+) -> Result<()> {
+    let path = outputs.sidecar(photo);
+    change_one(photo, outputs, &path, &mut change)?;
+    // The next `load` would believe an old decision there.
+    let long = outputs.long_sidecar(photo);
+    let long = long.filter(|long| *long != path && read(long).is_some());
+    long.map_or(Ok(()), |long| change_one(photo, outputs, &long, change))
+}
+
+fn change_one(
+    photo: &Source,
+    outputs: &Outputs,
+    path: &Path,
+    change: impl FnOnce(&mut Sidecar),
+) -> Result<()> {
+    let (old, sidecar) = load(photo, outputs, path)?;
     let is_anothers = sidecar.is_none();
     let mut sidecar = sidecar.unwrap_or_default();
     let was_silent = sidecar == Sidecar::default();
@@ -53,32 +70,45 @@ pub fn update(photo: &Source, outputs: &Outputs, change: impl FnOnce(&mut Sideca
         "{} is read-only, so nothing was saved in it",
         path.display()
     );
-    // Its folder may have been moved since the photo was read, and would be made anew.
-    ensure!(
-        photo.path.exists(),
-        "{} is no longer there, so nothing was saved beside it",
-        photo.path.display()
-    );
+    check_is_there(&photo.path)?;
     let is_as_read = |path: &Path| fs::read_to_string(path).ok() == old;
     save_bytes(path, text.as_bytes(), is_as_read)
 }
 
 /// The text of a photo's sidecar at `path`, if there is one, and what beaker says there: `None` if
 /// another program wrote it.
-fn load(photo: &Source, path: &Path) -> Result<(Option<String>, Option<Sidecar>)> {
-    match fs::read_to_string(path) {
+///
+/// The sidecar of `a.jpg` is `a.xmp`, but `a.jpg.xmp` while `a.tif` is beside it, so a decision may be
+/// in the other file. The one in `a.jpg.xmp` counts, and until there is that file the one in `a.xmp`.
+fn load(
+    photo: &Source,
+    outputs: &Outputs,
+    path: &Path,
+) -> Result<(Option<String>, Option<Sidecar>)> {
+    let (text, mut sidecar) = match fs::read_to_string(path) {
         Ok(text) => {
             let sidecar = Sidecar::read(&text);
-            Ok((Some(text), sidecar))
+            (Some(text), sidecar)
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            // The file of `a.jpg` was `a.xmp` until `a.tif` came beside it.
-            let before = fs::read_to_string(photo.path.with_extension("xmp"));
-            let before = before.ok().and_then(|text| Sidecar::read(&text));
-            Ok((None, Some(before.unwrap_or_default())))
-        }
-        Err(error) => Err(error).with_context(|| format!("cannot read {}", path.display())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (None, Some(Sidecar::default())),
+        // Beaker writes only UTF-8.
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => (None, None),
+        Err(error) => return Err(error).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let long = outputs.long_sidecar(photo);
+    let short = text.is_none().then(|| photo.path.with_extension("xmp"));
+    let mut others = [long, short].into_iter().flatten();
+    let decision = others.find_map(|other| read(&other).filter(|other| other.is_decided));
+    if let (Some(sidecar), Some(decision)) = (&mut sidecar, decision) {
+        sidecar.stars = decision.stars;
+        sidecar.is_decided = true;
     }
+    Ok((text, sidecar))
+}
+
+/// `None` if there is no file, or if beaker cannot have written it.
+fn read(path: &Path) -> Option<Sidecar> {
+    Sidecar::read(&fs::read_to_string(path).ok()?)
 }
 
 impl Sidecar {
@@ -151,20 +181,20 @@ mod tests {
 
     const NAMES: [&str; 2] = ["Ross's Goose", "<Anser> & \"rossii\" &lt;"];
 
-    fn rate(stars: u8) -> impl FnOnce(&mut Sidecar) {
+    fn rate(stars: u8) -> impl FnMut(&mut Sidecar) {
         move |sidecar| sidecar.stars = Some(stars)
     }
 
-    fn decide(stars: u8) -> impl FnOnce(&mut Sidecar) {
+    fn decide(stars: u8) -> impl FnMut(&mut Sidecar) {
         move |sidecar| {
             sidecar.stars = Some(stars);
             sidecar.is_decided = true;
         }
     }
 
-    fn name(names: &[&str]) -> impl FnOnce(&mut Sidecar) {
-        let names = names.iter().map(|name| name.to_string()).collect();
-        move |sidecar| sidecar.keywords = names
+    fn name(names: &[&str]) -> impl FnMut(&mut Sidecar) {
+        let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+        move |sidecar| sidecar.keywords = names.clone()
     }
 
     /// A photo in a folder, and where its sidecar goes.
@@ -208,12 +238,36 @@ mod tests {
         update(&a, &outputs, name(&NAMES)).unwrap();
         assert_eq!(decided_stars(&a, &outputs), Some(1));
 
-        photo(&folder, "a.tif");
+        let (tif, to_tif) = photo(&folder, "a.tif");
         let outputs = Outputs::new(std::slice::from_ref(&a), None);
         assert!(outputs.sidecar(&a).ends_with("a.jpg.xmp"));
         assert_eq!(decided_stars(&a, &outputs), Some(1));
-        update(&a, &outputs, name(&[])).unwrap();
-        assert!(outputs.sidecar(&a).exists());
+        update(&a, &outputs, decide(5)).unwrap();
+        assert_eq!(decided_stars(&a, &outputs), Some(5));
+        // The names of the birds in one photo are not those in the other.
+        update(&tif, &to_tif, rate(1)).unwrap();
+        assert!(read(&to_tif.sidecar(&tif)).unwrap().keywords.is_empty());
+
+        fs::remove_file(&tif.path).unwrap();
+        let alone = Outputs::new(std::slice::from_ref(&a), None);
+        assert!(alone.sidecar(&a).ends_with("a.xmp"));
+        assert_eq!(decided_stars(&a, &alone), Some(5));
+        update(&a, &alone, decide(1)).unwrap();
+        for outputs in [&alone, &outputs] {
+            assert_eq!(decided_stars(&a, outputs), Some(1));
+        }
+        assert_eq!(read(&alone.sidecar(&a)).unwrap().keywords, NAMES);
+    }
+
+    #[test]
+    fn a_photo_named_after_another_has_stars_of_its_own() {
+        let folder = tempfile::tempdir().unwrap();
+        let (copy, to_copy) = photo(&folder, "a.jpg.png");
+        let (a, outputs) = photo(&folder, "a.jpg");
+        assert!(to_copy.sidecar(&copy).ends_with("a.jpg.xmp"));
+        update(&copy, &to_copy, decide(5)).unwrap();
+        update(&a, &outputs, decide(1)).unwrap();
+        assert_eq!(decided_stars(&copy, &to_copy), Some(5));
         assert_eq!(decided_stars(&a, &outputs), Some(1));
     }
 
@@ -225,17 +279,20 @@ mod tests {
         let path = outputs.sidecar(&a);
         let ours = fs::read_to_string(&path).unwrap();
         for theirs in [
-            "<x:xmpmeta x:xmptk=\"darktable\"/>".to_string(),
+            b"<x:xmpmeta x:xmptk=\"darktable\"/>".to_vec(),
+            b"\xff\xfe<\0x\0".to_vec(),
             // By hand, or by a program that leaves beaker's name in the file.
-            ours.replace("xmp:Rating", "xmp:Label=\"Red\" xmp:Rating"),
-            String::new(),
+            ours.replace("xmp:Rating", "xmp:Label=\"Red\" xmp:Rating")
+                .into_bytes(),
+            Vec::new(),
         ] {
             fs::write(&path, &theirs).unwrap();
-            assert!(update(&a, &outputs, rate(1)).is_err());
+            let error = update(&a, &outputs, rate(1)).unwrap_err().to_string();
+            assert!(error.contains("edits by another program"), "{error}");
             assert!(update(&a, &outputs, name(&NAMES)).is_err());
             // Without anything to save, nothing went wrong.
             update(&a, &outputs, name(&[])).unwrap();
-            assert_eq!(fs::read_to_string(&path).unwrap(), theirs);
+            assert_eq!(fs::read(&path).unwrap(), theirs);
             assert_eq!(decided_stars(&a, &outputs), None);
         }
     }
@@ -278,6 +335,9 @@ mod tests {
         assert!(!path.exists());
         // But old names go.
         update(&a, &outputs, name(&NAMES)).unwrap();
+        let (tif, to_tif) = photo(&folder, "a.tif");
+        update(&tif, &to_tif, name(&[])).unwrap();
+        assert!(!to_tif.sidecar(&tif).exists());
         update(&a, &outputs, name(&[])).unwrap();
         assert!(!fs::read_to_string(&path).unwrap().contains("Ross"));
     }

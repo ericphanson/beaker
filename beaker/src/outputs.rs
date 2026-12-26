@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{fs, io, process};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, ensure, Result};
 use chrono::NaiveDateTime;
 use flate2::Crc;
 use image::codecs::jpeg::JpegEncoder;
@@ -165,6 +165,15 @@ impl Outputs {
         let choice = if place.is_twin { 0 } else { place.choice };
         let name = name(&place.photo, choice);
         place.folder.join(format!("{name}.xmp"))
+    }
+
+    /// Where the sidecar of `a.jpg` is while another `a` is beside it, such as `a.tif`. `None` if that
+    /// file is about another photo, `a.jpg.png`.
+    pub fn long_sidecar(&self, source: &Source) -> Option<PathBuf> {
+        let place = &self.places[&source.path];
+        let is_anothers = place.choice != 1 && self.names.contains(&place.key(1));
+        let name = name(&place.photo, 1);
+        (!is_anothers).then(|| place.folder.join(format!("{name}.xmp")))
     }
 }
 
@@ -350,6 +359,17 @@ fn encode(
         encoder.set_exif_metadata(exif.clone())?;
     }
     Ok(encoder.write_image(pixels, width, height, color)?)
+}
+
+/// For what goes beside a photo that was read a while ago: its folder may have been moved since, and
+/// would be made anew.
+pub fn check_is_there(photo: &Path) -> Result<()> {
+    ensure!(
+        photo.exists(),
+        "{} is no longer there, so nothing was saved beside it",
+        photo.display()
+    );
+    Ok(())
 }
 
 /// Writes a file under a temporary name in the same folder and then renames it, so that a reader

@@ -269,13 +269,14 @@ fn save(
         copy_shot(source, copies)?;
     }
     if args.xmp {
+        let mut is_decided = false;
         sidecar::update(source, &job.outputs, |sidecar| {
-            if sidecar.is_decided {
-                *decided += 1;
-            } else {
+            is_decided |= sidecar.is_decided;
+            if !is_decided {
                 sidecar.stars = report.findings.stars();
             }
         })?;
+        *decided += usize::from(is_decided);
     }
     Ok(())
 }

@@ -209,8 +209,9 @@ fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> 
             Target::Stars if fate.stars.is_some() => Some(rate()),
             Target::Stars => {
                 // Takes back stars from an earlier time.
-                others += 1;
-                rate().err().map(Err)
+                let rated = rate();
+                others += usize::from(rated.is_ok());
+                rated.err().map(Err)
             }
             Target::Folder(_) if fate.keep => Some(cull::copy_shot(photo, &outputs)),
             Target::Folder(_) => {
@@ -322,6 +323,16 @@ mod tests {
         let outputs = Outputs::new(&photos, None);
         let read = |photo| sidecar::decided_stars(photo, &outputs);
         assert_eq!(photos.each_ref().map(read), [Some(1), None]);
+
+        // Stars that cannot be taken back.
+        fs::remove_file(&photos[1].path).unwrap();
+        let birdless = [Fate {
+            stars: None,
+            ..fates[1]
+        }];
+        let saved = save_all(&photos, &birdless, &Target::Stars, &post).unwrap();
+        assert_eq!(saved.text, "Wrote the stars of 0 photos.");
+        assert_eq!(saved.errors.len(), 1);
 
         fs::rename(&day, folder.path().join("moved")).unwrap();
         assert_eq!(save().errors.len(), 2);

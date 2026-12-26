@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::cli::{cores, Cli, Command, General, ModelArgs, Photos};
 use crate::models::{self, Role};
-use crate::outputs::Outputs;
+use crate::outputs::{check_is_there, Outputs};
 use crate::photo::{self, Found, Photo, Source, Why};
 use crate::pipeline::{self, Workers};
 use crate::progress;
@@ -195,6 +195,9 @@ impl<'a> Job<'a> {
     /// Writes the photo's TOML file, if asked for.
     pub fn record<F: Findings>(&self, saver: &Saver, report: &Report<F>, run: &Run) -> Result<()> {
         if self.photos.metadata {
+            if self.photos.output_dir.is_none() {
+                check_is_there(&saver.source.path)?;
+            }
             let path = saver.path("", "beaker.toml");
             save_section(&path, &saver.source.path, self.name, report, run)?;
         }
@@ -340,5 +343,49 @@ pub fn workers(threads: Option<usize>) -> Workers {
     Workers {
         readers: each,
         writers: each,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+    use std::fs;
+
+    #[test]
+    fn no_folder_is_made_anew_for_a_photo_that_was_moved() {
+        let folder = tempfile::tempdir().unwrap();
+        let [day, moved] = ["day", "moved"].map(|name| folder.path().join(name));
+        fs::create_dir(&day).unwrap();
+        fs::write(day.join("a.jpg"), "").unwrap();
+        let cli = Cli::parse_from(["beaker", "cull", "--metadata", day.to_str().unwrap()]);
+        let Command::Cull(args) = &cli.command else {
+            unreachable!()
+        };
+        let job = Job::new("cull", &args.photos, &cli.general).unwrap();
+        let report = Report {
+            photo: "a.jpg".into(),
+            width: 4,
+            height: 3,
+            taken: None,
+            folder: String::new(),
+            findings: cull::Place {
+                series: 1,
+                rank: 1,
+                of: 1,
+                keep: false,
+                birds: 0,
+                sharpness: None,
+            },
+        };
+        let record = || {
+            let saver = job.saver(&job.sources[0], None);
+            job.record(&saver, &report, &Run::new(vec![]))
+        };
+        record().unwrap();
+        fs::rename(&day, &moved).unwrap();
+        let error = record().unwrap_err().to_string();
+        assert!(error.contains("a.jpg is no longer there"), "{error}");
+        assert!(!day.exists() && moved.join("a.beaker.toml").exists());
     }
 }
