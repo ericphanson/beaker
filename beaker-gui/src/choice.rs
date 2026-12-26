@@ -6,6 +6,8 @@ use beaker::commands::cull::{rank, Look, Place, GAP, KEEP};
 use beaker::detector::Bird;
 use beaker::photo::Source;
 
+use crate::work::tell;
+
 /// No photo further than this from the one shown is read ahead.
 const FAR: usize = 8;
 
@@ -73,7 +75,7 @@ impl Choice {
                 path: name.clone().into(),
                 relative: name.into(),
             });
-            choice.answers.push(Some(Err(format!("{problem:#}"))));
+            choice.answers.push(Some(Err(tell(&problem))));
         }
         choice.sort();
         choice

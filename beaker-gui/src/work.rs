@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
-use std::thread;
+use std::{slice, thread};
 
 use anyhow::{Error, Result};
 use beaker::commands::{cull, identify, workers};
@@ -81,7 +81,7 @@ impl Post {
 }
 
 /// What went wrong, without advice about the command line.
-fn tell(error: &Error) -> String {
+pub fn tell(error: &Error) -> String {
     let text = format!("{error:#}");
     let parts = text.split_inclusive([';', '\n']).enumerate();
     // What went wrong comes first, and may name a folder like "1 May -- Texel".
@@ -104,13 +104,31 @@ pub fn judge(paths: Vec<PathBuf>, post: Post) {
     });
 }
 
-fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
+/// The photos in `paths`. Cameras put photos in folders inside a folder, so one without photos of its
+/// own stands for those inside it.
+fn find(paths: &[PathBuf]) -> Found {
     let mut found = photo::find(paths, false, None);
-    if found.photos.is_empty() {
-        // Cameras put photos in folders inside a folder.
-        found = photo::find(paths, true, None);
+    if !found.problems.is_empty() {
+        let leads_nowhere = |path: &PathBuf, recursive| {
+            let found = photo::find(slice::from_ref(path), recursive, None);
+            found.photos.is_empty()
+        };
+        // One search for all, which finds each photo only once.
+        let paths = paths.iter().map(|path| {
+            if leads_nowhere(path, false) && !leads_nowhere(path, true) {
+                path.join("**")
+            } else {
+                path.clone()
+            }
+        });
+        found = photo::find(&Vec::from_iter(paths), false, None);
     }
     found.keep_shots(None);
+    found
+}
+
+fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
+    let found = find(paths);
     let photos = found.photos.clone();
     if !post.send(News::Found(found)) || photos.is_empty() {
         return Ok(());
@@ -248,6 +266,7 @@ fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> 
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::Path;
 
     #[test]
     fn errors_do_not_speak_of_the_command_line() {
@@ -296,5 +315,21 @@ mod tests {
         let refused = copy(&day).err().unwrap().to_string();
         assert!(refused.contains("copy them to another folder"), "{refused}");
         assert_eq!(fs::read_dir(day.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn each_folder_is_searched_as_if_it_were_opened_alone() {
+        let root = tempfile::tempdir().unwrap();
+        for photo in ["a/100/1.jpg", "b/2.jpg", "b/old/3.jpg", "c/no.txt"] {
+            let photo = root.path().join(photo);
+            fs::create_dir_all(photo.parent().unwrap()).unwrap();
+            fs::write(photo, "").unwrap();
+        }
+        let found = find(&["a", "b", "c"].map(|folder| root.path().join(folder)));
+        let names = Vec::from_iter(found.photos.iter().map(|photo| &photo.relative));
+        assert_eq!(names, [Path::new("100/1.jpg"), Path::new("2.jpg")]);
+        let (folder, problem) = &found.problems[0];
+        assert!(folder.ends_with("c"));
+        assert_eq!(tell(problem), "no photos in this folder");
     }
 }
