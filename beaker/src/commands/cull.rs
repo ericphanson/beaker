@@ -14,7 +14,7 @@ use image::RgbImage;
 use serde::Serialize;
 
 use super::detect::{judge, Judged};
-use super::{find, open, Job};
+use super::{check_xmp, find, open, Job};
 use crate::cli::{Cull, General};
 use crate::detector::{Bird, Detector};
 use crate::geometry::BBox;
@@ -72,6 +72,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         "--gap is a number of seconds, so {} makes no sense",
         args.gap
     );
+    check_xmp(args.xmp, &args.photos)?;
     if let Some(sheet) = &args.sheet {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
         ensure!(is_html, "--sheet makes a web page: end its name in .html");
@@ -83,7 +84,8 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     }
     let mut found = find(&args.photos);
     found.keep_shots(args.copy_to.as_deref());
-    let job = Job::with(found, "cull", &args.photos, general)?;
+    let mut job = Job::with(found, "cull", &args.photos, general)?;
+    job.saves |= args.xmp || args.copy_to.is_some() || args.sheet.is_some();
     let copies = args.copy_to.as_ref();
     let copies = copies
         .map(|to| self::copies(&job.sources, to))
@@ -116,41 +118,47 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     }
 
     let all: Vec<&Look> = looks.iter().map(|(_, report)| &report.findings).collect();
+    let timeless = all.iter().filter(|look| look.shot.taken.is_none()).count();
+    if timeless > 0 && all.len() > 1 {
+        log::warn!(
+            "Found no capture time in {}; each such photo is a series of its own",
+            count(timeless, "photo")
+        );
+    }
     let ranked = rank(&all, args.gap, args.keep);
     let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
     let mut sheet = String::new();
-    let (mut kept, mut old_copies) = (0, 0);
-    let told = (|| {
-        for series in &ranked {
-            sheet += "<section>";
-            for &(i, place) in series {
-                let (source, report) = looks[i].take().expect("each photo is in one series");
-                let mut pictures = None;
-                let report = report.map(|look| {
-                    pictures = look.pictures;
-                    place
-                });
-                kept += usize::from(report.findings.keep);
-                if let Some(pictures) = pictures {
-                    add_card(&mut sheet, &source, &report.findings, &pictures);
-                }
-                if let Some(copies) = copies.as_ref().filter(|_| !report.findings.keep) {
-                    old_copies += usize::from(has_copy(&source, copies));
-                }
-                match save(args, &job, &source, copies.as_ref(), &report)
-                    .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run))
-                {
-                    Ok(()) => job.tell(&report)?,
-                    Err(error) => {
-                        failed += 1;
-                        job.tell_failure(&Failure::new(&source, &error))?;
-                    }
-                }
+    let (mut kept, mut old_copies, mut decided) = (0, 0, 0);
+    let mut told = Ok(());
+    for series in &ranked {
+        sheet += "<section>";
+        for &(i, place) in series {
+            let (source, report) = looks[i].take().expect("each photo is in one series");
+            let mut pictures = None;
+            let report = report.map(|look| {
+                pictures = look.pictures;
+                place
+            });
+            kept += usize::from(report.findings.keep);
+            if let Some(pictures) = pictures {
+                add_card(&mut sheet, &source, &report.findings, &pictures);
             }
-            sheet += "</section>\n";
+            if let Some(copies) = copies.as_ref().filter(|_| !report.findings.keep) {
+                old_copies += usize::from(has_copy(&source, copies));
+            }
+            let saved = save(args, &job, &source, copies.as_ref(), &report, &mut decided)
+                .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run));
+            // Whether or not the line can be printed, the other photos get their copies and stars.
+            told = told.and(match saved {
+                Ok(()) => job.tell(&report),
+                Err(error) => {
+                    failed += 1;
+                    job.tell_failure(&Failure::new(&source, &error))
+                }
+            });
         }
-        io::Result::Ok(())
-    })();
+        sheet += "</section>\n";
+    }
     log::info!(
         "{} to keep, from {} series",
         count(kept, "photo"),
@@ -163,6 +171,12 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             count(old_copies, "photo")
         );
     }
+    if decided > 0 {
+        log::warn!(
+            "Left the stars of {} as you decided in beaker-gui",
+            count(decided, "photo")
+        );
+    }
     if let Some(path) = &args.sheet {
         save_sheet(path, &sheet)?;
     }
@@ -173,7 +187,8 @@ fn save_sheet(path: &Path, series: &str) -> Result<()> {
     let (start, rest) = SHEET.split_once("{{mark}}").expect("the page has a mark");
     let rest = rest.replace("{{series}}", series);
     let origin = Origin::many();
-    let page = format!("{start}{}{rest}", origin.mark(rest.as_bytes()));
+    let mark = origin.mark(format!("{start}{rest}").as_bytes());
+    let page = format!("{start}{mark}{rest}");
     save_bytes(path, page.as_bytes(), |path| origin.may_write(path))
 }
 
@@ -242,20 +257,27 @@ fn sharpest<'a>(birds: &'a [Bird], photo: &Photo) -> Option<(&'a Bird, Judged)> 
         .min_by(|(_, a), (_, b)| better(Some((a.part, a.sharpness)), Some((b.part, b.sharpness))))
 }
 
+/// Counts in `decided` the photos whose stars are the photographer's and stay.
 fn save(
     args: &Cull,
     job: &Job,
     source: &Source,
     copies: Option<&Outputs>,
     report: &Report<Place>,
+    decided: &mut usize,
 ) -> Result<()> {
     if let Some(copies) = copies.filter(|_| report.findings.keep) {
         copy_shot(source, copies)?;
     }
-    if let Some(stars) = report.findings.stars().filter(|_| args.xmp) {
-        sidecar::update(&job.outputs.sidecar(source), |sidecar| {
-            sidecar.stars = Some(stars);
+    if args.xmp {
+        let mut is_decided = false;
+        sidecar::update(source, &job.outputs, |sidecar| {
+            is_decided |= sidecar.is_decided;
+            if !is_decided {
+                sidecar.stars = report.findings.stars();
+            }
         })?;
+        *decided += usize::from(is_decided);
     }
     Ok(())
 }

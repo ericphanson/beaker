@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::cli::{cores, Cli, Command, General, ModelArgs, Photos};
 use crate::models::{self, Role};
-use crate::outputs::Outputs;
+use crate::outputs::{check_is_there, Outputs};
 use crate::photo::{self, Found, Photo, Source, Why};
 use crate::pipeline::{self, Workers};
 use crate::progress;
@@ -59,6 +59,8 @@ pub struct Job<'a> {
     general: &'a General,
     pub sources: Vec<Source>,
     pub outputs: Outputs,
+    /// Whether the run saves files. Then it goes on when nobody reads what it prints any more.
+    pub saves: bool,
     failures: Vec<Failure>,
 }
 
@@ -91,6 +93,7 @@ impl<'a> Job<'a> {
             general,
             outputs: Outputs::new(&found.photos, photos.output_dir.as_deref()),
             sources: found.photos,
+            saves: photos.metadata,
             failures,
         };
         for failure in &job.failures {
@@ -169,9 +172,7 @@ impl<'a> Job<'a> {
         match told {
             Ok(()) => {}
             // The reader, such as `head`, has seen enough.
-            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
-                return Ok(ExitCode::SUCCESS)
-            }
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
             Err(error) => return Err(error).context("cannot write to standard output"),
         }
         let total = self.sources.len() + self.failures.len();
@@ -194,6 +195,9 @@ impl<'a> Job<'a> {
     /// Writes the photo's TOML file, if asked for.
     pub fn record<F: Findings>(&self, saver: &Saver, report: &Report<F>, run: &Run) -> Result<()> {
         if self.photos.metadata {
+            if self.photos.output_dir.is_none() {
+                check_is_there(&saver.source.path)?;
+            }
             let path = saver.path("", "beaker.toml");
             save_section(&path, &saver.source.path, self.name, report, run)?;
         }
@@ -201,7 +205,7 @@ impl<'a> Job<'a> {
     }
 
     pub fn tell<F: Findings>(&self, report: &Report<F>) -> io::Result<()> {
-        if self.photos.json {
+        self.or_go_on(if self.photos.json {
             print_json(report)
         } else if self.general.verbosity.is_silent() {
             Ok(())
@@ -209,21 +213,38 @@ impl<'a> Job<'a> {
             // A name can have a line break.
             let line = format!("{}: {}", report.photo, report.findings.line());
             print(&line.replace(char::is_control, "?"))
-        }
+        })
     }
 
     pub fn tell_failure(&self, failure: &Failure) -> io::Result<()> {
         log::error!("{}: {}", failure.photo, failure.error);
         if self.photos.json {
-            print_json(failure)?;
+            return self.or_go_on(print_json(failure));
         }
         Ok(())
+    }
+
+    /// A reader that has seen enough, such as `head`, ends only a run that is for the reader alone.
+    fn or_go_on(&self, told: io::Result<()>) -> io::Result<()> {
+        match told {
+            Err(error) if self.saves && error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            told => told,
+        }
     }
 }
 
 pub fn find(photos: &Photos) -> Found {
     let output_dir = photos.output_dir.as_deref();
     photo::find(&photos.photos, photos.recursive, output_dir)
+}
+
+fn check_xmp(xmp: bool, photos: &Photos) -> Result<()> {
+    ensure!(
+        !xmp || photos.output_dir.is_none(),
+        "--xmp writes beside each photo, because photo programs look nowhere else; leave out \
+         --output-dir"
+    );
+    Ok(())
 }
 
 /// Which files a run leaves out, and what to do about it.
@@ -322,5 +343,49 @@ pub fn workers(threads: Option<usize>) -> Workers {
     Workers {
         readers: each,
         writers: each,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+    use std::fs;
+
+    #[test]
+    fn no_folder_is_made_anew_for_a_photo_that_was_moved() {
+        let folder = tempfile::tempdir().unwrap();
+        let [day, moved] = ["day", "moved"].map(|name| folder.path().join(name));
+        fs::create_dir(&day).unwrap();
+        fs::write(day.join("a.jpg"), "").unwrap();
+        let cli = Cli::parse_from(["beaker", "cull", "--metadata", day.to_str().unwrap()]);
+        let Command::Cull(args) = &cli.command else {
+            unreachable!()
+        };
+        let job = Job::new("cull", &args.photos, &cli.general).unwrap();
+        let report = Report {
+            photo: "a.jpg".into(),
+            width: 4,
+            height: 3,
+            taken: None,
+            folder: String::new(),
+            findings: cull::Place {
+                series: 1,
+                rank: 1,
+                of: 1,
+                keep: false,
+                birds: 0,
+                sharpness: None,
+            },
+        };
+        let record = || {
+            let saver = job.saver(&job.sources[0], None);
+            job.record(&saver, &report, &Run::new(vec![]))
+        };
+        record().unwrap();
+        fs::rename(&day, &moved).unwrap();
+        let error = record().unwrap_err().to_string();
+        assert!(error.contains("a.jpg is no longer there"), "{error}");
+        assert!(!day.exists() && moved.join("a.beaker.toml").exists());
     }
 }

@@ -13,8 +13,10 @@ use crate::photo::{parent, real, text};
 const MARK: &str = "beaker: made from ";
 /// What stands for the photos of a collage.
 pub(crate) const MANY: &str = "many photos";
-/// The mark is within this many bytes from the start of a file.
-const START: usize = 2048;
+/// The mark is within this many bytes from the start of a file, also in a JPEG in which another program
+/// put the EXIF data, XMP, IPTC and colour profile before it: four blocks of up to 64 KB. To read as much
+/// costs little beside the photos, which have megabytes.
+const START: usize = 5 * 64 * 1024;
 
 /// What a file is made from.
 pub struct Origin {
@@ -51,7 +53,7 @@ impl Origin {
         }
     }
 
-    /// The line for a file in which `rest` follows it.
+    /// The line for a file that is `rest` without it.
     pub fn mark(&self, rest: &[u8]) -> String {
         let mut check = Crc::new();
         check.update(self.details.as_bytes());
@@ -69,11 +71,17 @@ impl Origin {
         let Some(line) = line(&bytes[..bytes.len().min(START)]) else {
             return false;
         };
-        // A PNG has a checksum of the mark in between.
-        let gap = if bytes.starts_with(b"\x89PNG") { 4 } else { 0 };
-        let rest = bytes.split_at(line.end).1.get(gap..).unwrap_or_default();
+        // What belongs to the mark before and after its line: see `save` in `outputs`.
+        let (before, after) = match bytes[0] {
+            0xff => (4, 0),
+            0x89 => (21, 4),
+            _ => (0, 0),
+        };
+        let start = &bytes[..line.start.saturating_sub(before)];
+        let end = bytes.get(line.end + after..).unwrap_or_default();
         let found = String::from_utf8_lossy(&bytes[line]).to_lowercase();
-        found == self.mark(rest).to_lowercase() && !metadata.permissions().readonly()
+        found == self.mark(&[start, end].concat()).to_lowercase()
+            && !metadata.permissions().readonly()
     }
 }
 
@@ -116,7 +124,7 @@ mod tests {
     /// Writes what stands for a file that beaker made.
     fn make(file: &Path, photo: &Path, taken: Option<NaiveDateTime>) {
         fs::create_dir_all(parent(file)).unwrap();
-        let mark = Origin::new(file, photo, taken).mark(b"results");
+        let mark = Origin::new(file, photo, taken).mark(b"# results");
         fs::write(file, format!("# {mark}results")).unwrap();
     }
 
@@ -137,6 +145,7 @@ mod tests {
             whole.replace("results", "Results"),
             whole.replace("a.jpg", "b.jpg"),
             whole.clone() + "more",
+            format!("# My note\n{whole}"),
             whole.lines().next().unwrap().to_string(),
             String::new(),
         ] {

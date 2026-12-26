@@ -17,7 +17,7 @@ pub struct Seen {
     pub birds: Vec<Bird>,
     /// Width and height in pixels.
     pub size: [u32; 2],
-    /// Those that beaker wrote beside the photo at an earlier time.
+    /// Those that the photographer decided on at an earlier time.
     pub stars: Option<u8>,
 }
 
@@ -35,6 +35,8 @@ impl Seen {
 pub struct Fate {
     pub photo: usize,
     pub keep: bool,
+    /// Whether the photographer decided so, not beaker.
+    pub is_decided: bool,
     /// `None` for a photo without a bird that the photographer left alone.
     pub stars: Option<u8>,
 }
@@ -141,14 +143,7 @@ impl Choice {
     /// What the photographer wants, now or by the stars of an earlier time.
     pub fn decision(&self, photo: usize) -> Option<bool> {
         let decided = self.decisions.get(&photo).copied();
-        decided.unwrap_or_else(|| self.earlier_decision(photo))
-    }
-
-    /// What the stars written earlier say, if beaker would not propose it.
-    fn earlier_decision(&self, photo: usize) -> Option<bool> {
-        let keep = self.seen(photo)?.stars? >= 3;
-        let place = self.place(photo)?;
-        (place.sharpness.is_none() || place.keep != keep).then_some(keep)
+        decided.unwrap_or_else(|| Some(self.seen(photo)?.stars? >= 3))
     }
 
     /// How many decisions come from stars written earlier.
@@ -316,13 +311,13 @@ impl Choice {
 
     pub fn fates(&self) -> Vec<Fate> {
         let fate = |(&photo, &place): (&usize, &Place)| {
-            let keep = self.keeps(photo);
             // Without a bird beaker has no opinion, but the photographer may have one.
             let own = self.decision(photo).map(|keep| if keep { 5 } else { 1 });
             Fate {
                 photo,
-                keep,
-                stars: Place { keep, ..place }.stars().or(own),
+                keep: self.keeps(photo),
+                is_decided: own.is_some(),
+                stars: own.or(place.stars()),
             }
         };
         self.places.iter().map(fate).collect()
@@ -479,8 +474,9 @@ pub mod tests {
 
     #[test]
     fn decisions_of_an_earlier_time_are_in_the_stars() {
-        // Beaker proposes 2 and 4; earlier, 2 gave way to 0, and 5, without a bird, was rejected.
-        let earlier = [Some(5), Some(1), Some(1), None, Some(5), Some(1), None];
+        // Beaker proposes 2 and 4; earlier, 2 gave way to 0, 4 was kept, and 5, without a bird, was
+        // rejected.
+        let earlier = [Some(5), None, Some(1), None, Some(5), Some(1), None];
         let mut choice = Choice::new(sources(), problem());
         for ((i, answer), stars) in answers().enumerate().zip(earlier) {
             choice.answer(i, answer.map(|seen| Seen { stars, ..seen }));
@@ -489,16 +485,18 @@ pub mod tests {
         let [keep, reject] = [Some(true), Some(false)];
         assert_eq!(
             decisions(&choice),
-            [keep, None, reject, None, None, reject, None]
+            [keep, None, reject, None, keep, reject, None]
         );
-        assert_eq!((choice.kept(), choice.earlier_decisions()), (2, 3));
-        let stars = Vec::from_iter(choice.fates().iter().map(|fate| fate.stars));
-        assert_eq!(stars[..3], earlier[..3]);
+        assert_eq!((choice.kept(), choice.earlier_decisions()), (2, 4));
+        for fate in choice.fates() {
+            assert_eq!(fate.is_decided, earlier[fate.photo].is_some());
+            assert!(!fate.is_decided || fate.stars == earlier[fate.photo]);
+        }
         assert!(!choice.is_unsaved);
         choice.go_to(2);
         choice.decide(None);
         assert!(choice.keeps(2) && choice.is_unsaved);
-        assert_eq!(choice.earlier_decisions(), 2);
+        assert_eq!(choice.earlier_decisions(), 3);
     }
 
     #[test]

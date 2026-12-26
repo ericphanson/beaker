@@ -78,7 +78,8 @@ pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
 }
 
 pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
-    let job = Job::new("detect", &args.photos, general)?;
+    let mut job = Job::new("detect", &args.photos, general)?;
+    job.saves |= args.boxes || !args.crop.is_empty();
     let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let model = detector.model.run.clone();
     let options = args.search.options(usize::from(!args.crop.is_empty()) * 8);

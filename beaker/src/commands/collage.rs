@@ -53,7 +53,8 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         json: args.json,
         permissive: args.permissive,
     };
-    let job = Job::new("collage", &photos, general)?;
+    let mut job = Job::new("collage", &photos, general)?;
+    job.saves = true;
     let output = real(&args.output);
     ensure!(
         job.sources.iter().all(|photo| real(&photo.path) != output),
