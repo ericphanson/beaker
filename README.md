@@ -25,7 +25,7 @@ cargo install --git https://github.com/ericphanson/beaker beaker
 ```
 
 It runs on Linux, Windows, and Macs with Apple silicon. The models are downloaded when a command first
-needs them: 33 MB for `detect` and `cull`, 91 MB more for `cutout` and `collage`, 12 MB for `quality`.
+needs them: 31 MB for `detect` and `cull`, 91 MB more for `cutout` and `collage`, 12 MB for `quality`.
 
 ## Use
 
@@ -99,8 +99,8 @@ beaker on your photos.
 
 ## Limits
 
-- The detector learned from close portraits of single birds. It misses many birds that are small in
-  the frame or part of a flock, and takes some other animals for birds.
+- The detector misses many birds that are tiny in the frame: it finds 7 in 10 of those shorter than 5%
+  of the photo's side in flocks, and 4 in 10 in everyday scenes. `--small-birds` finds more.
 - The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos. Trust the order
   within a series more than the words.
 - Many of beaker's rules have not been tested on large, varied data yet.
@@ -112,21 +112,26 @@ The code is under the [Apache License 2.0](./LICENSE). The models have terms of 
 
 | Model | For | Terms |
 |---|---|---|
-| RF-DETR Medium, finetuned here on CUB-200-2011 | `detect`, `cull`, `cutout` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
-| [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet) | `cutout` | MIT |
+| [RF-DETR Medium, trained here](./detector/README.md) on CUB-200-2011, iNaturalist, Open Images and COCO | `detect`, `cull`, `cutout`, `collage` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
+| [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet) | `cutout`, `collage` | MIT |
 | [PaQ-2-PiQ](https://github.com/baidut/paq2piq) | `quality` | MIT |
 
 No warranty; the models are provided as they are.
 
-The detector marks four classes at 576 × 576 pixels: bird, head, eye and beak, and gives birds and
-heads a direction. On validation photos of CUB-200-2011 (half of its test split), before 8-bit quantization:
+The detector marks birds, heads, eyes and beaks, and says which way birds and heads face. On test photos,
+against the one that came with beaker 0.6, each at the threshold that is best for it:
 
-| Class | mAP@50:95 | mAP@50 | Precision | Recall |
-|-------|-----------|--------|-----------|--------|
-| bird  | 0.891 | 0.990 | 0.999 | 0.92 |
-| head  | 0.688 | 0.989 | 0.997 | 0.92 |
-| eye   | 0.423 | 0.934 | 0.928 | 0.92 |
-| beak  | 0.402 | 0.924 | 0.908 | 0.92 |
+| | Beaker 0.6 | Now |
+|---|---|---|
+| Birds found in field photos (iNaturalist 2017) | 62% | 93% |
+| Birds found in flocks | 23% | 79% |
+| Birds found in everyday scenes (COCO) | 29% | 66% |
+| Photos of other animals in which it sees a bird | 87% | 2.1% |
+| Everyday scenes without birds in which it sees one | 92% | 0.7% |
+| Heads: average precision at half overlap (CUB) | .874 | .981 |
+| Direction of the body, median error (CUB) | 3.6° | 2.2° |
+
+[All results, and how it was trained](./detector/README.md)
 
 `beaker models` shows where they are kept; `ONNX_MODEL_CACHE_DIR` names another folder.
 To use another model, give `--model-path` or `--model-url`, or set `BEAKER_DETECT_MODEL_PATH`,
@@ -144,8 +149,8 @@ just ci          # everything, as in CI
 |---|---|
 | [`beaker/`](./beaker/) | the program; [how it is built](./docs/architecture.md) |
 | [`beaker-gui/`](./beaker-gui/) | a window that shows detections |
-| [`detector/`](./detector/) | data, training and evaluation of the next detector |
-| [`detect_rfdetr/`](./detect_rfdetr/) | training of the current detector |
+| [`detector/`](./detector/) | data, training and evaluation of the detector |
+| [`detect_rfdetr/`](./detect_rfdetr/) | RF-DETR with directions, which the detector is built on, and the training of the first one |
 | [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | export of the other models |
 | [`evaluation/`](./evaluation/) | tests of the rules that nobody trained |
 

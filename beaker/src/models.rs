@@ -15,10 +15,10 @@ use crate::progress;
 const KNOWN: &[Known] = &[
     Known {
         role: Role::Detect,
-        name: "bird-orientation-detector-v1.0.0",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v1.0.0/rfdetr-medium-dynamic-int8.onnx",
-        md5: "f1e20fe90da342a7529c89f4d39b7ff9",
-        bytes: 32_456_880,
+        name: "bird-orientation-detector-v2.0.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v2.0.0/bird-orientation-detector-v2.0.0.onnx",
+        md5: "2584a6a18bbea49020e3568943784044",
+        bytes: 31_360_052,
         coreml: false,
     },
     Known {
