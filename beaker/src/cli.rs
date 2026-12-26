@@ -258,10 +258,10 @@ pub struct Identify {
     #[arg(long, value_name = "LAT,LON", allow_hyphen_values = true, value_parser = place)]
     pub near: Option<Place>,
 
-    /// How many of 100 names should be right. The more, the more birds get only the name of their
-    /// genus or family
-    // At 90, one keyword in ten would be wrong; at 98, many more birds would go without a species.
-    #[arg(long, value_name = "NUMBER", default_value = "95", value_parser = ["90", "95", "98"])]
+    /// How many of 100 names should be right. With fewer, more birds get the name of a species instead
+    /// of a genus or family
+    // At 95 a single name can be a guess: where the place is known, a probability of 42% is enough.
+    #[arg(long, value_name = "NUMBER", default_value = "98", value_parser = ["90", "95", "98"])]
     pub sure: String,
 
     /// Write the English and scientific names of the species to PHOTO.xmp files, as keywords
