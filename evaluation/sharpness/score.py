@@ -778,7 +778,10 @@ def headless(report, crops, variants):
 def question_5(report, crops, answered, labels):
     variants = list(answered)
     blurs = {v: auc_of(f"blur@{v}") for v in variants}
-    commons = pick(crops, crops["source"] == "commons")
+    # A photo that came between the runs of two programs has the answer of one of them only.
+    commons = usable(
+        pick(crops, crops["source"] == "commons"), [f"blur@{v}" for v in variants]
+    )
     commons["positive"] = commons["truth"] == "not sharp"
     for other in ("noisy", "good, high ISO"):
         part = pick(commons, commons["positive"] | (commons["truth"] == other))

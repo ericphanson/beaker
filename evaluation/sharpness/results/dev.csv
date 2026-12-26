@@ -431,19 +431,19 @@ labels,control: the same twice,all,right,0.6250,0.2449,0.9148,8,4,,
 "4, no head found","sharp to beaker, not sharp to people",all,,,,,0,,,too few
 "4, no head found","sharp to beaker, not sharp to people",all,now,0.7727,0.5463,0.9524,22,21,≤ 0.2,fails
 "4, no head found","sharp to beaker, not sharp to people",all,,,,,0,,,too few
-5,"AUC of ""not sharp"" against ""noisy""",all,repaired,0.6944,0.6033,0.8299,76,34,,
-5,"AUC of ""not sharp"" against ""noisy""",all,now,nan,nan,nan,76,34,,
-5,"AUC of ""not sharp"" against ""noisy""",all,"box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76",nan,nan,nan,76,34,,
-5,"AUC of ""not sharp"" against ""noisy""",all,repaired − now,nan,nan,nan,76,34,,
-5,"AUC of ""not sharp"" against ""noisy""",all,"repaired − box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76",nan,nan,nan,76,34,,
-5,"AUC of ""not sharp"" against ""good, high ISO""",all,repaired,0.8688,0.7723,0.9518,80,42,,
-5,"AUC of ""not sharp"" against ""good, high ISO""",all,now,nan,nan,nan,80,42,,
-5,"AUC of ""not sharp"" against ""good, high ISO""",all,"box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76",nan,nan,nan,80,42,,
-5,"AUC of ""not sharp"" against ""good, high ISO""",all,repaired − now,nan,nan,nan,80,42,,
-5,"AUC of ""not sharp"" against ""good, high ISO""",all,"repaired − box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76",nan,nan,nan,80,42,,
-5,AUC on commons,all,ISO under 800,0.7088,0.6024,0.7985,150,69,,
-5,AUC on commons,all,ISO 1600 and up,0.9677,0.9375,1.0000,150,69,,
-5,AUC on commons,all,ISO under 800 − ISO 1600 and up,-0.2589,-0.3731,-0.1700,150,69,≤ 0.1,passes
+5,"AUC of ""not sharp"" against ""noisy""",all,repaired,0.6917,0.6000,0.8266,75,33,,
+5,"AUC of ""not sharp"" against ""noisy""",all,now,0.6504,0.5069,0.7703,75,33,,
+5,"AUC of ""not sharp"" against ""noisy""",all,"box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76",0.6917,0.6000,0.8266,75,33,,
+5,"AUC of ""not sharp"" against ""noisy""",all,repaired − now,0.0414,-0.0277,0.2219,75,33,,
+5,"AUC of ""not sharp"" against ""noisy""",all,"repaired − box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76",0.0000,0.0000,0.0000,75,33,,
+5,"AUC of ""not sharp"" against ""good, high ISO""",all,repaired,0.8665,0.7615,0.9518,79,41,,
+5,"AUC of ""not sharp"" against ""good, high ISO""",all,now,0.8556,0.7482,0.9432,79,41,,
+5,"AUC of ""not sharp"" against ""good, high ISO""",all,"box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76",0.8665,0.7615,0.9518,79,41,,
+5,"AUC of ""not sharp"" against ""good, high ISO""",all,repaired − now,0.0109,-0.0300,0.0492,79,41,,
+5,"AUC of ""not sharp"" against ""good, high ISO""",all,"repaired − box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76",0.0000,0.0000,0.0000,79,41,,
+5,AUC on commons,all,ISO under 800,0.7063,0.6082,0.7982,149,68,,
+5,AUC on commons,all,ISO 1600 and up,0.9677,0.9361,1.0000,149,68,,
+5,AUC on commons,all,ISO under 800 − ISO 1600 and up,-0.2614,-0.3763,-0.1675,149,68,≤ 0.1,passes
 5,noise 4: from sharp to blurred or back,all,repaired,0.0101,0.0000,0.0550,99,82,≤ 0.1,passes
 5,noise 4: from sharp to blurred or back,all,now,0.0101,0.0000,0.0550,99,82,≤ 0.1,passes
 5,noise 4: from sharp to blurred or back,all,"box=middle,SHARP=0.09/1.26,BLURRED=0.18/1.76",0.0101,0.0000,0.0550,99,82,≤ 0.1,passes
