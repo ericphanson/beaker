@@ -508,11 +508,14 @@ def answers_of(where):
     given = {}
     for path in sorted(where.glob("*.csv")) if where.is_dir() else [where]:
         with open(path, newline="", encoding="utf-8-sig") as lines:
-            for row in csv.DictReader(lines, skipinitialspace=True):
-                row = {
-                    k.strip(): (v or "").strip().lower() for k, v in row.items() if k
-                }
-                given[row["sheet"].removesuffix(".png"), row["item"]] = row
+            for cells in csv.reader(lines, skipinitialspace=True):
+                cells = [cell.strip().lower() for cell in cells]
+                # Each kind of sheet may have columns of its own.
+                if cells[:1] == ["sheet"]:
+                    names = cells
+                elif cells:
+                    row = dict(zip(names, cells))
+                    given[row["sheet"].removesuffix(".png"), row["item"]] = row
     return given
 
 
@@ -595,7 +598,7 @@ def main():
     parser.add_argument("--part", choices=PARTS, required=True)
     parser.add_argument("--person", type=Path, help="the file that the page saved")
     parser.add_argument(
-        "--out", type=Path, default=HERE, help="folder for labels-PART.csv"
+        "--out", type=Path, default=HERE / "labels", help="folder for labels-PART.csv"
     )
     parser.add_argument("--incomplete", action="store_true")
     options = parser.parse_args()
