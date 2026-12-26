@@ -309,7 +309,7 @@ impl<'a> Remote<'a> {
             anyhow!(
                 "cannot download {} from {}: {error:#}\n\
                  To go on without the download, put a copy of the file at {}, \
-                 or name a copy with --model-path or {}.",
+                 or name a copy with {}.",
                 self.name,
                 self.url,
                 self.path.display(),
