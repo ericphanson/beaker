@@ -74,7 +74,9 @@ impl<'a> Job<'a> {
         photos: &'a Photos,
         general: &'a General,
     ) -> Result<Self> {
-        tell_left_out(&found.left_out);
+        if let Some(text) = left_out(&found.left_out) {
+            log::warn!("{text}");
+        }
         let failures: Vec<Failure> = found
             .problems
             .into_iter()
@@ -224,8 +226,8 @@ pub fn find(photos: &Photos) -> Found {
     photo::find(&photos.photos, photos.recursive, output_dir)
 }
 
-/// Says once which files a run leaves out, and what to do about it.
-fn tell_left_out(files: &BTreeMap<PathBuf, Why>) {
+/// Which files a run leaves out, and what to do about it.
+pub fn left_out(files: &BTreeMap<PathBuf, Why>) -> Option<String> {
     let unreadable = files.iter().filter(|(_, why)| **why == Why::Unreadable);
     let kinds: BTreeSet<String> = unreadable
         .filter_map(|(path, _)| Some(path.extension()?.to_string_lossy().to_uppercase()))
@@ -252,9 +254,7 @@ fn tell_left_out(files: &BTreeMap<PathBuf, Why>) {
         (number > 0).then(|| format!("{} {which}", count(number, noun)))
     })
     .collect();
-    if !parts.is_empty() {
-        log::warn!("Left out {}", parts.join(", "));
-    }
+    (!parts.is_empty()).then(|| format!("Left out {}", parts.join(", ")))
 }
 
 /// Names the files made from one photo.
@@ -317,7 +317,7 @@ fn print_json(value: &impl Serialize) -> io::Result<()> {
     print(&serde_json::to_string(value)?)
 }
 
-fn workers(threads: Option<usize>) -> Workers {
+pub fn workers(threads: Option<usize>) -> Workers {
     let each = (threads.unwrap_or_else(cores) / 3).clamp(1, 4);
     Workers {
         readers: each,

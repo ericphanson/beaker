@@ -10,12 +10,16 @@ use super::{find, open, Job};
 use crate::cli::{General, Identify, ModelArgs};
 use crate::detector::{Bird, Detector, Found};
 use crate::models::Role;
+use crate::photo::{Photo, Place};
 use crate::report::{count, Findings};
 use crate::sidecar;
 use crate::species::{Answer, Name, Namer, Rank};
 
+/// How many of 100 names should be right, unless told otherwise.
+pub const SURE: &str = "98";
+
 #[derive(Debug, Serialize)]
-struct Names {
+pub struct Names {
     birds: Vec<Seen>,
     place: Origin,
 }
@@ -54,24 +58,9 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         models,
         |photo| {
             let birds = detector.find(&photo.pixels, options)?;
-            let boxes: Vec<_> = birds.iter().map(|bird| bird.body.bbox).collect();
-            let own = photo.place.filter(|_| !args.anywhere);
-            let place = own.or(args.near);
-            unplaced += usize::from(place.is_none());
-            let day = photo.taken.map(|time| time.ordinal());
-            let answers = namer.name(&photo.pixels, &boxes, place, day)?;
-            let seen = |(bird, answer): (Bird, _)| Seen {
-                bird: bird.body,
-                answer,
-            };
-            Ok(Names {
-                birds: birds.into_iter().zip(answers).map(seen).collect(),
-                place: match (own, args.near) {
-                    (Some(_), _) => Origin::Photo,
-                    (None, Some(_)) => Origin::Near,
-                    (None, None) => Origin::Unknown,
-                },
-            })
+            let names = name(&mut namer, photo, birds, args.near, args.anywhere)?;
+            unplaced += usize::from(matches!(names.place, Origin::Unknown));
+            Ok(names)
         },
         |saver, _, names| {
             if args.xmp {
@@ -89,6 +78,33 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         );
     }
     done
+}
+
+/// Names the birds that were found in a photo, by where `photo` says it was taken, unless that is
+/// `anywhere`, or else by what is `near`.
+pub fn name(
+    namer: &mut Namer,
+    photo: &Photo,
+    birds: Vec<Bird>,
+    near: Option<Place>,
+    anywhere: bool,
+) -> Result<Names> {
+    let boxes: Vec<_> = birds.iter().map(|bird| bird.body.bbox).collect();
+    let own = photo.place.filter(|_| !anywhere);
+    let day = photo.taken.map(|time| time.ordinal());
+    let answers = namer.name(&photo.pixels, &boxes, own.or(near), day)?;
+    let seen = |(bird, answer): (Bird, _)| Seen {
+        bird: bird.body,
+        answer,
+    };
+    Ok(Names {
+        birds: birds.into_iter().zip(answers).map(seen).collect(),
+        place: match (own, near) {
+            (Some(_), _) => Origin::Photo,
+            (None, Some(_)) => Origin::Near,
+            (None, None) => Origin::Unknown,
+        },
+    })
 }
 
 impl Names {

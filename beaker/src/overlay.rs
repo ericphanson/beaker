@@ -11,8 +11,8 @@ use crate::geometry::BBox;
 const FONT: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
 
 // Four colours that differ for colour-blind eyes too, each drawn on a dark halo.
-const BIRD: Rgb<u8> = Rgb([255, 214, 51]);
-const HEAD: Rgb<u8> = Rgb([92, 200, 255]);
+pub const BIRD: Rgb<u8> = Rgb([255, 214, 51]);
+pub const HEAD: Rgb<u8> = Rgb([92, 200, 255]);
 const EYE: Rgb<u8> = Rgb([255, 255, 255]);
 const BEAK: Rgb<u8> = Rgb([255, 106, 77]);
 const DARK: Rgb<u8> = Rgb([16, 16, 16]);
@@ -86,7 +86,7 @@ pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: 
 }
 
 /// The photo, made smaller if its longer side is above `longest_side`.
-fn shrunk(pixels: &RgbImage, longest_side: u32) -> RgbImage {
+pub fn shrunk(pixels: &RgbImage, longest_side: u32) -> RgbImage {
     let (width, height) = pixels.dimensions();
     let longest = width.max(height);
     if longest <= longest_side {

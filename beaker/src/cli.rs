@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
+use crate::commands::{cull, identify};
 use crate::detector::Class;
 use crate::models::Choice;
 use crate::photo::Place;
@@ -221,11 +222,11 @@ pub struct Cutout {
 pub struct Cull {
     /// A longer pause than this between two photos starts a new series, and so does zooming or
     /// turning the camera
-    #[arg(long, value_name = "SECONDS", default_value_t = 5.0)]
+    #[arg(long, value_name = "SECONDS", default_value_t = cull::GAP)]
     pub gap: f64,
 
     /// How many photos to keep of each series
-    #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
+    #[arg(long, value_name = "N", default_value_t = cull::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
 
     /// Save a web page that shows the series side by side, for a look at the choice
@@ -265,7 +266,7 @@ pub struct Identify {
     /// How many of 100 names should be right. With fewer, more birds get the name of a species instead
     /// of a genus or family
     // At 95 a single name can be a guess: where the place is known, a probability of 42% is enough.
-    #[arg(long, value_name = "NUMBER", default_value = "98", value_parser = ["95", "98"])]
+    #[arg(long, value_name = "NUMBER", default_value = identify::SURE, value_parser = ["95", "98"])]
     pub sure: String,
 
     /// Write the English and scientific names of the species to PHOTO.xmp files, as keywords

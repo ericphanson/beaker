@@ -17,6 +17,7 @@ use super::detect::{judge, Judged};
 use super::{find, open, Job};
 use crate::cli::{Cull, General};
 use crate::detector::{Bird, Detector};
+use crate::geometry::BBox;
 use crate::mark::Origin;
 use crate::models::Role;
 use crate::outputs::{save_bytes, Outputs};
@@ -25,6 +26,11 @@ use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
 use crate::sharpness::Verdict;
 use crate::sidecar::{self, escape};
+
+/// How many seconds may lie between the shots of a series, and how many of them to keep, unless told
+/// otherwise.
+pub const GAP: f64 = 5.0;
+pub const KEEP: u16 = 1;
 
 /// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
 const WHOLE_SIDE: u32 = 360;
@@ -35,27 +41,29 @@ const HEAD_MARGIN: f32 = 0.3;
 const SHEET: &str = include_str!("sheet.html");
 
 /// What one photo shows.
-struct Look {
-    shot: Shot,
-    birds: usize,
-    best: Option<Judged>,
+pub struct Look {
+    pub shot: Shot,
+    pub birds: usize,
+    pub best: Option<Judged>,
+    /// Of the bird that `best` is about; its body if no head was found.
+    pub head: Option<BBox>,
     /// JPEGs of the whole photo and of the head, for the sheet.
     pictures: Option<(Vec<u8>, Option<Vec<u8>>)>,
 }
 
 /// A photo's place among the shots like it.
-#[derive(Debug, Serialize)]
-struct Place {
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Place {
     /// Counts from 1, in the order of the photos.
-    series: usize,
+    pub series: usize,
     /// 1 is the best shot of the series.
-    rank: usize,
-    of: usize,
-    keep: bool,
-    birds: usize,
+    pub rank: usize,
+    pub of: usize,
+    pub keep: bool,
+    pub birds: usize,
     /// Of the sharpest bird, small ones in the background aside.
     #[serde(skip_serializing_if = "Option::is_none")]
-    sharpness: Option<Judged>,
+    pub sharpness: Option<Judged>,
 }
 
 pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
@@ -76,15 +84,10 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let mut found = find(&args.photos);
     found.keep_shots(args.copy_to.as_deref());
     let job = Job::with(found, "cull", &args.photos, general)?;
-    let copies = (args.copy_to.as_deref()).map(|to| (to, Outputs::new(&job.sources, Some(to))));
-    if let Some((folder, copies)) = &copies {
-        let mut sources = job.sources.iter();
-        ensure!(
-            !sources.any(|source| real(&copy_of(source, copies)) == real(&source.path)),
-            "the photos are in {} already; copy them to another folder",
-            folder.display()
-        );
-    }
+    let copies = args.copy_to.as_ref();
+    let copies = copies
+        .map(|to| self::copies(&job.sources, to))
+        .transpose()?;
     let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let run = Run::new(vec![detector.model.run.clone()]);
 
@@ -112,43 +115,29 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         return job.finish(told, failed);
     }
 
-    let shots: Vec<Shot> = looks.iter().map(|(_, r)| r.findings.shot.clone()).collect();
+    let all: Vec<&Look> = looks.iter().map(|(_, report)| &report.findings).collect();
+    let ranked = rank(&all, args.gap, args.keep);
     let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
     let mut sheet = String::new();
-    let (mut series_count, mut kept, mut old_copies) = (0, 0, 0);
+    let (mut kept, mut old_copies) = (0, 0);
     let told = (|| {
-        for mut series in group(&shots, args.gap) {
-            series_count += 1;
-            let of = series.len();
-            let mut series: Vec<_> = series.drain(..).filter_map(|i| looks[i].take()).collect();
-            // Stable, so among equals the earlier shot wins.
-            series.sort_by(|(_, a), (_, b)| {
-                let key = |look: &Look| look.best.map(|j| (j.part, j.sharpness));
-                better(key(&a.findings), key(&b.findings))
-            });
+        for series in &ranked {
             sheet += "<section>";
-            for (k, (source, report)) in series.into_iter().enumerate() {
+            for &(i, place) in series {
+                let (source, report) = looks[i].take().expect("each photo is in one series");
                 let mut pictures = None;
                 let report = report.map(|look| {
                     pictures = look.pictures;
-                    Place {
-                        series: series_count,
-                        rank: k + 1,
-                        of,
-                        keep: k < args.keep.into() && look.best.is_some(),
-                        birds: look.birds,
-                        sharpness: look.best,
-                    }
+                    place
                 });
                 kept += usize::from(report.findings.keep);
                 if let Some(pictures) = pictures {
                     add_card(&mut sheet, &source, &report.findings, &pictures);
                 }
-                let copy_of = copies.as_ref().map(|(_, copies)| copy_of(&source, copies));
-                if let Some(copy) = copy_of.as_ref().filter(|_| !report.findings.keep) {
-                    old_copies += usize::from(is_copy(&source.path, copy).unwrap_or(false));
+                if let Some(copies) = copies.as_ref().filter(|_| !report.findings.keep) {
+                    old_copies += usize::from(has_copy(&source, copies));
                 }
-                match save(args, &job, &source, copy_of, &report)
+                match save(args, &job, &source, copies.as_ref(), &report)
                     .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run))
                 {
                     Ok(()) => job.tell(&report)?,
@@ -165,7 +154,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     log::info!(
         "{} to keep, from {} series",
         count(kept, "photo"),
-        series_count
+        ranked.len()
     );
     if let (Some(folder), true) = (&args.copy_to, old_copies > 0) {
         log::warn!(
@@ -188,10 +177,37 @@ fn save_sheet(path: &Path, series: &str) -> Result<()> {
     save_bytes(path, page.as_bytes(), |path| origin.may_write(path))
 }
 
-fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool) -> Result<Look> {
+/// The photos by series, each with its index in `looks`: the best of a series first, and the series
+/// in the order of the photos.
+pub fn rank(looks: &[&Look], gap: f64, keep: u16) -> Vec<Vec<(usize, Place)>> {
+    let shots: Vec<Shot> = looks.iter().map(|look| look.shot.clone()).collect();
+    let mut ranked = Vec::new();
+    for mut series in group(&shots, gap) {
+        // Stable, so among equals the earlier shot wins.
+        series.sort_by(|&a, &b| {
+            let key = |i: usize| looks[i].best.map(|j| (j.part, j.sharpness));
+            better(key(a), key(b))
+        });
+        let place = |(k, &i): (usize, &usize)| {
+            let place = Place {
+                series: ranked.len() + 1,
+                rank: k + 1,
+                of: series.len(),
+                keep: k < keep.into() && looks[i].best.is_some(),
+                birds: looks[i].birds,
+                sharpness: looks[i].best,
+            };
+            (i, place)
+        };
+        ranked.push(series.iter().enumerate().map(place).collect());
+    }
+    ranked
+}
+
+pub fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool) -> Result<Look> {
     let main = main_bird(birds, photo);
+    let head = main.map(|(bird, _)| bird.head.unwrap_or(bird.body).bbox);
     let pictures = if with_pictures {
-        let head = main.map(|(bird, _)| bird.head.unwrap_or(bird.body).bbox);
         Some((
             jpeg(&shrunk(&photo.pixels, WHOLE_SIDE))?,
             head.and_then(|bbox| {
@@ -215,6 +231,7 @@ fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool) -> 
         },
         birds: birds.len(),
         best: main.map(|(_, judged)| judged),
+        head,
         pictures,
     })
 }
@@ -234,17 +251,11 @@ fn save(
     args: &Cull,
     job: &Job,
     source: &Source,
-    copy_to: Option<PathBuf>,
+    copies: Option<&Outputs>,
     report: &Report<Place>,
 ) -> Result<()> {
-    if let Some(to) = copy_to.filter(|_| report.findings.keep) {
-        copy(&source.path, &to)?;
-        for raw in raw_twins(&source.path) {
-            copy(
-                &raw,
-                &to.with_file_name(raw.file_name().unwrap_or_default()),
-            )?;
-        }
+    if let Some(copies) = copies.filter(|_| report.findings.keep) {
+        copy_shot(source, copies)?;
     }
     if let Some(stars) = report.findings.stars().filter(|_| args.xmp) {
         sidecar::update(&job.outputs.sidecar(source), |sidecar| {
@@ -252,6 +263,35 @@ fn save(
         })?;
     }
     Ok(())
+}
+
+/// Where the copies of the photos go in `folder`.
+pub fn copies(sources: &[Source], folder: &Path) -> Result<Outputs> {
+    let copies = Outputs::new(sources, Some(folder));
+    let mut sources = sources.iter();
+    ensure!(
+        !sources.any(|source| real(&copy_of(source, &copies)) == real(&source.path)),
+        "the photos are in {} already; copy them to another folder",
+        folder.display()
+    );
+    Ok(copies)
+}
+
+/// Copies a photo and the RAW files beside it.
+pub fn copy_shot(source: &Source, copies: &Outputs) -> Result<()> {
+    let to = copy_of(source, copies);
+    copy(&source.path, &to)?;
+    for raw in raw_twins(&source.path) {
+        copy(
+            &raw,
+            &to.with_file_name(raw.file_name().unwrap_or_default()),
+        )?;
+    }
+    Ok(())
+}
+
+pub fn has_copy(source: &Source, copies: &Outputs) -> bool {
+    is_copy(&source.path, &copy_of(source, copies)).unwrap_or(false)
 }
 
 /// Where a photo's copy goes.
@@ -363,7 +403,7 @@ fn file_url(path: &Path) -> String {
 
 impl Place {
     /// `None` for a photo without a bird, about which beaker knows nothing.
-    fn stars(&self) -> Option<u8> {
+    pub fn stars(&self) -> Option<u8> {
         let sharp = self.sharpness?.verdict == Verdict::Sharp;
         Some(match (self.keep, sharp) {
             (true, true) => 5,
@@ -372,7 +412,7 @@ impl Place {
         })
     }
 
-    fn judgement(&self) -> String {
+    pub fn judgement(&self) -> String {
         match self.sharpness {
             None if self.birds == 0 => "no birds".to_string(),
             None => "nothing to judge".to_string(),
