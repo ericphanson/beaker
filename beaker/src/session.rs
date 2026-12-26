@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -10,12 +11,12 @@ use fast_image_resize::images::{CroppedImage, Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use half::f16;
 use log::Level;
-use ndarray::{Array4, ArrayD, Axis};
+use ndarray::{Array2, Array4, ArrayD, Axis};
 use once_cell::sync::OnceCell;
 use ort::environment::Environment;
 use ort::ep::{ExecutionProviderDispatch, CPU};
 use ort::logging::LogLevel;
-use ort::session::Session;
+use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use serde::Serialize;
 
@@ -62,7 +63,7 @@ pub struct ModelRun {
     pub load_seconds: f64,
 }
 
-/// A model with one float image input `[batch, 3, height, width]`.
+/// A model whose first input is float images, `[batch, 3, height, width]`.
 pub struct Model {
     pub run: ModelRun,
     session: Session,
@@ -101,8 +102,12 @@ impl Model {
 
     /// How many dimensions each output has, which tells a detector from a mask or a score.
     pub fn output_ranks(&self) -> Vec<usize> {
-        let rank = |output: &Outlet| output.dtype().tensor_shape().map_or(0, |shape| shape.len());
-        self.session.outputs().iter().map(rank).collect()
+        ranks(self.session.outputs())
+    }
+
+    /// The same for the inputs: one that names species also wants to know the place.
+    pub fn input_ranks(&self) -> Vec<usize> {
+        ranks(self.session.inputs())
     }
 
     /// Height and width the model wants, or `None` if it takes any size.
@@ -117,8 +122,13 @@ impl Model {
     }
 
     /// The outputs in the model's order, as 32-bit floats. Whole numbers keep their value: a mask
-    /// of bytes comes out as 0 to 255.
-    pub fn infer(&mut self, input: Array4<f32>) -> Result<Vec<ArrayD<f32>>> {
+    /// of bytes comes out as 0 to 255. `facts` are for a model with a second input: a row for each
+    /// image.
+    pub fn infer(
+        &mut self,
+        input: Array4<f32>,
+        facts: Option<Array2<f32>>,
+    ) -> Result<Vec<ArrayD<f32>>> {
         ensure!(
             fits(self.shape, input.shape()),
             "{} takes an input of {:?} (negative: any size), not {:?}",
@@ -131,12 +141,24 @@ impl Model {
         } else {
             Tensor::from_array(input)?.into_dyn()
         };
+        let mut inputs: Vec<SessionInputValue> = vec![input.into()];
+        if let Some(facts) = facts {
+            inputs.push(Tensor::from_array(facts)?.into());
+        }
         let outputs = self
             .session
-            .run(ort::inputs![input])
+            .run(&inputs[..])
             .with_context(|| format!("{} failed on {}", self.run.name, self.run.device))?;
         outputs.values().map(|output| floats(&output)).collect()
     }
+}
+
+/// Numbers in a model's metadata, with commas in between.
+pub fn numbers<T: FromStr, const N: usize>(text: &str) -> Result<[T; N]> {
+    let numbers: Option<Vec<T>> = text.split(',').map(|n| n.trim().parse().ok()).collect();
+    numbers
+        .and_then(|numbers| numbers.try_into().ok())
+        .with_context(|| format!("\"{text}\" should be numbers, {N} of them"))
 }
 
 /// An image squashed to `height` × `width` as `[1, 3, height, width]`, with `(value / 255 - mean) / sd`
@@ -346,11 +368,14 @@ fn our_level(level: LogLevel) -> Level {
     }
 }
 
-/// The shape of a model's only input, and whether it takes 16-bit floats.
+fn ranks(outlets: &[Outlet]) -> Vec<usize> {
+    let rank = |outlet: &Outlet| outlet.dtype().tensor_shape().map_or(0, |shape| shape.len());
+    outlets.iter().map(rank).collect()
+}
+
+/// The shape of a model's first input, and whether it takes 16-bit floats.
 fn image_shape(session: &Session) -> Result<([i64; 4], bool)> {
-    let [input] = session.inputs() else {
-        bail!("it has {} inputs instead of one", session.inputs().len());
-    };
+    let input = session.inputs().first().context("it has no input")?;
     let shape = input.dtype().tensor_shape().map(|shape| shape.to_vec());
     let half = match input.dtype().tensor_type() {
         Some(TensorElementType::Float32) => Some(false),
@@ -386,73 +411,94 @@ fn floats(output: &DynValue) -> Result<ArrayD<f32>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use image::{Rgb, RgbImage};
     use ndarray::{array, s};
     use std::fs;
 
     // Types of numbers in an ONNX file
-    const FLOAT: u64 = 1;
+    pub const FLOAT: u64 = 1;
     const UINT8: u64 = 2;
     const INT64: u64 = 7;
     const FLOAT16: u64 = 10;
 
-    /// A small ONNX file, written by hand: each output is the input, cast to the output's type.
-    fn onnx_file(input: u64, shape: [Option<u64>; 4], outputs: &[u64]) -> Vec<u8> {
-        fn number(field: u64, value: u64) -> Vec<u8> {
-            [varint(field << 3), varint(value)].concat()
-        }
-        fn varint(mut value: u64) -> Vec<u8> {
-            let mut bytes = Vec::new();
-            while value >= 128 {
-                bytes.push(value as u8 | 128);
-                value >>= 7;
-            }
-            bytes.push(value as u8);
-            bytes
-        }
-        fn part(field: u64, content: &[&[u8]]) -> Vec<u8> {
-            let content = content.concat();
-            let head = [varint(field << 3 | 2), varint(content.len() as u64)].concat();
-            [head, content].concat()
-        }
-        let tensor = |field: u64, name: &str, kind: u64| {
-            let sizes = shape.map(|size| part(1, &[&size.map_or(vec![], |size| number(1, size))]));
-            let shape = part(2, &[&sizes.concat()]);
-            let kind = part(1, &[&number(1, kind), &shape]);
-            part(field, &[&part(1, &[name.as_bytes()]), &part(2, &[&kind])])
-        };
-        let name = |index: usize| format!("output{index}");
-        let casts = outputs.iter().enumerate().map(|(index, &kind)| {
-            let to = part(5, &[&part(1, &[b"to"]), &number(3, kind), &number(20, 2)]);
-            let (from, name) = (part(1, &[b"photo"]), part(2, &[name(index).as_bytes()]));
-            part(1, &[&from, &name, &part(4, &[b"Cast"]), &to])
-        });
-        let casts: Vec<u8> = casts.flatten().collect();
-        let declared = outputs.iter().enumerate();
-        let declared = declared.flat_map(|(index, &kind)| tensor(12, &name(index), kind));
-        let declared: Vec<u8> = declared.collect();
-        let graph = [
-            casts,
-            part(2, &[b"graph"]),
-            tensor(11, "photo", input),
-            declared,
-        ];
-        let classes = [
-            part(1, &[b"beaker.classes"]),
-            part(2, &["bird,tête".as_bytes()]),
-        ];
-        [
-            number(1, 8),
-            part(7, &[&graph.concat()]),
-            part(8, &[&number(2, 17)]),
-            part(14, &[&classes.concat()]),
-        ]
-        .concat()
+    fn number(field: u64, value: u64) -> Vec<u8> {
+        [varint(field << 3), varint(value)].concat()
     }
 
-    fn open(content: &[u8], device: Device) -> Result<Model> {
+    fn varint(mut value: u64) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        while value >= 128 {
+            bytes.push(value as u8 | 128);
+            value >>= 7;
+        }
+        bytes.push(value as u8);
+        bytes
+    }
+
+    fn part(field: u64, content: &[&[u8]]) -> Vec<u8> {
+        let content = content.concat();
+        let head = [varint(field << 3 | 2), varint(content.len() as u64)].concat();
+        [head, content].concat()
+    }
+
+    /// An input or output of a graph. Sizes that are `None` are free.
+    pub fn tensor(name: &str, kind: u64, shape: &[Option<u64>]) -> Vec<u8> {
+        let sizes = shape
+            .iter()
+            .map(|size| size.map_or(vec![], |size| number(1, size)));
+        let sizes: Vec<u8> = sizes.flat_map(|size| part(1, &[&size])).collect();
+        let kind = part(1, &[&number(1, kind), &part(2, &[&sizes])]);
+        [part(1, &[name.as_bytes()]), part(2, &[&kind])].concat()
+    }
+
+    /// A step of a graph, with attributes that are whole numbers.
+    pub fn node(operation: &str, from: &str, to: &str, attributes: &[(&str, u64)]) -> Vec<u8> {
+        let mut node = part(1, &[from.as_bytes()]);
+        node.extend(part(2, &[to.as_bytes()]));
+        node.extend(part(4, &[operation.as_bytes()]));
+        for (name, value) in attributes {
+            let name = part(1, &[name.as_bytes()]);
+            node.extend(part(5, &[&name, &number(3, *value), &number(20, 2)]));
+        }
+        node
+    }
+
+    /// A small ONNX file, written by hand.
+    pub fn onnx(
+        nodes: &[Vec<u8>],
+        inputs: &[Vec<u8>],
+        outputs: &[Vec<u8>],
+        metadata: &[(&str, &str)],
+    ) -> Vec<u8> {
+        let list = |field: u64, items: &[Vec<u8>]| -> Vec<u8> {
+            items.iter().flat_map(|item| part(field, &[item])).collect()
+        };
+        let name = part(2, &[b"graph"]);
+        let graph = [list(1, nodes), name, list(11, inputs), list(12, outputs)].concat();
+        let metadata: Vec<Vec<u8>> = (metadata.iter())
+            .map(|(key, value)| [part(1, &[key.as_bytes()]), part(2, &[value.as_bytes()])].concat())
+            .collect();
+        let opset = part(8, &[&number(2, 17)]);
+        [number(1, 8), part(7, &[&graph]), opset, list(14, &metadata)].concat()
+    }
+
+    /// Each output is the input, cast to the output's type.
+    fn onnx_file(input: u64, shape: [Option<u64>; 4], outputs: &[u64]) -> Vec<u8> {
+        let name = |index: usize| format!("output{index}");
+        let numbered = || outputs.iter().enumerate();
+        let casts = numbered().map(|(k, &kind)| node("Cast", "photo", &name(k), &[("to", kind)]));
+        let declared = numbered().map(|(k, &kind)| tensor(&name(k), kind, &shape));
+        onnx(
+            &casts.collect::<Vec<_>>(),
+            &[tensor("photo", input, &shape)],
+            &declared.collect::<Vec<_>>(),
+            &[("beaker.classes", "bird,tête")],
+        )
+    }
+
+    pub fn open(content: &[u8], device: Device) -> Result<Model> {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("test.onnx");
         fs::write(&path, content)?;
@@ -476,24 +522,32 @@ mod tests {
         let file = onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT16, UINT8, FLOAT]);
         let mut model = open(&file, Device::Cpu).unwrap();
         let input = input() + 0.5;
-        let outputs = model.infer(input.clone()).unwrap();
+        let outputs = model.infer(input.clone(), None).unwrap();
         assert_eq!(outputs[0], input.clone().into_dyn());
         assert_eq!(outputs[1], input.mapv(f32::floor).into_dyn());
         assert_eq!(outputs[2], input.into_dyn());
     }
 
     #[test]
+    fn numbers_are_read_from_metadata() {
+        let mean: [f32; 3] = numbers("0.485, 0.456,0.406").unwrap();
+        assert_eq!(mean, [0.485, 0.456, 0.406]);
+        assert!(numbers::<f32, 3>("0.5").is_err());
+        assert!(numbers::<f32, 3>("a,b,c").is_err());
+    }
+
+    #[test]
     fn a_model_may_take_16_bit_floats() {
         let file = onnx_file(FLOAT16, TWO_BY_TWO, &[FLOAT]);
         let mut model = open(&file, Device::Cpu).unwrap();
-        assert_eq!(model.infer(input()).unwrap(), [input().into_dyn()]);
+        assert_eq!(model.infer(input(), None).unwrap(), [input().into_dyn()]);
     }
 
     #[test]
     fn inputs_of_the_wrong_size_are_refused() {
         let mut model = open(&onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]), Device::Cpu).unwrap();
         assert_eq!(model.input_size(), Some((2, 2)));
-        let error = model.infer(Array4::zeros((1, 3, 2, 4))).unwrap_err();
+        let error = model.infer(Array4::zeros((1, 3, 2, 4)), None).unwrap_err();
         assert!(error.to_string().contains("[1, 3, 2, 4]"), "{error}");
     }
 
@@ -502,7 +556,7 @@ mod tests {
         let shape = [None, Some(3), None, None];
         let mut model = open(&onnx_file(FLOAT, shape, &[FLOAT]), Device::Cpu).unwrap();
         assert_eq!(model.input_size(), None);
-        let outputs = model.infer(Array4::zeros((2, 3, 5, 7))).unwrap();
+        let outputs = model.infer(Array4::zeros((2, 3, 5, 7)), None).unwrap();
         assert_eq!(outputs[0].shape(), [2, 3, 5, 7]);
     }
 

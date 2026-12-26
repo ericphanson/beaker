@@ -1,5 +1,5 @@
-//! Finds birds in photos, judges how sharp they are, picks the best shot of a series and cuts birds
-//! out. `docs/architecture.md` says how the parts fit together.
+//! Finds birds in photos, names them, judges how sharp they are, picks the best shot of a series and
+//! cuts birds out. `docs/architecture.md` says how the parts fit together.
 
 pub mod cli;
 pub mod collage;
@@ -20,3 +20,5 @@ pub mod report;
 pub mod series;
 pub mod session;
 pub mod sharpness;
+pub mod sidecar;
+pub mod species;

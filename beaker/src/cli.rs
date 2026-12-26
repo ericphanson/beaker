@@ -7,6 +7,7 @@ use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 use crate::detector::Class;
 use crate::models::Choice;
+use crate::photo::Place;
 use crate::session::{Device, Options};
 
 #[derive(Parser)]
@@ -30,6 +31,8 @@ pub enum Command {
     Detect(Detect),
     /// Pick the shots to keep: finds series of similar shots and ranks each by how sharp the bird is
     Cull(Cull),
+    /// Say which species the birds are
+    Identify(Identify),
     /// Remove the background
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
@@ -249,6 +252,37 @@ pub struct Cull {
 }
 
 #[derive(Args, Debug, Clone)]
+pub struct Identify {
+    /// Where photos that do not say so were taken, in degrees, such as 52.37,4.9 or -33.86,151.21.
+    /// Names are much surer with a place
+    #[arg(long, value_name = "LAT,LON", allow_hyphen_values = true, value_parser = place)]
+    pub near: Option<Place>,
+
+    /// Ignore where the photos were taken: for zoos, aviaries and pets
+    #[arg(long, conflicts_with = "near")]
+    pub anywhere: bool,
+
+    /// How many of 100 names should be right. With fewer, more birds get the name of a species instead
+    /// of a genus or family
+    // At 95 a single name can be a guess: where the place is known, a probability of 42% is enough.
+    #[arg(long, value_name = "NUMBER", default_value = "98", value_parser = ["90", "95", "98"])]
+    pub sure: String,
+
+    /// Write the English and scientific names of the species to PHOTO.xmp files, as keywords
+    #[arg(long)]
+    pub xmp: bool,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub photos: Photos,
+
+    #[command(flatten)]
+    pub model: ModelArgs,
+}
+
+#[derive(Args, Debug, Clone)]
 pub struct Collage {
     /// Photos, folders, or patterns such as "*.jpg". Cutouts, which have transparent parts, are used
     /// as they are
@@ -334,6 +368,17 @@ fn share(text: &str) -> Result<f32, String> {
         Ok(value) if (0.0..=1.0).contains(&value) => Ok(value),
         _ => Err("expected a number from 0 to 1".to_string()),
     }
+}
+
+fn place(text: &str) -> Result<Place, String> {
+    let degrees: Vec<f64> = (text.split(','))
+        .map_while(|part| part.trim().parse().ok())
+        .collect();
+    match degrees[..] {
+        [latitude, longitude] => Place::new(latitude, longitude),
+        _ => None,
+    }
+    .ok_or("expected latitude and longitude in degrees, such as 52.37,4.9 or -33.86,151.21".into())
 }
 
 /// What is behind the birds.
@@ -451,6 +496,24 @@ mod tests {
             "3000x2000px",
         ] {
             assert!(size(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_place_may_be_south_or_west() {
+        let near = |text| {
+            let cli = Cli::try_parse_from(["beaker", "identify", "--near", text, "a.jpg"]);
+            match cli.map(|cli| cli.command) {
+                Ok(Command::Identify(identify)) => identify.near,
+                _ => None,
+            }
+        };
+        assert_eq!(near("-33.86,151.21"), Place::new(-33.86, 151.21));
+        assert_eq!(near("40.7, -74"), Place::new(40.7, -74.0));
+        for text in [
+            "52", "52,4,3", "52,", "north,4", "91,0", "0,181", "nan,1", "0,0",
+        ] {
+            assert_eq!(near(text), None, "{text}");
         }
     }
 

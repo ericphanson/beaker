@@ -1,0 +1,480 @@
+//! Which species a bird is, from its picture and from what lives where the photo was taken.
+//! `identify/README.md` describes the model.
+
+use std::collections::HashMap;
+
+use anyhow::{ensure, Context, Result};
+use image::{imageops, Rgb, RgbImage};
+use ndarray::{concatenate, Array2, Axis};
+use serde::Serialize;
+
+use crate::geometry::BBox;
+use crate::photo::Place;
+use crate::session::{image_input, numbers, Model};
+
+/// Birds that the model sees at a time: a flock at once would need gigabytes.
+const BATCH: usize = 8;
+const GUESSES: usize = 5;
+/// A larger square round a bird, which one as long as a panorama would need, is cut from a smaller
+/// copy of the photo. This is 24 times what the model sees, so no detail is lost.
+const LARGEST: f64 = 8192.0;
+
+/// How finely a bird is named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rank {
+    Species,
+    Genus,
+    Family,
+    /// Not even the family is sure.
+    Bird,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Name {
+    pub scientific: String,
+    /// Some genera have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub english: Option<String>,
+    pub probability: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Answer {
+    /// The finest rank that is sure enough.
+    pub rank: Rank,
+    /// `None` for `Rank::Bird`.
+    #[serde(flatten)]
+    pub name: Option<Name>,
+    /// The most probable species, sure or not.
+    pub guesses: Vec<Name>,
+}
+
+pub struct Namer {
+    pub model: Model,
+    facts: Facts,
+}
+
+impl Namer {
+    /// `sure` is how many of 100 names should be right, one of those the model has thresholds for.
+    pub fn new(model: Model, sure: &str) -> Result<Self> {
+        ensure!(
+            model.input_ranks() == [4, 2] && model.output_ranks() == [2],
+            "{} does not name birds",
+            model.run.name
+        );
+        let facts = Facts::new(|key| model.metadata(key), sure)
+            .with_context(|| format!("beaker cannot use the model {}", model.run.name))?;
+        Ok(Self { model, facts })
+    }
+
+    /// Names each of `birds`. `day` is the day of the year; it says nothing without a place.
+    pub fn name(
+        &mut self,
+        pixels: &RgbImage,
+        birds: &[BBox],
+        place: Option<Place>,
+        day: Option<u32>,
+    ) -> Result<Vec<Answer>> {
+        let Self { model, facts } = self;
+        let size = (facts.side, facts.side);
+        let here = place.map_or([f32::NAN; 3], |place| {
+            let day = day.map_or(f32::NAN, |day| day as f32);
+            [place.latitude as f32, place.longitude as f32, day]
+        });
+        let mut answers = Vec::new();
+        for birds in birds.chunks(BATCH) {
+            let inputs = birds.iter().map(|&bird| {
+                let square = facts.square(pixels, bird);
+                image_input(&square, None, size, facts.mean, facts.sd)
+            });
+            let inputs = inputs.collect::<Result<Vec<_>>>()?;
+            let inputs: Vec<_> = inputs.iter().map(|input| input.view()).collect();
+            let places = Array2::from_shape_fn((birds.len(), 3), |(_, k)| here[k]);
+            let outputs = model.infer(concatenate(Axis(0), &inputs)?, Some(places))?;
+            let species = facts.ranks[0].1.names.len();
+            ensure!(
+                outputs[0].shape() == [birds.len(), species],
+                "the model lists {species} species, but its output is {:?}",
+                outputs[0].shape()
+            );
+            for chances in outputs[0].outer_iter() {
+                let chances: Vec<f32> = chances.iter().copied().collect();
+                ensure!(
+                    chances.iter().all(|chance| chance.is_finite()),
+                    "the model gave no probabilities"
+                );
+                answers.push(facts.answer(&chances, place.is_some()));
+            }
+        }
+        Ok(answers)
+    }
+}
+
+/// What the model file says about its input and output.
+struct Facts {
+    side: usize,
+    /// Space round the bird on each side, in lengths of its box.
+    margin: f64,
+    /// What stands for the world outside the photo.
+    fill: [u8; 3],
+    mean: [f32; 3],
+    sd: [f32; 3],
+    ranks: [(Rank, Groups); 3],
+    /// The least probability for a name of each rank, if the place is unknown and if it is known.
+    least: [[f32; 3]; 2],
+}
+
+/// The names of one rank.
+struct Groups {
+    /// Scientific and English.
+    names: Vec<(String, Option<String>)>,
+    /// Which of them each species belongs to.
+    of: Vec<usize>,
+}
+
+impl Facts {
+    fn new(metadata: impl Fn(&str) -> Option<String>, sure: &str) -> Result<Self> {
+        let value = |key: &str| {
+            let key = format!("beaker.{key}");
+            metadata(&key).with_context(|| format!("it does not say {key}"))
+        };
+        let list = value("species")?;
+        let species: Vec<Vec<&str>> = list.lines().map(|l| l.split('\t').collect()).collect();
+        ensure!(
+            !species.is_empty() && species.iter().all(|columns| columns.len() == 3),
+            "its species are not lines of scientific name, English name and family"
+        );
+        let genera = species
+            .iter()
+            .map(|s| s[0].split(' ').next().unwrap_or(s[0]));
+        let least = |place| numbers(&value(&format!("thresholds_{sure}{place}"))?);
+        let [margin] = numbers(&value("crop_margin")?)?;
+        ensure!(
+            (0.0..=1.0).contains(&margin),
+            "its beaker.crop_margin is {margin}, not a share of the bird's length"
+        );
+        Ok(Self {
+            side: numbers::<_, 1>(&value("input_size")?)?[0],
+            margin,
+            fill: numbers(&value("pad_rgb")?)?,
+            mean: numbers(&value("mean")?)?,
+            sd: numbers(&value("std")?)?,
+            least: [least("")?, least("_place")?],
+            ranks: [
+                (
+                    Rank::Species,
+                    Groups::new(&list, species.iter().map(|s| s[0]))?,
+                ),
+                (Rank::Genus, Groups::new(&value("genus")?, genera)?),
+                (
+                    Rank::Family,
+                    Groups::new(&value("family")?, species.iter().map(|s| s[2]))?,
+                ),
+            ],
+        })
+    }
+
+    /// A square round the middle of the bird, as `crop` in identify/check.py cuts it.
+    fn square(&self, pixels: &RgbImage, bird: BBox) -> RgbImage {
+        let [x1, y1, x2, y2] = [bird.x1, bird.y1, bird.x2, bird.y2].map(f64::from);
+        let side = (x2 - x1).max(y2 - y1) * (1.0 + 2.0 * self.margin);
+        if side > LARGEST {
+            let times = (side / LARGEST).ceil() as u32;
+            let [width, height] = [pixels.width(), pixels.height()].map(|n| n.div_ceil(times));
+            let across = width as f32 / pixels.width() as f32;
+            let down = height as f32 / pixels.height() as f32;
+            let bird = BBox::new(
+                bird.x1 * across,
+                bird.y1 * down,
+                bird.x2 * across,
+                bird.y2 * down,
+            );
+            return self.square(&imageops::thumbnail(pixels, width, height), bird);
+        }
+        let [left, top] = [x1 + x2, y1 + y2].map(|sum| ((sum - side) / 2.0).floor() as i64);
+        let side = (side.round_ties_even() as u32).max(1);
+        let mut square = RgbImage::from_pixel(side, side, Rgb(self.fill));
+        imageops::replace(&mut square, pixels, -left, -top);
+        square
+    }
+
+    /// The finest name that is sure enough, given the probability of each species.
+    fn answer(&self, chances: &[f32], is_place_known: bool) -> Answer {
+        let least = self.least[usize::from(is_place_known)];
+        let mut names = self.ranks.iter().zip(least).map(|((rank, groups), least)| {
+            let best = groups.best(chances, 1).remove(0);
+            (best.probability >= least).then_some((*rank, best))
+        });
+        let (rank, name) = names.find_map(|name| name).unzip();
+        Answer {
+            rank: rank.unwrap_or(Rank::Bird),
+            name,
+            guesses: self.ranks[0].1.best(chances, GUESSES),
+        }
+    }
+}
+
+impl Groups {
+    /// `list` has a line for each name, and `of` the scientific name for each species.
+    fn new<'a>(list: &str, of: impl Iterator<Item = &'a str>) -> Result<Self> {
+        let names: Vec<(String, Option<String>)> = list
+            .lines()
+            .map(|line| {
+                let mut columns = line.split('\t').map(String::from);
+                let scientific = columns.next().unwrap_or_default();
+                (scientific, columns.next().filter(|name| !name.is_empty()))
+            })
+            .collect();
+        let numbered = names.iter().enumerate();
+        let index: HashMap<&str, usize> = numbered.map(|(k, name)| (&name.0[..], k)).collect();
+        let of = of
+            .map(|name| {
+                index
+                    .get(name)
+                    .copied()
+                    .with_context(|| format!("it does not list {name}"))
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self { names, of })
+    }
+
+    /// The most probable names. A name is as probable as its species together.
+    fn best(&self, chances: &[f32], count: usize) -> Vec<Name> {
+        let mut sums = vec![0.0; self.names.len()];
+        for (&group, chance) in self.of.iter().zip(chances) {
+            sums[group] += chance;
+        }
+        let mut order: Vec<usize> = (0..sums.len()).collect();
+        order.sort_by(|&a, &b| sums[b].total_cmp(&sums[a]));
+        let name = |k: usize| Name {
+            scientific: self.names[k].0.clone(),
+            english: self.names[k].1.clone(),
+            probability: sums[k],
+        };
+        order.into_iter().take(count).map(name).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::tests::{node, onnx, open, tensor, FLOAT};
+    use crate::session::Device;
+
+    /// Three made-up species, two of them of one genus, in one family.
+    const METADATA: [(&str, &str); 12] = [
+        ("beaker.input_size", "5"),
+        ("beaker.crop_margin", "0.125"),
+        ("beaker.pad_rgb", "124,116,104"),
+        ("beaker.mean", "0,0,0"),
+        ("beaker.std", "1,1,1"),
+        (
+            "beaker.species",
+            "Avis ruber\tRed Bird\tAvidae\nAvis viridis\tGreen Bird\tAvidae\nCaela azul\tBlue Bird\tAvidae",
+        ),
+        ("beaker.genus", "Avis\tBirds\nCaela\t"),
+        ("beaker.family", "Avidae\tAll Birds"),
+        ("beaker.thresholds_90", "0.9,0.8,0.7"),
+        ("beaker.thresholds_90_place", "0.6,0.5,0.4"),
+        ("beaker.thresholds_95", "0.95,0.95,0.95"),
+        ("beaker.thresholds_95_place", "0.95,0.95,0.95"),
+    ];
+
+    /// The same with another value for one key.
+    fn facts(key: &str, value: Option<&str>) -> Result<Facts> {
+        let find = |wanted: &str| METADATA.iter().find(|(key, _)| *key == wanted);
+        let metadata = |wanted: &str| match wanted == key {
+            true => value.map(String::from),
+            false => find(wanted).map(|(_, value)| value.to_string()),
+        };
+        Facts::new(metadata, "90")
+    }
+
+    /// A network whose steps end in `species`, the probabilities.
+    fn namer(steps: &[Vec<u8>]) -> Namer {
+        let inputs = [
+            tensor("photo", FLOAT, &[None, Some(3), Some(5), Some(5)]),
+            tensor("place", FLOAT, &[None, Some(3)]),
+        ];
+        let output = tensor("species", FLOAT, &[None, Some(3)]);
+        let file = onnx(steps, &inputs, &[output], &METADATA);
+        Namer::new(open(&file, Device::Cpu).unwrap(), "90").unwrap()
+    }
+
+    #[test]
+    fn the_network_sees_what_python_shows_it() {
+        // Of a bird at the edge of the photo and of a small one, by `crop` in identify/check.py with
+        // the numbers above, times 255. A shift by one pixel changes the second by 1.5 on average.
+        let python: [([f32; 4], [u8; 75]); 2] = [
+            (
+                [700.4, 500.2, 1279.6, 950.7],
+                [
+                    102, 124, 75, 85, 94, 74, 105, 128, 84, 102, 123, 75, 106, 114, 83, 81, 85, 71,
+                    120, 119, 103, 141, 150, 105, 139, 144, 96, 126, 128, 95, 117, 122, 85, 112,
+                    122, 80, 127, 134, 89, 122, 131, 83, 119, 122, 91, 145, 150, 109, 141, 147,
+                    107, 138, 144, 104, 125, 127, 87, 113, 112, 86, 123, 121, 102, 125, 122, 103,
+                    122, 120, 100, 122, 118, 99, 120, 115, 99,
+                ],
+            ),
+            (
+                [470.5, 395.5, 500.25, 415.75],
+                [
+                    181, 163, 129, 190, 168, 132, 194, 171, 128, 160, 158, 108, 132, 151, 100, 163,
+                    161, 124, 176, 163, 119, 177, 161, 113, 154, 156, 110, 139, 156, 111, 127, 145,
+                    97, 139, 145, 94, 146, 151, 102, 142, 158, 116, 133, 156, 117, 113, 139, 92,
+                    121, 144, 96, 151, 160, 114, 139, 155, 112, 123, 150, 113, 123, 149, 106, 128,
+                    152, 103, 156, 162, 111, 129, 146, 97, 121, 153, 115,
+                ],
+            ),
+        ];
+        let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg");
+        let photo = image::open(photo).unwrap().to_rgb8();
+        let facts = facts("", None).unwrap();
+        for ([x1, y1, x2, y2], python) in python {
+            let square = facts.square(&photo, BBox::new(x1, y1, x2, y2));
+            let input = image_input(&square, None, (5, 5), facts.mean, facts.sd).unwrap();
+            let input = input.permuted_axes([0, 2, 3, 1]);
+            let gaps = input.iter().zip(python);
+            let gaps: Vec<f32> = gaps
+                .map(|(r, p)| (r * 255.0 - f32::from(p)).abs())
+                .collect();
+            assert!(gaps.iter().all(|gap| *gap < 2.5), "{gaps:?}");
+            assert!(gaps.iter().sum::<f32>() / 75.0 < 0.5, "{gaps:?}");
+        }
+    }
+
+    #[test]
+    fn a_bird_as_long_as_a_panorama_does_not_take_all_memory() {
+        // Red, then blue, in a square that would need 1.9 GB.
+        let color = |x| [Rgb([200, 0, 0]), Rgb([0, 0, 200])][usize::from(x >= 10_000)];
+        let photo = RgbImage::from_fn(20_000, 100, |x, _| color(x));
+        let facts = facts("", None).unwrap();
+        let square = facts.square(&photo, BBox::new(0.0, 0.0, 20_000.0, 100.0));
+        let side = square.width();
+        assert!(side <= 8192, "{side}");
+        // The bird takes the middle 80%, and one row in 250.
+        let at =
+            |x: f32, y: f32| *square.get_pixel((x * side as f32) as u32, (y * side as f32) as u32);
+        assert_eq!([at(0.11, 0.5), at(0.49, 0.5)], [color(0); 2]);
+        assert_eq!([at(0.51, 0.5), at(0.89, 0.5)], [color(19_999); 2]);
+        for (x, y) in [(0.09, 0.5), (0.91, 0.5), (0.5, 0.49), (0.5, 0.51)] {
+            assert_eq!(at(x, y), Rgb(facts.fill), "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn a_bird_gets_the_finest_name_that_is_sure() {
+        let facts = facts("", None).unwrap();
+        let name = |chances: [f32; 3], is_place_known| {
+            let answer = facts.answer(&chances, is_place_known);
+            (answer.rank, answer.name.map(|name| name.scientific))
+        };
+        let expect = |rank, name: &str| (rank, Some(name.to_string()));
+        assert_eq!(
+            name([0.05, 0.92, 0.03], false),
+            expect(Rank::Species, "Avis viridis")
+        );
+        assert_eq!(name([0.4, 0.45, 0.15], false), expect(Rank::Genus, "Avis"));
+        assert_eq!(name([0.3, 0.3, 0.4], false), expect(Rank::Family, "Avidae"));
+        assert_eq!(name([0.2, 0.2, 0.2], false), (Rank::Bird, None));
+        // With a place, less is enough.
+        assert_eq!(
+            name([0.05, 0.62, 0.33], true),
+            expect(Rank::Species, "Avis viridis")
+        );
+        // The genus of the best species is not always the best genus.
+        assert_eq!(name([0.27, 0.27, 0.46], true), expect(Rank::Genus, "Avis"));
+
+        let guesses = facts.answer(&[0.2, 0.7, 0.1], false).guesses;
+        let guesses: Vec<_> = guesses
+            .iter()
+            .map(|g| g.english.as_deref().unwrap())
+            .collect();
+        assert_eq!(guesses, ["Green Bird", "Red Bird", "Blue Bird"]);
+    }
+
+    #[test]
+    fn each_bird_of_a_flock_gets_its_own_name() {
+        // The average colour of a bird decides its species.
+        let steps = [
+            node("GlobalAveragePool", "photo", "average", &[]),
+            node("Flatten", "average", "species", &[]),
+        ];
+        let color = |x: u32| (x / 20 % 3) as usize;
+        let photo = RgbImage::from_fn(400, 20, |x, _| {
+            let mut pixel = Rgb([0; 3]);
+            pixel[color(x)] = 255;
+            pixel
+        });
+        let birds: Vec<BBox> = (0..20)
+            .map(|k| BBox::new(k as f32 * 20.0 + 6.0, 6.0, k as f32 * 20.0 + 14.0, 14.0))
+            .collect();
+        assert!(birds.len() > 2 * BATCH);
+        let mut namer = namer(&steps);
+        let answers = namer.name(&photo, &birds, None, None).unwrap();
+        for (k, answer) in answers.iter().enumerate() {
+            let expected = ["Avis ruber", "Avis viridis", "Caela azul"][k % 3];
+            assert_eq!(
+                answer.name.as_ref().unwrap().scientific,
+                expected,
+                "bird {k}"
+            );
+        }
+        assert_eq!(answers.len(), birds.len());
+        assert!(namer.name(&photo, &[], None, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_model_is_told_the_place_and_the_day() {
+        let mut namer = namer(&[node("Identity", "place", "species", &[])]);
+        let photo = RgbImage::new(20, 20);
+        let mut chances = |place, day| {
+            let birds = [BBox::new(5.0, 5.0, 9.0, 9.0)];
+            let answer = namer.name(&photo, &birds, place, day)?.remove(0);
+            let guesses = answer.guesses.into_iter();
+            anyhow::Ok(
+                guesses
+                    .map(|g| (g.scientific, g.probability))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let here = Place::new(-33.5, 151.25);
+        let expected = [
+            ("Caela azul", 206.0),
+            ("Avis viridis", 151.25),
+            ("Avis ruber", -33.5),
+        ];
+        let expected = expected.map(|(name, value)| (name.to_string(), value));
+        assert_eq!(chances(here, Some(206)).unwrap(), expected);
+        // What is unknown is "not a number", which this network hands on as a probability.
+        for (place, day) in [(here, None), (None, Some(206)), (None, None)] {
+            let error = chances(place, day).unwrap_err().to_string();
+            assert!(error.contains("no probabilities"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_model_that_says_too_little_is_refused() {
+        for (key, value, hint) in [
+            ("beaker.species", None, "does not say beaker.species"),
+            ("beaker.species", Some("Avis ruber\tRed Bird"), "and family"),
+            ("beaker.genus", Some("Avis\tBirds"), "does not list Caela"),
+            (
+                "beaker.thresholds_90_place",
+                None,
+                "beaker.thresholds_90_place",
+            ),
+            (
+                "beaker.mean",
+                Some("0,0"),
+                "\"0,0\" should be numbers, 3 of them",
+            ),
+            ("beaker.input_size", Some("big"), "\"big\" should be"),
+            ("beaker.crop_margin", Some("inf"), "crop_margin is inf"),
+        ] {
+            let error = format!("{:#}", facts(key, value).err().unwrap());
+            assert!(error.contains(hint), "{error}");
+        }
+    }
+}

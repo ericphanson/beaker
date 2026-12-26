@@ -37,6 +37,14 @@ const KNOWN: &[Known] = &[
         bytes: 11_801_186,
         coreml: false,
     },
+    Known {
+        role: Role::Identify,
+        name: "bird-species-model-v1.0.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v1.0.0/bird-species-model-v1.0.0.onnx",
+        md5: "d21f1df4a77821702f722920355fee03",
+        bytes: 29_795_770,
+        coreml: false,
+    },
 ];
 
 /// What a model is for.
@@ -45,6 +53,7 @@ pub enum Role {
     Detect,
     Cutout,
     Quality,
+    Identify,
 }
 
 impl Role {
@@ -53,6 +62,7 @@ impl Role {
             Role::Detect => "detect",
             Role::Cutout => "cutout",
             Role::Quality => "quality",
+            Role::Identify => "identify",
         }
     }
 }
@@ -201,6 +211,7 @@ fn variable_name(role: Role, what: &str) -> String {
         Role::Detect => "DETECT",
         Role::Cutout => "CUTOUT",
         Role::Quality => "QUALITY",
+        Role::Identify => "IDENTIFY",
     };
     format!("BEAKER_{role}_MODEL_{what}")
 }
@@ -644,7 +655,7 @@ mod tests {
 
     #[test]
     fn known_models_are_well_formed() {
-        for role in [Role::Detect, Role::Cutout, Role::Quality] {
+        for role in [Role::Detect, Role::Cutout, Role::Quality, Role::Identify] {
             assert_eq!(default_model(role).role, role);
         }
         for known in known() {

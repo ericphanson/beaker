@@ -10,7 +10,7 @@ Rust 1.93 or later (`rustup update`), and two tools as binaries:
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
 curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin   # latest/mac on macOS
-just models   # downloads the models, about 220 MB, for the end-to-end tests
+just models   # downloads the models, about 170 MB, for the end-to-end tests
 ```
 
 ## Commands
@@ -34,7 +34,7 @@ profile is optimised but links in seconds.
 | `beaker/src/` | library modules, and `commands/` with one file per command |
 | `beaker/tests/cli.rs` | end-to-end tests: the real program with the real models |
 | `beaker-gui/` | desktop app on the same library |
-| `detector/` | data, training, evaluation and export of the detector |
+| `detector/`, `identify/` | data, training, evaluation and export of the detector and the species model |
 | `tools/` | renting GPUs, storing datasets, benchmarks, shrinking and releasing models |
 | `detect_rfdetr/`, `quality_model/`, `cutout_model/`, `pose_model/` | how the other models were made, and experiments |
 

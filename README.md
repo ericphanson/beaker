@@ -2,12 +2,13 @@
 
 [![Beaker CI](https://github.com/ericphanson/beaker/actions/workflows/beaker-ci.yml/badge.svg?branch=main)](https://github.com/ericphanson/beaker/actions/workflows/beaker-ci.yml)
 
-A command-line tool for photos of birds. It finds the birds, picks the sharpest shots of a burst, and
-cuts birds out of their background. Everything runs on your own machine.
+A command-line tool for photos of birds. It finds the birds, says which species they are, picks the
+sharpest shots of a burst, and cuts birds out of their background. Everything runs on your own machine.
 
 | Command | What it does |
 |---|---|
 | `beaker detect` | finds birds and their heads, eyes and beaks, says how sharp they are, and crops them |
+| `beaker identify` | says which species the birds are |
 | `beaker cull` | sorts photos into series and picks the sharpest of each |
 | `beaker cutout` | removes the background |
 | `beaker collage` | puts the birds of many photos in one picture |
@@ -32,8 +33,8 @@ Or build it with [Rust](https://rustup.rs):
 cargo install --git https://github.com/ericphanson/beaker beaker
 ```
 
-The models are downloaded when a command first needs them: 31 MB for `detect` and `cull`, 91 MB more for
-`cutout` and `collage`, 12 MB for `quality`.
+The models are downloaded when a command first needs them: 31 MB for `detect` and `cull`, 30 MB more for
+`identify`, 91 MB more for `cutout` and `collage`, 12 MB for `quality`.
 
 ## Use
 
@@ -44,6 +45,10 @@ beaker detect photo.jpg                      # what is there, and how sharp is i
 beaker detect --crop head,bird photos/       # save square crops
 beaker detect --boxes photos/                # save copies with the boxes drawn on them
 beaker detect --small-birds flock.jpg        # also search in tiles: slower, finds distant birds
+
+beaker identify photos/                      # which species?
+beaker identify --near 52.37,4.9 photos/     # surer, for photos that do not say where they were taken
+beaker identify --xmp photos/                # names as keywords for photo programs
 
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
 beaker cull --copy-to best/ burst/           # copy the photos to keep
@@ -97,6 +102,10 @@ another.
   runs from tail to head, a head's from the eye to the bill.
 - **Blur** runs from 0, sharp, to 100. It is measured on the head at full size, and depends little on
   contrast and noise. [How it works](./docs/blur-score/README.md)
+- **Species** come from the bird's looks and, if the photo has them, the place and the day. Beaker
+  gives a species name only if 98 of 100 such names are right (`--sure`), and otherwise the genus, the
+  family, or neither; `--json` has the five best guesses. The place stays on your machine and out of
+  the results.
 - **Series** are shots with the same zoom and orientation, each at most 5 seconds after the one
   before (`--gap`). The best shot has the sharpest head.
 
@@ -109,7 +118,7 @@ the JPEG instead of the raw file of the same name. HEIC is not supported: export
 Crops, cutouts and pictures with boxes keep the photo's EXIF data, such as the time, the camera, the
 copyright and, if the photo has it, the place where it was taken.
 
-`--xmp` writes `photo.xmp` beside `photo.jpg`. [darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/)
+`--xmp` writes `photo.xmp` beside `photo.jpg`: `cull` puts stars there, and `identify` keywords. [darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/)
 reads it when it imports the photo, digiKam if "Compatible filenames for commercial programs" is set,
 and Lightroom only for raw files.
 
@@ -123,6 +132,9 @@ beaker on your photos.
 
 - The detector misses many birds that are tiny in the frame: it finds 7 in 10 of those shorter than 5%
   of the photo's side in flocks, and 4 in 10 in everyday scenes. `--small-birds` finds more.
+- `identify` knows 7,306 species, two thirds of the world's birds, and hardly any pets or poultry. One
+  in ten birds that it does not know gets the name of a wrong species. A wrong place hurts more than
+  none: use `--anywhere` for zoos and aviaries.
 - The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos. Trust the order
   within a series more than the words.
 - Many of beaker's rules have not been tested on large, varied data yet.
@@ -134,7 +146,8 @@ The code is under the [Apache License 2.0](./LICENSE). The models have terms of 
 
 | Model | For | Terms |
 |---|---|---|
-| [RF-DETR Medium, trained here](./detector/README.md) on CUB-200-2011, iNaturalist, Open Images and COCO | `detect`, `cull`, `cutout`, `collage` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
+| [RF-DETR Medium, trained here](./detector/README.md) on CUB-200-2011, iNaturalist, Open Images and COCO | `detect`, `cull`, `identify`, `cutout`, `collage` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
+| [Species model, trained here](./identify/README.md) on iNaturalist, starting from [DINOv2](https://github.com/facebookresearch/dinov2) | `identify` | The same |
 | [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet) | `cutout`, `collage` | MIT |
 | [PaQ-2-PiQ](https://github.com/baidut/paq2piq) | `quality` | MIT |
 
@@ -155,9 +168,13 @@ against the one that came with beaker 0.6, each at the threshold that is best fo
 
 [All results, and how it was trained](./detector/README.md)
 
+The species model names the right species in 87% of 19,344 photos by people whose photos it never saw,
+as they come in on iNaturalist, and in 94% if it knows the place and the day.
+[All results, and how it was trained](./identify/README.md)
+
 `beaker models` shows where they are kept; `ONNX_MODEL_CACHE_DIR` names another folder.
 To use another model, give `--model-path` or `--model-url`, or set `BEAKER_DETECT_MODEL_PATH`,
-`BEAKER_CUTOUT_MODEL_PATH` or `BEAKER_QUALITY_MODEL_PATH`.
+`BEAKER_IDENTIFY_MODEL_PATH`, `BEAKER_CUTOUT_MODEL_PATH` or `BEAKER_QUALITY_MODEL_PATH`.
 
 ## Development
 
@@ -172,6 +189,7 @@ just ci          # everything, as in CI
 | [`beaker/`](./beaker/) | the program; [how it is built](./docs/architecture.md) |
 | [`beaker-gui/`](./beaker-gui/) | a window that shows detections |
 | [`detector/`](./detector/) | data, training and evaluation of the detector |
+| [`identify/`](./identify/) | data, training and evaluation of the species model |
 | [`detect_rfdetr/`](./detect_rfdetr/) | RF-DETR with directions, which the detector is built on, and the training of the first one |
 | [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | export of the other models |
 | [`evaluation/`](./evaluation/) | tests of the rules that nobody trained |

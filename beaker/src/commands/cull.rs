@@ -24,6 +24,7 @@ use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
 use crate::sharpness::Verdict;
+use crate::sidecar::{self, escape};
 
 /// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
 const WHOLE_SIDE: u32 = 360;
@@ -180,7 +181,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
 }
 
 fn save_sheet(path: &Path, series: &str) -> Result<()> {
-    let (start, rest) = SHEET.split_once("{{mark}}\n").expect("the page has a mark");
+    let (start, rest) = SHEET.split_once("{{mark}}").expect("the page has a mark");
     let rest = rest.replace("{{series}}", series);
     let origin = Origin::many();
     let page = format!("{start}{}{rest}", origin.mark(rest.as_bytes()));
@@ -246,7 +247,9 @@ fn save(
         }
     }
     if let Some(stars) = report.findings.stars().filter(|_| args.xmp) {
-        save_stars(&job.outputs.sidecar(source), stars)?;
+        sidecar::update(&job.outputs.sidecar(source), |sidecar| {
+            sidecar.stars = Some(stars);
+        })?;
     }
     Ok(())
 }
@@ -289,34 +292,6 @@ fn raw_twins(path: &Path) -> Vec<PathBuf> {
         .collect();
     twins.sort();
     twins
-}
-
-/// Saves the stars where no other program has saved anything.
-fn save_stars(path: &Path, stars: u8) -> Result<()> {
-    let is_ours = |path: &Path| match fs::read_to_string(path) {
-        Ok(text) => (1..=5).any(|stars| text == xmp(stars)),
-        Err(error) => error.kind() == io::ErrorKind::NotFound,
-    };
-    ensure!(
-        is_ours(path),
-        "{} has edits by another program, so the stars were not saved",
-        path.display()
-    );
-    save_bytes(path, xmp(stars).as_bytes(), is_ours)
-}
-
-fn xmp(stars: u8) -> String {
-    format!(
-        r#"<?xpacket begin="{}" id="W5M0MpCehiHzreSzNTczkc9d"?>
-<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="beaker">
- <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-  <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="{stars}"/>
- </rdf:RDF>
-</x:xmpmeta>
-<?xpacket end="w"?>
-"#,
-        '\u{feff}'
-    )
 }
 
 fn shrunk(pixels: &RgbImage, longest_side: u32) -> RgbImage {
@@ -386,13 +361,6 @@ fn file_url(path: &Path) -> String {
     url
 }
 
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
 impl Place {
     /// `None` for a photo without a bird, about which beaker knows nothing.
     fn stars(&self) -> Option<u8> {
@@ -431,22 +399,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stars_do_not_replace_another_programs_edits() {
+    fn a_sheet_is_known_as_beakers_own() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("a.xmp");
-        save_stars(&path, 5).unwrap();
-        save_stars(&path, 1).unwrap();
-        assert!(fs::read_to_string(&path)
-            .unwrap()
-            .contains("xmp:Rating=\"1\""));
-        for edited in [
-            "<x:xmpmeta x:xmptk=\"darktable\"/>",
-            &xmp(5).replace("/>", " xmp:Label=\"Red\"/>"),
-        ] {
-            fs::write(&path, edited).unwrap();
-            assert!(save_stars(&path, 5).is_err());
-            assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+        let path = folder.path().join("sheet.html");
+        for series in ["<section>1", "<section>2"] {
+            save_sheet(&path, series).unwrap();
+            assert!(fs::read_to_string(&path).unwrap().contains(series));
         }
+        fs::write(&path, "<section>3").unwrap();
+        assert!(save_sheet(&path, "<section>4").is_err());
     }
 
     #[test]

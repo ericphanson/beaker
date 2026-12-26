@@ -23,6 +23,7 @@ pub mod collage;
 pub mod cull;
 pub mod cutout;
 pub mod detect;
+pub mod identify;
 pub mod models_list;
 pub mod quality;
 pub mod version;
@@ -40,6 +41,7 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Quality(args) => quality::run(args, &cli.general),
         Command::Cull(args) => cull::run(args, &cli.general),
         Command::Collage(args) => collage::run(args, &cli.general),
+        Command::Identify(args) => identify::run(args, &cli.general),
         Command::Models(args) => models_list::run(args),
         Command::Version => version::run(),
     }
@@ -259,7 +261,7 @@ fn tell_left_out(files: &BTreeMap<PathBuf, Why>) {
 pub struct Saver<'a> {
     pub source: &'a Source,
     taken: Option<NaiveDateTime>,
-    outputs: &'a Outputs,
+    pub outputs: &'a Outputs,
 }
 
 impl Saver<'_> {
