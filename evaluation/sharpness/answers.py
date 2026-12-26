@@ -94,8 +94,11 @@ def ask(beaker: Path, command: str, files: dict[str, Path], to: Path):
                 stderr=log,
                 text=True,
             )
+        lines = answer.stdout.splitlines()
+        if len(lines) < len(paths[i : i + 100]):
+            raise SystemExit(f"{beaker} did not answer about every photo: {log.name}")
         with to.open("a") as out:
-            for line in answer.stdout.splitlines():
+            for line in lines:
                 row = json.loads(line)
                 row["photo"] = names[row["photo"]]
                 row.pop("folder", None)

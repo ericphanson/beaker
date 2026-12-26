@@ -1163,7 +1163,7 @@ def run(options):
             raise SystemExit(f"{variant} is a program: say where with --beaker")
         answers.answer(options.folder, options.part, variant, options.beaker, worse)
         version = subprocess.run(
-            [options.beaker, "version"], capture_output=True, text=True
+            [options.beaker, "version"], capture_output=True, text=True, check=True
         )
         about = {
             "program": hashlib.md5(options.beaker.read_bytes()).hexdigest(),
