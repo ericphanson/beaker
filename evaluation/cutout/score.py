@@ -370,6 +370,8 @@ def colours(data: Path, args: argparse.Namespace):
         )
     ):
         truth = np.load(photo.parents[1] / "truth" / f"{photo.stem}.npz")
+        if truth["opacity"][0].max() < 0.5:
+            continue  # A bird thinner than the soft edge: beaker rightly saves nothing.
         model = made / "opacity.onnx"
         opacity_model(truth["opacity"][0], model)
         command = [args.beaker, "cutout", "--json", "--any-subject", "--device", "cpu"]
