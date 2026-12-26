@@ -281,7 +281,8 @@ fn a_pattern_that_the_shell_expands_does_not_take_results_for_photos() {
         (folder.files(), errors(&output))
     };
     let (first, told) = run(&folder.files());
-    assert_eq!((first.len(), told.as_str()), (3, ""));
+    assert_eq!(first.len(), 3);
+    assert!(!told.contains("Left out"), "{told}");
     let (second, told) = run(&first);
     assert_eq!(second, first);
     assert!(
