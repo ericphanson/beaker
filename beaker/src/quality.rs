@@ -1,6 +1,6 @@
 //! The PaQ-2-PiQ score: how much people tend to like a photo's technical quality.
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use image::RgbImage;
 use ndarray::ArrayD;
 
@@ -15,6 +15,11 @@ pub struct Scorer {
 
 impl Scorer {
     pub fn new(model: Model) -> Result<Self> {
+        ensure!(
+            model.output_ranks() == [2],
+            "{} does not score photos",
+            model.run.name
+        );
         Ok(Self { model })
     }
 
@@ -31,7 +36,7 @@ impl Scorer {
 fn photo_score(outputs: &[ArrayD<f32>]) -> Result<f32> {
     let score = outputs.first().and_then(|output| output.first());
     let score = score.context("the quality model gave no score")?;
-    anyhow::ensure!(score.is_finite(), "the quality model's score is {score}");
+    ensure!(score.is_finite(), "the quality model's score is {score}");
     Ok(score.clamp(0.0, 100.0))
 }
 

@@ -698,6 +698,7 @@ dependencies = [
  "kamadak-exif",
  "log",
  "md5",
+ "moxcms",
  "ndarray",
  "once_cell",
  "ort",
