@@ -38,7 +38,7 @@ pub enum Command {
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
     Collage(Collage),
-    /// Score whole photos for technical quality
+    /// Score whole photos for technical quality, from 0 to 100; higher is better
     Quality(Quality),
     /// List beaker's models, or download them for use without a network
     Models(Models),
@@ -236,8 +236,8 @@ pub struct Cull {
     #[arg(long, value_name = "FILE")]
     pub sheet: Option<PathBuf>,
 
-    /// Write star ratings to PHOTO.xmp files: 5 for a photo to keep, 1 for the rest of its series,
-    /// none without a bird
+    /// Write star ratings to PHOTO.xmp files beside the photos: 5 for a photo to keep, 1 for the rest
+    /// of its series, none without a bird. What you decided in beaker-gui stays
     #[arg(long)]
     pub xmp: bool,
 
@@ -272,7 +272,8 @@ pub struct Identify {
     #[arg(long, value_name = "NUMBER", default_value = identify::SURE, value_parser = ["95", "98"])]
     pub sure: String,
 
-    /// Write the English and scientific names of the species to PHOTO.xmp files, as keywords
+    /// Write the English and scientific names of the species to PHOTO.xmp files beside the photos, as
+    /// keywords
     #[arg(long)]
     pub xmp: bool,
 

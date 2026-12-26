@@ -14,7 +14,6 @@ use crate::outputs::save_rgb;
 use crate::overlay;
 use crate::photo::Photo;
 use crate::report::{count, Findings};
-use crate::series::better;
 use crate::sharpness::{measure, Sharpness, Verdict};
 
 /// Longest side of the picture that `--boxes` saves.
@@ -66,7 +65,7 @@ pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
         Some(head) => (Class::Head, head.bbox.scaled(MIDDLE)),
         None => (Class::Bird, bird.body.bbox),
     };
-    let sharpness = measure(&photo.pixels, Some(bbox.pixels(width, height)?), None)?;
+    let sharpness = measure(&photo.pixels, Some(bbox.pixels(width, height)?))?;
     let verdict = match part {
         Class::Head => sharpness.verdict(),
         _ => Verdict::NoHead,
@@ -79,7 +78,8 @@ pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
 }
 
 pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
-    let job = Job::new("detect", &args.photos, general)?;
+    let mut job = Job::new("detect", &args.photos, general)?;
+    job.saves |= args.boxes || !args.crop.is_empty();
     let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let model = detector.model.run.clone();
     let options = args.search.options(usize::from(!args.crop.is_empty()) * 8);
@@ -185,8 +185,11 @@ impl Findings for Birds {
             doubtful => line += &format!(" ({doubtful} doubtful)"),
         }
         let judged = self.birds.iter().filter_map(|seen| seen.sharpness);
-        let key = |judged: &Judged| Some((judged.part, judged.sharpness));
-        if let Some(best) = judged.min_by(|a, b| better(key(a), key(b))) {
+        let sharpest = judged.min_by(|a, b| {
+            let by_blur = a.sharpness.blur.total_cmp(&b.sharpness.blur);
+            a.verdict.cmp(&b.verdict).then(by_blur)
+        });
+        if let Some(best) = sharpest {
             let whose = if self.birds.len() > 1 && best.verdict != Verdict::NoHead {
                 "sharpest "
             } else {
@@ -250,34 +253,57 @@ mod tests {
         judge(&bird, &photo).unwrap()
     }
 
+    /// The line about birds with these confidences, and verdicts with their blur.
+    fn line(birds: &[(f32, Option<(Verdict, f32)>)]) -> String {
+        let seen = |&(confidence, judged): &(f32, Option<(Verdict, f32)>)| Seen {
+            bird: Bird {
+                body: Found {
+                    confidence,
+                    ..found(0.0, 0.0, 9.0, 9.0)
+                },
+                head: None,
+                eyes: vec![],
+                beak: None,
+            },
+            sharpness: judged.map(|(verdict, blur)| Judged {
+                part: Class::Head,
+                verdict,
+                sharpness: Sharpness {
+                    blur,
+                    resolved: 9.0,
+                    pixels: 9,
+                },
+            }),
+            crops: vec![],
+        };
+        Birds {
+            birds: birds.iter().map(seen).collect(),
+            boxes_image: None,
+        }
+        .line()
+    }
+
     #[test]
     fn doubtful_birds_are_counted() {
-        let line = |confidences: &[f32]| {
-            let seen = |&confidence| Seen {
-                bird: Bird {
-                    body: Found {
-                        bbox: BBox::new(0.0, 0.0, 9.0, 9.0),
-                        confidence,
-                        angle_degrees: None,
-                    },
-                    head: None,
-                    eyes: vec![],
-                    beak: None,
-                },
-                sharpness: None,
-                crops: vec![],
-            };
-            let birds = confidences.iter().map(seen).collect();
-            Birds {
-                birds,
-                boxes_image: None,
-            }
-            .line()
-        };
-        assert_eq!(line(&[0.9]), "1 bird");
-        assert_eq!(line(&[0.6]), "1 bird (doubtful)");
-        assert_eq!(line(&[0.9, 0.7]), "2 birds");
-        assert_eq!(line(&[0.9, 0.6]), "2 birds (1 doubtful)");
+        assert_eq!(line(&[(0.9, None)]), "1 bird");
+        assert_eq!(line(&[(0.6, None)]), "1 bird (doubtful)");
+        assert_eq!(line(&[(0.9, None), (0.7, None)]), "2 birds");
+        assert_eq!(line(&[(0.9, None), (0.6, None)]), "2 birds (1 doubtful)");
+    }
+
+    #[test]
+    fn the_line_names_the_sharpest_head_that_could_be_judged() {
+        let [soft, softer] = [48.0, 50.0].map(|blur| (0.9, Some((Verdict::Soft, blur))));
+        let tiny = (0.9, Some((Verdict::TooSmall, 25.0)));
+        let headless = (0.9, Some((Verdict::NoHead, 5.0)));
+        assert_eq!(
+            line(&[tiny, softer, soft, headless]),
+            "4 birds, sharpest head soft (blur 48)"
+        );
+        assert_eq!(
+            line(&[headless, tiny]),
+            "2 birds, sharpest head too small to judge (blur 25)"
+        );
     }
 
     #[test]

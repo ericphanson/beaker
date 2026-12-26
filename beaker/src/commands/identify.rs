@@ -6,7 +6,7 @@ use anyhow::Result;
 use chrono::Datelike;
 use serde::Serialize;
 
-use super::{find, open, Job};
+use super::{check_xmp, find, open, Job};
 use crate::cli::{General, Identify, ModelArgs};
 use crate::detector::{Bird, Detector, Found};
 use crate::models::Role;
@@ -43,12 +43,14 @@ enum Origin {
 }
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
+    check_xmp(args.xmp, &args.photos)?;
     let mut found = find(&args.photos);
     if args.xmp {
         // A RAW file and its JPEG share a sidecar.
         found.keep_shots(None);
     }
-    let job = Job::with(found, "identify", &args.photos, general)?;
+    let mut job = Job::with(found, "identify", &args.photos, general)?;
+    job.saves |= args.xmp;
     let mut namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
     let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
     let models = vec![detector.model.run.clone(), namer.model.run.clone()];
@@ -64,7 +66,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         },
         |saver, _, names| {
             if args.xmp {
-                sidecar::update(&saver.outputs.sidecar(saver.source), |sidecar| {
+                sidecar::update(saver.source, saver.outputs, |sidecar| {
                     sidecar.keywords = names.keywords();
                 })?;
             }

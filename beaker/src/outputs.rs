@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{fs, io, process};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, ensure, Result};
 use chrono::NaiveDateTime;
 use flate2::Crc;
 use image::codecs::jpeg::JpegEncoder;
@@ -166,6 +166,15 @@ impl Outputs {
         let name = name(&place.photo, choice);
         place.folder.join(format!("{name}.xmp"))
     }
+
+    /// Where the sidecar of `a.jpg` is while another `a` is beside it, such as `a.tif`. `None` if that
+    /// file is about another photo, `a.jpg.png`.
+    pub fn long_sidecar(&self, source: &Source) -> Option<PathBuf> {
+        let place = &self.places[&source.path];
+        let is_anothers = place.choice != 1 && self.names.contains(&place.key(1));
+        let name = name(&place.photo, 1);
+        (!is_anothers).then(|| place.folder.join(format!("{name}.xmp")))
+    }
 }
 
 /// Gives each photo a name that no other has, and returns the keys of these names.
@@ -321,12 +330,11 @@ fn save(
     .map_err(|error| anyhow!("cannot save {}: {error}", path.display()))?;
     // The mark is a comment after the 20 bytes that start a JPEG, and "Software" after the 33 bytes
     // that start a PNG, in the kind of chunk that has room for letters of any language.
+    let mark = origin.mark(&bytes);
     let (at, mark) = if bytes.starts_with(b"\xff") {
-        let mark = origin.mark(&bytes[20..]);
         let length = (mark.len() as u16 + 2).to_be_bytes();
         (20, [b"\xff\xfe", &length[..], mark.as_bytes()].concat())
     } else {
-        let mark = origin.mark(&bytes[33..]);
         let chunk = [b"iTXtSoftware\0\0\0\0\0", mark.as_bytes()].concat();
         let length = (chunk.len() as u32 - 4).to_be_bytes();
         let mut crc = Crc::new();
@@ -353,6 +361,17 @@ fn encode(
     Ok(encoder.write_image(pixels, width, height, color)?)
 }
 
+/// For what goes beside a photo that was read a while ago: its folder may have been moved since, and
+/// would be made anew.
+pub fn check_is_there(photo: &Path) -> Result<()> {
+    ensure!(
+        photo.exists(),
+        "{} is no longer there, so nothing was saved beside it",
+        photo.display()
+    );
+    Ok(())
+}
+
 /// Writes a file under a temporary name in the same folder and then renames it, so that a reader
 /// never sees half of it and a failure leaves the old one. Creates the folder. `may_write` looks at
 /// what is there just before, because another run may have saved a file since the name was chosen.
@@ -372,6 +391,8 @@ pub fn save_bytes(path: &Path, bytes: &[u8], may_write: impl Fn(&Path) -> bool) 
         .map_err(|error| {
             let _ = fs::remove_file(&temporary);
             let hint = match error.kind() {
+                // A sidecar has to be beside its photo.
+                _ if path.extension() == Some(OsStr::new("xmp")) => "",
                 io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
                     "; write to another folder with --output-dir, or --output"
                 }
@@ -706,6 +727,25 @@ mod tests {
         assert!(made_from(&path).is_some());
         let error = save_rgb(&folder.path().join("a.gif"), &pixels, &from).unwrap_err();
         assert!(error.to_string().ends_with("a.gif: neither .jpg nor .png"));
+    }
+
+    #[test]
+    fn a_picture_with_metadata_by_another_program_is_known_but_not_replaced() {
+        let folder = tempdir().unwrap();
+        let from = photo(&folder.path().join("photo.jpg"), None, None);
+        // Blocks of the largest size in a JPEG, and as much text in a PNG.
+        let block = |start: &[u8]| [start, &[b' '; 65_533][..]].concat();
+        let in_jpeg = [0xe1, 0xe1, 0xe2, 0xed].map(|kind| block(&[0xff, kind, 0xff, 0xff]));
+        let in_png = block(&[0, 0, 0xff, 0xf9, b't', b'E', b'X', b't']);
+        for (name, at, metadata) in [("a.jpg", 20, in_jpeg.concat()), ("a.png", 33, in_png)] {
+            let path = folder.path().join(name);
+            save_rgb(&path, &RgbImage::new(9, 9), &from).unwrap();
+            let mut bytes = fs::read(&path).unwrap();
+            bytes.splice(at..at, metadata);
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(made_from(&path), Some(id(&from.path).to_lowercase()));
+            assert!(!origin(&path, &from).may_write(&path), "{name}");
+        }
     }
 
     #[test]

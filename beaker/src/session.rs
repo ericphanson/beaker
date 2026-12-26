@@ -16,12 +16,13 @@ use once_cell::sync::OnceCell;
 use ort::environment::Environment;
 use ort::ep::{ExecutionProviderDispatch, CPU};
 use ort::logging::LogLevel;
+use ort::session::builder::AutoDevicePolicy;
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use serde::Serialize;
 
 use crate::geometry::PixelRect;
-use crate::models::{self, ModelFile};
+use crate::models::ModelFile;
 
 /// Where a model runs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, clap::ValueEnum)]
@@ -219,30 +220,16 @@ fn resized(
     Ok(small.into_vec())
 }
 
-/// Opens a model on the fastest device that is here, or else on the CPU.
+/// Opens a model on an NVIDIA card if beaker can use one, or else on the CPU. Not on CoreML, which is
+/// slower with most of beaker's models and has to compile each of them first.
 fn open_on_fastest(file: &ModelFile, threads: Option<usize>) -> Result<(Session, Device)> {
-    let device = fastest_device(&file.md5);
-    match open_on(file, device, threads) {
-        Err(error) if device != Device::Cpu => {
-            log::warn!("Using the CPU instead of {device}: {error:#}");
-            Ok((open_on(file, Device::Cpu, threads)?, Device::Cpu))
-        }
-        session => Ok((session?, device)),
-    }
-}
-
-fn fastest_device(md5: &str) -> Device {
-    let coreml_helps = models::known()
-        .iter()
-        .find(|known| known.md5 == md5)
-        .is_none_or(|known| known.coreml);
     if provider(Device::Cuda, None).is_some() {
-        Device::Cuda
-    } else if coreml_helps && provider(Device::Coreml, None).is_some() {
-        Device::Coreml
-    } else {
-        Device::Cpu
+        match open_on(file, Device::Cuda, threads) {
+            Ok(session) => return Ok((session, Device::Cuda)),
+            Err(error) => log::warn!("Using the CPU instead of {}: {error:#}", Device::Cuda),
+        }
     }
+    Ok((open_on(file, Device::Cpu, threads)?, Device::Cpu))
 }
 
 fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Session> {
@@ -330,7 +317,9 @@ fn start(
     let providers: Vec<_> = accelerator.into_iter().chain([cpu]).collect();
     // Threads that spin while they wait use a third to a half of a model's CPU time, which the threads
     // that read and write photos need. On a busy machine, the model is hardly faster for it.
+    // Without a policy, ort adds CoreML on a Mac, also for the CPU, and compiles the model in each run.
     let mut builder = Session::builder(environment()?)?
+        .with_auto_device(AutoDevicePolicy::PreferCPU)?
         .with_execution_providers(providers)?
         .with_intra_op_spinning(false)?;
     if let Some(threads) = threads {

@@ -8,9 +8,9 @@
 gui-build:
     cd beaker-gui && cargo build --release
 
-# Run GUI tests
+# Run GUI tests, one of which needs the model that finds birds
 gui-test:
-    cd beaker-gui && cargo test --verbose
+    cd beaker-gui && cargo test --verbose -- --include-ignored
 
 # Format GUI code
 gui-fmt:

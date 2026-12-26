@@ -2,8 +2,11 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
+use beaker::outputs::Outputs;
+use beaker::photo::Source;
+use beaker::sidecar;
 use image::GenericImageView;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -30,14 +33,18 @@ impl Folder {
         self.0.path().join(name)
     }
 
-    fn beaker(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_beaker"))
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_beaker"));
+        command
             .args(arguments)
             .args(["--threads", "2"])
             .env_remove("RUST_LOG")
-            .current_dir(&self.0)
-            .output()
-            .unwrap()
+            .current_dir(&self.0);
+        command
+    }
+
+    fn beaker(&self, arguments: &[&str]) -> Output {
+        self.command(arguments).output().unwrap()
     }
 
     /// The JSON objects that a run which must succeed prints.
@@ -170,6 +177,28 @@ fn a_second_run_does_not_use_the_results_of_the_first() {
         "{first:?}"
     );
     assert_eq!(run(), first);
+}
+
+#[test]
+fn the_work_is_done_also_when_nobody_reads_about_it() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg"), (ONE, "c.jpg")]);
+    let unread = |arguments: &[&str]| {
+        let mut command = folder.command(arguments);
+        let mut run = command.stdout(Stdio::piped()).spawn().unwrap();
+        drop(run.stdout.take());
+        run.wait().unwrap().code()
+    };
+    let keep = ["--keep=3", "--xmp", "--copy-to=best", "--sheet=sheet.html"];
+    assert_eq!(unread(&[&["cull", "."], &keep[..]].concat()), Some(0));
+    let sheet = fs::read_to_string(folder.path("sheet.html")).unwrap();
+    assert_eq!(sheet.matches("<figure>").count(), 3);
+    let crop = ["detect", "--crop=head", "a.jpg", "b.jpg", "c.jpg", "no.jpg"];
+    assert_eq!(unread(&crop), Some(1), "one argument is no photo");
+    for name in ["a", "b", "c"] {
+        for file in ["best/NAME.jpg", "NAME.xmp", "NAME_crop-head.jpg"] {
+            assert!(folder.path(&file.replace("NAME", name)).exists(), "{name}");
+        }
+    }
 }
 
 #[test]
@@ -543,6 +572,16 @@ fn metadata_collects_the_commands_in_one_file() {
     assert_eq!(model["md5"].as_str().unwrap().len(), 32);
 }
 
+/// On a Mac, ort hands models to CoreML unless told not to, and compiles them in each run.
+#[test]
+fn the_cpu_is_only_the_cpu() {
+    let folder = Folder::with(&[("example.jpg", "a.jpg")]);
+    let output = folder.beaker(&["detect", "a.jpg", "--device", "cpu", "-vv"]);
+    let log = errors(&output);
+    assert!(log.contains("on the CPU"), "{log}");
+    assert!(!log.contains("CoreML"), "{log}");
+}
+
 #[test]
 fn a_wrong_model_is_explained() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
@@ -869,6 +908,39 @@ fn stars_and_names_share_a_sidecar_in_either_order() {
     assert_eq!(read("c/c.xmp"), "theirs");
 }
 
+#[test]
+fn stars_go_with_the_bird_but_those_of_the_photographer_stay() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let read = || fs::read_to_string(folder.path("a.xmp")).unwrap();
+    folder.json(&["cull", "--xmp", "a.jpg"]);
+    assert!(read().contains("xmp:Rating=\"5\""), "{}", read());
+    folder.json(&["cull", "--xmp", "--confidence=0.99", "a.jpg"]);
+    assert!(!read().contains("xmp:Rating"), "{}", read());
+
+    let photo = Source {
+        path: folder.path("a.jpg"),
+        relative: "a.jpg".into(),
+    };
+    let outputs = Outputs::new(std::slice::from_ref(&photo), None);
+    sidecar::update(&photo, &outputs, |sidecar| {
+        sidecar.stars = Some(1);
+        sidecar.is_decided = true;
+    })
+    .unwrap();
+    let decided = read();
+    let output = folder.beaker(&["cull", "--xmp", "a.jpg"]);
+    let told = errors(&output);
+    assert!(told.contains("Left the stars of 1 photo"), "{told}");
+    assert_eq!(read(), decided);
+
+    // Photo programs would not find them elsewhere.
+    for command in ["cull", "identify"] {
+        let output = folder.beaker(&[command, "--xmp", "--output-dir=out", "a.jpg"]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(errors(&output).contains("leave out --output-dir"));
+    }
+}
+
 /// The JPEG with an EXIF block that says when it was taken.
 fn with_time(jpeg: &[u8], time: &str) -> Vec<u8> {
     let mut tiff = b"II*\0\x08\0\0\0".to_vec();
@@ -916,11 +988,18 @@ fn a_photo_without_a_bird_is_a_result_not_a_failure() {
         assert_eq!(found.len(), 1, "{command}");
     }
     assert_eq!(folder.files(), ["sky.png"]);
+    // Two of them cannot be compared without their times.
+    fs::copy(folder.path("sky.png"), folder.path("sky2.png")).unwrap();
+    let told = errors(&folder.beaker(&["cull", "."]));
+    assert!(told.contains("no capture time in 2 photos"), "{told}");
 }
 
 #[test]
 fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
-    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-no-bg.png", "ready.png")]);
+    let folder = Folder::with(&[
+        ("example-2-birds.jpg", "a.jpg"),
+        ("example-no-bg.png", "ready.png"),
+    ]);
     fs::write(folder.path("broken.jpg"), "hello").unwrap();
     let make = |extra: &[&str]| {
         let output = folder.beaker(&[&["collage", ".", "--json"], extra].concat());
@@ -932,7 +1011,8 @@ fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
             .filter_map(|photo| photo["birds"].as_array());
         assert_eq!(birds.map(Vec::len).sum::<usize>(), 2, "{told:?}");
         assert_eq!(told[3]["collage"], "collage.png");
-        assert_eq!(told[3]["birds"], 2);
+        // The two of the first photo overlap and share one place.
+        assert_eq!(told[3]["birds"], 3);
         assert_eq!(told.len(), 4);
         let picture = image::open(folder.path("collage.png")).unwrap();
         assert_eq!(told[3]["width"], picture.width());
