@@ -20,7 +20,7 @@ use crate::detector::{Bird, Detector};
 use crate::mark::Origin;
 use crate::models::Role;
 use crate::outputs::{save_bytes, Outputs};
-use crate::photo::{is_raw, real, Photo, Source};
+use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
 use crate::sharpness::Verdict;
@@ -277,17 +277,14 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
     save_bytes(to, &bytes, is_free)
 }
 
-/// The RAW files that the camera wrote with a JPEG.
+/// The RAW files that the camera wrote with a JPEG, also those that beaker cannot read.
 fn raw_twins(path: &Path) -> Vec<PathBuf> {
-    let folder = match path.parent() {
-        Some(folder) if folder != Path::new("") => folder,
-        _ => Path::new("."),
-    };
-    let mut twins: Vec<PathBuf> = fs::read_dir(folder)
+    let mut twins: Vec<PathBuf> = fs::read_dir(parent(path))
         .into_iter()
         .flatten()
         .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|other| is_raw(other) && other.file_stem() == path.file_stem())
+        .filter(|other| is_raw(other) || is_unreadable(other))
+        .filter(|other| other.file_stem() == path.file_stem())
         .filter(|other| other.file_name() != path.file_name())
         .collect();
     twins.sort();
@@ -467,12 +464,15 @@ mod tests {
     #[test]
     fn the_raw_file_of_a_jpeg_is_found() {
         let folder = tempfile::tempdir().unwrap();
-        for name in ["a.jpg", "a.CR3", "ab.CR3", "a.xmp"] {
+        for name in ["a.jpg", "a.CR3", "a.PEF", "ab.CR3", "a.xmp"] {
             fs::write(folder.path().join(name), "").unwrap();
         }
         let twins = raw_twins(&folder.path().join("a.jpg"));
-        assert_eq!(twins, [folder.path().join("a.CR3")]);
-        assert!(raw_twins(&twins[0]).is_empty());
+        assert_eq!(
+            twins,
+            ["a.CR3", "a.PEF"].map(|name| folder.path().join(name))
+        );
+        assert_eq!(raw_twins(&twins[0]), twins[1..]);
     }
 
     #[cfg(unix)]

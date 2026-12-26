@@ -427,7 +427,7 @@ pub(crate) fn is_photo(path: &Path) -> bool {
     has_extension(path, &PHOTO) || is_raw(path)
 }
 
-fn is_unreadable(path: &Path) -> bool {
+pub(crate) fn is_unreadable(path: &Path) -> bool {
     has_extension(path, &UNREADABLE)
 }
 
