@@ -459,6 +459,11 @@ controls, and a tenth of the questions twice, with at least a third of the sheet
 New among the controls is a blur a third as strong, because in the first round nobody missed one; there it
 counts only that the other shot is preferred.
 
+**As drawn** after this plan was frozen (commit 85aef91): dev has 304 questions, 40 controls and 30 repeats on 63
+sheets, test-2 has 563, 40 and 57 on 130. Of the pairs that the program cuts, 45 of 103 up to 5 s are asked, 40 of
+435 up to 30 s and 20 of 324 longer ones, with weights of 2.3, 10.9 and 16.2. All else is asked in full, with a
+weight of 1. A repeat lies at least 28 of 63 sheets away on dev, on test-2 46 of 96 and, for longer series, 15 of 34.
+
 **Large heads are shown whole.** So far the second view of a shot was a piece at the photo's own pixels, 196 of
 them high. In 32 of the 41 cases of G in `commons` on dev a head is longer than 200 pixels, so a judge would have
 seen a part of it, at the one size at which only the width of edges shows. Now all pieces of a question are made
