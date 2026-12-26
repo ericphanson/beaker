@@ -74,6 +74,7 @@ pub struct Model {
 impl Model {
     pub fn open(file: &ModelFile, options: Options) -> Result<Self> {
         let start = Instant::now();
+        environment()?; // before anything else asks ONNX Runtime
         let (session, device) = match options.device {
             Device::Auto => open_on_fastest(file, options.threads)?,
             device => (open_on(file, device, options.threads)?, device),
@@ -245,14 +246,15 @@ fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<S
     if accelerator.is_none() && device != Device::Cpu {
         return Err(failed("this beaker cannot use it here".into()));
     }
-    start(&file.path, accelerator, threads)
+    let environment = environment()?;
+    start(environment, &file.path, accelerator, threads)
         .or_else(|error| {
             if cache.is_none() {
                 return Err(error);
             }
             // Two beakers that compile a model at the same time get in each other's way.
             log::debug!("Trying CoreML without a cache, because of: {error}");
-            start(&file.path, provider(device, None), threads)
+            start(environment, &file.path, provider(device, None), threads)
         })
         .map_err(|error| failed(error.to_string()))
 }
@@ -292,6 +294,7 @@ fn coreml_cache(md5: &str) -> Option<PathBuf> {
 
 /// Opens a model with `accelerator`, and the CPU for whatever that cannot do.
 fn start(
+    environment: &Environment,
     path: &Path,
     accelerator: Option<ExecutionProviderDispatch>,
     threads: Option<usize>,
@@ -302,7 +305,7 @@ fn start(
     let providers: Vec<_> = accelerator.into_iter().chain([cpu]).collect();
     // Threads that spin while they wait use a third to a half of a model's CPU time, which the threads
     // that read and write photos need. On a busy machine, the model is hardly faster for it.
-    let mut builder = Session::builder(environment()?)?
+    let mut builder = Session::builder(environment)?
         .with_execution_providers(providers)?
         .with_intra_op_spinning(false)?;
     if let Some(threads) = threads {
@@ -312,10 +315,15 @@ fn start(
 }
 
 /// ONNX Runtime for this process. Sessions keep only a weak reference to it, so it is held here.
-fn environment() -> ort::Result<&'static Environment> {
+fn environment() -> Result<&'static Environment> {
     static ENVIRONMENT: OnceCell<Environment> = OnceCell::new();
     ENVIRONMENT.get_or_try_init(|| {
-        let environment = ort::init()
+        #[cfg(intel_mac)]
+        let builder =
+            ort::init_from(models::onnx_runtime()?).map_err(|error| anyhow!("{error}"))?;
+        #[cfg(not(intel_mac))]
+        let builder = ort::init();
+        let environment = builder
             .with_name("beaker")
             .with_telemetry(false)
             .with_logger(Arc::new(|level, _, _, _, message| {

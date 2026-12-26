@@ -22,7 +22,7 @@ clap   = { version = "4.5", features = ["derive"] }
 clap-verbosity-flag = "3.0"
 log = "0.4"
 env_logger = "0.11"
-ort    = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "half", "download-binaries", "tls-rustls", "api-24"] }
+ort    = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "half", "download-binaries", "tls-rustls", "api-23"] }
 image  = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff", "rayon"] }
 ndarray = "0.17"
 half    = "2"
@@ -49,6 +49,10 @@ rayon = "1.10"
 [target.'cfg(target_os = "macos")'.dependencies]
 # Add Core ML only where the pre-built binary exists
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["coreml"] }
+
+[target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
+# No pre-built binary exists; models::onnx_runtime() says what happens instead
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"] }
 # ───────────────────────────────────────────────────────────────
 [dev-dependencies]
 tempfile = "3.8"
