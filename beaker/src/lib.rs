@@ -2,6 +2,7 @@
 //! out. `docs/architecture.md` says how the parts fit together.
 
 pub mod cli;
+pub mod collage;
 pub mod commands;
 pub mod cutout;
 pub mod detector;

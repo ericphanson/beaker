@@ -17,6 +17,7 @@ use crate::progress;
 use crate::report::{count, save_section, Failure, Findings, Report, Run};
 use crate::session::{Model, ModelRun};
 
+pub mod collage;
 pub mod cull;
 pub mod cutout;
 pub mod detect;
@@ -36,6 +37,7 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Cutout(args) => cutout::run(args, &cli.general),
         Command::Quality(args) => quality::run(args, &cli.general),
         Command::Cull(args) => cull::run(args, &cli.general),
+        Command::Collage(args) => collage::run(args, &cli.general),
         Command::Models(args) => models_list::run(args),
         Command::Version => version::run(),
     }

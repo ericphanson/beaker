@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, io, process};
@@ -9,11 +10,15 @@ use std::{fs, io, process};
 use anyhow::{anyhow, bail, Result};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
-use image::{ExtendedColorType, GrayImage, ImageEncoder, RgbImage, RgbaImage};
+use image::{DynamicImage, ExtendedColorType, GrayImage, ImageEncoder, RgbImage, RgbaImage};
 
 use crate::photo::{or_here, Source};
 
 const JPEG_QUALITY: u8 = 95;
+
+/// EXIF with one entry, "Software".
+const COLLAGE: &[u8] =
+    b"II*\0\x08\0\0\0\x01\0\x31\x01\x02\0\x0f\0\0\0\x1a\0\0\0\0\0\0\0beaker collage\0";
 
 /// Decides where the outputs of a run go. No output path is ever an input of the run, and no two
 /// inputs share an output, not even where `a.jpg` and `A.JPG` are the same file.
@@ -201,61 +206,78 @@ fn folders_in(output_dir: &Path, sources: &[Source]) -> Vec<PathBuf> {
 
 /// Saves as JPEG or PNG, by the extension of `path`, keeping the colour profile.
 pub fn save_rgb(path: &Path, pixels: &RgbImage, icc_profile: Option<&[u8]>) -> Result<()> {
-    let (size, color) = (pixels.dimensions(), ExtendedColorType::Rgb8);
-    let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
-    match extension.to_str() {
-        Some("jpg" | "jpeg") => {
-            let mut bytes = Vec::new();
-            let encoder = JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY);
-            encode(encoder, path, pixels, size, color, icc_profile)?;
-            save_bytes(path, &bytes)
-        }
-        Some("png") => save_png(path, pixels, size, color, icc_profile),
-        _ => bail!("cannot save {}: neither .jpg nor .png", path.display()),
-    }
+    let color = ExtendedColorType::Rgb8;
+    save(path, pixels, pixels.dimensions(), color, icc_profile, None)
 }
 
 /// Saves a PNG with transparency, keeping the colour profile.
 pub fn save_rgba(path: &Path, pixels: &RgbaImage, icc_profile: Option<&[u8]>) -> Result<()> {
     let color = ExtendedColorType::Rgba8;
-    save_png(path, pixels, pixels.dimensions(), color, icc_profile)
+    save(path, pixels, pixels.dimensions(), color, icc_profile, None)
 }
 
 /// Saves a grey PNG, such as a mask.
 pub fn save_gray(path: &Path, pixels: &GrayImage) -> Result<()> {
     let color = ExtendedColorType::L8;
-    save_png(path, pixels, pixels.dimensions(), color, None)
+    save(path, pixels, pixels.dimensions(), color, None, None)
 }
 
-fn save_png(
+/// Saves as JPEG or PNG, with a mark for `is_collage`.
+pub fn save_collage(path: &Path, picture: &DynamicImage) -> Result<()> {
+    let size = (picture.width(), picture.height());
+    let color = picture.color().into();
+    save(path, picture.as_bytes(), size, color, None, Some(COLLAGE))
+}
+
+/// Whether this is a picture that `save_collage` made.
+pub fn is_collage(path: &Path) -> bool {
+    let mut start = Vec::new();
+    let read = fs::File::open(path).and_then(|file| file.take(1024).read_to_end(&mut start));
+    read.is_ok() && start.windows(COLLAGE.len()).any(|part| part == COLLAGE)
+}
+
+fn save(
     path: &Path,
     pixels: &[u8],
     size: (u32, u32),
     color: ExtendedColorType,
     icc_profile: Option<&[u8]>,
+    exif: Option<&[u8]>,
 ) -> Result<()> {
     let mut bytes = Vec::new();
-    // The encoder's default is its fast setting: on 24 megapixels 0.4 s instead of 13 s, for files
-    // about 20 % larger.
-    let encoder = PngEncoder::new(&mut bytes);
-    encode(encoder, path, pixels, size, color, icc_profile)?;
+    let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
+    match extension.to_str() {
+        Some("jpg" | "jpeg") => {
+            let encoder = JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY);
+            encode(encoder, pixels, size, color, icc_profile, exif)
+        }
+        // The encoder's default is its fast setting: on 24 megapixels 0.4 s instead of 13 s, for
+        // files about 20 % larger.
+        Some("png") => {
+            let encoder = PngEncoder::new(&mut bytes);
+            encode(encoder, pixels, size, color, icc_profile, exif)
+        }
+        _ => bail!("cannot save {}: neither .jpg nor .png", path.display()),
+    }
+    .map_err(|error| anyhow!("cannot save {}: {error}", path.display()))?;
     save_bytes(path, &bytes)
 }
 
 fn encode(
     mut encoder: impl ImageEncoder,
-    path: &Path,
     pixels: &[u8],
     (width, height): (u32, u32),
     color: ExtendedColorType,
     icc_profile: Option<&[u8]>,
+    exif: Option<&[u8]>,
 ) -> Result<()> {
     if let Some(profile) = icc_profile {
         encoder.set_icc_profile(profile.to_vec())?;
     }
-    encoder
-        .write_image(pixels, width, height, color)
-        .map_err(|error| anyhow!("cannot save {}: {error}", path.display()))
+    if let Some(exif) = exif {
+        encoder.set_exif_metadata(exif.to_vec())?;
+    }
+    Ok(encoder.write_image(pixels, width, height, color)?)
 }
 
 /// Writes a file under a temporary name in the same folder and then renames it, so that a reader
@@ -504,6 +526,21 @@ mod tests {
         assert_eq!(image::open(&path).unwrap().color(), image::ColorType::L8);
         let error = save_rgb(&folder.path().join("a.gif"), &pixels, None).unwrap_err();
         assert!(error.to_string().ends_with("a.gif: neither .jpg nor .png"));
+    }
+
+    #[test]
+    fn collages_are_recognised() {
+        let folder = tempdir().unwrap();
+        let picture = RgbImage::from_pixel(300, 200, Rgb([9, 8, 7]));
+        for name in ["a.png", "a.jpg"] {
+            let path = folder.path().join(name);
+            assert!(!is_collage(&path));
+            save_rgb(&path, &picture, None).unwrap();
+            assert!(!is_collage(&path));
+            save_collage(&path, &picture.clone().into()).unwrap();
+            assert!(is_collage(&path));
+            assert_eq!(photo::read(&path).unwrap().pixels.dimensions(), (300, 200));
+        }
     }
 
     #[test]
