@@ -1,6 +1,8 @@
 # Openings of the sealed parts
 
-A part is opened once. Failures are listed too.
+A part is opened once. Failures are listed too, and [RESULTS.md](RESULTS.md) says what followed from them.
+The results are those of the first program in brackets. Before the opening, a command that showed the format
+of the judges' answers printed four of test1's 996 lines, without photo or key.
 
 | Date | Part | Question | Commit | Result |
 |---|---|---|---|---|

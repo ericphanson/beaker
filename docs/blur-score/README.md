@@ -42,16 +42,16 @@ An edge of width `w` gives `r = w / √(w² + 2²)`, so `w = 2r / √(1 − r²)
 - `blur = 100 · (r − 0.15) / 0.85`, cut off at 0 and 100;
 - `resolved = short side / w`, the number of edge widths that fit across the region.
 
-The verdict compares `w` with two limits that grow with the short side `s` of the measured part, because nobody looks at a large region pixel by pixel. They were [fitted](../../evaluation/sharpness/limits.py) to what two AI judges said of 153 heads:
+The verdict compares `w` with two limits. They were [fitted](../../evaluation/sharpness/limits.py) to what two AI judges said of 153 heads:
 
-| Verdict | Edge width | In a region up to 42 px |
+| Verdict | Edge width | Blur |
 |---|---|---|
-| Sharp | up to 1.1 px, or 0.12·√s if larger | blur up to 39 |
-| Blurred | from 1.3 px, or 0.20·√s if larger | blur from 46 |
+| Sharp | up to 1.2 px | up to 43 |
 | Soft | between them | |
-| Too small | `s` below 32 px, so a head below 54 px | |
+| Blurred | from 1.9 px | from 63 |
+| Too small | the measured part is below 32 px, so the head below 54 px | any |
 
-`beaker cull` keeps both of two shots whose blur differs by less than 5.
+A large region is not looked at pixel by pixel, so limits that grow with the square root of its side seemed right. On photos that no limit was chosen on they were no better, but few of those had large heads.
 
 ## Evidence
 
@@ -100,12 +100,12 @@ Subtracting the noise that the finest diagonal differences show (their median ov
 
 | Blur | Full | Half | Quarter |
 |---|---|---|---|
-| none | 48 / 35 / 17 | 58 / 27 / 15 | 61 / 25 / 14 |
-| Gaussian 1 px | 0 / 8 / 92 | 0 / 33 / 67 | 29 / 23 / 49 |
-| Gaussian 2 px | 0 / 0 / 100 | 0 / 0 / 100 | 2 / 8 / 90 |
-| Gaussian 4 px | 0 / 0 / 100 | 0 / 0 / 100 | 0 / 0 / 100 |
+| none | 16 / 56 / 28 | 62 / 35 / 3 | 71 / 28 / 1 |
+| Gaussian 1 px | 0 / 1 / 99 | 2 / 37 / 61 | 40 / 52 / 8 |
+| Gaussian 2 px | 0 / 0 / 100 | 0 / 0 / 100 | 4 / 39 / 57 |
+| Gaussian 4 px | 0 / 0 / 100 | 0 / 1 / 99 | 0 / 0 / 100 |
 | Gaussian 8 px | 0 / 0 / 100 | 0 / 0 / 100 | 0 / 0 / 100 |
-| motion 12 px | 0 / 8 / 92 | 0 / 8 / 92 | 2 / 3 / 95 |
+| motion 12 px | 0 / 3 / 97 | 0 / 11 / 89 | 3 / 32 / 65 |
 
 The first row is a hard case, because an enlarged photo is softer than what a camera records.
 
@@ -116,8 +116,9 @@ The first row is a hard case, because an enlarged photo is softer than what a ca
 - The limits of the verdict were fitted to the words of two AI judges. No person has checked them yet.
 - A region of heavy noise under 64 px, which is a head under 107 px, cannot be halved, so noise can still lower its blur.
 - Faint texture that fills a region evenly counts as noise.
-- The block edges of a JPEG count as detail. From quality 75 this hardly matters. At 30, half of the birds with a blur of 4 px came out soft, and at 10 most came out sharp (30 photos enlarged 3 times).
+- The block edges of a JPEG count as detail. Down to quality 30 it hardly matters: of [98 heads saved again](../../evaluation/sharpness/results/dev-final.csv) at that quality, 4 changed their verdict and none went from sharp to blurred or back.
 - The verdict is meant for the middle of a head. For a whole bird or photo the limits do not hold.
+- It judges pixels. The same bird with more, softer pixels gets a harsher word, see the last table.
 
 ```bash
 uv run regions.py path/to/CUB_200_2011      # the tables; needs segmentations/ beside it

@@ -11,9 +11,6 @@ use crate::sharpness::{Sharpness, Verdict};
 /// Focal lengths that differ by less than this share give the same framing.
 const SAME_ZOOM: f32 = 0.1;
 
-/// Which of two shots is sharper is not to be told from blurs that differ by less.
-const TIE: f32 = 5.0;
-
 /// What decides to which series a shot belongs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shot {
@@ -64,25 +61,14 @@ pub fn group(shots: &[Shot], gap: f64) -> Vec<Vec<usize>> {
 /// What speaks for a bird: its head is seen, there are enough pixels to judge, and it is sharp.
 /// Blur of a head and blur of a whole bird do not compare, so the first two come first.
 pub fn better(a: Option<(Class, Sharpness)>, b: Option<(Class, Sharpness)>) -> Ordering {
-    let (a, b) = (rank(a), rank(b));
-    a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
-}
-
-/// Whether beaker cannot tell which of two birds is sharper.
-pub fn tied(a: Option<(Class, Sharpness)>, b: Option<(Class, Sharpness)>) -> bool {
-    let (a, b) = (rank(a), rank(b));
-    a.0 == b.0 && a.0 < TOO_SMALL && (a.1 - b.1).abs() < TIE
-}
-
-const TOO_SMALL: u8 = 2;
-
-fn rank(bird: Option<(Class, Sharpness)>) -> (u8, f32) {
-    match bird {
+    let rank = |bird: Option<(Class, Sharpness)>| match bird {
         None => (3, 0.0),
-        Some((_, s)) if s.verdict() == Verdict::TooSmall => (TOO_SMALL, -(s.pixels as f32)),
+        Some((_, s)) if s.verdict() == Verdict::TooSmall => (2, -(s.pixels as f32)),
         Some((Class::Head, s)) => (0, s.blur),
         Some((_, s)) => (1, s.blur),
-    }
+    };
+    let (a, b) = (rank(a), rank(b));
+    a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
 }
 
 #[cfg(test)]
@@ -165,11 +151,6 @@ mod tests {
         ];
         for pair in order.windows(2) {
             assert_eq!(better(pair[0], pair[1]), Ordering::Less, "{pair:?}");
-            assert!(!tied(pair[0], pair[1]), "{pair:?}");
         }
-        let near = |class, a, b| tied(Some((class, s(a, 300))), Some((class, s(b, 300))));
-        assert!(near(Class::Head, 20.0, 24.9) && near(Class::Bird, 24.9, 20.0));
-        assert!(!near(Class::Head, 20.0, 25.0));
-        assert!(!tied(order[3], order[3]) && !tied(None, None));
     }
 }

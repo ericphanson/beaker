@@ -29,9 +29,9 @@ BLOCK, FLATTEST = 8, 0.1
 NOISY, EVEN, SMALLEST = 0.03, 0.35, 32
 WORST, SHARED = True, 0.02  # the worst direction decides, and the energy it gets
 BLACK, BLOWN_OUT = 5, 250
-SHARP, BLURRED = (0.12, 1.1), (0.20, 1.3)  # times √side, and at least
+SHARP, BLURRED = (0, 1.2), (0, 1.9)  # px; the zeros are for limits that grow with √side
 MIDDLE = 0.6  # of a head's box, on each side; its corners show what is behind the bird
-TIE = 5  # points of blur: of two shots that differ by less, `beaker cull` keeps both
+TIE = 0  # points of blur by which two shots must differ for `cull` to keep only one
 VERDICTS = ("sharp", "soft", "blurred")
 
 

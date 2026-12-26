@@ -247,3 +247,10 @@ Made on 26 December 2026 after dev was labelled and scored, before test1 was ope
 | Shares count only crops with a verdict from the variant itself | Variants withhold verdicts on different crops. |
 | Of pairs, three more numbers: those that `cull` decides, the sharper photo dropped, only one kept | Ties. |
 | Four of test1's 996 label lines were seen, without photo or key | A command that showed the format of the answers printed them. They changed nothing. The judges' remarks on test1, which name no verdict, were read too. |
+
+Made after test1 was opened, as the table under "Frozen for test1" says, and nothing else:
+
+| Change | Why |
+|---|---|
+| `cull` keeps one shot again when two are nearly as blurred | Keeping both did not lose fewer of the sharper photos by an interval that excludes 0. |
+| The verdict has the same limits at any size, 1.2 and 1.9 px | Limits that grow with the head had a kappa of 0.613, these 0.615. |

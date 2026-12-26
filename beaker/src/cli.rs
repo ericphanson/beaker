@@ -221,8 +221,7 @@ pub struct Cull {
     #[arg(long, value_name = "SECONDS", default_value_t = 5.0)]
     pub gap: f64,
 
-    /// How many photos to keep of each series. If more are as sharp as the last of them, so that
-    /// their blur differs by less than 5, beaker cannot choose and keeps them too
+    /// How many photos to keep of each series
     #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
 

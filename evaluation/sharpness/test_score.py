@@ -75,7 +75,7 @@ def test_a_change_of_the_measure_is_undone():
     change = answers.parse("box=inner60,NOISY=0.06,SHARP=0.1/1.3")
     with answers.changed(change):
         assert (regions.NOISY, regions.SHARP) == (0.06, (0.1, 1.3))
-    assert (regions.NOISY, regions.SHARP) == (0.03, (0.12, 1.1))
+    assert (regions.NOISY, regions.SHARP) == (0.03, (0, 1.2))
     assert answers.parse("now") is None
     for wrong in ("NOISE=1", "box=tail", "SHARP=1"):
         with pytest.raises(SystemExit):
@@ -304,11 +304,7 @@ def test_ties():
 
     assert (kept(0, 1), kept(0, 2), kept(2, 1)) == (0, 1, -1)
     assert (kept(3, 3), kept(3, 0), kept(3, 4), kept(4, 5)) == (0, -1, 1, 1)
-    assert (score.tie_of("now"), score.tie_of("repaired"), score.tie_of("TIE=9")) == (
-        0,
-        5,
-        9,
-    )
+    assert (score.tie_of("now"), score.tie_of("box=eye,TIE=9")) == (0, 9)
 
 
 def test_a_sealed_part_stays_shut(world, monkeypatch):

@@ -275,12 +275,7 @@ def place_in_cull(sharpness: dict | None) -> float:
 
 def tie_of(variant: str) -> float:
     """Shots that differ by less are both kept. The program "now" kept one."""
-    change = answers.parse(variant)
-    if change is None:
-        return 0 if variant == "now" else regions.TIE
-    return change.get(
-        "TIE", regions.TIE if change.get("box", "middle") == "middle" else 0
-    )
+    return (answers.parse(variant) or {}).get("TIE", regions.TIE)
 
 
 def kept_alone(places: list[float], tie: float) -> int:
@@ -586,10 +581,14 @@ def verdict_shares(report, question, crops, variants, subgroup="all"):
 
 def with_other_limits(crops, variant, fitted) -> dict:
     """The verdicts of question 2's two alternatives, from the same boxes."""
-    width = crops[f"width@{variant}"]
-    least, most = (1.26, 1.76) if variant == "now" else fitted["widths"]
-    fixed = np.where(width <= least, 0.0, np.where(width < most, 1.0, 2.0))
-    crops = crops | {"verdict@same limits at any size": fixed}
+    if variant == "now":
+        name, (a, b, c, d) = "same limits at any size", (0, 1.26, 0, 1.76)
+    else:
+        name, (a, b, c, d) = "limits that grow with the head", fitted["growing"]
+    width, side = crops[f"width@{variant}"], np.sqrt(crops[f"pixels@{variant}"])
+    sharp, blurred = np.maximum(a * side, b), np.maximum(c * side, d)
+    other = np.where(width <= sharp, 0.0, np.where(width < blurred, 1.0, 2.0))
+    crops = crops | {f"verdict@{name}": other}
     if fitted:
         value = crops[fitted["measure"]]
         low, high = fitted["limits"]
@@ -935,6 +934,15 @@ def agreement(report, labels):
                     f"{question}, judge {i}": lambda t: plain_kappa(t["a"], t["b"])
                 }
                 report.add("labels", what, rows_of(made), metric, ("least", 0.6))
+    made = [
+        {"group": r["photo"], "far": {r["sharpness_1"], r["sharpness_2"]}}
+        for r in asked(labels, "one")
+        if "unsure" not in (r["sharpness_1"], r["sharpness_2"])
+    ]
+    if made:
+        table = rows_of([r | {"far": r["far"] == {"sharp", "blurred"}} for r in made])
+        what = "sharp to one, blurred to the other"
+        report.add("labels", what, table, {"sharpness": Share("far")})
     known = [row for row in labels if row["control"]]
     for control in sorted({row["control"] for row in known}):
         made = [
@@ -1010,13 +1018,13 @@ def fit(options):
     print(found)
 
 
-def labelled_crops(folder: Path, variants: list[str], base: str) -> dict:
-    """The dev crops that show a bird and that chance drew, with what the variants say"""
+def labelled_crops(folder: Path, variants: list[str], base: str, part="dev") -> dict:
+    """The crops that show a bird and that chance drew, with what the variants say"""
     files = {
-        r["path"]: r for r in answers.photos(folder, "dev", answers.BIRDS).to_dicts()
+        r["path"]: r for r in answers.photos(folder, part, answers.BIRDS).to_dicts()
     }
-    answered = {v: Answers(folder, "dev", v, base) for v in variants}
-    crops = crops_table(files, answered, read_labels("dev"))
+    answered = {v: Answers(folder, part, v, base) for v in variants}
+    crops = crops_table(files, answered, read_labels(part))
     return pick(crops, (crops["shows"] != "none") & (crops["extra"] == ""))
 
 
@@ -1054,10 +1062,10 @@ CONSTANTS = {
     "SMALLEST": "16 64",
     "BLACK": "-1 10",
     "BLOWN_OUT": "256 245",
-    "SHARP": "0/1.1 0.06/1.1 0.24/1.1 0.12/0 0.12/0.55 0.12/2.2",
-    "BLURRED": "0/1.3 0.1/1.3 0.4/1.3 0.2/0 0.2/0.65 0.2/2.6",
+    "SHARP": "0/0.6 0/2.4",
+    "BLURRED": "0/0.95 0/3.8",
     "MIDDLE": "1 0.3 0.8",
-    "TIE": "0 2.5 10",
+    "TIE": "5 10",
 }
 
 

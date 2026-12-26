@@ -8,7 +8,7 @@ cuts birds out of their background. Everything runs on your own machine.
 | Command | What it does |
 |---|---|
 | `beaker detect` | finds birds and their heads, eyes and beaks, says how sharp they are, and crops them |
-| `beaker cull` | sorts photos into series and picks the sharpest of each, or several if it cannot tell |
+| `beaker cull` | sorts photos into series and picks the sharpest of each |
 | `beaker cutout` | removes the background |
 | `beaker collage` | puts the birds of many photos in one picture |
 | `beaker quality` | scores whole photos for technical quality |
@@ -81,11 +81,11 @@ another.
   runs from tail to head, a head's from the eye to the bill.
 - **Blur** runs from 0, sharp, to 100. It is measured on the middle of the head at full size, and depends
   little on contrast and noise. [How it works](./docs/blur-score/README.md)
-- **Sharp**, **soft** and **blurred** are given to heads of some 55 pixels or more. A bird without a visible
-  head gets no such word, only its blur.
+- **Sharp** is a head with a blur up to 43, **blurred** one from 63, **soft** one between them. Heads under
+  some 55 pixels and birds without a visible head get no such word.
 - **Series** are shots with the same zoom and orientation, each at most 5 seconds after the one
-  before (`--gap`). The best shot has the sharpest head. Shots whose blur is within 5 of it are kept too,
-  because such a small difference does not show which is sharper.
+  before (`--gap`). The best shot has the head with the least blur; one that shows no head comes after all
+  that do.
 
 ### Files
 
@@ -110,8 +110,11 @@ beaker on your photos.
 
 - The detector misses many birds that are tiny in the frame: it finds 7 in 10 of those shorter than 5%
   of the photo's side in flocks, and 4 in 10 in everyday scenes. `--small-birds` finds more.
-- The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos. Trust the order
-  within a series more than the words.
+- Beaker's words for blur are a hint, not a judgement. In [a test](./evaluation/sharpness/RESULTS.md) with
+  two AI judges, 33 heads were sharp to both; beaker called 9 of them soft and 1 blurred. Of 44 that were
+  blurred to both, it called 2 sharp.
+- `beaker cull` does not always keep the sharper photo. In 56 pairs in which both judges saw the same
+  difference, it chose the sharper photo 40 times.
 - Many of beaker's rules have not been tested on large, varied data yet.
   [How they will be](./evaluation/README.md)
 

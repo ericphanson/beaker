@@ -100,19 +100,17 @@ impl Sharpness {
         }
     }
 
-    /// Meant for the middle of a head. A large region is not looked at pixel by pixel, so its edges
-    /// may be wider: 1.4 times as wide in one of twice the size. evaluation/sharpness has the crops
-    /// that the four numbers were fitted to.
+    /// Meant for the middle of a head. evaluation/sharpness has the crops that the two limits were
+    /// fitted to, and shows that limits which grow with the head are no better.
     pub fn verdict(&self) -> Verdict {
         if self.pixels < SMALLEST {
             return Verdict::TooSmall;
         }
-        let pixels = self.pixels as f32;
-        let width = pixels / self.resolved;
-        // In a small region these are blurs of 39 and 46.
-        if width <= (0.12 * pixels.sqrt()).max(1.1) {
+        // These are blurs of 43 and 63.
+        let edge_width = self.pixels as f32 / self.resolved;
+        if edge_width <= 1.2 {
             Verdict::Sharp
-        } else if width < (0.20 * pixels.sqrt()).max(1.3) {
+        } else if edge_width < 1.9 {
             Verdict::Soft
         } else {
             Verdict::Blurred
