@@ -11,7 +11,9 @@ use std::array::from_fn;
 
 use image::imageops::crop_imm;
 use image::{GrayImage, Luma, RgbaImage};
-use imageproc::distance_transform::euclidean_squared_distance_transform;
+use imageproc::distance_transform::{euclidean_squared_distance_transform, Norm};
+use imageproc::morphology::dilate;
+use imageproc::region_labelling::{connected_components, Connectivity};
 use rayon::prelude::*;
 
 use crate::cutout::VISIBLE;
@@ -42,6 +44,11 @@ const TOO_SMALL: f32 = 2.5;
 const OUTLINE: f32 = 256.0;
 /// Below the first opacity there is haze, not bird, and above the second there is only bird.
 const LEVELS: [f32; 2] = [0.35, 0.8];
+/// A piece that stands apart and has less than this share of the bird is a leaf or a twig. Larger
+/// ones are the tail, or a wing, behind a branch.
+const SPECK: f32 = 0.03;
+/// How far soft edges reach out from solid parts, in pixels of the reduced picture.
+const SOFT: u8 = 3;
 /// Along the edge of the photo, a bird is cut off over more than this share of its length.
 const CUT_AT_EDGE: f32 = 0.05;
 /// So is one that ends in a straight line of this share elsewhere: the model saw no more of it.
@@ -78,13 +85,41 @@ pub struct Collage {
     pub places: Vec<Result<PixelRect, LeftOut>>,
 }
 
-/// Clears the haze round a bird, and fills it where the model saw a little through it. Small pieces
-/// stay: they are the tail behind a branch.
-pub fn clear_haze(alpha: &mut GrayImage) {
+/// Clears haze, and specks that stand apart.
+pub fn tidy(alpha: &mut GrayImage) {
     let [dark, light] = LEVELS;
     for a in alpha.iter_mut() {
         *a = ((f32::from(*a) / 255.0 - dark) / (light - dark) * 255.0) as u8;
     }
+    let (width, height) = alpha.dimensions();
+    let solid = reduced([width, height], |x, y| alpha.get_pixel(x, y).0[0] >= 128);
+    let pieces = connected_components(&solid, Connectivity::Eight, Luma([0]));
+    let mut sizes = vec![0; pieces.iter().max().map_or(0, |last| *last as usize) + 1];
+    pieces.iter().for_each(|&piece| sizes[piece as usize] += 1);
+    sizes[0] = 0;
+    let least = SPECK * sizes.iter().sum::<i32>() as f32;
+    let bird = GrayImage::from_fn(solid.width(), solid.height(), |x, y| {
+        let size = sizes[pieces.get_pixel(x, y).0[0] as usize];
+        Luma([if size as f32 > least { 255 } else { 0 }])
+    });
+    let near = dilate(&bird, Norm::LInf, SOFT);
+    for (x, y, a) in alpha.enumerate_pixels_mut() {
+        let (x, y) = (x * near.width() / width, y * near.height() / height);
+        a.0[0] = a.0[0].min(near.get_pixel(x, y).0[0]);
+    }
+}
+
+/// A small picture of where the bird is, with its thin parts.
+fn reduced([width, height]: [u32; 2], is_bird: impl Fn(u32, u32) -> bool) -> GrayImage {
+    let share = (OUTLINE / width.max(height) as f32).min(1.0);
+    let [columns, rows] = [width, height].map(|side| (side as f32 * share).ceil() as u32);
+    let mut small = GrayImage::new(columns, rows);
+    for y in 0..height {
+        for x in (0..width).filter(|&x| is_bird(x, y)) {
+            small.put_pixel(x * columns / width, y * rows / height, Luma([255]));
+        }
+    }
+    small
 }
 
 impl Shape {
@@ -93,14 +128,8 @@ impl Shape {
     pub fn new(cutout: &RgbaImage, at_edge: [bool; 4], facing: f32) -> Self {
         let (width, height) = cutout.dimensions();
         let longest = width.max(height) as f32;
-        let small = |side: u32| (side as f32 * (OUTLINE / longest).min(1.0)).ceil() as u32;
-        let mut mask = GrayImage::new(small(width), small(height));
-        let mut visible = 0;
-        for (x, y, _) in (cutout.enumerate_pixels()).filter(|(_, _, p)| p.0[3] >= VISIBLE) {
-            let (x, y) = (x * mask.width() / width, y * mask.height() / height);
-            mask.put_pixel(x, y, Luma([1]));
-            visible += 1;
-        }
+        let is_bird = |x, y| cutout.get_pixel(x, y).0[3] >= VISIBLE;
+        let visible = cutout.pixels().filter(|p| p.0[3] >= VISIBLE).count();
         // A line along each side, a little inside, as the outermost pixels may be soft.
         let lines = [
             (2.min(width - 1), 0, 1, height),
@@ -120,7 +149,7 @@ impl Shape {
             solid > longest * least
         };
         Self {
-            mask,
+            mask: reduced([width, height], is_bird),
             fill: visible as f32 / (width as f32 * height as f32),
             size: [width, height],
             facing,
@@ -666,17 +695,25 @@ mod tests {
     }
 
     #[test]
-    fn haze_goes_and_the_tip_of_a_tail_behind_a_branch_stays() {
+    fn haze_and_specks_go_and_the_tail_behind_a_branch_stays() {
+        // A bird, its tail, a speck, thick haze round it, and thin haze.
         let mut alpha = GrayImage::from_fn(600, 400, |x, y| {
-            Luma([match x {
-                100..300 => 200,
-                400..420 if (100..200).contains(&y) => 250,
-                _ => 80,
+            let in_box = |left, top, side| {
+                (left..left + side).contains(&x) && (top..top + side).contains(&y)
+            };
+            Luma([match () {
+                () if in_box(100, 100, 200) => 250,
+                () if in_box(450, 100, 50) => 250,
+                () if in_box(580, 380, 15) => 250,
+                () if in_box(450, 250, 150) => 140,
+                () if x < 100 => 70,
+                () => 0,
             }])
         });
-        clear_haze(&mut alpha);
+        tidy(&mut alpha);
         let at = |x, y| alpha.get_pixel(x, y).0[0];
-        assert_eq!((at(150, 150), at(410, 150), at(350, 150)), (246, 255, 0));
+        assert_eq!((at(150, 150), at(475, 125)), (255, 255));
+        assert_eq!((at(50, 150), at(585, 385), at(500, 320)), (0, 0, 0));
     }
 
     #[test]
