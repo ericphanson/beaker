@@ -362,18 +362,31 @@ mod tests {
 
     #[test]
     fn steps_overlap() {
-        let start = Instant::now();
+        let (read, inferred) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let add = |count: &AtomicUsize| count.fetch_add(1, Ordering::SeqCst);
+        // Each step waits until the step before it is at work on the next item.
+        let wait_for_two = |count: &AtomicUsize| {
+            let start = Instant::now();
+            while count.load(Ordering::SeqCst) < 2 {
+                anyhow::ensure!(start.elapsed() < Duration::from_secs(10), "no overlap");
+                thread::yield_now();
+            }
+            Ok(())
+        };
         let seen = collect(
-            12,
+            2,
             WORKERS,
-            |_| nap(30),
-            |_, ()| nap(10),
-            |&i, ()| nap(20).map(|()| i),
+            |_| {
+                add(&read);
+                Ok(())
+            },
+            |_, ()| {
+                add(&inferred);
+                wait_for_two(&read)
+            },
+            |&i, ()| wait_for_two(&inferred).map(|()| i),
         );
-        assert_eq!(seen.len(), 12);
-        // One after the other it is 720 ms; `infer`, the narrowest step, needs 120 ms.
-        let elapsed = start.elapsed();
-        assert!(elapsed < Duration::from_millis(400), "{elapsed:?}");
+        assert_eq!(seen, [Ok(0), Ok(1)]);
     }
 
     #[test]
