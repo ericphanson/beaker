@@ -1,6 +1,6 @@
 //! Boxes round birds and their heads, eyes and beaks.
 
-use std::array;
+use std::{array, mem};
 
 use anyhow::{bail, ensure, Context, Result};
 use image::RgbImage;
@@ -19,10 +19,10 @@ const SIDE: usize = 576;
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const SD: [f32; 3] = [0.229, 0.224, 0.225];
 
-/// Two boxes of a class from one look at the photo are the same thing above this overlap.
-const SAME_IN_ONE_LOOK: f32 = 0.7;
-/// The same for boxes from two looks, by class. They agree less well, least of all on eyes and
-/// beaks, whose boxes are mostly margin.
+/// Two boxes of a class from one look at the photo are the same thing above this overlap. Birds may
+/// hide each other, but eyes and beaks keep apart: where their boxes meet, one is a loose guess.
+const SAME_IN_ONE_LOOK: [f32; 4] = [0.7, 0.7, 0.1, 0.1];
+/// The same for boxes from two looks, which agree less well.
 const SAME_IN_TWO_LOOKS: [f32; 4] = [0.5, 0.5, 0.1, 0.1];
 /// A box cut by the edge of a tile is dropped when more than this share of it is in a whole box.
 const CUT_AND_COVERED: f32 = 0.5;
@@ -168,7 +168,9 @@ impl Network {
             .with_context(|| format!("the model's thresholds are \"{thresholds}\""))?;
         let names: Vec<&str> = names.split(',').map(str::trim).collect();
         ensure!(
-            names.len() == thresholds.len() && names.contains(&"bird"),
+            names.len() == thresholds.len()
+                && names.contains(&"bird")
+                && thresholds.iter().all(|t| (0.0..=1.0).contains(t)),
             "the model has classes {names:?} and thresholds {thresholds:?}"
         );
         let known: Vec<&str> = CLASSES.split(',').collect();
@@ -255,7 +257,10 @@ impl Network {
                 }
             }
         }
-        Ok(found.map(|boxes| distinct(boxes, |a, b| a.bbox.iou(&b.bbox) > SAME_IN_ONE_LOOK)))
+        Ok(array::from_fn(|class| {
+            let same = |a: &Found, b: &Found| a.bbox.iou(&b.bbox) > SAME_IN_ONE_LOOK[class];
+            distinct(mem::take(&mut found[class]), |f| f.confidence, same)
+        }))
     }
 }
 
@@ -267,9 +272,13 @@ fn degrees((x, y): (f32, f32)) -> Option<f32> {
 }
 
 /// The most confident of each group of boxes that are the `same`, best first.
-fn distinct(mut boxes: Vec<Found>, same: impl Fn(&Found, &Found) -> bool) -> Vec<Found> {
-    boxes.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
-    let mut kept: Vec<Found> = Vec::new();
+fn distinct<T>(
+    mut boxes: Vec<T>,
+    confidence: impl Fn(&T) -> f32,
+    same: impl Fn(&T, &T) -> bool,
+) -> Vec<T> {
+    boxes.sort_by(|a, b| confidence(b).total_cmp(&confidence(a)));
+    let mut kept: Vec<T> = Vec::new();
     for found in boxes {
         if !kept.iter().any(|better| same(better, &found)) {
             kept.push(found);
@@ -345,28 +354,21 @@ fn tiles((width, height): (u32, u32), (rows, columns): (usize, usize)) -> Vec<Pi
 /// One box per thing, from looks at overlapping parts of the photo.
 fn join(looks: Vec<(PixelRect, Boxes)>, photo: (u32, u32)) -> Boxes {
     array::from_fn(|class| {
-        let (mut whole, mut cut) = (Vec::new(), Vec::new());
-        for (region, boxes) in &looks {
-            for found in &boxes[class] {
-                if is_cut(&found.bbox, *region, photo) {
-                    &mut cut
-                } else {
-                    &mut whole
-                }
-                .push(*found);
-            }
-        }
-        let same = |a: &Found, b: &Found| a.bbox.iou(&b.bbox) > SAME_IN_TWO_LOOKS[class];
-        let mut kept = distinct(whole, same);
-        cut.retain(|part| {
-            !kept
-                .iter()
-                .any(|k| part.bbox.share_inside(&k.bbox) > CUT_AND_COVERED)
-        });
-        kept.extend(distinct(cut, |a, b| {
-            same(a, b) || b.bbox.share_inside(&a.bbox) > CUT_AND_COVERED
-        }));
-        kept
+        // Boxes with the number of their look.
+        type Seen = (usize, Found);
+        let numbered = looks.iter().enumerate();
+        let (mut cut, whole): (Vec<Seen>, Vec<Seen>) = numbered
+            .flat_map(|(look, (_, boxes))| boxes[class].iter().map(move |found| (look, *found)))
+            .partition(|(look, found)| is_cut(&found.bbox, looks[*look].0, photo));
+        let confidence = |seen: &Seen| seen.1.confidence;
+        // Boxes from one look were told apart when it was read.
+        let same =
+            |a: &Seen, b: &Seen| a.0 != b.0 && a.1.bbox.iou(&b.1.bbox) > SAME_IN_TWO_LOOKS[class];
+        let covers = |a: &Seen, b: &Seen| b.1.bbox.share_inside(&a.1.bbox) > CUT_AND_COVERED;
+        let mut kept = distinct(whole, confidence, same);
+        cut.retain(|part| !kept.iter().any(|whole| covers(whole, part)));
+        kept.extend(distinct(cut, confidence, |a, b| same(a, b) || covers(a, b)));
+        kept.into_iter().map(|(_, found)| found).collect()
     })
 }
 
@@ -663,6 +665,7 @@ mod tests {
         for (key, value) in [
             ("beaker.thresholds", "0.4,0.4"),
             ("beaker.thresholds", "0.4,0.4,high,0.4"),
+            ("beaker.thresholds", "0.4,0.4,nan,0.4"),
             ("beaker.input_size", "large"),
             ("beaker.angle_space", "round"),
             ("beaker.classes", "dog,cat,cow,hen"),
@@ -736,6 +739,18 @@ mod tests {
         let confidences: Vec<f32> = birds.iter().map(|b| b.confidence).collect();
         assert!((confidences[0] - 0.9).abs() < 1e-5 && (confidences[1] - 0.5).abs() < 1e-5);
         assert_eq!(confidences.len(), 2);
+    }
+
+    #[test]
+    fn an_eye_is_not_boxed_loosely_as_well() {
+        let eye = |p| [0.0, 0.0, p, 0.0, 0.0];
+        let queries = [
+            ([0.50, 0.5, 0.04, 0.05], eye(0.5), [1.0, 0.0]),
+            ([0.51, 0.5, 0.08, 0.05], eye(0.6), [1.0, 0.0]),
+            ([0.60, 0.5, 0.04, 0.05], eye(0.7), [1.0, 0.0]),
+        ];
+        let [_, _, eyes, _] = first_model().read(&outputs(&queries), PHOTO, None).unwrap();
+        assert_eq!(eyes.len(), 2);
     }
 
     #[test]
@@ -987,6 +1002,20 @@ mod tests {
         let look = |eyes: Vec<Found>| (PHOTO, [vec![], vec![], eyes, vec![]]);
         let looks = vec![look(vec![coarse]), look(vec![fine, other])];
         assert_eq!(join(looks, (3000, 2000))[2], [fine, other]);
+    }
+
+    #[test]
+    fn neighbours_in_one_look_stay_two_birds() {
+        // They overlap more than a bird does with itself in another look.
+        let birds = [
+            found(100.0, 100.0, 500.0, 500.0, 0.9),
+            found(200.0, 100.0, 600.0, 500.0, 0.8),
+        ];
+        let look = |birds: &[Found]| (PHOTO, [birds.to_vec(), vec![], vec![], vec![]]);
+        assert_eq!(join(vec![look(&birds)], (3000, 2000))[BIRD], birds);
+        let again = found(200.0, 100.0, 500.0, 500.0, 0.7);
+        let looks = vec![look(&birds), look(&[again])];
+        assert_eq!(join(looks, (3000, 2000))[BIRD], birds);
     }
 
     #[test]

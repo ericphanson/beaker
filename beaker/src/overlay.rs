@@ -25,10 +25,13 @@ const TEXT: f32 = 0.024;
 const TEXT_OF_BIRD: f32 = 0.3;
 const SMALL_TEXT: f32 = 0.014;
 const LEAST_TEXT: f32 = 14.0;
+/// A label may hide this share of one thing, or half as much of two.
+const MOST_HIDDEN: f32 = 0.1;
 
 type Point = (f32, f32);
 
 /// A copy of the photo, at most `longest_side` pixels, with each bird's boxes, direction and label.
+/// The first bird always has its label. Later ones, in a dense flock, go without if there is no room.
 pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: u32) -> RgbImage {
     let mut picture = shrunk(pixels, longest_side);
     let longest = picture.width().max(picture.height()) as f32;
@@ -55,20 +58,25 @@ pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: 
     }
 
     let font = FontRef::try_from_slice(FONT).expect("the font is part of the program");
-    // Labels keep off the heads and off each other.
-    let heads = birds.iter().filter_map(|bird| bird.head);
-    let mut taken: Vec<BBox> = heads.map(|head| on_picture(head.bbox)).collect();
-    for (bird, text) in birds
+    // Labels keep off the birds, their heads and each other.
+    let mut taken: Vec<BBox> = birds
         .iter()
-        .zip(labels)
-        .filter(|(_, text)| !text.is_empty())
-    {
+        .flat_map(|bird| [Some(bird.body), bird.head])
+        .flatten()
+        .map(|found| on_picture(found.bbox))
+        .collect();
+    let labelled = birds.iter().zip(labels);
+    let labelled = labelled.filter(|(_, text)| !text.is_empty());
+    for (i, (bird, text)) in labelled.enumerate() {
         let bbox = on_picture(bird.body.bbox);
         let height = (bbox.width().max(bbox.height()) * TEXT_OF_BIRD)
             .clamp(longest * SMALL_TEXT, longest * TEXT)
             .max(LEAST_TEXT);
         let size = (text_width(&font, height, text) + height * 0.5, height * 1.1);
-        let plate = place(&bbox, size, line * 1.5, picture.dimensions(), &taken);
+        let (plate, hidden) = place(&bbox, size, line * 1.5, picture.dimensions(), &taken);
+        if i > 0 && hidden > MOST_HIDDEN {
+            continue;
+        }
         fill(&mut picture, &plate, DARK);
         let (x, y) = (plate.x1 + height * 0.25, plate.y1 + height * 0.05);
         draw_text_mut(&mut picture, BIRD, x as i32, y as i32, height, &font, text);
@@ -176,14 +184,15 @@ fn text_width(font: &FontRef, height: f32, text: &str) -> f32 {
 }
 
 /// Where a label goes: outside a corner of the box, or inside if the box fills the picture. The
-/// first place that is free of other labels wins, or else the one that hides least of them.
+/// first place that is free wins, or else the one that hides the smallest share of what is there.
+/// Also gives that share.
 fn place(
     bbox: &BBox,
     (width, height): Point,
     gap: f32,
     picture: (u32, u32),
     taken: &[BBox],
-) -> BBox {
+) -> (BBox, f32) {
     let (above, below) = (bbox.y1 - gap - height, bbox.y2 + gap);
     let right = bbox.x2 - width;
     let candidates = [
@@ -200,7 +209,7 @@ fn place(
     let hidden = |plate: &BBox| {
         taken
             .iter()
-            .map(|other| plate.intersection(other))
+            .map(|other| other.share_inside(plate))
             .sum::<f32>()
     };
     candidates
@@ -210,7 +219,8 @@ fn place(
         .chain([(bbox.x1 + gap, bbox.y1 + gap)])
         .map(|(x, y)| (x.min(limit.0).max(0.0), y.min(limit.1).max(0.0)))
         .map(|(x, y)| BBox::new(x, y, x + width, y + height))
-        .min_by(|a, b| hidden(a).total_cmp(&hidden(b)))
+        .map(|plate| (plate, hidden(&plate)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
         .expect("the list is never empty")
 }
 
@@ -292,6 +302,25 @@ mod tests {
     }
 
     #[test]
+    fn labels_do_not_bury_a_flock() {
+        let flock: Vec<Bird> = (0..100)
+            .map(|i| ((i % 10 * 30) as f32, (i / 10 * 30) as f32))
+            .map(|(x, y)| bird(400.0 + x, 400.0 + y, 425.0 + x, 425.0 + y))
+            .collect();
+        let bare = drawn(&flock, "", (1000, 1000), 1000);
+        let labelled = drawn(&flock, "0.90 sharp", (1000, 1000), 1000);
+        assert_ne!(bare, labelled, "there is room round the flock");
+        let inside = |p: &RgbImage| image::imageops::crop_imm(p, 460, 460, 180, 180).to_image();
+        assert_eq!(inside(&bare), inside(&labelled));
+        // A lone bird has its label even where it covers half the photo.
+        let lone = [bird(0.0, 0.0, 60.0, 40.0)];
+        assert_ne!(
+            drawn(&lone, "", (60, 40), 60),
+            drawn(&lone, "sharp", (60, 40), 60)
+        );
+    }
+
+    #[test]
     fn labels_stay_in_the_picture_and_off_each_other() {
         let picture = (1000, 800);
         let size = (150.0, 30.0);
@@ -306,7 +335,7 @@ mod tests {
         }
         let mut taken: Vec<BBox> = Vec::new();
         for bbox in &boxes {
-            let plate = place(bbox, size, 5.0, picture, &taken);
+            let (plate, _) = place(bbox, size, 5.0, picture, &taken);
             assert!(plate.x1 >= 0.0 && plate.x2 <= 1000.0 && plate.y1 >= 0.0 && plate.y2 <= 800.0);
             assert!(
                 taken.iter().all(|other| plate.intersection(other) == 0.0),
