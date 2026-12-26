@@ -5,8 +5,9 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 
 ## Rules
 
-1. **Never harm a photo.** No output path may equal an input path of the run. Outputs are written to a
-   temporary name and renamed.
+1. **Never harm a photo.** No output path may equal an input path of the run, and a file that beaker
+   did not make from the same photo is never replaced. Images and TOML files that beaker makes carry a
+   mark that names their photo. Outputs are written to a temporary name and renamed.
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
    (with `--permissive`: only when every photo failed).
 3. **Say what happened.** Each photo gives one line on stdout, or one JSON object with `--json`.
@@ -22,8 +23,8 @@ which shot of a burst to keep, and what the bird looks like without its backgrou
 | Module | Job | Knows about |
 |---|---|---|
 | `geometry` | `BBox`, `PixelRect` | nothing |
-| `photo` | find photos in arguments; read one (pixels, colour profile, capture time) | `image`, EXIF |
-| `outputs` | names of output files; saving JPEG, PNG and text safely | `photo::Source` |
+| `photo` | find photos in arguments, and know what beaker made of them; read one (pixels, colour profile, EXIF) | `image`, EXIF |
+| `outputs` | names of output files; saving JPEG, PNG and text safely | `photo` types and marks |
 | `pipeline` | decode ahead, run models in order, write behind; progress, errors, cancelling | nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder |
 | `session` | open a model on a device; what it ran on | ONNX Runtime |

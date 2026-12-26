@@ -1,7 +1,7 @@
 //! `beaker collage`
 
+use std::borrow::Cow;
 use std::io;
-use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::{ensure, Result};
@@ -55,7 +55,7 @@ struct Placed {
 /// The collage itself, told after the photos.
 #[derive(Serialize)]
 struct Made<'a> {
-    collage: &'a Path,
+    collage: Cow<'a, str>,
     width: u32,
     height: u32,
     birds: usize,
@@ -71,9 +71,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         json: args.json,
         permissive: args.permissive,
     };
-    let mut job = Job::new("collage", &photos, general);
-    // Earlier collages may lie among the photos.
-    job.sources.retain(|source| !is_collage(&source.path));
+    let job = Job::new("collage", &photos, general)?;
     let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
     let mut cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
     let options = args.search.options(0);
@@ -152,7 +150,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     };
     save_collage(&args.output, &picture)?;
     let made = Made {
-        collage: &args.output,
+        collage: args.output.to_string_lossy(),
         width,
         height,
         birds,
@@ -166,7 +164,7 @@ fn tell(made: &Made, args: &Collage, general: &General) -> io::Result<()> {
     } else if general.verbosity.is_silent() {
         Ok(())
     } else {
-        let (name, birds) = (made.collage.display(), count(made.birds, "bird"));
+        let (name, birds) = (&made.collage, count(made.birds, "bird"));
         print(&format!(
             "{name}: {birds} on {} x {} pixels",
             made.width, made.height

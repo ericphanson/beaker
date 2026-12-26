@@ -1,13 +1,13 @@
 //! What is written about each photo: a line of text, a JSON object, or a section of a TOML file.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
 use serde::Serialize;
 
 use crate::outputs::save_bytes;
-use crate::photo::Source;
+use crate::photo::{mark, Source};
 use crate::session::ModelRun;
 
 /// What a command found out about one photo.
@@ -19,14 +19,13 @@ pub trait Findings: Serialize + Send {
 /// One photo's results.
 #[derive(Debug, Clone, Serialize)]
 pub struct Report<F> {
-    pub photo: PathBuf,
+    pub photo: String,
     pub width: u32,
     pub height: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taken: Option<NaiveDateTime>,
     /// Folder that holds the files named below.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub folder: Option<PathBuf>,
+    pub folder: String,
     #[serde(flatten)]
     pub findings: F,
 }
@@ -75,7 +74,9 @@ impl Run {
         Self {
             beaker: env!("CARGO_PKG_VERSION"),
             time: now.to_rfc3339_opts(SecondsFormat::Secs, true),
-            command: std::env::args().collect(),
+            command: std::env::args_os()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect(),
             models,
         }
     }
@@ -84,6 +85,7 @@ impl Run {
 /// Replaces one command's section in a photo's TOML file and keeps the other commands' sections.
 pub fn save_section<F: Serialize>(
     path: &Path,
+    photo: &Path,
     command: &str,
     report: &Report<F>,
     run: &Run,
@@ -98,7 +100,8 @@ pub fn save_section<F: Serialize>(
     let mut section = toml::Table::try_from(report).context("cannot write the results as TOML")?;
     section.insert("run".to_string(), toml::Value::try_from(run)?);
     file.insert(command.to_string(), section.into());
-    save_bytes(path, toml::to_string_pretty(&file)?.as_bytes())
+    let text = format!("# {}{}", mark(path, photo), toml::to_string_pretty(&file)?);
+    save_bytes(path, text.as_bytes())
 }
 
 /// `1 bird`, `2 birds`.
@@ -109,6 +112,7 @@ pub fn count(n: usize, noun: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::photo::made_from;
 
     #[derive(Serialize)]
     struct Birds {
@@ -118,6 +122,7 @@ mod tests {
     #[test]
     fn a_section_replaces_its_own_and_keeps_the_others() {
         let folder = tempfile::tempdir().unwrap();
+        let photo = folder.path().join("a.jpg");
         let path = folder.path().join("a.beaker.toml");
         std::fs::write(
             &path,
@@ -129,10 +134,11 @@ mod tests {
             width: 4,
             height: 3,
             taken: None,
-            folder: None,
+            folder: String::new(),
             findings: Birds { birds: vec![7] },
         };
-        save_section(&path, "detect", &report, &Run::new(vec![])).unwrap();
+        save_section(&path, &photo, "detect", &report, &Run::new(vec![])).unwrap();
+        assert!(made_from(&path).unwrap().ends_with("/a.jpg"));
         let file: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         assert_eq!(file["cutout"]["mask"].as_str(), Some("a_mask.png"));
         assert_eq!(file["detect"]["birds"][0].as_integer(), Some(7));
@@ -153,10 +159,11 @@ mod tests {
             width: 4,
             height: 3,
             taken: None,
-            folder: None,
+            folder: String::new(),
             findings: Birds { birds: vec![] },
         };
-        let error = save_section(&path, "detect", &report, &Run::new(vec![])).unwrap_err();
+        let photo = folder.path().join("a.jpg");
+        let error = save_section(&path, &photo, "detect", &report, &Run::new(vec![])).unwrap_err();
         assert!(error.to_string().contains("not valid TOML"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[[[");
     }

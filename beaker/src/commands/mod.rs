@@ -1,17 +1,19 @@
 //! One file per command, and the loop they share.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
+use log::Level;
 use serde::Serialize;
 
 use crate::cli::{cores, Cli, Command, General, ModelArgs, Photos};
 use crate::models::{self, Role};
 use crate::outputs::Outputs;
-use crate::photo::{self, Photo, Source};
+use crate::photo::{self, Photo, Source, Why};
 use crate::pipeline::{self, Workers};
 use crate::progress;
 use crate::report::{count, save_section, Failure, Findings, Report, Run};
@@ -59,15 +61,11 @@ pub struct Job<'a> {
 }
 
 impl<'a> Job<'a> {
-    pub fn new(name: &'static str, photos: &'a Photos, general: &'a General) -> Self {
+    /// Finds the photos, and tells which are missing before any model is opened.
+    pub fn new(name: &'static str, photos: &'a Photos, general: &'a General) -> Result<Self> {
         let output_dir = photos.output_dir.as_deref();
         let found = photo::find(&photos.photos, photos.recursive, output_dir);
-        if found.own_outputs > 0 {
-            log::warn!(
-                "Left out {} that beaker made; name a file to use it anyway",
-                count(found.own_outputs, "image")
-            );
-        }
+        tell_left_out(&found.left_out);
         let failures: Vec<Failure> = found
             .problems
             .into_iter()
@@ -76,14 +74,20 @@ impl<'a> Job<'a> {
                 error: format!("{error:#}"),
             })
             .collect();
-        Self {
+        let job = Self {
             name,
             photos,
             general,
             outputs: Outputs::new(&found.photos, output_dir),
             sources: found.photos,
             failures,
+        };
+        for failure in &job.failures {
+            // If standard output is closed, the first photo will meet that too.
+            let _ = job.tell_failure(failure);
         }
+        ensure!(!job.sources.is_empty(), "there is no photo to handle");
+        Ok(job)
     }
 
     /// Runs a command that says all about a photo as soon as it is done. `write` runs on several
@@ -122,9 +126,6 @@ impl<'a> Job<'a> {
         write: impl Fn(&Saver, &Photo, B) -> Result<C> + Sync,
         mut done: impl FnMut(&Source, Result<C>) -> io::Result<()>,
     ) -> io::Result<()> {
-        for failure in &self.failures {
-            self.tell_failure(failure)?;
-        }
         let bar = (self.sources.len() > 1 && io::stderr().is_terminal())
             .then(|| progress::photos(self.sources.len()));
         let mut stopped = Ok(());
@@ -181,7 +182,8 @@ impl<'a> Job<'a> {
     /// Writes the photo's TOML file, if asked for.
     pub fn record<F: Findings>(&self, saver: &Saver, report: &Report<F>, run: &Run) -> Result<()> {
         if self.photos.metadata {
-            save_section(&saver.path("", "beaker.toml"), self.name, report, run)?;
+            let path = saver.path("", "beaker.toml");
+            save_section(&path, &saver.source.path, self.name, report, run)?;
         }
         Ok(())
     }
@@ -192,11 +194,7 @@ impl<'a> Job<'a> {
         } else if self.general.verbosity.is_silent() {
             Ok(())
         } else {
-            print(&format!(
-                "{}: {}",
-                report.photo.display(),
-                report.findings.line()
-            ))
+            print(&format!("{}: {}", report.photo, report.findings.line()))
         }
     }
 
@@ -206,6 +204,33 @@ impl<'a> Job<'a> {
             print_json(failure)?;
         }
         Ok(())
+    }
+}
+
+/// Says once which files a run leaves out, and what to do about it.
+fn tell_left_out(files: &BTreeMap<PathBuf, Why>) {
+    let mut parts = Vec::new();
+    let mut add = |reason, noun: &str, hint| {
+        let number = files.values().filter(|&&why| why == reason).count();
+        if number > 0 {
+            parts.push(format!("{} {hint}", count(number, noun)));
+        }
+        parts.len()
+    };
+    let hint = "that beaker made (to use one, name it without its photo)";
+    add(Why::Result, "image", hint);
+    let unreadable = files.iter().filter(|(_, why)| **why == Why::Unreadable);
+    let kinds: BTreeSet<String> = unreadable
+        .filter_map(|(path, _)| Some(path.extension()?.to_string_lossy().to_uppercase()))
+        .collect();
+    let kinds: Vec<String> = kinds.into_iter().collect();
+    let noun = format!("{} file", kinds.join("/"));
+    let hint = "that beaker cannot read (export them as JPEG)";
+    let is_news = add(Why::Unreadable, &noun, hint) > 0;
+    add(Why::Twin, "file", "beside a JPEG of the same shot");
+    if !parts.is_empty() {
+        let level = if is_news { Level::Warn } else { Level::Info };
+        log::log!(level, "Left out {}", parts.join(", "));
     }
 }
 
@@ -222,11 +247,15 @@ impl Saver<'_> {
 
     pub fn report<F>(&self, photo: &Photo, findings: F) -> Report<F> {
         Report {
-            photo: self.source.path.clone(),
+            photo: self.source.path.to_string_lossy().into_owned(),
             width: photo.pixels.width(),
             height: photo.pixels.height(),
             taken: photo.taken,
-            folder: self.path("", "x").parent().map(Path::to_path_buf),
+            folder: self
+                .outputs
+                .folder(self.source)
+                .to_string_lossy()
+                .into_owned(),
             findings,
         }
     }

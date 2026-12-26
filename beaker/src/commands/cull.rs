@@ -14,12 +14,12 @@ use image::RgbImage;
 use serde::Serialize;
 
 use super::detect::{judge, Judged};
-use super::{open, Job, Saver};
+use super::{open, Job};
 use crate::cli::{Cull, General};
 use crate::detector::{Bird, Detector};
 use crate::models::Role;
-use crate::outputs::save_bytes;
-use crate::photo::{self, Photo, Source};
+use crate::outputs::{save_bytes, Outputs};
+use crate::photo::{is_raw, made_from, real, take_results, take_twins, Photo, Source};
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
 use crate::sharpness::Verdict;
@@ -65,13 +65,34 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     if let Some(sheet) = &args.sheet {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
         ensure!(is_html, "--sheet makes a web page: end its name in .html");
+        ensure!(
+            !sheet.exists() || made_from(sheet).is_some(),
+            "{} exists and is not a sheet by beaker; choose another name",
+            sheet.display()
+        );
     }
-    let mut job = Job::new("cull", &args.photos, general);
-    if let Some(folder) = args.copy_to.as_deref().and_then(|f| f.canonicalize().ok()) {
-        // Copies made by an earlier run.
-        job.sources
-            .retain(|s| !s.path.canonicalize().is_ok_and(|p| p.starts_with(&folder)));
-    }
+    let mut job = Job::new("cull", &args.photos, general)?;
+    // A RAW file and its JPEG are one shot, also when both are named.
+    take_twins(&mut job.sources);
+    let copies = match &args.copy_to {
+        Some(folder) => {
+            // Copies made by an earlier run.
+            take_results(&mut job.sources, folder);
+            let folder = folder.display();
+            ensure!(
+                !job.sources.is_empty(),
+                "all photos here are in {folder}, where copies go"
+            );
+            let copies = Outputs::new(&job.sources, args.copy_to.as_deref());
+            let mut sources = job.sources.iter();
+            ensure!(
+                !sources.any(|source| real(&copy_of(source, &copies)) == real(&source.path)),
+                "the photos are in {folder} already; copy them to another folder"
+            );
+            Some(copies)
+        }
+        None => None,
+    };
     let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let run = Run::new(vec![detector.model.run.clone()]);
 
@@ -102,7 +123,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let shots: Vec<Shot> = looks.iter().map(|(_, r)| r.findings.shot.clone()).collect();
     let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
     let mut sheet = String::new();
-    let (mut series_count, mut kept) = (0, 0);
+    let (mut series_count, mut kept, mut old_copies) = (0, 0, 0);
     let told = (|| {
         for mut series in group(&shots, args.gap) {
             series_count += 1;
@@ -131,9 +152,12 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
                 if let Some(pictures) = pictures {
                     add_card(&mut sheet, &source, &report.findings, &pictures);
                 }
-                let saver = job.saver(&source);
-                match save(args, &saver, &source, &report)
-                    .and_then(|()| job.record(&saver, &report, &run))
+                let copy_of = copies.as_ref().map(|copies| copy_of(&source, copies));
+                if let Some(copy) = copy_of.as_ref().filter(|_| !report.findings.keep) {
+                    old_copies += usize::from(is_copy(&source.path, copy).unwrap_or(false));
+                }
+                match save(args, &job, &source, copy_of, &report)
+                    .and_then(|()| job.record(&job.saver(&source), &report, &run))
                 {
                     Ok(()) => job.tell(&report)?,
                     Err(error) => {
@@ -151,6 +175,13 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         count(kept, "photo"),
         series_count
     );
+    if let (Some(folder), true) = (&args.copy_to, old_copies > 0) {
+        log::warn!(
+            "{} also holds {} of an earlier run that this one would not keep",
+            folder.display(),
+            count(old_copies, "photo")
+        );
+    }
     if let Some(path) = &args.sheet {
         save_bytes(path, SHEET.replace("{{series}}", &sheet).as_bytes())?;
     }
@@ -199,14 +230,19 @@ fn main_bird<'a>(birds: &'a [Bird], photo: &Photo) -> Option<(&'a Bird, Judged)>
         .min_by(|(_, a), (_, b)| better(Some((a.part, a.sharpness)), Some((b.part, b.sharpness))))
 }
 
-fn save(args: &Cull, saver: &Saver, source: &Source, report: &Report<Place>) -> Result<()> {
+fn save(
+    args: &Cull,
+    job: &Job,
+    source: &Source,
+    copy_to: Option<PathBuf>,
+    report: &Report<Place>,
+) -> Result<()> {
     if args.xmp {
         if let Some(stars) = report.findings.stars() {
-            save_stars(&saver.path("", "xmp"), stars)?;
+            save_stars(&job.outputs.sidecar(source), stars)?;
         }
     }
-    if let Some(folder) = args.copy_to.as_ref().filter(|_| report.findings.keep) {
-        let to = folder.join(&source.relative);
+    if let Some(to) = copy_to.filter(|_| report.findings.keep) {
         copy(&source.path, &to)?;
         for raw in raw_twins(&source.path) {
             copy(
@@ -218,12 +254,25 @@ fn save(args: &Cull, saver: &Saver, source: &Source, report: &Report<Place>) -> 
     Ok(())
 }
 
+/// Where a photo's copy goes.
+fn copy_of(source: &Source, copies: &Outputs) -> PathBuf {
+    copies
+        .folder(source)
+        .join(source.path.file_name().unwrap_or_default())
+}
+
+fn is_copy(from: &Path, to: &Path) -> io::Result<bool> {
+    Ok(fs::metadata(from)?.len() == fs::metadata(to)?.len() && fs::read(from)? == fs::read(to)?)
+}
+
 /// Copies a file. Does nothing if the copy is there, and fails if something else is.
 fn copy(from: &Path, to: &Path) -> Result<()> {
     if to.exists() {
-        let same = fs::metadata(from)?.len() == fs::metadata(to)?.len()
-            && fs::read(from)? == fs::read(to)?;
-        ensure!(same, "{} exists and is another photo", to.display());
+        ensure!(
+            is_copy(from, to)?,
+            "{} exists and is another photo",
+            to.display()
+        );
         return Ok(());
     }
     save_bytes(to, &fs::read(from)?).with_context(|| format!("cannot copy {}", from.display()))
@@ -239,7 +288,7 @@ fn raw_twins(path: &Path) -> Vec<PathBuf> {
         .into_iter()
         .flatten()
         .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|other| photo::is_raw(other) && other.file_stem() == path.file_stem())
+        .filter(|other| is_raw(other) && other.file_stem() == path.file_stem())
         .filter(|other| other.file_name() != path.file_name())
         .collect();
     twins.sort();
@@ -323,13 +372,16 @@ fn add_card(
 }
 
 fn file_url(path: &Path) -> String {
-    let path = path.to_string_lossy().replace('\\', "/");
+    // Bytes, because a name need not be Unicode.
+    let path = path.as_os_str().as_encoded_bytes();
     let mut url = String::from("file://");
-    if !path.starts_with('/') {
+    if !path.starts_with(b"/") {
         url.push('/'); // C:/photos
     }
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || b"/:._~-".contains(&byte) {
+    for &byte in path {
+        if cfg!(windows) && byte == b'\\' {
+            url.push('/');
+        } else if byte.is_ascii_alphanumeric() || b"/:._~-".contains(&byte) {
             url.push(char::from(byte));
         } else {
             let _ = write!(url, "%{byte:02X}");
@@ -417,6 +469,14 @@ mod tests {
         let twins = raw_twins(&folder.path().join("a.jpg"));
         assert_eq!(twins, [folder.path().join("a.CR3")]);
         assert!(raw_twins(&twins[0]).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_lead_to_files_of_any_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = Path::new(std::ffi::OsStr::from_bytes(b"/a b/M\xf6nch\\.jpg"));
+        assert_eq!(file_url(path), "file:///a%20b/M%F6nch%5C.jpg");
     }
 
     #[test]

@@ -89,7 +89,7 @@ impl General {
 pub struct Photos {
     /// Photos, folders, or patterns such as "*.jpg"
     #[arg(required = true, value_name = "PHOTOS", help_heading = None)]
-    pub photos: Vec<String>,
+    pub photos: Vec<PathBuf>,
 
     /// Also look in subfolders
     #[arg(short, long)]
@@ -234,7 +234,7 @@ pub struct Cull {
     #[arg(long)]
     pub xmp: bool,
 
-    /// Copy the photos to keep to this folder
+    /// Copy the photos to keep to this folder; subfolders are kept
     #[arg(long, value_name = "FOLDER")]
     pub copy_to: Option<PathBuf>,
 
@@ -253,7 +253,7 @@ pub struct Collage {
     /// Photos, folders, or patterns such as "*.jpg". Cutouts, which have transparent parts, are used
     /// as they are
     #[arg(required = true, value_name = "PHOTOS")]
-    pub photos: Vec<String>,
+    pub photos: Vec<PathBuf>,
 
     /// Save the collage here, as .png or .jpg
     #[arg(short, long, value_name = "FILE", default_value = "collage.png")]

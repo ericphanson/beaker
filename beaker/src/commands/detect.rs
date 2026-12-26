@@ -72,7 +72,7 @@ pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
 }
 
 pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
-    let job = Job::new("detect", &args.photos, general);
+    let job = Job::new("detect", &args.photos, general)?;
     let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let model = detector.model.run.clone();
     let options = args.search.options(usize::from(!args.crop.is_empty()) * 8);
@@ -84,7 +84,6 @@ pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
 }
 
 fn save(args: &Detect, saver: &Saver, photo: &Photo, birds: Vec<Bird>) -> Result<Birds> {
-    let icc = photo.icc_profile.as_deref();
     let boxes_image = if args.boxes && !birds.is_empty() {
         let labels: Vec<String> = birds
             .iter()
@@ -95,7 +94,7 @@ fn save(args: &Detect, saver: &Saver, photo: &Photo, birds: Vec<Bird>) -> Result
             .collect();
         let path = saver.path("_boxes", "jpg");
         let picture = overlay::draw(&photo.pixels, &birds, &labels, OVERLAY_SIDE);
-        save_rgb(&path, &picture, icc)?;
+        save_rgb(&path, &picture, photo)?;
         Some(name_of(&path))
     } else {
         None
@@ -159,7 +158,7 @@ fn save_crop(photo: &Photo, part: &Found, padding: f32, path: &std::path::Path) 
         .square_pixels(width, height)
         .context("the box is outside the photo")?;
     let crop = crop_imm(&photo.pixels, rect.x, rect.y, rect.width, rect.height).to_image();
-    save_rgb(path, &crop, photo.icc_profile.as_deref())
+    save_rgb(path, &crop, photo)
 }
 
 impl Findings for Birds {
