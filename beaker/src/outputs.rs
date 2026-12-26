@@ -371,6 +371,8 @@ pub fn save_bytes(path: &Path, bytes: &[u8], may_write: impl Fn(&Path) -> bool) 
         .map_err(|error| {
             let _ = fs::remove_file(&temporary);
             let hint = match error.kind() {
+                // A sidecar has to be beside its photo.
+                _ if path.extension() == Some(OsStr::new("xmp")) => "",
                 io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
                     "; write to another folder with --output-dir, or --output"
                 }

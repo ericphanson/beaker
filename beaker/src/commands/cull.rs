@@ -14,7 +14,7 @@ use image::RgbImage;
 use serde::Serialize;
 
 use super::detect::{judge, Judged};
-use super::{find, open, Job};
+use super::{check_xmp, find, open, Job};
 use crate::cli::{Cull, General};
 use crate::detector::{Bird, Detector};
 use crate::geometry::BBox;
@@ -71,6 +71,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         "--gap is a number of seconds, so {} makes no sense",
         args.gap
     );
+    check_xmp(args.xmp, &args.photos)?;
     if let Some(sheet) = &args.sheet {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
         ensure!(is_html, "--sheet makes a web page: end its name in .html");

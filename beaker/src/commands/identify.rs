@@ -6,7 +6,7 @@ use anyhow::Result;
 use chrono::Datelike;
 use serde::Serialize;
 
-use super::{find, open, Job};
+use super::{check_xmp, find, open, Job};
 use crate::cli::{General, Identify, ModelArgs};
 use crate::detector::{Bird, Detector, Found};
 use crate::models::Role;
@@ -43,6 +43,7 @@ enum Origin {
 }
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
+    check_xmp(args.xmp, &args.photos)?;
     let mut found = find(&args.photos);
     if args.xmp {
         // A RAW file and its JPEG share a sidecar.

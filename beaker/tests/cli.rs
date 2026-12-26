@@ -922,6 +922,13 @@ fn stars_go_with_the_bird_but_those_of_the_photographer_stay() {
     let told = errors(&output);
     assert!(told.contains("Left the stars of 1 photo"), "{told}");
     assert_eq!(read(), decided);
+
+    // Photo programs would not find them elsewhere.
+    for command in ["cull", "identify"] {
+        let output = folder.beaker(&[command, "--xmp", "--output-dir=out", "a.jpg"]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(errors(&output).contains("leave out --output-dir"));
+    }
 }
 
 /// The JPEG with an EXIF block that says when it was taken.

@@ -235,6 +235,15 @@ pub fn find(photos: &Photos) -> Found {
     photo::find(&photos.photos, photos.recursive, output_dir)
 }
 
+fn check_xmp(xmp: bool, photos: &Photos) -> Result<()> {
+    ensure!(
+        !xmp || photos.output_dir.is_none(),
+        "--xmp writes beside each photo, because photo programs look nowhere else; leave out \
+         --output-dir"
+    );
+    Ok(())
+}
+
 /// Which files a run leaves out, and what to do about it.
 pub fn left_out(files: &BTreeMap<PathBuf, Why>) -> Option<String> {
     let unreadable = files.iter().filter(|(_, why)| **why == Why::Unreadable);
