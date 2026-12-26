@@ -1,11 +1,9 @@
-"""Turn a checkpoint of train.py into the ONNX files beaker runs.
+"""Turn a checkpoint of train.py into the ONNX file beaker runs.
 
     python export.py --checkpoint final.pth --out DIR --name bird-detector-v2 --side 576 \\
         --thresholds 0.42 0.35 0.30 0.30
 
-Writes NAME.onnx (32-bit), NAME-half.onnx (weights stored in 16 bits, calculations in 32: half the
-download, the same answers) and NAME-int8.onnx. Score all three with evaluate.py before
-choosing: 8-bit weights cost accuracy.
+Writes NAME.onnx in 32 bits. Store it in 8 with `tools/shrink.py`, and score that with evaluate.py.
 """
 
 import argparse
@@ -17,8 +15,6 @@ import onnxruntime
 import torch
 from data import CLASSES
 from model import load
-from onnx import TensorProto, helper, numpy_helper
-from onnxruntime.quantization import QuantType, quantize_dynamic
 
 OUTPUTS = ["boxes", "logits", "directions"]
 
@@ -31,31 +27,11 @@ def describe(model: onnx.ModelProto, args: argparse.Namespace) -> None:
         "beaker.thresholds": ",".join(f"{t:g}" for t in args.thresholds),
         "beaker.angle_space": "squashed",
         "beaker.input_size": str(args.side),
-        "beaker.license": "Apache-2.0",
+        "beaker.license": "For non-commercial research and education only, as are the photos of "
+        "CUB-200-2011 and iNaturalist it learned from. Network: RF-DETR, Apache-2.0.",
     }
     for key, value in facts.items():
         model.metadata_props.add(key=key, value=value)
-
-
-def halve(model: onnx.ModelProto) -> onnx.ModelProto:
-    """Stores large weights in 16 bits. ONNX Runtime turns them back once, when it loads the file."""
-    model = onnx.ModelProto.FromString(model.SerializeToString())
-    casts = []
-    for tensor in model.graph.initializer:
-        if tensor.data_type != TensorProto.FLOAT or np.prod(tensor.dims) < 1024:
-            continue
-        values = numpy_helper.to_array(tensor)
-        name = tensor.name
-        tensor.CopyFrom(
-            numpy_helper.from_array(values.astype(np.float16), name + ".half")
-        )
-        casts.append(
-            helper.make_node("Cast", [name + ".half"], [name], to=TensorProto.FLOAT)
-        )
-    nodes = [*casts, *model.graph.node]
-    del model.graph.node[:]
-    model.graph.node.extend(nodes)
-    return model
 
 
 def answers(path: Path, photo: np.ndarray) -> list[np.ndarray]:
@@ -81,7 +57,7 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    network = load(args.checkpoint).eval()
+    network = load(args.checkpoint).cpu().eval()
     network.export()
     photo = torch.randn(1, 3, args.side, args.side)
     with torch.inference_mode():
@@ -100,14 +76,6 @@ def main() -> None:
     model = onnx.load(full)
     describe(model, args)
     onnx.save(model, full)
-    onnx.save(halve(model), args.out / f"{args.name}-half.onnx")
-    quantize_dynamic(
-        full,
-        args.out / f"{args.name}-int8.onnx",
-        weight_type=QuantType.QInt8,
-        per_channel=True,
-        op_types_to_quantize=["MatMul"],
-    )
     found = answers(full, photo.numpy())
     for name, a, b in zip(OUTPUTS, truth, found, strict=True):
         print(f"{name}: largest gap to the checkpoint {abs(a - b).max():.1e}")

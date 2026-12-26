@@ -10,6 +10,7 @@ cuts birds out of their background. Everything runs on your own machine.
 | `beaker detect` | finds birds and their heads, eyes and beaks, says how sharp they are, and crops them |
 | `beaker cull` | sorts photos into series and picks the sharpest of each |
 | `beaker cutout` | removes the background |
+| `beaker collage` | puts the birds of many photos in one picture |
 | `beaker quality` | scores whole photos for technical quality and blur |
 | `beaker models` | lists the models, or downloads them for later use without a network |
 
@@ -17,14 +18,22 @@ cuts birds out of their background. Everything runs on your own machine.
 
 ## Install
 
-With [Rust](https://rustup.rs) installed:
+Beaker runs on Linux, Windows, and Macs with Apple silicon. From version 0.7.0 on, each
+[release](https://github.com/ericphanson/beaker/releases/latest) has the program ready to run:
+
+```bash
+# Linux with glibc 2.38 or newer, such as Ubuntu 24.04. On a Mac: aarch64-apple-darwin
+curl -L https://github.com/ericphanson/beaker/releases/latest/download/beaker-x86_64-unknown-linux-gnu.tar.gz | tar xz ./beaker
+```
+
+Or build it with [Rust](https://rustup.rs):
 
 ```bash
 cargo install --git https://github.com/ericphanson/beaker beaker
 ```
 
-It runs on Linux, Windows, and Macs with Apple silicon. The models are downloaded when a command first
-needs them: 33 MB for `detect` and `cull`, 91 MB more for `cutout`, 12 MB for `quality`.
+The models are downloaded when a command first needs them: 31 MB for `detect` and `cull`, 91 MB more for
+`cutout` and `collage`, 12 MB for `quality`.
 
 ## Use
 
@@ -38,7 +47,7 @@ beaker detect --small-birds flock.jpg        # also search in tiles: slower, fin
 
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
 beaker cull --copy-to best/ burst/           # copy the photos to keep
-beaker cull --xmp burst/                     # star ratings for Lightroom, darktable and others
+beaker cull --xmp burst/                     # star ratings for photo programs
 
 beaker cutout photo.jpg                      # a transparent PNG
 beaker cutout --background white --trim photo.jpg
@@ -53,9 +62,33 @@ in/example.jpg: 1 bird, head soft (blur 46), saved 2 crops
 ```
 
 Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
-`example_boxes.jpg`, `example_cutout.png`. Beaker never overwrites a photo, and leaves its own results
-out when it looks through a folder again. `--metadata` saves everything it found in
+`example_boxes.jpg`, `example_cutout.png`. `--metadata` saves everything it found in
 `example.beaker.toml`, and `--recursive` looks in subfolders. `beaker help detect` has the rest.
+
+Beaker replaces only files that it made from the same photo and that nobody changed or made read-only
+since, which it knows by a mark inside them. Where another file is in the way, the result gets the next
+free name. Given a photo and its results together, it takes only the photo, and `cull` never compares
+photos with results.
+
+### Collage
+
+```bash
+beaker collage photos/ -o collage.png
+beaker collage *.jpg -o poster.jpg --size 4000x6000 --background '#dce8f2'
+```
+
+![28 birds of many colours, cut out of their photos and laid out side by side without touching](./example_collage.jpg)
+
+<details><summary>The photos, all from iNaturalist and in the public domain (CC0)</summary>
+
+[Antipodean Albatross](https://www.inaturalist.org/photos/471455831), [Black-chested Jay](https://www.inaturalist.org/photos/223627503), [Boat-billed Heron](https://www.inaturalist.org/photos/283675835), [Brown-hooded Gull](https://www.inaturalist.org/photos/395926639), [Crane Hawk](https://www.inaturalist.org/photos/586105959), [Greater Hoopoe-Lark](https://www.inaturalist.org/photos/353332640), [Green-backed Kingfisher](https://www.inaturalist.org/photos/477467504), [Ibisbill](https://www.inaturalist.org/photos/502354968), [Javan Banded-Pitta](https://www.inaturalist.org/photos/740805620), [Lovely Fairywren](https://www.inaturalist.org/photos/744937315), [Madagascar Jacana](https://www.inaturalist.org/photos/452184974), [Maghreb Magpie](https://www.inaturalist.org/photos/462343295), [Pale Yellow Robin](https://www.inaturalist.org/photos/458573194), [Purple-backed Fairywren](https://www.inaturalist.org/photos/615404377), [Red Kite](https://www.inaturalist.org/photos/715111857), [Red-breasted Nuthatch](https://www.inaturalist.org/photos/738809291), [Red-crested Cardinal](https://www.inaturalist.org/photos/539850216), [Red-headed Barbet](https://www.inaturalist.org/photos/250107360), [Rusty-naped Pitta](https://www.inaturalist.org/photos/358956142), [Scaly Ground-Roller](https://www.inaturalist.org/photos/454716246), [Sooty Oystercatcher](https://www.inaturalist.org/photos/445193484), [Southern Emuwren](https://www.inaturalist.org/photos/454357842), [Southern Lapwing](https://www.inaturalist.org/photos/262790996), [Striated Caracara](https://www.inaturalist.org/photos/348290378), [Sulphur-crested Cockatoo](https://www.inaturalist.org/photos/216475738), [Swallow-tailed Gull](https://www.inaturalist.org/photos/114114264), [White-tailed Trogon](https://www.inaturalist.org/photos/470848488), [Whitehead's Trogon](https://www.inaturalist.org/photos/599774071)
+
+</details>
+
+Beaker cuts out each bird and fits them together by their outlines. Cutouts that you already have, with a
+transparent background, are used as they are. Birds are never enlarged, so the picture is smaller than
+`--size` if the photos have too few pixels. The same photos give the same collage; `--seed 1` gives
+another.
 
 ### What the results mean
 
@@ -70,7 +103,15 @@ out when it looks through a folder again. `--metadata` saves everything it found
 ### Files
 
 JPEG, PNG, WebP, BMP and TIFF. Of raw files (CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2), beaker uses the
-preview that the camera stored in them, so boxes refer to the preview. HEIC is not supported.
+preview that the camera stored in them, so boxes refer to the preview. In a folder with both, it uses
+the JPEG instead of the raw file of the same name. HEIC is not supported: export such photos as JPEG.
+
+Crops, cutouts and pictures with boxes keep the photo's EXIF data, such as the time, the camera, the
+copyright and, if the photo has it, the place where it was taken.
+
+`--xmp` writes `photo.xmp` beside `photo.jpg`. [darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/)
+reads it when it imports the photo, digiKam if "Compatible filenames for commercial programs" is set,
+and Lightroom only for raw files.
 
 ### Speed
 
@@ -80,8 +121,8 @@ beaker on your photos.
 
 ## Limits
 
-- The detector learned from close portraits of single birds. It misses many birds that are small in
-  the frame or part of a flock, and takes some other animals for birds.
+- The detector misses many birds that are tiny in the frame: it finds 7 in 10 of those shorter than 5%
+  of the photo's side in flocks, and 4 in 10 in everyday scenes. `--small-birds` finds more.
 - The blur verdicts (sharp, soft, blurred) were set on artificially blurred photos. Trust the order
   within a series more than the words.
 - Many of beaker's rules have not been tested on large, varied data yet.
@@ -93,22 +134,28 @@ The code is under the [Apache License 2.0](./LICENSE). The models have terms of 
 
 | Model | For | Terms |
 |---|---|---|
-| RF-DETR Medium, finetuned here on CUB-200-2011 | `detect`, `cull`, `cutout` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
-| [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet) | `cutout` | MIT |
+| [RF-DETR Medium, trained here](./detector/README.md) on CUB-200-2011, iNaturalist, Open Images and COCO | `detect`, `cull`, `cutout`, `collage` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
+| [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet) | `cutout`, `collage` | MIT |
 | [PaQ-2-PiQ](https://github.com/baidut/paq2piq) | `quality` | MIT |
 
 No warranty; the models are provided as they are.
 
-The detector marks four classes at 576 × 576 pixels: bird, head, eye and beak, and gives birds and
-heads a direction. On validation photos of CUB-200-2011 (half of its test split), before 8-bit quantization:
+The detector marks birds, heads, eyes and beaks, and says which way birds and heads face. On test photos,
+against the one that came with beaker 0.6, each at the threshold that is best for it:
 
-| Class | mAP@50:95 | mAP@50 | Precision | Recall |
-|-------|-----------|--------|-----------|--------|
-| bird  | 0.891 | 0.990 | 0.999 | 0.92 |
-| head  | 0.688 | 0.989 | 0.997 | 0.92 |
-| eye   | 0.423 | 0.934 | 0.928 | 0.92 |
-| beak  | 0.402 | 0.924 | 0.908 | 0.92 |
+| | Beaker 0.6 | Now |
+|---|---|---|
+| Birds found in field photos (iNaturalist 2017) | 62% | 93% |
+| Birds found in flocks | 23% | 79% |
+| Birds found in everyday scenes (COCO) | 29% | 66% |
+| Photos of other animals in which it sees a bird | 87% | 2.1% |
+| Everyday scenes without birds in which it sees one | 92% | 0.7% |
+| Heads: average precision at half overlap (CUB) | .874 | .981 |
+| Direction of the body, median error (CUB) | 3.6° | 2.2° |
 
+[All results, and how it was trained](./detector/README.md)
+
+`beaker models` shows where they are kept; `ONNX_MODEL_CACHE_DIR` names another folder.
 To use another model, give `--model-path` or `--model-url`, or set `BEAKER_DETECT_MODEL_PATH`,
 `BEAKER_CUTOUT_MODEL_PATH` or `BEAKER_QUALITY_MODEL_PATH`.
 
@@ -124,8 +171,8 @@ just ci          # everything, as in CI
 |---|---|
 | [`beaker/`](./beaker/) | the program; [how it is built](./docs/architecture.md) |
 | [`beaker-gui/`](./beaker-gui/) | a window that shows detections |
-| [`detector/`](./detector/) | data, training and evaluation of the next detector |
-| [`detect_rfdetr/`](./detect_rfdetr/) | training of the current detector |
+| [`detector/`](./detector/) | data, training and evaluation of the detector |
+| [`detect_rfdetr/`](./detect_rfdetr/) | RF-DETR with directions, which the detector is built on, and the training of the first one |
 | [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | export of the other models |
 | [`evaluation/`](./evaluation/) | tests of the rules that nobody trained |
 

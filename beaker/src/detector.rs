@@ -116,6 +116,11 @@ pub struct Detector {
 
 impl Detector {
     pub fn new(model: Model) -> Result<Self> {
+        ensure!(
+            model.output_ranks() == [3, 3, 3],
+            "{} is no detector that beaker can use",
+            model.run.name
+        );
         let network = Network::new(model.input_size(), |key| model.metadata(key))?;
         Ok(Self { model, network })
     }
@@ -368,7 +373,9 @@ fn join(looks: Vec<(PixelRect, Boxes)>, photo: (u32, u32)) -> Boxes {
         let covers = |a: &Seen, b: &Seen| b.1.bbox.share_inside(&a.1.bbox) > CUT_AND_COVERED;
         let mut kept = distinct(whole, confidence, same);
         cut.retain(|part| !kept.iter().any(|whole| covers(whole, part)));
-        kept.extend(distinct(cut, confidence, |a, b| same(a, b) || covers(a, b)));
+        // Two tiles can each show another piece of one bird
+        let pieces = |a: &Seen, b: &Seen| a.0 != b.0 && (covers(a, b) || covers(b, a));
+        kept.extend(distinct(cut, confidence, |a, b| same(a, b) || pieces(a, b)));
         kept.into_iter().map(|(_, found)| found).collect()
     })
 }
@@ -989,6 +996,26 @@ mod tests {
         );
         assert_eq!(looks, 7);
         assert_eq!(bodies(&with), [world[2].body, world[1].body, world[0].body]);
+    }
+
+    #[test]
+    fn a_bird_cut_by_two_tiles_is_one_bird() {
+        let tile = |x| PixelRect {
+            x,
+            y: 0,
+            width: 1200,
+            height: 1200,
+        };
+        let look = |boxes: Vec<Found>| [boxes, vec![], vec![], vec![]];
+        // The surer box shows the smaller piece.
+        let surer = found(897.0, 300.0, 1200.0, 600.0, 0.87);
+        let larger = found(960.0, 300.0, 1503.0, 600.0, 0.86);
+        let looks = vec![
+            (tile(0), look(vec![surer])),
+            (tile(960), look(vec![larger])),
+        ];
+        let [birds, ..] = join(looks, (3000, 1200));
+        assert_eq!(birds, [surer]);
     }
 
     #[test]

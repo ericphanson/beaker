@@ -220,7 +220,8 @@ def main() -> None:
     run.add_argument("remote_command", nargs=argparse.REMAINDER)
     push = commands.add_parser("push")
     push.add_argument("name")
-    push.add_argument("paths", nargs="+")
+    push.add_argument("local", nargs="+")
+    push.add_argument("remote")
     pull = commands.add_parser("pull")
     pull.add_argument("name")
     pull.add_argument("remote")
@@ -250,7 +251,7 @@ def main() -> None:
     else:
         options, port, login = remote(find(args.name))
         if args.command == "push":
-            paths = [*args.paths[:-1], f"{login}:{args.paths[-1]}"]
+            paths = [*args.local, f"{login}:{args.remote}"]
         else:
             paths = [f"{login}:{args.remote}", args.local]
         sys.exit(subprocess.call(["scp", *options, "-P", port, "-r", *paths]))
