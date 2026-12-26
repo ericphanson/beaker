@@ -32,6 +32,8 @@ pub enum Command {
     Cull(Cull),
     /// Remove the background
     Cutout(Cutout),
+    /// Arrange the birds of many photos in one picture
+    Collage(Collage),
     /// Score whole photos for technical quality and blur
     Quality(Quality),
     /// List beaker's models, or download them for use without a network
@@ -234,6 +236,46 @@ pub struct Cull {
 }
 
 #[derive(Args, Debug, Clone)]
+pub struct Collage {
+    /// Photos, folders, or patterns such as "*.jpg". Cutouts, which have transparent parts, are used
+    /// as they are
+    #[arg(required = true, value_name = "PHOTOS")]
+    pub photos: Vec<String>,
+
+    /// Save the collage here, as .png or .jpg
+    #[arg(short, long, value_name = "FILE", default_value = "collage.png")]
+    pub output: PathBuf,
+
+    /// Width and height in pixels. The collage gets smaller, in the same shape, rather than show
+    /// birds larger than in their photos
+    #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "3000x2000", value_parser = size)]
+    pub size: (u32, u32),
+
+    /// A colour, such as white, "#d0e8f0" or 208,232,240, or transparent
+    #[arg(long, value_name = "COLOUR", default_value = "white", value_parser = background)]
+    pub background: Background,
+
+    /// Another number gives another arrangement
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub seed: u64,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    /// Also look in subfolders
+    #[arg(short, long)]
+    pub recursive: bool,
+
+    /// Print one JSON object per photo, and one for the collage, instead of text
+    #[arg(long)]
+    pub json: bool,
+
+    /// Exit with success unless every photo failed
+    #[arg(long)]
+    pub permissive: bool,
+}
+
+#[derive(Args, Debug, Clone)]
 pub struct Quality {
     #[command(flatten)]
     pub photos: Photos,
@@ -279,6 +321,38 @@ fn share(text: &str) -> Result<f32, String> {
         Ok(value) if (0.0..=1.0).contains(&value) => Ok(value),
         _ => Err("expected a number from 0 to 1".to_string()),
     }
+}
+
+/// What is behind the birds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Background {
+    Transparent,
+    Plain([u8; 3]),
+}
+
+fn background(text: &str) -> Result<Background, String> {
+    if text.trim().eq_ignore_ascii_case("transparent") {
+        return Ok(Background::Transparent);
+    }
+    color(text).map(Background::Plain)
+}
+
+/// More would need more memory than most machines have.
+const MOST_MEGAPIXELS: u64 = 200;
+
+fn size(text: &str) -> Result<(u32, u32), String> {
+    let parse = |side: &str| side.trim().parse::<u32>().ok().filter(|&side| side >= 100);
+    let sides = text.to_lowercase();
+    let sides = sides.split_once(['x', '×']);
+    let (width, height) = sides
+        .and_then(|(width, height)| Some((parse(width)?, parse(height)?)))
+        .ok_or("expected width and height, each at least 100, such as 3000x2000")?;
+    if u64::from(width) * u64::from(height) > MOST_MEGAPIXELS * 1_000_000 {
+        return Err(format!(
+            "more than {MOST_MEGAPIXELS} megapixels are too many"
+        ));
+    }
+    Ok((width, height))
 }
 
 /// A colour name, `#rgb`, `#rrggbb` or `r,g,b`.

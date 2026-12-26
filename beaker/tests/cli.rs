@@ -376,3 +376,63 @@ fn a_photo_without_a_bird_is_a_result_not_a_failure() {
     }
     assert_eq!(folder.files(), ["sky.png"]);
 }
+
+#[test]
+fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
+    let folder = Folder::with(&[
+        (ONE, "a.jpg"),
+        ("example-2-birds.jpg", "b.jpg"),
+        ("example-no-bg.png", "ready.png"),
+    ]);
+    fs::write(folder.path("broken.jpg"), "hello").unwrap();
+    let make = |extra: &[&str]| folder.beaker(&[&["collage", ".", "--json"], extra].concat());
+    let output = make(&[]);
+    assert_eq!(output.status.code(), Some(1), "one photo is broken");
+    let found = lines(&output);
+    assert_eq!(found.len(), 5);
+    assert!(errors(&output).contains("broken.jpg"));
+    let birds = |photo: &Value| photo["birds"].as_array().map(Vec::len);
+    let photos = || found.iter().filter(|line| line.get("photo").is_some());
+    assert_eq!(photos().filter_map(birds).sum::<usize>(), 3);
+    let collage = &found[4];
+    assert_eq!(collage["collage"], "collage.png");
+    assert_eq!(collage["birds"], 3);
+
+    let path = folder.path("collage.png");
+    let picture = image::open(&path).unwrap();
+    assert_eq!(collage["width"], picture.width());
+    assert!(!picture.color().has_alpha());
+    let first = fs::read(&path).unwrap();
+    assert_eq!(lines(&make(&[])), found, "the collage itself is no photo");
+    assert_eq!(fs::read(&path).unwrap(), first);
+
+    let output = make(&["--background=transparent", "--size=500x500"]);
+    assert_eq!(lines(&output)[4]["width"], 500);
+    let picture = image::open(&path).unwrap().to_rgba8();
+    assert_eq!(picture.get_pixel(0, 0).0, [0; 4]);
+}
+
+#[test]
+fn collage_never_replaces_a_photo_and_needs_a_bird() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
+    let before = fs::read(folder.path("b.jpg")).unwrap();
+    // What the shell makes of `-o *.jpg`.
+    for (output, hint) in [
+        ("b.jpg", "is not a collage"),
+        ("c.gif", ".png or .jpg"),
+        ("folder", ".png or .jpg"),
+    ] {
+        let told = folder.beaker(&["collage", "a.jpg", "-o", output]);
+        assert_eq!(told.status.code(), Some(1));
+        assert!(errors(&told).contains(hint), "{}", errors(&told));
+    }
+    assert_eq!(fs::read(folder.path("b.jpg")).unwrap(), before);
+
+    image::RgbImage::from_pixel(400, 300, image::Rgb([90, 120, 160]))
+        .save(folder.path("sky.png"))
+        .unwrap();
+    let told = folder.beaker(&["collage", "sky.png"]);
+    assert_eq!(told.status.code(), Some(1));
+    assert!(errors(&told).contains("no birds"), "{}", errors(&told));
+    assert_eq!(folder.files(), ["a.jpg", "b.jpg", "sky.png"]);
+}
