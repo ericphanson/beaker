@@ -216,8 +216,8 @@ pub struct Cutout {
 
 #[derive(Args, Debug, Clone)]
 pub struct Cull {
-    /// A longer pause than this between two photos starts a new series, and so does zooming or
-    /// turning the camera
+    /// A longer pause than this between two photos starts a new series, and so does turning the
+    /// camera, or zooming to more than twice or less than half the focal length
     #[arg(long, value_name = "SECONDS", default_value_t = 5.0)]
     pub gap: f64,
 
@@ -229,8 +229,8 @@ pub struct Cull {
     #[arg(long, value_name = "FILE")]
     pub sheet: Option<PathBuf>,
 
-    /// Write star ratings to PHOTO.xmp files: 5 for a sharp photo to keep, 3 for a soft one, 1 for
-    /// the rest
+    /// Write star ratings to PHOTO.xmp files: 5 for a photo to keep, 1 for the rest of its series,
+    /// none without a bird
     #[arg(long)]
     pub xmp: bool,
 

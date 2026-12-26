@@ -23,7 +23,6 @@ use crate::outputs::{save_bytes, Outputs};
 use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
-use crate::sharpness::Verdict;
 
 /// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
 const WHOLE_SIDE: u32 = 360;
@@ -52,7 +51,7 @@ struct Place {
     of: usize,
     keep: bool,
     birds: usize,
-    /// Of the sharpest bird, small ones in the background aside.
+    /// Of the sharpest bird.
     #[serde(skip_serializing_if = "Option::is_none")]
     sharpness: Option<Judged>,
 }
@@ -188,9 +187,9 @@ fn save_sheet(path: &Path, series: &str) -> Result<()> {
 }
 
 fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool) -> Result<Look> {
-    let main = main_bird(birds, photo);
+    let best = sharpest(birds, photo);
     let pictures = if with_pictures {
-        let head = main.map(|(bird, _)| bird.head.unwrap_or(bird.body).bbox);
+        let head = best.map(|(bird, _)| bird.head.unwrap_or(bird.body).bbox);
         Some((
             jpeg(&shrunk(&photo.pixels, WHOLE_SIDE))?,
             head.and_then(|bbox| {
@@ -213,18 +212,14 @@ fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool) -> 
             portrait: photo.pixels.height() > photo.pixels.width(),
         },
         birds: birds.len(),
-        best: main.map(|(_, judged)| judged),
+        best: best.map(|(_, judged)| judged),
         pictures,
     })
 }
 
-/// The sharpest bird, leaving out those less than half as long as the largest.
-fn main_bird<'a>(birds: &'a [Bird], photo: &Photo) -> Option<(&'a Bird, Judged)> {
-    let area = |bird: &Bird| bird.body.bbox.area();
-    let largest = birds.iter().map(area).fold(0.0, f32::max);
+fn sharpest<'a>(birds: &'a [Bird], photo: &Photo) -> Option<(&'a Bird, Judged)> {
     birds
         .iter()
-        .filter(|bird| area(bird) >= largest / 4.0)
         .filter_map(|bird| Some((bird, judge(bird, photo)?)))
         .min_by(|(_, a), (_, b)| better(Some((a.part, a.sharpness)), Some((b.part, b.sharpness))))
 }
@@ -396,12 +391,8 @@ fn escape(text: &str) -> String {
 impl Place {
     /// `None` for a photo without a bird, about which beaker knows nothing.
     fn stars(&self) -> Option<u8> {
-        let sharp = self.sharpness?.verdict == Verdict::Sharp;
-        Some(match (self.keep, sharp) {
-            (true, true) => 5,
-            (true, false) => 3,
-            (false, _) => 1,
-        })
+        self.sharpness?;
+        Some(if self.keep { 5 } else { 1 })
     }
 
     fn judgement(&self) -> String {
@@ -429,6 +420,30 @@ impl Findings for Place {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stars_tell_what_to_keep_not_how_sharp_it_is() {
+        let blurred = Judged {
+            part: crate::detector::Class::Head,
+            verdict: crate::sharpness::Verdict::Blurred,
+            sharpness: crate::sharpness::Sharpness {
+                blur: 90.0,
+                resolved: 1.0,
+                pixels: 300,
+            },
+        };
+        let place = |keep, sharpness| Place {
+            series: 1,
+            rank: 1,
+            of: 2,
+            keep,
+            birds: 1,
+            sharpness,
+        };
+        assert_eq!(place(true, Some(blurred)).stars(), Some(5));
+        assert_eq!(place(false, Some(blurred)).stars(), Some(1));
+        assert_eq!(place(false, None).stars(), None);
+    }
 
     #[test]
     fn stars_do_not_replace_another_programs_edits() {

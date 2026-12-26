@@ -211,6 +211,43 @@ def test_wrongly_joined_and_cut():
     assert joined.value == pytest.approx(76 / 200) and cut.value == 0
 
 
+def test_the_report_on_joins():
+    facts, labels = world()
+    report = score.Report()
+    score.joins(report, "", labels, facts, [Named(facts), Named(facts, "gap=10")])
+    found = {(r["what"], r["variant"], r["group"]): r for r in report.rows[1:]}
+    assert found["wrongly joined", "now", "all"]["verdict"] == "undecided"
+    # All 100 pairs of `flickr` have a pause of 9 s, which only the longer one joins.
+    left = "photos left, one of each series"
+    assert found[left, "now", "flickr"]["value"] == 1
+    assert found[left, "gap=10", "flickr"]["value"] == 0.5
+
+
+def test_reasons_to_cut():
+    zoomed = [{"zoom": 100}, {"zoom": 150}], [{"zoom": 100}, {"zoom": 300}]
+    turned = [{"width": 1000}, {"width": 600}]
+    kinds = [(*zoomed, turned)[k % 3] for k in range(120)]
+    facts = Shots([("framing", f"p{k}", shots) for k, shots in enumerate(kinds)])
+    labels = [
+        question(
+            facts,
+            "two",
+            ("framing zoom", "framing zoom", "framing turned")[k % 3],
+            (f"{k}-0", f"{k}-1"),
+            [{"bird": "no", "one": "yes" if k % 3 == 0 else "no"}] * 2,
+        )
+        for k in range(120)
+    ]
+    report = score.Report()
+    score.reasons(report, "", labels, facts, Named(facts))
+    found = {r["what"]: r for r in report.rows[1:] if r["group"] == "all"}
+    says = ": one does not do for both"
+    assert found["zoom by more than 10%" + says]["value"] == 0.5
+    assert found["zoom by more than 2 times" + says]["verdict"] == "passes"
+    assert found["camera turned" + says]["people"] == 40
+    assert found["zoom by 10% to 2 times, not turned"]["value"] == 0
+
+
 def test_weights_and_halves():
     facts, labels = world()
     labels[0]["weight"] = 10.0  # of the wrong ones
@@ -320,6 +357,28 @@ def test_rejects_and_regrets():
     )
 
 
+def test_what_a_judge_would_keep():
+    facts = Shots([("flickr", f"p{k}", [{}, {}, {}]) for k in range(4)])
+    rows = [row[:3] for row in score.judged_series(rejecting(facts, 4, "-", "ab"))]
+    places = Named(facts).users
+    share = score.best_share(rows, places, lambda names, best: len(best) / len(names))
+    assert share.value == pytest.approx(2 / 3) and share.rows == 8
+
+
+def test_rules_count_from_others():
+    facts = Shots([("flickr", "a", [{"zoom": 100, "at": 0}, {"zoom": 150, "at": 7}])])
+    assert Rules.of("zoom=0.5,gap=7") == Rules(zoom=0.5, gap=7)
+    assert Rules.of("now") is None
+
+    def places(text, base):
+        variant = object.__new__(score.Variant)
+        score.Variant.__init__(variant, text, None, "dev", facts, base)
+        return series_of(variant.users)
+
+    assert places("gap=10", "") == [["0-0"], ["0-1"]]
+    assert places("gap=10", "zoom=0.5") == [["0-0", "0-1"]]
+
+
 def test_kappa():
     assert score.kappa([("a", "a"), ("b", "b")]) == 1
     assert score.kappa([(x, y) for x in "ab" for y in "ab"]) == 0
@@ -425,6 +484,7 @@ def test_judges_answers_are_read(tmp_path, monkeypatch):
     for judge in options.judges:
         judge.mkdir()
         (judge / "two.csv").write_text(
+            "sheet,item,bird,groups,best,reject\nmore-001,1,no,ab c,a,-\n"
             "sheet,item,bird,one,best,reject\ntwo-001.png, 1, Yes,no,a,b\n"
         )
     label.read(options)

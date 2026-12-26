@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use chrono::NaiveDateTime;
 
 use crate::detector::Class;
-use crate::sharpness::{Sharpness, Verdict};
+use crate::sharpness::Sharpness;
 
-/// Focal lengths that differ by less than this share give the same framing.
-const SAME_ZOOM: f32 = 0.1;
+/// A focal length more than this many times longer or shorter gives another view.
+const OTHER_VIEW: f32 = 2.0;
 
 /// What decides to which series a shot belongs.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,7 +28,7 @@ impl Shot {
         };
         let seconds = (taken - earlier).as_seconds_f64();
         let same_zoom = match (self.focal_mm, before.focal_mm) {
-            (Some(a), Some(b)) => (a - b).abs() <= SAME_ZOOM * a.max(b),
+            (Some(a), Some(b)) => a.max(b) <= OTHER_VIEW * a.min(b),
             _ => true,
         };
         self.folder == before.folder
@@ -38,9 +38,9 @@ impl Shot {
     }
 }
 
-/// Series of shots at one framing, each at most `gap` seconds after the one before. A shot without a
-/// time is a series of its own. Gives indices into `shots`: each series by time, the series in the
-/// order of their first shots.
+/// Series of shots of much the same view, each at most `gap` seconds after the one before. A shot
+/// without a time is a series of its own. Gives indices into `shots`: each series by time, the
+/// series in the order of their first shots.
 pub fn group(shots: &[Shot], gap: f64) -> Vec<Vec<usize>> {
     let mut order: Vec<usize> = (0..shots.len()).collect();
     order.sort_by(|&a, &b| {
@@ -58,12 +58,11 @@ pub fn group(shots: &[Shot], gap: f64) -> Vec<Vec<usize>> {
     series
 }
 
-/// What speaks for a bird: its head is seen, there are enough pixels to judge, and it is sharp.
-/// Blur of a head and blur of a whole bird do not compare, so the first two come first.
+/// What speaks for a bird: first that its head is seen, then that it is sharp. Blur of a head and
+/// blur of a whole bird do not compare.
 pub fn better(a: Option<(Class, Sharpness)>, b: Option<(Class, Sharpness)>) -> Ordering {
     let rank = |bird: Option<(Class, Sharpness)>| match bird {
-        None => (3, 0.0),
-        Some((_, s)) if s.verdict() == Verdict::TooSmall => (2, -(s.pixels as f32)),
+        None => (2, 0.0),
         Some((Class::Head, s)) => (0, s.blur),
         Some((_, s)) => (1, s.blur),
     };
@@ -95,11 +94,11 @@ mod tests {
     }
 
     #[test]
-    fn a_new_framing_starts_a_series() {
-        let mut shots = vec![shot(0.0, 400.0), shot(1.0, 390.0), shot(2.0, 200.0)];
+    fn another_view_starts_a_series() {
+        let mut shots = vec![shot(0.0, 400.0), shot(1.0, 200.0), shot(2.0, 401.0)];
         shots.push(Shot {
             portrait: true,
-            ..shot(3.0, 200.0)
+            ..shot(3.0, 401.0)
         });
         assert_eq!(group(&shots, 5.0), [vec![0, 1], vec![2], vec![3]]);
     }
@@ -146,7 +145,6 @@ mod tests {
             Some((Class::Head, s(20.0, 300))),
             Some((Class::Head, s(80.0, 300))),
             Some((Class::Bird, s(10.0, 900))),
-            Some((Class::Head, s(5.0, 9))),
             None,
         ];
         for pair in order.windows(2) {

@@ -97,8 +97,9 @@ another.
   runs from tail to head, a head's from the eye to the bill.
 - **Blur** runs from 0, sharp, to 100. It is measured on the head at full size, and depends little on
   contrast and noise. [How it works](./docs/blur-score/README.md)
-- **Series** are shots with the same zoom and orientation, each at most 5 seconds after the one
-  before (`--gap`). The best shot has the sharpest head.
+- **Series** are shots with the camera held the same way, each at most 5 seconds after the one before
+  (`--gap`) and at no more than twice or less than half its focal length. The best shot has the sharpest
+  head.
 
 ### Files
 
