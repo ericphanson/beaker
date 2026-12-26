@@ -12,8 +12,8 @@ hundred, with 95% intervals that resample photographers and series.
 
 Unless a line says otherwise, the numbers are of beaker at commit a359466 of 26 December 2026. This page used
 to give those of an older program, called `after` here: with the detector's old rules, the model's weights in
-full precision, and no repair at the edge of the photo. So sealed-1 and dev were measured again. Nothing was
-chosen on them.
+full precision, and no repair at the edge of the photo. So sealed-1 and dev were measured again. No rule was
+chosen or changed because of it.
 
 **The old numbers hold**, by the bar set before the results were seen ([OPENED.md](./OPENED.md)): the whole
 interval of the difference lies within 1 point.
@@ -30,17 +30,21 @@ interval of the difference lies within 1 point.
 **The detector's new rules make cutouts slightly worse**, for sure on dev only. They newly spoil 21 photos of
 the two parts and rescue 4.
 
-- In 20 of the 21 a real bird is gone because the detector now starts at a confidence of 0.5 instead of 0.46.
-  Most of these birds are tiny, hidden or behind others, but an ostrich's head, a finch and a frogmouth are
-  large and plain to see. In the last photo, the boxes of two hawks overlap by more than half and now count as
-  one bird.
-- The 4 rescued photos also showed something that is no bird, such as a lamp or a stone, with a confidence
-  below 0.5.
+- In 20 of the 21 a bird, or part of one, is gone because the detector now starts at a confidence of 0.5
+  instead of 0.46. In 15 it is small, hidden or behind others. In 5 it is plain to see: an ostrich's head, a
+  finch, a frogmouth, a dead bird on the ground and a black and white one in a bare tree. In the last photo, the
+  boxes of two hawks overlap by more than half and now count as one bird.
+- In the 4 rescued photos the old rules also cut out something else, such as a lamp or a stone, with a
+  confidence below 0.5.
 - With two birds or more, dev has 1.8 points more spoiled photos (99% interval: 0.3 to 3.9), and in COCONut's
   photos 1.3 (0.2 to 2.5). For a rule of the cutout the plan calls that a failure in a subgroup. Sealed-1 does
   not confirm it: 0.3 (-0.9 to 1.7) and 0.3 (-0.5 to 1.2).
 - In return, fewer photos without birds give a cutout: 18 instead of 22 of 1,120 on sealed-1, 42 instead of 50
   of 1,253 on dev.
+
+**More photos lack a bird than before this evaluation**: 174 instead of 164 on sealed-1, 0.7 points more (0.3 to
+1.2), and 200 instead of 169 on dev, 1.3 more (0.8 to 1.8). With `after` it was 166 and 182. The program is
+better as a whole because it leaves less beside the birds.
 
 Full tables: [sealed-1](./reports/sealed-1-merged.md), [dev](./reports/dev-merged.md). There `merged` is the
 program now, `unmerged` the one just before the detector's new rules, and `base` the one before this evaluation.
@@ -63,9 +67,11 @@ Dev has 2,450 photos with birds. Spoiled fell from 14.4% (12.9 to 16.1) to 13.3%
 ## Rules
 
 Dev and sealed-1 say by how many points **more** photos the alternative spoils, unless the row says otherwise.
-Sealed-1 was opened once, after the program and the bars were fixed; the second line in OPENED.md only counts
-false detections again, after a judge had found 6 birds among them. Only the first row is of the program now. The
-others compare `after` with variants of it, on the detector's old boxes; they were not repeated.
+For these rules sealed-1 was opened once, after the program and the bars were fixed; the second line in OPENED.md
+only counts false detections again, after a judge had found 6 birds among them, and the third measures the program
+now. Only the first row is of that program. The other rows compare `after` with variants of it, and what follows
+the table was measured on `after` or on the program before this evaluation, all with the detector's old boxes.
+None of it was repeated.
 
 | Rule | Alternative | Dev | Sealed-1 | Verdict |
 |---|---|---|---|---|
@@ -152,10 +158,11 @@ label was at fault (5%; 1 to 14), in 57 beaker was.
   Dev has more photos from Open Images, which are easier. By source the two are alike, but for Open Images
   itself: 3.4% on dev, 7.0% on sealed-1.
 - **Missing birds** are mostly the detector's: in 127 of the 174 photos where a bird is missing, it had not
-  found that bird.
+  found that bird. More photos lack over a tenth of their birds than before this evaluation: 0.6 points (0.1 to
+  1.0), and 1.1 on dev (0.7 to 1.6).
 - **What the bird touches** within its box stays: a branch, a cage, a face.
-- **What reaches out of the box** is cut off straight: toes, a tail. With `after`, photos that lack over a
-  tenth of their birds grew by 0.3 points (0.1 to 0.6).
+- **What reaches out of the box** is cut off straight: toes, a tail. With `after`, before the detector's new
+  rules, photos that lack over a tenth of their birds had grown by 0.3 points (0.1 to 0.6).
 - **Birds that the photo cuts off** lacked a strip at its edge in 96 of 431 photos of dev, as boxes often end a
   few pixels before it. A repair chosen on dev moves such boxes to the edge: 10 of 431 are left there, and 2 of
   197 on sealed-1 instead of 30. It spoils no photo in either. It came after sealed-1 was opened, so this is
