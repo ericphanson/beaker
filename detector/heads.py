@@ -25,8 +25,9 @@ HABITATS = (
     "captive",
     "no_scene",
 )
-# Learned, but nothing is shown if it is the answer.
-HIDDEN = ("hand", "captive", "no_scene")
+# The model learns these classes, but beaker shows nothing if one of them is the answer. "sky" is a photo in which nothing
+# but the sky is visible around the bird, so it doesn't show a habitat.
+HIDDEN = ("hand", "sky", "captive", "no_scene")
 GROUPS = {
     "open_water": "open_water",
     "river_stream": "open_water",
@@ -50,10 +51,27 @@ GROUPS = {
     "sky": "sky",
     "no_scene": "no_scene",
 }
+# What the ONNX file and beaker call the classes, where that differs from the labels.
+NAMES = {
+    "flight": "flying",
+    "water": "in_water",
+    "ground": "on_ground",
+    "vegetation": "in_vegetation",
+    "built": "on_structure",
+    "hand": "in_hand",
+    "rock_snow": "rock_or_snow",
+    "built_up": "town_or_garden",
+}
 STRENGTHS = (1e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1)
 DEVICE = os.environ.get("BEAKER_DEVICE") or (
     "cuda" if torch.cuda.is_available() else "cpu"
 )
+
+
+def name_of(label: str) -> str:
+    """The name in beaker for a pose or habitat from the labels."""
+    group = GROUPS.get(label, label)
+    return NAMES.get(group, group)
 
 
 class Features:

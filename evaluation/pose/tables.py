@@ -6,11 +6,13 @@
 
     uv run --with-requirements tables.py python -I tables.py DATA HABITATS
 
-HABITATS is the folder with the habitats that bioclip2-mobile's language model gave to three parts of its training
-photos (`062_lora_compact_r8_e1_20260925-043743`).
+HABITATS is a directory with the habitats that a vision-language model predicted for three groups of training photos.
 
-Writes `DATA/meta/dev.parquet`, `test.parquet` (which nothing but `score.py` reads) and `pool.parquet`. No photo in the
-pool is by a photographer of a test.
+This writes `DATA/meta/dev.parquet`, `test.parquet` (which is only read by the scripts that score a finished model) and
+`pool.parquet`. Photographers of a test set are excluded from the pool. They are compared by numeric id, login and full
+name. The heads in version 2.1.0 of the detector were trained before the ids were compared, so one photographer of the
+test half, who had changed the login, also has one photo in their pool. The test photo of that person is not part of the
+random sample.
 """
 
 import argparse
@@ -51,6 +53,7 @@ def main() -> None:
     )
     names |= set(credits.str.extract(r"\(c\) (.*?),")[0].dropna())
     ids = set(pd.read_parquet(HOME / "cc0/photos.parquet").observer)
+    ids |= set(labels[test].observer_id.dropna().astype(int))
     pool = []
     for name, part in PARTS.items():
         rows = pd.read_parquet(meta / f"rows-{part}.parquet")

@@ -12,6 +12,6 @@
     "hidden": 0,
     "pool_weight": 0.3,
     "strength": 1e-3,
-    "threshold": 0.412
+    "threshold": 0.464
   }
 }

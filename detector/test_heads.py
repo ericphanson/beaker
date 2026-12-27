@@ -6,7 +6,7 @@ import onnxruntime
 import pytest
 from add_heads import add_heads
 from features import GRID, MAPS, WIDTHS, describe
-from heads import HABITATS, POSES, fit
+from heads import HABITATS, POSES, fit, name_of
 from onnx import TensorProto, helper
 
 
@@ -65,8 +65,6 @@ def test_same_answers_as_in_training(hidden, habitat, monkeypatch):
         heads |= {
             f"{task}_inputs": np.array(inputs[task]),
             f"{task}_classes": np.array(classes),
-            f"{task}_shown": np.array(classes[:-1]),
-            f"{task}_threshold": np.array(0.5),
             f"{task}_mean": head.mean.cpu().numpy(),
             f"{task}_scale": head.scale.cpu().numpy(),
         }
@@ -75,7 +73,11 @@ def test_same_answers_as_in_training(hidden, habitat, monkeypatch):
             heads[f"{task}_bias{k}"] = bias.cpu().numpy()
 
     model = detector()
-    add_heads(model, heads, ["pose", "habitat"], {"beaker.name": "new"})
+    choices = {
+        "pose": {"threshold": 0.5, "flight_threshold": 0.6},
+        "habitat": {"threshold": 0.4},
+    }
+    add_heads(model, heads, choices, {"beaker.name": "new"})
     onnx.checker.check_model(model)
     session = onnxruntime.InferenceSession(model.SerializeToString())
     feed = {MAPS.get(name, name): value for name, value in tensors.items()}
@@ -90,5 +92,9 @@ def test_same_answers_as_in_training(hidden, habitat, monkeypatch):
     np.testing.assert_allclose(scene, expected["habitat"], atol=2e-4)
     facts = {p.key: p.value for p in model.metadata_props}
     assert facts["beaker.name"] == "new"
-    assert facts["beaker.pose_hidden"] == POSES[-1]
-    assert facts["beaker.habitat_threshold"] == "0.5"
+    assert facts["beaker.pose"].split(",") == [name_of(c) for c in POSES]
+    assert facts["beaker.pose_hidden"] == "in_hand"
+    assert facts["beaker.pose_threshold"] == "0.5"
+    assert facts["beaker.pose_flying_threshold"] == "0.6"
+    assert facts["beaker.habitat_hidden"] == "sky,captive,no_scene"
+    assert facts["beaker.habitat_threshold"] == "0.4"

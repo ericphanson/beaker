@@ -1,9 +1,10 @@
-"""Compare the heads with bioclip2-mobile's, which run on BioCLIP 2, on the same test photos.
+"""Compare our heads with heads on BioCLIP 2, on the same test photos.
 
     python compare.py DATA --pose predictions.csv --habitat test_probs.csv
 
-The first file is of its Experiment 064, the second of 062. Reads what `score.py DATA test` stored. A photo in which
-the detector finds no bird counts as wrong for our heads. Both are also compared at the same share of photos shown.
+The two files contain the probabilities from the heads on BioCLIP 2, which belong to a private project. For our heads,
+this reads the results that `score.py DATA test` stored. A photo in which the detector finds no bird counts as wrong for
+our heads. The script also compares the precision when both show an answer for the same number of photos.
 """
 
 import argparse
@@ -14,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "detector"))
-from heads import GROUPS, HABITATS, HIDDEN, POSES  # noqa: E402
+from heads import GROUPS, HABITATS, HIDDEN, POSES, name_of  # noqa: E402
 
 
 def interval(photographers: np.ndarray, ours: np.ndarray, theirs: np.ndarray) -> str:
@@ -45,30 +46,31 @@ def main() -> None:
         rows = rows[rows.part == "R"]
         other = pd.read_csv(getattr(args, task))
         other = other.set_index(other.columns[0]).loc[rows.index]
+        first = second = rows.label
         if task == "pose":
             p = other[[f"p_{c}" for c in classes]].to_numpy()
-            answer = np.array(classes)[p.argmax(1)]
-            right = answer == rows.label.to_numpy()
         else:
             p = np.zeros((len(other), len(classes)))
             for name, group in GROUPS.items():
                 p[:, classes.index(group)] += other[f"p_{name}"].to_numpy()
-            answer = np.array(classes)[p.argmax(1)]
             known = labels.loc[rows.index]
             second = known.habitat_alt.where(known.habitat_alt != "", known.habitat)
-            right = (answer == known.habitat.map(GROUPS)) | (
-                answer == second.map(GROUPS)
-            )
-            right = right.to_numpy()
+            second = second.map(name_of)
+        names = np.array([name_of(c) for c in classes])
+        answer = names[p.argmax(1)]
+        right = ((answer == first) | (answer == second)).to_numpy()
         ours = (rows.right & rows.found).to_numpy()
-        most = pd.Series(rows.label).value_counts(normalize=True)
+        # Counted in the same way as the answers of the heads: the second choice is also right.
+        always = {name: ((name == first) | (name == second)).mean() for name in names}
+        most = max(always, key=always.get)
         print(f"{task}, {len(rows)} photos of part R")
-        print(f"  always {most.index[0]}: {most.iloc[0]:.1%}")
+        print(f"  always {most}: {always[most]:.1%}")
         print(
             f"  best answer right: {ours.mean():.1%}, on BioCLIP 2 {right.mean():.1%}"
         )
         print(f"  {interval(rows.photographer.to_numpy(), ours, right)}")
-        sure = np.where(np.isin(answer, HIDDEN), 0, p.max(1))
+        hidden = [name_of(c) for c in HIDDEN]
+        sure = np.where(np.isin(answer, hidden), 0, p.max(1))
         some = np.argsort(-sure, kind="stable")[: rows.shown.sum()]
         print(
             f"  right among the {rows.shown.mean():.1%} shown: {rows.right[rows.shown].mean():.1%}, "

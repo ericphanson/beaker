@@ -3,22 +3,26 @@
     python add_heads.py --model bird-orientation-detector-v2.0.0.onnx --heads heads.npz \\
         --name bird-orientation-detector-v2.1.0 --thresholds 0.5 0.42 0.36 0.25 --out DIR
 
-The new nodes only read what the network computes anyway, and every existing weight and node stays as it is. The file
-has the outputs of before and
+The new nodes only read tensors that the network computes anyway, and all existing weights and nodes stay the same. The
+file gets two more outputs:
 
-- `pose` [1, queries, 6]: the probability of each pose, for the bird of each query;
-- `habitat` [1, 10]: the probability of each habitat, for the photo.
+- `pose` [1, queries, 6]: the probability of each pose, for the bird of each query
+- `habitat` [1, 10]: the probability of each habitat, for the photo
+
+The names of the classes are stored in the metadata, along with the thresholds from `heads.json`.
 
 The average of a region's features times the first layer's weights is the average of the features times the weights. So
 the weights come first, which leaves a few channels to average instead of hundreds and makes the heads nearly free.
 """
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
 import onnx
 from features import GRID, MAPS, MARGIN, REST, WIDTHS
+from heads import HIDDEN, name_of
 from onnx import TensorProto, helper, numpy_helper
 
 
@@ -194,25 +198,26 @@ def add_head(g: Graph, regions: Regions, heads: dict, task: str) -> None:
 
 
 def add_heads(
-    model: onnx.ModelProto, heads: dict, tasks: list[str], facts: dict[str, str]
+    model: onnx.ModelProto, heads: dict, choices: dict[str, dict], facts: dict[str, str]
 ) -> None:
-    """`facts` replaces what the metadata says under these names."""
+    """`choices` has the settings from `heads.json` for each head to add. `facts` replaces values in the metadata."""
     g = Graph(model)
     regions = Regions(g)
-    for task in tasks:
+    for task in choices:
         add_head(g, regions, heads, task)
     for fact in model.metadata_props:
         fact.value = facts.get(fact.key, fact.value)
-    for task in tasks:
+    for task, choice in choices.items():
         classes = [str(c) for c in heads[f"{task}_classes"]]
-        shown = {str(c) for c in heads[f"{task}_shown"]}
         new = {
-            task: ",".join(classes),
-            f"{task}_hidden": ",".join(c for c in classes if c not in shown),
+            task: ",".join(map(name_of, classes)),
+            f"{task}_hidden": ",".join(name_of(c) for c in classes if c in HIDDEN),
+            f"{task}_threshold": f"{choice['threshold']:g}",
         }
-        for key in heads:
-            if key.startswith(f"{task}_") and key.endswith("threshold"):
-                new[key] = f"{float(heads[key]):g}"
+        for label in classes:
+            if f"{label}_threshold" in choice:
+                least = choice[f"{label}_threshold"]
+                new[f"{task}_{name_of(label)}_threshold"] = f"{least:g}"
         for key, value in new.items():
             model.metadata_props.add(key=f"beaker.{key}", value=value)
 
@@ -236,9 +241,11 @@ def main() -> None:
     facts = {"beaker.name": args.name}
     if args.thresholds:
         facts["beaker.thresholds"] = ",".join(f"{t:g}" for t in args.thresholds)
+    choices = json.loads((Path(__file__).parent / "heads.json").read_text())
+    choices = {task: choices[task] for task in args.tasks}
     model = onnx.load(args.model)
     before = args.model.stat().st_size
-    add_heads(model, dict(np.load(args.heads)), args.tasks, facts)
+    add_heads(model, dict(np.load(args.heads)), choices, facts)
     onnx.checker.check_model(model)
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"{args.name}.onnx"

@@ -2,9 +2,9 @@
 
     python score.py DATA test|birds|photos --model MODEL.onnx --answers answers.npz
 
-`answers.npz` comes from `answers.py`, and the classes and thresholds from the model file. `test` is the test half of
-the labeled photos; `birds` and `photos` are the small sets of `birds.csv` and `photos.csv`, whose labels are in
-`labels/`. Intervals are 95%, from 10,000 samples of the photographers with replacement.
+`answers.npz` comes from `answers.py`, and the classes and thresholds are read from the model file. `test` is the test half
+of the labeled photos. `birds` and `photos` are the small sets in `birds.csv` and `photos.csv`, whose labels are in
+`labels/`. The 95% confidence intervals come from 10,000 resamples of the photographers.
 """
 
 import argparse
@@ -17,7 +17,7 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parents[1] / "detector"))
-from heads import GROUPS  # noqa: E402
+from heads import name_of  # noqa: E402
 
 SURE, SAME, SAMPLES = 0.5, 0.5, 10_000
 
@@ -84,11 +84,13 @@ def summary(name: str, rows: pd.DataFrame) -> None:
     print("  best answer right ", share(rows.right & rows.found, every))
     print("  shown             ", share(rows.shown, every))
     print("  right if shown    ", share(rows.right, rows.shown))
-    if "flight" in set(rows.answer) | set(rows.label):
-        called = rows.shown & (rows.answer == "flight")
-        flying = rows.label == "flight"
-        print("  flight, precision ", share(flying, called))
-        print("  flight, recall    ", share(called, flying))
+    if "first" in rows:
+        print("  ... first choice  ", share(rows["first"], rows.shown))
+    if "flying" in set(rows.answer) | set(rows.label):
+        called = rows.shown & (rows.answer == "flying")
+        flying = rows.label == "flying"
+        print("  flying, precision ", share(flying, called))
+        print("  flying, recall    ", share(called, flying))
 
 
 def by(name: str, rows: pd.DataFrame, key) -> None:
@@ -127,9 +129,13 @@ def in_order(answers, names) -> dict[str, np.ndarray]:
     return {k: answers[k][at] for k in answers.files if k != "photo"}
 
 
-def habitat_right(rows: pd.DataFrame, first, second) -> pd.Series:
+def with_habitat(rows: pd.DataFrame, first, second) -> pd.DataFrame:
+    """An answer is right if it is the first or second choice of the labeler."""
     second = second.fillna("").where(second.fillna("") != "", first)
-    return (rows.answer == first.map(GROUPS)) | (rows.answer == second.map(GROUPS))
+    rows = rows.assign(label=first.map(name_of))
+    rows["first"] = rows.answer == rows.label
+    rows["right"] = rows["first"] | (rows.answer == second.map(name_of))
+    return rows
 
 
 def size_of(boxes: np.ndarray) -> pd.Series:
@@ -155,11 +161,10 @@ def score_test(data: Path, rule: Rule, file) -> None:
         p = answers[task][every, best] if task == "pose" else answers[task]
         rows = rule.table(task, p, found).assign(photographer=labels.photographer)
         if task == "pose":
-            rows["label"] = labels.perch
+            rows["label"] = labels.perch.map(name_of)
             rows["right"] = rows.answer == rows.label
         else:
-            rows["label"] = labels.habitat.map(GROUPS)
-            rows["right"] = habitat_right(rows, labels.habitat, labels.habitat_alt)
+            rows = with_habitat(rows, labels.habitat, labels.habitat_alt)
         random = labels.part == "R"
         some = rows[random].reset_index(drop=True)
         print(f"\n=== {task} ===")
@@ -168,6 +173,8 @@ def score_test(data: Path, rule: Rule, file) -> None:
         by("by answer", some, "answer")
         for name, kind in kinds.items():
             by(name, some, kind[random].reset_index(drop=True))
+        sure = pd.cut(some.p, [0, 0.5, 0.7, 0.9, 1])
+        by("probability", some, sure.cat.remove_unused_categories())
         calibration(some)
         confusion(some)
         for part in ("S", "C"):
@@ -189,6 +196,7 @@ def score_birds(data: Path, rule: Rule, file) -> None:
     birds = birds.merge(pd.read_csv(HERE / "labels" / "birds-a.csv"), on="item")
     print(f"{birds.pose.isna().sum()} of {len(birds)} birds have no visible pose")
     birds = birds[birds.pose.notna()].reset_index(drop=True)
+    birds[["pose", "pose_alt"]] = birds[["pose", "pose_alt"]].map(name_of)
     answers = in_order(file, birds.photo)
     p, found = np.zeros((len(birds), len(rule.classes["pose"]))), []
     for i, box in enumerate(birds[["x0", "y0", "x1", "y1"]].to_numpy()):
@@ -210,18 +218,29 @@ def score_birds(data: Path, rule: Rule, file) -> None:
 def score_photos(data: Path, rule: Rule, file) -> None:
     photos = pd.read_csv(HERE / "photos.csv")
     photos = photos.merge(pd.read_csv(HERE / "labels" / "photos-a.csv"), on="item")
+    photos[["pose", "pose_alt"]] = photos[["pose", "pose_alt"]].map(name_of)
     answers = in_order(file, photos.file.map(lambda name: Path(name).stem))
     best, found = main_bird(answers)
-    for name, sets in {"CC0": ["cc0"], "Other sites": ["voc", "commons"]}.items():
-        here = photos.set.isin(sets).to_numpy()
+    labels = pd.read_parquet(data / "meta" / "labels.parquet")
+    dev = labels[labels.split == "calibration"].observer_id.dropna().astype(int)
+    cc0 = photos.set == "cc0"
+    by_dev = cc0 & photos.photographer.isin(dev.astype(str))
+    print(f"{by_dev.sum()} CC0 photos are by photographers of the development half")
+    sets = {
+        "CC0": cc0,
+        "CC0, other photographers": cc0 & ~by_dev,
+        "VOC 2012": photos.set == "voc",
+        "Wikimedia Commons": photos.set == "commons",
+        "VOC 2012 and Wikimedia Commons": ~cc0,
+    }
+    for name, here in sets.items():
+        here = here.to_numpy()
         some = photos[here].reset_index(drop=True)
         p = answers["pose"][np.arange(len(photos)), best][here]
         rows = rule.table("pose", p, found[here])
         rows = rows.assign(photographer=some.photographer, label=some.pose)
         rows["right"] = rows.answer == rows.label
         rows["second"] = rows.right | (rows.answer == some.pose_alt)
-        rows["item"] = some.item
-        rows.to_csv(data / f"scored-{sets[0]}-pose.csv", index=False)
         rows = rows[rows.label.notna()].reset_index(drop=True)
         print(f"\n=== {name}: {len(some)} photos, {len(rows)} with a visible pose ===")
         summary("Pose", rows)
@@ -229,12 +248,10 @@ def score_photos(data: Path, rule: Rule, file) -> None:
         confusion(rows)
         if "habitat" in rule.classes:
             rows = rule.table("habitat", answers["habitat"][here], found[here])
-            rows = rows.assign(photographer=some.photographer, item=some.item)
-            rows["label"] = some.habitat.map(GROUPS)
-            rows["right"] = habitat_right(rows, some.habitat, some.habitat_alt)
+            rows = rows.assign(photographer=some.photographer)
+            rows = with_habitat(rows, some.habitat, some.habitat_alt)
             summary("Habitat", rows)
             confusion(rows)
-            rows.to_csv(data / f"scored-{sets[0]}-habitat.csv", index=False)
 
 
 def main() -> None:

@@ -2,8 +2,8 @@
 
     python train_heads.py DATA --out heads.npz
 
-`heads.json` says what they are: the inputs, the head and the thresholds that `evaluation/pose/develop.py` chose on the
-development half. DATA has
+`heads.json` defines the inputs, the size and the training settings, which we chose with `evaluation/pose/develop.py` on
+the development half. DATA contains
 
 - `meta/dev.parquet`: the labels, one photo a row;
 - `meta/pool.parquet`: more photos without labels, with the habitats that a vision-language model gives them;
@@ -20,7 +20,6 @@ import pandas as pd
 from heads import (
     GROUPS,
     HABITATS,
-    HIDDEN,
     POSES,
     Features,
     Head,
@@ -78,8 +77,8 @@ class Labels:
 class Pool:
     """Photos without labels, with the answers of larger models in their place.
 
-    The habitats are those of bioclip2-mobile's fine-tuned vision-language model. The poses come from a linear head on
-    BioCLIP 2's patches around the bird, which learns from the same labels as our own.
+    The habitats come from a vision-language model that was fine-tuned in the private project that made the labels. The
+    poses come from a linear head on BioCLIP 2's patches around the bird, which learns from the same labels as our own.
     """
 
     def __init__(self, data: Path, labels: Labels):
@@ -164,13 +163,9 @@ def stored(task: str, head: Head, choice: dict) -> dict[str, np.ndarray]:
     facts = {
         "inputs": np.array(choice["inputs"]),
         "classes": np.array(classes),
-        "shown": np.array([c for c in classes if c not in HIDDEN]),
         "mean": head.mean.cpu().numpy(),
         "scale": head.scale.cpu().numpy(),
     }
-    for name in choice:
-        if name.endswith("threshold"):
-            facts[name] = np.array(choice[name])
     for k, (weight, bias) in enumerate(head.layers):
         facts[f"weight{k}"] = weight.cpu().numpy()
         facts[f"bias{k}"] = bias.cpu().numpy()

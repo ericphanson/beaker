@@ -105,14 +105,14 @@ Version 2.1.0 of the model has two more outputs. Both are probabilities, and the
 
 | Output | Shape | Classes |
 |---|---|---|
-| `pose` | [1, 300, 6], one row per query, like `boxes` | `flight`, `water` (in or on the water), `ground`, `vegetation`, `built` (wire, post, roof, feeder and so on), `hand` |
-| `habitat` | [1, 10], for the whole photo | `open_water`, `wetland`, `shore`, `forest`, `open_land`, `rock_snow`, `built_up`, `sky`, `captive`, `no_scene` |
+| `pose` | [1, 300, 6], one row per query, like `boxes` | `flying`, `in_water`, `on_ground`, `in_vegetation`, `on_structure` (wire, post, roof, feeder and so on), `in_hand` |
+| `habitat` | [1, 10], for the whole photo | `open_water`, `wetland`, `shore`, `forest`, `open_land`, `rock_or_snow`, `town_or_garden`, `sky`, `captive`, `no_scene` |
 
-The metadata of the ONNX file lists the classes in this order (`beaker.pose`, `beaker.habitat`), the classes that should never be shown (`beaker.pose_hidden`, `beaker.habitat_hidden`), and the thresholds: 0.589 for a pose, 0.61 for `flight`, and 0.412 for a habitat. If the highest probability is below the threshold, don't show an answer.
+The metadata of the ONNX file lists the classes in this order (`beaker.pose`, `beaker.habitat`), the classes that should never be shown (`beaker.pose_hidden`, `beaker.habitat_hidden`), and the thresholds: 0.589 for a pose, 0.61 for `flying`, and 0.464 for a habitat. If the most likely class is hidden or its probability is below the threshold, don't show an answer. The labels use older names for some of the classes, which `heads.py` translates.
 
-On the test photos, 90% of the birds get a pose and 94% of those are right. 91% of the photos get a habitat and 88% of those are right. The model is less reliable on photos from sites other than iNaturalist, where 84% of the poses shown are right. [`evaluation/pose`](../evaluation/pose/RESULTS.md) has the details.
+On the test photos, 90% of the birds get a pose and 94% of those are right. 75% of the photos get a habitat and 88% of those are right. The model is less reliable on photos from sites other than iNaturalist, where 84% of the poses shown are right. [`evaluation/pose`](../evaluation/pose/RESULTS.md) has the details.
 
-The detector itself wasn't trained again. Its existing nodes and weights are the same as in version 2.0.0, so `boxes`, `logits` and `directions` are bit-identical, and it takes about 0.5% longer to run. Beaker doesn't read the new outputs yet, and version 0.7 rejects the file because it has five outputs instead of three.
+The detector itself wasn't trained again. Its existing nodes and weights are the same as in version 2.0.0, so `boxes`, `logits` and `directions` are bit-identical, and it takes about 0.5% longer to run. Beaker accepts files with and without the two new outputs, but builds from before they were added reject this one.
 
 | File | Purpose |
 |---|---|

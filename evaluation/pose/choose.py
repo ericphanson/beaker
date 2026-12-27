@@ -2,12 +2,16 @@
 # requires-python = ">=3.12"
 # dependencies = ["pandas", "pyarrow"]
 # ///
-"""Choose the photos of the three smaller tests, before anyone or anything has labeled them.
+"""Choose the photos of the three smaller test sets, before they are labeled.
 
     uv run choose.py DATA
 
-`birds.csv` gets up to three birds from each of 150 photos of the flock set, `photos.csv` 150 CC0 photos and 120 from
-VOC 2012 and Wikimedia Commons. `sheets.py` shows them to the labeler.
+`birds.csv` contains up to three birds from each of 150 photos of flocks, and `photos.csv` 150 CC0 photos and 120 photos
+from VOC 2012 and Wikimedia Commons. `sheets.py` creates the contact sheets for the labeler.
+
+When we created `photos.csv` on 27 December 2026, this script did not exclude photographers of the development half from
+the CC0 photos. 32 of the 150 photos are by such photographers, so `score.py` also reports the results without them. The
+script now excludes them, which means that it would choose other photos if you ran it again.
 """
 
 import argparse
@@ -20,9 +24,8 @@ SEED = 20261227
 HOME = Path.home() / "beaker-data"
 
 
-def birds(data: Path) -> pd.DataFrame:
+def birds(labels: pd.DataFrame) -> pd.DataFrame:
     """Birds of photos that share neither photo nor photographer with the development half."""
-    labels = pd.read_parquet(data / "meta" / "labels.parquet")
     known = set(labels[labels.split == "calibration"].observer)
     photos = pd.read_csv(HOME / "meta/flocks/MANIFEST.csv")
     photos = photos[
@@ -47,8 +50,10 @@ def birds(data: Path) -> pd.DataFrame:
     return some[["photo", "photographer", "x0", "y0", "x1", "y1"]].round(5)
 
 
-def photos() -> pd.DataFrame:
-    cc0 = pd.read_parquet(HOME / "cc0/photos.parquet").sample(150, random_state=SEED)
+def photos(labels: pd.DataFrame) -> pd.DataFrame:
+    cc0 = pd.read_parquet(HOME / "cc0/photos.parquet")
+    known = labels[labels.split == "calibration"].observer_id.dropna()
+    cc0 = cc0[~cc0.observer.isin(known)].sample(150, random_state=SEED)
     rows = [
         {"set": "cc0", "file": f"{p.photo}.jpg", "photographer": p.observer}
         for p in cc0.itertuples()
@@ -69,7 +74,8 @@ def main() -> None:
     )
     parser.add_argument("data", type=Path)
     data = parser.parse_args().data
-    for name, table in (("birds", birds(data)), ("photos", photos())):
+    labels = pd.read_parquet(data / "meta" / "labels.parquet")
+    for name, table in (("birds", birds(labels)), ("photos", photos(labels))):
         table.insert(0, "item", [f"{name[0].upper()}{k:03}" for k in range(len(table))])
         table.to_csv(HERE / f"{name}.csv", index=False)
         print(name, len(table))

@@ -6,8 +6,8 @@
 
     python -I pose_teacher.py --photos DIR --birds features.npz --out teacher.npz
 
-The features are those of bioclip2-mobile's experiment 064: ClearCLIP's version of the last block and the
-normalized tokens after blocks 14, 17 and 20, averaged over the patches in the bird's box and in a ring around it.
+The features are ClearCLIP's version of the last block and the normalized tokens after blocks 14, 17 and 20, averaged over
+the patches in the bird's box and in a ring around it.
 `features.py` has found the birds. Needs a GPU.
 """
 
