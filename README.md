@@ -39,7 +39,7 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (31 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 46 MB, and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (31 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 46 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading from version 0.6, note that many options have changed. [Upgrading from 0.6](./docs/reference.md#upgrading-from-06) lists the new ones.
 
@@ -146,12 +146,16 @@ Look at the `--sheet` before you delete anything, because the choices are far fr
 ```bash
 beaker collage photos/ -o collage.png                      # side by side, all facing the same way
 beaker collage photos/ -o ring.png --layout ring           # in a ring, facing the center
+beaker collage photos/ -o year.png --layout text --text 2026
+beaker collage photos/ -o plate.png --layout plate         # like a page of a field guide, with names
 beaker collage photos/ -o poster.png --spacing -12         # overlapping, without covering faces
 ```
 
 Beaker cuts the birds out of all photos and arranges them in one picture by their outlines. Birds are mirrored and turned a little so that they face the same way. Use `--gaze` to make them look somewhere else, `--max-turn` to limit how far they are turned, and `--no-mirror` to never swap left and right. Birds that look into the camera are not turned. If there are enough other birds, beaker leaves out those that are blurred, very small, cut off at the edge of the photo, or partly hidden in it, and says why.
 
-Use `--size`, `--background`, `--border` and `--shadow` to change how the picture looks. Birds are never enlarged, so the picture is smaller than `--size` if the photos don't have enough pixels. The same photos and options always give the same collage. To get a different arrangement, use `--seed`. You can also pass cutouts with a transparent background, which are used as they are.
+There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, everybody looks at one bird, and in `pairs`, two birds at a time touch bills. `group` is like a band photo, and `class` like a school photo, with the names in rows underneath. `wires` puts the birds on wires. In `heart`, `text` and `silhouette`, they fill a shape, and the silhouette is that of the first bird. `repeat` makes a tile for wrapping paper. In `flock`, small birds far away become large ones nearby. `class` and `plate` identify the birds, unless you use `--no-names` or the input already has names from `beaker identify --json`.
+
+Use `--size`, `--background`, `--paper`, `--border` and `--shadow` to change how the picture looks. Birds are never enlarged, so the picture is smaller than `--size` if the photos don't have enough pixels. The same photos and options always give the same collage. To get a different arrangement, use `--seed`. You can also pass cutouts with a transparent background, which are used as they are.
 
 <details><summary>Photo credits (all from iNaturalist, CC0)</summary>
 

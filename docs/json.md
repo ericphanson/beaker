@@ -61,7 +61,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `cutout.share` | Fraction of the photo that the birds cover, from 0 to 1 | |
 | `cutout.bounds` | Bounding box of the birds in the photo, as `x`, `y`, `width` and `height` | |
 | `collage.file` | Path of the collage | `collage` |
-| `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry | |
+| `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry. In a pattern (`--layout repeat`), a bird can have several | |
 | `collage.places[].turned_degrees` | How far the bird is turned clockwise | |
 | `collage.places[].mirrored` | Whether left and right are swapped, which is done before turning | |
 | `collage.places[].flaw` | Why the bird would have been left out if there were enough others | |

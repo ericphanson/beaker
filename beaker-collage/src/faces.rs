@@ -27,6 +27,14 @@ pub fn hidden(birds: &[Bird], places: &[Place]) -> Vec<f32> {
 /// that can be avoided. Birds change places only where it helps, so that a picture that moves stays
 /// calm.
 pub fn uncover(birds: &[Bird], places: &mut Vec<Place>) {
+    *places = order(birds, places)
+        .into_iter()
+        .map(|k| places[k])
+        .collect();
+}
+
+/// The positions of the birds in `places`, in the order in which [`uncover`] puts them.
+pub(crate) fn order(birds: &[Bird], places: &[Place]) -> Vec<usize> {
     let count = places.len();
     let frames = Vec::from_iter(places.iter().map(Place::frame));
     // For each bird the faces that it would cover if it were above them, and how much of them.
@@ -70,10 +78,10 @@ pub fn uncover(birds: &[Bird], places: &mut Vec<Place>) {
             let covered = covers.iter().filter(|(below, _)| *below == front);
             costs[above] -= covered.map(|(_, share)| share).sum::<f32>();
         }
-        order.push(places[front]);
+        order.push(front);
     }
     order.reverse();
-    *places = order;
+    order
 }
 
 #[cfg(test)]

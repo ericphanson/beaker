@@ -14,8 +14,12 @@ use crate::place::Place;
 const TURNING: f32 = 0.25;
 /// Birds in flight look natural when turned this many times as far as others.
 const IN_FLIGHT: f32 = 2.0;
-/// Rounds in which the turn and the position of the head are matched to each other.
-const ROUNDS: usize = 3;
+/// How many degrees count as behind a bird, on each side, for birds that turn only a little.
+const BEHIND: f32 = 75.0;
+/// Rounds in which the turn and the position of the head are matched to each other, and how far they go
+/// each time. All the way would swing back and forth if the target is near the head.
+const ROUNDS: usize = 6;
+const PACE: f32 = 0.65;
 
 /// Where birds look. Each layout has its own default.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -122,19 +126,36 @@ impl Aiming {
         if place.is_mirrored && !self.may_mirror {
             return None;
         }
-        let max_turn = self.max_turn_of(bird);
+        // The present turn does not matter, so that a bird that moves always has the same goal while its
+        // target is at rest.
+        place.turn = 0.0;
         let mut miss = 0.0;
-        for _ in 0..ROUNDS {
+        for round in 0..ROUNDS {
             let head = bird.head.map_or(Point::default(), |(center, _)| center);
             let target = look.from(place.frame().to_canvas(head))?;
             let needed = wrap(target - place.direction(gaze) + place.turn);
-            place.turn = turn(needed, self.slack).clamp(-max_turn, max_turn);
-            miss = (needed - place.turn).abs();
-            if matches!(look, Look::Toward(_)) {
+            let turn = self.turn(bird, needed);
+            let is_direct = matches!(look, Look::Toward(_));
+            let pace = if is_direct || round == 0 { 1.0 } else { PACE };
+            place.turn = wrap(place.turn + pace * wrap(turn - place.turn));
+            miss = wrap(needed - place.turn).abs();
+            if is_direct {
                 break;
             }
         }
         Some(Aimed { place, miss })
+    }
+
+    /// By how much a bird is turned that should look elsewhere by so many degrees. What is behind it cannot
+    /// be reached from either side, so it turns less and less. Otherwise it would tremble when the target
+    /// is right behind it, because its head moves when it turns.
+    pub(crate) fn turn(&self, bird: &Bird, needed: f32) -> f32 {
+        let needed = wrap(needed);
+        let max_turn = self.max_turn_of(bird);
+        let turn = (needed.abs() - self.slack).max(0.0).copysign(needed);
+        let behind = BEHIND * (1.0 - max_turn / 180.0);
+        let reach = ((180.0 - needed.abs()) / behind.max(0.1)).min(1.0);
+        turn.clamp(-max_turn * reach, max_turn * reach)
     }
 
     /// The largest turn of this bird, in degrees.
@@ -158,11 +179,6 @@ impl Aiming {
         let miss = (aimed.miss - self.slack).max(0.0);
         miss * miss + 0.05 * aimed.place.turn * aimed.place.turn
     }
-}
-
-/// The turn that is needed beyond the slack.
-fn turn(needed: f32, slack: f32) -> f32 {
-    (needed.abs() - slack).max(0.0).copysign(needed)
 }
 
 #[cfg(test)]

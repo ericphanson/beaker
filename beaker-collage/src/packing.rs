@@ -5,6 +5,8 @@
 //! all find room is found by trial. Then each bird in turn grows a little, if there is room, and moves
 //! to where its neighbors press on it least, a few times over. All of this is done several times with
 //! slightly different sizes, and the best arrangement wins.
+//!
+//! [`grow`] does only the second part, for birds that already are about where they should be.
 
 use std::array::from_fn;
 use std::cell::OnceCell;
@@ -13,9 +15,9 @@ use anyhow::Result;
 use rayon::prelude::*;
 
 use crate::aim::{Aiming, Look};
-use crate::bird::Bird;
+use crate::bird::{Bird, Outline};
 use crate::distance::distances;
-use crate::geometry::{wrap, Dice, Point, Rect};
+use crate::geometry::{median, wrap, Dice, Point, Rect};
 use crate::layouts::Task;
 use crate::place::Place;
 
@@ -53,15 +55,42 @@ const SHRINKAGE: f32 = 1.1;
 /// push it away with about 1.
 const STEP: i32 = 5;
 const PULL: f32 = 0.05;
+/// A bird with a larger weight than this gets its place first.
+const STAR: f32 = 1.25;
 /// How many degrees better the other side must be before a bird that has a place is mirrored.
 const LOYALTY: f32 = 12.0;
 /// How much of the canvas a miss of one degree, on average, outweighs in the choice between
 /// arrangements.
 const MISSED: f32 = 0.004;
 
+/// Rounds in which birds grow that are given with their places, the size at which they start, as a
+/// fraction of the given one, and the size at which they stop.
+const GROWING: usize = 100;
+const FIRST: f32 = 0.4;
+/// When birds have no more room, all shrink a little after so many rounds, up to a last time. Then they
+/// move to the middle of the space that they have, and can grow larger than before.
+const SHAKING: usize = 12;
+const LAST_SHAKE: usize = 84;
+const SHAKEN: f32 = 0.88;
+const LAST: f32 = 1.9;
+
+/// Where birds can be.
+pub(crate) enum Room<'a> {
+    /// On the canvas, and as near to this point as possible.
+    Around(Point),
+    /// In a shape on the canvas, of which this is the outline.
+    Within(&'a Outline),
+    /// On a canvas that continues at the opposite edge.
+    Endless,
+}
+
 /// Packs the birds of a layout. `look` says where a bird looks from a point of the canvas.
-pub(crate) fn pack(task: &Task, look: &(dyn Fn(Point) -> Look + Sync)) -> Result<Vec<Place>> {
-    let table = Table::new(task, look);
+pub(crate) fn pack(
+    task: &Task,
+    room: Room,
+    look: &(dyn Fn(Point) -> Look + Sync),
+) -> Result<Vec<Place>> {
+    let table = Table::new(task, room, look);
     let tries = (0..TRIES).into_par_iter().map(|k| {
         let seed = task.style.seed.wrapping_mul(TRIES).wrapping_add(k);
         table.attempt(Dice::new(seed))
@@ -73,9 +102,36 @@ pub(crate) fn pack(task: &Task, look: &(dyn Fn(Point) -> Look + Sync)) -> Result
     Ok(best.expect("there are some tries").1)
 }
 
+/// Lets birds grow from about these places and to about these sizes until they have no more room. They
+/// move a little to make the most of it.
+pub(crate) fn grow(
+    task: &Task,
+    room: Room,
+    look: &(dyn Fn(Point) -> Look + Sync),
+    places: &[Place],
+) -> Result<Vec<Place>> {
+    let table = Table::new(task, room, look);
+    let common = median(places.iter().map(|place| place.size)).unwrap_or(1.0);
+    let gap = table.gap(common);
+    let small = |place: &Place| {
+        let size = place.size * FIRST;
+        let stamp = table.stamp(place.bird, Place { size, ..*place }, gap);
+        let at = [place.at.x, place.at.y].map(|at| (at / table.cell) as i32);
+        Packed { stamp, at }
+    };
+    let birds = places.iter().map(small).collect();
+    let most = |place: &Place| (place.size * LAST).min(task.largest[place.bird]);
+    let most = Vec::from_iter(places.iter().map(most));
+    let done = |part| (task.progress)(part);
+    let (birds, _) = table.settled(birds, &most, gap, GROWING, &done)?;
+    let places = birds.iter().enumerate();
+    Ok(places.map(|(k, bird)| table.place(k, bird)).collect())
+}
+
 /// The canvas as a grid of cells, and what is the same for all attempts.
 struct Table<'a> {
     task: &'a Task<'a>,
+    room: Room<'a>,
     look: &'a (dyn Fn(Point) -> Look + Sync),
     aiming: Aiming,
     /// Birds in the order in which they are placed.
@@ -84,6 +140,8 @@ struct Table<'a> {
     cell: f32,
     columns: i32,
     rows: i32,
+    /// Cells where no bird can be.
+    blocked: Vec<bool>,
     /// The space at the edges, in pixels.
     margin: f32,
     /// Where birds can be, from the center outward.
@@ -120,7 +178,7 @@ struct Packed {
 }
 
 impl<'a> Table<'a> {
-    fn new(task: &'a Task<'a>, look: &'a (dyn Fn(Point) -> Look + Sync)) -> Self {
+    fn new(task: &'a Task<'a>, room: Room<'a>, look: &'a (dyn Fn(Point) -> Look + Sync)) -> Self {
         let Point { x, y } = task.canvas;
         let area = x * y;
         let share = (area / task.birds.len() as f32).sqrt().min(x).min(y);
@@ -132,23 +190,35 @@ impl<'a> Table<'a> {
         order.sort_by(|&a, &b| task.weights[b].total_cmp(&task.weights[a]));
         // First come birds with little choice, and then those that look at us, which suit the center.
         let looks_ahead = |k: usize| task.birds[k].gaze.is_none();
-        order.sort_by_key(|&k| (task.sides[k].is_none(), !looks_ahead(k)));
+        let is_star = |k: usize| task.weights[k] > STAR;
+        order.sort_by_key(|&k| (task.sides[k].is_none(), !is_star(k), !looks_ahead(k)));
 
         let weights = task.weights.iter().map(|weight| weight * weight);
         // Birds cover about so much of the canvas, by their number.
         let cover = (0.55 - 0.35 / (order.len() as f32).sqrt()).max(0.3);
+        let margin = match room {
+            Room::Around(_) => MARGIN * x.min(y),
+            Room::Within(_) | Room::Endless => 0.0,
+        };
         let mut table = Self {
             task,
+            room,
             look,
             aiming: task.style.aiming(),
             order,
             cell,
             columns,
             rows,
-            margin: MARGIN * x.min(y),
+            margin,
+            blocked: vec![false; (columns * rows) as usize],
             spots: Vec::new(),
             guess: (cover * area / weights.sum::<f32>()).sqrt(),
         };
+        if let Room::Within(shape) = table.room {
+            let cells = (0..rows).flat_map(|y| (0..columns).map(move |x| [x, y]));
+            let is_out = |at| shape.distance(table.point(at)) > 0.0;
+            table.blocked = cells.map(is_out).collect();
+        }
         let across = (0..columns).step_by(STRIDE);
         let spots = across.flat_map(|x| (0..rows).step_by(STRIDE).map(move |y| [x, y]));
         table.spots = spots.map(|at| table.spot(at)).collect();
@@ -163,13 +233,15 @@ impl<'a> Table<'a> {
         Point::new(x as f32 + 0.5, y as f32 + 0.5) * self.cell
     }
 
+    /// From the point around which the birds are, where the edges are at 1.
     fn distance(&self, at: [i32; 2]) -> f32 {
-        let Point { x, y } = self.point(at);
-        let Point {
-            x: width,
-            y: height,
-        } = self.task.canvas;
-        Point::new(2.0 * x / width - 1.0, 2.0 * y / height - 1.0).length()
+        let half = self.task.canvas / 2.0;
+        let middle = match self.room {
+            Room::Around(middle) => middle,
+            Room::Within(_) | Room::Endless => half,
+        };
+        let from_middle = self.point(at) - middle;
+        Point::new(from_middle.x / half.x, from_middle.y / half.y).length()
     }
 
     fn spot(&self, at: [i32; 2]) -> Spot {
@@ -200,20 +272,53 @@ impl<'a> Table<'a> {
             step /= 2.0;
         }
         // Even dots may not have room, for example long birds that were cut off at the same side.
-        let mut birds = birds.unwrap_or_else(|| self.piled(&weights, step));
+        let birds = birds.unwrap_or_else(|| self.piled(&weights, step));
 
         let gap = self.gap(common);
-        let mut taken = vec![false; (self.columns * self.rows) as usize];
+        let most = |k: usize| (common * weights[k] * EXTRA).min(task.largest[k]);
+        let most = Vec::from_iter((0..birds.len()).map(most));
+        let done = |part: f32| (task.progress)(0.5 + 0.5 * part);
+        let (birds, taken) = self.settled(birds, &most, gap, ROUNDS, &done)?;
+        let covered = taken.iter().filter(|taken| **taken).count() as f32 / taken.len() as f32;
+        let places = birds.iter().enumerate();
+        let places = Vec::from_iter(places.map(|(k, bird)| self.place(k, bird)));
+        let missed = places.iter().map(|place| self.missed(place)).sum::<f32>();
+        Ok((covered - MISSED * missed / places.len() as f32, places))
+    }
+
+    /// Lets birds grow up to these sizes, and move, as long as there is room. Also returns which cells are
+    /// taken.
+    fn settled(
+        &self,
+        mut birds: Vec<Packed>,
+        most: &[f32],
+        gap: f32,
+        rounds: usize,
+        done: &dyn Fn(f32) -> Result<()>,
+    ) -> Result<(Vec<Packed>, Vec<bool>)> {
+        let mut taken = self.blocked.clone();
         birds
             .iter()
             .for_each(|bird| self.mark(&mut taken, bird, true));
-        for round in 0..ROUNDS {
-            (task.progress)(0.5 + 0.5 * round as f32 / ROUNDS as f32)?;
+        for round in 0..rounds {
+            done(round as f32 / rounds as f32)?;
+            // Birds that were packed already have room.
+            if (3 * SHAKING..=LAST_SHAKE).contains(&round) && round % SHAKING == 0 {
+                for (k, bird) in birds.iter_mut().enumerate() {
+                    self.mark(&mut taken, bird, false);
+                    let size = bird.stamp.place.size * SHAKEN;
+                    let place = Place {
+                        size,
+                        ..bird.stamp.place
+                    };
+                    bird.stamp = self.stamp(k, place, gap);
+                    self.mark(&mut taken, bird, true);
+                }
+            }
             for &k in &self.order {
                 self.mark(&mut taken, &birds[k], false);
                 let now = birds[k].stamp.place;
-                let most = (common * weights[k] * EXTRA).min(task.largest[k]);
-                let grown = (now.size * GROWTH).min(most);
+                let grown = (now.size * GROWTH).min(most[k]);
                 let near = |stamp| self.fit(stamp, birds[k].at, &taken, gap);
                 let sized = |place: Place, size| near(self.stamp(k, Place { size, ..place }, gap));
                 // If there is no room to grow or to look the right way, it at least moves.
@@ -225,21 +330,21 @@ impl<'a> Table<'a> {
                 let better = better
                     .or_else(|| (grown > now.size).then(|| sized(now, grown))?)
                     .or_else(|| near(birds[k].stamp.clone()));
+                let Packed { stamp, at } = &birds[k];
+                let is_taken = |[x, y]: &[i32; 2]| {
+                    let cell = self.index([x + at[0], y + at[1]]);
+                    cell.is_some_and(|cell| taken[cell])
+                };
                 if let Some(better) = better {
                     birds[k] = better;
+                } else if stamp.probes.iter().any(is_taken) {
+                    let size = now.size / SHRINKAGE;
+                    birds[k].stamp = self.stamp(k, Place { size, ..now }, gap);
                 }
                 self.mark(&mut taken, &birds[k], true);
             }
         }
-        let covered = taken.iter().filter(|taken| **taken).count() as f32 / taken.len() as f32;
-        let places = Vec::from_iter(
-            birds
-                .iter()
-                .enumerate()
-                .map(|(k, bird)| self.place(k, bird)),
-        );
-        let missed = places.iter().map(|place| self.missed(place)).sum::<f32>();
-        Ok((covered - MISSED * missed / places.len() as f32, places))
+        Ok((birds, taken))
     }
 
     /// Places the birds at this common size as if the table were empty. `None` if there is no room for one
@@ -252,7 +357,7 @@ impl<'a> Table<'a> {
         let near = Vec::from_iter(around.filter(is_near));
 
         // Cells on birds or too near to them.
-        let mut taken = vec![false; (self.columns * self.rows) as usize];
+        let mut taken = self.blocked.clone();
         let mut packed = vec![None; weights.len()];
         for &k in &self.order {
             let bird = self.nearest(k, weights[k] * common, gap, &taken)?;
@@ -283,7 +388,10 @@ impl<'a> Table<'a> {
         self.task.style.spacing.max(0.0) * common / self.cell
     }
 
-    fn index(&self, [x, y]: [i32; 2]) -> Option<usize> {
+    fn index(&self, [mut x, mut y]: [i32; 2]) -> Option<usize> {
+        if matches!(self.room, Room::Endless) {
+            (x, y) = (x.rem_euclid(self.columns), y.rem_euclid(self.rows));
+        }
         let is_on = (0..self.columns).contains(&x) && (0..self.rows).contains(&y);
         is_on.then_some((y * self.columns + x) as usize)
     }
@@ -291,7 +399,7 @@ impl<'a> Table<'a> {
     fn mark(&self, taken: &mut [bool], bird: &Packed, value: bool) {
         for [x, y] in &bird.stamp.cells {
             if let Some(cell) = self.index([x + bird.at[0], y + bird.at[1]]) {
-                taken[cell] = value;
+                taken[cell] = value || self.blocked[cell];
             }
         }
     }
@@ -438,6 +546,9 @@ impl<'a> Table<'a> {
 
     /// Where the middle of a bird with these bounds can be. All is in cells.
     fn room(&self, k: usize, bounds: Rect, margin: f32) -> [[i32; 2]; 2] {
+        if matches!(self.room, Room::Endless) {
+            return [[i32::MIN / 4, i32::MAX / 4]; 2];
+        }
         let touches = self.task.sides[k].map_or([false; 4], |side| side.touches);
         let size = self.task.canvas / self.cell;
         let along = |low: f32, high: f32, size: f32, touches: [bool; 2]| {
@@ -493,9 +604,13 @@ impl<'a> Table<'a> {
             near * near + if *free < 0.0 { 20.0 } else { 0.0 }
         };
         let press = Vec::from_iter(free.iter().map(press));
+        let pull = match self.room {
+            Room::Around(_) => PULL,
+            Room::Within(_) | Room::Endless => 0.0,
+        };
         let cost = |at: [i32; 2]| {
             let sum: f32 = probes(at).map(|k| press[k]).sum();
-            sum / stamp.probes.len() as f32 + PULL * self.distance(at)
+            sum / stamp.probes.len() as f32 + pull * self.distance(at)
         };
         let [[left, right], [top, bottom]] = spans;
         let near = (top..=bottom).flat_map(|y| (left..=right).map(move |x| [x, y]));

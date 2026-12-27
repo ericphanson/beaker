@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use beaker::collage::{Gaze, Layout, Point};
+use beaker::collage::{Gaze, Layout, Point, Shape};
 use beaker::detector::Class;
 use beaker::models::{Choice, Role};
 use beaker::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
@@ -473,14 +473,22 @@ pub struct Collage {
     #[arg(long, default_value = "packed", value_parser = layout())]
     pub layout: Layout,
 
-    /// Where the birds look: one-way (all to the same side), left, right, in (at the center), out,
-    /// around (one behind the other), as-photographed, or a point of the canvas. For example, 0.5,0 is
-    /// the middle of the top edge. [default: one-way for packed, in for ring]
+    /// The letters or numbers that the birds fill with --layout text, such as 2026
+    #[arg(long, value_name = "TEXT", required_if_eq("layout", "text"))]
+    pub text: Option<String>,
+
+    /// Leave out the names below the birds with --layout class and plate, and don't identify the birds
+    #[arg(long)]
+    pub no_names: bool,
+
+    /// Where the birds look: one-way (all to the same side), left, right, in (at the center, or at each
+    /// other in pairs and on wires), out, around (one behind the other), as-photographed, or a point of the
+    /// canvas. For example, 0.5,0 is the middle of the top edge. By default, this depends on the layout
     #[arg(long, value_name = "WHERE", value_parser = gaze)]
     pub gaze: Option<Gaze>,
 
-    /// Turn birds by at most this many degrees, from 0 to 180, to make them look there. [default: 22 for
-    /// packed, 45 for ring]
+    /// Turn birds by at most this many degrees, from 0 to 180, to make them look there. By default, this
+    /// depends on the layout: 22 for packed, 45 for ring
     #[arg(long, value_name = "DEGREES", value_parser = turn)]
     pub max_turn: Option<f32>,
 
@@ -489,7 +497,8 @@ pub struct Collage {
     pub no_mirror: bool,
 
     /// Gap between the birds, in percent of their size. With a negative number, such as -12, they
-    /// overlap, but don't cover each other's faces. [default: 6 for packed, 5 for ring]
+    /// overlap, but don't cover each other's faces. By default, this depends on the layout: 6 for packed,
+    /// -40 for group and class
     #[arg(long, value_name = "PERCENT", allow_negative_numbers = true, value_parser = spacing)]
     pub spacing: Option<f32>,
 
@@ -505,6 +514,11 @@ pub struct Collage {
     /// suits the birds
     #[arg(long, value_name = "COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
+
+    /// Color of the paper behind the birds with --layout heart, text and silhouette, and around the photo
+    /// with --layout class. [default: red for shapes, white for class]
+    #[arg(long, value_name = "COLOR", value_parser = color)]
+    pub paper: Option<[u8; 3]>,
 
     /// Another number gives another arrangement
     #[arg(long, value_name = "N", default_value_t = 0)]
@@ -629,13 +643,61 @@ fn background(text: &str) -> Result<Background, String> {
 }
 
 fn layout() -> impl TypedValueParser<Value = Layout> {
-    let packed = PossibleValue::new("packed").help("Side by side, all over the canvas");
-    let ring = PossibleValue::new("ring").help("Around an oval");
-    PossibleValuesParser::new([packed, ring]).map(|name| match name.as_str() {
-        "ring" => Layout::Ring,
-        _ => Layout::Packed,
+    let names = LAYOUTS.map(|(name, help, _)| PossibleValue::new(name).help(help));
+    PossibleValuesParser::new(names).map(|name| {
+        let [(_, _, packed), ..] = LAYOUTS;
+        let named = LAYOUTS.into_iter().find(|(known, ..)| *known == name);
+        named.map_or(packed, |(_, _, layout)| layout)
     })
 }
+
+const LAYOUTS: [(&str, &str, Layout); 13] = [
+    (
+        "packed",
+        "Side by side, all over the canvas",
+        Layout::Packed,
+    ),
+    ("ring", "Around an oval, or around several", Layout::Ring),
+    (
+        "stare",
+        "Around one bird, at which all others look",
+        Layout::Stare(None),
+    ),
+    ("pairs", "Two by two, bill to bill", Layout::Pairs),
+    (
+        "group",
+        "Close together, like a band in a photo",
+        Layout::Group,
+    ),
+    (
+        "class",
+        "In rows, like a school class, with names",
+        Layout::Class,
+    ),
+    (
+        "plate",
+        "Each with its name, as in a field guide",
+        Layout::Plate,
+    ),
+    ("wires", "On wires, in small parties", Layout::Wires),
+    ("heart", "In a heart", Layout::Shape(Shape::Heart)),
+    (
+        "text",
+        "In the letters or numbers of --text",
+        Layout::Shape(Shape::Text(String::new())),
+    ),
+    (
+        "silhouette",
+        "In the outline of the first bird of the first photo",
+        Layout::Shape(Shape::Bird(0)),
+    ),
+    (
+        "repeat",
+        "A pattern that continues at the opposite edge",
+        Layout::Repeat,
+    ),
+    ("flock", "Along a curve, from small to large", Layout::FLOCK),
+];
 
 fn gaze(text: &str) -> Result<Gaze, String> {
     Ok(match text {

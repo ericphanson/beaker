@@ -1,18 +1,21 @@
 //! `beaker collage`
 
+use std::collections::BTreeSet;
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Result};
 use beaker::collage::{
-    arrange, cut_out, draw, ground, save_memory, Arrangement, Bird, Finish, Flaw, Place, Style,
+    arrange, cut_out, ground, save_memory, Arrangement, Bird, Finish, Flaw, Layout, Place, Shape,
+    Style,
 };
 use beaker::count;
 use beaker::cutout::Cutter;
 use beaker::geometry::PixelRect;
 use beaker::models::Role;
 use beaker::record::{InCollage, PlaceInCollage};
+use beaker::species::{self, Namer};
 use beaker::watch::Event;
-use image::{DynamicImage, Rgba, RgbaImage};
+use image::DynamicImage;
 
 use super::{check_usage, find, open, save_as, standard_input, Finder, Job};
 use crate::cli::{Background, Collage, General, ModelArgs};
@@ -22,6 +25,11 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     check_usage(
         !args.output.is_jpeg() || args.background != Background::Transparent,
         "a JPEG cannot be transparent: end the name of the --output in .png",
+    )?;
+    let has_text = matches!(args.layout, Layout::Shape(Shape::Text(_)));
+    check_usage(
+        args.text.is_none() || has_text,
+        "--text needs --layout text",
     )?;
     let found = find(&args.photos, None, standard_input())?;
     let output = Some(&args.output);
@@ -33,12 +41,24 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     job.saves = true;
     let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
     let cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
+    let has_names = !args.no_names && matches!(args.layout, Layout::Class | Layout::Plate);
+    let namer = has_names.then(|| {
+        let model = open(Role::Identify, &ModelArgs::default(), general)?;
+        Namer::new(model, species::SURE)
+    });
+    let namer = namer.transpose()?;
 
     // For each photo also how many birds do not stand out, and the position after its last bird.
     let (mut records, mut birds) = (Vec::new(), Vec::new());
     let told = job.each(
         |_, photo, record| {
             finder.find(photo, record)?;
+            if let (Some(namer), Some(birds)) = (&namer, &mut record.birds) {
+                // The input may have names from `beaker identify`.
+                if birds.iter().any(|bird| bird.species.is_none()) {
+                    record.place = Some(namer.name(photo, record.taken, birds, None, false)?);
+                }
+            }
             cut_out(photo, record.birds(), &cutter)
         },
         |_, record, cut| {
@@ -84,8 +104,10 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         } else {
             ", as large as it can be without enlarging them"
         };
-        let shown = arrangement.places.iter();
-        let shown = shown.map(|place| 1 + birds[place.bird].about.others).sum();
+        // In a pattern, birds have several places.
+        let shown = arrangement.places.iter().map(|place| place.bird);
+        let shown = BTreeSet::from_iter(shown).into_iter();
+        let shown = shown.map(|bird| 1 + birds[bird].about.others).sum();
         let [width, height] = arrangement.size;
         let size = format!("{width} x {height} pixels{why}");
         let line = format!("{} on {size}, saved {name}\n", count(shown, "bird"));
@@ -95,14 +117,19 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
 }
 
 fn style(args: &Collage) -> Style {
-    let usual = Style::of(args.layout);
+    let layout = match &args.text {
+        Some(text) => Layout::Shape(Shape::Text(text.clone())),
+        None => args.layout.clone(),
+    };
+    let usual = Style::of(layout);
     Style {
-        layout: args.layout,
         gaze: args.gaze.unwrap_or(usual.gaze),
         max_turn: args.max_turn.unwrap_or(usual.max_turn),
         may_mirror: !args.no_mirror,
         spacing: args.spacing.unwrap_or(usual.spacing),
+        has_names: !args.no_names,
         seed: args.seed,
+        ..usual
     }
 }
 
@@ -115,17 +142,14 @@ fn drawn(birds: &[Bird], arrangement: &Arrangement, args: &Collage) -> DynamicIm
             Some(ground::pale(&Vec::from_iter(shown.map(|p| &birds[p.bird]))))
         }
     };
-    let [width, height] = arrangement.size;
-    let [r, g, b] = color.unwrap_or_default();
-    let opacity = if color.is_some() { 255 } else { 0 };
-    let mut canvas = RgbaImage::from_pixel(width, height, Rgba([r, g, b, opacity]));
     let finish = Finish {
         border: args.border,
         shadow: args.shadow,
+        ground: color,
+        paper: args.paper,
         ..Finish::default()
     };
-    draw(&mut canvas, birds, &arrangement.places, &finish);
-    let picture = DynamicImage::from(canvas);
+    let picture = DynamicImage::from(arrangement.picture(birds, &finish));
     if color.is_some() {
         picture.into_rgb8().into()
     } else {

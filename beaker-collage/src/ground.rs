@@ -8,6 +8,14 @@ use crate::geometry::Point;
 
 /// The color of drawing paper.
 pub const PAPER: [u8; 3] = [0xf3, 0xec, 0xdf];
+/// A warm red.
+pub const HEART: [u8; 3] = [0xd4, 0x4a, 0x47];
+/// The white of a mat around a photo.
+pub const MAT: [u8; 3] = [0xfb, 0xf9, 0xf5];
+/// The colors of wires and captions on a light and on a dark background, and the lightness between the
+/// two.
+const INKS: [[u8; 3]; 2] = [[0x2f, 0x2a, 0x24], [0xf7, 0xf2, 0xe8]];
+const DARK: f32 = 55.0;
 
 /// Colors to choose from.
 const COLORS: [[u8; 3]; 20] = [
@@ -84,6 +92,12 @@ pub fn suiting(birds: &[&Bird]) -> Vec<[u8; 3]> {
     let mut scored = Vec::from_iter(COLORS.iter().map(|color| (score(color), *color)));
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
     scored.into_iter().map(|(_, color)| color).collect()
+}
+
+/// A color for lines and letters on a background of this color.
+pub fn ink(on: [u8; 3]) -> [u8; 3] {
+    let [lightness, ..] = lab(on);
+    INKS[usize::from(lightness < DARK)]
 }
 
 /// The colors of a bird.

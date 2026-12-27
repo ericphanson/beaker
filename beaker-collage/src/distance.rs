@@ -25,6 +25,19 @@ pub(crate) fn distances(is_in: impl Iterator<Item = bool>, columns: usize) -> Ve
     squares
 }
 
+/// The mean over 3 x 3 pixels, which hides that the distances were measured from whole pixels.
+pub(crate) fn smoothed(values: Vec<f32>, columns: usize) -> Vec<f32> {
+    let mean = |values: &[f32], step: usize| {
+        let count = values.len();
+        let around = |k: usize| {
+            let (before, after) = (k.saturating_sub(step), (k + step).min(count - 1));
+            (values[before] + values[k] + values[after]) / 3.0
+        };
+        Vec::from_iter((0..count).map(around))
+    };
+    mean(&mean(&values, 1), columns)
+}
+
 /// Replaces each value by the least sum of a value and the squared distance to it, in linear time
 /// (Felzenszwalb and Huttenlocher, "Distance Transforms of Sampled Functions").
 fn squared_distances(values: &mut [f32], columns: usize) {

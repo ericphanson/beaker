@@ -13,14 +13,17 @@ use image::imageops::crop_imm;
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
-use crate::distance::signed_distances;
+use crate::distance::{signed_distances, smoothed};
 use crate::geometry::{elevation, Point, Rect};
+use crate::place::Place;
 
 /// Opacity that counts as part of a bird. A tenth can hardly be seen.
 const VISIBLE: u8 = 25;
 /// Cells along the longer side of a bird in its [`Outline`], and around the bird on each side.
 const CELLS: f32 = 128.0;
 const MARGIN: usize = 24;
+/// The same for a square canvas.
+const CANVAS_CELLS: f32 = 400.0;
 /// A cell belongs to the bird if the bird covers at least this fraction, so that legs and bills,
 /// which are thinner than a cell, are not lost.
 const COVERED: f32 = 0.4;
@@ -161,6 +164,50 @@ impl Bird {
         Some(bird)
     }
 
+    /// Several birds as one, for finding a place for all of them together. It has no picture, and its
+    /// unit is a pixel of the canvas on which the birds are.
+    pub(crate) fn joined(birds: &[(&Bird, Place)]) -> Self {
+        let frames = Vec::from_iter(birds.iter().map(|(bird, place)| (*bird, place.frame())));
+        let all = |points: fn(&Bird) -> &[Point]| {
+            let on_canvas = |(bird, frame): &(&Bird, crate::place::Frame)| {
+                let frame = *frame;
+                points(bird)
+                    .iter()
+                    .map(move |p| frame.to_canvas(*p))
+                    .collect::<Vec<_>>()
+            };
+            Vec::from_iter(frames.iter().flat_map(on_canvas))
+        };
+        let extremes = all(|bird| &bird.outline.extremes);
+        let bounds = Rect::around(extremes.iter().copied());
+        let corner = Point::new(bounds.left, bounds.top);
+        let size = bounds.size();
+        let each = size.x.max(size.y) / CELLS;
+        let [columns, rows] = [size.x, size.y].map(|side| (side / each).ceil().max(1.0) as usize);
+        let center = |k: usize| Point::new((k % columns) as f32 + 0.5, (k / columns) as f32 + 0.5);
+        let is_on = |p: Point| {
+            let mut frames = frames.iter();
+            frames.any(|(bird, frame)| bird.outline.distance(frame.to_bird(p)) < 0.0)
+        };
+        let is_in = (0..columns * rows).map(|k| is_on(corner + center(k) * each));
+        let is_in = Vec::from_iter(is_in);
+        let mut outline = Outline::new(&is_in, columns, -corner / each, 1.0 / each);
+        outline.extremes = extremes;
+        Self {
+            pixels: RgbaImage::new(1, 1),
+            about: About::default(),
+            unit: 1.0,
+            middle: Point::default(),
+            head: None,
+            gaze: None,
+            is_cut: [false; 4],
+            face: all(|bird| &bird.face),
+            outline,
+            color: [0.0; 3],
+            whole: 1.0,
+        }
+    }
+
     /// Converts a point in the picture to units.
     pub fn to_units(&self, pixel: Point) -> Point {
         (pixel - self.middle) / self.unit
@@ -184,7 +231,8 @@ impl Bird {
     /// Whether a point, in units, is on the face or less than `reach` away from it.
     pub fn is_near_face(&self, point: Point, reach: f32) -> bool {
         let Some((center, size)) = self.head else {
-            return false;
+            // Several birds in one have faces, but no head.
+            return self.face.iter().any(|p| (point - *p).length() < reach);
         };
         let bill = self
             .about
@@ -416,8 +464,8 @@ fn gaze(about: &About) -> Option<f32> {
     })
 }
 
-/// The shape of a bird in units.
-#[derive(Debug, Clone)]
+/// The shape of a bird in units, or another shape in pixels of the canvas.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Outline {
     /// The distance to the edge from each cell, negative inside, in units.
     distances: Vec<f32>,
@@ -451,7 +499,43 @@ impl Outline {
         }
     }
 
-    /// The distance from a point to the edge of the bird, negative inside, in units.
+    /// A shape on a canvas of this size. `distance` is that from a point to its edge, negative inside. It
+    /// only needs to be right near the edge.
+    pub(crate) fn on_canvas(size: Point, distance: impl Fn(Point) -> f32) -> Self {
+        let cell = (size.x * size.y).sqrt() / CANVAS_CELLS;
+        let [columns, rows] = [size.x, size.y].map(|side| (side / cell).ceil().max(1.0) as usize);
+        let center = |k: usize| Point::new((k % columns) as f32 + 0.5, (k / columns) as f32 + 0.5);
+        let near = Vec::from_iter((0..columns * rows).map(|k| distance(center(k) * cell)));
+        let is_in = Vec::from_iter(near.iter().map(|distance| *distance < 0.0));
+        let mut shape = Self::new(&is_in, columns, Point::default(), 1.0 / cell);
+        // Distances between cells would leave steps in the edge.
+        for (k, near) in near.into_iter().enumerate() {
+            let at = shape.middle + Point::new((k % columns) as f32, (k / columns) as f32);
+            let known = &mut shape.distances[at.y as usize * shape.columns + at.x as usize];
+            if near.abs() < cell {
+                *known = near;
+            }
+        }
+        shape.distances = smoothed(shape.distances, shape.columns);
+        shape
+    }
+
+    /// Moves the edge outward, which also makes corners round.
+    pub(crate) fn grow(&mut self, by: f32) {
+        self.distances
+            .iter_mut()
+            .for_each(|distance| *distance -= by);
+    }
+
+    pub(crate) fn enlarge(&mut self, times: f32) {
+        self.distances
+            .iter_mut()
+            .for_each(|distance| *distance *= times);
+        self.scale /= times;
+        self.extremes.iter_mut().for_each(|p| *p = *p * times);
+    }
+
+    /// The distance from a point to the edge, negative inside, in units.
     pub fn distance(&self, point: Point) -> f32 {
         // The value of a cell is that at its center.
         let at = self.middle + point * self.scale - Point::new(0.5, 0.5);

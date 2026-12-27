@@ -6,7 +6,7 @@
 
 use crate::aim::{Aiming, Look};
 use crate::bird::Bird;
-use crate::faces::uncover;
+use crate::faces::order;
 use crate::geometry::{wrap, Dice, Point};
 use crate::place::Place;
 
@@ -132,10 +132,9 @@ impl Motion {
             .retain(|bird| !bird.is_leaving || bird.now.size > 0.02 * bird.home.size);
         if target.is_some() {
             // Birds that have turned can cover other faces than before.
-            let mut places = Vec::from_iter(self.birds.iter().map(|bird| bird.now));
-            uncover(birds, &mut places);
-            let rank = |bird: &Moving| places.iter().position(|p| p.bird == bird.now.bird);
-            self.birds.sort_by_cached_key(rank);
+            let places = Vec::from_iter(self.birds.iter().map(|bird| bird.now));
+            let order = order(birds, &places).into_iter();
+            self.birds = order.map(|k| self.birds[k].clone()).collect();
         }
         let (over, still): (Vec<_>, Vec<_>) = self.birds.iter().partition(|b| b.over.is_some());
         still.into_iter().chain(over).map(Moving::pose).collect()
@@ -288,7 +287,7 @@ fn spring(value: &mut f32, speed: &mut f32, goal: f32, time: f32, seconds: f32) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::made_up;
+    use crate::{arrange, made_up, Layout, Style};
 
     const FRAME: f32 = 1.0 / 60.0;
     const AIMING: Aiming = Aiming {
@@ -353,6 +352,72 @@ mod tests {
                 changes <= 6,
                 "{changes} changes with the pointer at {dx}, {dy}"
             );
+        }
+    }
+
+    /// Where the pointer rests, all birds come to rest, too, in every layout.
+    #[test]
+    fn nobody_flickers_in_any_layout() {
+        let birds = made_up::birds(12);
+        for layout in Layout::ALL {
+            let style = Style::of(layout);
+            let found = arrange(&birds, [900, 600], &style, &|_| true).unwrap();
+            let count = found.places.len();
+            let size = found.places[0].size;
+            let mut motion = Motion::new(&found.places);
+            let mut dice = Dice::new(5);
+            // On the heads and bodies of several birds, and between them.
+            for k in [0, count / 3, count / 2, count - 1] {
+                let place = found.places[k];
+                let head = birds[place.bird]
+                    .head
+                    .map_or(place.at, |(head, _)| place.frame().to_canvas(head));
+                let near = head + Point::toward(dice.between(0.0, 360.0)) * (0.6 * size);
+                for pointer in [head, place.at, near] {
+                    let look = Some((Look::At(pointer), style.aiming()));
+                    let mut before = motion.step(&birds, look, FRAME);
+                    let mut turned_over = 0;
+                    for frame in 0..180 {
+                        let poses = motion.step(&birds, look, FRAME);
+                        assert_eq!(poses.len(), count);
+                        let was = |place: &Place| {
+                            let same = |old: &&Pose| {
+                                old.place.bird == place.bird
+                                    && (old.place.at - place.at).length() < 0.2 * size
+                            };
+                            before.iter().find(same).unwrap().place
+                        };
+                        for pose in &poses {
+                            let old = was(&pose.place);
+                            let turned = wrap(pose.place.turn - old.turn).abs();
+                            assert!(
+                                turned <= 1.01 * FASTEST * FRAME,
+                                "{}: {turned}",
+                                style.layout.name()
+                            );
+                            turned_over += usize::from(old.is_mirrored != pose.place.is_mirrored);
+                        }
+                        if frame > 120 {
+                            // Nobody moves or changes from front to back.
+                            for (pose, old) in poses.iter().zip(&before) {
+                                assert_eq!(pose.place.at, old.place.at, "{}", style.layout.name());
+                                assert!(
+                                    (pose.place.turn - old.place.turn).abs() < 0.05,
+                                    "{} frame {frame} {pointer:?} {pose:?} {old:?}",
+                                    style.layout.name()
+                                );
+                            }
+                        }
+                        before = poses;
+                    }
+                    assert!(
+                        turned_over <= count,
+                        "{}: {turned_over}",
+                        style.layout.name()
+                    );
+                    assert!(motion.is_still());
+                }
+            }
         }
     }
 

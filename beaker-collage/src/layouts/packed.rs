@@ -2,27 +2,29 @@
 
 use anyhow::Result;
 
-use super::{Side, Task};
+use super::{Arranged, Side, Task};
 use crate::bird::Bird;
 use crate::geometry::{Point, Rect};
-use crate::packing::pack;
+use crate::packing::{pack, Room};
 use crate::place::Place;
+use crate::setting::Setting;
 use crate::{Gaze, Style};
 
 /// Birds that are cut off take up at most this fraction of a side of the canvas.
 const FULL: f32 = 0.9;
 
-pub(crate) fn arrange(task: &Task) -> Result<(Vec<Place>, Point)> {
+pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let center = task.canvas / 2.0;
     let look = |at: Point| task.look(center, (at - center).angle() + 90.0);
-    Ok((fill(task, pack(task, &look)?), center))
+    let mut places = pack(task, Room::Around(center), &look)?;
+    if task.sides.iter().all(Option::is_none) {
+        fill(task, &mut places);
+    }
+    Ok((places, center, Setting::default()))
 }
 
-/// Enlarges the finished arrangement so that it reaches the edges of the canvas.
-fn fill(task: &Task, mut places: Vec<Place>) -> Vec<Place> {
-    if task.sides.iter().any(Option::is_some) {
-        return places;
-    }
+/// Enlarges a finished arrangement so that it reaches the edges of the canvas.
+pub(crate) fn fill(task: &Task, places: &mut [Place]) {
     let bounds = places
         .iter()
         .map(|place| place.bounds(task.birds[place.bird]));
@@ -33,11 +35,10 @@ fn fill(task: &Task, mut places: Vec<Place>) -> Vec<Place> {
     let margin = edges.into_iter().fold(f32::INFINITY, f32::min).max(0.0);
     let room = task.canvas - Point::new(margin, margin) * 2.0;
     let zoom = (room.x / bounds.size().x).min(room.y / bounds.size().y);
-    for place in &mut places {
+    for place in places {
         place.at = (place.at - bounds.center()) * zoom + task.canvas / 2.0;
         place.size *= zoom;
     }
-    places
 }
 
 /// Where birds that are cut off have to be, as long as there is room for them at the edge of the

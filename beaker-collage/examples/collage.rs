@@ -1,16 +1,16 @@
 //! Draws a layout with your birds or made-up ones, and prints how long each step took.
 //!
-//! cargo run --release --example collage -- out.jpg ring 16 [style.json] [directory with birds.json]
+//! cargo run --release --example collage -- out.jpg ring 16 [STYLE] [directory with birds.json]
 //!
-//! `birds.json` is a list of objects with a `file` and the fields of `About`. `style.json` has the
-//! fields of `Style` that should differ from the defaults.
+//! `birds.json` is a list of objects with a `file` and the fields of `About`. STYLE is JSON with the
+//! fields of `Style` that should differ from the defaults, such as `{"layout": {"shape": {"text": "2026"}}}`.
 
 use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
-use beaker_collage::{arrange, draw, ground, made_up, About, Arrangement, Bird, Finish, Style};
+use beaker_collage::image::{self, DynamicImage};
+use beaker_collage::{arrange, ground, made_up, About, Arrangement, Bird, Finish, Layout, Style};
 use serde_json::Value;
 
 fn main() -> Result<()> {
@@ -18,11 +18,17 @@ fn main() -> Result<()> {
     let [out, layout, count, rest @ ..] = &args[..] else {
         anyhow::bail!("usage: collage OUT LAYOUT COUNT [STYLE.json] [BIRDS]");
     };
-    let mut style =
-        serde_json::to_value(Style::of(serde_json::from_value(layout.as_str().into())?))?;
+    let mut layouts = Layout::ALL.into_iter();
+    let named = layouts.find(|known| known.name() == layout);
+    let mut layout = named.context("there is no such layout")?;
     let mut size = [1800, 1200];
-    if let Some(changes) = rest.first() {
-        let changes: Value = serde_json::from_str(changes).context("the style is not JSON")?;
+    let changes = rest.first().map_or("{}", String::as_str);
+    let changes: Value = serde_json::from_str(changes).context("the style is not JSON")?;
+    if let Some(changed) = changes.get("layout") {
+        layout = serde_json::from_value(changed.clone())?;
+    }
+    let mut style = serde_json::to_value(Style::of(layout))?;
+    {
         for (key, value) in changes.as_object().context("the style is not an object")? {
             match key.as_str() {
                 "size" => size = serde_json::from_value(value.clone())?,
@@ -45,11 +51,13 @@ fn main() -> Result<()> {
     time("arrange", start);
     let start = Instant::now();
     let shown = Vec::from_iter(found.places.iter().map(|place| &birds[place.bird]));
-    let [r, g, b] = ground::pale(&shown);
+    let finish = Finish {
+        ground: Some(ground::pale(&shown)),
+        ..Finish::default()
+    };
     time("ground", start);
     let start = Instant::now();
-    let mut canvas = RgbaImage::from_pixel(found.size[0], found.size[1], Rgba([r, g, b, 255]));
-    draw(&mut canvas, &birds, &found.places, &Finish::default());
+    let canvas = found.picture(&birds, &finish);
     time("draw", start);
     println!("{}", quality(&birds, &found));
     DynamicImage::from(canvas).into_rgb8().save(out)?;

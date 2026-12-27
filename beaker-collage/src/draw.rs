@@ -9,15 +9,16 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::bird::{largest_piece, resized, Bird, IN_ONE_PIECE};
-use crate::distance::distances;
+use crate::distance::{distances, smoothed};
 use crate::geometry::{median, Point, Rect};
+use crate::ground::PAPER;
 use crate::place::Place;
 
 /// The two shadows, in sizes of the bird: offset to the right and down, blur, and opacity. One lies close
 /// to the bird, like that of paper, and the other is wide and soft.
 const SHADOWS: [([f32; 2], f32, f32); 2] =
     [([0.004, 0.012], 0.010, 0.30), ([0.012, 0.045], 0.040, 0.22)];
-const SHADOW: [u8; 3] = [18, 20, 38];
+pub(crate) const SHADOW: [u8; 3] = [18, 20, 38];
 
 /// The border also fills gaps that are up to twice this wide, in widths of the border. With more, it
 /// would fill notches and the space between legs.
@@ -38,6 +39,11 @@ pub struct Finish {
     pub border_color: [u8; 3],
     /// How dark the shadow is, from 0 for none to 1.
     pub shadow: f32,
+    /// The background color. `None` for a transparent background.
+    pub ground: Option<[u8; 3]>,
+    /// The color of the paper in [`Layout::Shape`](crate::Layout::Shape), by default [`HEART`](crate::ground::HEART), and of the
+    /// mat around a [`Layout::Class`](crate::Layout::Class), by default [`MAT`](crate::ground::MAT).
+    pub paper: Option<[u8; 3]>,
 }
 
 impl Default for Finish {
@@ -46,6 +52,8 @@ impl Default for Finish {
             border: 0.022,
             border_color: [255; 3],
             shadow: 1.0,
+            ground: Some(PAPER),
+            paper: None,
         }
     }
 }
@@ -56,7 +64,14 @@ impl Finish {
         border: 0.0,
         border_color: [255; 3],
         shadow: 0.0,
+        ground: None,
+        paper: None,
     };
+
+    /// The background color, or white if there is none.
+    pub(crate) fn on(&self) -> [u8; 3] {
+        self.ground.unwrap_or([255; 3])
+    }
 }
 
 /// Draws birds on what is already on the canvas. `places` is ordered from back to front.
@@ -164,7 +179,7 @@ impl Sticker {
 }
 
 /// One color on top of another.
-fn over(top: Rgba<u8>, bottom: Rgba<u8>) -> Rgba<u8> {
+pub(crate) fn over(top: Rgba<u8>, bottom: Rgba<u8>) -> Rgba<u8> {
     let (a, b) = (u32::from(top.0[3]), u32::from(bottom.0[3]));
     if a == 255 || b == 0 {
         return top;
@@ -292,19 +307,6 @@ fn around(shape: &[bool], columns: usize, border: f32, closed: f32, bridged: &[f
     inside.into_iter().map(opacity).collect()
 }
 
-/// The mean over 3 x 3 pixels, which hides that the distances were measured from whole pixels.
-fn smoothed(values: Vec<f32>, columns: usize) -> Vec<f32> {
-    let mean = |values: &[f32], step: usize| {
-        let count = values.len();
-        let around = |k: usize| {
-            let (before, after) = (k.saturating_sub(step), (k + step).min(count - 1));
-            (values[before] + values[k] + values[after]) / 3.0
-        };
-        Vec::from_iter((0..count).map(around))
-    };
-    mean(&mean(&values, 1), columns)
-}
-
 fn shadow_of(pixels: &RgbaImage, size: f32, strength: f32) -> GrayImage {
     let (width, height) = pixels.dimensions();
     let layers = SHADOWS.map(|([right, down], blur, opacity)| {
@@ -374,6 +376,7 @@ mod tests {
             border: 0.1,
             border_color: [255, 0, 0],
             shadow: 0.0,
+            ..Finish::PLAIN
         };
         let place = Place::new(0, Point::new(200.0, 200.0), disc.unit);
         for turn in [0.0, 33.0] {
