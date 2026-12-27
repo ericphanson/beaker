@@ -141,7 +141,11 @@ def run(options):
     out = folder / "runs" / options.variant / part
     out.mkdir(parents=True, exist_ok=True)
     program = hashlib.sha256(options.beaker.read_bytes()).hexdigest()
-    about = {"program": program, "commit": commit("beaker"), "options": options.option}
+    about = {
+        "program": program,
+        "commit": commit("beaker", "beaker-cli"),
+        "options": options.option,
+    }
     note = out / "run.json"
     if note.exists() and json.loads(note.read_text())["program"] != program:
         raise SystemExit(f"{out} holds the answers of another program; delete it first")
@@ -190,10 +194,11 @@ def facts(options):
         looks.with_suffix(".unfinished").rename(looks)
 
 
-def commit(folder):
-    """The last one that changed `folder`"""
-    command = ["git", "-C", HERE.parents[1], "log", "-1", "--format=%h", "--", folder]
-    return subprocess.run(command, capture_output=True, text=True).stdout.strip()
+def commit(*paths):
+    """The last one that changed any of `paths`"""
+    command = ["git", "-C", HERE.parents[1], "log", "-1", "--format=%h", "--"]
+    told = subprocess.run([*command, *paths], capture_output=True, text=True)
+    return told.stdout.strip()
 
 
 # ── The rules once more ──────────────────────────────────────
