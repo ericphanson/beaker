@@ -52,46 +52,15 @@ template <class F> inline F gelu(F x) {
 
 // ---- The backbone
 
-kernel void patches(device const float *photo [[buffer(0)]], device half *weights [[buffer(1)]], device half *table [[buffer(2)]],
-                    device half *out [[buffer(3)]], device float2 *stats [[buffer(4)]], threadgroup half *cut [[threadgroup(0)]],
-                    uint2 g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
-    Lane lane = lane_of(li);
-    constexpr int M = 16; // six SIMD groups with 64 columns each
-    for (int m = i / 32; m < M; m += 6) {
-        int t = g.y * M + m, w = t / WINDOWED, k = t % WINDOWED - 1;
-        bool real = k >= 0 && t < TOKENS;
+// The photo in the order of the tokens, a row for each patch; rows without a patch are 0
+kernel void cut(device const float *photo [[buffer(0)]], device half4 *out [[buffer(1)]], uint g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]]) {
+    constexpr int M = 16; // rows to a threadgroup of 256
+    for (int j = i; j < M * 192; j += 256) {
+        int t = g * M + j / 192, c = j % 192 * 4, w = t / WINDOWED, k = t % WINDOWED - 1;
         int x = (w % 2 * WINDOW + k % WINDOW) * PATCH, y = (w / 2 * WINDOW + k / WINDOW) * PATCH;
-        for (int c = i % 32; c < 768; c += 32)
-            cut[m * 768 + c] = real ? half(photo[(c / 256) * SIDE * SIDE + (y + c % 256 / PATCH) * SIDE + x + c % PATCH]) : 0;
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    int n = i / 32;
-    {
-        constexpr auto desc = matmul2d_descriptor(M, 64, 768);
-        matmul2d<desc, execution_simdgroup> op;
-        Flat<threadgroup half, 768, M> A(cut, extents<int, 768, M>());
-        Flat<device half, 64, 768> W(weights + n * 64 * 768, extents<int, 64, 768>());
-        auto y = op.get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
-        decltype(y) squares;
-        op.run(A, W, y);
-        FOURS(y, k) {
-            auto at = at_of<64>(lane, k);
-            int c = (g.y * M + at[1]) * 384 + n * 64 + at[0];
-            float4 v = GET(y, k) + load(table + c);
-            save(out + c, v);
-            PUT(y, k, v);
-            PUT(squares, k, v * v);
-        }
-        auto a = op.get_row_reduction_destination_cooperative_tensor<decltype(A), decltype(W), float>();
-        decltype(a) b;
-        reduce_rows(y, a), reduce_rows(squares, b);
-        EACH(a, k) {
-            device float2 *to = stats + (g.y * M + (lane.row + k * 8)) * PARTS + n * 2;
-            to[0] = float2(a[k], b[k]), to[1] = 0;
-        }
+        out[t * 192 + c / 4] = k >= 0 && t < TOKENS ? half4(*(device const packed_float4 *)(photo + (c / 256) * SIDE * SIDE + (y + c % 256 / PATCH) * SIDE + x + c % PATCH)) : 0;
     }
 }
-
 // Mean and scale of a row from the sums of its tiles
 inline float2 spread(device const float2 *stats, int parts, int width, float eps) {
     float2 s = 0;
@@ -161,6 +130,8 @@ template <int M, int N, int K>
 }
 KERNEL(join, leave<16, 32, 384>)
 KERNEL(narrow, leave<16, 32, 1536>)
+KERNEL(patches, leave<16, 32, 768>) // x is the table of positions, bias and class tokens
+KERNEL(patches_batch, leave<32, 32, 768>)
 KERNEL(join_batch, leave<32, 32, 384>) // when passes of several photos overlap, larger tiles are better
 KERNEL(narrow_batch, leave<32, 32, 1536>)
 
@@ -283,10 +254,12 @@ template <int M>
         auto rows = op.template get_row_reduction_destination_cooperative_tensor<A, B, float>();
         float2 s[M / 8];
         EACH(rows, k) s[k] = spread(stats + (f * ROOM + g * M + (lane.row + k * 8)) * PARTS, PARTS, 384, 1e-6f);
-        EACH(z, k) {
+        FOURS(z, k) {
             auto at = at_of<N>(lane, k);
-            float2 c = bias[f * 256 + sg * N + at[0]], r = s[half_row<N>(k)];
-            y[k] += r.y * (z[k] - r.x * c.x) + c.y;
+            float2 r = s[half_row<N>(k)];
+            Pairs c = pairs(bias + f * 256 + sg * N + at[0]);
+            float4 v = GET(y, k) + r.y * (GET(z, k) - r.x * c.x) + c.y;
+            PUT(y, k, v);
         }
     }
     norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 8, M);
@@ -392,12 +365,9 @@ kernel void encode(device half *memory [[buffer(0)]], device half *weights [[buf
     B b(weights + sg * N * 256, extents<int, N, 256>());
     auto y = op.get_destination_cooperative_tensor<A, B, float>();
     op.run(a, b, y);
-    EACH(y, k) y[k] += bias[sg * N + at_of<N>(lane, k)[0]];
+    FOURS(y, k) { float4 v = GET(y, k) + *(device const float4 *)(bias + sg * N + at_of<N>(lane, k)[0]); PUT(y, k, v); }
     norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-5f, false, shared, sg, 4, M);
-    Strided C = strided(out + g * M * 256 + sg * N, N, M, 256);
-    auto z = op.get_destination_cooperative_tensor<A, B, half>();
-    EACH(y, k) z[k] = half(y[k]);
-    z.store(C);
+    FOURS(y, k) { auto at = at_of<N>(lane, k); save(out + (g * M + at[1]) * 256 + sg * N + at[0], GET(y, k)); }
 }
 
 // The best of the four scores of each place
@@ -451,7 +421,7 @@ kernel void refer(device half *e [[buffer(0)]], device const int *chosen [[buffe
                   uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
     constexpr int M = 16;
-    for (int k = i; k < M * 256; k += 256) { int r = g * M + k / 256; one[k] = r < ROWS ? e[chosen[r] * 256 + k % 256] : 0; }
+    for (int k = i * 4; k < M * 256; k += 1024) { int r = g * M + k / 256; *(threadgroup half4 *)(one + k) = r < ROWS ? *(device const half4 *)(e + chosen[r] * 256 + k % 256) : 0; }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     linear<256, 32, true>(lane, one, weights, bias, two, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -468,20 +438,21 @@ kernel void refer(device half *e [[buffer(0)]], device const int *chosen [[buffe
         ((threadgroup float4 *)out)[i * 2] = b;
     } else if (i < M) ((threadgroup float4 *)out)[i * 2] = 0;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    for (int k = i; k < M * 512; k += 256) {
+    for (int k = i * 2; k < M * 512; k += 512) { // neighbours have the same divisor
         int part = k % 512 / 128, j = k % 128;
-        float x = out[k / 512 * 8 + (part == 0 ? 1 : part == 1 ? 0 : part)] * 6.2831854820251465f / divisors[j];
-        one[k] = half(j % 2 ? cos(x) : sin(x));
+        float x = out[k / 512 * 8 + (part == 0 ? 1 : part == 1 ? 0 : part)] * 6.2831854820251465f / divisors[j], c, s = sincos(x, c);
+        *(threadgroup half2 *)(one + k) = half2(s, c);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     linear<512, 32, true>(lane, one, weights + 133120, bias + 520, two, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
     linear<256, 32, false>(lane, two, weights + 264192, bias + 776, one, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    for (int k = i; k < M * 256; k += 256) {
+    for (int k = i * 4; k < M * 256; k += 1024) {
         int at = g * M * 256 + k;
-        position[at] = one[k];
-        both[at] = one[k] + queries[at];
+        half4 v = *(threadgroup half4 *)(one + k);
+        *(device half4 *)(position + at) = v;
+        *(device half4 *)(both + at) = v + *(device const half4 *)(queries + at);
     }
 }
 
@@ -662,10 +633,10 @@ kernel void answer(device half *x [[buffer(0)]], device const float2 *wb [[buffe
     for (int m = sg; m < M; m += 8) {
         device half *row = x + (g * M + m) * 256;
         float2 s = 0;
-        for (int c = li; c < 256; c += 32) { float v = row[c]; s += float2(v, v * v); }
+        for (int c = li * 4; c < 256; c += 128) { float4 v = load(row + c); s += float2(dot(v, 1), dot(v, v)); }
         s = simd_sum(s) / 256;
         float r = rsqrt(max(s.y - s.x * s.x, 0.0f) + 1e-5f);
-        for (int c = li; c < 256; c += 32) zero[m * 256 + c] = half((row[c] - s.x) * r * wb[c].x + wb[c].y);
+        for (int c = li * 4; c < 256; c += 128) { Pairs p = pairs(wb + c); save(zero + m * 256 + c, (load(row + c) - s.x) * r * p.x + p.y); }
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (sg == 0 && h == 0) linear<256, 8, false>(lane, zero, weights + 2 * 133120, bias + 2 * 520, out, 8, 0); // class

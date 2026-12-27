@@ -155,8 +155,10 @@ struct Engine {
         }
         // Statistics of the rows: of the results of blocks 2, 5, 8 and 11, which the projector needs, and others
         At kept = space(STATS * 4), stats = space(STATS), sums = space(STATS), x = space(X);
-        step("patches", "patches", {in(photo, 3 * SIDE * SIDE * 4), in(matrix(turned(o.values(b + "embeddings.patch_embeddings.projection.weight"), 384), 768, 384, 64)), in(halves(table)), out(x, X), out(stats, STATS)},
-             MTLSizeMake(1, ROOM / 16, 1), 192, {16 * 768 * 2});
+        At cut = space(ROOM * 768 * 2);
+        step("cut", "cut", {in(photo, 3 * SIDE * SIDE * 4), out(cut, ROOM * 768 * 2)}, MTLSizeMake(ROOM / 16, 1, 1), 256);
+        step("patches", "patches", {in(cut, ROOM * 768 * 2), in(matrix(turned(o.values(b + "embeddings.patch_embeddings.projection.weight"), 384), 768, 384, 32)), in(halves(Floats(384))), in(halves(table)), out(x, X), out(stats, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 64);
+        inBatches("patches_batch", MTLSizeMake(6, ROOM / 32, 1), 64);
         stages[B + "embeddings/Concat_1_output_0"] = rows(x, TOKENS, 384);
 
         At qkv = space((ROOM * 18 + SPARE) * 64 * 2), wide = space(ROOM * 1536 * 2), six = weight<int>(1, [](int *n) { *n = 6; });

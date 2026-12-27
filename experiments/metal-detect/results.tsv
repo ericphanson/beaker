@@ -81,3 +81,15 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 79	not built					true	refer and cross taken apart: each of their products takes 2 to 5 us where the arithmetic needs 1.2, the rest is spread over many steps of 0.4 to 3.5 us; no single part to remove
 80	reverted					true	The MLP of a decoder layer in one pass of 38 threadgroups, each with 16 rows and half of the hidden numbers: 27.9 us instead of 9.3 + 12.7, 1.019 [1.013, 1.022] in turns
 81	reverted					true	Weights in a private buffer or in ordinary memory instead of the mapped file: 1.004 [0.995, 1.015] and 1.002 in turns
+82	reverted					true	The photo copied on 2, 3, 4 or 6 cores, now that the GPU is awake: copy 97 to 76 us, but 0.999 to 1.003 in turns
+83	reverted					true	Barriers for the scratch buffer alone instead of all buffers: 1.005 [0.998, 1.014] in turns
+84	reverted					true	Pipelines limited to the number of threads they are used with: 1.004 [0.997, 1.017] in turns
+85	reverted					true	project and widen write their tiles directly, or as a tensor with fixed sizes, instead of by store with strides: 22.0 to 21.7 and 22.4, 29.4 to 29.5 and 29.5 us
+86	reverted					true	First command buffers encoded during the photo before: 12 us less before the start, but 1.005 [0.998, 1.019] in turns on a busy machine
+87	not built					true	Ten other ways to feed the product of widen, test kernel: one product over 2 or 4 SIMD groups 0.99 to 1.12 of the time now, several weight tiles in turn 1.04, left rows in threadgroup memory 1.25 to 1.46, in registers 3.9 to 5.8
+88	reverted					true	Attention: queries read from memory for each chunk of keys instead of held in registers: window 16.6 to 17.5, world 50.3 to 55.1, queries 6.9 to 6.6 us
+89	not built					true	Attention taken apart: without the scores 27.9 us instead of 50.3 in world, without the weighted sum 28.9, without exponentials, maximum or sums 49.5 to 49.9. The softmax costs nothing that could be saved
+90	not built					true	Leaving out the second product where all weights of a chunk round to 0: true for 0 to 1% of the chunks, 7% in block 3
+91	not built					true	Hidden units of the decoder that are never above 0: 4 to 36 of 2048 in 16 photos, too few, and no proof
+92	this					true	Four numbers at a time where one was still read or written, and sine with cosine at once: patches 29.1 to 22.6, refer 24.4 to 19.1, answer 13.2 to 11.3, gather 30.3 to 29.2, encode 6.8 to 6.4 us; 0.996 [0.993, 1.001] in turns
+93	this	0.384	0.277	0.273		true	The photo to 16-bit rows of patches in a small pass, 4.0 us, then patches as a plain product from device memory, 14.9 instead of 22.6 us; with 92 0.991 [0.988, 0.993] in turns, many 0.997
