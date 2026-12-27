@@ -54,3 +54,6 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 52	this					true	Chunks of 64 keys, wrong in 5 for the same reason: queries 7.9 to 6.8 us, kept there; window 21.1 against 20.1, world no change
 53	this					true	Four columns at once in shrink, refer and answer: 13.4 to 12.7, 24.9 to 24.4, 13.7 to 13.3 us; 51 to 53 together 0.983 [0.977, 0.992] in turns, many 0.981
 54	this	0.443	0.338	0.291	0.255	true	Product and norm after self-attention, the look at the photo, and its product and norm in one pass instead of three, with the rows between them in threadgroup memory: 16.2 to 11.7 us a layer; with 51 to 53 0.965 [0.960, 0.973] in turns, many 0.979
+55	reverted					true	First command buffer committed before the photo is copied, waiting for a shared event: 1.005 in turns; from signal to start takes 88 us as well, and with the GPU awake (56) it adds nothing either
+56	this					true	One SIMD group counts for 0.15 ms while the photo is copied, so that the GPU does not sleep: commit to start 92 to 40 us, 0.990 [0.984, 0.997] in turns
+57	reverted					true	Polling for the end instead of sleeping: 0.840 [0.830, 0.853] in turns, but only because the GPU keeps higher clocks while a processor core is busy. Over 20 s of work 5% slower than sleeping (4.24 against 4.04 ms), and it costs a whole core

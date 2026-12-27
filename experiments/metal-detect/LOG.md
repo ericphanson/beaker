@@ -155,6 +155,28 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
    cooperative tensor under a condition.
 54. Joining passes failed for the large products (45) and works here: three small passes over the same 19 groups of rows, where
    the floor of a pass, 2.9 us, was a good part of each.
+56. Why 39, 40 and 55 did not help: the 90 us from commit to start are the GPU waking up, and it goes back to sleep at once when it
+   has nothing to do, also while it waits for an event. With something small still running, the start takes 40 us.
+57. A gain that was not kept. Polling a shared event instead of sleeping in `waitUntilCompleted` looked like 16%, though the
+   polling itself saves only about 60 us. The rest: the same work takes the GPU 3.73 ms with the processor asleep and 3.21 ms
+   with a core spinning, in short bursts on a warm machine. Sleeping for a part and polling after that gives a part of the gain. On a cool
+   machine it is 3%. In continuous work the core and the GPU share one budget of power, and polling is 5% slower. The judge measures
+   short bursts and would have rewarded it. Whoever needs single photos in bursts at any price can have it.
+
+## Continuous work
+
+`engine/sustain.py`: 20 s without a pause for each engine, twice in opposite orders, after experiment 54.
+
+| | First second | Last 10 s | Last 10 s, of Core ML |
+| --- | --- | --- | --- |
+| Core ML, single photos | 5.73 ms | 7.70 ms | 1 |
+| Engine, single photos | 2.35 ms | 4.08 ms | 0.53 |
+| Core ML, batches of 16 | 5.70 ms | 8.79 ms | 1 |
+| Engine, batches of 16 | 1.81 ms | 4.30 ms | 0.49 |
+
+The advantage shrinks when the GPU slows down: from 0.41 to 0.53 for single photos, from 0.32 to 0.49 for batches. Batches lose
+their lead over single photos altogether, though they were measured last, on a warmer machine. So the limit is then power, and what
+counts is energy per photo, not how well the GPU is filled.
 
 ## Cases that the judge does not try
 

@@ -55,6 +55,7 @@ struct Engine {
         return a;
     }
     id<MTLBuffer> fixed;
+    id<MTLComputePipelineState> awake;
     At photo, boxes, logits, directions;
 
     // ---- Weights
@@ -391,6 +392,7 @@ struct Engine {
             return p;
         };
         for (auto &s : steps) s.pipeline = pipeline(s.kernel), s.batchPipeline = pipeline(s.batchKernel);
+        awake = pipeline("awake");
         if (archive && !a.url) [archive serializeToURL:url error:nil];
     }
 
@@ -446,9 +448,20 @@ struct Engine {
         [commands commit];
         return commands;
     }
+    // An idle GPU takes 90 us from commit to start, one that runs takes 40. So one SIMD group counts for about 0.15 ms, which
+    // is longer than it takes to copy the photo.
+    void wake() {
+        id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
+        id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
+        [encoder setComputePipelineState:awake];
+        [encoder dispatchThreadgroups:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
+        [encoder endEncoding];
+        [commands commit];
+    }
     // The GPU starts on the first steps while the processor still encodes the rest
     void start(Arena &a, const float *in) {
         double start = CACurrentMediaTime();
+        wake();
         memcpy((uint8_t *)a.scratch.contents + photo.offset, in, 3 * SIDE * SIDE * 4);
         double copied = CACurrentMediaTime();
         id<MTLCommandBuffer> first = submit(a, 0, 6);

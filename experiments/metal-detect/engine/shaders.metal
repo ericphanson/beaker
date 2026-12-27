@@ -659,3 +659,9 @@ kernel void reference(device half *a [[buffer(0)]], device half *w [[buffer(1)]]
     op.run(A, W, y);
     y.store(C);
 }
+
+// Counts, to keep the GPU from going back to sleep. The result goes nowhere: a volatile keeps the loop.
+kernel void awake(uint i [[thread_position_in_grid]]) {
+    volatile thread uint x = i;
+    for (int k = 0; k < 4000; k++) x = x * 1664525u + 1013904223u;
+}
