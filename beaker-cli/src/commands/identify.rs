@@ -106,7 +106,7 @@ struct Seen {
     /// Number of photos with each species.
     species: BTreeMap<String, usize>,
     /// Number of birds that were not identified to species.
-    unsure: usize,
+    uncertain: usize,
 }
 
 impl Seen {
@@ -120,7 +120,7 @@ impl Seen {
                 .and_then(short)
             {
                 Some(name) => names.push(name),
-                None => self.unsure += 1,
+                None => self.uncertain += 1,
             }
         }
         names.sort();
@@ -133,6 +133,7 @@ impl Seen {
     /// Such as `7 species: Osprey (41 photos), Eurasian Magpie (12) and 5 more; 3 birds of uncertain species`. `None`
     /// if there were no photos.
     fn line(&self) -> Option<String> {
+        let uncertain = format!("{} of uncertain species", count(self.uncertain, "bird"));
         let mut species = Vec::from_iter(&self.species);
         species.sort_by_key(|(_, photos)| Reverse(**photos));
         let named = species
@@ -144,14 +145,15 @@ impl Seen {
                 _ => format!("{name} ({photos})"),
             });
         let mut line = match species.len() {
+            0 if self.uncertain > 0 => uncertain.clone(),
             0 => "no species identified".to_string(),
             all => format!("{all} species: {}", Vec::from_iter(named).join(", ")),
         };
         if species.len() > 5 {
             line += &format!(" and {} more", species.len() - 5);
         }
-        if self.unsure > 0 {
-            line += &format!("; {} of uncertain species", count(self.unsure, "bird"));
+        if self.uncertain > 0 && !species.is_empty() {
+            line += &format!("; {uncertain}");
         }
         (self.photos > 0).then_some(line)
     }
@@ -172,6 +174,10 @@ mod tests {
         assert_eq!(seen.line(), None);
         seen.add(&Record::default());
         assert_eq!(seen.line().unwrap(), "no species identified");
+        let mut genus = Seen::default();
+        let line = format!(r#"{{"photo":"a.jpg","birds":[{}]}}"#, bird("genus", "c"));
+        genus.add(&serde_json::from_str(&line).unwrap());
+        assert_eq!(genus.line().unwrap(), "1 bird of uncertain species");
         for birds in [
             vec![
                 bird("species", "a"),
