@@ -35,3 +35,5 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 33	reverted					true	Tiles of a pass in the other order, neighbours with the same weights and not the same rows: 1.033 in turns
 34	this					true	widen and project in tiles of 32 x 32, four side by side in a threadgroup, instead of single 32 x 64: widen 33.6 to 29.2, project 23.7 to 22.5 us; 0.955 in turns
 35	this	0.274	0.352	0.186	0.271	true	narrow, join and project in tiles of 32 columns, two side by side: 30.5 to 27.8, 9.6 to 8.8, 22.5 to 22.1 us; tiles of 32 rows for batches; 0.974 in turns, many 1.001 (1.04 with 16 rows)
+36	reverted						Attention with 2, 3 or 6 heads to a threadgroup: window 24.4 to 25.3, 25.4, 37.0 us; world 67.0, 66.7, 71.4, 84.1
+37	this	0.473	0.325	0.324		true	values in pairs of 32 x 32 tiles, dense_relu in fours of 16 x 32, dense_heads in pairs: 13.4 to 8.4, 11.5 to 9.3, 4.35 to 4.07 us each

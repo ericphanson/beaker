@@ -94,3 +94,30 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
    product with an inner dimension of 64. It was slower as well (54 against 36 us), so it was not pursued.
 7. 16-bit sums in attention fail the judge's limit for the confidences. Small gains in precision-sensitive places are not
    worth it. A mean difference (0.00083 against 0.00075 for Core ML) would have passed; the 99th percentile did not.
+8. A warning. Splitting a prediction into two command buffers seemed to take 23% off, most when split in the middle. It was
+   a race: the buffers are not tracked by Metal, so the second half ran beside the first, on old numbers. `engine/ab.py`
+   now compares the answers to the bit as well as the times. With a fence the split is right and worth about 90 us, because
+   the GPU starts while the processor still encodes.
+11. What the race showed is still useful: work that overlaps fills the GPU better. The photos of a batch are independent, so
+   three of them are under way at once, each in its own scratch: `many` took 30% less time.
+13. Tiles of 8 rows cost as much as tiles of 16. 16 rows is the smallest useful height.
+14. Attention with 16 queries at a time and not 32 took a third less time (`world` 101 to 67 us). 32 queries need about 290
+   16-bit registers per thread for queries, scores, weights and sums. My explanation, not proven, is that fewer SIMD groups
+   then share a core.
+17. Passes could overlap without barriers if each threadgroup waited for counters that earlier ones raise. Up to 17% to gain
+   (the reference product takes 29.5 us with barriers and 24.6 without). Metal gives no promise that one threadgroup goes
+   on while another waits for it, and the tensors of Metal Performance Primitives cannot be declared coherent between
+   threadgroups. Such an engine would be right by luck, so it was not built.
+19. A single tile of 16 x 64 x 2048 takes about 23 us in one SIMD group, whether it shares the GPU with others or not: one
+   SIMD group gets about a sixth of the matrix rate of a core. Small passes therefore need many small tiles, at least six
+   to a core. Four SIMD groups that share the inner dimension halved this pass (20), and 32 columns instead of 64
+   helped the projector and the decoder (25, 26).
+24. 8-bit products (8-bit inputs as well as weights) are 1.6 times as fast, and the MLP is half of the arithmetic. Before
+   building it, a test rounded only the hidden layer of the MLP to 8 bits, with a scale for each 64 numbers. The errors
+   were four times those of Core ML, far over the limit.
+29. An empty round trip costs the same with Metal 4's command queue as with the old one, and spinning saves 13 us at most.
+31. 8-bit weights would halve the 57 MB read for each photo. They were 12% slower, both at full clock and under sustained load,
+   where the clock falls to about half. 48 different matrices are read as fast as one, so memory does not limit it.
+34. Two or four 32-column tiles side by side in one threadgroup are faster than single tiles of 64: 5 to 10% for each large
+   pass (34, 35, 37). Why is not known; the test kernels show the same to within 1%, on several runs. With barriers between
+   passes 16 rows are best for `narrow`; without barriers 32 rows, by a third. Batches overlap, so they use 32.

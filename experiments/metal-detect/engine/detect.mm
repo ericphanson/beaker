@@ -262,7 +262,7 @@ struct Engine {
         for (int l = 0; l < 4; l++) {
             const std::string C = name(l) + "cross_attn/value_proj";
             seen[l] = space(C256);
-            step("values", "values", {in(memory, C256), in(matrix(w(C), 256, 256, 64)), in(halves(b(C))), out(seen[l], C256)}, MTLSizeMake(4, 42, 1), 32);
+            step("values", "values", {in(memory, C256), in(matrix(w(C), 256, 256, 32)), in(halves(b(C))), out(seen[l], C256)}, MTLSizeMake(4, 42, 1), 64);
         }
         At e = space(C256), scores = space(PLACES * 4), chosen = space(ROWS * 4), refs = space(ROWS * 16), position = space(Q), both = space(Q);
         step("encode", "encode", {in(memory, C256), in(matrix(w(T + "enc_output.0"), 256, 256, 64)), in(floats(b(T + "enc_output.0"))), in(wb(t + "enc_output_norm.0")), out(e, C256)}, MTLSizeMake(84, 1, 1), 128, {512});
@@ -282,8 +282,8 @@ struct Engine {
             const std::string L = name(l), S = L + "self_attn/", C = L + "cross_attn/", d = t + "decoder.layers." + std::to_string(l) + ".";
             Floats wq = o.of(S + "MatMul_output_0"), wk = o.of(S + "MatMul_1_output_0"), bq = o.of(S + "Add_output_0"), bk = o.of(S + "Add_1_output_0");
             for (auto *v : {&wq, &wk, &bq, &bk}) multiply(*v, powf(32, -0.25f));
-            step("dense_heads", "dense_heads", {in(both, Q), in(matrix(beside({wq, wk}, 256), 256, 512, 32)), in(floats(joined({bq, bk}))), out(qkv, ROWROOM * 512 * 2)}, MTLSizeMake(16, 19, 1), 32);
-            step("dense_heads", "dense_heads", {in(x, Q), in(matrix(o.of(S + "MatMul_2_output_0"), 256, 256, 32)), in(floats(o.of(S + "Add_2_output_0"))), out(qkv + ROWROOM * 512 * 2, ROWROOM * 256 * 2)}, MTLSizeMake(8, 19, 1), 32);
+            step("dense_heads", "dense_heads", {in(both, Q), in(matrix(beside({wq, wk}, 256), 256, 512, 32)), in(floats(joined({bq, bk}))), out(qkv, ROWROOM * 512 * 2)}, MTLSizeMake(8, 19, 1), 64);
+            step("dense_heads", "dense_heads", {in(x, Q), in(matrix(o.of(S + "MatMul_2_output_0"), 256, 256, 32)), in(floats(o.of(S + "Add_2_output_0"))), out(qkv + ROWROOM * 512 * 2, ROWROOM * 256 * 2)}, MTLSizeMake(4, 19, 1), 64);
             step("queries", "queries", {in(qkv, ROWROOM * 768 * 2), out(a, Q), in(eight)}, MTLSizeMake(19, 8, 1), 32);
             At y = space(Q), z = space(Q), v = space(Q);
             step("settle_attention", "settle_attention", {in(a, Q), in(matrix(turned(o.values(d + "self_attn.out_proj.weight"), 256), 256, 256, 32)), in(floats(o.values(d + "self_attn.out_proj.bias"))), in(wb(d + "norm1")), in(x, Q), in(position, Q), out(y, Q), out(both, Q)},
@@ -292,7 +292,7 @@ struct Engine {
             step("look", "look", {in(both, Q), in(matrix(beside({w(C + "sampling_offsets"), w(C + "attention_weights")}, 256), 256, 96, 48)), in(floats(joined({b(C + "sampling_offsets"), b(C + "attention_weights")}))), in(refs, ROWS * 16), in(seen[l], C256), out(found, Q)},
                  MTLSizeMake(19, 1, 1), 128, {16 * 96 * 4});
             step("settle_attention", "settle_attention", {in(found, Q), in(matrix(w(C + "output_proj"), 256, 256, 32)), in(floats(b(C + "output_proj"))), in(wb(d + "norm2")), in(y, Q), in(position, Q), out(z, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 256, {1024});
-            step("dense_relu", "dense_relu", {in(z, Q), in(matrix(w(L + "linear1"), 256, 2048, 64)), in(floats(b(L + "linear1"))), out(wide, ROWROOM * 2048 * 2)}, MTLSizeMake(32, 19, 1), 32);
+            step("dense_relu", "dense_relu", {in(z, Q), in(matrix(w(L + "linear1"), 256, 2048, 32)), in(floats(b(L + "linear1"))), out(wide, ROWROOM * 2048 * 2)}, MTLSizeMake(16, 19, 1), 128);
             step("shrink", "shrink", {in(wide, ROWROOM * 2048 * 2), in(matrix(w(L + "linear2"), 2048, 256, 64)), in(floats(b(L + "linear2"))), in(z, Q), out(raw, Q)}, MTLSizeMake(4, 19, 1), 128, {16 * 64 * 4 * 4});
             step("normal", "normal", {in(raw, Q), in(wb(d + "norm3")), in(position, Q), out(v, Q), out(both, Q)}, MTLSizeMake(1, ROWROOM, 1), 32);
             stages[L + "norm3/LayerNormalization_output_0"] = rows(v, ROWS, 256);

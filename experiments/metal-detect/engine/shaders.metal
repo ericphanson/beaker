@@ -330,9 +330,10 @@ kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], d
 
 // Values for the deformable attention of one decoder layer
 kernel void values(device half *memory [[buffer(0)]], device half *weights [[buffer(1)]], device half *bias [[buffer(2)]],
-                   device half *out [[buffer(3)]], uint2 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
+                   device half *out [[buffer(3)]], uint2 group [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    constexpr int M = 32, N = 64;
+    const uint2 g = uint2(group.x * 2 + sg, group.y);
+    constexpr int M = 32, N = 32;
     constexpr auto desc = matmul2d_descriptor(M, N, 256);
     matmul2d<desc, execution_simdgroup> op;
     int first = place(0, 0) + g.y * M;
@@ -455,8 +456,9 @@ kernel void refer(device half *e [[buffer(0)]], device const int *chosen [[buffe
 // y = a W + b, 300 rows to a head's worth of columns; perhaps with ReLU, or per head as `attend` wants it
 template <int N, bool RELU, bool HEADS, int WIDTH>
 [[kernel]] void dense(device half *a [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]],
-                      device half *out [[buffer(3)]], uint2 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
+                      device half *out [[buffer(3)]], uint2 place [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint sgs [[simdgroups_per_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
+    const uint2 g = uint2(place.x * sgs + sg, place.y);
     constexpr int M = 16;
     constexpr auto desc = matmul2d_descriptor(M, N, 256);
     matmul2d<desc, execution_simdgroup> op;
@@ -471,7 +473,7 @@ template <int N, bool RELU, bool HEADS, int WIDTH>
     }
 }
 KERNEL(dense_heads, dense<32, false, true, 0>)
-KERNEL(dense_relu, dense<64, true, false, 2048>)
+KERNEL(dense_relu, dense<32, true, false, 2048>)
 
 // x = norm(x + a W + b), and x + position
 template <int K>
