@@ -421,3 +421,26 @@ fn families_have_names_in_sentence_case_and_short_ones_for_the_index() {
     assert_eq!(names("Psittacidae"), parrots);
     assert_eq!(names("Tytonidae"), ["Barn owls", "Barn owls"]);
 }
+
+#[test]
+fn birds_that_nobody_tried_to_identify_are_not_called_uncertain() {
+    let title = |answer: Option<Answer>| {
+        let mut collection = day();
+        for photo in 0..collection.photos.len() {
+            let mut record = collection.photos[photo].record.clone();
+            for bird in record.birds.iter_mut().flatten() {
+                bird.species = answer.clone();
+            }
+            collection.note(photo, record);
+        }
+        let shown = collection.shown(&Query::default());
+        shown.kind_groups[0].title.clone()
+    };
+    let unsure = Answer {
+        rank: Rank::Bird,
+        name: None,
+        guesses: Vec::new(),
+    };
+    assert_eq!(title(None), "Not identified");
+    assert_eq!(title(Some(unsure)), "Not sure of the species");
+}

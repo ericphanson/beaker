@@ -100,7 +100,7 @@ impl View for Series {
             ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
                 if self.has_only_kept && !cx.shown.photos.is_empty() {
                     let text =
-                        "beaker suggests keeping the best shot of each series that shows a bird.";
+                        "Beaker suggests keeping the best shot of each series that shows a bird.";
                     super::empty(ui, "No photos to keep", text);
                 } else {
                     super::nothing(ui, cx);
@@ -267,7 +267,7 @@ impl Series {
                     let state = match (cx.collection.decision(photo), cx.collection.keeps(photo)) {
                         (Some(true), _) => "kept",
                         (Some(false), _) => "rejected",
-                        (None, true) => "beaker proposes to keep it",
+                        (None, true) => "Beaker proposes to keep it",
                         (None, false) => "not kept",
                     };
                     let name = [one.file_name(), one.verdict(), state.into()].join(", ");

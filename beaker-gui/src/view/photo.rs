@@ -198,7 +198,7 @@ pub fn facts(ui: &mut Ui, cx: &mut Cx, photo: usize) {
                 RichText::new(format!("This photo could not be analyzed: {problem}")).color(RED),
             );
         } else if !one.is_analyzed() {
-            ui.label(RichText::new("beaker has not analyzed this photo yet.").color(PENCIL));
+            ui.label(RichText::new("Beaker has not analyzed this photo yet.").color(PENCIL));
         } else if one.birds().is_empty() {
             ui.label(RichText::new("No bird was found.").color(PENCIL));
         }

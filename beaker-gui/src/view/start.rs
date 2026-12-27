@@ -115,8 +115,13 @@ fn ways(ui: &mut Ui, cx: &mut Cx) {
     ui.spacing_mut().item_spacing.y = 0.0;
     ui.label(RichText::new("Start your life list").font(serif(40.0)));
     ui.add_space(10.0);
-    let text = "Open a folder of bird photos. beaker finds the birds, names them, checks whether they are sharp, and \
-                lists your best photo of each species.";
+    let text = if cfg!(target_arch = "wasm32") {
+        "Open a folder of bird photos. Beaker finds the birds and checks whether they are sharp. It cannot name them in \
+         a browser yet."
+    } else {
+        "Open a folder of bird photos. Beaker finds the birds, names them, checks whether they are sharp, and lists \
+         your best photo of each species."
+    };
     ui.label(RichText::new(text).font(sans(17.0)).line_height(Some(25.0)));
     ui.add_space(24.0);
     let card = egui::Frame::NONE

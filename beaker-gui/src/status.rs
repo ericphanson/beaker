@@ -1,5 +1,6 @@
 //! What beaker is doing in the background, for the views to show.
 
+use beaker::models::Role;
 use beaker::watch::{grouped, Event, Pace, Stage};
 
 use crate::collection::Collection;
@@ -21,6 +22,7 @@ pub struct Status {
     pub state: State,
     /// Finding photos, or downloading and opening models.
     pub stage: Stage,
+    is_loading_detector: bool,
     pace: Pace,
     /// How many photos there are, how many are analyzed, and how many of them failed.
     pub all: usize,
@@ -42,7 +44,22 @@ impl Status {
         matches!(self.state, State::Working | State::Stopping)
     }
 
+    /// Models can be loaded at the same time. The bird detector is shown first, because all new photos wait for it.
     pub fn hear(&mut self, event: Event) {
+        match event {
+            Event::Waiting { role }
+            | Event::Downloading { role, .. }
+            | Event::Opening { role }
+            | Event::Preparing { role }
+            | Event::Opened { role, .. } => {
+                if role == Role::Detect {
+                    self.is_loading_detector = !matches!(event, Event::Opened { .. });
+                } else if self.is_loading_detector {
+                    return;
+                }
+            }
+            _ => {}
+        }
         self.stage.hear(event);
     }
 
@@ -61,6 +78,7 @@ impl Status {
     pub fn begin(&mut self) {
         self.state = State::Working;
         self.stage = Stage::default();
+        self.is_loading_detector = false;
         self.pace = Pace::default();
     }
 
@@ -92,5 +110,31 @@ impl Status {
             && self.trouble.is_none()
             && self.lost.is_empty();
         is_idle && is_fine && self.saving.is_none() && self.saved.is_none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use beaker::session::Device;
+
+    use super::*;
+
+    #[test]
+    fn the_detector_is_shown_while_other_models_are_loading() {
+        let mut status = Status::default();
+        let mut hear = |event| {
+            status.hear(event);
+            status.stage.text().map_or(String::new(), |(text, _)| text)
+        };
+        let loading = |role| Event::Opening { role };
+        assert!(hear(loading(Role::Identify)).contains("species"));
+        assert!(hear(loading(Role::Detect)).contains("detector"));
+        assert!(hear(loading(Role::Identify)).contains("detector"));
+        hear(Event::Opened {
+            role: Role::Detect,
+            device: Device::Cpu,
+            seconds: 0.1,
+        });
+        assert!(hear(loading(Role::Identify)).contains("species"));
     }
 }

@@ -95,6 +95,8 @@ pub struct Kind {
     pub id: usize,
     pub rank: Rank,
     pub name: Option<Name>,
+    /// Whether beaker has tried to identify any of these birds, or the owner has named one.
+    pub is_identified: bool,
     /// The birds that pass the filter.
     pub items: Vec<Item>,
     /// The one to show on the life list.
@@ -210,6 +212,7 @@ impl Collection {
                 id: mark.kind,
                 rank: info.rank,
                 name: info.name.clone(),
+                is_identified: info.name.is_some(),
                 items: Vec::new(),
                 best: item,
                 photos: 0,
@@ -219,6 +222,7 @@ impl Collection {
             });
             // Birds of one kind in the same photo follow each other, but birds of other kinds can be in between.
             let taken = photo.record.taken;
+            kind.is_identified |= bird.species.is_some();
             kind.all_photos += usize::from(!photo.has_earlier(item, mark.kind));
             kind.first = [kind.first, taken].into_iter().flatten().min();
             kind.last = [kind.last, taken].into_iter().flatten().max();
@@ -387,6 +391,9 @@ fn first_letter(text: &str) -> String {
 /// Title, short title and parent of the group in which a kind is.
 fn kind_group(kind: &Kind, order: KindOrder) -> [String; 3] {
     let same = |title: String| [title.clone(), title, String::new()];
+    if !kind.is_identified {
+        return ["Not identified", "Not identified", "~"].map(String::from);
+    }
     if !kind.is_species() {
         return ["Not sure of the species", "Not sure", "~"].map(String::from);
     }

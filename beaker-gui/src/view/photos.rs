@@ -277,17 +277,21 @@ fn about(ui: &mut Ui, cx: &mut Cx, key: &str) {
     } else if let Some(family) = kind.family() {
         text += &if family.scientific == key {
             format!(
-                " beaker is only sure of the family: {}.",
+                " Beaker is only sure of the family: {}.",
                 family_title(family)
             )
         } else {
             format!(
-                " beaker is only sure of the genus. Its family: {}.",
+                " Beaker is only sure of the genus. Its family: {}.",
                 family_title(family)
             )
         };
     } else {
-        text += " beaker is not sure what these birds are.";
+        text += if kind.is_identified {
+            " Beaker is not sure what these birds are."
+        } else {
+            " Beaker has not identified these birds."
+        };
     }
     ui.add_space(-2.0);
     ui.label(color(&text));

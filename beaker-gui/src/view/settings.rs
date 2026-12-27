@@ -189,7 +189,7 @@ impl Page {
         };
         let text = format!(
             "The results of the analysis and small copies of your photos are in {}, so that a folder opens at once \
-             the next time. {size} You can delete these files at any time. beaker makes them again when it needs them.",
+             the next time. {size} You can delete these files at any time. Beaker makes them again when it needs them.",
             folder.display()
         );
         ui.add(egui::Label::new(text).wrap());

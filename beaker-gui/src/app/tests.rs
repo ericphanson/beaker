@@ -269,7 +269,7 @@ fn each_stage_of_the_work_has_its_name_and_can_be_stopped() {
     assert_sees(&gui, &["1 of 7", "1 species so far"]);
     click(&mut gui, "Stop");
     assert!(run.load(std::sync::atomic::Ordering::Relaxed));
-    assert_sees(&gui, &["beaker finishes the photos it has started"]);
+    assert_sees(&gui, &["Beaker finishes the photos it has started"]);
     send(&mut gui, [News::Ended(Ok(()))]);
     assert_sees(&gui, &["Stopped at 1 of 7", "6 photos are not read yet"]);
     click(&mut gui, "Go on");
@@ -362,12 +362,12 @@ fn a_closed_gui_ends_only_after_everything_is_saved() {
     assert!(close(&mut gui));
     gui.input_mut().viewports.get_mut(&id).unwrap().events = Vec::new();
     step(&mut gui);
-    assert_sees(&gui, &["beaker is still saving"]);
+    assert_sees(&gui, &["Beaker is still saving"]);
     let problem = News::Saved(Err("the disk is full".into()));
     send(&mut gui, [problem]);
     // The reason can be read before the end.
     assert_sees(&gui, &["the disk is full"]);
-    assert!(!sees(&gui, "beaker is still saving"));
+    assert!(!sees(&gui, "Beaker is still saving"));
     assert!(!close(&mut gui));
 }
 
@@ -407,7 +407,7 @@ fn photos_can_be_seen_while_a_server_is_silent() {
     click(&mut gui, "Go on");
     wait_for(&mut gui, "Downloading the bird detector");
     drop(server);
-    wait_for(&mut gui, "beaker had to stop");
+    wait_for(&mut gui, "Beaker had to stop");
     assert_sees(&gui, &["cannot download the bird detector"]);
     assert_eq!(gui.state().status.failed, 0);
 }

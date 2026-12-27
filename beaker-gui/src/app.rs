@@ -494,7 +494,7 @@ impl App {
     fn set(&mut self, change: impl FnOnce(&mut Settings)) {
         change(&mut self.settings);
         if let Err(error) = self.settings.save() {
-            self.status.trouble = Some(format!("beaker cannot save its settings: {error}"));
+            self.status.trouble = Some(format!("Beaker cannot save its settings: {error}"));
         }
     }
 
@@ -555,7 +555,11 @@ impl App {
                 _ => true,
             })
         });
-        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
+        let mut dropped = ctx.input(|input| input.raw.dropped_files.clone());
+        if cfg!(target_arch = "wasm32") {
+            // Dropped files have no path in a browser.
+            dropped.clear();
+        }
         self.open(
             dropped
                 .into_iter()
@@ -651,7 +655,7 @@ impl App {
             // The time left changes also while there are no news.
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
-        if ctx.input(|input| !input.raw.hovered_files.is_empty()) {
+        if can_drop() && ctx.input(|input| !input.raw.hovered_files.is_empty()) {
             drop_here(&ctx);
         }
     }
@@ -763,7 +767,7 @@ impl App {
         if is_closing {
             egui::Modal::new(egui::Id::unique("closing")).show(ui.ctx(), |ui| {
                 ui.set_width(380.0);
-                ui.label(egui::RichText::new("beaker is still saving").font(serif(21.0)));
+                ui.label(egui::RichText::new("Beaker is still saving").font(serif(21.0)));
                 ui.label("It closes as soon as that is done.");
             });
         }
@@ -944,9 +948,9 @@ impl eframe::App for App {
     }
 }
 
-/// egui cannot take files on Wayland.
+/// egui receives no files on Wayland, and in a browser they have no path.
 pub fn can_drop() -> bool {
-    std::env::var_os("WAYLAND_DISPLAY").is_none()
+    !cfg!(target_arch = "wasm32") && std::env::var_os("WAYLAND_DISPLAY").is_none()
 }
 
 #[cfg(test)]

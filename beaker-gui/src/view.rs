@@ -347,7 +347,11 @@ pub fn scope(ui: &mut Ui, cx: &mut Cx, noun: &str) {
 /// The menu for writing files. `all` is what it acts on if nothing is selected.
 pub fn export(ui: &mut Ui, cx: &mut Cx, all: impl Fn(&Cx) -> Vec<Item>) {
     let unsaved = cx.collection.unsaved_stars();
-    let has_any = cx.acts_on_selection() || !cx.shown.photos.is_empty();
+    let is_empty = match cx.nav.place {
+        Place::LifeList => cx.shown.kinds.is_empty(),
+        _ => cx.shown.photos.is_empty(),
+    };
+    let has_any = cx.acts_on_selection() || !is_empty;
     if !has_any && unsaved == 0 {
         return;
     }
@@ -468,7 +472,7 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
     } else if cx.collection.photos.is_empty() {
         (
             "There are no photos here",
-            "beaker reads JPEG, PNG, WebP and TIFF files, and the previews in RAW files.",
+            "Beaker reads JPEG, PNG, WebP and TIFF files, and the previews in RAW files.",
         )
     } else if cx.query.within == Within::Everything {
         (

@@ -78,7 +78,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         State::Stopping => ("Stopping".into(), None),
         State::Stopped => ("Stopped".into(), Some(("Go on", Action::GoOn))),
         State::Failed(_) => (
-            "beaker had to stop".into(),
+            "Beaker had to stop".into(),
             Some(("Try again", Action::GoOn)),
         ),
         State::Idle if left > 0 => (
@@ -102,7 +102,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
             ),
             None => quiet(ui, "You can already look at everything that is done."),
         },
-        State::Stopping => quiet(ui, "beaker finishes the photos it has started."),
+        State::Stopping => quiet(ui, "Beaker finishes the photos it has started."),
         State::Stopped => quiet(ui, &format!("{} are not read yet.", count(left, "photo"))),
         State::Failed(problem) => drop(ui.label(RichText::new(problem).color(RED))),
         State::Idle => {}
@@ -218,7 +218,7 @@ fn problems(ui: &mut Ui, cx: &mut Cx) {
     }
     ui.add_space(4.0);
     ui.label(
-        RichText::new("beaker never changes your photos.")
+        RichText::new("Beaker never changes your photos.")
             .font(sans(13.5))
             .color(PENCIL),
     );

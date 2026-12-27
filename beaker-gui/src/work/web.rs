@@ -134,7 +134,7 @@ pub fn analyze(
         }));
         if options.names {
             post.send(News::Nameless(
-                "beaker cannot name birds in a browser yet.".into(),
+                "Beaker cannot name birds in a browser yet.".into(),
             ));
         }
         let search = detector::Options {
@@ -221,7 +221,7 @@ pub fn keep(_: Arc<Diary>, _: Vec<Entry>, _: Post) {}
 
 pub fn save(_: Vec<Source>, _: Vec<Fate>, _: Target, post: Post) -> Handle {
     post.send(News::Saved(Err(
-        "beaker cannot save files in a browser yet.".into(),
+        "Beaker cannot save files in a browser yet.".into(),
     )));
     Handle(Stop::default())
 }
