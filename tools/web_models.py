@@ -14,7 +14,8 @@ replayed ("graph capture"), which is the fastest way to run it.
 
 - detect: `Gather` instead of `Tile` and `GatherElements` of 64-bit integers.
 - identify: one bird at a time. Unknown values of the place are -9999 instead of NaN, which shaders cannot test for.
-- cutout: `GridSample` and a 1x1 convolution instead of `DeformConv`, as in tools/coreml.py.
+- cutout: `GridSample` and 1x1 convolutions instead of `DeformConv`, as in tools/coreml.py. The largest one is computed in
+  parts, which needs less memory.
 - quality: ordinary convolutions instead of integer ones, which leaves out the rounding of the activations. It scores
   only the whole photo, not the 400 blocks that beaker does not use.
 
@@ -47,6 +48,8 @@ EXAMPLES = [ROOT / "example.jpg", ROOT / "example-2-birds.jpg"]
 # What is known of the place in each: latitude, longitude and day of the year
 PLACES = np.float32([[np.nan] * 3, [-33.87, 151.21, 98]])
 UNKNOWN = -9999.0
+# In bytes. A convolution whose points take more than this is computed in parts. That saves 0.4 GB on the CPU.
+LARGEST = 128 * 2**20
 IMAGENET = [[0.485, 0.456, 0.406], [0.229, 0.224, 0.225]]
 
 node = helper.make_node
@@ -220,7 +223,7 @@ def cutout(model: ModelProto) -> ModelProto:
         return name
 
     def deform_conv(n: NodeProto) -> None:
-        """Look up all points that the kernel wants, and then weigh them."""
+        """Look up the points that the kernel wants, some at a time, weigh them, and add up the results."""
         image, kernel, offsets, bias, mask = n.input
         output = n.output[0]
         attributes = {a.name: helper.get_attribute_value(a) for a in n.attribute}
@@ -255,30 +258,49 @@ def cutout(model: ModelProto) -> ModelProto:
             shape = constant("shape." + ".".join(map(str, shape)), np.int64(shape))
             return step("Reshape", [value, shape], name)
 
-        def column(value: str, k: int, name: str) -> str:
-            bounds = [constant(f"index.{i}", np.int64([i])) for i in (k, k + 1, 3)]
+        def part(value: str, start: int, end: int, axis: int, name: str) -> str:
+            bounds = [constant(f"index.{i}", np.int64([i])) for i in (start, end, axis)]
             return step("Slice", [value, *bounds], name)
 
         at = reshape(offsets, "offsets", points, 2, height, width)
         at = step("Transpose", [at], "offsets2", perm=[0, 2, 3, 1])
         at = step("Mul", [at, constant(f"unit.{height}.{width}", 2 / size)], "offsets3")
         at = step("Add", [at, grid], "yx")
-        at = step("Concat", [column(at, 1, "x"), column(at, 0, "y")], "xy", axis=3)
-        at = reshape(at, "at", 1, points * height, width, 2)
-        seen = step(
-            "GridSample",
-            [image, at],
-            "seen",
-            mode="bilinear",
-            padding_mode="zeros",
-            align_corners=0,
-        )
-        seen = reshape(seen, "seen2", 1, channels, points, height * width)
+        at = [part(at, 1, 2, 3, "x"), part(at, 0, 1, 3, "y")]
+        at = step("Concat", at, "xy", axis=3)
         mask = reshape(mask, "mask", 1, 1, points, height * width)
-        seen = step("Mul", [seen, mask], "seen3")
-        seen = reshape(seen, "seen4", 1, channels * points, height, width)
-        flat = reshape(kernel, "kernel", out, channels * points, 1, 1)
-        nodes.append(node("Conv", [seen, flat, bias], [output], kernel_shape=[1, 1]))
+        kernel = reshape(kernel, "kernel", out, channels, points)
+
+        # Equal parts, because ONNX Runtime keeps the buffers of each size
+        size = 4 * channels * height * width
+        count = max(
+            n for n in range(1, points + 1) if points % n == 0 and n * size <= LARGEST
+        )
+        total = None
+        for first in range(0, points, count):
+            end = first + count
+            here = part(at, first, end, 0, f"at{first}")
+            here = reshape(here, f"at{first}.flat", 1, count * height, width, 2)
+            seen = step(
+                "GridSample",
+                [image, here],
+                f"seen{first}",
+                mode="bilinear",
+                padding_mode="zeros",
+                align_corners=0,
+            )
+            shape_here = (1, channels, count, height * width)
+            seen = reshape(seen, f"seen{first}.points", *shape_here)
+            weight = part(mask, first, end, 2, f"mask{first}")
+            seen = step("Mul", [seen, weight], f"seen{first}.masked")
+            shape_here = (1, channels * count, height, width)
+            seen = reshape(seen, f"seen{first}.channels", *shape_here)
+            weight = part(kernel, first, end, 2, f"kernel{first}")
+            weight = reshape(weight, f"kernel{first}.flat", out, channels * count, 1, 1)
+            inputs = [seen, weight] if total else [seen, weight, bias]
+            sum_here = step("Conv", inputs, f"sum{first}", kernel_shape=[1, 1])
+            total = step("Add", [total, sum_here], f"to{end}") if total else sum_here
+        nodes[-1].output[0] = output
 
     def gelu(n: NodeProto) -> None:
         """The operator came with opset 20. ONNX Runtime makes one of these steps again."""

@@ -1,0 +1,210 @@
+// Tests how beaker/src/session_web.js downloads, stores and opens models when something goes wrong, with the quality and the
+// species model on the CPU. Exits with status 1 if a test fails.
+//
+//   node engine.mjs MODEL_DIR ORT_DIR [BROWSERS]
+//
+// MODEL_DIR contains the models for browsers as <release>/<file>. BROWSER_ARGS has arguments for the browsers. GPU=1 adds
+// tests for Chromium on a machine with a GPU.
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const playwright = createRequire(import.meta.url)('playwright');
+const [models, ort, browsers = 'chromium,firefox,webkit'] = process.argv.slice(2);
+const TYPES = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm' };
+
+// The server notes the requests for models, and `trouble` can change its answers
+let requests = [], trouble = null;
+const [release] = readdirSync(models);
+const server = createServer((request, response) => {
+  const name = request.url.split('/').pop();
+  const headers = { 'Content-Type': TYPES[name.split('.').pop()] ?? 'text/html' };
+  if (name === 'favicon.ico') return response.writeHead(404).end();
+  if (name === '') return response.writeHead(200, headers).end('<!doctype html>');
+  if (name === 'session_web.js') return response.writeHead(200, headers).end(readFileSync(join(import.meta.dirname, '../../beaker/src', name)));
+  if (request.url.startsWith('/ort/')) return response.writeHead(200, headers).end(readFileSync(join(ort, name)));
+  let file = readFileSync(join(models, release, decodeURIComponent(name)));
+  const from = Number(request.headers.range?.match(/\d+/)[0] ?? 0);
+  requests.push(from);
+  const answer = trouble;
+  if (answer?.once) trouble = null;
+  if (answer?.status) return response.writeHead(answer.status).end();
+  if (answer?.damage) (file = Buffer.from(file))[5_000_000] ^= 1;
+  response.writeHead(from ? 206 : 200, { 'Content-Length': file.length - from });
+  if (!answer?.cut) return response.end(file.subarray(from));
+  response.write(file.subarray(from, from + answer.cut), () => setTimeout(() => response.destroy(), 200));
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const url = `http://127.0.0.1:${server.address().port}/`;
+
+const file = kind => {
+  const name = readdirSync(join(models, release)).find(name => name.includes(kind));
+  const bytes = readFileSync(join(models, release, name));
+  return [kind, name, url + name, bytes.length, createHash('sha256').update(bytes).digest('hex')];
+};
+const QUALITY = file('quality'), SPECIES = file('species');
+
+const tests = {
+  async 'a download continues after the connection breaks'(open) {
+    const page = await open();
+    trouble = { cut: 4_000_000, once: true };
+    assert.equal(await page.evaluate(score, QUALITY), 'ok');
+    assert.equal(requests.length, 2);
+    assert.ok(requests[1] > 0);
+  },
+  async 'a download continues on the next visit'(open) {
+    const page = await open();
+    trouble = { cut: 4_000_000 };
+    await page.evaluate(async file => {
+      const model = new WebModel(...file, 'thread', new URL('ort/', location).href);
+      while ((await model.load()) < 3_000_000);
+    }, QUALITY);
+    await page.close();
+    trouble = null, requests = [];
+    const second = await open();
+    assert.equal(await second.evaluate(score, QUALITY), 'ok');
+    assert.ok(requests.length === 1 && requests[0] > 0, String(requests));
+  },
+  async 'a later visit downloads nothing'(open) {
+    assert.equal(await (await open()).evaluate(score, QUALITY), 'ok');
+    requests = [];
+    const page = await open();
+    assert.equal(await page.evaluate(([role, name]) => stored(role, name), QUALITY), QUALITY[3]);
+    assert.equal(await page.evaluate(score, QUALITY), 'ok');
+    assert.deepEqual(requests, []);
+  },
+  async 'a damaged file is downloaded again'(open) {
+    const page = await open();
+    trouble = { damage: true, once: true };
+    assert.equal(await page.evaluate(score, QUALITY), 'ok');
+    assert.deepEqual(requests, [0, 0]);
+  },
+  async 'a missing file is an error that says so'(open) {
+    const page = await open();
+    trouble = { status: 404 };
+    assert.match(await page.evaluate(score, QUALITY), /quality-model.*404/);
+  },
+  // WebKit does not store files in a private window
+  async 'a private window works, too'(open) {
+    const page = await open({ isPrivate: true });
+    assert.equal(await page.evaluate(score, QUALITY), 'ok');
+  },
+  async 'what does not work here is skipped'(open) {
+    const page = await open();
+    const way = await page.evaluate(async file => {
+      const model = new WebModel(...file, 'webgpu threads thread', new URL('ort/', location).href);
+      await model.open();
+      return model.way;
+    }, QUALITY);
+    assert.equal(way, process.env.GPU ? 'webgpu' : 'thread');
+  },
+  async 'with little memory, only one model is open at a time'(open) {
+    const page = await open({ memory: 4 });
+    const workers = await page.evaluate(async files => {
+      const [a, b] = files.map(file => new WebModel(...file, 'thread', new URL('ort/', location).href));
+      const pixels = Array.from([224, 336], side => new Float32Array(3 * side * side));
+      const count = () => [a, b].filter(model => model.worker).length;
+      const seen = [];
+      await a.open(), seen.push(count());
+      await b.open(), seen.push(count());
+      await Promise.all([a.run([pixels[0]]), b.run([pixels[1], new Float32Array(3)]), a.run([pixels[0]])]);
+      return [...seen, count()];
+    }, [QUALITY, SPECIES]);
+    assert.deepEqual(workers, [1, 1, 1]);
+  },
+  async 'closing a model stops what it is doing'(open) {
+    const page = await open();
+    const errors = await page.evaluate(async file => {
+      const model = new WebModel(...file, 'thread', new URL('ort/', location).href);
+      const opened = model.open().catch(error => error.message);
+      setTimeout(() => model.close(), 200);
+      return [await opened, await model.run([]).catch(error => error.message), String(model.worker)];
+    }, QUALITY);
+    assert.deepEqual(errors, ['the model was closed', 'the model was closed', 'undefined']);
+  },
+};
+if (process.env.GPU) {
+  tests['a model comes back after the GPU process crashes'] = async open => {
+    const page = await open();
+    await page.evaluate(async file => {
+      window.model = new WebModel(...file, 'webgpu', new URL('ort/', location).href);
+      await model.open();
+      window.input = Float32Array.from({ length: 3 * 224 * 224 }, (_, i) => Math.sin(i / 99));
+      window.before = (await model.run([input]))[0][0];
+    }, QUALITY);
+    const warnings = [];
+    page.on('console', message => warnings.push(message.text()));
+    const browser = await page.context().browser().newBrowserCDPSession();
+    await browser.send('Browser.crashGpuProcess').catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    assert.equal(await page.evaluate(async () => (await model.run([input]))[0][0] - before), 0);
+    assert.match(warnings.join(), /loading quality-model.* again/);
+  };
+  tests['a GPU with wrong outputs is not used again'] = async open => {
+    const ways = await (await open()).evaluate(async file => {
+      const ways = [];
+      for (const visit of [1, 2]) {
+        const model = new WebModel(...file, 'webgpu thread', new URL('ort/', location).href);
+        await model.open();
+        ways.push(model.way);
+        if (visit === 1) {
+          await model.judge(false);
+          await model.open();
+          ways.push(model.way);
+        }
+        model.close();
+      }
+      return ways;
+    }, QUALITY);
+    assert.deepEqual(ways, ['webgpu', 'thread', 'thread']);
+  };
+}
+
+// Runs in the page. Returns `ok` or an error message.
+async function score(file) {
+  try {
+    const model = new WebModel(...file, 'thread', new URL('ort/', location).href);
+    while ((await model.load()) !== undefined);
+    const { outputs, metadata } = JSON.parse(await model.open());
+    const [[score]] = await model.run([new Float32Array(3 * 224 * 224).fill(0.5)]);
+    model.close();
+    return score > 0 && score < 100 && outputs[0].length === 2 && metadata['beaker.check'] ? 'ok' : `score ${score}`;
+  } catch (error) {
+    return error.message;
+  }
+}
+
+for (const browser of browsers.split(',')) {
+  for (const [name, test] of Object.entries(tests)) {
+    const profile = mkdtempSync(join(tmpdir(), 'beaker-'));
+    const context = await playwright[browser].launchPersistentContext(profile, { args: process.env.BROWSER_ARGS?.split(' ') });
+    let hidden;
+    const open = async ({ memory, isPrivate } = {}) => {
+      if (isPrivate) hidden = await playwright[browser].launch();
+      const page = await (isPrivate ? hidden : context).newPage();
+      await page.goto(url);
+      await page.evaluate(async memory => {
+        if (memory) Object.defineProperty(navigator, 'deviceMemory', { value: memory });
+        Object.assign(window, await import('./session_web.js'));
+      }, memory);
+      return page;
+    };
+    [requests, trouble] = [[], null];
+    try {
+      await test(open);
+      console.log(`${browser}: ${name}: ok`);
+    } catch (error) {
+      console.log(`${browser}: ${name}: FAILED\n${error.stack}`);
+      process.exitCode = 1;
+    }
+    await hidden?.close();
+    await context.close();
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+server.close();

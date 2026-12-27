@@ -150,6 +150,12 @@ pub async fn missing(role: Role) -> Option<u64> {
     (stored.as_f64() != Some(known.bytes as f64)).then_some(known.bytes)
 }
 
+/// Whether this device has enough memory for the model. The browser would close the page otherwise. This is false for the
+/// cutout model on phones, which takes 1.7 GB on the CPU and more on a GPU.
+pub fn fits(role: Role) -> bool {
+    role != Role::Cutout || !has_little_memory()
+}
+
 fn file_name(role: Role) -> String {
     let known = default_model(role);
     format!("{}-{}.onnx", known.name, known.md5)
@@ -158,17 +164,18 @@ fn file_name(role: Role) -> String {
 impl Model {
     /// Opens beaker's model for `role`, after downloading it if this browser does not have it yet.
     pub async fn open(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
+        ensure!(
+            fits(role),
+            "cannot open {}: it needs 2 GB of memory, more than browsers allow on this device",
+            role.title()
+        );
         let start = Instant::now();
         let known = default_model(role);
-        let mut ways = match options.device {
+        let ways = match options.device {
             Device::Auto => "webgpu threads thread",
             Device::Cpu => "threads thread",
             Device::Webgpu => "webgpu",
         };
-        // On the CPU, this model takes more than 1 GB
-        if role == Role::Cutout && has_little_memory() {
-            ways = "webgpu";
-        }
         let mut address = known.url.rsplit('/');
         let (file, release) = (address.next(), address.next());
         let engine = Engine(WebModel::new(

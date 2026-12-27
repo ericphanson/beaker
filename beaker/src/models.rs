@@ -60,9 +60,9 @@ const KNOWN: &[Known] = &[
         role: Role::Cutout,
         name: "birefnet-lite-768-web",
         url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/birefnet-lite-768-web.onnx",
-        md5: "1079936e20cfa7c00101b0ddced4e976",
-        sha256: "49523de1ffa70e1155971a8816a474a2157236f22b096f1a5059c23e2bf10c23",
-        bytes: 47_580_887,
+        md5: "a1c21bb0a87f536609331c67c7da988c",
+        sha256: "2657776ae0790d06a2727b8e79e77cdf50fc5b731facee1f8c7585ac36c81a87",
+        bytes: 47_595_538,
     },
     Known {
         role: Role::Quality,

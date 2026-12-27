@@ -9,7 +9,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // The page's side ------------------------------------------------------------------------------------------------------
 
-// Browsers close pages that use too much memory, and phones allow less. On these devices only one model is open at a time.
+// Browsers close pages that use too much memory, and phones allow less. On these devices, only one model is open at a time.
 const isPhone = /Android|iPhone|iPad/.test(navigator.userAgent);
 const LITTLE_MEMORY = (navigator.deviceMemory ?? (isPhone ? 4 : 8)) <= 4;
 export const hasLittleMemory = () => LITTLE_MEMORY;
