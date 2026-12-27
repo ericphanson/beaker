@@ -1258,6 +1258,50 @@ fn collage_has_layouts_with_names_and_texts() {
 }
 
 #[test]
+fn collage_has_patterns_and_prints() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    // One bird gets a pattern by default. A flower comes from the photo itself.
+    for (extra, name) in [
+        (&[][..], "collage.png"),
+        (&["--layout=flower", "--copies=6"], "flower.jpg"),
+        (&["--print=spiral", "--inks=orange"], "spiral.svg"),
+        (&["--layout=packed", "--print=inks", "--inks=2"], "inks.jpg"),
+    ] {
+        let command = ["collage", "a.jpg", "--size=300x200", "-o", name];
+        let told = folder.json(&[&command[..], extra].concat());
+        assert_eq!(told[0]["collage"]["file"], name, "{told:?}");
+        if name.ends_with(".svg") {
+            let made = fs::read_to_string(folder.path(name)).unwrap();
+            assert!(
+                made.starts_with("<svg") && made.contains("#ff6c2f"),
+                "{made:.200}"
+            );
+            // It may be replaced, because beaker made it.
+            folder.json(&[&command[..], extra].concat());
+        } else {
+            let made = image::open(folder.path(name)).unwrap();
+            assert_eq!((made.width(), made.height()), (300, 200));
+        }
+    }
+    let told = folder.beaker(&["collage", "a.jpg", "--size=300x200"]);
+    let told = String::from_utf8(told.stdout).unwrap();
+    assert!(told.contains("1 bird on 300 x 200 pixels"), "{told}");
+    for wrong in [
+        &["-o", "x.svg"][..],
+        &["--inks=2"],
+        &["--print=inks", "--inks=nothing"],
+        &["--print=inks", "--background=transparent"],
+        &["--layout=tiles", "--background=transparent"],
+        &["--layout=ring", "--copies=5"],
+        &["--layout=fit", "--gaze=left"],
+        &["--print=cyanotype", "--inks=2"],
+    ] {
+        let told = folder.beaker(&[&["collage", "a.jpg"], wrong].concat());
+        assert_eq!(told.status.code(), Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
 fn collage_keeps_the_colors_of_cutouts() {
     let folder = Folder::new();
     // Dark, with a yellow rim that one can see through.
@@ -1270,7 +1314,8 @@ fn collage_keeps_the_colors_of_cutouts() {
     });
     cutout.save(folder.path("disc.png")).unwrap();
     let plain = ["--background=transparent", "--border=0", "--shadow=0"];
-    let told = folder.json(&[&["collage", "disc.png"][..], &plain].concat());
+    let command = ["collage", "disc.png", "--layout=packed"];
+    let told = folder.json(&[&command[..], &plain].concat());
     let [left, top] =
         ["x", "y"].map(|side| told[0]["collage"]["places"][0][side].as_u64().unwrap() as u32);
     let collage = image::open(folder.path("collage.png")).unwrap();

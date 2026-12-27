@@ -3,7 +3,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use beaker::collage::{Gaze, Layout, Point, Shape};
+use beaker::collage::print::{Inks, Technique, INKS};
+use beaker::collage::{Design, Gaze, Layout, Pattern, Point, Shape};
 use beaker::detector::Class;
 use beaker::models::{Choice, Role};
 use beaker::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
@@ -12,7 +13,7 @@ use beaker::session::{Device, Options};
 use beaker::{series, species};
 use clap::builder::{PathBufValueParser, PossibleValue, PossibleValuesParser, TypedValueParser};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
-use clap::{Args, CommandFactory, Error, Parser, Subcommand};
+use clap::{value_parser, Args, CommandFactory, Error, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 /// Shown at the end of `beaker --help`.
@@ -222,8 +223,12 @@ impl Target {
         matches!(self, Target::File(path) if has_extension(path, &["png"]))
     }
 
+    pub fn is_svg(&self) -> bool {
+        matches!(self, Target::File(path) if has_extension(path, &["svg"]))
+    }
+
     pub fn is_jpeg(&self) -> bool {
-        matches!(self, Target::File(_)) && !self.is_png()
+        matches!(self, Target::File(_)) && !self.is_png() && !self.is_svg()
     }
 }
 
@@ -454,13 +459,13 @@ pub struct Identify {
 
 #[derive(Args, Debug, Clone)]
 pub struct Collage {
-    /// Save the collage here, as .png or .jpg; `-` is standard output
+    /// Save the collage here, as .png or .jpg, or as .svg with --print lines and spiral; `-` is standard output
     #[arg(
         short,
         long,
         value_name = "FILE",
         default_value = "collage.png",
-        value_parser = PathBufValueParser::new().try_map(picture)
+        value_parser = PathBufValueParser::new().try_map(collage)
     )]
     pub output: Target,
 
@@ -469,9 +474,10 @@ pub struct Collage {
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "3000x2000", value_parser = size)]
     pub size: [u32; 2],
 
-    /// How the birds are arranged
-    #[arg(long, default_value = "packed", value_parser = layout())]
-    pub layout: Layout,
+    /// How the birds are arranged. The last seven are patterns, which repeat the one to three birds that suit them
+    /// best. [default: rosette for one bird, pairs for two, packed for more]
+    #[arg(long, value_parser = layout())]
+    pub layout: Option<Design>,
 
     /// The letters or numbers that the birds fill with --layout text, such as 2026
     #[arg(long, value_name = "TEXT", required_if_eq("layout", "text"))]
@@ -487,8 +493,8 @@ pub struct Collage {
     #[arg(long, value_name = "WHERE", value_parser = gaze)]
     pub gaze: Option<Gaze>,
 
-    /// Turn birds by at most this many degrees, from 0 to 180, to make them look there. By default, this
-    /// depends on the layout: 22 for packed, 45 for ring
+    /// Turn birds by at most this many degrees, from 0 to 180, to make them look there or fit together. By default,
+    /// this depends on the layout: 22 for packed, 45 for ring, 20 for fit
     #[arg(long, value_name = "DEGREES", value_parser = turn)]
     pub max_turn: Option<f32>,
 
@@ -498,20 +504,25 @@ pub struct Collage {
 
     /// Gap between the birds, in percent of their size. With a negative number, such as -12, they
     /// overlap, but don't cover each other's faces. By default, this depends on the layout: 6 for packed,
-    /// -40 for group and class
+    /// -40 for group and class, 0 for fit
     #[arg(long, value_name = "PERCENT", allow_negative_numbers = true, value_parser = spacing)]
     pub spacing: Option<f32>,
 
-    /// Width of the white border around each bird, in percent of its size; 0 for none
-    #[arg(long, value_name = "PERCENT", default_value = "2.2", value_parser = border)]
-    pub border: f32,
+    /// How often a pattern repeats: birds in each ring of a rosette, petals of a flower, flowers from side to side with
+    /// tiles, rows with border, or about how many birds with fit, escher and mosaic
+    #[arg(long, value_name = "N", value_parser = value_parser!(u16).range(1..=5000))]
+    pub copies: Option<u16>,
 
-    /// Darkness of the shadows, in percent; 0 for none
-    #[arg(long, value_name = "PERCENT", default_value = "100", value_parser = shadow)]
-    pub shadow: f32,
+    /// Width of the white border around each bird, in percent of its size; 0 for none. [default: 2.2, or 0 in patterns]
+    #[arg(long, value_name = "PERCENT", value_parser = border)]
+    pub border: Option<f32>,
 
-    /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a pale color that
-    /// suits the birds
+    /// Darkness of the shadows, in percent; 0 for none. [default: 100, or 0 in patterns]
+    #[arg(long, value_name = "PERCENT", value_parser = shadow)]
+    pub shadow: Option<f32>,
+
+    /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
+    /// With --layout flower and tiles, auto is the background of the photo
     #[arg(long, value_name = "COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -520,7 +531,16 @@ pub struct Collage {
     #[arg(long, value_name = "COLOR", value_parser = color)]
     pub paper: Option<[u8; 3]>,
 
-    /// Another number gives another arrangement
+    /// Print the collage in a few inks, without borders and shadows
+    #[arg(long, value_name = "TECHNIQUE", value_parser = technique())]
+    pub print: Option<Technique>,
+
+    /// How many inks or lines the print has, from 1 to 4, or which: colors such as "#1f3a93", or names of printing inks
+    /// such as yellow,medium-blue. By default, they suit the birds
+    #[arg(long, value_name = "N|COLORS", requires = "print", value_parser = inks)]
+    pub inks: Option<Inks>,
+
+    /// Another number gives another arrangement, and other inks
     #[arg(long, value_name = "N", default_value_t = 0)]
     pub seed: u64,
 
@@ -572,6 +592,14 @@ fn picture(path: PathBuf) -> Result<Target, &'static str> {
     match target(path) {
         Ok(Target::Folder(_)) | Err(_) => Err("name the picture to make: end it in .png or .jpg"),
         picture => picture,
+    }
+}
+
+fn collage(path: PathBuf) -> Result<Target, &'static str> {
+    if has_extension(&path, &["svg"]) && !path.is_dir() {
+        Ok(Target::File(path))
+    } else {
+        picture(path)
     }
 }
 
@@ -642,13 +670,77 @@ fn background(text: &str) -> Result<Background, String> {
     }
 }
 
-fn layout() -> impl TypedValueParser<Value = Layout> {
-    let names = LAYOUTS.map(|(name, help, _)| PossibleValue::new(name).help(help));
-    PossibleValuesParser::new(names).map(|name| {
-        let [(_, _, packed), ..] = LAYOUTS;
-        let named = LAYOUTS.into_iter().find(|(known, ..)| *known == name);
-        named.map_or(packed, |(_, _, layout)| layout)
+fn layout() -> impl TypedValueParser<Value = Design> {
+    let layouts = LAYOUTS.map(|(name, help, layout)| (name, help, Design::Layout(layout)));
+    let patterns = PATTERNS.map(|(pattern, help)| (pattern.name(), help, Design::Pattern(pattern)));
+    let all = Vec::from_iter(layouts.into_iter().chain(patterns));
+    let names = all
+        .iter()
+        .map(|(name, help, _)| PossibleValue::new(*name).help(*help));
+    PossibleValuesParser::new(names).map(move |name| {
+        let named = all.iter().find(|(known, ..)| *known == name);
+        named.map_or(Design::of(0), |(_, _, design)| design.clone())
     })
+}
+
+const PATTERNS: [(Pattern, &str); 7] = [
+    (Pattern::Rosette, "One bird in a ring, or three in rings"),
+    (
+        Pattern::Flower,
+        "A flower whose petals are heads, from the photo",
+    ),
+    (Pattern::Tiles, "Wallpaper from a piece of a photo"),
+    (Pattern::Fit, "Birds that interlock"),
+    (
+        Pattern::Escher,
+        "One bird that interlocks with itself, on light and dark",
+    ),
+    (Pattern::Mosaic, "A bird made of birds"),
+    (Pattern::Border, "Friezes, one above the other"),
+];
+
+fn technique() -> impl TypedValueParser<Value = Technique> {
+    let help = |technique| match technique {
+        Technique::Inks => "Overlapping dots of two to four inks, as from a risograph",
+        Technique::Lines => "One unbroken line for each color",
+        Technique::Spiral => "A line that winds outward from an eye",
+        Technique::Cyanotype => "White on blue, as from sunlight on treated paper",
+        Technique::Engraving => "Lines that follow the plumage, as on a banknote",
+    };
+    let names = Technique::ALL.map(|known| PossibleValue::new(known.name()).help(help(known)));
+    PossibleValuesParser::new(names).map(|name| {
+        let named = Technique::ALL
+            .into_iter()
+            .find(|known| known.name() == name);
+        named.unwrap_or(Technique::Inks)
+    })
+}
+
+fn inks(text: &str) -> Result<Inks, String> {
+    let most = beaker::collage::print::MOST;
+    if let Ok(count) = text.trim().parse::<usize>() {
+        let inks = (1..=most).contains(&count).then_some(Inks::Count(count));
+        return inks.ok_or_else(|| format!("expected a number from 1 to {most}"));
+    }
+    let ink = |name: &str| {
+        let name = name.trim().to_lowercase().replace(['-', '_'], " ");
+        let named = INKS.iter().find(|(known, _)| known.to_lowercase() == name);
+        named
+            .map(|(_, ink)| *ink)
+            .or_else(|| color(&name).ok())
+            .ok_or_else(|| {
+                let known = INKS
+                    .iter()
+                    .map(|(known, _)| known.to_lowercase().replace(' ', "-"));
+                let known = Vec::from_iter(known).join(", ");
+                format!("expected a number, colors such as #1f3a93, or some of these inks: {known}")
+            })
+    };
+    let inks = text.split(',').map(ink).collect::<Result<Vec<_>, _>>()?;
+    let count = inks.len();
+    (count <= most)
+        .then_some(Inks::These(inks))
+        .ok_or_else(|| format!("expected at most {most} inks, not {count}"))
 }
 
 const LAYOUTS: [(&str, &str, Layout); 13] = [

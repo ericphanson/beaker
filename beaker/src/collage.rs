@@ -20,7 +20,7 @@
 //! ```
 
 use anyhow::Result;
-use image::imageops::crop_imm;
+use image::imageops::{crop_imm, thumbnail};
 use image::{GrayImage, Luma, RgbImage, RgbaImage};
 use imageproc::distance_transform::Norm;
 use imageproc::morphology::dilate;
@@ -28,6 +28,9 @@ use imageproc::region_labelling::{connected_components, Connectivity};
 use moxcms::{CmsError, ColorProfile, Layout as Channels, TransformOptions};
 
 pub use beaker_collage::*;
+
+use beaker_collage::pattern::kaleidoscope::{Head, Kaleidoscope, Source};
+use beaker_collage::pattern::Choices;
 
 use crate::cutout::{bounds, cut, Cutter};
 use crate::detector::{self, Found};
@@ -110,15 +113,17 @@ fn cut_group(photo: &Photo, birds: &[&detector::Bird], cutter: &Cutter) -> Resul
     ];
     let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
     if let Some(profile) = &photo.icc_profile {
-        to_srgb(&mut pixels, profile).unwrap_or_else(|error| {
-            let photo = photo.path.display();
-            log::warn!("{photo}: colors may be off, because its color profile is broken: {error}")
-        });
+        colors_to_srgb(photo, &mut pixels, Channels::Rgba, profile);
     }
     // The edges of a trimmed cutout say nothing about the photo.
     let is_trimmed = photo.alpha.is_some() && at_edge == [true; 4];
     let about = About {
         at_edge: at_edge.map(|at_edge| at_edge && !is_trimmed),
+        surroundings: photo
+            .alpha
+            .is_none()
+            .then(|| surroundings(photo, &mask, &bounds))
+            .flatten(),
         ..about(birds, [x as f32, y as f32])
     };
     Ok(Bird::new(pixels, about))
@@ -162,13 +167,98 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2]) -> About {
     }
 }
 
+/// The typical color of the place around a bird.
+fn surroundings(photo: &Photo, mask: &GrayImage, bounds: &PixelRect) -> Option<[u8; 3]> {
+    /// How much of the photo to look at, in sizes of the bird, and how many pixels from side to side.
+    const MARGIN: u32 = 4;
+    const SAMPLES: u32 = 200;
+    let (width, height) = photo.pixels.dimensions();
+    let margin = bounds.width.max(bounds.height) / MARGIN;
+    let (left, top) = (
+        bounds.x.saturating_sub(margin),
+        bounds.y.saturating_sub(margin),
+    );
+    let right = (bounds.x + bounds.width + margin).min(width);
+    let bottom = (bounds.y + bounds.height + margin).min(height);
+    let step = ((right - left).max(bottom - top) / SAMPLES).max(1) as usize;
+    let rows = (top..bottom).step_by(step);
+    let places = rows.flat_map(|y| (left..right).step_by(step).map(move |x| (x, y)));
+    let around = places.filter(|(x, y)| mask.get_pixel(*x, *y).0[0] < VISIBLE);
+    print::typical(around.map(|(x, y)| photo.pixels.get_pixel(x, y).0))
+}
+
 /// Photos of different cameras meet in one picture, which can have only one profile.
-fn to_srgb(pixels: &mut RgbaImage, profile: &[u8]) -> Result<(), CmsError> {
-    let profile = ColorProfile::new_from_slice(profile)?;
-    let (rgba, srgb) = (Channels::Rgba, ColorProfile::new_srgb());
-    let transform =
-        profile.create_transform_8bit(rgba, &srgb, rgba, TransformOptions::default())?;
-    transform.transform(&pixels.clone(), pixels)
+fn colors_to_srgb(photo: &Photo, pixels: &mut [u8], channels: Channels, profile: &[u8]) {
+    let mut change = || -> Result<(), CmsError> {
+        let profile = ColorProfile::new_from_slice(profile)?;
+        let (srgb, options) = (ColorProfile::new_srgb(), TransformOptions::default());
+        let transform = profile.create_transform_8bit(channels, &srgb, channels, options)?;
+        let before = pixels.to_vec();
+        transform.transform(&before, pixels)
+    };
+    if let Err(error) = change() {
+        let photo = photo.path.display();
+        log::warn!("{photo}: colors may be off, because its color profile is broken: {error}");
+    }
+}
+
+/// A flower or wallpaper from a photo. It is drawn with `source.picture(&kaleidoscope, size)`.
+pub struct FromPhoto {
+    pub source: Source,
+    pub kaleidoscope: Kaleidoscope,
+    /// From 0 to 1, for choosing the best of several photos.
+    pub score: f32,
+}
+
+/// Cuts a flower ([`Pattern::Flower`]) or wallpaper ([`Pattern::Tiles`]) from a photo itself, with leaves and sky, of
+/// the bird with the largest and sharpest head. It needs no cutout. `None` if no bird shows its eye and its bill.
+pub fn from_photo(
+    photo: &Photo,
+    birds: &[detector::Bird],
+    pattern: Pattern,
+    choices: &Choices,
+) -> Option<FromPhoto> {
+    /// A head with this many sharp pixels from side to side is large enough for a poster.
+    const CRISP: f32 = 300.0;
+    /// Pixels between the eye and the tip of the bill. More would only cost time.
+    const MOST: f32 = 500.0;
+    let quality = |about: &About| {
+        let head = about.head.map_or(0.0, |head| head.area.side());
+        // The detail is the size of the head divided by the width of edges.
+        let sharp = about.detail.map_or(head, |detail| head.min(1.4 * detail));
+        // Seen from the front, the bill is not at the edge of the head, and the petals have no shape.
+        let is_frontal = about.looks_at_us();
+        (sharp / CRISP).min(1.0) * if is_frontal { 0.4 } else { 1.0 }
+    };
+    let heads = birds.iter().filter_map(|bird| {
+        let about = about(&[bird], [0.0; 2]);
+        Some((quality(&about), Head::of(&about)?))
+    });
+    let (quality, head) = heads.max_by(|a, b| a.0.total_cmp(&b.0))?;
+
+    let (width, height) = photo.pixels.dimensions();
+    let area = head.surroundings();
+    let to = |at: f32, side: u32| (at.max(0.0) as u32).min(side);
+    let [left, right] = [area.left, area.right].map(|at| to(at, width));
+    let [top, bottom] = [area.top, area.bottom].map(|at| to(at, height));
+    let mut pixels = crop_imm(&photo.pixels, left, top, right - left, bottom - top).to_image();
+    let scale = (MOST / head.reach).min(1.0);
+    if scale < 1.0 {
+        let [width, height] = [pixels.width(), pixels.height()]
+            .map(|side| ((side as f32 * scale).round() as u32).max(1));
+        pixels = thumbnail(&pixels, width, height);
+    }
+    if let Some(profile) = &photo.icc_profile {
+        colors_to_srgb(photo, &mut pixels, Channels::Rgb, profile);
+    }
+    let head = head.moved(-Point::new(left as f32, top as f32), scale);
+    let source = Source::new(pixels, head);
+    let (kaleidoscope, score) = source.pattern(pattern == Pattern::Tiles, choices);
+    Some(FromPhoto {
+        source,
+        kaleidoscope,
+        score: score * quality,
+    })
 }
 
 /// Shrinks the birds that have many more pixels than the canvas has for each.
