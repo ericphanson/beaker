@@ -1699,7 +1699,7 @@ mod tests {
             .unwrap();
         let count = lines.count;
         let told = lines.map(|line| match line {
-            Ok(record) => record.photo,
+            Ok(record) => record.photo.replace('\\', "/"),
             Err((name, problem)) => format!(
                 "{}: {problem}",
                 name_of(Path::new(&name).file_name().unwrap().as_ref())
@@ -1719,6 +1719,7 @@ mod tests {
             r#"{"photo":"x/a.jpg"}{"photo":"x/b.jpg"}"#,
         );
         let a = folder.path().join("day/a.jpg").display().to_string();
+        let a = a.replace('\\', "/");
         let broken = "broken.jsonl: line 2 is broken, so nothing from there on counts: expected value at column 1";
         let files = ["day/two.jsonl", "broken.jsonl", "elsewhere.jsonl"];
         let (count, told) = lines_in(&folder, &files, "");
