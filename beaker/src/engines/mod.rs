@@ -3,7 +3,7 @@
 //! Each is a file or a folder here, which nothing else in beaker names. **To add one**, write a function like `Open`, and name it
 //! twice below: as a module and in `WAYS`. It says itself for which models and computers it is, and if it fails, beaker takes the
 //! next one. `check.rs` compares its answers with ONNX Runtime's. **To remove one**, delete it and what
-//! `git grep` finds of its name.
+//! `git grep` finds of its name, and run `just fmt`.
 
 use std::collections::HashMap;
 
