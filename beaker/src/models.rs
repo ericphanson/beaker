@@ -107,14 +107,14 @@ impl Default for Choice {
             url: None,
             md5: None,
             cache: None,
-            names: ["path", "url", "md5", "cache"].map(String::from),
+            names: ["path", "url", "md5", "cache"].map(|field| format!("Choice::{field}")),
         }
     }
 }
 
 impl Choice {
     /// What the environment says: `BEAKER_<ROLE>_MODEL_PATH`, `_URL` and `_CHECKSUM`, and
-    /// `ONNX_MODEL_CACHE_DIR`. Nothing else in the library reads it.
+    /// `ONNX_MODEL_CACHE_DIR`. Nothing else in the library reads these.
     pub fn from_env(role: Role) -> Self {
         let variable = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
         let role = role.name().to_uppercase();
@@ -228,13 +228,13 @@ pub fn locate(role: Role, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
             md5: md5_of(&path).with_context(|| format!("cannot read {}", path.display()))?,
             path,
         }),
-        Source::Web(remote) => remote.get(watch),
+        Source::Web(remote) => remote.get(choice, watch),
     }
 }
 
-/// Finds the file of a known model in `folder`, downloading it if it is not there yet.
-pub fn fetch(known: &Known, folder: &Path, watch: &Watch) -> Result<ModelFile> {
-    Remote::known(known, folder).get(watch)
+/// Finds the file of a known model in the folder of `choice`, downloading it if it is not there yet.
+pub fn fetch(known: &Known, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
+    Remote::known(known, &choice.folder()?).get(choice, watch)
 }
 
 /// Models in `folder` that beaker does not use by itself, with their sizes.
@@ -309,16 +309,19 @@ impl Remote {
         }
     }
 
-    fn get(&self, watch: &Watch) -> Result<ModelFile> {
+    /// Errors use the names in `choice`.
+    fn get(&self, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
         if let Some(file) = self.cached()? {
             return Ok(file);
         }
         let file = self.download(watch);
         watch.check()?;
+        let [path_name, _, _, cache_name] = &choice.names;
         file.map_err(|error| {
             anyhow!(
                 "cannot download {}: {error:#}\n\
-                 To go on without the download, put a copy of {} at {}.",
+                 To go on without the download, put a copy of {} at {}, or name a copy with {path_name}. \
+                 {cache_name} names another folder.",
                 self.role.title(),
                 self.url,
                 self.path.display(),
@@ -929,6 +932,8 @@ mod tests {
         assert!(missing.contains("HTTP 404"), "{missing}");
         let place = place(&url, None, cache.path());
         assert!(missing.contains(place.to_str().unwrap()), "{missing}");
+        let ways_out = "or name a copy with Choice::path. Choice::cache names another folder.";
+        assert!(missing.ends_with(ways_out), "{missing}");
 
         let (url, _) = serve(vec![answer(
             "200 OK",

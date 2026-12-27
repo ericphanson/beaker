@@ -16,7 +16,7 @@ pub fn run(args: &Models) -> Result<ExitCode> {
     let mut text = String::new();
     for model in known() {
         if args.download {
-            fetch(model, &folder, &progress::watch())?;
+            fetch(model, &Choice::from_env(model.role), &progress::watch())?;
         }
         let state = if is_here(model, &folder) {
             "downloaded"

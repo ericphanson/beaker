@@ -593,6 +593,19 @@ fn the_command_line_wins_over_the_environment() {
     assert!(from_command.contains(new), "{from_command}");
 }
 
+#[test]
+fn a_folder_that_cannot_be_made_for_models_has_ways_out() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let mut run = folder.command(&["detect", "a.jpg"]);
+    let told = errors(&run.env("ONNX_MODEL_CACHE_DIR", "a.jpg/x").output().unwrap());
+    let ways_out =
+        "or name a copy with BEAKER_DETECT_MODEL_PATH. ONNX_MODEL_CACHE_DIR names another folder.";
+    assert!(
+        told.contains("cannot make the folder a.jpg/x: ") && told.contains(ways_out),
+        "{told}"
+    );
+}
+
 /// `script` gives beaker a terminal.
 #[cfg(target_os = "linux")]
 #[test]
