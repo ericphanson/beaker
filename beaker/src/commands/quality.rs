@@ -29,7 +29,7 @@ pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
     job.run(vec![model], |_, photo| {
         Ok(Scores {
             quality: scorer.score(&photo.pixels)?,
-            sharpness: measure(&photo.pixels, None, None),
+            sharpness: measure(&photo.pixels, None),
         })
     })
 }

@@ -42,7 +42,8 @@ pub struct Cut {
 }
 
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
-    let job = Job::new("cutout", &args.photos, general)?;
+    let mut job = Job::new("cutout", &args.photos, general)?;
+    job.saves = true;
     let cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
     let mut models = vec![cutter.model.run.clone()];
     let detector = if args.any_subject {

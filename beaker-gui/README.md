@@ -14,8 +14,9 @@ the same bird stays at the same place of the screen from shot to shot.
 cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 ```
 
-Without a name on the command line, open or drop folders and photos in the window. The first start
-downloads the model that finds birds.
+Without a name on the command line, open or drop folders and photos in the window. A folder without
+photos of its own stands for the folders inside it. The first start downloads the model that finds
+birds.
 
 | Key | |
 |---|---|
@@ -31,7 +32,8 @@ downloads the model that finds birds.
 "Names of the birds" adds the species, and downloads another model the first time. "Save…" writes what
 `beaker cull --xmp` and `--copy-to` write, with your decisions in place of beaker's. A photo that you
 keep has 5 stars, one that you reject 1. Nothing is written before that, and the photos themselves are
-never changed. If you open them again, your decisions are read back from the stars.
+never changed. The files with the stars say which of them are your decisions. If you open the photos
+again, these are read back, and `beaker cull --xmp` leaves them as they are.
 
 It needs OpenGL. On Linux the dialogs for files need a desktop portal or `zenity`, and Wayland takes no
 dropped files.
@@ -45,5 +47,5 @@ dropped files.
 | `src/picture.rs` | the large photo |
 | `src/recent.rs`, `src/style.rs` | what was opened last; colours and font |
 
-`just gui-ci` checks the format and runs clippy, the build and the tests, which need no model and no
-screen.
+`just gui-ci` checks the format and runs clippy, the build and the tests. One test needs the model that
+finds birds; none needs a screen.

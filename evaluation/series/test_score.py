@@ -25,10 +25,13 @@ def bird(blur, part="head", pixels=300, side=100.0, at=0.0, eye=None):
         "pixels": pixels,
         "resolved": pixels / (blur / 25 + 0.5),
     }
-    sharpness["verdict"] = score.verdict(sharpness)
+    sharpness["verdict"] = "sharp" if blur < 43 else "blurred"
     eyes = [sharpness | {"blur": eye, "part": "eye"}] if eye is not None else []
+    whole = pixels / 0.6  # beaker measures the middle of a head
+    head = {"bbox": {"x1": at, "y1": 0.0, "x2": at + whole, "y2": whole}}
     return {
         "bbox": {"x1": at, "y1": 0.0, "x2": at + side, "y2": side},
+        "head": head if part == "head" else None,
         "sharpness": sharpness,
         "body_sharpness": sharpness | {"part": "bird"},
         "eye_sharpness": eyes,
@@ -102,6 +105,32 @@ def series_of(places):
 
 
 # The rules
+
+
+def test_the_most_detail_across_the_head():
+    """Of 400 pixels with edges 1.5 pixels wide, of 800 with edges 1.9 pixels wide, and a sharp bird"""
+    far, close = bird(50, pixels=240), bird(60, pixels=480)
+    for one, width in ((far, 1.5), (close, 1.9)):
+        one["sharpness"]["resolved"] = one["sharpness"]["pixels"] / width
+    assert score.detail_of(far, far["sharpness"]) == pytest.approx(400 / 1.5)
+    assert score.detail_of(close, close["sharpness"]) == pytest.approx(800 / 1.9)
+    shots = [{"birds": [b]} for b in (far, close, bird(5, "bird", side=900.0))]
+    facts = Shots([("flickr", "a", shots)])
+    assert series_of(Named(facts, "gap=5").users) == [["0-0", "0-1", "0-2"]]
+    assert series_of(Named(facts, "detail=1").users) == [["0-1", "0-0", "0-2"]]
+
+
+@pytest.mark.parametrize(
+    "bird_is, head, times",
+    [
+        (500, (200, 100), 1),
+        (500, (400, 100), 0.5),
+        (900, (400, 800), 0.25),
+        (30, (9, 9), 3),
+    ],
+)
+def test_the_largest_head_fits_on_the_sheet(bird_is, head, times):
+    assert label.enlargement(bird_is, np.array(head), 200, 200) == times
 
 
 def test_pause_zoom_and_turned_camera_start_a_series():
@@ -516,7 +545,14 @@ def test_judges_answers_are_read(tmp_path, monkeypatch):
     options = type(
         "Options",
         (),
-        dict(dir=tmp_path, part="dev", out=tmp_path, person=None, incomplete=False),
+        dict(
+            dir=tmp_path,
+            part="dev",
+            name="dev",
+            out=tmp_path,
+            person=None,
+            incomplete=False,
+        ),
     )
     key = tmp_path / "labels/keys/dev.csv"
     key.parent.mkdir(parents=True)

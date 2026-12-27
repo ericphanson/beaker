@@ -51,7 +51,7 @@ jobs:
 
       - name: Test
         working-directory: beaker-gui
-        run: cargo test --verbose
+        run: cargo test --verbose -- --include-ignored
 
   lint:
     runs-on: ubuntu-latest

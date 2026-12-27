@@ -7,6 +7,7 @@
     uv run evaluation/series/fetch.py photos DIR [--part dev]   get the photos listed in files.parquet
     uv run evaluation/series/fetch.py counts                    make-up of the parts
     uv run evaluation/series/fetch.py trained PACK ROWS COCO    listed photos that the detector learned from
+    uv run evaluation/series/fetch.py known DIR INFO PAGES      people whose photos chose a rule elsewhere
 
 How the list was made, in this order:
 
@@ -1030,12 +1031,74 @@ def trained(pack, rows, coco):
     print(f"{others['who'].n_unique()} people have other photos there")
 
 
+def known(root, info, pages):
+    """Which uploaders to Wikimedia Commons of this list also took photos of the parts by which the rules
+    of ../sharpness and ../detector were chosen or tested. `info` is commons-info.jsonl.gz of the one,
+    `pages` commons.json of the other."""
+    who = {}  # sha1 → uploader
+    with open(root / "commons/meta/near.jsonl") as lines:
+        for line in lines:
+            photo = json.loads(line)
+            who[photo["sha1"][:16]] = photo["user"]
+    with gzip.open(info, "rt") as lines:
+        by_name = {photo["name"]: photo for photo in map(json.loads, lines)}
+    by_page = {
+        page["pageid"]: page["imageinfo"][0] for page in json.loads(pages.read_text())
+    }
+    listed = pl.read_parquet(LIST).filter(
+        pl.col("source").is_in(["commons", "framing"])
+    )
+    ours = [row | {"sha1": row["id"].split("-")[1]} for row in listed.to_dicts()]
+    lost = sum(row["sha1"] not in who for row in ours)
+    print(f"{len(ours)} photos, the uploader of {lost} is not known")
+    shared = defaultdict(set)
+    for folder, opened in (
+        ("sharpness", ["dev", "test1"]),
+        ("detector", ["dev", "test1"]),
+    ):
+        table = pl.read_parquet(LIST.parents[1] / folder / "files.parquet")
+        table = table.filter(
+            pl.col("source") == "commons", pl.col("split").is_in(opened)
+        )
+        used = []
+        for row in table.to_dicts():
+            name = urllib.parse.unquote(row["url"].rsplit("/", 1)[1])
+            number = row["id"].split("-")[1]
+            found = (
+                by_name.get(name.replace("_", " "))
+                if folder == "sharpness"
+                else by_page.get(int(number))
+            )
+            if found:
+                used.append((found["user"], (found.get("sha1") or "")[:16]))
+        users, photos = ({one[k] for one in used} for k in (0, 1))
+        print(
+            f"{folder}: {len(used)} of {len(table)} photos found, by {len(users)} people"
+        )
+        for part in PARTS:
+            for source in ("commons", "framing"):
+                some = [r for r in ours if (r["part"], r["source"]) == (part, source)]
+                same = [r for r in some if who.get(r["sha1"]) in users]
+                for row in same:
+                    shared[row["who"]].add(folder)
+                print(
+                    f"  {part}, {source}: {len({r['who'] for r in same})} of"
+                    f" {len({r['who'] for r in some})} people,"
+                    f" {sum(r['sha1'] in photos for r in some)} photos"
+                )
+    with open(LIST.with_name("labels") / "known-people.csv", "w", newline="") as lines:
+        out = csv.writer(lines, lineterminator="\n")
+        out.writerow(["who", "sharpness", "detector"])
+        for one, folders in sorted(shared.items()):
+            out.writerow([one, *(int(f in folders) for f in ("sharpness", "detector"))])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = ["photos", "counts", "list", "choose", "trained"]
+    steps = ["photos", "counts", "list", "choose", "trained", "known"]
     parser.add_argument("step", choices=steps)
     parser.add_argument("dir", type=Path, nargs="?", help="where the photos go")
-    parser.add_argument("more", type=Path, nargs="*", help="for `trained`")
+    parser.add_argument("more", type=Path, nargs="*", help="for `trained` and `known`")
     parser.add_argument("--part", choices=PARTS)
     parser.add_argument("--source", choices=SOURCES)
     parser.add_argument(
@@ -1048,6 +1111,8 @@ def main():
         parser.error("name the folder")
     if args.step == "trained":
         return trained(args.dir, *args.more)
+    if args.step == "known":
+        return known(args.dir, *args.more)
     if args.step == "photos":
         return photos(args.dir, args.part, args.source)
     if args.step == "choose":

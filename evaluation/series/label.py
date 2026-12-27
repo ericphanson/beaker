@@ -9,10 +9,13 @@
     label person DIR --part dev               the same questions, fewer, as a web page for a person
     label read DIR --part dev JUDGE JUDGE [--person FILE]
 
+The questions of the second round are drawn by second.py, and `read` like these, with `--name dev-2` for
+those of dev.
+
 `sheets` writes DIR/labels/sheets/<a neutral name>/*.png and the key, which judges do not get, to
-DIR/labels/keys/<part>.csv. Mixed in are controls whose answer is known, and a tenth of the questions a
-second time. INSTRUCTIONS.md, copied to DIR/labels, tells the judges what to do. Each hands in a folder
-with CSV files. `read` turns them into labels-<part>.csv.
+DIR/labels/keys/<name>.csv, where the name is that of the part. Mixed in are controls whose answer is known,
+and a tenth of the questions a second time. INSTRUCTIONS.md, copied to DIR/labels, tells the judges what to
+do. Each hands in a folder with CSV files. `read` turns them into labels-<name>.csv.
 """
 
 import argparse
@@ -51,6 +54,7 @@ COLUMNS = 4  # shots in a row of a series
 MOST = 12  # shots of a series; of longer ones so many are drawn
 GAP = 4
 TINY = 100  # pixels; the detail of a shorter bird is enlarged
+ROUND_IT = 1.2  # of a head that would not fit, so much more is shown
 # Of each kind at most so many, drawn by hash. What room is left goes to the first two in equal parts,
 # because they decide how often shots are joined wrongly.
 FILL = ["flickr to 5 s", "pairs"]
@@ -69,6 +73,8 @@ CONTROLS = {
     "two": {"the same twice": 10, "two people": 10, "blurred, of two": 8},
     "more": {"blurred, of more": 7, "a stranger": 5},
 }
+# By how much, as a share of the longer side.
+BLUR = {"blurred": 1 / 200, "a little blurred": 1 / 600}
 QUESTIONS = {
     "two": {
         "bird": ("yes", "no", "unsure"),
@@ -99,6 +105,8 @@ def by_hash(things, why):
 
 
 class Questions:
+    controls_of = CONTROLS
+
     def __init__(self, folder, part):
         self.folder, self.part = folder, part
         self.facts = Facts(folder, part)
@@ -167,6 +175,10 @@ class Questions:
         weight = len(population) / max(len(chosen), 1)
         return [self.item(kind, stratum, shots, weight) for shots in chosen]
 
+    def for_control(self, control, fresh):
+        """The next photo for a control of this kind"""
+        return fresh.pop()
+
     def controls(self, used, left):
         """From photos that no other question of this part shows, as far as there are any."""
         fresh = [
@@ -175,11 +187,11 @@ class Questions:
         ]  # fmt: skip
         fresh = sorted(by_hash(fresh, "control"), key=lambda n: n in used, reverse=True)
         made = []
-        for kind, wanted in CONTROLS.items():
+        for kind, wanted in self.controls_of.items():
             for control, count in wanted.items():
                 for _ in range(count):
                     if kind == "two":
-                        first = fresh.pop()
+                        first = self.for_control(control, fresh)
                         shots, truth = (
                             (first, first),
                             "b" if "blurred" in control else "",
@@ -306,6 +318,7 @@ def saved_again(image, quality):
 
 def pictures(asking, item):
     """The shots of a question by time, and what is done to those of a control."""
+    blur = BLUR.get(item["control"].split(",")[0])
     images = [upright(asking.path(name)) for name in item["shots"]]
     for name, image in zip(item["shots"], images):
         row = asking.facts.found[name]
@@ -313,10 +326,10 @@ def pictures(asking, item):
             row["width"],
             row["height"],
         ), f"{name} is turned otherwise"
-    if item["control"].startswith("blurred"):
+    if blur:
         odd = ord(item["truth"]) - ord("a")
         images[odd] = images[odd].filter(
-            ImageFilter.GaussianBlur(max(images[odd].size) / 200)
+            ImageFilter.GaussianBlur(max(images[odd].size) * blur)
         )
         images[odd] = saved_again(images[odd], 92)
     if item["control"] == "the same twice":
@@ -326,9 +339,10 @@ def pictures(asking, item):
 
 def middles(asking, item):
     """Where to look closely, as shares of width and height: at the head of the largest bird, or at the
-    bird; where none was found, at the place where another shot has one, or in the middle. And how long
-    the longest of these birds is in pixels."""
-    places, longest = [], 0
+    bird; where none was found, at the place where another shot has one, or in the middle. How long the
+    longest of these birds is in pixels, and how wide and high the largest heads are, or without any the
+    largest birds."""
+    places, longest, heads, birds = [], 0, [(0, 0)], [(0, 0)]
     for name in item["shots"]:
         row = asking.facts.found[name]
         boxes = [(corners(b["bbox"]), b) for b in row.get("birds", [])]
@@ -338,21 +352,26 @@ def middles(asking, item):
         box, bird = max(boxes, key=lambda b: (b[0][2] - b[0][0]) * (b[0][3] - b[0][1]))
         longest = max(longest, box[2] - box[0], box[3] - box[1])
         x1, y1, x2, y2 = corners(bird["head"]["bbox"]) if bird.get("head") else box
+        (heads if bird.get("head") else birds).append((x2 - x1, y2 - y1))
         places.append(((x1 + x2) / 2 / row["width"], (y1 + y2) / 2 / row["height"]))
     known = [p for p in places if p]
     if item["control"] in ("two people", "a stranger"):
         known = []
     middle = known[0] if known else (0.5, 0.5)
-    return [p or middle for p in places], longest
+    largest = np.max(heads if len(heads) > 1 else birds, axis=0)
+    return [p or middle for p in places], longest, largest
 
 
 def detail(image, middle, times, width, height):
-    """A piece of the photo with its own pixels, or those enlarged."""
-    w, h = min(width // times, image.width), min(height // times, image.height)
+    """A piece of the photo with its own pixels, or those enlarged or made smaller."""
+    w, h = min(int(width / times), image.width), min(int(height / times), image.height)
     x = int(np.clip(middle[0] * image.width - w / 2, 0, image.width - w))
     y = int(np.clip(middle[1] * image.height - h / 2, 0, image.height - h))
     piece = image.crop((x, y, x + w, y + h))
-    return piece.resize((w * times, h * times), Image.BICUBIC) if times > 1 else piece
+    if times == 1:
+        return piece
+    size = max(1, round(w * times)), max(1, round(h * times))
+    return piece.resize(size, Image.BICUBIC if times > 1 else Image.LANCZOS)
 
 
 def fitting(image, width, height):
@@ -361,8 +380,14 @@ def fitting(image, width, height):
     return image.resize(size, Image.LANCZOS)
 
 
-def enlargement(longest):
-    return 1 if not longest or longest >= TINY else 2 if longest >= TINY / 2 else 3
+def enlargement(longest, largest, width, height):
+    """How many pixels of the sheet show one of the photo, alike for all shots of a question: more for a
+    small bird, fewer if the largest head would not fit into a piece of this size."""
+    if longest and longest < TINY:
+        return 2 if longest >= TINY / 2 else 3
+    return min(
+        1, *(room / max(side, 1) for room, side in zip((width, height), largest))
+    )
 
 
 def label(draw, x, y, text):
@@ -378,8 +403,12 @@ def draw_sheet(asking, items):
     draw, top, high = ImageDraw.Draw(sheet), 0, SIDE // ROWS[kind]
     for count, item in enumerate(items, 1):
         images = pictures(asking, item)
-        places, longest = middles(asking, item)
-        times = enlargement(longest)
+        places, longest, largest = middles(asking, item)
+        # The smallest pieces: beside a whole of 0.52 of the width, or below one.
+        room = (SIDE // 2 * 0.48 - 4 * GAP, high - GAP)
+        if kind == "more":
+            room = (SIDE // COLUMNS - 2 * GAP, high // 2 - 2 * GAP)
+        times = enlargement(longest, largest * ROUND_IT, *room)
         for k, i in enumerate(item["order"]):
             text = f"{count}{chr(ord('a') + k)}"
             if kind == "two":
@@ -411,10 +440,12 @@ KEY = "name kind sheet item repeat control truth stratum weight who shots order"
 
 def sheets(options):
     asking = Questions(options.dir, options.part)
-    made = asking.all()
-    out = (
-        options.dir / "labels/sheets" / f"set-{number('set', options.part) % 65536:04x}"
-    )
+    write_sheets(asking, asking.all(), options)
+
+
+def write_sheets(asking, made, options):
+    out = options.dir / "labels/sheets"
+    out /= f"set-{number('set', options.name) % 65536:04x}"
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.png"):
         old.unlink()
@@ -444,7 +475,7 @@ def sheets(options):
 
 
 def key_of(options):
-    return options.dir / "labels/keys" / f"{options.part}.csv"
+    return options.dir / "labels/keys" / f"{options.name}.csv"
 
 
 def read_key(options):
@@ -461,9 +492,9 @@ def as_data(image, quality=78):
     return "data:image/webp;base64," + base64.b64encode(out.getvalue()).decode()
 
 
-def person(options):
+def person(options, asking=None):
     """100 of the same pairs and 50 of the same series, in the same order of shots."""
-    asking, chosen = Questions(options.dir, options.part), []
+    asking, chosen = asking or Questions(options.dir, options.part), []
     for kind, most in FOR_PERSON.items():
         rows = [
             r for r in read_key(options)
@@ -474,8 +505,8 @@ def person(options):
     for row in chosen:
         item = row | {"shots": row["shots"].split()}
         images = pictures(asking, item)
-        places, longest = middles(asking, item)
-        times = enlargement(longest)
+        places, longest, largest = middles(asking, item)
+        times = enlargement(longest, largest * ROUND_IT, 420, 300)
         side = 900 if row["kind"] == "two" else 640
         shots = [
             {
@@ -491,11 +522,11 @@ def person(options):
             for i in map(int, row["order"].split())
         ]
         items.append({k: row[k] for k in ("kind", "sheet", "item")} | {"shots": shots})
-    out = options.dir / "labels/person" / f"series-{options.part}.html"
+    out = options.dir / "labels/person" / f"series-{options.name}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     page = (HERE / "person.html").read_text()
     out.write_text(
-        page.replace("{{items}}", json.dumps(items)).replace("{{part}}", options.part)
+        page.replace("{{items}}", json.dumps(items)).replace("{{part}}", options.name)
     )
     print(f"{out}: {len(items)} questions, {out.stat().st_size / 1e6:.0f} MB")
 
@@ -580,7 +611,7 @@ def read(options):
     if (sum(missing.values()) or sum(odd.values())) and not options.incomplete:
         raise SystemExit("not written; --incomplete writes what there is")
     names = list({name: None for row in rows for name in row})
-    path = options.out / f"labels-{options.part}.csv"
+    path = options.out / f"labels-{options.name}.csv"
     with open(path, "w", newline="") as lines:
         out = csv.DictWriter(lines, names, restval="", lineterminator="\n")
         out.writeheader()
@@ -596,12 +627,14 @@ def main():
         "judges", type=Path, nargs="*", help="a folder of CSV files each"
     )
     parser.add_argument("--part", choices=PARTS, required=True)
+    parser.add_argument("--name", help="of the questions, if not that of the part")
     parser.add_argument("--person", type=Path, help="the file that the page saved")
     parser.add_argument(
         "--out", type=Path, default=HERE / "labels", help="folder for labels-PART.csv"
     )
     parser.add_argument("--incomplete", action="store_true")
     options = parser.parse_args()
+    options.name = options.name or options.part
     {"sheets": sheets, "person": person, "read": read}[options.step](options)
 
 

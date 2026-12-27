@@ -9,12 +9,12 @@ use serde::Serialize;
 use super::{name_of, open, Job, Saver};
 use crate::cli::{Detect, General, Parts};
 use crate::detector::{Bird, Class, Detector, Found};
+use crate::geometry::BBox;
 use crate::models::Role;
 use crate::outputs::save_rgb;
 use crate::overlay;
 use crate::photo::Photo;
 use crate::report::{count, Findings};
-use crate::series::better;
 use crate::sharpness::{measure, Sharpness, Verdict};
 
 /// Longest side of the picture that `--boxes` saves.
@@ -62,24 +62,27 @@ impl std::fmt::Display for Judged {
 /// Measures the head, or all of a bird without one, which gets no verdict.
 pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
     let (width, height) = photo.pixels.dimensions();
-    let (part, bbox) = match bird.head {
-        Some(head) => (Class::Head, head.bbox.scaled(MIDDLE)),
-        None => (Class::Bird, bird.body.bbox),
-    };
-    let sharpness = measure(&photo.pixels, Some(bbox.pixels(width, height)?), None)?;
-    let verdict = match part {
-        Class::Head => sharpness.verdict(),
-        _ => Verdict::NoHead,
-    };
-    Some(Judged {
-        part,
-        verdict,
-        sharpness,
+    let measured = |bbox: BBox| measure(&photo.pixels, Some(bbox.pixels(width, height)?));
+    Some(match bird.head {
+        Some(Found { bbox, .. }) => {
+            let sharpness = measured(bbox.scaled(MIDDLE))?.in_head(bbox.area().sqrt());
+            Judged {
+                part: Class::Head,
+                verdict: sharpness.verdict(),
+                sharpness,
+            }
+        }
+        None => Judged {
+            part: Class::Bird,
+            verdict: Verdict::NoHead,
+            sharpness: measured(bird.body.bbox)?,
+        },
     })
 }
 
 pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
-    let job = Job::new("detect", &args.photos, general)?;
+    let mut job = Job::new("detect", &args.photos, general)?;
+    job.saves |= args.boxes || !args.crop.is_empty();
     let detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let model = detector.model.run.clone();
     let options = args.search.options(usize::from(!args.crop.is_empty()) * 8);
@@ -184,8 +187,11 @@ impl Findings for Birds {
             doubtful => line += &format!(" ({doubtful} doubtful)"),
         }
         let judged = self.birds.iter().filter_map(|seen| seen.sharpness);
-        let key = |judged: &Judged| Some((judged.part, judged.sharpness));
-        if let Some(best) = judged.min_by(|a, b| better(key(a), key(b))) {
+        let sharpest = judged.min_by(|a, b| {
+            let by_blur = a.sharpness.blur.total_cmp(&b.sharpness.blur);
+            a.verdict.cmp(&b.verdict).then(by_blur)
+        });
+        if let Some(best) = sharpest {
             let whose = if self.birds.len() > 1 && best.verdict != Verdict::NoHead {
                 "sharpest "
             } else {
@@ -204,7 +210,6 @@ impl Findings for Birds {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::BBox;
     use image::{imageops::blur, Rgb, RgbImage};
 
     fn found(x1: f32, y1: f32, x2: f32, y2: f32) -> Found {
@@ -215,9 +220,9 @@ mod tests {
         }
     }
 
-    /// A chequered bird with a head of 200 px: `middle` is drawn in the middle of its box, 120 px wide,
-    /// and `rest` everywhere else.
-    fn judged(rest: f32, middle: f32, with_head: bool) -> Judged {
+    /// A chequered bird with a head of `head` px. `middle` is the blur in the middle of a head of 200 px,
+    /// and `rest` that everywhere else.
+    fn judged(rest: f32, middle: f32, head: Option<f32>) -> Judged {
         let chequered = RgbImage::from_fn(400, 400, |x, y| {
             Rgb([if (x / 20 + y / 20) % 2 == 0 { 70 } else { 180 }; 3])
         });
@@ -242,57 +247,99 @@ mod tests {
         };
         let bird = Bird {
             body: found(20.0, 20.0, 380.0, 380.0),
-            head: with_head.then(|| found(100.0, 100.0, 300.0, 300.0)),
+            head: head.map(|side| {
+                let (start, end) = (200.0 - side / 2.0, 200.0 + side / 2.0);
+                found(start, start, end, end)
+            }),
             eyes: vec![],
             beak: None,
         };
         judge(&bird, &photo).unwrap()
     }
 
+    /// The line about birds with these confidences, and verdicts with their blur.
+    fn line(birds: &[(f32, Option<(Verdict, f32)>)]) -> String {
+        let seen = |&(confidence, judged): &(f32, Option<(Verdict, f32)>)| Seen {
+            bird: Bird {
+                body: Found {
+                    confidence,
+                    ..found(0.0, 0.0, 9.0, 9.0)
+                },
+                head: None,
+                eyes: vec![],
+                beak: None,
+            },
+            sharpness: judged.map(|(verdict, blur)| Judged {
+                part: Class::Head,
+                verdict,
+                sharpness: Sharpness {
+                    blur,
+                    resolved: 9.0,
+                    pixels: 9,
+                },
+            }),
+            crops: vec![],
+        };
+        Birds {
+            birds: birds.iter().map(seen).collect(),
+            boxes_image: None,
+        }
+        .line()
+    }
+
     #[test]
     fn doubtful_birds_are_counted() {
-        let line = |confidences: &[f32]| {
-            let seen = |&confidence| Seen {
-                bird: Bird {
-                    body: Found {
-                        bbox: BBox::new(0.0, 0.0, 9.0, 9.0),
-                        confidence,
-                        angle_degrees: None,
-                    },
-                    head: None,
-                    eyes: vec![],
-                    beak: None,
-                },
-                sharpness: None,
-                crops: vec![],
-            };
-            let birds = confidences.iter().map(seen).collect();
-            Birds {
-                birds,
-                boxes_image: None,
-            }
-            .line()
-        };
-        assert_eq!(line(&[0.9]), "1 bird");
-        assert_eq!(line(&[0.6]), "1 bird (doubtful)");
-        assert_eq!(line(&[0.9, 0.7]), "2 birds");
-        assert_eq!(line(&[0.9, 0.6]), "2 birds (1 doubtful)");
+        assert_eq!(line(&[(0.9, None)]), "1 bird");
+        assert_eq!(line(&[(0.6, None)]), "1 bird (doubtful)");
+        assert_eq!(line(&[(0.9, None), (0.7, None)]), "2 birds");
+        assert_eq!(line(&[(0.9, None), (0.6, None)]), "2 birds (1 doubtful)");
+    }
+
+    #[test]
+    fn the_line_names_the_sharpest_head_that_could_be_judged() {
+        let [soft, softer] = [48.0, 50.0].map(|blur| (0.9, Some((Verdict::Soft, blur))));
+        let tiny = (0.9, Some((Verdict::TooSmall, 25.0)));
+        let headless = (0.9, Some((Verdict::NoHead, 5.0)));
+        assert_eq!(
+            line(&[tiny, softer, soft, headless]),
+            "4 birds, sharpest head soft (blur 48)"
+        );
+        assert_eq!(
+            line(&[headless, tiny]),
+            "2 birds, sharpest head too small to judge (blur 25)"
+        );
     }
 
     #[test]
     fn a_sharp_background_does_not_make_a_blurred_head_sharp() {
-        let head = judged(0.3, 5.0, true);
+        let head = judged(0.3, 5.0, Some(200.0));
         assert_eq!(head.verdict, Verdict::Blurred, "{head:?}");
         assert_eq!(head.sharpness.pixels, 120);
-        assert_eq!(judged(5.0, 0.3, true).verdict, Verdict::Sharp);
+        assert_eq!(judged(5.0, 0.3, Some(200.0)).verdict, Verdict::Sharp);
+    }
+
+    #[test]
+    fn a_large_head_may_have_wider_edges() {
+        let heads = [150.0, 200.0, 360.0].map(|side| judged(1.1, 1.1, Some(side)));
+        let [small, usual, large] = heads.map(|head| head.sharpness);
+        for other in [small, large] {
+            let ratio = other.edge() / usual.edge();
+            assert!((ratio - 1.0).abs() < 0.05, "{usual:?} {other:?}");
+        }
+        assert!((small.blur - usual.blur).abs() < 3.0);
+        assert!(large.blur < small.blur - 3.0);
+        let words = heads.map(|head| head.verdict);
+        assert_eq!(words, [Verdict::Soft, Verdict::Soft, Verdict::Sharp]);
     }
 
     #[test]
     fn a_bird_without_a_head_is_measured_but_not_judged() {
-        let bird = judged(0.3, 0.3, false);
+        let bird = judged(0.3, 0.3, None);
         assert_eq!((bird.part, bird.verdict), (Class::Bird, Verdict::NoHead));
         assert!(bird.sharpness.blur < 40.0, "{bird:?}");
         assert!(bird.to_string().starts_with("no head to judge (blur "));
-        assert!(judged(0.3, 0.3, true).to_string().starts_with("head sharp"));
+        assert!(judged(0.3, 0.3, Some(200.0))
+            .to_string()
+            .starts_with("head sharp"));
     }
 }

@@ -111,15 +111,17 @@ another.
 - **Directions** are in degrees, 0 to the right, counting towards the bottom of the photo. A bird's
   runs from tail to head, a head's from the eye to the bill.
 - **Blur** runs from 0, sharp, to 100. It is measured on the middle of the head at full size, and depends
-  little on contrast and noise. [How it works](./docs/blur-score/README.md)
+  little on contrast and noise. A soft edge shows less in a large head, so for a head of over 200 pixels, blur
+  is given as if it had 200. [How it works](./docs/blur-score/README.md)
 - **Sharp** is a head with a blur up to 43, **blurred** one from 63, **soft** one between them. Heads under
   some 55 pixels and birds without a visible head get no such word.
 - **Species** come from the bird's looks and, if the photo has them, the place and the day. Beaker
   gives a species name only if 98 of 100 such names are right (`--sure`), and otherwise the genus, the
   family, or neither; `--json` has the five best guesses. The place is not sent anywhere.
 - **Series** are shots taken at most 2 seconds after one another (`--gap`), without zooming to more than
-  twice or less than half the focal length. First comes the shot whose head has the least blur; those that
-  show no head come last. A photo that does not say when it was taken is a series of its own.
+  twice or less than half the focal length. First comes the shot with the sharpest head, the one with the
+  narrowest edges in pixels; those that show no head come last. A photo that does not say when it was taken is
+  a series of its own.
 - **Quality** runs from 0 to 100, higher is better. It is one model's guess at how people would rate the
   photo, whatever it shows.
 
@@ -132,9 +134,12 @@ the JPEG instead of the raw file of the same name. HEIC is not supported: export
 Crops, cutouts and pictures with boxes keep the photo's EXIF data, such as the time, the camera, the
 copyright and, if the photo has it, the place where it was taken.
 
-`--xmp` writes `photo.xmp` beside `photo.jpg`: `cull` puts stars there, and `identify` keywords. [darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/)
-reads it when it imports the photo, digiKam if "Compatible filenames for commercial programs" is set,
-and Lightroom only for raw files.
+`--xmp` writes `photo.xmp` beside `photo.jpg`, or `photo.jpg.xmp` if another photo of that name lies
+there: `cull` puts stars there, but leaves those that you decided on in beaker-gui, and `identify`
+keywords. It cannot be combined with `--output-dir`.
+[darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/)
+reads it when it imports the photo, digiKam if "Compatible filenames for commercial programs" is
+set, and Lightroom only for raw files.
 
 ### Speed
 
@@ -175,27 +180,38 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
 
 **Sharpness** ([results](./evaluation/sharpness/RESULTS.md))
 
-- Beaker's words for blur are a hint, not a judgement. Of 33 heads that both judges called sharp, it called 9
-  soft and 1 blurred. Of 44 that both called blurred, it called 2 sharp. A third of the 201 birds were too
-  small, or showed no head, and got no such word.
-- In 56 pairs in which both judges saw the same difference, it chose the sharper photo 40 times.
+- Beaker's words for blur are a hint, not a judgement. Of 186 heads that both judges called sharp, it called 1
+  blurred and 37 soft: 10 of the 107 with 200 pixels or more, and 27 of the 79 smaller ones. It called 1 in 30
+  blurred heads sharp. For large heads this may be too kind, since the same photos chose the rule.
+- A head that is too small or hidden gets no such word: 1 in 15 of the birds that the judges called sharp, 1 in
+  3 of the soft and 2 in 5 of the blurred ones.
+- In 101 pairs in which both judges saw the same difference, it chose the sharper photo in 78% (68 to 86). Of
+  all 58 pairs in the evaluation whose blur differed by less than 5, it was right in 35, little better than a
+  coin toss.
 
 **Choosing shots** ([results](./evaluation/series/RESULTS.md))
 
-- `cull` goes by time and zoom, not by what the photos show. Of two neighbours that it joins, about one in
-  eight shows something that you would miss. Of those that belong together it joins a third, in whole
-  outings a quarter. Look at the `--sheet` before you delete anything.
-- It does not see a bad pose or a hidden head. The shot that people marked or the photographer finished
-  stood above another of its series in 64% of cases, but came first in only 6 of one photographer's 37
-  bursts. Where one shot was spoilt and another was not, it kept the spoilt one in 39% (10 to 74%: few
-  examples).
+- `cull` goes by time and zoom, not by what the photos show. In one of seven pairs of neighbours in a
+  series, each shot shows something that you would miss without it, and `--gap 1` is no better. Of the
+  neighbours that belong together it joins only one pair in four. Look at the `--sheet` before you delete
+  anything.
+- Its order is better than chance, not an expert's. The shot that the photographer finished stood above
+  another of its series in 65% of cases, one that people marked in 60%. But it came first in only 15 of one
+  photographer's 72 bursts.
+- It goes by the width of edges in pixels, so a small head can come before a large one that shows more. The
+  two AI judges would rather keep the shot with more detail across the head, in 65% of the series where that
+  is another one. The few shots that people marked speak against it, but not firmly. So this is open.
+- It does not see a bad pose or a hidden head. Where one shot was spoilt and another was not, it kept the
+  spoilt one in 24% (9 to 43%: few examples).
 
 **Cutting out** ([results](./evaluation/cutout/RESULTS.md))
 
 - On varied photos one cutout in five has to be done again: over a tenth of the bird is missing, as much of
   something else is left, or one of several birds is not there. It is one in nine where a bird fills most of
-  the photo, one in three with several birds or something in front of the bird, and one in two where the
-  birds are shorter than a tenth of the photo's side. Beaker cannot tell which.
+  the photo, more than one in three with several birds or something in front of the bird, and one in two where
+  the birds are shorter than a tenth of the photo's side. Beaker cannot tell which.
+- Most missing birds are ones that `detect` did not find. It drops birds with a confidence below 0.5, now and
+  then a large one.
 - `cutout` shows nothing outside the box that `detect` finds, so toes, a tail or a wing that reach out of it
   are cut off. What the bird touches within the box, such as a branch, can stay.
 

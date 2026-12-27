@@ -674,6 +674,7 @@ dependencies = [
  "indicatif-log-bridge",
  "kamadak-exif",
  "log",
+ "lzma-rust2",
  "md5",
  "moxcms",
  "ndarray",

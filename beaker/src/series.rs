@@ -55,13 +55,13 @@ pub fn group(shots: &[Shot], gap: f64) -> Vec<Vec<usize>> {
     series
 }
 
-/// What speaks for a bird: first that its head is seen, then that it is sharp. Blur of a head and
-/// blur of a whole bird do not compare.
+/// What speaks for a bird: first that its head is seen, then that its edges are narrow, in pixels,
+/// whatever the size of the head. Those of a head and of a whole bird do not compare.
 pub fn better(a: Option<(Class, Sharpness)>, b: Option<(Class, Sharpness)>) -> Ordering {
     let rank = |bird: Option<(Class, Sharpness)>| match bird {
         None => (2, 0.0),
-        Some((Class::Head, s)) => (0, s.blur),
-        Some((_, s)) => (1, s.blur),
+        Some((Class::Head, s)) => (0, s.edge()),
+        Some((_, s)) => (1, s.edge()),
     };
     let (a, b) = (rank(a), rank(b));
     a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
@@ -128,15 +128,17 @@ mod tests {
 
     #[test]
     fn every_head_beats_a_sharp_back() {
-        let s = |blur, pixels| Sharpness {
+        let s = |blur, edge, pixels: u32| Sharpness {
             blur,
-            resolved: 1.0,
+            resolved: pixels as f32 / edge,
             pixels,
         };
         let order = [
-            Some((Class::Head, s(20.0, 300))),
-            Some((Class::Head, s(80.0, 300))),
-            Some((Class::Bird, s(10.0, 900))),
+            Some((Class::Head, s(50.0, 1.4, 120))),
+            // Less blur, but only because this head is larger
+            Some((Class::Head, s(45.0, 1.5, 480))),
+            Some((Class::Head, s(80.0, 3.0, 300))),
+            Some((Class::Bird, s(30.0, 1.0, 900))),
             None,
         ];
         for pair in order.windows(2) {

@@ -3,11 +3,11 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{sync_channel, Sender, SyncSender};
 use std::sync::Arc;
-use std::thread;
+use std::{slice, thread};
 
-use anyhow::{Error, Result};
+use anyhow::{ensure, Error, Result};
 use beaker::commands::{cull, identify, workers};
 use beaker::detector::{self, Bird, Detector};
 use beaker::models::{self, Role};
@@ -22,10 +22,10 @@ use image::RgbImage;
 
 use crate::choice::{Fate, Seen};
 
-/// Longest sides of the small picture kept of each photo, and of the one shown when all of a photo is
-/// in view.
+/// Longest sides of the small picture kept of each photo, and at most of the one shown when all of a
+/// photo is in view.
 const THUMBNAIL: u32 = 256;
-const SCREEN: u32 = 2560;
+const SCREEN: u32 = 4096;
 
 pub enum News {
     Found(Found),
@@ -71,8 +71,10 @@ impl Post {
         is_heard
     }
 
+    /// Hands a picture to the graphics card, no larger than the card takes.
     fn picture(&self, pixels: &RgbImage, longest_side: u32) -> TextureHandle {
-        let small = overlay::shrunk(pixels, longest_side);
+        let most = self.ctx.input(|input| input.max_texture_side);
+        let small = overlay::shrunk(pixels, longest_side.min(most as u32));
         let size = [small.width() as usize, small.height() as usize];
         let image = ColorImage::from_rgb(size, small.as_raw());
         self.ctx
@@ -81,10 +83,12 @@ impl Post {
 }
 
 /// What went wrong, without advice about the command line.
-fn tell(error: &Error) -> String {
+pub fn tell(error: &Error) -> String {
     let text = format!("{error:#}");
-    let parts = text.split_inclusive([';', '\n']);
-    let parts: String = parts.filter(|part| !part.contains(" --")).collect();
+    let parts = text.split_inclusive([';', '\n']).enumerate();
+    // What went wrong comes first, and may name a folder like "1 May -- Texel".
+    let parts = parts.filter(|(k, part)| *k == 0 || !part.contains(" --"));
+    let parts: String = parts.map(|(_, part)| part).collect();
     parts.trim_end_matches([';', '\n']).to_string()
 }
 
@@ -102,13 +106,31 @@ pub fn judge(paths: Vec<PathBuf>, post: Post) {
     });
 }
 
-fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
+/// The photos in `paths`. Cameras put photos in folders inside a folder, so one without photos of its
+/// own stands for those inside it.
+fn find(paths: &[PathBuf]) -> Found {
     let mut found = photo::find(paths, false, None);
-    if found.photos.is_empty() {
-        // Cameras put photos in folders inside a folder.
-        found = photo::find(paths, true, None);
+    if !found.problems.is_empty() {
+        let leads_nowhere = |path: &PathBuf, recursive| {
+            let found = photo::find(slice::from_ref(path), recursive, None);
+            found.photos.is_empty()
+        };
+        // One search for all, which finds each photo only once.
+        let paths = paths.iter().map(|path| {
+            if leads_nowhere(path, false) && !leads_nowhere(path, true) {
+                path.join("**")
+            } else {
+                path.clone()
+            }
+        });
+        found = photo::find(&Vec::from_iter(paths), false, None);
     }
     found.keep_shots(None);
+    found
+}
+
+fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
+    let found = find(paths);
     let photos = found.photos.clone();
     if !post.send(News::Found(found)) || photos.is_empty() {
         return Ok(());
@@ -127,7 +149,7 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
                 look: cull::look(&photo, source, &birds, false)?,
                 birds,
                 size: photo.pixels.dimensions().into(),
-                stars: sidecar::stars(&outputs.sidecar(source)),
+                stars: sidecar::decided_stars(source, &outputs),
             };
             Ok((seen, post.picture(&photo.pixels, THUMBNAIL)))
         },
@@ -145,17 +167,31 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
 /// Decodes one photo.
 pub fn read(i: usize, path: PathBuf, post: Post) {
     thread::spawn(move || {
+        let monitor = post.ctx.input(|input| {
+            let points = input.viewport().monitor_size?;
+            Some(points * input.pixels_per_point)
+        });
         let full = photo::read(&path).map(|photo| {
-            let screen = post.picture(&photo.pixels, SCREEN);
+            let (width, height) = photo.pixels.dimensions();
+            let size = egui::vec2(width as f32, height as f32);
+            // The graphics card skips pixels of a picture much larger than its place, which feigns
+            // detail. So this one fits the monitor in both directions.
+            let side = monitor.map_or(SCREEN, |monitor| {
+                (size * (monitor / size).min_elem()).max_elem().round() as u32
+            });
+            let screen = post.picture(&photo.pixels, side.min(SCREEN));
             Arc::new(Full { photo, screen })
         });
         post.send(News::Read(i, full.map_err(|error| tell(&error))));
     });
 }
 
-/// Names the birds of each photo it is sent.
-pub fn name(post: Post) -> Sender<(usize, Arc<Full>, Vec<Bird>)> {
-    let (jobs, photos) = channel::<(usize, Arc<Full>, Vec<Bird>)>();
+/// A photo whose birds are to be named.
+pub type Unnamed = (usize, Arc<Full>, Vec<Bird>);
+
+/// Names the birds of each photo it is sent. Only one can wait, because each holds all its pixels.
+pub fn name(post: Post) -> SyncSender<Unnamed> {
+    let (jobs, photos) = sync_channel::<Unnamed>(1);
     thread::spawn(move || {
         let namer = open(Role::Identify).and_then(|model| Namer::new(model, identify::SURE));
         let namer = match namer {
@@ -183,32 +219,47 @@ pub enum Target {
 /// Writes down what `beaker cull --xmp` or `--copy-to` would.
 pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) {
     thread::spawn(move || {
-        let saved = save_all(&photos, &fates, &target, &post);
+        let saved = save_all(&photos, fates, &target, &post);
         post.send(News::Saved(saved.map_err(|error| tell(&error))));
     });
 }
 
-fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> Result<Saved> {
+fn save_all(
+    photos: &[Source],
+    mut fates: Vec<Fate>,
+    target: &Target,
+    post: &Post,
+) -> Result<Saved> {
     let outputs = match target {
         Target::Stars => Outputs::new(photos, None),
-        Target::Folder(folder) => cull::copies(photos, folder)?,
+        Target::Folder(folder) => {
+            // If the folder is among what was opened, so are the copies made earlier.
+            let there = photo::take_results(&mut photos.to_vec(), folder);
+            fates.retain(|fate| !there.contains(&photos[fate.photo]));
+            ensure!(
+                !fates.is_empty(),
+                "the photos are in {} already; copy them to another folder",
+                folder.display()
+            );
+            cull::copies(photos, folder)?
+        }
     };
     let (mut saved, mut others, mut errors) = (0, 0, Vec::new());
     for (k, fate) in fates.iter().enumerate() {
         let photo = &photos[fate.photo];
         let rate = || {
-            sidecar::update(&outputs.sidecar(photo), |sidecar| {
-                sidecar.stars = fate.stars
+            sidecar::update(photo, &outputs, |sidecar| {
+                sidecar.stars = fate.stars;
+                sidecar.is_decided = fate.is_decided;
             })
         };
         let result = match target {
             Target::Stars if fate.stars.is_some() => Some(rate()),
             Target::Stars => {
-                // Takes back stars that beaker gave earlier. It fails where another program wrote
-                // the file, and there is nothing to take back.
-                let _ = rate();
-                others += 1;
-                None
+                // Takes back stars from an earlier time.
+                let rated = rate();
+                others += usize::from(rated.is_ok());
+                rated.err().map(Err)
             }
             Target::Folder(_) if fate.keep => Some(cull::copy_shot(photo, &outputs)),
             Target::Folder(_) => {
@@ -243,6 +294,16 @@ fn save_all(photos: &[Source], fates: &[Fate], target: &Target, post: &Post) -> 
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::Path;
+    use std::sync::mpsc::channel;
+
+    /// For news that nobody hears.
+    fn post() -> Post {
+        Post {
+            news: channel().0,
+            ctx: egui::Context::default(),
+        }
+    }
 
     #[test]
     fn errors_do_not_speak_of_the_command_line() {
@@ -250,6 +311,7 @@ mod tests {
             ("no; use --this, or --that", "no"),
             ("a: b\nGo on, or --go.", "a: b"),
             ("a--b; c", "a--b; c"),
+            ("a -- b/c.xmp: d; use --this", "a -- b/c.xmp: d"),
         ] {
             assert_eq!(tell(&anyhow::anyhow!(error)), told);
         }
@@ -270,14 +332,16 @@ mod tests {
         let fates = [(0, true), (1, true), (2, false)].map(|(photo, keep)| Fate {
             photo,
             keep,
+            is_decided: false,
             stars: None,
         });
-        let post = Post {
-            news: channel().0,
-            ctx: egui::Context::default(),
-        };
         let copy = |to: &tempfile::TempDir| {
-            save_all(&photos, &fates, &Target::Folder(to.path().into()), &post)
+            save_all(
+                &photos,
+                fates.to_vec(),
+                &Target::Folder(to.path().into()),
+                &post(),
+            )
         };
         assert_eq!(copy(&best).unwrap().errors.len(), 1);
         let text = |name: &str| fs::read_to_string(best.path().join(name)).unwrap();
@@ -290,5 +354,125 @@ mod tests {
         let refused = copy(&day).err().unwrap().to_string();
         assert!(refused.contains("copy them to another folder"), "{refused}");
         assert_eq!(fs::read_dir(day.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn each_folder_is_searched_as_if_it_were_opened_alone() {
+        let root = tempfile::tempdir().unwrap();
+        for photo in ["a/100/1.jpg", "b/2.jpg", "b/old/3.jpg", "c/no.txt"] {
+            let photo = root.path().join(photo);
+            fs::create_dir_all(photo.parent().unwrap()).unwrap();
+            fs::write(photo, "").unwrap();
+        }
+        let found = find(&["a", "b", "c"].map(|folder| root.path().join(folder)));
+        let names = Vec::from_iter(found.photos.iter().map(|photo| &photo.relative));
+        assert_eq!(names, [Path::new("100/1.jpg"), Path::new("2.jpg")]);
+        let (folder, problem) = &found.problems[0];
+        assert!(folder.ends_with("c"));
+        assert_eq!(tell(problem), "no photos in this folder");
+    }
+
+    #[test]
+    fn copies_among_the_photos_are_not_copied_again() {
+        let day = tempfile::tempdir().unwrap();
+        let [card, best] = ["card", "best"].map(|name| day.path().join(name));
+        fs::create_dir(&card).unwrap();
+        fs::write(card.join("a.jpg"), "a").unwrap();
+        let copy = |to: &Path| {
+            let photos = find(&[day.path().into()]).photos;
+            let fates = (0..photos.len()).map(|photo| Fate {
+                photo,
+                keep: true,
+                is_decided: false,
+                stars: None,
+            });
+            save_all(
+                &photos,
+                fates.collect(),
+                &Target::Folder(to.into()),
+                &post(),
+            )
+        };
+        // There would be nothing to do, and the choice would count as saved.
+        assert!(copy(&card).is_err());
+        for _ in 0..3 {
+            let saved = copy(&best).unwrap();
+            assert!(
+                saved.text.ends_with("has 1 photo to keep."),
+                "{}",
+                saved.text
+            );
+            assert_eq!(fs::read_dir(&best).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_picture_is_no_larger_than_the_graphics_card_takes() {
+        let (post, photo) = (post(), RgbImage::new(5000, 10));
+        for (most, side) in [(2048, 2048), (16384, SCREEN)] {
+            let card = egui::RawInput {
+                max_texture_side: Some(most),
+                ..Default::default()
+            };
+            let _ = post.ctx.run(card, |_| {});
+            assert_eq!(post.picture(&photo, SCREEN).size()[0], side as usize);
+        }
+    }
+
+    #[test]
+    fn a_whole_photo_is_read_no_larger_than_the_monitor_shows_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("upright.png");
+        RgbImage::new(400, 600).save(&path).unwrap();
+        let (news, heard) = channel();
+        let post = Post { news, ..post() };
+        let mut input = egui::RawInput::default();
+        let viewport = input.viewports.get_mut(&input.viewport_id).unwrap();
+        viewport.monitor_size = Some(egui::vec2(300.0, 200.0));
+        let _ = post.ctx.run(input, |_| {});
+        read(0, path, post);
+        let Ok(News::Read(_, Ok(full))) = heard.recv() else {
+            panic!("it cannot be read");
+        };
+        assert_eq!(full.screen.size(), [133, 200]);
+    }
+
+    #[test]
+    fn only_decisions_are_read_back_and_none_is_written_without_its_photo() {
+        let folder = tempfile::tempdir().unwrap();
+        let day = folder.path().join("day");
+        fs::create_dir(&day).unwrap();
+        let photos = ["a.jpg", "b.jpg"].map(|name| Source {
+            path: day.join(name),
+            relative: name.into(),
+        });
+        let fates = [(0, 1, true), (1, 5, false)].map(|(photo, stars, is_decided)| Fate {
+            photo,
+            keep: stars == 5,
+            is_decided,
+            stars: Some(stars),
+        });
+        for photo in &photos {
+            fs::write(&photo.path, "").unwrap();
+        }
+        let save = || save_all(&photos, fates.to_vec(), &Target::Stars, &post()).unwrap();
+        assert!(save().errors.is_empty());
+        let outputs = Outputs::new(&photos, None);
+        let read = |photo| sidecar::decided_stars(photo, &outputs);
+        assert_eq!(photos.each_ref().map(read), [Some(1), None]);
+
+        // Stars that cannot be taken back.
+        fs::remove_file(&photos[1].path).unwrap();
+        let birdless = [Fate {
+            stars: None,
+            ..fates[1]
+        }];
+        let saved = save_all(&photos, birdless.to_vec(), &Target::Stars, &post()).unwrap();
+        assert_eq!(saved.text, "Wrote the stars of 0 photos.");
+        assert_eq!(saved.errors.len(), 1);
+
+        fs::rename(&day, folder.path().join("moved")).unwrap();
+        assert_eq!(save().errors.len(), 2);
+        assert!(!day.exists());
     }
 }

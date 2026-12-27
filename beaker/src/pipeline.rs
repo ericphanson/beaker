@@ -10,12 +10,22 @@ use std::thread;
 
 use anyhow::{anyhow, Result};
 
+/// Enough for ten photos of 45 megapixels.
+const MOST_MEMORY: f64 = 1.5e9;
+
+/// What goes through the steps.
+pub trait Item: Sync {
+    /// About how many bytes of memory it takes.
+    fn memory(&self) -> Result<f64>;
+}
+
 /// Takes every item through `read` and `finish`, on `workers` threads that each see an item through, and
 /// hands each result to `done` on the calling thread, in the order of `items`. An error or a panic is the
-/// result of that item only. At most `workers` items are in memory between the two steps, and at most
-/// twice as many results wait for that of an earlier item. Setting `cancel` drops the items that have not
-/// got to `finish`; `done` still gets the others.
-pub fn run<I, A, B>(
+/// result of that item only. At most `workers` items are in memory between the two steps, and none is
+/// begun while the others take `MOST_MEMORY`, so together they take no more than that and one item. At most
+/// twice as many results as `workers` wait for that of an earlier item. Setting `cancel` drops the items
+/// that have not got to `finish`; `done` still gets the others.
+pub fn run<I: Item, A, B>(
     items: &[I],
     workers: usize,
     cancel: &AtomicBool,
@@ -23,7 +33,6 @@ pub fn run<I, A, B>(
     finish: impl Fn(&I, A) -> Result<B> + Sync,
     mut done: impl FnMut(usize, &I, Result<B>),
 ) where
-    I: Sync,
     B: Send,
 {
     let workers = workers.max(1);
@@ -35,6 +44,10 @@ pub fn run<I, A, B>(
         }
         let input = attempt(|| read(item));
         (!is_cancelled()).then(|| input.and_then(|input| attempt(|| finish(item, input))))
+    };
+    let in_memory = |open: &VecDeque<(f64, Option<_>)>| -> f64 {
+        let under_way = open.iter().filter(|(_, result)| result.is_none());
+        under_way.map(|(memory, _)| memory).sum()
     };
     // Every job is answered with exactly one event, so the loop below never waits in vain.
     let (jobs, to_do) = channel::<usize>();
@@ -55,16 +68,20 @@ pub fn run<I, A, B>(
         // Moved here so that it closes, and the threads end, even when `done` panics.
         let jobs = jobs;
 
-        let mut open = VecDeque::new(); // items under way, in order, with what came of them
+        let mut open = VecDeque::new(); // items under way, in order: their memory, and what came of them
         let mut first = 0; // index in `items` of the front of `open`
         while first < items.len() {
-            while open.len() < most_open.min(items.len() - first) {
-                let _ = jobs.send(first + open.len());
-                open.push_back(None);
+            while open.len() < most_open.min(items.len() - first) && in_memory(&open) < MOST_MEMORY
+            {
+                let next = first + open.len();
+                // What is wrong with the item is for `read` to say.
+                let memory = attempt(|| items[next].memory()).unwrap_or(0.0);
+                let _ = jobs.send(next);
+                open.push_back((memory, None));
             }
             let (index, result) = news.recv().expect("every job is answered");
-            open[index - first] = Some(result);
-            while let Some(result) = open.pop_front_if(|result| result.is_some()).flatten() {
+            open[index - first].1 = Some(result);
+            while let Some((_, Some(result))) = open.pop_front_if(|(_, result)| result.is_some()) {
                 if let Some(result) = result {
                     done(first, &items[first], result);
                 }
@@ -98,6 +115,21 @@ mod tests {
     use std::time::{Duration, Instant};
 
     const WORKERS: usize = 4;
+
+    impl Item for usize {
+        fn memory(&self) -> Result<f64> {
+            Ok(0.0)
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct Large;
+
+    impl Item for Large {
+        fn memory(&self) -> Result<f64> {
+            Ok(MOST_MEMORY)
+        }
+    }
 
     /// Runs 0..`count` and returns what `done` saw, with errors as text.
     fn collect<A>(
@@ -222,6 +254,24 @@ mod tests {
     }
 
     #[test]
+    fn large_items_are_in_memory_one_at_a_time() {
+        let (alive, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let mut finished = 0;
+        run(
+            &[Large; 20],
+            WORKERS,
+            &AtomicBool::new(false),
+            |_| Ok(Counted::new(&alive, &most)),
+            |_, input| {
+                drop(input);
+                Ok(())
+            },
+            |_, _, _| finished += 1,
+        );
+        assert_eq!((finished, most.load(Ordering::SeqCst)), (20, 1));
+    }
+
+    #[test]
     fn cancelling_hands_over_what_was_begun_and_drops_the_rest() {
         let items: Vec<usize> = (0..1000).collect();
         let cancel = AtomicBool::new(false);
@@ -299,15 +349,15 @@ mod tests {
         let read = AtomicUsize::new(0);
         let mut first_seen_after = None;
         run(
-            &[(); 100],
+            &[0; 100],
             WORKERS,
             &AtomicBool::new(false),
-            |()| {
+            |_| {
                 read.fetch_add(1, Ordering::SeqCst);
                 nap(5)
             },
-            |(), ()| Ok(()),
-            |index, (), _| {
+            |_, ()| Ok(()),
+            |index, _, _| {
                 if index == 0 {
                     first_seen_after = Some(read.load(Ordering::SeqCst));
                 }

@@ -15,6 +15,7 @@ Beaker saves nothing there. That is 1 photo of sealed-1, and none of dev.
 |---|---|---|---|---|
 | sealed-1 | 2026-12-26 | e4a56f3 | Do the rules of the cutout, as changed on dev, hold on photos that nobody saw? | after: 21.5% (19.1 to 24.0) spoiled of 1347; compared with base, after-unclipped, after-pieces, after-margin-0, after-whole, after-once, after-join-mean, after-levels, after-peak, after-visible, after-isnet, after-colour-photo, after-colour-nearest, after-colour-wide |
 | sealed-1 | 2026-12-26 | 987ea07 | Afterwards: false detections, without the 6 photos that show birds after all | after: 21.5% (19.1 to 24.0) spoiled of 1347; compared with after-peak |
+| sealed-1 | 2026-12-26 | 319a02c, program a359466 | The program as people get it, after the merge with the detector's rules: do the published numbers hold? | merged: 21.8% (19.4 to 24.3) spoiled of 1347; compared with after, unmerged, base |
 
 ## A repair after sealed-1
 
@@ -30,3 +31,21 @@ for a larger question.
 
 **Passed:** 30 strips of 197 became 2, and no photo was newly spoiled or rescued, of 175 that changed
 ([sealed-1-strips.md](./reports/sealed-1-strips.md)).
+
+## The program after the merge with the detector's rules
+
+The numbers of sealed-1 were made with the detector's old rules, the weights in full precision, and without the
+repair above. Since then the program has changed in all three. Sealed-1 is used again to measure the program that
+people get (a359466), against the one that was published (`after`) and the one just before the merge with the
+detector's rules (eeea560). It is a confirmation: no rule is chosen or changed on it.
+
+Written before the results were seen: the published numbers hold if the program spoils at most 1 point more or
+less than `after`, with the whole 95% interval. Whatever comes out, RESULTS.md and the README then state the
+numbers of a359466.
+
+**They hold:** 21.8% against 21.5%, 0.3 points more (-0.1 to 0.8), 7 photos newly spoiled and 3 rescued. On dev
+it is 0.4 points more (0.0 to 0.8), 16 and 6. Five of the 7 and all 16 come from the detector's new rules
+([RESULTS.md](./RESULTS.md#which-program-this-is)). Nothing was changed for it.
+
+Sealed-1 has now shown what a threshold of 0.5 instead of 0.46 does to cutouts, so it can no longer decide about
+that.

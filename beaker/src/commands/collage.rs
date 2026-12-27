@@ -30,8 +30,8 @@ const LEAST_SPAN: f32 = 0.25;
 /// A bird is kept with at most this many times the pixels that each has on average on the canvas.
 const SPARE: f32 = 6.0;
 
-/// A bird, or some that overlap, without the photo round it.
-type Cut = (RgbaImage, Shape);
+/// A bird, or some that overlap, without the photo round it, and how many they are.
+type Cut = (RgbaImage, Shape, usize);
 
 /// What became of the birds in one photo.
 #[derive(Debug, Serialize)]
@@ -53,7 +53,8 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         json: args.json,
         permissive: args.permissive,
     };
-    let job = Job::new("collage", &photos, general)?;
+    let mut job = Job::new("collage", &photos, general)?;
+    job.saves = true;
     let output = real(&args.output);
     ensure!(
         job.sources.iter().all(|photo| real(&photo.path) != output),
@@ -97,20 +98,22 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         return job.finish(told, failed);
     }
 
-    let shapes: Vec<Shape> = cuts.iter().map(|(_, shape)| shape.clone()).collect();
+    let shapes: Vec<Shape> = cuts.iter().map(|(_, shape, _)| shape.clone()).collect();
     let collage = arrange(&shapes, args.size, args.seed);
     let [width, height] = collage.size;
     let mut canvas = RgbaImage::new(width, height);
     let mut places = cuts.iter().zip(&collage.places);
+    let mut birds = 0;
     for (report, count) in &mut reports {
         let used = &mut report.findings;
-        for ((pixels, shape), place) in places.by_ref().take(*count) {
+        for ((pixels, shape, together), place) in places.by_ref().take(*count) {
             let [full_width, full_height] = shape.size;
             match place {
                 Ok(place) => {
                     let pixels = resized(pixels, [place.width, place.height])?;
                     overlay(&mut canvas, &pixels, place.x.into(), place.y.into());
                     used.birds.push(*place);
+                    birds += together;
                 }
                 Err(LeftOut::Small) => used.left_out.push(format!(
                     "too small beside the others ({full_width} x {full_height} pixels)"
@@ -123,7 +126,6 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         }
     }
     let told = reports.iter().try_for_each(|(report, _)| job.tell(report));
-    let birds = collage.places.iter().filter(|place| place.is_ok()).count();
     ensure!(birds > 0, "no birds, so there is no collage");
     let picture = match args.background {
         Background::Transparent => DynamicImage::from(canvas),
@@ -225,12 +227,14 @@ fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &Cutter) -> Result<Option<Cut
         head.or(bird.body.angle_degrees)
     });
     let right: f32 = angles.map(|angle| angle.to_radians().cos()).sum();
+    // The detector may see no bird in a ready cutout.
+    let together = birds.len().max(1);
 
     let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
     let shape = Shape::new(
         &pixels,
         at_edge.map(|at_edge| at_edge && !is_trimmed),
-        right / birds.len().max(1) as f32,
+        right / together as f32,
     );
     if let Some(profile) = &photo.icc_profile {
         to_srgb(&mut pixels, profile).unwrap_or_else(|error| {
@@ -238,7 +242,7 @@ fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &Cutter) -> Result<Option<Cut
             log::warn!("{photo}: colours may be off, as its colour profile does not work: {error}")
         });
     }
-    Ok(Some((pixels, shape)))
+    Ok(Some((pixels, shape, together)))
 }
 
 /// Photos of different cameras meet in one picture, which can have only one profile.
@@ -253,7 +257,7 @@ fn to_srgb(pixels: &mut RgbaImage, profile: &[u8]) -> Result<(), CmsError> {
 /// Shrinks the birds that have many more pixels than the canvas has for each.
 fn save_memory(cuts: &mut [Cut], [width, height]: [u32; 2]) -> Result<()> {
     let most = SPARE * width as f32 * height as f32 / cuts.len() as f32;
-    for (pixels, shape) in cuts {
+    for (pixels, shape, _) in cuts {
         let [width, height] = shape.size;
         let times = (width as f32 * height as f32 / most).sqrt();
         // Not a little after each photo.

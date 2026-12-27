@@ -7,8 +7,7 @@
 //! region; while there is much of it the photo is also measured at half the size, where averaging
 //! has removed most of it. docs/blur-score/README.md has the evidence.
 
-use image::{GrayImage, RgbImage};
-use ndarray::Array2;
+use image::RgbImage;
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -46,10 +45,18 @@ const SHARPEST: f32 = 0.15;
 /// The surviving share stops here, so that widths stay finite.
 const FORMLESS: f32 = 0.9999;
 
+/// A head is sharp with edges up to the first width, in pixels, and blurred from the second. These are
+/// blurs of 43 and 63. evaluation/sharpness has the heads that they were fitted to.
+const SHARP: f32 = 1.2;
+const BLURRED: f32 = 1.9;
+/// In a head larger than this, in pixels, edges may be wider.
+const USUAL_HEAD: f32 = 200.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Sharpness {
     /// 0 is sharp, 100 has no fine detail left. It refers to the photo at full size, relative to the
-    /// edges that are there, in the direction that is most blurred, and noise does not lower it.
+    /// edges that are there, in the direction that is most blurred, and noise does not lower it. In a
+    /// large head it is lower, see `in_head`.
     pub blur: f32,
     /// How many blur widths fit across the region's short side: detail that survives resizing.
     pub resolved: f32,
@@ -57,7 +64,8 @@ pub struct Sharpness {
     pub pixels: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// From the most to the least telling about a photo's birds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Sharp,
@@ -85,32 +93,38 @@ impl std::fmt::Display for Verdict {
 impl Sharpness {
     fn new(edge_width: Option<f32>, region: PixelRect) -> Self {
         let pixels = region.width.min(region.height);
-        let Some(width) = edge_width else {
-            return Self {
-                blur: 100.0,
-                resolved: 0.0,
-                pixels,
-            };
-        };
-        let surviving = width / width.hypot(2.0);
+        let width = edge_width.unwrap_or(f32::INFINITY);
         Self {
-            blur: 100.0 * ((surviving - SHARPEST) / (1.0 - SHARPEST)).clamp(0.0, 1.0),
+            blur: blur_of(width),
             resolved: pixels as f32 / width,
             pixels,
         }
     }
 
-    /// Meant for the middle of a head. evaluation/sharpness has the crops that the two limits were
-    /// fitted to. Limits that grow with the head did no better on photos that they were not fitted to.
+    /// How wide the edges are in pixels, whatever `in_head` made of the blur. Infinite if there are none.
+    pub fn edge(&self) -> f32 {
+        self.pixels as f32 / self.resolved
+    }
+
+    /// The same edges in a head of `size` pixels, the root of its box's area. In a head larger than 200
+    /// pixels an edge may be a little wider before it looks soft, 1.19 times in one twice as
+    /// large. So `blur` becomes that of a head of 200 pixels. For smaller heads the test did not show
+    /// that the size counts.
+    pub fn in_head(self, size: f32) -> Self {
+        let wider = (size / USUAL_HEAD).max(1.0).powf(0.25);
+        Self {
+            blur: blur_of(self.edge() / wider),
+            ..self
+        }
+    }
+
+    /// Meant for the middle of a head, after `in_head`.
     pub fn verdict(&self) -> Verdict {
         if self.pixels < SMALLEST {
-            return Verdict::TooSmall;
-        }
-        // These are blurs of 43 and 63.
-        let edge_width = self.pixels as f32 / self.resolved;
-        if edge_width <= 1.2 {
+            Verdict::TooSmall
+        } else if self.blur <= blur_of(SHARP) {
             Verdict::Sharp
-        } else if edge_width < 1.9 {
+        } else if self.blur < blur_of(BLURRED) {
             Verdict::Soft
         } else {
             Verdict::Blurred
@@ -118,45 +132,18 @@ impl Sharpness {
     }
 }
 
-/// Measures a region of a photo, or all of it. With `mask`, which must be as large as the photo,
-/// only its non-zero pixels count, and the region shrinks to the rectangle round them. `None` when
-/// the region has no usable pixels. A region without edges, or with nothing but noise, has a blur
-/// of 100.
-pub fn measure(
-    pixels: &RgbImage,
-    region: Option<PixelRect>,
-    mask: Option<&GrayImage>,
-) -> Option<Sharpness> {
-    let mut region = overlap(region.unwrap_or(whole(pixels)), whole(pixels))?;
-    if let Some(mask) = mask {
-        assert_eq!(mask.dimensions(), pixels.dimensions(), "size of the mask");
-        region = extent(mask, region)?;
-    }
-    Some(Sharpness::new(edge_width(pixels, mask, region), region))
+/// From the width of the edges in pixels
+fn blur_of(edge: f32) -> f32 {
+    // An edge of width w grows to √(w² + 2²), so this is w / √(w² + 2²).
+    let surviving = 1.0 / (2.0 / edge).hypot(1.0);
+    100.0 * ((surviving - SHARPEST) / (1.0 - SHARPEST)).clamp(0.0, 1.0)
 }
 
-/// The blur of each cell of a grid with `cells` squares along the photo's longer side, as
-/// `[row, column]`. A cell without edges, such as clear sky, is `None`.
-pub fn map(pixels: &RgbImage, cells: u32) -> Array2<Option<f32>> {
-    let photo = whole(pixels);
-    let side = photo.width.max(photo.height).div_ceil(cells.max(1)).max(1);
-    let columns = photo.width.div_ceil(side);
-    let shape = (photo.height.div_ceil(side) as usize, columns as usize);
-    let blurs = (0..photo.height.div_ceil(side) * columns)
-        .into_par_iter()
-        .map(|i| {
-            let cell = PixelRect {
-                x: i % columns * side,
-                y: i / columns * side,
-                width: side,
-                height: side,
-            };
-            let cell = overlap(cell, photo)?;
-            let width = edge_width(pixels, None, cell)?;
-            Some(Sharpness::new(Some(width), cell).blur)
-        })
-        .collect();
-    Array2::from_shape_vec(shape, blurs).expect("one value per cell")
+/// Measures a region of a photo, or all of it. `None` when the region has no pixels. A region without
+/// edges, or with nothing but noise, has a blur of 100.
+pub fn measure(pixels: &RgbImage, region: Option<PixelRect>) -> Option<Sharpness> {
+    let region = overlap(region.unwrap_or(whole(pixels)), whole(pixels))?;
+    Some(Sharpness::new(edge_width(pixels, region), region))
 }
 
 fn whole(pixels: &RgbImage) -> PixelRect {
@@ -180,34 +167,6 @@ fn overlap(a: PixelRect, b: PixelRect) -> Option<PixelRect> {
     })
 }
 
-/// The smallest rectangle round the mask's non-zero pixels in `region`.
-fn extent(mask: &GrayImage, region: PixelRect) -> Option<PixelRect> {
-    let (mut left, mut right) = (u32::MAX, 0);
-    let (mut top, mut bottom) = (u32::MAX, 0);
-    let rows = mask.as_raw().chunks_exact(mask.width() as usize);
-    for (y, row) in (0..)
-        .zip(rows)
-        .skip(region.y as usize)
-        .take(region.height as usize)
-    {
-        let row = &row[region.x as usize..][..region.width as usize];
-        let first = row.iter().position(|&value| value > 0);
-        let last = row.iter().rposition(|&value| value > 0);
-        if let (Some(first), Some(last)) = (first, last) {
-            left = left.min(region.x + first as u32);
-            right = right.max(region.x + last as u32 + 1);
-            top = top.min(y);
-            bottom = y + 1;
-        }
-    }
-    (bottom > 0).then(|| PixelRect {
-        x: left,
-        y: top,
-        width: right - left,
-        height: bottom - top,
-    })
-}
-
 /// The pixels of a photo made `factor` times smaller that lie inside `region`.
 fn shrunk(region: PixelRect, factor: u32) -> PixelRect {
     let (x, y) = (region.x.div_ceil(factor), region.y.div_ceil(factor));
@@ -224,7 +183,7 @@ fn shrunk(region: PixelRect, factor: u32) -> PixelRect {
 ///
 /// Noise makes edges look narrower, never wider. So the widest estimate counts, from full size down
 /// to the first size at which there is little noise.
-fn edge_width(pixels: &RgbImage, mask: Option<&GrayImage>, region: PixelRect) -> Option<f32> {
+fn edge_width(pixels: &RgbImage, region: PixelRect) -> Option<f32> {
     let mut widest = 0f32;
     let mut only_noise = true;
     for factor in (0..).map(|halvings| 1u32 << halvings) {
@@ -232,7 +191,7 @@ fn edge_width(pixels: &RgbImage, mask: Option<&GrayImage>, region: PixelRect) ->
         if factor > 1 && small.width.min(small.height) < SMALLEST {
             break;
         }
-        let Some(edges) = Edges::of(pixels, mask, small, factor) else {
+        let Some(edges) = Edges::of(pixels, small, factor) else {
             break;
         };
         // For an edge of width w, which grows to √(w² + 2²), the share is w / √(w² + 2²).
@@ -264,12 +223,7 @@ struct Edges {
 
 impl Edges {
     /// `area` is in pixels of the photo made `factor` times smaller.
-    fn of(
-        pixels: &RgbImage,
-        mask: Option<&GrayImage>,
-        area: PixelRect,
-        factor: u32,
-    ) -> Option<Self> {
+    fn of(pixels: &RgbImage, area: PixelRect, factor: u32) -> Option<Self> {
         let across = area.width.div_ceil(TILE);
         let tiles: Vec<_> = (0..across * area.height.div_ceil(TILE))
             .into_par_iter()
@@ -281,7 +235,7 @@ impl Edges {
                     height: TILE,
                 };
                 let tile = overlap(tile, area).expect("tiles cover the area");
-                tile_energies(pixels, mask, tile, factor)
+                tile_energies(pixels, tile, factor)
             })
             .collect();
         // Added up in order, so that the result does not depend on the threads.
@@ -296,7 +250,7 @@ impl Edges {
         if before.total() <= 0.0 {
             return None;
         }
-        let energy = before.total() / before.weight;
+        let energy = before.total() / before.pixels;
         let (mut flattest, mut noise) = (0.0, 0.0);
         if blocks.len() * BLOCK * BLOCK >= (SMALLEST * SMALLEST) as usize {
             let tenth = blocks.len() / 10;
@@ -305,7 +259,7 @@ impl Edges {
                 blocks[..tenth].iter().map(energy).sum::<f64>() / tenth as f64
             };
             flattest = mean(|block| block.0) / energy;
-            noise = flattest - mean(|block| block.1) / (after.total() / after.weight);
+            noise = flattest - mean(|block| block.1) / (after.total() / after.pixels);
         }
         Some(Self {
             surviving: highest_ratio(&after, &before) as f32,
@@ -321,7 +275,8 @@ struct Energy {
     xx: f64,
     yy: f64,
     xy: f64,
-    weight: f64,
+    /// How many were summed.
+    pixels: f64,
 }
 
 impl Energy {
@@ -333,7 +288,7 @@ impl Energy {
         self.xx += other.xx;
         self.yy += other.yy;
         self.xy += other.xy;
-        self.weight += other.weight;
+        self.pixels += other.pixels;
     }
 
     /// Some energy shared between all directions, so that one with hardly any edges cannot decide.
@@ -364,38 +319,19 @@ struct Tile {
     blocks: Vec<(f64, f64)>,
 }
 
-fn tile_energies(
-    pixels: &RgbImage,
-    mask: Option<&GrayImage>,
-    tile: PixelRect,
-    factor: u32,
-) -> Tile {
-    let size = pixels.dimensions();
-    let luma =
-        |p: &[u8; 3]| 0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2]);
-    let fine = Patch::read(pixels, size, tile, MARGIN, factor, luma).blurred(&DENOISE);
+fn tile_energies(pixels: &RgbImage, tile: PixelRect, factor: u32) -> Tile {
+    let fine = Patch::read(pixels, tile, factor).blurred(&DENOISE);
     let coarse = fine.blurred(&REBLUR);
-    let weights = match mask {
-        Some(mask) => Patch::read(mask, size, tile, 0, factor, |p: &[u8; 1]| {
-            f32::from(u8::from(p[0] > 0))
-        }),
-        None => Patch {
-            width: tile.width as usize,
-            values: vec![1.0; (tile.width * tile.height) as usize],
-        },
-    };
+    let width = tile.width as usize;
     let sum = |blocks: &[Energy]| {
         let mut sum = Energy::default();
         blocks.iter().for_each(|block| sum.add(block));
         sum
     };
-    let (before, after) = (
-        fine.block_energies(&weights),
-        coarse.block_energies(&weights),
-    );
+    let (before, after) = (fine.block_energies(width), coarse.block_energies(width));
     // Where the photo is blown out or black, its noise is cut off too.
     let inset = MARGIN + 1 - DENOISE.len() + BLOCK / 2;
-    let across = weights.width.div_ceil(BLOCK);
+    let across = width.div_ceil(BLOCK);
     let shows_noise = |i: usize| {
         let (x, y) = (i % across * BLOCK + inset, i / across * BLOCK + inset);
         (5.0..=250.0).contains(&fine.values[y * fine.width + x])
@@ -405,8 +341,8 @@ fn tile_energies(
         before: sum(&before),
         after: sum(&after),
         blocks: blocks
-            .filter(|(i, (a, _))| a.weight >= (BLOCK * BLOCK / 2) as f64 && shows_noise(*i))
-            .map(|(_, (a, b))| (a.total() / a.weight, b.total() / b.weight))
+            .filter(|(i, (a, _))| a.pixels >= (BLOCK * BLOCK / 2) as f64 && shows_noise(*i))
+            .map(|(_, (a, b))| (a.total() / a.pixels, b.total() / b.pixels))
             .collect(),
     }
 }
@@ -417,35 +353,31 @@ struct Patch {
 }
 
 impl Patch {
-    /// `value` of each pixel of `area` and a margin round it, from an image made `factor` times
-    /// smaller by averaging. Beyond the image its outermost pixels are repeated.
-    fn read<const CHANNELS: usize>(
-        image: &[u8],
-        (image_width, image_height): (u32, u32),
-        area: PixelRect,
-        margin: usize,
-        factor: u32,
-        value: impl Fn(&[u8; CHANNELS]) -> f32,
-    ) -> Self {
+    /// The brightness of each pixel of `area` and a margin round it, from a photo made `factor` times
+    /// smaller by averaging. Beyond the photo its outermost pixels are repeated.
+    fn read(photo: &RgbImage, area: PixelRect, factor: u32) -> Self {
+        let luma = |p: &[u8; 3]| {
+            0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])
+        };
         let factor = factor as usize;
-        let image_width = image_width as usize;
-        let (columns, rows) = (image_width / factor, image_height as usize / factor);
+        let photo_width = photo.width() as usize;
+        let (columns, rows) = (photo_width / factor, photo.height() as usize / factor);
         let (x, y) = (area.x as usize, area.y as usize);
-        let width = area.width as usize + 2 * margin;
-        let height = area.height as usize + 2 * margin;
-        // The part of a row that lies in the image
-        let first = margin.saturating_sub(x);
-        let last = width.min(columns + margin - x);
-        let start = x + first - margin;
+        let width = area.width as usize + 2 * MARGIN;
+        let height = area.height as usize + 2 * MARGIN;
+        // The part of a row that lies in the photo
+        let first = MARGIN.saturating_sub(x);
+        let last = width.min(columns + MARGIN - x);
+        let start = x + first - MARGIN;
 
         let mut values = vec![0.0; width * height];
         let mut full_size = vec![0.0; (last - first) * factor];
         for (row, out) in values.chunks_exact_mut(width).enumerate() {
-            let row = (y + row).saturating_sub(margin).min(rows - 1);
+            let row = (y + row).saturating_sub(MARGIN).min(rows - 1);
             for line in row * factor..(row + 1) * factor {
-                let line = &image[(line * image_width + start * factor) * CHANNELS..];
+                let line = &photo.as_raw()[(line * photo_width + start * factor) * 3..];
                 for (out, pixel) in full_size.iter_mut().zip(line.as_chunks().0) {
-                    *out = value(pixel);
+                    *out = luma(pixel);
                 }
                 let out = &mut out[first..last];
                 if factor == 1 {
@@ -489,38 +421,37 @@ impl Patch {
         Self { width, values }
     }
 
-    /// Squared Sobel gradients, summed over the blocks of the area that `weights` covers. This patch
-    /// has a margin round it.
-    fn block_energies(&self, weights: &Patch) -> Vec<Energy> {
-        let width = weights.width;
+    /// Squared Sobel gradients, summed over the blocks of an area `width` wide. This patch has a margin
+    /// round it.
+    fn block_energies(&self, width: usize) -> Vec<Energy> {
         let inset = (self.width - width) / 2 - 1;
+        let height = self.values.len() / self.width - 2 * (inset + 1);
         let row = |y: usize| &self.values[(y + inset) * self.width + inset..][..width + 2];
         let mut energies = Vec::new();
-        for (band, weights) in weights.values.chunks(BLOCK * width).enumerate() {
+        for top in (0..height).step_by(BLOCK) {
+            let lines = top..height.min(top + BLOCK);
             // Summed down each column first: the compiler makes vector instructions of that.
-            let mut sums = [(); 4].map(|()| vec![0f32; width]);
-            let [xx, yy, xy, weight] = sums.each_mut().map(|column| &mut column[..width]);
-            for (line, weights) in weights.chunks_exact(width).enumerate() {
-                let y = band * BLOCK + line;
+            let mut sums = [(); 3].map(|()| vec![0f32; width]);
+            let [xx, yy, xy] = sums.each_mut().map(|column| &mut column[..width]);
+            for y in lines.clone() {
                 let (above, here, below) = (row(y), row(y + 1), row(y + 2));
-                let weights = &weights[..width];
                 for i in 0..width {
                     let gx = above[i + 2] - above[i] + below[i + 2] - below[i]
                         + 2.0 * (here[i + 2] - here[i]);
                     let gy = below[i] - above[i] + below[i + 2] - above[i + 2]
                         + 2.0 * (below[i + 1] - above[i + 1]);
-                    xx[i] += weights[i] * gx * gx;
-                    yy[i] += weights[i] * gy * gy;
-                    xy[i] += weights[i] * gx * gy;
-                    weight[i] += weights[i];
+                    xx[i] += gx * gx;
+                    yy[i] += gy * gy;
+                    xy[i] += gx * gy;
                 }
             }
-            for start in (0..width).step_by(BLOCK) {
-                let [xx, yy, xy, weight] = sums.each_ref().map(|column| {
-                    let block = &column[start..(start + BLOCK).min(width)];
-                    f64::from(block.iter().sum::<f32>())
-                });
-                energies.push(Energy { xx, yy, xy, weight });
+            for left in (0..width).step_by(BLOCK) {
+                let columns = left..width.min(left + BLOCK);
+                let [xx, yy, xy] = sums
+                    .each_ref()
+                    .map(|sums| f64::from(sums[columns.clone()].iter().sum::<f32>()));
+                let pixels = (lines.len() * columns.len()) as f64;
+                energies.push(Energy { xx, yy, xy, pixels });
             }
         }
         energies
@@ -544,8 +475,8 @@ fn convolve<'a>(out: &mut [f32], half_kernel: &[f32], at: impl Fn(usize) -> &'a 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::imageops::{blur, crop_imm, resize, FilterType};
-    use image::{Luma, Rgb};
+    use image::imageops::{blur, resize, FilterType};
+    use image::Rgb;
 
     /// Repeatable random numbers from 0 to 1.
     struct Random(u32);
@@ -594,7 +525,7 @@ mod tests {
     }
 
     fn all(photo: &RgbImage) -> Sharpness {
-        measure(photo, None, None).unwrap()
+        measure(photo, None).unwrap()
     }
 
     fn rect(x: u32, y: u32, width: u32, height: u32) -> PixelRect {
@@ -628,7 +559,7 @@ mod tests {
             (None, 23.73, 1277.6),
             (Some(rect(790, 380, 170, 90)), 42.77, 75.2),
         ] {
-            let found = measure(&photo, region, None).unwrap();
+            let found = measure(&photo, region).unwrap();
             // Decoders of JPEG differ a little.
             assert!((found.blur - blur).abs() < 0.3, "{found:?}");
             assert!((found.resolved / resolved - 1.0).abs() < 0.01, "{found:?}");
@@ -667,6 +598,39 @@ mod tests {
     }
 
     #[test]
+    fn the_blur_of_a_large_head_is_that_of_a_usual_one() {
+        let head = all(&blur(&scene(200, 160), 1.0));
+        for size in [50.0, 200.0] {
+            assert!((head.in_head(size).blur - head.blur).abs() < 0.01);
+        }
+        let large = head.in_head(3200.0); // 16 times as large, so edges may be twice as wide
+        assert_eq!((large.resolved, large.pixels), (head.resolved, head.pixels));
+        let narrow = Sharpness::new(Some(head.edge() / 2.0), whole(&scene(200, 160)));
+        assert!((large.blur - narrow.blur).abs() < 0.01, "{large:?}");
+    }
+
+    #[test]
+    fn the_words_change_where_the_readme_says() {
+        for (edge, blur, word) in [
+            (1.1, 39.0, Verdict::Sharp),
+            (1.2, 43.0, Verdict::Sharp),
+            (1.21, 43.0, Verdict::Soft),
+            (1.89, 63.0, Verdict::Soft),
+            (1.9, 63.0, Verdict::Blurred),
+        ] {
+            let head = Sharpness::new(Some(edge), rect(0, 0, 60, 60));
+            assert_eq!((head.verdict(), head.blur.round()), (word, blur));
+        }
+        let shapeless = Sharpness::new(None, rect(0, 0, 60, 60)).in_head(900.0);
+        assert_eq!(
+            (shapeless.verdict(), shapeless.blur),
+            (Verdict::Blurred, 100.0)
+        );
+        let small = Sharpness::new(Some(1.0), rect(0, 0, 31, 60));
+        assert_eq!(small.verdict(), Verdict::TooSmall);
+    }
+
+    #[test]
     fn half_the_size_resolves_as_much() {
         let photo = blur(&scene(400, 320), 5.0);
         let half = resize(&photo, 200, 160, FilterType::Triangle);
@@ -689,17 +653,11 @@ mod tests {
                 *pixel = *sharp.get_pixel(x, y);
             }
         }
-        let found = measure(&photo, Some(part), None);
-        assert_eq!(found, measure(&sharp, Some(part), None));
-        assert_eq!(found, measure(&photo, Some(rect(200, 180, 500, 500)), None));
+        let found = measure(&photo, Some(part));
+        assert_eq!(found, measure(&sharp, Some(part)));
+        assert_eq!(found, measure(&photo, Some(rect(200, 180, 500, 500))));
         assert_eq!(found.unwrap().pixels, 100);
-
-        let mask = GrayImage::from_fn(320, 280, |x, y| {
-            Luma([u8::from(x >= part.x && y >= part.y)])
-        });
-        let masked = measure(&photo, None, Some(&mask)).unwrap();
-        assert!((masked.blur - found.unwrap().blur).abs() < 0.01);
-        assert!(all(&photo).blur > masked.blur + 10.0);
+        assert!(all(&photo).blur > found.unwrap().blur + 10.0);
     }
 
     #[test]
@@ -725,53 +683,26 @@ mod tests {
     fn texture_is_not_noise() {
         // Without a flat spot, but in focus
         let plumage = rect(848, 636, 160, 160);
-        let found = measure(&example("example-2-birds.jpg"), Some(plumage), None).unwrap();
+        let found = measure(&example("example-2-birds.jpg"), Some(plumage)).unwrap();
         assert_eq!(found.verdict(), Verdict::Sharp, "{found:?}");
-    }
-
-    #[test]
-    fn a_mask_sets_the_size_of_the_region() {
-        let photo = blur(&scene(500, 500), 1.5);
-        let part = rect(200, 180, 90, 100);
-        let mask = GrayImage::from_fn(500, 500, |x, y| {
-            let inside = overlap(part, rect(x, y, 1, 1)).is_some();
-            Luma([u8::from(inside)])
-        });
-        for region in [None, Some(rect(190, 10, 300, 300))] {
-            assert_eq!(
-                measure(&photo, region, Some(&mask)),
-                measure(&photo, Some(part), None)
-            );
-        }
-    }
-
-    #[test]
-    #[should_panic(expected = "size of the mask")]
-    fn a_mask_of_another_size_is_refused() {
-        measure(
-            &scene(60, 60),
-            None,
-            Some(&GrayImage::from_pixel(70, 70, Luma([255]))),
-        );
     }
 
     #[test]
     fn regions_without_pixels_are_none() {
         let photo = scene(60, 60);
         let huge = rect(20, 20, u32::MAX, u32::MAX);
-        assert_eq!(measure(&photo, Some(huge), None).unwrap().pixels, 40);
-        assert_eq!(measure(&photo, Some(rect(u32::MAX, 0, 9, 9)), None), None);
-        assert_eq!(measure(&photo, Some(rect(60, 0, 10, 10)), None), None);
-        assert_eq!(measure(&photo, Some(rect(0, 0, 0, 10)), None), None);
-        assert_eq!(measure(&photo, None, Some(&GrayImage::new(60, 60))), None);
-        assert_eq!(measure(&RgbImage::new(0, 0), None, None), None);
+        assert_eq!(measure(&photo, Some(huge)).unwrap().pixels, 40);
+        assert_eq!(measure(&photo, Some(rect(u32::MAX, 0, 9, 9))), None);
+        assert_eq!(measure(&photo, Some(rect(60, 0, 10, 10))), None);
+        assert_eq!(measure(&photo, Some(rect(0, 0, 0, 10))), None);
+        assert_eq!(measure(&RgbImage::new(0, 0), None), None);
     }
 
     #[test]
     fn small_regions_are_measured_but_not_judged() {
         let photo = scene(60, 60);
         for side in [1, 2, 7, 31] {
-            let found = measure(&photo, Some(rect(20, 20, side, 40)), None).unwrap();
+            let found = measure(&photo, Some(rect(20, 20, side, 40))).unwrap();
             assert!((0.0..=100.0).contains(&found.blur) && found.resolved.is_finite());
             assert_eq!(found.verdict(), Verdict::TooSmall);
         }
@@ -785,30 +716,6 @@ mod tests {
             assert_eq!((found.blur, found.resolved), (100.0, 0.0));
             assert_eq!(found.verdict(), Verdict::Blurred);
         }
-    }
-
-    #[test]
-    fn the_map_shows_where_the_photo_is_sharp() {
-        // Sky above, and below it a sharp left half beside a blurred one
-        let sharp = scene(400, 200);
-        let blurred = blur(&sharp, 5.0);
-        let photo = RgbImage::from_fn(400, 320, |x, y| match y.checked_sub(120) {
-            None => Rgb([200; 3]),
-            Some(y) if x < 200 => *sharp.get_pixel(x, y),
-            Some(y) => *blurred.get_pixel(x, y),
-        });
-        let map = map(&photo, 4);
-        assert_eq!(map.dim(), (4, 4));
-        assert_eq!(map[[0, 0]], None);
-        assert!(
-            map[[2, 0]].unwrap() < 40.0 && map[[2, 3]].unwrap() > 70.0,
-            "{map:?}"
-        );
-        // The last cells of a side that does not divide evenly are smaller.
-        assert_eq!(
-            super::map(&crop_imm(&photo, 0, 0, 390, 210).to_image(), 4).dim(),
-            (3, 4)
-        );
     }
 
     #[test]

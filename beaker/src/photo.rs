@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
-use std::io::Cursor;
+use std::io::{Cursor, Read as _};
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 use std::{fs, io};
@@ -20,6 +20,7 @@ use image::{
 use rayon::prelude::*;
 
 use crate::mark::{id, made_from, MANY};
+use crate::pipeline::Item;
 
 /// Extensions of photos, in lower case.
 const PHOTO: [&str; 9] = [
@@ -186,7 +187,7 @@ impl Found {
 
 /// Takes out what is in a folder for results, except when the user named that folder, or a folder or
 /// file in it.
-fn take_results(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
+pub fn take_results(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
     let Ok(folder) = folder.canonicalize() else {
         return Vec::new(); // There is no such folder yet.
     };
@@ -486,6 +487,8 @@ pub fn read(path: &Path) -> Result<Photo> {
     let photo = fs::read(path)
         .map_err(anyhow::Error::from)
         .and_then(|bytes| {
+            // An interrupted copy can leave a file of the right size with nothing in it.
+            ensure!(bytes.iter().any(|&byte| byte != 0), "the file is empty");
             if is_raw(path) {
                 decode_raw(&bytes)
             } else {
@@ -500,14 +503,36 @@ pub fn read(path: &Path) -> Result<Photo> {
     })
 }
 
+impl Item for Source {
+    fn memory(&self) -> Result<f64> {
+        let file = fs::File::open(&self.path)?;
+        let size = file.metadata()?.len() as f64;
+        let mut start = Vec::new();
+        file.take(1 << 18).read_to_end(&mut start)?;
+        let pixels = if let Some(jpeg) = jpeg_header(&start) {
+            3.0 * f64::from(jpeg.width) * f64::from(jpeg.height)
+        } else {
+            // `decode` can hold them twice: as they are in the file, and as RGB with transparency.
+            // There is no decoder for RAW files, whose preview takes about twice their size, or less.
+            let decoder = ImageReader::open(&self.path)?.into_decoder();
+            2.0 * decoder.map_or(size, |decoder| decoder.total_bytes() as f64)
+        };
+        Ok(size + pixels)
+    }
+}
+
 /// Decodes a photo; the first of `blocks` that has a tag decides about it.
-fn decode(bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
-    ensure!(!bytes.is_empty(), "the file is empty");
+fn decode(mut bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
     use ImageFormat::{Bmp, Jpeg, Png, Tiff, WebP};
     let format = image::guess_format(bytes)
         .ok()
         .filter(|format| [Jpeg, Png, WebP, Tiff, Bmp].contains(format))
         .context("its content is not JPEG, PNG, WebP, TIFF or BMP")?;
+    // An interrupted copy can leave zeros in place of the rest, and the decoder of JPEG takes them for
+    // blocks.
+    while format == Jpeg && bytes.last() == Some(&0) {
+        bytes = &bytes[..bytes.len() - 1];
+    }
     let mut decoder = decoder(bytes, format).map_err(explain)?;
     let (width, height) = decoder.dimensions();
     ensure!(
@@ -1498,12 +1523,15 @@ mod tests {
             (&whole[..whole.len() * 9 / 10], "the file is cut short"),
             (&whole[..100], ""),
             (&png[..png.len() / 2], "the file is cut short"),
-            (b"", "the file is empty"),
             (b"Not a photo", "its content is not JPEG"),
         ] {
             let error = read_bytes("a.jpg", bytes).unwrap_err().to_string();
             assert!(error.starts_with("cannot read "), "{error}");
             assert!(error.contains(&format!("a.jpg: {reason}")), "{error}");
+        }
+        for (name, bytes) in [("a.jpg", &b""[..]), ("a.raf", b""), ("a.raf", &[0; 5000])] {
+            let error = read_bytes(name, bytes).unwrap_err().to_string();
+            assert!(error.contains("the file is empty"), "{name}: {error}");
         }
         let error = read(Path::new("nowhere/a.jpg")).unwrap_err().to_string();
         assert!(error.starts_with("cannot read nowhere/a.jpg: "), "{error}");
@@ -1513,14 +1541,20 @@ mod tests {
     fn a_jpeg_without_its_end_marker_is_read() {
         let whole = jpeg(&red_blue(64, 64));
         let pixels = read_bytes("a.jpg", &whole).unwrap().pixels;
-        let short = |missing| read_bytes("a.jpg", &whole[..whole.len() - missing]);
-        assert!(short(2).unwrap().pixels == pixels);
-        for missing in [3, 4, 5, 10, 50, 80] {
-            let error = short(missing).unwrap_err().to_string();
-            assert!(
-                error.contains("the file is cut short"),
-                "{missing}: {error}"
-            );
+        // An interrupted copy can leave zeros where the rest of the file should be.
+        for zeros in [0, 5000] {
+            let short = |missing| {
+                let kept = &whole[..whole.len() - missing];
+                read_bytes("a.jpg", &[kept, &vec![0; zeros]].concat())
+            };
+            assert!(short(2).unwrap().pixels == pixels);
+            for missing in [3, 4, 5, 10, 50, 80] {
+                let error = short(missing).unwrap_err().to_string();
+                assert!(
+                    error.contains("the file is cut short"),
+                    "{missing}: {error}"
+                );
+            }
         }
         // Of a progressive one, all of the last pass could be missing.
         let frame = whole.windows(2).position(|pair| pair == [0xff, 0xc0]);
@@ -1528,6 +1562,24 @@ mod tests {
         progressive[frame.unwrap() + 1] = 0xc2;
         assert!(!jpeg_header(&progressive).unwrap().has_one_scan);
         assert!(jpeg_header(&whole).unwrap().has_one_scan);
+    }
+
+    #[test]
+    fn the_start_of_a_photo_tells_how_much_memory_it_takes() {
+        let folder = tempdir().unwrap();
+        let turned = with_exif(&jpeg(&red_blue(640, 480)), &[turned(6)]);
+        let cutout = png(&RgbaImage::new(640, 480), vec![]);
+        for (name, bytes, pixels) in [
+            ("a.jpg", &turned[..], 3 * 640 * 480),
+            ("a.png", &cutout, 2 * 4 * 640 * 480),
+            ("a.nef", b"No photo", 2 * 8),
+        ] {
+            let path = folder.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            let relative = name.into();
+            let memory = Source { path, relative }.memory().unwrap();
+            assert_eq!(memory, (bytes.len() + pixels) as f64, "{name}");
+        }
     }
 
     #[test]
