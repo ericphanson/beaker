@@ -1,4 +1,4 @@
-//! Names of output files, and saving them safely.
+//! Choosing the names of output files, and writing them without overwriting anything else.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -20,33 +20,34 @@ use crate::photo::{is_photo, is_raw, is_unreadable, or_here, parent, real, Photo
 
 const JPEG_QUALITY: u8 = 95;
 
-/// Decides where the outputs of a run go. No output path is ever an input of the run or a file that
-/// beaker did not make from the same photo, and no two inputs share an output, not even where `a.jpg`
-/// and `A.JPG` are the same file.
+/// Chooses the paths of the output files of a run. An output path is never one of the inputs, and never a file that
+/// beaker did not create from the same photo. Two inputs never share an output path, not even on file systems where
+/// `a.jpg` and `A.JPG` are the same file.
 ///
-/// Outputs are named after the photo without its extension. Where that is ambiguous, the extension
-/// stays: `a.jpg` and `a.png` lead to `a.jpg_cutout.png` and `a.png_cutout.png`. All photos in the
-/// folder count, not only those of the run, so that the names are the same in the next one. What beaker
-/// made there does not count, unless the run is about it. A RAW file gives way to the JPEG beside it.
-/// Where photos from different folders would meet in the output folder, all photos keep the name of
-/// their folder too: `day1/a_cutout.png` and `day2/a_cutout.png`. The photo from standard input has no
-/// name, and leads to `photo_cutout.png`, or `photo-2_cutout.png` if there are pictures of another one.
+/// Outputs are named after the photo without its extension. If this is ambiguous, the extension is kept, so the cutouts
+/// of `a.jpg` and `a.png` are `a.jpg_cutout.png` and `a.png_cutout.png`. All photos in the directory are considered, not
+/// only those of the run, so that the names do not change between runs. Images created by beaker are ignored, unless
+/// they are part of the input. If there is a RAW file and a JPEG of the same photo, the JPEG gets the short name.
+///
+/// If photos from different directories have the same name, the output directory gets a subdirectory for each of them,
+/// as in `day1/a_cutout.png` and `day2/a_cutout.png`. A photo from stdin has no name, so its output is called
+/// `photo_cutout.png`, or `photo-2_cutout.png` if there are already files for another photo.
 #[derive(Debug)]
 pub struct Outputs {
-    /// The folder for results, if they do not go beside the photos.
+    /// The output directory. `None` if the outputs are saved next to the photos.
     folder: Option<PathBuf>,
     /// By path of the photo.
     places: HashMap<PathBuf, Place>,
     /// Keys of the photos.
     inputs: HashSet<String>,
-    /// Keys of the folders with the names chosen for the photos.
+    /// Keys of the output names chosen for the photos, including their directory.
     names: HashSet<String>,
     has_warned: Arc<AtomicBool>,
     listing: Arc<Mutex<Listing>>,
 }
 
-/// The photos in the folder that was read last, by `start` of their names. The next photo of a run is mostly
-/// from there too, and to read a large folder again for each takes long.
+/// The photos in the directory that was read last, by the `start` of their names. The next photo of a run is usually in
+/// the same directory, and reading a large directory again for each photo would be slow.
 #[derive(Debug, Default)]
 struct Listing {
     folder: PathBuf,
@@ -54,7 +55,7 @@ struct Listing {
 }
 
 impl Listing {
-    /// Reads `folder`, unless it did so last and knows these `photos`.
+    /// Reads `folder`, unless it was the last one read and all of `photos` are in the listing.
     fn read(&mut self, folder: &Path, photos: &HashSet<&Path>) {
         let is_known = |photo: &&Path| {
             let namesakes = self.photos.get(&start(photo));
@@ -73,16 +74,16 @@ impl Listing {
 
 #[derive(Debug)]
 struct Place {
-    /// As `here` gives it.
+    /// The path returned by `here`.
     photo: PathBuf,
     folder: PathBuf,
-    /// The same folder without symlinks, for keys.
+    /// The same directory with symlinks resolved, for keys.
     real_folder: PathBuf,
-    /// Which of the possible names is the photo's own; see `name`.
+    /// Index of the name that was chosen for the photo. See `name`.
     choice: usize,
-    /// How many photos have this file name but for case. They take turns at the numbered names.
+    /// Number of photos with this file name, ignoring case. Each of them uses every n-th numbered name.
     namesakes: usize,
-    /// Whether this is a RAW file with one JPEG of the same shot beside it.
+    /// Whether this is a RAW file next to a single JPEG of the same photo.
     is_twin: bool,
 }
 
@@ -91,7 +92,7 @@ impl Place {
         Place {
             photo,
             real_folder,
-            // Without a slash at the end.
+            // Removes a trailing slash.
             folder: folder.components().collect(),
             choice: 0,
             namesakes: 1,
@@ -114,8 +115,8 @@ impl Outputs {
         Self::in_folders(sources, folders, output_dir, Arc::default())
     }
 
-    /// For one more photo of the run, whose outputs go to `folder`, as `Folders` chose it. Photos that are still
-    /// to come are safe too, as only what beaker made from this one is ever replaced.
+    /// The outputs for the next photo of a streamed run, in the directory chosen by `Folders`. This cannot overwrite
+    /// photos that come later, because only files that beaker created from this photo are ever replaced.
     pub fn of_next(&self, source: &Source, folder: PathBuf) -> Self {
         let (source, listing) = (std::slice::from_ref(source), self.listing.clone());
         Self {
@@ -144,13 +145,14 @@ impl Outputs {
         let inputs = inputs.chain(places.iter().map(|place| place.photo.clone()));
         let inputs = inputs.map(|path| key(&path)).collect();
 
-        // First among all photos in a folder, then among those of the run in an output folder.
+        // Names are first chosen among all photos in a directory, and then among the photos of the run in the output
+        // directory.
         let homes: HashSet<&Path> = places.iter().map(|place| parent(&place.photo)).collect();
         let own: HashSet<&Path> = places.iter().map(|place| place.photo.as_path()).collect();
         let starts: HashSet<String> = own.iter().map(|photo| start(photo)).collect();
         let stem = |photo: &Path| name(photo, 0).to_lowercase();
         let stems: HashSet<String> = own.iter().map(|photo| stem(photo)).collect();
-        // Only files that would change the name of a photo of the run are opened.
+        // Files are only opened if they would affect the name of a photo of the run.
         let is_result = |file: &Path| {
             !own.contains(file) && stems.contains(&stem(file)) && made_from(file).is_some()
         };
@@ -182,9 +184,9 @@ impl Outputs {
         }
     }
 
-    /// `path(photo.jpg, "_cutout", "png")` is `photo_cutout.png`, next to the photo or in the
-    /// output folder, or the next free name. `source` must be one of those given to `new`; `taken` is
-    /// the time in its metadata.
+    /// The path of an output file. For `photo.jpg`, the suffix `_cutout` and the extension `png` it is
+    /// `photo_cutout.png`, or the next free name, next to the photo or in the output directory. `source` has to be one of
+    /// the sources passed to `new`, and `taken` is the capture time in its metadata.
     pub fn path(
         &self,
         source: &Source,
@@ -210,7 +212,8 @@ impl Outputs {
             }
             if let Some(kept) = kept.filter(|_| !self.has_warned.swap(true, Ordering::Relaxed)) {
                 log::warn!(
-                    "Kept {}, which is read-only or not as beaker made it from {}; the new file is {}",
+                    "Not overwriting {}, because it is read-only, has been edited, or was not created by beaker from \
+                     {}. Using the name {} instead",
                     kept.display(),
                     source.path.display(),
                     path.display()
@@ -220,28 +223,29 @@ impl Outputs {
         }
     }
 
-    /// The folder for the photo's outputs.
+    /// The output directory for this photo.
     pub fn folder(&self, source: &Source) -> &Path {
         &self.places[&source.path].folder
     }
 
-    /// Creates the photo's folder within the one for results. That one must be there, as `create_folder`
-    /// made it before the first photo. If it is not, somebody gave it, or a folder around it, another name.
+    /// Creates the subdirectory for this photo in the output directory. The output directory itself was created with
+    /// `create_folder` at the start. If it no longer exists, it or one of its parents was renamed in the meantime, and
+    /// this returns an error instead of creating it again.
     pub fn create_subfolder(&self, source: &Source) -> Result<()> {
         let Some(folder) = &self.folder else {
             return Ok(());
         };
         ensure!(
             folder.is_dir(),
-            "cannot save in {}: the folder is gone",
+            "cannot save to {}: the directory no longer exists",
             folder.display()
         );
         let folder = self.folder(source);
         fs::create_dir_all(folder).with_context(|| format!("cannot create {}", folder.display()))
     }
 
-    /// Where other programs look for the photo's metadata. A RAW file and the JPEG beside it share
-    /// one file.
+    /// The path of the XMP sidecar, where other programs look for metadata. A RAW file and the JPEG next to it share one
+    /// sidecar.
     pub fn sidecar(&self, source: &Source) -> PathBuf {
         let place = &self.places[&source.path];
         let choice = if place.is_twin { 0 } else { place.choice };
@@ -249,8 +253,8 @@ impl Outputs {
         place.folder.join(format!("{name}.xmp"))
     }
 
-    /// Where the sidecar of `a.jpg` is while another `a` is beside it, such as `a.tif`. `None` if that
-    /// file is about another photo, `a.jpg.png`.
+    /// The path of the sidecar of `a.jpg` if there is another photo named `a`, such as `a.tif`. `None` if this path is
+    /// the sidecar of a different photo, namely `a.jpg.png`.
     pub fn long_sidecar(&self, source: &Source) -> Option<PathBuf> {
         let place = &self.places[&source.path];
         let is_anothers = place.choice != 1 && self.names.contains(&place.key(1));
@@ -259,7 +263,7 @@ impl Outputs {
     }
 }
 
-/// Gives each photo a name that no other has, and returns the keys of these names.
+/// Chooses a unique name for each photo, and returns the keys of these names.
 fn choose_names(places: &mut [Place]) -> HashSet<String> {
     let mut namesakes: HashMap<String, usize> = HashMap::new();
     for place in places.iter() {
@@ -283,10 +287,10 @@ fn choose_names(places: &mut [Place]) -> HashSet<String> {
             .values_mut()
             .filter(|photos| photos.len() > 1)
         {
-            // Not in the order of the run.
+            // Sorted, so that the result does not depend on the order of the input.
             photos.sort_by(|&a, &b| places[a].photo.cmp(&places[b].photo));
-            // A name with an extension stays with the first photo that chose it, and one without
-            // stays with the only photo that is not RAW.
+            // A name with an extension goes to the first photo that chose it. A name without an extension goes to the
+            // only photo that is not a RAW file, if there is exactly one.
             let mut plain = photos.iter().filter(|&&i| !is_raw(&places[i].photo));
             let owner = photos.iter().find(|&&i| places[i].choice > 0);
             let owner = owner
@@ -301,7 +305,7 @@ fn choose_names(places: &mut [Place]) -> HashSet<String> {
     }
 }
 
-/// The names to try for the outputs of `a.jpg`, in order: `a`, `a.jpg`, `a.jpg-2`, `a.jpg-3`...
+/// The names to try for the outputs of `a.jpg`, in this order: `a`, `a.jpg`, `a.jpg-2`, `a.jpg-3`...
 fn name(photo: &Path, choice: usize) -> String {
     let text = |name: Option<&OsStr>| name.unwrap_or_default().to_string_lossy().into_owned();
     match choice {
@@ -311,14 +315,14 @@ fn name(photo: &Path, choice: usize) -> String {
     }
 }
 
-/// Only files with the same one can take a name from each other.
+/// The part of the name before the first dot. Only files with the same start can have conflicting output names.
 fn start(photo: &Path) -> String {
     let name = name(photo, 1).to_lowercase();
     name.split('.').next().unwrap_or_default().to_string()
 }
 
-/// The first of `photo`, `photo-2`, `photo-3`... after which no file in the folder is called, so that all
-/// pictures of one photo have the same name and those of others another.
+/// The name for the outputs of a photo from stdin: the first of `photo`, `photo-2`, `photo-3`... that no file in the
+/// directory uses yet. This way all outputs of one photo have the same name, which differs from those of other photos.
 fn name_of_input(folder: &Path) -> PathBuf {
     let files = Vec::from_iter(files_in(folder).map(|file| name(&file, 1).to_lowercase()));
     let is_free = |name: &String| {
@@ -330,28 +334,28 @@ fn name_of_input(folder: &Path) -> PathBuf {
     names.find(is_free).unwrap_or_default().into()
 }
 
-/// None if the folder cannot be read.
+/// The files in a directory. Empty if it cannot be read.
 fn files_in(folder: &Path) -> impl Iterator<Item = PathBuf> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     entries.map(|entry| entry.path())
 }
 
-/// The same for paths that some file systems take for the same.
+/// A key that is equal for paths that are the same on case-insensitive file systems.
 fn key(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
 }
 
-/// The photo in its real folder, spelled as it is there: Macs and Windows also find it under a name
-/// in other case.
+/// The path of the photo with symlinks in the directory resolved, and with the file name spelled as on disk. On macOS
+/// and Windows, the user can spell it with different capitalization.
 fn here(photo: &Path) -> PathBuf {
     let here = real(parent(photo)).join(photo.file_name().unwrap_or_default());
     let real = Some(real(photo)).filter(|real| key(real) == key(&here));
     real.unwrap_or(here)
 }
 
-/// The folder for each photo's outputs: `output_dir`, then as many folders above the one the user
-/// named as it takes to keep photos of different folders apart (mostly none), then the folders below
-/// it.
+/// The output directory of each photo. This is `output_dir`, followed by the path of the photo below the directory given
+/// by the user. If photos from different directories would collide, the names of as many parent directories as necessary
+/// are inserted in between.
 fn folders_in(output_dir: &Path, sources: &[Source]) -> Vec<PathBuf> {
     let homes = Vec::from_iter(sources.iter().map(Home::new));
     let keeps_apart = |&above: &usize| {
@@ -370,12 +374,12 @@ fn folders_in(output_dir: &Path, sources: &[Source]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Chooses the folder for the outputs of photos that come one after the other. A photo from another folder
-/// than an earlier one of the same name keeps the name of its folder.
+/// Chooses the output directory for photos that are streamed one by one. If an earlier photo from a different directory
+/// has the same name, the name of the photo's directory is kept.
 #[derive(Debug, Default)]
 pub struct Folders {
     output_dir: Option<PathBuf>,
-    /// The photo's folder by what its outputs are called. Hashes, as there can be a million.
+    /// The directory of the photo for each output name. Only hashes are stored, because there can be a million photos.
     owners: HashMap<u64, u64>,
 }
 
@@ -402,12 +406,12 @@ impl Folders {
     }
 }
 
-/// A photo's folder.
+/// The directory of a photo.
 #[derive(PartialEq, Eq, Hash)]
 struct Home {
-    /// The one that the user named, without symlinks.
+    /// The directory given by the user, with symlinks resolved.
     named: PathBuf,
-    /// Those below it.
+    /// The subdirectories below it.
     below: PathBuf,
 }
 
@@ -419,21 +423,22 @@ impl Home {
         }
     }
 
-    /// The folder in that for results, with the names of so many folders `above` those below the named one.
+    /// The subdirectory to use in the output directory: the last `above` components of `named`, followed by `below`.
     fn folder(&self, above: usize) -> PathBuf {
         let mut names: Vec<Component> = self.named.components().rev().take(above).collect();
         names.retain(|name| matches!(name, Component::Normal(_)));
         names.iter().rev().collect::<PathBuf>().join(&self.below)
     }
 
-    /// The key of what the photo's outputs are called there.
+    /// The key of the photo's output name in this directory.
     fn output(&self, above: usize, source: &Source) -> String {
         key(&self.folder(above).join(name(&source.path, 0)))
     }
 }
 
-/// A picture as JPEG or PNG. One made from a single `photo` keeps its colour profile and metadata; without one
-/// it counts as made from many. `file` is where it will be, if that is known.
+/// Encodes an image as JPEG or PNG, with a mark that identifies it as created by beaker. If it was created from a single
+/// `photo`, it gets the color profile and metadata of the photo. Without a photo, it is marked as created from several
+/// photos. `file` is the path where the image will be saved, if it is known.
 pub fn encode(
     picture: &DynamicImage,
     extension: &str,
@@ -441,17 +446,17 @@ pub fn encode(
     file: Option<&Path>,
 ) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    // A mask is grey, so the profile does not fit, and shows nothing that the metadata is about.
+    // A mask is grayscale, so the color profile does not apply to it, and the metadata would be of little use.
     let about = photo.filter(|_| picture.color().has_color());
     let extension = extension.to_lowercase();
     if extension == "png" {
-        // The encoder's default is its fast setting: on 24 megapixels 0.4 s instead of 13 s, for
-        // files about 20 % larger.
+        // This uses the encoder's default, which is its fast setting. It takes 0.4 s instead of 13 s for 24 megapixels,
+        // and the files are about 20% larger.
         write(PngEncoder::new(&mut bytes), picture, about)?;
     } else {
         ensure!(
             ["jpg", "jpeg"].contains(&extension.as_str()),
-            "neither .jpg nor .png"
+            "the extension has to be .jpg or .png"
         );
         write(
             JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY),
@@ -461,8 +466,8 @@ pub fn encode(
     }
     let origin = photo.map(|photo| Origin::new(file, &photo.path, photo.taken));
     let mark = origin.unwrap_or_else(Origin::many).mark(&bytes);
-    // The mark is a comment after the 20 bytes that start a JPEG, and "Software" after the 33 bytes
-    // that start a PNG, in the kind of chunk that has room for letters of any language.
+    // In a JPEG, the mark is a comment after the first 20 bytes. In a PNG, it is the "Software" text after the first 33
+    // bytes, in an iTXt chunk because that supports Unicode.
     let (at, mark) = if bytes.starts_with(b"\xff") {
         let length = (mark.len() as u16 + 2).to_be_bytes();
         (20, [b"\xff\xfe", &length[..], mark.as_bytes()].concat())
@@ -491,7 +496,7 @@ fn write(
     Ok(picture.write_with_encoder(encoder)?)
 }
 
-/// Saves a picture as JPEG or PNG, by the extension of `path`, if `may_write` allows it.
+/// Saves an image as JPEG or PNG, depending on the extension of `path`, if `may_write` allows it.
 pub fn save(
     path: &Path,
     picture: &DynamicImage,
@@ -504,8 +509,8 @@ pub fn save(
     save_bytes(path, &bytes, may_write)
 }
 
-/// Creates a folder that the user gave for results, and fails if nothing can be saved there. This is for
-/// the start of a run: later, the folder of the photos may have another name, and must not come back.
+/// Creates the output directory, and checks that it is writable. This is only meant for the start of a run. If a parent
+/// directory is renamed later, the old path should not be created again.
 pub fn create_folder(folder: &Path) -> Result<()> {
     let probe = folder.join(format!(".beaker-{}.tmp", process::id()));
     fs::create_dir_all(folder)
@@ -513,13 +518,13 @@ pub fn create_folder(folder: &Path) -> Result<()> {
         .and_then(|()| fs::remove_file(&probe))
         .map_err(|error| {
             let folder = folder.display();
-            anyhow!("cannot write in {folder}: {error}; choose another folder")
+            anyhow!("cannot write to {folder}: {error}; choose another output directory")
         })
 }
 
-/// Writes a file under a temporary name in the same folder and then renames it, so that a reader
-/// never sees half of it and a failure leaves the old one. `may_write` looks at what is there just
-/// before, because another run may have saved a file since the name was chosen.
+/// Writes to a temporary file in the same directory and then renames it, so that no other program sees a partial file and
+/// the old file is kept if there is an error. `may_write` is called just before the file is renamed, because another
+/// process may have created a file since the name was chosen.
 pub fn save_bytes(path: &Path, bytes: &[u8], may_write: impl Fn(&Path) -> bool) -> Result<()> {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
@@ -528,7 +533,7 @@ pub fn save_bytes(path: &Path, bytes: &[u8], may_write: impl Fn(&Path) -> bool) 
         .and_then(|()| match may_write(path) {
             true => fs::rename(&temporary, path),
             false => Err(io::Error::other(
-                "another file was saved there meanwhile; run beaker again",
+                "another file with this name was created in the meantime; run beaker again",
             )),
         })
         .inspect_err(|_| {
@@ -537,7 +542,7 @@ pub fn save_bytes(path: &Path, bytes: &[u8], may_write: impl Fn(&Path) -> bool) 
         .with_context(|| format!("cannot save {}", path.display()))
 }
 
-/// Where the copies of the photos go in `folder`, which `create_folder` makes.
+/// The paths for copies of the photos in `folder`. Use `create_folder` to create it first.
 pub fn copies(sources: &[Source], folder: &Path) -> Result<Outputs> {
     let copies = Outputs::new(sources, Some(folder));
     let mut sources = sources.iter();
@@ -549,7 +554,7 @@ pub fn copies(sources: &[Source], folder: &Path) -> Result<Outputs> {
     Ok(copies)
 }
 
-/// Copies a photo and the RAW files beside it.
+/// Copies a photo, and the RAW files next to it with the same name.
 pub fn copy_shot(source: &Source, copies: &Outputs) -> Result<()> {
     let to = copy_of(source, copies);
     copies.create_subfolder(source)?;
@@ -567,7 +572,7 @@ pub fn has_copy(source: &Source, copies: &Outputs) -> bool {
     is_copy(&source.path, &copy_of(source, copies)).unwrap_or(false)
 }
 
-/// Where a photo's copy goes.
+/// The path of the copy of a photo.
 fn copy_of(source: &Source, copies: &Outputs) -> PathBuf {
     copies
         .folder(source)
@@ -578,12 +583,12 @@ fn is_copy(from: &Path, to: &Path) -> io::Result<bool> {
     Ok(fs::metadata(from)?.len() == fs::metadata(to)?.len() && fs::read(from)? == fs::read(to)?)
 }
 
-/// Copies a file. Does nothing if the copy is there, and fails if something else is.
+/// Copies a file. Does nothing if the copy already exists, and fails if there is a different file with this name.
 fn copy(from: &Path, to: &Path) -> Result<()> {
     if !is_free(to) {
         ensure!(
             is_copy(from, to).unwrap_or(false),
-            "{} exists and is another file, so there is no copy",
+            "{} already exists and is a different file, so the photo was not copied",
             to.display()
         );
         return Ok(());
@@ -592,7 +597,7 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
     save_bytes(to, &bytes, is_free)
 }
 
-/// The RAW files that the camera wrote with a JPEG, also those that beaker cannot read.
+/// The RAW files that belong to a JPEG, including formats that beaker cannot read.
 fn raw_twins(path: &Path) -> Vec<PathBuf> {
     let mut twins: Vec<PathBuf> = files_in(parent(path))
         .filter(|other| is_raw(other) || is_unreadable(other))
@@ -621,14 +626,14 @@ mod tests {
         folder
     }
 
-    /// Writes what stands for a file that beaker made from `photo`.
+    /// Writes a stand-in for a file that beaker created from `photo`.
     fn make(folder: &TempDir, file: &str, photo: &str) {
         let [file, photo] = [file, photo].map(|name| folder.path().join(name));
         fs::create_dir_all(parent(&file)).unwrap();
         fs::write(&file, Origin::new(Some(&file), &photo, None).mark(b"")).unwrap();
     }
 
-    /// Where the cutouts of the photos that `arguments` lead to go, below the folder.
+    /// The paths of the cutouts for the photos in `arguments`, relative to the directory.
     fn cutouts(folder: &TempDir, arguments: &[&str], output_dir: Option<&str>) -> Vec<String> {
         let inside = |name: &&str| folder.path().join(name);
         let arguments: Vec<PathBuf> = arguments.iter().map(inside).collect();
@@ -676,7 +681,7 @@ mod tests {
         assert_eq!(cutouts(&folder, &[""], None), names);
         let inside = names.map(|name| format!("out/{name}"));
         assert_eq!(cutouts(&folder, &[""], Some("out")), inside);
-        // They are the same in the next run, whatever its photos.
+        // The names are the same in the next run, whatever its photos are.
         for (name, photo) in names.iter().zip(["a.jpg", "a.png", "a.jpg.webp", "c.jpg"]) {
             make(&folder, name, photo);
             assert_eq!(cutouts(&folder, &[photo], None), [*name]);
@@ -686,7 +691,7 @@ mod tests {
         assert_eq!(cutouts(&folder, &[""], None), names);
     }
 
-    /// Macs and Windows cannot keep both photos in one folder.
+    /// On macOS and Windows, both photos cannot be in the same directory.
     #[cfg(target_os = "linux")]
     #[test]
     fn photos_that_differ_in_case_get_different_names_on_any_system() {
@@ -714,7 +719,7 @@ mod tests {
             let files = sources.iter().map(file);
             files.map(|name| name.into_string().unwrap()).collect()
         };
-        // What beaker made is no photo, whatever its name.
+        // Images created by beaker do not count as photos, whatever their name is.
         for (file, photo) in [("a.png", "a.jpg"), ("b.jpg", "b.CR2"), ("c.png", "a.jpg")] {
             make(&folder, file, photo);
         }
@@ -747,7 +752,7 @@ mod tests {
         let [first, second] = ["d1", "d2"].map(|day| cutouts(&folder, &[day], Some("out")));
         assert_eq!(first, ["out/a_cutout.png"]);
         assert_eq!(second, ["out/a.jpg_cutout.png"]);
-        // Also a folder.
+        // This also holds for directories.
         fs::create_dir(folder.path().join("d2/a_cutout.png")).unwrap();
         assert_eq!(
             cutouts(&folder, &["d2/a.jpg"], None),
@@ -784,7 +789,7 @@ mod tests {
             cutouts(&folder, &["may/day1/a.jpg", "june/day1/a.jpg"], Some("out")),
             ["out/may/day1/a_cutout.png", "out/june/day1/a_cutout.png"]
         );
-        // Nothing meets here.
+        // There are no collisions here.
         assert_eq!(
             cutouts(&folder, &["may/day1", "june/day1/c.jpg"], Some("out")),
             ["out/a_cutout.png", "out/c_cutout.png"]
@@ -814,10 +819,10 @@ mod tests {
     fn no_output_replaces_a_photo_of_the_run() {
         let folder = folder(&["a.jpg", "a_cutout.png", "a.jpg.png"]);
         let arguments = ["a.jpg", "a_cutout.png"];
-        // `a.jpg` is the name of `a.jpg.png` already.
+        // The name `a.jpg` is already used for `a.jpg.png`.
         let safe = ["a.jpg-2_cutout.png", "a_cutout_cutout.png"];
         assert_eq!(cutouts(&folder, &arguments, None), safe);
-        // Also when the output folder is the photos' own, spelled differently.
+        // Also if the output directory is the directory of the photos, spelled differently.
         let spelled = cutouts(&folder, &arguments, Some("nowhere/.."));
         assert_eq!(spelled, safe.map(|name| format!("nowhere/../{name}")));
         assert_eq!(
@@ -910,7 +915,7 @@ mod tests {
     }
 
     #[test]
-    fn saved_pictures_keep_pixels_profile_and_metadata_and_say_where_they_come_from() {
+    fn saved_images_keep_pixels_profile_and_metadata_and_contain_their_origin() {
         let folder = tempdir().unwrap();
         let profile = [&[0; 16], &b"RGB "[..], &[7; 70_000]].concat();
         // Orientation 1 and Model "bird".
@@ -921,7 +926,7 @@ mod tests {
             Some(profile.clone()),
             Some(exif.to_vec()),
         );
-        // One-pixel stripes survive in a JPEG only at full colour resolution.
+        // One-pixel stripes are only preserved in a JPEG with full color resolution.
         let pixels = RgbImage::from_fn(64, 64, |x, _| {
             Rgb([[200, 60, 60], [60, 60, 200]][x as usize % 2])
         });
@@ -959,14 +964,14 @@ mod tests {
         assert!(photo::read(&path).unwrap().exif.is_none());
         assert!(made_from(&path).is_some());
         let error = save_from(&folder.path().join("a.gif"), pixels, &from).unwrap_err();
-        assert!(format!("{error:#}").ends_with("a.gif: neither .jpg nor .png"));
+        assert!(format!("{error:#}").ends_with("a.gif: the extension has to be .jpg or .png"));
     }
 
     #[test]
-    fn a_picture_with_metadata_by_another_program_is_known_but_not_replaced() {
+    fn an_edited_image_is_recognized_but_not_replaced() {
         let folder = tempdir().unwrap();
         let from = photo(&folder.path().join("photo.jpg"), None, None);
-        // Blocks of the largest size in a JPEG, and as much text in a PNG.
+        // Blocks of the maximum size in a JPEG, and the same amount of text in a PNG.
         let block = |start: &[u8]| [start, &[b' '; 65_533][..]].concat();
         let in_jpeg = [0xe1, 0xe1, 0xe2, 0xed].map(|kind| block(&[0xff, kind, 0xff, 0xff]));
         let in_png = block(&[0, 0, 0xff, 0xf9, b't', b'E', b'X', b't']);
@@ -982,7 +987,7 @@ mod tests {
     }
 
     #[test]
-    fn a_collage_replaces_what_beaker_made_and_a_picture_of_a_photo_only_its_like() {
+    fn a_collage_replaces_any_output_but_other_images_only_those_of_the_same_photo() {
         let folder = tempdir().unwrap();
         let picture = DynamicImage::from(RgbImage::from_pixel(300, 200, Rgb([9, 8, 7])));
         for name in ["a.png", "a.jpg"] {
@@ -994,13 +999,13 @@ mod tests {
             }
             let error = save_from(&path, picture.clone(), &photo).unwrap_err();
             let error = format!("{error:#}");
-            assert!(error.contains("another file was saved there"), "{error}");
+            assert!(error.contains("another file with this name"), "{error}");
             assert_eq!(photo::read(&path).unwrap().pixels.dimensions(), (300, 200));
         }
     }
 
     #[test]
-    fn photos_from_standard_input_are_never_taken_for_the_same() {
+    fn photos_from_stdin_never_share_output_files() {
         let folder = tempdir().unwrap();
         let input = Source {
             path: INPUT.into(),
@@ -1012,7 +1017,7 @@ mod tests {
             text(path.file_name().unwrap())
         };
         assert_eq!(name(), "photo_cutout.png");
-        // All pictures of one photo have the same name.
+        // All outputs of one photo have the same name.
         for (file, next) in [
             ("Photo_mask.png", "photo-2_cutout.png"),
             ("photo-2_crop-head.jpg", "photo-3_cutout.png"),
@@ -1023,7 +1028,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_that_was_renamed_meanwhile_does_not_come_back() {
+    fn a_directory_renamed_during_the_run_is_not_created_again() {
         let folder = folder(&["day/x/a.jpg"]);
         let [day, results] = ["day", "day/crops"].map(|name| folder.path().join(name));
         let photo = Source {
@@ -1055,7 +1060,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_read_only_folder_is_a_clear_error() {
+    fn a_read_only_directory_is_a_clear_error() {
         use std::os::unix::fs::PermissionsExt;
         let folder = folder(&["day/a_cutout.png"]);
         let day = folder.path().join("day");
@@ -1066,7 +1071,7 @@ mod tests {
         fs::set_permissions(&day, fs::Permissions::from_mode(0o755)).unwrap();
         if !as_root {
             for error in folders.map(|created| created.unwrap_err().to_string()) {
-                assert!(error.contains("cannot write in"), "{error}");
+                assert!(error.contains("cannot write to"), "{error}");
                 assert!(error.contains("Permission denied"), "{error}");
             }
             let error = format!("{:#}", result.unwrap_err());
