@@ -1333,7 +1333,9 @@ pub mod tests {
         use clap::Parser;
         let folder = tempfile::tempdir().unwrap();
         let at = |name: &str| folder.path().join(name);
+        // Small copy that it is, it would have too little detail.
         let bird = image::open("../example-2-birds.jpg").unwrap();
+        let bird = bird.unsharpen(1.0, 0);
         for (i, (blur, minute)) in [(4.0, 0), (0.0, 0), (2.0, 0), (1.0, 9)].iter().enumerate() {
             let mut jpeg = std::io::Cursor::new(Vec::new());
             let shot = if *blur > 0.0 {

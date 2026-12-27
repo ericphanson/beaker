@@ -629,7 +629,10 @@ def check(options):
     says the same as from the photos if, where there are answers of both kinds, none differ."""
     wrong = 0
     for part in TEST if options.part == "test" else DEV:
-        here = {p["photo"]: p["row"] for p in photos(options.eval, [part])}
+        everything = photos(options.eval, [part])
+        here = {p["photo"]: p["row"] for p in everything if "error" not in p["row"]}
+        if broken := len(everything) - len(here):
+            print(f"{part}: {broken} files are no photos that beaker can read")
         to = options.eval / "cull/runs/check" / f"{part}.jsonl"
         to.parent.mkdir(parents=True, exist_ok=True)
         if options.lines:

@@ -39,4 +39,14 @@ hard to judge. The choice between the rules by the author's own shots ([plan](PL
 
 **The second freeze.** The author's own shots chose √s/e below 11.5 in place of s/e below 150. The program has it since
 9326b41, and the plan that is tested since 3fb3079, both of 2026-12-27. Until then nobody had looked at a photo, a
-sheet, a key, an answer or a result of the test, apart from what is listed here and in the plan.
+sheet, a key, an answer or a result of the test, apart from what is listed here and in the plan. After that:
+
+- On `shoots-test` and `../sharpness` test3 the new program answered from the stored lines of `detect`, unread:
+  `rules.py check EVAL --part test --lines`. It first failed, and the last line of its output and a script that names
+  kinds of errors alone showed why: test3 holds something that beaker cannot read as a photo. That is now left out, and
+  the program and the script agree on all others, which is all that is known. In those stored lines `detail` is still
+  s/e. No script reads it.
+- The answers for question 2 stay, because the order has not changed: on the 8,103 photos of the open parts of
+  `../series` the programs of both freezes put the same shots first, asked with stored lines.
+- The author's page has the same photos. `sheets.py page` wrote the list anew, with what the new rule says of them, and
+  a script told only that nothing else in it is different.

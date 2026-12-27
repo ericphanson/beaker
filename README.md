@@ -250,7 +250,7 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
   1 in 35 of those that both would keep. But of the few good shots of small heads, under 200 pixels, it threw
   out 4 in 10. If your birds are far away, lower `--min-detail`.
 - With a long lens it misses more. Beaker's author judged 34 shots of their own with large heads. Of the 13 that
-  they would delete it threw out 5, of the 21 others none.
+  they would delete it threw out 5, of the 21 others none. These shots helped to choose the rule.
 - `cull` goes by time and zoom, not by what the photos show. In one of seven pairs of neighbours in a
   series, each shot shows something that you would miss without it, and `--gap 1` is no better. Of the
   neighbours that belong together it joins only one pair in four. Look at the `--sheet` before you delete
