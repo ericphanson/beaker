@@ -13,7 +13,7 @@
 //! let file = models::locate(Role::Detect, &Choice::default(), &watch)?; // downloads it the first time
 //! let detector = Detector::new(Model::open(&file, Options::default(), &watch)?)?;
 //!
-//! let photo = photo::read("magpie.jpg".as_ref())?; // or photo::decode(&bytes, name)
+//! let photo = photo::read("magpie.jpg".as_ref())?; // or photo::decode(&bytes, "magpie.jpg".as_ref())
 //! for bird in detector.find(&photo, Default::default())? {
 //!     println!("{:?}, {:?}", bird.body.bbox, bird.sharpness);
 //!     if let Some(crop) = photo.crop(bird.body.bbox, 0.25, false) {
@@ -33,18 +33,18 @@
 //! - **Files are a layer on top.** [`photo::decode`] and [`outputs::encode`] take and give bytes. For files,
 //!   [`photo::find`] finds photos in folders, and [`outputs::Outputs`] chooses names under which nothing is lost.
 //! - **Many photos:** [`pipeline::run`] takes several at once, keeps their order and the memory within bounds, and
-//!   makes an error or a panic the result of that photo alone. An open model takes one photo at a time, and several
-//!   threads may ask it.
-//! - **The environment** is read only by [`models::Choice::from_env`], with which a program uses the same models as
-//!   the command `beaker`.
-//! - **Threads:** [`session::Options::threads`] is for the models. Photos are read and shrunk in rayon's global
-//!   pool, which is yours to set up.
+//!   makes an error or a panic the result of that photo alone. Several threads may ask an open model, but all models
+//!   take turns: open each once, and give it the threads in [`session::Options::threads`].
+//! - **The environment:** beaker's own variables are read only by [`models::Choice::from_env`], with which a program
+//!   uses the same models as the command `beaker`. The user's cache folder and a proxy are found as usual;
+//!   [`models::Choice::cache`] names another folder.
+//! - **Other threads:** photos are read and shrunk in rayon's global pool, which is yours to set up.
 //! - **Before you leave `main`**, wait for threads that open a model. ONNX Runtime can crash if the process ends
 //!   under it.
 //! - **ONNX Runtime** comes through one exact version of the crate `ort`, a release candidate. If you use `ort`
 //!   too, ask for the same.
-//! - **The place** where a photo was taken stays in the EXIF data of the pictures made from it. Give no photo to
-//!   [`outputs::encode`] if they are for others.
+//! - **The place** where a photo was taken stays in the EXIF data of the pictures made from it. If they are for
+//!   others, set [`photo::Photo::exif`] to `None` first. The colour profile, which they need, stays.
 //! - **The models** for finding and naming birds are for non-commercial use only; the README has the terms.
 //! - Errors say what is wrong. What to do about it is said where it does not depend on the program.
 //!

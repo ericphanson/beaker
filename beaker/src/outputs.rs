@@ -432,8 +432,8 @@ impl Home {
     }
 }
 
-/// A picture as JPEG or PNG. One made from a single `photo` keeps its colour profile and metadata. `file`
-/// is where it will be, if that is known.
+/// A picture as JPEG or PNG. One made from a single `photo` keeps its colour profile and metadata; without one
+/// it counts as made from many. `file` is where it will be, if that is known.
 pub fn encode(
     picture: &DynamicImage,
     extension: &str,

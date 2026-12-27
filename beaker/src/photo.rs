@@ -877,6 +877,8 @@ pub fn read(path: &Path) -> Result<Photo> {
 /// Decodes the photo at `path`. The decoder is chosen by content. RAW files look like TIFF, so they are
 /// known by extension or, if that is not one of a photo, by the large JPEG preview inside. That is what
 /// is read of them.
+///
+/// Pictures made from the photo tell the name in `path`, and that of its folder if there is one.
 pub fn decode(bytes: &[u8], path: &Path) -> Result<Photo> {
     let is_plain = || format_of(bytes).is_some_and(|format| format != ImageFormat::Tiff);
     let ordinary = || decode_ordinary(bytes, &exif_of(bytes));
@@ -887,6 +889,8 @@ pub fn decode(bytes: &[u8], path: &Path) -> Result<Photo> {
         decode_raw(bytes)
     } else if is_photo(path) || is_plain() {
         ordinary()
+    } else if !may_be_photo(bytes) {
+        Err(neither())
     } else {
         match decode_raw(bytes) {
             Err(_) if is_ordinary_tiff(bytes) => ordinary(),
@@ -2320,6 +2324,15 @@ mod tests {
         }
         let error = read_bytes("a.dng", sensor).unwrap_err().to_string();
         assert!(error.contains("no JPEG preview"), "{error}");
+    }
+
+    #[test]
+    fn a_picture_inside_another_kind_of_file_is_no_photo() {
+        let picture = jpeg(&red_blue(1200, 800));
+        for start in [&b"%PDF-1.7"[..], b"PK\x03\x04", b"GIF89a"] {
+            let error = decode(&[start, &picture].concat(), "upload".as_ref()).unwrap_err();
+            assert!(error.to_string().contains("neither a kind of photo"));
+        }
     }
 
     #[test]

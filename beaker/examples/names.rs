@@ -1,17 +1,25 @@
 //! Names the birds in photos: `cargo run --release --example names -- photos/*.jpg`
 
 use std::env;
+use std::sync::Mutex;
 
 use beaker::detector::Detector;
 use beaker::models::{self, Choice, Role};
 use beaker::photo;
 use beaker::session::{Model, Options};
 use beaker::species::{line, Namer, SURE};
-use beaker::watch::Watch;
+use beaker::watch::{Stage, Watch};
 
 fn main() -> anyhow::Result<()> {
+    // What takes time before the first photo, on one line of the terminal.
+    let stage = Mutex::new(Stage::default());
     let watch = Watch {
-        tell: &|event| eprintln!("{event:?}"),
+        tell: &|event| {
+            let mut stage = stage.lock().unwrap();
+            stage.hear(event);
+            let text = stage.text().map_or(String::new(), |(text, _)| text);
+            eprint!("\r\x1b[K{text}");
+        },
         ..Watch::default()
     };
     let open = |role| {

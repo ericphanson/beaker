@@ -36,7 +36,8 @@ static RUN: LazyLock<String> =
     LazyLock::new(|| format!("{:?}", (SystemTime::now(), process::id())));
 
 impl Origin {
-    /// Of what is made from `photo`, and saved as `file` if beaker knows where that will be.
+    /// Of what is made from `photo`, and saved as `file` if beaker knows where that will be. If it does not, and
+    /// the photo has a bare name, as one that came as bytes, there is no folder to tell.
     pub fn new(file: Option<&Path>, photo: &Path, taken: Option<NaiveDateTime>) -> Self {
         if photo == Path::new(INPUT) {
             return Origin {
@@ -47,7 +48,8 @@ impl Origin {
         let folder = real(parent(photo));
         let is_beside = file.is_some_and(|file| real(parent(file)) == folder);
         let id = id(photo);
-        let name = id.rsplit('/').next().filter(|_| is_beside);
+        let is_bare = file.is_none() && photo.parent() == Some(Path::new(""));
+        let name = id.rsplit('/').next().filter(|_| is_beside || is_bare);
         Origin {
             name: name.unwrap_or(&id).to_string(),
             details: match taken {
@@ -205,6 +207,12 @@ mod tests {
         let link = folder.path().join("sheet.html");
         std::os::unix::fs::symlink("/nowhere/sheet.html", &link).unwrap();
         assert!(!may_replace(&link));
+    }
+
+    #[test]
+    fn a_photo_that_came_as_bytes_has_no_folder() {
+        let mark = Origin::new(None, Path::new("upload.jpg"), None).mark(b"");
+        assert!(mark.starts_with("beaker: made from upload.jpg #"), "{mark}");
     }
 
     #[test]
