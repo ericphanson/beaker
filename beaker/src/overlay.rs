@@ -254,6 +254,7 @@ mod tests {
             bbox: BBox::new(x1, y1, x2, y2),
             confidence: 0.9,
             angle_degrees: Some(90.0),
+            pose: None,
         };
         Bird {
             body,

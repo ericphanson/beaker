@@ -154,7 +154,7 @@ pub fn analyze(
                 record.note(&photo);
                 keep_copy(&id(&source.path), None, LEVELS[0], &kept, &photo.pixels);
                 post.send(News::Read(index, record.clone()));
-                record.birds = Some(detector.find_async(&photo, search).await?);
+                record.set_detections(detector.find_async(&photo, search).await?);
                 anyhow::Ok(record)
             };
             let record = analyze.await.map_err(|error| format!("{error:#}"));

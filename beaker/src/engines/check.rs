@@ -131,14 +131,15 @@ pub fn agree(ours: &Answer, theirs: &Answer) -> bool {
         return false;
     }
     match (&ours[..], &theirs[..]) {
-        ([_, _, _], [_, _, _]) => {
-            // A detector: each box has a row in all three, and the rows may come in another order
+        ([_, _, _, scene @ ..], [_, _, _, their_scene @ ..]) => {
+            // A detector: each box has a row in the first three outputs, and in the fourth if the model predicts poses.
+            // The rows may come in another order. The fifth output is the habitat, with one row for the photo.
             let rows = |answer: &Answer| -> Vec<Vec<Vec<f32>>> {
                 let rows = |output: &ArrayD<f32>| {
                     let rows = output.rows().into_iter().map(|row| row.to_vec());
                     rows.collect()
                 };
-                answer.iter().map(rows).collect()
+                answer.iter().take(4).map(rows).collect()
             };
             // Not so if something is not a number
             let near = |a: &[f32], b: &[f32], most: f32| {
@@ -148,6 +149,9 @@ pub fn agree(ours: &Answer, theirs: &Answer) -> bool {
                 near(&a[0][j], &b[0][k], 0.01)
                     && near(&a[1][j], &b[1][k], 0.5)
                     && near(&a[2][j], &b[2][k], 0.1)
+                    // For small boxes such as eyes, the pose changes by up to 0.14 if the box moves by a pixel. Errors in the
+                    // shaders changed at least one row of the test image by 0.32 or more.
+                    && (a.len() < 4 || near(&a[3][j], &b[3][k], 0.2))
             };
             // Before the sigmoid: a confidence of 0.23. Beaker reports nothing below 0.25.
             let count = |row: &[f32]| row.iter().any(|&sure| sure > -1.2 || sure.is_nan());
@@ -157,7 +161,12 @@ pub fn agree(ours: &Answer, theirs: &Answer) -> bool {
                     .filter(|&j| count(&a[1][j]))
                     .all(|j| (0..b[1].len()).any(|k| same(a, j, b, k)))
             };
-            theirs[1].iter().any(|row| count(row))
+            let same_habitat = match (scene, their_scene) {
+                ([_, a], [_, b]) => a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 0.05),
+                _ => true,
+            };
+            same_habitat
+                && theirs[1].iter().any(|row| count(row))
                 && all_in(&ours, &theirs)
                 && all_in(&theirs, &ours)
         }
@@ -226,6 +235,21 @@ mod tests {
         let mut broken = rows([0, 1, 2], 0.0, 0.0);
         broken[1][[0, 2, 0]] = f32::NAN;
         assert!(!agree(&broken, &theirs));
+        // With a pose for each box, and a habitat
+        let scene = |order: [usize; 3], pose: f32, habitat: f32| -> Answer {
+            let poses = [[0.9, 0.1], [pose, 1.0 - pose], [0.5, 0.5]];
+            let poses = Array3::from_shape_fn((1, 3, 2), |(_, k, c)| poses[order[k]][c]);
+            let habitat = Array2::from_shape_fn((1, 2), |(_, c)| [habitat, 1.0 - habitat][c]);
+            let mut answer = rows(order, 0.0, 0.0);
+            answer.extend([poses.into_dyn(), habitat.into_dyn()]);
+            answer
+        };
+        let known = scene([0, 1, 2], 0.2, 0.7);
+        assert!(agree(&scene([1, 0, 2], 0.21, 0.69), &known));
+        assert!(agree(&scene([1, 0, 2], 0.35, 0.7), &known));
+        assert!(!agree(&scene([1, 0, 2], 0.45, 0.7), &known));
+        assert!(!agree(&scene([1, 0, 2], 0.2, 0.5), &known));
+        assert!(!agree(&scene([1, 0, 2], 0.2, f32::NAN), &known));
         let nothing = rows([2, 2, 2], 0.0, 0.0);
         assert!(!agree(&nothing, &nothing), "that would prove nothing");
     }

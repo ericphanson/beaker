@@ -68,7 +68,7 @@ fn made_by(options: &Options) -> [String; 3] {
     } = options;
     let [detect, identify, quality] = [Role::Detect, Role::Identify, Role::Quality].map(model_name);
     [
-        format!("1 {detect} {confidence:?} {small_birds} {close_ups}"),
+        format!("2 {detect} {confidence:?} {small_birds} {close_ups}"),
         format!("1 {identify} {sure} {near:?} {anywhere}"),
         format!("1 {quality}"),
     ]
@@ -290,7 +290,7 @@ fn analyze_all(
                 tiles: options.small_birds,
                 close_ups: options.close_ups,
             };
-            record.birds = Some(detector.get(open_detector)?.find(photo, search)?);
+            record.set_detections(detector.get(open_detector)?.find(photo, search)?);
         }
         if line.needs_names(options) && record.may_have_birds() {
             watch.check()?;

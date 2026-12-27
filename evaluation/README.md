@@ -8,6 +8,7 @@ comparison with simpler alternatives.
 | Directory | What is evaluated | Report |
 |---|---|---|
 | `detector/` | confidence thresholds, duplicate removal, tiling, close-ups, and how heads, eyes and beaks are assigned to birds | [results](detector/RESULTS.md) |
+| `pose/` | the pose of each bird and the habitat of the photo, which small classifiers predict from the detector's features | [results](pose/RESULTS.md) |
 | `cutout/` | the choice of segmentation model, the margin around each bird, what to remove from a mask, opacity, edge colors | [results](./cutout/RESULTS.md) |
 | `sharpness/` | the blur score and the labels "sharp", "soft" and "blurred" | [results](sharpness/RESULTS.md) |
 | `series/` | which photos are grouped into a series, and which shot is kept | [results](series/RESULTS.md) |

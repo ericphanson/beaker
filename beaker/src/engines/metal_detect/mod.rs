@@ -14,7 +14,7 @@ mod weights;
 use std::fs;
 
 use anyhow::{bail, ensure, Context, Result};
-use ndarray::{Array2, Array3, Array4};
+use ndarray::{Array2, Array4, ArrayD};
 use objc2_foundation::{NSOperatingSystemVersion, NSProcessInfo};
 use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice, MTLGPUFamily};
 
@@ -25,13 +25,14 @@ use super::check::{Check, Verdict, WRONG};
 use super::metadata::metadata;
 use super::{Answer, Engine, Opened, Other};
 use gpu::{Gpu, Unfit};
-use network::{ROWS, SIDE};
+use network::{OUTPUTS, SIDE};
 
 /// The MD5 of the detector that this is written for.
-const MODEL: &str = "2584a6a18bbea49020e3568943784044";
+const MODEL: &str = "1320f5f27b3682a1837531ac303c54ea";
 const SHADERS: &str = include_str!("shaders.metal");
 /// All that decides about the answers.
-const SOURCES: [&str; 4] = [
+const SOURCES: [&str; 5] = [
+    MODEL,
     SHADERS,
     include_str!("gpu.rs"),
     include_str!("network.rs"),
@@ -91,7 +92,7 @@ pub fn open(file: &ModelFile, watch: &Watch, other: Other) -> Result<Option<Open
         engine,
         shape,
         input_ranks: vec![4],
-        output_ranks: vec![3; 3],
+        output_ranks: OUTPUTS.map(<[usize]>::len).to_vec(),
         metadata: metadata(&file.path)?,
     }))
 }
@@ -100,11 +101,10 @@ impl Engine for Gpu {
     fn infer(&self, images: Array4<f32>, _: Option<Array2<f32>>) -> Result<Answer> {
         let images = images.as_standard_layout();
         let photo = images.as_slice().context("the photo is not in one piece")?;
-        let outputs = self.predict(photo)?.into_iter().map(|numbers| {
-            let columns = numbers.len() / ROWS;
-            Ok(Array3::from_shape_vec((1, ROWS, columns), numbers)?.into_dyn())
-        });
-        outputs.collect()
+        let outputs = self.predict(photo)?.into_iter().zip(OUTPUTS);
+        outputs
+            .map(|(numbers, shape)| Ok(ArrayD::from_shape_vec(shape, numbers)?))
+            .collect()
     }
 }
 

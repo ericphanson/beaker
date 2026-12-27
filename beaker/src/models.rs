@@ -16,10 +16,10 @@ use crate::watch::{Event, Watch, WAKE};
 const KNOWN: &[Known] = &[
     Known {
         role: Role::Detect,
-        name: "bird-orientation-detector-v2.0.0",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v2.0.0/bird-orientation-detector-v2.0.0.onnx",
-        md5: "2584a6a18bbea49020e3568943784044",
-        bytes: 31_360_052,
+        name: "bird-orientation-detector-v2.1.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v2.1.0/bird-orientation-detector-v2.1.0.onnx",
+        md5: "1320f5f27b3682a1837531ac303c54ea",
+        bytes: 31_600_161,
     },
     Known {
         role: Role::Cutout,
