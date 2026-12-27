@@ -1,141 +1,122 @@
 # How the GUI is built
 
-`beaker-gui/` is one program for computers and for browsers, drawn with [egui](https://github.com/emilk/egui). egui
-has no widgets that stay: every frame, code runs from top to bottom and draws what is there now. So nothing slow may
-happen while a frame is drawn, and nothing has to be told that something changed.
+`beaker-gui/` is a single program that runs natively and in browsers. It uses [egui](https://github.com/emilk/egui), an immediate-mode GUI library: the code that draws the screen runs from top to bottom for every frame, and there are no widget objects to keep in sync with the data. This only works if drawing is fast, so everything slow runs in the background.
 
-## The parts
+## Modules
 
-| File | What it does |
+All paths are relative to `beaker-gui/src/`.
+
+| File | Contents |
 |---|---|
-| `app.rs` | `App` holds everything that is open. It listens to the background work, draws the frame around the views, and applies their actions |
-| `collection.rs`, `collection/` | What is known about the photos: birds, names, ratings, series, selection, undo. Works out what a filter leaves. Plain data: no egui, no threads, no files |
-| `work.rs`, `work/native.rs`, `work/web.rs` | Everything slow: finding and analyzing photos, making pictures for tiles, dialogs, saving. The same functions on threads and in a browser |
-| `kept.rs` | The files that beaker keeps: records and small copies of photos in the cache folder, and the ratings in the data folder |
-| `tiles.rs` | Pictures of photos and of parts of them, as textures, at most 200 MB |
-| `full.rs` | Photos with all their pixels, for the pages that show one photo; at most 200 megapixels |
-| `nav.rs` | Where one is: one of four places, and a path in it |
-| `status.rs` | How far the work is, what failed, and what was saved |
-| `settings.rs`, `recent.rs` | The settings, and what was opened before |
+| `app.rs` | `App`, which owns all state. It receives results from the background, draws the frame around the views, and applies their actions |
+| `collection.rs`, `collection/` | The photos and everything beaker has found out about them, plus ratings, corrected names, series, selection, undo, filtering and sorting. Plain data without egui, threads or files |
+| `work.rs`, `work/native.rs`, `work/web.rs` | Everything slow: finding and analyzing photos, making thumbnails, file dialogs, saving. The same functions exist for threads and for browsers |
+| `kept.rs` | The cache of records and thumbnails, and the log of ratings and names |
+| `tiles.rs` | Thumbnails of photos and crops as textures, using at most 200 MB |
+| `full.rs` | Photos at full resolution, for pages that show a single photo. It holds at most 200 megapixels |
+| `nav.rs` | The current location: one of the four places, and a path inside it |
+| `status.rs` | Progress, failed photos, and what was saved |
+| `settings.rs`, `recent.rs` | Settings and recently opened folders |
 | `style.rs` | Fonts, colors and sizes |
 | `widgets.rs`, `widgets/` | Everything that more than one view draws |
-| `picture.rs` | The large photo: whole or at 100%, with boxes |
-| `view.rs`, `view/` | One module for each view |
+| `picture.rs` | The large photo, fit to the screen or at 100%, with bounding boxes |
+| `view.rs`, `view/` | One module per view |
 
-## How a view gets data and changes something
+## How data flows
 
 ```
 work ──News──▶ App ──Collection, Shown──▶ view ──Action──▶ App::apply ──▶ Collection, work
 ```
 
-In each frame, `App::show`
+Each frame, `App::show` does the following:
 
-1. handles keys that work everywhere, dropped files and dialogs (`events`);
-2. takes the news from the background (`hear`), but not in a frame in which somebody clicks or types, because the click
-   is about what was on the screen;
-3. asks the collection what the query leaves, if the query or the collection has changed (`update`);
-4. draws the frame and the view (`draw`), and collects the view's actions;
-5. applies the actions (`apply`), which is the only place where they change anything.
+1. `events` handles global shortcuts, dropped files and dialogs.
+2. `hear` applies results from the background. It skips frames with a click or a key press, because the user reacted to what was on the screen before the results came in.
+3. `update` applies the filters and the sorting again if the query or the collection has changed.
+4. `draw` draws the frame and the current view, and collects the actions of the view.
+5. `apply` carries out the actions. This is the only place where views change anything.
 
-A view implements `View`:
+A view implements the trait `View`:
 
-| | |
+| Method | Draws or returns |
 |---|---|
-| `sentence` | the left part of the first line: the path, what is shown in words, and the filters |
-| `sorting` | the right part of the first line, drawn from right to left |
-| `body` | the rest |
-| `bottom` | the band at the bottom. By default it has the choice between the selection and everything, and "Export" |
-| `all` | what the buttons act on if nothing is selected |
+| `sentence` | The left part of the first line: the path, a summary such as "209 species in 3,000 photos", and the active filters |
+| `sorting` | The right part of the first line. The layout goes from right to left |
+| `body` | The main area |
+| `bottom` | The bar at the bottom. The default has the choice between the selection and all items, and the "Export" menu |
+| `all` | The items that the buttons in the bar act on if nothing is selected |
 
-It gets a `Cx`, from which it reads
+Every method gets a `Cx`, which has everything a view can read:
 
-- `collection`: all photos. A photo is an index into `collection.photos`, and a bird is an `Item`, which is a photo and
-  the number of the bird in it. `collection.name(item)` is the name that counts, which can be the owner's correction;
-  `stars`, `decision`, `keeps`, `place`, `series` and `fate` say what the owner and beaker think of a photo.
-- `shown`: what the query leaves, sorted. `photos` and `kinds` are lists, `photo_groups` and `kind_groups` divide them
-  for headings and the index, and `facets` counts what each choice of a filter would leave.
-- `query`, `nav`, `settings`, `status`, `neighbors`.
-- `cx.paint(ui, rect, photo, part)` paints a photo, or a part of it in pixels of the photo, in exactly the pixels of
-  `rect`. If the picture is not ready, it paints what there is and asks for the rest; the next frame comes by itself.
-- `cx.full.want(photos)` in every frame says which photos are needed with all their pixels, most urgent first, and
-  `cx.full.get(photo)` returns one when it is there.
+- **`collection`** has all photos. A photo is an index into `collection.photos`, and an `Item` is a photo together with the index of a bird in it. `collection.name(item)` returns the name to display, which may be a correction by the user. `stars`, `decision`, `keeps`, `place`, `series` and `fate` return how the user and beaker rate a photo.
+- **`shown`** has what is left after filtering, already sorted. `photos` and `kinds` are lists, `photo_groups` and `kind_groups` divide them for the headings and the index, and `facets` has the number of photos that each filter option would leave.
+- **`query`, `nav`, `settings`, `status`, `neighbors`** are the current filters and sorting, the location, the settings, the progress, and the previous and next species.
+- **`cx.paint(ui, rect, photo, part)`** draws a photo, or a crop of it, into `rect`. If the thumbnail isn't ready, it draws the best one available and requests the right one. The view is redrawn when it arrives.
+- **`cx.full`** loads photos at full resolution. Call `cx.full.want(photos)` in every frame with the photos you need, most urgent first. `cx.full.get(photo)` returns a photo once it is loaded.
 
-It never changes any of this. It calls `cx.act(Action::…)`. In its own struct it keeps only what concerns its looks:
-where a grid is scrolled to, whether boxes are shown. `App::close` resets the views when something else is opened.
+To change something, a view calls `cx.act(Action::...)`. Its own struct only holds state that nothing else needs, such as the scroll position. `App::close` resets the views when the user opens other photos.
 
-## Adding a view, step by step
+## Adding a view
 
-1. Write `view/name.rs` with a struct that implements `Default` and `View`.
-2. Add it to `Views` in `app.rs`, and to the `match` in `draw` that chooses the view for a place and a path.
-3. If one gets there from another view, add a `Step` in `nav.rs`. `Nav::within` says which photos such a page is about.
-4. If it does something new, add an `Action` and carry it out in `App::apply`. An action that changes ratings or names
-   is an `Edit`: `Collection::edit` makes it undoable, and `write_down` keeps it.
-5. If it needs something slow, add a function to `work/native.rs` and `work/web.rs` with the same signature, and a
-   `News` for the result. If a browser cannot do it, the button must not be there, or say why.
-6. Add it to `every_view_fits_every_size` in `app/tests.rs`, and test what it does through its labels and keys.
+1. Create `view/<name>.rs` with a struct that implements `Default` and `View`.
+2. Add it to `Views` in `app.rs`, and to the `match` in `draw` that picks the view for the current location.
+3. If users get there from another view, add a variant to `Step` in `nav.rs`. `Nav::within` determines which photos a page is about.
+4. If it does something new, add an `Action` and handle it in `App::apply`. Changes to ratings and names are an `Edit`: `Collection::edit` makes them undoable, and `write_down` saves them.
+5. If it needs something slow, add a function with the same signature to `work/native.rs` and `work/web.rs`, and a variant to `News` for the result. If browsers can't do it, hide the button there or explain why it doesn't work.
+6. Add it to the test `every_view_fits_every_size` in `app/tests.rs`, and test its behavior through labels and keys.
 
 ## Widgets
 
-Views use the widgets of `widgets.rs` and do not style egui's own, so that the same thing looks and behaves the same
-everywhere. Each has a name for screen readers, works with the keyboard, and shows where the focus is.
+Use the widgets in `widgets.rs` instead of styling egui's own, so that everything looks and behaves consistently. They all have accessible names, work with the keyboard and show the focus.
 
-| | |
+| Widget | Purpose |
 |---|---|
-| `Button` | with `key` it shows its shortcut; `look`, `on`, `enabled`, `tall`, `fill` |
-| `menu`, `menu_item`, `menu_line` | a button that opens a list |
-| `Segmented` | one of a few choices |
-| `said`, `note`, `crumb`, `word` | the parts of the first line: a sentence, quiet text, a step of the path, and a filter that a click removes |
-| `check`, `slider`, `link`, `heading`, `key` | |
-| `grid::{columns, justified}`, `Grid` | tiles of one size, or rows of photos with their own shapes. `Grid::show` scrolls, moves the cursor, selects with the mouse, Shift and Space, draws only what is in view, and returns a `Did`. `Grid::index` is the list at the right edge, which is also the scroll bar |
-| `flag`, `kept_frame`, `rejected_cross`, `proposed_frame` | the marks on tiles |
-| `histogram`, `dial`, `calendar` | the filters for sharpness, direction and date |
-| `elided`, `lines`, `line`, `painted_title` | painted text and lines |
+| `Button` | A button. `key` shows its shortcut; see also `look`, `on`, `enabled`, `tall` and `fill` |
+| `menu`, `menu_item`, `menu_line` | A button that opens a list |
+| `Segmented` | A choice between a few options |
+| `crumb`, `said`, `note`, `word` | The parts of the first line: a step of the path, a sentence, secondary text, and an active filter that is removed by clicking it |
+| `check`, `slider`, `link`, `heading`, `key` | A checkbox, a slider, a link, a heading, and a key cap |
+| `grid::columns`, `grid::justified` | Compute the layout of a grid with equal tiles, or of rows of photos that keep their aspect ratio |
+| `Grid` | `show` handles scrolling, the keyboard cursor and selection, only draws the visible tiles, and returns what the user did as a `Did`. `index` draws the list on the right, which is also the scroll bar |
+| `flag`, `kept_frame`, `rejected_cross`, `proposed_frame` | Marks on tiles |
+| `histogram`, `dial`, `calendar` | Filters for sharpness, direction and date |
+| `elided`, `lines`, `line`, `painted_title` | Text and lines that are painted directly |
 
-Blue is only for what the owner decided: selection, kept photos, limits of filters. Red is only for failures and
-rejected photos. `pressed(ui, key)` is for shortcuts of one letter; it is false while somebody types or a menu is open.
-Arrow keys belong to the view and do not move the focus from button to button; Tab does.
+Some conventions:
 
-The first line has text that is written like a sentence. Buttons say what they do.
+- Blue is reserved for the user's own choices: selection, kept photos, and the limits of filters. Red is only for errors and rejected photos.
+- Use `pressed(ui, key)` for single-letter shortcuts. It returns `false` while the user is typing or a menu is open.
+- The arrow keys belong to the view and don't move the keyboard focus. Tab does.
+- The texts follow the [writing style](writing.md). Buttons say what they do.
 
-## Narrow screens
+## Phones and browsers
 
-`widgets::is_narrow` is true below 700 points, the width of a phone. Then the places are at the bottom, the filters
-and the panel take the whole width, shortcuts are not printed on buttons, and the bottom band can be pushed to the side.
+`widgets::is_narrow` is true if the screen is less than 700 points wide. The tabs then move to the bottom, the filters and the progress panel cover the whole width, buttons don't show their shortcuts, and the bottom bar scrolls sideways.
 
-## What is kept, and where
+Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing. The model runs in a web worker, but decoding and thumbnails still run on the main thread; [web.md](web.md) describes what works and how fast it is. Names, saving, dropped files and the cache are not available in browsers yet.
 
-| | |
+## Files
+
+| Location | Contents |
 |---|---|
-| cache folder | `records/`: one file of JSON lines for each folder of photos, with the record of each photo and the models and settings that it was made with. `photos/`: small JPEGs for tiles. Together at most 2 GB, and the settings have a button that deletes them |
-| data folder | `decisions.jsonl`: ratings and corrected names, one line for each change, added at once. The last line of a photo counts |
-| config folder | `settings.json` and `recent.json` |
-| beside the photos | `.xmp` files with the stars, only when somebody saves them |
+| Cache directory | `records/` has a JSON Lines file per directory of photos, with the record of each photo and the models and settings that produced it. `photos/` has thumbnails. The cache is limited to 2 GB, and there is a button in the settings to delete it |
+| Data directory | `decisions.jsonl` is a log of all ratings and corrected names. Each change is appended immediately, and the last entry for a photo wins |
+| Config directory | `settings.json` and `recent.json` |
+| Next to the photos | `.xmp` files with star ratings, only when the user saves them |
 
-A record is found again by the path, the size and the date of the photo, so a photo that has changed is analyzed again.
-If only one part was made with other settings, only that part is computed again. The number in front of
-`work::native::made_by` has to change when beaker computes something else from the same model.
+Cached records are looked up by the path, size and modification time of the photo, so a photo is analyzed again after it has changed. If the user changes a setting, only the affected part of the record is recomputed. If a new version of beaker computes something differently with the same model, increase the number at the start of the strings in `made_by` in `work/native.rs`, because the cached results would be reused otherwise.
 
-In a browser there are no such folders, and nothing is kept yet.
-
-## Tests
+## Development
 
 ```bash
-just gui-ci
+just gui-ci      # format, clippy, build and tests
+just web-check   # clippy for browsers
 ```
 
-It checks the format and runs clippy, the build and the tests. `app/tests.rs` drives the whole GUI without a screen, with
-[egui_kittest](https://docs.rs/egui_kittest): `opened` and `analyzed` start it with a few photos whose birds are made up,
-and `photos_with_lines` makes files that can be opened without a model. A test finds buttons by the names that screen
-readers get, so a widget without a name cannot be tested and is a mistake. Two tests need the model that finds birds.
+`app/tests.rs` drives the whole GUI without a screen, using [egui_kittest](https://docs.rs/egui_kittest). `opened` and `analyzed` start it with a few photos and made-up detections, and `photos_with_lines` creates files that can be opened without a model. The tests find buttons by their accessible names, so a button without one can't be tested. Two tests need the bird detector.
 
-`collection/tests.rs` and `app/tests.rs` print how long 3,000 photos take to filter and to draw:
+To print how long it takes to filter and draw 3,000 photos, run:
 
 ```bash
 cargo test --release -- --nocapture thousands
-```
-
-The GUI also has to compile for browsers:
-
-```bash
-cargo check --target wasm32-unknown-unknown
 ```

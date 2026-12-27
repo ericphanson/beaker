@@ -1,9 +1,8 @@
 # Beaker GUI
 
-A life list of the birds in your photos. Open a folder, and beaker finds the birds, names them, checks whether they are
-sharp, and lists your best photo of each species, sorted by family as in a field guide.
+A life list of the birds in your photos. When you open a folder, beaker detects the birds, identifies the species, measures how sharp they are, and shows your best photo of each species, sorted by family.
 
-![The life list: the best photo of each species under the names of the families, with all eyes on one line](docs/life-list.jpg)
+![The life list, with the best photo of each species grouped by family](docs/life-list.jpg)
 
 (The photos are in the public domain, from [iNaturalist](https://www.inaturalist.org/).)
 
@@ -11,63 +10,54 @@ sharp, and lists your best photo of each species, sorted by family as in a field
 cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 ```
 
-Without a name on the command line, open or drop folders and photos in the GUI. It also reads the folders inside a folder.
-The first start downloads the models that find and name birds. You can look at everything that is done while beaker goes
-on, and stop it at any time. When you open the same photos again, they are there at once.
+You can also start it without arguments and open or drop folders and photos. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
 
-There are four places:
+There are four tabs:
 
-- **Life list**: the species, by family, name, date or number of photos. A click opens the page of a species with all
-  its photos, where they look, and when you saw them.
-- **Photos**: all photos.
-- **Series**: shots taken in quick succession, with the proposal of `beaker cull` for which to keep. At 100%, the head of
-  the same bird stays at the same place of the screen from shot to shot, so that you can compare them.
-- **Collages** cannot be made here yet; `beaker collage` makes them.
+- **Life list** shows the species, sorted by family, name, date or number of photos. Click on a species to see all photos of it, and when you saw it.
+- **Photos** shows all photos.
+- **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. At 100%, the head of the bird stays in the same position on the screen as you go from shot to shot, which makes them easy to compare.
+- **Collages** is not finished yet. Use `beaker collage` on the command line instead.
 
-The search takes names of species and families, scientific ones too, and names of folders and files. "Add a filter" opens
-filters for how sure the name is, the direction in which a bird looks, the date, and the sharpness.
+You can search for species and families, including scientific names, and for names of folders and files. Click on "Add a filter" to filter by how certain the identification is, the direction in which the bird looks, the date, or the sharpness.
 
-| Key | |
+| Key | Action |
 |---|---|
-| Arrows, Enter, Esc | go from picture to picture, open one, go back |
-| Space | select a picture; at a single photo, switch between the whole photo and 100% |
-| / | search |
-| F | show or hide the filters |
-| [ ] | previous and next species |
-| K, X, U | keep, reject, leave it to beaker |
-| 1 to 5 | give stars |
-| B | show or hide the boxes and the sharpness |
-| V | in the series, show only the photos to keep |
-| Ctrl+1 to Ctrl+4 | the four places |
-| Ctrl+Z, Ctrl+Shift+Z | undo and redo |
-| Ctrl+S | save your ratings |
-| Ctrl+O, Ctrl+Q | open a folder, quit |
+| Arrows, Enter, Esc | Move between pictures, open one, go back |
+| Space | Select a picture. If a single photo is open, switch between the whole photo and 100% |
+| / | Search |
+| F | Show or hide the filters |
+| [ ] | Previous and next species |
+| K, X, U | Keep, reject, or leave the choice to beaker |
+| 1 to 5 | Set a star rating |
+| B | Show or hide bounding boxes and sharpness |
+| V | In a series, show only the photos to keep |
+| Ctrl+1 to Ctrl+4 | Switch tabs |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| Ctrl+S | Save your ratings |
+| Ctrl+O, Ctrl+Q | Open a folder, quit |
 
-On a Mac, press Cmd instead of Ctrl.
+On a Mac, use Cmd instead of Ctrl.
 
-## Your ratings
+## Ratings
 
-A photo that you keep has 5 stars, and one that you reject has 1. beaker remembers your ratings by itself. For other
-programs, "Export" writes them to XMP files beside the photos, and "Save" in the series writes what `beaker cull --xmp`
-and `-o` write, with your decisions in place of beaker's. The files say which stars are your decisions: they are read
-back, and `beaker cull --xmp` leaves them as they are. The photos themselves are never changed.
+Keeping a photo gives it 5 stars, and rejecting it gives it 1 star. Beaker remembers your ratings automatically. To use them in other programs, save them to XMP sidecar files with "Export". You can also save the suggestions of beaker for all photos in "Series", or copy the photos to keep to another folder, just like `beaker cull --xmp` and `beaker cull -o` do. Beaker reads your ratings back from the sidecar files, and `beaker cull --xmp` does not change them. It never modifies the photos themselves.
 
-If beaker proposes no photo of a series, no head in it has enough detail: the button "Leave to beaker" says so, and
-[`cull`](../README.md#what-the-results-mean) goes by the same limit.
+If beaker doesn't suggest any photo of a series, no head in it has enough detail. In that case, the button "Leave to beaker" says so.
 
-## Results of the command line
+## Opening results from the command line
 
-The GUI also opens the lines that `beaker detect --json` and the other commands print, saved in a file. It takes the
-birds and their names from there, and needs no model for them:
+The GUI can open the JSON Lines output of `beaker detect --json` and the other commands. It reuses the detections and names in it, so it doesn't need the models:
 
 ```bash
 beaker identify --json photos/ > birds.jsonl
 beaker-gui birds.jsonl
 ```
 
-## Systems
+## Requirements
 
-It needs OpenGL. On Linux the dialogs for files need a desktop portal or `zenity`, and Wayland takes no dropped files.
+The GUI needs OpenGL. On Linux, the file dialogs need a desktop portal or `zenity`, and dropping files does not work on Wayland.
 
-[docs/window.md](../docs/window.md) says how the GUI is built. `just gui-ci` checks the format and runs clippy, the build
-and the tests. Two tests need the model that finds birds; none needs a screen.
+## Development
+
+See [docs/window.md](../docs/window.md) for how the GUI is built. Run `just gui-ci` to check the format and run clippy, the build and the tests. Two tests need the bird detector, but none of them needs a screen.
