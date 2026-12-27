@@ -44,9 +44,9 @@ pub struct Cut {
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     let mut job = Job::new("cutout", &args.photos, general)?;
     job.saves = true;
-    let mut cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
+    let cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
     let mut models = vec![cutter.model.run.clone()];
-    let mut detector = if args.any_subject {
+    let detector = if args.any_subject {
         None
     } else {
         let detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
@@ -54,35 +54,28 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
         Some(detector)
     };
     let options = args.search.options(0);
-    job.run(
-        models,
-        |photo| {
-            let regions = match &mut detector {
-                Some(detector) => {
-                    let (width, height) = photo.pixels.dimensions();
-                    let birds = detector.find(&photo.pixels, options)?;
-                    let rects = birds
-                        .iter()
-                        .filter_map(|b| b.body.bbox.pixels(width, height));
-                    Some(rects.collect::<Vec<_>>())
-                }
-                None => None,
-            };
-            let birds = regions.as_ref().map(Vec::len);
-            if birds == Some(0) {
-                return Ok((None, birds));
+    job.run(models, |saver, photo| {
+        let regions = match &detector {
+            Some(detector) => {
+                let (width, height) = photo.pixels.dimensions();
+                let birds = detector.find(&photo.pixels, options)?;
+                let rects = birds
+                    .iter()
+                    .filter_map(|b| b.body.bbox.pixels(width, height));
+                Some(rects.collect::<Vec<_>>())
             }
-            let mask = cutter.mask(&photo.pixels, regions.as_deref().unwrap_or_default())?;
-            Ok((Some(mask), birds))
-        },
-        |saver, photo, (mask, birds)| match mask {
-            Some(mask) => save(args, saver, photo, mask, birds),
-            None => Ok(Cut {
+            None => None,
+        };
+        let birds = regions.as_ref().map(Vec::len);
+        if birds == Some(0) {
+            return Ok(Cut {
                 birds,
                 ..Cut::default()
-            }),
-        },
-    )
+            });
+        }
+        let mask = cutter.mask(&photo.pixels, regions.as_deref().unwrap_or_default())?;
+        save(args, saver, photo, mask, birds)
+    })
 }
 
 fn save(

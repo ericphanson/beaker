@@ -55,7 +55,7 @@ impl Cutter {
 
     /// The opacity of the birds in `regions` (each looked at on its own, and joined), or of the main
     /// subject of the whole photo when there are none. It is as large as the photo; 0 is background.
-    pub fn mask(&mut self, pixels: &RgbImage, regions: &[PixelRect]) -> Result<GrayImage> {
+    pub fn mask(&self, pixels: &RgbImage, regions: &[PixelRect]) -> Result<GrayImage> {
         let (width, height) = pixels.dimensions();
         let mut mask = GrayImage::new(width, height);
         if regions.is_empty() {
@@ -79,7 +79,7 @@ impl Cutter {
     }
 
     /// How much of the subject the model sees in each part of `view`, 0 to 1.
-    fn look(&mut self, pixels: &RgbImage, view: PixelRect) -> Result<Array2<f32>> {
+    fn look(&self, pixels: &RgbImage, view: PixelRect) -> Result<Array2<f32>> {
         let input = image_input(pixels, Some(view), self.size, self.mean, self.sd)?;
         let output = self.model.infer(input, None)?.into_iter().next();
         let map = output.context("the cutout model gave no output")?;
@@ -489,7 +489,7 @@ mod tests {
         let watch = Watch::default();
         let file = locate(Role::Cutout, &Choice::from_env(Role::Cutout), &watch).unwrap();
         let model = Model::open(&file, Default::default(), &watch).unwrap();
-        let mut cutter = Cutter::new(model).unwrap();
+        let cutter = Cutter::new(model).unwrap();
         let photo = image::open("../example.jpg").unwrap().to_rgb8();
         let magpie = rect(360, 380, 650, 400);
         let mask = cutter.mask(&photo, &[magpie]).unwrap();

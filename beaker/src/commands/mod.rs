@@ -15,7 +15,7 @@ use crate::cli::{cores, Cli, Command, General, ModelArgs, Photos};
 use crate::models::{self, Role};
 use crate::outputs::{check_is_there, Outputs};
 use crate::photo::{self, Found, Photo, Source, Why};
-use crate::pipeline::{self, Workers};
+use crate::pipeline;
 use crate::progress;
 use crate::report::{count, save_section, Failure, Findings, Report, Run};
 use crate::session::{Model, ModelRun};
@@ -108,20 +108,18 @@ impl<'a> Job<'a> {
         Ok(job)
     }
 
-    /// Runs a command that says all about a photo as soon as it is done. `write` runs on several
+    /// Runs a command that says all about a photo as soon as it is done. `handle` runs on several
     /// threads and returns the findings and the names of the files it saved.
-    pub fn run<B: Send, F: Findings + 'static>(
+    pub fn run<F: Findings + 'static>(
         self,
         models: Vec<ModelRun>,
-        infer: impl FnMut(&Photo) -> Result<B>,
-        write: impl Fn(&Saver, &Photo, B) -> Result<F> + Sync,
+        handle: impl Fn(&Saver, &Photo) -> Result<F> + Sync,
     ) -> Result<ExitCode> {
         let run = Run::new(models);
         let mut failed = 0;
         let told = self.each(
-            infer,
-            |saver, photo, answer| {
-                let report = saver.report(photo, write(saver, photo, answer)?);
+            |saver, photo| {
+                let report = saver.report(photo, handle(saver, photo)?);
                 self.record(saver, &report, &run)?;
                 Ok(report)
             },
@@ -136,12 +134,11 @@ impl<'a> Job<'a> {
         self.finish(told, failed)
     }
 
-    /// Reads every photo, gives it to `infer` one at a time and then to `write`, and hands the
-    /// results to `done` in the order of the photos, until that fails.
-    pub fn each<B: Send, C: Send + 'static>(
+    /// Reads every photo and gives it to `handle`, several at once, and hands the results to `done` in
+    /// the order of the photos, until that fails.
+    pub fn each<C: Send + 'static>(
         &self,
-        mut infer: impl FnMut(&Photo) -> Result<B>,
-        write: impl Fn(&Saver, &Photo, B) -> Result<C> + Sync,
+        handle: impl Fn(&Saver, &Photo) -> Result<C> + Sync,
         mut done: impl FnMut(&Source, Result<C>) -> io::Result<()>,
     ) -> io::Result<()> {
         let mut stopped = Ok(());
@@ -157,12 +154,8 @@ impl<'a> Job<'a> {
             &watch,
             |source| timed(source, "read", || photo::read(&source.path)),
             |source, photo| {
-                let answer = timed(source, "looked at", || infer(&photo))?;
-                Ok((photo, answer))
-            },
-            |source, (photo, answer)| {
                 let saver = self.saver(source, photo.taken);
-                timed(source, "finished", || write(&saver, &photo, answer))
+                timed(source, "finished", || handle(&saver, &photo))
             },
             |_, source, result| {
                 if stopped.is_ok() {
@@ -365,12 +358,10 @@ fn print_json(value: &impl Serialize) -> io::Result<()> {
     print(&serde_json::to_string(value)?)
 }
 
-pub fn workers(threads: Option<usize>) -> Workers {
-    let each = (threads.unwrap_or_else(cores) / 3).clamp(1, 4);
-    Workers {
-        readers: each,
-        writers: each,
-    }
+/// How many photos to work on at the same time. More than 8 only take more memory:
+/// evaluation/speed/RESULTS.md.
+pub fn workers(threads: Option<usize>) -> usize {
+    threads.unwrap_or_else(cores).clamp(2, 8)
 }
 
 #[cfg(test)]
