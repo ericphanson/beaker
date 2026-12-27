@@ -464,7 +464,8 @@ def look(options):
 
 def page(options):
     """30 photos of iNaturalist from the sheets for the author, one of each photographer"""
-    pool = Pool(options.eval, "test")
+    options.part = "test"
+    pool = Pool(options.eval, options.part)
     shown = {
         row["photo"] for row in key_of(options) if row["stratum"].startswith("inat")
     }
