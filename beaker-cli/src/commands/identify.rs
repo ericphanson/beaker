@@ -35,8 +35,9 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         Job::new(&args.photos, general, None, |_| Ok(()), plan)?
     };
     job.saves = args.xmp;
-    let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
+    let finder = Finder::unopened(&job, &ModelArgs::default(), &args.search)?;
     let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
+    finder.open()?;
     let only = (!args.only.is_empty()).then(|| namer.only(&args.only));
     let only = only.transpose().map_err(|error| {
         let hint = "give words of an English or scientific name, such as gull or \"grey heron\"";

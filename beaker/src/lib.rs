@@ -52,10 +52,9 @@
 //! `docs/json.md`. `docs/architecture.md` says how the parts fit together.
 
 pub mod collage;
-#[cfg(target_os = "macos")]
-mod coreml;
 pub mod cutout;
 pub mod detector;
+mod engines;
 pub mod geometry;
 pub mod mark;
 pub mod models;

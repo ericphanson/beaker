@@ -27,9 +27,10 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
         record.may_have_birds() || any_subject
     })?;
     let finder =
-        (!args.any_subject).then(|| Finder::new(&job, &ModelArgs::default(), &args.search));
+        (!args.any_subject).then(|| Finder::unopened(&job, &ModelArgs::default(), &args.search));
     let finder = finder.transpose()?;
     let cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
+    finder.as_ref().map(Finder::open).transpose()?;
     job.run(
         |item, photo, record| {
             let mut boxes = None;
