@@ -48,6 +48,9 @@ const INPUT_NAME: &str = "standard input";
 /// The problem with a folder that has no photos but other folders, in which `find` did not look.
 pub const ONLY_FOLDERS: &str = "no photos in this folder itself";
 
+/// The problem with a pattern to which no file fits, whether beaker can read it or not.
+pub const NO_MATCH: &str = "no photos match this pattern";
+
 /// A larger photo is an error, not a reason to run out of memory.
 const MOST_PIXELS: u64 = 400_000_000;
 /// A RAW file's preview with a shorter long side than this is a thumbnail, not a photo.
@@ -579,7 +582,7 @@ impl Search<'_> {
                 .collect::<Result<_, _>>()
                 .context("no such file, nor a valid pattern")?;
             let files = self.walk(base, pattern)?;
-            ensure!(!files.is_empty(), "no photos match this pattern");
+            ensure!(!files.is_empty(), NO_MATCH);
             self.choose(base, files)
         } else {
             path.try_exists()?;

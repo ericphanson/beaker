@@ -169,7 +169,7 @@ fn find(paths: &[PathBuf], watch: &Watch) -> Result<Found> {
             let folder = Path::new(name).parent().unwrap_or(Path::new(""));
             if name.ends_with("**") && empty.iter().any(|empty| empty == folder) {
                 *name = folder.display().to_string();
-                if problem.to_string().starts_with("no photos") {
+                if problem.downcast_ref() == Some(&photo::NO_MATCH) {
                     *problem = anyhow!("no photos in this folder, nor in those inside it");
                 }
             }
@@ -476,6 +476,21 @@ mod tests {
         let refused = copy(&day).err().unwrap().to_string();
         assert!(refused.contains("copy them to another folder"), "{refused}");
         assert_eq!(fs::read_dir(day.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_folder_of_photos_that_beaker_cannot_read_is_not_empty() {
+        let folder = tempfile::tempdir().unwrap();
+        let problem = || {
+            let found = find(&[folder.path().into()], &Watch::default()).unwrap();
+            found.problems[0].1.to_string()
+        };
+        assert_eq!(
+            problem(),
+            "no photos in this folder, nor in those inside it"
+        );
+        fs::write(folder.path().join("a.heic"), "").unwrap();
+        assert_eq!(problem(), "no photos here, apart from those left out");
     }
 
     #[test]
