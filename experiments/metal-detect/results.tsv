@@ -26,3 +26,10 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 24	reverted	0.516				false	Test before building 8-bit products: hidden layer of the MLP rounded to 8 bits with a scale per 64 numbers. pixels_mean 0.138 against a limit of 0.052, so not built
 25	this					true	Projector in tiles of 32 columns instead of 64, twice the SIMD groups: gather 37.0 to 32.7, convolve 6 x 21.3 to 6 x 16.1, fuse 19.2 to 17.4 us; 0.984 in turns
 26	this					true	The same for the small products of the decoder: refer 35.2 to 24.8, answer 17.7 to 14.0, settle_attention 8 x 5.8 to 8 x 4.9 us; 0.989 in turns
+27	reverted					true	Values for the looks in a command buffer of their own beside scoring and the first self-attention, with fences: 0.988 [0.965, 1.018] in turns, many 1.077
+28	reverted					true	Values for the looks in the same encoder, each beside an earlier pass that leaves cores free, four orders: whole network 2.18 to 2.36 ms for all, no order better
+29	not built						Metal 4's command queue, and spinning instead of waiting, measured on a small dispatch: 606 to 619 us for all four ways, 13 us at most to gain
+30	reverted					true	Copying the photo on 3 or 4 cores: 1.016 and 1.021 in turns. Other places to split the command buffers: no better than after step 6, which is worth 90 us at full clock
+31	not built						8-bit weights, to read half as much under sustained load: test kernel 12% slower at full clock and sustained; 48 matrices are read as fast as one, so memory does not limit it
+32	this					true	Layers of the backbone take turns with four pieces of scratch: 0.994 [0.992, 0.996] in turns
+33	reverted					true	Tiles of a pass in the other order, neighbours with the same weights and not the same rows: 1.033 in turns

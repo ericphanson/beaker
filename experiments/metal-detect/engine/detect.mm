@@ -154,6 +154,9 @@ struct Engine {
 
         At qkv = space(ROOM * 1152 * 2), wide = space(ROOM * 1536 * 2), six = weight<int>(1, [](int *n) { *n = 6; });
         At features[4], now = stats;
+        // Layers take turns with the scratch, except when the stages are to be looked at
+        const bool apart = getenv("DETECT_FRESH");
+        const At turns[4] = {space(X), space(X), space(X), space(X)};
         for (int l = 0; l < 12; l++) {
             const std::string N = std::to_string(l), L = B + "encoder/layer." + N + "/", w = b + "encoder.layer." + N + ".", A = L + "attention/attention/";
             std::vector<Floats> ws, bs;
@@ -175,17 +178,17 @@ struct Engine {
             };
             auto [w1, b1] = enter(beside(ws, 384), joined(bs), w + "norm1", 1152);
             step("project", "project", {in(x, X), in(now, STATS), in(w1), in(b1), out(qkv, ROOM * 1152 * 2)}, MTLSizeMake(18, ROOM / 32, 1), 32);
-            At seen = space(X); // each layer its own scratch, so that every stage can be looked at
+            At seen = apart ? space(X) : turns[0];
             bool all = l == 3 || l == 6 || l == 9;
             step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(82, 6, 1) : MTLSizeMake(21, 6, 4), 32);
             stages[A + "Reshape_3_output_0"] = rows(seen, TOKENS, 384);
             auto [w2, b2] = leave(L + "attention/output/dense", w + "layer_scale1.lambda1", 384);
-            At y = space(X);
+            At y = apart ? space(X) : turns[1];
             step("join", "join", {in(seen, X), in(w2), in(b2), in(x, X), out(y, X), out(sums, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 32);
             auto [w3, b3] = enter(o.of(L + "mlp/fc1/MatMul_output_0"), o.of(L + "mlp/fc1/Add_output_0"), w + "norm2", 1536);
             step("widen", "widen", {in(y, X), in(sums, STATS), in(w3), in(b3), out(wide, ROOM * 1536 * 2)}, MTLSizeMake(24, ROOM / 32, 1), 32);
             auto [w4, b4] = leave(L + "mlp/fc2", w + "layer_scale2.lambda1", 1536);
-            At z = space(X), next = l % 3 == 2 ? kept + l / 3 * STATS : stats;
+            At z = apart || l % 3 == 2 ? space(X) : turns[2 + l % 2], next = l % 3 == 2 ? kept + l / 3 * STATS : stats;
             step("narrow", "narrow", {in(wide, ROOM * 1536 * 2), in(w4), in(b4), in(y, X), out(z, X), out(next, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 32);
             stages[L + "Add_1_output_0"] = rows(z, TOKENS, 384);
             x = z, now = next;
