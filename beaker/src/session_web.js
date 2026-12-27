@@ -305,7 +305,7 @@ async function openOnCpu(content, path, way) {
   const ort = await import(`${path}ort.wasm.min.mjs`);
   ort.env.wasm.wasmPaths = path;
   if (way === 'thread') ort.env.wasm.numThreads = 1; // By default half of the cores, but at most 4
-  const session = await ort.InferenceSession.create(content, { executionProviders: ['wasm'] });
+  const session = await ort.InferenceSession.create(content, { executionProviders: ['wasm'], logSeverityLevel: 3 });
   const run = async inputs => {
     const tensors = session.inputMetadata.map(({ name, shape }, i) => [name, new ort.Tensor('float32', inputs[i], shape)]);
     const outputs = await session.run(Object.fromEntries(tensors));
@@ -323,11 +323,14 @@ async function openOnGpu(content, path) {
   if (isFallbackAdapter) throw new Error('the browser only emulates a GPU');
   // The JSPI build is smaller and starts faster, but not all browsers support it
   const ort = await import(`${path}${'Suspending' in WebAssembly ? 'ort.jspi.min.mjs' : 'ort.webgpu.min.mjs'}`);
-  ort.env.logLevel = 'error';
   ort.env.wasm.wasmPaths = path;
   ort.env.wasm.numThreads = 1;
   ort.env.webgpu.powerPreference = 'high-performance';
-  const session = await ort.InferenceSession.create(content, { executionProviders: ['webgpu'], enableGraphCapture: true });
+  const session = await ort.InferenceSession.create(content, {
+    executionProviders: ['webgpu'],
+    enableGraphCapture: true,
+    logSeverityLevel: 3, // Only errors
+  });
   const device = await ort.env.webgpu.device;
   const lost = device.lost.then(({ message }) => Promise.reject(new Error(`the GPU is gone: ${message}`)));
   lost.catch(() => {});

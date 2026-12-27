@@ -357,9 +357,14 @@ def session(path: Path) -> ort.InferenceSession:
 
 
 def answers(
-    model: Model, runs: ort.InferenceSession, photos: list[Path], unknown=np.nan
+    model: Model,
+    runs: ort.InferenceSession,
+    photos: list[Path],
+    unknown: float = np.nan,
+    noise: int = 0,
 ) -> list[list[np.ndarray]]:
-    """The outputs for each photo, with the first place for the first photo and so on."""
+    """The outputs for each photo, with the first place for the first photo and so on. `noise` changes each value of a
+    pixel by at most that much, of 255."""
     mean, sd = np.float32(model.scale)
     result = []
     for photo, place in zip(photos, PLACES):
@@ -367,7 +372,9 @@ def answers(
         pixels = (
             Image.open(photo).convert("RGB").resize(size, Image.Resampling.BILINEAR)
         )
-        image = (np.float32(pixels) / 255 - mean) / sd
+        changes = np.random.default_rng(0).integers(-noise, noise + 1, (*size, 3))
+        image = np.clip(np.asarray(pixels) + changes, 0, 255).astype(np.float32)
+        image = (image / 255 - mean) / sd
         inputs = [
             image.transpose(2, 0, 1)[None],
             np.where(np.isnan(place), np.float32(unknown), place)[None],
@@ -428,8 +435,8 @@ def make(role: str, folder: Path) -> None:
     path = CACHE / f"{model.released}.onnx"
     released = session(path)
 
-    def expected(photos: list[Path]) -> list[list[np.ndarray]]:
-        theirs = answers(model, released, photos)
+    def expected(photos: list[Path], noise: int = 0) -> list[list[np.ndarray]]:
+        theirs = answers(model, released, photos, noise=noise)
         if role == "quality":
             return [[scores[:, :1]] for (scores,) in theirs]
         return theirs
@@ -440,6 +447,9 @@ def make(role: str, folder: Path) -> None:
     rewritten = model.rewrite(fold(rewritten, model.shapes))
     first, second = stored = expected(CHECK_PHOTOS)
     assert not is_same(first, second), "the photos are too similar to find errors"
+    # The browser decodes and resizes the photos with other code, so the last bit of a pixel may differ
+    noisy = expected(CHECK_PHOTOS, noise=1)
+    assert all(map(is_same, noisy, stored)), "the outputs for a photo are not stable"
     metadata["beaker.check"] = packed(stored, 2 if role == "cutout" else 6)
     del rewritten.metadata_props[:]
     helper.set_model_props(rewritten, metadata)
