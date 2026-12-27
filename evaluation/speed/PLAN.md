@@ -50,3 +50,24 @@ no rule changes here.
 
 It fails if a score is worse by more than 0.2 percentage points, or if its 95% interval excludes zero on
 the bad side.
+
+## Chance or bias?
+
+Added after the first results, and before the data for this part. The GPU failed check 3 by a little: a few
+birds whose confidence is close to the limit of 0.5 fell on the other side of it. One run on each device
+cannot tell whether the GPU is worse, or whether such birds fall to either side by chance.
+
+- Each of the 2,925 development photos is saved again in 8 versions. Every colour value of every pixel is
+  changed by -1, 0 or +1 at random, which nobody can see. JPEG files are saved with quality 100.
+- Both devices look at every version, without and with close-ups. The scores are those of
+  `evaluation/detector`, where each photo counts with its mean over the 8 versions. So a bird that falls to
+  either side by chance does so for both devices.
+- The processor would need hours for all. It looks only at the photos where the GPU's answer is unsettled in some
+  version: a bird more or less, a confidence below 0.58, or a box that overlaps that of the first version by
+  less than 0.9. For the other photos the GPU's answer counts for both. To check that, the processor also looks
+  at 150 of the others, drawn at random, in 2 versions.
+- The original photos do not count here, because they raised the question.
+
+The rule stays as it is: the GPU fails if a score is worse by more than 0.2 percentage points, or if the 95% interval of
+the difference excludes zero on the bad side. For comparison, the results also say how far the scores of the
+processor alone differ from one version to the next.

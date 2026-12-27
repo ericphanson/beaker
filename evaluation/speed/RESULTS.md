@@ -29,3 +29,22 @@ standard error 0.0008). What differs is which boxes pass the limit, and the rule
 any box that overlaps the bird, also a small wrong one. On the processor a close-up replaces a box by one that
 overlaps it by less than half in 6 photos, on the GPU in the same 6 and 4 more. Whether that is chance is
 open: 4 to 0 is not enough to tell.
+
+**Names of birds**, the same 2,925 photos with 3,707 birds that both find; the place is known for 23 photos:
+
+- 15 birds get another name. In each case one of the two names is a broader group that contains the other, such
+  as *Sterna* and Laridae, or just "bird". No bird gets two names that exclude each other.
+- For half of the birds, the probability of the likeliest species differs by less than 0.0003. For 227 birds it
+  differs by more than 0.01, and for one by 0.41.
+
+The large differences come from the crop, not from the GPU. The species model gets a square cut at whole
+pixels. The GPU's box can be a few hundredths of a pixel elsewhere, which sometimes moves the square, or changes
+its size, by one pixel. For the 17 birds in 10 of the photos that differed most:
+
+| | Birds | Largest difference in the probability of the likeliest species |
+|---|---|---|
+| GPU and processor, given the same square | 17 | 0.004 |
+| Processor alone, square of the one run and of the other, where they are not the same | 9 | 0.42 |
+
+So the species model itself is sensitive to one pixel, for some birds that it is not sure of. The same happens
+when a photo is cropped a little differently.
