@@ -33,3 +33,4 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 31	not built						8-bit weights, to read half as much under sustained load: test kernel 12% slower at full clock and sustained; 48 matrices are read as fast as one, so memory does not limit it
 32	this					true	Layers of the backbone take turns with four pieces of scratch: 0.994 [0.992, 0.996] in turns
 33	reverted					true	Tiles of a pass in the other order, neighbours with the same weights and not the same rows: 1.033 in turns
+34	this					true	widen and project in tiles of 32 x 32, four side by side in a threadgroup, instead of single 32 x 64: widen 33.6 to 29.2, project 23.7 to 22.5 us; 0.955 in turns
