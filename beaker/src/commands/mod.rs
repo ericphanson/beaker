@@ -1,10 +1,11 @@
 //! One file per command, and the loop they share.
 
 use std::cell::Cell;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use anyhow::{ensure, Context, Error, Result};
 use clap::error::ErrorKind;
@@ -19,6 +20,7 @@ use crate::pipeline::{self, Workers};
 use crate::progress;
 use crate::record::Record;
 use crate::session::Model;
+use crate::watch::Watch;
 
 pub mod collage;
 pub mod cull;
@@ -60,7 +62,9 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
 const NO_PHOTOS: &str = "no photos came in";
 
 pub fn open(role: Role, args: &ModelArgs, general: &General) -> Result<Model> {
-    Model::open(&models::locate(role, &args.choice())?, general.session())
+    let watch = progress::watch();
+    let file = models::locate(role, &args.choice(role), &watch)?;
+    Model::open(&file, general.session(), &watch)
 }
 
 /// The photos of a run, and where their results go.
@@ -78,6 +82,7 @@ pub struct Job<'a> {
     failed_earlier: usize,
 }
 
+#[derive(Clone)]
 struct Item {
     source: Source,
     record: Record,
@@ -86,11 +91,11 @@ struct Item {
 }
 
 impl pipeline::Item for Item {
-    fn memory(&self) -> f64 {
+    fn memory(&self) -> Result<f64> {
         if self.opens {
             self.source.memory()
         } else {
-            0.0
+            Ok(0.0)
         }
     }
 }
@@ -172,21 +177,24 @@ impl<'a> Job<'a> {
     /// Reads every photo that must be opened, gives it to `infer` one at a time and then to `write`,
     /// which runs on several threads. Hands all to `done` in the order of the photos, until that fails.
     /// `infer` and `write` add what they find out to the photo's record.
-    pub fn each<B: Send, C: Send + Default>(
+    pub fn each<B: Send, C: Send + Default + 'static>(
         &self,
         mut infer: impl FnMut(&Photo, &mut Record) -> Result<B>,
         write: impl Fn(&Source, &Photo, &mut Record, B) -> Result<C> + Sync,
         mut done: impl FnMut(&Source, Record, C) -> io::Result<()>,
     ) -> io::Result<()> {
-        let bar = (self.items.len() > 1 && io::stderr().is_terminal())
-            .then(|| progress::photos(self.items.len()));
         let mut stopped = Ok(());
-        let cancel = AtomicBool::new(false);
+        let stop = AtomicBool::new(false);
+        let watch = Watch {
+            stop: &stop,
+            ..progress::watch()
+        };
         let json = self.photos.json;
+        progress::begin(self.items.len());
         pipeline::run(
-            &self.items,
+            self.items.clone().into_iter(),
             Workers::new(self.general.threads),
-            &cancel,
+            &watch,
             |item| {
                 let path = &item.source.path;
                 ensure!(
@@ -196,7 +204,7 @@ impl<'a> Job<'a> {
                 if !item.opens {
                     return Ok(None);
                 }
-                let photo = photo::read(path)?;
+                let photo = timed(&item.source, "read", || photo::read(path))?;
                 item.record.check(&photo)?;
                 Ok(Some(photo))
             },
@@ -206,12 +214,14 @@ impl<'a> Job<'a> {
                     return Ok((record, None));
                 };
                 record.note(&photo);
-                let seen = infer(&photo, &mut record)?;
+                let seen = timed(&item.source, "looked at", || infer(&photo, &mut record))?;
                 Ok((record, Some((photo, seen))))
             },
             |item, (mut record, seen)| {
                 let made = match seen {
-                    Some((photo, seen)) => write(&item.source, &photo, &mut record, seen)?,
+                    Some((photo, seen)) => timed(&item.source, "finished", || {
+                        write(&item.source, &photo, &mut record, seen)
+                    })?,
                     None => C::default(),
                 };
                 Ok((record, made))
@@ -223,16 +233,11 @@ impl<'a> Job<'a> {
                         (Ok((record, _)), Some(error)) => self.pass_on(&record, error),
                         (Ok((record, made)), None) => done(&item.source, record, made),
                     };
-                    cancel.store(stopped.is_err(), Ordering::Relaxed);
-                }
-                if let Some(bar) = &bar {
-                    bar.inc(1);
+                    stop.store(stopped.is_err(), Ordering::Relaxed);
                 }
             },
         );
-        if let Some(bar) = bar {
-            bar.finish_and_clear();
-        }
+        progress::end();
         stopped
     }
 
@@ -344,10 +349,28 @@ fn check_usage(is_right: bool, text: &str) -> Result<()> {
     Err(clap::Error::raw(ErrorKind::ArgumentConflict, format!("{text}\n")).into())
 }
 
-pub fn find(photos: &Photos) -> Found {
+pub fn find(photos: &Photos) -> Result<Found> {
     let output_dir = photos.output_dir.as_deref();
-    let input = &mut io::stdin();
-    photo::find(&photos.photos, photos.recursive, output_dir, Some(input))
+    let start = Instant::now();
+    let found = photo::find(
+        &photos.photos,
+        photos.recursive,
+        output_dir,
+        Some(Box::new(io::stdin())),
+        &progress::watch(),
+    )?;
+    let number = count(found.photos.len(), "photo");
+    log::info!("Found {number} in {:.2} s", start.elapsed().as_secs_f64());
+    Ok(found)
+}
+
+/// Takes a step with a photo, and tells how long it took.
+fn timed<T>(source: &Source, step: &str, take: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let result = take();
+    let seconds = start.elapsed().as_secs_f64();
+    log::info!("{}: {step} in {seconds:.2} s", name_of(&source.path));
+    result
 }
 
 fn check_xmp(xmp: bool, photos: &Photos) -> Result<()> {
@@ -358,10 +381,12 @@ fn check_xmp(xmp: bool, photos: &Photos) -> Result<()> {
     )
 }
 
-/// Prints whole lines above the progress bar. Flushed, so that a reader sees each photo as it is done.
+/// Prints whole lines above the line of progress. Flushed, so that a reader sees each photo as it is
+/// done.
 fn print(lines: &str) -> io::Result<()> {
-    progress::global_mp().suspend(|| {
+    progress::suspend(|| {
         let mut out = io::stdout().lock();
+        progress::wipe(&mut out)?;
         out.write_all(lines.as_bytes())?;
         out.flush()
     })

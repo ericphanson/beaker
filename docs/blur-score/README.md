@@ -2,13 +2,16 @@
 
 How beaker measures the sharpness of a bird, a head or a whole photo, and the evidence for it. The
 code is [sharpness.rs](../../beaker/src/sharpness.rs). [regions.py](regions.py) holds the same method
-in Python and prints the tables below. On all 1,119 birds of the evaluation's development part it gives
-the program's verdict, and its blur to within 0.001 points.
+in Python and prints the tables below. For each of the 1,032 birds compared in
+the evaluation's second test part it gives the program's blur and verdict.
 
 `blur` runs from 0, sharp, to 100, no fine detail left. `beaker detect` and `beaker cull` measure the
 middle of the head: 60% of its box in width and height, because the corners show what is behind the bird.
 If they find no head, they measure the whole bird and give no verdict. `beaker quality --json` has the
 blur of the whole photo, background included.
+
+In a head of more than 200 px, `blur` is what the same edges would have in a head of 200 px, because a soft edge shows less
+there ([below](#the-size-of-the-head)).
 
 How well this agrees with what people see is tested in
 [evaluation/sharpness](../../evaluation/sharpness/RESULTS.md).
@@ -51,11 +54,15 @@ The verdict compares `w` with two limits. They were [fitted](../../evaluation/sh
 | Blurred | from 1.9 px | from 63 |
 | Too small | the measured part is below 32 px, so the head below 54 px | any |
 
-A large region is not looked at pixel by pixel, so limits that grow with the square root of its side seemed right. On photos that no limit was chosen on they were no better, but few of those had large heads.
+### The size of the head
+
+The judges went mostly by a head's pixels, and a little by how much of the head an edge takes up. So in a head whose size, the root of its box's area, is more than 200 px, `w` is divided by (size / 200)^¼ before `blur` and the verdict are taken from it: edges may be 1.19 times as wide in a head of 400 px, 1.41 times in one of 800. `resolved` stays as it was, so `pixels / resolved` is the plain width.
+
+On new photos this was nearer to the judges in large heads, but [only just](../../evaluation/sharpness/RESULTS.md#how-firm-that-is). Stricter limits for smaller heads were not shown to be better, nor were limits that grow with the square root of the side.
 
 ## Evidence
 
-All tables use 100 photos of CUB-200-2011, with boxes round the head from its keypoints, of which the middle is measured. The blur is synthetic.
+All tables use 100 photos of CUB-200-2011, with boxes round the head from its keypoints, of which the middle is measured. The blur is synthetic. `blur` is that of the plain width here; the verdicts take the size of the head into account.
 
 **It finds blur of every kind.** The first column is the triage of beaker 0.6, which compared the energy in a box's core with that in its rim. Cells are AUC, the chance that a blurred head scores blurrier than another, unblurred one; the last column is the median `blur`, which is 34 for the unblurred heads.
 
@@ -100,12 +107,12 @@ Subtracting the noise that the finest diagonal differences show (their median ov
 
 | Blur | Full | Half | Quarter |
 |---|---|---|---|
-| none | 16 / 56 / 28 | 62 / 35 / 3 | 71 / 28 / 1 |
-| Gaussian 1 px | 0 / 1 / 99 | 2 / 37 / 61 | 40 / 52 / 8 |
+| none | 28 / 50 / 22 | 62 / 35 / 3 | 71 / 28 / 1 |
+| Gaussian 1 px | 0 / 2 / 98 | 2 / 40 / 58 | 40 / 52 / 8 |
 | Gaussian 2 px | 0 / 0 / 100 | 0 / 0 / 100 | 4 / 39 / 57 |
 | Gaussian 4 px | 0 / 0 / 100 | 0 / 1 / 99 | 0 / 0 / 100 |
 | Gaussian 8 px | 0 / 0 / 100 | 0 / 0 / 100 | 0 / 0 / 100 |
-| motion 12 px | 0 / 3 / 97 | 0 / 11 / 89 | 3 / 32 / 65 |
+| motion 12 px | 0 / 4 / 96 | 0 / 11 / 89 | 3 / 32 / 65 |
 
 The first row is a hard case, because an enlarged photo is softer than what a camera records.
 
@@ -116,7 +123,7 @@ The first row is a hard case, because an enlarged photo is softer than what a ca
 - The limits of the verdict were fitted to the words of two AI judges. No person has checked them yet.
 - A region of heavy noise under 64 px, which is a head under 107 px, cannot be halved, so noise can still lower its blur.
 - Texture that fills a region evenly counts as noise, faint or strong. The grass in focus of `example.jpg` (`--box 594 660 100 100`) has a blur of 100. It had 8 while a rule told strong texture from noise; the [evaluation](../../evaluation/sharpness/RESULTS.md#constants) removed that rule because no verdict on 1,047 birds needed it.
-- The block edges of a JPEG count as detail. Down to quality 30 it hardly matters: of [98 heads saved again](../../evaluation/sharpness/results/dev-final.csv) at that quality, 4 changed their verdict and none went from sharp to blurred or back.
+- The block edges of a JPEG count as detail. Down to quality 30 it hardly matters: of [98 heads saved again](../../evaluation/sharpness/results/after-test2.csv) at that quality, 3 changed their verdict and none went from sharp to blurred or back.
 - The verdict is meant for the middle of a head. For a whole bird or photo the limits do not hold.
 - It judges pixels. The same bird with more, softer pixels gets a harsher word, see the last table.
 

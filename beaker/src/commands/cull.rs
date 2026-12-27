@@ -18,9 +18,11 @@ use crate::mark::Origin;
 use crate::outputs::{copies, copy_shot, has_copy, save_bytes, Outputs};
 use crate::overlay::shrunk;
 use crate::photo::Source;
+use crate::progress;
 use crate::record::Record;
 use crate::series::{judgement, rank, sharpest, Shot};
 use crate::sidecar::{self, escape};
+use crate::watch::Event;
 
 /// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
 const WHOLE_SIDE: u32 = 360;
@@ -45,7 +47,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             sheet.display()
         );
     }
-    let mut found = find(&args.photos);
+    let mut found = find(&args.photos)?;
     found.keep_shots(args.copy_to.as_deref());
     let copies = args.copy_to.as_ref();
     let copies = copies
@@ -89,7 +91,8 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     }
     let ranked = rank(&Vec::from_iter(&shots), args.gap, args.keep);
     let mut sheet = String::new();
-    let (mut kept, mut old_copies, mut decided) = (0, 0, 0);
+    let all = seen.len();
+    let (mut done, mut kept, mut old_copies, mut decided) = (0, 0, 0, 0);
     let mut told = Ok(());
     for series in &ranked {
         sheet += "<section>";
@@ -101,6 +104,10 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
                 add_card(&mut sheet, source, place.keep, &judgement(birds), &pictures);
             }
             let stars = place.stars(birds);
+            if args.xmp || copies.is_some() {
+                progress::watch().tell(Event::Saving { done, all });
+                done += 1;
+            }
             let saved = save(
                 args,
                 &job.outputs,

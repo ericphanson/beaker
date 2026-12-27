@@ -1,8 +1,8 @@
 # How sharp are these pictures?
 
 You get a folder of sheets, PNG files with a few numbered pictures each. Most pictures are cut out of
-photos of birds; some show other things. Say what you see. There is no list of right answers to look
-for, and what you answer for one picture says nothing about the next.
+photos of birds; some show other things. Say what you see. What you answer for one picture says nothing
+about the next.
 
 - Open the sheets one by one, in the order of their names, at their own size. Do not shrink them.
 - Judge by eye. Do not run a program on the pictures, do not measure them.
@@ -54,9 +54,9 @@ slight blur, which the piece at full size shows.
 
 ## What you hand in
 
-Two CSV files in the folder you were given, or several of each if you work in portions. Any name
-ending in `.csv` will do. The first line has the names of the columns. One line per number, in small
-letters, without extra text:
+One CSV file for each folder of sheets, with the name of the folder, or several if you work in portions. A
+folder has either sheets named `one-…` or sheets named `two-…`. The first line has the names of the columns.
+One line per number, in small letters, without extra text:
 
 ```csv
 sheet,item,shows,sharpness,cause,grain,plumage,elsewhere

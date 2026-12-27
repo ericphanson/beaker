@@ -14,7 +14,8 @@
     score report DIR --part dev --variants now gap=10 [--rules RULES] [--open]
     score expect DIR --part dev                            how wide the intervals will be
 
-The program of `facts` is built from the commit that facts.patch names: git apply facts.patch, cargo build.
+The program of `facts` is built from the commit that facts.patch names: git apply facts.patch, cargo build. The
+facts are kept in DIR/runs/FACTS/PART, by default of the first round; second.py is the second round.
 DIR holds photos/ from fetch.py. The program's answers are kept in DIR/runs/VARIANT/PART, so that metrics
 can change without asking again. A variant is the name of a run, or changes to the rules, such as
 "gap=10,zoom=0.2", which are computed from the facts. --rules says by which rules the first variant works,
@@ -28,7 +29,6 @@ import csv
 import datetime as dt
 import hashlib
 import json
-import math
 import os
 import re
 import subprocess
@@ -54,7 +54,6 @@ AS_USERS = ["flickr", "pairs", "framing", "zebras", "archive"]
 OF_ITS_OWN = ["commons", "archive"]
 NO_PAUSE = 1_000_000
 JUDGES = ["1", "2"]
-WORKERS = 4  # programs at a time
 PERSON = "person"
 FEW = 30  # people; fewer give no verdict
 NAN = float("nan")
@@ -84,23 +83,30 @@ def read_lines(path):
     return rows
 
 
-def ask(beaker, arguments, where, out):
+def ask(options, arguments, where, out):
     """Keeps the program's answers about the photos below `where` in `out`, which is there only once all
     have been answered. Four programs of one thread each do more than one with four, and say the same."""
     if out.exists():
         return
     out.parent.mkdir(parents=True, exist_ok=True)
     folders, asked = sorted(map(str, where.iterdir())), []
-    for k in range(WORKERS):
-        some = folders[k::WORKERS]
+    for k in range(options.workers):
+        some = folders[k :: options.workers]
         if some:
-            command = ["nice", str(beaker), *arguments, *some, "--json", "--permissive"]
+            command = [
+                "nice",
+                str(options.beaker),
+                *arguments,
+                *some,
+                "--json",
+                "--permissive",
+            ]
             command += ["--threads", "1", "--device", "cpu"]
             answers = open(out.with_suffix(f".{k}"), "w+")
             asked.append((subprocess.Popen(command, stdout=answers), answers))
     failed = [program.wait() for program, _ in asked]
     if any(failed):
-        raise SystemExit(f"{beaker} failed: {failed}")
+        raise SystemExit(f"{options.beaker} failed: {failed}")
     unfinished = out.with_suffix(".unfinished")
     with open(unfinished, "w") as all_answers:
         for k, (_, answers) in enumerate(asked):
@@ -140,12 +146,12 @@ def run(options):
     if note.exists() and json.loads(note.read_text())["program"] != program:
         raise SystemExit(f"{out} holds the answers of another program; delete it first")
     note.write_text(json.dumps(about) + "\n")
-    sources = {photo["source"] for photo in photos.values()}
+    sources = sources_of(photos, options)
     for source in AS_USERS:
         if source in sources:
             where = folder / "photos" / part / source
             ask(
-                options.beaker,
+                options,
                 ["cull", *options.option],
                 where,
                 out / f"{source}.jsonl",
@@ -154,18 +160,23 @@ def run(options):
         if source in sources:
             where = own_folders(folder, part, source, photos)
             arguments = ["cull", *options.option, "--gap", str(NO_PAUSE)]
-            ask(options.beaker, arguments, where, out / f"{source}-own.jsonl")
+            ask(options, arguments, where, out / f"{source}-own.jsonl")
+
+
+def sources_of(photos, options):
+    there = {photo["source"] for photo in photos.values()}
+    return there & set(options.sources or there)
 
 
 def facts(options):
     folder, part = options.dir.resolve(), options.part
     photos = listed(part)
-    out = folder / "runs/facts" / part
-    for source in sorted({photo["source"] for photo in photos.values()}):
+    out = folder / "runs" / options.facts / part
+    for source in sorted(sources_of(photos, options)):
         where = folder / "photos" / part / source
-        ask(options.beaker, ["detect"], where, out / f"{source}-detect.jsonl")
+        ask(options, ["detect"], where, out / f"{source}-detect.jsonl")
         if source not in ("framing", "zebras"):  # which nobody chooses from
-            ask(options.beaker, ["quality"], where, out / f"{source}-quality.jsonl")
+            ask(options, ["quality"], where, out / f"{source}-quality.jsonl")
     looks = out / "looks.jsonl"
     if not looks.exists():
         with open(looks.with_suffix(".unfinished"), "w") as lines:
@@ -201,11 +212,16 @@ class Rules:
     head_first: bool = True
     smallest: int = 32
     area: float = 0.25
-    judged: str = "head"  # or "eye", "eye3", "body"; a head stands in for an eye that is not found
+    # What the program measures, or "whole", the whole box of the head; "eye", "eye3" or "body". A head
+    # stands in for an eye that is not found, a bird for its head.
+    judged: str = "head"
     rhythm: float = (
         0.0  # ends a series above so many times the median of the ten pauses before it
     )
     alike: int = 256  # bits in which the pictures may differ
+    # The most detail across the head is best, not the least blur: how many widths of an edge its box is
+    # long and high.
+    detail: bool = False
 
     @staticmethod
     def of(text):
@@ -228,17 +244,25 @@ class Rules:
 class Facts:
     """What the rules know of each photo of one part."""
 
-    def __init__(self, folder, part):
+    def __init__(self, folder, part, made="facts"):
+        """`made` names the run of the program that says what is in the photos."""
         self.photos = listed(part)
         self.found, self.quality, self.looks = {}, {}, {}
         for one in part.split("+"):
-            where = folder / "runs/facts" / one
+            where = folder / "runs" / made / one
             for path in sorted(where.glob("*-detect.jsonl")):
                 self.found |= {Path(r["photo"]).stem: r for r in read_lines(path)}
             for path in sorted(where.glob("*-quality.jsonl")):
                 self.quality |= {Path(r["photo"]).stem: r for r in read_lines(path)}
             for look in read_lines(where / "looks.jsonl"):
                 self.looks[look["id"]] = look | {"hash": int(look["hash"], 16)}
+
+        # A round may do without a source, but not without a photo.
+        def source(photo):
+            return photo["part"], photo["source"]
+
+        asked = {source(self.photos[name]) for name in self.found}
+        self.photos = {n: p for n, p in self.photos.items() if source(p) in asked}
         if set(self.found) != set(self.photos):
             raise SystemExit(f"there are not facts of every photo in {part}")
 
@@ -261,14 +285,11 @@ def corners(box):
     return [np.float32(box[k]) for k in ("x1", "y1", "x2", "y2")]
 
 
-def verdict(sharpness):
-    pixels = sharpness["pixels"]
-    if pixels < 32:
-        return "too_small"
-    width = pixels / sharpness["resolved"] if sharpness["resolved"] else math.inf
-    if width <= max(0.09 * math.sqrt(pixels), 1.26):
-        return "sharp"
-    return "soft" if width < max(0.18 * math.sqrt(pixels), 1.76) else "blurred"
+def detail_of(bird, judged):
+    """How many widths of an edge fit across the head, or across a bird without one: the root of the area
+    of its box by the width of its edges"""
+    whole = bird["head"] if judged["part"] == "head" else bird
+    return float(np.sqrt(box_area(whole)) * judged["resolved"] / judged["pixels"])
 
 
 def judgement(row, rules):
@@ -281,8 +302,8 @@ def judgement(row, rules):
         if box_area(bird) < largest * np.float32(rules.area):
             continue
         judged = bird.get("sharpness")
-        if rules.judged == "body":
-            judged = bird.get("body_sharpness")
+        if rules.judged in ("body", "whole"):
+            judged = bird.get(f"{rules.judged}_sharpness")
         elif rules.judged != "head":
             eyes = [
                 e for e in bird.get(f"{rules.judged}_sharpness") or [] if e is not None
@@ -295,9 +316,12 @@ def judgement(row, rules):
             place = (2, -judged["pixels"])
         else:
             bare = rules.head_first and judged["part"] == "bird"
-            place = (int(bare), judged["blur"])
+            place = (
+                int(bare),
+                -detail_of(bird, judged) if rules.detail else judged["blur"],
+            )
         if best[1] is None or place < best[0]:
-            best = place, verdict(judged) == "sharp"
+            best = place, judged["verdict"] == "sharp"
     return best
 
 
@@ -375,7 +399,10 @@ def read_run(folder, name, part, own):
                 if "error" in row:
                     raise SystemExit(f"{name} failed on {row['photo']}: {row['error']}")
                 judged = [b["sharpness"] for b in row["birds"] if "sharpness" in b]
-                judged.sort(key=lambda s: (s["part"] != "head", s["blur"]))
+                # The program goes by the narrowest edges, as `better` in series.rs.
+                judged.sort(
+                    key=lambda s: (s["part"] != "head", -s["resolved"] / s["pixels"])
+                )
                 photo, cull = Path(row["photo"]), row["cull"]
                 places[photo.stem] = Place(
                     # Several programs answered, and each counted its series from 1.
@@ -413,7 +440,7 @@ class Variant:
 
 def check(options):
     """Compares series, order and stars of the rules above with those of the program."""
-    facts = Facts(options.dir, options.part)
+    facts = Facts(options.dir, options.part, options.facts)
     wrong = 0
     for own in (False, True):
         ours = computed(facts, Rules.of(options.rules) or Rules(), own)
@@ -437,17 +464,8 @@ def check(options):
             f"{'a folder per series' if own else 'as users'}: {len(ours)} photos in"
             f" {len({p.series for p in theirs.values()})} series"
         )
-    verdicts = [
-        (verdict(s), s["verdict"])
-        for row in facts.found.values()
-        for s in [b.get("sharpness") for b in row.get("birds", [])]
-        if s
-    ]
-    differ = sum(ours != theirs for ours, theirs in verdicts)
-    print(
-        f"{wrong} photos have another place, {differ} of {len(verdicts)} birds another verdict"
-    )
-    return int(wrong + differ > 0)
+    print(f"{wrong} photos have another place")
+    return int(wrong > 0)
 
 
 # ── Labels ───────────────────────────────────────────────────
@@ -1269,6 +1287,8 @@ def is_right(row, judge):
         return row[f"one_{judge}"] == "yes"
     if control == "two people":
         return row[f"one_{judge}"] == "no"
+    if control.startswith("a little blurred"):  # which need not spoil it
+        return bool(best) and not best & odd
     if control.startswith("blurred"):
         return bool(best) and not best & odd and odd <= no
     groups = [letters(word) for word in (row.get(f"groups_{judge}") or "").split()]
@@ -1527,12 +1547,15 @@ def main():
     parser.add_argument("dir", type=Path)
     parser.add_argument("--part", choices=PARTS, default="dev")
     parser.add_argument("--beaker", type=Path, help="the program")
+    parser.add_argument("--workers", type=int, default=4, help="programs at a time")
+    parser.add_argument("--sources", nargs="+", help="for `run` and `facts`; all")
     parser.add_argument("--variant", default="now", help="the name of a run")
     parser.add_argument(
         "--variants", nargs="+", default=["now"], help="names of runs, or rules"
     )
     parser.add_argument("--option", action="append", default=[], help="for the program")
     parser.add_argument("--rules", default="", help="those of the first variant")
+    parser.add_argument("--facts", default="facts", help="the name of their run")
     parser.add_argument(
         "--labels",
         type=Path,

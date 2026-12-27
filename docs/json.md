@@ -30,8 +30,8 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `birds[].head`, `birds[].eyes[]`, `birds[].beak` | Each with `bbox` and `confidence`; a head also with `angle_degrees`, from the eye to the bill | |
 | `birds[].sharpness.part` | What was measured: the middle of the `head`, or the `bird` if no head was found | |
 | `birds[].sharpness.verdict` | `sharp`, `soft`, `blurred`, `too_small` to say, or `no_head` | |
-| `birds[].sharpness.blur` | From 0, sharp, to 100 | |
-| `birds[].sharpness.resolved` | How much of the detail is left when the photo is shrunk: the number of blur widths across what was measured | |
+| `birds[].sharpness.blur` | From 0, sharp, to 100. For a head of over 200 pixels, as if it had 200 | |
+| `birds[].sharpness.resolved` | How much of the detail is left when the photo is shrunk: the number of blur widths across what was measured. `pixels / resolved` is the width of the edges, by which `cull` goes | |
 | `birds[].sharpness.pixels` | The shorter side of what was measured | |
 | `birds[].species.rank` | `species`, `genus` or `family`: how finely it is named. `bird` if not even the family is sure | `identify` |
 | `birds[].species.scientific`, `birds[].species.english` | The name. Some genera have no English one | |

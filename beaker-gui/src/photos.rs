@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use beaker::count;
-use beaker::models::{self, Role};
+use beaker::models::Role;
 use beaker::photo::{left_out, Source};
 use beaker::series::{judgement, Place};
 use egui::{
@@ -18,7 +18,7 @@ use egui::{
 use crate::choice::Choice;
 use crate::picture::{Picture, EVERYTHING};
 use crate::style::{GROUND, QUIET, RED, TEXT};
-use crate::work::{self, Full, News, Post, Saved, Target, Unnamed};
+use crate::work::{self, missing, Full, News, Post, Saved, Target, Unnamed};
 
 /// Memory for photos with all their pixels, in bytes. The one shown and its two neighbours are at hand
 /// in any case.
@@ -316,7 +316,7 @@ impl Photos {
 
     fn names_button(&mut self, ui: &mut egui::Ui) {
         let is_on = self.names.is_some();
-        let text = match models::missing(Role::Identify) {
+        let text = match missing(Role::Identify) {
             None => "Names of the birds".to_string(),
             Some((_, size)) if !is_on => {
                 format!("Names of the birds (download {})", megabytes(size))
@@ -485,7 +485,7 @@ impl Photos {
         match &self.state {
             State::Looking => say(ui, "Looking for photos…", ""),
             State::Judging(_) => {
-                let Some((have, size)) = models::missing(Role::Detect) else {
+                let Some((have, size)) = missing(Role::Detect) else {
                     return say(ui, "Judging the first photos…", "");
                 };
                 let text = format!("{} of {}", megabytes(have), megabytes(size));

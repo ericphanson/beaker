@@ -563,6 +563,52 @@ fn a_wrong_model_is_explained() {
 }
 
 #[test]
+fn the_command_line_wins_over_the_environment() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let told = |arguments: &[&str]| {
+        let mut command = folder.command(arguments);
+        command.env("BEAKER_DETECT_MODEL_PATH", "old.onnx");
+        errors(&command.output().unwrap())
+    };
+    let from_env = told(&["detect", "a.jpg"]);
+    let old = "BEAKER_DETECT_MODEL_PATH: there is no file at old.onnx";
+    assert!(from_env.contains(old), "{from_env}");
+    let from_command = told(&["detect", "a.jpg", "--model-path=new.onnx"]);
+    let new = "--model-path: there is no file at new.onnx";
+    assert!(from_command.contains(new), "{from_command}");
+}
+
+/// `script` gives beaker a terminal.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_terminal_shows_what_beaker_does_unless_it_is_to_be_quiet() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
+    let shown = |arguments: &str| {
+        // With jobs, as in a shell that a user types in.
+        let command = format!("set -m; {} {arguments}", env!("CARGO_BIN_EXE_beaker"));
+        let mut script = Command::new("script");
+        script.args(["-qec", &command, "/dev/null"]);
+        let output = script.current_dir(&folder.0).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    for arguments in ["detect .", "detect . | cat"] {
+        let all = shown(arguments);
+        let steps = ["Looking for photos", "Opening the bird detector", "0 of 2"];
+        for text in [&steps[..], &["b.jpg: 1 bird, head"]].concat() {
+            assert!(all.contains(text), "no {text} in {all}");
+        }
+        let (before, _) = all.split_once("./b.jpg: ").unwrap();
+        let has_own_line = before.ends_with('\n') || before.ends_with("\x1b[2K");
+        assert!(has_own_line, "{all}");
+    }
+    let background = shown("detect . > found.txt & wait");
+    assert!(!background.contains("Opening"), "{background}");
+    let quiet = shown("detect --quiet .");
+    assert_eq!(quiet.lines().count(), 2, "{quiet}");
+    assert!(quiet.starts_with("./a.jpg: "), "{quiet}");
+}
+
+#[test]
 fn models_and_version_need_no_photo() {
     let folder = Folder::new();
     for command in ["models", "version"] {
@@ -1230,10 +1276,11 @@ fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
     }
 }
 
-/// A line about a photo of one bird.
-fn line_of(photo: &str, taken: &str, blur: f32) -> String {
+/// A line about a photo of one bird, whose edges are so many pixels wide.
+fn line_of(photo: &str, taken: &str, edge: f32) -> String {
+    let resolved = 900.0 / edge;
     format!(
-        r#"{{"photo":"{photo}","width":600,"height":400,"taken":"{taken}","birds":[{{"bbox":{{"x1":10.0,"y1":10.0,"x2":300.0,"y2":300.0}},"confidence":0.9,"sharpness":{{"part":"head","verdict":"sharp","blur":{blur:?},"resolved":60.0,"pixels":900}},"ring":"K7"}}],"card":2}}
+        r#"{{"photo":"{photo}","width":600,"height":400,"taken":"{taken}","birds":[{{"bbox":{{"x1":10.0,"y1":10.0,"x2":300.0,"y2":300.0}},"confidence":0.9,"sharpness":{{"part":"head","verdict":"sharp","blur":40.0,"resolved":{resolved:?},"pixels":900}},"ring":"K7"}}],"card":2}}
 "#
     )
 }
@@ -1247,9 +1294,9 @@ fn cull_needs_only_lines() {
         fs::write(folder.path(&format!("day/{name}.jpg")), name).unwrap();
     }
     let all = [
-        line_of("day/a.jpg", "2026-05-01T06:00:00", 40.0),
-        line_of("day/b.jpg", "2026-05-01T06:00:01", 9.0),
-        line_of("day/c.jpg", "2026-05-01T06:00:09", 50.0),
+        line_of("day/a.jpg", "2026-05-01T06:00:00", 1.5),
+        line_of("day/b.jpg", "2026-05-01T06:00:01", 1.0),
+        line_of("day/c.jpg", "2026-05-01T06:00:09", 2.0),
     ]
     .concat();
     let told = fed(&folder, &["cull", "--json"], all.as_bytes());
@@ -1259,9 +1306,9 @@ fn cull_needs_only_lines() {
         let of = |shot: &Value| (shot["photo"].clone(), shot["cull"]["of"].clone());
         Vec::from_iter(told.iter().map(of))
     };
-    let by_blur = ["day/b.jpg", "day/a.jpg", "day/c.jpg"].map(Value::from);
+    let sharpest_first = ["day/b.jpg", "day/a.jpg", "day/c.jpg"].map(Value::from);
     let expected =
-        |of: [u8; 3]| Vec::from_iter(by_blur.clone().into_iter().zip(of.map(Value::from)));
+        |of: [u8; 3]| Vec::from_iter(sharpest_first.clone().into_iter().zip(of.map(Value::from)));
     assert_eq!(of(&told), expected([2, 2, 1]));
     assert_eq!(told[0]["card"], 2, "what others added stays");
     assert_eq!(told[0]["birds"][0]["ring"], "K7");
@@ -1294,7 +1341,7 @@ fn cull_needs_only_lines() {
 #[test]
 fn lines_that_cannot_be_used_are_explained() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
-    let line = line_of("a.jpg", "2026-05-01T06:00:00", 40.0);
+    let line = line_of("a.jpg", "2026-05-01T06:00:00", 1.5);
     fs::write(folder.path("birds.jsonl"), &line).unwrap();
     fs::write(folder.path("notes.txt"), "Dear diary").unwrap();
     fs::write(folder.path("a.jpg.json"), "{\n\"title\": \"a.jpg\"\n}").unwrap();

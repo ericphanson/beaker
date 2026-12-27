@@ -20,7 +20,7 @@ use crate::record::Record;
 const OVERLAY_SIDE: u32 = 2048;
 
 pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
-    let mut job = Job::new(find(&args.photos), &args.photos, general, |record| {
+    let mut job = Job::new(find(&args.photos)?, &args.photos, general, |record| {
         record.forget_birds();
         true
     })?;

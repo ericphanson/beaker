@@ -21,6 +21,7 @@ pub mod session;
 pub mod sharpness;
 pub mod sidecar;
 pub mod species;
+pub mod watch;
 
 /// `1 bird`, `2 birds`.
 pub fn count(n: usize, noun: &str) -> String {

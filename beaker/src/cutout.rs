@@ -535,8 +535,13 @@ mod tests {
     #[test]
     #[ignore = "needs the model"]
     fn the_model_finds_the_magpie_and_nothing_in_noise() {
-        let file = crate::models::locate(crate::models::Role::Cutout, &Default::default()).unwrap();
-        let mut cutter = Cutter::new(Model::open(&file, Default::default()).unwrap()).unwrap();
+        use crate::models::{locate, Choice, Role};
+        use crate::watch::Watch;
+
+        let watch = Watch::default();
+        let file = locate(Role::Cutout, &Choice::from_env(Role::Cutout), &watch).unwrap();
+        let model = Model::open(&file, Default::default(), &watch).unwrap();
+        let mut cutter = Cutter::new(model).unwrap();
         let mut photo = crate::photo::read("../example.jpg".as_ref()).unwrap();
         let magpie = BBox::new(360.0, 380.0, 1010.0, 780.0);
         let mask = cutter.mask(&photo, Some(&[magpie])).unwrap();

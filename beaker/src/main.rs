@@ -6,12 +6,14 @@ use beaker::cli::{self, Cli};
 use beaker::commands;
 use beaker::progress;
 use env_logger::WriteStyle;
-use log::Level;
+use log::{Level, LevelFilter};
 
 fn main() -> ExitCode {
     let cli = cli::parse(env::args_os().collect(), is_fed()).unwrap_or_else(|error| error.exit());
     start_log(&cli);
-    match commands::run(&cli).map_err(|error| error.downcast::<clap::Error>()) {
+    let done = commands::run(&cli).map_err(|error| error.downcast::<clap::Error>());
+    progress::end();
+    match done {
         Ok(code) => code,
         Err(Ok(error)) => error.exit(),
         Err(Err(error)) => {
@@ -40,9 +42,12 @@ fn is_fed() -> bool {
     !io::IsTerminal::is_terminal(&io::stdin())
 }
 
-/// Messages go to standard error, above the progress bar. `RUST_LOG` decides unless `-v` or `-q` is
-/// given.
+/// Messages go to standard error, above the line of progress. `RUST_LOG` decides unless `-v` or `-q`
+/// is given.
 fn start_log(cli: &Cli) {
+    if cli.general.verbosity.log_level_filter() < LevelFilter::Warn {
+        progress::hide();
+    }
     let mut builder = env_logger::Builder::new();
     match std::env::var("RUST_LOG") {
         Ok(filter) if !cli.general.verbosity.is_present() => builder.parse_filters(&filter),
@@ -60,6 +65,7 @@ fn start_log(cli: &Cli) {
                 _ => "",
             };
             let style = out.default_level_style(record.level());
+            progress::wipe(&mut io::stderr())?;
             writeln!(out, "{style}{name}{style:#}{text}")
         })
         .build();

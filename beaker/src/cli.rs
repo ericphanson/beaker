@@ -8,7 +8,7 @@ use clap::{Args, CommandFactory, Error, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 use crate::detector::Class;
-use crate::models::Choice;
+use crate::models::{Choice, Role};
 use crate::photo::Place;
 use crate::pipeline::cores;
 use crate::session::{Device, Options};
@@ -171,11 +171,18 @@ pub struct ModelArgs {
 }
 
 impl ModelArgs {
-    pub fn choice(&self) -> Choice {
+    /// The command line wins over the environment.
+    pub fn choice(&self, role: Role) -> Choice {
+        let from_env = Choice::from_env(role);
+        if self.model_path.is_none() && self.model_url.is_none() {
+            return from_env;
+        }
         Choice {
             path: self.model_path.clone(),
             url: self.model_url.clone(),
             md5: self.model_checksum.clone(),
+            names: ["--model-path", "--model-url", "--model-checksum"].map(String::from),
+            ..from_env
         }
     }
 }
@@ -260,7 +267,8 @@ pub struct Cutout {
 pub struct Cull {
     /// A longer pause than this between two photos starts a new series, and so does zooming to more
     /// than twice or less than half the focal length. More seconds leave fewer photos to look at,
-    /// and put more shots into one series that show different things
+    /// and put more shots into one series that show different things. At 2, this is so in one of seven
+    /// pairs of neighbours
     #[arg(long, value_name = "SECONDS", default_value_t = series::GAP)]
     pub gap: f64,
 

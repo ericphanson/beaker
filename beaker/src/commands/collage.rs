@@ -15,6 +15,7 @@ use crate::mark::Origin;
 use crate::models::Role;
 use crate::outputs::save_collage;
 use crate::photo::real;
+use crate::progress;
 use crate::record::InCollage;
 
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
@@ -26,7 +27,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         json: args.json,
         permissive: args.permissive,
     };
-    let found = find(&photos);
+    let found = find(&photos)?;
     let output = real(&args.output);
     ensure!(
         found.photos.iter().all(|photo| real(&photo.path) != output),
@@ -59,7 +60,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         return job.finish(told);
     }
 
-    let collage = compose(&cuts, args.size, args.seed)?;
+    let collage = compose(&cuts, args.size, args.seed, &progress::watch())?;
     let (width, height) = collage.pixels.dimensions();
     let saved = if collage.birds > 0 {
         let picture = match args.background {

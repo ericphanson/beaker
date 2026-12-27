@@ -13,7 +13,7 @@ use crate::species::{keywords, line, Namer, PlaceFrom};
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     check_xmp(args.xmp, &args.photos)?;
-    let mut found = find(&args.photos);
+    let mut found = find(&args.photos)?;
     if args.xmp {
         found.keep_shots(None);
     }

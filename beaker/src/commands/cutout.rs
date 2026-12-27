@@ -13,7 +13,7 @@ use crate::outputs::{save_gray, save_rgb, save_rgba};
 use crate::record;
 
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
-    let mut job = Job::new(find(&args.photos), &args.photos, general, |record| {
+    let mut job = Job::new(find(&args.photos)?, &args.photos, general, |record| {
         record.cutout = None;
         record.may_have_birds() || args.any_subject
     })?;

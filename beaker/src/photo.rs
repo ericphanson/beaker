@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{Cursor, Read as _};
 use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::Instant;
-use std::{fs, io};
+use std::{fs, io, mem, thread};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use chrono::{NaiveDate, NaiveDateTime};
@@ -23,6 +24,7 @@ use crate::count;
 use crate::mark::{id, made_from, MANY};
 use crate::pipeline::Item;
 use crate::record::{self, Record};
+use crate::watch::{Event, Watch, WAKE};
 
 /// Extensions of photos, in lower case.
 const PHOTO: [&str; 9] = [
@@ -129,17 +131,22 @@ impl Place {
 /// The photos that files, folders and glob patterns in `arguments` stand for, and those named in files of
 /// lines, or in `input` for `-`: in the order given, by name within a folder or pattern, and each only
 /// once, as the last line about it says. What beaker made is taken only without the photo that it comes
-/// from, and a RAW file only without its JPEG.
-pub fn find<'a>(
+/// from, and a RAW file only without its JPEG. A search that is told to stop fails.
+pub fn find(
     arguments: &[PathBuf],
     recursive: bool,
-    output_dir: Option<&'a Path>,
-    input: Option<&'a mut dyn io::Read>,
-) -> Found {
+    output_dir: Option<&Path>,
+    input: Option<Input>,
+    watch: &Watch,
+) -> Result<Found> {
+    watch.tell(Event::Searching { photos: 0 });
     let mut search = Search {
         recursive,
         output_dir,
         input,
+        watch,
+        photos: 0,
+        told: Instant::now(),
         found: Found::default(),
     };
     let mut photos: Vec<Source> = Vec::new();
@@ -161,16 +168,20 @@ pub fn find<'a>(
         }
         let by_path = records.into_iter().map(|r| (PathBuf::from(&r.photo), r));
         search.found.known.extend(by_path);
+        watch.check()?;
     }
     let mut found = search.found;
     found.left_out.retain(|path, _| !taken.contains_key(path));
 
     let twins = take_twins(&mut photos);
     found.leave_out(twins, Why::Twin);
+    // Opening each to see where it comes from takes longer than finding them.
+    let number = photos.len();
+    watch.tell(Event::Searching { photos: number });
     let id = |photo: &Source| id(&photo.path).to_lowercase();
     let ids: HashSet<String> = photos.iter().map(id).collect();
-    let origins = photos.par_iter().map(|photo| made_from(&photo.path));
-    let origins: Vec<_> = origins.collect();
+    let origin = |photo: &Source| watch.check().map(|()| made_from(&photo.path));
+    let origins: Vec<_> = photos.par_iter().map(origin).collect::<Result<_>>()?;
     let only_collages = origins.iter().all(|from| from.as_deref() == Some(MANY));
     let mut origins = origins.into_iter();
     let made = photos.extract_if(.., |photo| match origins.next().flatten() {
@@ -181,7 +192,7 @@ pub fn find<'a>(
     let made = made.collect();
     found.leave_out(made, Why::Made);
     found.photos = photos;
-    found
+    Ok(found)
 }
 
 impl Found {
@@ -251,10 +262,35 @@ fn take_twins(photos: &mut Vec<Source>) -> Vec<Source> {
         .collect()
 }
 
+/// What `-` stands for among the arguments.
+pub type Input = Box<dyn io::Read + Send>;
+
+/// Reads on a thread that nobody waits for once beaker is to stop, as `input` can be silent for long.
+fn read_all(mut input: Input, watch: &Watch) -> Result<Vec<u8>> {
+    let (sender, all) = channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let read = input.read_to_end(&mut bytes);
+        sender.send(read.map(|_| bytes))
+    });
+    loop {
+        watch.check()?;
+        match all.recv_timeout(WAKE) {
+            Err(RecvTimeoutError::Timeout) => {}
+            read => return Ok(read??),
+        }
+    }
+}
+
 struct Search<'a> {
     recursive: bool,
     output_dir: Option<&'a Path>,
-    input: Option<&'a mut dyn io::Read>,
+    input: Option<Input>,
+    watch: &'a Watch<'a>,
+    /// Met so far.
+    photos: usize,
+    /// When their number was told last.
+    told: Instant,
     found: Found,
 }
 
@@ -263,8 +299,8 @@ impl Search<'_> {
     fn argument(&mut self, path: &Path) -> Result<(Vec<Source>, Vec<Record>)> {
         let input = self.input.as_mut().filter(|_| path == Path::new("-"));
         if let Some(input) = input {
-            let mut bytes = Vec::new();
-            input.read_to_end(&mut bytes)?;
+            let input = mem::replace(input, Box::new(io::empty()));
+            let bytes = read_all(input, self.watch)?;
             ensure!(record::is_lines(&bytes), OTHER);
             return self.lines(path, &bytes);
         }
@@ -305,12 +341,14 @@ impl Search<'_> {
         );
         let mut photos = Vec::new();
         for record in &records {
+            self.watch.check()?;
             let photo = record.source();
             // A line can also tell of an argument that led to nothing. That decides nothing about the
             // photos, here as there.
             let is_one = record.error.is_none() || is_photo(&photo.path);
             if is_one && photo.path.is_file() {
                 photos.push(photo);
+                self.met();
             } else {
                 let why = record.error.as_deref().unwrap_or("no such file");
                 self.report(&photo.path, anyhow!("{why}"));
@@ -336,6 +374,7 @@ impl Search<'_> {
             ensure!(!files.is_empty(), "no photos in this folder{hint}");
             self.choose(path, files)
         } else if path.exists() {
+            self.met();
             Ok(vec![Source {
                 path: path.into(),
                 relative: path.file_name().context("not a file")?.into(),
@@ -395,6 +434,7 @@ impl Search<'_> {
             }
             let takes_files = !any_depth && levels.iter().skip(1).all(is_any_depth);
             for entry in entries {
+                self.watch.check()?;
                 let level = levels.first().unwrap_or(&all);
                 if !level.matches_with(&text(&entry.name), options) {
                     continue;
@@ -405,6 +445,7 @@ impl Search<'_> {
                     let is_file = || path.metadata().map_or(true, |found| found.is_file());
                     if takes_files && (is_photo(&path) || is_unreadable(&path)) && is_file() {
                         files.push(path);
+                        self.met();
                     }
                 } else if left > 0 {
                     let left = if any_depth { left } else { left - 1 };
@@ -417,6 +458,15 @@ impl Search<'_> {
             }
         }
         Ok(files)
+    }
+
+    fn met(&mut self) {
+        self.photos += 1;
+        if self.told.elapsed() >= WAKE {
+            self.told = Instant::now();
+            let photos = self.photos;
+            self.watch.tell(Event::Searching { photos });
+        }
     }
 
     /// Notes, once, what went wrong with an argument or a folder below it.
@@ -615,7 +665,8 @@ pub fn read(path: &Path) -> Result<Photo> {
     let photo = fs::read(path)
         .map_err(anyhow::Error::from)
         .and_then(|bytes| {
-            ensure!(!bytes.is_empty(), "the file is empty");
+            // An interrupted copy can leave a file of the right size with nothing in it.
+            ensure!(bytes.iter().any(|&byte| byte != 0), "the file is empty");
             if is_raw(path) {
                 decode_raw(&bytes)
             } else {
@@ -631,17 +682,20 @@ pub fn read(path: &Path) -> Result<Photo> {
 }
 
 impl Item for Source {
-    fn memory(&self) -> f64 {
-        let of_file = || {
-            let file = fs::File::open(&self.path).ok()?;
-            let size = file.metadata().ok()?.len() as f64;
-            let mut start = Vec::new();
-            file.take(1 << 18).read_to_end(&mut start).ok()?;
-            let pixels = |jpeg: JpegHeader| f64::from(jpeg.width) * f64::from(jpeg.height);
-            // The pixels in a RAW, TIFF or PNG file take about twice its size, or less.
-            Some(size + jpeg_header(&start).map_or(2.0 * size, |jpeg| 3.0 * pixels(jpeg)))
+    fn memory(&self) -> Result<f64> {
+        let file = fs::File::open(&self.path)?;
+        let size = file.metadata()?.len() as f64;
+        let mut start = Vec::new();
+        file.take(1 << 18).read_to_end(&mut start)?;
+        let pixels = if let Some(jpeg) = jpeg_header(&start) {
+            3.0 * f64::from(jpeg.width) * f64::from(jpeg.height)
+        } else {
+            // `decode` can hold them twice: as they are in the file, and as RGB with transparency.
+            // There is no decoder for RAW files, whose preview takes about twice their size, or less.
+            let decoder = ImageReader::open(&self.path)?.into_decoder();
+            2.0 * decoder.map_or(size, |decoder| decoder.total_bytes() as f64)
         };
-        of_file().unwrap_or(0.0)
+        Ok(size + pixels)
     }
 }
 
@@ -1021,6 +1075,7 @@ mod tests {
     use crate::mark::Origin;
     use image::codecs::jpeg::JpegEncoder;
     use image::{ImageEncoder, Luma, Rgb};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tempfile::{tempdir, TempDir};
 
     // --- find ---
@@ -1039,8 +1094,8 @@ mod tests {
     fn find_in(folder: &TempDir, arguments: &[&str], recursive: bool) -> Found {
         let inside = arguments.iter().map(|name| folder.path().join(name));
         let arguments: Vec<PathBuf> = inside.collect();
-        let output_dir = folder.path().join("out");
-        find(&arguments, recursive, Some(&output_dir), None)
+        let out = folder.path().join("out");
+        find(&arguments, recursive, Some(&out), None, &Watch::default()).unwrap()
     }
 
     fn relative(found: &Found) -> Vec<String> {
@@ -1081,6 +1136,40 @@ mod tests {
         assert_eq!(found.photos[1].path, folder.path().join("day/IMG_2.JPG"));
         assert!(found.problems.is_empty());
         assert_eq!(relative(&find_in(&folder, &["day/*"], false)), sorted);
+    }
+
+    #[test]
+    fn a_search_that_is_stopped_fails() {
+        let folder = folder(&["a.jpg", "b.jpg"]);
+        for photos in [0, 2] {
+            let stop = AtomicBool::new(false);
+            let watch = Watch {
+                tell: &|event| {
+                    stop.fetch_or(event == Event::Searching { photos }, Ordering::Relaxed);
+                },
+                stop: &stop,
+            };
+            let found = find(&[folder.path().into()], false, None, None, &watch);
+            assert_eq!(found.unwrap_err().to_string(), "stopped");
+        }
+    }
+
+    #[test]
+    fn a_search_that_waits_for_lines_can_be_stopped() {
+        let (silent, _writer) = io::pipe().unwrap();
+        let stop = AtomicBool::new(false);
+        let watch = Watch {
+            stop: &stop,
+            ..Watch::default()
+        };
+        let found = thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(WAKE / 2);
+                stop.store(true, Ordering::Relaxed);
+            });
+            find(&["-".into()], false, None, Some(Box::new(silent)), &watch)
+        });
+        assert_eq!(found.unwrap_err().to_string(), "stopped");
     }
 
     #[cfg(unix)]
@@ -1159,7 +1248,8 @@ mod tests {
     #[test]
     fn a_leading_dot_is_no_folder_to_keep() {
         // Tests run in the package's folder, and the example photos are beside it.
-        let found = find(&["./../example*.jpg".into()], false, None, None);
+        let pattern = ["./../example*.jpg".into()];
+        let found = find(&pattern, false, None, None, &Watch::default()).unwrap();
         assert!(
             relative(&found).iter().any(|name| name == "example.jpg"),
             "{found:?}"
@@ -1303,7 +1393,8 @@ mod tests {
             line("b_crop.jpg", None),
         ];
         let lines = lines.map(|line| line.to_string()).concat();
-        let mut found = find(&["-".into()], false, None, Some(&mut lines.as_bytes()));
+        let input = Box::new(Cursor::new(lines));
+        let mut found = find(&["-".into()], false, None, Some(input), &Watch::default()).unwrap();
         assert_eq!(relative(&found), ["a.CR2", "b_crop.jpg"]);
         assert_eq!((found.problems.len(), found.known.len()), (3, 5));
         assert_eq!(found.problems[2].1.to_string(), "line 3 is broken");
@@ -1311,7 +1402,7 @@ mod tests {
         found.keep_shots(None);
         assert_eq!(relative(&found), ["b_crop.jpg"]);
         // Nobody reads standard input unasked.
-        let found = find(&["-".into()], false, None, None);
+        let found = find(&["-".into()], false, None, None, &Watch::default()).unwrap();
         assert!(found.problems[0].1.to_string().contains("no such file"));
     }
 
@@ -1682,8 +1773,8 @@ mod tests {
             assert!(error.starts_with("cannot read "), "{error}");
             assert!(error.contains(&format!("a.jpg: {reason}")), "{error}");
         }
-        for name in ["a.jpg", "a.raf"] {
-            let error = read_bytes(name, b"").unwrap_err().to_string();
+        for (name, bytes) in [("a.jpg", &b""[..]), ("a.raf", b""), ("a.raf", &[0; 5000])] {
+            let error = read_bytes(name, bytes).unwrap_err().to_string();
             assert!(error.contains("the file is empty"), "{name}: {error}");
         }
         let error = read(Path::new("nowhere/a.jpg")).unwrap_err().to_string();
@@ -1718,19 +1809,21 @@ mod tests {
     }
 
     #[test]
-    fn the_start_of_a_jpeg_tells_how_much_memory_it_takes() {
+    fn the_start_of_a_photo_tells_how_much_memory_it_takes() {
         let folder = tempdir().unwrap();
-        let path = folder.path().join("a.jpg");
-        let source = Source {
-            relative: "a.jpg".into(),
-            path: path.clone(),
-        };
-        assert_eq!(source.memory(), 0.0);
-        let bytes = with_exif(&jpeg(&red_blue(640, 480)), &[turned(6)]);
-        fs::write(&path, &bytes).unwrap();
-        assert_eq!(source.memory(), (bytes.len() + 3 * 640 * 480) as f64);
-        fs::write(&path, b"No photo").unwrap();
-        assert_eq!(source.memory(), 24.0);
+        let turned = with_exif(&jpeg(&red_blue(640, 480)), &[turned(6)]);
+        let cutout = png(&RgbaImage::new(640, 480), vec![]);
+        for (name, bytes, pixels) in [
+            ("a.jpg", &turned[..], 3 * 640 * 480),
+            ("a.png", &cutout, 2 * 4 * 640 * 480),
+            ("a.nef", b"No photo", 2 * 8),
+        ] {
+            let path = folder.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            let relative = name.into();
+            let memory = Source { path, relative }.memory().unwrap();
+            assert_eq!(memory, (bytes.len() + pixels) as f64, "{name}");
+        }
     }
 
     #[test]

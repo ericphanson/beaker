@@ -88,14 +88,14 @@ fn group(shots: &[&Shot], gap: f64) -> Vec<Vec<usize>> {
     series
 }
 
-/// What speaks for a bird: first that its head is seen, then that it is sharp. Blur of a head and
-/// blur of a whole bird do not compare.
+/// What speaks for a bird: first that its head is seen, then that its edges are narrow, in pixels,
+/// whatever the size of the head. Those of a head and of a whole bird do not compare.
 fn better(a: Option<Judged>, b: Option<Judged>) -> Ordering {
     let rank = |bird: Option<Judged>| match bird {
         None => (2, 0.0),
         Some(judged) => (
             usize::from(judged.part != Class::Head),
-            judged.sharpness.blur,
+            judged.sharpness.edge(),
         ),
     };
     let (a, b) = (rank(a), rank(b));
@@ -175,14 +175,14 @@ mod tests {
         }
     }
 
-    fn judged(part: Class, blur: f32) -> Judged {
+    fn judged(part: Class, blur: f32, edge: f32, pixels: u32) -> Judged {
         Judged {
             part,
             verdict: Verdict::Blurred,
             sharpness: Sharpness {
                 blur,
-                resolved: 1.0,
-                pixels: 300,
+                resolved: pixels as f32 / edge,
+                pixels,
             },
         }
     }
@@ -237,9 +237,11 @@ mod tests {
     #[test]
     fn every_head_beats_a_sharp_back() {
         let order = [
-            Some(judged(Class::Head, 20.0)),
-            Some(judged(Class::Head, 80.0)),
-            Some(judged(Class::Bird, 10.0)),
+            Some(judged(Class::Head, 50.0, 1.4, 120)),
+            // Less blur, but only because this head is larger
+            Some(judged(Class::Head, 45.0, 1.5, 480)),
+            Some(judged(Class::Head, 80.0, 3.0, 300)),
+            Some(judged(Class::Bird, 30.0, 1.0, 900)),
             None,
         ];
         for pair in order.windows(2) {
@@ -250,7 +252,7 @@ mod tests {
     #[test]
     fn stars_tell_what_to_keep_not_how_sharp_it_is() {
         let blurred = [Bird {
-            sharpness: Some(judged(Class::Head, 90.0)),
+            sharpness: Some(judged(Class::Head, 90.0, 4.0, 300)),
             ..Bird::default()
         }];
         let place = |keep| Place {

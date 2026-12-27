@@ -16,6 +16,7 @@ import pytest
 import answers
 import label
 import score
+import second
 from answers import regions
 
 
@@ -112,6 +113,7 @@ def world(tmp_path, monkeypatch):
     box = {"x1": 10.0, "y1": 10.0, "x2": 110.0, "y2": 110.0}
     files, birds, crops, simple, quality = [], [], [], [], []
     blur = {"sharp": 30.0, "soft": 50.0, "blurred": 80.0}
+    width = {"sharp": 1.0, "soft": 1.25, "blurred": 2.5}
     for i, name in enumerate(names):
         single = i < 100
         said = (
@@ -139,7 +141,7 @@ def world(tmp_path, monkeypatch):
             "part": "head",
             "verdict": verdict,
             "blur": blur[verdict] + i / 1000,
-            "resolved": 60.0,
+            "resolved": 100 / width[verdict],
             "pixels": 100,
         }
         bird = {
@@ -215,12 +217,156 @@ def world(tmp_path, monkeypatch):
         (tmp_path / judge).mkdir()
         write(tmp_path / judge / "singles.csv", [a for a in answered if "shows" in a])
         write(tmp_path / judge / "pairs.csv", [a for a in answered if "keep" in a])
-    for module in (answers, label, score):
+    for module in (answers, label, score, second):
         monkeypatch.setattr(module, "HERE", tmp_path)
     monkeypatch.setattr(score, "FITTED", tmp_path / "fitted.json")
     monkeypatch.setattr(score, "TIMES", 200)
     monkeypatch.setattr(score.read_labels, "__defaults__", (tmp_path,))
     return tmp_path
+
+
+def test_rows_can_stand_for_others():
+    table = {"x": np.array([True, False, True]), "weight": np.array([1.0, 1.0, 2.0])}
+    share = score.Weighted("x")
+    assert (share(table), share.as_many(table)) == (0.75, 16 / 6)
+    table["some"] = np.array([True, True, False])
+    share = score.Weighted("x", "some")
+    assert (share(table), share.as_many(table)) == (0.5, 2)
+    a, b = np.array([0.0, 1.0, 2.0]), np.array([0.0, 2.0, 2.0])
+    twice = score.kappa(np.repeat(a, [1, 1, 2]), np.repeat(b, [1, 1, 2]))
+    assert score.kappa(a, b, table["weight"]) == pytest.approx(twice)
+
+
+def enlarged(folder, wanted, side, width=None):
+    """Gives some photos of the made-up part a larger head, and edges of another width"""
+    path = folder / "runs/now/dev/detect.jsonl"
+    rows = answers.read_lines(path)
+    for i in wanted:
+        (bird,) = rows[i]["birds"]
+        bird["head"] = {"bbox": {"x1": 0, "y1": 0, "x2": side, "y2": side}}
+        if width:
+            bird["sharpness"] |= {"resolved": 100 / width, "verdict": "soft"}
+    write_lines(path, rows)
+
+
+def test_the_second_round_finds_what_is_known(world, monkeypatch):
+    folder, judges = world / "photos", (world / "one", world / "two")
+    monkeypatch.setattr(second, "PROGRAM", "now")
+    # Ten of the forty sharp heads are large, with edges of 1.5 px: soft now, and sharp by their size.
+    enlarged(folder, range(10, 20), 1600, 1.5)
+    enlarged(folder, range(60, 70), 250)  # large and blurred by any rule
+    # Where the blurrier shot is the one that the judges prefer, its head is larger.
+    enlarged(folder, range(160, 180, 2), 1000)
+    run(label, monkeypatch, "read", folder, *judges, "--part", "dev")
+    labels = score.read_labels("dev", world)
+    heads, pairs = (
+        second.heads_table(folder, labels),
+        second.pairs_table(folder, labels),
+    )
+    report = score.Report()
+    second.question_1(report, heads, "test")
+    second.question_2(report, heads, "test")
+    second.question_3(report, pairs, "test")
+    second.question_4(report, pairs, "test")
+
+    def value(what, variant=second.NOW, subgroup="all"):
+        names = "what", "variant", "subgroup"
+        wanted = what, variant, subgroup
+        rows = [r for r in report.rows if tuple(r.get(n) for n in names) == wanted]
+        return rows[0]["value"], rows[0].get("outcome")
+
+    wrong = [what for what, *_ in second.ERRORS]
+    assert value(wrong[0]) == (14 / 40, "fails")
+    assert value(wrong[1]) == (0.1, "fails")
+    assert value(wrong[2]) == (0.025, "not shown")
+    assert value("called soft, and soft to both")[0] == 20 / 30
+    assert value("sharp to both: no word")[0] == 0
+    assert value(wrong[0], second.SIZED)[0] == 4 / 40
+    assert value(second.NEARER, second.GAIN) == (1, "passes")
+    met = second.decision_2(report, "test")
+    assert all(met[second.LARGE_HEADS].values())
+    # No small head gets another word, so nothing is shown there.
+    assert list(met[second.SMALL_HEADS].values()) == [False, True]
+
+    assert value("sharper: all pairs") == (0.75, "fails")
+    assert value("sharper: pairs with two heads", second.DETAIL)[0] == 1
+    different = "heads of different size"
+    assert value("sharper: pairs with two heads", second.NOW, different)[0] == 0
+    assert value("sharper: right", second.NOW, "blur: 20 and up")[0] == 0.75
+    # Both judges said "same" when asked which to keep.
+    assert "not shown" in second.decision_3(report, "test")
+
+
+def test_the_order_is_that_of_the_program(world, monkeypatch):
+    folder, judges = world / "photos", (world / "one", world / "two")
+    monkeypatch.setattr(second, "PROGRAM", "now")
+    run(label, monkeypatch, "read", folder, *judges, "--part", "dev")
+    labels = score.read_labels("dev", world)
+    for first in (1, 2):  # the rank that cull gives the sharper photo of pair 100
+        ranks = {
+            f"dev/inat/{100 + i}.jpg": {"rank": r}
+            for i, r in enumerate((first, 3 - first))
+        }
+        write_lines(folder / "runs/now/dev/cull.jsonl", [{"photos": ranks}])
+        if first == 1:
+            assert len(second.pairs_table(folder, labels)["group"]) == 40
+        else:
+            with pytest.raises(SystemExit, match="another photo"):
+                second.pairs_table(folder, labels)
+
+
+def test_the_exponent_is_found():
+    rng = np.random.default_rng(0)
+    width, size = rng.uniform(0.8, 3, 800), rng.uniform(50, 800, 800)
+    seen = width * (200 / size) ** 0.4 * rng.lognormal(0, 0.1, 800)
+    said = second.word(seen)
+    table = {"width": width, "size": size, "said_1": said, "said_2": said}
+    assert second.exponent(table) == pytest.approx(0.4, abs=0.05)
+
+
+def test_the_size_counts_as_in_the_program():
+    # The test in sharpness.rs has the same numbers.
+    assert [regions.in_head(1.5, size) for size in (0, 50, 200, 3200)] == [1.5] * 3 + [
+        0.75
+    ]
+    width, size = np.meshgrid([1.0, 1.3, 1.5, 2.0, 2.5], [40.0, 199.0, 250.0, 700.0])
+    ours = second.word(second.by_size(width, np.maximum(size, second.USUAL)))
+    for w, s, expected in zip(width.flat, size.flat, ours.flat):
+        assert (
+            regions.verdict(regions.in_head(w, s), 99)
+            == regions.VERDICTS[int(expected)]
+        )
+
+
+def test_a_sample_stands_for_all(monkeypatch):
+    monkeypatch.setattr(second, "SHEETS", 3)  # room for 18 pictures
+
+    def items(name, count):
+        return [
+            {"kind": "one", "photo": f"{name}{i}", "width": 1} for i in range(count)
+        ]
+
+    strata = {"all": items("a", 5), "some": items("b", 4), "rest": items("c", 40)}
+    least = {"some": 2, "rest": 4}
+    taken = second.filled(strata, items("control", 2), least)
+    count = {n: sum(i["stratum"] == n for i in taken) for n in strata}
+    # 14 to 15 pictures, two controls, and one or two for the second time
+    assert count["all"] == 5 and count["some"] == 4 and 4 < count["rest"] < 7
+    weight = {n: sum(i["weight"] for i in taken if i["stratum"] == n) for n in strata}
+    assert weight == pytest.approx({"all": 5, "some": 4, "rest": 40})
+
+
+def test_the_time_is_put_into_a_photo():
+    black = np.zeros((8, 8, 3), np.uint8)
+    for photo in (answers.as_jpeg(black, 90), answers.png(black)):
+        timed = answers.with_time(photo)
+        assert answers.TIME in timed
+        pixels = cv2.imdecode(np.frombuffer(timed, np.uint8), cv2.IMREAD_COLOR)
+        assert pixels.shape == (8, 8, 3)
+
+
+def write_lines(path, rows):
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
 
 def write(path, rows):
@@ -293,29 +439,31 @@ def test_from_the_judges_to_the_report(world, monkeypatch, capsys):
 
 
 def test_the_order_and_the_ties_of_cull():
-    def place(blur, part="head", pixels=99):
-        row = {"part": part, "pixels": pixels, "blur": blur}
+    def place(width, part="head", pixels=99):
+        row = {"part": part, "pixels": pixels, "resolved": pixels / width}
         return score.place_in_cull(row)
 
     # The test in series.rs has the same order.
-    order = [place(20), place(80), place(50, pixels=20), place(5, pixels=9)]
-    order += [place(10, "bird"), place(5, "bird", 9), score.place_in_cull(None)]
+    order = [place(1.0), place(1.5, pixels=20), place(3.0)]
+    order += [place(0.8, "bird", 9), place(1.0, "bird"), score.place_in_cull(None)]
     assert order == sorted(set(order))
 
     def kept(first, second):
         return score.kept_alone([first, second], 5)
 
-    assert kept(place(20), place(24)) == 0
-    assert (kept(place(20), place(30)), kept(place(30), place(24))) == (1, -1)
-    assert kept(place(22, "bird"), place(22, "bird")) == 0
-    assert kept(place(22, "bird"), place(20)) == -1
-    assert kept(place(9, pixels=20), place(9, pixels=19)) == 1
+    assert kept(place(1.0), place(1.1)) == 0
+    assert (kept(place(1.0), place(1.3)), kept(place(1.3), place(1.1))) == (1, -1)
+    assert kept(place(1.0, "bird"), place(1.0, "bird")) == 0
+    assert kept(place(1.0, "bird"), place(2.0)) == -1
     assert (score.tie_of("now"), score.tie_of("box=eye,TIE=9")) == (0, 9)
 
 
 def test_a_sealed_part_stays_shut(world, monkeypatch):
     with pytest.raises(SystemExit, match="sealed"):
         run(score, monkeypatch, "report", world / "photos", "--part", "test1")
+    (world / "OPENED.md").write_text("| 2026-12-26 | test2 | 1 | abc | passes |\n")
+    with pytest.raises(SystemExit, match="test3 is sealed"):
+        run(score, monkeypatch, "check", world / "photos", "--part", "test3")
 
 
 def test_what_opened_md_says():

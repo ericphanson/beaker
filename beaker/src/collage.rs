@@ -24,6 +24,7 @@ use crate::cutout::{bounds, cut, Cutter};
 use crate::detector;
 use crate::geometry::PixelRect;
 use crate::photo::Photo;
+use crate::watch::{Event, Watch};
 
 /// What spans less than this share of the box of the bird is something else, such as a toy next to
 /// it.
@@ -96,13 +97,19 @@ pub fn cut_out(
 
 /// Arranges what was cut out of each photo on a canvas of this size, or on a smaller one if the birds
 /// have too few pixels. Another `seed` gives another arrangement.
-pub fn compose(photos: &[Vec<Option<Cut>>], size: [u32; 2], seed: u64) -> Result<Picture> {
+pub fn compose(
+    photos: &[Vec<Option<Cut>>],
+    size: [u32; 2],
+    seed: u64,
+    watch: &Watch,
+) -> Result<Picture> {
     let cuts = photos.iter().flatten().flatten();
     let collage = arrange(
         &Vec::from_iter(cuts.map(|cut| cut.shape.clone())),
         size,
         seed,
-    );
+        watch,
+    )?;
     let [width, height] = collage.size;
     let mut pixels = RgbaImage::new(width, height);
     let mut birds = 0;
@@ -377,10 +384,11 @@ impl Shape {
 
 /// Finds a place for each shape. The same arguments give the same places; another `seed` gives
 /// others.
-fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
+fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64, watch: &Watch) -> Result<Collage> {
     if shapes.is_empty() {
-        return Collage::default();
+        return Ok(Collage::default());
     }
+    watch.tell(Event::Arranging);
     let usual = median(shapes.iter().map(Shape::look));
     let birds = shapes.iter().enumerate().map(|(index, shape)| Bird {
         index,
@@ -426,10 +434,11 @@ fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
     let tries: Vec<_> = (0..TRIES)
         .into_par_iter()
         .map(|k| {
+            watch.check()?;
             let seed = seed.wrapping_mul(TRIES).wrapping_add(k);
-            attempt(table.clone(), birds.clone(), common, seed)
+            Ok(attempt(table.clone(), birds.clone(), common, seed))
         })
-        .collect();
+        .collect::<Result<_>>()?;
     let fullest = tries.into_iter().max_by_key(|(covered, _)| *covered);
     let (_, birds) = fullest.expect("there are some tries");
 
@@ -454,7 +463,7 @@ fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
             height,
         });
     }
-    Collage { size, places }
+    Ok(Collage { size, places })
 }
 
 fn median(values: impl Iterator<Item = f32>) -> f32 {
@@ -762,6 +771,10 @@ mod tests {
     use image::{Rgb, Rgba};
 
     const CANVAS: [u32; 2] = [900, 600];
+
+    fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64) -> Collage {
+        super::arrange(shapes, canvas, seed, &Watch::default()).unwrap()
+    }
 
     /// A leaning bird with a round body and a thin tail to the left.
     fn bird(length: u32, facing: f32) -> Shape {
