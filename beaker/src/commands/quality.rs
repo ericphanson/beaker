@@ -15,13 +15,10 @@ pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
         (record.quality, record.sharpness) = (None, None);
         true
     })?;
-    let mut scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
+    let scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
     job.run(
-        |photo, record| {
+        |_, photo, record| {
             record.quality = Some(scorer.score(&photo.pixels)?);
-            Ok(())
-        },
-        |_, photo, record, ()| {
             record.sharpness = measure(&photo.pixels, None);
             Ok(())
         },

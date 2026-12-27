@@ -1,6 +1,7 @@
 //! `beaker identify`
 
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 
@@ -26,21 +27,20 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         record.may_have_birds() || args.xmp
     })?;
     job.saves |= args.xmp;
-    let mut finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
-    let mut namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
-    let mut unplaced = 0;
+    let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
+    let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
+    let unplaced = AtomicUsize::new(0);
     let done = job.run(
-        |photo, record| {
+        |source, photo, record| {
             finder.find(photo, record)?;
             if record.may_have_birds() {
                 let birds = record.birds.as_deref_mut().unwrap_or_default();
                 let place = namer.name(photo, record.taken, birds, args.near, args.anywhere)?;
-                unplaced += usize::from(place == PlaceFrom::Unknown);
+                if place == PlaceFrom::Unknown {
+                    unplaced.fetch_add(1, Ordering::Relaxed);
+                }
                 record.place = Some(place);
             }
-            Ok(())
-        },
-        |source, _, record, ()| {
             if args.xmp {
                 sidecar::update(source, &job.outputs, |sidecar| {
                     sidecar.keywords = keywords(record.birds());
@@ -50,6 +50,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         },
         |record| line(record.birds()),
     );
+    let unplaced = unplaced.into_inner();
     if unplaced > 0 && !args.anywhere {
         log::info!(
             "{} without a place; tell it with --near LAT,LON for surer names",

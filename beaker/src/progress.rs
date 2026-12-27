@@ -162,7 +162,6 @@ impl Line {
             Some(Event::Photo { step, .. }) if photos == 1 => match step {
                 Step::Reading => "Reading the photo".into(),
                 Step::Looking => "Looking at the photo".into(),
-                Step::Saving => "Saving".into(),
                 Step::Done | Step::Failed => return None,
             },
             // The command before this one in a pipe may know their number, and counts them on this line.

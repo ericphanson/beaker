@@ -4,6 +4,8 @@
 pub mod cli;
 pub mod collage;
 pub mod commands;
+#[cfg(target_os = "macos")]
+mod coreml;
 pub mod cutout;
 pub mod detector;
 pub mod geometry;

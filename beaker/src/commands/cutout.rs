@@ -20,18 +20,17 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     job.saves = true;
     let finder =
         (!args.any_subject).then(|| Finder::new(&job, &ModelArgs::default(), &args.search));
-    let mut finder = finder.transpose()?;
-    let mut cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
+    let finder = finder.transpose()?;
+    let cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
     job.run(
-        |photo, record| {
-            let Some(finder) = &mut finder else {
-                return cutter.mask(photo, None);
-            };
-            finder.find(photo, record)?;
-            let boxes = Vec::from_iter(record.birds().iter().map(|bird| bird.body.bbox));
-            cutter.mask(photo, Some(&boxes))
-        },
-        |source, photo, record, mask| {
+        |source, photo, record| {
+            let mut boxes = None;
+            if let Some(finder) = &finder {
+                finder.find(photo, record)?;
+                let birds = record.birds().iter();
+                boxes = Some(Vec::from_iter(birds.map(|bird| bird.body.bbox)));
+            }
+            let mask = cutter.mask(photo, boxes.as_deref())?;
             let Some(subject) = Subject::new(&photo.pixels, mask, args.trim) else {
                 return Ok(());
             };

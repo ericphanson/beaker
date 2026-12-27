@@ -58,12 +58,12 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         record.birds.is_none() || record.width.is_none() || args.sheet.is_some()
     })?;
     job.saves |= args.xmp || args.copy_to.is_some() || args.sheet.is_some();
-    let mut finder = Finder::new(&job, &args.model, &args.search)?;
+    let finder = Finder::new(&job, &args.model, &args.search)?;
 
     let mut seen = Vec::new();
     let told = job.each(
-        |photo, record| finder.find(photo, record),
-        |_, photo, record, ()| {
+        |_, photo, record| {
+            finder.find(photo, record)?;
             let pictures = args.sheet.is_some();
             pictures
                 .then(|| pictures_of(&photo.pixels, record.birds()))

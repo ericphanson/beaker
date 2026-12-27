@@ -104,7 +104,7 @@ impl Namer {
     /// Names the birds of a photo, by when it was `taken`, and by where as the photo tells, unless that is
     /// `anywhere`, or else by what is `near`.
     pub fn name(
-        &mut self,
+        &self,
         photo: &Photo,
         taken: Option<NaiveDateTime>,
         birds: &mut [Bird],
@@ -127,7 +127,7 @@ impl Namer {
 
     /// `day` is the day of the year; it says nothing without a place.
     fn answers(
-        &mut self,
+        &self,
         pixels: &RgbImage,
         birds: &[BBox],
         place: Option<Place>,
@@ -535,7 +535,7 @@ mod tests {
             .map(|k| BBox::new(k as f32 * 20.0 + 6.0, 6.0, k as f32 * 20.0 + 14.0, 14.0))
             .collect();
         assert!(birds.len() > 2 * BATCH);
-        let mut namer = namer(&steps);
+        let namer = namer(&steps);
         let answers = namer.answers(&photo, &birds, None, None).unwrap();
         for (k, answer) in answers.iter().enumerate() {
             let expected = ["Avis ruber", "Avis viridis", "Caela azul"][k % 3];
@@ -551,9 +551,9 @@ mod tests {
 
     #[test]
     fn the_model_is_told_the_place_and_the_day() {
-        let mut namer = namer(&[node("Identity", "place", "species", &[])]);
+        let namer = namer(&[node("Identity", "place", "species", &[])]);
         let photo = RgbImage::new(20, 20);
-        let mut chances = |place, day| {
+        let chances = |place, day| {
             let birds = [BBox::new(5.0, 5.0, 9.0, 9.0)];
             let answer = namer.answers(&photo, &birds, place, day)?.remove(0);
             let guesses = answer.guesses.into_iter();

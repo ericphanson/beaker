@@ -88,7 +88,7 @@ pub struct Picture {
 pub fn cut_out(
     photo: &Photo,
     birds: &[detector::Bird],
-    cutter: &mut Cutter,
+    cutter: &Cutter,
 ) -> Result<Vec<Option<Cut>>> {
     let groups = groups(birds, photo.alpha.is_some());
     let cuts = groups.iter().map(|group| cut_group(photo, group, cutter));
@@ -172,7 +172,7 @@ fn groups(birds: &[detector::Bird], all_together: bool) -> Vec<Vec<&detector::Bi
 }
 
 /// Cuts out some birds, or takes all that a ready cutout shows. `None` if they are not clear.
-fn cut_group(photo: &Photo, birds: &[&detector::Bird], cutter: &mut Cutter) -> Result<Option<Cut>> {
+fn cut_group(photo: &Photo, birds: &[&detector::Bird], cutter: &Cutter) -> Result<Option<Cut>> {
     let (width, height) = photo.pixels.dimensions();
     let mut least = 0.0;
     let ready = photo.with_alpha().zip(photo.alpha.clone());

@@ -25,14 +25,13 @@ pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
         true
     })?;
     job.saves |= args.boxes || !args.crop.is_empty();
-    let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
+    let detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let options = args.search.options(usize::from(!args.crop.is_empty()) * 8);
     job.run(
-        |photo, record| {
+        |source, photo, record| {
             record.birds = Some(detector.find(photo, options)?);
-            Ok(())
+            save(args, &job.outputs, source, photo, record)
         },
-        |source, photo, record, ()| save(args, &job.outputs, source, photo, record),
         |record| {
             let birds = record.birds();
             match birds.iter().map(|bird| bird.crops.len()).sum() {

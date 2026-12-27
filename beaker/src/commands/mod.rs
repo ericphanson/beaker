@@ -16,7 +16,7 @@ use crate::detector::{self, Detector};
 use crate::models::{self, Role};
 use crate::outputs::Outputs;
 use crate::photo::{self, left_out, name_of, Found, Photo, Source};
-use crate::pipeline::{self, Workers};
+use crate::pipeline::{self, workers};
 use crate::progress;
 use crate::record::Record;
 use crate::session::Model;
@@ -162,25 +162,20 @@ impl<'a> Job<'a> {
 
     /// Runs a command that says all about a photo as soon as it is done. `line` says it to a person,
     /// without the photo's name.
-    pub fn run<B: Send>(
+    pub fn run(
         &self,
-        infer: impl FnMut(&Photo, &mut Record) -> Result<B>,
-        write: impl Fn(&Source, &Photo, &mut Record, B) -> Result<()> + Sync,
+        handle: impl Fn(&Source, &Photo, &mut Record) -> Result<()> + Sync,
         line: impl Fn(&Record) -> String,
     ) -> Result<ExitCode> {
-        let told = self.each(infer, write, |_, record, ()| {
-            self.tell(&record, &line(&record))
-        });
+        let told = self.each(handle, |_, record, ()| self.tell(&record, &line(&record)));
         self.finish(told)
     }
 
-    /// Reads every photo that must be opened, gives it to `infer` one at a time and then to `write`,
-    /// which runs on several threads. Hands all to `done` in the order of the photos, until that fails.
-    /// `infer` and `write` add what they find out to the photo's record.
-    pub fn each<B: Send, C: Send + Default + 'static>(
+    /// Reads every photo that must be opened and gives it to `handle`, several at once. That adds what it
+    /// finds out to the photo's record. Hands all to `done` in the order of the photos, until that fails.
+    pub fn each<C: Send + Default + 'static>(
         &self,
-        mut infer: impl FnMut(&Photo, &mut Record) -> Result<B>,
-        write: impl Fn(&Source, &Photo, &mut Record, B) -> Result<C> + Sync,
+        handle: impl Fn(&Source, &Photo, &mut Record) -> Result<C> + Sync,
         mut done: impl FnMut(&Source, Record, C) -> io::Result<()>,
     ) -> io::Result<()> {
         let mut stopped = Ok(());
@@ -193,7 +188,7 @@ impl<'a> Job<'a> {
         progress::begin(self.items.len());
         pipeline::run(
             self.items.clone().into_iter(),
-            Workers::new(self.general.threads),
+            workers(self.general.threads),
             &watch,
             |item| {
                 let path = &item.source.path;
@@ -211,19 +206,12 @@ impl<'a> Job<'a> {
             |item, photo| {
                 let mut record = item.record.clone();
                 let Some(photo) = photo else {
-                    return Ok((record, None));
+                    return Ok((record, C::default()));
                 };
                 record.note(&photo);
-                let seen = timed(&item.source, "looked at", || infer(&photo, &mut record))?;
-                Ok((record, Some((photo, seen))))
-            },
-            |item, (mut record, seen)| {
-                let made = match seen {
-                    Some((photo, seen)) => timed(&item.source, "finished", || {
-                        write(&item.source, &photo, &mut record, seen)
-                    })?,
-                    None => C::default(),
-                };
+                let made = timed(&item.source, "finished", || {
+                    handle(&item.source, &photo, &mut record)
+                })?;
                 Ok((record, made))
             },
             |_, item, result| {
@@ -333,8 +321,8 @@ impl Finder {
         })
     }
 
-    pub fn find(&mut self, photo: &Photo, record: &mut Record) -> Result<()> {
-        if let (None, Some(detector)) = (&record.birds, &mut self.detector) {
+    pub fn find(&self, photo: &Photo, record: &mut Record) -> Result<()> {
+        if let (None, Some(detector)) = (&record.birds, &self.detector) {
             record.birds = Some(detector.find(photo, self.options)?);
         }
         Ok(())

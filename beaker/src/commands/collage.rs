@@ -40,16 +40,15 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         true
     })?;
     job.saves = true;
-    let mut finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
-    let mut cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
+    let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
+    let cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
 
     let (mut records, mut cuts) = (Vec::new(), Vec::new());
     let told = job.each(
-        |photo, record| {
+        |_, photo, record| {
             finder.find(photo, record)?;
-            cut_out(photo, record.birds(), &mut cutter)
+            cut_out(photo, record.birds(), &cutter)
         },
-        |_, _, _, cut| Ok(cut),
         |_, record, cut| {
             records.push(record);
             cuts.push(cut);

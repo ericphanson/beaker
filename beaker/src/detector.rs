@@ -250,7 +250,7 @@ impl Detector {
     }
 
     /// The birds in a photo, most confident first, and how sharp they are.
-    pub fn find(&mut self, photo: &Photo, options: Options) -> Result<Vec<Bird>> {
+    pub fn find(&self, photo: &Photo, options: Options) -> Result<Vec<Bird>> {
         let Self { model, network } = self;
         let look = |region: PixelRect| {
             let input = image_input(&photo.pixels, Some(region), network.input, MEAN, SD)?;
