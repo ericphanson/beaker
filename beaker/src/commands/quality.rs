@@ -11,10 +11,16 @@ use crate::quality::Scorer;
 use crate::sharpness::measure;
 
 pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
-    let job = Job::new(find(&args.photos)?, &args.photos, general, |record| {
-        (record.quality, record.sharpness) = (None, None);
-        true
-    })?;
+    let job = Job::new(
+        find(&args.photos, None)?,
+        &args.photos,
+        general,
+        None,
+        |record| {
+            (record.quality, record.sharpness) = (None, None);
+            true
+        },
+    )?;
     let scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
     job.run(
         |_, photo, record| {

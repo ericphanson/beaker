@@ -6,9 +6,10 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 ## Rules
 
 1. **Never harm a photo.** No output path may equal an input path of the run, and a file is replaced
-   only if beaker made it from the same photo and nobody changed it since. What beaker makes carries a
-   mark with the photo's name and a checksum of the rest of the file. Outputs are written to a temporary
-   name and renamed. An XMP file has no mark: beaker changes only one that it can have written word for
+   only if beaker made it and nobody changed it since. It must also be from the same photo, unless the user
+   named the file. What beaker makes carries a mark with the photo's name and a checksum of the rest of the
+   file. Outputs are written to a temporary name and renamed. Beaker creates folders only where the user says
+   that results go: a photo's folder may have another name by now, and must not come back. An XMP file has no mark: beaker changes only one that it can have written word for
    word, and only the window changes stars that the file calls the photographer's.
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
    (with `--permissive`: only when every photo failed). A run that saves files also goes on when nobody
@@ -22,7 +23,8 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 5. **Decode once.** A photo is read a single time per run, and at most a few are in memory.
 6. **Use what is known.** Every command takes the lines of another in place of photos, finds what is missing,
    and does its own part anew. So `beaker cull photos/` prints the same as
-   `beaker detect --json photos/ | beaker cull`.
+   `beaker detect --json photos/ | beaker cull`. A command does one thing; what another does comes through
+   the pipe.
 7. **Results do not depend on order, speed or machine load.** Photos are reported in the order given,
    then by name. Beaker chooses a device for each model once, before the first photo, and chooses the same
    one next time. Another device gives slightly other numbers, as a rule by less than a pixel:

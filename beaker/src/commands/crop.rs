@@ -7,22 +7,25 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{Context, Result};
 use image::imageops::crop_imm;
 
-use super::{find, name_of, Finder, Job};
-use crate::cli::{Crop, General, ModelArgs};
+use super::{Finder, Job};
+use crate::cli::{Crop, General, ModelArgs, Parts};
 use crate::count;
 use crate::detector::{line, Bird, Class};
-use crate::outputs::save_rgb;
 
 pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
-    let mut job = Job::new(find(&args.photos)?, &args.photos, general, |record| {
+    let job = Job::of_pictures(&args.to, &args.photos, general, |record| {
         for bird in record.birds.iter_mut().flatten() {
             bird.crops.clear();
         }
         record.may_have_birds()
     })?;
-    job.saves = true;
     let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
     let is_wanted = |class| args.part.iter().any(|parts| parts.includes(class));
+    let wanted = || Class::ALL.into_iter().filter(|class| is_wanted(*class));
+    let noun = match args.part[..] {
+        [Parts::One(class)] => class.name(),
+        _ => "crop",
+    };
     let [all, eyeless] = [0, 0].map(AtomicUsize::new);
     let done = job.run(
         |source, photo, record| {
@@ -32,8 +35,10 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
             all.fetch_add(birds.len(), Ordering::Relaxed);
             let blind = birds.iter().filter(|bird| bird.eyes.is_empty());
             eyeless.fetch_add(blind.count(), Ordering::Relaxed);
+            let number = |bird: &Bird| wanted().map(|class| bird.parts(class).len()).sum::<usize>();
+            job.check_room(birds.iter().map(number).sum(), noun)?;
             for (number, bird) in numbers(birds).into_iter().zip(birds) {
-                for class in Class::ALL.into_iter().filter(|class| is_wanted(*class)) {
+                for class in wanted() {
                     let parts = bird.parts(class);
                     for (k, part) in parts.iter().enumerate() {
                         let rect = part.bbox.padded(args.padding);
@@ -44,10 +49,10 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
                         let letter = (parts.len() > 1).then(|| char::from(b'a' + k as u8 % 26));
                         let letter = letter.map(String::from).unwrap_or_default();
                         let suffix = format!("_crop-{}{number}{letter}", class.name());
-                        let path = job.outputs.path(source, photo.taken, &suffix, "jpg");
                         let crop = crop_imm(&photo.pixels, rect.x, rect.y, rect.width, rect.height);
-                        save_rgb(&path, &crop.to_image(), photo)?;
-                        bird.crops.push(name_of(&path));
+                        let file =
+                            job.save(source, photo, &suffix, "jpg", &crop.to_image().into())?;
+                        bird.crops.push(file);
                     }
                 }
             }

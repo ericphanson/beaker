@@ -61,12 +61,13 @@ beaker crop photos/                          # square crops of the birds
 beaker crop --part head,eye photos/          # of heads and eyes; --close-ups finds more eyes, but is slower
 
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
-beaker cull --copy-to best/ burst/           # copy the photos to keep
+beaker cull -o best/ burst/                  # copy the photos to keep
 beaker cull --xmp burst/                     # star ratings for photo programs
                                              # these two save beaker's choice; for your own, use beaker-gui
 
 beaker cutout photo.jpg                      # a transparent PNG
 beaker cutout --background white --trim photo.jpg
+curl -s "$url" | beaker cutout -o - > bird.png
 
 beaker quality photos/                       # how would people rate them?
 ```
@@ -77,14 +78,15 @@ Each photo gives one line:
 in/example.jpg: 1 bird, head soft (blur 44), saved 1 crop
 ```
 
-Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
-`example_boxes.jpg`, `example_cutout.png`. `--recursive` looks in subfolders. `beaker help detect` has the
-rest.
+Pictures go next to the photo: `example_crop-head.jpg`, `example_boxes.jpg`, `example_cutout.png`. `-o` names
+another place: a folder or, for one picture of one photo, a file such as `bird.png`, or `-` for standard output.
+`--recursive` looks in subfolders. `beaker help crop` has the rest.
 
 Beaker replaces only files that it made from the same photo and that nobody changed or made read-only
 since, which it knows by a mark inside them. Where another file is in the way, the result gets the next
-free name. Given a photo and its results together, it takes only the photo, and `cull` never compares
-photos with results.
+free name. A file that you name with `-o` may also be from another photo, but if it is not beaker's, or was
+changed, beaker stops. Given a photo and its results together, it takes only the photo, and `cull` never
+compares photos with results.
 
 ### One after another
 
@@ -96,7 +98,7 @@ beaker detect --json photos/ > birds.jsonl   # find the birds once
 beaker identify birds.jsonl                  # name them
 beaker cull --gap 5 birds.jsonl              # and try another gap at once, without decoding a photo
 
-beaker identify --json photos/ | beaker cull --json --copy-to best/ > all.jsonl
+beaker identify --json --only osprey photos/ | beaker cull -o ospreys/
 ```
 
 ### Collage
@@ -153,7 +155,7 @@ copyright and, if the photo has it, the place where it was taken.
 
 `--xmp` writes `photo.xmp` beside `photo.jpg`, or `photo.jpg.xmp` if another photo of that name lies
 there: `cull` puts stars there, but leaves those that you decided on in beaker-gui, and `identify`
-keywords. It cannot be combined with `--output-dir`.
+keywords.
 [darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/)
 reads it when it imports the photo, digiKam if "Compatible filenames for commercial programs" is
 set, and Lightroom only for raw files.

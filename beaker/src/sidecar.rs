@@ -6,7 +6,7 @@ use std::{fs, io};
 
 use anyhow::{ensure, Context, Result};
 
-use crate::outputs::{check_is_there, save_bytes, Outputs};
+use crate::outputs::{save_bytes, Outputs};
 use crate::photo::Source;
 
 /// What a sidecar gives as the program that wrote it, by whose the stars are.
@@ -70,7 +70,11 @@ fn change_one(
         "{} is read-only, so nothing was saved in it",
         path.display()
     );
-    check_is_there(&photo.path)?;
+    ensure!(
+        photo.path.exists(),
+        "{} is no longer there, so nothing was saved beside it",
+        photo.path.display()
+    );
     let is_as_read = |path: &Path| fs::read_to_string(path).ok() == old;
     save_bytes(path, text.as_bytes(), is_as_read)
 }

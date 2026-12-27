@@ -1224,7 +1224,6 @@ mod tests {
             taken: None,
             place: None,
             focal_mm: None,
-            seconds: 0.0,
         };
         let bird = Bird {
             body: found(20.0, 20.0, 380.0, 380.0, 0.9),

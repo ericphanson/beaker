@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 
-use super::{check_xmp, find, open, usage_error, Finder, Job};
+use super::{check_input, find, open, usage_error, Finder, Job};
 use crate::cli::{General, Identify, ModelArgs};
 use crate::count;
 use crate::models::Role;
@@ -14,12 +14,12 @@ use crate::sidecar;
 use crate::species::{keywords, line, Namer, PlaceFrom};
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
-    check_xmp(args.xmp, &args.photos)?;
-    let mut found = find(&args.photos)?;
+    let mut found = find(&args.photos, None)?;
+    check_input(args.xmp, &found)?;
     if args.xmp {
         found.keep_shots(None);
     }
-    let mut job = Job::new(found, &args.photos, general, |record| {
+    let mut job = Job::new(found, &args.photos, general, None, |record| {
         record.place = None;
         for bird in record.birds.iter_mut().flatten() {
             bird.species = None;

@@ -10,10 +10,16 @@ use crate::detector::{line, Detector};
 use crate::models::Role;
 
 pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
-    let job = Job::new(find(&args.photos)?, &args.photos, general, |record| {
-        record.forget_birds();
-        true
-    })?;
+    let job = Job::new(
+        find(&args.photos, None)?,
+        &args.photos,
+        general,
+        None,
+        |record| {
+            record.forget_birds();
+            true
+        },
+    )?;
     let detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     job.run(
         |_, photo, record| {

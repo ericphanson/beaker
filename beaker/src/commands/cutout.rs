@@ -4,20 +4,27 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 
-use super::{find, name_of, open, Finder, Job};
-use crate::cli::{Cutout, General, ModelArgs};
+use super::{check_usage, open, Finder, Job};
+use crate::cli::{Cutout, General, ModelArgs, Target};
 use crate::count;
 use crate::cutout::{on_background, Cutter, Subject};
 use crate::models::Role;
-use crate::outputs::{save_gray, save_rgb, save_rgba};
 use crate::record;
 
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
-    let mut job = Job::new(find(&args.photos)?, &args.photos, general, |record| {
+    let output = args.to.output.as_ref();
+    check_usage(
+        !args.mask || !output.is_some_and(Target::is_single),
+        "--mask makes a second picture: name a folder with -o",
+    )?;
+    check_usage(
+        args.background.is_some() || !output.is_some_and(Target::is_jpeg),
+        "a JPEG cannot be transparent: add --background white, or end the name in .png",
+    )?;
+    let job = Job::of_pictures(&args.to, &args.photos, general, |record| {
         record.cutout = None;
         record.may_have_birds() || args.any_subject
     })?;
-    job.saves = true;
     let finder =
         (!args.any_subject).then(|| Finder::new(&job, &ModelArgs::default(), &args.search));
     let finder = finder.transpose()?;
@@ -34,26 +41,16 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
             let Some(subject) = Subject::new(&photo.pixels, mask, args.trim) else {
                 return Ok(());
             };
-            let path = |suffix, extension| job.outputs.path(source, photo.taken, suffix, extension);
-            let file = path(
-                "_cutout",
-                if args.background.is_some() {
-                    "jpg"
-                } else {
-                    "png"
-                },
-            );
-            match args.background {
-                Some(color) => save_rgb(&file, &on_background(&subject.pixels, color), photo)?,
-                None => save_rgba(&file, &subject.pixels, photo)?,
-            }
-            let mask = args.mask.then(|| path("_mask", "png"));
-            if let Some(mask) = &mask {
-                save_gray(mask, &subject.mask, photo)?;
-            }
+            let (picture, extension) = match args.background {
+                Some(color) => (on_background(&subject.pixels, color).into(), "jpg"),
+                None => (subject.pixels.into(), "png"),
+            };
+            let file = job.save(source, photo, "_cutout", extension, &picture)?;
+            let mask = args.mask.then(|| subject.mask.into());
+            let mask = mask.map(|mask| job.save(source, photo, "_mask", "png", &mask));
             record.cutout = Some(record::Cutout {
-                file: name_of(&file),
-                mask: mask.as_deref().map(name_of),
+                file,
+                mask: mask.transpose()?,
                 share: subject.share,
                 bounds: subject.bounds,
             });

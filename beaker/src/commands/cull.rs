@@ -10,14 +10,14 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::crop_imm;
 use image::RgbImage;
 
-use super::{check_usage, check_xmp, find, Finder, Job};
+use super::{check_input, check_usage, find, Finder, Job};
 use crate::cli::{Cull, General};
 use crate::count;
 use crate::detector::Bird;
-use crate::mark::Origin;
-use crate::outputs::{copies, copy_shot, has_copy, save_bytes, Outputs};
+use crate::mark::{may_replace, Origin};
+use crate::outputs::{copies, copy_shot, create_folder, has_copy, save_bytes, Outputs};
 use crate::overlay::shrunk;
-use crate::photo::Source;
+use crate::photo::{parent, real, Source};
 use crate::progress;
 use crate::record::Record;
 use crate::series::{judgement, rank, sharpest, Shot};
@@ -37,27 +37,30 @@ type Pictures = (Vec<u8>, Option<Vec<u8>>);
 
 pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     check_usage(args.gap >= 0.0, "--gap is a number of seconds from 0")?;
-    check_xmp(args.xmp, &args.photos)?;
     if let Some(sheet) = &args.sheet {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
         check_usage(is_html, "--sheet makes a web page: end its name in .html")?;
         ensure!(
-            Origin::many().may_write(sheet),
+            may_replace(sheet),
             "{} exists and is not a sheet as beaker made it; choose another name",
             sheet.display()
         );
+        ensure!(
+            parent(sheet).is_dir() || is_in_output(args, sheet),
+            "there is no folder {}, where the --sheet is to go",
+            parent(sheet).display()
+        );
     }
-    let mut found = find(&args.photos)?;
-    found.keep_shots(args.copy_to.as_deref());
-    let copies = args.copy_to.as_ref();
-    let copies = copies
-        .map(|to| self::copies(&found.photos, to))
-        .transpose()?;
-    let mut job = Job::new(found, &args.photos, general, |record| {
+    let mut found = find(&args.photos, None)?;
+    check_input(args.xmp || args.output.is_some(), &found)?;
+    let output = args.output.as_deref();
+    found.keep_shots(output);
+    let copies = output.map(|to| copies(&found.photos, to)).transpose()?;
+    let mut job = Job::new(found, &args.photos, general, None, |record| {
         record.cull = None;
         record.birds.is_none() || record.width.is_none() || args.sheet.is_some()
     })?;
-    job.saves |= args.xmp || args.copy_to.is_some() || args.sheet.is_some();
+    job.saves = args.xmp || copies.is_some() || args.sheet.is_some();
     let finder = Finder::new(&job, &args.model, &args.search)?;
 
     let mut seen = Vec::new();
@@ -136,7 +139,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         count(kept, "photo"),
         ranked.len()
     );
-    if let (Some(folder), true) = (&args.copy_to, old_copies > 0) {
+    if let (Some(folder), true) = (output, old_copies > 0) {
         log::warn!(
             "{} also holds {} of an earlier run that this one would not keep",
             folder.display(),
@@ -150,18 +153,26 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         );
     }
     if let Some(path) = &args.sheet {
+        if is_in_output(args, path) {
+            create_folder(path)?;
+        }
         save_sheet(path, &sheet)?;
     }
     job.finish(told)
 }
 
+/// Whether the folder of the `sheet` is one that beaker may create.
+fn is_in_output(args: &Cull, sheet: &Path) -> bool {
+    let output = args.output.as_ref();
+    output.is_some_and(|output| real(sheet).starts_with(real(output)))
+}
+
 fn save_sheet(path: &Path, series: &str) -> Result<()> {
     let (start, rest) = SHEET.split_once("{{mark}}").expect("the page has a mark");
     let rest = rest.replace("{{series}}", series);
-    let origin = Origin::many();
-    let mark = origin.mark(format!("{start}{rest}").as_bytes());
+    let mark = Origin::many().mark(format!("{start}{rest}").as_bytes());
     let page = format!("{start}{mark}{rest}");
-    save_bytes(path, page.as_bytes(), |path| origin.may_write(path))
+    save_bytes(path, page.as_bytes(), may_replace)
 }
 
 /// Copies the photo if it is to `keep`, and writes down its `stars`. Tells whether those that it has are

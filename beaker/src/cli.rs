@@ -3,13 +3,14 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use clap::builder::{PathBufValueParser, TypedValueParser as _};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Args, CommandFactory, Error, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 use crate::detector::Class;
 use crate::models::{Choice, Role};
-use crate::photo::Place;
+use crate::photo::{has_extension, is_photo, Place, INPUT};
 use crate::pipeline::cores;
 use crate::session::{Device, Options};
 use crate::{series, species};
@@ -45,7 +46,7 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
     match error.kind() {
         ErrorKind::MissingRequiredArgument if about(ContextKind::InvalidArg) == "<PHOTOS>..." => {
             if is_fed {
-                line.push("-".into());
+                line.push(INPUT.into());
                 return Cli::try_parse_from(line);
             }
             let mut words = line.iter().skip(1).filter_map(|word| word.to_str());
@@ -81,10 +82,14 @@ pub enum Command {
     /// Save crops of the birds, or of their heads, eyes or beaks
     Crop(Crop),
     /// Save copies of the photos with boxes drawn round the birds
+    ///
+    /// The birds' names are drawn too, if they are known: beaker identify --json photos/ | beaker boxes
     Boxes(Boxes),
     /// Remove the background: keeps what stands out within the box of each bird
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
+    ///
+    /// Cutouts, which have transparent parts, are used as they are.
     Collage(Collage),
     /// Score whole photos for technical quality, from 0 to 100; higher is better
     Quality(Quality),
@@ -131,22 +136,18 @@ impl General {
     }
 }
 
-/// Which photos, and what becomes of the results.
+/// Which photos, and how to tell about them.
 #[derive(Args, Debug, Clone)]
 #[command(next_help_heading = "Photos and results")]
 pub struct Photos {
-    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is standard
-    /// input
+    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is a photo or
+    /// such lines from standard input
     #[arg(required = true, value_name = "PHOTOS", help_heading = None)]
     pub photos: Vec<PathBuf>,
 
     /// Also look in subfolders
     #[arg(short, long)]
     pub recursive: bool,
-
-    /// Write results here instead of next to each photo; subfolders are kept
-    #[arg(short, long, value_name = "FOLDER")]
-    pub output_dir: Option<PathBuf>,
 
     /// Print one JSON object per photo instead of text
     #[arg(long)]
@@ -155,6 +156,35 @@ pub struct Photos {
     /// Exit with success unless every photo failed
     #[arg(long)]
     pub permissive: bool,
+}
+
+/// Where the pictures that a command makes of each photo go.
+#[derive(Args, Debug, Clone)]
+#[command(next_help_heading = "Photos and results")]
+pub struct Output {
+    /// Save here instead of next to each photo: in a folder, where subfolders are kept; or the picture
+    /// of one photo in a file such as bird.png, or to standard output with `-`
+    #[arg(short, long, value_name = "PATH", value_parser = PathBufValueParser::new().try_map(target))]
+    pub output: Option<Target>,
+}
+
+/// What `-o` names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Folder(PathBuf),
+    File(PathBuf),
+    StandardOutput,
+}
+
+impl Target {
+    /// Whether it has room for one picture only.
+    pub fn is_single(&self) -> bool {
+        !matches!(self, Target::Folder(_))
+    }
+
+    pub fn is_jpeg(&self) -> bool {
+        matches!(self, Target::File(path) if !has_extension(path, &["png"]))
+    }
 }
 
 /// Another model than beaker's own.
@@ -245,14 +275,19 @@ pub struct Crop {
     pub search: Search,
 
     #[command(flatten)]
+    pub to: Output,
+
+    #[command(flatten)]
     pub photos: Photos,
 }
 
-/// The birds' names are drawn too, if they are known: beaker identify --json photos/ | beaker boxes
 #[derive(Args, Debug, Clone)]
 pub struct Boxes {
     #[command(flatten)]
     pub search: Search,
+
+    #[command(flatten)]
+    pub to: Output,
 
     #[command(flatten)]
     pub photos: Photos,
@@ -278,6 +313,9 @@ pub struct Cutout {
 
     #[command(flatten)]
     pub search: Search,
+
+    #[command(flatten)]
+    pub to: Output,
 
     #[command(flatten)]
     pub photos: Photos,
@@ -310,8 +348,8 @@ pub struct Cull {
     pub xmp: bool,
 
     /// Copy the photos to keep to this folder, with the RAW files beside them; subfolders are kept
-    #[arg(long, value_name = "FOLDER")]
-    pub copy_to: Option<PathBuf>,
+    #[arg(short, long, value_name = "FOLDER", value_parser = PathBufValueParser::new().try_map(folder))]
+    pub output: Option<PathBuf>,
 
     #[command(flatten)]
     pub search: Search,
@@ -362,14 +400,15 @@ pub struct Identify {
 
 #[derive(Args, Debug, Clone)]
 pub struct Collage {
-    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is standard
-    /// input. Cutouts, which have transparent parts, are used as they are
-    #[arg(required = true, value_name = "PHOTOS")]
-    pub photos: Vec<PathBuf>,
-
-    /// Save the collage here, as .png or .jpg
-    #[arg(short, long, value_name = "FILE", default_value = "collage.png")]
-    pub output: PathBuf,
+    /// Save the collage here, as .png or .jpg; `-` is standard output
+    #[arg(
+        short,
+        long,
+        value_name = "FILE",
+        default_value = "collage.png",
+        value_parser = PathBufValueParser::new().try_map(picture)
+    )]
+    pub output: Target,
 
     /// Width and height in pixels. The collage gets smaller, in the same shape, rather than show
     /// birds larger than in their photos
@@ -387,17 +426,8 @@ pub struct Collage {
     #[command(flatten)]
     pub search: Search,
 
-    /// Also look in subfolders
-    #[arg(short, long)]
-    pub recursive: bool,
-
-    /// Print one JSON object per photo instead of text
-    #[arg(long)]
-    pub json: bool,
-
-    /// Exit with success unless every photo failed
-    #[arg(long)]
-    pub permissive: bool,
+    #[command(flatten)]
+    pub photos: Photos,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -414,6 +444,34 @@ pub struct Models {
     /// Download the models that are not on this machine yet
     #[arg(long)]
     pub download: bool,
+}
+
+fn target(path: PathBuf) -> Result<Target, &'static str> {
+    if path == Path::new("-") {
+        Ok(Target::StandardOutput)
+    } else if path.is_dir() {
+        Ok(Target::Folder(path))
+    } else if has_extension(&path, &["png", "jpg", "jpeg"]) {
+        Ok(Target::File(path))
+    } else if is_photo(&path) || path.exists() {
+        Err("name a folder, or a picture that ends in .png or .jpg")
+    } else {
+        Ok(Target::Folder(path))
+    }
+}
+
+fn folder(path: PathBuf) -> Result<PathBuf, &'static str> {
+    match target(path)? {
+        Target::Folder(path) => Ok(path),
+        _ => Err("name a folder for the copies of the photos"),
+    }
+}
+
+fn picture(path: PathBuf) -> Result<Target, &'static str> {
+    match target(path)? {
+        Target::Folder(_) => Err("name the picture to make: end it in .png or .jpg"),
+        picture => Ok(picture),
+    }
 }
 
 /// One entry of `--part`.

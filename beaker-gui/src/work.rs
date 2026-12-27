@@ -228,7 +228,7 @@ pub enum Target {
     Folder(PathBuf),
 }
 
-/// Writes down what `beaker cull --xmp` or `--copy-to` would.
+/// Writes down what `beaker cull --xmp` or `-o` would.
 pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) {
     thread::spawn(move || {
         let saved = save_all(&photos, fates, &target, &post);

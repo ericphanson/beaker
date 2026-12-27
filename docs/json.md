@@ -17,7 +17,7 @@ means that the photo does not say. `"birds":[]` means that there are none.
 
 | Field | What it says | From |
 |---|---|---|
-| `photo` | The path, from the folder in which beaker ran | all |
+| `photo` | The path, from the folder in which beaker ran. `-` came from standard input | all |
 | `relative` | The path below the folder that you named, unless that is just the file's name | all |
 | `width`, `height` | Of the upright photo, in pixels. All boxes are in these pixels | all |
 | `taken` | When, by the camera's clock | all |
@@ -61,7 +61,8 @@ and fails; the line with the `error` shows such bytes as `\xf6`.
 
 Name a file of lines, or pipe them in. `-` stands for standard input beside other arguments.
 
-- Paths count from the folder in which beaker runs, so run it where you made the lines.
+- Paths count from the folder in which beaker runs, so run it where you made the lines. The photo `-` cannot
+  be read again, so save it first and give it a name.
 - A photo named twice counts once, as the last line about it says. A line wins over the photo in a folder,
   so `beaker identify birds.jsonl photos/` looks for birds only in the photos that came since.
 - `detect` looks for the birds anew. All others take the birds in a line as they are, and `"birds":[]` as none.
