@@ -214,3 +214,320 @@ small HTML page for phones, for example one that makes a collage of a few photos
 4. **Write the missing parts**: names, dropped files, saving, the accessibility plugin, a message without WebGL.
 5. **Try it on real phones and in Safari** before adding more: text input, scrolling, memory with photos of 24 and 48
    megapixels, and the service worker on GitHub Pages.
+
+## The models
+
+All four of beaker's models run in a browser with [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/), and give
+the same answers as the native program. The scripts are in [evaluation/web/models](../evaluation/web/models/README.md).
+
+- **With WebGPU, everything is fast enough for an app**: 32 ms for the detector, 15 ms per bird for the species, 167 ms per
+  cutout and 6 ms for the quality score on an NVIDIA RTX A4000. This needs rewritten model files, which
+  [webgpu_graphs.py](../evaluation/web/models/webgpu_graphs.py) makes. With the released files, the cutout takes 3.4 s and
+  the quality model does not open.
+- **Without WebGPU, the detector, species and quality models are usable on the CPU** (0.6 to 0.9 s, 0.3 s and under 0.1 s
+  with 4 threads). The cutout is not: it takes 3 to 4 s with 4 threads and 10 s with one, and needs 1.6 GB of memory, which
+  is probably too much for a phone.
+- **The first visit downloads about 77 MB** for the detector, species and quality models and the runtime, and another 62 MB
+  for cutouts.
+- **Do not write our own shaders or kernels yet.** Changing the model files brought factors of 2 to 20 on the GPU.
+  Hand-written shaders could bring another factor of 2 at most on the card we measured.
+
+### Which files to ship
+
+| | Released file | For WebGPU (`gpu-f32`) | With `shader-f16` (`gpu-f16`) | Brotli, any of them |
+|---|---|---|---|---|
+| Detector | 31.4 MB | 31.7 MB | 31.2 MB | 27.8 MB |
+| Species | 29.8 MB | 29.9 MB | 29.7 MB | 26.3 MB |
+| Cutout | 46.4 MB | 61.6 MB | 53.8 MB | 40.5 MB |
+| Quality | 11.8 MB | 11.8 MB | 11.7 MB | 7.1 MB |
+| ONNX Runtime Web 1.31.1 | 14.8 MB (CPU only) | 28.7 MB (`asyncify`) or 17.9 MB (`jspi`) | | from jsDelivr 6.0 MB (`asyncify`) or 3.3 MB (`jspi`) |
+
+All of these files store 8-bit weights. `gpu-f32` computes in 32 bits and is the version that every GPU can open. `gpu-f16`
+computes in 16 bits, which saves 23% of the time for the cutout and 12% for the detector on the RTX A4000, but the browser
+must support `shader-f16`, and we have only compared its answers on 10 photos. Evaluate it with beaker's own test sets before
+you ship it.
+
+The WebGPU files also run on the CPU, so one set of files is enough. For the cutout this costs time and memory, though: 4.8
+instead of 3.1 to 3.9 s with 4 threads, and 2.0 instead of 1.6 GB.
+
+**The released quality model does not open in a browser**, because it declares wrong shapes for some intermediate values.
+Native ONNX Runtime only logs a warning. `fix_quality.py` removes the declarations; the WebGPU version does not have them.
+
+### On the CPU
+
+Milliseconds for one run, without the first one, in Playwright's builds of Chromium 161, Firefox 162 and WebKit 27.2 on an
+AMD EPYC 9575F, with onnxruntime-web 1.31.1:
+
+| Model | Chromium, 4 threads | Firefox | WebKit | Chromium, 1 thread | Firefox | WebKit | Native, 4 threads | Native, 1 thread |
+|---|---|---|---|---|---|---|---|---|
+| Detector | 605–890 | 608 | 804 | 2144 | 2165 | 2244 | 168–201 | 381–419 |
+| Species, per bird | 264–355 | 247 | 253 | 867 | 889 | 891 | 73–77 | 160–170 |
+| Cutout, per bird | 2814–3905 | 3214 | 3822 | 10452 | 10659 | 10493 | 868–1341 | 2440–2727 |
+| Quality | 69 | 36 | 44 | 60 | 59 | 62 | 24 | 24 |
+
+- Each number is the median of 5 to 10 runs in a new browser. Ranges are the medians of 2 to 5 browsers. With 4 threads, the
+  same configuration varied by up to 45% on this virtual machine, so differences between the browsers with 4 threads mean
+  little.
+- On one thread, wasm takes 4 to 5 times as long as native code, mainly because its SIMD vectors have 128 bits and this CPU's
+  have 512.
+- Opening a session takes 0.3 to 1 s. The first run takes about as long as the later ones, except for the quality model.
+- The answers are the same as in native ONNX Runtime on 10 photos in all three browsers, with 1 and 4 threads. The largest
+  difference is 0.0002 in a confidence. The page's preprocessing also matches the program: the boxes differ by at most half a
+  pixel in photos of 2048 pixels, and all species are the same.
+
+**Memory.** This is the size of the wasm memory, which never shrinks, and of the largest browser process:
+
+| Model | wasm memory | Process |
+|---|---|---|
+| Detector | 444 MB | 0.6 to 0.8 GB |
+| Species | 355 MB | 0.5 to 0.75 GB |
+| Cutout | 1.6 GB | 1.7 to 2.0 GB |
+| Quality | 45 MB | 0.3 to 0.4 GB |
+
+Run each model in its own worker, and terminate the worker when you need the memory for something else. Phones close pages
+that use too much. We had no phone to find out where that limit is.
+
+**Threads** need the service worker that is [described above](#threads-and-github-pages). The benchmark page has one too.
+
+### On the GPU
+
+Measured on a rented NVIDIA RTX A4000 in Chromium. Milliseconds for one photo or bird, including the transfers to and from
+the GPU, as the median over three browsers:
+
+| | Detector | Species | Cutout | Quality |
+|---|---|---|---|---|
+| Released file | 56 | 46 | 3351 | does not open |
+| `gpu-f32` | 51 | 25 | 309 | 12.6 |
+| **`gpu-f32` with graph capture** | **32** | **15.4** | **167** | **6.2** |
+| `gpu-f16` with graph capture | 28 | 15.6 | 129 | 6.3 |
+| Native, CUDA, `gpu-f32` | 16.3 | 8.0 | 116 | 1.5 |
+| wasm, 4 threads, on the same machine | 1503 | 727 | 7600 | 172 |
+| First visit: open the session and run it once (`gpu-f32`, capture) | 5082 | 2990 | 6572 | 1259 |
+
+These times say little about other GPUs. The following does not depend on the GPU:
+
+- **Why the graphs had to be rewritten.** ONNX Runtime Web runs an operator on the CPU if its WebGPU backend does not support
+  it, and copies the data back and forth. This happens to DeformConv in the cutout model, to MaxRoiPool in the quality model,
+  to Tile on 64-bit integers in the detector, and to 125 small operators that compute shapes in the species model. GridSample
+  is only supported in opsets 16 to 19.
+- **8-bit weights are no problem, but do not help the GPU.** ONNX Runtime unpacks them to 32-bit floats when it opens the
+  file. They only make the download smaller.
+- **Graph capture** (`enableGraphCapture: true`) records the GPU commands of the first run and replays them. It requires that
+  all operators run on the GPU, fixed input sizes, and input and output buffers that the page creates. Without it, ONNX
+  Runtime prepares hundreds of commands again for every photo, which took 6 to 140 ms on this machine.
+- **The first run compiles the shaders.** Together with starting the runtime, a first visitor waits about 6 s for the first
+  detection after the download, and 3 to 4 s on later visits. Open the sessions while the user chooses photos.
+
+Some combinations returned **wrong answers without an error**, so the page should run two built-in photos when it opens a
+model on a GPU, compare the answers with stored ones, and use the CPU if they differ:
+
+- With graph capture, a graph that ends in a Reshape returns the answer of the first photo for all later ones.
+  `webgpu_graphs.py` removes that Reshape.
+- Graph capture with `preferredLayout: 'NCHW'` gave wrong quality scores. Use the default.
+- The older JSEP build (`ort.all.min.mjs`) gave wrong answers with 16-bit graphs. Use `ort.webgpu.min.mjs` or
+  `ort.jspi.min.mjs`.
+
+With graph capture, 9 of 56 sessions failed in the second run, because ONNX Runtime Web 1.31.1 releases the page's buffers
+too early. The benchmark page has a workaround (`hold` in [benchmark.html](../evaluation/web/models/benchmark.html)), with
+which 48 of 48 sessions worked. It uses internals of this version, so check it again after each update of ONNX Runtime.
+
+### Connecting the files to the library
+
+The rewritten files have the same metadata as the released ones, but slightly different inputs and outputs. `Detector::new`
+and `Namer::new` check the number of inputs and outputs, so they reject these files at the moment. `session_web.rs` is the
+right place to translate, because the rest of the library then does not have to know about WebGPU:
+
+| Model | Difference | Translation |
+|---|---|---|
+| Detector | One output of [1, 300, 10] instead of three | Split the last axis into boxes (4), logits (4) and directions (2) |
+| Species | A third input `known` of [1, 3] | 1 where the place or day is a number and 0 where it is NaN. Replace NaN with 0 in `place` |
+| Species | One bird per run | Run the birds of a batch one after the other |
+| Quality | [1, 1] instead of [1, 421] | None. Beaker only reads the first score |
+
+### Smaller files
+
+Brotli saves 11 to 13% on 8-bit weights, and 40% for the quality model. Fewer bits per weight save more, at a cost. We
+compared the answers on 100 photos with those of the 32-bit models:
+
+| Weights | Detector: MB, Brotli | Lost boxes, of 481 | Species: MB, Brotli | Different best species, of 100 | Cutout: MB, Brotli | Median IoU of the masks; masks under 0.9 |
+|---|---|---|---|---|---|---|
+| 16-bit | 51.4 | 0 | 48.9 | 0 | 74.8 | 1.0000; 0 |
+| **8-bit, as released** | **27.8** | **0** | **26.3** | **0** | **40.4** | **0.9993; 0** |
+| 6-bit | 20.2 | 6 | 19.1 | 0 | 29.2 | 0.9964; 1 |
+| 5-bit | 16.3 | 20 | 15.3 | 1 | 23.5 | 0.9926; 2 |
+| 4-bit in blocks of 32, the rest in 8 bits | 16.5 | 42 | 17.8 | 1 | 29.6 | 0.9954; 3 |
+| 4-bit | 12.2 | 92 | 11.4 | 4 | 17.3 | 0.9763; 14 |
+
+A lost box is one above beaker's thresholds that has no counterpart in the other answer. In the 6-bit detector, 5 of the 6
+lost boxes had a confidence close to the threshold. All of this is simple rounding with one scale per row or column, without
+retraining.
+
+8 bits are the right choice for now. If the download becomes a problem, 6 bits save about a quarter, but someone has to write
+the unpacking in JavaScript or Rust and evaluate the models again. 4 bits would need quantization-aware training.
+
+### A faster cutout
+
+For browsers without WebGPU, and for phones, BiRefNet is too slow and too large. We gave other models the same 100 crops, and
+compared their masks with BiRefNet's. Times are for a whole cutout on wasm in Chromium. We ran the models in 32 bits
+(BiRefNet 512 in 16):
+
+| Model | License | Weights in 8 bits, about | 4 threads | 1 thread | wasm memory | IoU with BiRefNet: median, worst tenth below | Masks under 0.9 / 0.5 |
+|---|---|---|---|---|---|---|---|
+| BiRefNet_lite, 768 (current) | MIT | 46 MB | 3.1 s | 10.5 s | 1.6 GB | 1 | |
+| BiRefNet_lite, 512 | MIT | 48 MB | 1.8 s | 5.5 s | 2.2 GB | 0.978, 0.942 | 8 / 1 |
+| SAM 2.1 tiny | Apache 2.0 | 39 MB | 3.3 s | 8.4 s | 1.0 GB | 0.962, 0.832 | 15 / 4 |
+| EdgeTAM | Apache 2.0 | 10 MB | 0.4 s | 1.3 s | 0.2 GB | 0.956, 0.756 | 27 / 5 |
+| RF-DETR Seg Medium, 432 | Apache 2.0 | 33 MB | 0.9 s | 2.5 s | 0.35 GB | 0.943, 0.834 | 21 / 3 |
+| RF-DETR Seg Small, 384 | Apache 2.0 | 31 MB | 0.5 s | 1.9 s | 0.33 GB | 0.943, 0.831 | 20 / 3 |
+| RF-DETR Seg Nano, 312 | Apache 2.0 | 31 MB | 0.4 s | 1.3 s | 0.33 GB | 0.935, 0.824 | 25 / 3 |
+| SlimSAM 77 | Apache 2.0 | 10 MB | 1.5 s | 4.9 s | 1.8 GB | 0.946, 0.739 | 29 / 4 |
+| U²-Net small | Apache 2.0 | 1.2 MB | 0.3 s | 1.1 s | 0.2 GB | 0.942, 0.676 | 35 / 7 |
+
+BiRefNet is only the current model, not the truth. On the birds with the largest disagreement, **RF-DETR Seg is often better
+than BiRefNet**: it finds the whole body of a blurred or partly hidden bird, where BiRefNet returns a part of it. Its edges
+are coarser, though, and leave a pale rim around feathers against the sky. The SAM family sometimes returns the background
+instead of the bird, when the box is nearly the whole crop. U²-Net does not know what a bird is and picks whatever stands
+out.
+
+The best candidate is **a mask head on our own detector**. The detector is an RF-DETR too, and RF-DETR Seg is the same
+network with a small head on the same features. In RF-DETR Seg, the masks take 17 to 24% of the time, natively on one thread.
+So one network could find the birds and cut them out, without a second download. This needs training on masks of birds, for
+which BiRefNet's masks that pass a check could serve, and it should run on a crop of the bird: on the whole photo, the median
+IoU fell from 0.94 to 0.89, because the mask has too few pixels per bird. Until then, offer cutouts in the browser only with
+WebGPU.
+
+### Writing our own kernels
+
+ONNX Runtime executes a graph of 500 to 2,700 operators one after another. A hand-written engine for one model can merge
+them, as [the detector's Metal engine](../evaluation/speed/RESULTS.md#the-detectors-own-engine-on-an-m5) does. Would the same
+help in a browser?
+
+**On the CPU, faster arithmetic matters and merging operators does not.** The cutout model needs 189 billion multiply-adds,
+the detector 39, the species model 16 and the quality model 2. One thread, in billions of multiply-adds per second:
+
+| | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| ONNX Runtime Web, detector | 18.3 | 18.1 | 17.5 |
+| ONNX Runtime Web, cutout | 18.1 | 17.7 | 18.0 |
+| Our own matrix product, 32 bits | 18.6 | 18.4 | 18.6 |
+| The same with relaxed SIMD (fused multiply-add) | 17.3 | 16.8 | 18.7 |
+| Our own product of 8-bit integers with relaxed SIMD | 111 | 63 | 57 |
+
+ONNX Runtime is already as fast as a bare matrix product in 32 bits, so there is nothing to gain. Arithmetic in 8 bits is 3
+to 6 times as fast, and needs no code of ours: ONNX Runtime has the operators, and `nbits.py` writes such models ("dynamic
+quantization").
+
+These are the times in milliseconds on another machine, an AMD EPYC 4565P, with the released ONNX Runtime Web and with a
+version that we built with relaxed SIMD (`build_ort.sh`). Two numbers are two browsers, started at different times:
+
+| | Threads | 8-bit weights, as released | Dynamic quantization | Dynamic quantization, our build |
+|---|---|---|---|---|
+| Detector, Chromium | 1 | 1848, 1911 | 1132, 1148 | 832, 820 |
+| | 4 | 552, 607 | 305, 335 | 241, 235 |
+| Detector, Firefox | 1 | 1829 | 1052 | 1046 |
+| | 4 | 555 | 356 | 351 |
+| Detector, WebKit | 1 | 1813, 2637 | 1056, 1448 | 1022, 1086 |
+| | 4 | 490, 509 | 308, 307 | 298, 286 |
+| Species, Chromium | 1 | 745, 761 | 425, 409 | 291, 301 |
+| | 4 | 217, 224 | 137, 158 | 94, 98 |
+| Species, Firefox | 1 | 701 | 395 | 421 |
+| | 4 | 226 | 138 | 139 |
+| Species, WebKit | 1 | 714, 944 | 408, 550 | 382, 427 |
+| | 4 | 205, 196 | 130, 117 | 115, 114 |
+| Cutout, Chromium | 4 | 2673, 2484 | 2083, 2070 | 1869, 1813 |
+| Cutout, WebKit | 4 | 2374, 2372 | 1936, 1978 | 2055, 1906 |
+
+- **Dynamic quantization saves about 40% of the time for the detector and the species model** in all three browsers, and 17
+  to 22% for the cutout. The wasm memory shrinks from 444 to 196 MB for the detector and from 355 to 83 MB for the species
+  model. The files have the same size as the released ones.
+- **The native program would gain as well** on a CPU: the detector took 86 instead of 168 to 201 ms with 4 threads on the
+  EPYC 9575F, and the species model 39 instead of 73 to 77.
+- **It changes some answers**: compared with the 32-bit models, the detector lost 6 of 481 boxes and found 2 new ones, and 4
+  of 100 birds got a different best species. So these files have to be evaluated on beaker's own test sets first.
+- **Our build saves about another quarter in Chromium, 10% for the cutout, and next to nothing in Firefox and WebKit.** On 5
+  photos, its answers were the same. Since it only contains the operators that beaker needs, it is a download of 1.7 instead
+  of 2.4 MB with Brotli. Processors in phones may gain more or less than this one.
+
+**On the GPU, a factor of up to 2 is possible for the matrix products.** With graph capture, 28 of the detector's 31 ms on an
+RTX 2000 Ada are spent in shaders, 70% of that in matrix products, and Transpose, Softmax and LayerNorm are 14% together. So
+merging operators, which is what our Metal engine does with everything between two products, would save at most a few
+milliseconds. On the RTX A4000, CUDA runs the same graph in half the time (16.3 instead of 32 ms), so a card has room for
+faster products.
+
+The Metal engine takes 1.8 ms for one photo on an M5 Max, against 5.7 ms with Core ML. But it relies on the matrix hardware
+of the M5, which WebGPU cannot use. It took about 130 experiments and 2,600 lines for one version of one model, and much of
+that has to be redone when the model changes.
+
+**Rust frameworks** would let us drop the JavaScript runtime:
+
+- **[tract](https://github.com/sonos/tract)** (0.23.12) has no WebGPU backend, and we only ran it on one thread, but there it
+  is about as fast as ONNX Runtime Web, with the same answers. On the EPYC 4565P, the detector took 2.0 s in Chromium, 2.1 s
+  in WebKit and 2.3 s in Firefox, and the species model 0.7 to 0.8 s. The quality model took 83 to 89 ms instead of 53 to 67.
+  The rewritten cutout model opened, but it had not finished 6 runs after 5 minutes. The files with dynamic quantization do
+  not help: the species model does not open, and the detector is slower. With tract, beaker would be one wasm file and need
+  no JavaScript runtime. The engine alone is 19.1 MB, or 2.2 MB with Brotli. This is an option for a small page that only
+  finds and names birds. `ort-tract`, [mentioned above](#how-the-library-runs-a-model), uses the same engine.
+- **[burn](https://github.com/tracel-ai/burn)** has a WebGPU backend and lists all our operators except MaxRoiPool, which the
+  rewritten quality model no longer needs. It is actively developed. We have not tried it.
+- **[candle](https://github.com/huggingface/candle)** has no WebGPU backend, and
+  **[wonnx](https://github.com/webonnx/wonnx)** was archived in 2024.
+
+We recommend this order:
+
+1. Ship `gpu-f32` with graph capture and the check against stored answers, and wasm as the fallback.
+2. Run the benchmark page on real devices: a Mac, an iPhone, an Android phone and a laptop with an integrated GPU.
+3. Evaluate the dynamically quantized detector and species model on beaker's test sets. If they are good enough, use them for
+   browsers without WebGPU. Build our own ONNX Runtime Web only if phones gain from it.
+4. Train a mask head on the detector. This gives phones and CPUs a cutout, which faster kernels cannot do.
+5. Only if the detector is too slow on real devices, try hand-written shaders for matrix products, as a patch to ONNX Runtime
+   and not as an engine of our own. A patch helps all models, and does not have to be rewritten for a new version of a model.
+
+### Hosting and caching
+
+A page can only read files from another origin if the server sends CORS headers. We requested files with `curl` on December
+27, 2026:
+
+| Source | CORS | Compression | Notes |
+|---|---|---|---|
+| GitHub releases | no | no | A page cannot load the released models directly |
+| GitHub Pages | yes | gzip | Same origin as the site. At most 1 GB per site and 100 GB of traffic a month |
+| Hugging Face | yes | no | Made for model files. A `resolve/COMMIT/` URL never changes |
+| jsDelivr | yes | Brotli | A good source for ONNX Runtime Web, which browsers may then cache for a year. It serves npm packages and files in GitHub repositories, not releases |
+| raw.githubusercontent.com | yes | not checked | Browsers cache it for only 5 minutes. Not meant for this |
+
+**Put the models on Hugging Face, and the site on GitHub Pages.** This keeps 140 MB of binary files out of the repository. If
+the models were on GitHub Pages, its (soft) limit of 100 GB a month would be reached at about 800 new visitors. The species
+model and the detector are for non-commercial use; say so in the model card.
+
+If everything has to come from one origin, split the files into parts of less than 10 MB. The benchmark page can read such
+parts. A failed download then only repeats one part.
+
+To work offline, store the files in the Cache API, one entry per part, under a name with the checksum:
+
+| 120 MB in 12 parts, ms | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| Write to the Cache API | 643 | 621 | 224 |
+| Read from the Cache API | 142 | 92 | 125 |
+| Write to the origin private file system | 402 | 125 | failed |
+| Read from it | 106 | 193 | failed |
+| SHA-256 of all parts | 113 | 159 | 63 |
+| Unpack 10 MB with gzip | 46 | 20 | 41 |
+
+With the service worker of the benchmark page, all three browsers ran a model on the second visit after we had stopped the
+server. Safari deletes the stored files of a site after 7 days of browsing without a visit to it, so the app must be able to
+download them again. Call `navigator.storage.persist()`, and show how much is stored, with a button to delete it.
+
+### The benchmark page
+
+[benchmark.html](../evaluation/web/models/benchmark.html) times every model on wasm and on WebGPU, checks the answers, and
+shows the result as text to copy. `build_bench.py` puts the test photo into it. Then serve the directory `bench/` over HTTPS
+or from localhost, and open the page on the device. It skips the cutout on the CPU of a phone, and if the browser closes the
+page for lack of memory, it says during which model.
+
+### Not measured
+
+- Any real Mac, phone or integrated GPU, and Safari itself: WebKit here is Playwright's build for Linux.
+- Memory on the GPU, several models at once, and the effect on the battery.
+- Times on a quiet physical machine. Our virtual machines had their cores to themselves, but other customers were using the
+  same host.
+- The accuracy of the 16-bit and dynamically quantized models on beaker's own test sets.
