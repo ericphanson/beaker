@@ -56,6 +56,7 @@ pub mod collage;
 pub mod cutout;
 pub mod detector;
 mod engines;
+mod families;
 pub mod geometry;
 pub mod mark;
 pub mod models;
