@@ -588,6 +588,7 @@ fn named(name: String) -> Record {
 pub struct Finder<'a> {
     /// Opened for the first photo that needs it.
     detector: OnceLock<Result<Detector, NoDetector>>,
+    is_needed: bool,
     model: ModelArgs,
     general: &'a General,
     options: detector::Options,
@@ -605,6 +606,14 @@ impl Display for NoDetector {
 
 impl<'a> Finder<'a> {
     pub fn new(job: &Job<'a>, model: &ModelArgs, search: &Search) -> Result<Self> {
+        let finder = Self::unopened(job, model, search)?;
+        finder.open()?;
+        Ok(finder)
+    }
+
+    /// Checks the options. Commands with another model open that one between this and `open`,
+    /// because it takes longer to get ready, which may go on in the background.
+    pub fn unopened(job: &Job<'a>, model: &ModelArgs, search: &Search) -> Result<Self> {
         if job.has_lines {
             let options = [
                 search.small_birds.then(|| "--small-birds".to_string()),
@@ -626,16 +635,21 @@ impl<'a> Finder<'a> {
             );
             check_usage(option.is_none(), &text)?;
         }
-        let finder = Self {
+        Ok(Self {
             detector: OnceLock::new(),
+            is_needed: job.needs_detector,
             model: model.clone(),
             general: job.general,
             options: search.options(),
-        };
-        if job.needs_detector {
-            finder.detector()?;
+        })
+    }
+
+    /// Opens the detector if a photo needs it.
+    pub fn open(&self) -> Result<()> {
+        if self.is_needed {
+            self.detector()?;
         }
-        Ok(finder)
+        Ok(())
     }
 
     fn detector(&self) -> Result<&Detector> {

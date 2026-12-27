@@ -1800,6 +1800,23 @@ fn a_model_that_cannot_be_opened_ends_the_run_once() {
 }
 
 #[test]
+fn options_are_checked_before_a_model_is_downloaded() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let line = line_of("a.jpg", "2026-05-01T06:00:00", 1.5);
+    fs::write(folder.path("birds.jsonl"), line).unwrap();
+    for command in ["identify", "cutout"] {
+        let mut run = folder.command(&[command, "--small-birds", "birds.jsonl"]);
+        let output = run.env("ONNX_MODEL_CACHE_DIR", "a.jpg/x").output().unwrap();
+        let told = errors(&output);
+        assert_eq!(output.status.code(), Some(2), "{told}");
+        assert!(
+            told.contains("--small-birds does not go with lines"),
+            "{told}"
+        );
+    }
+}
+
+#[test]
 fn lines_that_cannot_be_used_are_explained() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let line = line_of("a.jpg", "2026-05-01T06:00:00", 1.5);
