@@ -4,8 +4,8 @@
 // index.html comes from the network whenever there is one, so a new version appears on the next visit. The other files are
 // in directories named after their version (just web-build), so they never change and come from the cache.
 //
-// GitHub's CDN keeps every answer for ten minutes, also "not found", no matter whether there was a deployment since. And
-// its servers switch to a new version one after the other, in about a minute. See `fresh`.
+// GitHub's CDN can answer with an old copy for ten minutes, even after a deployment, and also keeps "not found" that long.
+// Its servers switch to a new version one after the other, in about a minute. See `fresh`.
 //
 // This leaves everything else alone: previews in pr/ have a service worker of their own, and the page keeps the models.
 
@@ -23,14 +23,12 @@ addEventListener('fetch', event => {
 
 async function page(event) {
   const cache = await caches.open(CACHE);
-  try {
-    const response = isolated(await fresh('index.html'));
-    response.headers.set('Cache-Control', 'no-cache'); // Or Safari can show an old page without asking this worker
-    if (response.ok) event.waitUntil(update(cache, response.clone()));
-    return response;
-  } catch (error) { // Offline
-    return await cache.match(registration.scope) ?? Response.error();
-  }
+  const answer = await fresh('index.html').catch(() => null);
+  if (!answer) return await cache.match(registration.scope) ?? Response.error(); // Offline
+  const response = isolated(answer);
+  response.headers.set('Cache-Control', 'no-cache'); // Or Safari can show an old page without asking this worker
+  if (response.ok) event.waitUntil(update(cache, response.clone()));
+  return response;
 }
 
 async function file(event, path) {
@@ -47,10 +45,11 @@ async function file(event, path) {
   return response;
 }
 
-// Loads a file past the CDN. It ignores the query, but takes a path with some letters written as %XX for another file.
+// Loads a file past the CDN, which ignores queries but takes a path with more slashes for another file. Their number
+// changes every 5 seconds and repeats after ten minutes, when the CDN has dropped its copy.
 function fresh(path) {
-  const escape = letter => Math.random() < 0.5 ? letter : `%${letter.charCodeAt(0).toString(16)}`;
-  return fetch(registration.scope + path.replace(/[a-z]/g, escape), { cache: 'no-store' });
+  const slashes = '/'.repeat(1 + Math.floor(Date.now() / 5000) % 121);
+  return fetch(registration.scope + slashes + path, { cache: 'no-store' });
 }
 
 // Keeps the page, and drops the files of older versions.
