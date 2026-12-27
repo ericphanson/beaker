@@ -29,14 +29,23 @@ template <int N> inline ushort2 at_of(Lane l, ushort k) { return ushort2(l.colum
 
 #define KERNEL(name, ...) template [[host_name(#name)]] [[kernel]] decltype(__VA_ARGS__) __VA_ARGS__;
 #define EACH(t, k) _Pragma("clang loop unroll(full)") for (ushort k = 0; k < t.get_capacity(); k++)
+// Four registers in a row hold four columns in a row
+#define FOURS(t, k) _Pragma("clang loop unroll(full)") for (ushort k = 0; k < t.get_capacity(); k += 4)
+#define GET(t, k) float4(t[k], t[k + 1], t[k + 2], t[k + 3])
+#define PUT(t, k, v) { t[k] = (v).x, t[k + 1] = (v).y, t[k + 2] = (v).z, t[k + 3] = (v).w; }
+inline float4 load(device const half *p) { return float4(*(device const half4 *)p); }
+// Pairs of four columns: the first numbers, then the second ones
+struct Pairs { float4 x, y; };
+inline Pairs pairs(device const float2 *p) { float4 a = *(device const float4 *)p, b = *(device const float4 *)(p + 2); return {float4(a.xz, b.xz), float4(a.yw, b.yw)}; }
+inline void save(device half *p, float4 v) { *(device half4 *)p = half4(v); }
 constant float LOW = -1e30f; // fast arithmetic may take infinity for impossible
 constexpr constant auto SUM = matmul2d_descriptor::mode::multiply_accumulate;
 
-inline float gelu(float x) {
+template <class F> inline F gelu(F x) {
     // Error function, Abramowitz and Stegun 7.1.26: off by 1.5e-7 at most
-    float a = abs(x) * M_SQRT1_2_F, t = 1 / (1 + 0.3275911f * a);
-    float e = ((((1.061405429f * t - 1.453152027f) * t + 1.421413741f) * t - 0.284496736f) * t + 0.254829592f) * t * exp(-a * a);
-    return x < 0 ? 0.5f * x * e : x - 0.5f * x * e;
+    F a = abs(x) * M_SQRT1_2_F, t = 1 / (1 + 0.3275911f * a);
+    F e = ((((1.061405429f * t - 1.453152027f) * t + 1.421413741f) * t - 0.284496736f) * t + 0.254829592f) * t * exp(-a * a);
+    return max(x, 0.0f) - 0.5f * abs(x) * e;
 }
 
 // ---- The backbone
@@ -63,11 +72,13 @@ kernel void patches(device const float *photo [[buffer(0)]], device half *weight
         auto y = op.get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
         decltype(y) squares;
         op.run(A, W, y);
-        EACH(y, k) {
+        FOURS(y, k) {
             auto at = at_of<64>(lane, k);
-            y[k] += table[(g.y * M + at[1]) * 384 + n * 64 + at[0]];
-            out[(g.y * M + at[1]) * 384 + n * 64 + at[0]] = half(y[k]);
-            squares[k] = y[k] * y[k];
+            int c = (g.y * M + at[1]) * 384 + n * 64 + at[0];
+            float4 v = GET(y, k) + load(table + c);
+            save(out + c, v);
+            PUT(y, k, v);
+            PUT(squares, k, v * v);
         }
         auto a = op.get_row_reduction_destination_cooperative_tensor<decltype(A), decltype(W), float>();
         decltype(a) b;
@@ -105,11 +116,13 @@ template <int M, int N, int SIDE_BY_SIDE, bool ACT, bool HEADS>
     float2 s[M / 8];
     EACH(rows, k) s[k] = spread(stats + (g.y * M + (lane.row + k * 8)) * PARTS, PARTS, 384, 1e-6f);
     auto z = op.template get_destination_cooperative_tensor<decltype(A), decltype(W), half>();
-    EACH(y, k) {
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
-        float2 b = bias[g.x * N + at[0]], r = s[half_row<N>(k)];
-        float v = r.y * (y[k] - r.x * b.x) + b.y;
-        z[k] = half(ACT ? gelu(v) : v);
+        float2 r = s[half_row<N>(k)];
+        Pairs b = pairs(bias + g.x * N + at[0]);
+        float4 v = r.y * (GET(y, k) - r.x * b.x) + b.y;
+        half4 w = half4(ACT ? gelu(v) : v);
+        PUT(z, k, w);
     }
     if (HEADS) { auto C = strided(out + (g.x * N / 64 * ROOM + g.y * M) * 64 + g.x * N % 64, N, M, 64); z.store(C); }
     else { auto C = strided(out + g.y * M * 1536 + g.x * N, N, M, 1536); z.store(C); }
@@ -131,12 +144,13 @@ template <int M, int N, int K>
     auto y = op.template get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     decltype(y) squares;
     op.run(A, W, y);
-    EACH(y, k) {
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
         int c = g.x * N + at[0], i = (g.y * M + at[1]) * 384 + c;
-        y[k] += float(bias[c]) + x[i];
-        out[i] = half(y[k]);
-        squares[k] = y[k] * y[k];
+        float4 v = GET(y, k) + load(bias + c) + load(x + i);
+        save(out + i, v);
+        PUT(y, k, v);
+        PUT(squares, k, v * v);
     }
     auto p = op.template get_row_reduction_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     decltype(p) q;
@@ -168,7 +182,8 @@ inline void chunk(Lane lane, thread Queries &Q, device half *k, device half *v, 
     EACH(s, i) { s[i] = exp(s[i] - h[half_row<C>(i)]); e[i] = half(s[i]); }
     reduce_rows(s, part);
     EACH(part, i) sum[i] = sum[i] * f[i] + part[i];
-    EACH(acc, i) acc[i] *= f[half_row<D>(i)];
+    // With many chunks most do not raise a maximum. With few, the test costs more than it saves.
+    if (D == 32 || simd_any(f[0] < 1 || f[M / 8 - 1] < 1)) EACH(acc, i) acc[i] *= f[half_row<D>(i)];
     two.run(e, V, acc);
 }
 
@@ -199,9 +214,9 @@ template <int T, int D, int TAIL, int SPACE>
     for (; t + 32 <= T; t += 32) chunk<M, D, 32>(lane, Q, k + t * D, v + t * D, 32, top, sum, acc);
     chunk<M, D, TAIL>(lane, Q, k + t * D, v + t * D, T - t, top, sum, acc);
     EACH(rows, i) sum[i] = 1 / sum[i];
-    EACH(acc, i) {
+    FOURS(acc, i) {
         auto at = at_of<D>(lane, i);
-        if (g.x * M + at[1] < T) out[(row + at[1]) * heads * D + g.y * D + at[0]] = half(acc[i] * sum[half_row<D>(i)]);
+        if (g.x * M + at[1] < T) save(out + (row + at[1]) * heads * D + g.y * D + at[0], GET(acc, i) * sum[half_row<D>(i)]);
     }
 }
 KERNEL(window, attend<WINDOWED, 64, 32, ROOM>)
@@ -228,11 +243,13 @@ inline void norm(Lane lane, thread Op &op, thread Y &y, device const float2 *wb,
         s /= width;
         r[k] = float2(s.x, rsqrt(max(s.y - s.x * s.x, 0.0f) + eps));
     }
-    EACH(y, k) {
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
-        float2 c = wb[column + at[0]], s = r[half_row<N>(k)];
-        float v = (y[k] - s.x) * s.y * c.x + c.y;
-        y[k] = silu ? v / (1 + exp(-v)) : v;
+        float2 s = r[half_row<N>(k)];
+        Pairs c = pairs(wb + column + at[0]);
+        float4 v = (GET(y, k) - s.x) * s.y * c.x + c.y;
+        if (silu) v /= 1 + exp(-v);
+        PUT(y, k, v);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 }
@@ -266,10 +283,10 @@ kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]],
         }
     }
     norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 8, M);
-    EACH(y, k) {
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
         int t = g * M + at[1], w = t / WINDOWED, p = t % WINDOWED - 1;
-        if (p >= 0 && t < TOKENS) out[place(w % 2 * WINDOW + p % WINDOW, w / 2 * WINDOW + p / WINDOW) * 128 + sg % 4 * N + at[0] + sg / 4 * PLACES * 128] = half(y[k]);
+        if (p >= 0 && t < TOKENS) save(out + place(w % 2 * WINDOW + p % WINDOW, w / 2 * WINDOW + p / WINDOW) * 128 + sg % 4 * N + at[0] + sg / 4 * PLACES * 128, GET(y, k));
     }
 }
 
@@ -281,7 +298,7 @@ kernel void convolve(device half *in [[buffer(0)]], device half *weights [[buffe
                      device half *out [[buffer(3)]], threadgroup float2 *shared [[threadgroup(0)]],
                      uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    constexpr int M = 16, N = 32;
+    constexpr int M = 16, N = 16; // more and smaller SIMD groups: one alone gets a ninth of a core's matrix rate
     constexpr auto desc = matmul2d_descriptor(M, N, 384, false, false, false, SUM);
     using A = Strided;
     using B = Flat<device half, N, 384>;
@@ -294,10 +311,10 @@ kernel void convolve(device half *in [[buffer(0)]], device half *weights [[buffe
         B b(weights + (sg * 3 + s) * N * 384, extents<int, N, 384>());
         op.run(a, b, y);
     }
-    norm<N, A, B>(lane, op, y, wb, sg * N, 128, 1e-6f, true, shared, sg, 4, M);
-    EACH(y, k) {
+    norm<N, A, B>(lane, op, y, wb, sg * N, 128, 1e-6f, true, shared, sg, 8, M);
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
-        if (inside(g * M + at[1])) out[(first + at[1]) * 128 + sg * N + at[0]] = half(y[k]);
+        if (inside(g * M + at[1])) save(out + (first + at[1]) * 128 + sg * N + at[0], GET(y, k));
     }
 }
 
@@ -321,9 +338,9 @@ kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], d
     }
     norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 8, M);
     norm<N, A, B>(lane, op, y, wb + 256, sg * N, 256, 1e-6f, false, shared, sg, 8, M);
-    EACH(y, k) {
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
-        if (inside(g * M + at[1])) out[(first + at[1]) * 256 + sg * N + at[0]] = half(y[k]);
+        if (inside(g * M + at[1])) save(out + (first + at[1]) * 256 + sg * N + at[0], GET(y, k));
     }
 }
 
@@ -342,9 +359,9 @@ kernel void values(device half *memory [[buffer(0)]], device half *weights [[buf
     Flat<device half, N, 256> W(weights + g.x * N * 256, extents<int, N, 256>());
     auto y = op.get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     op.run(A, W, y);
-    EACH(y, k) {
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
-        if (inside(g.y * M + at[1])) out[(first + at[1]) * 256 + g.x * N + at[0]] = half(y[k] + bias[g.x * N + at[0]]);
+        if (inside(g.y * M + at[1])) save(out + (first + at[1]) * 256 + g.x * N + at[0], GET(y, k) + load(bias + g.x * N + at[0]));
     }
 }
 
@@ -467,10 +484,10 @@ template <int N, bool RELU, bool HEADS, int WIDTH>
     Flat<device half, N, 256> W(weights + g.x * N * 256, extents<int, N, 256>());
     auto y = op.template get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     op.run(A, W, y);
-    EACH(y, k) {
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
-        float v = y[k] + bias[g.x * N + at[0]];
-        out[HEADS ? (g.x * ROWROOM + g.y * M + at[1]) * N + at[0] : (g.y * M + at[1]) * WIDTH + g.x * N + at[0]] = half(RELU ? max(v, 0.0f) : v);
+        float4 v = GET(y, k) + *(device const float4 *)(bias + g.x * N + at[0]);
+        save(out + (HEADS ? (g.x * ROWROOM + g.y * M + at[1]) * N + at[0] : (g.y * M + at[1]) * WIDTH + g.x * N + at[0]), RELU ? max(v, 0.0f) : v);
     }
 }
 KERNEL(dense_heads, dense<32, false, true, 0>)
@@ -492,16 +509,17 @@ template <int K>
     B right(weights + sg * N * K, extents<int, N, K>());
     auto y = op.template get_destination_cooperative_tensor<A, B, float>();
     op.run(left, right, y);
-    EACH(y, k) {
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
-        y[k] += bias[sg * N + at[0]] + x[(g * M + at[1]) * 256 + sg * N + at[0]];
+        float4 v = GET(y, k) + *(device const float4 *)(bias + sg * N + at[0]) + load(x + (g * M + at[1]) * 256 + sg * N + at[0]);
+        PUT(y, k, v);
     }
     norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-5f, false, shared, sg, 8, M);
-    EACH(y, k) {
+    FOURS(y, k) {
         auto at = at_of<N>(lane, k);
         int i = (g * M + at[1]) * 256 + sg * N + at[0];
-        out[i] = half(y[k]);
-        both[i] = half(y[k] + position[i]);
+        save(out + i, GET(y, k));
+        save(both + i, GET(y, k) + load(position + i));
     }
 }
 KERNEL(settle_attention, settle<256>)
@@ -512,7 +530,7 @@ constant int SHARE = 4;
 kernel void shrink(device half *a [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]], device half *x [[buffer(3)]],
                    device half *out [[buffer(4)]], threadgroup float *parts [[threadgroup(0)]], uint2 g [[threadgroup_position_in_grid]],
                    uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
-    constexpr int M = 16, N = 64, K = 2048 / SHARE;
+    constexpr int M = 16, N = 32, K = 2048 / SHARE;
     constexpr auto desc = matmul2d_descriptor(M, N, K);
     using B = Flat<device half, N, K>;
     matmul2d<desc, execution_simdgroup> op;
@@ -520,12 +538,12 @@ kernel void shrink(device half *a [[buffer(0)]], device half *weights [[buffer(1
     B right(weights + (g.x * 2048 + sg * K) * N, extents<int, N, K>());
     auto y = op.get_destination_cooperative_tensor<Strided, B, float>();
     op.run(left, right, y);
-    EACH(y, k) parts[(sg * 32 + k) * 32 + li] = y[k]; // in the order of the registers
+    EACH(y, k) parts[(sg * 16 + k) * 32 + li] = y[k]; // in the order of the registers
     threadgroup_barrier(mem_flags::mem_threadgroup);
     Lane lane = lane_of(li);
-    for (int k = sg; k < 32; k += SHARE) {
+    for (int k = sg; k < 16; k += SHARE) {
         float v = 0;
-        for (int p = 0; p < SHARE; p++) v += parts[(p * 32 + k) * 32 + li];
+        for (int p = 0; p < SHARE; p++) v += parts[(p * 16 + k) * 32 + li];
         auto at = at_of<N>(lane, k);
         int to = (g.y * M + at[1]) * 256 + g.x * N + at[0];
         out[to] = half(v + bias[g.x * N + at[0]] + x[to]);

@@ -235,10 +235,10 @@ struct Engine {
             Floats c = o.of(name + "/conv/Conv_output_0"); // out x in x 3 x 3
             auto [s, t] = scales(name + "/bn/");
             At weights = weight<Half>(c.size(), [&](Half *to) {
-                for (int tile = 0; tile < 4; tile++) for (int k = 0; k < 9; k++) for (int i = 0; i < 128; i++) for (int n = 0; n < 32; n++) *to++ = c[((tile * 32 + n) * 128 + i) * 9 + k];
+                for (int tile = 0; tile < 8; tile++) for (int k = 0; k < 9; k++) for (int i = 0; i < 128; i++) for (int n = 0; n < 16; n++) *to++ = c[((tile * 16 + n) * 128 + i) * 9 + k];
             });
             At z = space(C128);
-            step("convolve", "convolve", {in(y, C128), in(weights), in(pairs(s, t)), out(z, C128)}, MTLSizeMake(84, 1, 1), 128, {512});
+            step("convolve", "convolve", {in(y, C128), in(weights), in(pairs(s, t)), out(z, C128)}, MTLSizeMake(84, 1, 1), 256, {1024});
             stages[name + "/act/Mul_output_0+"] = grid(z, 128);
             y = parts[l] = z;
         }
@@ -300,7 +300,7 @@ struct Engine {
                  MTLSizeMake(19, 1, 1), 128, {16 * 96 * 4});
             step("settle_attention", "settle_attention", {in(found, Q), in(matrix(w(C + "output_proj"), 256, 256, 32)), in(floats(b(C + "output_proj"))), in(wb(d + "norm2")), in(y, Q), in(position, Q), out(z, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 256, {1024});
             step("dense_relu", "dense_relu", {in(z, Q), in(matrix(w(L + "linear1"), 256, 2048, 32)), in(floats(b(L + "linear1"))), out(wide, ROWROOM * 2048 * 2)}, MTLSizeMake(16, 19, 1), 128);
-            step("shrink", "shrink", {in(wide, ROWROOM * 2048 * 2), in(matrix(w(L + "linear2"), 2048, 256, 64)), in(floats(b(L + "linear2"))), in(z, Q), out(raw, Q)}, MTLSizeMake(4, 19, 1), 128, {16 * 64 * 4 * 4});
+            step("shrink", "shrink", {in(wide, ROWROOM * 2048 * 2), in(matrix(w(L + "linear2"), 2048, 256, 32)), in(floats(b(L + "linear2"))), in(z, Q), out(raw, Q)}, MTLSizeMake(8, 19, 1), 128, {16 * 32 * 4 * 4});
             step("normal", "normal", {in(raw, Q), in(wb(d + "norm3")), in(position, Q), out(v, Q), out(both, Q)}, MTLSizeMake(1, ROWROOM, 1), 32);
             stages[L + "norm3/LayerNormalization_output_0"] = rows(v, ROWS, 256);
             x = v;

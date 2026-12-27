@@ -135,6 +135,21 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
    which the loader may share between the builds that `ab.py` loads into one process, and three groups wrote past the end of
    an array of two, a crash. The table was measured again after both were mended. Symbols of the earlier builds were
    checked: nothing of the engine is weak there, so the older comparisons stand.
+45. Four passes of a block work on each token alone, so one threadgroup could take 16 or 32 tokens through all four and only
+   wait for itself. The arithmetic promised up to 270 us. The test kernel was slower in all 16 shapes. Two reasons: 82 groups of
+   16 rows on 40 cores mean three rounds for some cores where 2.05 would do; and with four photos in step, where that
+   matters little, it was still 12% slower. Many independent small threadgroups use the matrix hardware better than one group that
+   waits for its own members.
+46. To see what limits a pass, take parts out of it and time what is left, wrong answers and all. `convolve`, 15.0 us: 2.9 is
+   the floor of any pass, the norm 1, reading different weights 1.4, the three products 11, which is 17 GMAC/ms where 34 were
+   seen elsewhere. The first guess, that cores finish unevenly, was wrong: one threadgroup for each line of the grid was slower. More and
+   smaller SIMD groups helped a little (47).
+48. The same for attention. In `window` (24.7 us) the exponentials, the maximum and the sum take 0.5 us together, the two products
+   about 7 each, and 5 are fixed. In `world` (67 us) the products take 43 at 30 GMAC/ms, which is near the best rate, and 5
+   went into one line that rescaled the running sums in every chunk of keys, though most chunks do not raise a maximum.
+49. The fixed part was largely the way results were written: one register at a time, two bytes each, though each lane holds four columns
+   next to each other. Four at once cost nothing in precision and helped nearly every small pass. `join` and `narrow` did
+   not change.
 
 ## Cases that the judge does not try
 
