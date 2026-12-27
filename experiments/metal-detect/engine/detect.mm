@@ -189,7 +189,7 @@ struct Engine {
             step("project", "project", {in(x, X), in(now, STATS), in(w1), in(b1), out(qkv, ROOM * 1152 * 2)}, MTLSizeMake(18, ROOM / 32, 1), 64);
             At seen = apart ? space(X) : wide + (ROOM * 1536 * 2 - TOKENS * 768); // its last rows, which nothing writes, stay 0 behind `wide`
             bool all = l == 3 || l == 6 || l == 9;
-            step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(41, 6, 1) : MTLSizeMake(11, 6, 4), 64);
+            step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 768 * 2), out(seen, X), in(six), in(qkv + ROOM * 768 * 2, X)}, all ? MTLSizeMake(41, 6, 1) : MTLSizeMake(11, 6, 4), 64);
             if (!all) inBatches("window", MTLSizeMake(7, 6, 4), 96);
             stages[A + "Reshape_3_output_0"] = rows(seen, TOKENS, 384);
             auto [w2, b2] = leave(L + "attention/output/dense", w + "layer_scale1.lambda1", 384);
@@ -295,8 +295,19 @@ struct Engine {
             Floats wq = o.of(S + "MatMul_output_0"), wk = o.of(S + "MatMul_1_output_0"), bq = o.of(S + "Add_output_0"), bk = o.of(S + "Add_1_output_0");
             for (auto *v : {&wq, &wk, &bq, &bk}) multiply(*v, powf(32, -0.25f));
             step("dense_heads", "dense_heads", {in(both, Q), in(matrix(beside({wq, wk}, 256), 256, 512, 32)), in(floats(joined({bq, bk}))), out(qkv, ROWROOM * 512 * 2)}, MTLSizeMake(8, 19, 1), 64);
-            step("dense_heads", "dense_heads", {in(x, Q), in(matrix(o.of(S + "MatMul_2_output_0"), 256, 256, 32)), in(floats(o.of(S + "Add_2_output_0"))), out(qkv + ROWROOM * 512 * 2, ROWROOM * 256 * 2)}, MTLSizeMake(4, 19, 1), 64);
-            step("queries", "queries", {in(qkv, ROWROOM * 768 * 2), out(a, Q), in(eight)}, MTLSizeMake(10, 8, 1), 64);
+            Floats wv = o.of(S + "MatMul_2_output_0"), bv = o.of(S + "Add_2_output_0");
+            At values = qkv + ROWROOM * 512 * 2;
+            if (l) step("dense_heads", "dense_heads", {in(x, Q), in(matrix(wv, 256, 256, 32)), in(floats(bv)), out(values, Q)}, MTLSizeMake(4, 19, 1), 64);
+            else { // the queries start the same for every photo, so these values are the same too
+                Floats v(ROWROOM * 256), from = o.values("onnx::Expand_4797");
+                for (int r = 0; r < ROWS; r++) for (int c = 0; c < 256; c++) {
+                    double sum = bv[c];
+                    for (int k = 0; k < 256; k++) sum += double(from[r * 256 + k]) * wv[k * 256 + c];
+                    v[(c / 32 * ROWROOM + r) * 32 + c % 32] = sum;
+                }
+                values = halves(v);
+            }
+            step("queries", "queries", {in(qkv, ROWROOM * 512 * 2), out(a, Q), in(eight), in(values, Q)}, MTLSizeMake(10, 8, 1), 64);
             At z = space(Q), v = space(Q);
             step("cross", "cross", {in(a, Q), in(x, Q), in(position, Q), in(matrix(turned(o.values(d + "self_attn.out_proj.weight"), 256), 256, 256, 32)), in(floats(o.values(d + "self_attn.out_proj.bias"))), in(wb(d + "norm1")),
                                     in(matrix(beside({w(C + "sampling_offsets"), w(C + "attention_weights")}, 256), 256, 96, 32)), in(floats(joined({b(C + "sampling_offsets"), b(C + "attention_weights")}))), in(refs, ROWS * 16), in(seen[l], C256),

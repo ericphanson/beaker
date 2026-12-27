@@ -166,13 +166,13 @@ inline void chunk(Lane lane, thread Queries &Q, device half *k, device half *v, 
 // Threadgroups: 16 queries for each SIMD group, head, window. Two side by side with the same keys take a sixth less time in
 // the windows than one.
 template <int T, int D, int TAIL, int SPACE>
-[[kernel]] void attend(device half *qkv [[buffer(0)]], device half *out [[buffer(1)]], constant int &heads [[buffer(2)]], uint3 place [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint sgs [[simdgroups_per_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+[[kernel]] void attend(device half *qkv [[buffer(0)]], device half *out [[buffer(1)]], constant int &heads [[buffer(2)]], device half *values [[buffer(3)]], uint3 place [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint sgs [[simdgroups_per_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
     constexpr int M = 16;
     const uint3 g = uint3(place.x * sgs + sg, place.yz);
     if (g.x * M >= T) return;
     int first = g.z * T, row = first + g.x * M;
-    device half *q = qkv + (g.y * SPACE + row) * D, *k = qkv + ((heads + g.y) * SPACE + first) * D, *v = k + heads * SPACE * D;
+    device half *q = qkv + (g.y * SPACE + row) * D, *k = qkv + ((heads + g.y) * SPACE + first) * D, *v = values + (g.y * SPACE + first) * D;
     constexpr auto mix = matmul2d_descriptor(M, D, 32, false, false, false, SUM);
     matmul2d<mix, execution_simdgroup> op;
     using Any = Flat<device half, D, 32>;

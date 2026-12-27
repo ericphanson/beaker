@@ -103,3 +103,15 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 101	reverted					true	Batches with tiles that load less, for a hot GPU: attention with 32 queries 1.035 [1.013, 1.048] hot and 1.044 cool, project and widen with 64 rows 1.016 and 1.024
 102	reverted					true	Batches: join and narrow with tiles of 64 rows: 7.7 to 8.4 and 26.5 to 27.1 us
 103	this	0.376	0.385	0.326		true	Shapes of small passes: choose compares four at a time 5.9 to 3.3, values in tiles of 16 rows 6.2 to 5.4 each, cut in smaller groups 4.2 to 3.5, score four at a time 3.4 to 3.1 us. Judged on a busy machine. normal with eight rows to a threadgroup: no change, not kept
+104	reverted					true	The processor writes the photo in 16 bits, so that the GPU reads half as much: 1.009 [1.005, 1.014], many 0.993 [0.982, 1.000]
+105	reverted					true	The calling thread asks for the highest priority while it predicts: 1.003 [0.998, 1.008], many 1.005
+106	reverted					true	Other ends of the first command buffer (2, 4, 12, 25 steps instead of 6) and other lengths of the last (10, 15, 30 instead of 20): 0.997 to 1.012, all within noise on a busy machine
+107	reverted					true	55 again, now with the whole photo committed before the copy and held by a shared event: 1.004 for the first command buffer, 1.003 for all
+108	reverted						cut, patches and the first project for the 640 tokens of the upper half of the photo while the lower half is copied: the overlap gains 1.0%, the split passes cost 1.7%; 1.007 [0.996, 1.019] in turns. Answers differed from the engine before and between batch and single photos; not looked into, as it was slower
+109	not built					true	Why the whole takes 130 us more than the sum of its passes: two pipelines in turn, two outputs in turn, or each output the next input, 100 passes in a test, all take the time of one pipeline with the same data (0.996 to 1.005)
+110	not built					true	The same gap, by stretches: three blocks at a time (0.35 ms) take the sum of their passes (356 for 354 us), all twelve without a pause 1467 us for 1393 in stretches. So the GPU slows by 5% within the first ms of continuous matrix work, whatever the passes look like
+111	reverted					true	The score of the places in the same pass as their norm: encode 6.6 to 9.7 us for score's 2.8, 1.003 [0.995, 1.008] in turns
+112	reverted					true	A residency set of weights and scratch on the queue: 0.998 [0.991, 1.004], many 1.002
+113	reverted						Shaders compiled with the option for small size: Apple's compiler service crashes on them
+114	not built						How much the sums for the norms cost, by leaving them out (wrong answers): join and narrow 0.35 us each, 8 us together, so nothing to gain by other ways to compute them
+115	this	0.377	0.272	0.269		true	The values of the first self-attention are the same for every photo, because the queries start the same: computed once, kept with the weights. 0.996 [0.992, 1.001] in turns, many 0.996 [0.994, 0.999]
