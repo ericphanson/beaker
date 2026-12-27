@@ -60,6 +60,11 @@ smoke-test target="" device="auto":
     test -s example_crop-head.jpg && test -s example_boxes.jpg && test -s example_cutout.png && test -s sheet.html
     grep verdict lines.jsonl
 
+# Check that the library and the window compile for browsers (needs `rustup target add wasm32-unknown-unknown`)
+web-check:
+    cd beaker-web && cargo fmt --check && cargo clippy --target wasm32-unknown-unknown -- -D warnings
+    cd beaker-gui && cargo clippy --target wasm32-unknown-unknown -- -D warnings
+
 # ── What CI runs ─────────────────────────────────────────────
 
 # Everything (REQUIRED before a pull request)
