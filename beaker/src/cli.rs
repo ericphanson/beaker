@@ -72,12 +72,16 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Find birds and their heads, eyes and beaks; say how sharp they are; crop them
+    /// Find birds and their heads, eyes and beaks; say how sharp they are
     Detect(Detect),
     /// Sort shots taken in quick succession into series, and each series by how sharp the bird is
     Cull(Cull),
     /// Say which species the birds are
     Identify(Identify),
+    /// Save crops of the birds, or of their heads, eyes or beaks
+    Crop(Crop),
+    /// Save copies of the photos with boxes drawn round the birds
+    Boxes(Boxes),
     /// Remove the background: keeps what stands out within the box of each bird
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
@@ -198,33 +202,24 @@ pub struct Search {
     /// nothing in photos of up to 1035 pixels)
     #[arg(long)]
     pub small_birds: bool,
+
+    /// Look again from nearer at the 8 largest birds, to find more of their eyes (slower)
+    #[arg(long)]
+    pub close_ups: bool,
 }
 
 impl Search {
-    pub fn options(&self, close_ups: usize) -> crate::detector::Options {
+    pub fn options(&self) -> crate::detector::Options {
         crate::detector::Options {
             confidence: self.confidence,
             tiles: self.small_birds,
-            close_ups,
+            close_ups: if self.close_ups { 8 } else { 0 },
         }
     }
 }
 
 #[derive(Args, Debug, Clone)]
 pub struct Detect {
-    /// Save crops of these parts: bird, head, eye, beak or all, separated by commas. They are square
-    /// unless the photo is too small for it
-    #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts)]
-    pub crop: Vec<Parts>,
-
-    /// Margin round each crop, as a share of the box
-    #[arg(long, value_name = "SHARE", default_value_t = 0.25)]
-    pub padding: f32,
-
-    /// Save a copy of each photo that has birds, with boxes drawn round them
-    #[arg(long, alias = "bounding-box")]
-    pub boxes: bool,
-
     #[command(flatten)]
     pub search: Search,
 
@@ -233,6 +228,34 @@ pub struct Detect {
 
     #[command(flatten)]
     pub model: ModelArgs,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Crop {
+    /// What to crop: bird, head, eye, beak or all, separated by commas. Crops are square unless the
+    /// photo is too small for it
+    #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts, default_value = "bird")]
+    pub part: Vec<Parts>,
+
+    /// Margin round each crop, as a share of the box
+    #[arg(long, value_name = "SHARE", default_value_t = 0.25)]
+    pub padding: f32,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub photos: Photos,
+}
+
+/// The birds' names are drawn too, if they are known: beaker identify --json photos/ | beaker boxes
+#[derive(Args, Debug, Clone)]
+pub struct Boxes {
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub photos: Photos,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -317,6 +340,11 @@ pub struct Identify {
     #[arg(long, value_name = "NUMBER", default_value = species::SURE, value_parser = ["95", "98"])]
     pub sure: String,
 
+    /// Keep only these birds, by their English or scientific name or a part of it, such as
+    /// osprey,"grey heron",larus. Leaves out all other birds, and photos without one of these
+    #[arg(long, value_name = "NAMES", value_delimiter = ',', value_parser = bird_name)]
+    pub only: Vec<String>,
+
     /// Write the English and scientific names of the species to PHOTO.xmp files beside the photos, as
     /// keywords
     #[arg(long)]
@@ -388,7 +416,7 @@ pub struct Models {
     pub download: bool,
 }
 
-/// One entry of `--crop`.
+/// One entry of `--part`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Parts {
     All,
@@ -411,6 +439,13 @@ fn parts(text: &str) -> Result<Parts, String> {
         .find(|class| class.name() == text)
         .map(Parts::One)
         .ok_or_else(|| "expected bird, head, eye, beak or all".to_string())
+}
+
+fn bird_name(text: &str) -> Result<String, String> {
+    if species::words(text).is_empty() {
+        return Err("expected a bird's name, such as osprey".to_string());
+    }
+    Ok(text.trim().to_string())
 }
 
 fn share(text: &str) -> Result<f32, String> {
@@ -601,14 +636,14 @@ mod tests {
 
     #[test]
     fn crops_accept_a_list() {
-        let cli = Cli::try_parse_from(["beaker", "detect", "--crop", "head, Eye", "a.jpg"]);
-        let Command::Detect(detect) = cli.unwrap().command else {
-            panic!()
+        let parts = |line: &str| match Cli::try_parse_from(line.split(' ')).map(|cli| cli.command) {
+            Ok(Command::Crop(crop)) => Some(crop.part),
+            _ => None,
         };
-        assert_eq!(
-            detect.crop,
-            [Parts::One(Class::Head), Parts::One(Class::Eye)]
-        );
-        assert!(Cli::try_parse_from(["beaker", "detect", "--crop=wing", "a.jpg"]).is_err());
+        let [bird, head, eye] = [Class::Bird, Class::Head, Class::Eye].map(Parts::One);
+        assert_eq!(parts("beaker crop a.jpg"), Some(vec![bird]));
+        let list = parts("beaker crop --part head,Eye a.jpg");
+        assert_eq!(list, Some(vec![head, eye]));
+        assert_eq!(parts("beaker crop --part wing a.jpg"), None);
     }
 }

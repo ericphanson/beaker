@@ -38,8 +38,8 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `birds[].species.probability` | From 0 to 1 | |
 | `birds[].species.guesses[]` | The five most probable species, sure or not, each with `scientific`, `english` and `probability` | |
 | `place` | By which place the birds were named: that in the `photo`, the one you said is `near`, or `unknown`. Never the place itself | `identify` |
-| `birds[].crops[]` | The files with crops | `detect --crop` |
-| `boxes` | The file with boxes drawn on it | `detect --boxes` |
+| `birds[].crops[]` | The files with crops | `crop` |
+| `boxes` | The file with boxes drawn on it | `boxes` |
 | `cull.series` | The number of the series | `cull` |
 | `cull.rank`, `cull.of` | The photo's place in the series, 1 being the sharpest, and how many there are | |
 | `cull.keep` | Whether to keep it: `true` or `false` | |

@@ -24,7 +24,7 @@ just models   # downloads the models, about 120 MB, for the end-to-end tests
 | `just smoke-test` | run the release binary on the example photos |
 | `just gui-ci` | the same for `beaker-gui/`, which is a workspace of its own |
 
-To try something: `cargo run --profile fast --bin beaker -- detect --boxes example.jpg`. The `fast`
+To try something: `cargo run --profile fast --bin beaker -- boxes example.jpg`. The `fast`
 profile is optimised but links in seconds.
 
 ## Where things are

@@ -1,6 +1,6 @@
 # Ideas
 
-- `beaker detect --crop` on a raw file writes a JPEG of the embedded preview. It could crop the raw
+- `beaker crop` on a raw file writes a JPEG of the embedded preview. It could crop the raw
   data and write a DNG.
 - Read a photo from standard input when its name is `-`.
 - Several commands in one run, `beaker pipeline --steps cutout,detect`, so that photos are read once.

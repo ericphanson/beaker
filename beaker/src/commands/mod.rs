@@ -22,7 +22,9 @@ use crate::record::Record;
 use crate::session::Model;
 use crate::watch::Watch;
 
+pub mod boxes;
 pub mod collage;
+pub mod crop;
 pub mod cull;
 pub mod cutout;
 pub mod detect;
@@ -40,6 +42,8 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
     }
     let done = match &cli.command {
         Command::Detect(args) => detect::run(args, &cli.general),
+        Command::Crop(args) => crop::run(args, &cli.general),
+        Command::Boxes(args) => boxes::run(args, &cli.general),
         Command::Cutout(args) => cutout::run(args, &cli.general),
         Command::Quality(args) => quality::run(args, &cli.general),
         Command::Cull(args) => cull::run(args, &cli.general),
@@ -296,6 +300,7 @@ impl Finder {
         if job.items.iter().any(is_known) {
             let options = [
                 search.small_birds.then(|| "--small-birds".to_string()),
+                search.close_ups.then(|| "--close-ups".to_string()),
                 search
                     .confidence
                     .map(|share| format!("--confidence {share}")),
@@ -317,7 +322,7 @@ impl Finder {
         let detector = is_needed.then(|| Detector::new(open(Role::Detect, model, job.general)?));
         Ok(Self {
             detector: detector.transpose()?,
-            options: search.options(0),
+            options: search.options(),
         })
     }
 
@@ -329,12 +334,17 @@ impl Finder {
     }
 }
 
-/// Fails with `text`, and as clap does for a wrong command line, if this is one.
+/// Fails with `text` if the command line is wrong.
 fn check_usage(is_right: bool, text: &str) -> Result<()> {
     if is_right {
         return Ok(());
     }
-    Err(clap::Error::raw(ErrorKind::ArgumentConflict, format!("{text}\n")).into())
+    Err(usage_error(text))
+}
+
+/// Ends the run as clap does.
+fn usage_error(text: &str) -> Error {
+    clap::Error::raw(ErrorKind::ArgumentConflict, format!("{text}\n")).into()
 }
 
 pub fn find(photos: &Photos) -> Result<Found> {

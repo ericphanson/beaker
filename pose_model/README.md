@@ -17,7 +17,7 @@ Place bird photos in "birds".
 
 Generate crops:
 ```sh
-beaker detect --crop bird --output-dir birds-crops -v --confidence 0.8 birds
+beaker crop -o birds-crops -v --confidence 0.8 birds
 ```
 
 Run VHR pose detect:

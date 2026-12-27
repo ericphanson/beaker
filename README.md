@@ -7,9 +7,11 @@ sharpest shots of a burst, and cuts birds out of their background. Everything ru
 
 | Command | What it does |
 |---|---|
-| `beaker detect` | finds birds and their heads, eyes and beaks, says how sharp they are, and crops them |
+| `beaker detect` | finds birds and their heads, eyes and beaks, and says how sharp they are |
 | `beaker identify` | says which species the birds are |
 | `beaker cull` | sorts photos into series and picks the sharpest of each |
+| `beaker crop` | saves crops of the birds, or of their heads, eyes or beaks |
+| `beaker boxes` | saves copies of the photos with the boxes drawn on them |
 | `beaker cutout` | removes the background |
 | `beaker collage` | puts the birds of many photos in one picture |
 | `beaker quality` | scores whole photos for technical quality |
@@ -48,13 +50,15 @@ Every command takes photos, folders, patterns such as `"*.jpg"`, or [what anothe
 
 ```bash
 beaker detect photo.jpg                      # what is there, and how sharp is it?
-beaker detect --crop head,bird photos/       # save square crops
-beaker detect --boxes photos/                # save copies with the boxes drawn on them
 beaker detect --small-birds flock.jpg        # also search in tiles: slower, finds distant birds
 
 beaker identify photos/                      # which species?
 beaker identify --near 52.37,4.9 photos/     # surer, for photos that do not say where they were taken
 beaker identify --xmp photos/                # names as keywords for photo programs
+beaker identify --only osprey,larus photos/  # only the photos with an osprey or a gull of that genus
+
+beaker crop photos/                          # square crops of the birds
+beaker crop --part head,eye photos/          # of heads and eyes; --close-ups finds more eyes, but is slower
 
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
 beaker cull --copy-to best/ burst/           # copy the photos to keep
@@ -70,7 +74,7 @@ beaker quality photos/                       # how would people rate them?
 Each photo gives one line:
 
 ```
-in/example.jpg: 1 bird, head soft (blur 44), saved 2 crops
+in/example.jpg: 1 bird, head soft (blur 44), saved 1 crop
 ```
 
 Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
