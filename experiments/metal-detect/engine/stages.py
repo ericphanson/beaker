@@ -2,6 +2,7 @@
 """Compares the engine stage by stage with ONNX Runtime: stages.py [PHOTO_NUMBER]. Needs numpy, onnx, onnxruntime."""
 
 import ctypes
+import os
 import sys
 from pathlib import Path
 
@@ -19,8 +20,12 @@ engine(photo)
 library = engine.library
 library.detect_stages.restype = ctypes.c_char_p
 library.detect_stages.argtypes = [ctypes.c_void_p]
-library.detect_stage.restype = ctypes.POINTER(ctypes.c_float)
+library.detect_stage.restype = ctypes.c_long
 library.detect_stage.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
+if os.environ.get("ONLY_TIMES"):
+    library.detect_profile.argtypes = [ctypes.c_void_p]
+    library.detect_profile(engine.handle)
+    sys.exit()
 names = library.detect_stages(engine.handle).decode().split()
 
 model = onnx.load(judge.ONNX)
@@ -35,9 +40,10 @@ session = onnxruntime.InferenceSession(
 order = {o: k for k, n in enumerate(model.graph.node) for o in n.output}
 theirs = dict(zip(tensors, session.run(tensors, {"photo": photo})))
 for name in sorted(names, key=lambda n: order[n.rstrip("+")]):
-    floats = ctypes.c_long()
-    at = library.detect_stage(engine.handle, name.encode(), ctypes.byref(floats))
-    ours = np.ctypeslib.as_array(at, (floats.value,))
+    ours = np.empty(
+        library.detect_stage(engine.handle, name.encode(), None), np.float32
+    )
+    library.detect_stage(engine.handle, name.encode(), ours.ctypes.data)
     right = theirs[name.rstrip("+")]
     if name.endswith("+"):
         right = right.transpose(0, 2, 3, 1)

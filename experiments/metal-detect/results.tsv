@@ -1,2 +1,3 @@
 number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 0	phase 1	15.170	12.376	14.251	1.113	true	Plain 32-bit version, one kernel per operation
+1	fast 1	0.271	0.404	0.280		true	16 bits; tensor operations on the matrix hardware; softmax, norms and GELU in registers beside the products (quick judge, busy machine)

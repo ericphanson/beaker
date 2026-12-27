@@ -21,3 +21,52 @@ The padding mask is all false, and the anchors are the centres of the grid, so b
 The first engine does this in 32 bits with one plain kernel per operation. `engine/stages.py` compares 46 intermediate
 tensors with ONNX Runtime: they agree to within 3e-6 of their largest value. The judge finds it right, with 1/100 of the
 differences that Core ML has. Speed: 15 times slower than Core ML.
+
+## The budget at the start
+
+Multiplications and additions, in billions of pairs (GMAC):
+
+| Part | GMAC |
+| --- | --- |
+| Blocks: queries, keys, values, output | 9.2 |
+| Blocks: MLP | 18.4 |
+| Attention products, 9 windowed blocks | 2.9 |
+| Attention products, 3 global blocks | 3.9 |
+| Projector | 1.9 |
+| Scoring of the places | 0.3 |
+| Decoder | 1.9 |
+| All | 38.4 |
+
+Rates measured with small test kernels (medians, machine busy), for a product of 1312 x 384 with 384 x 1536 in tiles by
+`matmul2d` of Metal Performance Primitives, which uses the matrix hardware of the M5 cores:
+
+| Kernel | ms | GMAC/ms |
+| --- | --- | --- |
+| half x half, tile 64 x 64, 4 SIMD groups | 0.035 | 22 |
+| half x half, tile 32 x 64, 2 SIMD groups | 0.035 to 0.041 | 19 to 22 |
+| half x half, tile 32 x 32, 1 SIMD group | 0.039 to 0.043 | 18 to 20 |
+| half x int8 | the same as half x half | |
+| int8 x int8 | 0.021 to 0.024 | 32 to 36 |
+| half x half, ten times as many rows | 0.29 to 0.34 | 22 to 26 |
+
+A barrier between two dispatches costs about 1 microsecond; an empty command buffer takes 0.15 to 0.2 ms from commit to
+the return of `waitUntilCompleted`. So the lowest time to hope for is 38.4 / 24 = 1.6 ms of arithmetic, plus the ends of
+about 100 passes, plus the round trip: near 2.2 ms, or a ratio of 0.4 to the 5.7 ms of Core ML. Whatever lies between
+matrix products (norms, softmax, GELU) has to happen in registers beside them, or it adds to that.
+
+## Phase 2: fast
+
+1. The first engine for the matrix hardware. What it does differently from the graph:
+   - All products are 32 x 64 or 16 x 64 tiles of `matmul2d`, with 16-bit inputs and 32-bit results in registers.
+   - A layer norm before a product is folded into it (see the head of `shaders.metal`), so a norm needs only the mean and
+     the variance of each row, and the pass before gathers those from its registers.
+   - Attention never writes its 1300 x 1300 weights: 32 queries of a head go through the keys 32 at a time and keep a
+     running maximum, a running sum and a running result, all in registers.
+   - The layer scales are multiplied into the matrices. The grid has a border of zeros, so convolutions and bilinear
+     lookups need no tests, and a 3 x 3 convolution is nine shifted matrix products.
+   - Five passes per transformer block instead of about forty operations.
+
+   Right at once, and about 0.27 of Core ML while the machine is busy. Two traps on the way. Cooperative tensors cannot
+   be copied, and those with 8 columns have elements that are not valid and overwrite others when not checked. An
+   accumulating `matmul2d` of 32 x 64 with an inner dimension of 16 gives wrong numbers in two of its eight 16 x 16
+   blocks on macOS 26.6.2; 32 is fine.

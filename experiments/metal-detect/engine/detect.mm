@@ -1,216 +1,381 @@
-// The detector on the GPU, by hand. See engine.h of the harness for the four functions.
+// The detector on the GPU, by hand. See engine.h of the harness for the four functions, shaders.metal for the arithmetic.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <functional>
 #include <map>
+#include <memory>
+#include <sys/file.h>
 extern "C" {
 #include "../harness/engine.h"
 }
-#include "onnx.hpp"
 #include "build/shaders.h"
+#include "onnx.hpp"
 
-using Buffer = id<MTLBuffer>;
-static const int GRID = 36, PLACES = GRID * GRID, TOKENS = 1300;
+using Half = _Float16;
+static const int GRID = 36, LINE = 37, PLACES = 1440, FIRST = LINE + 1; // places with their border, and a bit of room
+static const int TOKENS = 1300, ROOM = 1312, ROWROOM = 304;
 
-struct Step { id<MTLComputePipelineState> pipeline; std::vector<Buffer> buffers; std::vector<uint8_t> constants; MTLSize size, group; NSUInteger scratch; };
+// Somewhere in one of the two buffers: weights, which never change, and scratch
+struct At {
+    int buffer; size_t offset;
+    At operator+(size_t bytes) const { return {buffer, offset + bytes}; }
+};
+struct Arg { At at; size_t bytes; bool written; }; // bytes: how far the step may go, to find what depends on what
+struct Step {
+    std::string name;
+    id<MTLComputePipelineState> pipeline;
+    std::vector<Arg> args;
+    std::vector<size_t> scratch;
+    MTLSize groups, threads;
+    bool barrier; // before it
+};
 
 struct Engine {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueue];
     id<MTLLibrary> library;
-    Onnx onnx;
+    std::string path;
+    std::unique_ptr<Onnx> file;
+    std::vector<uint8_t> weights;
+    size_t room = 0;
     std::vector<Step> steps;
-    std::map<std::string, Buffer> named; // for comparisons with ONNX Runtime
     std::map<std::string, id<MTLComputePipelineState>> pipelines;
-    Buffer photo, boxes, logits, directions;
+    std::map<std::string, std::function<Floats(const uint8_t *)>> stages; // for comparisons with ONNX Runtime
+    id<MTLBuffer> buffers[2];
+    At photo, boxes, logits, directions;
 
-    Buffer room(size_t floats) { return [device newBufferWithLength:floats * 4 options:MTLResourceStorageModeShared]; }
-    Buffer keep(const Floats &v) { return [device newBufferWithBytes:v.data() length:v.size() * 4 options:MTLResourceStorageModeShared]; }
-    id<MTLComputePipelineState> pipeline(const char *name) {
-        auto &p = pipelines[name];
+    // ---- Weights
+
+    const Onnx &onnx() {
+        if (!file) file = std::make_unique<Onnx>(path);
+        return *file;
+    }
+    template <class T> At weight(size_t n, std::function<void(T *)> fill) {
+        size_t at = (weights.size() + 255) / 256 * 256;
+        weights.resize(at + n * sizeof(T));
+        fill((T *)(weights.data() + at));
+        return {0, at};
+    }
+    // A matrix, K x N, as tiles of K x `tile` one after another
+    template <class T> static void tiles(const Floats &w, int K, int N, int tile, T *to) {
+        if (w.size() != size_t(K) * N) throw std::runtime_error("unexpected size of a matrix");
+        for (int first = 0; first < N; first += tile)
+            for (int k = 0; k < K; k++)
+                for (int n = 0; n < tile; n++) *to++ = first + n < N ? w[k * N + first + n] : 0;
+    }
+    At halves(const Floats &v) { return weight<Half>(v.size(), [&](Half *to) { for (float x : v) *to++ = x; }); }
+    At floats(const Floats &v) { return weight<float>(v.size(), [&](float *to) { for (float x : v) *to++ = x; }); }
+    At matrix(const Floats &w, int K, int N, int tile) { return weight<Half>(size_t(K) * ((N + tile - 1) / tile * tile), [&](Half *to) { tiles(w, K, N, tile, to); }); }
+    At pairs(const Floats &a, const Floats &b) { return weight<float>(a.size() * 2, [&](float *to) { for (size_t k = 0; k < a.size(); k++) *to++ = a[k], *to++ = b[k]; }); }
+    static Floats joined(std::vector<Floats> all) {
+        Floats v;
+        for (auto &x : all) v.insert(v.end(), x.begin(), x.end());
+        return v;
+    }
+    static Floats turned(const Floats &w, int rows) { // rows x columns to columns x rows
+        size_t columns = w.size() / rows;
+        Floats t(w.size());
+        for (int r = 0; r < rows; r++) for (size_t c = 0; c < columns; c++) t[c * rows + r] = w[r * columns + c];
+        return t;
+    }
+    // Several K x N matrices side by side
+    static Floats beside(std::vector<Floats> all, int K) {
+        Floats v;
+        for (int k = 0; k < K; k++) for (auto &w : all) { size_t N = w.size() / K; v.insert(v.end(), w.begin() + k * N, w.begin() + (k + 1) * N); }
+        return v;
+    }
+    // A layer norm put into the matrix that follows it: w becomes diag(scale) w; u = scale w and b + shift w are returned as pairs
+    static void fold(Floats &w, Floats &u, Floats &b, const Floats &scale, const Floats &shift) {
+        size_t K = scale.size(), N = w.size() / K;
+        std::vector<double> x(N), y(N);
+        for (size_t k = 0; k < K; k++) for (size_t n = 0; n < N; n++) {
+            float &v = w[k * N + n];
+            y[n] += double(shift[k]) * v;
+            v *= scale[k];
+            x[n] += v;
+        }
+        u.resize(N);
+        for (size_t n = 0; n < N; n++) u[n] = x[n], b[n] += y[n];
+    }
+    static void multiply(Floats &v, float by) { for (float &x : v) x *= by; }
+
+    // ---- Steps
+
+    At space(size_t bytes) { size_t at = room; room += (bytes + 255) / 256 * 256; return {1, at}; }
+    void step(const std::string &name, const char *kernel, std::vector<Arg> args, MTLSize groups, int threads, std::vector<size_t> scratch = {}) {
+        auto &p = pipelines[kernel];
         if (!p) {
             NSError *error = nil;
-            p = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@(name)] error:&error];
+            id<MTLFunction> f = [library newFunctionWithName:@(kernel)];
+            if (!f) throw std::runtime_error(std::string("no kernel ") + kernel);
+            MTLComputePipelineDescriptor *d = [MTLComputePipelineDescriptor new];
+            d.computeFunction = f;
+            d.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
+            p = [device newComputePipelineStateWithDescriptor:d options:0 reflection:nil error:&error];
             if (!p) throw std::runtime_error(error.description.UTF8String);
         }
-        return p;
+        bool barrier = false;
+        for (size_t s = steps.size(); s-- > 0 && !barrier;) {
+            for (auto &a : steps[s].args) for (auto &b : args)
+                barrier |= (a.written || b.written) && a.at.buffer == b.at.buffer && a.at.offset < b.at.offset + b.bytes && b.at.offset < a.at.offset + a.bytes;
+            if (steps[s].barrier) break;
+        }
+        steps.push_back({name, p, args, scratch, groups, MTLSizeMake(threads, 1, 1), barrier});
     }
-    template <class T> void step(const char *kernel, std::vector<Buffer> buffers, T constants, MTLSize size, MTLSize group = {0, 0, 0}, NSUInteger scratch = 0) {
-        auto *c = (const uint8_t *)&constants;
-        steps.push_back({pipeline(kernel), buffers, {c, c + sizeof constants}, size, group, scratch});
-    }
-
-    // Weights of a matrix product: K x N in the file, N x K here
-    Buffer matrix(const std::string &node, int K, int N, bool turned = false) {
-        Floats w = onnx.of(node), t(w.size());
-        if (w.size() != size_t(K) * N) throw std::runtime_error("unexpected size of " + node);
-        if (turned) return keep(w);
-        for (int k = 0; k < K; k++) for (int n = 0; n < N; n++) t[n * K + k] = w[k * N + n];
-        return keep(t);
-    }
-    Buffer dense(Buffer in, const std::string &name, int M, int K, int N, bool relu = false, std::string sum = "") {
-        Buffer out = room(M * N);
-        struct { int M, N, K, act, biasRows, from, to; } p = {M, N, K, relu ? 2 : 0, 0, 0, 0};
-        step("dense", {in, matrix(name + "/MatMul_output_0", K, N), keep(onnx.of(sum.empty() ? name + "/Add_output_0" : sum)), out}, p, MTLSizeMake(N, M, 1));
-        return out;
-    }
-    Buffer norm(Buffer in, const Floats &w, const Floats &b, int M, int C, float eps, bool silu = false) {
-        Buffer out = room(M * C);
-        struct { int C; float eps; int silu; } p = {C, eps, silu};
-        step("norm", {in, keep(w), keep(b), out}, p, MTLSizeMake(M, 1, 1));
-        return out;
-    }
-    Buffer norm(Buffer in, const std::string &name, int M, int C, float eps) { return norm(in, onnx.values(name + ".weight"), onnx.values(name + ".bias"), M, C, eps); }
-    Buffer add(Buffer a, Buffer b, int M, int C, Buffer scale = nil) {
-        Buffer out = room(M * C);
-        struct { int C, scaled; } p = {C, scale != nil};
-        step("add", {a, b, scale ?: a, out}, p, MTLSizeMake(C, M, 1));
-        return out;
-    }
-    Buffer attend(Buffer q, Buffer k, Buffer v, int M, int T, int heads, int D) {
-        Buffer out = room(M * heads * D);
-        struct { int T, heads, D; } p = {T, heads, D};
-        step("attend", {q, k, v, out}, p, MTLSizeMake(heads * 32, M, 1), MTLSizeMake(32, 1, 1), (T * 4 + 15) / 16 * 16);
-        return out;
-    }
+    static Arg in(At at, size_t bytes = 1) { return {at, bytes, false}; }
+    static Arg out(At at, size_t bytes) { return {at, bytes, true}; }
 
     void build() {
+        const Onnx &o = onnx();
         const std::string B = "/backbone/backbone.0/encoder/encoder/", b = "backbone.0.encoder.encoder.";
-        photo = room(3 * SIDE * SIDE);
+        const size_t X = ROOM * 384 * 2, STATS = ROOM * 6 * 8;
+        auto rows = [](At at, int rows, int columns) {
+            return [=](const uint8_t *m) { auto *h = (const Half *)(m + at.offset); return Floats(h, h + rows * columns); };
+        };
+        auto grid = [](At at, int channels) {
+            return [=](const uint8_t *m) {
+                Floats v;
+                for (int y = 0; y < GRID; y++) for (int x = 0; x < GRID; x++) { auto *h = (const Half *)(m + at.offset) + (FIRST + y * LINE + x) * channels; v.insert(v.end(), h, h + channels); }
+                return v;
+            };
+        };
+
         // Patches; the bias of each token holds its position too
-        Buffer cut = room(TOKENS * 768), x = room(TOKENS * 384);
-        step("patches", {photo, cut}, 0, MTLSizeMake(SIDE, SIDE, 1));
-        Floats places = onnx.values(b + "embeddings.position_embeddings"), first = onnx.values(b + "embeddings.cls_token");
-        Floats bias = onnx.values(b + "embeddings.patch_embeddings.projection.bias"), table(TOKENS * 384);
+        photo = space(3 * SIDE * SIDE * 4);
+        Floats places = o.values(b + "embeddings.position_embeddings"), first = o.values(b + "embeddings.cls_token");
+        Floats bias = o.values(b + "embeddings.patch_embeddings.projection.bias"), table(ROOM * 384);
         for (int t = 0; t < TOKENS; t++) {
             int w = t / 325, k = t % 325 - 1, at = k < 0 ? 0 : 1 + (w / 2 * 18 + k / 18) * GRID + w % 2 * 18 + k % 18;
             for (int c = 0; c < 384; c++) table[t * 384 + c] = places[at * 384 + c] + (k < 0 ? first : bias)[c];
         }
-        struct { int M, N, K, act, biasRows, from, to; } p = {TOKENS, 384, 768, 0, 1, 0, 0};
-        step("dense", {cut, keep(onnx.values(b + "embeddings.patch_embeddings.projection.weight")), keep(table), x}, p, MTLSizeMake(384, TOKENS, 1));
-        named[B + "embeddings/Concat_1_output_0"] = x;
+        // Statistics of the rows: of the results of blocks 2, 5, 8 and 11, which the projector needs, and others
+        At kept = space(STATS * 4), stats = space(STATS), sums = space(STATS), x = space(X);
+        step("patches", "patches", {in(photo, 3 * SIDE * SIDE * 4), in(matrix(turned(o.values(b + "embeddings.patch_embeddings.projection.weight"), 384), 768, 384, 64)), in(halves(table)), out(x, X), out(stats, STATS)},
+             MTLSizeMake(1, ROOM / 32, 1), 128, {32 * 768 * 2});
+        stages[B + "embeddings/Concat_1_output_0"] = rows(x, TOKENS, 384);
 
-        Buffer features = room(PLACES * 1536);
-        for (int l = 0, f = 0; l < 12; l++) {
-            const std::string L = B + "encoder/layer." + std::to_string(l) + "/", w = b + "encoder.layer." + std::to_string(l) + ".", A = L + "attention/attention/";
-            Buffer n = norm(x, w + "norm1", TOKENS, 384, 1e-6);
-            Buffer q = dense(n, A + "query", TOKENS, 384, 384), k = dense(n, A + "key", TOKENS, 384, 384), v = dense(n, A + "value", TOKENS, 384, 384);
-            Buffer a = attend(q, k, v, TOKENS, l == 3 || l == 6 || l == 9 ? 1300 : 325, 6, 64);
-            named[A + "Reshape_3_output_0"] = a;
-            x = add(x, dense(a, L + "attention/output/dense", TOKENS, 384, 384), TOKENS, 384, keep(onnx.values(w + "layer_scale1.lambda1")));
-            Buffer m = dense(norm(x, w + "norm2", TOKENS, 384, 1e-6), L + "mlp/fc1", TOKENS, 384, 1536);
-            step("gelu", {m}, 0, MTLSizeMake(TOKENS * 1536, 1, 1));
-            x = add(x, dense(m, L + "mlp/fc2", TOKENS, 1536, 384), TOKENS, 384, keep(onnx.values(w + "layer_scale2.lambda1")));
-            named[L + "Add_1_output_0"] = x;
-            if (l % 3 == 2) step("place", {norm(x, b + "layernorm", TOKENS, 384, 1e-6), features}, f++, MTLSizeMake(GRID, GRID, 384));
-        }
-
-        // Projector
-        const std::string P = "/backbone/backbone.0/projector/stages.0/";
-        Buffer zero = keep(Floats(256));
-        auto smooth = [&](Buffer in, const std::string &name, int C) {
-            Buffer out = norm(in, onnx.of(name + "/bn/Mul_output_0"), onnx.of(name + "/bn/Add_1_output_0"), PLACES, C, 1e-6, true);
-            named[name + "/act/Mul_output_0+"] = out;
-            return out;
-        };
-        auto point = [&](Buffer in, const std::string &name, int K, int N) {
-            Buffer out = room(PLACES * N);
-            struct { int M, N, K, act, biasRows, from, to; } p = {PLACES, N, K, 0, 0, 0, 0};
-            step("dense", {in, matrix(name + "/conv/Conv_output_0", K, N, true), zero, out}, p, MTLSizeMake(N, PLACES, 1));
-            return smooth(out, name, N);
-        };
-        struct Copy { int C, from, fromC, to, toC; };
-        Buffer first256 = point(features, P + "stages.0.0/cv1", 1536, 256), all = room(PLACES * 640), y = room(PLACES * 128);
-        step("copy", {first256, all}, Copy{256, 0, 256, 0, 640}, MTLSizeMake(256, PLACES, 1));
-        step("copy", {first256, y}, Copy{128, 128, 256, 0, 128}, MTLSizeMake(128, PLACES, 1));
-        for (int l = 0; l < 3; l++) {
-            for (const char *part : {"/cv1", "/cv2"}) {
-                std::string name = P + "stages.0.0/m." + std::to_string(l) + part;
-                Floats w = onnx.of(name + "/conv/Conv_output_0"), t(w.size());
-                for (int o = 0; o < 128; o++) for (int i = 0; i < 128; i++) for (int s = 0; s < 9; s++) t[(o * 9 + s) * 128 + i] = w[(o * 128 + i) * 9 + s];
-                Buffer out = room(PLACES * 128);
-                step("conv", {y, keep(t), out}, 0, MTLSizeMake(GRID, GRID, 128));
-                y = smooth(out, name, 128);
+        At qkv = space(ROOM * 1152 * 2), wide = space(ROOM * 1536 * 2), six = weight<int>(1, [](int *n) { *n = 6; });
+        At features[4], now = stats;
+        for (int l = 0; l < 12; l++) {
+            const std::string N = std::to_string(l), L = B + "encoder/layer." + N + "/", w = b + "encoder.layer." + N + ".", A = L + "attention/attention/";
+            std::vector<Floats> ws, bs;
+            for (const char *part : {"query", "key", "value"}) {
+                Floats m = o.of(A + part + "/MatMul_output_0"), v = o.of(A + part + "/Add_output_0");
+                if (part[0] != 'v') multiply(m, sqrtf(0.125f)), multiply(v, sqrtf(0.125f)); // together 1 / sqrt(64)
+                ws.push_back(m), bs.push_back(v);
             }
-            step("copy", {y, all}, Copy{128, 0, 128, 256 + 128 * l, 640}, MTLSizeMake(128, PLACES, 1));
-        }
-        Buffer memory = norm(point(all, P + "stages.0.0/cv2", 640, 256), onnx.of(P + "stages.0.1/Mul_output_0"), onnx.of(P + "stages.0.1/Add_1_output_0"), PLACES, 256, 1e-6);
-        named[P + "stages.0.1/Add_1_output_0+"] = memory;
-
-        // The 300 queries
-        const std::string T = "/transformer/", t = "transformer.";
-        Buffer e = norm(dense(memory, T + "enc_output.0", PLACES, 256, 256), t + "enc_output_norm.0", PLACES, 256, 1e-5);
-        Buffer scores = dense(e, T + "enc_out_class_embed.0", PLACES, 256, 4);
-        Buffer deltas = dense(dense(dense(e, T + "enc_out_bbox_embed.0/layers.0", PLACES, 256, 256, true), T + "enc_out_bbox_embed.0/layers.1", PLACES, 256, 256, true), T + "enc_out_bbox_embed.0/layers.2", PLACES, 256, 4);
-        Buffer refs = room(ROWS * 4), waves = room(ROWS * 512);
-        step("choose", {scores, deltas, keep(onnx.values("onnx::Expand_4815")), refs}, 0, MTLSizeMake(PLACES, 1, 1));
-        named[T + "Concat_10_output_0"] = refs;
-        step("waves", {refs, waves, keep(onnx.values(T + "decoder/Constant_7_output_0"))}, 0, MTLSizeMake(512, ROWS, 1));
-        Buffer position = dense(dense(waves, T + "decoder/ref_point_head/layers.0", ROWS, 512, 256, true), T + "decoder/ref_point_head/layers.1", ROWS, 256, 256);
-        named[T + "decoder/ref_point_head/layers.1/Add_output_0"] = position;
-
-        // Decoder
-        x = keep(onnx.values("onnx::Expand_4797"));
-        for (int l = 0; l < 4; l++) {
-            const std::string D = T + "decoder/layers." + std::to_string(l) + "/", d = t + "decoder.layers." + std::to_string(l) + ".", S = D + "self_attn/", C = D + "cross_attn/";
-            auto part = [&](Buffer in, const std::string &matmul, const std::string &bias) {
-                Buffer out = room(ROWS * 256);
-                struct { int M, N, K, act, biasRows, from, to; } p = {ROWS, 256, 256, 0, 0, 0, 0};
-                step("dense", {in, matrix(S + matmul + "_output_0", 256, 256), keep(onnx.of(S + bias + "_output_0")), out}, p, MTLSizeMake(256, ROWS, 1));
-                return out;
+            auto enter = [&](Floats m, Floats bias, const std::string &norm, int N) {
+                Floats u;
+                fold(m, u, bias, o.values(norm + ".weight"), o.values(norm + ".bias"));
+                return std::pair{matrix(m, 384, N, 64), pairs(u, bias)};
             };
-            Buffer xp = add(x, position, ROWS, 256), a = attend(part(xp, "MatMul", "Add"), part(xp, "MatMul_1", "Add_1"), part(x, "MatMul_2", "Add_2"), ROWS, ROWS, 8, 32), o = room(ROWS * 256);
-            struct { int M, N, K, act, biasRows, from, to; } p = {ROWS, 256, 256, 0, 0, 0, 0};
-            step("dense", {a, keep(onnx.values(d + "self_attn.out_proj.weight")), keep(onnx.values(d + "self_attn.out_proj.bias")), o}, p, MTLSizeMake(256, ROWS, 1));
-            x = norm(add(x, o, ROWS, 256), d + "norm1", ROWS, 256, 1e-5);
-            named[D + "norm1/LayerNormalization_output_0"] = x;
-            Buffer q = add(x, position, ROWS, 256), seen = room(ROWS * 256);
-            step("look", {dense(memory, C + "value_proj", PLACES, 256, 256), dense(q, C + "sampling_offsets", ROWS, 256, 64), dense(q, C + "attention_weights", ROWS, 256, 32), refs, seen}, 0, MTLSizeMake(256, ROWS, 1));
-            named[C + "Transpose_3_output_0"] = seen;
-            x = norm(add(x, dense(seen, C + "output_proj", ROWS, 256, 256), ROWS, 256), d + "norm2", ROWS, 256, 1e-5);
-            x = norm(add(x, dense(dense(x, D + "linear1", ROWS, 256, 2048, true), D + "linear2", ROWS, 2048, 256), ROWS, 256), d + "norm3", ROWS, 256, 1e-5);
-            named[D + "norm3/LayerNormalization_output_0"] = x;
+            auto leave = [&](const std::string &layer, const std::string &scale, int K) {
+                Floats m = o.of(layer + "/MatMul_output_0"), v = o.of(layer + "/Add_output_0"), s = o.values(scale);
+                for (size_t k = 0; k < m.size(); k++) m[k] *= s[k % 384];
+                for (int k = 0; k < 384; k++) v[k] *= s[k];
+                return std::pair{matrix(m, K, 384, 64), halves(v)};
+            };
+            auto [w1, b1] = enter(beside(ws, 384), joined(bs), w + "norm1", 1152);
+            step("project", "project", {in(x, X), in(now, STATS), in(w1), in(b1), out(qkv, ROOM * 1152 * 2)}, MTLSizeMake(18, ROOM / 32, 1), 32);
+            At seen = space(X); // each layer its own scratch, so that every stage can be looked at
+            bool all = l == 3 || l == 6 || l == 9;
+            step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(41, 6, 1) : MTLSizeMake(11, 6, 4), 32);
+            stages[A + "Reshape_3_output_0"] = rows(seen, TOKENS, 384);
+            auto [w2, b2] = leave(L + "attention/output/dense", w + "layer_scale1.lambda1", 384);
+            At y = space(X);
+            step("join", "join", {in(seen, X), in(w2), in(b2), in(x, X), out(y, X), out(sums, STATS)}, MTLSizeMake(6, ROOM / 32, 1), 32);
+            auto [w3, b3] = enter(o.of(L + "mlp/fc1/MatMul_output_0"), o.of(L + "mlp/fc1/Add_output_0"), w + "norm2", 1536);
+            step("widen", "widen", {in(y, X), in(sums, STATS), in(w3), in(b3), out(wide, ROOM * 1536 * 2)}, MTLSizeMake(24, ROOM / 32, 1), 32);
+            auto [w4, b4] = leave(L + "mlp/fc2", w + "layer_scale2.lambda1", 1536);
+            At z = space(X), next = l % 3 == 2 ? kept + l / 3 * STATS : stats;
+            step("narrow", "narrow", {in(wide, ROOM * 1536 * 2), in(w4), in(b4), in(y, X), out(z, X), out(next, STATS)}, MTLSizeMake(6, ROOM / 32, 1), 32);
+            stages[L + "Add_1_output_0"] = rows(z, TOKENS, 384);
+            x = z, now = next;
+            if (l % 3 == 2) features[l / 3] = x;
         }
-        x = norm(x, t + "decoder.norm", ROWS, 256, 1e-5);
-        logits = dense(x, "/class_embed", ROWS, 256, 4, false, "logits");
-        directions = dense(dense(dense(x, "/orient_embed/layers.0", ROWS, 256, 256, true), "/orient_embed/layers.1", ROWS, 256, 256, true), "/orient_embed/layers.2", ROWS, 256, 2, false, "directions");
-        Buffer moves = dense(dense(dense(x, "/bbox_embed/layers.0", ROWS, 256, 256, true), "/bbox_embed/layers.1", ROWS, 256, 256, true), "/bbox_embed/layers.2", ROWS, 256, 4);
-        boxes = room(ROWS * 4);
-        step("finish", {refs, moves, boxes}, 0, MTLSizeMake(ROWS, 1, 1));
-        named["boxes"] = boxes, named["logits"] = logits, named["directions"] = directions;
+        project(features, kept, STATS, grid);
+        decode(grid, rows);
     }
 
-    explicit Engine(const char *path) : onnx(path) {
+    At memory;
+    template <class Grid> void project(At *features, At kept, size_t STATS, Grid grid) {
+        const Onnx &o = onnx();
+        const std::string b = "backbone.0.encoder.encoder.", P = "/backbone/backbone.0/projector/stages.0/", M = P + "stages.0.0/";
+        auto scales = [&](const std::string &name) { return std::pair{o.of(name + "Mul_output_0"), o.of(name + "Add_1_output_0")}; };
+        Floats m = turned(o.of(M + "cv1/conv/Conv_output_0"), 256), us;
+        std::vector<Floats> ws;
+        for (int f = 0; f < 4; f++) {
+            Floats part(m.begin() + f * 384 * 256, m.begin() + (f + 1) * 384 * 256), u, bias(256), t(part.size());
+            fold(part, u, bias, o.values(b + "layernorm.weight"), o.values(b + "layernorm.bias"));
+            tiles(part, 384, 256, 64, t.data());
+            ws.push_back(t);
+            for (int c = 0; c < 256; c++) us.push_back(u[c]), us.push_back(bias[c]);
+        }
+        auto [s1, t1] = scales(M + "cv1/bn/");
+        size_t C256 = PLACES * 256 * 2, C128 = PLACES * 128 * 2, X = ROOM * 384 * 2;
+        At base = space(C256), y = base + 256; // the second half of the channels goes on
+        step("gather", "gather", {in(features[0], X), in(features[1], X), in(features[2], X), in(features[3], X), in(kept, STATS * 4), in(halves(joined(ws))), in(floats(us)), in(pairs(s1, t1)), out(base, C256)}, MTLSizeMake(ROOM / 16, 1, 1), 128, {512});
+        stages[M + "cv1/act/Mul_output_0+"] = grid(base, 256);
+        At parts[3];
+        for (int l = 0; l < 3; l++) for (const char *part : {"/cv1", "/cv2"}) {
+            const std::string name = M + "m." + std::to_string(l) + part;
+            Floats c = o.of(name + "/conv/Conv_output_0"); // out x in x 3 x 3
+            auto [s, t] = scales(name + "/bn/");
+            At weights = weight<Half>(c.size(), [&](Half *to) {
+                for (int tile = 0; tile < 2; tile++) for (int k = 0; k < 9; k++) for (int i = 0; i < 128; i++) for (int n = 0; n < 64; n++) *to++ = c[((tile * 64 + n) * 128 + i) * 9 + k];
+            });
+            int step1 = l == 0 && part[3] == '1' ? 256 : 128;
+            At z = space(C128);
+            step("convolve", "convolve", {in(y, step1 == 256 ? C256 - 256 : C128), in(weights), in(pairs(s, t)), out(z, C128), in(weight<int>(1, [&](int *n) { *n = step1; }))}, MTLSizeMake(84, 1, 1), 64, {512});
+            stages[name + "/act/Mul_output_0+"] = grid(z, 128);
+            y = parts[l] = z;
+        }
+        Floats c = turned(o.of(M + "cv2/conv/Conv_output_0"), 256);
+        At weights = weight<Half>(c.size(), [&](Half *to) {
+            for (int tile = 0; tile < 4; tile++) for (int k = 0; k < 640; k++) for (int n = 0; n < 64; n++) *to++ = c[k * 256 + tile * 64 + n];
+        });
+        auto [s2, t2] = scales(M + "cv2/bn/");
+        auto [s3, t3] = scales(P + "stages.0.1/");
+        memory = space(C256);
+        step("fuse", "fuse", {in(base, C256), in(parts[0], C128), in(parts[1], C128), in(parts[2], C128), in(weights), in(pairs(joined({s2, s3}), joined({t2, t3}))), out(memory, C256)}, MTLSizeMake(84, 1, 1), 128, {512});
+        stages[P + "stages.0.1/Add_1_output_0+"] = grid(memory, 256);
+    }
+
+    template <class Grid, class Rows> void decode(Grid, Rows rows) {
+        const Onnx &o = onnx();
+        const std::string T = "/transformer/", t = "transformer.";
+        const size_t C256 = PLACES * 256 * 2, Q = ROWROOM * 256 * 2;
+        auto w = [&](const std::string &name) { return o.of(name + "/MatMul_output_0"); };
+        auto b = [&](const std::string &name) { return o.of(name + "/Add_output_0"); };
+        auto wb = [&](const std::string &name) { return pairs(o.values(name + ".weight"), o.values(name + ".bias")); };
+        auto tiled = [&](const Floats &m, int K, int N, int tile) { Floats v(size_t(K) * ((N + tile - 1) / tile * tile)); tiles(m, K, N, tile, v.data()); return v; };
+        auto wider = [](Floats v, size_t n) { v.resize(n); return v; };
+        const std::string D = T + "decoder/layers.";
+        auto name = [&](int l) { return D + std::to_string(l) + "/"; };
+
+        At seen[4];
+        for (int l = 0; l < 4; l++) {
+            const std::string C = name(l) + "cross_attn/value_proj";
+            seen[l] = space(C256);
+            step("values", "values", {in(memory, C256), in(matrix(w(C), 256, 256, 64)), in(halves(b(C))), out(seen[l], C256)}, MTLSizeMake(4, 42, 1), 32);
+        }
+        At e = space(C256), scores = space(PLACES * 4), chosen = space(ROWS * 4), refs = space(ROWS * 16), position = space(Q), both = space(Q);
+        step("encode", "encode", {in(memory, C256), in(matrix(w(T + "enc_output.0"), 256, 256, 64)), in(floats(b(T + "enc_output.0"))), in(wb(t + "enc_output_norm.0")), out(e, C256)}, MTLSizeMake(84, 1, 1), 128, {512});
+        step("score", "score", {in(e, C256), in(floats(w(T + "enc_out_class_embed.0"))), in(floats(b(T + "enc_out_class_embed.0"))), out(scores, PLACES * 4)}, MTLSizeMake(1, 1344, 1), 32);
+        step("choose", "choose", {in(scores, PLACES * 4), out(chosen, ROWS * 4)}, MTLSizeMake(1, 1344, 1), 32);
+        const std::string R = T + "enc_out_bbox_embed.0/layers.", H = T + "decoder/ref_point_head/layers.";
+        At start = halves(wider(o.values("onnx::Expand_4797"), ROWROOM * 256));
+        step("refer", "refer", {in(e, C256), in(chosen, ROWS * 4),
+             in(halves(joined({tiled(w(R + "0"), 256, 256, 64), tiled(w(R + "1"), 256, 256, 64), tiled(w(R + "2"), 256, 4, 8), tiled(w(H + "0"), 512, 256, 64), tiled(w(H + "1"), 256, 256, 64)}))),
+             in(floats(joined({b(R + "0"), b(R + "1"), wider(b(R + "2"), 8), b(H + "0"), b(H + "1")}))), in(floats(o.values("onnx::Expand_4815"))), in(floats(o.values(T + "decoder/Constant_7_output_0"))), in(start),
+             out(refs, ROWS * 16), out(position, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 128, {16 * 512 * 2, 16 * 256 * 2, 16 * 32});
+        stages[T + "Concat_10_output_0"] = [refs](const uint8_t *m) { auto *f = (const float *)(m + refs.offset); return Floats(f, f + ROWS * 4); };
+        stages[T + "decoder/ref_point_head/layers.1/Add_output_0"] = rows(position, ROWS, 256);
+
+        At x = start, qkv = space(ROWROOM * 768 * 2), a = space(Q), found = space(Q), wide = space(ROWROOM * 2048 * 2), eight = weight<int>(1, [](int *n) { *n = 8; });
+        for (int l = 0; l < 4; l++) {
+            const std::string L = name(l), S = L + "self_attn/", C = L + "cross_attn/", d = t + "decoder.layers." + std::to_string(l) + ".";
+            Floats wq = o.of(S + "MatMul_output_0"), wk = o.of(S + "MatMul_1_output_0"), bq = o.of(S + "Add_output_0"), bk = o.of(S + "Add_1_output_0");
+            for (auto *v : {&wq, &wk, &bq, &bk}) multiply(*v, powf(32, -0.25f));
+            step("dense_heads", "dense_heads", {in(both, Q), in(matrix(beside({wq, wk}, 256), 256, 512, 32)), in(floats(joined({bq, bk}))), out(qkv, ROWROOM * 512 * 2)}, MTLSizeMake(16, 19, 1), 32);
+            step("dense_heads", "dense_heads", {in(x, Q), in(matrix(o.of(S + "MatMul_2_output_0"), 256, 256, 32)), in(floats(o.of(S + "Add_2_output_0"))), out(qkv + ROWROOM * 512 * 2, ROWROOM * 256 * 2)}, MTLSizeMake(8, 19, 1), 32);
+            step("queries", "queries", {in(qkv, ROWROOM * 768 * 2), out(a, Q), in(eight)}, MTLSizeMake(10, 8, 1), 32);
+            At y = space(Q), z = space(Q), v = space(Q);
+            step("settle_attention", "settle_attention", {in(a, Q), in(matrix(turned(o.values(d + "self_attn.out_proj.weight"), 256), 256, 256, 64)), in(floats(o.values(d + "self_attn.out_proj.bias"))), in(wb(d + "norm1")), in(x, Q), in(position, Q), out(y, Q), out(both, Q)},
+                 MTLSizeMake(19, 1, 1), 128, {512});
+            stages[L + "norm1/LayerNormalization_output_0"] = rows(y, ROWS, 256);
+            step("look", "look", {in(both, Q), in(matrix(beside({w(C + "sampling_offsets"), w(C + "attention_weights")}, 256), 256, 96, 48)), in(floats(joined({b(C + "sampling_offsets"), b(C + "attention_weights")}))), in(refs, ROWS * 16), in(seen[l], C256), out(found, Q)},
+                 MTLSizeMake(19, 1, 1), 128, {16 * 96 * 4});
+            step("settle_attention", "settle_attention", {in(found, Q), in(matrix(w(C + "output_proj"), 256, 256, 64)), in(floats(b(C + "output_proj"))), in(wb(d + "norm2")), in(y, Q), in(position, Q), out(z, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 128, {512});
+            step("dense_relu", "dense_relu", {in(z, Q), in(matrix(w(L + "linear1"), 256, 2048, 64)), in(floats(b(L + "linear1"))), out(wide, ROWROOM * 2048 * 2)}, MTLSizeMake(32, 19, 1), 32);
+            step("settle_mlp", "settle_mlp", {in(wide, ROWROOM * 2048 * 2), in(matrix(w(L + "linear2"), 2048, 256, 64)), in(floats(b(L + "linear2"))), in(wb(d + "norm3")), in(z, Q), in(position, Q), out(v, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 128, {512});
+            stages[L + "norm3/LayerNormalization_output_0"] = rows(v, ROWS, 256);
+            x = v;
+        }
+        auto head = [&](const std::string &name, int N, const std::string &sum) {
+            return std::pair{joined({tiled(w(name + "0"), 256, 256, 64), tiled(w(name + "1"), 256, 256, 64), tiled(w(name + "2"), 256, N, 8)}),
+                             joined({b(name + "0"), b(name + "1"), wider(sum.empty() ? b(name + "2") : o.of(sum), 8)})};
+        };
+        auto [w1, b1] = head("/bbox_embed/layers.", 4, "");
+        auto [w2, b2] = head("/orient_embed/layers.", 2, "directions");
+        boxes = space(ROWS * 16), logits = space(ROWS * 16), directions = space(ROWS * 8);
+        step("answer", "answer", {in(x, Q), in(wb(t + "decoder.norm")), in(halves(joined({w1, w2, tiled(w("/class_embed"), 256, 4, 8)}))), in(floats(joined({b1, b2, wider(o.of("logits"), 8)}))), in(refs, ROWS * 16), out(boxes, ROWS * 16), out(logits, ROWS * 16), out(directions, ROWS * 8)},
+             MTLSizeMake(19, 1, 1), 128, {16 * 256 * 2, 16 * 256 * 2, 16 * 256 * 2, 3 * 16 * 32});
+        for (auto [name, at, columns] : {std::tuple{"boxes", boxes, 4}, {"logits", logits, 4}, {"directions", directions, 2}})
+            stages[name] = [at = at, columns = columns](const uint8_t *m) { auto *f = (const float *)(m + at.offset); return Floats(f, f + ROWS * columns); };
+    }
+
+    explicit Engine(const char *onnx) : path(onnx) {
         NSError *error = nil;
         MTLCompileOptions *options = [MTLCompileOptions new];
         options.languageVersion = MTLLanguageVersion4_0;
         library = [device newLibraryWithSource:[[NSString alloc] initWithBytes:shaders_metal length:shaders_metal_len encoding:NSUTF8StringEncoding] options:options error:&error];
         if (!library) throw std::runtime_error(error.description.UTF8String);
         build();
+        file.reset();
+        buffers[0] = [device newBufferWithBytes:weights.data() length:weights.size() options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked];
+        buffers[1] = [device newBufferWithLength:room options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked];
+        weights = {};
     }
 
-    void run() {
-        id<MTLCommandBuffer> commands = [queue commandBuffer];
-        id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
-        for (auto &s : steps) {
-            [encoder setComputePipelineState:s.pipeline];
-            for (size_t k = 0; k < s.buffers.size(); k++) [encoder setBuffer:s.buffers[k] offset:0 atIndex:k];
-            [encoder setBytes:s.constants.data() length:s.constants.size() atIndex:s.buffers.size()];
-            if (s.scratch) [encoder setThreadgroupMemoryLength:s.scratch atIndex:0];
-            if (s.group.width) [encoder dispatchThreads:s.size threadsPerThreadgroup:s.group];
-            else [encoder dispatchThreads:s.size threadsPerThreadgroup:MTLSizeMake(MIN(s.size.width, 32), MIN(s.size.height, 8), 1)];
-        }
-        [encoder endEncoding];
+    void encode(id<MTLComputeCommandEncoder> encoder, const Step &s) {
+        [encoder setComputePipelineState:s.pipeline];
+        for (size_t k = 0; k < s.args.size(); k++) [encoder setBuffer:buffers[s.args[k].at.buffer] offset:s.args[k].at.offset atIndex:k];
+        for (size_t k = 0; k < s.scratch.size(); k++) [encoder setThreadgroupMemoryLength:s.scratch[k] atIndex:k];
+        [encoder dispatchThreadgroups:s.groups threadsPerThreadgroup:s.threads];
+    }
+    static void finish(id<MTLCommandBuffer> commands) {
         [commands commit];
         [commands waitUntilCompleted];
         if (commands.error) throw std::runtime_error(commands.error.description.UTF8String);
-        if (getenv("DETECT_TIMES")) fprintf(stderr, "gpu %.3f ms\n", (commands.GPUEndTime - commands.GPUStartTime) * 1e3);
     }
+    void run() {
+        id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
+        id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+        for (auto &s : steps) {
+            if (s.barrier) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers];
+            encode(encoder, s);
+        }
+        [encoder endEncoding];
+        finish(commands);
+        lastGpu = (commands.GPUEndTime - commands.GPUStartTime) * 1e3;
+    }
+    double lastGpu = 0;
 
     void predict(const float *in, float *b, float *l, float *d) {
-        memcpy(photo.contents, in, photo.length);
+        uint8_t *m = (uint8_t *)buffers[1].contents;
+        memcpy(m + photo.offset, in, 3 * SIDE * SIDE * 4);
         run();
-        memcpy(b, boxes.contents, ROWS * 16), memcpy(l, logits.contents, ROWS * 16), memcpy(d, directions.contents, ROWS * 8);
+        memcpy(b, m + boxes.offset, ROWS * 16), memcpy(l, m + logits.offset, ROWS * 16), memcpy(d, m + directions.offset, ROWS * 8);
+    }
+
+    // Prints the GPU time of each step alone, from ten runs in a row of it, and of the whole
+    void profile() {
+        int lock = open((std::string(getenv("HOME")) + "/.cache/beaker-perf/gpu.lock").c_str(), O_RDWR);
+        flock(lock, LOCK_EX);
+        auto median = [](std::vector<double> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
+        std::map<std::string, std::pair<int, double>> sums;
+        std::vector<std::string> order;
+        double all = 0;
+        for (auto &s : steps) {
+            std::vector<double> ms;
+            for (int r = 0; r < 15; r++) {
+                id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
+                id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+                for (int k = 0; k < 10; k++) { encode(encoder, s); [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; }
+                [encoder endEncoding];
+                finish(commands);
+                ms.push_back((commands.GPUEndTime - commands.GPUStartTime) * 100);
+            }
+            if (!sums.count(s.name)) order.push_back(s.name);
+            sums[s.name].first++, sums[s.name].second += median(ms), all += median(ms);
+        }
+        for (auto &n : order) fprintf(stderr, "%-18s x %2d  %7.4f ms each  %7.4f ms\n", n.c_str(), sums[n].first, sums[n].second / sums[n].first, sums[n].second);
+        std::vector<double> gpu, cpu;
+        for (int r = 0; r < 60; r++) { double t = clock_gettime_nsec_np(CLOCK_UPTIME_RAW); run(); cpu.push_back((clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t) * 1e-6); gpu.push_back(lastGpu); }
+        fprintf(stderr, "sum of the steps %.3f ms, whole on the GPU %.3f ms, with the way there and back %.3f ms, barriers %ld of %ld\n", all, median(gpu), median(cpu), std::count_if(steps.begin(), steps.end(), [](auto &s) { return s.barrier; }), steps.size());
+        flock(lock, LOCK_UN);
+        close(lock);
     }
 };
 
@@ -236,18 +401,19 @@ int detect_predict_many(void *engine, int n, const float *photos, float *boxes, 
     });
 }
 void detect_close(void *engine) { delete (Engine *)engine; }
-// For comparisons stage by stage: the buffer that holds this tensor of the ONNX file, or null. A "+" marks places last.
-const float *detect_stage(void *engine, const char *name, long *floats) {
-    auto &named = ((Engine *)engine)->named;
-    auto at = named.find(name);
-    if (at == named.end()) return nullptr;
-    *floats = at->second.length / 4;
-    return (const float *)at->second.contents;
+
+// For study only: the values of a tensor of the ONNX file (a "+" marks grids with the channels last), and times
+long detect_stage(void *engine, const char *name, float *to) {
+    auto *e = (Engine *)engine;
+    Floats v = e->stages.at(name)((const uint8_t *)e->buffers[1].contents);
+    if (to) std::copy(v.begin(), v.end(), to);
+    return v.size();
 }
 const char *detect_stages(void *engine) {
     static std::string all;
     all.clear();
-    for (auto &[name, _] : ((Engine *)engine)->named) all += name + "\n";
+    for (auto &[name, _] : ((Engine *)engine)->stages) all += name + "\n";
     return all.c_str();
 }
+void detect_profile(void *engine) { guarded([&] { ((Engine *)engine)->profile(); }); }
 }
