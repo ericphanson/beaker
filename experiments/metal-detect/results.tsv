@@ -93,3 +93,7 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 91	not built					true	Hidden units of the decoder that are never above 0: 4 to 36 of 2048 in 16 photos, too few, and no proof
 92	this					true	Four numbers at a time where one was still read or written, and sine with cosine at once: patches 29.1 to 22.6, refer 24.4 to 19.1, answer 13.2 to 11.3, gather 30.3 to 29.2, encode 6.8 to 6.4 us; 0.996 [0.993, 1.001] in turns
 93	this	0.384	0.277	0.273		true	The photo to 16-bit rows of patches in a small pass, 4.0 us, then patches as a plain product from device memory, 14.9 instead of 22.6 us; with 92 0.991 [0.988, 0.993] in turns, many 0.997
+94	reverted					true	Rows between the products of refer in device memory instead of threadgroup memory: 19.3 to 20.0 us
+95	reverted					true	Attention tiles that split their keys between two SIMD groups, which then add up their sums: world 51.2 to 59.6, window 16.5 to 22.9 us
+96	reverted					true	Other groups in batches: 8 in step, two groups: many 0.982 [0.976, 0.986] in short bursts but 1.097 [1.079, 1.116] on a hot GPU; 2 in step, four groups: 1.015 and 0.96 to 0.99; after 97 the latter is no better
+97	this	0.378	0.270	0.268		true	Buffers whose times do not overlap share memory, and join and narrow work in place: live in a layer 6 MB instead of 10. Steady 0.990 [0.982, 0.998], many 0.986 [0.984, 0.988] in turns; on a hot GPU 0.984 [0.982, 0.987] and 0.962 [0.951, 0.970]

@@ -176,6 +176,23 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
 71. The smallest hidden units that together hold a thousandth of an update number 43 in the first block, 0 to 2 in the others.
 72. Seven products took 0.85 of the time of eight, close to 7/8, but tiles with half the inner dimension and 16 rows are so much worse than
    those of 32 x 32 x 384 that nothing is left.
+74. The first profile of batches showed passes whose shape was only right for single photos. A batch has to equal single photos to the bit,
+   which limits the choice: the order of additions must stay the same, and `convolve` with 32 rows does not give the same last bits.
+77. All 16-bit types and 8-bit weights run at the same rate. Only 8 bits on both sides are faster, 0.54 of the time, and 78 shows what they
+   cost: with only `project` in 8 bits, the least harmful of the large products, the errors are twice the limit. In absolute terms they are small, 0.13
+   pixels and 0.0035 of confidence on average, and no box is lost. Whether that is good enough is not for this gate to say. If it were, the large
+   products, about 1.0 of 1.8 ms, would take about half as long.
+79. A step of a chain in one threadgroup takes 2 to 5 us, whatever little it does. So small passes with long chains are slow though they
+   compute next to nothing. 80 tried to join more of them and lost for the reason of 45.
+89. What is left of attention is its two products, at 30 GMAC/ms. 90, 91 and 71 looked for arithmetic that is certain to be
+   empty (weights that round to 0, dead units, units below the rounding). There is next to none.
+92. 49 had missed kernels that do not write from tiles. 93 follows from 87: products read their left rows faster from device
+   memory than from threadgroup memory, so a pass that only sorts the photo pays for itself. For the short chains in `refer` this is not so (94).
+95. The idea was that a pass in `world` is less than two tiles long, so that cores stand idle at its end. Halving the tiles made it slower, so
+   that is not what costs the time.
+97. Found through 96: eight photos in step won short runs and lost 10% on a hot GPU, so memory that does not fit the caches costs power. The first try was wrong:
+   attention leaves the last 12 rows of its result alone, and `join` relied on them being 0. They now lie behind the shared part.
+   The spare rows from the repair of the NaN fault are gone: since the tails have 16 keys (51), nothing reads past the end.
 
 ## Continuous work
 

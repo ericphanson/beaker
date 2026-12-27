@@ -15,9 +15,6 @@ extern "C" {
 using Half = _Float16;
 static const int GRID = 36, LINE = 37, PLACES = 1440, FIRST = LINE + 1; // places with their border, and a bit of room
 static const int TOKENS = 1300, ROOM = 1312, ROWROOM = 304;
-// The last chunk of keys in attention runs over the end of the values. Those rows have the weight 0, but 0 x NaN is NaN: after a
-// photo with NaN, what it left behind there would spoil all later ones. So nothing else lies there, and it stays 0.
-static const int SPARE = 32;
 
 // Somewhere in one of the two buffers: weights, which never change, and scratch
 struct At {
@@ -56,7 +53,7 @@ struct Engine {
     }
     id<MTLBuffer> fixed;
     id<MTLComputePipelineState> awake;
-    At photo, boxes, logits, directions;
+    At photo, wide, boxes, logits, directions;
 
     // ---- Weights
 
@@ -146,7 +143,13 @@ struct Engine {
         };
 
         // Patches; the bias of each token holds its position too
-        photo = space(3 * SIDE * SIDE * 4);
+        // Buffers whose times do not overlap share memory: the less there is, the more of it the caches hold, which counts most
+        // when the GPU is hot. The hidden numbers of the MLP need as much as the result of attention with its queries, keys
+        // and values. Not when the stages are to be looked at.
+        const bool apart = getenv("DETECT_FRESH");
+        static_assert(3 * SIDE * SIDE * 4 <= ROOM * 1536 * 2);
+        wide = space(ROOM * 1536 * 2 + (ROOM - TOKENS) * 768);
+        photo = apart ? space(3 * SIDE * SIDE * 4) : wide;
         Floats places = o.values(b + "embeddings.position_embeddings"), first = o.values(b + "embeddings.cls_token");
         Floats bias = o.values(b + "embeddings.patch_embeddings.projection.bias"), table(ROOM * 384);
         for (int t = 0; t < TOKENS; t++) {
@@ -154,18 +157,15 @@ struct Engine {
             for (int c = 0; c < 384; c++) table[t * 384 + c] = places[at * 384 + c] + (k < 0 ? first : bias)[c];
         }
         // Statistics of the rows: of the results of blocks 2, 5, 8 and 11, which the projector needs, and others
-        At kept = space(STATS * 4), stats = space(STATS), sums = space(STATS), x = space(X);
-        At cut = space(ROOM * 768 * 2);
+        At kept = space(STATS * 4), stats = space(STATS), sums = space(STATS), turn = space(X), x = turn;
+        At features[4] = {space(X), space(X), space(X), space(X)}, cut = apart ? space(2 * X) : features[0]; // and [1]
         step("cut", "cut", {in(photo, 3 * SIDE * SIDE * 4), out(cut, ROOM * 768 * 2)}, MTLSizeMake(ROOM / 16, 1, 1), 256);
         step("patches", "patches", {in(cut, ROOM * 768 * 2), in(matrix(turned(o.values(b + "embeddings.patch_embeddings.projection.weight"), 384), 768, 384, 32)), in(halves(Floats(384))), in(halves(table)), out(x, X), out(stats, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 64);
         inBatches("patches_batch", MTLSizeMake(6, ROOM / 32, 1), 64);
         stages[B + "embeddings/Concat_1_output_0"] = rows(x, TOKENS, 384);
 
-        At qkv = space((ROOM * 18 + SPARE) * 64 * 2), wide = space(ROOM * 1536 * 2), six = weight<int>(1, [](int *n) { *n = 6; });
-        At features[4], now = stats;
-        // Layers take turns with the scratch, except when the stages are to be looked at
-        const bool apart = getenv("DETECT_FRESH");
-        const At turns[4] = {space(X), space(X), space(X), space(X)};
+        const At qkv = apart ? space(ROOM * 1152 * 2) : wide, six = weight<int>(1, [](int *n) { *n = 6; });
+        At now = stats;
         for (int l = 0; l < 12; l++) {
             const std::string N = std::to_string(l), L = B + "encoder/layer." + N + "/", w = b + "encoder.layer." + N + ".", A = L + "attention/attention/";
             std::vector<Floats> ws, bs;
@@ -187,24 +187,23 @@ struct Engine {
             };
             auto [w1, b1] = enter(beside(ws, 384), joined(bs), w + "norm1", 1152);
             step("project", "project", {in(x, X), in(now, STATS), in(w1), in(b1), out(qkv, ROOM * 1152 * 2)}, MTLSizeMake(18, ROOM / 32, 1), 64);
-            At seen = apart ? space(X) : turns[0];
+            At seen = apart ? space(X) : wide + (ROOM * 1536 * 2 - TOKENS * 768); // its last rows, which nothing writes, stay 0 behind `wide`
             bool all = l == 3 || l == 6 || l == 9;
             step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(41, 6, 1) : MTLSizeMake(11, 6, 4), 64);
             if (!all) inBatches("window", MTLSizeMake(7, 6, 4), 96);
             stages[A + "Reshape_3_output_0"] = rows(seen, TOKENS, 384);
             auto [w2, b2] = leave(L + "attention/output/dense", w + "layer_scale1.lambda1", 384);
-            At y = apart ? space(X) : turns[1];
+            At y = apart ? space(X) : turn; // in place, as the next one, except where x is kept for the projector
             step("join", "join", {in(seen, X), in(w2), in(b2), in(x, X), out(y, X), out(sums, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 64);
             inBatches("join_batch", MTLSizeMake(6, ROOM / 32, 1), 64);
             auto [w3, b3] = enter(o.of(L + "mlp/fc1/MatMul_output_0"), o.of(L + "mlp/fc1/Add_output_0"), w + "norm2", 1536);
             step("widen", "widen", {in(y, X), in(sums, STATS), in(w3), in(b3), out(wide, ROOM * 1536 * 2)}, MTLSizeMake(12, ROOM / 32, 1), 128);
             auto [w4, b4] = leave(L + "mlp/fc2", w + "layer_scale2.lambda1", 1536);
-            At z = apart || l % 3 == 2 ? space(X) : turns[2 + l % 2], next = l % 3 == 2 ? kept + l / 3 * STATS : stats;
+            At z = l % 3 == 2 ? features[l / 3] : apart ? space(X) : turn, next = l % 3 == 2 ? kept + l / 3 * STATS : stats;
             step("narrow", "narrow", {in(wide, ROOM * 1536 * 2), in(w4), in(b4), in(y, X), out(z, X), out(next, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 64);
             inBatches("narrow_batch", MTLSizeMake(6, ROOM / 32, 1), 64);
             stages[L + "Add_1_output_0"] = rows(z, TOKENS, 384);
             x = z, now = next;
-            if (l % 3 == 2) features[l / 3] = x;
         }
         project(features, kept, STATS, grid);
         decode(grid, rows);
@@ -290,7 +289,7 @@ struct Engine {
         stages[T + "Concat_10_output_0"] = [refs](const uint8_t *m) { auto *f = (const float *)(m + refs.offset); return Floats(f, f + ROWS * 4); };
         stages[T + "decoder/ref_point_head/layers.1/Add_output_0"] = rows(position, ROWS, 256);
 
-        At x = start, qkv = space((ROWROOM * 24 + SPARE) * 32 * 2), a = space(Q), raw = space(Q), wide = space(ROWROOM * 2048 * 2), eight = weight<int>(1, [](int *n) { *n = 8; });
+        At x = start, qkv = space(ROWROOM * 24 * 32 * 2), a = space(Q), raw = space(Q), wide = getenv("DETECT_FRESH") ? space(ROWROOM * 2048 * 2) : this->wide, eight = weight<int>(1, [](int *n) { *n = 8; });
         for (int l = 0; l < 4; l++) {
             const std::string L = name(l), S = L + "self_attn/", C = L + "cross_attn/", d = t + "decoder.layers." + std::to_string(l) + ".";
             Floats wq = o.of(S + "MatMul_output_0"), wk = o.of(S + "MatMul_1_output_0"), bq = o.of(S + "Add_output_0"), bk = o.of(S + "Add_1_output_0");
