@@ -75,7 +75,7 @@ def test_same_answers_as_in_training(hidden, habitat, monkeypatch):
             heads[f"{task}_bias{k}"] = bias.cpu().numpy()
 
     model = detector()
-    add_heads(model, heads, ["pose", "habitat"], "new")
+    add_heads(model, heads, ["pose", "habitat"], {"beaker.name": "new"})
     onnx.checker.check_model(model)
     session = onnxruntime.InferenceSession(model.SerializeToString())
     feed = {MAPS.get(name, name): value for name, value in tensors.items()}

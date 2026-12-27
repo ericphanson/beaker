@@ -1,7 +1,7 @@
 """Add the pose and habitat heads to a finished ONNX file of the detector, as two more outputs.
 
     python add_heads.py --model bird-orientation-detector-v2.0.0.onnx --heads heads.npz \\
-        --name bird-orientation-detector-v2.1.0 --out DIR
+        --name bird-orientation-detector-v2.1.0 --thresholds 0.5 0.42 0.36 0.25 --out DIR
 
 The new nodes only read what the network computes anyway, and every existing weight and node stays as it is. The file
 has the outputs of before and
@@ -193,25 +193,27 @@ def add_head(g: Graph, regions: Regions, heads: dict, task: str) -> None:
     g.publish(task, shape)
 
 
-def add_heads(model: onnx.ModelProto, heads: dict, tasks: list[str], name: str) -> None:
+def add_heads(
+    model: onnx.ModelProto, heads: dict, tasks: list[str], facts: dict[str, str]
+) -> None:
+    """`facts` replaces what the metadata says under these names."""
     g = Graph(model)
     regions = Regions(g)
     for task in tasks:
         add_head(g, regions, heads, task)
     for fact in model.metadata_props:
-        if fact.key == "beaker.name":
-            fact.value = name
+        fact.value = facts.get(fact.key, fact.value)
     for task in tasks:
         classes = [str(c) for c in heads[f"{task}_classes"]]
         shown = {str(c) for c in heads[f"{task}_shown"]}
-        facts = {
+        new = {
             task: ",".join(classes),
             f"{task}_hidden": ",".join(c for c in classes if c not in shown),
         }
         for key in heads:
             if key.startswith(f"{task}_") and key.endswith("threshold"):
-                facts[key] = f"{float(heads[key]):g}"
-        for key, value in facts.items():
+                new[key] = f"{float(heads[key]):g}"
+        for key, value in new.items():
             model.metadata_props.add(key=f"beaker.{key}", value=value)
 
 
@@ -224,10 +226,19 @@ def main() -> None:
     parser.add_argument("--tasks", nargs="+", default=["pose", "habitat"])
     parser.add_argument("--name", required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--thresholds",
+        type=float,
+        nargs=4,
+        help="for birds, heads, eyes and beaks (default: those of the model)",
+    )
     args = parser.parse_args()
+    facts = {"beaker.name": args.name}
+    if args.thresholds:
+        facts["beaker.thresholds"] = ",".join(f"{t:g}" for t in args.thresholds)
     model = onnx.load(args.model)
     before = args.model.stat().st_size
-    add_heads(model, dict(np.load(args.heads)), args.tasks, args.name)
+    add_heads(model, dict(np.load(args.heads)), args.tasks, facts)
     onnx.checker.check_model(model)
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"{args.name}.onnx"
