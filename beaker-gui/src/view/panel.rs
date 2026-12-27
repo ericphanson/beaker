@@ -78,7 +78,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         State::Stopping => ("Stopping".into(), None),
         State::Stopped => ("Stopped".into(), Some(("Go on", Action::GoOn))),
         State::Failed(_) => (
-            "beaker cannot go on".into(),
+            "beaker had to stop".into(),
             Some(("Try again", Action::GoOn)),
         ),
         State::Idle if left > 0 => (
@@ -102,7 +102,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
             ),
             None => quiet(ui, "You can already look at everything that is done."),
         },
-        State::Stopping => quiet(ui, "It finishes the photos that it has begun."),
+        State::Stopping => quiet(ui, "beaker finishes the photos it has started."),
         State::Stopped => quiet(ui, &format!("{} are not read yet.", count(left, "photo"))),
         State::Failed(problem) => drop(ui.label(RichText::new(problem).color(RED))),
         State::Idle => {}
@@ -110,7 +110,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
     if status.all > 0 && status.done < status.all {
         bar(
             ui,
-            "Find birds and name them",
+            "Find birds and identify species",
             &status.numbers(),
             status.share(),
         );
@@ -124,7 +124,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
     if let Some(problem) = &status.nameless {
         ui.add_space(12.0);
         ui.label(
-            RichText::new("Birds get no names")
+            RichText::new("Species are not identified")
                 .color(RED)
                 .font(crate::style::bold(15.0)),
         );

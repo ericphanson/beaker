@@ -10,7 +10,7 @@ pub enum State {
     #[default]
     Idle,
     Working,
-    /// It finishes the photos that it has begun.
+    /// beaker finishes the photos it has started.
     Stopping,
     Stopped,
     Failed(String),

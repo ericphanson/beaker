@@ -100,7 +100,7 @@ impl View for Series {
             ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
                 if self.has_only_kept && !cx.shown.photos.is_empty() {
                     let text = "beaker proposes the sharpest shot of each series, if the head has enough detail.";
-                    super::empty(ui, "None of these photos is to be kept", text);
+                    super::empty(ui, "No photos to keep", text);
                 } else {
                     super::nothing(ui, cx);
                 }
@@ -214,7 +214,7 @@ impl View for Series {
 
 impl Series {
     fn only_kept(&mut self, ui: &mut Ui) {
-        let button = Button::new("Only those to keep").key("V");
+        let button = Button::new("Only photos to keep").key("V");
         let is_clicked = button.on(self.has_only_kept).show(ui).clicked();
         if is_clicked || widgets::pressed(ui, Key::V) {
             self.has_only_kept = !self.has_only_kept;

@@ -1,4 +1,4 @@
-//! Drawing boxes on a photo.
+//! Drawing bounding boxes and labels on a photo.
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use fast_image_resize::images::{Image, ImageRef};
@@ -11,28 +11,29 @@ use crate::geometry::{BBox, PixelRect};
 
 const FONT: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
 
-// Four colours that differ for colour-blind eyes too, each drawn on a dark halo.
+// Four colors that can also be distinguished with color blindness. They are drawn with a dark outline.
 pub const BIRD: Rgb<u8> = Rgb([255, 214, 51]);
 pub const HEAD: Rgb<u8> = Rgb([92, 200, 255]);
 const EYE: Rgb<u8> = Rgb([255, 255, 255]);
 const BEAK: Rgb<u8> = Rgb([255, 106, 77]);
 const DARK: Rgb<u8> = Rgb([16, 16, 16]);
 
-/// Line width and text height as shares of the picture's longer side.
+/// Line width and text height as fractions of the longer side of the image.
 const LINE: f32 = 0.0028;
 const TEXT: f32 = 0.024;
-/// Text next to a small bird shrinks to this share of the bird, but not below `SMALL_TEXT` of the
-/// picture's longer side or `LEAST_TEXT` pixels.
+/// Next to a small bird, the text height is reduced to this fraction of the bird's size, but not below `SMALL_TEXT`
+/// times the longer side of the image, or `LEAST_TEXT` pixels.
 const TEXT_OF_BIRD: f32 = 0.3;
 const SMALL_TEXT: f32 = 0.014;
 const LEAST_TEXT: f32 = 14.0;
-/// A label may hide this share of one thing, or half as much of two.
+/// Maximum fraction of another object that a label may cover. If it covers several objects, the fractions are added.
 const MOST_HIDDEN: f32 = 0.1;
 
 type Point = (f32, f32);
 
-/// A copy of the photo, at most `longest_side` pixels, with each bird's boxes, direction and label.
-/// The first bird always has its label. Later ones, in a dense flock, go without if there is no room.
+/// Draws the boxes, direction and label of each bird on a copy of the photo, which is scaled down to at most
+/// `longest_side` pixels. The first bird always gets its label. In a dense flock, labels of other birds are omitted if
+/// there is no room for them.
 pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: u32) -> RgbImage {
     let mut picture = shrunk(pixels, longest_side);
     let longest = picture.width().max(picture.height()) as f32;
@@ -40,13 +41,13 @@ pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: 
     let line = (longest * LINE).max(1.5);
     let on_picture = |b: BBox| BBox::new(b.x1 * scale, b.y1 * scale, b.x2 * scale, b.y2 * scale);
 
-    let mut mark = |found: &Found, colour| {
+    let mut mark = |found: &Found, color| {
         let bbox = on_picture(found.bbox);
-        // Small boxes get thin lines, so that something of the bird can still be seen.
+        // Small boxes get thinner lines, so that the bird remains visible.
         let width = line.min(bbox.width().max(bbox.height()) / 25.0).max(1.5);
-        stroke(&mut picture, &outline(&bbox), width, colour);
+        stroke(&mut picture, &outline(&bbox), width, color);
         if let Some(angle) = found.angle_degrees {
-            stroke(&mut picture, &arrow(&bbox, angle, width), width, colour);
+            stroke(&mut picture, &arrow(&bbox, angle, width), width, color);
         }
     };
     for bird in birds {
@@ -58,17 +59,17 @@ pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: 
         bird.beak.iter().for_each(|beak| mark(beak, BEAK));
     }
 
-    let font = FontRef::try_from_slice(FONT).expect("the font is part of the program");
-    // Labels keep off the birds, their heads and each other.
+    let font = FontRef::try_from_slice(FONT).expect("the embedded font is valid");
+    // Labels should not cover birds, heads or other labels.
     let mut taken: Vec<BBox> = birds
         .iter()
         .flat_map(|bird| [Some(bird.body), bird.head])
         .flatten()
         .map(|found| on_picture(found.bbox))
         .collect();
-    let labelled = birds.iter().zip(labels);
-    let labelled = labelled.filter(|(_, text)| !text.is_empty());
-    for (i, (bird, text)) in labelled.enumerate() {
+    let labeled = birds.iter().zip(labels);
+    let labeled = labeled.filter(|(_, text)| !text.is_empty());
+    for (i, (bird, text)) in labeled.enumerate() {
         let bbox = on_picture(bird.body.bbox);
         let height = (bbox.width().max(bbox.height()) * TEXT_OF_BIRD)
             .clamp(longest * SMALL_TEXT, longest * TEXT)
@@ -86,7 +87,7 @@ pub fn draw(pixels: &RgbImage, birds: &[Bird], labels: &[String], longest_side: 
     picture
 }
 
-/// The photo, made smaller if its longer side is above `longest_side`.
+/// Scales the photo down if its longer side is longer than `longest_side`.
 pub fn shrunk(pixels: &RgbImage, longest_side: u32) -> RgbImage {
     let (width, height) = pixels.dimensions();
     let longest = width.max(height);
@@ -113,7 +114,7 @@ pub fn resized(pixels: &RgbImage, part: PixelRect, width: u32, height: u32) -> R
         pixels.as_raw(),
         PixelType::U8x3,
     )
-    .expect("the buffer of an image fits its size");
+    .expect("the buffer has the size of the image");
     let [x, y, part_width, part_height] = [part.x, part.y, part.width, part.height].map(f64::from);
     let options = ResizeOptions::new().crop(x, y, part_width, part_height);
     let mut target = Image::new(width, height, PixelType::U8x3);
@@ -121,7 +122,7 @@ pub fn resized(pixels: &RgbImage, part: PixelRect, width: u32, height: u32) -> R
         .resize(&source, &mut target, &options)
         .expect("the part is inside the photo, and both images have three channels");
     RgbImage::from_raw(target.width(), target.height(), target.into_vec())
-        .expect("the buffer of an image fits its size")
+        .expect("the buffer has the size of the image")
 }
 
 fn outline(b: &BBox) -> [(Point, Point); 4] {
@@ -129,7 +130,7 @@ fn outline(b: &BBox) -> [(Point, Point); 4] {
     std::array::from_fn(|i| (corners[i], corners[(i + 1) % 4]))
 }
 
-/// From the middle of the box towards its edge.
+/// An arrow from the center of the box towards its edge.
 fn arrow(bbox: &BBox, angle: f32, line: f32) -> [(Point, Point); 3] {
     let (x, y) = bbox.center();
     let length = bbox.width().min(bbox.height()) * 0.4;
@@ -146,18 +147,18 @@ fn arrow(bbox: &BBox, angle: f32, line: f32) -> [(Point, Point); 3] {
     ]
 }
 
-/// Lines with round ends and a dark halo.
-fn stroke(picture: &mut RgbImage, lines: &[(Point, Point)], width: f32, colour: Rgb<u8>) {
+/// Draws lines with round ends and a dark outline.
+fn stroke(picture: &mut RgbImage, lines: &[(Point, Point)], width: f32, color: Rgb<u8>) {
     let halo = (width * 0.5).max(1.0);
-    for (width, colour) in [(width + 2.0 * halo, DARK), (width, colour)] {
+    for (width, color) in [(width + 2.0 * halo, DARK), (width, color)] {
         for &(from, to) in lines {
-            segment(picture, from, to, width / 2.0, colour);
+            segment(picture, from, to, width / 2.0, color);
         }
     }
 }
 
-/// Paints every pixel as far as it lies within `radius` of the line from `a` to `b`.
-fn segment(picture: &mut RgbImage, a: Point, b: Point, radius: f32, colour: Rgb<u8>) {
+/// Paints the pixels within `radius` of the line from `a` to `b`, with antialiasing.
+fn segment(picture: &mut RgbImage, a: Point, b: Point, radius: f32, color: Rgb<u8>) {
     let reach = radius + 1.0;
     let area = BBox::new(
         a.0.min(b.0) - reach,
@@ -175,23 +176,23 @@ fn segment(picture: &mut RgbImage, a: Point, b: Point, radius: f32, colour: Rgb<
             let (px, py) = (x as f32 + 0.5 - a.0, y as f32 + 0.5 - a.1);
             let along = ((px * dx + py * dy) / length_squared).clamp(0.0, 1.0);
             let distance = (px - along * dx).hypot(py - along * dy);
-            blend(picture.get_pixel_mut(x, y), colour, radius + 0.5 - distance);
+            blend(picture.get_pixel_mut(x, y), color, radius + 0.5 - distance);
         }
     }
 }
 
-fn blend(pixel: &mut Rgb<u8>, colour: Rgb<u8>, opacity: f32) {
+fn blend(pixel: &mut Rgb<u8>, color: Rgb<u8>, opacity: f32) {
     let opacity = opacity.clamp(0.0, 1.0);
-    for (value, new) in pixel.0.iter_mut().zip(colour.0) {
+    for (value, new) in pixel.0.iter_mut().zip(color.0) {
         *value = (f32::from(*value) * (1.0 - opacity) + f32::from(new) * opacity).round() as u8;
     }
 }
 
-fn fill(picture: &mut RgbImage, area: &BBox, colour: Rgb<u8>) {
+fn fill(picture: &mut RgbImage, area: &BBox, color: Rgb<u8>) {
     if let Some(area) = area.pixels(picture.width(), picture.height()) {
         for y in area.y..area.y + area.height {
             for x in area.x..area.x + area.width {
-                blend(picture.get_pixel_mut(x, y), colour, 0.8);
+                blend(picture.get_pixel_mut(x, y), color, 0.8);
             }
         }
     }
@@ -202,9 +203,8 @@ fn text_width(font: &FontRef, height: f32, text: &str) -> f32 {
     text.chars().map(|c| font.h_advance(font.glyph_id(c))).sum()
 }
 
-/// Where a label goes: outside a corner of the box, or inside if the box fills the picture. The
-/// first place that is free wins, or else the one that hides the smallest share of what is there.
-/// Also gives that share.
+/// Chooses the position of a label: outside a corner of the box, or inside if the box fills the image. This is the first
+/// free position, or the one that covers the least of other objects. Also returns the fraction that is covered.
 fn place(
     bbox: &BBox,
     (width, height): Point,
@@ -233,7 +233,7 @@ fn place(
     };
     candidates
         .into_iter()
-        // Sideways a label may shift to stay in the picture. Up or down it would cover the bird.
+        // A label may be moved sideways to stay inside the image. Moving it up or down would cover the bird.
         .filter(|&(_, y)| y >= 0.0 && y <= limit.1)
         .chain([(bbox.x1 + gap, bbox.y1 + gap)])
         .map(|(x, y)| (x.min(limit.0).max(0.0), y.min(limit.1).max(0.0)))
@@ -247,7 +247,7 @@ fn place(
 mod tests {
     use super::*;
 
-    const GREY: Rgb<u8> = Rgb([128, 128, 128]);
+    const GRAY: Rgb<u8> = Rgb([128, 128, 128]);
 
     fn bird(x1: f32, y1: f32, x2: f32, y2: f32) -> Bird {
         let body = Found {
@@ -279,7 +279,7 @@ mod tests {
     }
 
     fn drawn(birds: &[Bird], label: &str, size: (u32, u32), longest: u32) -> RgbImage {
-        let photo = RgbImage::from_pixel(size.0, size.1, GREY);
+        let photo = RgbImage::from_pixel(size.0, size.1, GRAY);
         draw(
             &photo,
             birds,
@@ -297,17 +297,17 @@ mod tests {
             1000,
         );
         assert_eq!(picture.dimensions(), (1000, 750));
-        for (x, y, colour) in [
+        for (x, y, color) in [
             (250, 300, BIRD),
             (750, 400, BIRD),
             (400, 250, BIRD),
             (400, 500, BIRD),
-            // The arrow goes down from the middle.
+            // The arrow points down from the center.
             (500, 420, BIRD),
-            (500, 340, GREY),
-            (100, 100, GREY),
+            (500, 340, GRAY),
+            (100, 100, GRAY),
         ] {
-            assert_eq!(*picture.get_pixel(x, y), colour, "at {x}, {y}");
+            assert_eq!(*picture.get_pixel(x, y), color, "at {x}, {y}");
         }
     }
 
@@ -342,11 +342,11 @@ mod tests {
             .map(|(x, y)| bird(400.0 + x, 400.0 + y, 425.0 + x, 425.0 + y))
             .collect();
         let bare = drawn(&flock, "", (1000, 1000), 1000);
-        let labelled = drawn(&flock, "0.90 sharp", (1000, 1000), 1000);
-        assert_ne!(bare, labelled, "there is room round the flock");
+        let labeled = drawn(&flock, "0.90 sharp", (1000, 1000), 1000);
+        assert_ne!(bare, labeled, "there is room around the flock");
         let inside = |p: &RgbImage| image::imageops::crop_imm(p, 460, 460, 180, 180).to_image();
-        assert_eq!(inside(&bare), inside(&labelled));
-        // A lone bird has its label even where it covers half the photo.
+        assert_eq!(inside(&bare), inside(&labeled));
+        // A single bird always gets its label, even if the label covers half of the photo.
         let lone = [bird(0.0, 0.0, 60.0, 40.0)];
         assert_ne!(
             drawn(&lone, "", (60, 40), 60),
@@ -358,7 +358,7 @@ mod tests {
     fn labels_stay_in_the_picture_and_off_each_other() {
         let picture = (1000, 800);
         let size = (150.0, 30.0);
-        // Two birds that nearly coincide in every corner, one in the middle, one that fills it all.
+        // Two nearly identical birds in every corner, one in the middle, and one that fills the entire image.
         let mut boxes = vec![
             BBox::new(400.0, 400.0, 500.0, 500.0),
             BBox::new(0.0, 0.0, 1000.0, 800.0),

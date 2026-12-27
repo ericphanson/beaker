@@ -459,9 +459,7 @@ pub fn keep(diary: Arc<Diary>, entries: Vec<Entry>, post: Post) {
     diary.add(entries);
     thread::spawn(move || {
         if let Err(error) = diary.write() {
-            post.send(News::Trouble(format!(
-                "beaker cannot keep your changes: {error}"
-            )));
+            post.send(News::Trouble(format!("cannot save your changes: {error}")));
         }
     });
 }
@@ -492,7 +490,7 @@ fn save_all(
             fates.retain(|fate| !there.contains(&photos[fate.photo]));
             ensure!(
                 !fates.is_empty(),
-                "the photos are in {} already; copy them to another folder",
+                "the photos are already in {}; choose another folder",
                 folder.display()
             );
             outputs::create_folder(folder)?;
@@ -539,9 +537,9 @@ fn save_all(
     }
     let (saved, others_count) = (count(saved, "photo"), count(others, "photo"));
     let mut text = match target {
-        Target::Stars if others == 0 => format!("Saved the stars of {saved}."),
+        Target::Stars if others == 0 => format!("Saved the star ratings of {saved}."),
         Target::Stars => {
-            format!("Saved the stars of {saved}. {others_count} without a bird got none.")
+            format!("Saved the star ratings of {saved}. {others_count} without a bird got none.")
         }
         Target::Folder(to) if others == 0 => format!("Copied {saved} to {}.", to.display()),
         Target::Folder(to) => {
@@ -625,7 +623,7 @@ mod tests {
         assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
 
         let refused = copy(&day).err().unwrap().to_string();
-        assert!(refused.contains("copy them to another folder"), "{refused}");
+        assert!(refused.contains("the photos are already in"), "{refused}");
         assert_eq!(fs::read_dir(day.path()).unwrap().count(), 3);
     }
 
@@ -636,9 +634,12 @@ mod tests {
             let found = find(&[folder.path().into()], &Watch::default()).unwrap();
             found.problems[0].1.to_string()
         };
-        assert_eq!(problem(), "no photos in this folder");
+        assert_eq!(problem(), "no photos in this directory");
         fs::write(folder.path().join("a.heic"), "").unwrap();
-        assert_eq!(problem(), "no photos here, apart from those left out");
+        assert_eq!(
+            problem(),
+            "no photos to process, because beaker skipped all the files it found"
+        );
     }
 
     #[test]
@@ -655,7 +656,7 @@ mod tests {
         assert_eq!(names, ["100/1.jpg", "2.jpg", "old/3.jpg"].map(Path::new));
         let (folder, problem) = &found.problems[0];
         assert!(folder.ends_with("c"));
-        assert_eq!(problem.to_string(), "no photos in this folder");
+        assert_eq!(problem.to_string(), "no photos in this directory");
     }
 
     #[test]
@@ -761,7 +762,7 @@ mod tests {
             &Watch::default(),
         )
         .unwrap();
-        assert_eq!(saved.text, "Saved the stars of 0 photos.");
+        assert_eq!(saved.text, "Saved the star ratings of 0 photos.");
         assert_eq!(saved.errors.len(), 1);
 
         fs::rename(&day, folder.path().join("moved")).unwrap();

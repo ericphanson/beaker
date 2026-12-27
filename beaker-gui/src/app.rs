@@ -863,7 +863,7 @@ fn doing(ui: &mut Ui, cx: &mut Cx, is_narrow: bool) {
     }
     let (text, is_bad) = match &status.state {
         _ if status.saving.is_some() => ("Saving".into(), false),
-        State::Failed(_) => ("Cannot go on".into(), true),
+        State::Failed(_) => ("Stopped by an error".into(), true),
         State::Stopping => ("Stopping".into(), false),
         State::Stopped => (format!("Stopped at {}", status.numbers()), false),
         State::Working if status.all == 0 => ("Looking for photos".into(), false),

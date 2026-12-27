@@ -1,4 +1,6 @@
-//! Names the birds in photos: `cargo run --release --example names -- photos/*.jpg`
+//! Identifies the birds in photos.
+//!
+//! Run it with `cargo run --release --example names -- photos/*.jpg`.
 
 use std::env;
 use std::sync::Mutex;
@@ -11,7 +13,7 @@ use beaker::species::{line, Namer, SURE};
 use beaker::watch::{Stage, Watch};
 
 fn main() -> anyhow::Result<()> {
-    // What takes time before the first photo, on one line of the terminal.
+    // Shows the progress of downloading and loading the models on one line of the terminal.
     let stage = Mutex::new(Stage::default());
     let watch = Watch {
         tell: &|event| {

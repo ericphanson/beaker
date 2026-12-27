@@ -118,13 +118,7 @@ fn head(ui: &mut Ui, cx: &mut Cx) {
     // Room for half of the handle at the right edge.
     let place = Rect::from_min_size(ui.cursor().min, vec2(COLUMN - 8.0, 74.0));
     let inside = ui.scope_builder(UiBuilder::new().max_rect(place), |ui| {
-        widgets::histogram(
-            ui,
-            "Most blur that a head may have",
-            counts,
-            &mut blur,
-            &words,
-        )
+        widgets::histogram(ui, "Maximum blur of the head", counts, &mut blur, &words)
     });
     if inside.inner {
         // The two limits of the verdicts are easy to hit.

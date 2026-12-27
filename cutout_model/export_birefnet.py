@@ -14,13 +14,13 @@
 # url = "https://download.pytorch.org/whl/cpu"
 # explicit = true
 # ///
-"""Turn BiRefNet_lite (MIT, github.com/ZhengPeng7/BiRefNet) into the model file that beaker uses.
+"""Export BiRefNet_lite (MIT, github.com/ZhengPeng7/BiRefNet) to an ONNX file for beaker.
 
     uv run cutout_model/export_birefnet.py --size 768 --out birefnet-lite-768.onnx
 
-The file takes `[1, 3, size, size]` pixels, normalised as its metadata says, and gives the opacity
-of the subject from 0 to 1. Weights are stored as 16-bit floats, which halves the download. They
-become 32-bit floats again when the model is loaded, as a CPU is no faster with 16 bits.
+The input of the model is an image with the shape `[1, 3, size, size]`, normalized as described in the metadata. The output
+is the opacity of the subject, from 0 to 1. The weights are stored as 16-bit floats, which halves the file size. They are
+converted back to 32 bits when the model is loaded, because 16-bit calculations are not faster on a CPU.
 """
 
 import argparse
@@ -45,7 +45,7 @@ METADATA = {
 
 
 class Opacity(torch.nn.Module):
-    """BiRefNet gives raw scores, coarse to fine; beaker wants the last one as an opacity."""
+    """Returns the opacity. BiRefNet returns logits at several resolutions, and we only need the last and finest one."""
 
     def __init__(self):
         super().__init__()
@@ -68,7 +68,8 @@ def example(size: int) -> torch.Tensor:
 
 
 def halve(model: onnx.ModelProto):
-    """Store large weights as 16-bit floats, with a cast that ONNX Runtime removes while loading."""
+    """Stores large weights as 16-bit floats, followed by a cast that ONNX Runtime only executes once, when it loads the
+    model."""
     casts = []
     for weight in model.graph.initializer:
         if weight.data_type == TensorProto.FLOAT and np.prod(weight.dims) >= 1024:
@@ -85,7 +86,10 @@ def halve(model: onnx.ModelProto):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--size", type=int, default=768, help="side of the input, a multiple of 32"
+        "--size",
+        type=int,
+        default=768,
+        help="input size in pixels, which has to be a multiple of 32",
     )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
@@ -94,7 +98,7 @@ def main():
     image = example(args.size)
     with torch.no_grad():
         expected = net(image).numpy()
-        # DeformConv, new in opset 19, needs a third of the memory of the usual replacement.
+        # Opset 19 has a DeformConv operator, which only needs a third of the memory of the usual workaround.
         program = torch.onnx.export(
             net,
             (image,),
@@ -107,7 +111,7 @@ def main():
     model = program.model_proto
     halve(model)
     helper.set_model_props(model, METADATA)
-    # Names of layers and source lines of the exporter: 1 MB that nothing reads.
+    # Remove the layer names and source locations from the exporter. They take up 1 MB and are not used.
     for item in [*model.graph.node, *model.graph.value_info, model.graph]:
         del item.metadata_props[:]
     onnx.checker.check_model(model)

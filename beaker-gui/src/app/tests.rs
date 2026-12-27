@@ -269,7 +269,7 @@ fn each_stage_of_the_work_has_its_name_and_can_be_stopped() {
     assert_sees(&gui, &["1 of 7", "1 species so far"]);
     click(&mut gui, "Stop");
     assert!(run.load(std::sync::atomic::Ordering::Relaxed));
-    assert_sees(&gui, &["It finishes the photos that it has begun"]);
+    assert_sees(&gui, &["beaker finishes the photos it has started"]);
     send(&mut gui, [News::Ended(Ok(()))]);
     assert_sees(&gui, &["Stopped at 1 of 7", "6 photos are not read yet"]);
     click(&mut gui, "Go on");
@@ -407,7 +407,7 @@ fn photos_can_be_seen_while_a_server_is_silent() {
     click(&mut gui, "Go on");
     wait_for(&mut gui, "Downloading the bird detector");
     drop(server);
-    wait_for(&mut gui, "beaker cannot go on");
+    wait_for(&mut gui, "beaker had to stop");
     assert_sees(&gui, &["cannot download the bird detector"]);
     assert_eq!(gui.state().status.failed, 0);
 }

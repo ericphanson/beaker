@@ -24,7 +24,7 @@ pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
             record.sharpness = measure(&photo.pixels, None);
             Ok(())
         },
-        // The sharpness tells little that the quality does not.
+        // The sharpness adds little to the quality score, so it is only part of the JSON output.
         |record| format!("quality {:.0}", record.quality.unwrap_or_default()),
     )
 }

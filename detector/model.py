@@ -1,4 +1,4 @@
-"""RF-DETR with beaker's four classes, and a loss that respects what was not labelled."""
+"""RF-DETR with beaker's four classes, and a loss that ignores objects whose labels are missing."""
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -24,12 +24,13 @@ MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
 
 def coco_model(size: str) -> nn.Module:
-    """The published COCO detector, downloaded on first use."""
+    """The published detector trained on COCO, which is downloaded on first use."""
     return SIZES[size]().model.model
 
 
 def bird_model(size: str = "medium") -> nn.Module:
-    """COCO weights with four new outputs. "Bird" starts as COCO's bird, so it works from step one."""
+    """The model trained on COCO, with a new output layer for our four classes. The weights for "bird" are copied from
+    COCO's bird class, so the model can detect birds before the training starts."""
     model = coco_model(size)
     layers = [model.class_embed, *model.transformer.enc_out_class_embed]
     kept = [
@@ -48,7 +49,7 @@ def bird_model(size: str = "medium") -> nn.Module:
 
 
 def load(path: Path, size: str = "medium") -> nn.Module:
-    """A checkpoint written by train.py."""
+    """Loads a checkpoint from train.py."""
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
     model = bird_model(checkpoint.get("size", size))
     model.load_state_dict(checkpoint["ema"])
@@ -64,11 +65,11 @@ def normalise(photos: torch.Tensor) -> torch.Tensor:
 
 
 class Criterion(nn.Module):
-    """RF-DETR's loss, minus the penalty for finding something where the labels are silent.
+    """The loss of RF-DETR, but without a penalty for detections in regions where labels may be missing.
 
-    Every decoder stage has a prediction for every photo, and every group of queries is matched to
-    the labels on its own: hundreds of small problems per step. They are handled as one, because a
-    GPU call or two for each takes longer than the network.
+    The predictions have to be matched to the labels separately for each photo, decoder stage and group of queries,
+    which are hundreds of small matching problems per step. We solve them in one batch, because separate GPU calls
+    would take longer than the network itself.
     """
 
     def __init__(self, groups: int):
@@ -77,7 +78,7 @@ class Criterion(nn.Module):
         self.threads = ThreadPoolExecutor(8)
 
     def forward(self, outputs: dict, targets: dict) -> tuple[torch.Tensor, dict]:
-        """The loss to minimise, and its parts for the last stage of the decoder."""
+        """The total loss, and its components for the last stage of the decoder."""
         stages = [outputs, *outputs["aux_outputs"], outputs["enc_outputs"]]
         logits = torch.stack([s["pred_logits"] for s in stages]).float()
         boxes = torch.stack([s["pred_boxes"] for s in stages]).float()
@@ -88,7 +89,7 @@ class Criterion(nn.Module):
         found, truth = corners(boxes[stage, photo, query]), corners(targets["boxes"])
         iou, giou = overlaps(found, truth[label])
 
-        # The IoU-aware loss of RF-DETR: a match is taught a mix of its own score and its overlap.
+        # The IoU-aware loss of RF-DETR: the target of a match is a mix of its current score and its IoU.
         probability = logits.sigmoid()
         own = probability[stage, photo, query, classes]
         score = (own**0.25 * iou**0.75).clamp(min=0.01).detach()
@@ -100,7 +101,7 @@ class Criterion(nn.Module):
         )
         ce = negative * logits - F.logsigmoid(logits) * (positive + negative)
 
-        # The encoder's proposals have no direction.
+        # The proposals of the encoder don't have an orientation.
         directions = torch.stack([s["pred_orient"] for s in stages[:-1]]).float()
         directed = targets["has_orient"][label] & (stage < len(directions))
         found_direction = directions[stage.clamp(max=len(directions) - 1), photo, query]
@@ -125,7 +126,7 @@ class Criterion(nn.Module):
         return total, {"loss_ce": by_stage[0]} | parts
 
     def taught(self, boxes: torch.Tensor, targets: dict) -> torch.Tensor:
-        """1 where a query (stage, photo, query, class) may be told that it is wrong, else 0."""
+        """A mask with the shape (stage, photo, query, class): 0 for queries in an ignored region of that class, otherwise 1."""
         regions, classes = targets["ignore"], targets["ignore_classes"]
         photo = targets["ignore_photo"]
         taught = torch.ones(*boxes.shape[:3], len(CLASSES), device=boxes.device)
@@ -142,8 +143,7 @@ class Criterion(nn.Module):
 
     @torch.no_grad()
     def match(self, logits, boxes, targets) -> tuple[torch.Tensor, ...]:
-        """Which query answers for which label, one of each group for each label, as (stage, query,
-        label)."""
+        """The matches between queries and labels as (stage, query, label), with one query of each group per label."""
         photo, classes = targets["photo"], targets["labels"]
         truth, truth_corners = targets["boxes"], corners(targets["boxes"])
         costs = []
@@ -177,7 +177,7 @@ class Criterion(nn.Module):
                 )
             return answers
 
-        # Those of one photo are equally hard, so deal them out one by one.
+        # Problems from the same photo take about the same time, so distribute them evenly across the threads.
         shares = [problems[k::8] for k in range(8)]
         answers = [a for share in self.threads.map(solve, shares) for a in share]
         answers = np.concatenate([np.zeros((3, 0), int), *answers], 1)
@@ -185,7 +185,7 @@ class Criterion(nn.Module):
 
 
 def corners(boxes: torch.Tensor) -> torch.Tensor:
-    """(cx, cy, w, h) to (x0, y0, x1, y1)."""
+    """Converts (cx, cy, w, h) to (x0, y0, x1, y1)."""
     middle, half = boxes[..., :2], boxes[..., 2:] / 2
     return torch.cat([middle - half, middle + half], -1)
 
@@ -197,7 +197,7 @@ def shared(first: torch.Tensor, second: torch.Tensor) -> torch.Tensor:
 
 
 def overlaps(first: torch.Tensor, second: torch.Tensor) -> tuple[torch.Tensor, ...]:
-    """IoU and generalised IoU of boxes given by their corners."""
+    """IoU and generalized IoU of boxes in the format (x0, y0, x1, y1)."""
     both = shared(first, second)
     areas = [(b[..., 2:] - b[..., :2]).clamp(min=0).prod(-1) for b in (first, second)]
     union = (areas[0] + areas[1] - both).clamp(min=1e-9)

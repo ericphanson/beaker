@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>tract</title>
+<script>
+  // tract_run.py calls load once, and then run for each photo
+  let tract, images, side, mean, sd;
+
+  const error = () => new TextDecoder().decode(new Uint8Array(tract.memory.buffer, tract.error(), tract.error_length()));
+
+  async function load(file, input, pixels) {
+    const program = await (await fetch('tract.wasm')).arrayBuffer();
+    tract = (await WebAssembly.instantiate(program, {})).instance.exports;
+    side = pixels;
+    images = new Uint8Array(await (await fetch(`in/${input}.u8`)).arrayBuffer());
+    [mean, sd] =
+      input === 'quality'
+        ? [[0, 0, 0], [1, 1, 1]]
+        : [[0.485, 0.456, 0.406], [0.229, 0.224, 0.225]];
+    const model = new Uint8Array(await (await fetch(file)).arrayBuffer());
+    const at = tract.allocate(model.length);
+    new Uint8Array(tract.memory.buffer, at, model.length).set(model);
+    const start = performance.now();
+    const ok = tract.load(at, model.length, side);
+    const ms = performance.now() - start;
+    return { ok, error: ok ? '' : error(), ms, memory: tract.memory.buffer.byteLength };
+  }
+
+  async function run(photo, save) {
+    const n = side * side;
+    const at = tract.allocate(12 * n);
+    const image = new Float32Array(tract.memory.buffer, at, 3 * n);
+    for (let c = 0; c < 3; c++) {
+      for (let i = 0; i < n; i++) image[c * n + i] = (images[3 * (photo * n + i) + c] / 255 - mean[c]) / sd[c];
+    }
+    const start = performance.now();
+    const values = tract.run(at);
+    const ms = performance.now() - start;
+    if (!values) return { error: error() };
+    const output = new Float32Array(tract.memory.buffer, tract.output(), values).slice();
+    if (save) await fetch('save/' + save, { method: 'POST', body: new Blob([output]) });
+    return { ms, memory: tract.memory.buffer.byteLength };
+  }
+</script>

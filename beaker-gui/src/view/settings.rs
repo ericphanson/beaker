@@ -111,8 +111,8 @@ fn analysis(ui: &mut Ui, cx: &mut Cx) {
         };
     switch(
         ui,
-        "Name the species",
-        "Uses the place and date of a photo, if it has them.",
+        "Identify the species",
+        "Uses the location and date of the photo, if available.",
         options.names,
         |options, on| {
             options.names = on;
@@ -131,7 +131,7 @@ fn analysis(ui: &mut Ui, cx: &mut Cx) {
         "Finds heads and eyes of small birds better. Takes longer for photos with many birds.";
     switch(
         ui,
-        "Look at each bird again from close up",
+        "Run detection again on each bird",
         note,
         options.close_ups > 0,
         |options, on| {
@@ -139,7 +139,7 @@ fn analysis(ui: &mut Ui, cx: &mut Cx) {
             options.close_ups = if on { 8 } else { 0 };
         },
     );
-    let note = "From 0 to 100. Looks at the whole photo, not at the bird.";
+    let note = "From 0 to 100. Scores the whole photo, not the bird.";
     switch(
         ui,
         "Score the technical quality of photos",
@@ -150,7 +150,7 @@ fn analysis(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn background(ui: &mut Ui, cx: &mut Cx) {
-    section(ui, "Background of single photos");
+    section(ui, "Background behind single photos");
     ui.horizontal(|ui| {
         for (k, name) in ["Gray", "Light gray", "Black", "White"]
             .into_iter()
@@ -177,13 +177,13 @@ impl Page {
         let Some(folder) = cx.kept.folder() else {
             return;
         };
-        section(ui, "Files that beaker keeps");
+        section(ui, "Cached files");
         let bytes = *self.bytes.get_or_insert_with(|| cx.kept.bytes());
         let size = match bytes {
-            0 => "It is empty.".into(),
-            1..1_000_000 => "It takes less than 1 MB.".into(),
+            0 => "There are none at the moment.".into(),
+            1..1_000_000 => "They take up less than 1 MB.".into(),
             _ => format!(
-                "It takes {} MB.",
+                "They take up {} MB.",
                 beaker::watch::grouped(beaker::watch::megabytes(bytes))
             ),
         };

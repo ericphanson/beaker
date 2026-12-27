@@ -1,10 +1,10 @@
-"""Train the place network: which species are reported here, at this time of the year?
+"""Train the location network, which predicts how common each species is at a given location and time of year.
 
     python place.py --data DIR --out place.pth
 
-Reads sightings.parquet and species.parquet of table.py. Only observers of the training split are
-used, so the photos that test the whole are not in it. Some places and days are hidden during
-training; that teaches the network what to say when beaker does not know them.
+Reads sightings.parquet and species.parquet, which are written by table.py. Only observations by people in the training
+split are used, so there is no overlap with the test photos. In some of the training samples, the date, or both the date
+and the location, are replaced by NaN, so that the network also works if they are unknown.
 """
 
 import argparse
@@ -19,7 +19,10 @@ import torch
 import torch.nn.functional as F
 from model import Place
 
-NOWHERE, ANYDAY = 0.03, 0.1  # shares of the sightings
+NOWHERE, ANYDAY = (
+    0.03,
+    0.1,
+)  # fractions of the samples without a location and without a date
 
 
 def main() -> None:
@@ -29,7 +32,10 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
-        "--rounds", type=float, default=10, help="through all sightings"
+        "--rounds",
+        type=float,
+        default=10,
+        help="number of passes over the training data",
     )
     parser.add_argument("--batch", type=int, default=8192)
     parser.add_argument("--lr", type=float, default=1.5e-3)
@@ -44,7 +50,8 @@ def main() -> None:
         args.data / "sightings.parquet",
         columns=["label", "lat", "lon", "accuracy", "day", "split"],
     )
-    # A place known to 30 km or worse says little; iNaturalist blurs rare species less than that.
+    # Leave out locations with an error of more than 30 km. When iNaturalist obscures the location of a rare species, the
+    # error is smaller than that.
     table = table[~(table.accuracy > 30000)]
     parts = {}
     for split in ("train", "dev"):

@@ -477,8 +477,8 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
         )
     } else {
         (
-            "There is nothing here any more",
-            "The birds have other names now.",
+            "There is nothing here anymore",
+            "The birds in it have been renamed.",
         )
     };
     empty(ui, title, text);

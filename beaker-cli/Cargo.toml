@@ -1,6 +1,6 @@
 [package]
 name         = "beaker-cli"
-description  = "Finds birds in photos, picks the sharpest shots, and cuts birds out"
+description  = "Detect, identify, crop and cut out birds in photos, and pick the sharpest shots"
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
