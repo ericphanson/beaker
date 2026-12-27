@@ -68,6 +68,16 @@ def find(name: str) -> dict:
     sys.exit(f"no pod named {name}")
 
 
+def reachable(name: str) -> dict:
+    """The API sometimes omits the SSH address of a running pod for a moment."""
+    for _ in range(10):
+        pod = find(name)
+        if (pod.get("ssh") or {}).get("direct"):
+            break
+        time.sleep(3)
+    return pod
+
+
 def balance() -> float:
     return call("GET", "/billing/balance")["balanceAmount"]
 
@@ -262,9 +272,9 @@ def main() -> None:
     elif args.command == "down":
         terminate(find(args.name)["id"])
     elif args.command == "ssh":
-        sys.exit(ssh(find(args.name), " ".join(args.remote_command)).returncode)
+        sys.exit(ssh(reachable(args.name), " ".join(args.remote_command)).returncode)
     else:
-        options, port, login = remote(find(args.name))
+        options, port, login = remote(reachable(args.name))
         if args.command == "push":
             paths = [*args.local, f"{login}:{args.remote}"]
         else:
