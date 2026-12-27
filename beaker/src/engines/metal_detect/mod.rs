@@ -31,7 +31,8 @@ use network::{OUTPUTS, SIDE};
 const MODEL: &str = "1320f5f27b3682a1837531ac303c54ea";
 const SHADERS: &str = include_str!("shaders.metal");
 /// All that decides about the answers.
-const SOURCES: [&str; 4] = [
+const SOURCES: [&str; 5] = [
+    MODEL,
     SHADERS,
     include_str!("gpu.rs"),
     include_str!("network.rs"),

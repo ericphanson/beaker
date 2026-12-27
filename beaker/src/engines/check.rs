@@ -149,7 +149,9 @@ pub fn agree(ours: &Answer, theirs: &Answer) -> bool {
                 near(&a[0][j], &b[0][k], 0.01)
                     && near(&a[1][j], &b[1][k], 0.5)
                     && near(&a[2][j], &b[2][k], 0.1)
-                    && (a.len() < 4 || near(&a[3][j], &b[3][k], 0.05))
+                    // For small boxes such as eyes, the pose changes by up to 0.14 if the box moves by a pixel. Errors in the
+                    // shaders changed at least one row of the test image by 0.32 or more.
+                    && (a.len() < 4 || near(&a[3][j], &b[3][k], 0.2))
             };
             // Before the sigmoid: a confidence of 0.23. Beaker reports nothing below 0.25.
             let count = |row: &[f32]| row.iter().any(|&sure| sure > -1.2 || sure.is_nan());
@@ -244,7 +246,8 @@ mod tests {
         };
         let known = scene([0, 1, 2], 0.2, 0.7);
         assert!(agree(&scene([1, 0, 2], 0.21, 0.69), &known));
-        assert!(!agree(&scene([1, 0, 2], 0.4, 0.7), &known));
+        assert!(agree(&scene([1, 0, 2], 0.35, 0.7), &known));
+        assert!(!agree(&scene([1, 0, 2], 0.45, 0.7), &known));
         assert!(!agree(&scene([1, 0, 2], 0.2, 0.5), &known));
         assert!(!agree(&scene([1, 0, 2], 0.2, f32::NAN), &known));
         let nothing = rows([2, 2, 2], 0.0, 0.0);

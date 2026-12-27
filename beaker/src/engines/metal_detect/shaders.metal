@@ -635,9 +635,11 @@ kernel void answer(device half *x [[buffer(0)]], device const float2 *wb [[buffe
 
 // ---- The pose of each bird, and the habitat
 
-constant int GROUPS = 19; // of four numbers for each patch: 8 for the box, 8 for what is below it, and 3 for the habitat
+// Columns for each patch, in groups of four: 8 groups for the inside of a box, 8 for the area below it, and 3 for the habitat
+constant int GROUPS = 19;
 
-// What both make of each patch: the features of layers 9 and 12, each with its norm folded in. It costs too little for matrix hardware.
+// The first layer of both heads, computed for each patch from the outputs of layers 9 and 12. The norm is folded into the weights,
+// as above. This is a small product, so it doesn't use the matrix hardware.
 kernel void look(device const half4 *x9 [[buffer(0)]], device const half4 *x12 [[buffer(1)]], device const float2 *stats [[buffer(2)]],
                  device const half4 *weights [[buffer(3)]], device const float2 *bias [[buffer(4)]], device float4 *out [[buffer(5)]],
                  uint g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]]) {
@@ -658,12 +660,13 @@ kernel void look(device const half4 *x9 [[buffer(0)]], device const half4 *x12 [
     out[at] = sum;
 }
 
-// The share of a patch that is within an area
+// The fraction of a patch that is inside a region
 inline float share(float2 low, float2 high, float2 patch) {
     float2 sides = saturate(GRID * (min(high, (patch + 1) / GRID) - max(low, patch / GRID)));
     return sides.x * sides.y;
 }
-// Means over the patches of a box, and over those of a strip below it that is wider by a margin on both sides
+// Averages the patches inside each box, and those in a strip below it that is wider than the box by a margin on both sides. Then it
+// applies the second layer and the softmax.
 kernel void pose(device const float4 *boxes [[buffer(0)]], device const float4 *patches [[buffer(1)]], device const float4 *bias [[buffer(2)]],
                  device const float4 *weights [[buffer(3)]], device float *out [[buffer(4)]],
                  uint g [[threadgroup_position_in_grid]], uint i [[thread_index_in_simdgroup]]) {
@@ -679,9 +682,9 @@ kernel void pose(device const float4 *boxes [[buffer(0)]], device const float4 *
         float2 patch = float2(w % 2 * WINDOW + p % WINDOW, w / 2 * WINDOW + p / WINDOW);
         float inside = share(low, high, patch);
         float below = share(float2(low.x - margin, high.y), high + margin, patch) + 0.001f * inside;
-        float2 much = float2(inside, below) + 1e-6f;
-        all += much;
-        for (int k = 0; k < 16; k++) sums[k] += much[k / 8] * patches[t * GROUPS + k];
+        float2 weight = float2(inside, below) + 1e-6f;
+        all += weight;
+        for (int k = 0; k < 16; k++) sums[k] += weight[k / 8] * patches[t * GROUPS + k];
     }
     all = simd_sum(all);
     for (int k = 0; k < 16; k++) sums[k] = simd_sum(sums[k]);
@@ -695,7 +698,7 @@ kernel void pose(device const float4 *boxes [[buffer(0)]], device const float4 *
     for (int n = 0; n < N; n++) total += exp(scores[n] - most);
     if (i < uint(N)) out[g * N + i] = exp(scores[i] - most) / total;
 }
-// A mean over all patches
+// Averages all patches and applies the softmax
 kernel void habitat(device const float4 *patches [[buffer(0)]], device const float4 *bias [[buffer(1)]], device float *out [[buffer(2)]],
                     uint i [[thread_index_in_simdgroup]]) {
     constexpr int N = 10;

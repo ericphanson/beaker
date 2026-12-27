@@ -19,7 +19,7 @@ const ROWS: usize = 300;
 const POSES: usize = 6;
 const HABITATS: usize = 10;
 
-/// The shapes of the outputs: boxes, scores, directions and poses, and the habitat of the photo.
+/// The shapes of the outputs: boxes, logits, directions, poses, and the habitat of the photo.
 pub const OUTPUTS: [&[usize]; 5] = [
     &[1, ROWS, 4],
     &[1, ROWS, 4],
@@ -42,7 +42,7 @@ const X: usize = ROOM * 384 * 2;
 const C128: usize = PLACES * 128 * 2;
 const C256: usize = 2 * C128;
 const Q: usize = ROWROOM * 256 * 2;
-/// Numbers that the pose and the habitat need of each patch. The pose takes 32 for the box, and 32 for what is below it.
+/// Columns that the pose and the habitat need for each patch. The pose uses 32 for the inside of a box and 32 for the area below it.
 const SEEN: usize = 2 * 32 + HABITATS.next_multiple_of(4);
 /// Sums and sums of squares of each row, in 12 parts.
 const STATS: usize = ROOM * 12 * 8;
@@ -666,7 +666,7 @@ impl Network {
         memory
     }
 
-    /// What the pose and the habitat need of each patch, from the last two features. The GPU does it beside the projector.
+    /// The first layer of the pose and habitat heads, for each patch. It can run at the same time as the projector.
     fn look(&mut self, features: [At; 4], stats: At) -> At {
         let to = self.space(TOKENS * SEEN * 4);
         let sizes = [Size::Halves(2 * 384 * SEEN), Size::Floats(2 * 2 * SEEN)];
@@ -697,7 +697,7 @@ impl Network {
         to
     }
 
-    /// The pose for each box, and the habitat.
+    /// The pose of each box, and the habitat of the photo.
     fn scene(&mut self, boxes: At, seen: At) -> [At; 2] {
         let pose = self.space(ROWS * POSES * 4);
         let bias = self.weights.floats(32 + 8, |onnx| {
