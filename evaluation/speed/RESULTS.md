@@ -171,14 +171,14 @@ Seconds for a whole run:
 | `cutout` | 1 large | 0.387 | 0.374 | 0.97 (0.96 to 0.98) |
 | `cutout` | 24 large | 1.52 | 1.49 | 0.99 (0.97 to 1.01) |
 
-Large photos have 11 to 22 megapixels, small ones about 0.2. With large photos, reading them now takes most of the time.
+Large photos have 11 to 22 megapixels, small ones 1.6 in the median. With large photos, reading them now takes most of the time.
 
 - **One photo gains most of all**, because the engine opens in 0.05 s and Core ML needs longer to get ready.
 - **`cutout` and `identify` now open their own model before the detector.** At first `cutout` on one photo took 8% longer, because the
   engine opens before anything else goes on, and the slower model had to wait for it. `identify` on 192 photos was measured before
   that change.
 - **The first run** takes 0.9 s, as before. macOS then compiles the shaders, and beaker compares the answers with ONNX Runtime's.
-- **Memory** is the same within 80 MB of about 800.
+- **Memory** at its highest is up to 80 MB more: 757 instead of 680 MB for the 600 small photos.
 - The plan's limits were 25% less time for 600 small photos, and one photo not slower. Both are met.
 - The number of photos at once on the GPU is three: two took 5% longer, and four were no faster.
 - **Known only for an M5 Max with 40 GPU cores.** On an M5 with fewer cores the gain may differ. The engine is never used on older
