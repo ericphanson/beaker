@@ -24,11 +24,17 @@ impl Scorer {
     }
 
     /// The whole photo's score, about 0 (bad) to 100 (good).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn score(&self, pixels: &RgbImage) -> Result<f32> {
+        crate::ask::now(self.score_async(pixels))
+    }
+
+    /// `score` for a browser, where running a model does not block.
+    pub async fn score_async(&self, pixels: &RgbImage) -> Result<f32> {
         let size = self.model.input_size().unwrap_or(SIZE);
         // The model was trained on values from 0 to 1, without normalisation.
         let input = image_input(pixels, None, size, [0.0; 3], [1.0; 3])?;
-        photo_score(&self.model.infer(input, None)?)
+        photo_score(&self.model.ask(input, None).await?)
     }
 }
 

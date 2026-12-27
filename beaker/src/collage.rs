@@ -85,14 +85,26 @@ pub struct Picture {
 }
 
 /// Cuts the birds out of a photo. `None` for some that do not stand out.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn cut_out(
     photo: &Photo,
     birds: &[detector::Bird],
     cutter: &Cutter,
 ) -> Result<Vec<Option<Cut>>> {
-    let groups = groups(birds, photo.alpha.is_some());
-    let cuts = groups.iter().map(|group| cut_group(photo, group, cutter));
-    cuts.collect()
+    crate::ask::now(cut_out_async(photo, birds, cutter))
+}
+
+/// `cut_out` for a browser, where running a model does not block.
+pub async fn cut_out_async(
+    photo: &Photo,
+    birds: &[detector::Bird],
+    cutter: &Cutter,
+) -> Result<Vec<Option<Cut>>> {
+    let mut cuts = Vec::new();
+    for group in groups(birds, photo.alpha.is_some()) {
+        cuts.push(cut_group(photo, &group, cutter).await?);
+    }
+    Ok(cuts)
 }
 
 /// Arranges what was cut out of each photo on a canvas of this size, or on a smaller one if the birds
@@ -172,7 +184,11 @@ fn groups(birds: &[detector::Bird], all_together: bool) -> Vec<Vec<&detector::Bi
 }
 
 /// Cuts out some birds, or takes all that a ready cutout shows. `None` if they are not clear.
-fn cut_group(photo: &Photo, birds: &[&detector::Bird], cutter: &Cutter) -> Result<Option<Cut>> {
+async fn cut_group(
+    photo: &Photo,
+    birds: &[&detector::Bird],
+    cutter: &Cutter,
+) -> Result<Option<Cut>> {
     let (width, height) = photo.pixels.dimensions();
     let mut least = 0.0;
     let ready = photo.with_alpha().zip(photo.alpha.clone());
@@ -181,7 +197,7 @@ fn cut_group(photo: &Photo, birds: &[&detector::Bird], cutter: &Cutter) -> Resul
     } else {
         let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
         least = LEAST_SPAN * boxes.iter().map(|b| b.area()).sum::<f32>();
-        let mut mask = cutter.mask(photo, Some(&boxes))?;
+        let mut mask = cutter.mask_async(photo, Some(&boxes)).await?;
         (cut_tidily(&photo.pixels, &mut mask), mask)
     };
     let is_clear = |span: &PixelRect| span.width as f32 * span.height as f32 >= least;

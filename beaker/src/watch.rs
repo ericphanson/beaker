@@ -5,9 +5,13 @@ use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 use anyhow::{ensure, Result};
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use crate::models::Role;
 use crate::session::Device;

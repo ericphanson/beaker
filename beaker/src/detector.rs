@@ -255,13 +255,19 @@ impl Detector {
     }
 
     /// The birds in a photo, most confident first, and how sharp they are.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn find(&self, photo: &Photo, options: Options) -> Result<Vec<Bird>> {
+        crate::ask::now(self.find_async(photo, options))
+    }
+
+    /// `find` for a browser, where running a model does not block.
+    pub async fn find_async(&self, photo: &Photo, options: Options) -> Result<Vec<Bird>> {
         let Self { model, network } = self;
-        let look = |region: PixelRect| {
+        let look = async |region: PixelRect| {
             let input = image_input(&photo.pixels, Some(region), network.input, MEAN, SD)?;
-            network.read(&model.infer(input, None)?, region, options.confidence)
+            network.read(&model.ask(input, None).await?, region, options.confidence)
         };
-        let mut birds = search(photo.pixels.dimensions(), network.input, options, look)?;
+        let mut birds = search(photo.pixels.dimensions(), network.input, options, look).await?;
         let has_several = birds.len() > 1;
         for (k, bird) in birds.iter_mut().enumerate() {
             bird.number = has_several.then_some(k + 1);
@@ -426,11 +432,11 @@ fn distinct(mut boxes: Boxes) -> Boxes {
 }
 
 /// Look at the photo, its tiles and its largest birds, as the options say.
-fn search(
+async fn search(
     (width, height): (u32, u32),
     input: (usize, usize),
     options: Options,
-    mut look: impl FnMut(PixelRect) -> Result<Boxes>,
+    mut look: impl AsyncFnMut(PixelRect) -> Result<Boxes>,
 ) -> Result<Vec<Bird>> {
     let mut regions = vec![PixelRect {
         x: 0,
@@ -443,7 +449,7 @@ fn search(
     }
     let mut looks = Vec::new();
     for &region in &regions {
-        looks.push((region, look(region)?));
+        looks.push((region, look(region).await?));
     }
     let mut birds = attach(join(looks, (width, height)));
 
@@ -452,7 +458,7 @@ fn search(
     largest.sort_by(|a, b| size(b).total_cmp(&size(a)));
     for i in largest.into_iter().take(options.close_ups) {
         if let Some(region) = close_up(birds[i].body.bbox, &regions, (width, height)) {
-            let closer = attach(look(region)?);
+            let closer = attach(look(region).await?);
             refine(&mut birds, i, closer);
         }
     }
@@ -632,6 +638,7 @@ fn assign(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ask::now;
     use image::{imageops::blur, Rgb, RgbImage};
 
     const PHOTO: PixelRect = PixelRect {
@@ -1012,11 +1019,11 @@ mod tests {
 
     fn see(world: &[Bird], options: Options) -> (Vec<Bird>, usize) {
         let (mut looks, mut look) = (0, eyes_on(world));
-        let counted = |region| {
+        let counted = async |region| {
             looks += 1;
             look(region)
         };
-        let birds = search((3000, 2000), (576, 576), options, counted).unwrap();
+        let birds = now(search((3000, 2000), (576, 576), options, counted)).unwrap();
         (birds, looks)
     }
 
@@ -1137,7 +1144,7 @@ mod tests {
         let head = found(1110.0, 1000.0, 1180.0, 1070.0, 0.9);
         let eye = found(1130.0, 1010.0, 1150.0, 1030.0, 0.9);
         // Heads show only in a close-up, and each close-up shows one bird.
-        let look = |region: PixelRect| {
+        let look = async |region: PixelRect| {
             let bird = match region.x + region.width / 2 {
                 _ if region.width == 3000 => {
                     return Ok([vec![unsure, sure], vec![], vec![], vec![]])
@@ -1151,7 +1158,7 @@ mod tests {
             close_ups: 2,
             ..Options::default()
         };
-        let birds = search((3000, 2000), (576, 576), options, look).unwrap();
+        let birds = now(search((3000, 2000), (576, 576), options, look)).unwrap();
         assert_eq!((birds[0].body, birds[1].body), (sure, unsure));
         assert_eq!((birds[0].head, birds[1].head), (Some(head), None));
         assert_eq!((birds[0].eyes.len(), birds[1].eyes.len()), (1, 0));

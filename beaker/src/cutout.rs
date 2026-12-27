@@ -61,7 +61,13 @@ impl Cutter {
     /// The opacity of the birds in `boxes` (each looked at on its own, and joined), or without `boxes`
     /// of the main subject of the whole photo. It is as large as the photo; 0 is background, and what is
     /// clear in the photo.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn mask(&self, photo: &Photo, boxes: Option<&[BBox]>) -> Result<GrayImage> {
+        crate::ask::now(self.mask_async(photo, boxes))
+    }
+
+    /// `mask` for a browser, where running a model does not block.
+    pub async fn mask_async(&self, photo: &Photo, boxes: Option<&[BBox]>) -> Result<GrayImage> {
         let pixels = &photo.pixels;
         let (width, height) = pixels.dimensions();
         let mut mask = GrayImage::new(width, height);
@@ -72,7 +78,7 @@ impl Cutter {
                 width,
                 height,
             };
-            join(&mut mask, whole, self.look(pixels, whole)?.view())?;
+            join(&mut mask, whole, self.look(pixels, whole).await?.view())?;
         }
         for bbox in boxes.into_iter().flatten() {
             let region = bbox.pixels(width, height);
@@ -80,7 +86,7 @@ impl Cutter {
             let (Some(region), Some(view)) = (region, view) else {
                 continue;
             };
-            let mut opacity = self.look(pixels, view)?;
+            let mut opacity = self.look(pixels, view).await?;
             clear_outside(&mut opacity, &up_to_the_edge(&region, width, height), view);
             join(&mut mask, view, opacity.view())?;
         }
@@ -94,9 +100,9 @@ impl Cutter {
     }
 
     /// How much of the subject the model sees in each part of `view`, 0 to 1.
-    fn look(&self, pixels: &RgbImage, view: PixelRect) -> Result<Array2<f32>> {
+    async fn look(&self, pixels: &RgbImage, view: PixelRect) -> Result<Array2<f32>> {
         let input = image_input(pixels, Some(view), self.size, self.mean, self.sd)?;
-        let output = self.model.infer(input, None)?.into_iter().next();
+        let output = self.model.ask(input, None).await?.into_iter().next();
         let map = output.context("the cutout model gave no output")?;
         let map = map
             .into_dimensionality::<Ix4>()
