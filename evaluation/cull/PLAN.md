@@ -205,6 +205,8 @@ Shots without a head do not count. The 35 shots come from one person, so they ch
 test decides about the chosen rule by the table below, which does not change. Its sample was drawn for s/e, but the weights
 hold for any rule. The other rules' numbers are reported beside it.
 
+Question 2 keeps s/e as W, whichever rule wins here, because its sheets were drawn for that.
+
 ### The test
 
 **On the test**, once, with the rule and limit frozen in `rules.py`:

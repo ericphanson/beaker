@@ -25,3 +25,14 @@ places differ, whether anything was found, and nothing about a single photo:
 | question 1, `keys/test.csv` | `e59bfea62cff8e216e303aca5ce203d49f70f38fa468469a06dd031df8a6a04c` |
 | question 2, `keys/order.csv` | `13d26cae002e056a3b65e13d1b8d392ffc127548cacfb8a873e18d8bd21f23bd` |
 | shots in two versions, `doubles-test-3.csv` | `62941ef076183c9a10b78530882913e0e82cf22fdad482b8c9ae56dbcc665592` |
+
+**The judges have answered**, on 2026-12-27 by 07:10 UTC, and nobody has read the answers yet. Their reports said how many of the
+sheets of question 1 judge A keeps (168), deletes (153) and is unsure of (67), repeats and controls included, and which items were
+hard to judge. The choice between the rules by the author's own shots ([plan](PLAN.md#before-the-opening-large-heads)) was still open then.
+
+| Answers | SHA-256 |
+|---|---|
+| question 1, judge A | `ffb18f807d14f596a686a25032b9d28c2ad656f7637a1fbe5f67202badbdfb4b` |
+| question 1, judge B | `0f61486eb4cf312c644cd7752aa19559e77e3534a90eaf86d591d6f40aedaa9f` |
+| question 2, judge A | `ce2d35249837eff741fd2d323c742019c531bf04dde428f74d983e0bd3cf8bbf` |
+| question 2, judge B | `67de75917de4d9a787fe8b289b69db29b5f27cfdcd085953f2c026bfe3965cd0` |
