@@ -3,9 +3,10 @@
 # requires-python = ">=3.11"
 # dependencies = ["httpx>=0.28"]
 # ///
-"""Rent a GPU on RunPod for a training run, and make sure it stops billing.
+"""Rent a GPU or a CPU machine on RunPod, and make sure it stops billing.
 
     tools/pod.py up NAME --gpu "NVIDIA GeForce RTX 4090" --hours 4 [--max-price 0.40] [--disk 60]
+    tools/pod.py up NAME --cpu cpu5c --vcpu 8 --hours 1
     tools/pod.py list                       pods and balance
     tools/pod.py ssh NAME [COMMAND ...]     run a command
     tools/pod.py push NAME LOCAL... REMOTE  copy to the pod
@@ -34,6 +35,7 @@ import httpx
 
 API = "https://api.runpod.io/v2"
 IMAGE = "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404"
+CPU_IMAGE = "runpod/base:3.1.1-ubuntu2404"
 KEY = Path.home() / ".ssh" / "beaker_runpod"
 STATE = Path.home() / ".cache" / "beaker-pods"
 PREFIX = "beaker-"
@@ -103,25 +105,32 @@ def terminate(pod_id: str) -> None:
     print(f"terminated {pod_id}")
 
 
-def create(args: argparse.Namespace, gpu: str) -> dict | None:
-    """One attempt at one GPU type. None means it has no machine free at the moment."""
+def create(args: argparse.Namespace, kind: str) -> dict | None:
+    """One attempt at one type of machine. None means that none is free at the moment."""
     # The deadline is the container's own: when `timeout` ends the main process, the pod terminates.
     start = (
         'mkdir -p -m 700 /root/.ssh; echo "$PUBLIC_KEY" > /root/.ssh/authorized_keys; '
         "chmod 600 /root/.ssh/authorized_keys; "
         f"exec timeout --kill-after=30 {int(args.hours * 3600)} /start.sh"
     )
+    if args.cpu:
+        machine = {"cpu": {"id": kind, "vcpuCount": args.vcpu}}
+    else:
+        machine = {
+            "gpu": {
+                "id": kind,
+                "count": 1,
+                "minCudaVersion": "12.8",
+                "minVcpuCountPerGpu": args.vcpu,
+                "minRamPerGpu": args.ram,
+            }
+        }
     body = {
         "name": PREFIX + args.name,
-        "image": args.image,
-        "cloud": "SECURE" if args.secure else "COMMUNITY",
-        "gpu": {
-            "id": gpu,
-            "count": 1,
-            "minCudaVersion": "12.8",
-            "minVcpuCountPerGpu": args.vcpu,
-            "minRamPerGpu": args.ram,
-        },
+        "image": args.image or (CPU_IMAGE if args.cpu else IMAGE),
+        # CPU machines exist only in RunPod's own data centers.
+        "cloud": "SECURE" if args.secure or args.cpu else "COMMUNITY",
+        **machine,
         "disk": args.disk,
         "ports": ["22/tcp"],
         "env": {"PUBLIC_KEY": KEY.with_suffix(".pub").read_text().strip()},
@@ -138,7 +147,7 @@ def create(args: argparse.Namespace, gpu: str) -> dict | None:
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "beaker-tools/0.1"}
     response = httpx.post(f"{API}/pods", json=body, headers=headers, timeout=120)
     if response.is_error:
-        print(f"{gpu}: HTTP {response.status_code} {response.text[:200]}", flush=True)
+        print(f"{kind}: HTTP {response.status_code} {response.text[:200]}", flush=True)
         # RunPod answers 400 both when it has no machine free and when the request is wrong.
         if "available" not in response.text and response.status_code < 500:
             sys.exit(1)
@@ -152,12 +161,15 @@ def up(args: argparse.Namespace) -> None:
         sys.exit(f"a pod named {args.name} already exists")
     give_up = time.time() + args.wait_minutes * 60
     while not (
-        pod := next(filter(None, (create(args, gpu) for gpu in args.gpu)), None)
+        pod := next(
+            filter(None, (create(args, kind) for kind in args.cpu or args.gpu)), None
+        )
     ):
         if time.time() > give_up:
             sys.exit("no machine was free")
         time.sleep(30)
-    print(f"{pod['id']}: {pod['gpu']['id']} at ${pod['cost']}/h", flush=True)
+    kind = (pod.get("gpu") or pod["cpu"])["id"]
+    print(f"{pod['id']}: {kind} at ${pod['cost']}/h", flush=True)
     if pod["cost"] > args.max_price:
         terminate(pod["id"])
         sys.exit(f"${pod['cost']}/h is above --max-price")
@@ -165,11 +177,12 @@ def up(args: argparse.Namespace) -> None:
     while time.time() < started + args.boot_minutes * 60:
         time.sleep(10)
         try:
-            facts = (
-                "nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader; "
-                "nproc; free -g | sed -n 2p; "
-                """python3 -c 'import ctypes; print("cuInit", ctypes.CDLL("libcuda.so.1").cuInit(0))'"""
-            )
+            facts = "lscpu | grep 'Model name'; nproc; free -g | sed -n 2p; "
+            if not args.cpu:
+                facts += (
+                    "nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader; "
+                    """python3 -c 'import ctypes; print("cuInit", ctypes.CDLL("libcuda.so.1").cuInit(0))'"""
+                )
             result = ssh(
                 find(args.name), facts, capture_output=True, text=True, timeout=40
             )
@@ -177,7 +190,7 @@ def up(args: argparse.Namespace) -> None:
             continue
         if result.returncode == 0:
             print(f"ready after {time.time() - started:.0f} s\n{result.stdout}")
-            if "cuInit 0" in result.stdout:
+            if args.cpu or "cuInit 0" in result.stdout:
                 return
             # Some hosts list a GPU that CUDA cannot use.
             terminate(pod["id"])
@@ -193,8 +206,10 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     make = commands.add_parser("up")
     make.add_argument("name")
-    make.add_argument(
-        "--gpu", action="append", required=True, help="repeat for fallbacks, best first"
+    kind = make.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--gpu", action="append", help="repeat for fallbacks, best first")
+    kind.add_argument(
+        "--cpu", action="append", metavar="FLAVOR", help="such as cpu5c or cpu5g"
     )
     make.add_argument(
         "--hours",
@@ -204,11 +219,11 @@ def main() -> None:
     )
     make.add_argument("--max-price", type=float, default=0.40, help="dollars per hour")
     make.add_argument("--disk", type=int, default=60, help="GB")
-    make.add_argument("--vcpu", type=int, default=8)
-    make.add_argument("--ram", type=int, default=24, help="GB")
-    make.add_argument("--image", default=IMAGE)
+    make.add_argument("--vcpu", type=int, default=8, help="a power of two for --cpu")
+    make.add_argument("--ram", type=int, default=24, help="GB, with --gpu")
+    make.add_argument("--image", help=f"default: {IMAGE}, or {CPU_IMAGE}")
     make.add_argument(
-        "--secure", action="store_true", help="RunPod's own data centres; costs more"
+        "--secure", action="store_true", help="RunPod's own data centers; costs more"
     )
     make.add_argument("--boot-minutes", type=float, default=10)
     make.add_argument(
