@@ -6,10 +6,13 @@ use std::io::Read;
 use std::path::Path;
 use std::process;
 use std::sync::LazyLock;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::SystemTime;
 
 use chrono::NaiveDateTime;
 use flate2::Crc;
+#[cfg(target_arch = "wasm32")]
+use web_time::SystemTime;
 
 use crate::photo::{is_raw, parent, real, text, INPUT};
 

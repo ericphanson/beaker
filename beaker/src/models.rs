@@ -1,7 +1,9 @@
 //! Which model file to use, and how it gets onto this machine.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
@@ -420,7 +422,14 @@ impl Remote {
         }
     }
 
+    /// The page downloads the models. It has no files, so nothing gets this far.
+    #[cfg(target_arch = "wasm32")]
+    fn request(&self, _: &Path, _: &Watch) -> Result<(), Stop> {
+        Err(Stop::Final(anyhow!("beaker cannot download in a browser")))
+    }
+
     /// Asks once for what is missing from `part`.
+    #[cfg(not(target_arch = "wasm32"))]
     fn request(&self, part: &Path, watch: &Watch) -> Result<(), Stop> {
         let writing = || format!("cannot write {}", part.display());
         // Not for appending, because Windows would refuse to empty it
@@ -490,6 +499,7 @@ impl Remote {
 }
 
 /// Why a request failed.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 enum Stop {
     /// Asking again for the rest may help.
     Broken(anyhow::Error),
@@ -502,6 +512,7 @@ impl From<anyhow::Error> for Stop {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl From<ureq::Error> for Stop {
     fn from(error: ureq::Error) -> Self {
         match error {
@@ -531,6 +542,7 @@ impl From<ureq::Error> for Stop {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .user_agent(concat!("beaker/", env!("CARGO_PKG_VERSION")))
@@ -540,6 +552,7 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn empty(file: &mut File) -> io::Result<()> {
     file.set_len(0)?;
     file.rewind()

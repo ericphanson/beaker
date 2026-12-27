@@ -103,7 +103,20 @@ impl Namer {
 
     /// Names the birds of a photo, by when it was `taken`, and by where as the photo tells, unless that is
     /// `anywhere`, or else by what is `near`.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn name(
+        &self,
+        photo: &Photo,
+        taken: Option<NaiveDateTime>,
+        birds: &mut [Bird],
+        near: Option<Place>,
+        anywhere: bool,
+    ) -> Result<PlaceFrom> {
+        crate::ask::now(self.name_async(photo, taken, birds, near, anywhere))
+    }
+
+    /// `name`, also in a browser.
+    pub async fn name_async(
         &self,
         photo: &Photo,
         taken: Option<NaiveDateTime>,
@@ -114,7 +127,7 @@ impl Namer {
         let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
         let own = photo.place.filter(|_| !anywhere);
         let day = taken.map(|time| time.ordinal());
-        let answers = self.answers(&photo.pixels, &boxes, own.or(near), day)?;
+        let answers = self.answers(&photo.pixels, &boxes, own.or(near), day).await?;
         for (bird, answer) in birds.iter_mut().zip(answers) {
             bird.species = Some(answer);
         }
@@ -132,7 +145,7 @@ impl Namer {
     }
 
     /// `day` is the day of the year; it says nothing without a place.
-    fn answers(
+    async fn answers(
         &self,
         pixels: &RgbImage,
         birds: &[BBox],
@@ -154,7 +167,8 @@ impl Namer {
             let inputs = inputs.collect::<Result<Vec<_>>>()?;
             let inputs: Vec<_> = inputs.iter().map(|input| input.view()).collect();
             let places = Array2::from_shape_fn((birds.len(), 3), |(_, k)| here[k]);
-            let outputs = model.infer(concatenate(Axis(0), &inputs)?, Some(places))?;
+            let input = concatenate(Axis(0), &inputs)?;
+            let outputs = model.ask(input, Some(places)).await?;
             let species = facts.ranks[0].1.names.len();
             ensure!(
                 outputs[0].shape() == [birds.len(), species],
@@ -453,6 +467,7 @@ impl Groups {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ask::now;
     use crate::session::tests::{node, onnx, open, tensor, FLOAT};
     use crate::session::Device;
 
@@ -643,7 +658,7 @@ mod tests {
             .collect();
         assert!(birds.len() > 2 * BATCH);
         let namer = namer(&steps);
-        let answers = namer.answers(&photo, &birds, None, None).unwrap();
+        let answers = now(namer.answers(&photo, &birds, None, None)).unwrap();
         for (k, answer) in answers.iter().enumerate() {
             let expected = ["Avis ruber", "Avis viridis", "Caela azul"][k % 3];
             assert_eq!(
@@ -653,7 +668,7 @@ mod tests {
             );
         }
         assert_eq!(answers.len(), birds.len());
-        assert!(namer.answers(&photo, &[], None, None).unwrap().is_empty());
+        assert!(now(namer.answers(&photo, &[], None, None)).unwrap().is_empty());
     }
 
     #[test]
@@ -662,7 +677,7 @@ mod tests {
         let photo = RgbImage::new(20, 20);
         let chances = |place, day| {
             let birds = [BBox::new(5.0, 5.0, 9.0, 9.0)];
-            let answer = namer.answers(&photo, &birds, place, day)?.remove(0);
+            let answer = now(namer.answers(&photo, &birds, place, day))?.remove(0);
             let guesses = answer.guesses.into_iter();
             anyhow::Ok(
                 guesses

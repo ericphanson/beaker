@@ -51,6 +51,7 @@
 //! In another language, keep the command `beaker identify --json` running, and give it a line for each photo:
 //! `docs/json.md`. `docs/architecture.md` says how the parts fit together.
 
+mod ask;
 pub mod collage;
 pub mod cutout;
 pub mod detector;
@@ -65,6 +66,10 @@ pub mod pipeline;
 pub mod quality;
 pub mod record;
 pub mod series;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod session;
+#[cfg(target_arch = "wasm32")]
+#[path = "session_web.rs"]
 pub mod session;
 pub mod sharpness;
 pub mod sidecar;
