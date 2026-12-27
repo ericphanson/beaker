@@ -73,6 +73,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       // The first request for each file reaches a server that does not have the new version yet
       const asked = new Set();
       site = path => versions[path.includes('app-two') && asked.size < asked.add(path).size ? 0 : 1];
+      await page.waitForTimeout(5000); // See `fresh` in sw.js
       const loads = [];
       page.on('domcontentloaded', () => loads.push(page.url()));
       assert.equal(await open(''), 'two');

@@ -1,8 +1,8 @@
 # Beaker in a browser
 
 Beaker can run entirely in a browser: a static site downloads the program and the models, and the photos never leave the
-computer. There is no such site yet. This document is for the people who will build it. It says what was tried in December
-2026, what works, how long it takes, and what is missing.
+computer. This document is for the people who build that site. It says what was tried in December 2026, what works, how long
+it takes, and what is missing. The [last chapter](#the-site-on-github-pages) describes how the site is built and published.
 
 ## The library and the window
 
@@ -142,7 +142,7 @@ Each time is the fastest of six runs. We saw no reason for the last value; other
 - The service worker is ready after 0.05 to 0.1 s, but on the first visit the page then has to reload itself once.
 - An isolated page can load files from another host only if that host allows it, with CORS or a
   `Cross-Origin-Resource-Policy` header.
-- We tested this on a local server, below a path as on GitHub Pages, but not on GitHub Pages itself.
+- This works on GitHub Pages itself, too: see [below](#how-it-loads).
 
 **Build beaker itself without threads.** With 4 threads, only the sharpness of a whole photo got faster (from 12 to 9 ms in
 Chromium, from 14 to 7 ms in WebKit), and decoding did not. Threads would also need a nightly compiler, and a second build
@@ -495,12 +495,13 @@ A page can only read files from another origin if the server sends CORS headers.
 | jsDelivr | yes | Brotli | A good source for ONNX Runtime Web, which browsers may then cache for a year. It serves npm packages and files in GitHub repositories, not releases |
 | raw.githubusercontent.com | yes | not checked | Browsers cache it for only 5 minutes. Not meant for this |
 
-**Put the models on Hugging Face, and the site on GitHub Pages.** This keeps 140 MB of binary files out of the repository. If
-the models were on GitHub Pages, its (soft) limit of 100 GB a month would be reached at about 800 new visitors. The species
-model and the detector are for non-commercial use; say so in the model card.
+**The models are on GitHub Pages for now**, where the deployment adds them from the releases, so they are not in the
+repository and everything comes from one origin ([below](#previews-and-deployment)). The (soft) limit of 100 GB a month
+would be reached at about 800 new visitors. If there are that many, put the models on Hugging Face. The species model and the
+detector are for non-commercial use, so say so in the model card.
 
-If everything has to come from one origin, split the files into parts of less than 10 MB. The benchmark page can read such
-parts. A failed download then only repeats one part.
+Consider splitting the files into parts of less than 10 MB, which the benchmark page can read. A failed download then only
+repeats one part.
 
 To work offline, store the files in the Cache API, one entry per part, under a name with the checksum:
 
@@ -552,7 +553,7 @@ WebKit.
 
 - **`sw.js` is a service worker that adds the headers for shared memory.** On the first visit the page therefore loads twice.
   If the service worker cannot start, the site still works, but with one thread.
-- **A new version appears on the next visit**, about a minute after it was deployed. The service worker always loads
+- **A new version appears on the next visit**, at most a minute after it was deployed. The service worker always loads
   `index.html` from GitHub. All other files are in directories with a version in the name, so it can keep them, and it never
   combines files of two versions. When you add a file, put it into one of these directories.
 - **After the first visit the site also works offline**, except for the models. The service worker ignores them, because a
@@ -561,8 +562,10 @@ WebKit.
 - **GitHub's CDN is in the way of both.** It can answer with an old copy for up to ten minutes, also after a deployment, and it
   keeps "not found" for as long. After a deployment, GitHub's servers switch to the new version one after the other. So a file
   that is new can be missing at first, and then stay missing for ten minutes. Neither a query nor `Cache-Control` in the
-  request helps, but the CDN takes `%69ndex.html` for a different file than `index.html`. `fresh` in `sw.js` uses that, and
-  the page has to do the same if a model that it needs is not found.
+  request helps, but the CDN takes `beaker//index.html` for a different file than `beaker/index.html`. `fresh` in `sw.js` uses
+  that, and the page has to do the same if a model that it needs is not found. We opened a preview every 3 seconds during a
+  deployment, in Chromium and WebKit: both showed the new version within seconds of the end of the deployment, and no visit
+  failed.
 - **The content security policy in `index.html` allows no other host.** Photos cannot leave the computer by accident, and
   scripts, fonts and models have to be part of the site.
 
