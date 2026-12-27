@@ -87,6 +87,30 @@ pub fn draw(canvas: &mut RgbaImage, birds: &[Bird], places: &[Place], finish: &F
     }
 }
 
+/// Draws birds without borders and shadows. Each cuts a gap of this many pixels into those below it.
+pub(crate) fn draw_apart(canvas: &mut RgbaImage, birds: &[Bird], places: &[Place], gap: f32) {
+    for places in places.chunks(rayon::current_num_threads()) {
+        let gaps = places.par_iter().map(|place| {
+            let bird = &birds[place.bird];
+            let (corner, pixels) = rendered(bird, place, gap.ceil() as i32 + 1);
+            let shape = Vec::from_iter(pixels.pixels().map(|p| p.0[3] >= 128));
+            let gap = around(&shape, pixels.width() as usize, gap, 0.0, &[]);
+            (corner, pixels, gap)
+        });
+        for ([left, top], pixels, gap) in Vec::from_par_iter(gaps) {
+            for ((x, y, pixel), gap) in pixels.enumerate_pixels().zip(gap) {
+                let (x, y) = (left + x as i32, top + y as i32);
+                let Some(below) = canvas.get_pixel_mut_checked(x as u32, y as u32) else {
+                    continue;
+                };
+                let left = u16::from(below.0[3]) * u16::from(255 - gap) / 255;
+                below.0[3] = left as u8;
+                *below = over(*pixel, *below);
+            }
+        }
+    }
+}
+
 /// A bird with its border and its shadow, for one place on the canvas. A program that draws the birds as
 /// textures makes one for each bird, without turning it.
 pub struct Sticker {
@@ -138,6 +162,16 @@ impl Sticker {
         }
     }
 
+    /// The color of a pixel of the sticker on a color below it.
+    pub(crate) fn on(&self, below: Rgba<u8>, x: u32, y: u32) -> Rgba<u8> {
+        let mut color = below;
+        if let Some(shadow) = &self.shadow {
+            let [r, g, b] = SHADOW;
+            color = over(Rgba([r, g, b, shadow.get_pixel(x, y).0[0]]), color);
+        }
+        over(*self.pixels.get_pixel(x, y), color)
+    }
+
     /// Draws the shadow and then the bird.
     pub fn put_on(&self, canvas: &mut RgbaImage) {
         let [left, top] = self.corner;
@@ -161,13 +195,7 @@ impl Sticker {
                 let Some(Ok(below)) = row.get(at..at + 4).map(<[u8; 4]>::try_from) else {
                     continue;
                 };
-                let mut color = Rgba(below);
-                if let Some(shadow) = &self.shadow {
-                    let [r, g, b] = SHADOW;
-                    let opacity = shadow.get_pixel(x as u32, y as u32).0[0];
-                    color = over(Rgba([r, g, b, opacity]), color);
-                }
-                color = over(*self.pixels.get_pixel(x as u32, y as u32), color);
+                let color = self.on(Rgba(below), x as u32, y as u32);
                 row[at..at + 4].copy_from_slice(&color.0);
             }
         };

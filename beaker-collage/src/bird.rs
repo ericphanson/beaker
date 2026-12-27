@@ -80,6 +80,8 @@ pub struct About {
     pub is_flying: Option<bool>,
     /// How many other birds are in the picture, because they overlap in the photo.
     pub others: usize,
+    /// The typical color of the place where the bird was, for prints.
+    pub surroundings: Option<[u8; 3]>,
     /// The species, for captions.
     pub names: Option<Names>,
     /// The position of the species in a field guide, for sorting birds by family.

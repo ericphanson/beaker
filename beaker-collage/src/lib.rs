@@ -73,6 +73,7 @@ pub mod made_up;
 pub mod motion;
 mod packing;
 pub mod place;
+pub mod print;
 pub mod seats;
 pub mod setting;
 pub mod text;

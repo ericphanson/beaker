@@ -4,12 +4,14 @@
 //!
 //! `birds.json` is a list of objects with a `file` and the fields of `About`. STYLE is JSON with the
 //! fields of `Style` that should differ from the defaults, such as `{"layout": {"shape": {"text": "2026"}}}`.
+//! `"print": {"technique": "spiral"}` prints the result.
 
 use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 use beaker_collage::image::{self, DynamicImage};
+use beaker_collage::print::{self, Print, Scene, INKS};
 use beaker_collage::{arrange, ground, made_up, About, Arrangement, Bird, Finish, Layout, Style};
 use serde_json::Value;
 
@@ -32,6 +34,7 @@ fn main() -> Result<()> {
         for (key, value) in changes.as_object().context("the style is not an object")? {
             match key.as_str() {
                 "size" => size = serde_json::from_value(value.clone())?,
+                "print" => {}
                 _ => style[key] = value.clone(),
             }
         }
@@ -49,6 +52,34 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let found = arrange(&birds, size, &style, &|_| true)?;
     time("arrange", start);
+    if let Some(changes) = changes.get("print") {
+        let start = Instant::now();
+        let scene = Scene::of(&found, &birds);
+        time("scene", start);
+        let technique = serde_json::from_value(changes["technique"].clone())?;
+        let mut print = serde_json::to_value(Print::of(technique))?;
+        for (key, value) in changes.as_object().context("the print is not an object")? {
+            print[key] = value.clone();
+        }
+        let start = Instant::now();
+        let printed = print::print(&scene, &serde_json::from_value(print)?, &|_, _| true)?;
+        time("print", start);
+        if let Some(svg) = printed.svg() {
+            std::fs::write(Path::new(out).with_extension("svg"), svg)?;
+        }
+        let name = |ink: &[u8; 3]| {
+            INKS.iter()
+                .find(|(_, color)| color == ink)
+                .map(|(name, _)| *name)
+        };
+        println!(
+            "inks {:?}, paper {:?}",
+            Vec::from_iter(printed.inks.iter().map(name)),
+            printed.paper
+        );
+        printed.picture.save(out)?;
+        return Ok(());
+    }
     let start = Instant::now();
     let shown = Vec::from_iter(found.places.iter().map(|place| &birds[place.bird]));
     let finish = Finish {
@@ -86,13 +117,16 @@ fn quality(birds: &[Bird], found: &Arrangement) -> String {
     )
 }
 
-/// The first birds in a directory, or those with these numbers, such as "3,8,12".
+/// The first birds in a directory, or those with these numbers, such as "3,8,12" or "3,".
 fn read(directory: &Path, which: &str) -> Result<Vec<Bird>> {
     let text = std::fs::read_to_string(directory.join("birds.json"))?;
     let all: Vec<Value> = serde_json::from_str(&text)?;
     let numbers: Vec<usize> = match which.parse() {
         Ok(count) => (0..all.len().min(count)).collect(),
-        Err(_) => which.split(',').map(str::parse).collect::<Result<_, _>>()?,
+        Err(_) => {
+            let numbers = which.split(',').filter(|number| !number.is_empty());
+            numbers.map(str::parse).collect::<Result<_, _>>()?
+        }
     };
     let read = |number: usize| {
         let bird = all.get(number).context("there is no such bird")?;
