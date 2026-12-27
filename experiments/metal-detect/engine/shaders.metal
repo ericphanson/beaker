@@ -534,13 +534,14 @@ kernel void look(device half *both [[buffer(0)]], device half *weights [[buffer(
     }
 }
 
-// The last norm and the three heads
+// The last norm and the heads: half of the threadgroups do class and box, the others the direction
 kernel void answer(device half *x [[buffer(0)]], device const float2 *wb [[buffer(1)]], device half *weights [[buffer(2)]], device const float *bias [[buffer(3)]],
                    device const float4 *refs [[buffer(4)]], device float4 *boxes [[buffer(5)]], device float4 *logits [[buffer(6)]], device float2 *directions [[buffer(7)]],
                    threadgroup half *zero [[threadgroup(0)]], threadgroup half *one [[threadgroup(1)]], threadgroup half *two [[threadgroup(2)]], threadgroup float *out [[threadgroup(3)]],
-                   uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+                   uint2 at [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
     constexpr int M = 16;
+    const int g = at.x, h = at.y;
     for (int m = sg; m < M; m += 4) {
         device half *row = x + (g * M + m) * 256;
         float2 s = 0;
@@ -550,22 +551,19 @@ kernel void answer(device half *x [[buffer(0)]], device const float2 *wb [[buffe
         for (int c = li; c < 256; c += 32) zero[m * 256 + c] = half((row[c] - s.x) * r * wb[c].x + wb[c].y);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (sg == 0) linear<256, 8, false>(lane, zero, weights + 2 * 133120, bias + 2 * 520, out, 8, 0); // class
-    for (int h = 0; h < 2; h++) { // box, direction
-        linear<256, 64, true>(lane, zero, weights + h * 133120, bias + h * 520, one, 256, sg);
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        linear<256, 64, true>(lane, one, weights + h * 133120 + 65536, bias + h * 520 + 256, two, 256, sg);
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        if (sg == 0) linear<256, 8, false>(lane, two, weights + h * 133120 + 131072, bias + h * 520 + 512, out + (h + 1) * M * 8, 8, 0);
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-    }
+    if (sg == 0 && h == 0) linear<256, 8, false>(lane, zero, weights + 2 * 133120, bias + 2 * 520, out, 8, 0); // class
+    linear<256, 64, true>(lane, zero, weights + h * 133120, bias + h * 520, one, 256, sg);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    linear<256, 64, true>(lane, one, weights + h * 133120 + 65536, bias + h * 520 + 256, two, 256, sg);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (sg == 0) linear<256, 8, false>(lane, two, weights + h * 133120 + 131072, bias + h * 520 + 512, out + M * 8, 8, 0);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
     uint r = g * M + i;
     if (i < M && r < uint(ROWS)) {
         threadgroup const float4 *o = (threadgroup const float4 *)out;
         float4 b = refs[r], d = o[2 * (M + i)];
-        logits[r] = o[2 * i];
-        boxes[r] = float4(d.xy * b.zw + b.xy, exp(d.zw) * b.zw);
-        directions[r] = o[2 * (2 * M + i)].xy;
+        if (h == 0) logits[r] = o[2 * i], boxes[r] = float4(d.xy * b.zw + b.xy, exp(d.zw) * b.zw);
+        else directions[r] = d.xy;
     }
 }
 

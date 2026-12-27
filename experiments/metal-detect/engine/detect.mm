@@ -310,7 +310,7 @@ struct Engine {
         auto [w2, b2] = head("/orient_embed/layers.", 2, "directions");
         boxes = space(ROWS * 16), logits = space(ROWS * 16), directions = space(ROWS * 8);
         step("answer", "answer", {in(x, Q), in(wb(t + "decoder.norm")), in(halves(joined({w1, w2, tiled(w("/class_embed"), 256, 4, 8)}))), in(floats(joined({b1, b2, wider(o.of("logits"), 8)}))), in(refs, ROWS * 16), out(boxes, ROWS * 16), out(logits, ROWS * 16), out(directions, ROWS * 8)},
-             MTLSizeMake(19, 1, 1), 128, {16 * 256 * 2, 16 * 256 * 2, 16 * 256 * 2, 3 * 16 * 32});
+             MTLSizeMake(19, 2, 1), 128, {16 * 256 * 2, 16 * 256 * 2, 16 * 256 * 2, 2 * 16 * 32});
         for (auto [name, at, columns] : {std::tuple{"boxes", boxes, 4}, {"logits", logits, 4}, {"directions", directions, 2}})
             stages[name] = [at = at, columns = columns](const uint8_t *m) { auto *f = (const float *)(m + at.offset); return Floats(f, f + ROWS * columns); };
     }
