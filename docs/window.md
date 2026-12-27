@@ -8,13 +8,16 @@ All paths are relative to `beaker-gui/src/`.
 
 | File | Contents |
 |---|---|
-| `app.rs` | `App`, which owns all state. It receives results from the background, draws the frame around the views, and applies their actions |
+| `app.rs` | `App`, which owns all state. It receives results from the background, draws the frame, the view and the open sheet, and applies their actions |
+| `frame.rs` | Where everything goes on a phone, on a phone on its side, and on a computer: the places, the buttons, the first line, the drawer and the messages |
+| `sheets.rs`, `sheets/` | What comes from below on a phone, and is a dialog on a computer: settings, search, progress, models, licenses |
 | `collection.rs`, `collection/` | The photos and everything beaker has found out about them, plus ratings, corrected names, series, selection, undo, filtering and sorting. Plain data without egui, threads or files |
 | `work.rs`, `work/native.rs`, `work/web.rs` | Everything slow: finding and analyzing photos, making thumbnails, file dialogs, saving. The same functions exist for threads and for browsers |
 | `kept.rs` | The cache of records and thumbnails, and the log of ratings and names |
 | `tiles.rs` | Thumbnails of photos and crops as textures, using at most 200 MB |
 | `full.rs` | Photos at full resolution, for pages that show a single photo. It holds at most 200 megapixels |
-| `nav.rs` | The current location: one of the four places, and a path inside it |
+| `nav.rs` | The current location, its address, and the history of the browser |
+| `examples.rs` | The photos that the website opens with, and their results |
 | `status.rs` | Progress, failed photos, and what was saved |
 | `settings.rs`, `recent.rs` | Settings and recently opened folders |
 | `style.rs` | Fonts, colors and sizes |
@@ -36,30 +39,37 @@ Each frame, `App::show` does the following:
 4. `draw` draws the frame and the current view, and collects the actions of the view.
 5. `apply` carries out the actions. This is the only place where views change anything.
 
-A view implements the trait `View`:
+A view implements the trait `View`. It only says what there is, and the frame decides where it goes:
 
-| Method | Draws or returns |
+| Method | Returns or draws |
 |---|---|
-| `sentence` | The left part of the first line: the path, a summary such as "209 species in 3,000 photos", and the active filters |
-| `sorting` | The right part of the first line. The layout goes from right to left |
+| `title` | The first line, such as "209 species in 3,000 photos", and what is at its other end: a button or a number |
 | `body` | The main area |
-| `bottom` | The bar at the bottom. The default has the choice between the selection and all items, and the "Export" menu |
-| `all` | The items that the buttons in the bar act on if nothing is selected |
+| `verbs` | What can be done, as `Verb`s. They are at the bottom, or at the side of a phone that is held sideways |
+| `drawer` | More about what is shown, in tabs of at most 160 points in height: the filters of a list, the facts about a photo. A phone shows one tab at a time, and a computer has all of them beside the view |
+| `all` | The items that the buttons act on if nothing is selected |
+| `scrolls`, `has_filters` | Whether the first lines scroll away with the content, and whether there are filters |
+
+A sheet implements `Sheet`, with a `title`, a `body` and up to two buttons in `foot`. There is no "Cancel": what somebody does in a sheet happens at once. `Over` in `nav.rs` lists the sheets.
 
 Every method gets a `Cx`, which has everything a view can read:
 
 - **`collection`** has all photos. A photo is an index into `collection.photos`, and an `Item` is a photo together with the index of a bird in it. `collection.name(item)` returns the name to display, which may be a correction by the user. `stars`, `decision`, `keeps`, `place`, `series` and `fate` return how the user and beaker rate a photo.
 - **`shown`** has what is left after filtering, already sorted. `photos` and `kinds` are lists, `photo_groups` and `kind_groups` divide them for the headings and the index, and `facets` has the number of photos that each filter option would leave.
-- **`query`, `nav`, `settings`, `status`, `neighbors`** are the current filters and sorting, the location, the settings, the progress, and the previous and next species.
+- **`query`, `nav`, `settings`, `status`** are the current filters and sorting, the location, the settings and the progress. **`frame`** is `Hand`, `Side` or `Desk`. Use it to choose sizes, not to leave something out.
 - **`cx.paint(ui, rect, photo, part)`** draws a photo, or a crop of it, into `rect`. If the thumbnail isn't ready, it draws the best one available and requests the right one. The view is redrawn when it arrives.
 - **`cx.full`** loads photos at full resolution. Call `cx.full.want(photos)` in every frame with the photos you need, most urgent first. `cx.full.get(photo)` returns a photo once it is loaded.
 
 To change something, a view calls `cx.act(Action::...)`. Its own struct only holds state that nothing else needs, such as the scroll position. `App::close` resets the views when the user opens other photos.
 
+## Locations and the back button
+
+Every location has an address, such as `#life/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead. Addresses with one's own photos end with the page, because the page forgets them.
+
 ## Adding a view
 
 1. Create `view/<name>.rs` with a struct that implements `Default` and `View`.
-2. Add it to `Views` in `app.rs`, and to the `match` in `draw` that picks the view for the current location.
+2. Add it to `Views` in `app.rs`, and to the `match` in `draw` that picks the view for the current location. A sheet goes into `Sheets` and `Over` instead.
 3. If users get there from another view, add a variant to `Step` in `nav.rs`. `Nav::within` determines which photos a page is about.
 4. If it does something new, add an `Action` and handle it in `App::apply`. Changes to ratings and names are an `Edit`: `Collection::edit` makes them undoable, and `write_down` saves them.
 5. If it needs something slow, add a function with the same signature to `work/native.rs` and `work/web.rs`, and a variant to `News` for the result. If browsers can't do it, hide the button there or explain why it doesn't work.
@@ -71,13 +81,11 @@ Use the widgets in `widgets.rs` instead of styling egui's own, so that everythin
 
 | Widget | Purpose |
 |---|---|
-| `Button` | A button. `key` shows its shortcut; see also `look`, `on`, `enabled`, `tall` and `fill` |
-| `menu`, `menu_item`, `menu_line` | A button that opens a list |
+| `Button` | A button. `key` shows its shortcut; see also `look`, `wide`, `height`, `count` and `menu` |
 | `Segmented` | A choice between a few options |
-| `crumb`, `said`, `note`, `word` | The parts of the first line: a step of the path, a sentence, secondary text, and an active filter that is removed by clicking it |
-| `check`, `slider`, `link`, `heading`, `key` | A checkbox, a slider, a link, a heading, and a key cap |
+| `option`, `check_box`, `search`, `link`, `heading`, `key` | A tile that switches a filter, a checkbox, a text field for searching, a link, a heading, and a key cap |
 | `grid::columns`, `grid::justified` | Compute the layout of a grid with equal tiles, or of rows of photos that keep their aspect ratio |
-| `Grid` | `show` handles scrolling, the keyboard cursor and selection, only draws the visible tiles, and returns what the user did as a `Did`. `index` draws the list on the right, which is also the scroll bar |
+| `Grid` | `show` handles scrolling, the keyboard cursor and selection, only draws the visible tiles, and returns what the user did as a `Did`. On a touch screen, a long touch begins a selection, sliding extends it, and two fingers change the size. `index` draws the list on the right, which is also the scroll bar |
 | `flag`, `kept_frame`, `rejected_cross`, `proposed_frame` | Marks on tiles |
 | `histogram`, `dial`, `calendar` | Filters for sharpness, direction and date |
 | `elided`, `lines`, `line`, `painted_title` | Text and lines that are painted directly |
@@ -91,9 +99,11 @@ Some conventions:
 
 ## Phones and browsers
 
-`widgets::is_narrow` is true if the screen is less than 700 points wide. The tabs then move to the bottom, the filters and the progress panel cover the whole width, buttons don't show their shortcuts, and the bottom bar scrolls sideways.
+Everything that can be touched is at least 44 points high on a phone, and within reach of a thumb. `widgets::touch_height` returns the height, and `every_view_fits_every_size` tests it. Nothing may be drawn while nothing changes, because it drains the battery.
 
-Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing. The model runs in a web worker, but decoding and thumbnails still run on the main thread; [web.md](web.md) describes what works and how fast it is. Names, saving, dropped files and the cache are not available in browsers yet.
+`web/page.js` has everything that only the browser can do: files, decoding, ONNX Runtime, the history, the on-screen keyboard and the parts of the screen that a phone covers. `src/web.rs` declares its functions. Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing.
+
+The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file.
 
 ## Files
 
@@ -122,3 +132,10 @@ To print how long it takes to filter and draw 3,000 photos, run:
 ```bash
 cargo test --release -- --nocapture thousands
 ```
+
+## What is missing
+
+- **In browsers:** names for one's own photos, cutouts, saving and sharing. Photos and ratings are gone when the page is reloaded. `ROLES` in `work/web.rs` lists the models that a browser can use, and the GUI follows it. `work.rs` explains the interface.
+- **Series and the photo page** work, but do not have the film, the comparison and the gestures of the design yet.
+- **Collages** only say that the command line makes them. The examples already have cutouts, in `examples/cutouts/`.
+- Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.

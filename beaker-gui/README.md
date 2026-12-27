@@ -12,6 +12,10 @@ cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 
 You can also start it without arguments and open or drop folders and photos. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
 
+The GUI also runs in browsers, on phones as well as on computers. It opens with example photos there, and your own photos stay on your device. Browsers cannot identify species, save files or remember your ratings yet.
+
+![The life list, the filters and a species on a phone](docs/phone.jpg)
+
 There are four tabs:
 
 - **Life list** shows the species, sorted by family, name, date or number of photos. Click on a species to see all photos of it, and when you saw it.
@@ -19,7 +23,7 @@ There are four tabs:
 - **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. At 100%, the head of the bird stays in the same position on the screen as you go from shot to shot, which makes them easy to compare.
 - **Collages** is not finished yet. Use `beaker collage` on the command line instead.
 
-You can search for species and families, including scientific names, and for names of folders and files. Click on "Add a filter" to filter by how certain the identification is, the direction in which the bird looks, the date, or the sharpness.
+You can search for species and families, including scientific names, and for names of folders and files. "Find" filters by how certain the identification is, how sharp the head is, what the bird is doing, the direction in which it looks, the date, and your ratings.
 
 | Key | Action |
 |---|---|
@@ -41,7 +45,7 @@ On a Mac, use Cmd instead of Ctrl.
 
 ## Ratings
 
-Keeping a photo gives it 5 stars, and rejecting it gives it 1 star. Beaker remembers your ratings automatically. To use them in other programs, save them to XMP sidecar files with "Export". You can also save the suggestions of beaker for all photos in "Series", or copy the photos to keep to another folder, just like `beaker cull --xmp` and `beaker cull -o` do. Beaker reads your ratings back from the sidecar files, and `beaker cull --xmp` does not change them. It never modifies the photos themselves.
+Keeping a photo gives it 5 stars, and rejecting it gives it 1 star. Beaker remembers your ratings automatically. To use them in other programs, save them to XMP sidecar files with "Save…". You can also save the suggestions of beaker for all photos in "Series", or copy the photos to keep to another folder, just like `beaker cull --xmp` and `beaker cull -o` do. Beaker reads your ratings back from the sidecar files, and `beaker cull --xmp` does not change them. It never modifies the photos themselves.
 
 Beaker always suggests keeping the best shot of a series, even if it is blurry. Unlike [`beaker cull`](../README.md#culling), the GUI has no option to reject shots with too little detail yet.
 
