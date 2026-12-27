@@ -71,11 +71,9 @@ jobs:
       - run: just web-build
 
       - name: Install browsers
-        run: npx --prefix beaker-gui/web playwright install --with-deps chromium webkit
+        run: npx --prefix beaker-gui/web playwright install --with-deps
 
       - run: just web-test
-        env:
-          BROWSERS: chromium,webkit
 
       - name: Test scripts/pages.py
         run: |

@@ -33,15 +33,15 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     before(async () => {
       browser = await playwright[name].launch();
       context = await browser.newContext();
-      [site] = versions;
-      server = await serve(() => site);
+      site = () => versions[0];
+      server = await serve(path => site(path));
       page = await context.newPage();
     });
     after(async () => {
       await browser.close();
       server.close();
     });
-    // Titles of all pages that were loaded
+    // Returns the title
     const open = async path => {
       await page.goto(server.address + path);
       await page.waitForFunction(() => crossOriginIsolated);
@@ -70,7 +70,9 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     test('a new version is there on the next visit, and the old files are gone', async () => {
       assert.equal(await open(''), 'one');
       await page.waitForFunction(() => window.started);
-      [, site] = versions;
+      // The first request for each file reaches a server that does not have the new version yet
+      const asked = new Set();
+      site = path => versions[path.includes('app-two') && asked.size < asked.add(path).size ? 0 : 1];
       const loads = [];
       page.on('domcontentloaded', () => loads.push(page.url()));
       assert.equal(await open(''), 'two');
