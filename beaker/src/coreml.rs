@@ -934,9 +934,10 @@ mod tests {
     fn the_gpu_says_the_same_as_the_processor() {
         use crate::models::{locate, Choice, Role};
         use crate::session::{Device, Model, Options};
+        use crate::watch::Watch;
 
         for role in [Role::Detect, Role::Cutout, Role::Identify] {
-            let file = locate(role, &Choice::default()).unwrap();
+            let file = locate(role, &Choice::default(), &Watch::default()).unwrap();
             let folder = tempfile::tempdir().unwrap();
             let plan = plan(&file).unwrap();
             let path = folder.path().join("a.mlmodelc");
@@ -946,7 +947,7 @@ mod tests {
                 device: Device::Cpu,
                 threads: None,
             };
-            let model = Model::open(&file, options).unwrap();
+            let model = Model::open(&file, options, &Watch::default()).unwrap();
             for key in ["beaker.classes", "beaker.mean", "beaker.thresholds"] {
                 let ours = metadata(&file.path).unwrap().remove(key);
                 assert_eq!(ours, model.metadata(key));

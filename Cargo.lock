@@ -279,6 +279,7 @@ dependencies = [
  "once_cell",
  "ort",
  "rayon",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

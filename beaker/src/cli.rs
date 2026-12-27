@@ -7,7 +7,7 @@ use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 use crate::commands::{cull, identify};
 use crate::detector::Class;
-use crate::models::Choice;
+use crate::models::{Choice, Role};
 use crate::photo::Place;
 use crate::session::{Device, Options};
 
@@ -134,11 +134,18 @@ pub struct ModelArgs {
 }
 
 impl ModelArgs {
-    pub fn choice(&self) -> Choice {
+    /// The command line wins over the environment.
+    pub fn choice(&self, role: Role) -> Choice {
+        let from_env = Choice::from_env(role);
+        if self.model_path.is_none() && self.model_url.is_none() {
+            return from_env;
+        }
         Choice {
             path: self.model_path.clone(),
             url: self.model_url.clone(),
             md5: self.model_checksum.clone(),
+            names: ["--model-path", "--model-url", "--model-checksum"].map(String::from),
+            ..from_env
         }
     }
 }

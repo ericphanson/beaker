@@ -1045,9 +1045,12 @@ mod tests {
     #[test]
     #[ignore = "needs the model"]
     fn the_magpie_in_the_example_is_found() {
-        use crate::{models, session};
-        let file = models::locate(models::Role::Detect, &models::Choice::default()).unwrap();
-        let model = Model::open(&file, session::Options::default()).unwrap();
+        use crate::models::{locate, Choice, Role};
+        use crate::{session, watch::Watch};
+
+        let watch = Watch::default();
+        let file = locate(Role::Detect, &Choice::from_env(Role::Detect), &watch).unwrap();
+        let model = Model::open(&file, session::Options::default(), &watch).unwrap();
         let photo = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg")).unwrap();
         let options = Options {
             close_ups: 1,

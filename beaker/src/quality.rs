@@ -66,9 +66,12 @@ mod tests {
     #[ignore = "needs the model"]
     fn agrees_with_the_python_reference() {
         use crate::models::{locate, Choice, Role};
+        use crate::watch::Watch;
 
-        let file = locate(Role::Quality, &Choice::default()).unwrap();
-        let scorer = Scorer::new(Model::open(&file, Default::default()).unwrap()).unwrap();
+        let watch = Watch::default();
+        let file = locate(Role::Quality, &Choice::from_env(Role::Quality), &watch).unwrap();
+        let model = Model::open(&file, Default::default(), &watch).unwrap();
+        let scorer = Scorer::new(model).unwrap();
         let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg");
         let score = scorer.score(&image::open(photo).unwrap().to_rgb8());
         // From quality_model/run_onnx.py

@@ -27,6 +27,7 @@ use serde::Serialize;
 use crate::coreml;
 use crate::geometry::PixelRect;
 use crate::models::ModelFile;
+use crate::watch::{Event, Watch};
 
 /// Where a model runs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, clap::ValueEnum)]
@@ -90,19 +91,27 @@ enum Engine {
 }
 
 impl Model {
-    pub fn open(file: &ModelFile, options: Options) -> Result<Self> {
+    pub fn open(file: &ModelFile, options: Options, watch: &Watch) -> Result<Self> {
+        watch.check()?;
+        watch.tell(Event::Opening { role: file.role });
         let start = Instant::now();
         let mut model = match options.device {
             Device::Auto => open_on_fastest(file, options.threads)?,
             device => open_on(file, device, options.threads)?,
         };
         model.run.load_seconds = start.elapsed().as_secs_f64();
-        log::debug!(
-            "Opened {} on {} in {:.2} s",
-            model.run.name,
-            model.run.device,
-            model.run.load_seconds
-        );
+        let ModelRun {
+            name,
+            device,
+            load_seconds: seconds,
+            ..
+        } = &model.run;
+        log::info!("Opened {name} on {device} in {seconds:.2} s");
+        watch.tell(Event::Opened {
+            role: file.role,
+            device: *device,
+            seconds: *seconds,
+        });
         Ok(model)
     }
 
@@ -447,7 +456,7 @@ fn environment() -> ort::Result<&'static Environment> {
                 log::log!(our_level(level), "ONNX Runtime: {message}")
             }))
             .build()?;
-        let wanted = [LogLevel::Verbose, LogLevel::Warning, LogLevel::Error]
+        let wanted = [LogLevel::Verbose, LogLevel::Warning]
             .into_iter()
             .find(|&level| log::log_enabled!(our_level(level)));
         environment.set_log_level(wanted.unwrap_or(LogLevel::Fatal));
@@ -459,8 +468,7 @@ fn environment() -> ort::Result<&'static Environment> {
 fn our_level(level: LogLevel) -> Level {
     match level {
         LogLevel::Verbose | LogLevel::Info => Level::Trace,
-        LogLevel::Warning => Level::Debug,
-        LogLevel::Error => Level::Info,
+        LogLevel::Warning | LogLevel::Error => Level::Debug,
         LogLevel::Fatal => Level::Error,
     }
 }
@@ -510,6 +518,7 @@ fn floats(output: &DynValue) -> Result<ArrayD<f32>> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::models::Role;
     use image::{Rgb, RgbImage};
     use ndarray::{array, s};
     use std::fs;
@@ -600,12 +609,13 @@ pub(crate) mod tests {
         let path = folder.path().join("test.onnx");
         fs::write(&path, content)?;
         let file = ModelFile {
+            role: Role::Detect,
             path,
             name: "test".into(),
             md5: format!("{:x}", md5::compute(content)),
         };
         let threads = Some(1);
-        Model::open(&file, Options { device, threads })
+        Model::open(&file, Options { device, threads }, &Watch::default())
     }
 
     const TWO_BY_TWO: [Option<u64>; 4] = [Some(1), Some(3), Some(2), Some(2)];

@@ -24,3 +24,4 @@ pub mod session;
 pub mod sharpness;
 pub mod sidecar;
 pub mod species;
+pub mod watch;

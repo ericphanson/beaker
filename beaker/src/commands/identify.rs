@@ -45,7 +45,7 @@ enum Origin {
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     check_xmp(args.xmp, &args.photos)?;
-    let mut found = find(&args.photos);
+    let mut found = find(&args.photos)?;
     if args.xmp {
         // A RAW file and its JPEG share a sidecar.
         found.keep_shots(None);

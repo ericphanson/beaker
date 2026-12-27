@@ -3,12 +3,13 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use beaker::models::{self, Role};
+use beaker::models::Role;
 use egui::{Event, Key, Modifiers, RichText, ViewportCommand};
 
 use crate::photos::{answer, ask, megabytes, quiet, Photos};
 use crate::recent::{title, Recent};
 use crate::style::{GROUND, PANEL, TEXT};
+use crate::work::missing;
 
 #[derive(Default)]
 pub struct App {
@@ -103,7 +104,7 @@ impl App {
             if can_drop() {
                 quiet(ui, "or drop them here");
             }
-            if let Some((_, size)) = models::missing(Role::Detect) {
+            if let Some((_, size)) = missing(Role::Detect) {
                 let size = megabytes(size);
                 quiet(
                     ui,

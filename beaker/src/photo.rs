@@ -21,6 +21,7 @@ use rayon::prelude::*;
 
 use crate::mark::{id, made_from, MANY};
 use crate::pipeline::Item;
+use crate::watch::{Event, Watch, WAKE};
 
 /// Extensions of photos, in lower case.
 const PHOTO: [&str; 9] = [
@@ -121,11 +122,20 @@ impl Place {
 
 /// The photos that files, folders and glob patterns in `arguments` stand for: in the order given,
 /// by name within a folder or pattern, and each only once. What beaker made is taken only without
-/// the photo that it comes from.
-pub fn find(arguments: &[PathBuf], recursive: bool, output_dir: Option<&Path>) -> Found {
+/// the photo that it comes from. A search that is told to stop fails.
+pub fn find(
+    arguments: &[PathBuf],
+    recursive: bool,
+    output_dir: Option<&Path>,
+    watch: &Watch,
+) -> Result<Found> {
+    watch.tell(Event::Searching { photos: 0 });
     let mut search = Search {
         recursive,
         output_dir,
+        watch,
+        photos: 0,
+        told: Instant::now(),
         found: Found::default(),
     };
     let mut photos = Vec::new();
@@ -134,16 +144,20 @@ pub fn find(arguments: &[PathBuf], recursive: bool, output_dir: Option<&Path>) -
             Ok(more) => photos.extend(more),
             Err(problem) => search.report(argument, problem),
         }
+        watch.check()?;
     }
     let mut found = search.found;
     let mut taken = HashSet::new();
     photos.retain(|photo| taken.insert(real_or_same(&photo.path)));
     found.left_out.retain(|path, _| !taken.contains(path));
 
+    // Opening each to see where it comes from takes longer than finding them.
+    let number = photos.len();
+    watch.tell(Event::Searching { photos: number });
     let id = |photo: &Source| id(&photo.path).to_lowercase();
     let ids: HashSet<String> = photos.iter().map(id).collect();
-    let origins = photos.par_iter().map(|photo| made_from(&photo.path));
-    let origins: Vec<_> = origins.collect();
+    let origin = |photo: &Source| watch.check().map(|()| made_from(&photo.path));
+    let origins: Vec<_> = photos.par_iter().map(origin).collect::<Result<_>>()?;
     let only_collages = origins.iter().all(|from| from.as_deref() == Some(MANY));
     let mut origins = origins.into_iter();
     let made = photos.extract_if(.., |photo| match origins.next().flatten() {
@@ -154,7 +168,7 @@ pub fn find(arguments: &[PathBuf], recursive: bool, output_dir: Option<&Path>) -
     let made = made.collect();
     found.leave_out(made, Why::Made);
     found.photos = photos;
-    found
+    Ok(found)
 }
 
 impl Found {
@@ -230,6 +244,11 @@ fn take_twins(photos: &mut Vec<Source>) -> Vec<Source> {
 struct Search<'a> {
     recursive: bool,
     output_dir: Option<&'a Path>,
+    watch: &'a Watch<'a>,
+    /// Met so far.
+    photos: usize,
+    /// When their number was told last.
+    told: Instant,
     found: Found,
 }
 
@@ -253,6 +272,7 @@ impl Search<'_> {
                  export others, such as HEIC, as JPEG",
                 RAW.join(", ").to_uppercase()
             );
+            self.met();
             Ok(vec![Source {
                 path: path.into(),
                 relative: path.file_name().context("not a file")?.into(),
@@ -312,6 +332,7 @@ impl Search<'_> {
             }
             let takes_files = !any_depth && levels.iter().skip(1).all(is_any_depth);
             for entry in entries {
+                self.watch.check()?;
                 let level = levels.first().unwrap_or(&all);
                 if !level.matches_with(&text(&entry.name), options) {
                     continue;
@@ -322,6 +343,7 @@ impl Search<'_> {
                     let is_file = || path.metadata().map_or(true, |found| found.is_file());
                     if takes_files && (is_photo(&path) || is_unreadable(&path)) && is_file() {
                         files.push(path);
+                        self.met();
                     }
                 } else if left > 0 {
                     let left = if any_depth { left } else { left - 1 };
@@ -334,6 +356,15 @@ impl Search<'_> {
             }
         }
         Ok(files)
+    }
+
+    fn met(&mut self) {
+        self.photos += 1;
+        if self.told.elapsed() >= WAKE {
+            self.told = Instant::now();
+            let photos = self.photos;
+            self.watch.tell(Event::Searching { photos });
+        }
     }
 
     /// Notes, once, what went wrong with an argument or a folder below it.
@@ -897,6 +928,7 @@ mod tests {
     use crate::mark::Origin;
     use image::codecs::jpeg::JpegEncoder;
     use image::{ImageEncoder, Luma, Rgb};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tempfile::{tempdir, TempDir};
 
     // --- find ---
@@ -915,7 +947,8 @@ mod tests {
     fn find_in(folder: &TempDir, arguments: &[&str], recursive: bool) -> Found {
         let inside = arguments.iter().map(|name| folder.path().join(name));
         let arguments: Vec<PathBuf> = inside.collect();
-        find(&arguments, recursive, Some(&folder.path().join("out")))
+        let out = folder.path().join("out");
+        find(&arguments, recursive, Some(&out), &Watch::default()).unwrap()
     }
 
     fn relative(found: &Found) -> Vec<String> {
@@ -956,6 +989,22 @@ mod tests {
         assert_eq!(found.photos[1].path, folder.path().join("day/IMG_2.JPG"));
         assert!(found.problems.is_empty());
         assert_eq!(relative(&find_in(&folder, &["day/*"], false)), sorted);
+    }
+
+    #[test]
+    fn a_search_that_is_stopped_fails() {
+        let folder = folder(&["a.jpg", "b.jpg"]);
+        for photos in [0, 2] {
+            let stop = AtomicBool::new(false);
+            let watch = Watch {
+                tell: &|event| {
+                    stop.fetch_or(event == Event::Searching { photos }, Ordering::Relaxed);
+                },
+                stop: &stop,
+            };
+            let found = find(&[folder.path().into()], false, None, &watch);
+            assert_eq!(found.unwrap_err().to_string(), "stopped");
+        }
     }
 
     #[cfg(unix)]
@@ -1034,7 +1083,8 @@ mod tests {
     #[test]
     fn a_leading_dot_is_no_folder_to_keep() {
         // Tests run in the package's folder, and the example photos are beside it.
-        let found = find(&["./../example*.jpg".into()], false, None);
+        let pattern = ["./../example*.jpg".into()];
+        let found = find(&pattern, false, None, &Watch::default()).unwrap();
         assert!(
             relative(&found).iter().any(|name| name == "example.jpg"),
             "{found:?}"

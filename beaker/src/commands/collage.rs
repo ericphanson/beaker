@@ -22,6 +22,7 @@ use crate::mark::Origin;
 use crate::models::Role;
 use crate::outputs::save_collage;
 use crate::photo::{real, Photo};
+use crate::progress;
 use crate::report::{count, Failure, Findings};
 
 /// What spans less than this share of the box of the bird is something else, such as a toy next to
@@ -99,7 +100,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     }
 
     let shapes: Vec<Shape> = cuts.iter().map(|(_, shape, _)| shape.clone()).collect();
-    let collage = arrange(&shapes, args.size, args.seed);
+    let collage = arrange(&shapes, args.size, args.seed, &progress::watch())?;
     let [width, height] = collage.size;
     let mut canvas = RgbaImage::new(width, height);
     let mut places = cuts.iter().zip(&collage.places);
