@@ -30,7 +30,7 @@ birds.
 | Ctrl+O, Ctrl+Q (Cmd on a Mac) | open a folder, quit |
 
 "Names of the birds" adds the species, and downloads another model the first time. "Save…" writes what
-`beaker cull --xmp` and `--copy-to` write, with your decisions in place of beaker's. A photo that you
+`beaker cull --xmp` and `-o` write, with your decisions in place of beaker's. A photo that you
 keep has 5 stars, one that you reject 1. Nothing is written before that, and the photos themselves are
 never changed. The files with the stars say which of them are your decisions. If you open the photos
 again, these are read back, and `beaker cull --xmp` leaves them as they are.

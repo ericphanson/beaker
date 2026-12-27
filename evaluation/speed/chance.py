@@ -63,7 +63,7 @@ def look(program: Path, device: str, way: str, photos: list[Path], out: Path) ->
         part = out.with_suffix(".part")
         with tempfile.TemporaryDirectory() as crops, part.open("wb") as file:
             command = [program, "detect", "--json", "--quiet", "--device", device]
-            command += [*score.LOOKS[way], "--output-dir", crops, *photos]
+            command += [*score.options(program, way, crops), *photos]
             subprocess.run(command, stdout=file, check=True)
         part.rename(out)
     return score.answers(out)

@@ -5,32 +5,39 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 
-use super::{check_xmp, find, open, Finder, Job};
+use super::{check_input, find, open, usage_error, Finder, Job};
 use crate::cli::{General, Identify, ModelArgs};
 use crate::count;
 use crate::models::Role;
+use crate::record::Record;
 use crate::sidecar;
 use crate::species::{keywords, line, Namer, PlaceFrom};
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
-    check_xmp(args.xmp, &args.photos)?;
-    let mut found = find(&args.photos)?;
+    let mut found = find(&args.photos, None)?;
+    check_input(args.xmp, &found)?;
     if args.xmp {
         found.keep_shots(None);
     }
-    let mut job = Job::new(found, &args.photos, general, |record| {
+    let mut job = Job::new(found, &args.photos, general, None, |record| {
         record.place = None;
         for bird in record.birds.iter_mut().flatten() {
             bird.species = None;
         }
-        // Names of an earlier run may have to go from the sidecar.
-        record.may_have_birds() || args.xmp
+        // Names of an earlier run may have to go from the sidecar, unless the photo is left out.
+        record.may_have_birds() || (args.xmp && args.only.is_empty())
     })?;
     job.saves |= args.xmp;
     let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
     let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
-    let unplaced = AtomicUsize::new(0);
-    let done = job.run(
+    let only = (!args.only.is_empty()).then(|| namer.only(&args.only));
+    let only = only.transpose().map_err(|error| {
+        let hint = "give words of an English or scientific name, such as gull or \"grey heron\"";
+        usage_error(&format!("--only: {error}; {hint}"))
+    })?;
+    let is_left_out = |record: &Record| only.is_some() && record.birds().is_empty();
+    let (unplaced, mut left_out) = (AtomicUsize::new(0), 0);
+    let told = job.each(
         |source, photo, record| {
             finder.find(photo, record)?;
             if record.may_have_birds() {
@@ -41,15 +48,34 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
                 }
                 record.place = Some(place);
             }
-            if args.xmp {
+            if let (Some(only), Some(birds)) = (&only, &mut record.birds) {
+                birds.retain(|bird| {
+                    let name = bird.species.as_ref().and_then(|kind| kind.name.as_ref());
+                    name.is_some_and(|name| only.contains(&name.scientific))
+                });
+            }
+            if args.xmp && !is_left_out(record) {
                 sidecar::update(source, &job.outputs, |sidecar| {
                     sidecar.keywords = keywords(record.birds());
                 })?;
             }
             Ok(())
         },
-        |record| line(record.birds()),
+        |_, record, ()| {
+            if is_left_out(&record) {
+                left_out += 1;
+                return Ok(());
+            }
+            job.tell(&record, &line(record.birds()))
+        },
     );
+    if left_out > 0 {
+        log::warn!(
+            "Left out {} without a bird that is surely {}",
+            count(left_out, "photo"),
+            args.only.join(" or ")
+        );
+    }
     let unplaced = unplaced.into_inner();
     if unplaced > 0 && !args.anywhere {
         log::info!(
@@ -57,5 +83,5 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
             count(unplaced, "photo")
         );
     }
-    done
+    job.finish(told)
 }

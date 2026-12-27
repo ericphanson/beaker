@@ -115,8 +115,9 @@ A variant is beaker with `variants.patch`, which reads changed rules from the en
 network's answers, so that a variant costs minutes. The network is the same for all. With no rule changed it
 must say the same as the program without the patch; `score.py same` compares them. On dev they differ in at most 7
 of 2,925 photos, and a processor and a graphics card in at most 3 of 200: rounding. The numbers for the program as
-it is come from the program without the patch. `--small-birds` and `--crop=all` switch tiles and close-ups on. All
-rules are judged in one opening, by the output of `beaker detect --json`. Differences are paired by photo.
+it is come from the program without the patch. `--small-birds` and `--crop=all` (now `--close-ups`) switch tiles
+and close-ups on. All rules are judged in one opening, by the output of `beaker detect --json`. Differences are
+paired by photo.
 
 ```sh
 git archive 12114b3 | tar x -C SRC && patch -d SRC -p1 < evaluation/detector/variants.patch    # then build SRC

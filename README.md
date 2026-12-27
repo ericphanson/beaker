@@ -7,9 +7,11 @@ sharpest shots of a burst, and cuts birds out of their background. Everything ru
 
 | Command | What it does |
 |---|---|
-| `beaker detect` | finds birds and their heads, eyes and beaks, says how sharp they are, and crops them |
+| `beaker detect` | finds birds and their heads, eyes and beaks, and says how sharp they are |
 | `beaker identify` | says which species the birds are |
 | `beaker cull` | sorts photos into series and picks the sharpest of each |
+| `beaker crop` | saves crops of the birds, or of their heads, eyes or beaks |
+| `beaker boxes` | saves copies of the photos with the boxes drawn on them |
 | `beaker cutout` | removes the background |
 | `beaker collage` | puts the birds of many photos in one picture |
 | `beaker quality` | scores whole photos for technical quality |
@@ -39,8 +41,8 @@ Or build it with [Rust](https://rustup.rs):
 cargo install --git https://github.com/ericphanson/beaker beaker
 ```
 
-The models are downloaded when a command first needs them: 31 MB for `detect` and `cull`, 30 MB more for
-`identify`, 46 MB more for `cutout` and `collage`, 12 MB for `quality`.
+The models are downloaded when a command first needs them: 31 MB for all that look for birds, 30 MB more for
+`identify`, 46 MB more for `cutout` and `collage`. `quality` needs only its own, of 12 MB.
 
 ## Use
 
@@ -48,21 +50,24 @@ Every command takes photos, folders, patterns such as `"*.jpg"`, or [what anothe
 
 ```bash
 beaker detect photo.jpg                      # what is there, and how sharp is it?
-beaker detect --crop head,bird photos/       # save square crops
-beaker detect --boxes photos/                # save copies with the boxes drawn on them
 beaker detect --small-birds flock.jpg        # also search in tiles: slower, finds distant birds
 
 beaker identify photos/                      # which species?
 beaker identify --near 52.37,4.9 photos/     # surer, for photos that do not say where they were taken
 beaker identify --xmp photos/                # names as keywords for photo programs
+beaker identify --only osprey,larus photos/  # only the photos with an osprey or a gull of that genus
+
+beaker crop photos/                          # square crops of the birds
+beaker crop --part head,eye photos/          # of heads and eyes; --close-ups finds more eyes, but is slower
 
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
-beaker cull --copy-to best/ burst/           # copy the photos to keep
+beaker cull -o best/ burst/                  # copy the photos to keep
 beaker cull --xmp burst/                     # star ratings for photo programs
                                              # these two save beaker's choice; for your own, use beaker-gui
 
 beaker cutout photo.jpg                      # a transparent PNG
 beaker cutout --background white --trim photo.jpg
+curl -s "$url" | beaker cutout -o - > bird.png
 
 beaker quality photos/                       # how would people rate them?
 ```
@@ -70,17 +75,18 @@ beaker quality photos/                       # how would people rate them?
 Each photo gives one line:
 
 ```
-in/example.jpg: 1 bird, head soft (blur 44), saved 2 crops
+in/example.jpg: 1 bird, head soft (blur 44), saved 1 crop
 ```
 
-Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
-`example_boxes.jpg`, `example_cutout.png`. `--recursive` looks in subfolders. `beaker help detect` has the
-rest.
+Pictures go next to the photo: `example_crop-head.jpg`, `example_boxes.jpg`, `example_cutout.png`. `-o` names
+another place: a folder or, for one picture of one photo, a file such as `bird.png`, or `-` for standard output.
+`--recursive` looks in subfolders. `beaker help crop` has the rest.
 
 Beaker replaces only files that it made from the same photo and that nobody changed or made read-only
 since, which it knows by a mark inside them. Where another file is in the way, the result gets the next
-free name. Given a photo and its results together, it takes only the photo, and `cull` never compares
-photos with results.
+free name. A file that you name with `-o` may also be from another photo, but if it is not beaker's, or was
+changed, beaker stops. Given a photo and its results together, it takes only the photo, and `cull` never
+compares photos with results.
 
 ### One after another
 
@@ -92,7 +98,7 @@ beaker detect --json photos/ > birds.jsonl   # find the birds once
 beaker identify birds.jsonl                  # name them
 beaker cull --gap 5 birds.jsonl              # and try another gap at once, without decoding a photo
 
-beaker identify --json photos/ | beaker cull --json --copy-to best/ > all.jsonl
+beaker identify --json --only osprey photos/ | beaker cull -o ospreys/
 ```
 
 ### Collage
@@ -149,7 +155,7 @@ copyright and, if the photo has it, the place where it was taken.
 
 `--xmp` writes `photo.xmp` beside `photo.jpg`, or `photo.jpg.xmp` if another photo of that name lies
 there: `cull` puts stars there, but leaves those that you decided on in beaker-gui, and `identify`
-keywords. It cannot be combined with `--output-dir`.
+keywords.
 [darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/)
 reads it when it imports the photo, digiKam if "Compatible filenames for commercial programs" is
 set, and Lightroom only for raw files.
@@ -245,7 +251,7 @@ The code is under the [Apache License 2.0](./LICENSE). The models have terms of 
 
 | Model | For | Terms |
 |---|---|---|
-| [RF-DETR Medium, trained here](./detector/README.md) on CUB-200-2011, iNaturalist, Open Images and COCO | `detect`, `cull`, `identify`, `cutout`, `collage` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
+| [RF-DETR Medium, trained here](./detector/README.md) on CUB-200-2011, iNaturalist, Open Images and COCO | `detect`, `identify`, `cull`, `crop`, `boxes`, `cutout`, `collage` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
 | [Species model, trained here](./identify/README.md) on iNaturalist, starting from [DINOv2](https://github.com/facebookresearch/dinov2) | `identify` | The same |
 | [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet) | `cutout`, `collage` | MIT |
 | [PaQ-2-PiQ](https://github.com/baidut/paq2piq) | `quality` | MIT |

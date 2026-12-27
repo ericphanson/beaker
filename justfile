@@ -50,11 +50,13 @@ smoke-test target="" device="auto":
     set -x
     "$beaker" version
     "$beaker" models --download
-    "$beaker" detect --device {{ device }} --crop=head --boxes --json . > lines.jsonl
+    "$beaker" detect --device {{ device }} --close-ups --json . > lines.jsonl
+    "$beaker" crop --part=head lines.jsonl
+    "$beaker" boxes lines.jsonl
     "$beaker" cutout --device {{ device }} --trim .
     "$beaker" quality --device {{ device }} .
     "$beaker" cull --device {{ device }} --sheet=sheet.html .
-    test -s example_crop-head.jpg && test -s example_cutout.png && test -s sheet.html
+    test -s example_crop-head.jpg && test -s example_boxes.jpg && test -s example_cutout.png && test -s sheet.html
     grep verdict lines.jsonl
 
 # ── What CI runs ─────────────────────────────────────────────

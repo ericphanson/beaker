@@ -38,6 +38,11 @@ const UNREADABLE: [&str; 26] = [
     "3fr", "fff", "iiq", "rwl", "sr2", "srf", "mrw", "erf", "dcr", "kdc", "mef", "mos", "gpr",
 ];
 
+/// What stands for standard input among the arguments, and names the photo that came from there.
+pub const INPUT: &str = "-";
+
+const INPUT_NAME: &str = "standard input";
+
 const OTHER: &str = "this is not what beaker prints with --json";
 
 /// A larger photo is an error, not a reason to run out of memory.
@@ -45,13 +50,16 @@ const MOST_PIXELS: u64 = 400_000_000;
 /// A RAW file's preview with a shorter long side than this is a thumbnail, not a photo.
 const LEAST_PREVIEW: u32 = 1000;
 
+/// What a CR3 file has after its first four bytes.
+const CR3: &[u8] = b"ftypcrx ";
+
 /// A photo to handle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     pub path: PathBuf,
-    /// The path below the folder the user named, or the bare file name. It is what is kept under
-    /// `--output-dir`, so that subfolders do not collapse into one. The folder named by a pattern
-    /// is the part before the first wildcard.
+    /// The path below the folder the user named, or the bare file name. It is what is kept in a folder
+    /// for results, so that subfolders do not collapse into one. The folder named by a pattern is the
+    /// part before the first wildcard.
     pub relative: PathBuf,
 }
 
@@ -76,6 +84,8 @@ pub struct Found {
     pub left_out: BTreeMap<PathBuf, Why>,
     /// Those of the photos that beaker made from something else.
     pub made: HashSet<PathBuf>,
+    /// The photo from standard input, which nobody can read again.
+    pub input: Option<Vec<u8>>,
 }
 
 /// Why a file is left out.
@@ -107,8 +117,6 @@ pub struct Photo {
     pub taken: Option<NaiveDateTime>,
     pub focal_mm: Option<f32>,
     pub place: Option<Place>,
-    /// Seconds spent reading and decoding.
-    pub seconds: f64,
 }
 
 /// Where a photo was taken, in degrees; south and west are negative.
@@ -131,9 +139,9 @@ impl Place {
 }
 
 /// The photos that files, folders and glob patterns in `arguments` stand for, and those named in files of
-/// lines, or in `input` for `-`: in the order given, by name within a folder or pattern, and each only
-/// once, as the last line about it says. What beaker made is taken only without the photo that it comes
-/// from, and a RAW file only without its JPEG. A search that is told to stop fails.
+/// lines; `-` stands for `input`, a photo or lines. They come in the order given, by name within a folder
+/// or pattern, and each only once, as the last line about it says. What beaker made is taken only without
+/// the photo that it comes from, and a RAW file only without its JPEG. A search that is told to stop fails.
 pub fn find(
     arguments: &[PathBuf],
     recursive: bool,
@@ -155,7 +163,13 @@ pub fn find(
     let mut taken = HashMap::new();
     for argument in arguments {
         let (more, records) = search.argument(argument).unwrap_or_else(|problem| {
-            search.report(argument, problem);
+            let is_input = argument == Path::new(INPUT);
+            let name = if is_input {
+                Path::new(INPUT_NAME)
+            } else {
+                argument
+            };
+            search.report(name, problem);
             Default::default()
         });
         let is_known = !records.is_empty();
@@ -184,7 +198,7 @@ pub fn find(
     let ids: HashSet<String> = photos.iter().map(id).collect();
     let origin = |photo: &Source| {
         watch.check()?;
-        Ok(made_from(&photo.path).filter(|from| *from != id(photo)))
+        Ok(made_from(&photo.path))
     };
     let origins: Vec<_> = photos.par_iter().map(origin).collect::<Result<_>>()?;
     let each = photos.iter().zip(&origins);
@@ -258,17 +272,21 @@ fn take_copies(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
 }
 
 /// Takes out RAW files, and others that beaker cannot read as they are, whose shot is among the
-/// photos as a JPEG too.
+/// photos as a JPEG too. A picture that beaker made, such as a cutout, does not stand for the shot.
 fn take_twins(photos: &mut Vec<Source>) -> Vec<Source> {
     let shot = |photo: &Source| real_or_same(&photo.path).with_extension("");
-    let is_plain = |photo: &Source| has_extension(&photo.path, &PHOTO);
-    let plain: HashSet<PathBuf> = photos.iter().filter(|p| is_plain(p)).map(shot).collect();
+    let is_raw = |photo: &Source| is_raw(&photo.path) || is_unreadable(&photo.path);
+    let raw: HashSet<PathBuf> = photos.iter().filter(|p| is_raw(p)).map(shot).collect();
+    let is_twin = |photo: &&Source| {
+        let is_plain = has_extension(&photo.path, &PHOTO);
+        is_plain && raw.contains(&shot(photo)) && made_from(&photo.path).is_none()
+    };
+    let plain: HashSet<PathBuf> = photos.par_iter().filter(is_twin).map(shot).collect();
     photos
-        .extract_if(.., |photo| !is_plain(photo) && plain.contains(&shot(photo)))
+        .extract_if(.., |photo| is_raw(photo) && plain.contains(&shot(photo)))
         .collect()
 }
 
-/// What `-` stands for among the arguments.
 pub type Input = Box<dyn io::Read + Send>;
 
 /// Reads on a thread that nobody waits for once beaker is to stop, as `input` can be silent for long.
@@ -303,26 +321,34 @@ struct Search<'a> {
 impl Search<'_> {
     /// The photos that an argument stands for, and what it says about them if it is lines.
     fn argument(&mut self, path: &Path) -> Result<(Vec<Source>, Vec<Record>)> {
-        let input = self.input.as_mut().filter(|_| path == Path::new("-"));
+        let input = self.input.as_mut().filter(|_| path == Path::new(INPUT));
         if let Some(input) = input {
             let input = mem::replace(input, Box::new(io::empty()));
             let bytes = read_all(input, self.watch)?;
-            ensure!(record::is_lines(&bytes), OTHER);
-            return self.lines(path, &bytes);
+            if record::is_lines(&bytes) {
+                return self.lines(Path::new(INPUT_NAME), &bytes);
+            }
+            ensure!(may_be_photo(&bytes), neither());
+            self.met();
+            self.found.input = Some(bytes);
+            let photo = Source {
+                path: INPUT.into(),
+                relative: INPUT.into(),
+            };
+            return Ok((vec![photo], Vec::new()));
         }
         if path.exists() && !path.is_dir() && !is_photo(path) {
             let mut bytes = Vec::new();
             let mut file = fs::File::open(path)?;
             // The start tells a file of lines from a film.
             file.by_ref().take(1 << 12).read_to_end(&mut bytes)?;
-            ensure!(
-                record::is_lines(&bytes) && !is_unreadable(path),
-                "neither a kind of photo beaker reads (JPEG, PNG, WebP, TIFF, BMP, and camera RAW: {}; \
-                 export others, such as HEIC, as JPEG) nor what it prints with --json",
-                RAW.join(", ").to_uppercase()
-            );
-            file.read_to_end(&mut bytes)?;
-            return self.lines(path, &bytes);
+            if record::is_lines(&bytes) && !is_unreadable(path) {
+                file.read_to_end(&mut bytes)?;
+                return self.lines(path, &bytes);
+            }
+            // A photo is read again later, which a pipe cannot be.
+            let is_photo = path.is_file() && !is_unreadable(path) && may_be_photo(&bytes);
+            ensure!(is_photo, neither());
         }
         Ok((self.photos(path)?, Vec::new()))
     }
@@ -352,11 +378,17 @@ impl Search<'_> {
             // A line can also tell of an argument that led to nothing. That decides nothing about the
             // photos, here as there.
             let is_one = record.error.is_none() || is_photo(&photo.path);
-            if is_one && photo.path.is_file() {
+            let is_input = photo.path == Path::new(INPUT);
+            if is_one && !is_input && photo.path.is_file() {
                 photos.push(photo);
                 self.met();
             } else {
-                let why = record.error.as_deref().unwrap_or("no such file");
+                let missing = if is_input {
+                    "it came from standard input and cannot be read again; save it first"
+                } else {
+                    "no such file"
+                };
+                let why = record.error.as_deref().unwrap_or(missing);
                 self.report(&photo.path, anyhow!("{why}"));
             }
         }
@@ -477,10 +509,7 @@ impl Search<'_> {
 
     /// Notes, once, what went wrong with an argument or a folder below it.
     fn report(&mut self, path: &Path, problem: anyhow::Error) {
-        let path = match name_of(path) {
-            path if path == "-" => "standard input".to_string(),
-            path => path,
-        };
+        let path = name_of(path);
         let problems = &mut self.found.problems;
         if problems.iter().all(|(known, _)| *known != path) {
             problems.push((path, problem));
@@ -618,7 +647,7 @@ pub(crate) fn or_here(folder: &Path) -> &Path {
     }
 }
 
-fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+pub(crate) fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
         .is_some_and(|extension| extensions.contains(&extension.to_lowercase().as_str()))
@@ -664,27 +693,74 @@ fn natural_key(path: &Path) -> (Vec<Vec<Part>>, PathBuf) {
     (names.collect(), path.into())
 }
 
-/// Reads a photo. The decoder is chosen by content, except that RAW files, which look like TIFF, are
-/// known by extension; what is read of them is the largest JPEG preview inside.
+/// The format of a photo that has an ordinary one.
+fn format_of(bytes: &[u8]) -> Option<ImageFormat> {
+    use ImageFormat::{Bmp, Jpeg, Png, Tiff, WebP};
+    let format = image::guess_format(bytes).ok();
+    format.filter(|format| [Jpeg, Png, WebP, Tiff, Bmp].contains(format))
+}
+
+/// Whether a file that starts like this may be a photo.
+fn may_be_photo(start: &[u8]) -> bool {
+    // Most RAW files look like TIFF, but the number after these letters can be another one.
+    let mut raw = [&b"II"[..], b"MM", b"FUJIFILM"].into_iter();
+    format_of(start).is_some()
+        || raw.any(|raw| start.starts_with(raw))
+        || start.get(4..12) == Some(CR3)
+}
+
+fn neither() -> anyhow::Error {
+    anyhow!(
+        "neither a kind of photo beaker reads (JPEG, PNG, WebP, TIFF, BMP, and camera RAW: {}; export \
+         others, such as HEIC, as JPEG) nor what it prints with --json",
+        RAW.join(", ").to_uppercase()
+    )
+}
+
+/// Reads a photo.
 pub fn read(path: &Path) -> Result<Photo> {
-    let start = Instant::now();
-    let photo = fs::read(path)
-        .map_err(anyhow::Error::from)
-        .and_then(|bytes| {
-            // An interrupted copy can leave a file of the right size with nothing in it.
-            ensure!(bytes.iter().any(|&byte| byte != 0), "the file is empty");
-            if is_raw(path) {
-                decode_raw(&bytes)
-            } else {
-                decode(&bytes, &exif_of(&bytes))
-            }
-        })
-        .map_err(|error| anyhow!("cannot read {}: {error}", path.display()))?;
+    let bytes = fs::read(path).map_err(|error| cannot_read(path, &error.into()))?;
+    decode(&bytes, path)
+}
+
+/// Decodes the photo at `path`. The decoder is chosen by content. RAW files look like TIFF, so they are
+/// known by extension or, if that is not one of a photo, by the large JPEG preview inside. That is what
+/// is read of them.
+pub fn decode(bytes: &[u8], path: &Path) -> Result<Photo> {
+    let is_plain = || format_of(bytes).is_some_and(|format| format != ImageFormat::Tiff);
+    let ordinary = || decode_ordinary(bytes, &exif_of(bytes));
+    let photo = if bytes.iter().all(|&byte| byte == 0) {
+        // An interrupted copy can leave a file of the right size with nothing in it.
+        Err(anyhow!("the file is empty"))
+    } else if is_raw(path) {
+        decode_raw(bytes)
+    } else if is_photo(path) || is_plain() {
+        ordinary()
+    } else {
+        match decode_raw(bytes) {
+            Err(_) if is_ordinary_tiff(bytes) => ordinary(),
+            photo => photo,
+        }
+    };
+    let photo = photo.map_err(|error| cannot_read(path, &error))?;
     Ok(Photo {
         path: path.into(),
-        seconds: start.elapsed().as_secs_f64(),
         ..photo
     })
+}
+
+/// Whether a file that looks like TIFF is a photo in that format. Of a RAW file, the decoder would show a
+/// thumbnail.
+fn is_ordinary_tiff(bytes: &[u8]) -> bool {
+    let blocks = exif_of(bytes);
+    let number = |n| tag(&blocks, Tag(exif::Context::Tiff, n))?.get_uint(0);
+    let [width, kind, dng_version] = [0x0100, 0x00fe, 0xc612].map(number);
+    // The kind is 1 if the first image is a small copy of another one.
+    width.is_some() && kind != Some(1) && dng_version.is_none()
+}
+
+fn cannot_read(path: &Path, error: &anyhow::Error) -> anyhow::Error {
+    anyhow!("cannot read {}: {error}", path.display())
 }
 
 impl Item for Source {
@@ -706,15 +782,11 @@ impl Item for Source {
 }
 
 /// Decodes a photo; the first of `blocks` that has a tag decides about it.
-fn decode(mut bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
-    use ImageFormat::{Bmp, Jpeg, Png, Tiff, WebP};
-    let format = image::guess_format(bytes)
-        .ok()
-        .filter(|format| [Jpeg, Png, WebP, Tiff, Bmp].contains(format))
-        .context("its content is not JPEG, PNG, WebP, TIFF or BMP")?;
+fn decode_ordinary(mut bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
+    let format = format_of(bytes).context("its content is not JPEG, PNG, WebP, TIFF or BMP")?;
     // An interrupted copy can leave zeros in place of the rest, and the decoder of JPEG takes them for
     // blocks.
-    while format == Jpeg && bytes.last() == Some(&0) {
+    while format == ImageFormat::Jpeg && bytes.last() == Some(&0) {
         bytes = &bytes[..bytes.len() - 1];
     }
     let mut decoder = decoder(bytes, format).map_err(explain)?;
@@ -726,7 +798,7 @@ fn decode(mut bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
     let icc_profile = decoder.icc_profile().ok().flatten();
     let image = DynamicImage::from_decoder(decoder).map_err(explain)?;
     ensure!(
-        format != Jpeg || !is_cut_short(bytes, &image),
+        format != ImageFormat::Jpeg || !is_cut_short(bytes, &image),
         "the file is cut short"
     );
     let (pixels, alpha) = split_alpha(image);
@@ -740,7 +812,6 @@ fn decode(mut bytes: &[u8], blocks: &[Exif]) -> Result<Photo> {
         taken: taken(blocks),
         focal_mm: focal_length(blocks),
         place: place(blocks),
-        seconds: 0.0,
     })
 }
 
@@ -1048,13 +1119,13 @@ fn decode_raw(bytes: &[u8]) -> Result<Photo> {
     );
     let mut blocks = exif_of(jpeg);
     blocks.extend(raw_exif(bytes));
-    decode(jpeg, &blocks)
+    decode_ordinary(jpeg, &blocks)
 }
 
 /// The metadata of a RAW file. Most are TIFF files, some with a magic number of their own; a CR3 file
 /// has boxes that each hold a small TIFF file.
 fn raw_exif(bytes: &[u8]) -> Vec<Exif> {
-    let tiffs = if bytes.get(4..12) == Some(b"ftypcrx ") {
+    let tiffs = if bytes.get(4..12) == Some(CR3) {
         let boxed = |name| {
             let start = bytes.windows(4).position(|here| here == name)? + 4;
             Some(bytes[start..].chunks(1 << 16).next()?.to_vec())
@@ -1324,7 +1395,7 @@ mod tests {
             ("crops/gone.jpg", "day/gone.jpg"),
         ] {
             fs::create_dir_all(parent(&path(file))).unwrap();
-            let origin = Origin::new(&path(file), &path(photo), None);
+            let origin = Origin::new(Some(&path(file)), &path(photo), None);
             fs::write(path(file), origin.mark(b"")).unwrap();
         }
         let all = ["day/a.jpg", "day/a_cutout.png", "day/x.jpg"];
@@ -1364,7 +1435,7 @@ mod tests {
     fn a_result_that_took_the_place_of_its_photo_is_a_photo() {
         let folder = folder(&["b.jpg"]);
         let photo = folder.path().join("a.jpg");
-        fs::write(&photo, Origin::new(&photo, &photo, None).mark(b"")).unwrap();
+        fs::write(&photo, Origin::new(Some(&photo), &photo, None).mark(b"")).unwrap();
         assert_eq!(
             relative(&find_in(&folder, &[""], false)),
             ["a.jpg", "b.jpg"]
@@ -1388,7 +1459,7 @@ mod tests {
         let folder = folder(&["a.CR2", "birds.jsonl"]);
         let path = |name: &str| folder.path().join(name);
         let crop = path("b_crop.jpg");
-        let mark = Origin::new(&crop, &path("b.jpg"), None).mark(b"");
+        let mark = Origin::new(Some(&crop), &path("b.jpg"), None).mark(b"");
         fs::write(&crop, mark).unwrap();
         let line = |name, error| serde_json::json!({"photo": path(name), "error": error});
         let lines = [
@@ -1442,6 +1513,30 @@ mod tests {
         assert_eq!(relative(&found), ["a.CR2", "b.CR2"]);
         let found = find_in(&folder, &["a.CR2", "a.JPG"], false);
         assert_eq!(relative(&found), ["a.JPG"], "also when both are named");
+        fs::write(folder.path().join("a"), b"\xff\xd8\xff").unwrap();
+        let found = find_in(&folder, &["a", "a.JPG"], false);
+        assert_eq!(relative(&found), ["a", "a.JPG"], "this is no RAW file");
+    }
+
+    #[test]
+    fn a_raw_file_does_not_give_way_to_what_beaker_made() {
+        let folder = folder(&["a.CR2", "b.CR2"]);
+        let path = |name: &str| folder.path().join(name);
+        // The last one comes from another folder.
+        for (file, photo) in [
+            ("a.png", "a.CR2"),
+            ("a.jpg", "a.CR2"),
+            ("b.png", "card/b.CR2"),
+        ] {
+            let origin = Origin::new(Some(&path(file)), &path(photo), None);
+            fs::write(path(file), origin.mark(b"")).unwrap();
+        }
+        for arguments in [&[""][..], &["*.CR2", "*.jpg", "*.png"]] {
+            let mut found = find_in(&folder, arguments, false);
+            found.keep_shots(None);
+            assert_eq!(relative(&found), ["a.CR2", "b.CR2"]);
+            assert_eq!(left_out(&found, Why::Made), ["a.jpg", "a.png", "b.png"]);
+        }
     }
 
     #[test]
@@ -1626,7 +1721,7 @@ mod tests {
         assert_eq!(photo.pixels.dimensions(), (16, 32));
         assert!(is_red(&photo.pixels, 8, 2) && !is_red(&photo.pixels, 8, 30));
         assert_eq!(photo.taken, time(70));
-        assert!(photo.alpha.is_none() && photo.seconds > 0.0);
+        assert!(photo.alpha.is_none());
     }
 
     #[test]
@@ -1910,14 +2005,36 @@ mod tests {
             assert_eq!(photo.pixels.dimensions(), (800, 1200), "{name}");
             assert!(is_red(&photo.pixels, 400, 1190), "{name}");
             assert_eq!(photo.taken, time(0), "{name}");
+            // From standard input it has no extension.
+            let nameless = decode(&file, Path::new(INPUT)).unwrap();
+            assert!(may_be_photo(&file), "{name}");
+            assert_eq!(nameless.pixels, photo.pixels, "{name}");
         }
+        let mut tiff = Cursor::new(Vec::new());
+        let picture = red_blue(60, 40);
+        picture.write_to(&mut tiff, ImageFormat::Tiff).unwrap();
+        let ordinary = decode(tiff.get_ref(), Path::new(INPUT)).unwrap();
+        assert_eq!(ordinary.pixels, picture);
 
         let small = [&exif_block(&[when], false), &thumbnail[..]].concat();
-        let error = read_bytes("a.nef", &small).unwrap_err().to_string();
-        assert!(
-            error.contains("only a small preview (160 x 120)"),
-            "{error}"
-        );
+        for name in ["a.nef", "a"] {
+            let error = read_bytes(name, &small).unwrap_err().to_string();
+            assert!(
+                error.contains("only a small preview (160 x 120)"),
+                "{error}"
+            );
+        }
+        // The first image of these is a thumbnail.
+        for sign in [0x00fe, 0xc612] {
+            let number = |tag, value| Field {
+                tag: Tag(exif::Context::Tiff, tag),
+                ifd_num: In::PRIMARY,
+                value: Value::Long(vec![value]),
+            };
+            let raw = exif_block(&[number(sign, 1), number(0x0100, 160)], true);
+            let error = read_bytes("a", &raw).unwrap_err().to_string();
+            assert!(error.contains("no JPEG preview"), "{error}");
+        }
         let error = read_bytes("a.dng", sensor).unwrap_err().to_string();
         assert!(error.contains("no JPEG preview"), "{error}");
     }

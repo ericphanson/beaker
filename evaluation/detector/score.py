@@ -11,7 +11,7 @@
     uv run evaluation/detector/score.py show ... all                  the comparisons of PLAN.md
 
 DIR is the folder of fetch.py. `run` looks in three ways: `plain`, `tiles` (--small-birds) and `close`
-(--crop=all), or in `both` ways at once, and keeps the answers in DIR/runs/NAME/PART. RULES, such as tiles=2,overlap=0, are for a
+(--close-ups), or in `both` ways at once, and keeps the answers in DIR/runs/NAME/PART. RULES, such as tiles=2,overlap=0, are for a
 program built with variants.patch. The program with its own rules needs none.
 
 `show` compares any number of variants, photo by photo, with the first. The interval behind a number
@@ -44,8 +44,8 @@ KINDS = ("bird", "head", "eye", "beak")
 LOOKS = {
     "plain": [],
     "tiles": ["--small-birds"],
-    "close": ["--crop=all"],
-    "both": ["--small-birds", "--crop=all"],
+    "close": ["--close-ups"],
+    "both": ["--small-birds", "--close-ups"],
 }
 SAME = 0.5  # IoU of a reported and a labelled bird
 SURE = 0.7  # confidence below which beaker calls a bird doubtful
@@ -112,7 +112,7 @@ def run(args: argparse.Namespace) -> None:
             command = [
                 *("nice", str(args.program), "detect", "--json", "--quiet"),
                 *("--device", args.device, "--threads", str(args.threads)),
-                *("--output-dir", crops, *LOOKS[look], *paths),
+                *(*options(args.program, look, crops), *paths),
             ]
             with done.with_suffix(".part").open("wb") as out:
                 result = subprocess.run(
@@ -133,6 +133,17 @@ def run(args: argparse.Namespace) -> None:
         }
         done.with_suffix(".about.json").write_text(json.dumps(about, indent=1))
         print(f"{args.name} {args.part} {look}: {len(paths)} photos, {failed} failed")
+
+
+def options(program: Path, look: str, crops: str) -> list[str]:
+    """How to look. Before `--close-ups`, beaker looked again at what it cropped, as the program of
+    variants.patch does."""
+    command = [str(program), "detect", "--help"]
+    help = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    if "--close-ups" in help:
+        return LOOKS[look]
+    old = {"--close-ups": "--crop=all"}
+    return ["--output-dir", crops, *(old.get(name, name) for name in LOOKS[look])]
 
 
 def git(*command: str) -> str:

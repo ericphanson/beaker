@@ -1,7 +1,8 @@
 # What `--json` prints, and what every command takes
 
-One object per photo, on a line of its own: all that is known about the photo. A command that gets such lines
-in place of photos uses what they say, finds out what is missing, and does its own part anew.
+One object per photo, on a line of its own: all that is known about the photo. `identify --only` prints none for
+a photo that it leaves out. A command that gets such lines in place of photos uses what they say, finds out what
+is missing, and does its own part anew.
 
 ```json
 {"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,
@@ -17,7 +18,7 @@ means that the photo does not say. `"birds":[]` means that there are none.
 
 | Field | What it says | From |
 |---|---|---|
-| `photo` | The path, from the folder in which beaker ran | all |
+| `photo` | The path, from the folder in which beaker ran. `-` came from standard input | all |
 | `relative` | The path below the folder that you named, unless that is just the file's name | all |
 | `width`, `height` | Of the upright photo, in pixels. All boxes are in these pixels | all |
 | `taken` | When, by the camera's clock | all |
@@ -38,8 +39,8 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `birds[].species.probability` | From 0 to 1 | |
 | `birds[].species.guesses[]` | The five most probable species, sure or not, each with `scientific`, `english` and `probability` | |
 | `place` | By which place the birds were named: that in the `photo`, the one you said is `near`, or `unknown`. Never the place itself | `identify` |
-| `birds[].crops[]` | The files with crops | `detect --crop` |
-| `boxes` | The file with boxes drawn on it | `detect --boxes` |
+| `birds[].crops[]` | The files with crops | `crop` |
+| `boxes` | The file with boxes drawn on it | `boxes` |
 | `cull.series` | The number of the series | `cull` |
 | `cull.rank`, `cull.of` | The photo's place in the series, 1 being the sharpest, and how many there are | |
 | `cull.keep` | Whether to keep it: `true` or `false` | |
@@ -61,7 +62,8 @@ and fails; the line with the `error` shows such bytes as `\xf6`.
 
 Name a file of lines, or pipe them in. `-` stands for standard input beside other arguments.
 
-- Paths count from the folder in which beaker runs, so run it where you made the lines.
+- Paths count from the folder in which beaker runs, so run it where you made the lines. The photo `-` cannot
+  be read again, so save it first and give it a name.
 - A photo named twice counts once, as the last line about it says. A line wins over the photo in a folder,
   so `beaker identify birds.jsonl photos/` looks for birds only in the photos that came since.
 - `detect` looks for the birds anew. All others take the birds in a line as they are, and `"birds":[]` as none.

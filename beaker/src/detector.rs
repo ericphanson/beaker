@@ -525,7 +525,7 @@ fn refine(birds: &mut [Bird], i: usize, closer: Vec<Bird>) {
     let overlap = |bird: &Bird, j: usize| bird.body.bbox.iou(&birds[j].body.bbox);
     let same = closer
         .into_iter()
-        .filter(|bird| overlap(bird, i) > 0.0)
+        .filter(|bird| overlap(bird, i) > SAME[BIRD])
         // Not if it is rather one of its neighbours, or that bird would be reported twice.
         .filter(|bird| (0..birds.len()).all(|j| overlap(bird, j) <= overlap(bird, i)))
         .max_by(|a, b| overlap(a, i).total_cmp(&overlap(b, i)));
@@ -1164,6 +1164,16 @@ mod tests {
     }
 
     #[test]
+    fn a_close_up_of_half_a_bird_or_of_another_one_changes_nothing() {
+        let known = bird(100.0, 100.0, 400.0, 0.5);
+        for (x, length) in [(100.0, 250.0), (400.0, 400.0)] {
+            let mut birds = [known.clone()];
+            refine(&mut birds, 0, vec![bird(x, 100.0, length, 0.9)]);
+            assert_eq!(birds[0], known, "{length} from {x}");
+        }
+    }
+
+    #[test]
     #[ignore = "needs the model"]
     fn the_magpie_in_the_example_is_found() {
         use crate::models::{locate, Choice, Role};
@@ -1214,7 +1224,6 @@ mod tests {
             taken: None,
             place: None,
             focal_mm: None,
-            seconds: 0.0,
         };
         let bird = Bird {
             body: found(20.0, 20.0, 380.0, 380.0, 0.9),

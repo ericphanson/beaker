@@ -35,13 +35,15 @@ import psutil
 
 COMMANDS = {
     "detect": ["detect"],
-    "detect, heads cropped": ["detect", "--crop=head"],
-    "detect, all results": ["detect", "--crop=all", "--boxes"],
+    "detect, close-ups": ["detect", "--close-ups"],
     "identify": ["identify"],
+    "crop": ["crop"],
+    "boxes": ["boxes"],
     "cutout": ["cutout"],
     "quality": ["quality"],
     "cull": ["cull"],
 }
+SAVING = ("crop", "boxes", "cutout")
 DRAWS = 5000
 
 
@@ -87,10 +89,11 @@ def run(
     """What a run took, or None if this build cannot do that."""
     own = os.getpid()
     with tempfile.TemporaryDirectory() as results:
+        output = ["-o", results] if command[0] in SAVING else []
         before = gpu_seconds(), processor_seconds()
         start = time.perf_counter()
         process = subprocess.Popen(
-            [*program, *command, "--output-dir", results, str(photos)],
+            [*program, *command, *output, str(photos)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             env=os.environ | environment,

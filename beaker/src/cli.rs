@@ -3,13 +3,14 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use clap::builder::{PathBufValueParser, TypedValueParser as _};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Args, CommandFactory, Error, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 use crate::detector::Class;
 use crate::models::{Choice, Role};
-use crate::photo::Place;
+use crate::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
 use crate::pipeline::cores;
 use crate::session::{Device, Options};
 use crate::{series, species};
@@ -45,7 +46,7 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
     match error.kind() {
         ErrorKind::MissingRequiredArgument if about(ContextKind::InvalidArg) == "<PHOTOS>..." => {
             if is_fed {
-                line.push("-".into());
+                line.push(INPUT.into());
                 return Cli::try_parse_from(line);
             }
             let mut words = line.iter().skip(1).filter_map(|word| word.to_str());
@@ -72,15 +73,26 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Find birds and their heads, eyes and beaks; say how sharp they are; crop them
+    /// Find birds and their heads, eyes and beaks; say how sharp they are
     Detect(Detect),
     /// Sort shots taken in quick succession into series, and each series by how sharp the bird is
     Cull(Cull),
     /// Say which species the birds are
     Identify(Identify),
+    /// Save crops of the birds, or of their heads, eyes or beaks
+    ///
+    /// They are JPEGs, in which transparent parts turn grey. A crop that -o saves as .png keeps them.
+    Crop(Crop),
+    /// Save copies of the photos with boxes drawn round the birds
+    ///
+    /// The birds' names are drawn too, if they are known: beaker identify --json photos/ | beaker boxes.
+    /// Transparent parts turn grey.
+    Boxes(Boxes),
     /// Remove the background: keeps what stands out within the box of each bird
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
+    ///
+    /// Cutouts, which have transparent parts, are used as they are.
     Collage(Collage),
     /// Score whole photos for technical quality, from 0 to 100; higher is better
     Quality(Quality),
@@ -127,22 +139,18 @@ impl General {
     }
 }
 
-/// Which photos, and what becomes of the results.
+/// Which photos, and how to tell about them.
 #[derive(Args, Debug, Clone)]
 #[command(next_help_heading = "Photos and results")]
 pub struct Photos {
-    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is standard
-    /// input
+    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is a photo or
+    /// such lines from standard input
     #[arg(required = true, value_name = "PHOTOS", help_heading = None)]
     pub photos: Vec<PathBuf>,
 
     /// Also look in subfolders
     #[arg(short, long)]
     pub recursive: bool,
-
-    /// Write results here instead of next to each photo; subfolders are kept
-    #[arg(short, long, value_name = "FOLDER")]
-    pub output_dir: Option<PathBuf>,
 
     /// Print one JSON object per photo instead of text
     #[arg(long)]
@@ -151,6 +159,39 @@ pub struct Photos {
     /// Exit with success unless every photo failed
     #[arg(long)]
     pub permissive: bool,
+}
+
+/// Where the pictures that a command makes of each photo go.
+#[derive(Args, Debug, Clone)]
+#[command(next_help_heading = "Photos and results")]
+pub struct Output {
+    /// Save here instead of next to each photo: in a folder, where subfolders are kept; or the picture
+    /// of one photo in a file such as bird.png, or to standard output with `-`
+    #[arg(short, long, value_name = "PATH", value_parser = PathBufValueParser::new().try_map(target))]
+    pub output: Option<Target>,
+}
+
+/// What `-o` names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Folder(PathBuf),
+    File(PathBuf),
+    StandardOutput,
+}
+
+impl Target {
+    /// Whether it has room for one picture only.
+    pub fn is_single(&self) -> bool {
+        !matches!(self, Target::Folder(_))
+    }
+
+    pub fn is_png(&self) -> bool {
+        matches!(self, Target::File(path) if has_extension(path, &["png"]))
+    }
+
+    pub fn is_jpeg(&self) -> bool {
+        matches!(self, Target::File(_)) && !self.is_png()
+    }
 }
 
 /// Another model than beaker's own.
@@ -198,33 +239,24 @@ pub struct Search {
     /// nothing in photos of up to 1035 pixels)
     #[arg(long)]
     pub small_birds: bool,
+
+    /// Look again from nearer at the 8 largest birds, to find more of their eyes (slower)
+    #[arg(long)]
+    pub close_ups: bool,
 }
 
 impl Search {
-    pub fn options(&self, close_ups: usize) -> crate::detector::Options {
+    pub fn options(&self) -> crate::detector::Options {
         crate::detector::Options {
             confidence: self.confidence,
             tiles: self.small_birds,
-            close_ups,
+            close_ups: if self.close_ups { 8 } else { 0 },
         }
     }
 }
 
 #[derive(Args, Debug, Clone)]
 pub struct Detect {
-    /// Save crops of these parts: bird, head, eye, beak or all, separated by commas. They are square
-    /// unless the photo is too small for it
-    #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts)]
-    pub crop: Vec<Parts>,
-
-    /// Margin round each crop, as a share of the box
-    #[arg(long, value_name = "SHARE", default_value_t = 0.25)]
-    pub padding: f32,
-
-    /// Save a copy of each photo that has birds, with boxes drawn round them
-    #[arg(long, alias = "bounding-box")]
-    pub boxes: bool,
-
     #[command(flatten)]
     pub search: Search,
 
@@ -233,6 +265,39 @@ pub struct Detect {
 
     #[command(flatten)]
     pub model: ModelArgs,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Crop {
+    /// What to crop: bird, head, eye, beak or all, separated by commas. Crops are square unless the
+    /// photo is too small for it
+    #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts, default_value = "bird")]
+    pub part: Vec<Parts>,
+
+    /// Margin round each crop, as a share of the box
+    #[arg(long, value_name = "SHARE", default_value_t = 0.25)]
+    pub padding: f32,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub to: Output,
+
+    #[command(flatten)]
+    pub photos: Photos,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Boxes {
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub to: Output,
+
+    #[command(flatten)]
+    pub photos: Photos,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -255,6 +320,9 @@ pub struct Cutout {
 
     #[command(flatten)]
     pub search: Search,
+
+    #[command(flatten)]
+    pub to: Output,
 
     #[command(flatten)]
     pub photos: Photos,
@@ -287,8 +355,8 @@ pub struct Cull {
     pub xmp: bool,
 
     /// Copy the photos to keep to this folder, with the RAW files beside them; subfolders are kept
-    #[arg(long, value_name = "FOLDER")]
-    pub copy_to: Option<PathBuf>,
+    #[arg(short, long, value_name = "FOLDER", value_parser = PathBufValueParser::new().try_map(folder))]
+    pub output: Option<PathBuf>,
 
     #[command(flatten)]
     pub search: Search,
@@ -317,6 +385,11 @@ pub struct Identify {
     #[arg(long, value_name = "NUMBER", default_value = species::SURE, value_parser = ["95", "98"])]
     pub sure: String,
 
+    /// Keep only these birds, by their English or scientific name or a part of it, such as
+    /// osprey,"grey heron",larus. Leaves out all other birds, and photos without one of these
+    #[arg(long, value_name = "NAMES", value_delimiter = ',', value_parser = bird_name)]
+    pub only: Vec<String>,
+
     /// Write the English and scientific names of the species to PHOTO.xmp files beside the photos, as
     /// keywords
     #[arg(long)]
@@ -334,14 +407,15 @@ pub struct Identify {
 
 #[derive(Args, Debug, Clone)]
 pub struct Collage {
-    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is standard
-    /// input. Cutouts, which have transparent parts, are used as they are
-    #[arg(required = true, value_name = "PHOTOS")]
-    pub photos: Vec<PathBuf>,
-
-    /// Save the collage here, as .png or .jpg
-    #[arg(short, long, value_name = "FILE", default_value = "collage.png")]
-    pub output: PathBuf,
+    /// Save the collage here, as .png or .jpg; `-` is standard output
+    #[arg(
+        short,
+        long,
+        value_name = "FILE",
+        default_value = "collage.png",
+        value_parser = PathBufValueParser::new().try_map(picture)
+    )]
+    pub output: Target,
 
     /// Width and height in pixels. The collage gets smaller, in the same shape, rather than show
     /// birds larger than in their photos
@@ -359,17 +433,8 @@ pub struct Collage {
     #[command(flatten)]
     pub search: Search,
 
-    /// Also look in subfolders
-    #[arg(short, long)]
-    pub recursive: bool,
-
-    /// Print one JSON object per photo instead of text
-    #[arg(long)]
-    pub json: bool,
-
-    /// Exit with success unless every photo failed
-    #[arg(long)]
-    pub permissive: bool,
+    #[command(flatten)]
+    pub photos: Photos,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -388,7 +453,35 @@ pub struct Models {
     pub download: bool,
 }
 
-/// One entry of `--crop`.
+fn target(path: PathBuf) -> Result<Target, &'static str> {
+    if path == Path::new("-") {
+        Ok(Target::StandardOutput)
+    } else if path.is_dir() {
+        Ok(Target::Folder(path))
+    } else if has_extension(&path, &["png", "jpg", "jpeg"]) {
+        Ok(Target::File(path))
+    } else if is_photo(&path) || is_unreadable(&path) || path.exists() {
+        Err("name a folder, or a picture that ends in .png or .jpg")
+    } else {
+        Ok(Target::Folder(path))
+    }
+}
+
+fn folder(path: PathBuf) -> Result<PathBuf, &'static str> {
+    match target(path) {
+        Ok(Target::Folder(path)) => Ok(path),
+        _ => Err("name a folder for the copies of the photos"),
+    }
+}
+
+fn picture(path: PathBuf) -> Result<Target, &'static str> {
+    match target(path) {
+        Ok(Target::Folder(_)) | Err(_) => Err("name the picture to make: end it in .png or .jpg"),
+        picture => picture,
+    }
+}
+
+/// One entry of `--part`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Parts {
     All,
@@ -411,6 +504,13 @@ fn parts(text: &str) -> Result<Parts, String> {
         .find(|class| class.name() == text)
         .map(Parts::One)
         .ok_or_else(|| "expected bird, head, eye, beak or all".to_string())
+}
+
+fn bird_name(text: &str) -> Result<String, String> {
+    if species::words(text).is_empty() {
+        return Err("expected a bird's name, such as osprey".to_string());
+    }
+    Ok(text.trim().to_string())
 }
 
 fn share(text: &str) -> Result<f32, String> {
@@ -601,14 +701,14 @@ mod tests {
 
     #[test]
     fn crops_accept_a_list() {
-        let cli = Cli::try_parse_from(["beaker", "detect", "--crop", "head, Eye", "a.jpg"]);
-        let Command::Detect(detect) = cli.unwrap().command else {
-            panic!()
+        let parts = |line: &str| match Cli::try_parse_from(line.split(' ')).map(|cli| cli.command) {
+            Ok(Command::Crop(crop)) => Some(crop.part),
+            _ => None,
         };
-        assert_eq!(
-            detect.crop,
-            [Parts::One(Class::Head), Parts::One(Class::Eye)]
-        );
-        assert!(Cli::try_parse_from(["beaker", "detect", "--crop=wing", "a.jpg"]).is_err());
+        let [bird, head, eye] = [Class::Bird, Class::Head, Class::Eye].map(Parts::One);
+        assert_eq!(parts("beaker crop a.jpg"), Some(vec![bird]));
+        let list = parts("beaker crop --part head,Eye a.jpg");
+        assert_eq!(list, Some(vec![head, eye]));
+        assert_eq!(parts("beaker crop --part wing a.jpg"), None);
     }
 }

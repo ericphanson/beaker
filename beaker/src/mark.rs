@@ -4,11 +4,14 @@
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
+use std::process;
+use std::sync::LazyLock;
+use std::time::SystemTime;
 
 use chrono::NaiveDateTime;
 use flate2::Crc;
 
-use crate::photo::{parent, real, text};
+use crate::photo::{is_raw, parent, real, text, INPUT};
 
 const MARK: &str = "beaker: made from ";
 /// What stands for the photos of a collage.
@@ -20,19 +23,29 @@ const START: usize = 5 * 64 * 1024;
 
 /// What a file is made from.
 pub struct Origin {
-    /// The photo's name, after that of its folder if the file is in another one.
+    /// The photo's name, after that of its folder unless the file is known to be in the same one.
     name: String,
     /// What tells the photo from others of that name: its time or else, in another folder, its place.
-    /// It is part of the checksum only, because a path tells more about the user than belongs in a
+    /// The file has only a checksum of it, because a path tells more about the user than belongs in a
     /// picture to share.
     details: String,
 }
 
+/// Stands for this run. A later one cannot know whether standard input gives it the same photo.
+static RUN: LazyLock<String> =
+    LazyLock::new(|| format!("{:?}", (SystemTime::now(), process::id())));
+
 impl Origin {
-    /// Of a `file` made from `photo`.
-    pub fn new(file: &Path, photo: &Path, taken: Option<NaiveDateTime>) -> Self {
+    /// Of what is made from `photo`, and saved as `file` if beaker knows where that will be.
+    pub fn new(file: Option<&Path>, photo: &Path, taken: Option<NaiveDateTime>) -> Self {
+        if photo == Path::new(INPUT) {
+            return Origin {
+                name: "standard input".into(),
+                details: RUN.clone(),
+            };
+        }
         let folder = real(parent(photo));
-        let is_beside = folder == real(parent(file));
+        let is_beside = file.is_some_and(|file| real(parent(file)) == folder);
         let id = id(photo);
         let name = id.rsplit('/').next().filter(|_| is_beside);
         Origin {
@@ -55,34 +68,54 @@ impl Origin {
 
     /// The line for a file that is `rest` without it.
     pub fn mark(&self, rest: &[u8]) -> String {
-        let mut check = Crc::new();
-        check.update(self.details.as_bytes());
-        check.update(rest);
-        format!("{MARK}{} #{:08x}\n", self.name, check.sum())
+        format!("{}{:08x}\n", self.start(), checksum(rest))
+    }
+
+    /// The mark up to the checksum of the rest of the file.
+    fn start(&self) -> String {
+        let details = checksum(self.details.as_bytes());
+        format!("{MARK}{} #{details:08x}-", self.name)
     }
 
     /// Whether nothing is lost when beaker writes `file`: there is none, or beaker made it from the
     /// same photo and nobody changed it or made it read-only.
     pub fn may_write(&self, file: &Path) -> bool {
-        let Ok(metadata) = file.symlink_metadata() else {
-            return true;
-        };
-        let bytes = fs::read(file).unwrap_or_default();
-        let Some(line) = line(&bytes[..bytes.len().min(START)]) else {
-            return false;
-        };
-        // What belongs to the mark before and after its line: see `save` in `outputs`.
-        let (before, after) = match bytes[0] {
-            0xff => (4, 0),
-            0x89 => (21, 4),
-            _ => (0, 0),
-        };
-        let start = &bytes[..line.start.saturating_sub(before)];
-        let end = bytes.get(line.end + after..).unwrap_or_default();
-        let found = String::from_utf8_lossy(&bytes[line]).to_lowercase();
-        found == self.mark(&[start, end].concat()).to_lowercase()
-            && !metadata.permissions().readonly()
+        let start = self.start().to_lowercase();
+        is_free(file) || unchanged(file).is_some_and(|mark| mark.starts_with(&start))
     }
+}
+
+/// The same for a file that the user named, whatever it was made from.
+pub fn may_replace(file: &Path) -> bool {
+    is_free(file) || unchanged(file).is_some()
+}
+
+pub(crate) fn is_free(file: &Path) -> bool {
+    file.symlink_metadata().is_err()
+}
+
+/// The mark of a file, in lower case, if that still is as beaker left it.
+fn unchanged(file: &Path) -> Option<String> {
+    let is_read_only = file.metadata().ok()?.permissions().readonly();
+    let bytes = fs::read(file).ok()?;
+    let line = line(&bytes[..bytes.len().min(START)])?;
+    // What belongs to the mark before and after its line: see `encode` in `outputs`.
+    let (before, after) = match bytes[0] {
+        0xff => (4, 0),
+        0x89 => (21, 4),
+        _ => (0, 0),
+    };
+    let start = &bytes[..line.start.saturating_sub(before)];
+    let end = bytes.get(line.end + after..).unwrap_or_default();
+    let rest = checksum(&[start, end].concat());
+    let mark = String::from_utf8_lossy(&bytes[line]).to_lowercase();
+    (mark.ends_with(&format!("-{rest:08x}\n")) && !is_read_only).then_some(mark)
+}
+
+fn checksum(bytes: &[u8]) -> u32 {
+    let mut check = Crc::new();
+    check.update(bytes);
+    check.sum()
 }
 
 /// Where the mark is.
@@ -94,17 +127,22 @@ fn line(start: &[u8]) -> Option<std::ops::Range<usize>> {
 }
 
 /// What beaker made a file from, also if it was changed since: the `id` of a photo in lower case, or
-/// `MANY`. `None` if beaker did not make it.
+/// `MANY`. `None` if beaker did not make it, or if it took the place of that photo.
 pub(crate) fn made_from(file: &Path) -> Option<String> {
+    if is_raw(file) {
+        return None; // Beaker makes none, so there is no need to open them.
+    }
     let mut start = Vec::with_capacity(START);
     let opened = File::open(file).ok()?;
     opened.take(START as u64).read_to_end(&mut start).ok()?;
     let line = String::from_utf8_lossy(&start[line(&start)?]).into_owned();
     let from = line[MARK.len()..].rsplit_once(" #")?.0;
-    if from == MANY || from.contains('/') {
-        return Some(from.to_lowercase());
-    }
-    Some(id(&file.with_file_name(from)).to_lowercase())
+    let from = match from {
+        MANY => from.to_string(),
+        from if from.contains('/') => from.to_lowercase(),
+        name => id(&file.with_file_name(name)).to_lowercase(),
+    };
+    Some(from).filter(|from| *from != id(file).to_lowercase())
 }
 
 /// The photo's name after that of its folder.
@@ -124,7 +162,7 @@ mod tests {
     /// Writes what stands for a file that beaker made.
     fn make(file: &Path, photo: &Path, taken: Option<NaiveDateTime>) {
         fs::create_dir_all(parent(file)).unwrap();
-        let mark = Origin::new(file, photo, taken).mark(b"# results");
+        let mark = Origin::new(Some(file), photo, taken).mark(b"# results");
         fs::write(file, format!("# {mark}results")).unwrap();
     }
 
@@ -133,17 +171,15 @@ mod tests {
         let folder = tempdir().unwrap();
         let path = |name: &str| folder.path().join(name);
         let (file, photo) = (path("a_cutout.png"), path("a.jpg"));
-        let origin = Origin::new(&file, &photo, None);
-        assert!(origin.may_write(&file), "there is no such file");
+        let origin = Origin::new(Some(&file), &photo, None);
+        assert!(origin.may_write(&file) && may_replace(&file), "it is free");
         make(&file, &photo, None);
-        assert!(origin.may_write(&file));
-        assert!(!Origin::new(&file, &path("b.jpg"), None).may_write(&file));
-        assert!(!Origin::many().may_write(&file));
+        assert!(origin.may_write(&file) && may_replace(&file));
+        assert!(!Origin::new(Some(&file), &path("b.jpg"), None).may_write(&file));
 
         let whole = fs::read_to_string(&file).unwrap();
         for changed in [
             whole.replace("results", "Results"),
-            whole.replace("a.jpg", "b.jpg"),
             whole.clone() + "more",
             format!("# My note\n{whole}"),
             whole.lines().next().unwrap().to_string(),
@@ -151,14 +187,15 @@ mod tests {
         ] {
             fs::write(&file, &changed).unwrap();
             assert!(!origin.may_write(&file), "{changed}");
+            assert!(!may_replace(&file), "{changed}");
         }
         fs::write(&file, whole).unwrap();
         let mut permissions = fs::metadata(&file).unwrap().permissions();
         permissions.set_readonly(true);
         fs::set_permissions(&file, permissions).unwrap();
-        assert!(!origin.may_write(&file), "it is read-only");
+        assert!(!may_replace(&file), "it is read-only");
         fs::create_dir(path("folder")).unwrap();
-        assert!(!origin.may_write(&path("folder")));
+        assert!(!may_replace(&path("folder")));
     }
 
     #[cfg(unix)]
@@ -167,7 +204,7 @@ mod tests {
         let folder = tempdir().unwrap();
         let link = folder.path().join("sheet.html");
         std::os::unix::fs::symlink("/nowhere/sheet.html", &link).unwrap();
-        assert!(!Origin::many().may_write(&link));
+        assert!(!may_replace(&link));
     }
 
     #[test]
@@ -175,8 +212,9 @@ mod tests {
         let folder = tempdir().unwrap();
         let path = |name: &str| folder.path().join(name);
         let day = |day| NaiveDate::from_ymd_opt(2026, 5, day)?.and_hms_opt(6, 0, 0);
-        let may =
-            |file: &PathBuf, photo, taken| Origin::new(file, &path(photo), taken).may_write(file);
+        let may = |file: &PathBuf, photo, taken| {
+            Origin::new(Some(file), &path(photo), taken).may_write(file)
+        };
         let far = path("out/a_cutout.png");
         make(&far, &path("card1/100/a.jpg"), None);
         assert!(may(&far, "card1/100/a.jpg", None));

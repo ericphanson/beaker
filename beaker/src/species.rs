@@ -1,7 +1,7 @@
 //! Which species a bird is, from its picture and from what lives where the photo was taken.
 //! `identify/README.md` describes the model.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{ensure, Context, Result};
 use chrono::{Datelike, NaiveDateTime};
@@ -125,6 +125,12 @@ impl Namer {
         })
     }
 
+    /// The scientific names of the species that one of `wanted` fits, and of each genus and family in
+    /// which one fits every species. Fails if one fits no species.
+    pub fn only(&self, wanted: &[String]) -> Result<HashSet<String>> {
+        self.facts.only(wanted)
+    }
+
     /// `day` is the day of the year; it says nothing without a place.
     fn answers(
         &self,
@@ -166,6 +172,42 @@ impl Namer {
         }
         Ok(answers)
     }
+}
+
+/// The words of a bird's name, in small letters, as people type it who have no key for its accents. American
+/// English has "gray" where British has "grey", and the model knows some birds by the one and some by the
+/// other. Hawaiian names are written with an ʻokina, an apostrophe, or neither.
+pub fn words(name: &str) -> Vec<String> {
+    let name = name.to_lowercase().replace("gray", "grey");
+    let name = name.replace(['ʻ', '’'], "'").replace("'s", " s");
+    let name = String::from_iter(name.chars().filter(|&letter| letter != '\'').map(plain));
+    let words = name.split(|letter: char| !letter.is_alphanumeric());
+    let words = words.filter(|word| !word.is_empty());
+    words.map(String::from).collect()
+}
+
+/// A small letter without its accent.
+fn plain(letter: char) -> char {
+    match letter {
+        'à'..='å' | 'ā'..='ą' => 'a',
+        'ç' | 'ć'..='č' => 'c',
+        'è'..='ë' | 'ē'..='ě' => 'e',
+        'ì'..='ï' | 'ĩ'..='į' => 'i',
+        'ñ' | 'ń'..='ň' => 'n',
+        'ò'..='ö' | 'ø' | 'ō'..='ő' => 'o',
+        'ù'..='ü' | 'ũ'..='ų' => 'u',
+        letter => letter,
+    }
+}
+
+/// `Eurasian Magpie`, or `genus Pica`. `None` if not even the family is sure.
+pub fn short(answer: &Answer) -> Option<String> {
+    let name = answer.name.as_ref()?;
+    Some(match answer.rank {
+        Rank::Genus => format!("genus {}", name.scientific),
+        Rank::Family => format!("family {}", name.scientific),
+        _ => name.english.as_ref().unwrap_or(&name.scientific).clone(),
+    })
 }
 
 /// What is known of the birds' species, the surest first, and those without a name last.
@@ -318,6 +360,37 @@ impl Facts {
         let mut square = RgbImage::from_pixel(side, side, Rgb(self.fill));
         imageops::replace(&mut square, pixels, -left, -top);
         square
+    }
+
+    fn only(&self, wanted: &[String]) -> Result<HashSet<String>> {
+        let names = self.ranks[0].1.names.iter();
+        let names = names.map(|(scientific, english)| {
+            [scientific, english.as_deref().unwrap_or_default()].map(words)
+        });
+        let names = Vec::from_iter(names);
+        let mut is_wanted = vec![false; names.len()];
+        for wanted in wanted {
+            let part = words(wanted);
+            let fits = |name: &Vec<String>| name.windows(part.len()).any(|some| some == part);
+            let mut fitting = (0..names.len())
+                .filter(|&k| names[k].iter().any(fits))
+                .peekable();
+            ensure!(
+                fitting.peek().is_some(),
+                "beaker knows no species called \"{wanted}\""
+            );
+            fitting.for_each(|k| is_wanted[k] = true);
+        }
+        let groups = self.ranks.iter().flat_map(|(_, groups)| {
+            let mut is_all_wanted = vec![true; groups.names.len()];
+            for (&group, is_wanted) in groups.of.iter().zip(&is_wanted) {
+                is_all_wanted[group] &= is_wanted;
+            }
+            let names = groups.names.iter().zip(is_all_wanted);
+            let names = names.filter(|(_, is_all_wanted)| *is_all_wanted);
+            names.map(|(name, _)| name.0.clone())
+        });
+        Ok(groups.collect())
     }
 
     /// The finest name that is sure enough, given the probability of each species.
@@ -516,6 +589,40 @@ mod tests {
             .map(|g| g.english.as_deref().unwrap())
             .collect();
         assert_eq!(guesses, ["Green Bird", "Red Bird", "Blue Bird"]);
+    }
+
+    #[test]
+    fn birds_are_wanted_by_words_of_their_names() {
+        let facts = facts("", None).unwrap();
+        let only = |wanted: &[&str]| {
+            let wanted = Vec::from_iter(wanted.iter().map(|name| name.to_string()));
+            let mut names = Vec::from_iter(facts.only(&wanted)?);
+            names.sort();
+            anyhow::Ok(names.join(", "))
+        };
+        // In a genus of one species, that is what the bird is.
+        assert_eq!(only(&["blue bird"]).unwrap(), "Caela, Caela azul");
+        assert_eq!(
+            only(&["RED", "azul"]).unwrap(),
+            "Avis ruber, Caela, Caela azul"
+        );
+        assert_eq!(only(&["avis"]).unwrap(), "Avis, Avis ruber, Avis viridis");
+        assert!(only(&["bird"]).unwrap().contains("Avidae"));
+        for unknown in ["birds", "bird red", "red green", "avidae"] {
+            let error = only(&["red", unknown]).unwrap_err().to_string();
+            assert!(error.ends_with(&format!("called \"{unknown}\"")), "{error}");
+        }
+        assert_eq!(
+            words("Ross's Gray-headed  Gull"),
+            ["ross", "s", "grey", "headed", "gull"]
+        );
+        for (name, typed) in [
+            ("Hawaiʻi ʻAmakihi", "hawai'i 'amakihi"),
+            ("Hawai'i 'Elepaio", "hawaii elepaio"),
+            ("Rüppell's Kōkako-Araçari", "ruppell’s kokako aracari"),
+        ] {
+            assert_eq!(words(name), words(typed));
+        }
     }
 
     #[test]

@@ -862,14 +862,7 @@ pub mod tests {
         let best = at("best of cull");
         let best = best.to_str().unwrap();
         let day = at("cull");
-        let arguments = [
-            "beaker",
-            "cull",
-            "--xmp",
-            "--copy-to",
-            best,
-            day.to_str().unwrap(),
-        ];
+        let arguments = ["beaker", "cull", "--xmp", "-o", best, day.to_str().unwrap()];
         let cull = beaker::cli::Cli::parse_from(arguments);
         let _ = beaker::commands::run(&cull).unwrap();
 

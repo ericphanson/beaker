@@ -3,38 +3,25 @@
 use std::io;
 use std::process::ExitCode;
 
-use anyhow::{anyhow, ensure, Result};
+use anyhow::{anyhow, Result};
 use image::DynamicImage;
 
-use super::{check_usage, find, name_of, open, print, Finder, Job};
-use crate::cli::{Background, Collage, General, ModelArgs, Photos};
+use super::{check_usage, find, open, save_as, Finder, Job};
+use crate::cli::{Background, Collage, General, ModelArgs};
 use crate::collage::{compose, cut_out, save_memory};
 use crate::count;
 use crate::cutout::{on_background, Cutter};
-use crate::mark::Origin;
 use crate::models::Role;
-use crate::outputs::save_collage;
-use crate::photo::real;
 use crate::progress;
 use crate::record::InCollage;
 
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
-    check_arguments(args)?;
-    let photos = Photos {
-        photos: args.photos.clone(),
-        recursive: args.recursive,
-        output_dir: None,
-        json: args.json,
-        permissive: args.permissive,
-    };
-    let found = find(&photos)?;
-    let output = real(&args.output);
-    ensure!(
-        found.photos.iter().all(|photo| real(&photo.path) != output),
-        "{} is also one of the photos; choose another --output",
-        args.output.display()
-    );
-    let mut job = Job::new(found, &photos, general, |record| {
+    check_usage(
+        !args.output.is_jpeg() || args.background != Background::Transparent,
+        "a JPEG cannot be transparent: end the name of the --output in .png",
+    )?;
+    let found = find(&args.photos, None)?;
+    let mut job = Job::new(found, &args.photos, general, Some(&args.output), |record| {
         record.collage = None;
         // Also without a bird, as a ready cutout has none that the detector sees.
         true
@@ -66,7 +53,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
             Background::Transparent => DynamicImage::from(collage.pixels),
             Background::Plain(color) => on_background(&collage.pixels, color).into(),
         };
-        save_collage(&args.output, &picture)
+        save_as(&args.output, &picture, "png", None)
     } else {
         Err(anyhow!("no birds, so there is no collage"))
     };
@@ -81,46 +68,25 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         } else {
             parts.join("; ")
         };
-        record.collage = (saved.is_ok() && !parts.is_empty()).then(|| InCollage {
-            file: name_of(&args.output),
+        let file = saved.as_ref().ok().filter(|_| !parts.is_empty());
+        record.collage = file.map(|file| InCollage {
+            file: file.clone(),
             places,
             left_out,
         });
         told = told.and_then(|()| job.tell(&record, &line));
     }
-    saved?;
-    if !args.json && !general.verbosity.is_silent() {
+    let name = saved?;
+    if !args.photos.json && !general.verbosity.is_silent() {
         let why = if [width, height] == args.size {
             ""
         } else {
             ", as large as it can be without enlarging them"
         };
-        let (name, birds) = (args.output.display(), count(collage.birds, "bird"));
-        told = told.and_then(|()| {
-            print(&format!(
-                "{name}: {birds} on {width} x {height} pixels{why}\n"
-            ))
-        });
+        let birds = count(collage.birds, "bird");
+        let size = format!("{width} x {height} pixels{why}");
+        let line = format!("{birds} on {size}, saved {name}\n");
+        told = told.and_then(|()| job.print(&line));
     }
     job.finish(told)
-}
-
-/// Fails if the collage could not be saved, or would replace something else.
-fn check_arguments(args: &Collage) -> Result<()> {
-    let extension = args.output.extension().unwrap_or_default();
-    let extension = extension.to_string_lossy().to_lowercase();
-    check_usage(
-        ["png", "jpg", "jpeg"].contains(&extension.as_str()),
-        "--output names the picture to make: end it in .png or .jpg",
-    )?;
-    check_usage(
-        extension == "png" || args.background != Background::Transparent,
-        "a JPEG cannot be transparent: end the name of the --output in .png",
-    )?;
-    ensure!(
-        Origin::many().may_write(&args.output),
-        "{} exists and is not a collage as beaker made it; choose another --output",
-        args.output.display()
-    );
-    Ok(())
 }

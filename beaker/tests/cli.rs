@@ -87,6 +87,10 @@ fn errors(output: &Output) -> String {
 
 const ONE: &str = "example.jpg";
 
+/// Where somebody drew a box round the bird of the photo.
+const EYELESS: &str =
+    r#"{"photo":"a.jpg","birds":[{"bbox":{"x1":358,"y1":379,"x2":1010,"y2":777}}]}"#;
+
 /// Saves the photo of one bird twice in one picture.
 fn save_two_birds(to: &Path) {
     let one = image::open(Path::new("..").join(ONE)).unwrap().to_rgb8();
@@ -123,26 +127,28 @@ fn detect_finds_a_bird_and_its_parts() {
 }
 
 #[test]
-fn detect_saves_square_crops_and_a_picture_with_boxes() {
+fn crops_are_square_and_each_bird_has_its_own() {
     let folder = Folder::new();
     save_two_birds(&folder.path("two.jpg"));
-    let output = folder.beaker(&["detect", "two.jpg", "--crop=head", "--boxes"]);
+    let output = folder.beaker(&["crop", "two.jpg", "--part=head"]);
     assert!(output.status.success(), "{}", errors(&output));
+    let line = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(line.starts_with("two.jpg: 2 birds"), "{line}");
+    assert!(line.ends_with(", saved 2 crops\n"), "{line}");
+    folder.json(&["boxes", "two.jpg"]);
     assert_eq!(
         folder.files(),
         [
             "two.jpg",
             "two_boxes.jpg",
-            "two_crop-head-1.jpg",
-            "two_crop-head-2.jpg"
+            "two_crop-head-01.jpg",
+            "two_crop-head-02.jpg"
         ]
     );
-    let (width, height) = image::open(folder.path("two_crop-head-1.jpg"))
+    let (width, height) = image::open(folder.path("two_crop-head-01.jpg"))
         .unwrap()
         .dimensions();
     assert_eq!(width, height);
-    let line = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(line.starts_with("two.jpg: 2 birds"), "{line}");
 }
 
 #[test]
@@ -168,13 +174,13 @@ fn a_second_run_does_not_use_the_results_of_the_first() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     save_two_birds(&folder.path("sub/a.jpg"));
     let run = || {
-        let output = folder.beaker(&["detect", ".", "-r", "--crop=all", "--boxes"]);
-        assert!(output.status.success(), "{}", errors(&output));
+        folder.json(&["crop", ".", "-r", "--part=all"]);
+        folder.json(&["boxes", ".", "-r"]);
         folder.files()
     };
     let first = run();
     assert!(
-        first.contains(&"sub/a_crop-bird-1.jpg".to_string()),
+        first.contains(&"sub/a_crop-bird-01.jpg".to_string()),
         "{first:?}"
     );
     assert_eq!(run(), first);
@@ -189,11 +195,11 @@ fn the_work_is_done_also_when_nobody_reads_about_it() {
         drop(run.stdout.take());
         run.wait().unwrap().code()
     };
-    let keep = ["--keep=3", "--xmp", "--copy-to=best", "--sheet=sheet.html"];
+    let keep = ["--keep=3", "--xmp", "--output=best", "--sheet=sheet.html"];
     assert_eq!(unread(&[&["cull", "."], &keep[..]].concat()), Some(0));
     let sheet = fs::read_to_string(folder.path("sheet.html")).unwrap();
     assert_eq!(sheet.matches("<figure>").count(), 3);
-    let crop = ["detect", "--crop=head", "a.jpg", "b.jpg", "c.jpg", "no.jpg"];
+    let crop = ["crop", "--part=head", "a.jpg", "b.jpg", "c.jpg", "no.jpg"];
     assert_eq!(unread(&crop), Some(1), "one argument is no photo");
     for name in ["a", "b", "c"] {
         for file in ["best/NAME.jpg", "NAME.xmp", "NAME_crop-head.jpg"] {
@@ -226,7 +232,7 @@ fn files_that_beaker_did_not_make_stay_and_are_told_once() {
         .map(|name| (fs::read(folder.path(&name)).unwrap(), name))
         .collect();
     for command in [
-        &["detect", "--crop=head", "a.jpg", "b.jpg"][..],
+        &["crop", "--part=head", "a.jpg", "b.jpg"][..],
         &["cutout", "a.jpg"],
     ] {
         let output = folder.beaker(command);
@@ -242,7 +248,7 @@ fn files_that_beaker_did_not_make_stay_and_are_told_once() {
         assert!(after.contains(&name.to_string()), "{after:?}");
     }
     // The next run replaces its own files.
-    folder.json(&["detect", "--crop=head", "a.jpg", "b.jpg"]);
+    folder.json(&["crop", "--part=head", "a.jpg", "b.jpg"]);
     assert_eq!(folder.files(), after);
 }
 
@@ -250,7 +256,7 @@ fn files_that_beaker_did_not_make_stay_and_are_told_once() {
 fn results_that_were_edited_stay() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let make = || {
-        folder.json(&["detect", "--crop=head", "a.jpg"]);
+        folder.json(&["crop", "--part=head", "a.jpg"]);
         folder.beaker(&["cull", "--xmp", "a.jpg"]);
         folder.beaker(&["cull", "--sheet=sheet.html", "a.jpg"]);
         folder.files()
@@ -280,7 +286,7 @@ fn photos_of_one_name_from_folders_of_one_name_keep_their_results_in_an_output_f
         (ONE, "card1/100/a.jpg"),
         ("example-2-birds.jpg", "card2/100/a.jpg"),
     ]);
-    let run = |day: &str| folder.json(&["detect", "--boxes", "-o", "out", day]);
+    let run = |day: &str| folder.json(&["boxes", "-o", "out", day]);
     run("card1/100");
     run("card2/100");
     assert_eq!(fs::read_dir(folder.path("out")).unwrap().count(), 2);
@@ -300,7 +306,7 @@ fn a_pattern_that_the_shell_expands_does_not_take_results_for_photos() {
     let folder = Folder::with(&[(ONE, "photos/a.jpg")]);
     let run = |names: &[String]| {
         let names = names.iter().map(String::as_str);
-        let options = ["detect", "--crop=head,bird"];
+        let options = ["crop", "--part=head,bird"];
         let output = folder.beaker(&options.into_iter().chain(names).collect::<Vec<_>>());
         assert!(output.status.success(), "{}", errors(&output));
         (folder.files(), errors(&output))
@@ -322,8 +328,8 @@ fn a_pattern_that_the_shell_expands_does_not_take_results_for_photos() {
 #[test]
 fn results_in_another_folder_are_not_taken_for_photos() {
     let folder = Folder::with(&[(ONE, "photos/a.jpg")]);
-    folder.json(&["detect", "--crop=head", "-o", "crops", "photos"]);
-    assert_eq!(folder.json(&["detect", "--crop=head", "-r", "."]).len(), 1);
+    folder.json(&["crop", "--part=head", "-o", "crops", "photos"]);
+    assert_eq!(folder.json(&["crop", "--part=head", "-r", "."]).len(), 1);
     let files = [
         "crops/a_crop-head.jpg",
         "photos/a.jpg",
@@ -335,9 +341,9 @@ fn results_in_another_folder_are_not_taken_for_photos() {
 #[test]
 fn photos_that_differ_in_extension_never_share_a_file_even_in_different_runs() {
     let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "a.jpeg")]);
-    folder.json(&["detect", "--crop=head", "a.jpg"]);
+    folder.json(&["crop", "--part=head", "a.jpg"]);
     folder.json(&["cutout", "a.jpeg"]);
-    folder.json(&["detect", "--boxes", "a.jpg", "a.jpeg"]);
+    folder.json(&["boxes", "a.jpg", "a.jpeg"]);
     let files = [
         "a.jpeg",
         "a.jpeg_boxes.jpg",
@@ -353,7 +359,7 @@ fn photos_that_differ_in_extension_never_share_a_file_even_in_different_runs() {
 fn an_output_folder_used_twice_keeps_the_results_of_both_runs() {
     let folder = Folder::with(&[(ONE, "d1/a.jpg"), ("example-2-birds.jpg", "d2/a.jpg")]);
     for day in ["d1", "d2"] {
-        let run = ["detect", "--boxes", "-o", "out", day];
+        let run = ["boxes", "-o", "out", day];
         folder.json(&run);
         folder.json(&run);
     }
@@ -404,7 +410,8 @@ fn pictures_made_from_a_photo_keep_its_metadata() {
         "2026:05:01 06:00:00",
     );
     fs::write(folder.path("a.jpg"), photo).unwrap();
-    folder.json(&["detect", "--crop=head", "--boxes", "a.jpg"]);
+    folder.json(&["crop", "--part=head", "a.jpg"]);
+    folder.json(&["boxes", "a.jpg"]);
     folder.json(&["cutout", "a.jpg"]);
     folder.json(&["cutout", "--background=white", "a.jpg"]);
     let results = [
@@ -441,7 +448,7 @@ fn names_need_not_be_unicode() {
     let odd = OsStr::from_bytes(b"b\xff.jpg");
     fs::copy(folder.path("a.jpg"), folder.0.path().join(odd)).unwrap();
     let run = |arguments: &[&OsStr]| {
-        let mut command = folder.command(&["detect", "--crop=head"]);
+        let mut command = folder.command(&["crop", "--part=head"]);
         command.args(arguments).output().unwrap()
     };
     let output = run(&[OsStr::new(".")]);
@@ -464,14 +471,14 @@ fn names_need_not_be_unicode() {
     assert!(run(&["a.jpg".as_ref(), "-o".as_ref(), to]).status.success());
     assert!(folder.0.path().join(to).join("a_crop-head.jpg").exists());
     let output = run(&["a.jpg".as_ref(), "--json".as_ref(), "-o".as_ref(), to]);
-    assert!(errors(&output).contains("--output-dir"));
+    assert!(errors(&output).contains("is not Unicode"));
     assert!(output.stdout.is_empty());
 }
 
 #[test]
 fn results_go_to_the_output_folder_and_keep_subfolders() {
     let folder = Folder::with(&[(ONE, "in/a.jpg"), (ONE, "in/day/a.jpg")]);
-    let output = folder.beaker(&["detect", "in", "-r", "-o", "out", "--crop=head"]);
+    let output = folder.beaker(&["crop", "in", "-r", "-o", "out", "--part=head"]);
     assert!(output.status.success(), "{}", errors(&output));
     assert_eq!(
         folder.files(),
@@ -601,6 +608,11 @@ fn a_terminal_shows_what_beaker_does_unless_it_is_to_be_quiet() {
         let has_own_line = before.ends_with('\n') || before.ends_with("\x1b[2K");
         assert!(has_own_line, "{all}");
     }
+    let picture = shown("cutout -o - a.jpg");
+    assert!(
+        picture.contains("a terminal cannot show the picture: add > FILE"),
+        "{picture}"
+    );
     let background = shown("detect . > found.txt & wait");
     assert!(!background.contains("Opening"), "{background}");
     let quiet = shown("detect --quiet .");
@@ -647,7 +659,7 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
     }
     let before = fs::read(folder.path("1.jpg")).unwrap();
 
-    let arguments = ["cull", ".", "--xmp", "--copy-to=best", "--sheet=sheet.html"];
+    let arguments = ["cull", ".", "--xmp", "--output=best", "--sheet=sheet.html"];
     let found = folder.json(&arguments);
     let summary: Vec<(String, u64, u64, bool)> = found
         .iter()
@@ -728,17 +740,17 @@ fn cull_copies_from_wherever_the_photos_are() {
         files
     };
     // The folder for copies holds the photos.
-    assert_eq!(copies(&["trip/raw", "--copy-to=trip"]), ["trip/a.jpg"]);
-    assert_eq!(copies(&["trip/raw/a.jpg", "--copy-to=."]), ["a.jpg"]);
+    assert_eq!(copies(&["trip/raw", "--output=trip"]), ["trip/a.jpg"]);
+    assert_eq!(copies(&["trip/raw/a.jpg", "--output=."]), ["a.jpg"]);
     // It is among them.
     assert_eq!(
-        copies(&["-r", "trip", "--copy-to=trip/best"]),
+        copies(&["-r", "trip", "--output=trip/best"]),
         ["trip/best/raw/a.jpg"]
     );
     // The numbers start again in the second folder.
     let both = ["best/100/i.jpg", "best/101/i.jpg"];
-    assert_eq!(copies(&["100", "101", "--copy-to=best"]), both);
-    assert_eq!(copies(&["100/i.jpg", "101/i.jpg", "--copy-to=best"]), both);
+    assert_eq!(copies(&["100", "101", "--output=best"]), both);
+    assert_eq!(copies(&["100/i.jpg", "101/i.jpg", "--output=best"]), both);
 
     // Nothing to do is an error.
     let refuse = |arguments: &[&str], hint: &str| {
@@ -746,13 +758,13 @@ fn cull_copies_from_wherever_the_photos_are() {
         assert_eq!(output.status.code(), Some(1), "{arguments:?}");
         assert!(errors(&output).contains(hint), "{}", errors(&output));
     };
-    refuse(&["100", "--copy-to=100"], "copy them to another folder");
+    refuse(&["100", "--output=100"], "copy them to another folder");
     refuse(
-        &["100/i.jpg", "--copy-to=100"],
+        &["100/i.jpg", "--output=100"],
         "copy them to another folder",
     );
     refuse(
-        &["-r", "trip", "--copy-to=trip/raw"],
+        &["-r", "trip", "--output=trip/raw"],
         "in the folder for results",
     );
 }
@@ -760,7 +772,7 @@ fn cull_copies_from_wherever_the_photos_are() {
 #[test]
 fn cull_leaves_out_what_beaker_made_also_without_its_photo() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
-    folder.json(&["detect", "--crop=bird", "."]);
+    folder.json(&["crop", "."]);
     fs::remove_file(folder.path("b.jpg")).unwrap();
     let output = folder.beaker(&["cull", ".", "--json"]);
     assert_eq!(lines(&output).len(), 1);
@@ -781,7 +793,7 @@ fn cull_leaves_out_what_beaker_made_also_without_its_photo() {
 fn cull_never_copies_a_copy_and_tells_what_it_leaves_out() {
     let folder = Folder::with(&[(ONE, "day/1.jpg"), ("example-2-birds.jpg", "best/mine.jpg")]);
     let copy = |photos: &[&str]| {
-        let output = folder.beaker(&[&["cull", "--json", "--copy-to=best"], photos].concat());
+        let output = folder.beaker(&[&["cull", "--json", "--output=best"], photos].concat());
         assert_eq!(lines(&output).len(), 1, "{photos:?}");
         errors(&output)
     };
@@ -800,7 +812,7 @@ fn cull_never_copies_a_copy_and_tells_what_it_leaves_out() {
 fn stars_that_cannot_be_saved_do_not_stop_the_copy() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     fs::write(folder.path("a.xmp"), "<x:xmpmeta x:xmptk=\"darktable\"/>").unwrap();
-    let output = folder.beaker(&["cull", "--xmp", "--copy-to=best", "a.jpg"]);
+    let output = folder.beaker(&["cull", "--xmp", "--output=best", "a.jpg"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(errors(&output).contains("a.xmp"), "{}", errors(&output));
     assert_eq!(folder.files(), ["a.jpg", "a.xmp", "best/a.jpg"]);
@@ -819,7 +831,7 @@ fn cull_takes_a_raw_file_and_its_jpeg_for_one_shot() {
         "cull",
         "--keep=2",
         "--xmp",
-        "--copy-to=best",
+        "--output=best",
         "a.DNG",
         "a.jpg",
     ];
@@ -842,9 +854,9 @@ fn cull_tells_about_copies_that_it_would_not_make_now() {
         let photo = with_time(&photo, &format!("2026:05:01 06:00:0{k}"));
         fs::write(folder.path(name), photo).unwrap();
     }
-    folder.json(&["cull", ".", "--keep=3", "--copy-to=best"]);
+    folder.json(&["cull", ".", "--keep=3", "--output=best"]);
     let files = folder.files();
-    let output = folder.beaker(&["cull", ".", "--copy-to=best"]);
+    let output = folder.beaker(&["cull", ".", "--output=best"]);
     assert!(output.status.success());
     let told = errors(&output);
     assert!(
@@ -869,6 +881,12 @@ fn a_sheet_replaces_only_a_sheet() {
     for _ in 0..2 {
         folder.json(&["cull", "a.jpg", "--sheet=sheet.html"]);
     }
+    // A folder is made only for the copies.
+    let output = folder.beaker(&["cull", "a.jpg", "--sheet=new/sheet.html"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(errors(&output).contains("there is no folder new"));
+    folder.json(&["cull", "a.jpg", "-o", "new", "--sheet=new/x/sheet.html"]);
+    assert!(folder.path("new/x/sheet.html").exists());
 }
 
 #[test]
@@ -910,6 +928,51 @@ fn identify_believes_the_place_in_a_photo_unless_told_otherwise() {
         let found = folder.json(&[&["identify", "a.jpg"], options].concat());
         assert_eq!(found[0]["place"], place);
     }
+}
+
+#[test]
+fn identify_can_leave_out_all_other_birds() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
+    let only = |name: &str| {
+        let output = folder.beaker(&["identify", "--json", "--xmp", "--only", name, "."]);
+        assert!(output.status.success(), "{}", errors(&output));
+        let photos = lines(&output);
+        let names = photos.iter().map(|photo| photo["photo"].clone());
+        (Vec::from_iter(names), errors(&output))
+    };
+    let (photos, told) = only("Osprey,monk parakeet");
+    assert_eq!(photos, ["./b.jpg"]);
+    let left_out = "Left out 1 photo without a bird that is surely Osprey or monk parakeet";
+    assert!(told.contains(left_out), "{told}");
+    // Beaker is sure only of the genus, in which all are magpies.
+    assert_eq!(only("magpie").0, ["./a.jpg"]);
+    // Nothing is written about a photo that is left out.
+    assert_eq!(only("osprey").0.len(), 0);
+    assert_eq!(folder.files(), ["a.jpg", "b.jpg", "b.xmp"]);
+    let names = fs::read_to_string(folder.path("b.xmp")).unwrap();
+    assert!(names.contains("Monk Parakeet"), "{names}");
+}
+
+#[test]
+fn crop_says_when_eyes_are_missing() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let output = fed(&folder, &["crop", "--part=eye,beak"], EYELESS.as_bytes());
+    assert!(output.status.success(), "{}", errors(&output));
+    let line = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(line, "a.jpg: 1 bird, no eye or beak found\n");
+    // Perhaps with close-ups already.
+    assert!(errors(&output).contains("No eye found on 1 of 1 bird\n"));
+    let small = image::open(folder.path("a.jpg")).unwrap().thumbnail(80, 80);
+    small.save(folder.path("small.png")).unwrap();
+    let output = folder.beaker(&["crop", "--part=eye", "small.png"]);
+    let hint = "No eye found on 1 of 1 bird; --close-ups looks again from nearer";
+    assert!(errors(&output).contains(hint), "{}", errors(&output));
+    let output = folder.beaker(&["crop", "--part=eye", "--close-ups", "a.jpg"]);
+    assert!(!errors(&output).contains("--close-ups"));
+    assert_eq!(
+        folder.files(),
+        [".input", "a.jpg", "a_crop-eye.jpg", "small.png"]
+    );
 }
 
 #[test]
@@ -957,13 +1020,6 @@ fn stars_go_with_the_bird_but_those_of_the_photographer_stay() {
     let told = errors(&output);
     assert!(told.contains("Left the stars of 1 photo"), "{told}");
     assert_eq!(read(), decided);
-
-    // Photo programs would not find them elsewhere.
-    for command in ["cull", "identify"] {
-        let output = folder.beaker(&[command, "--xmp", "--output-dir=out", "a.jpg"]);
-        assert_eq!(output.status.code(), Some(2));
-        assert!(errors(&output).contains("leave out --output-dir"));
-    }
 }
 
 /// The JPEG with an EXIF block that says when it was taken, and that it was at 600 mm.
@@ -1051,7 +1107,7 @@ fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
     let (output, picture) = make(&["--background=transparent", "--size=500x500"]);
     let told = String::from_utf8(output.stdout).unwrap();
     assert!(
-        told.ends_with("collage.png: 3 birds on 500 x 500 pixels\n"),
+        told.ends_with("\n3 birds on 500 x 500 pixels, saved collage.png\n"),
         "{told}"
     );
     let clear = picture.to_rgba8();
@@ -1099,9 +1155,9 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
     let before = fs::read(folder.path("b.jpg")).unwrap();
     // What the shell makes of `-o *.jpg`.
     for (output, code, hint) in [
-        ("b.jpg", 1, "is not a collage"),
-        ("c.gif", 2, ".png or .jpg"),
-        ("folder", 2, ".png or .jpg"),
+        ("b.jpg", 1, "not as beaker made it"),
+        ("c.gif", 2, "name the picture to make"),
+        ("folder", 2, "name the picture to make"),
     ] {
         let told = folder.beaker(&["collage", "a.jpg", "-o", output]);
         assert_eq!(told.status.code(), Some(code));
@@ -1110,7 +1166,7 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
     assert_eq!(fs::read(folder.path("b.jpg")).unwrap(), before);
 
     let picture = image::DynamicImage::new_rgb8(400, 300);
-    beaker::outputs::save_collage(&folder.path("old.png"), &picture).unwrap();
+    beaker::outputs::save(&folder.path("old.png"), &picture, None, |_| true).unwrap();
     let told = folder.beaker(&["collage", "old.png", "-o", "old.png"]);
     assert_eq!(told.status.code(), Some(1));
     assert!(errors(&told).contains("one of the photos"));
@@ -1190,8 +1246,10 @@ fn the_documentation_names_all_that_is_printed_and_nothing_else() {
         .unwrap();
     let mut printed = BTreeSet::new();
     for command in [
-        &["detect", "--crop=all", "--boxes"][..],
+        &["detect"][..],
         &["identify"],
+        &["crop", "--part=all", "--close-ups"],
+        &["boxes"],
         &["cull"],
         &["cutout", "--mask"],
         &["collage"],
@@ -1252,7 +1310,7 @@ fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
         .save(folder.path("in/sky.png"))
         .unwrap();
     // A picture that beaker made is no photo of its own.
-    let crop = folder.beaker(&["detect", "--crop=head", "in/one.jpg"]);
+    let crop = folder.beaker(&["crop", "--part=head", "in/one.jpg"]);
     assert!(crop.status.success(), "{}", errors(&crop));
 
     // The last one is not there.
@@ -1260,6 +1318,9 @@ fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
     let birds = folder.beaker(&[&["detect"], &photos[..]].concat());
     for command in [
         &["identify"][..],
+        &["identify", "--only=magpie"],
+        &["crop", "--part=all", "-o", "out"],
+        &["boxes", "-o", "out"],
         &["cull"],
         &["cutout", "-o", "out"],
         &["collage"],
@@ -1268,11 +1329,202 @@ fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
         let piped = fed(&folder, &[command, &["--json"]].concat(), &birds.stdout);
         let [whole_told, piped_told] =
             [&whole, &piped].map(|output| String::from_utf8_lossy(&output.stdout));
-        assert_eq!(whole_told.lines().count(), 5, "{command:?}: {whole_told}");
+        let photos = if command.contains(&"--only=magpie") {
+            4
+        } else {
+            5
+        };
+        assert_eq!(
+            whole_told.lines().count(),
+            photos,
+            "{command:?}: {whole_told}"
+        );
         assert_eq!(whole_told, piped_told, "{command:?}");
         for output in [whole, piped] {
             assert_eq!(output.status.code(), Some(1), "a photo is broken");
         }
+    }
+}
+
+#[test]
+fn one_picture_can_go_to_a_file_or_to_standard_output() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
+    let photos = ["a.jpg", "b.jpg"].map(|name| fs::read(folder.path(name)).unwrap());
+    let cutout = |arguments: &[&str]| {
+        let output = folder.beaker(&[&["cutout"], arguments].concat());
+        assert!(output.status.success(), "{}", errors(&output));
+        output
+    };
+    let line = String::from_utf8(cutout(&["-o", "new/bird.png", "a.jpg"]).stdout).unwrap();
+    assert_eq!(line, "a.jpg: 1 bird cut out, saved new/bird.png\n");
+    let bird = fs::read(folder.path("new/bird.png")).unwrap();
+    // What is transparent stays so.
+    folder.json(&["crop", "-o", "new/crop.png", "new/bird.png"]);
+    let crop = image::open(folder.path("new/crop.png")).unwrap();
+    assert_eq!(crop.get_pixel(0, 0).0[3], 0);
+    // The file is beaker's own, so another picture may replace it.
+    cutout(&["-o", "new/bird.png", "b.jpg"]);
+    assert_ne!(fs::read(folder.path("new/bird.png")).unwrap(), bird);
+    cutout(&["-o", "white.JPG", "--background=white", "a.jpg"]);
+    let white = image::open(folder.path("white.JPG")).unwrap();
+    assert_eq!(white.get_pixel(0, 0).0, [255; 4]);
+
+    let output = cutout(&["-o", "-", "a.jpg"]);
+    let picture = image::load_from_memory(&output.stdout).unwrap();
+    assert_eq!(picture, image::load_from_memory(&bird).unwrap());
+    let line = "a.jpg: 1 bird cut out, saved to standard output\n";
+    assert_eq!(errors(&output), line);
+    let output = folder.beaker(&["collage", "-o", "-", "a.jpg", "b.jpg"]);
+    assert!(output.status.success(), "{}", errors(&output));
+    assert!(output.stdout.starts_with(b"\x89PNG"));
+
+    fs::write(folder.path("mine.png"), "mine").unwrap();
+    fs::write(folder.path("eyeless.jsonl"), EYELESS).unwrap();
+    let files = folder.files();
+    for (arguments, code, hint) in [
+        (
+            &["cutout", "-o", "a.png", "a.jpg", "b.jpg"][..],
+            2,
+            "there are 2 photos: name a folder",
+        ),
+        (
+            &["cutout", "-o", "-", "."],
+            2,
+            "there are 4 photos: name a folder",
+        ),
+        (
+            &["cutout", "-o", "a.png", "--mask", "a.jpg"],
+            2,
+            "--mask makes a second picture",
+        ),
+        (
+            &["cutout", "-o", "a_.jpg", "a.jpg"],
+            2,
+            "add --background white",
+        ),
+        (
+            &["cutout", "-o", "a.avif", "a.jpg"],
+            2,
+            "ends in .png or .jpg",
+        ),
+        (
+            &["cutout", "-o", "-", "--json", "a.jpg"],
+            2,
+            "both need standard output",
+        ),
+        (
+            &["cull", "-o", "a.webp", "a.jpg"],
+            2,
+            "name a folder for the copies",
+        ),
+        (
+            &["cutout", "-o", "mine.png", "a.jpg"],
+            1,
+            "not as beaker made it",
+        ),
+        (&["crop", "-o", "a.jpg", "a.jpg"], 1, "one of the photos"),
+        (
+            &["crop", "-o", "b.png", "b.jpg"],
+            1,
+            "b.jpg: 2 birds: name a folder with -o",
+        ),
+        (
+            &["crop", "-o", "-", "--part=head,eye", "a.jpg"],
+            1,
+            "2 crops: name a folder",
+        ),
+        (
+            &["cutout", "-o", "sky.png", "--json", "sky.bmp"],
+            1,
+            "sky.bmp: no birds",
+        ),
+        (
+            &["crop", "-o", "eye.jpg", "--part=eye", "eyeless.jsonl"],
+            1,
+            "a.jpg: 1 bird, no eye found",
+        ),
+        (
+            &["cull", "--model-path=none", "-o", "mine.png/x", "a.jpg"],
+            1,
+            "error: cannot write in mine.png/x: ",
+        ),
+    ] {
+        let sky = image::RgbImage::from_pixel(400, 300, image::Rgb([90, 120, 160]));
+        sky.save(folder.path("sky.bmp")).unwrap();
+        let output = folder.beaker(arguments);
+        let told = errors(&output);
+        assert_eq!(output.status.code(), Some(code), "{arguments:?}: {told}");
+        assert!(told.contains(hint), "{arguments:?}: {told}");
+        let is_json = output.stdout.is_empty() || arguments.contains(&"--json");
+        assert!(is_json, "{arguments:?}");
+        fs::remove_file(folder.path("sky.bmp")).unwrap();
+        assert_eq!(folder.files(), files, "{arguments:?}");
+    }
+    assert_eq!(
+        photos,
+        ["a.jpg", "b.jpg"].map(|name| fs::read(folder.path(name)).unwrap())
+    );
+}
+
+#[test]
+fn a_photo_can_come_from_standard_input() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "download")]);
+    let photo = fs::read(folder.path("a.jpg")).unwrap();
+    let found = &folder.json(&["detect", "a.jpg"])[0]["birds"];
+    let output = fed(&folder, &["detect", "--json"], &photo);
+    assert_eq!(lines(&output)[0]["photo"], "-");
+    assert_eq!(lines(&output)[0]["birds"], *found);
+    // Nor does a file need a name that says what it is.
+    assert_eq!(folder.json(&["detect", "download"])[0]["birds"], *found);
+
+    let cut = folder.beaker(&["cutout", "-o", "-", "a.jpg"]).stdout;
+    let output = fed(&folder, &["cutout", "-o", "-"], &photo);
+    let [cut, other] = [cut, output.stdout].map(|cut| image::load_from_memory(&cut).unwrap());
+    assert_eq!(cut, other);
+
+    // Beaker cannot know whether it is the same photo again.
+    for _ in 0..2 {
+        let output = fed(&folder, &["crop", "--part=head", "-o", "out", "-"], &photo);
+        assert!(output.status.success(), "{}", errors(&output));
+    }
+    let crops = ["out/photo-2_crop-head.jpg", "out/photo_crop-head.jpg"];
+    assert_eq!(
+        folder.files(),
+        [&[".input", "a.jpg", "download"], &crops[..]].concat()
+    );
+
+    for (arguments, input, code, hint) in [
+        (&["crop"][..], &photo[..], 2, "say where to save with -o"),
+        (
+            &["identify", "--xmp"],
+            &photo,
+            2,
+            "has no file: save it first",
+        ),
+        (
+            &["cull", "-o", "best"],
+            &photo,
+            2,
+            "has no file: save it first",
+        ),
+        (
+            &["cull", "--sheet=sheet.html"],
+            &photo,
+            2,
+            "has no file: save it first",
+        ),
+        (
+            &["detect"],
+            b"GIF89a",
+            1,
+            "standard input: neither a kind of photo",
+        ),
+        (&["detect"], &photo[..1000], 1, "cannot read -: "),
+    ] {
+        let output = fed(&folder, arguments, input);
+        let told = errors(&output);
+        assert_eq!(output.status.code(), Some(code), "{arguments:?}: {told}");
+        assert!(told.contains(hint), "{arguments:?}: {told}");
     }
 }
 
@@ -1348,6 +1600,9 @@ fn lines_that_cannot_be_used_are_explained() {
     fs::create_dir(folder.path("my photos")).unwrap();
     let share = r#"{"photo":"a.jpg","birds":[{"bbox":{"x1":0.1,"y1":0.2,"x2":0.8,"y2":0.9}}]}"#;
     fs::write(folder.path("shares.jsonl"), share).unwrap();
+    fs::write(folder.path("input.jsonl"), r#"{"photo":"-"}"#).unwrap();
+    // Not even if there is such a file.
+    fs::copy(folder.path("a.jpg"), folder.path("-")).unwrap();
     let elsewhere = line.replace("a.jpg", "x/a.jpg") + &line.replace("a.jpg", "x/b.jpg");
     fs::write(folder.path("elsewhere.jsonl"), elsewhere).unwrap();
     for (arguments, code, hint) in [
@@ -1362,6 +1617,16 @@ fn lines_that_cannot_be_used_are_explained() {
             "--confidence 0.4",
         ),
         (
+            &["crop", "--close-ups", "birds.jsonl"],
+            2,
+            "beaker detect --close-ups --json photos/ > birds.jsonl",
+        ),
+        (
+            &["identify", "--only=osprey,magpies", "a.jpg"],
+            2,
+            "beaker knows no species called \"magpies\"; give words of",
+        ),
+        (
             &["cutout", "birds.jsonl"],
             1,
             "pixels now, not 600 x 400; run beaker detect again",
@@ -1372,6 +1637,11 @@ fn lines_that_cannot_be_used_are_explained() {
             "the box of bird 1 is not in the photo, which has 1280 x 960 pixels",
         ),
         (&["cull", "notes.txt"], 1, "nor what it prints with --json"),
+        (
+            &["identify", "input.jsonl"],
+            1,
+            "-: it came from standard input and cannot be read again; save it first",
+        ),
         (
             &["cull", "a.jpg.json"],
             1,
@@ -1395,8 +1665,13 @@ fn lines_that_cannot_be_used_are_explained() {
         assert_eq!(output.status.code(), Some(code), "{arguments:?}: {told}");
         assert!(told.contains(hint), "{arguments:?}: {told}");
     }
-    for (command, code) in [("cull", 0), ("collage", 1)] {
-        let output = fed(&folder, &[command], b"");
+    for (command, code) in [
+        (&["cull"][..], 0),
+        (&["cutout", "-o", "out"], 0),
+        (&["cutout", "-o", "a.png"], 1),
+        (&["collage"], 1),
+    ] {
+        let output = fed(&folder, command, b"");
         assert_eq!(output.status.code(), Some(code));
         assert!(errors(&output).contains("no photos came in"));
     }
