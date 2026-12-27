@@ -7,10 +7,12 @@ sharp the bird is. PLAN.md says why each cut-out is looked at twice.
 
     uv run --with-requirements look.py python -I look.py MODEL FOLDER LIST OUT [--threads 3]
     uv run --with-requirements look.py python -I look.py MODEL FOLDER LIST OUT --check LINES
+    uv run --with-requirements look.py python -I look.py MODEL FOLDER LIST OUT --photos
 
 FOLDER holds MANIFEST.csv and the images of `user-pose-sequences/v1`, LIST names the images, one per line, OUT is
 an .npz file. `--check` compares boxes and widths of edges with those of `beaker detect --json`, LINES, which
-looked at the cut-outs themselves, the "close-up" here.
+looked at the cut-outs themselves, the "close-up" here. With `--photos`, LIST names whole photos in FOLDER, and each
+is looked at once.
 """
 
 import argparse
@@ -181,30 +183,33 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--threads", type=int, default=3)
     parser.add_argument("--check", type=Path)
+    parser.add_argument("--photos", action="store_true")
     options = parser.parse_args()
     if options.check:
         return check(options)
-    with (options.folder / "MANIFEST.csv").open() as f:
-        rows = {row["relative_path"]: row for row in csv.DictReader(f)}
+    rows = {}
+    if not options.photos:
+        with (options.folder / "MANIFEST.csv").open() as f:
+            rows = {row["relative_path"]: row for row in csv.DictReader(f)}
     session = open_model(options.model, options.threads)
     found, seconds = [], []
     for name in options.list.read_text().split():
         cut = ImageOps.exif_transpose(Image.open(options.folder / name)).convert("RGB")
         gray = regions.grey(np.asarray(cut))
-        whole, at = framed(cut, rows[name])
+        whole, at = (cut, np.zeros(4)) if options.photos else framed(cut, rows[name])
         start = time.perf_counter()
         seen = look(session, whole)
         seconds.append(time.perf_counter() - start)
         moved = [[(c, box - at, *rest) for c, box, *rest in kind] for kind in seen]
-        found.append(
-            {"uuid": rows[name]["uuid"], "size": cut.size}
-            | about(gray, attach(*moved), "whole")
-            | about(gray, attach(*look(session, cut)), "close")
-        )
+        name = Path(name).stem if options.photos else rows[name]["uuid"]
+        numbers = about(gray, attach(*moved), "whole")
+        if not options.photos:
+            numbers |= about(gray, attach(*look(session, cut)), "close")
+        found.append({"uuid": name, "size": cut.size} | numbers)
     np.savez_compressed(
         options.out, **{key: np.array([row[key] for row in found]) for key in found[0]}
     )
-    for look_ in ("whole", "close"):
+    for look_ in ("whole",) if options.photos else ("whole", "close"):
         birds, heads = (
             sum(r[f"{look_}_{k}"] for r in found) for k in ("found", "headless")
         )

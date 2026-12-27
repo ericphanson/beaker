@@ -9,7 +9,9 @@
     grouping dev PRIVATE                             every rule and setting on the dev sequences, and the choice
     grouping test PRIVATE --open                     the frozen settings on the test sequences, once; the outlines of
                                                      BiRefNet, whose masks come later, with --only BiRefNet
-    grouping people SERIES                           the frozen geometry on pairs of shots by other people
+    grouping check PRIVATE                           counts that whosthat published, and geometry shuffled between shots
+    grouping people SERIES [--looks FILE]            the frozen geometry on pairs of shots by other people; with FILE from
+                                                     look.py --photos also the embedding, on the dev part
 
 PRIVATE holds `user-pose-sequences/v1` in pose/, its poses split into poses-dev.json and poses-test.json, what look.py found in
 look-<part>.npz, and the masks in masks-a/. SERIES holds the data of ../series, with its runs. Only counts and rates are
@@ -255,22 +257,27 @@ def overlaps(outlines: list) -> np.ndarray:
     return out
 
 
+def mac_reading(row: dict) -> dict | None:
+    """What `whosthat` proposes to use: the first of three crops in which macOS finds a subject"""
+    if not row.get("size") or row.get("error"):
+        return None
+    floor = 1024 * (max(row["size"]) / 5184) ** 2
+    for way in ("pad2", "pad1.25", "whole"):
+        one = row["whole"] if way == "whole" else row["crops"].get(way, {})
+        enough = (one.get("pixelsPhotoRim") or 0) >= floor
+        if one.get("blurRatioPhotoRim") is not None and enough:
+            return one
+    return None
+
+
 def mac_outlines(private: Path) -> dict:
-    """The outlines that `whosthat` proposes to use: from the first of three crops in which macOS finds a subject"""
     found = {}
     for line in (private / "pose/readings.jsonl").open():
         row = json.loads(line)
-        if not row.get("size") or row.get("error"):
-            continue
-        floor = 1024 * (max(row["size"]) / 5184) ** 2
-        for way in ("pad2", "pad1.25", "whole"):
-            one = row["whole"] if way == "whole" else row["crops"].get(way, {})
-            enough = (one.get("pixelsPhotoRim") or 0) >= floor
-            if one.get("blurRatioPhotoRim") is not None and enough:
-                bits = np.frombuffer(base64.b64decode(one["outline"]), np.uint8)
-                outline = np.unpackbits(bits).reshape(SIDE, SIDE).astype(bool)
-                found[row["uuid"]] = outline
-                break
+        if one := mac_reading(row):
+            bits = np.frombuffer(base64.b64decode(one["outline"]), np.uint8)
+            outline = np.unpackbits(bits).reshape(SIDE, SIDE).astype(bool)
+            found[row["uuid"]] = outline
     return found
 
 
@@ -568,6 +575,84 @@ def test(options):
         out.writerows(saved)
 
 
+def check(options):
+    """Do these counts agree with those that whosthat published, and does the gain need the right shots?"""
+    published = {
+        ("dev", 0.60): (16, 216),
+        ("dev", 0.75): (7, 273),
+        ("test", 0.60): (10, 112),
+        ("test", 0.75): (5, 149),
+    }
+    with (options.private / "pose/MANIFEST.csv").open() as f:
+        rows = {row["uuid"]: row for row in csv.DictReader(f)}
+    outlines, blur = mac_outlines(options.private), {}
+    for line in (options.private / "pose/readings.jsonl").open():
+        row = json.loads(line)
+        if row["uuid"] in outlines:
+            blur[row["uuid"]] = mac_reading(row)["blurRatioPhotoRim"]
+
+    def time(name):
+        return datetime.fromisoformat(rows[name]["capture_time"]).timestamp()
+
+    def apart(a, b):
+        other = any(
+            rows[a][k] != rows[b][k]
+            for k in ("focal_mm", "photo_width", "photo_height")
+        )
+        return other or abs(time(a) - time(b)) > 60
+
+    for (part, least), (hidden_, places_) in published.items():
+        hidden = places = 0
+        for entry in json.loads(
+            (options.private / f"poses-{part}.json").read_text()
+        ).values():
+            pose = entry["poses"]
+            names = sorted((n for n in pose if n in outlines), key=time)
+            similar = overlaps([outlines[n] for n in names])
+            for i, j in combinations(range(len(names)), 2):
+                if apart(names[i], names[j]):
+                    similar[i, j] = similar[j, i] = -1
+            groups = (
+                [[names[i] for i in g] for g in linked(similar, least)] if names else []
+            )
+            tops = {min(g, key=lambda n: (blur[n], time(n))) for g in groups}
+            shown = {pose[n] for n in tops | (pose.keys() - set(names))}
+            for group in entry["alike"]:
+                if tops & set(group):
+                    shown |= {p for n, p in pose.items() if n in group}
+            hidden += len(set(pose.values()) - shown)
+            places += len(groups) + len(pose) - len(names)
+        print(
+            f"{part}, overlap {least}: {hidden} hidden, {places} places; published {hidden_}, {places_}"
+        )
+
+    print(
+        "\nGeometry and embedding shuffled between the shots of a sequence, mean of 200:"
+    )
+    fit = dict(np.load(options.private / "fit.npz"))
+    rng = np.random.default_rng(0)
+    for part in ("dev", "test"):
+        sequences, look = load(options.private, part)
+        measure_all(sequences, look, options.private, fit)
+        curve = time_line(sequences).sum(1)
+        for name in CANDIDATES:
+            setting = frozen()[name]
+            right = [s.similar[setting.measure] for s in sequences]
+            drawn = []
+            for _ in range(200):
+                for s, similar in zip(sequences, right):
+                    order = rng.permutation(len(similar))
+                    s.similar[setting.measure] = similar[np.ix_(order, order)]
+                drawn.append(setting.counts(sequences).sum(0))
+            for s, similar in zip(sequences, right):
+                s.similar[setting.measure] = similar
+            hidden, places = np.mean(drawn, 0)
+            time_hides = at_length(curve, places)
+            print(
+                f"{part}, {name}: {hidden:.1f} hidden, {places:.1f} places; time alone {time_hides:.1f}"
+            )
+
+
 # ── Other people's photos ────────────────────────────────────
 
 
@@ -624,7 +709,8 @@ def pairs_of_people(series: Path) -> list[dict]:
         for label in labels:
             if label["control"] or not label["stratum"].startswith(("flickr", "pairs")):
                 continue
-            two = [facts_of(seen[name]) for name in label["shots"].split()]
+            names = label["shots"].split()
+            two = [facts_of(seen[name]) for name in names]
             for judge in "12":
                 if label[f"bird_{judge}"] == "yes" and label[f"one_{judge}"] in (
                     "yes",
@@ -636,7 +722,12 @@ def pairs_of_people(series: Path) -> list[dict]:
                         "weight": float(label["weight"] or 1) / 2,
                     }
                     rows.append(
-                        row | {"one": label[f"one_{judge}"] == "yes", "two": two}
+                        row
+                        | {
+                            "one": label[f"one_{judge}"] == "yes",
+                            "two": two,
+                            "names": names,
+                        }
                     )
     return rows
 
@@ -671,6 +762,22 @@ def people(options):
         f"geometry, pause {p} s": rules[f"time alone, {p} s"] & same
         for p in (2, 5, 10, 30)
     }
+    if options.looks:
+        looks = dict(np.load(options.looks))
+        at = {str(name): i for i, name in enumerate(looks["uuid"])}
+        near = []
+        for row in rows:
+            two = [at.get(name) for name in row["names"]]
+            both = [
+                cosines(looks[f"whole_{k}"][two])[0, 1] if None not in two else np.nan
+                for k in ("vector", "head_vector")
+            ]
+            near.append(both[0] if np.isnan(both[1]) else sum(both) / 2)
+        near = ~(np.array(near) < 0.935)
+        rules |= {
+            f"embedding, pause {p} s": rules[f"time alone, {p} s"] & near
+            for p in (2, 5, 10, 30)
+        }
     several = np.array([max(a["birds"], b["birds"]) > 1 for a, b in zip(first, second)])
     part = np.array([row["part"] for row in rows])
     groups = {"all": every >= 0, "one bird": ~several, "several birds": several}
@@ -695,6 +802,8 @@ def people(options):
         )
         today = None
         for name, joined in rules.items():
+            if name.startswith("embedding") and group != "dev":
+                continue
             shares = []
             for top, bottom in ((joined & ~one, joined), (~joined & one, one)):
                 top, bottom = sums(top), sums(bottom)
@@ -751,12 +860,13 @@ def birds(options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (birds, dev, test, people)}
+    steps = {f.__name__: f for f in (birds, dev, test, check, people)}
     parser.add_argument("step", choices=steps)
     parser.add_argument("private", type=Path, metavar="PRIVATE or SERIES")
     parser.add_argument("--part", choices=["dev", "test"], default="dev")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--open", action="store_true", help="score the test sequences")
+    parser.add_argument("--looks", type=Path, help="look.py's file for the dev photos")
     parser.add_argument("--only", choices=["BiRefNet"], help="score nothing else")
     options = parser.parse_args()
     steps[options.step](options)
