@@ -401,6 +401,7 @@ mod tests {
                 rank: 1,
                 of: 1,
                 keep: false,
+                lacks_detail: false,
                 birds: 0,
                 sharpness: None,
             },

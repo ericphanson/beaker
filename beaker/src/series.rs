@@ -1,5 +1,6 @@
-//! Which shots were taken in quick succession, and which of them is sharpest. How far that agrees with
-//! what people would join and keep: evaluation/series/RESULTS.md
+//! Which shots were taken in quick succession, which of them is sharpest, and which are thrown out
+//! however the others look. How far that agrees with what people would join and keep:
+//! evaluation/series/RESULTS.md and evaluation/cull/PLAN.md
 
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -11,6 +12,10 @@ use crate::sharpness::Sharpness;
 
 /// A focal length more than this many times longer or shorter gives another view.
 const OTHER_VIEW: f32 = 2.0;
+
+/// How much detail a head needs, unless told otherwise. Fitted to the photos in evaluation/cull: it throws out
+/// five in six of those that two judges would delete, and one in 40 of those that they would keep.
+pub const MIN_DETAIL: u16 = 150;
 
 /// What decides to which series a shot belongs.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,6 +70,12 @@ pub fn better(a: Option<(Class, Sharpness)>, b: Option<(Class, Sharpness)>) -> O
     };
     let (a, b) = (rank(a), rank(b));
     a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+}
+
+/// Whether a shot is thrown out, even if it is the best of its series: no head in it has enough detail,
+/// because it is blurred or small. `None` is a shot without a head. About that nothing is known, so it stays.
+pub fn lacks_detail(most: Option<f32>, min_detail: u16) -> bool {
+    most.is_some_and(|detail| detail < f32::from(min_detail))
 }
 
 #[cfg(test)]
@@ -132,6 +143,7 @@ mod tests {
             blur,
             resolved: pixels as f32 / edge,
             pixels,
+            detail: None,
         };
         let order = [
             Some((Class::Head, s(50.0, 1.4, 120))),

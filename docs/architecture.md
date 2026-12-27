@@ -39,7 +39,7 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | mask from pixels and the birds' boxes; cut out without the background's colour | `session` |
 | `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session` |
-| `series` | which photos were taken in quick succession; which of them is sharpest | capture times, `sharpness` types |
+| `series` | which photos were taken in quick succession; which of them is sharpest, and which are thrown out whatever the others are like | capture times, `sharpness` types |
 | `collage` | a place on a canvas for each bird, by outline | `cutout`, `geometry`, `watch` |
 | `overlay` | draw boxes on a photo | `detector` types |
 | `sidecar` | stars and keywords in XMP files beside photos, and whose the stars are; leaves files of other programs alone | `outputs`, `photo` types |

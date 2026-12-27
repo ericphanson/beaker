@@ -9,6 +9,7 @@ use crate::commands::{cull, identify};
 use crate::detector::Class;
 use crate::models::{Choice, Role};
 use crate::photo::Place;
+use crate::series::MIN_DETAIL;
 use crate::session::{Device, Options};
 
 #[derive(Parser)]
@@ -235,17 +236,24 @@ pub struct Cull {
     #[arg(long, value_name = "SECONDS", default_value_t = cull::GAP)]
     pub gap: f64,
 
-    /// How many photos to keep of each series, the sharpest first
+    /// How many photos to keep of each series at most, the sharpest first
     #[arg(long, value_name = "N", default_value_t = cull::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
+
+    /// Throw out each shot in which no head has this much detail, even the best of a series. The lines
+    /// of `detect` and `cull` give the detail: the size of the head divided by the width of its edges.
+    /// Blurred heads have little, and so have small ones: use the camera's files, not smaller copies.
+    /// 0 throws out nothing
+    #[arg(long, value_name = "DETAIL", default_value_t = MIN_DETAIL)]
+    pub min_detail: u16,
 
     /// Save a web page that shows the series side by side. Look at it before you delete anything:
     /// beaker sees how sharp a bird is, not whether its pose is good or its head hidden
     #[arg(long, value_name = "FILE")]
     pub sheet: Option<PathBuf>,
 
-    /// Write star ratings to PHOTO.xmp files beside the photos: 5 for a photo to keep, 1 for the rest
-    /// of its series, none without a bird. What you decided in beaker-gui stays
+    /// Write star ratings to PHOTO.xmp files beside the photos: 5 for a photo to keep, 1 for the others,
+    /// none without a bird. What you decided in beaker-gui stays
     #[arg(long)]
     pub xmp: bool,
 

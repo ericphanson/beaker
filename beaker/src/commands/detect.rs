@@ -55,7 +55,12 @@ impl std::fmt::Display for Judged {
         if self.verdict != Verdict::NoHead {
             write!(f, "{} ", self.part.name())?;
         }
-        write!(f, "{} (blur {:.0})", self.verdict, self.sharpness.blur)
+        write!(f, "{} (blur {:.0}", self.verdict, self.sharpness.blur)?;
+        if let Some(detail) = self.sharpness.detail {
+            // Rounded down, so that what is under a limit also looks so.
+            write!(f, ", detail {}", detail.floor())?;
+        }
+        f.write_str(")")
     }
 }
 
@@ -277,6 +282,7 @@ mod tests {
                     blur,
                     resolved: 9.0,
                     pixels: 9,
+                    detail: None,
                 },
             }),
             crops: vec![],
@@ -329,6 +335,8 @@ mod tests {
         }
         assert!((small.blur - usual.blur).abs() < 3.0);
         assert!(large.blur < small.blur - 3.0);
+        let times = large.detail.unwrap() / usual.detail.unwrap();
+        assert!((times - 1.8).abs() < 0.1, "{usual:?} {large:?}");
         let words = heads.map(|head| head.verdict);
         assert_eq!(words, [Verdict::Soft, Verdict::Soft, Verdict::Sharp]);
     }
@@ -338,9 +346,12 @@ mod tests {
         let bird = judged(0.3, 0.3, None);
         assert_eq!((bird.part, bird.verdict), (Class::Bird, Verdict::NoHead));
         assert!(bird.sharpness.blur < 40.0, "{bird:?}");
-        assert!(bird.to_string().starts_with("no head to judge (blur "));
-        assert!(judged(0.3, 0.3, Some(200.0))
-            .to_string()
-            .starts_with("head sharp"));
+        assert!(bird.sharpness.detail.is_none());
+        let line = |judged: Judged| judged.to_string();
+        assert!(
+            line(bird).starts_with("no head to judge (blur ") && !line(bird).contains("detail")
+        );
+        let head = line(judged(0.3, 0.3, Some(200.0)));
+        assert!(head.starts_with("head sharp (blur ") && head.contains(", detail "));
     }
 }

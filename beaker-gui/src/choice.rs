@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use beaker::commands::cull::{rank, Look, Place, GAP, KEEP};
 use beaker::detector::Bird;
 use beaker::photo::Source;
+use beaker::series::MIN_DETAIL;
 
 use crate::work::tell;
 
@@ -95,7 +96,7 @@ impl Choice {
             .enumerate()
             .filter_map(|(i, answer)| Some((i, &answer.as_ref()?.as_ref().ok()?.look)))
             .unzip();
-        let ranked = rank(&looks, GAP, KEEP);
+        let ranked = rank(&looks, GAP, KEEP, MIN_DETAIL);
         let places = ranked.iter().flatten().map(|&(k, place)| (seen[k], place));
         self.places = places.collect();
         let series = |series: &Vec<(usize, Place)>| series.iter().map(|&(k, _)| seen[k]).collect();
@@ -365,6 +366,7 @@ pub mod tests {
             blur,
             resolved: 200.0 - blur,
             pixels: 200,
+            detail: Some(400.0 - 4.0 * blur),
         });
         Seen {
             look: Look {
@@ -470,6 +472,22 @@ pub mod tests {
         choice.go_to(2);
         choice.decide(None);
         assert_eq!(keeps(&choice), [1, 4, 5, 6]);
+    }
+
+    #[test]
+    fn a_series_without_a_sharp_shot_keeps_none_unless_the_photographer_does() {
+        let mut choice = Choice::new(vec![source("0.jpg"), source("1.jpg")], vec![]);
+        // Details of 120 and 100
+        for (i, blur) in [70.0, 75.0].into_iter().enumerate() {
+            choice.answer(i, Ok(seen(i as u32, Some(blur))));
+        }
+        let place = choice.place(0).unwrap();
+        assert!(place.rank == 1 && place.lacks_detail);
+        let fates = |choice: &Choice| Vec::from_iter(choice.fates().iter().map(|f| f.stars));
+        assert_eq!((choice.kept(), fates(&choice)), (0, vec![Some(1); 2]));
+        choice.go_to(0);
+        choice.decide(Some(true));
+        assert_eq!((choice.kept(), fates(&choice)), (1, vec![Some(5), Some(1)]));
     }
 
     #[test]

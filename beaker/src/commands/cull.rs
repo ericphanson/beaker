@@ -25,7 +25,7 @@ use crate::overlay::shrunk;
 use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
 use crate::progress;
 use crate::report::{count, Failure, Findings, Report, Run};
-use crate::series::{better, group, Shot};
+use crate::series::{better, group, lacks_detail, Shot};
 use crate::sidecar::{self, escape};
 use crate::watch::Event;
 
@@ -46,6 +46,7 @@ const SHEET: &str = include_str!("sheet.html");
 pub struct Look {
     pub shot: Shot,
     pub birds: usize,
+    /// The sharpest bird, but with the detail of the head that has most.
     pub best: Option<Judged>,
     /// Of the bird that `best` is about; its body if no head was found.
     pub head: Option<BBox>,
@@ -62,8 +63,10 @@ pub struct Place {
     pub rank: usize,
     pub of: usize,
     pub keep: bool,
+    /// Whether it is thrown out for that, whatever its rank.
+    pub lacks_detail: bool,
     pub birds: usize,
-    /// Of the sharpest bird.
+    /// As in `Look::best`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<Judged>,
 }
@@ -127,7 +130,13 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             count(timeless, "photo")
         );
     }
-    let ranked = rank(&all, args.gap, args.keep);
+    let ranked = rank(&all, args.gap, args.keep, args.min_detail);
+    let is_out = |series: &&Vec<(usize, Place)>| {
+        let has = |what: fn(&Place) -> bool| series.iter().any(|(_, place)| what(place));
+        has(|place| place.lacks_detail) && !has(|place| place.keep)
+    };
+    let out: Vec<_> = ranked.iter().filter(is_out).collect();
+    let photos = all.len();
     let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
     let mut sheet = String::new();
     let (mut done, mut kept, mut old_copies, mut decided) = (0, 0, 0, 0);
@@ -166,11 +175,20 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         }
         sheet += "</section>\n";
     }
-    log::info!(
-        "{} to keep, from {} series",
+    let summary = format!(
+        "{} to keep of {photos}, from {} series",
         count(kept, "photo"),
         ranked.len()
     );
+    if out.is_empty() {
+        log::info!("{summary}");
+    } else {
+        log::warn!(
+            "{summary}. In {} of them ({}) no head has enough detail: see --min-detail",
+            out.len(),
+            count(out.iter().map(|series| series.len()).sum(), "photo")
+        );
+    }
     if let (Some(folder), true) = (&args.copy_to, old_copies > 0) {
         log::warn!(
             "{} also holds {} of an earlier run that this one would not keep",
@@ -201,7 +219,7 @@ fn save_sheet(path: &Path, series: &str) -> Result<()> {
 
 /// The photos by series, each with its index in `looks`: the sharpest of a series first, and the series
 /// in the order of the photos.
-pub fn rank(looks: &[&Look], gap: f64, keep: u16) -> Vec<Vec<(usize, Place)>> {
+pub fn rank(looks: &[&Look], gap: f64, keep: u16, min_detail: u16) -> Vec<Vec<(usize, Place)>> {
     let shots: Vec<Shot> = looks.iter().map(|look| look.shot.clone()).collect();
     let mut ranked = Vec::new();
     for mut series in group(&shots, gap) {
@@ -210,14 +228,21 @@ pub fn rank(looks: &[&Look], gap: f64, keep: u16) -> Vec<Vec<(usize, Place)>> {
             let key = |i: usize| looks[i].best.map(|j| (j.part, j.sharpness));
             better(key(a), key(b))
         });
+        let mut left = keep;
         let place = |(k, &i): (usize, &usize)| {
+            let best = looks[i].best;
+            let detail = best.and_then(|best| best.sharpness.detail);
+            let lacks_detail = lacks_detail(detail, min_detail);
+            let keep = left > 0 && best.is_some() && !lacks_detail;
+            left -= u16::from(keep);
             let place = Place {
                 series: ranked.len() + 1,
                 rank: k + 1,
                 of: series.len(),
-                keep: k < keep.into() && looks[i].best.is_some(),
+                keep,
+                lacks_detail,
                 birds: looks[i].birds,
-                sharpness: looks[i].best,
+                sharpness: best,
             };
             (i, place)
         };
@@ -258,10 +283,15 @@ pub fn look(photo: &Photo, source: &Source, birds: &[Bird], with_pictures: bool)
 }
 
 fn sharpest<'a>(birds: &'a [Bird], photo: &Photo) -> Option<(&'a Bird, Judged)> {
-    birds
+    let judged = birds
         .iter()
-        .filter_map(|bird| Some((bird, judge(bird, photo)?)))
-        .min_by(|(_, a), (_, b)| better(Some((a.part, a.sharpness)), Some((b.part, b.sharpness))))
+        .filter_map(|bird| Some((bird, judge(bird, photo)?)));
+    let judged: Vec<(&Bird, Judged)> = judged.collect();
+    let of = |judged: Judged| Some((judged.part, judged.sharpness));
+    let (bird, mut best) = *judged.iter().min_by(|a, b| better(of(a.1), of(b.1)))?;
+    let details = judged.iter().filter_map(|(_, one)| one.sharpness.detail);
+    best.sharpness.detail = details.reduce(f32::max);
+    Some((bird, best))
 }
 
 /// Counts in `decided` the photos whose stars are the photographer's and stay.
@@ -420,6 +450,7 @@ impl Place {
         match self.sharpness {
             None if self.birds == 0 => "no birds".to_string(),
             None => "nothing to judge".to_string(),
+            Some(judged) if self.lacks_detail => format!("too little detail, {judged}"),
             Some(judged) => judged.to_string(),
         }
     }
@@ -442,28 +473,75 @@ impl Findings for Place {
 mod tests {
     use super::*;
 
-    #[test]
-    fn stars_tell_what_to_keep_not_how_sharp_it_is() {
-        let blurred = Judged {
+    fn look_with((minute, detail): (u32, f32)) -> Look {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 5, 1).unwrap();
+        let judged = Judged {
             part: crate::detector::Class::Head,
             verdict: crate::sharpness::Verdict::Blurred,
             sharpness: crate::sharpness::Sharpness {
                 blur: 90.0,
                 resolved: 1.0,
                 pixels: 300,
+                detail: Some(detail),
             },
         };
-        let place = |keep, sharpness| Place {
-            series: 1,
-            rank: 1,
-            of: 2,
-            keep,
+        Look {
+            shot: Shot {
+                folder: "day".into(),
+                taken: day.and_hms_opt(6, minute, 0),
+                focal_mm: None,
+            },
             birds: 1,
-            sharpness,
+            best: Some(judged),
+            head: None,
+            pictures: None,
+        }
+    }
+
+    /// The places of shots, each with its minute and the detail of its head, by series and rank
+    fn places(shots: &[(u32, f32)], keep: u16, min_detail: u16) -> Vec<Place> {
+        let looks: Vec<Look> = shots.iter().map(|&shot| look_with(shot)).collect();
+        let ranked = rank(&Vec::from_iter(&looks), 2.0, keep, min_detail);
+        ranked
+            .into_iter()
+            .flatten()
+            .map(|(_, place)| place)
+            .collect()
+    }
+
+    #[test]
+    fn a_shot_with_too_little_detail_is_never_kept() {
+        let keeps = |shots: &[(u32, f32)], keep, min_detail| {
+            let places = places(shots, keep, min_detail);
+            Vec::from_iter(places.iter().map(|place| place.keep))
         };
-        assert_eq!(place(true, Some(blurred)).stars(), Some(5));
-        assert_eq!(place(false, Some(blurred)).stars(), Some(1));
-        assert_eq!(place(false, None).stars(), None);
+        // Two series: the best shot of the first has too little, and both shots of the second.
+        let day = [(0, 140.0), (0, 160.0), (0, 150.0), (9, 149.9), (9, 0.0)];
+        assert_eq!(keeps(&day, 1, 150), [false, true, false, false, false]);
+        assert_eq!(keeps(&day, 9, 150), [false, true, true, false, false]);
+        assert_eq!(keeps(&day, 1, 0), [true, false, false, true, false]);
+    }
+
+    #[test]
+    fn a_single_blurred_shot_gets_one_star_and_the_reason() {
+        let [thrown_out, kept] = [150, 0].map(|limit| places(&[(0, 90.4)], 1, limit)[0]);
+        assert_eq!((thrown_out.stars(), kept.stars()), (Some(1), Some(5)));
+        let reason = "series 1, 1 of 1, too little detail, head blurred (blur 90, detail 90)";
+        assert_eq!(thrown_out.line(), reason);
+        let line = "series 1, 1 of 1, keep, head blurred (blur 90, detail 90)";
+        assert_eq!(kept.line(), line);
+    }
+
+    #[test]
+    fn a_shot_without_a_head_is_not_thrown_out_and_one_without_a_bird_not_kept() {
+        let [mut headless, mut empty] = [(0, 0.0), (9, 0.0)].map(look_with);
+        headless.best.as_mut().unwrap().sharpness.detail = None;
+        empty.best = None;
+        let ranked = rank(&[&headless, &empty], 2.0, 1, 150);
+        let [headless, empty] = [ranked[0][0].1, ranked[1][0].1];
+        assert!(headless.keep && !empty.keep);
+        assert!(!headless.lacks_detail && !empty.lacks_detail);
+        assert_eq!((headless.stars(), empty.stars()), (Some(5), None));
     }
 
     #[test]
