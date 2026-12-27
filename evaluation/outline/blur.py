@@ -8,6 +8,7 @@
     blur list EVAL OWN --out LIST     the birds that need a mask, for masks.py
     blur measure LIST MASKS --out FILE   the width of the edges on the head and on the outline, one line for each bird
     blur report EVAL OWN FILE         every number, and what follows by the plan
+    blur afterwards EVAL OWN FILE     the birds without a head, not planned
 
 EVAL holds the data of ../cull and ../sharpness, OWN the author's shots: detect.jsonl, own-answers.txt with a line
 `<photo> keep|unsure|delete` for each, and the photos below it. Nothing about a single one of those is printed.
@@ -310,6 +311,44 @@ def of_cull(options, rows: dict, saved: list):
     without_head(table)
 
 
+def afterwards(options):
+    """Not planned: is the outline needed for the birds without a head, or will the bird's box do, which `cull` measures?"""
+    rows = {row["id"]: row for row in map(json.loads, options.file.open())}
+    table, found = asked_of_cull(options.eval)
+    table = pick(table, table["kept"] | table["dud"])
+    mine = [rows[key("cull", name)] for name in table["photo"]]
+    boxes = []
+    for name, m in zip(table["photo"], mine):
+        x0, y0, x1, y1 = corners(bird_of(found[name]["row"])["bbox"])
+        boxes.append(((x1 - x0) * (y1 - y0)) ** 0.25 / (m["program"] or np.inf))
+    no_head = np.array([not m.get("head") for m in mine])
+    head, outline, both_ = (
+        np.array([details(m, n) for m in mine]) for n in ("head", "outline", "both")
+    )
+    ways = {
+        "head": head,
+        "head, else the bird's box": np.where(no_head, boxes, head),
+        "head, else the outline": np.where(no_head, outline, head),
+        "head, and none without a head is kept": np.where(no_head, 0, head),
+        "both": both_,
+    }
+    table |= ways
+    print(f"{no_head.sum()} without a head: {(no_head & table['dud']).sum()} duds, "
+          f"{(no_head & table['kept']).sum()} good shots")  # fmt: skip
+    print(
+        "| Measure | caught, averaged up to 10% lost | less than both |\n|---|---|---|"
+    )
+    drawn = resample(table, {name: rules.area(name) for name in ways})
+    for name in ways:
+        value = rules.area(name)(table)
+        less = rules.area("both")(table) - value
+        cells = (
+            cell(value, *sharpness.middle_95(drawn[name])),
+            cell(less, *sharpness.middle_95(drawn["both"] - drawn[name]), points=True),
+        )
+        print(f"| {name} | " + " | ".join(cells) + " |")
+
+
 def without_head(table: dict):
     """What the outline says of photos in which no head was found, at the limit that loses 5% of the good shots with one"""
     limit = 0.0
@@ -423,12 +462,19 @@ def main():
     step.add_argument("masks", type=Path)
     step.add_argument("--out", type=Path, required=True)
     step.add_argument("--jobs", type=int, default=2)
-    step = steps.add_parser("report")
-    step.add_argument("eval", type=Path)
-    step.add_argument("own", type=Path)
-    step.add_argument("file", type=Path)
+    for name in ("report", "afterwards"):
+        step = steps.add_parser(name)
+        step.add_argument("eval", type=Path)
+        step.add_argument("own", type=Path)
+        step.add_argument("file", type=Path)
     options = parser.parse_args()
-    {"list": list_, "measure": measure, "report": report}[options.step](options)
+    run = {
+        "list": list_,
+        "measure": measure,
+        "report": report,
+        "afterwards": afterwards,
+    }
+    run[options.step](options)
 
 
 if __name__ == "__main__":

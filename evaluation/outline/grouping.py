@@ -12,6 +12,7 @@
     grouping check PRIVATE                           counts that whosthat published, and geometry shuffled between shots
     grouping people SERIES [--looks FILE]            the frozen geometry on pairs of shots by other people; with FILE from
                                                      look.py --photos also the embedding, on the dev part
+    grouping limits PRIVATE --series SERIES          afterwards: other limits for the same pose
 
 PRIVATE holds `user-pose-sequences/v1` in pose/, its poses split into poses-dev.json and poses-test.json, what look.py found in
 look-<part>.npz, and the masks in masks-a/. SERIES holds the data of ../series, with its runs. Only counts and rates are
@@ -846,6 +847,75 @@ def people(options):
         )
 
 
+def limits(options):
+    """Afterwards: what if the limit for the same pose were looser, or only photos of one bird were split? Decides nothing"""
+    parts = {}
+    for part in ("dev", "test"):
+        parts[part], look = load(options.private, part)
+        measure_all(parts[part], look, options.private, dict(np.load(options.private / "fit.npz")))  # fmt: skip
+    rows = pairs_of_people(options.series)
+    first, second = ([row["two"][k] for row in rows] for k in (0, 1))
+    look = {
+        f"{w}_{k}": np.array([t[k] for t in two], float)
+        for w, two in (("a", first), ("b", second))
+        for k in ("box", "head", "angle", "head_angle")
+    }
+    every = np.arange(len(rows))
+    with np.errstate(all="ignore"):
+        apart = (geometry(look, "a", every, "b", every) / LIMITS) ** 2
+        apart = 4 * np.nanmean(apart, -1)
+    near = np.array(
+        [
+            abs((b["taken"] - a["taken"]).total_seconds()) <= TODAY
+            and (
+                not (a["focal"] and b["focal"])
+                or max(a["focal"], b["focal"])
+                <= OTHER_VIEW * min(a["focal"], b["focal"])
+            )
+            for a, b in zip(first, second)
+        ]
+    )
+    several = np.array([max(a["birds"], b["birds"]) > 1 for a, b in zip(first, second)])
+    one = np.array([row["one"] for row in rows])
+    weight = np.array([row["weight"] for row in rows])
+
+    def shares(joined):
+        wrong = weight[joined & ~one].sum() / weight[joined].sum()
+        return f"{wrong:.1%} | {weight[~joined & one].sum() / weight[one].sum():.1%}"
+
+    print(
+        "| Limit of the sum, pause 2 s | dev: hidden, places | test: hidden, places | wrongly joined | wrongly cut | "
+        "wrongly joined, several birds stay together | wrongly cut |\n"
+        + "|---" * 7
+        + "|"
+    )
+    for limit in (0.5, 1, 1.5, 2, 3, 4, 6, 9, 16, np.inf):
+        cells = []
+        for sequences in parts.values():
+            counts = Setting("", "frozen geometry", TODAY, -limit).counts(sequences)
+            cells.append("{}, {}".format(*counts.sum(0)))
+        same = ~(apart > limit)
+        cells += [shares(near & same), shares(near & (same | several))]
+        print(f"| {limit:g} | " + " | ".join(cells) + " |")
+
+    print(
+        "\nShots ordered by √s/e, the detail across the head, instead of e:\n\n| Rule | dev | test |\n|---|---|---|"
+    )
+    for part, sequences in parts.items():
+        look = load(options.private, part)[1]
+        size = look["whole_head"][:, 2:] - look["whole_head"][:, :2]
+        side = np.sqrt(np.sqrt(size.prod(1)))
+        for s in sequences:
+            for i, name in enumerate(s.names):
+                headless, edge, last = s.rank[i]
+                at = look["seen"][name]["at"]
+                s.rank[i] = headless, edge if headless else edge / side[at], last
+    for name in ("today", *CANDIDATES, *(f"{c}, pause 2 s" for c in CANDIDATES)):
+        counts = [frozen()[name].counts(q).sum(0) for q in parts.values()]
+        cells = " | ".join("{}, {}".format(*c) for c in counts)
+        print(f"| {name} | {cells} |")
+
+
 def birds(options):
     """What needs a mask"""
     with (options.private / "pose/MANIFEST.csv").open() as f:
@@ -861,13 +931,14 @@ def birds(options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (birds, dev, test, check, people)}
+    steps = {f.__name__: f for f in (birds, dev, test, check, people, limits)}
     parser.add_argument("step", choices=steps)
     parser.add_argument("private", type=Path, metavar="PRIVATE or SERIES")
     parser.add_argument("--part", choices=["dev", "test"], default="dev")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--open", action="store_true", help="score the test sequences")
     parser.add_argument("--looks", type=Path, help="look.py's file for the dev photos")
+    parser.add_argument("--series", type=Path, help="SERIES, for the step `limits`")
     parser.add_argument("--only", choices=["BiRefNet"], help="score nothing else")
     options = parser.parse_args()
     steps[options.step](options)
