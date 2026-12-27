@@ -34,7 +34,10 @@ use crate::view::Pick;
 use crate::web;
 
 fn failed(error: JsValue) -> anyhow::Error {
-    anyhow!("{error:?}")
+    match error.dyn_ref::<js_sys::Error>() {
+        Some(error) => anyhow!(String::from(error.message())),
+        None => anyhow!("{error:?}"),
+    }
 }
 
 struct Page;

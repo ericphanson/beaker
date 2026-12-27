@@ -648,7 +648,7 @@ pub fn steps<const N: usize>(ui: &Ui, response: &Response, back: [Key; N], forth
 
 /// Text that does something when it is clicked.
 pub fn link(ui: &mut Ui, text: &str) -> Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), sans(15.0), INK);
+    let galley = elided(ui.painter(), text, sans(15.0), INK, ui.available_width());
     let height = touch_height(ui).max(galley.size().y + 2.0);
     let size = vec2(galley.size().x, height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());

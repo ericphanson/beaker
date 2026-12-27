@@ -107,6 +107,8 @@ pub struct App {
     post: Post,
     /// Waits until everything is saved.
     is_closing: bool,
+    /// Whether the owner has agreed to download the models.
+    has_agreed: bool,
 }
 
 impl App {
@@ -153,6 +155,7 @@ impl App {
             news,
             post,
             is_closing: false,
+            has_agreed: false,
         };
         if paths.is_empty() && work::HAS_EXAMPLES {
             app.show_examples();
@@ -242,7 +245,7 @@ impl App {
 
     /// Analyzes the photos that are left, or asks for the models that this needs.
     fn go_on(&mut self) {
-        if work::ASKS && work::missing(Role::Detect).is_some() {
+        if work::ASKS && !self.has_agreed && work::missing(Role::Detect).is_some() {
             self.nav.open(Over::Models);
             return;
         }
@@ -496,6 +499,7 @@ impl App {
             Action::Understood => self.set(|settings| settings.knows_examples = true),
             Action::Download(is_wanted) => {
                 self.nav.close();
+                self.has_agreed |= is_wanted;
                 if is_wanted {
                     self.analyze();
                 }

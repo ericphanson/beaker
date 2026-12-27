@@ -171,13 +171,14 @@ async function detector(tell) {
   const cache = await caches.open(KEPT).catch(() => null);
   let bytes = await cache?.match(url).then(answer => answer?.arrayBuffer());
   if (!bytes) {
-    const answer = await fetch(url);
-    if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+    const stopped = () => { throw new Error('The model could not be downloaded. Check the connection and try again.'); };
+    const answer = await fetch(url).catch(stopped);
+    if (!answer.ok) throw new Error(`The model could not be downloaded. The server answered ${answer.status}.`);
     const all = Number(answer.headers.get('Content-Length')) || 0;
     const parts = [];
     let done = 0;
     for (const reader = answer.body.getReader(); ;) {
-      const { done: isOver, value } = await reader.read();
+      const { done: isOver, value } = await reader.read().catch(stopped);
       if (isOver) break;
       parts.push(value);
       tell(done += value.length, all);

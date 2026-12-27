@@ -98,7 +98,12 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
     }
     if status.all > 0 && status.done < status.all {
         let numbers = status.numbers();
-        bar(ui, "Finding and naming birds", &numbers, status.share());
+        let title = if crate::work::ROLES.contains(&Role::Identify) {
+            "Finding and naming birds"
+        } else {
+            "Finding birds"
+        };
+        bar(ui, title, &numbers, status.share());
     }
     if let Some(problem) = &status.nameless {
         ui.add_space(10.0);
