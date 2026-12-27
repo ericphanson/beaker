@@ -80,7 +80,7 @@ const AHEAD: usize = 1000;
 pub fn explain(error: &Error) -> String {
     let device = error.downcast_ref().map(|failed: &Failed| failed.device);
     let advice = match (device, error.downcast_ref()) {
-        (Some(Device::Coreml | Device::Cuda), _) => "; --device cpu always works",
+        (Some(device), _) if device != Device::Cpu => "; --device cpu always works",
         (_, Some(&ONLY_FOLDERS)) => "; --recursive also looks in the folders inside it",
         (_, Some(&CHANGED)) => "; run beaker detect again",
         _ => "",
