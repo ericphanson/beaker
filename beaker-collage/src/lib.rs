@@ -52,8 +52,11 @@
 //! * [`geometry::Dice`] gives random numbers. Use only these, and `libm` instead of `f32::sin`, so that a
 //!   seed gives the same picture everywhere.
 //!
-//! `cargo run --release --example collage` draws a layout with made-up birds or your own, and prints how
-//! long it took.
+//! Captions need the species, which is in [`About::names`] if somebody or a model has named the bird, and
+//! room below the birds, for which [`Place::bounds`] says where each bird ends.
+//!
+//! `cargo run --release -p beaker-collage --example collage` draws a layout with made-up birds or your own.
+//! `--example speed` prints how long each step takes for 10, 40 and 100 birds.
 
 pub mod aim;
 pub mod bird;
