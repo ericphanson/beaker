@@ -1,7 +1,8 @@
 # Culling: plan
 
 Written before any judge saw a sheet and before a rule was compared with their answers. What dev said, the
-rule and the sample of the test were added on 2026-12-27, before beaker ran on a sealed part. The
+first rule and the sample of the test were added on 2026-12-27, before beaker ran on a sealed part. The author's own
+shots then [chose another rule](#before-the-opening-large-heads), before anybody had seen what the test says. The
 [protocol](../README.md) applies. Culling is to remove the shots that are blurred or out of focus. Today `cull`
 keeps the best shot of each series, even if every shot of it is blurred, and a single blurred shot gets five stars.
 
@@ -163,18 +164,8 @@ duds. In brackets the 95% interval.
 At the same loss, s/e catches 34 points more than 1/e (21 to 47), as many as √s/e (−1 to 3), and 53 more than the
 word (40 to 74). So by the plan the rule is s/e, with a limit of 160.
 
-**The rule: a shot is thrown out if no head in it has a detail of 150**, that is if s/e is below 150 for all of them.
-150 is easier to remember than 160, loses no more and catches 1 point less. A limit of 100 or 120 would be easier still,
-but catches 11 or 4 points less. `cull` has it as `--min-detail 150`, and `detect` prints each head's detail. `0` throws
-nothing out. Of the author's 30 photos it throws out all 19 that the author deletes, 5 of the 8 unsure ones, and none of
-the 3 kept ones.
-
-**Two weak spots**, known beforehand:
-
-- *Heads under 200 px*: 3 of their 10 good shots are lost, of the 79 of larger heads none. Such heads are most of the
-  duds, too: if they were left alone, only 9% would be caught.
-- *Small copies*: in the shoots, copies of 1,024 px, 505 of 677 photos are thrown out. Of the 64 with a bird
-  that the judges were asked about, both delete 40 and keep 7; the rule throws out 27 and 1 of these.
+150 is easier to remember than 160, loses no more and catches 1 point less, so the first rule was: a shot is thrown out
+if s/e is below 150 for every head in it. It held until the next section.
 
 ### Before the opening: large heads
 
@@ -183,9 +174,10 @@ seen an answer or a photo of it, and of its numbers only the detail of five phot
 page. The author had not yet judged the photos below.
 
 **What was missed.** The duds of dev have small heads. Only 13 of the 126 have one from 200 px. A long lens gives larger
-ones: in 35 shots of the author's own, two birds in bursts, the heads measure 470 to 1,330 px. They are not published, and were
-known before. Nine were noted down as soft at a first look, and s/e below 150 throws out none of those with a head. The plan compared
-the rules over all duds together, so it could not show this. √s/e catches as many duds on dev and more of the large ones.
+ones: in 35 shots of the author's own, two birds in bursts, the heads measure 470 to 1,330 px. They are not published,
+and were known before. Nine were noted down as soft at a first look, and s/e below 150 throws out none of those with a
+head. The plan had compared the rules over all duds together, so it could not show this. √s/e catches as many duds on
+dev and more of the large ones.
 
 | Caught on dev | Heads under 200 px (93 duds) | from 200 px (13 duds) |
 |---|---|---|
@@ -201,11 +193,42 @@ once more, with the limits that dev gave them (0.65, 150 and 11.5), none of whic
    of the shots that the author deletes. The highest wins. d stays if the winner is less than 5 points ahead.
 3. If the author gives no answers, the notes of the first look stand in for them, and the results say so.
 
-Shots without a head do not count. The 35 shots come from one person, so they choose between the rules and prove nothing. The
-test decides about the chosen rule by the table below, which does not change. Its sample was drawn for s/e, but the weights
-hold for any rule. The other rules' numbers are reported beside it.
+Shots without a head do not count. The 35 shots come from one person, so they choose between the rules and prove
+nothing. Nor was the outcome wide open: when these steps were written it was known that √s/e throws out 4 of the 8 heads
+noted as soft, and none noted as sharp. The test decides about the chosen rule by the table below, which does not
+change. Its sample was drawn for s/e, but the weights hold for any rule. The other rules' numbers are reported beside it.
 
 Question 2 keeps s/e as W, whichever rule wins here, because its sheets were drawn for that.
+
+**What the author said**, by 12:05 UTC on 2026-12-27: 15 keep, 6 unsure, 14 delete, one of these without a head
+([counts](results/own.csv), `rules.py own`).
+
+| Thrown out | Kept | Unsure | Deleted | Small heads, dev | Large heads, dev | Mean of the last three |
+|---|---|---|---|---|---|---|
+| 1/e below 0.65 | **6 of 15** | 4 of 6 | 11 of 13 | 43% | 94% | 74%, but it is out |
+| s/e below 150 | 0 of 15 | 0 of 6 | 0 of 13 | 99% | 79% | 59% |
+| **√s/e below 11.5** | 0 of 15 | 0 of 6 | 5 of 13 | 95% | 94% | **76%** |
+
+1/e falls at step 1. √s/e is 16 points ahead of s/e, more than the 5 of step 2, and takes its place.
+
+**The rule: a shot is thrown out if no head in it has a detail of 11.5.** The detail is √s/e: the root of the head's size,
+divided by the width of its edges, both in pixels. So a head four times as large may have edges twice as wide: 0.9 px
+in one of 100 px, 1.7 in one of 400. `cull` has it as `--min-detail 11.5`, where `0` throws nothing out, and `detect` prints
+each head's detail. s/e, which was called so before, is no longer shown.
+
+Of the author's 30 photos of iNaturalist it throws out 18 of the 19 that the author deletes, 5 of the 8 unsure ones, and
+none of the 3 kept ones.
+
+**Weak spots**, known beforehand:
+
+- *The author's own duds*: 8 of 13 stay. No limit was tried on them, since they had only to choose between rules.
+- *Heads under 200 px*: 4 of their 10 good shots are lost, of the 79 of larger heads none. Such heads are most of the
+  duds, too: if they were left alone, only 11% would be caught.
+- *It loses more than s/e did*: on dev 2.8% of the good shots over photos and 4.8% over photographers, just under the 5%
+  that the test allows. By `rules.py limits` 11 would lose 1.3% and 2.4% and catch 1 and 3 points less. The limit stays,
+  because the steps above were fixed without a choice of it.
+- *Small copies*: in the shoots, copies of 1,024 px, 465 of 677 photos are thrown out. Of the 64 with a bird
+  that the judges were asked about, both delete 40 and keep 7; the rule throws out 26 and 2 of these.
 
 ### The test
 
@@ -227,9 +250,10 @@ What is done then:
 | fails | throw nothing out; `--min-detail` goes, the detail is still shown | beaker cannot tell a dud from a good shot |
 | not shown | `--min-detail` stays, with 0 as its default | what the option did on the test, and that it is not proven |
 
-**Sample of the test** (`sheets.py expect EVAL --part test`): one round of at most 130 sheets. The strata are now those
-of the frozen rule, below and above 150 and "far" from half and from twice that. Nearly all photos above it are
-asked about, most of those down to 75, and few of the rest, where dev had no good shot. If test3 is like dev:
+**Sample of the test** (`sheets.py expect EVAL --part test`): one round of at most 130 sheets. The strata are those of
+the rule that was frozen when it was drawn, s/e below and above 150 and "far" from half and from twice that. Nearly
+all photos above it are asked about, most of those down to 75, and few of the rest, where dev had no good shot. If
+test3 is like dev:
 
 | Stratum | Commons | iNaturalist | Flickr |
 |---|---|---|---|
@@ -242,8 +266,8 @@ asked about, most of those down to 75, and few of the rest, where dev had no goo
 
 With a tenth asked twice and 24 new controls that makes 390 items. About 119 of them will be good shots, and 106 duds,
 worth 46 because of their weights. If all good shots weighed the same, the rule would pass with up to 5 lost, and fail
-from 6 on. If it is as good as on dev, it passes in about three of four cases, and if 4% are really lost, in two of three.
-If 80% of the duds are caught, the interval is 66 to 90%.
+from 6 on. If 4% are really lost, it passes in two of three cases; if 4.8%, as √s/e does on dev over photographers, in
+one of two. For s/e, with 3.6%, it would have been three of four. If 80% of the duds are caught, the interval is 66 to 90%.
 
 **Subgroups:** heads below and from 200 px, the three sources, photos that their photographers call blurry. A subgroup
 fails if its whole interval of *lost* is above 10%; the rule then leaves such photos alone, or if beaker cannot know
@@ -252,9 +276,9 @@ table above, or the rule is only an option ("not shown"). For small heads that m
 as on dev, one of three such tests loses 4 of 10, and then they are left alone. But most duds have small heads, so the
 rest would catch too little, and the rule would be off by default.
 
-**The author** answers about 30 photos of iNaturalist that are also on the sheets, one per photographer, two thirds of them
-with a detail between 100 and 225 (`sheets.py page`). The answers are reported beside the rule and the judges, by the
-measures above, and decide nothing, because they are few.
+**The author** answers about 30 photos of iNaturalist that are also on the sheets, one per photographer, two thirds of
+them with s/e between 100 and 225 (`sheets.py page`, drawn for the first rule). The answers are reported beside the rule
+and the judges, by the measures above, and decide nothing, because they are few.
 
 **Fixed whatever the rule:**
 
@@ -276,8 +300,8 @@ is another shot. The marks on Wikimedia Commons stopped it. That reason
 [fell](../series/RESULTS.md#one-photo-in-two-versions) when photos in two versions were left out, though not if only
 nearly identical files count as such.
 
-**The candidate** W orders by the measure that question 1 chooses. If that is c or b, W is G, because the question about
-detail is open all the same.
+**The candidate** W orders by s/e, so it is G. It was to be the measure that question 1 chooses, and the sheets were drawn
+when that was s/e. By √s/e nobody was asked.
 
 **Cases.** All series of `series/` test-3 in which A and W put another shot first, from every source with birds; or
 if they need more than 130 sheets, a random part by hash. No doubles: `../series/doubles.py` finds them, with its
@@ -292,7 +316,7 @@ for each. Test-3 decides alone, because the other parts are known.
 "Clearly" is with the whole 95% interval. If dev repeats itself, with 35% for A in about 100 cases, the interval is
 25 to 45%.
 
-**W orders by s/e**, so it is G. Dev, test-1 and test-2 have 84, 108 and 95 such cases without doubles (`order.py
+**Cases on the open parts.** Dev, test-1 and test-2 have 84, 108 and 95 such cases without doubles (`order.py
 cases`), 28 and 21 of the last two in `archive`, which one person took. Whole people are drawn for the intervals, so this one
 counts once; the share without `archive` is reported. All series of Commons are asked about too, 51 people's, because
 the marks need to know which shots are one series. If W replaces A, a series still keeps only shots with enough detail,
@@ -314,9 +338,10 @@ Every opening is in [OPENED.md](OPENED.md).
 - **Commons is slow**, so of each photographer in test3 only the first two photos by the pool's hash are downloaded, first
   one of each, then the second ones, until the sheets are drawn. More than two are never drawn, but where one is unfit,
   no other takes its place.
-- **The program** is built from commit 825f66a with `cargo build --profile fast`. Its SHA-256 is
-  `6e169d421d56f03a25997e4373c42d30d967d79152d8cd2d4c18c5a090badf9d`. Of all 4,153 photos of dev it says the same detail
-  as `rules.py`, and throws out and keeps the same (`rules.py check`).
+- **The program** is built from commit 9326b41 with `cargo build --profile fast -p beaker-cli`. Its SHA-256 is
+  `022fbf630ac6c72f37544584cab5a44bfaf5733f62832c55cdc4b25bfc093988`. Of all 4,153 photos of dev it throws out and
+  keeps the same as `rules.py`, asked with the stored answers of `detect` (`rules.py check --lines`). 600 of them it
+  also got as photos, and said the same detail. The first rule was in a program built from 825f66a.
 
 ## Limits known beforehand
 

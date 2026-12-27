@@ -12,7 +12,9 @@
     rules report EVAL                                the rules on dev, and what follows by the plan
     rules limits EVAL                                what each round limit of the chosen rule does on dev
     rules own EVAL --own FOLDER                      which rule the author's own shots choose
-    rules check EVAL --beaker FILE                   that `cull` throws out on dev what this script does
+    rules check EVAL --beaker FILE                   that `cull` throws out on dev what this script does; with
+                                                     `--part test` on the test, where it only says how many differ;
+                                                     with `--lines` from stored lines, which takes seconds
     rules report EVAL --part test --open             the frozen limit on the test
 
 EVAL is the folder that holds sharpness/ and cull/, each with its photos and runs. The answers about the
@@ -21,6 +23,8 @@ own-answers.txt, a line `<photo> keep|unsure|delete` for each shot, and detect.j
 """
 
 import argparse
+import json
+import subprocess
 import sys
 from itertools import combinations, permutations
 from pathlib import Path
@@ -545,7 +549,8 @@ def by_own(kept_lost: dict[str, int], caught: dict[str, list[float]]) -> str | N
 
 def own(options):
     """The choice between the rules by the author's own shots. Prints counts and nothing about a single one."""
-    said = [line.split() for line in open(options.own / "own-answers.txt")]
+    lines = (options.own / "own-answers.txt").read_text().splitlines()
+    said = [line.split() for line in lines]
     row = {Path(n).stem: r for n, r in read(options.own / "detect.jsonl").items()}
     found = [(verdict, judged(row[photo])) for photo, verdict in said]
     heads = [(verdict, about) for verdict, about in found if about["kind"] == "head"]
@@ -572,15 +577,73 @@ def own(options):
     print(f"{text}By the plan: {by_own(kept_lost, caught)}")
 
 
+def from_lines(options, here: dict[str, dict]):
+    """What `cull` says of the stored answers of `detect`, whose `detail` may be that of an earlier rule"""
+    names, lines = {}, []
+    for name, row in here.items():
+        path = str(options.eval / name)
+        names[path], row = name, json.loads(json.dumps(row))
+        for bird in row.get("birds") or []:
+            about = sharpness.about(bird)
+            if about["found"] and about["part"] == "head":
+                bird["sharpness"]["detail"] = MEASURES[RULE](about)
+        lines.append(json.dumps(row | {"photo": path}) + "\n")
+    command = ["nice", options.beaker, "--threads", "1", "cull", "--json", "-"]
+    text = "".join(lines)
+    said = subprocess.run(command, input=text, capture_output=True, text=True)
+    rows = [json.loads(line) for line in said.stdout.splitlines()]
+    if len(rows) != len(here) or any("cull" not in row for row in rows):
+        raise SystemExit(f"{options.beaker} did not answer about every photo")
+    return (json.dumps(row | {"photo": names[row["photo"]]}) + "\n" for row in rows)
+
+
+def alike(a: dict, b: dict) -> bool:
+    """Whether two answers of `cull` say the same: boxes and measures to a ten-thousandth, and what it does.
+    Which shots are in the series can differ, since photos are asked about by the hundred. `blur` does not
+    count: some lines are older than the one that allows for large heads, and no rule goes by it."""
+
+    def numbers(row):
+        found = []
+        for bird in row["birds"]:
+            boxes = [bird["bbox"], *([bird["head"]["bbox"]] if "head" in bird else [])]
+            found += [box[side] for box in boxes for side in ("x1", "y1", "x2", "y2")]
+            about = bird.get("sharpness", {})
+            found += [about.get(k, NAN) for k in ("pixels", "resolved", "detail")]
+        return found
+
+    first, other = numbers(a), numbers(b)
+    if (
+        len(first) != len(other)
+        or a["cull"]["lacks_detail"] != b["cull"]["lacks_detail"]
+    ):
+        return False
+    near = {"rtol": 1e-4, "atol": 1e-3, "equal_nan": True}
+    if a["cull"]["of"] == b["cull"]["of"] and a["cull"]["keep"] != b["cull"]["keep"]:
+        return False
+    return bool(np.allclose(first, other, **near))
+
+
 def check(options):
-    """Asks `cull` about all photos of dev, and compares what it throws out and keeps with this script"""
+    """Asks `cull` about all photos of dev, or of the test, and compares what it throws out and keeps with this
+    script. From stored lines it does not look for birds again, and the detail in them is this script's. That
+    says the same as from the photos if, where there are answers of both kinds, none differ."""
     wrong = 0
-    for part in DEV:
+    for part in TEST if options.part == "test" else DEV:
         here = {p["photo"]: p["row"] for p in photos(options.eval, [part])}
         to = options.eval / "cull/runs/check" / f"{part}.jsonl"
         to.parent.mkdir(parents=True, exist_ok=True)
-        left = answers.todo(here, to)
-        answers.ask(options.beaker, "cull", {n: options.eval / n for n in left}, to)
+        if options.lines:
+            whole = {row["photo"]: row for row in answers.read_lines(to)}
+            to = to.with_stem(f"{part}-lines")
+            to.write_text("".join(from_lines(options, here)))
+            both_ = [r for r in answers.read_lines(to) if r["photo"] in whole]
+            other = sum(not alike(row, whole[row["photo"]]) for row in both_)
+            print(f"{part}: {len(both_)} also asked with the photo, {other} differ")
+            wrong += other
+        else:
+            left = answers.todo(here, to)
+            files = {name: options.eval / name for name in left}
+            answers.ask(options.beaker, "cull", files, to)
         kept = False  # whether an earlier shot of the series was
         for row in answers.read_lines(to):
             ours, place = judged(here[row["photo"]]), row["cull"]
@@ -610,6 +673,7 @@ def main():
     parser.add_argument("--part", choices=parts, default=parts[0])
     parser.add_argument("--beaker", type=Path)
     parser.add_argument("--own", type=Path, help="the folder of the author's own shots")
+    parser.add_argument("--lines", action="store_true", help="do not ask with photos")
     parser.add_argument("--open", action="store_true", help="show the sealed part")
     options = parser.parse_args()
     return steps[options.step](options)
