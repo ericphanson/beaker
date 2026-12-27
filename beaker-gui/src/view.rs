@@ -1,37 +1,35 @@
 //! What is on the screen. Each view is a module. A view reads the collection through `Cx`, keeps only what concerns
 //! its own looks, such as where it is scrolled to, and changes nothing itself: it adds an `Action`, and `App::apply`
-//! carries it out. See docs/window.md for how to add a view.
+//! carries it out. A view draws only its main area. It returns its title, its buttons and its drawer, and `frame.rs`
+//! puts them where they belong on a phone or a computer. See docs/window.md for how to add a view.
 
 pub mod collages;
 pub mod facets;
 pub mod life;
-pub mod panel;
 pub mod photo;
 pub mod photos;
 pub mod series;
-pub mod settings;
 pub mod start;
 
 use std::path::PathBuf;
 
 use beaker::count;
 use beaker::geometry::PixelRect;
-use beaker::watch::grouped;
-use egui::{Align, Color32, Key, Layout, Rect, Ui};
+use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, Ui, UiBuilder};
 
 use crate::collection::{
-    self, photos_of, short, Collection, Fate, Filter, Item, Query, Shown, Within,
+    self, short, Collection, Fate, Filter, Item, KindOrder, PhotoOrder, Query, Shown, Within,
 };
-use crate::collection::{KindOrder, PhotoOrder};
+use crate::frame::Frame;
 use crate::full::FullPhotos;
 use crate::kept::Kept;
-use crate::nav::{Nav, Place, Step};
+use crate::nav::{Nav, Over, Place, Step};
 use crate::recent::Recent;
-use crate::settings::Settings;
+use crate::settings::{Settings, Size};
 use crate::status::Status;
-use crate::style::{sans, EMPTY, PENCIL};
+use crate::style::{sans, serif, CORNER, EMPTY, LABEL, PENCIL};
 use crate::tiles::{Picture, Tiles};
-use crate::widgets::{self, Button, Look, Segmented};
+use crate::widgets::{self, Button, Look};
 use crate::work::Want;
 
 /// What to choose in a dialog.
@@ -48,35 +46,43 @@ pub enum Pick {
 pub enum Action {
     Go(Place),
     Enter(Step),
-    /// One step back, as Esc does.
+    /// One level up: closes what is open, ends the selection, or goes back to where one came from.
     Up,
-    /// Back to the first steps of the path.
-    Back(usize),
-    /// Shows or hides the settings.
-    Settings,
-    /// Shows or hides the panel with the progress and the failures.
-    Panel,
-    /// Shows or hides the column with the filters.
-    Column,
+    /// To the first steps of the path, and from there to another one.
+    BackTo(usize, Option<Step>),
+    /// To a step from the first level of a place.
+    Visit(Place, Step),
+    /// Opens the filters or a sheet, or closes it if it is open.
+    Show(Over),
+    Close,
+    /// To the photo or species before (-1) or after (1).
+    Beside(i32),
+    /// Another bird in the photo that is open.
+    Choose(Item),
 
     /// Asks for photos to open.
     Ask(Pick),
     Open(Vec<PathBuf>),
+    /// Goes back to the example photos.
+    Examples,
+    /// Closes the note about the example photos.
+    Understood,
+    /// Downloads the models for the photos that wait for them, or forgets these photos.
+    Download(bool),
     Stop,
     GoOn,
     /// Analyzes the photos that failed again.
     TryAgain,
 
+    /// Begins or ends selecting.
+    Selecting(bool),
     Toggle(Vec<Item>),
     Select(Vec<Item>),
-    Unselect,
-    /// Whether buttons act on everything that is shown although something is selected.
-    ActOnAll(bool),
 
     Filter(Filter),
     SortKinds(KindOrder),
     SortPhotos(PhotoOrder),
-    TileSize(f32),
+    Resize(Size),
     Set(Box<Settings>),
 
     /// The owner's stars for photos. `None` leaves the choice to beaker.
@@ -98,6 +104,7 @@ pub enum Action {
 
 /// What a view can read, and the actions that it wants.
 pub struct Cx<'a> {
+    pub frame: Frame,
     pub collection: &'a Collection,
     pub shown: &'a Shown,
     pub query: &'a Query,
@@ -106,10 +113,16 @@ pub struct Cx<'a> {
     pub status: &'a Status,
     pub recent: &'a Recent,
     pub kept: &'a Kept,
-    /// The kinds before and after the one whose page is open, by their scientific names.
-    pub neighbors: &'a [Option<String>; 2],
-    pub acts_on_all: bool,
-    pub has_column: bool,
+    /// What is open, for the title of its menu.
+    pub name: &'a str,
+    /// Whether the photos are the examples of the site.
+    pub has_examples: bool,
+    /// Whether touching a tile selects it.
+    pub is_selecting: bool,
+    /// Room that a view has to leave free at the top of what it scrolls. See `View::scrolls`.
+    pub room: f32,
+    /// How far the view is scrolled.
+    pub scrolled: f32,
     pub tiles: &'a mut Tiles,
     pub full: &'a mut FullPhotos,
     pub actions: Vec<Action>,
@@ -120,11 +133,6 @@ impl Cx<'_> {
         self.actions.push(action);
     }
 
-    /// Whether buttons act on the selection. If not, they act on everything that is shown.
-    pub fn acts_on_selection(&self) -> bool {
-        !self.collection.selection.is_empty() && !self.acts_on_all
-    }
-
     /// Paints a photo, or a part of it, in exactly the pixels of `rect`, or something like it until that is ready.
     pub fn paint(&mut self, ui: &Ui, rect: Rect, photo: usize, part: Option<PixelRect>) {
         ui.painter().rect_filled(rect, 0.0, EMPTY);
@@ -133,17 +141,10 @@ impl Cx<'_> {
                 ui.painter().image(texture, rect, uv, Color32::WHITE);
             }
             None if self.collection.photos[photo].problem.is_some() => {
-                let text = widgets::lines(
-                    ui.painter(),
-                    "Failed",
-                    sans(13.5),
-                    PENCIL,
-                    rect.width(),
-                    1,
-                    None,
-                );
-                ui.painter()
-                    .galley(rect.center() - text.size() / 2.0, text, PENCIL);
+                let painter = ui.painter();
+                let width = rect.width();
+                let text = widgets::elided(painter, "Failed", sans(13.5), PENCIL, width);
+                painter.galley(rect.center() - text.size() / 2.0, text, PENCIL);
             }
             None => {}
         }
@@ -165,10 +166,8 @@ impl Cx<'_> {
             width: side(size.x),
             height: side(size.y),
         };
-        // While something is dragged, sizes change in every frame.
-        let is_settled = !ui.input(|input| input.pointer.primary_down());
         let whole = self.collection.photos[photo].size().unwrap_or([3, 2]);
-        self.tiles.get(want, whole, is_settled)
+        self.tiles.get(want, whole)
     }
 
     /// The title of a kind of bird, by its scientific name.
@@ -180,37 +179,206 @@ impl Cx<'_> {
             None => self.collection.title(key).unwrap_or(key).into(),
         }
     }
-}
 
-/// A view fills the area between the tabs and the bottom edge.
-pub trait View {
-    /// The left part of the first line: the path, what is shown in words, and the filters.
-    fn sentence(&mut self, ui: &mut Ui, cx: &mut Cx);
-
-    /// The right part of the first line, from right to left.
-    fn sorting(&mut self, _ui: &mut Ui, _cx: &mut Cx) {}
-
-    fn body(&mut self, ui: &mut Ui, cx: &mut Cx);
-
-    /// What buttons act on if nothing is selected.
-    fn all(&self, cx: &Cx) -> Vec<Item>;
-
-    /// The bottom band. By default it has the choice between the selection and everything, and the actions.
-    fn bottom(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        scope(ui, cx, "photo");
-        ui.add_space(14.0);
-        export(ui, cx, |cx| self.all(cx));
+    /// What the buttons act on: the selection, or else `all`.
+    pub fn chosen(&self, all: impl FnOnce() -> Vec<Item>) -> Vec<Item> {
+        let selection = &self.collection.selection;
+        if selection.is_empty() {
+            all()
+        } else {
+            selection.iter().copied().collect()
+        }
     }
 }
 
-/// The path to where one is, for the start of a sentence. The last step is not clickable.
+/// What is at the right end of the first line.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Aside {
+    Nothing,
+    Text(String),
+    /// A button that opens a sheet.
+    Menu(&'static str, Over),
+}
+
+/// The first line: what is shown, in words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Title {
+    pub text: String,
+    pub aside: Aside,
+}
+
+/// Something in the strip.
+#[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)] // There are six of them at most
+pub enum Verb {
+    Do {
+        text: String,
+        act: Action,
+        look: Look,
+        /// The key that does the same.
+        key: Option<(Key, &'static str)>,
+        /// A blue number behind the text, if it is not 0.
+        count: usize,
+    },
+    /// A choice between three, such as `Reject Leave Keep`.
+    Choose {
+        of: [&'static str; 3],
+        chosen: usize,
+        act: [Action; 3],
+        keys: [(Key, &'static str); 3],
+    },
+    Say(String),
+    /// Moves what follows to the other end.
+    Space,
+}
+
+impl Verb {
+    pub fn new(text: impl Into<String>, act: Action) -> Self {
+        Self::Do {
+            text: text.into(),
+            act,
+            look: Look::Plain,
+            key: None,
+            count: 0,
+        }
+    }
+
+    pub fn look(mut self, new: Look) -> Self {
+        if let Self::Do { look, .. } = &mut self {
+            *look = new;
+        }
+        self
+    }
+
+    pub fn key(mut self, new: Key, name: &'static str) -> Self {
+        if let Self::Do { key, .. } = &mut self {
+            *key = Some((new, name));
+        }
+        self
+    }
+
+    pub fn count(mut self, new: usize) -> Self {
+        if let Self::Do { count, .. } = &mut self {
+            *count = new;
+        }
+        self
+    }
+
+    /// Pale and without effect if there is nothing to do.
+    pub fn enabled(self, is_enabled: bool) -> Self {
+        if is_enabled {
+            self
+        } else {
+            self.look(Look::Off)
+        }
+    }
+}
+
+/// How the value of a tab is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    /// Nothing is set.
+    Any,
+    Set,
+    /// The owner chose it.
+    Own,
+}
+
+pub struct Tab {
+    pub name: &'static str,
+    pub value: String,
+    pub tone: Tone,
+}
+
+/// Tabs that show their values. On a phone one of them is open, and on a computer all are, below each other.
+pub trait Drawer {
+    fn tabs(&self, cx: &Cx) -> Vec<Tab>;
+    /// The content of a tab: 292 to 390 points wide and at most 160 high.
+    fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx);
+}
+
+/// A view fills the area between the first line and the strip.
+pub trait View {
+    /// The first line. A computer adds the path before it.
+    fn title(&self, cx: &Cx) -> Title;
+
+    /// The main area. `cx.frame` is only for choosing sizes, never for leaving something out.
+    fn body(&mut self, ui: &mut Ui, cx: &mut Cx);
+
+    /// What can be done. From left to right, or on a phone on its side from top to bottom.
+    fn verbs(&self, cx: &Cx) -> Vec<Verb>;
+
+    fn drawer(&mut self) -> Option<&mut dyn Drawer> {
+        None
+    }
+
+    /// What the buttons act on if nothing is selected.
+    fn all(&self, cx: &Cx) -> Vec<Item>;
+
+    /// Whether the main area is a list that begins with `heading` and sets `cx.scrolled`. Then the line with the
+    /// collection scrolls away with it.
+    fn scrolls(&self) -> bool {
+        false
+    }
+
+    /// Whether the photos in it can be filtered.
+    fn has_filters(&self) -> bool {
+        false
+    }
+}
+
+/// The verbs of a list.
+pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
+    let filters = cx.query.filter.clauses().len();
+    let find = Verb::new("Find", Action::Show(Over::Filter)).key(Key::F, "F");
+    let find = find.count(filters);
+    let selected = cx.collection.selected_photos();
+    let mut verbs = if cx.is_selecting {
+        let text = format!("{} selected ×", beaker::watch::grouped(selected as u64));
+        vec![
+            Verb::new(text, Action::Selecting(false)).look(Look::Own),
+            Verb::new("All", Action::Select(all())),
+        ]
+    } else {
+        let select = Verb::new("Select", Action::Selecting(true));
+        vec![find, select.enabled(!cx.shown.photos.is_empty())]
+    };
+    verbs.push(Verb::Space);
+    if cx.is_selecting && selected > 0 {
+        let photos = collection::photos_of(cx.collection.selection.iter().copied());
+        let rate = |text, stars| Verb::new(text, Action::Rate(photos.clone(), Some(stars)));
+        verbs.extend([rate("Reject", 1), rate("Keep", 5)]);
+    }
+    if can_save() {
+        verbs.push(Verb::new("Save…", Action::Show(Over::Save)));
+    }
+    verbs
+}
+
+/// The verbs while the filters are open.
+pub fn filter_verbs(cx: &Cx) -> Vec<Verb> {
+    let clear = Verb::new("Clear", Action::Filter(Filter::default()));
+    vec![
+        clear.enabled(!cx.query.filter.is_empty()),
+        Verb::Space,
+        Verb::Say(count(cx.shown.photos.len(), "photo")),
+        Verb::new("Done", Action::Close).look(Look::Main),
+    ]
+}
+
+/// Browsers cannot save anything yet.
+pub fn can_save() -> bool {
+    !cfg!(target_arch = "wasm32")
+}
+
+/// The steps before the last one, as links, for the first line on a computer.
 pub fn path(ui: &mut Ui, cx: &mut Cx) {
     let steps = cx.nav.steps();
     if steps.is_empty() {
         return;
     }
     if widgets::crumb(ui, cx.nav.place.title()).clicked() {
-        cx.act(Action::Back(0));
+        cx.act(Action::BackTo(0, None));
     }
     for (k, step) in steps.iter().enumerate() {
         let is_last = k + 1 == steps.len();
@@ -220,194 +388,111 @@ pub fn path(ui: &mut Ui, cx: &mut Cx) {
             let is_new = k == 0 || !matches!(steps[k - 1], Step::Family(_));
             if let Some(family) = family.filter(|_| is_new && cx.nav.place == Place::LifeList) {
                 if widgets::crumb(ui, &short(&collection::family_title(family))).clicked() {
-                    cx.act(Action::Back(k));
-                    cx.act(Action::Enter(Step::Family(family.scientific.into())));
+                    let step = Step::Family(family.scientific.into());
+                    cx.act(Action::BackTo(k, Some(step)));
                 }
             }
         }
         let title = match step {
+            _ if is_last => break,
             Step::Family(key) => title_of_family(cx, key),
             Step::Kind(key) => cx.kind_title(key),
             Step::Photo(item) => cx.collection.photos[item.photo].file_name(),
+            Step::Series(..) => "One series".into(),
+            Step::Collage(_) => "One collage".into(),
+            Step::End => "The end".into(),
         };
-        if is_last {
-            widgets::said(ui, &title);
-        } else if widgets::crumb(ui, &title).clicked() {
-            cx.act(Action::Back(k + 1));
+        if widgets::crumb(ui, &title).clicked() {
+            cx.act(Action::BackTo(k + 1, None));
         }
     }
 }
 
-fn title_of_family(cx: &Cx, key: &str) -> String {
-    let family = cx.shown.kinds.iter().filter_map(|kind| kind.family());
-    let family = family.into_iter().find(|family| family.scientific == key);
+pub fn title_of_family(cx: &Cx, key: &str) -> String {
+    let mut families = cx.shown.kinds.iter().filter_map(|kind| kind.family());
+    let family = families.find(|family| family.scientific == key);
     family.map_or(key.into(), collection::family_title)
 }
 
-/// The parts of the filter as words, and the button that opens the column with all filters.
-pub fn filters(ui: &mut Ui, cx: &mut Cx) {
+/// The top of a list: the room for the lines above it, the active filters, and notes.
+pub fn heading(ui: &mut Ui, cx: &mut Cx) {
+    let width = ui.available_width();
+    ui.spacing_mut().item_spacing.y = 0.0;
+    ui.add_space(cx.room);
     let clauses = cx.query.filter.clauses();
-    let count = clauses.len();
-    for (clause, text) in clauses {
-        if widgets::word(ui, &text).clicked() {
-            cx.act(Action::Filter(cx.query.filter.without(clause)));
-        }
+    if !clauses.is_empty() {
+        let id = "active filters";
+        let area = ScrollArea::horizontal()
+            .id_salt(id)
+            .auto_shrink([false, true]);
+        area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                ui.horizontal(|ui| {
+                    for (clause, text) in clauses {
+                        if widgets::word(ui, &text).clicked() {
+                            cx.act(Action::Filter(cx.query.filter.without(clause)));
+                        }
+                    }
+                    if Button::new("Clear")
+                        .look(Look::Bare)
+                        .name("Remove all filters")
+                        .show(ui)
+                        .clicked()
+                    {
+                        cx.act(Action::Filter(Filter::default()));
+                    }
+                });
+            });
+        ui.add_space(8.0);
     }
-    let text = if cx.has_column {
-        "Filters"
-    } else {
-        "Add a filter"
-    };
-    ui.add_space(8.0);
-    let button = Button::new(text).key("F").on(cx.has_column).show(ui);
-    if button.clicked() || widgets::pressed(ui, Key::F) {
-        cx.act(Action::Column);
-    }
-    if count > 0
-        && Button::new("Clear")
-            .look(Look::Bare)
-            .name("Remove all filters")
-            .show(ui)
-            .clicked()
-    {
-        cx.act(Action::Filter(Filter::default()));
+    let is_first = cx.nav.steps().is_empty() && !cx.is_selecting;
+    if cx.has_examples && !cx.settings.knows_examples && is_first {
+        let text = "All of them are in the public domain. Add your own to see your birds here. Beaker works in this \
+                    browser, so your photos stay on your device.";
+        let mut buttons = |ui: &mut Ui| {
+            if Button::new("Add photos")
+                .look(Look::Main)
+                .show(ui)
+                .clicked()
+            {
+                cx.act(Action::Ask(Pick::Files));
+            }
+            let later = Button::new("Look around first").look(Look::Bare);
+            if later.show(ui).clicked() {
+                cx.act(Action::Understood);
+            }
+        };
+        note(
+            ui,
+            width,
+            "These are example photos",
+            text,
+            Some(&mut buttons),
+        );
+        ui.add_space(10.0);
     }
 }
 
-/// `Sort by family` as a menu. Returns what was chosen.
-pub fn sort_menu<T: Copy + PartialEq>(
+/// A card that explains something, with at most two buttons.
+pub fn note(
     ui: &mut Ui,
-    all: &[T],
-    chosen: T,
-    title: impl Fn(T) -> &'static str,
-) -> Option<T> {
-    ui.spacing_mut().item_spacing.x = 0.0;
-    let button = Button::new(title(chosen)).look(Look::Bare);
-    let name = format!("Sort by {}", title(chosen));
-    let (_, picked) = widgets::menu(ui, button.name(&name), |ui| {
-        let mut picked = None;
-        for &one in all {
-            if widgets::menu_item(ui, title(one), one == chosen).clicked() {
-                picked = Some(one);
-            }
+    width: f32,
+    title: &str,
+    text: &str,
+    buttons: Option<&mut dyn FnMut(&mut Ui)>,
+) {
+    let card = egui::Frame::NONE.fill(LABEL).corner_radius(CORNER);
+    card.inner_margin(14.0).show(ui, |ui| {
+        ui.set_width((width - 28.0).min(560.0));
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.label(RichText::new(title).font(serif(17.0)));
+        let text = RichText::new(text).font(sans(16.0)).line_height(Some(21.0));
+        ui.add(egui::Label::new(text).wrap());
+        if let Some(buttons) = buttons {
+            ui.add_space(6.0);
+            ui.horizontal(buttons);
         }
-        picked
-    });
-    widgets::note(ui, "Sort by");
-    ui.spacing_mut().item_spacing.x = 8.0;
-    picked.flatten()
-}
-
-/// The slider for the size of tiles.
-pub fn size_slider(ui: &mut Ui, cx: &mut Cx) {
-    let mut size = cx.settings.tile_size;
-    if widgets::slider(ui, "Size of the pictures", &mut size, 110.0).changed() {
-        cx.act(Action::TileSize(size));
-    }
-    widgets::note(ui, "Size");
-    ui.add_space(14.0);
-}
-
-/// By how much tiles are larger than normal. There is room for larger ones in a large window.
-pub fn scale(ui: &Ui, cx: &Cx) -> f32 {
-    let window = if ui.content_rect().width() > 2000.0 {
-        1.35
-    } else {
-        1.0
-    };
-    window * f32::powf(2.0, 2.4 * (cx.settings.tile_size - 0.44))
-}
-
-/// The choice between the selection and everything that is shown.
-pub fn scope(ui: &mut Ui, cx: &mut Cx, noun: &str) {
-    let selected = cx.collection.selected_photos();
-    let everything = match noun {
-        "species" => cx.shown.kinds.len(),
-        _ => cx.shown.photos.len(),
-    };
-    if selected + everything == 0 {
-        return;
-    }
-    let own = format!("{} selected", grouped(selected as u64));
-    let all = match noun {
-        "species" => format!("All {}", grouped(everything as u64)),
-        _ => format!("All {}", count(everything, noun)),
-    };
-    let choices = [&*own, &*all];
-    let segmented = Segmented::new(&choices, usize::from(!cx.acts_on_selection())).own(0);
-    let clicked = segmented.off((selected == 0).then_some(0)).show(ui);
-    if let Some(choice) = clicked {
-        cx.act(Action::ActOnAll(choice == 1));
-    }
-    if selected > 0 && Button::new("Unselect").look(Look::Bare).show(ui).clicked() {
-        cx.act(Action::Unselect);
-    }
-}
-
-/// The menu for writing files. `all` is what it acts on if nothing is selected.
-pub fn export(ui: &mut Ui, cx: &mut Cx, all: impl Fn(&Cx) -> Vec<Item>) {
-    let unsaved = cx.collection.unsaved_stars();
-    let is_empty = match cx.nav.place {
-        Place::LifeList => cx.shown.kinds.is_empty(),
-        _ => cx.shown.photos.is_empty(),
-    };
-    let has_any = cx.acts_on_selection() || !is_empty;
-    if !has_any && unsaved == 0 {
-        return;
-    }
-    let is_saving = cx.status.saving.is_some();
-    ui.add_enabled_ui(!is_saving, |ui| {
-        widgets::menu(ui, Button::new("Export"), |ui| {
-            let items = if cx.acts_on_selection() {
-                Vec::from_iter(cx.collection.selection.iter().copied())
-            } else {
-                all(cx)
-            };
-            let photos = photos_of(items);
-            let copy = format!("Copy {} to a folder…", count(photos.len(), "photo"));
-            if !photos.is_empty() && widgets::menu_item(ui, &copy, false).clicked() {
-                let fate = |photo| {
-                    let fate = cx.collection.fate(photo).unwrap_or(Fate {
-                        photo,
-                        keep: true,
-                        stars: None,
-                        is_decided: false,
-                    });
-                    Fate { keep: true, ..fate }
-                };
-                cx.act(Action::Copy(photos.into_iter().map(fate).collect()));
-            }
-            let save = format!("Save {} to XMP files", count(unsaved, "rating"));
-            if unsaved > 0 && widgets::menu_item(ui, &save, false).clicked() {
-                cx.act(Action::SaveStars);
-            }
-        });
-    });
-}
-
-/// How a key together with Ctrl is written, or with Cmd on a Mac.
-pub fn command(key: &'static str) -> &'static str {
-    let is_mac = cfg!(target_os = "macos");
-    match key {
-        "O" if is_mac => "⌘O",
-        "O" => "Ctrl O",
-        "S" if is_mac => "⌘S",
-        "S" => "Ctrl S",
-        "Z" if is_mac => "⌘Z",
-        "Z" => "Ctrl Z",
-        _ => key,
-    }
-}
-
-/// Text at the right end of the bottom band, if there is room.
-pub fn hint(ui: &mut Ui, text: impl FnOnce(&mut Ui)) {
-    // A band that can be pushed to the side has no right end.
-    if !ui.available_width().is_finite() {
-        return;
-    }
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        text(ui);
     });
 }
 
@@ -431,18 +516,24 @@ pub fn rate_with_keys(ui: &Ui, cx: &mut Cx, photos: &[usize]) {
     }
 }
 
+/// The choice between keeping and rejecting a photo.
+pub fn decide(cx: &Cx, photo: usize) -> Verb {
+    let rate = |stars| Action::Rate(vec![photo], stars);
+    Verb::Choose {
+        of: ["Reject", "Leave", "Keep"],
+        chosen: match cx.collection.decision(photo) {
+            Some(false) => 0,
+            None => 1,
+            Some(true) => 2,
+        },
+        act: [rate(Some(1)), rate(None), rate(Some(5))],
+        keys: [(Key::X, "X"), (Key::U, "U"), (Key::K, "K")],
+    }
+}
+
 /// Whether it is not known yet which photos there are.
 pub fn is_searching(cx: &Cx) -> bool {
     cx.collection.photos.is_empty() && cx.status.is_working()
-}
-
-/// `3 species so far in 412 photos`, or without `so far` when all photos are analyzed.
-pub fn so_far(cx: &Cx) -> &'static str {
-    if cx.status.is_working() {
-        " so far"
-    } else {
-        ""
-    }
 }
 
 /// Text in the middle of a view that has nothing else to show.
@@ -450,48 +541,80 @@ pub fn empty(ui: &mut Ui, title: &str, text: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() * 0.36);
         ui.set_max_width((ui.available_width() - 32.0).min(520.0));
-        ui.label(egui::RichText::new(title).font(crate::style::serif(23.0)));
+        ui.label(RichText::new(title).font(serif(23.0)));
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(text).color(PENCIL));
+        ui.label(RichText::new(text).color(PENCIL));
     });
 }
 
 /// Explains why nothing is shown, and offers the way out.
 pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
-    let is_filtered = !cx.query.filter.is_empty();
-    let (title, text) = if is_filtered && !cx.collection.photos.is_empty() {
-        (
-            "Nothing matches these filters",
-            "Remove one of them, or all.",
-        )
-    } else if cx.status.is_working() {
-        (
-            "No birds yet",
-            "They appear here as soon as beaker has found them.",
-        )
-    } else if cx.collection.photos.is_empty() {
-        (
-            "There are no photos here",
-            "Beaker reads JPEG, PNG, WebP and TIFF files, and the previews in RAW files.",
-        )
-    } else if cx.query.within == Within::Everything {
-        (
-            "No birds were found in these photos",
-            "Small birds are easy to miss. There is a setting for them.",
-        )
-    } else {
-        (
-            "There is nothing here anymore",
-            "The birds in it have been renamed.",
-        )
-    };
-    empty(ui, title, text);
-    if is_filtered {
-        ui.vertical_centered(|ui| {
-            ui.add_space(8.0);
+    let area = ui.available_rect_before_wrap();
+    let margin = cx.frame.margin();
+    let inner = Rect::from_min_max(area.min + vec2(margin, 0.0), area.max - vec2(margin, 0.0));
+    ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
+        heading(ui, cx);
+        let is_filtered = !cx.query.filter.is_empty();
+        let (title, text) = if is_filtered && !cx.collection.photos.is_empty() {
+            (
+                "Nothing matches these filters",
+                "Remove one of them, or all.",
+            )
+        } else if cx.status.is_working() {
+            (
+                "No birds yet",
+                "They appear here as soon as beaker has found them.",
+            )
+        } else if cx.collection.photos.is_empty() {
+            (
+                "There are no photos here",
+                "Beaker reads JPEG, PNG, WebP and TIFF files, and the previews in RAW files.",
+            )
+        } else if cx.query.within == Within::Everything {
+            (
+                "No birds were found in these photos",
+                "Small birds are easy to miss. There is a setting for them.",
+            )
+        } else {
+            (
+                "There is nothing here anymore",
+                "The birds in it have been renamed.",
+            )
+        };
+        let mut remove = |ui: &mut Ui| {
             if Button::new("Remove all filters").show(ui).clicked() {
                 cx.act(Action::Filter(Filter::default()));
             }
+        };
+        let remove: Option<&mut dyn FnMut(&mut Ui)> = is_filtered.then_some(&mut remove);
+        note(ui, inner.width(), title, text, remove);
+    });
+}
+
+/// The area for the tiles of a list, and that for its index.
+pub fn columns_of(area: Rect, frame: Frame, has_index: bool) -> (Rect, Option<Rect>) {
+    use crate::style::INDEX;
+    let margin = frame.margin();
+    let right = match frame {
+        _ if !has_index => margin,
+        Frame::Desk => INDEX + 16.0,
+        _ => 30.0,
+    };
+    let tiles = Rect::from_min_max(area.min + vec2(margin, 0.0), area.max - vec2(right, 0.0));
+    let width = if frame == Frame::Desk { INDEX } else { 30.0 };
+    let index = Rect::from_min_max(
+        pos2(area.right() - width, area.top()),
+        area.max - vec2(0.0, 8.0),
+    );
+    (tiles, has_index.then_some(index))
+}
+
+/// Text at both ends of a line, for drawers and sheets.
+pub fn ends(ui: &mut Ui, left: RichText, right: RichText) {
+    ui.horizontal(|ui| {
+        ui.label(left);
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            ui.label(right)
         });
-    }
+    });
 }

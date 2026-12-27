@@ -194,8 +194,8 @@ impl Finder {
             close_ups,
             ..Default::default()
         };
-        let birds = self.0.find_async(&photo.photo, options).await;
-        photo.record.birds = Some(birds.map_err(told)?);
+        let found = self.0.find_async(&photo.photo, options).await;
+        photo.record.set_detections(found.map_err(told)?);
         Ok(photo.record.line())
     }
 }

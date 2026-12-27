@@ -2,15 +2,16 @@
 
 use std::ops::Range;
 
-use egui::scroll_area::{ScrollBarVisibility, ScrollSource};
+use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
 use egui::{
     pos2, Id, Key, Modifiers, PointerButton, Pos2, Rect, Role, ScrollArea, Sense, Stroke, Ui,
     WidgetInfo,
 };
 
-use super::{empty_flag, flag, flag_place, focus_ring};
+use super::{empty_flag, flag, flag_place, focus_ring, Index};
 use crate::collection::Group;
 use crate::style::BLUE;
+use crate::view::{Action, Cx};
 
 /// The place of a picture in the content of a grid. Captions are painted around it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -137,13 +138,58 @@ pub fn justified(
     }
 }
 
+/// Puts a layout for each group below the other, with room for a heading above each.
+pub fn sections(
+    groups: &[Group],
+    heading: f32,
+    section: impl Fn(Range<usize>) -> Layout,
+) -> Layout {
+    let mut all = Layout {
+        above: heading,
+        ..Layout::default()
+    };
+    let mut rows = 0;
+    for group in groups {
+        let part = section(group.start..group.start + group.len);
+        let down = egui::vec2(0.0, all.height + heading);
+        all.cells.extend(part.cells.iter().map(|cell| Cell {
+            rect: cell.rect.translate(down),
+            row: rows + cell.row,
+        }));
+        rows = all.cells.last().map_or(rows, |last| last.row + 1);
+        all.height += heading + part.height;
+        (all.width, all.below) = (part.width, part.below);
+    }
+    all
+}
+
 /// What somebody did with a tile.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Did {
     Open(usize),
     Toggle(usize),
-    /// Tiles to add to the selection.
+    /// Selecting begins with a tile that was held.
+    Hold(usize),
+    /// Tiles to add to the selection, or to take out of it.
     Select(Vec<usize>),
+    Unselect(Vec<usize>),
+}
+
+/// How long to hold a tile until it is selected, and how far the finger may move meanwhile.
+const HOLD: f64 = 0.42;
+const STILL: f32 = 6.0;
+
+/// A finger or the mouse is down on a tile.
+#[derive(Debug)]
+struct Press {
+    index: usize,
+    at: Pos2,
+    time: f64,
+    is_held: bool,
+    /// The last tile that a finger has passed while selecting. From then on the list does not scroll.
+    slid_to: Option<usize>,
+    /// Whether the tile was selected before.
+    was_selected: bool,
 }
 
 /// A tile to paint. `rect` is the place of its picture.
@@ -177,8 +223,14 @@ pub struct Grid {
     goal: Option<f32>,
     /// The part of the content that was visible in the last frame.
     visible: Range<f32>,
-    /// The corner from which tiles are being selected with the pointer, in the content.
+    /// The corner from which tiles are being selected with the mouse, in the content.
     drag: Option<Pos2>,
+    press: Option<Press>,
+    /// The height of what is above the tiles.
+    head: f32,
+    /// By how much two fingers have moved apart.
+    zoom: f32,
+    index: Index,
 }
 
 impl Grid {
@@ -186,10 +238,14 @@ impl Grid {
         self.goal = Some(y);
     }
 
-    /// The index for this grid, in all of `rect`.
+    /// The index for this grid, in all of `rect`: names on a computer, and marks on a phone, which show the names when
+    /// they are touched. Call it after `show`.
     pub fn index(&mut self, ui: &mut Ui, rect: Rect, groups: &[Group], layout: &Layout) {
-        let goal = super::index::index(ui, rect, groups, layout, &self.visible);
-        self.goal = goal.or(self.goal);
+        let goal = self.index.show(ui, rect, groups, layout, &self.visible);
+        if goal.is_some() {
+            self.goal = goal;
+            ui.request_repaint();
+        }
     }
 
     /// Moves the cursor to a tile and scrolls there.
@@ -235,14 +291,18 @@ impl Grid {
         }
     }
 
-    /// Shows the tiles that are in view. `paint` draws the picture and the text of one.
+    /// Shows the tiles that are in view, below `head`, which scrolls with them. `paint` draws the picture and the text
+    /// of one tile.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
+        cx: &mut Cx,
         layout: &Layout,
         id: Id,
         tiles: &Tiles,
-        mut paint: impl FnMut(&mut Ui, Tile),
+        head: impl FnOnce(&mut Ui, &mut Cx),
+        mut paint: impl FnMut(&mut Ui, &mut Cx, Tile),
     ) -> Option<Did> {
         let Tiles {
             key,
@@ -253,24 +313,45 @@ impl Grid {
         self.visible.end = self.visible.start + view.height();
         self.follow(layout, key);
         let mut did = self.keys(ui, layout, id, key, is_selected);
+        self.pinch(ui, cx, view);
+        let has_two_fingers = ui.input(|input| input.multi_touch().is_some());
+        let is_sliding = |press: &Press| press.is_held || press.slid_to.is_some();
+        let is_still = has_two_fingers || self.press.as_ref().is_some_and(is_sliding);
         let mut area = ScrollArea::vertical()
             .id_salt(id)
             .auto_shrink(false)
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .scroll_source(ScrollSource {
                 scroll_bar: false,
+                drag: if is_still {
+                    DragScroll::Never
+                } else {
+                    DragScroll::OnTouch
+                },
                 ..ScrollSource::default()
             });
         if let Some(goal) = self.goal.take() {
-            let most = (layout.height - view.height()).max(0.0);
-            area = area.vertical_scroll_offset(goal.clamp(0.0, most));
+            let most = (self.head + layout.height - view.height()).max(0.0);
+            // At the first tile one also sees what is above it.
+            let goal = if goal > 0.0 { goal + self.head } else { 0.0 };
+            area = area.vertical_scroll_offset(goal.min(most));
         }
         area.show_viewport(ui, |ui, visible| {
             ui.set_width(view.width());
-            ui.set_height(layout.height);
+            let top = ui.max_rect().min;
+            // Behind the head and the tiles, which take clicks. Touching the content scrolls instead.
+            let ground = ui.interact(ui.clip_rect(), id.with("ground"), Sense::DRAG);
+            let above = ui.scope(|ui| head(ui, cx)).response.rect;
+            self.head = above.height().max(0.0);
+            ui.set_min_height(self.head + layout.height);
+            cx.scrolled = visible.min.y;
+            let visible = visible.translate(egui::vec2(0.0, -self.head));
             self.visible = visible.min.y..visible.max.y;
-            let origin = ui.max_rect().min;
-            let dragged = self.drag(ui, id, origin);
+            let origin = top + egui::vec2(0.0, self.head);
+            let selecting = cx.is_selecting;
+            let slid = self.touch(ui, layout, origin, selecting, is_selected);
+            did = did.take().or(slid);
+            let dragged = self.drag(ui, &ground, origin);
             let is_in = |cell: &Cell| dragged.is_some_and(|area| area.intersects(cell.rect));
             if ui.input(|input| input.pointer.primary_released()) && self.drag.take().is_some() {
                 let tiles = layout
@@ -302,23 +383,30 @@ impl Grid {
                 }
                 let response = ui.interact(below, id.with(key(index)), sense);
                 let is_hovered = response.hovered() && self.drag.is_none();
+                let slid = self.press.as_ref().and_then(|press| {
+                    let to = press.slid_to?;
+                    let range = press.index.min(to)..=press.index.max(to);
+                    range.contains(&index).then_some(!press.was_selected)
+                });
                 let tile = Tile {
                     index,
                     rect,
-                    is_selected: is_selected(index) || is_in(cell),
+                    is_selected: slid.unwrap_or(is_selected(index) || is_in(cell)),
                 };
-                paint(ui, tile);
+                paint(ui, cx, tile);
                 if tile.is_selected {
                     flag(ui.painter(), rect);
-                } else if is_hovered {
+                } else if selecting || is_hovered && cx.frame.is_desk() {
                     empty_flag(ui.painter(), rect);
                 }
                 focus_ring(ui, &response, rect);
                 response.widget_info(|| {
                     WidgetInfo::selected(Role::ListBoxOption, true, tile.is_selected, name(index))
                 });
-                if response.clicked() {
-                    did = Some(self.click(ui, index, rect, response.interact_pointer_pos()));
+                let was_held = self.press.as_ref().is_some_and(is_sliding);
+                if response.clicked() && !was_held {
+                    let pointer = response.interact_pointer_pos();
+                    did = Some(self.click(ui, index, rect, pointer, selecting));
                 }
                 if is_hovered {
                     ui.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -336,13 +424,143 @@ impl Grid {
                 );
             }
         });
+        if !ui.input(|input| input.pointer.primary_down()) {
+            self.press = None;
+        }
         if let Some(cursor) = self.cursor {
             self.cursor_key = key(cursor);
         }
         did
     }
 
-    fn click(&mut self, ui: &Ui, index: usize, rect: Rect, pointer: Option<Pos2>) -> Did {
+    /// Two fingers, or Ctrl and the wheel, make the tiles larger or smaller.
+    fn pinch(&mut self, ui: &Ui, cx: &mut Cx, view: Rect) {
+        let (zoom, is_over, has_fingers) = ui.input(|input| {
+            let pointer = input.pointer.latest_pos();
+            let is_over = pointer.is_some_and(|pointer| view.contains(pointer));
+            (input.zoom_delta(), is_over, input.multi_touch().is_some())
+        });
+        if zoom == 1.0 && !has_fingers || self.zoom == 0.0 {
+            self.zoom = 1.0;
+        }
+        if !is_over || !super::has_keys(ui) {
+            return;
+        }
+        self.zoom *= zoom;
+        let by = if self.zoom > 1.25 {
+            1
+        } else if self.zoom < 0.8 {
+            -1
+        } else {
+            return;
+        };
+        self.zoom = 1.0;
+        cx.act(Action::Resize(cx.settings.size.zoomed(by)));
+    }
+
+    /// Holding a tile, and sliding over several while selecting.
+    fn touch(
+        &mut self,
+        ui: &Ui,
+        layout: &Layout,
+        origin: Pos2,
+        is_selecting: bool,
+        is_selected: &dyn Fn(usize) -> bool,
+    ) -> Option<Did> {
+        let (time, pointer, is_touch, has_two_fingers) = ui.input(|input| {
+            let has_two = input.multi_touch().is_some();
+            (
+                input.time,
+                input.pointer.clone(),
+                input.any_touches(),
+                has_two,
+            )
+        });
+        let here = pointer.interact_pos();
+        let tile_at = |at: Pos2| {
+            let at = at - origin.to_vec2();
+            let is_above = |cell: &Cell| cell.rect.bottom() + layout.below <= at.y;
+            let first = layout.cells.partition_point(is_above);
+            let row = layout.cells.get(first)?.row;
+            let in_row = layout.cells[first..]
+                .iter()
+                .take_while(|cell| cell.row == row);
+            let left = in_row.take_while(|cell| cell.rect.left() <= at.x).count();
+            Some(first + left.max(1) - 1)
+        };
+        if pointer.primary_pressed() {
+            let view = ui.clip_rect();
+            let at = here.filter(|at| view.contains(*at) && super::has_keys(ui));
+            let on_tile = at.and_then(|at| {
+                let index = tile_at(at)?;
+                let cell = layout.cells[index].rect.translate(origin.to_vec2());
+                let place = cell.with_max_y(cell.bottom() + layout.below);
+                let has_layer = ui.ctx().layer_id_at(at) == Some(ui.layer_id());
+                (place.contains(at) && has_layer).then_some((index, at))
+            });
+            self.press = on_tile.map(|(index, at)| Press {
+                index,
+                at,
+                time,
+                is_held: false,
+                slid_to: None,
+                was_selected: is_selected(index),
+            });
+        }
+        if has_two_fingers && !self.press.as_ref().is_some_and(|press| press.is_held) {
+            self.press = None;
+        }
+        let press = self.press.as_mut()?;
+        if !pointer.primary_down() {
+            let to = press.slid_to?;
+            let range = Vec::from_iter(press.index.min(to)..=press.index.max(to));
+            return Some(if press.was_selected {
+                Did::Unselect(range)
+            } else {
+                Did::Select(range)
+            });
+        }
+        let here = here?;
+        let by = here - press.at;
+        let mut did = None;
+        if !press.is_held && press.slid_to.is_none() && by.length() < STILL {
+            let left = press.time + HOLD - time;
+            if left > 0.0 {
+                let left = std::time::Duration::from_secs_f64(left);
+                ui.ctx().request_repaint_after(left);
+            } else {
+                press.is_held = true;
+                self.anchor = Some(press.index);
+                crate::buzz(12);
+                did = Some(Did::Hold(press.index));
+            }
+        }
+        let is_sideways = by.x.abs() > 12.0 && by.x.abs() > by.y.abs();
+        let slides = press.slid_to.is_some()
+            || press.is_held && by.length() > 12.0
+            || is_selecting && is_touch && is_sideways;
+        if slides {
+            press.slid_to = tile_at(here).or(press.slid_to);
+            // Goes on at the edges.
+            let view = ui.clip_rect();
+            let beyond =
+                (here.y - view.bottom() + 40.0).max(0.0) - (view.top() + 40.0 - here.y).max(0.0);
+            if beyond != 0.0 {
+                self.goal = Some(self.visible.start + beyond.clamp(-40.0, 40.0) * 0.3);
+                ui.request_repaint();
+            }
+        }
+        did
+    }
+
+    fn click(
+        &mut self,
+        ui: &Ui,
+        index: usize,
+        rect: Rect,
+        pointer: Option<Pos2>,
+        is_selecting: bool,
+    ) -> Did {
         let modifiers = ui.input(|input| input.modifiers);
         let from = self.anchor.or(self.cursor).unwrap_or(index);
         self.cursor = Some(index);
@@ -353,7 +571,7 @@ impl Grid {
             return Did::Select((from.min(index)..=from.max(index)).collect());
         }
         self.anchor = Some(index);
-        if is_corner || modifiers.command {
+        if is_selecting || is_corner && !super::is_phone(ui) || modifiers.command {
             Did::Toggle(index)
         } else {
             Did::Open(index)
@@ -361,12 +579,14 @@ impl Grid {
     }
 
     /// The area in which tiles are being selected with the mouse, in the content.
-    fn drag(&mut self, ui: &mut Ui, id: Id, origin: Pos2) -> Option<Rect> {
-        // Behind the tiles, which take clicks. Touching the content scrolls instead.
-        let ground = ui.interact(ui.clip_rect(), id.with("ground"), Sense::DRAG);
+    fn drag(&mut self, ui: &mut Ui, ground: &egui::Response, origin: Pos2) -> Option<Rect> {
         let pointer = ui.input(|input| input.pointer.clone());
-        if ground.drag_started_by(PointerButton::Primary) && !ui.input(|input| input.any_touches())
-        {
+        // A quick touch begins and ends in one frame.
+        let is_touch = ui.input(|input| {
+            let is_touch = |event: &egui::Event| matches!(event, egui::Event::Touch { .. });
+            input.any_touches() || input.events.iter().any(is_touch)
+        });
+        if ground.drag_started_by(PointerButton::Primary) && !is_touch {
             let start = pointer.press_origin().unwrap_or(origin);
             self.drag = Some(start - origin.to_vec2());
         }

@@ -1,0 +1,65 @@
+//! What can be opened, and the ways to everything that is needed rarely.
+
+use egui::Ui;
+
+use super::{line, End, Sheet};
+use crate::nav::Over;
+use crate::recent;
+use crate::view::{Action, Cx, Pick};
+
+#[derive(Default)]
+pub struct Menu;
+
+const IS_WEB: bool = cfg!(target_arch = "wasm32");
+
+impl Sheet for Menu {
+    fn title(&self, cx: &Cx) -> String {
+        cx.name.into()
+    }
+
+    fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        if IS_WEB {
+            let note = "They stay on this device.";
+            if line(ui, "Add photos", note, End::Nothing) {
+                cx.act(Action::Ask(Pick::Files));
+            }
+            if crate::work::can_pick_folders() && line(ui, "Add a folder", "", End::Nothing) {
+                cx.act(Action::Ask(Pick::Folder));
+            }
+            let note = "Your photos are taken off this page. The files stay where they are.";
+            if !cx.has_examples && line(ui, "Go back to the examples", note, End::Nothing) {
+                cx.act(Action::Examples);
+            }
+        } else {
+            if line(ui, "Open a folder…", "", End::Nothing) {
+                cx.act(Action::Ask(Pick::Folder));
+            }
+            if line(ui, "Open photos…", "", End::Nothing) {
+                cx.act(Action::Ask(Pick::Files));
+            }
+            // The first one is open now.
+            for paths in cx.recent.items().iter().skip(1).take(8) {
+                if line(ui, &recent::title(paths), "Opened before", End::Nothing) {
+                    cx.act(Action::Open(paths.clone()));
+                }
+            }
+        }
+        for (title, note, over) in [
+            ("Settings", "", Over::Settings),
+            (
+                "Work and failures",
+                "What beaker is doing, and which photos it could not read",
+                Over::Work,
+            ),
+        ] {
+            if line(ui, title, note, End::Nothing) {
+                cx.act(Action::Show(over));
+            }
+        }
+        let count = crate::examples::list().len();
+        let note = format!("Who took the {count} photos, and the fonts and models in beaker");
+        if line(ui, "Sources and licenses", &note, End::Nothing) {
+            cx.act(Action::Show(Over::Licenses));
+        }
+    }
+}

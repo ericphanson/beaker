@@ -7,7 +7,7 @@ use beaker::species::{Family, Name, Rank};
 use chrono::{Datelike, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
-use super::filter::{Clause, Filter, Sieve};
+use super::filter::{Clause, Filter, Sieve, Yours};
 use super::{merit, Collection, Item};
 
 /// How far down one has gone from everything to one kind of bird.
@@ -40,10 +40,10 @@ impl KindOrder {
 
     pub fn title(self) -> &'static str {
         match self {
-            KindOrder::Family => "family",
-            KindOrder::Name => "name",
-            KindOrder::Newest => "newest first",
-            KindOrder::Most => "most photos",
+            KindOrder::Family => "Family",
+            KindOrder::Name => "Name",
+            KindOrder::Newest => "Newest first",
+            KindOrder::Most => "Number of photos",
         }
     }
 }
@@ -69,11 +69,11 @@ impl PhotoOrder {
 
     pub fn title(self) -> &'static str {
         match self {
-            PhotoOrder::Date => "date",
-            PhotoOrder::Oldest => "oldest first",
-            PhotoOrder::Sharpness => "sharpness",
-            PhotoOrder::Quality => "quality, best first",
-            PhotoOrder::File => "file name",
+            PhotoOrder::Date => "Newest first",
+            PhotoOrder::Oldest => "Oldest first",
+            PhotoOrder::Sharpness => "Sharpness",
+            PhotoOrder::Quality => "Technical quality",
+            PhotoOrder::File => "File name",
         }
     }
 }
@@ -158,6 +158,10 @@ pub struct Facets {
     pub looks: [usize; LOOKS_STEPS],
     /// Birds by year and month.
     pub when: BTreeMap<i32, [usize; 12]>,
+    /// In the order of `Doing::ALL`.
+    pub doing: [usize; 6],
+    /// In the order of `Yours::ALL`.
+    pub yours: [usize; 4],
 }
 
 pub const BLUR_STEPS: usize = 20;
@@ -206,6 +210,11 @@ impl Collection {
                 continue;
             }
             facets.count(fails, mark, photo.record.taken);
+            if fails & !Clause::Yours.bit() == 0 {
+                for (yours, count) in Yours::ALL.into_iter().zip(&mut facets.yours) {
+                    *count += usize::from(self.is_yours(item.photo, yours));
+                }
+            }
             let bird = &photo.birds()[bird];
             let info = &self.kinds[mark.kind];
             let kind = kinds.entry(mark.kind).or_insert_with(|| Kind {
@@ -350,6 +359,9 @@ impl Facets {
         let passes_but_for = |clause: Clause| fails & !clause.bit() == 0;
         if passes_but_for(Clause::Names) {
             self.names[mark.class as usize] += 1;
+        }
+        if passes_but_for(Clause::Doing) {
+            self.doing[mark.doing as usize] += 1;
         }
         if let Some(blur) = mark.blur.filter(|_| passes_but_for(Clause::Blur)) {
             let step = (blur / 100.0 * BLUR_STEPS as f32) as usize;

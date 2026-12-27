@@ -151,7 +151,7 @@ fn a_species_is_opened_and_left_again() {
     let mut gui = analyzed();
     assert_sees(&gui, &["2 species in 7 photos", "Herons", "Crows"]);
     click_first(&mut gui, "Great Egret");
-    assert_sees(&gui, &["Ardea alba", "3 photos", "your best photo"]);
+    assert_sees(&gui, &["Ardea alba", "3 photos", "The best photo of"]);
     assert_eq!(gui.state().shown.photos.len(), 3);
     // The next species on the list, and the one before it.
     press(&mut gui, Key::CloseBracket);
@@ -175,25 +175,38 @@ fn everything_can_be_done_with_the_keyboard() {
     press(&mut gui, Key::Enter);
     assert_sees(&gui, &["Pica pica"]);
     press(&mut gui, Key::Escape);
+    press(&mut gui, Key::Escape);
     // The search has the keyboard after a slash, and does not get the slash.
     gui.key_press(Key::Slash);
     gui.event(Event::Text("/".into()));
     step(&mut gui);
     type_text(&mut gui, "egr");
+    assert_sees(&gui, &["Find by name", "Show all with “egr”"]);
+    assert!(!sees(&gui, "Pica pica"));
+    click(&mut gui, "Show all with “egr”");
     assert_eq!(gui.state().filter.text, "egr");
     assert_eq!(gui.state().shown.kinds.len(), 1);
-    // Escape leaves the field first.
-    press(&mut gui, Key::Escape);
     command(&mut gui, Key::Num2);
     assert_eq!(gui.state().nav.place, Place::Photos);
     assert_sees(&gui, &["3 photos"]);
 }
 
 #[test]
+fn a_species_is_found_by_its_name() {
+    let mut gui = analyzed();
+    press(&mut gui, Key::Slash);
+    type_text(&mut gui, "pica");
+    press(&mut gui, Key::Enter);
+    // One found: Enter opens it.
+    assert_eq!(gui.state().nav.address(), "#life/s-Pica_pica");
+    assert!(gui.state().filter.is_empty());
+}
+
+#[test]
 fn filters_are_words_that_can_be_taken_away() {
     let mut gui = analyzed();
     press(&mut gui, Key::F);
-    assert_sees(&gui, &["Filters"]);
+    assert_sees(&gui, &["Name", "Head", "Doing", "Looks", "When", "Yours"]);
     let filter = Filter {
         text: "magpie".into(),
         blur: Some(40.0),
@@ -242,12 +255,13 @@ fn nothing_moves_under_a_click() {
 fn a_photo_that_failed_can_be_read_again() {
     let mut gui = analyzed();
     click(&mut gui, "1 failed");
-    assert_sees(&gui, &["Finished 7 photos", "6.jpg", "it is cut short"]);
+    assert_sees(&gui, &["Finished 7 photos", "6.jpg"]);
     click(&mut gui, "Read the failed photos again");
     // There is no such file.
     wait_for_end(&mut gui);
-    assert_sees(&gui, &["1 photo failed"]);
-    assert!(!sees(&gui, "it is cut short"));
+    assert_sees(&gui, &["1 photo could not be read"]);
+    let problems = Vec::from_iter(gui.state().collection.failed());
+    assert_ne!(problems[0].1, "it is cut short");
 }
 
 #[test]
@@ -261,21 +275,20 @@ fn each_stage_of_the_work_has_its_name_and_can_be_stopped() {
         &mut gui,
         [News::Doing(Doing::Downloading { role, done, total })],
     );
-    let told = "Downloading the bird detector: 12 of 31 MB";
-    click(&mut gui, told);
-    assert_sees(&gui, &["Reading 7 photos", "0 of 7"]);
+    click(&mut gui, "Models 12 of 31 MB");
+    assert_sees(&gui, &["Finding birds in 7 photos", "0 of 7"]);
     let answer = answers().remove(0);
     send(&mut gui, [News::Analyzed(0, answer)]);
-    assert_sees(&gui, &["1 of 7", "1 species so far"]);
+    assert_sees(&gui, &["1 of 7", "1 species in 7 photos"]);
     click(&mut gui, "Stop");
     assert!(run.load(std::sync::atomic::Ordering::Relaxed));
     assert_sees(&gui, &["Beaker finishes the photos it has started"]);
     send(&mut gui, [News::Ended(Ok(()))]);
-    assert_sees(&gui, &["Stopped at 1 of 7", "6 photos are not read yet"]);
+    assert_sees(&gui, &["Stopped", "1 of 7"]);
     click(&mut gui, "Go on");
     // There are no such files.
     wait_for_end(&mut gui);
-    assert_sees(&gui, &["6 photos failed"]);
+    assert_sees(&gui, &["6 photos could not be read"]);
 }
 
 /// Six photos of two species in a folder, and the lines that say so. No model is needed to open them.
@@ -399,13 +412,14 @@ fn photos_can_be_seen_while_a_server_is_silent() {
         photo.save(paths[0].join(format!("{i}.png"))).unwrap();
     }
     let mut gui = gui([1280.0, 800.0], paths, Folders::default());
-    wait_for(&mut gui, "Downloading the bird detector");
-    assert_sees(&gui, &["2 species so far in 12 photos"]);
-    click_first(&mut gui, "Downloading the bird detector");
+    wait_for(&mut gui, "2 species in 12 photos");
+    wait_for(&mut gui, "Birds in 6 of 12");
+    click_first(&mut gui, "Birds in 6 of 12");
+    assert_sees(&gui, &["Model for finding birds"]);
     click(&mut gui, "Stop");
-    wait_for(&mut gui, "Stopped at 6 of 12");
+    wait_for(&mut gui, "Stopped");
     click(&mut gui, "Go on");
-    wait_for(&mut gui, "Downloading the bird detector");
+    wait_for(&mut gui, "Model for finding birds");
     drop(server);
     wait_for(&mut gui, "Beaker had to stop");
     assert_sees(&gui, &["cannot download the bird detector"]);
@@ -459,6 +473,7 @@ fn another_setting_reads_the_photos_again_and_stays() {
     click(&mut gui, "Settings");
     let mut settings = gui.state().settings.clone();
     settings.rules.keep += 1;
+    settings.size = crate::settings::Size::Large;
     let ctx = gui.ctx.clone();
     gui.state_mut()
         .apply(Action::Set(Box::new(settings.clone())), &ctx);
@@ -469,62 +484,181 @@ fn another_setting_reads_the_photos_again_and_stays() {
     assert_sees(&gui, &["2 species in 6 photos"]);
 }
 
-/// Every size from a phone to a large monitor, with everything open that can be open.
+/// Every size from a small phone to a large monitor, with everything open that can be open.
 #[test]
 fn every_view_fits_every_size() {
     for size in [
-        [360.0, 780.0],
+        [360.0, 640.0],
         [390.0, 844.0],
+        [844.0, 390.0],
         [820.0, 1180.0],
         [1280.0, 800.0],
+        [1512.0, 945.0],
         [2560.0, 1440.0],
     ] {
         let mut gui = opened(size);
         let answers = answers().into_iter().enumerate();
-        send(
-            &mut gui,
-            answers.map(|(photo, answer)| News::Analyzed(photo, answer)),
-        );
+        let news = answers.map(|(photo, answer)| News::Analyzed(photo, answer));
+        send(&mut gui, news.chain([News::Ended(Ok(()))]));
         let ctx = gui.ctx.clone();
-        let steps = [
+        let is_phone = size[0] < 760.0 || size[1] < 480.0;
+        let photo = Item {
+            photo: 2,
+            bird: Some(0),
+        };
+        let sheets = [
+            Over::Menu,
+            Over::Models,
+            Over::Work,
+            Over::Find,
+            Over::View,
+            Over::Save,
+            Over::Settings,
+            Over::Licenses,
+        ];
+        let mut steps = vec![
             Vec::new(),
-            vec![Action::Enter(Step::Kind("Ardea alba".into()))],
-            vec![Action::Enter(Step::Photo(Item {
-                photo: 2,
-                bird: Some(0),
-            }))],
+            vec![Action::Selecting(true), Action::Select(vec![photo])],
+            vec![
+                Action::Selecting(false),
+                Action::Enter(Step::Kind("Ardea alba".into())),
+            ],
+            vec![Action::Enter(Step::Photo(photo))],
             vec![Action::Go(Place::Photos)],
             vec![Action::Go(Place::Series)],
             vec![Action::Go(Place::Collages)],
-            vec![Action::Go(Place::LifeList), Action::Column],
-            vec![Action::Panel],
-            vec![Action::Settings],
+            vec![Action::Go(Place::Photos), Action::Show(Over::Filter)],
         ];
+        steps.extend(sheets.map(|sheet| vec![Action::Show(sheet)]));
+        // The tabs of the filters and of a photo have their own content.
         for (k, actions) in steps.into_iter().enumerate() {
             for action in actions {
                 gui.state_mut().apply(action, &ctx);
             }
-            step(&mut gui);
-            for node in gui.root().children_recursive() {
-                let node = node.accesskit_node();
-                let role = node.role();
-                let is_button = matches!(role, egui::Role::Button | egui::Role::Tab);
-                if !is_button || node.is_hidden() {
-                    continue;
-                }
-                let name = node.label().unwrap_or_default();
-                assert!(!name.is_empty(), "a button without a name in step {k}");
-                let rect = node.bounding_box().unwrap();
-                let bottom = f64::from(size[1] - BOTTOM - TOP);
-                // This band and the shots of a series can be pushed to the side.
-                if size[0] < 1000.0 && rect.y0 > bottom || name.contains(".jpg") {
-                    continue;
-                }
-                let is_inside = rect.x0 >= -1.0 && rect.x1 <= f64::from(size[0]) + 1.0;
-                assert!(is_inside, "{name:?} in step {k} is outside {size:?}");
+            gui.run_steps(6);
+            check_buttons(&gui, size, is_phone, k);
+            for tab in 0..6 {
+                gui.state_mut().open = Open {
+                    filters: Some(tab),
+                    view: Some(tab),
+                };
+                step(&mut gui);
+                check_buttons(&gui, size, is_phone, 100 * k + tab);
             }
+            gui.state_mut().open = Open::default();
         }
     }
+}
+
+/// No button is outside of the screen, without a name, or on a phone too small for a finger.
+fn check_buttons(gui: &Gui, size: [f32; 2], is_phone: bool, k: usize) {
+    for node in gui.root().children_recursive() {
+        let node = node.accesskit_node();
+        let is_button = matches!(node.role(), egui::Role::Button | egui::Role::Tab);
+        if !is_button || node.is_hidden() {
+            continue;
+        }
+        let name = node.label().unwrap_or_default();
+        assert!(!name.is_empty(), "a button without a name in step {k}");
+        let rect = node.bounding_box().unwrap();
+        // The shots of a series, the tabs of a drawer and the years can be pushed to the side.
+        if name.contains(".jpg") || name.contains(": ") {
+            continue;
+        }
+        let is_inside = rect.x0 >= -1.0 && rect.x1 <= f64::from(size[0]) + 1.0;
+        assert!(is_inside, "{name:?} in step {k} is outside {size:?}");
+        let is_small = rect.width() < 38.0 || rect.height() < 37.0;
+        assert!(
+            !(is_phone && is_small),
+            "{name:?} in step {k} is only {rect:?} on {size:?}"
+        );
+    }
+}
+
+/// A finger on a phone.
+fn touch(gui: &mut Gui, phase: egui::TouchPhase, at: [f32; 2]) {
+    let pos = at.into();
+    gui.event(Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase,
+        pos,
+        force: None,
+    });
+    match phase {
+        egui::TouchPhase::Start => {
+            gui.event(Event::PointerMoved(pos));
+            gui.event(button(pos, true));
+        }
+        egui::TouchPhase::Move => gui.event(Event::PointerMoved(pos)),
+        _ => {
+            gui.event(button(pos, false));
+            gui.event(Event::PointerGone);
+        }
+    }
+    gui.step();
+}
+
+fn button(pos: egui::Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn a_finger_selects_by_holding_and_sliding() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = opened([390.0, 844.0]);
+    let answers = answers().into_iter().enumerate();
+    let news = answers.map(|(photo, answer)| News::Analyzed(photo, answer));
+    send(&mut gui, news.chain([News::Ended(Ok(()))]));
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    let places = gui.get_all_by_label_contains(".jpg");
+    let places = places.map(|node| node.rect().center());
+    let places = Vec::from_iter(places.map(|center| [center.x, center.y]));
+    // A short touch opens the photo.
+    touch(&mut gui, Start, places[0]);
+    touch(&mut gui, End, places[0]);
+    step(&mut gui);
+    assert!(gui.state().nav.photo().is_some());
+    press(&mut gui, Key::Escape);
+    // A long one selects it, and does not open it.
+    touch(&mut gui, Start, places[0]);
+    gui.run_steps(4);
+    touch(&mut gui, End, places[0]);
+    step(&mut gui);
+    assert!(gui.state().nav.photo().is_none());
+    assert_sees(&gui, &["1 selected ×"]);
+    // From then on, sliding over others selects them, too.
+    touch(&mut gui, Start, places[1]);
+    touch(&mut gui, Move, [places[1][0] + 20.0, places[1][1]]);
+    touch(&mut gui, Move, places[2]);
+    touch(&mut gui, End, places[2]);
+    step(&mut gui);
+    assert_eq!(gui.state().collection.selected_photos(), 3);
+    click(&mut gui, "Keep");
+    assert_sees(&gui, &["3 photos kept", "Undo"]);
+    assert!(!gui.state().is_selecting);
+    click(&mut gui, "Undo");
+    assert!(gui.state().collection.own().stars.is_empty());
+}
+
+#[test]
+fn a_sheet_goes_away_and_leads_back() {
+    let mut gui = analyzed();
+    click_first(&mut gui, "Great Egret");
+    click(&mut gui, "Settings");
+    assert_eq!(gui.state().nav.address(), "#life/s-Ardea_alba!settings");
+    click(&mut gui, "Done");
+    assert_eq!(gui.state().nav.address(), "#life/s-Ardea_alba");
+    click(&mut gui, "Settings");
+    press(&mut gui, Key::Escape);
+    assert_eq!(gui.state().nav.address(), "#life/s-Ardea_alba");
 }
 
 #[test]
@@ -655,7 +789,7 @@ fn thousands_of_photos_are_scrolled_smoothly() {
             gui.event(Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 source: egui::MouseWheelSource::Wheel,
-                delta: vec2(0.0, -120.0),
+                delta: egui::vec2(0.0, -120.0),
                 phase: egui::TouchPhase::Move,
                 modifiers: Modifiers::NONE,
             });
@@ -672,19 +806,15 @@ fn thousands_of_photos_are_scrolled_smoothly() {
 fn series_can_show_only_the_photos_to_keep() {
     let mut gui = analyzed();
     command(&mut gui, Key::Num3);
-    assert_sees(&gui, &["Series 1 of 4", "3 photos, 1 to keep"]);
+    assert_sees(&gui, &["1 of 4"]);
+    let shown = |gui: &Gui| gui.state().shown.photos.len();
+    let all = shown(&gui);
     press(&mut gui, Key::V);
-    assert_sees(&gui, &["1 photo, 1 to keep"]);
-    // Rejecting the last one of a series takes the series away.
-    let count = |gui: &Gui| {
-        all(gui)
-            .split("Series 1 of ")
-            .nth(1)
-            .map(|rest| rest[..1].to_string())
-    };
-    let before = count(&gui);
+    let kept = shown(&gui);
+    assert!(kept < all);
+    // One that is rejected goes away.
     press(&mut gui, Key::X);
-    assert_ne!(count(&gui), before);
+    assert_eq!(shown(&gui), kept - 1);
     press(&mut gui, Key::V);
-    assert_sees(&gui, &["Series 1 of 4"]);
+    assert_eq!(shown(&gui), all);
 }

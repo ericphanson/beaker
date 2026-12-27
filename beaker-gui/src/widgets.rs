@@ -8,20 +8,21 @@ mod index;
 
 use egui::text::LayoutJob;
 use egui::{
-    pos2, vec2, Align2, Color32, FontId, Galley, Id, Key, Painter, Popup, Pos2, Rect, Response,
-    Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    pos2, vec2, Color32, FontId, Galley, Id, Key, Painter, Popup, Pos2, Rect, Response, Role,
+    Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 use std::sync::Arc;
 
+use crate::frame::Frame;
 use crate::style::{
-    bold, medium, sans, serif, BLUE, BUTTON, CORNER, FIELD, INK, LABEL, PAGE, PENCIL, RAIL, RED,
-    WELL,
+    bold, medium, sans, serif, BLUE, BUTTON, CORNER, FIELD, INK, LABEL, PENCIL, RED, WELL,
 };
 
 pub use calendar::calendar;
 pub use dial::dial;
-pub use grid::{columns, justified, Did, Grid, Tile, Tiles};
+pub use grid::{columns, justified, sections, Did, Grid, Tile, Tiles};
 pub use histogram::histogram;
+pub use index::Index;
 
 /// Whether keys are for the view: nobody is typing, and no menu or dialog is open.
 pub fn has_keys(ctx: &egui::Context) -> bool {
@@ -34,9 +35,18 @@ pub fn pressed(ui: &Ui, key: Key) -> bool {
     has_keys(ui) && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
 }
 
-/// Whether the screen is as narrow as that of a phone. Then there is one column, and no keyboard.
-pub fn is_narrow(ctx: &egui::Context) -> bool {
-    ctx.content_rect().width() < 700.0
+/// Whether the screen is that of a phone, where everything that can be touched needs more room and there is no keyboard.
+pub fn is_phone(ctx: &egui::Context) -> bool {
+    !Frame::of(ctx.content_rect().size()).is_desk()
+}
+
+/// The least height of something to touch or click.
+pub fn touch_height(ctx: &egui::Context) -> f32 {
+    if is_phone(ctx) {
+        40.0
+    } else {
+        BUTTON
+    }
 }
 
 /// How a button looks.
@@ -49,6 +59,8 @@ pub enum Look {
     Own,
     /// Text only.
     Bare,
+    /// Pale, and without effect.
+    Off,
 }
 
 pub struct Button<'a> {
@@ -58,7 +70,9 @@ pub struct Button<'a> {
     is_menu: bool,
     font: FontId,
     name: Option<&'a str>,
-    height: f32,
+    height: Option<f32>,
+    wide: Option<f32>,
+    count: usize,
     selected: Option<bool>,
     fill: Option<Color32>,
     color: Color32,
@@ -74,7 +88,9 @@ impl<'a> Button<'a> {
             is_menu: false,
             font: medium(15.0),
             name: None,
-            height: BUTTON,
+            height: None,
+            wide: None,
+            count: 0,
             selected: None,
             fill: None,
             color: INK,
@@ -93,9 +109,21 @@ impl<'a> Button<'a> {
         self
     }
 
-    /// For the one thing to do on an empty screen.
-    pub fn tall(mut self) -> Self {
-        self.height = 42.0;
+    /// Otherwise it is as high as a finger or a mouse needs.
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    /// Makes it this wide, with the text in the middle.
+    pub fn wide(mut self, width: Option<f32>) -> Self {
+        self.wide = width;
+        self
+    }
+
+    /// A number behind the text, in the color of what the owner did. 0 is not shown.
+    pub fn count(mut self, count: usize) -> Self {
+        self.count = count;
         self
     }
 
@@ -108,8 +136,8 @@ impl<'a> Button<'a> {
         self
     }
 
-    /// Adds a triangle. Use `menu` to show what opens.
-    fn opens_menu(mut self) -> Self {
+    /// Adds a triangle, because it opens something.
+    pub fn menu(mut self) -> Self {
         self.is_menu = true;
         self
     }
@@ -151,10 +179,19 @@ impl egui::Widget for Button<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let is_dark = matches!(self.look, Look::Main | Look::Own);
         let color = if is_dark { Color32::WHITE } else { self.color };
+        let height = self.height.unwrap_or_else(|| touch_height(ui));
+        let is_off = !self.is_enabled || self.look == Look::Off;
         let text = ui
             .painter()
             .layout_no_wrap(self.text.into(), self.font.clone(), color);
-        let key = self.key.filter(|_| !is_narrow(ui)).map(|key| {
+        let count = (self.count > 0).then(|| {
+            let font = FontId::new(self.font.size, bold(1.0).family);
+            let color = if is_dark { Color32::WHITE } else { BLUE };
+            ui.painter()
+                .layout_no_wrap(self.count.to_string(), font, color)
+        });
+        let count_width = count.as_ref().map_or(0.0, |count| 6.0 + count.size().x);
+        let key = self.key.filter(|_| !is_phone(ui)).map(|key| {
             ui.painter()
                 .layout_no_wrap(key.into(), medium(12.5), PENCIL)
         });
@@ -162,22 +199,26 @@ impl egui::Widget for Button<'_> {
         let menu_width = if self.is_menu { 16.0 } else { 0.0 };
         let padding = match self.look {
             Look::Bare => 8.0,
-            _ if self.height > BUTTON => 20.0,
             _ => 11.0,
         };
-        let width = 2.0 * padding + text.size().x + key_width + menu_width;
-        let is_enabled = self.is_enabled && ui.is_enabled();
-        let sense = if self.is_enabled {
-            Sense::click()
-        } else {
+        let content = text.size().x + count_width + key_width + menu_width;
+        // Short words such as "All" are still wide enough for a finger.
+        let least = if is_phone(ui) { 40.0 } else { 0.0 };
+        let width = self
+            .wide
+            .unwrap_or((2.0 * padding + content).ceil().max(least));
+        let is_enabled = !is_off && ui.is_enabled();
+        let sense = if is_off {
             Sense::hover()
+        } else {
+            Sense::click()
         };
-        let (rect, response) = ui.allocate_exact_size(vec2(width.ceil(), self.height), sense);
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
         if ui.is_rect_visible(rect) {
             let is_hovered = response.hovered() && is_enabled;
             let fill = match self.look {
                 Look::Plain if is_hovered => Color32::WHITE,
-                Look::Plain => self.fill.unwrap_or(LABEL),
+                Look::Plain | Look::Off => self.fill.unwrap_or(LABEL),
                 Look::Main if is_hovered => Color32::from_gray(0x33),
                 Look::Main => INK,
                 Look::Own if is_hovered => BLUE.gamma_multiply(0.85),
@@ -186,11 +227,11 @@ impl egui::Widget for Button<'_> {
                 Look::Bare => Color32::TRANSPARENT,
             };
             let mut painter = ui.painter().clone();
-            if !self.is_enabled {
-                painter.multiply_opacity(0.5);
+            if is_off {
+                painter.multiply_opacity(0.38);
             }
             painter.rect_filled(rect, CORNER, fill);
-            let mut x = rect.left() + padding;
+            let mut x = (rect.center().x - content / 2.0).max(rect.left() + 2.0);
             let mut put = |galley: Arc<Galley>| {
                 let y = rect.center().y - galley.size().y / 2.0;
                 let width = galley.size().x;
@@ -198,15 +239,18 @@ impl egui::Widget for Button<'_> {
                 x += width;
             };
             put(text);
+            if let Some(count) = count {
+                x += 6.0;
+                let y = rect.center().y - count.size().y / 2.0;
+                let width = count.size().x;
+                painter.galley(pos2(x, y), count, color);
+                x += width;
+            }
             if let Some(key) = key {
                 paint_key(&painter, pos2(x + 7.0, rect.center().y), key, is_dark);
             }
             if self.is_menu {
-                triangle(
-                    &painter,
-                    pos2(rect.right() - padding - 5.0, rect.center().y),
-                    color,
-                );
+                triangle(&painter, pos2(x + 11.0, rect.center().y), color);
             }
             focus_ring(ui, &response, rect);
         }
@@ -273,52 +317,30 @@ pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect) {
     }
 }
 
-/// A button that opens a menu.
-pub fn menu<R>(
-    ui: &mut Ui,
-    button: Button,
-    content: impl FnOnce(&mut Ui) -> R,
-) -> (Response, Option<R>) {
-    let button = button.opens_menu().show(ui);
-    let menu = Popup::menu(&button).gap(2.0).show(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        content(ui)
-    });
-    (button, menu.map(|menu| menu.inner))
-}
-
-/// A line of a menu, with a check mark if it is the one that is chosen now.
-pub fn menu_item(ui: &mut Ui, text: &str, is_chosen: bool) -> Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), sans(15.0), INK);
-    let width = ui.available_width().max(galley.size().x + 44.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
-    if response.hovered() || response.has_focus() {
-        ui.painter().rect_filled(rect, CORNER, PAGE);
-    }
-    if is_chosen {
-        check_mark(
-            ui.painter(),
-            pos2(rect.left() + 14.0, rect.center().y),
-            1.0,
-            INK,
-        );
-    }
-    let at = pos2(rect.left() + 28.0, rect.center().y - galley.size().y / 2.0);
-    ui.painter().galley(at, galley, INK);
-    response.widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, true, is_chosen, text));
+/// An option: a card with its count at the right, blue if it is chosen.
+pub fn option(ui: &mut Ui, text: &str, is_on: bool, count: Option<usize>, width: f32) -> Response {
+    let height = if is_phone(ui) { 42.0 } else { 32.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let (fill, color, pale) = match is_on {
+        true => (BLUE, Color32::WHITE, Color32::from_white_alpha(0xd0)),
+        false if response.hovered() => (Color32::WHITE, INK, PENCIL),
+        false => (LABEL, INK, PENCIL),
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CORNER, fill);
+    let count = count.map(|count| beaker::watch::grouped(count as u64));
+    let size = if is_phone(ui) { 15.0 } else { 14.0 };
+    let count = painter.layout_no_wrap(count.unwrap_or_default(), sans(size - 1.0), pale);
+    let room = rect.width() - 22.0 - count.size().x;
+    let text_shown = elided(painter, text, medium(size), color, room);
+    let middle = |galley: &Galley| rect.center().y - galley.size().y / 2.0;
+    let at = pos2(rect.left() + 9.0, middle(&text_shown));
+    painter.galley(at, text_shown, color);
+    let at = pos2(rect.right() - 8.0 - count.size().x, middle(&count));
+    painter.galley(at, count, pale);
+    focus_ring(ui, &response, rect);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, text));
     response
-}
-
-/// One line that separates the parts of a menu.
-pub fn menu_line(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
-    line(
-        ui.painter(),
-        rect.left(),
-        rect.right(),
-        rect.center().y,
-        WELL,
-    );
 }
 
 fn check_mark(painter: &Painter, center: Pos2, scale: f32, color: Color32) {
@@ -368,8 +390,8 @@ pub fn lines(
 }
 
 /// Words in a line of the sentence.
-pub fn said(ui: &mut Ui, text: &str) -> Response {
-    let (response, _) = in_line(ui, text, serif(21.0), INK, Sense::hover());
+pub fn said(ui: &mut Ui, text: &str, size: f32) -> Response {
+    let (response, _) = in_line(ui, text, serif(size), INK, Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
     response
 }
@@ -431,36 +453,10 @@ pub fn crumb(ui: &mut Ui, text: &str) -> Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The tab of a place. The one that is open has the color of the page below it.
-pub fn tab(ui: &mut Ui, text: &str, is_open: bool, size: egui::Vec2) -> Response {
-    let font = if is_open { bold(15.5) } else { medium(15.5) };
-    let galley = ui.painter().layout_no_wrap(text.into(), font, INK);
-    let margin = if size.x > 0.0 { 6.0 } else { 30.0 };
-    let size = vec2(size.x.max(galley.size().x + margin), size.y);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let round = egui::CornerRadius {
-        nw: 4,
-        ne: 4,
-        sw: 0,
-        se: 0,
-    };
-    if is_open {
-        ui.painter().rect_filled(rect, round, PAGE);
-    } else if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, round, Color32::from_white_alpha(50));
-    }
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, INK);
-    focus_ring(ui, &response, rect.shrink(3.0));
-    response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, text));
-    response
-}
-
 /// A part of the filter, in words. A click removes it.
 pub fn word(ui: &mut Ui, text: &str) -> Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), serif(18.0), INK);
-    let size = vec2(galley.size().x + 36.0, BUTTON);
+    let galley = ui.painter().layout_no_wrap(text.into(), serif(16.0), INK);
+    let size = vec2(galley.size().x + 40.0, touch_height(ui).min(38.0));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let fill = if response.hovered() {
         Color32::WHITE
@@ -494,7 +490,13 @@ pub struct Segmented<'a> {
     choices: &'a [&'a str],
     chosen: usize,
     own: Option<usize>,
-    off: Option<usize>,
+    bad: Option<usize>,
+    /// The ground, if the choice is dark instead of light.
+    dark: Option<Color32>,
+    height: Option<f32>,
+    /// The width of all choices together, or that of each one if they are below each other.
+    width: Option<f32>,
+    is_column: bool,
 }
 
 impl<'a> Segmented<'a> {
@@ -503,7 +505,11 @@ impl<'a> Segmented<'a> {
             choices,
             chosen,
             own: None,
-            off: None,
+            bad: None,
+            dark: None,
+            height: None,
+            width: None,
+            is_column: false,
         }
     }
 
@@ -513,9 +519,35 @@ impl<'a> Segmented<'a> {
         self
     }
 
-    /// Makes a choice unavailable.
-    pub fn off(mut self, choice: Option<usize>) -> Self {
-        self.off = choice;
+    /// Makes a choice red when it is chosen, because it rejects something.
+    pub fn bad(mut self, choice: usize) -> Self {
+        self.bad = Some(choice);
+        self
+    }
+
+    /// For light grounds.
+    pub fn dark(mut self, well: Color32) -> Self {
+        self.dark = Some(well);
+        self
+    }
+
+    /// For the strip.
+    pub fn tall(mut self) -> Self {
+        self.height = Some(40.0);
+        self
+    }
+
+    /// As wide as the area, with equal choices.
+    pub fn fill(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// Puts the choices below each other, each this wide.
+    pub fn column(mut self, width: Option<f32>) -> Self {
+        if width.is_some() {
+            (self.width, self.is_column) = (width, true);
+        }
         self
     }
 
@@ -526,28 +558,44 @@ impl<'a> Segmented<'a> {
             painter.layout_no_wrap(text.to_string(), medium(15.0), Color32::PLACEHOLDER)
         };
         let texts = Vec::from_iter(self.choices.iter().map(layout));
-        let widths = Vec::from_iter(texts.iter().map(|text| (text.size().x + 20.0).ceil()));
+        let height = self.height.unwrap_or_else(|| touch_height(ui));
         let gaps = 2.0 * (texts.len() + 1) as f32;
-        let size = vec2(widths.iter().sum::<f32>() + gaps, BUTTON);
+        let natural = |text: &Arc<Galley>| (text.size().x + 20.0).ceil();
+        let size = match self.width {
+            Some(width) if self.is_column => vec2(width, texts.len() as f32 * (height - 2.0) + 2.0),
+            Some(width) => vec2(width, height),
+            None => vec2(texts.iter().map(natural).sum::<f32>() + gaps, height),
+        };
+        let equal = self
+            .width
+            .map(|width| (width - gaps) / texts.len() as f32)
+            .filter(|_| !self.is_column);
         let (rect, group) = ui.allocate_exact_size(size, Sense::hover());
-        ui.painter().rect_filled(rect, 4.0, WELL);
-        let (mut x, mut clicked) = (rect.left() + 2.0, None);
-        for (k, (text, width)) in texts.into_iter().zip(widths).enumerate() {
-            let place = Rect::from_min_size(pos2(x, rect.top() + 2.0), vec2(width, BUTTON - 4.0));
-            x += width + 2.0;
-            let (is_chosen, is_on) = (k == self.chosen, self.off != Some(k));
-            let sense = if is_on {
-                Sense::click()
-            } else {
-                Sense::hover()
+        ui.painter()
+            .rect_filled(rect, 4.0, self.dark.unwrap_or(WELL));
+        let (mut at, mut clicked) = (rect.min + vec2(2.0, 2.0), None);
+        for (k, text) in texts.into_iter().enumerate() {
+            let width = match equal {
+                _ if self.is_column => rect.width() - 4.0,
+                Some(width) => width,
+                None => natural(&text),
             };
-            let response = ui.interact(place, group.id.with(k), sense);
-            let (fill, color) = match (is_chosen, self.own == Some(k)) {
-                (true, true) => (BLUE, Color32::WHITE),
-                (true, false) => (LABEL, INK),
-                _ if !is_on => (Color32::TRANSPARENT, Color32::from_gray(0x60)),
-                _ if response.hovered() => (Color32::from_white_alpha(60), INK),
-                _ => (Color32::TRANSPARENT, INK),
+            let place = Rect::from_min_size(at, vec2(width, height - 4.0));
+            if self.is_column {
+                at.y += height - 2.0;
+            } else {
+                at.x += width + 2.0;
+            }
+            let is_chosen = k == self.chosen;
+            // The gap belongs to the choice, so that a finger does not miss it.
+            let response = ui.interact(place.expand(2.0), group.id.with(k), Sense::click());
+            let (fill, color) = match is_chosen {
+                true if self.own == Some(k) => (BLUE, Color32::WHITE),
+                true if self.bad == Some(k) => (RED, Color32::WHITE),
+                true if self.dark.is_some() => (INK, Color32::WHITE),
+                true => (LABEL, INK),
+                false if response.hovered() => (Color32::from_white_alpha(60), INK),
+                false => (Color32::TRANSPARENT, INK),
             };
             ui.painter().rect_filled(place, CORNER, fill);
             let at = place.center() - text.size() / 2.0;
@@ -555,7 +603,7 @@ impl<'a> Segmented<'a> {
                 .galley_with_override_text_color(at, text, color);
             focus_ring(ui, &response, place);
             response.widget_info(|| {
-                WidgetInfo::selected(Role::RadioButton, is_on, is_chosen, self.choices[k])
+                WidgetInfo::selected(Role::RadioButton, true, is_chosen, self.choices[k])
             });
             if response.clicked() {
                 clicked = Some(k);
@@ -565,78 +613,15 @@ impl<'a> Segmented<'a> {
     }
 }
 
-/// A box to check, with an optional number at the right edge. Returns whether it was clicked.
-pub fn check(ui: &mut Ui, text: &str, is_on: bool, count: Option<usize>) -> bool {
-    let count = count
-        .map(|count| beaker::watch::grouped(count as u64))
-        .unwrap_or_default();
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 23.0), Sense::click());
-    let painter = ui.painter();
-    let place = Rect::from_center_size(pos2(rect.left() + 7.5, rect.center().y), Vec2::splat(15.0));
-    let fill = if is_on { INK } else { Color32::TRANSPARENT };
-    painter.rect(
-        place,
-        2.0,
-        fill,
-        Stroke::new(1.5_f32, INK),
-        StrokeKind::Inside,
-    );
+/// A box with a check mark, or without one. The line around it takes the touch.
+pub fn check_box(painter: &Painter, place: Rect, is_on: bool) {
     if is_on {
-        check_mark(painter, place.center(), 0.8, Color32::WHITE);
+        painter.rect_filled(place, CORNER, BLUE);
+        check_mark(painter, place.center(), 1.0, Color32::WHITE);
+    } else {
+        let edge = Stroke::new(1.5_f32, INK);
+        painter.rect_stroke(place, CORNER, edge, StrokeKind::Inside);
     }
-    painter.text(
-        rect.right_center(),
-        Align2::RIGHT_CENTER,
-        &count,
-        sans(15.0),
-        PENCIL,
-    );
-    let text_at = pos2(rect.left() + 23.0, rect.center().y);
-    let room = rect.width() - 30.0 - 8.0 * count.len() as f32;
-    let galley = elided(painter, text, sans(15.0), INK, room);
-    painter.galley(text_at - vec2(0.0, galley.size().y / 2.0), galley, INK);
-    focus_ring(ui, &response, rect);
-    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, is_on, text));
-    response.clicked()
-}
-
-/// A slider from 0 to 1. The response is `changed` while it is dragged.
-pub fn slider(ui: &mut Ui, name: &str, value: &mut f32, width: f32) -> Response {
-    let (rect, mut response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click_and_drag());
-    let before = *value;
-    if let Some(pointer) = response.interact_pointer_pos() {
-        *value = egui::remap_clamp(pointer.x, rect.x_range(), 0.0..=1.0);
-    }
-    *value += 0.05
-        * steps(
-            ui,
-            &response,
-            [Key::ArrowLeft, Key::ArrowDown],
-            [Key::ArrowRight, Key::ArrowUp],
-        );
-    *value = value.clamp(0.0, 1.0);
-    if *value != before {
-        response.mark_changed();
-    }
-    let x = egui::lerp(rect.x_range(), *value);
-    let painter = ui.painter();
-    let rail = |from: f32, to: f32, color| {
-        let y = rect.center().y;
-        painter.rect_filled(
-            Rect::from_min_max(pos2(from, y - 1.5), pos2(to, y + 1.5)),
-            2.0,
-            color,
-        );
-    };
-    rail(rect.left(), rect.right(), RAIL);
-    rail(rect.left(), x, INK);
-    let handle = Rect::from_center_size(pos2(x, rect.center().y), vec2(9.0, 17.0));
-    painter.rect_filled(handle.expand(2.0), 3.0, PAGE);
-    painter.rect_filled(handle, 2.0, INK);
-    focus_ring(ui, &response, rect.expand2(vec2(6.0, 0.0)));
-    let percent = f64::from(*value * 100.0).round();
-    response.widget_info(|| WidgetInfo::slider(true, percent, name));
-    response
 }
 
 /// How often keys that go back or forth were pressed while a widget has the focus: the difference.
@@ -664,15 +649,13 @@ pub fn steps<const N: usize>(ui: &Ui, response: &Response, back: [Key; N], forth
 /// Text that does something when it is clicked.
 pub fn link(ui: &mut Ui, text: &str) -> Response {
     let galley = ui.painter().layout_no_wrap(text.into(), sans(15.0), INK);
-    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(0.0, 2.0), Sense::click());
-    ui.painter().galley(rect.min, galley, INK);
-    line(
-        ui.painter(),
-        rect.left(),
-        rect.right(),
-        rect.bottom() - 2.0,
-        INK,
-    );
+    let height = touch_height(ui).max(galley.size().y + 2.0);
+    let size = vec2(galley.size().x, height);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    let y = at.y + galley.size().y;
+    ui.painter().galley(at, galley, INK);
+    line(ui.painter(), rect.left(), rect.right(), y, INK);
     focus_ring(ui, &response, rect);
     response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -684,41 +667,26 @@ pub fn heading(ui: &mut Ui, text: &str) {
     ui.add(label);
 }
 
-/// The field for the search. `/` goes there from anywhere.
-pub fn search(ui: &mut Ui, text: &mut String, width: f32) -> Response {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, BUTTON), Sense::hover());
-    let id = search_id();
-    let has_focus = ui.memory(|memory| memory.has_focus(id));
-    let fill = if has_focus || !text.is_empty() {
-        LABEL
-    } else {
-        FIELD
-    };
-    ui.painter().rect_filled(rect, CORNER, fill);
-    let hint = egui::RichText::new("Search names, folders, files")
-        .font(sans(15.0))
-        .color(PENCIL);
+/// A field for a search. `id` can be given the focus from elsewhere.
+pub fn search(ui: &mut Ui, id: Id, text: &mut String, hint: &str, height: f32) -> Response {
+    let size = vec2(ui.available_width(), height);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(rect, CORNER, FIELD);
+    // Safari enlarges the page for smaller letters.
+    let font = sans(16.0);
+    let shown = egui::RichText::new(hint).font(font.clone()).color(PENCIL);
     let edit = egui::TextEdit::singleline(text)
         .id(id)
         .frame(egui::Frame::NONE)
-        .font(sans(15.0))
-        .hint_text(hint)
+        .font(font)
+        .hint_text(shown)
         .align(egui::Align2::LEFT_CENTER);
-    let inner = Rect::from_min_max(rect.min + vec2(9.0, 0.0), rect.max - vec2(32.0, 0.0));
-    let mut response = ui.put(inner, edit);
-    response = response.accessible_name("Search names, folders, files");
-    let end = pos2(rect.right() - 18.0, rect.center().y);
-    if text.is_empty() {
-        if !is_narrow(ui) {
-            let key = ui
-                .painter()
-                .layout_no_wrap("/".into(), medium(12.5), PENCIL);
-            paint_key(ui.painter(), end - vec2(9.0, 0.0), key, false);
-        }
-    } else {
-        let place = Rect::from_center_size(end, Vec2::splat(24.0));
+    let inner = Rect::from_min_max(rect.min + vec2(11.0, 0.0), rect.max - vec2(40.0, 0.0));
+    let mut response = ui.put(inner, edit).accessible_name(hint);
+    if !text.is_empty() {
+        let place = rect.with_min_x(rect.right() - 40.0);
         let clear = ui.interact(place, id.with("clear"), Sense::click());
-        cross(ui.painter(), end, 4.0, PENCIL);
+        cross(ui.painter(), place.center(), 4.5, PENCIL);
         clear.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Clear the search"));
         if clear.clicked() {
             text.clear();
@@ -726,10 +694,6 @@ pub fn search(ui: &mut Ui, text: &mut String, width: f32) -> Response {
         }
     }
     response
-}
-
-pub fn search_id() -> Id {
-    Id::unique("search")
 }
 
 /// Marks a tile as selected: a flag at its top right corner. A click on it changes the selection.

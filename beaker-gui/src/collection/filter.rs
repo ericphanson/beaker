@@ -1,11 +1,12 @@
 //! The filter: which birds and photos are shown. To add one, give `Filter` a field, `Clause` a variant, and
 //! handle both in `fails`, `clauses` and `without`.
 
+use beaker::scene::Pose;
 use beaker::sharpness;
 use beaker::species::words;
 use serde::{Deserialize, Serialize};
 
-use super::{Collection, Item, Mark, Photo};
+use super::{Collection, Item, Mark};
 
 /// How well a bird is named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,10 +29,10 @@ impl NameClass {
 
     pub fn title(self) -> &'static str {
         match self {
-            NameClass::Species => "Sure of the species",
-            NameClass::Group => "Only the genus or the family",
-            NameClass::Unnamed => "Not even the family",
-            NameClass::Doubtful => "Might not be a bird",
+            NameClass::Species => "Sure",
+            NameClass::Group => "Only the genus",
+            NameClass::Unnamed => "No name",
+            NameClass::Doubtful => "Maybe no bird",
         }
     }
 }
@@ -69,6 +70,78 @@ pub const MONTHS: [&str; 12] = [
     "December",
 ];
 
+/// What a bird is doing, or that this is uncertain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Doing {
+    Flying,
+    InWater,
+    OnGround,
+    InVegetation,
+    OnStructure,
+    Unclear,
+}
+
+impl Doing {
+    pub const ALL: [Doing; 6] = [
+        Doing::Flying,
+        Doing::InWater,
+        Doing::OnGround,
+        Doing::InVegetation,
+        Doing::OnStructure,
+        Doing::Unclear,
+    ];
+
+    pub fn of(pose: Option<Pose>) -> Self {
+        match pose {
+            Some(Pose::Flying) => Doing::Flying,
+            Some(Pose::InWater) => Doing::InWater,
+            Some(Pose::OnGround) => Doing::OnGround,
+            Some(Pose::InVegetation) => Doing::InVegetation,
+            Some(Pose::OnStructure) => Doing::OnStructure,
+            None => Doing::Unclear,
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Doing::Flying => "Flying",
+            Doing::InWater => "In water",
+            Doing::OnGround => "On the ground",
+            Doing::InVegetation => "In vegetation",
+            Doing::OnStructure => "On a structure",
+            Doing::Unclear => "Not clear",
+        }
+    }
+}
+
+/// What was decided about a photo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Yours {
+    Kept,
+    Rejected,
+    Undecided,
+    /// Those that the owner keeps, and those that beaker proposes to keep where the owner has not decided.
+    ToKeep,
+}
+
+impl Yours {
+    pub const ALL: [Yours; 4] = [
+        Yours::Kept,
+        Yours::Rejected,
+        Yours::Undecided,
+        Yours::ToKeep,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Yours::Kept => "Kept by you",
+            Yours::Rejected => "Rejected",
+            Yours::Undecided => "Undecided",
+            Yours::ToKeep => "The best shots",
+        }
+    }
+}
+
 /// Birds have to pass all parts that are set. Photos without birds are shown only if none is set that is about birds.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Filter {
@@ -82,6 +155,8 @@ pub struct Filter {
     /// 90 is down.
     pub looks: Option<[f32; 2]>,
     pub when: Option<When>,
+    pub doing: Option<Doing>,
+    pub yours: Option<Yours>,
 }
 
 /// One part of a filter. The sentence shows each as words with a button that removes them.
@@ -93,6 +168,8 @@ pub enum Clause {
     Blur,
     Looks,
     When,
+    Doing,
+    Yours,
 }
 
 impl Clause {
@@ -172,6 +249,12 @@ impl Filter {
             };
             clauses.push((Clause::Names, text));
         }
+        if let Some(doing) = self.doing {
+            clauses.push((Clause::Doing, doing.title().to_lowercase()));
+        }
+        if let Some(yours) = self.yours {
+            clauses.push((Clause::Yours, yours.title().to_lowercase()));
+        }
         clauses
     }
 
@@ -184,6 +267,8 @@ impl Filter {
             Clause::Blur => filter.blur = None,
             Clause::Looks => filter.looks = None,
             Clause::When => filter.when = None,
+            Clause::Doing => filter.doing = None,
+            Clause::Yours => filter.yours = None,
         }
         filter
     }
@@ -205,8 +290,8 @@ impl<'a> Sieve<'a> {
 
     /// The parts of the filter that a bird fails, as the sum of their `Clause::bit`. With this, the number next to
     /// each choice in the filter column counts the birds that pass all the other parts.
-    pub fn fails(&self, collection: &Collection, photo: &Photo, mark: Option<&Mark>) -> u8 {
-        let filter = self.filter;
+    pub fn fails(&self, collection: &Collection, item: Item, mark: Option<&Mark>) -> u8 {
+        let (filter, photo) = (self.filter, &collection.photos[item.photo]);
         let mut fails = 0;
         let mut need = |clause: Clause, passes: bool| {
             if !passes {
@@ -244,6 +329,12 @@ impl<'a> Sieve<'a> {
                 looks.is_some_and(|angle| is_between(angle, range)),
             );
         }
+        if let Some(doing) = filter.doing {
+            need(Clause::Doing, mark.is_some_and(|mark| mark.doing == doing));
+        }
+        if let Some(yours) = filter.yours {
+            need(Clause::Yours, collection.is_yours(item.photo, yours));
+        }
         fails
     }
 }
@@ -254,6 +345,16 @@ fn begins(text: &str, word: &str) -> bool {
 }
 
 impl Collection {
+    pub(super) fn is_yours(&self, photo: usize, yours: Yours) -> bool {
+        let decision = self.decision(photo);
+        match yours {
+            Yours::Kept => decision == Some(true),
+            Yours::Rejected => decision == Some(false),
+            Yours::Undecided => decision.is_none(),
+            Yours::ToKeep => self.keeps(photo),
+        }
+    }
+
     /// The photos and birds that pass a filter, with the parts that each fails.
     pub(super) fn sift<'a>(
         &'a self,
@@ -264,11 +365,8 @@ impl Collection {
             let marks = no_bird.into_iter().chain(photo.marks.iter().map(Some));
             marks.enumerate().map(move |(k, mark)| {
                 let bird = mark.map(|_| k);
-                (
-                    Item { photo: i, bird },
-                    mark,
-                    sieve.fails(self, photo, mark),
-                )
+                let item = Item { photo: i, bird };
+                (item, mark, sieve.fails(self, item, mark))
             })
         })
     }

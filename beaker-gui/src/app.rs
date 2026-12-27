@@ -1,28 +1,30 @@
-//! The app: it holds everything that is open, listens to the work in the background, draws the frame around the
-//! views, and applies their actions.
+//! The app: it holds everything that is open, listens to the work in the background, puts the views into the frame, and
+//! applies their actions.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
+use beaker::models::Role;
 use beaker::photo::Found;
 use beaker::watch::Stage;
-use egui::{
-    vec2, Align, Event, FocusDirection, Key, Layout, Margin, Modifiers, Panel, Ui, ViewportCommand,
-};
+use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
 use crate::collection::{title, Collection, Edit, Fate, Filter, Query, Shown, Within};
+use crate::examples;
+use crate::frame::{self, DrawerSize, Frame, Message};
 use crate::full::FullPhotos;
 use crate::kept::{self, Diary, Entry, Kept};
-use crate::nav::{Nav, Place, Step};
-use crate::recent::{self, Recent};
+use crate::nav::{Nav, Over, Place, Step};
+use crate::recent::Recent;
 use crate::settings::Settings;
+use crate::sheets::Sheets;
 use crate::status::{State, Status};
-use crate::style::{serif, BAND, BOTTOM, LABEL, MARGIN, PAGE, RED, TOP};
+use crate::style::{serif, LABEL, PAGE};
 use crate::tiles::Tiles;
-use crate::view::{self, Action, Cx, Pick, View};
-use crate::widgets::{self, Button, Look};
+use crate::view::{self, facets::Filters, Action, Cx, Drawer, Pick, View};
+use crate::widgets;
 use crate::work::{self, Handle, Known, News, Post, Saved, Target};
 
 /// The folders for beaker's own files. In a browser and in tests there are none, and then nothing is kept.
@@ -44,7 +46,23 @@ struct Views {
     photo: view::photo::OnePhoto,
     series: view::series::Series,
     collages: view::collages::Collages,
-    settings: view::settings::Page,
+    filters: Filters,
+}
+
+/// Which tab of a drawer is open on a phone.
+struct Open {
+    filters: Option<usize>,
+    view: Option<usize>,
+}
+
+impl Default for Open {
+    fn default() -> Self {
+        // A photo gets all of the room until somebody touches a tab.
+        Self {
+            filters: Some(0),
+            view: None,
+        }
+    }
 }
 
 pub struct App {
@@ -54,16 +72,21 @@ pub struct App {
     collection: Collection,
     nav: Nav,
     filter: Filter,
-    acts_on_all: bool,
-    has_column: bool,
-    has_panel: bool,
-    has_settings: bool,
+    /// Whether the photos are the examples of the site.
+    has_examples: bool,
+    /// Whether touching a tile selects it.
+    is_selecting: bool,
 
     /// What is shown, for which version of the collection and which query.
     shown: Shown,
     shown_for: Option<(u64, Query)>,
     neighbors: [Option<String>; 2],
     views: Views,
+    sheets: Sheets,
+    open: Open,
+    message: Option<Message>,
+    /// How far the view was scrolled in the last frame.
+    scrolled: f32,
     tiles: Tiles,
     full: FullPhotos,
 
@@ -84,8 +107,6 @@ pub struct App {
     post: Post,
     /// Waits until everything is saved.
     is_closing: bool,
-    /// The slash that opened the search is still to come as text.
-    has_slash: bool,
 }
 
 impl App {
@@ -105,14 +126,16 @@ impl App {
             collection: Collection::default(),
             nav: Nav::default(),
             filter: Filter::default(),
-            acts_on_all: false,
-            has_column: false,
-            has_panel: false,
-            has_settings: false,
+            has_examples: false,
+            is_selecting: false,
             shown: Shown::default(),
             shown_for: None,
             neighbors: [None, None],
             views: Views::default(),
+            sheets: Sheets::default(),
+            open: Open::default(),
+            message: None,
+            scrolled: 0.0,
             tiles: Tiles::default(),
             full: FullPhotos::new(post.clone()),
             settings,
@@ -130,23 +153,55 @@ impl App {
             news,
             post,
             is_closing: false,
-            has_slash: false,
         };
-        app.open(paths);
+        if paths.is_empty() && work::HAS_EXAMPLES {
+            app.show_examples();
+        } else {
+            app.open(paths);
+        }
         app
     }
 
-    fn open(&mut self, paths: Vec<PathBuf>) {
+    fn open(&mut self, mut paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
+        }
+        if work::ADDS {
+            // On a phone, photos are chosen a few at a time.
+            paths.retain(|path| !self.paths.contains(path));
+            if paths.is_empty() {
+                return;
+            }
+            paths.extend(self.paths.iter().cloned());
+            paths.sort();
         }
         let absolute = |path: &PathBuf| std::path::absolute(path).unwrap_or(path.clone());
         let paths = Vec::from_iter(paths.iter().map(absolute));
         // The list is a convenience, so failing to write it is no reason to stop.
         let _ = self.recent.add(paths.clone());
-        self.paths = paths;
+        // An address that was opened stays, but the examples lead nowhere in other photos.
+        if !self.paths.is_empty() || self.has_examples {
+            self.nav.restart(true);
+        }
         self.close();
+        self.filter = Filter::default();
+        (self.paths, self.has_examples) = (paths, false);
         self.start();
+    }
+
+    /// Opens the photos that come with the site. Nothing has to be computed or downloaded for them but their pixels.
+    fn show_examples(&mut self) {
+        if !self.paths.is_empty() {
+            self.nav.restart(false);
+        }
+        self.close();
+        self.filter = Filter::default();
+        (self.paths, self.has_examples) = (Vec::new(), true);
+        examples::open(&self.post);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.paths.is_empty() && !self.has_examples
     }
 
     /// Forgets what is open, together with all news about it.
@@ -159,8 +214,7 @@ impl App {
         (self.work, self.found, self.status) = (None, None, Status::default());
         self.collection = Collection::default();
         (self.shown, self.shown_for) = (Shown::default(), None);
-        (self.nav, self.filter, self.views) = (Nav::default(), Filter::default(), Views::default());
-        (self.has_panel, self.acts_on_all) = (false, false);
+        (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
     }
 
     fn start(&mut self) {
@@ -179,8 +233,16 @@ impl App {
         ));
     }
 
-    /// Analyzes the photos that are left.
+    /// Analyzes the photos that are left, or asks for the models that this needs.
     fn go_on(&mut self) {
+        if work::ASKS && work::missing(Role::Detect).is_some() {
+            self.nav.open(Over::Models);
+            return;
+        }
+        self.analyze();
+    }
+
+    fn analyze(&mut self) {
         let Some(found) = self.found.clone() else {
             self.start();
             return;
@@ -266,14 +328,20 @@ impl App {
             News::Nameless(problem) => self.status.nameless = Some(problem),
             News::Ended(result) => {
                 self.work = None;
+                let is_new = self.status.done == 0 && !self.collection.photos.is_empty();
                 self.status.state = match result {
                     _ if self.status.state == State::Stopping => State::Stopped,
                     Err(problem) => {
-                        self.has_panel = true;
+                        self.nav.open(Over::Work);
                         State::Failed(problem)
                     }
                     Ok(()) => State::Idle,
                 };
+                // In a browser, the photos can be seen before the models are there.
+                let is_waiting = work::ASKS && self.status.state == State::Idle;
+                if is_waiting && is_new && !self.has_examples {
+                    self.go_on();
+                }
             }
             News::Tile(want, picture) => self.tiles.take(ctx, want, picture),
             News::Full(photo, full) => self.full.take(photo, full),
@@ -281,7 +349,7 @@ impl App {
             News::Saved(result) => self.saved(result),
             News::Trouble(problem) => {
                 self.status.trouble = Some(problem);
-                self.has_panel = true;
+                self.nav.open(Over::Work);
             }
         }
     }
@@ -312,7 +380,7 @@ impl App {
         self.fates = fates.clone();
         self.status.saving = Some(Stage::default());
         self.status.saved = None;
-        self.has_panel = true;
+        self.nav.open(Over::Work);
         self.saving = Some(work::save(
             photos.collect(),
             fates,
@@ -332,7 +400,9 @@ impl App {
             self.write_down(&saved.written);
         }
         let is_fine = matches!(&result, Ok(saved) if saved.errors.is_empty());
-        self.has_panel |= !is_fine;
+        if !is_fine {
+            self.nav.open(Over::Work);
+        }
         self.status.saved = Some(result);
     }
 
@@ -383,27 +453,45 @@ impl App {
     fn apply(&mut self, action: Action, ctx: &egui::Context) {
         match action {
             Action::Go(place) => {
-                self.nav.go(place);
-                self.has_settings = false;
+                let is_other = self.nav.place != place;
+                if self.nav.go(place) {
+                    if is_other {
+                        self.end_selecting();
+                    }
+                } else {
+                    // A touch on the tab that is open leads to the top.
+                    self.views.life.scroll_to_top();
+                    self.views.photos.scroll_to_top();
+                }
             }
             Action::Enter(step) => self.nav.enter(step),
             Action::Up => {
-                if self.has_settings {
-                    self.apply(Action::Settings, ctx);
-                } else if !self.nav.up() && self.has_panel {
-                    self.has_panel = false;
+                if self.nav.over.is_some() {
+                    self.nav.close();
+                } else if self.is_selecting || !self.collection.selection.is_empty() {
+                    self.end_selecting();
+                } else {
+                    self.nav.up();
                 }
             }
-            Action::Back(steps) => self.nav.back(steps),
-            Action::Settings => {
-                self.has_settings = !self.has_settings;
-                self.views.settings.close();
-            }
-            Action::Panel => self.has_panel = !self.has_panel,
-            Action::Column => self.has_column = !self.has_column,
+            Action::BackTo(steps, step) => self.nav.back_to(steps, step),
+            Action::Visit(place, step) => self.nav.visit(place, vec![step]),
+            Action::Show(over) if self.nav.over == Some(over) => self.nav.close(),
+            Action::Show(over) => self.nav.open(over),
+            Action::Close => self.nav.close(),
+            Action::Beside(by) => self.go_beside(by),
+            Action::Choose(item) => self.nav.enter(Step::Photo(item)),
 
             Action::Ask(pick) => self.ask(pick, ctx),
             Action::Open(paths) => self.open(paths),
+            Action::Examples => self.show_examples(),
+            Action::Understood => self.set(|settings| settings.knows_examples = true),
+            Action::Download(is_wanted) => {
+                self.nav.close();
+                if is_wanted {
+                    self.analyze();
+                }
+            }
             Action::Stop => {
                 // Dropping it stops the work.
                 self.work = None;
@@ -429,19 +517,19 @@ impl App {
                         selection.insert(item);
                     }
                 }
-                self.acts_on_all = false;
+                self.is_selecting |= !self.collection.selection.is_empty();
             }
             Action::Select(items) => {
+                self.is_selecting |= !items.is_empty();
                 self.collection.selection.extend(items);
-                self.acts_on_all = false;
             }
-            Action::Unselect => self.collection.selection.clear(),
-            Action::ActOnAll(all) => self.acts_on_all = all,
+            Action::Selecting(true) => self.is_selecting = true,
+            Action::Selecting(false) => self.end_selecting(),
 
             Action::Filter(filter) => self.filter = filter,
             Action::SortKinds(order) => self.set(|settings| settings.kinds = order),
             Action::SortPhotos(order) => self.set(|settings| settings.photos = order),
-            Action::TileSize(size) => self.settings.tile_size = size,
+            Action::Resize(size) => self.set(|settings| settings.size = size),
             Action::Set(settings) => {
                 let has_other_options = settings.options != self.settings.options;
                 self.set(|own| *own = *settings);
@@ -459,6 +547,16 @@ impl App {
                 };
                 if self.collection.edit(edit) {
                     self.write_down(&photos);
+                    if self.is_selecting {
+                        let photos = beaker::count(photos.len(), "photo");
+                        let text = match stars {
+                            Some(5) => format!("{photos} kept"),
+                            Some(1) => format!("{photos} rejected"),
+                            _ => format!("{photos} rated"),
+                        };
+                        self.end_selecting();
+                        self.say(ctx, text, true);
+                    }
                 }
             }
             Action::Undo => {
@@ -486,8 +584,60 @@ impl App {
                 self.ask(Pick::Target, ctx);
             }
             Action::StopSaving => self.saving = None,
-            Action::Dismiss => (self.status.saved, self.has_panel) = (None, false),
+            Action::Dismiss => {
+                self.status.saved = None;
+                self.nav.close();
+            }
             Action::DeleteKept => self.kept.shrink(0),
+        }
+    }
+
+    fn end_selecting(&mut self) {
+        self.is_selecting = false;
+        self.collection.selection.clear();
+    }
+
+    /// Shows a message for a few seconds.
+    fn say(&mut self, ctx: &egui::Context, text: String, can_undo: bool) {
+        let now = ctx.input(|input| input.time);
+        let until = now + if can_undo { 6.0 } else { 3.0 };
+        self.message = Some(Message {
+            text,
+            can_undo,
+            until,
+        });
+    }
+
+    /// Goes to the photo or species before or after the one that is open.
+    fn go_beside(&mut self, by: i32) {
+        match self.nav.steps().last() {
+            Some(Step::Photo(item)) => {
+                let photos = &self.shown.photos;
+                let here = photos.iter().position(|&photo| photo == item.photo);
+                let next = here.and_then(|here| here.checked_add_signed(by as isize));
+                if let Some(&photo) = next.and_then(|next| photos.get(next)) {
+                    let within = self.nav.within();
+                    // On the pages of a species, the bird of that species is in the focus.
+                    let items = self.collection.items(photo);
+                    let is_own = |item: &&crate::collection::Item| match &within {
+                        Within::Kind(key) => {
+                            let name = self.collection.name(**item).1;
+                            name.is_some_and(|name| name.scientific == *key)
+                        }
+                        _ => item.bird == self.collection.photos[photo].best_bird(),
+                    };
+                    let item = items.iter().find(is_own).or(items.first()).copied();
+                    if let Some(item) = item {
+                        self.nav.enter(Step::Photo(item));
+                    }
+                }
+            }
+            Some(Step::Kind(_)) => {
+                if let Some(key) = &self.neighbors[usize::from(by > 0)] {
+                    self.nav.enter(Step::Kind(key.clone()));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -500,10 +650,7 @@ impl App {
 
     /// Starts the work again with other options, without going anywhere else.
     fn reopen(&mut self) {
-        let nav = std::mem::take(&mut self.nav);
-        let filter = std::mem::take(&mut self.filter);
         self.close();
-        (self.nav, self.filter) = (nav, filter);
         // The numbers of photos can be other ones after the search.
         self.nav.leave_photos();
         self.start();
@@ -555,17 +702,14 @@ impl App {
                 _ => true,
             })
         });
-        let mut dropped = ctx.input(|input| input.raw.dropped_files.clone());
-        if cfg!(target_arch = "wasm32") {
-            // Dropped files have no path in a browser.
-            dropped.clear();
-        }
-        self.open(
-            dropped
-                .into_iter()
-                .map(|file| file.path().to_path_buf())
-                .collect(),
-        );
+        #[cfg(target_arch = "wasm32")]
+        let dropped = crate::web::dropped();
+        #[cfg(not(target_arch = "wasm32"))]
+        let dropped = ctx.input(|input| {
+            let files = input.raw.dropped_files.iter();
+            Vec::from_iter(files.map(|file| file.path().to_path_buf()))
+        });
+        self.open(dropped);
         self.answer();
 
         let pressed = |modifiers: Modifiers, key: Key| {
@@ -575,11 +719,10 @@ impl App {
         for (modifiers, key, action) in [
             (Modifiers::COMMAND, Key::O, Action::Ask(Pick::Folder)),
             (Modifiers::COMMAND, Key::S, Action::SaveStars),
-            (Modifiers::COMMAND, Key::Num1, Action::Go(Place::LifeList)),
-            (Modifiers::COMMAND, Key::Num2, Action::Go(Place::Photos)),
-            (Modifiers::COMMAND, Key::Num3, Action::Go(Place::Series)),
-            (Modifiers::COMMAND, Key::Num4, Action::Go(Place::Collages)),
-        ] {
+        ]
+        .into_iter()
+        .chain(frame::keys().map(|(key, place)| (Modifiers::COMMAND, key, Action::Go(place))))
+        {
             if pressed(modifiers, key) {
                 self.apply(action, ctx);
             }
@@ -602,24 +745,14 @@ impl App {
             if pressed(Modifiers::NONE, Key::Escape) {
                 self.apply(Action::Up, ctx);
             }
-            if pressed(Modifiers::NONE, Key::Slash) && !self.paths.is_empty() {
-                self.has_slash = true;
-                ctx.memory_mut(|memory| memory.request_focus(widgets::search_id()));
+            if pressed(Modifiers::NONE, Key::Slash) && !self.is_empty() {
+                self.apply(Action::Show(Over::Find), ctx);
             }
-        }
-
-        if self.has_slash {
-            // The field would get the character, too, which may come with the next frame.
-            let mut is_first = true;
-            ctx.input_mut(|input| {
-                input.events.retain(|event| {
-                    let Event::Text(text) = event else {
-                        return true;
-                    };
-                    !std::mem::take(&mut is_first) || text != "/"
-                })
-            });
-            self.has_slash = is_first;
+            for (key, by) in [(Key::OpenBracket, -1), (Key::CloseBracket, 1)] {
+                if pressed(Modifiers::NONE, key) {
+                    self.go_beside(by);
+                }
+            }
         }
 
         if ctx.input(|input| input.viewport().close_requested()) && self.saving.is_some() {
@@ -640,6 +773,11 @@ impl App {
         let ctx = ui.ctx().clone();
         self.events(&ctx);
         self.hear(&ctx);
+        // The steps of an address are only understood once the photos are known.
+        let is_known = self.found.is_some() || self.is_empty();
+        if is_known && self.nav.follow(&self.collection) {
+            self.message = None;
+        }
         self.update();
         let actions = self.draw(ui);
         self.tiles.end_frame(&self.collection);
@@ -661,13 +799,20 @@ impl App {
     }
 
     fn draw(&mut self, ui: &mut Ui) -> Vec<Action> {
+        let area = ui.ctx().content_rect();
+        let frame = Frame::of(area.size());
+        ui.painter()
+            .rect_filled(ui.ctx().viewport_rect(), 0.0, PAGE);
         let mut views = std::mem::take(&mut self.views);
-        let is_closing = self.is_closing;
-        let (has_panel, has_settings) = (self.has_panel && !self.has_settings, self.has_settings);
-        let name = title(&self.paths);
-        let is_open = !self.paths.is_empty();
-        let place = self.nav.place;
+        let mut sheets = std::mem::take(&mut self.sheets);
+        let is_empty = self.is_empty();
+        let name = if self.has_examples {
+            "Examples".into()
+        } else {
+            title(&self.paths)
+        };
         let mut cx = Cx {
+            frame,
             collection: &self.collection,
             shown: &self.shown,
             query: self
@@ -680,244 +825,89 @@ impl App {
             status: &self.status,
             recent: &self.recent,
             kept: &self.kept,
-            neighbors: &self.neighbors,
-            acts_on_all: self.acts_on_all,
-            has_column: self.has_column,
+            name: &name,
+            has_examples: self.has_examples,
+            is_selecting: self.is_selecting,
+            room: 0.0,
+            scrolled: self.scrolled,
             tiles: &mut self.tiles,
             full: &mut self.full,
             actions: Vec::new(),
         };
-        if !is_open && !has_settings {
-            views.start.show(ui, &mut cx);
+        if is_empty {
+            frame::within(ui, area, "start", |ui| views.start.show(ui, &mut cx));
+            sheets.show(ui, &mut cx, area, &[]);
         } else {
-            let is_narrow = widgets::is_narrow(ui);
-            top(ui, &mut cx, &name, has_settings, is_narrow);
-            if is_narrow {
-                let band = egui::Frame::NONE.fill(BAND);
-                Panel::bottom("places")
-                    .frame(band)
-                    .exact_size(TOP)
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
-                        ui.horizontal(|ui| tabs(ui, &mut cx, has_settings, true));
-                    });
-            }
-            let view: &mut dyn View = match (place, cx.nav.steps().last()) {
-                _ if has_settings => &mut views.settings,
+            let place = cx.nav.place;
+            let steps = cx.nav.steps();
+            let view: &mut dyn View = match (place, steps.last()) {
                 (_, Some(Step::Photo(_))) => &mut views.photo,
                 (Place::LifeList, Some(Step::Kind(_))) | (Place::Photos, _) => &mut views.photos,
                 (Place::LifeList, _) => &mut views.life,
                 (Place::Series, _) => &mut views.series,
                 (Place::Collages, _) => &mut views.collages,
             };
-            let line = egui::Frame::NONE.fill(PAGE).inner_margin(Margin {
-                left: MARGIN as i8,
-                right: 16,
-                top: 14,
-                bottom: 12,
-            });
-            Panel::top("sentence")
-                .frame(line)
-                .show_separator_line(false)
-                .show(ui, |ui| sentence(ui, &mut cx, view));
-            let has_band = !has_settings && place != Place::Collages;
-            if has_band {
-                let band = egui::Frame::NONE
-                    .fill(BAND)
-                    .inner_margin(Margin::symmetric(16, 11));
-                let band = Panel::bottom("actions")
-                    .frame(band)
-                    .show_separator_line(false)
-                    .exact_size(BOTTOM);
-                band.show(ui, |ui| {
-                    // Where there is no room for all buttons, the band can be pushed to the side.
-                    let is_long = ui.available_width() < 1000.0;
-                    let area = egui::ScrollArea::new([is_long, false]).id_salt("actions");
-                    let area = area.auto_shrink(false);
-                    area.scroll_bar_visibility(
-                        egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
-                    )
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            view.bottom(ui, &mut cx);
-                        });
-                    });
-                });
-            }
-            if has_panel {
-                let panel = egui::Frame::NONE
-                    .fill(LABEL)
-                    .inner_margin(Margin::symmetric(24, 18));
-                let width = view::panel::WIDTH.min(ui.max_rect().width());
-                let panel = Panel::right("panel")
-                    .frame(panel)
-                    .show_separator_line(false)
-                    .exact_size(width);
-                panel.show(ui, |ui| view::panel::show(ui, &mut cx));
-            }
-            let body = egui::CentralPanel::default().frame(egui::Frame::NONE.fill(PAGE));
-            body.show(ui, |ui| {
-                // On a phone the panel covers everything.
-                if ui.available_width() > 1.0 {
-                    view.body(ui, &mut cx);
+            let is_first_level = steps.is_empty();
+            let has_filters = cx.nav.over == Some(Over::Filter) && view.has_filters();
+            let verbs = if has_filters && !frame.is_desk() {
+                view::filter_verbs(&cx)
+            } else {
+                view.verbs(&cx)
+            };
+            let size = |tab: Option<usize>| match tab {
+                Some(_) => DrawerSize::Open,
+                None => DrawerSize::Tabs,
+            };
+            let drawer = if has_filters {
+                if frame.is_desk() {
+                    DrawerSize::Left
+                } else {
+                    size(self.open.filters)
                 }
-            });
+            } else if view.drawer().is_some() {
+                size(self.open.view)
+            } else {
+                DrawerSize::None
+            };
+            let parts = frame::parts(frame, area, is_first_level, !verbs.is_empty(), drawer);
+            cx.room = parts.room;
+            let all = view.all(&cx);
+            frame::band(ui, &mut cx, parts.band);
+            if !view.scrolls() {
+                cx.scrolled = 0.0;
+            }
+            frame::within(ui, parts.body, "view", |ui| view.body(ui, &mut cx));
+            let title = view.title(&cx);
+            frame::lines(ui, &mut cx, &parts, &title, is_first_level);
+            if !verbs.is_empty() {
+                frame::strip(ui, &mut cx, parts.strip, verbs);
+            }
+            if has_filters {
+                let (filters, open) = (&mut views.filters, &mut self.open.filters);
+                frame::drawer(ui, &mut cx, parts.drawer, filters, open);
+            } else if let Some(drawer) = view.drawer() {
+                let drawer: &mut dyn Drawer = drawer;
+                frame::drawer(ui, &mut cx, parts.drawer, drawer, &mut self.open.view);
+            }
+            if let Some(message) = &self.message {
+                if frame::message(ui, &mut cx, parts.body, message) {
+                    self.message = None;
+                }
+            }
+            sheets.show(ui, &mut cx, area, &all);
         }
-        if is_closing {
+        if self.is_closing {
             egui::Modal::new(egui::Id::unique("closing")).show(ui.ctx(), |ui| {
                 ui.set_width(380.0);
                 ui.label(egui::RichText::new("Beaker is still saving").font(serif(21.0)));
                 ui.label("It closes as soon as that is done.");
             });
         }
+        self.scrolled = cx.scrolled;
         let actions = cx.actions;
-        self.views = views;
+        (self.views, self.sheets) = (views, sheets);
         actions
     }
-}
-
-/// The band at the top: what is open, the places, the search, and what beaker is doing.
-fn top(ui: &mut Ui, cx: &mut Cx, name: &str, has_settings: bool, is_narrow: bool) {
-    let band = egui::Frame::NONE.fill(BAND).inner_margin(Margin {
-        left: 8,
-        right: 10,
-        top: 7,
-        bottom: 0,
-    });
-    let band = Panel::top("top")
-        .frame(band)
-        .show_separator_line(false)
-        .exact_size(TOP);
-    band.show(ui, |ui| {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            open_menu(ui, cx, name);
-            ui.add_space(6.0);
-            if !is_narrow {
-                tabs(ui, cx, has_settings, false);
-            }
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                if Button::new("Settings").look(Look::Bare).show(ui).clicked() {
-                    cx.act(Action::Settings);
-                }
-                doing(ui, cx, is_narrow);
-                ui.add_space(6.0);
-                let mut filter = cx.query.filter.clone();
-                let width = (ui.available_width() - 12.0).min(270.0);
-                if width > 90.0 && widgets::search(ui, &mut filter.text, width).changed() {
-                    // Names are searched for in the whole list.
-                    if matches!(cx.query.within, Within::Kind(_)) || cx.nav.photo().is_some() {
-                        cx.act(Action::Back(0));
-                    }
-                    cx.act(Action::Filter(filter));
-                }
-            });
-        });
-    });
-}
-
-fn tabs(ui: &mut Ui, cx: &mut Cx, has_settings: bool, fills: bool) {
-    let width = if fills {
-        ui.available_width() / 4.0 - 3.0
-    } else {
-        0.0
-    };
-    for place in Place::ALL {
-        let is_open = cx.nav.place == place && !has_settings;
-        if widgets::tab(ui, place.title(), is_open, vec2(width, TOP - 7.0)).clicked() {
-            cx.act(Action::Go(place));
-        }
-    }
-}
-
-/// The name of what is open, as a menu with the ways to open something else.
-fn open_menu(ui: &mut Ui, cx: &mut Cx, name: &str) {
-    let mut short: String = name.chars().take(32).collect();
-    if short.len() < name.len() {
-        short.push('…');
-    }
-    let button = Button::new(&short).font(serif(16.0)).look(Look::Bare);
-    let label = format!("{name}. Open something else");
-    widgets::menu(ui, button.name(&label), |ui| {
-        if widgets::menu_item(ui, "Open a folder…", false).clicked() {
-            cx.act(Action::Ask(Pick::Folder));
-        }
-        if widgets::menu_item(ui, "Open photos…", false).clicked() {
-            cx.act(Action::Ask(Pick::Files));
-        }
-        // The first one is open now.
-        let mut others = cx.recent.items().iter().skip(1).take(8).peekable();
-        if others.peek().is_some() {
-            widgets::menu_line(ui);
-        }
-        for paths in others {
-            if widgets::menu_item(ui, &recent::title(paths), false).clicked() {
-                cx.act(Action::Open(paths.clone()));
-            }
-        }
-    });
-}
-
-/// A few words about the work, which open the panel with the rest.
-fn doing(ui: &mut Ui, cx: &mut Cx, is_narrow: bool) {
-    let status = cx.status;
-    if status.is_quiet() {
-        return;
-    }
-    let (text, is_bad) = match &status.state {
-        _ if status.saving.is_some() => ("Saving".into(), false),
-        State::Failed(_) => ("Stopped by an error".into(), true),
-        State::Stopping => ("Stopping".into(), false),
-        State::Stopped => (format!("Stopped at {}", status.numbers()), false),
-        State::Working if status.all == 0 => ("Looking for photos".into(), false),
-        State::Working => match status.stage.text() {
-            Some((text, _)) => (text, false),
-            _ => (
-                status.left().map_or(status.numbers(), |left| {
-                    format!("{}, {left}", status.numbers())
-                }),
-                false,
-            ),
-        },
-        State::Idle if status.trouble.is_some() => ("Not saved".into(), true),
-        State::Idle if status.failed > 0 => (format!("{} failed", status.failed), true),
-        State::Idle if status.nameless.is_some() => ("No names".into(), true),
-        State::Idle if !status.lost.is_empty() => ("Not found".into(), true),
-        State::Idle => ("Saved".into(), false),
-    };
-    // On a phone there is only room for a word, and the panel has the rest.
-    let is_long = is_narrow && text.len() > 14;
-    let button = Button::new(if is_long { "Working" } else { &text });
-    let button = button.name(&text).look(Look::Bare);
-    let button = if is_bad { button.color(RED) } else { button };
-    if button
-        .show(ui)
-        .on_hover_text("Show the progress and what failed")
-        .clicked()
-    {
-        cx.act(Action::Panel);
-    }
-}
-
-/// The first line: the sentence at the left and the sorting at the right. If the sentence is long, it gets more lines.
-fn sentence(ui: &mut Ui, cx: &mut Cx, view: &mut dyn View) {
-    ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-    let width = ui.available_width();
-    let has_sorting = width > 640.0;
-    ui.horizontal_top(|ui| {
-        let left = if has_sorting { width - 330.0 } else { width };
-        ui.scope(|ui| {
-            ui.set_max_width(left);
-            ui.horizontal_wrapped(|ui| {
-                ui.set_min_height(32.0);
-                view.sentence(ui, cx);
-            });
-        });
-        if has_sorting {
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| view.sorting(ui, cx));
-        }
-    });
 }
 
 fn drop_here(ctx: &egui::Context) {
@@ -939,6 +929,12 @@ impl eframe::App for App {
         self.show(ui);
     }
 
+    /// The parts of the screen that a phone covers, such as the line at the bottom.
+    #[cfg(target_arch = "wasm32")]
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        input.safe_area_insets = Some(crate::web::covered());
+    }
+
     /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which crashes.
     #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
@@ -948,9 +944,9 @@ impl eframe::App for App {
     }
 }
 
-/// egui receives no files on Wayland, and in a browser they have no path.
+/// egui receives no files on Wayland.
 pub fn can_drop() -> bool {
-    !cfg!(target_arch = "wasm32") && std::env::var_os("WAYLAND_DISPLAY").is_none()
+    std::env::var_os("WAYLAND_DISPLAY").is_none()
 }
 
 #[cfg(test)]

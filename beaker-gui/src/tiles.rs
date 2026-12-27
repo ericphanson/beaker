@@ -53,9 +53,8 @@ impl Tiles {
     }
 
     /// The picture of a photo, or of a part of it, for a place of this many pixels. `size` is that of the photo. `None` if
-    /// there is nothing yet. `is_settled` is false while the size of tiles is being dragged, when it is not worth
-    /// making a picture of every size.
-    pub fn get(&mut self, want: Want, size: [u32; 2], is_settled: bool) -> Option<Picture> {
+    /// there is nothing yet.
+    pub fn get(&mut self, want: Want, size: [u32; 2]) -> Option<Picture> {
         let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         if let Some(texture) = self.textures.get_mut(&want) {
             texture.shown = self.frame;
@@ -63,7 +62,7 @@ impl Tiles {
             return Some(Picture { texture, uv: all });
         }
         let other = self.other(want, size);
-        if (is_settled || other.is_none()) && !self.has_failed(want) {
+        if !self.has_failed(want) {
             self.missing.push(want);
         }
         other
@@ -196,22 +195,13 @@ mod tests {
     #[test]
     fn another_size_stands_in_until_the_right_one_is_there() {
         let (ctx, mut tiles) = (egui::Context::default(), Tiles::default());
-        assert!(tiles.get(want(0, 200), [600, 400], true).is_none());
+        assert!(tiles.get(want(0, 200), [600, 400]).is_none());
         tiles.take(&ctx, want(0, 200), picture(200));
-        let first = tiles.get(want(0, 200), [600, 400], true).unwrap().texture;
-        assert_eq!(
-            tiles.get(want(0, 300), [600, 400], true).unwrap().texture,
-            first
-        );
+        let first = tiles.get(want(0, 200), [600, 400]).unwrap().texture;
+        assert_eq!(tiles.get(want(0, 300), [600, 400]).unwrap().texture, first);
         assert_eq!(tiles.missing, [want(0, 200), want(0, 300)]);
         tiles.take(&ctx, want(0, 300), picture(300));
-        assert_ne!(
-            tiles.get(want(0, 300), [600, 400], true).unwrap().texture,
-            first
-        );
-        // While the size is being dragged, no other sizes are made.
-        tiles.end_frame(&day());
-        assert!(tiles.get(want(0, 310), [600, 400], false).is_some() && tiles.missing.is_empty());
+        assert_ne!(tiles.get(want(0, 300), [600, 400]).unwrap().texture, first);
     }
 
     #[test]
@@ -226,7 +216,7 @@ mod tests {
         for photo in 0..30 {
             let picture = ColorImage::filled([2048, 2048], egui::Color32::RED);
             tiles.take(&ctx, large(photo), Ok(picture));
-            tiles.get(large(0), [600, 400], true);
+            tiles.get(large(0), [600, 400]);
             tiles.end_frame(&day);
             assert!(tiles.bytes <= MOST_BYTES + 4 * 2048 * 2048);
         }
@@ -242,8 +232,8 @@ mod tests {
     fn a_photo_that_fails_is_not_asked_for_again() {
         let (ctx, mut tiles) = (egui::Context::default(), Tiles::default());
         tiles.take(&ctx, want(3, 100), Err("it is cut short".into()));
-        assert!(tiles.get(want(3, 100), [600, 400], true).is_none() && tiles.missing.is_empty());
+        assert!(tiles.get(want(3, 100), [600, 400]).is_none() && tiles.missing.is_empty());
         tiles.forget(3);
-        assert!(tiles.get(want(3, 100), [600, 400], true).is_none() && !tiles.missing.is_empty());
+        assert!(tiles.get(want(3, 100), [600, 400]).is_none() && !tiles.missing.is_empty());
     }
 }

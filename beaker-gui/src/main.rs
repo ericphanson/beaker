@@ -3,6 +3,10 @@
 
 mod app;
 mod collection;
+// Only the site has them, but tests and the list of sources use them everywhere.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+mod examples;
+mod frame;
 mod full;
 // Browsers have no files, so nothing is kept there yet.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -11,6 +15,7 @@ mod nav;
 mod picture;
 mod recent;
 mod settings;
+mod sheets;
 mod status;
 mod style;
 mod tiles;
@@ -21,6 +26,14 @@ mod work;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
+
+/// Buzzes for this many milliseconds, if this device can.
+fn buzz(milliseconds: u32) {
+    #[cfg(target_arch = "wasm32")]
+    web::buzz(milliseconds);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = milliseconds;
+}
 
 #[cfg(target_arch = "wasm32")]
 fn main() {

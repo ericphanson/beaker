@@ -1,53 +1,51 @@
-//! The column with the filters. Next to each choice is how many birds it would leave.
+//! The filters, as a drawer over any list. Next to each choice is how many birds it would leave.
 
-use egui::{pos2, vec2, Rect, ScrollArea, Ui, UiBuilder};
+use egui::{vec2, RichText, Ui};
 
-use super::{Action, Cx};
-use crate::collection::{Filter, NameClass};
-use crate::style::{sans, COLUMN, MARGIN, PENCIL};
-use crate::widgets;
+use super::{Action, Cx, Drawer, Tab, Tone};
+use crate::collection::{direction, Clause, Doing, Filter, NameClass, Yours};
+use crate::nav::Over;
+use crate::style::{sans, PENCIL};
+use crate::widgets::{self, Button};
 use beaker::sharpness;
 
-/// Takes the column off the left side of `area` and fills it. It scrolls if it is too long. On a phone it takes the
-/// whole width, so that nothing is left of `area`.
-pub fn column(ui: &mut Ui, area: &mut Rect, content: impl FnOnce(&mut Ui)) {
-    let left = area.left() + MARGIN;
-    let right = match widgets::is_narrow(ui) {
-        true => area.right() - MARGIN,
-        false => left + COLUMN,
-    };
-    let column = Rect::from_min_max(pos2(left, area.top()), pos2(right, area.bottom()));
-    area.set_left((column.right() + 8.0).min(area.right()));
-    if widgets::is_narrow(ui) {
-        area.set_left(area.right());
+#[derive(Default)]
+pub struct Filters;
+
+impl Drawer for Filters {
+    fn tabs(&self, cx: &Cx) -> Vec<Tab> {
+        let filter = &cx.query.filter;
+        let clauses = filter.clauses();
+        let tab = |name, any: &str, clauses_of: &[Clause]| {
+            let own = clauses.iter().find(|(one, _)| clauses_of.contains(one));
+            let value = own.map_or(any.into(), |(_, text)| {
+                // The name of the tab says already what it is about.
+                let text = text.trim_start_matches("head ");
+                super::photo::capital(text.trim_start_matches("looking "))
+            });
+            let tone = if own.is_some() { Tone::Own } else { Tone::Any };
+            Tab { name, value, tone }
+        };
+        vec![
+            tab("Name", "Any", &[Clause::Text, Clause::Names]),
+            tab("Head", "Any", &[Clause::Blur]),
+            tab("Doing", "Anything", &[Clause::Doing]),
+            tab("Looks", "Anywhere", &[Clause::Looks]),
+            tab("When", "Any time", &[Clause::When]),
+            tab("Yours", "All", &[Clause::Yours]),
+        ]
     }
-    ui.scope_builder(UiBuilder::new().max_rect(column).id_salt("column"), |ui| {
-        let area = ScrollArea::vertical().auto_shrink(false);
-        area.show(ui, |ui| {
-            ui.set_width(column.width());
-            content(ui);
-            ui.add_space(24.0);
-        });
-    });
-}
 
-fn title(ui: &mut Ui, text: &str) {
-    ui.add_space(16.0);
-    widgets::heading(ui, text);
-    ui.add_space(2.0);
-}
-
-/// All filters.
-pub fn filters(ui: &mut Ui, cx: &mut Cx) {
-    names(ui, cx);
-    parts(ui, cx);
-}
-
-/// The filters that also make sense for the birds of one species.
-pub fn parts(ui: &mut Ui, cx: &mut Cx) {
-    looks(ui, cx);
-    when(ui, cx);
-    head(ui, cx);
+    fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
+        match tab {
+            0 => names(ui, cx),
+            1 => head(ui, cx),
+            2 => doing(ui, cx),
+            3 => looks(ui, cx),
+            4 => when(ui, cx),
+            _ => yours(ui, cx),
+        }
+    }
 }
 
 fn change(cx: &mut Cx, change: impl FnOnce(&mut Filter)) {
@@ -56,49 +54,113 @@ fn change(cx: &mut Cx, change: impl FnOnce(&mut Filter)) {
     cx.act(Action::Filter(filter));
 }
 
-fn names(ui: &mut Ui, cx: &mut Cx) {
-    title(ui, "Name");
-    ui.spacing_mut().item_spacing.y = 0.0;
-    let counts = cx.shown.facets.names;
-    for (class, count) in NameClass::ALL.into_iter().zip(counts) {
-        let is_on = !cx.query.filter.without.contains(&class);
-        if count == 0 && is_on {
-            continue;
-        }
-        if widgets::check(ui, class.title(), is_on, Some(count)) {
-            change(cx, |filter| {
-                if is_on {
-                    filter.without.push(class);
-                } else {
-                    filter.without.retain(|other| *other != class);
+/// Options, two beside each other. Returns the one that was touched.
+fn options(ui: &mut Ui, all: &[(&str, bool, usize)], columns: usize) -> Option<usize> {
+    const GAP: f32 = 6.0;
+    let width = (ui.available_width() - GAP * (columns - 1) as f32) / columns as f32;
+    let mut touched = None;
+    ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+    for (row, some) in all.chunks(columns).enumerate() {
+        ui.horizontal(|ui| {
+            for (k, (text, is_on, count)) in some.iter().enumerate() {
+                if widgets::option(ui, text, *is_on, Some(*count), width).clicked() {
+                    touched = Some(row * columns + k);
                 }
-            });
-        }
+            }
+        });
     }
-    ui.spacing_mut().item_spacing.y = 6.0;
+    touched
+}
+
+fn names(ui: &mut Ui, cx: &mut Cx) {
+    let text = cx.query.filter.text.trim();
+    let shown = if text.is_empty() {
+        "Search for a species, a family or a file…".into()
+    } else {
+        format!("“{text}”")
+    };
+    let width = ui.available_width();
+    let button = Button::new(&shown).font(sans(15.0)).wide(Some(width));
+    if button.name("Find by name").show(ui).clicked() {
+        cx.act(Action::Show(Over::Find));
+    }
+    ui.add_space(6.0);
+    let filter = &cx.query.filter;
+    let is_on = |class: NameClass| filter.without.len() == 3 && !filter.without.contains(&class);
+    let all = NameClass::ALL.into_iter().zip(cx.shown.facets.names);
+    let all = all.map(|(class, count)| (class.title(), is_on(class), count));
+    let all = Vec::from_iter(all);
+    if let Some(k) = options(ui, &all, 2) {
+        let (class, was_on) = (NameClass::ALL[k], all[k].1);
+        change(cx, |filter| {
+            filter.without = NameClass::ALL.into_iter().collect();
+            filter.without.retain(|other| !was_on && *other != class);
+        });
+    }
+}
+
+fn doing(ui: &mut Ui, cx: &mut Cx) {
+    let chosen = cx.query.filter.doing;
+    let all = Doing::ALL.into_iter().zip(cx.shown.facets.doing);
+    let all = all.map(|(doing, count)| (doing.title(), chosen == Some(doing), count));
+    if let Some(k) = options(ui, &Vec::from_iter(all), 2) {
+        let doing = Some(Doing::ALL[k]).filter(|doing| chosen != Some(*doing));
+        change(cx, |filter| filter.doing = doing);
+    }
+}
+
+fn yours(ui: &mut Ui, cx: &mut Cx) {
+    let chosen = cx.query.filter.yours;
+    let all = Yours::ALL.into_iter().zip(cx.shown.facets.yours);
+    let all = all.map(|(yours, count)| (yours.title(), chosen == Some(yours), count));
+    if let Some(k) = options(ui, &Vec::from_iter(all), 2) {
+        let yours = Some(Yours::ALL[k]).filter(|yours| chosen != Some(*yours));
+        change(cx, |filter| filter.yours = yours);
+    }
+    let text = "The best shots are those that you keep, and what beaker suggests for the rest.";
+    ui.add_space(6.0);
+    ui.add(egui::Label::new(RichText::new(text).font(sans(14.0)).color(PENCIL)).wrap());
 }
 
 fn looks(ui: &mut Ui, cx: &mut Cx) {
-    title(ui, "Direction");
     let mut looks = cx.query.filter.looks;
-    ui.horizontal(|ui| {
-        if widgets::dial(ui, "Direction", &cx.shown.facets.looks, &mut looks, 98.0) {
+    let counts = cx.shown.facets.looks;
+    ui.horizontal_top(|ui| {
+        let side = if cx.frame.is_desk() { 112.0 } else { 138.0 };
+        if widgets::dial(ui, "Direction", &counts, &mut looks, side) {
             change(cx, |filter| filter.looks = looks);
         }
-        ui.add_space(6.0);
-        let text = match looks {
-            Some([from, to]) => {
-                let middle = from + (to - from).rem_euclid(360.0) / 2.0;
-                format!("Birds that look {}", crate::collection::direction(middle))
+        ui.add_space(10.0);
+        ui.vertical(|ui| {
+            // Steps of the rose to the right and to the left, up to 45 degrees up and down.
+            let half = counts.len() / 8;
+            let around = |middle: usize| -> usize {
+                let steps = middle + counts.len() - half..=middle + counts.len() + half;
+                steps.map(|step| counts[step % counts.len()]).sum()
+            };
+            let sides = [
+                ("To the left", [135.0, 225.0], around(counts.len() / 2)),
+                ("To the right", [315.0, 45.0], around(0)),
+            ];
+            let all = sides.map(|(text, range, count)| (text, looks == Some(range), count));
+            if let Some(k) = options(ui, &all, 1) {
+                let range = Some(sides[k].1).filter(|range| looks != Some(*range));
+                change(cx, |filter| filter.looks = range);
             }
-            None => "Where the birds look. Drag around the dial to choose a direction.".into(),
-        };
-        ui.add(egui::Label::new(egui::RichText::new(text).font(sans(13.5)).color(PENCIL)).wrap());
+            let text = match looks {
+                Some([from, to]) if !all.iter().any(|(_, is_on, _)| *is_on) => {
+                    let middle = from + (to - from).rem_euclid(360.0) / 2.0;
+                    format!("Birds that look {}", direction(middle))
+                }
+                _ => "Or turn the dial. It shows where the birds look.".into(),
+            };
+            let text = RichText::new(text).font(sans(14.0)).color(PENCIL);
+            ui.add(egui::Label::new(text).wrap());
+        });
     });
 }
 
 fn when(ui: &mut Ui, cx: &mut Cx) {
-    title(ui, "When");
     let mut when = cx.query.filter.when;
     if widgets::calendar(ui, "When", &cx.shown.facets.when, &mut when) {
         change(cx, |filter| filter.when = when);
@@ -106,7 +168,6 @@ fn when(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn head(ui: &mut Ui, cx: &mut Cx) {
-    title(ui, "Head");
     let mut blur = cx.query.filter.blur;
     let [sharp, blurred] = sharpness::limits();
     let words = [
@@ -114,15 +175,16 @@ fn head(ui: &mut Ui, cx: &mut Cx) {
         ((sharp + blurred) / 2.0, "soft"),
         ((blurred + 100.0) / 2.0, "blurred"),
     ];
-    let counts = &cx.shown.facets.blur;
-    // Room for half of the handle at the right edge.
-    let place = Rect::from_min_size(ui.cursor().min, vec2(COLUMN - 8.0, 74.0));
-    let inside = ui.scope_builder(UiBuilder::new().max_rect(place), |ui| {
-        widgets::histogram(ui, "Maximum blur of the head", counts, &mut blur, &words)
+    let clauses = cx.query.filter.clauses();
+    let own = clauses.iter().find(|(one, _)| *one == Clause::Blur);
+    let text = own.map_or("All of them".into(), |(_, text)| {
+        super::photo::capital(text.trim_start_matches("head "))
     });
-    if inside.inner {
+    let counts = &cx.shown.facets.blur;
+    let name = "Maximum blur of the head";
+    if widgets::histogram(ui, name, counts, &mut blur, &words, &text) {
         // The two limits of the verdicts are easy to hit.
-        let near = |limit: &f32| blur.is_some_and(|blur| (blur - limit).abs() < 1.5);
+        let near = |limit: &f32| blur.is_some_and(|blur| (blur - limit).abs() < 2.5);
         let blur = [sharp, blurred].into_iter().find(near).or(blur);
         change(cx, |filter| filter.blur = blur);
     }

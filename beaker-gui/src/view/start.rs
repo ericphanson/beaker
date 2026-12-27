@@ -130,10 +130,8 @@ fn ways(ui: &mut Ui, cx: &mut Cx) {
         .inner_margin(18.0);
     card.show(ui, |ui| {
         ui.set_width(ui.available_width());
-        let folder = Button::new("Open a folder…")
-            .key(super::command("O"))
-            .look(Look::Main);
-        if folder.font(medium(17.0)).tall().show(ui).clicked() {
+        let folder = Button::new("Open a folder…").look(Look::Main).height(42.0);
+        if folder.font(medium(17.0)).show(ui).clicked() {
             cx.act(Action::Ask(Pick::Folder));
         }
         ui.add_space(10.0);

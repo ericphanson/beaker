@@ -1,18 +1,18 @@
 //! One photo, large, with what beaker found in it.
 
-use beaker::detector::Bird;
-use egui::{pos2, vec2, Key, Rect, RichText, ScrollArea, Ui, UiBuilder};
+use egui::{pos2, vec2, Key, Rect, RichText, Ui, UiBuilder};
 
-use super::{Action, Cx, View};
-use crate::collection::{direction, Item};
-use crate::nav::Step;
+use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
+use crate::collection::{direction, Doing, Item};
+use crate::nav::Over;
 use crate::picture::Picture;
-use crate::style::{italic, sans, serif, INK, MARGIN, PENCIL, RED, STAGES};
-use crate::widgets::{self, Button, Look};
+use crate::style::{bold, italic, sans, serif, INK, PENCIL, RED, STAGES, WELL_IN_SHEET};
+use crate::widgets::{self, Button, Look, Segmented};
 
-/// How many photos before and after the one that is shown are decoded ahead.
+/// How many photos before and after the one that is shown are decoded ahead. A phone has less memory.
 const AHEAD: usize = 3;
-pub const FACTS: f32 = 296.0;
+/// How far a finger has to slide to go to the next photo.
+const SWIPE: f32 = 60.0;
 
 #[derive(Default)]
 pub struct OnePhoto {
@@ -20,20 +20,24 @@ pub struct OnePhoto {
 }
 
 impl View for OnePhoto {
-    fn sentence(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        super::path(ui, cx);
+    fn title(&self, cx: &Cx) -> Title {
+        let Some(item) = cx.nav.photo() else {
+            return Title {
+                text: String::new(),
+                aside: Aside::Nothing,
+            };
+        };
+        let (_, name) = cx.collection.name(item);
+        let name = name.map(|name| name.english.as_ref().unwrap_or(&name.scientific));
+        let file = || cx.collection.photos[item.photo].file_name();
         let photos = &cx.shown.photos;
-        let here = cx
-            .nav
-            .photo()
-            .and_then(|item| photos.iter().position(|&photo| photo == item.photo));
-        if let Some(here) = here {
-            let text = format!(
-                "{} of {}",
-                here + 1,
-                beaker::watch::grouped(photos.len() as u64)
-            );
-            widgets::note(ui, &text);
+        let here = photos.iter().position(|&photo| photo == item.photo);
+        let of = beaker::watch::grouped(photos.len() as u64);
+        Title {
+            text: name.cloned().unwrap_or_else(file),
+            aside: here.map_or(Aside::Nothing, |here| {
+                Aside::Text(format!("{} of {of}", here + 1))
+            }),
         }
     }
 
@@ -47,23 +51,22 @@ impl View for OnePhoto {
             here.and_then(|here| photos.get(here.checked_add_signed(by)?))
                 .copied()
         };
-        let ahead = (1..=AHEAD as isize).flat_map(|by| [beside(by), beside(-by)]);
+        let most = if cx.frame.is_desk() { AHEAD } else { 1 } as isize;
+        let ahead = (1..=most).flat_map(|by| [beside(by), beside(-by)]);
         cx.full
             .want([Some(photo)].into_iter().chain(ahead).flatten().collect());
         for (key, by) in [(Key::ArrowLeft, -1), (Key::ArrowRight, 1)] {
             if widgets::pressed(ui, key) {
-                let next = beside(by).map(|photo| cx.collection.items(photo)[0]);
-                next.into_iter()
-                    .for_each(|item| cx.act(Action::Enter(Step::Photo(item))));
+                cx.act(Action::Beside(by));
             }
         }
         super::rate_with_keys(ui, cx, &[photo]);
-        let (stage_area, facts_area) = split(ui.available_rect_before_wrap());
-        ui.scope_builder(UiBuilder::new().max_rect(stage_area), |ui| {
-            stage(ui, cx, &mut self.picture, photo)
-        });
-        if let Some(area) = facts_area {
-            ui.scope_builder(UiBuilder::new().max_rect(area), |ui| facts(ui, cx, photo));
+        let area = ui.available_rect_before_wrap();
+        stage(ui, cx, &mut self.picture, photo);
+        let sides = [beside(-1).is_some(), beside(1).is_some()];
+        controls(ui, cx, area, &mut self.picture, Some(sides));
+        if let Some(by) = swiped(ui, area).filter(|_| !self.picture.is_close) {
+            cx.act(Action::Beside(by));
         }
     }
 
@@ -71,30 +74,33 @@ impl View for OnePhoto {
         cx.nav.photo().into_iter().collect()
     }
 
-    fn bottom(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        if let Some(item) = cx.nav.photo() {
-            rating(ui, cx, item.photo);
-            looks(ui, &mut self.picture);
+    fn verbs(&self, cx: &Cx) -> Vec<Verb> {
+        let Some(item) = cx.nav.photo() else {
+            return Vec::new();
+        };
+        let mut verbs = vec![super::decide(cx, item.photo), Verb::Space];
+        if super::can_save() {
+            verbs.push(Verb::new("Save…", Action::Show(Over::Save)));
         }
-        super::hint(ui, |ui| {
-            widgets::note(ui, "previous and next photo");
-            widgets::key(ui, "→");
-            widgets::key(ui, "←");
-        });
+        verbs
+    }
+
+    fn drawer(&mut self) -> Option<&mut dyn Drawer> {
+        Some(self)
     }
 }
 
-/// The area for the photo and that for the facts, if there is room for both.
-pub fn split(area: Rect) -> (Rect, Option<Rect>) {
-    if area.width() < 760.0 {
-        return (area, None);
-    }
-    let x = area.right() - FACTS - 2.0 * MARGIN;
-    let facts = Rect::from_min_max(pos2(x + MARGIN, area.top()), area.max - vec2(MARGIN, 0.0));
-    (
-        Rect::from_min_max(area.min, pos2(x, area.bottom())),
-        Some(facts),
-    )
+/// Whether a finger has slid to the neighbor: -1 for the one before and 1 for the one after.
+pub fn swiped(ui: &Ui, area: Rect) -> Option<i32> {
+    let (start, end) = ui.input(|input| {
+        let pointer = &input.pointer;
+        let is_over = pointer.primary_released() && input.multi_touch().is_none();
+        let ends = pointer.press_origin().zip(pointer.interact_pos());
+        ends.filter(|_| is_over)
+    })?;
+    let by = end - start;
+    let is_far = by.x.abs() > SWIPE && by.x.abs() > 2.0 * by.y.abs();
+    (is_far && area.contains(start)).then_some(if by.x < 0.0 { 1 } else { -1 })
 }
 
 /// The photo on its ground.
@@ -128,153 +134,250 @@ pub fn stage(ui: &mut Ui, cx: &mut Cx, picture: &mut Picture, photo: usize) {
     }
 }
 
-/// The choice between keeping and rejecting a photo.
-pub fn rating(ui: &mut Ui, cx: &mut Cx, photo: usize) {
-    let stars = cx.collection.stars(photo);
-    let decision = cx.collection.decision(photo);
-    let proposal = match cx.collection.place(photo) {
-        _ if widgets::is_narrow(ui) => "Leave to beaker",
-        Some(place) if place.keep => "Leave to beaker: keep",
-        Some(_) if cx.collection.photos[photo].birds().is_empty() => "Leave to beaker",
-        Some(_) => "Leave to beaker: not the best",
-        None => "Leave to beaker",
-    };
-    let choices = [
-        ("Keep", "K", Some(5), Some(true)),
-        ("Reject", "X", Some(1), Some(false)),
-        (proposal, "U", None, None),
-    ];
-    for (text, key, stars, keeps) in choices {
-        let is_on = decision == keeps;
-        let look = if is_on && keeps.is_some() {
-            Look::Own
-        } else {
-            Look::Plain
-        };
-        let button = Button::new(text).key(key).on(is_on);
-        let button = if keeps.is_some() {
-            button.look(look)
-        } else {
-            button
-        };
-        if button.show(ui).clicked() {
-            cx.act(Action::Rate(vec![photo], stars));
-        }
-    }
-    if let Some(stars) = stars {
-        widgets::note(ui, &beaker::count(stars.into(), "star"));
-    }
-    ui.add_space(10.0);
-}
-
-/// The switches for how the photo is shown.
-pub fn looks(ui: &mut Ui, picture: &mut Picture) {
-    if Button::new("100%")
-        .key("Space")
-        .on(picture.is_close)
-        .show(ui)
-        .clicked()
-    {
-        picture.switch();
-    }
-    if Button::new("Boxes")
-        .key("B")
-        .on(picture.with_boxes)
-        .show(ui)
-        .clicked()
-    {
-        picture.with_boxes = !picture.with_boxes;
-    }
-}
-
-/// What beaker knows about a photo.
-pub fn facts(ui: &mut Ui, cx: &mut Cx, photo: usize) {
-    let area = ScrollArea::vertical().auto_shrink(false).id_salt("facts");
-    area.show(ui, |ui| {
-        let one = &cx.collection.photos[photo];
-        ui.spacing_mut().item_spacing.y = 3.0;
-        if let Some(problem) = &one.problem {
-            ui.label(
-                RichText::new(format!("This photo could not be analyzed: {problem}")).color(RED),
-            );
-        } else if !one.is_analyzed() {
-            ui.label(RichText::new("Beaker has not analyzed this photo yet.").color(PENCIL));
-        } else if one.birds().is_empty() {
-            ui.label(RichText::new("No bird was found.").color(PENCIL));
-        }
-        for (k, bird) in one.birds().iter().enumerate() {
-            about(ui, cx, Item::bird(photo, k), bird);
-            ui.add_space(12.0);
-        }
-        ui.add_space(4.0);
-        widgets::heading(ui, "Photo");
-        let record = &one.record;
-        let mut lines = vec![one.file_name()];
-        let date = |taken: chrono::NaiveDateTime| taken.format("%B %-d, %Y, %H:%M").to_string();
-        lines.extend(record.taken.map(date));
-        lines.extend(
-            one.size()
-                .map(|[width, height]| format!("{width} x {height} pixels")),
-        );
-        lines.extend(record.focal_mm.map(|focal| format!("{focal:.0} mm")));
-        lines.extend(
-            record
-                .quality
-                .map(|quality| format!("Technical quality {quality:.0} of 100")),
-        );
-        for line in lines {
-            ui.add(egui::Label::new(RichText::new(line).color(INK)).wrap());
-        }
+/// What lies on the photo, at the bottom: how close it is, and the ways to the photos beside it, if there are any.
+pub fn controls(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    area: Rect,
+    picture: &mut Picture,
+    sides: Option<[bool; 2]>,
+) {
+    let line = Rect::from_min_max(
+        pos2(area.left() + 10.0, area.bottom() - 50.0),
+        pos2(area.right() - 10.0, area.bottom() - 10.0),
+    );
+    let builder = UiBuilder::new().max_rect(line).id_salt("controls");
+    ui.scope_builder(builder, |ui| {
+        ui.horizontal(|ui| {
+            let close = usize::from(picture.is_close);
+            let choice = Segmented::new(&["Photo", "100%"], close).tall();
+            if choice.show(ui).is_some_and(|chosen| chosen != close) {
+                picture.switch();
+            }
+            if ui.available_width() > 180.0 {
+                let boxes = Button::new("Boxes").key("B").height(40.0);
+                if boxes.on(picture.with_boxes).show(ui).clicked() {
+                    picture.with_boxes = !picture.with_boxes;
+                }
+            }
+            let Some([has_before, has_after]) = sides else {
+                return;
+            };
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let buttons = [
+                    ("→", "Next photo", 1, has_after),
+                    ("←", "Previous photo", -1, has_before),
+                ];
+                for (text, name, by, is_there) in buttons {
+                    let button = Button::new(text).height(40.0).font(bold(18.0));
+                    if button.name(name).enabled(is_there).show(ui).clicked() {
+                        cx.act(Action::Beside(by));
+                    }
+                }
+            });
+        });
     });
 }
 
-fn about(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
-    let (_, name) = cx.collection.name(item);
-    match name {
-        Some(name) => {
-            let key = name.scientific.clone();
-            let title = name.english.as_ref().unwrap_or(&key);
-            ui.label(RichText::new(title).font(serif(21.0)));
+impl Drawer for OnePhoto {
+    fn tabs(&self, cx: &Cx) -> Vec<Tab> {
+        cx.nav
+            .photo()
+            .map_or(Vec::new(), |item| fact_tabs(cx, item))
+    }
+
+    fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
+        if let Some(item) = cx.nav.photo() {
+            fact(ui, cx, item, tab);
+        }
+    }
+}
+
+const FACTS: [&str; 6] = ["Name", "Head", "Looks", "Doing", "Photo", "Stars"];
+
+/// What beaker found, and what the owner decided, in a few words each.
+pub fn fact_tabs(cx: &Cx, item: Item) -> Vec<Tab> {
+    let one = &cx.collection.photos[item.photo];
+    let bird = item.bird.and_then(|bird| one.birds().get(bird));
+    let none = || (String::from("–"), Tone::Any);
+    let set = |text: String| (text, Tone::Set);
+    let stars = |stars: u8| "★".repeat(stars.into());
+    let values = [
+        match cx.collection.name(item).1 {
+            Some(name) if name.probability < 1.0 => {
+                set(format!("{:.0}% sure", 100.0 * name.probability))
+            }
+            Some(_) => ("Yours".into(), Tone::Own),
+            None => none(),
+        },
+        bird.and_then(|bird| bird.sharpness)
+            .map_or_else(none, |judged| {
+                let text = judged.verdict.to_string();
+                set(capital(text.trim_start_matches("head ")))
+            }),
+        bird.and_then(|bird| bird.head?.angle_degrees)
+            .map_or_else(none, |angle| set(capital(direction(angle)))),
+        bird.and_then(|bird| bird.body.pose)
+            .map_or_else(none, |pose| set(Doing::of(Some(pose.name)).title().into())),
+        one.record
+            .taken
+            .map_or_else(none, |taken| set(taken.format("%-d %b %Y").to_string())),
+        match cx.collection.stars(item.photo) {
+            Some(own) => (stars(own), Tone::Own),
+            None => {
+                let fate = cx.collection.fate(item.photo);
+                fate.and_then(|fate| fate.stars)
+                    .map_or_else(none, |count| set(stars(count)))
+            }
+        },
+    ];
+    let tabs = FACTS.into_iter().zip(values);
+    tabs.map(|(name, (value, tone))| Tab { name, value, tone })
+        .collect()
+}
+
+/// The content of one of `fact_tabs`.
+pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
+    let one = &cx.collection.photos[item.photo];
+    let bird = item.bird.and_then(|bird| one.birds().get(bird));
+    ui.spacing_mut().item_spacing.y = 3.0;
+    if let Some(problem) = &one.problem {
+        say(
+            ui,
+            &format!("This photo could not be analyzed: {problem}"),
+            RED,
+        );
+        return;
+    }
+    let missing = match bird {
+        None if !one.is_analyzed() => Some("Beaker has not analyzed this photo yet."),
+        None => Some("No bird was found."),
+        Some(_) => None,
+    };
+    if let Some(missing) = missing.filter(|_| tab < 4) {
+        say(ui, missing, PENCIL);
+        return;
+    }
+    match (tab, bird) {
+        (0, Some(bird)) => {
+            let birds = one.birds().len();
+            if birds > 1 {
+                let titles = Vec::from_iter((1..=birds.min(6)).map(|k| format!("Bird {k}")));
+                let titles = Vec::from_iter(titles.iter().map(String::as_str));
+                let chosen = item.bird.unwrap_or(0);
+                let choice = Segmented::new(&titles, chosen).dark(WELL_IN_SHEET);
+                let width = ui.available_width();
+                if let Some(bird) = choice.fill(width).show(ui).filter(|k| *k != chosen) {
+                    let photo = item.photo;
+                    let bird = Some(bird);
+                    cx.act(Action::Choose(Item { photo, bird }));
+                }
+                ui.add_space(4.0);
+            }
+            let name = cx.collection.name(item).1;
+            match name {
+                Some(name) => {
+                    let title = name.english.as_ref().unwrap_or(&name.scientific);
+                    ui.label(RichText::new(title).font(serif(18.0)));
+                    ui.label(RichText::new(&name.scientific).font(italic(16.0)));
+                }
+                None => drop(ui.label(RichText::new("No name").font(serif(18.0)))),
+            }
+            let own = name.map(|name| &name.scientific);
+            let guesses = bird.species.iter().flat_map(|answer| &answer.guesses);
+            let guesses = guesses.filter(|guess| Some(&guess.scientific) != own);
+            for guess in guesses.filter(|guess| guess.probability >= 0.01).take(3) {
+                let title = guess.english.as_ref().unwrap_or(&guess.scientific);
+                super::ends(
+                    ui,
+                    RichText::new(title).font(sans(15.0)),
+                    RichText::new(format!("{:.0}%", 100.0 * guess.probability)).color(PENCIL),
+                );
+            }
+        }
+        (1, Some(bird)) => match bird.sharpness {
+            Some(judged) => {
+                let sharpness = judged.sharpness;
+                say(ui, &capital(&judged.verdict.to_string()), INK);
+                let blur = format!("Blur {:.0} of 100", sharpness.blur);
+                say(ui, &blur, PENCIL);
+                if let Some(detail) = sharpness.detail {
+                    let text =
+                        format!("Detail {detail:.1}. This only compares the shots of one series.");
+                    say(ui, &text, PENCIL);
+                }
+            }
+            None => say(ui, "Beaker could not measure how sharp it is.", PENCIL),
+        },
+        (2, Some(bird)) => {
+            let text = match bird.head.and_then(|head| head.angle_degrees) {
+                Some(angle) => format!("The bird looks {}.", direction(angle)),
+                None => "The head cannot be seen well enough.".into(),
+            };
+            say(ui, &text, INK);
+        }
+        (3, Some(bird)) => {
+            let sure = |confidence: f32| format!("{:.0}% sure", 100.0 * confidence);
+            let pose = bird.body.pose;
+            let line = pose.map_or("What it is doing is not clear.".into(), |pose| {
+                format!("The bird is {} ({}).", pose.name, sure(pose.confidence))
+            });
+            say(ui, &line, INK);
+            if let Some(habitat) = one.record.habitat {
+                let text = format!("Habitat: {} ({}).", habitat.name, sure(habitat.confidence));
+                say(ui, &text, INK);
+            }
+        }
+        (4, _) => {
+            let record = &one.record;
+            let date = |taken: chrono::NaiveDateTime| taken.format("%B %-d, %Y, %H:%M").to_string();
+            let mut lines = vec![one.file_name()];
+            lines.extend(record.taken.map(date));
+            lines.extend(
+                one.size()
+                    .map(|[width, height]| format!("{width} x {height} pixels")),
+            );
+            lines.extend(record.focal_mm.map(|focal| format!("{focal:.0} mm")));
+            lines.extend(
+                record
+                    .quality
+                    .map(|quality| format!("Technical quality {quality:.0} of 100")),
+            );
+            lines.iter().for_each(|line| say(ui, line, INK));
+        }
+        _ => {
+            let own = cx.collection.stars(item.photo);
+            let proposed = cx.collection.fate(item.photo).and_then(|fate| fate.stars);
+            let stars = own.or(proposed).unwrap_or(0);
+            let width = (ui.available_width() / 5.0 - 6.0).min(60.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&key).font(italic(16.0)));
-                if name.probability < 1.0 {
-                    let sure = format!("{:.0}% sure", 100.0 * name.probability);
-                    ui.label(RichText::new(sure).font(sans(13.5)).color(PENCIL));
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for k in 1..=5 {
+                    let text = if k <= stars { "★" } else { "☆" };
+                    let look = if own.is_some() && k <= stars {
+                        Look::Own
+                    } else {
+                        Look::Plain
+                    };
+                    let name = beaker::count(k.into(), "star");
+                    let button = Button::new(text).font(sans(20.0)).look(look).name(&name);
+                    if button.wide(Some(width)).show(ui).clicked() {
+                        cx.act(Action::Rate(vec![item.photo], Some(k)));
+                    }
                 }
             });
+            ui.add_space(6.0);
+            let leave = Button::new("Leave the stars to beaker").enabled(own.is_some());
+            if leave.show(ui).clicked() {
+                cx.act(Action::Rate(vec![item.photo], None));
+            }
         }
-        None => drop(ui.label(RichText::new("No name").font(serif(21.0)))),
     }
-    let mut lines = Vec::new();
-    if let Some(judged) = bird.sharpness {
-        lines.push(format!(
-            "{}, blur {:.0} of 100",
-            capital(&judged.verdict.to_string()),
-            judged.sharpness.blur
-        ));
-    }
-    if let Some(angle) = bird.head.and_then(|head| head.angle_degrees) {
-        lines.push(format!("Looks {}", direction(angle)));
-    }
-    for line in lines {
-        ui.label(RichText::new(line).color(INK));
-    }
-    let guesses = bird.species.iter().flat_map(|answer| &answer.guesses);
-    let others =
-        guesses.filter(|guess| Some(&guess.scientific) != name.map(|name| &name.scientific));
-    let others = others
-        .filter(|guess| guess.probability >= 0.01)
-        .take(3)
-        .map(|guess| {
-            let title = guess.english.as_ref().unwrap_or(&guess.scientific);
-            format!("{title} {:.0}%", 100.0 * guess.probability)
-        });
-    let others = Vec::from_iter(others);
-    if !others.is_empty() {
-        let text = if name.is_some() { "Or" } else { "Maybe" };
-        let text = format!("{text}: {}", others.join(", "));
-        ui.add(egui::Label::new(RichText::new(text).color(PENCIL)).wrap());
-    }
+}
+
+fn say(ui: &mut Ui, text: &str, color: egui::Color32) {
+    let text = RichText::new(text).font(sans(15.0)).color(color);
+    ui.add(egui::Label::new(text.line_height(Some(21.0))).wrap());
 }
 
 pub fn capital(text: &str) -> String {

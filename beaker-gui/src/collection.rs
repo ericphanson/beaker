@@ -14,7 +14,7 @@ use beaker::record::Record;
 use beaker::series::{rank, Place, Shot, GAP, KEEP};
 use beaker::species::{words, Family, Name, Rank};
 
-pub use filter::{direction, Filter, NameClass, When, MONTHS};
+pub use filter::{direction, Clause, Doing, Filter, NameClass, When, Yours, MONTHS};
 pub use shown::{
     family_title, merged, short, Group, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
@@ -57,6 +57,7 @@ struct Mark {
     class: NameClass,
     blur: Option<f32>,
     looks: Option<f32>,
+    doing: Doing,
 }
 
 impl Photo {
@@ -267,6 +268,7 @@ impl Collection {
                 class,
                 blur: judged.map(|judged| judged.sharpness.blur),
                 looks: bird.head.and_then(|head| head.angle_degrees),
+                doing: Doing::of(bird.body.pose.map(|pose| pose.name)),
                 kind: self.kind(rank, name),
             });
         }
@@ -520,6 +522,16 @@ impl Collection {
         self.info(key)?.english.as_deref()
     }
 
+    /// Whether there is a kind with this scientific name, or "" for birds without a name.
+    pub fn has_kind(&self, key: &str) -> bool {
+        key.is_empty() || self.kind_by_name.contains_key(key)
+    }
+
+    pub fn has_family(&self, key: &str) -> bool {
+        let mut names = self.kinds.iter().filter_map(|kind| kind.name.as_ref());
+        names.any(|name| name.family().is_some_and(|family| family.scientific == key))
+    }
+
     pub fn family(&self, key: &str) -> Option<&'static Family> {
         self.info(key)?.family()
     }
@@ -606,6 +618,43 @@ pub fn portrait(size: [u32; 2], bird: &Bird) -> PixelRect {
 
 /// Photos in a grid are between these shapes, width by height. More extreme ones are cropped to them.
 pub const SHAPES: [f32; 2] = [0.5, 2.5];
+
+/// A part of a photo with this shape (width by height) around a bird, or its head, which takes up about `share` of it.
+/// Where the photo is too narrow for all of the bird, its head is in the picture.
+pub fn around(size: [u32; 2], bird: &Bird, is_head: bool, shape: f32, share: f32) -> PixelRect {
+    let head = bird.head.as_ref().unwrap_or(&bird.body).bbox;
+    let bbox = if is_head { head } else { bird.body.bbox };
+    let [wide, high] = size.map(|side| side as f32);
+    let own = (bbox.x2 - bbox.x1).max((bbox.y2 - bbox.y1) * shape) / share;
+    let width = own.min(wide).min(high * shape).max(shape.max(1.0));
+    let height = width / shape;
+    let place = |[from, to]: [f32; 2], [head_from, head_to]: [f32; 2], side: f32, all: f32| {
+        let middle = if to - from > side {
+            let head = (head_from + head_to) / 2.0;
+            head.clamp(from + 0.45 * side, to - 0.45 * side)
+        } else {
+            (from + to) / 2.0
+        };
+        (middle - side / 2.0).clamp(0.0, (all - side).max(0.0)) as u32
+    };
+    PixelRect {
+        x: place([bbox.x1, bbox.x2], [head.x1, head.x2], width, wide),
+        y: place([bbox.y1, bbox.y2], [head.y1, head.y2], height, high),
+        width: (width as u32).clamp(1, size[0]),
+        height: (height as u32).clamp(1, size[1]),
+    }
+}
+
+/// The largest square in the middle of a photo.
+pub fn middle_square(size: [u32; 2]) -> PixelRect {
+    let side = size[0].min(size[1]);
+    PixelRect {
+        x: (size[0] - side) / 2,
+        y: (size[1] - side) / 2,
+        width: side,
+        height: side,
+    }
+}
 
 /// The shape of a photo in a grid, and the part of it to show if that is not all.
 pub fn grid_shape(size: Option<[u32; 2]>) -> (f32, Option<PixelRect>) {

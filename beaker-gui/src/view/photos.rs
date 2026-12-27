@@ -1,18 +1,22 @@
-//! Photos in rows, with their own shapes: all of them, or those of one species, with what is known about it.
+//! Photos: all of them, or those of one species, after its best photo and what is known about it.
 
 use egui::text::LayoutJob;
-use egui::{pos2, vec2, Id, Rect, TextFormat, Ui, UiBuilder};
+use egui::{pos2, vec2, Id, Rect, RichText, Sense, TextFormat, Ui, UiBuilder, WidgetInfo};
 
-use super::{facets, life, Action, Cx, View};
-use crate::collection::{family_title, grid_shape, Collection, Item, PhotoOrder, Shown, Within};
-use crate::nav::Step;
-use crate::style::{bold, italic, sans, BLUE, INDEX, INK, MARGIN};
-use crate::widgets::{self, justified, Did, Grid, Tile, Tiles};
+use super::{Action, Aside, Cx, Title, Verb, View};
+use crate::collection::{
+    around, family_title, grid_shape, middle_square, Collection, Item, Kind, PhotoOrder, Shown,
+    Within,
+};
+use crate::frame::Frame;
+use crate::nav::{Over, Place, Step};
+use crate::settings::TileOf;
+use crate::style::{bold, italic, sans, BLUE, INK};
+use crate::widgets::{self, columns, justified, sections, Did, Grid, Tile, Tiles};
 
-const GAP: f32 = 8.0;
 /// The line with the year above the pictures, and the caption below them.
-const ABOVE: f32 = 28.0;
-const BELOW: f32 = 22.0;
+const ABOVE: f32 = 30.0;
+const CAPTION: f32 = 22.0;
 
 #[derive(Default)]
 pub struct Photos {
@@ -20,60 +24,67 @@ pub struct Photos {
     shown: Option<(Within, PhotoOrder)>,
 }
 
+impl Photos {
+    pub fn scroll_to_top(&mut self) {
+        self.grid.scroll_to(0.0);
+    }
+}
+
+/// What tiles show. Whole photos need more room than a phone has.
+pub fn tile_of(cx: &Cx) -> TileOf {
+    let usual = if cx.frame.is_desk() {
+        TileOf::Photo
+    } else {
+        TileOf::Bird
+    };
+    cx.settings.tiles.unwrap_or(usual)
+}
+
+fn kind_of<'a>(cx: &Cx<'a>) -> Option<&'a Kind> {
+    let Within::Kind(key) = &cx.query.within else {
+        return None;
+    };
+    cx.shown.kinds.iter().find(|kind| kind.key() == key)
+}
+
 impl View for Photos {
-    fn sentence(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        if super::is_searching(cx) {
-            widgets::said(ui, "Looking for photos");
-            return;
+    fn title(&self, cx: &Cx) -> Title {
+        let photos = beaker::count(cx.shown.photos.len(), "photo");
+        if let Within::Kind(key) = &cx.query.within {
+            let all = kind_of(cx).map_or(0, |kind| kind.all_photos);
+            let photos = if all > cx.shown.photos.len() {
+                let all = beaker::count(all, "photo");
+                format!("{} of {all}", cx.shown.photos.len())
+            } else {
+                photos
+            };
+            return Title {
+                text: cx.kind_title(key),
+                aside: Aside::Text(photos),
+            };
         }
-        super::path(ui, cx);
-        if let Within::Kind(_) = cx.query.within {
-            life::neighbors(ui, cx);
-        } else {
-            let mut text = beaker::count(cx.shown.photos.len(), "photo");
-            if !cx.query.filter.is_empty() {
-                text += &format!(
-                    " of {}:",
-                    beaker::watch::grouped(cx.collection.photos.len() as u64)
-                );
-            }
-            widgets::said(ui, &text);
-        }
-        if !matches!(cx.query.within, Within::Kind(_)) || !cx.query.filter.is_empty() {
-            super::filters(ui, cx);
+        Title {
+            text: match super::is_searching(cx) {
+                true => "Looking for photos".into(),
+                false => photos,
+            },
+            aside: Aside::Menu("View", Over::View),
         }
     }
 
-    fn sorting(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        super::size_slider(ui, cx);
-        let order = super::sort_menu(ui, &PhotoOrder::ALL, cx.query.photos, PhotoOrder::title);
-        order
-            .into_iter()
-            .for_each(|order| cx.act(Action::SortPhotos(order)));
+    fn scrolls(&self) -> bool {
+        true
+    }
+
+    fn has_filters(&self) -> bool {
+        true
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let mut area = ui.available_rect_before_wrap();
-        let kind = match &cx.query.within {
-            Within::Kind(key) => Some(key.clone()),
-            _ => None,
-        };
-        match &kind {
-            Some(_) if widgets::is_narrow(ui) => {}
-            Some(key) => facets::column(ui, &mut area, |ui| {
-                about(ui, cx, key);
-                facets::parts(ui, cx);
-            }),
-            None if cx.has_column => {
-                facets::column(ui, &mut area, |ui| facets::filters(ui, cx));
-            }
-            None => {}
-        }
-        if area.width() < 1.0 {
-            return;
-        }
+        let area = ui.available_rect_before_wrap();
+        let is_kind = matches!(cx.query.within, Within::Kind(_));
         if cx.shown.photos.is_empty() {
-            ui.scope_builder(UiBuilder::new().max_rect(area), |ui| super::nothing(ui, cx));
+            super::nothing(ui, cx);
             return;
         }
         let level = (cx.query.within.clone(), cx.query.photos);
@@ -84,30 +95,45 @@ impl View for Photos {
             }
             self.shown = Some(level);
         }
-        let photos = &cx.shown.photos;
-        let has_index = kind.is_none() && area.width() > 480.0 && cx.shown.photo_groups.len() > 1;
-        let right = if has_index { INDEX + 16.0 } else { MARGIN };
-        let grid = Rect::from_min_max(area.min + vec2(MARGIN, 0.0), area.max - vec2(right, 0.0));
-        let shape = |&photo: &usize| grid_shape(cx.collection.photos[photo].size()).0;
-        let target = 200.0 * super::scale(ui, cx);
-        let layout = justified(
-            photos.iter().map(shape),
-            grid.width(),
-            target,
-            GAP,
-            ABOVE,
-            BELOW,
-        );
-        if has_index {
-            let index = Rect::from_min_max(
-                pos2(area.right() - INDEX, area.top()),
-                area.max - vec2(0.0, 8.0),
-            );
-            self.grid.index(ui, index, &cx.shown.photo_groups, &layout);
-        }
-        let (collection, shown) = (cx.collection, cx.shown);
+        let shown = cx.shown;
+        let collection = cx.collection;
+        let has_index = !is_kind && shown.photo_groups.len() > 1;
+        let (grid, index) = super::columns_of(area, cx.frame, has_index);
+        // On a phone, a tile of a bird is too small for a caption, but on the page of a species there is the verdict.
+        let has_caption = cx.frame.is_desk() || is_kind;
+        let below = if has_caption { CAPTION } else { 0.0 };
+        let tiles_of = tile_of(cx);
+        let gap = if cx.frame.is_desk() { 8.0 } else { 7.0 };
+        let scale = cx.settings.size.scale();
+        let row = |photos: &[usize], above: f32, below: f32| {
+            if tiles_of == TileOf::Photo || is_kind {
+                let shape = |&photo: &usize| grid_shape(collection.photos[photo].size()).0;
+                let target = match cx.frame {
+                    Frame::Desk => 180.0 * scale,
+                    _ => 118.0 * scale,
+                };
+                let shapes = photos.iter().map(shape);
+                return justified(shapes, grid.width(), target, gap, above, below);
+            }
+            let least = match cx.frame {
+                Frame::Hand => {
+                    let columns = cx.settings.size.columns() as f32;
+                    (grid.width() + gap) / columns - gap - 0.1
+                }
+                _ => 128.0 * scale,
+            };
+            columns(photos.len(), grid.width(), least, gap, 1.0, above, below)
+        };
+        // Large groups begin a new row. For small ones that would leave most of the screen empty.
+        let groups = &shown.photo_groups;
+        let layout = if shown.photos.len() >= 8 * groups.len() {
+            sections(groups, ABOVE, |range| {
+                row(&shown.photos[range], 0.0, below + gap)
+            })
+        } else {
+            row(&shown.photos, ABOVE, below)
+        };
         let is_selected = |k: usize| collection.is_selected(shown.photos[k]);
-        let is_kind = kind.is_some();
         let name = |k: usize| {
             let photo = shown.photos[k];
             let (words, is_best) = caption(collection, shown, photo, is_kind);
@@ -128,15 +154,28 @@ impl View for Photos {
                 is_selected: &is_selected,
                 name: &name,
             };
-            self.grid
-                .show(ui, &layout, id, &tiles, |ui, tile| paint(ui, cx, tile))
+            let paint = |ui: &mut Ui, cx: &mut Cx, tile: Tile| paint(ui, cx, tile, has_caption);
+            self.grid.show(ui, cx, &layout, id, &tiles, head, paint)
         });
+        if let Some(index) = index {
+            self.grid.index(ui, index, groups, &layout);
+        }
         let items = |k: usize| items(cx, shown.photos[k]);
         match did.inner {
             Some(Did::Open(k)) => cx.act(Action::Enter(Step::Photo(items(k)[0]))),
             Some(Did::Toggle(k)) => cx.act(Action::Toggle(items(k))),
+            Some(Did::Hold(k)) => {
+                let items = items(k);
+                cx.act(Action::Selecting(true));
+                cx.act(Action::Select(items));
+            }
             Some(Did::Select(tiles)) => {
                 cx.act(Action::Select(tiles.into_iter().flat_map(items).collect()));
+            }
+            Some(Did::Unselect(tiles)) => {
+                let mut items = Vec::from_iter(tiles.into_iter().flat_map(items));
+                items.retain(|item| collection.selection.contains(item));
+                cx.act(Action::Toggle(items));
             }
             None => {}
         }
@@ -160,20 +199,8 @@ impl View for Photos {
             .collect()
     }
 
-    fn bottom(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        super::scope(ui, cx, "photo");
-        ui.add_space(14.0);
-        super::export(ui, cx, |cx| self.all(cx));
-        let decisions = cx
-            .shown
-            .photos
-            .iter()
-            .filter_map(|&photo| cx.collection.decision(photo));
-        let (kept, rejected): (Vec<bool>, Vec<bool>) = decisions.partition(|&keep| keep);
-        if kept.len() + rejected.len() > 0 && ui.available_width() > 250.0 {
-            let text = format!("You kept {} and rejected {}.", kept.len(), rejected.len());
-            super::hint(ui, |ui| drop(widgets::note(ui, &text)));
-        }
+    fn verbs(&self, cx: &Cx) -> Vec<Verb> {
+        super::list_verbs(cx, || self.all(cx))
     }
 }
 
@@ -190,10 +217,26 @@ fn items(cx: &Cx, photo: usize) -> Vec<Item> {
     items
 }
 
-fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile) {
+fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile, has_caption: bool) {
     let (rect, photo) = (tile.rect, cx.shown.photos[tile.index]);
+    let is_kind = matches!(cx.query.within, Within::Kind(_));
     let one = &cx.collection.photos[photo];
-    cx.paint(ui, rect, photo, grid_shape(one.size()).1);
+    let own = items(cx, photo)
+        .iter()
+        .find_map(|item| Some(&one.birds()[item.bird?]));
+    let own = one
+        .best_bird()
+        .map(|k| &one.birds()[k])
+        .filter(|_| !is_kind)
+        .or(own);
+    let part = match (tile_of(cx), one.size().zip(own)) {
+        (TileOf::Bird, Some((size, bird))) if !is_kind => Some(around(size, bird, false, 1.0, 0.8)),
+        (TileOf::Head, Some((size, bird))) if !is_kind => Some(around(size, bird, true, 1.0, 0.55)),
+        (TileOf::Photo, _) | (_, Some(_)) => grid_shape(one.size()).1,
+        // A photo without birds fills the square, too.
+        (_, None) => one.size().map(middle_square),
+    };
+    cx.paint(ui, rect, photo, part);
     let painter = ui.painter();
     match cx.collection.decision(photo) {
         Some(true) => widgets::kept_frame(painter, rect),
@@ -202,32 +245,26 @@ fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile) {
     }
     let mut groups = cx.shown.photo_groups.iter();
     if let Some(group) = groups.find(|group| group.start == tile.index) {
-        let title = widgets::elided(
-            painter,
-            &group.title,
-            bold(13.5),
-            INK,
-            rect.width().max(120.0),
-        );
+        let width = rect.width().max(60.0);
+        let title = widgets::elided(painter, &group.title, bold(14.0), INK, width);
         let at = pos2(rect.left(), rect.top() - 6.0 - title.size().y);
         let place = Rect::from_min_size(at, title.size());
         painter.galley(at, title, INK);
         let id = ui.scope_id().with(("group", tile.index));
         widgets::painted_title(ui, place, id, &group.title);
     }
-    let is_kind = matches!(cx.query.within, Within::Kind(_));
+    if !has_caption {
+        return;
+    }
     let (words, is_best) = caption(cx.collection, cx.shown, photo, is_kind);
     let mut job = LayoutJob::simple_singleline(words, sans(13.5), INK);
-    if is_best {
+    if is_best && cx.frame.is_desk() {
         job.append(", ", 0.0, TextFormat::simple(sans(13.5), INK));
         job.append(BEST, 0.0, TextFormat::simple(bold(13.5), BLUE));
     }
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
-    painter.galley(
-        pos2(rect.left(), rect.bottom() + 2.0),
-        painter.layout_job(job),
-        INK,
-    );
+    let at = pos2(rect.left(), rect.bottom() + 2.0);
+    painter.galley(at, painter.layout_job(job), INK);
 }
 
 const BEST: &str = "your best photo";
@@ -251,40 +288,73 @@ fn caption(collection: &Collection, shown: &Shown, photo: usize, is_kind: bool) 
     (words.join(", "), is_best)
 }
 
-/// What is known about the species on whose page one is.
-fn about(ui: &mut Ui, cx: &mut Cx, key: &str) {
-    let color = |text: &str| egui::RichText::new(text).color(INK);
-    let Some(kind) = cx.shown.kinds.iter().find(|kind| kind.key() == key) else {
-        if !key.is_empty() {
-            ui.label(color(key).font(italic(23.0)));
-        }
+/// What is above the photos. On the page of a species, that is its best photo and what is known about it.
+fn head(ui: &mut Ui, cx: &mut Cx) {
+    super::heading(ui, cx);
+    let Some(kind) = kind_of(cx) else {
         return;
     };
-    let mut text = beaker::count(kind.all_photos, "photo") + ".";
+    let width = ui.available_width();
+    let size = if cx.frame.is_desk() {
+        vec2((0.55 * width).min(460.0), 320.0)
+    } else {
+        vec2(width.min(420.0), (0.78 * width).min(330.0))
+    };
+    let best = kind.best;
+    let one = &cx.collection.photos[best.photo];
+    let part = one.size().zip(best.bird).map(|(size_of, bird)| {
+        let bird = &one.birds()[bird];
+        around(size_of, bird, false, size.x / size.y, 0.8)
+    });
+    let is_wide = width - size.x > 200.0;
+    let photo = |ui: &mut Ui, cx: &mut Cx| {
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        cx.paint(ui, rect, best.photo, part);
+        widgets::focus_ring(ui, &response, rect);
+        let name = format!("The best photo of {}", kind.title());
+        response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
+        if response.clicked() {
+            cx.act(Action::Enter(Step::Photo(best)));
+        }
+    };
+    if is_wide {
+        ui.horizontal_top(|ui| {
+            photo(ui, cx);
+            ui.add_space(12.0);
+            ui.vertical(|ui| about(ui, cx, kind));
+        });
+    } else {
+        photo(ui, cx);
+        ui.add_space(8.0);
+        about(ui, cx, kind);
+    }
+    ui.add_space(12.0);
+}
+
+/// What is known about the species on whose page one is.
+fn about(ui: &mut Ui, cx: &mut Cx, kind: &Kind) {
+    ui.spacing_mut().item_spacing.y = 3.0;
+    let color = |text: &str| RichText::new(text).color(INK).line_height(Some(21.0));
+    let key = kind.key();
+    let mut text = String::new();
     let date = |date: chrono::NaiveDateTime| date.format("%B %-d, %Y").to_string();
     if let Some((first, last)) = kind.first.zip(kind.last) {
         text += &if first.date() == last.date() {
-            format!(" Seen on {}.", date(first))
+            format!("Seen on {}.", date(first))
         } else {
-            format!(" First seen on {}, last on {}.", date(first), date(last))
+            format!("First seen on {}, last on {}.", date(first), date(last))
         };
     }
     if kind.is_species() {
-        ui.label(color(key).font(italic(23.0)));
+        ui.label(RichText::new(key).color(INK).font(italic(20.0)));
         if let Some(number) = cx.collection.number_on_list(key) {
             text += &format!(" Number {number} on your list.");
         }
     } else if let Some(family) = kind.family() {
-        text += &if family.scientific == key {
-            format!(
-                " Beaker is only sure of the family: {}.",
-                family_title(family)
-            )
+        text += if family.scientific == key {
+            " Beaker is only sure of the family."
         } else {
-            format!(
-                " Beaker is only sure of the genus. Its family: {}.",
-                family_title(family)
-            )
+            " Beaker is only sure of the genus."
         };
     } else {
         text += if kind.is_identified {
@@ -293,18 +363,29 @@ fn about(ui: &mut Ui, cx: &mut Cx, key: &str) {
             " Beaker has not identified these birds."
         };
     }
-    ui.add_space(-2.0);
-    ui.label(color(&text));
+    ui.add(egui::Label::new(color(text.trim()).font(sans(16.0))).wrap());
 
-    // Birds that may be of this species, too.
-    let Some(family) = kind.family().filter(|_| kind.is_species()) else {
+    let Some(family) = kind.family() else {
         return;
     };
+    if widgets::link(ui, &family_title(family)).clicked() {
+        let step = Step::Family(family.scientific.into());
+        cx.act(Action::Visit(Place::LifeList, step));
+    }
+    // Birds that may be of this species, too.
+    if !kind.is_species() {
+        return;
+    }
     let genus = key.split(' ').next().unwrap_or_default().to_string();
-    for other in [genus, family.scientific.to_string()] {
+    for (other, is_family) in [(genus, false), (family.scientific.to_string(), true)] {
         let photos = cx.collection.photos_named(&other);
         if photos > 0 {
-            let text = format!("{} named only {other}", beaker::count(photos, "photo"));
+            let photos = beaker::count(photos, "photo");
+            let text = if is_family {
+                format!("{photos} with only the family known")
+            } else {
+                format!("{photos} named only {other}")
+            };
             if widgets::link(ui, &text).clicked() {
                 cx.act(Action::Enter(Step::Kind(other)));
             }

@@ -226,7 +226,7 @@ pub struct Diary {
 /// What the owner decided about one photo.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
-    photo: PathBuf,
+    pub photo: PathBuf,
     /// 0 if the owner left the choice to beaker again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stars: Option<u8>,

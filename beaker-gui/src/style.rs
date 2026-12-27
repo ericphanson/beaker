@@ -27,6 +27,12 @@ pub const PENCIL: Color32 = Color32::from_gray(0x45);
 pub const BLUE: Color32 = Color32::from_rgb(0x1c, 0x39, 0xc2);
 /// Rejected or failed, and nothing else.
 pub const RED: Color32 = Color32::from_rgb(0xb0, 0x20, 0x0f);
+/// Lies over everything behind a sheet.
+pub const DIM: Color32 = Color32::from_rgba_premultiplied(0x21, 0x21, 0x21, 0x8c);
+/// The lines between the lines of a sheet.
+pub const HAIR: Color32 = Color32::from_gray(0xda);
+/// `WELL` on the light ground of a sheet.
+pub const WELL_IN_SHEET: Color32 = Color32::from_gray(0xc8);
 /// Behind single photos and collages.
 pub const STAGES: [Color32; 4] = [
     Color32::from_gray(0x76),
@@ -35,11 +41,7 @@ pub const STAGES: [Color32; 4] = [
     Color32::WHITE,
 ];
 
-pub const TOP: f32 = 46.0;
-pub const BOTTOM: f32 = 54.0;
 pub const MARGIN: f32 = 24.0;
-/// The column with the filters.
-pub const COLUMN: f32 = 284.0;
 pub const INDEX: f32 = 136.0;
 pub const BUTTON: f32 = 32.0;
 pub const CORNER: CornerRadius = CornerRadius::same(3);

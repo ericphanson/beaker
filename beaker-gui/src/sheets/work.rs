@@ -1,0 +1,165 @@
+//! What beaker is doing, what it saved, and which photos failed.
+
+use beaker::watch::grouped;
+use beaker::{count, models::Role};
+use egui::{RichText, Ui};
+
+use super::{bar, line, main, quiet, say, End, Sheet};
+use crate::collection::Item;
+use crate::nav::Step;
+use crate::status::State;
+use crate::style::{medium, sans, PENCIL, RED};
+use crate::view::{Action, Cx, Verb};
+use crate::widgets::Button;
+
+#[derive(Default)]
+pub struct Work;
+
+impl Sheet for Work {
+    fn title(&self, cx: &Cx) -> String {
+        let status = cx.status;
+        let photos = count(status.all, "photo");
+        let left = status.all - status.done;
+        match &status.state {
+            State::Working if status.all == 0 => "Looking for photos".into(),
+            State::Working => format!("Finding birds in {photos}"),
+            State::Stopping => "Stopping".into(),
+            State::Stopped => "Stopped".into(),
+            State::Failed(_) => "Beaker had to stop".into(),
+            State::Idle if left > 0 => format!("{} not analyzed yet", count(left, "photo")),
+            State::Idle => format!("Finished {photos}"),
+        }
+    }
+
+    fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        progress(ui, cx);
+        saving(ui, cx);
+        problems(ui, cx);
+    }
+
+    fn foot(&self, cx: &Cx) -> Vec<Verb> {
+        let look = main("Look at the birds", Action::Close);
+        let has_rest = cx.status.done < cx.status.all;
+        match &cx.status.state {
+            State::Working => vec![Verb::new("Stop", Action::Stop), look],
+            State::Failed(_) => vec![main("Try again", Action::GoOn)],
+            State::Stopped | State::Idle if has_rest => vec![main("Go on", Action::GoOn)],
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn red(ui: &mut Ui, text: &str) {
+    let text = RichText::new(text).font(sans(15.0)).color(RED);
+    ui.add(egui::Label::new(text.line_height(Some(20.0))).wrap());
+}
+
+fn small_button(ui: &mut Ui, text: &str, name: &str) -> bool {
+    ui.add_space(8.0);
+    let button = Button::new(text).fill(super::FILL).name(name);
+    let is_clicked = button.show(ui).clicked();
+    ui.add_space(8.0);
+    is_clicked
+}
+
+fn progress(ui: &mut Ui, cx: &mut Cx) {
+    let status = cx.status;
+    match &status.state {
+        State::Working => {
+            let left = status.left().map(|left| format!("About {left}. "));
+            let mut text = left.unwrap_or_default() + "You can look at everything that is done.";
+            if cfg!(target_arch = "wasm32") {
+                text += " Keep this page open, because the browser stops the work otherwise.";
+            }
+            say(ui, &text);
+        }
+        State::Stopping => say(ui, "Beaker finishes the photos it has started."),
+        State::Failed(problem) => red(ui, problem),
+        State::Stopped | State::Idle => {}
+    }
+    if status.is_working() {
+        for load in &status.loads {
+            let title = match load.role {
+                Role::Detect => "Model for finding birds",
+                Role::Identify => "Model for names",
+                Role::Quality => "Model for technical quality",
+                Role::Cutout => "Model for cutouts",
+            };
+            bar(ui, title, &load.numbers(), load.share());
+        }
+    }
+    if status.all > 0 && status.done < status.all {
+        let numbers = status.numbers();
+        bar(ui, "Finding and naming birds", &numbers, status.share());
+    }
+    if let Some(problem) = &status.nameless {
+        ui.add_space(10.0);
+        red(ui, "Species are not named");
+        quiet(ui, problem, PENCIL);
+        let can_retry = !status.is_working() && !cfg!(target_arch = "wasm32");
+        if can_retry && small_button(ui, "Try again", "Try to name them again") {
+            cx.act(Action::GoOn);
+        }
+    }
+}
+
+fn saving(ui: &mut Ui, cx: &mut Cx) {
+    let status = cx.status;
+    if let Some(stage) = &status.saving {
+        let (text, share) = stage.text().unwrap_or(("Saving".into(), None));
+        ui.add_space(8.0);
+        bar(ui, &text, "", share.unwrap_or(0.0));
+        if small_button(ui, "Stop", "Stop saving") {
+            cx.act(Action::StopSaving);
+        }
+    }
+    let Some(saved) = &status.saved else {
+        return;
+    };
+    super::section(ui, "Saved files");
+    ui.add_space(6.0);
+    match saved {
+        Ok(saved) => {
+            say(ui, &saved.text);
+            for error in &saved.errors {
+                red(ui, error);
+            }
+        }
+        Err(problem) => red(ui, problem),
+    }
+    if small_button(ui, "Dismiss", "Dismiss") {
+        cx.act(Action::Dismiss);
+    }
+}
+
+fn problems(ui: &mut Ui, cx: &mut Cx) {
+    for trouble in cx.status.trouble.iter().chain(&cx.status.lost) {
+        ui.add_space(10.0);
+        red(ui, trouble);
+    }
+    let failed = cx.status.failed;
+    if failed == 0 {
+        return;
+    }
+    ui.add_space(12.0);
+    let title = format!("{} could not be read", count(failed, "photo"));
+    ui.label(RichText::new(title).color(RED).font(medium(16.0)));
+    ui.add_space(4.0);
+    // Nobody reads hundreds of them, and each takes time to draw.
+    const MOST: usize = 100;
+    for (photo, problem) in cx.collection.failed().take(MOST) {
+        let name = cx.collection.photos[photo].file_name();
+        if line(ui, &name, problem, End::Nothing) {
+            cx.act(Action::Enter(Step::Photo(Item { photo, bird: None })));
+        }
+    }
+    if failed > MOST {
+        let text = format!("and {} more", grouped((failed - MOST) as u64));
+        quiet(ui, &text, PENCIL);
+    }
+    let name = "Read the failed photos again";
+    if !cx.status.is_working() && small_button(ui, "Try again", name) {
+        cx.act(Action::TryAgain);
+    }
+    quiet(ui, "Beaker never changes your photos.", PENCIL);
+}

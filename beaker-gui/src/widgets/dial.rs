@@ -6,8 +6,12 @@ use super::{focus_ring, steps};
 use crate::collection::direction;
 use crate::style::{BLUE, INK, RAIL};
 
-/// `counts` are for steps of the circle, the first centered on 0 degrees, which is right, and so on clockwise. A click
-/// chooses 45 degrees, or removes the choice if it is inside it. Returns whether the range changed.
+/// Half of the angle that is chosen.
+const HALF: f32 = 45.0;
+
+/// `counts` are for steps of the circle, the first centered on 0 degrees, which is right, and so on clockwise. It is
+/// turned like the hand of a clock, and a click on what is chosen takes the choice back. Returns whether the range
+/// changed.
 pub fn dial(
     ui: &mut Ui,
     name: &str,
@@ -19,29 +23,16 @@ pub fn dial(
     let (center, radius) = (rect.center(), side / 2.0 - 2.0);
     let before = *range;
     let angle = |at: Pos2| (at - center).angle().to_degrees().rem_euclid(360.0).round();
-    let around = |middle: f32| [middle - 22.5, middle + 22.5].map(|angle| angle.rem_euclid(360.0));
+    let around = |middle: f32| [middle - HALF, middle + HALF].map(|angle| angle.rem_euclid(360.0));
     let is_in = |range: [f32; 2], angle: f32| {
         (angle - range[0]).rem_euclid(360.0) <= (range[1] - range[0]).rem_euclid(360.0)
     };
     if let Some(pointer) = response.interact_pointer_pos() {
         let here = angle(pointer);
-        if response.dragged() {
-            let start = ui
-                .input(|input| input.pointer.press_origin())
-                .unwrap_or(pointer);
-            let start = angle(start);
-            // The shorter way around.
-            let turned = (here - start + 180.0).rem_euclid(360.0) - 180.0;
-            *range = Some(if turned >= 0.0 {
-                [start, here]
-            } else {
-                [here, start]
-            });
-        } else if response.clicked() {
-            *range = match *range {
-                Some(range) if is_in(range, here) => None,
-                _ => Some(around(here)),
-            };
+        if response.clicked() && before.is_some_and(|range| is_in(range, here)) {
+            *range = None;
+        } else if response.dragged() || response.clicked() {
+            *range = Some(around(here));
         }
     }
     let step = steps(
@@ -118,6 +109,5 @@ pub fn dial(
         };
         WidgetInfo::labeled(Role::Slider, true, text)
     });
-    response.on_hover_text("Drag around the dial to choose a direction");
     *range != before
 }

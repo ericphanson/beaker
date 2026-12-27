@@ -1,0 +1,443 @@
+//! Sheets: what comes from below over the view on a phone, and stands in the middle on a computer. Each is a module. A
+//! sheet returns its title and its buttons, and draws what is between them. Closing it changes nothing, so "Done" and
+//! "Close" are the same.
+
+pub mod find;
+pub mod licenses;
+pub mod menu;
+pub mod models;
+pub mod save;
+pub mod settings;
+pub mod view;
+pub mod work;
+
+use egui::{
+    pos2, vec2, Align2, Area, Color32, CornerRadius, Id, Order, Rect, Role, ScrollArea, Sense, Ui,
+    UiBuilder, WidgetInfo,
+};
+
+use crate::collection::Item;
+use crate::frame::{within, Frame};
+use crate::nav::Over;
+use crate::style::{
+    medium, sans, serif, CORNER, DIM, HAIR, INK, LABEL, PENCIL, RAIL, WELL_IN_SHEET,
+};
+use crate::view::{Action, Cx, Verb};
+use crate::widgets::{self, Button, Look, Segmented};
+
+pub trait Sheet {
+    fn title(&self, cx: &Cx) -> String;
+
+    /// The content, between margins of 16.
+    fn body(&mut self, ui: &mut Ui, cx: &mut Cx);
+
+    /// One or two buttons, which share the width.
+    fn foot(&self, _: &Cx) -> Vec<Verb> {
+        Vec::new()
+    }
+
+    /// Whether it always takes all of the height, so that it does not jump while its list changes.
+    fn is_tall(&self) -> bool {
+        false
+    }
+
+    /// The word that closes it.
+    fn close(&self) -> &'static str {
+        "Close"
+    }
+}
+
+const HEAD: f32 = 52.0;
+const FOOT: f32 = 64.0;
+const MARGIN: f32 = 16.0;
+/// How far to pull a sheet down to close it.
+const PULL: f32 = 90.0;
+const WIDE: f32 = 480.0;
+
+#[derive(Default)]
+pub struct Sheets {
+    find: find::Find,
+    licenses: licenses::Licenses,
+    menu: menu::Menu,
+    models: models::Models,
+    save: save::Save,
+    settings: settings::Page,
+    view: view::Arrange,
+    work: work::Work,
+    /// The sheet that is on the screen, also while it goes away.
+    shown: Option<Over>,
+    /// How high its content is.
+    content: f32,
+    /// How far a finger has pulled it down.
+    pulled: f32,
+}
+
+impl Sheets {
+    fn sheet(&mut self, over: Over) -> Option<&mut dyn Sheet> {
+        Some(match over {
+            Over::Find => &mut self.find,
+            Over::Licenses => &mut self.licenses,
+            Over::Menu => &mut self.menu,
+            Over::Models => &mut self.models,
+            Over::Save => &mut self.save,
+            Over::Settings => &mut self.settings,
+            Over::View => &mut self.view,
+            Over::Work => &mut self.work,
+            // The filters are a drawer, and the others are still to be made.
+            Over::Filter | Over::Name | Over::Rules => return None,
+        })
+    }
+
+    /// Shows the sheet that is open, over everything in `area`. `all` is what the view in front shows, for saving.
+    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect, all: &[Item]) {
+        let open = cx.nav.over.filter(|over| *over != Over::Filter);
+        if open.is_some() && open != self.shown {
+            // Going from one sheet to another starts at its top, but it does not come from below again.
+            (self.shown, self.pulled) = (open, 0.0);
+            match open {
+                Some(Over::Find) => self.find = find::Find::default(),
+                Some(Over::Settings) => self.settings = settings::Page::default(),
+                _ => {}
+            }
+        }
+        if open == Some(Over::Save) {
+            self.save.items = all.to_vec();
+        }
+        let id = Id::unique("sheet");
+        let there = ui
+            .ctx()
+            .animate_bool_with_time_and_easing(id, open.is_some(), 0.24, ease);
+        let Some(over) = self.shown.filter(|_| there > 0.0 || open.is_some()) else {
+            self.shown = None;
+            return;
+        };
+        let (before, content, pulled) = (cx.actions.len(), self.content, self.pulled);
+        let Some(sheet) = self.sheet(over) else {
+            return;
+        };
+        let screen = ui.ctx().viewport_rect();
+        let is_desk = cx.frame == Frame::Desk;
+        let foot = sheet.foot(cx);
+        let foot_height = if foot.is_empty() { 0.0 } else { FOOT };
+        let most = area.height() - if is_desk { 96.0 } else { 36.0 };
+        let wanted = HEAD + content + foot_height;
+        let height = if sheet.is_tall() {
+            most
+        } else {
+            wanted.min(most)
+        };
+        let rect = if is_desk {
+            let rise = (1.0 - there) * 40.0;
+            Rect::from_center_size(area.center() + vec2(0.0, rise), vec2(WIDE, height))
+        } else {
+            let left = if cx.frame == Frame::Side { 78.0 } else { 0.0 };
+            let down = (1.0 - there) * height + pulled;
+            let min = pos2(area.left() + left, area.bottom() - height + down);
+            Rect::from_min_size(min, vec2((area.width() - left).min(620.0), height))
+        };
+        let mut results = (content, pulled, false);
+        let response = Area::new(id)
+            .order(Order::Foreground)
+            .fixed_pos(screen.min)
+            .constrain(false)
+            .show(ui.ctx(), |ui| {
+                ui.set_clip_rect(screen);
+                let (_, dim) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+                ui.painter()
+                    .rect_filled(screen, 0.0, DIM.gamma_multiply(there));
+                if dim.clicked() {
+                    results.2 = true;
+                }
+                // It takes the touches, and a finger that pulls at its top pulls all of it.
+                let ground = Rect::from_min_max(
+                    rect.min,
+                    pos2(
+                        rect.right(),
+                        if is_desk {
+                            rect.bottom()
+                        } else {
+                            screen.bottom()
+                        },
+                    ),
+                );
+                ui.interact(ground, id.with("ground"), Sense::click_and_drag());
+                let round = if is_desk { CORNER } else { CornerRadius::ZERO };
+                ui.painter().rect_filled(ground, round, LABEL);
+                if !is_desk {
+                    widgets::line(ui.painter(), rect.left(), rect.right(), rect.top(), INK);
+                }
+                results = body(ui, cx, sheet, rect, foot, results, open.is_some());
+            })
+            .response;
+        ui.ctx()
+            .memory_mut(|memory| memory.set_modal_layer(response.layer_id));
+        (self.content, self.pulled) = (results.0, results.1);
+        if open.is_none() {
+            // While it goes away, nothing in it works.
+            cx.actions.truncate(before);
+            ui.ctx().request_repaint();
+        } else if results.2 {
+            cx.act(Action::Close);
+        }
+        if open.is_some() && results.0 != content {
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+fn ease(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Returns how high the content is, how far it is pulled, and whether to close it.
+fn body(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    sheet: &mut dyn Sheet,
+    rect: Rect,
+    foot: Vec<Verb>,
+    (_, mut pulled, mut is_over): (f32, f32, bool),
+    is_open: bool,
+) -> (f32, f32, bool) {
+    let head = rect.with_max_y(rect.top() + HEAD);
+    let is_desk = cx.frame == Frame::Desk;
+    if !is_desk {
+        let pull = ui.interact(head, ui.scope_id().with("pull"), Sense::drag());
+        if pull.dragged() {
+            pulled = (pulled + pull.drag_delta().y).max(0.0);
+        } else if pulled > 0.0 {
+            is_over |= pulled > PULL;
+            pulled = if is_open && !is_over {
+                // It springs back.
+                ui.ctx().request_repaint();
+                (pulled * 0.7 - 1.0).max(0.0)
+            } else {
+                pulled
+            };
+        }
+        let grip = Rect::from_center_size(pos2(rect.center().x, rect.top() + 6.0), vec2(36.0, 3.0));
+        ui.painter().rect_filled(grip, 0.0, RAIL);
+    }
+    let title = sheet.title(cx);
+    let room = rect.width() - 100.0;
+    let title_shown = widgets::elided(ui.painter(), &title, serif(20.0), INK, room);
+    let y = head.center().y + 3.0;
+    let at = pos2(rect.left() + MARGIN, y - title_shown.size().y / 2.0);
+    let place = Rect::from_min_size(at, title_shown.size());
+    ui.painter().galley(at, title_shown, INK);
+    widgets::painted_title(ui, place, ui.scope_id().with("title"), &title);
+    let close = Rect::from_min_max(pos2(rect.right() - 80.0, head.top() + 6.0), head.max);
+    let response = ui.interact(close, ui.scope_id().with("close"), Sense::click());
+    let at = pos2(rect.right() - MARGIN, y);
+    ui.painter()
+        .text(at, Align2::RIGHT_CENTER, sheet.close(), medium(16.0), INK);
+    widgets::focus_ring(ui, &response, close.shrink(5.0));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, sheet.close()));
+    is_over |= response.clicked() || ui.input(|input| input.key_pressed(egui::Key::Escape));
+
+    let foot_height = if foot.is_empty() { 0.0 } else { FOOT };
+    let middle = Rect::from_min_max(
+        pos2(rect.left(), head.bottom()),
+        pos2(rect.right(), rect.bottom() - foot_height),
+    );
+    let content = within(ui, middle, "sheet body", |ui| {
+        let area = ScrollArea::vertical().auto_shrink(false).id_salt(&title);
+        let inner = area.show(ui, |ui| {
+            let margin = egui::Margin {
+                left: MARGIN as i8,
+                right: MARGIN as i8,
+                top: 0,
+                bottom: 16,
+            };
+            egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
+                ui.set_width(rect.width() - 2.0 * MARGIN);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                sheet.body(ui, cx);
+            });
+        });
+        inner.content_size.y
+    });
+    if !foot.is_empty() {
+        let foot_rect = rect.with_min_y(rect.bottom() - FOOT);
+        widgets::line(
+            ui.painter(),
+            rect.left(),
+            rect.right(),
+            foot_rect.top(),
+            HAIR,
+        );
+        let inner = foot_rect.shrink2(vec2(12.0, 9.0));
+        within(ui, inner.expand(3.0), "foot", |ui| {
+            ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let wide = (inner.width() - 8.0 * (foot.len() - 1) as f32) / foot.len() as f32;
+                    for verb in foot {
+                        let Verb::Do {
+                            text, act, look, ..
+                        } = verb
+                        else {
+                            continue;
+                        };
+                        let button = Button::new(&text).look(look).fill(FILL).font(medium(16.0));
+                        if button.height(46.0).wide(Some(wide)).show(ui).clicked() {
+                            cx.act(act);
+                        }
+                    }
+                });
+            });
+        });
+    }
+    (content, pulled, is_over)
+}
+
+/// The ground of buttons in sheets.
+pub const FILL: Color32 = Color32::from_gray(0xd4);
+
+/// What is at the right end of a line.
+pub enum End<'a> {
+    Nothing,
+    Text(&'a str),
+    /// A box with a check mark, or without one.
+    Check(bool),
+    /// A choice among several lines.
+    Radio(bool),
+}
+
+/// A line in a sheet: a title, a second line, and something at the right. Returns whether it was touched.
+pub fn line(ui: &mut Ui, title: &str, note: &str, end: End) -> bool {
+    line_with(ui, title, note, end, 0.0, |_, _| {})
+}
+
+/// A line with a picture at the left, `side` wide and high.
+pub fn line_with(
+    ui: &mut Ui,
+    title: &str,
+    note: &str,
+    end: End,
+    side: f32,
+    picture: impl FnOnce(&mut Ui, Rect),
+) -> bool {
+    let width = ui.available_width();
+    let (lead, right) = match end {
+        End::Radio(_) => (28.0, 0.0),
+        End::Check(_) => (0.0, 34.0),
+        End::Text(_) => (0.0, 74.0),
+        End::Nothing => (0.0, 0.0),
+    };
+    let lead = if side > 0.0 { side + 10.0 } else { lead };
+    let painter = ui.painter().clone();
+    let room = width - lead - right;
+    let title_shown = widgets::elided(&painter, title, medium(16.0), INK, room);
+    let note_shown = (!note.is_empty())
+        .then(|| widgets::lines(&painter, note, sans(14.0), PENCIL, room, 5, Some(18.0)));
+    let own = title_shown.size().y + note_shown.as_ref().map_or(0.0, |note| note.size().y);
+    let height = (own + 18.0).max(50.0).max(side + 10.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    if response.hovered() {
+        painter.rect_filled(rect.expand2(vec2(8.0, 0.0)), 0.0, Color32::from_gray(0xe8));
+    }
+    widgets::line(
+        &painter,
+        rect.left(),
+        rect.right(),
+        rect.bottom() - 1.0,
+        HAIR,
+    );
+    let mut at = pos2(rect.left() + lead, rect.center().y - own / 2.0);
+    let down = title_shown.size().y;
+    painter.galley(at, title_shown, INK);
+    at.y += down;
+    if let Some(note) = note_shown {
+        painter.galley(at, note, PENCIL);
+    }
+    let middle = rect.center().y;
+    match end {
+        End::Nothing => {}
+        End::Text(text) => {
+            let at = pos2(rect.right(), middle);
+            painter.text(at, Align2::RIGHT_CENTER, text, sans(15.0), PENCIL);
+        }
+        End::Check(is_on) => {
+            let place = Rect::from_center_size(pos2(rect.right() - 11.0, middle), vec2(18.0, 18.0));
+            widgets::check_box(&painter, place, is_on);
+        }
+        End::Radio(is_on) => {
+            let center = pos2(rect.left() + 10.0, middle);
+            painter.circle_stroke(center, 8.0, egui::Stroke::new(1.5_f32, INK));
+            if is_on {
+                painter.circle_filled(center, 4.5, INK);
+            }
+        }
+    }
+    if side > 0.0 {
+        let min = pos2(rect.left(), middle - side / 2.0);
+        picture(ui, Rect::from_min_size(min, vec2(side, side)));
+    }
+    widgets::focus_ring(ui, &response, rect);
+    response.widget_info(|| match end {
+        End::Check(is_on) => WidgetInfo::selected(Role::CheckBox, true, is_on, title),
+        End::Radio(is_on) => WidgetInfo::selected(Role::RadioButton, true, is_on, title),
+        _ => WidgetInfo::labeled(Role::Button, true, title),
+    });
+    response.clicked()
+}
+
+/// Text that explains.
+pub fn say(ui: &mut Ui, text: &str) {
+    let text = egui::RichText::new(text).font(sans(16.0)).color(INK);
+    ui.add(egui::Label::new(text.line_height(Some(22.0))).wrap());
+    ui.add_space(10.0);
+}
+
+pub fn quiet(ui: &mut Ui, text: &str, color: Color32) {
+    let text = egui::RichText::new(text).font(sans(14.0)).color(color);
+    ui.add(egui::Label::new(text.line_height(Some(19.0))).wrap());
+}
+
+/// A title within a sheet.
+pub fn section(ui: &mut Ui, title: &str) {
+    ui.add_space(18.0);
+    ui.label(egui::RichText::new(title).font(serif(17.0)));
+    ui.add_space(3.0);
+    let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
+    widgets::line(ui.painter(), left, right, ui.cursor().top(), HAIR);
+}
+
+/// One of a few choices, as wide as the sheet. Returns the one that was touched, if it is another one.
+pub fn choice(ui: &mut Ui, title: &str, of: &[&str], chosen: usize) -> Option<usize> {
+    if !title.is_empty() {
+        ui.add_space(12.0);
+        ui.label(egui::RichText::new(title).font(crate::style::bold(14.0)));
+        ui.add_space(4.0);
+    }
+    let width = ui.available_width();
+    let choice = Segmented::new(of, chosen).dark(WELL_IN_SHEET).tall();
+    choice.fill(width).show(ui).filter(|k| *k != chosen)
+}
+
+/// How far something is, with the numbers at the right.
+pub fn bar(ui: &mut Ui, text: &str, numbers: &str, share: f32) {
+    ui.add_space(8.0);
+    crate::view::ends(
+        ui,
+        egui::RichText::new(text).font(sans(15.0)),
+        egui::RichText::new(numbers).font(sans(15.0)).color(PENCIL),
+    );
+    ui.add_space(4.0);
+    let response = crate::frame::progress(ui, share);
+    let percent = f64::from(100.0 * share).round();
+    response.widget_info(|| {
+        let info = WidgetInfo::labeled(Role::ProgressIndicator, true, text);
+        WidgetInfo {
+            value: Some(percent),
+            ..info
+        }
+    });
+    ui.add_space(4.0);
+}
+
+/// The button in the foot that does what the sheet is for.
+pub fn main(text: impl Into<String>, act: Action) -> Verb {
+    Verb::new(text, act).look(Look::Main)
+}

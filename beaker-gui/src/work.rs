@@ -32,7 +32,10 @@ pub mod web;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
 #[cfg(target_arch = "wasm32")]
-pub use web::{analyze, ask, keep, make_tiles, missing, open, read, save};
+pub use web::{
+    analyze, ask, can_pick_folders, keep, make_tiles, missing, open, read, save, ADDS, ASKS,
+    HAS_EXAMPLES, ROLES,
+};
 
 /// The longest side of the picture of a whole photo that goes to the graphics card.
 const SCREEN: u32 = 4096;
@@ -192,8 +195,8 @@ struct List {
     /// Those that are being made.
     in_hand: HashSet<Want>,
     is_closed: bool,
-    /// In a browser, a task waits here instead of a thread.
-    waiting: Option<Waker>,
+    /// In a browser, tasks wait here instead of threads.
+    waiting: Vec<Waker>,
 }
 
 impl Queue {
@@ -213,9 +216,8 @@ impl Queue {
 
     fn wake(&self) {
         self.more.notify_all();
-        if let Some(waiting) = self.list().waiting.take() {
-            waiting.wake();
-        }
+        let waiting = std::mem::take(&mut self.list().waiting);
+        waiting.into_iter().for_each(Waker::wake);
     }
 
     /// Takes the next one, or returns `None` if there is none now.

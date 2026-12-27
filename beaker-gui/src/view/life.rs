@@ -3,74 +3,86 @@
 use chrono::Datelike;
 use egui::{pos2, vec2, CursorIcon, Id, Rect, Ui};
 
-use super::{facets, Action, Cx, View};
-use crate::collection::{family_title, portrait, Item, Kind, KindOrder, EYE, TILE};
-use crate::nav::Step;
-use crate::style::{bold, italic, sans, serif, BLUE, INDEX, INK, MARGIN, PENCIL};
-use crate::widgets::{self, columns, Button, Did, Grid, Tile, Tiles};
+use super::{Action, Aside, Cx, Title, Verb, View};
+use crate::collection::{family_title, portrait, Item, Kind, KindOrder, Within, EYE, TILE};
+use crate::nav::{Over, Step};
+use crate::settings::Size;
+use crate::style::{bold, italic, sans, serif, BLUE, INK, PENCIL};
+use crate::widgets::{self, columns, Did, Grid, Tile, Tiles};
 
-const GAP: f32 = 11.0;
-/// The line with the name of the family above the pictures, and the name and numbers below them.
-const ABOVE: f32 = 34.0;
-const BELOW: f32 = 58.0;
+/// Text sizes and distances, which depend on how many tiles are beside each other.
+struct Look {
+    gap: f32,
+    /// The line with the name of the family above the pictures, and the name and numbers below them.
+    above: f32,
+    below: f32,
+    name: f32,
+    line: f32,
+    count: f32,
+}
+
+fn look(cx: &Cx) -> Look {
+    let (name, line, count) = match cx.settings.size {
+        Size::Large if !cx.frame.is_desk() => (16.5, 20.0, 14.0),
+        Size::Small if !cx.frame.is_desk() => (12.0, 14.5, 12.0),
+        _ => (14.5, 17.5, 13.0),
+    };
+    Look {
+        gap: if cx.frame.is_desk() { 11.0 } else { 9.0 },
+        above: 32.0,
+        below: 2.0 * line + count + 12.0,
+        name,
+        line,
+        count,
+    }
+}
 
 #[derive(Default)]
 pub struct LifeList {
     grid: Grid,
     /// The level and sorting for which the grid is scrolled.
-    shown: Option<(crate::collection::Within, KindOrder)>,
+    shown: Option<(Within, KindOrder)>,
+}
+
+impl LifeList {
+    pub fn scroll_to_top(&mut self) {
+        self.grid.scroll_to(0.0);
+    }
 }
 
 impl View for LifeList {
-    fn sentence(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        if super::is_searching(cx) {
-            widgets::said(ui, "Looking for photos");
-            return;
-        }
-        super::path(ui, cx);
+    fn title(&self, cx: &Cx) -> Title {
         let (species, photos) = (cx.shown.species, cx.shown.photos.len());
-        let others = cx.shown.kinds.len() - species;
         // One species is one species, and two are two species.
         let mut text = format!("{} species", beaker::watch::grouped(species as u64));
-        text += super::so_far(cx);
-        if species == 0 && others > 0 {
-            text = format!(
-                "{} without a species",
-                beaker::count(cx.shown.birds, "bird")
-            );
-        }
-        if cx.nav.steps().is_empty() || ui.available_width() > 500.0 {
+        if species == 0 && !cx.shown.kinds.is_empty() {
+            text = format!("{} without a name", beaker::count(cx.shown.birds, "bird"));
+        } else if let Within::Family(key) = &cx.query.within {
+            text = format!("{}: {text}", super::title_of_family(cx, key));
+        } else if !super::is_searching(cx) {
             text += &format!(" in {}", beaker::count(photos, "photo"));
         }
-        if cx.nav.steps().is_empty() {
-            let end = if cx.query.filter.is_empty() { "" } else { ":" };
-            widgets::said(ui, &(text + end));
-        } else {
-            widgets::note(ui, &text);
+        Title {
+            text: match super::is_searching(cx) {
+                true => "Looking for photos".into(),
+                false => text,
+            },
+            aside: Aside::Menu("View", Over::View),
         }
-        super::filters(ui, cx);
     }
 
-    fn sorting(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        super::size_slider(ui, cx);
-        let order = super::sort_menu(ui, &KindOrder::ALL, cx.query.kinds, KindOrder::title);
-        order
-            .into_iter()
-            .for_each(|order| cx.act(Action::SortKinds(order)));
+    fn scrolls(&self) -> bool {
+        true
+    }
+
+    fn has_filters(&self) -> bool {
+        true
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let mut area = ui.available_rect_before_wrap();
-        if cx.has_column {
-            facets::column(ui, &mut area, |ui| facets::filters(ui, cx));
-        }
-        if area.width() < 1.0 {
-            return;
-        }
+        let area = ui.available_rect_before_wrap();
         if cx.shown.kinds.is_empty() {
-            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                super::nothing(ui, cx)
-            });
+            super::nothing(ui, cx);
             return;
         }
         // Another level or sorting starts at the top.
@@ -82,27 +94,26 @@ impl View for LifeList {
             }
             self.shown = Some(level);
         }
-        let has_index = area.width() > 480.0;
-        let right = if has_index { INDEX + 16.0 } else { MARGIN };
-        let grid = Rect::from_min_max(area.min + vec2(MARGIN, 0.0), area.max - vec2(right, 0.0));
-        let scale = super::scale(ui, cx);
+        let (grid, index) = super::columns_of(area, cx.frame, true);
+        let sizes = look(cx);
+        // A tile is this wide, or a little wider.
+        let least = match cx.frame {
+            crate::frame::Frame::Hand => {
+                let columns = cx.settings.size.columns() as f32;
+                (grid.width() + sizes.gap) / columns - sizes.gap - 0.1
+            }
+            _ => 128.0 * cx.settings.size.scale(),
+        };
         let kinds = &cx.shown.kinds;
         let layout = columns(
             kinds.len(),
             grid.width(),
-            138.0 * scale,
-            GAP,
+            least,
+            sizes.gap,
             1.0 / TILE,
-            ABOVE,
-            BELOW,
+            sizes.above,
+            sizes.below,
         );
-        if has_index {
-            let index = Rect::from_min_max(
-                pos2(area.right() - INDEX, area.top()),
-                area.max - vec2(0.0, 8.0),
-            );
-            self.grid.index(ui, index, &cx.shown.kind_groups, &layout);
-        }
         let shown = cx.shown;
         let collection = cx.collection;
         let is_selected = |k: usize| {
@@ -125,7 +136,7 @@ impl View for LifeList {
                 is_selected: &is_selected,
                 name: &name,
             };
-            self.grid.show(ui, &layout, id, &tiles, |ui, tile| {
+            let paint = |ui: &mut Ui, cx: &mut Cx, tile: Tile| {
                 let next = layout.cells.get(tile.index + 1);
                 let has_next = next.is_some_and(|next| next.row == layout.cells[tile.index].row);
                 let end = grid.left()
@@ -133,30 +144,43 @@ impl View for LifeList {
                         .filter(|_| has_next)
                         .map_or(grid.width(), |next| next.rect.left());
                 paint(ui, cx, tile, has_next.then_some(end));
-            })
+            };
+            self.grid
+                .show(ui, cx, &layout, id, &tiles, super::heading, paint)
         });
-        let best = |k: usize| cx.shown.kinds[k].best;
+        if let Some(index) = index {
+            self.grid.index(ui, index, &shown.kind_groups, &layout);
+        }
+        let best = |k: usize| shown.kinds[k].best;
+        let own = |k: usize| {
+            let items = shown.kinds[k].items.iter().copied();
+            items.filter(|item| collection.selection.contains(item))
+        };
         match did.inner {
             Some(Did::Open(k)) => {
-                let key = cx.shown.kinds[k].key().to_string();
+                let key = shown.kinds[k].key().to_string();
                 cx.act(Action::Enter(Step::Kind(key)));
             }
             Some(Did::Toggle(k)) => {
-                let items = &cx.shown.kinds[k].items;
-                let own = items
-                    .iter()
-                    .filter(|item| cx.collection.selection.contains(item));
-                let own = Vec::from_iter(own.copied());
+                let own = Vec::from_iter(own(k));
                 cx.act(Action::Toggle(if own.is_empty() {
                     vec![best(k)]
                 } else {
                     own
                 }));
             }
+            Some(Did::Hold(k)) => {
+                cx.act(Action::Selecting(true));
+                cx.act(Action::Select(vec![best(k)]));
+            }
             Some(Did::Select(tiles)) => {
                 // A species of which another photo is selected stays as it is.
                 let new = tiles.into_iter().filter(|&k| !is_selected(k));
                 cx.act(Action::Select(new.map(best).collect()));
+            }
+            Some(Did::Unselect(tiles)) => {
+                let items = Vec::from_iter(tiles.into_iter().flat_map(own));
+                cx.act(Action::Toggle(items));
             }
             None => {}
         }
@@ -166,22 +190,14 @@ impl View for LifeList {
         cx.shown.kinds.iter().map(|kind| kind.best).collect()
     }
 
-    fn bottom(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        super::scope(ui, cx, "species");
-        ui.add_space(14.0);
-        super::export(ui, cx, |cx| self.all(cx));
-        if ui.available_width() > 330.0 {
-            super::hint(ui, |ui| {
-                widgets::note(ui, "selects it");
-                widgets::key(ui, "Space");
-                widgets::note(ui, "A click opens a species.");
-            });
-        }
+    fn verbs(&self, cx: &Cx) -> Vec<Verb> {
+        super::list_verbs(cx, || self.all(cx))
     }
 }
 
 fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile, next: Option<f32>) {
     let (rect, kind) = (tile.rect, &cx.shown.kinds[tile.index]);
+    let sizes = look(cx);
     heading(ui, cx, tile, next);
     let Item { photo, bird } = kind.best;
     let one = &cx.collection.photos[photo];
@@ -194,54 +210,33 @@ fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile, next: Option<f32>) {
     if let Some(next) = next {
         // The line on which all birds have their eyes.
         let color = INK.gamma_multiply(0.6);
-        widgets::line(
-            painter,
-            rect.right(),
-            next,
-            rect.top() + EYE * rect.height(),
-            color,
-        );
+        let y = rect.top() + EYE * rect.height();
+        widgets::line(painter, rect.right(), next, y, color);
     }
     let color = if tile.is_selected { BLUE } else { INK };
     let font = if kind.is_species() || kind.name.is_none() {
-        serif(14.5)
+        serif(sizes.name)
     } else {
-        italic(15.5)
+        italic(sizes.name + 1.0)
     };
-    let title = widgets::lines(
-        painter,
-        kind.title(),
-        font,
-        color,
-        rect.width(),
-        2,
-        Some(18.0),
-    );
+    let (width, line) = (rect.width(), Some(sizes.line));
+    let title = widgets::lines(painter, kind.title(), font, color, width, 2, line);
     let at = pos2(rect.left(), rect.bottom() + 5.0);
     let below = at + vec2(0.0, title.size().y + 1.0);
     painter.galley(at, title, color);
-    let caption = widgets::elided(
-        painter,
-        &caption(cx, kind),
-        sans(13.0),
-        PENCIL,
-        rect.width(),
-    );
+    let text = caption(cx, kind);
+    let caption = widgets::elided(painter, &text, sans(sizes.count), PENCIL, width);
     painter.galley(below, caption, PENCIL);
 }
 
 fn caption(cx: &Cx, kind: &Kind) -> String {
     let photos = beaker::count(kind.photos, "photo");
     if kind.photos != kind.all_photos {
-        return format!(
-            "{} of {}",
-            kind.photos,
-            beaker::count(kind.all_photos, "photo")
-        );
+        return format!("{} of {}", kind.photos, kind.all_photos);
     }
     match kind.first {
         // In a collection of one year it says nothing.
-        Some(first) if cx.shown.facets.when.len() > 1 => {
+        Some(first) if cx.frame.is_desk() && cx.shown.facets.when.len() > 1 && kind.photos > 1 => {
             format!("{photos}, since {}", first.year())
         }
         _ => photos,
@@ -259,24 +254,25 @@ fn heading(ui: &Ui, cx: &mut Cx, tile: Tile, next: Option<f32>) {
     let end = next.filter(|_| !is_last).unwrap_or(rect.right());
     widgets::line(painter, rect.left(), end, y, INK);
     let is_first = tile.index == group.start;
-    // It is repeated in every row that the family has.
-    if !is_first && rect.left() > ui.clip_rect().left() + 12.0 {
+    // In the next rows, the line says that they go on with the same family.
+    if !is_first {
         return;
     }
-    let count = if is_first && group.len > 1 {
+    let count = if group.len > 1 {
         group.len.to_string()
     } else {
         String::new()
     };
     let count = painter.layout_no_wrap(count, sans(13.5), PENCIL);
+    let font = bold(if cx.frame.is_desk() { 13.5 } else { 14.0 });
     // A family with one species has little room, so then the short name has to do.
     let gap = rect.width() * (group.start + group.len - tile.index) as f32;
     let room = gap.min(ui.clip_rect().right() - rect.left()) - count.size().x - 8.0;
-    let full = painter.layout_no_wrap(group.title.clone(), bold(13.5), INK);
+    let full = painter.layout_no_wrap(group.title.clone(), font.clone(), INK);
     let title = if full.size().x <= room {
         full
     } else {
-        widgets::elided(painter, &group.short, bold(13.5), INK, room)
+        widgets::elided(painter, &group.short, font, INK, room)
     };
     let at = pos2(rect.left(), y - 2.0 - title.size().y);
     let place = Rect::from_min_size(at, title.size());
@@ -290,26 +286,6 @@ fn heading(ui: &Ui, cx: &mut Cx, tile: Tile, next: Option<f32>) {
     if let Some(family) = family.filter(|family| is_family && group.title == family_title(family)) {
         if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             cx.act(Action::Enter(Step::Family(family.scientific.into())));
-        }
-    }
-}
-
-/// The buttons to the species before and after this one, for the page of a species.
-pub fn neighbors(ui: &mut Ui, cx: &mut Cx) {
-    let sides = [
-        ("Previous", "[", egui::Key::OpenBracket),
-        ("Next", "]", egui::Key::CloseBracket),
-    ];
-    let neighbors = cx.neighbors;
-    ui.add_space(8.0);
-    for ((text, letter, key), neighbor) in sides.into_iter().zip(neighbors) {
-        let button = Button::new(text).key(letter).enabled(neighbor.is_some());
-        let is_clicked = button.show(ui).clicked();
-        if let Some(neighbor) = neighbor
-            .as_ref()
-            .filter(|_| is_clicked || widgets::pressed(ui, key))
-        {
-            cx.act(Action::Enter(Step::Kind(neighbor.clone())));
         }
     }
 }

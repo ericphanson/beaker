@@ -1,7 +1,7 @@
 //! What beaker is doing in the background, for the views to show.
 
 use beaker::models::Role;
-use beaker::watch::{grouped, Event, Pace, Stage};
+use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
 
 use crate::collection::Collection;
 use crate::work::Saved;
@@ -17,11 +17,38 @@ pub enum State {
     Failed(String),
 }
 
+/// A model that is being downloaded or opened.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Load {
+    pub role: Role,
+    /// In bytes, if it is being downloaded.
+    pub done: u64,
+    pub total: Option<u64>,
+}
+
+impl Load {
+    /// `24 of 61 MB`
+    pub fn numbers(&self) -> String {
+        match self.total {
+            Some(all) if self.done < all => {
+                format!("{} of {} MB", megabytes(self.done), megabytes(all))
+            }
+            _ => "Loading".into(),
+        }
+    }
+
+    pub fn share(&self) -> f32 {
+        let all = self.total.unwrap_or(self.done).max(1);
+        self.done.max(u64::from(self.total.is_none())) as f32 / all as f32
+    }
+}
+
 #[derive(Default)]
 pub struct Status {
     pub state: State,
     /// Finding photos, or downloading and opening models.
     pub stage: Stage,
+    pub loads: Vec<Load>,
     is_loading_detector: bool,
     pace: Pace,
     /// How many photos there are, how many are analyzed, and how many of them failed.
@@ -46,6 +73,7 @@ impl Status {
 
     /// Models can be loaded at the same time. The bird detector is shown first, because all new photos wait for it.
     pub fn hear(&mut self, event: Event) {
+        self.note_load(event);
         match event {
             Event::Waiting { role }
             | Event::Downloading { role, .. }
@@ -63,6 +91,44 @@ impl Status {
         self.stage.hear(event);
     }
 
+    fn note_load(&mut self, event: Event) {
+        let load = match event {
+            Event::Opened { role, .. } => {
+                self.loads.retain(|load| load.role != role);
+                return;
+            }
+            Event::Downloading { role, done, total } => Load { role, done, total },
+            Event::Waiting { role } | Event::Opening { role } | Event::Preparing { role } => Load {
+                role,
+                done: 0,
+                total: None,
+            },
+            _ => return,
+        };
+        match self.loads.iter_mut().find(|one| one.role == load.role) {
+            Some(one) => *one = load,
+            None => self.loads.push(load),
+        }
+    }
+
+    /// What is done before the first photo, for a button: `Models 24 of 61 MB`.
+    pub fn short(&self) -> Option<String> {
+        let loads = self.loads.iter().filter(|load| load.total.is_some());
+        let (done, all) = loads.fold((0, 0), |(done, all), load| {
+            (done + load.done, all + load.total.unwrap_or(0))
+        });
+        match (all, self.stage.text()) {
+            (1.., _) if done < all => {
+                let (done, all) = (megabytes(done), megabytes(all));
+                Some(format!("Models {done} of {all} MB"))
+            }
+            // Birds appear while the names are still on their way.
+            _ if self.done > 0 || self.loads.is_empty() => None,
+            (_, Some(_)) => Some("Loading the models".into()),
+            _ => None,
+        }
+    }
+
     /// Counts the photos after a change.
     pub fn count(&mut self, collection: &Collection) {
         self.all = collection.photos.len();
@@ -78,6 +144,7 @@ impl Status {
     pub fn begin(&mut self) {
         self.state = State::Working;
         self.stage = Stage::default();
+        self.loads.clear();
         self.is_loading_detector = false;
         self.pace = Pace::default();
     }
@@ -136,5 +203,29 @@ mod tests {
             seconds: 0.1,
         });
         assert!(hear(loading(Role::Identify)).contains("species"));
+    }
+
+    #[test]
+    fn a_button_says_how_much_of_the_models_is_there() {
+        let mut status = Status::default();
+        let download = |role, done| Event::Downloading {
+            role,
+            done,
+            total: Some(30_000_000),
+        };
+        status.hear(download(Role::Detect, 20_000_000));
+        status.hear(download(Role::Identify, 5_000_000));
+        assert_eq!(status.short().unwrap(), "Models 25 of 60 MB");
+        status.hear(Event::Opened {
+            role: Role::Detect,
+            device: Device::Cpu,
+            seconds: 0.1,
+        });
+        assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
+        status.hear(Event::Opening {
+            role: Role::Identify,
+        });
+        status.done = 1;
+        assert_eq!(status.short(), None);
     }
 }

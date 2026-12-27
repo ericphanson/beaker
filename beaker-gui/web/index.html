@@ -1,15 +1,25 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#cdcdcd">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Beaker">
+<meta name="description" content="A life list from your bird photos. Beaker finds and names the birds in your browser, and your photos stay on your device.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' blob: 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'">
 <title>Beaker</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #1a1a1a; overflow: hidden }
-  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none }
+  html, body { margin: 0; height: 100%; background: #cdcdcd; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; -webkit-tap-highlight-color: transparent }
+  #safe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+  #loading { position: fixed; inset: 0; display: grid; place-content: center; font: 17px/1.4 system-ui, sans-serif; color: #454545; text-align: center; padding: 24px }
 </style>
+<div id="safe"></div>
+<div id="loading"></div>
 <canvas id="beaker"></canvas>
 <script type="module">
+  const loading = document.getElementById('loading');
+  setTimeout(() => { loading.textContent ||= 'Loading beaker'; }, 700);
   // Threads need headers that only the service worker adds here, so the first visit loads the page a second time.
   const isolate = async () => {
     const reloaded = `reloaded ${location.pathname}`;
@@ -26,43 +36,18 @@
   };
   await isolate().catch(error => console.warn('No threads:', error));
 
-  // A preview is in pr/<number>/ and uses the models of the main site.
-  const MODELS = new URL(/\/pr\/\d+\/$/.test(new URL('.', location).pathname) ? '../../models/' : 'models/', location);
-  const DETECTOR = new URL('bird-orientation-detector-v2.0.0/bird-orientation-detector-v2.0.0.onnx', MODELS);
-
-  const files = new Map();
-  const keep = chosen => {
-    const paths = [...chosen].map(file => [file.webkitRelativePath || file.name, file]);
-    paths.forEach(([path, file]) => files.set(path, file));
-    return paths.map(([path]) => path).sort();
-  };
-  let ort, session;
-  window.beaker = {
-    files, keep,
-    pick: folder => new Promise(resolve => {
-      const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, webkitdirectory: folder });
-      input.onchange = () => resolve(keep(input.files));
-      input.oncancel = () => resolve([]);
-      window.beaker.input = input; // Safari drops the dialog if nothing holds the element
-      input.click();
-    }),
-    read: async path => new Uint8Array(await files.get(path).arrayBuffer()),
-    detector: async () => {
-      const bytes = new Uint8Array(await (await fetch(DETECTOR)).arrayBuffer());
-      ort = await import('./ort/ort.wasm.min.mjs');
-      ort.env.wasm.wasmPaths = new URL('./ort/', location).href;
-      ort.env.wasm.proxy = true; // Run the model in a worker
-      session = ort.InferenceSession.create(bytes.slice(), { executionProviders: ['wasm'] });
-      return bytes;
-    },
-    detect: async (input, side) => {
-      const outputs = await (await session).run({ photo: new ort.Tensor('float32', input, [1, 3, side, side]) });
-      return ['boxes', 'logits', 'directions'].map(name => outputs[name].data);
-    },
-  };
-  const { default: init } = await import('./app/beaker-gui.js');
-  const start = performance.now();
-  await init();
-  window.started = performance.now() - start;
+  try {
+    const { beaker } = await import('./app/page.js');
+    window.beaker = beaker;
+    const { default: init, wake } = await import('./app/beaker-gui.js');
+    beaker.wake = wake;
+    const start = performance.now();
+    await init();
+    window.started = performance.now() - start;
+    loading.remove();
+  } catch (error) {
+    loading.textContent = 'Beaker cannot start in this browser. It needs WebAssembly and WebGL 2.';
+    throw error;
+  }
 </script>
 </html>

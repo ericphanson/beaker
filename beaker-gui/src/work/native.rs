@@ -40,6 +40,18 @@ fn start(work: impl FnOnce(&Stop) + Send + 'static) -> Handle {
 }
 
 /// How many bytes have to be downloaded before a model can be used.
+/// The models that this can run.
+pub const ROLES: [Role; 2] = [Role::Detect, Role::Identify];
+/// Models are downloaded without asking, because the first screen says so.
+pub const ASKS: bool = false;
+pub const HAS_EXAMPLES: bool = false;
+/// Opening photos replaces those that are open.
+pub const ADDS: bool = false;
+
+pub fn can_pick_folders() -> bool {
+    true
+}
+
 pub fn missing(role: Role) -> Option<u64> {
     models::missing(role, &Choice::from_env(role))
 }
@@ -56,7 +68,7 @@ fn model_name(role: Role) -> String {
 
 /// `found_by`, `named_by` and `scored_by` for the present options. The number in front changes when beaker itself
 /// computes something else from the same model.
-fn made_by(options: &Options) -> [String; 3] {
+pub fn made_by(options: &Options) -> [String; 3] {
     let Options {
         confidence,
         small_birds,
