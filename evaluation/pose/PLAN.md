@@ -93,3 +93,29 @@ On part R of the test half. A bar is passed if the measured value reaches it. Th
   C (captive birds), and the calibration of the probabilities.
 
 There is only one test half. If the heads fail, the failure is reported and nothing is tried again on it.
+
+## What was chosen on development data
+
+Added on 27 December 2026, before any test label or test score was looked at. The numbers are out of fold, for the 1,475
+development photos of part R.
+
+| | Pose | Habitat |
+|---|---|---|
+| Features | backbone layers 9 and 12, averaged in the box and under it | backbone layers 9 and 12, averaged over the whole photo |
+| Head | one hidden layer of 32 | linear |
+| Training data | the labels, their mirror images, random parts of the photos, and 25,846 photos with pseudo-labels at weight 0.1 | the same, with 26,105 pseudo-labels at weight 0.3 |
+| Threshold | 0.589, and 0.61 for `flight` | 0.412 |
+| Shown | 88.6% | 88.4% |
+| Right if shown | 94.0% | 87.0% |
+| `flight` precision and recall | 96.2% and 91.4% | |
+
+- The learning curve still rose with the last doubling of the labels: +1.1 points for either task. So pseudo-labels were
+  added. They raise the accuracy by about 1 point for pose (85.8% to 86.9% with a linear head) and 3 for habitat (78.8%
+  to 81.4%). The poses come from a linear head on BioCLIP 2's features that learns from the training folds only, the
+  habitats from bioclip2-mobile's fine-tuned vision-language model.
+- That model was itself trained on four fifths of the development labels, so the development numbers for habitat are
+  slightly optimistic. The test half is not affected.
+- The best pose head of all reached 87.9% (layers 6, 9 and 12, all regions, 64 hidden units), the one chosen 87.5%. The
+  best linear head had 87.2%, more than the 0.5 points allowed below the best. For habitat the best had 81.8% and the
+  one chosen 81.4%.
+- The heads are in [`detector/heads.json`](../../detector/heads.json).

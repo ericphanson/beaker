@@ -10,7 +10,8 @@ The labels are version 2 of the "habitat labels" of bioclip2-mobile, a private s
 photos with the place where the bird is and the habitat around it. Its storage is only read, through signed links;
 the credentials come from the environment (see `.envrc.local.example`).
 
-Writes `DATA/photos/<item>.jpg` and `DATA/meta/labels.parquet`, one row per photo in the order of the labels.
+Writes `DATA/photos/<item>.jpg` and `DATA/meta/labels.parquet`, one row per photo in the order of the labels. Also
+gets the photos of the flock set that `birds.csv` names, into `DATA/flocks`.
 """
 
 import argparse
@@ -28,6 +29,8 @@ import httpx
 import pandas as pd
 
 LABELS = "bioclip2-mobile/datasets/habitat-labels/v2"
+FLOCKS = "bioclip2-mobile/datasets/inat-2026-flocks/v1/images/originals"
+HERE = Path(__file__).parent
 # Held out for other tests of that project: never to be opened here.
 RESERVED = ("flocks-fresh", "one-bird-fresh", "user-flock")
 
@@ -67,21 +70,36 @@ def main() -> None:
     (data / "meta").mkdir(exist_ok=True)
     limits = httpx.Limits(max_connections=16)
     with httpx.Client(timeout=60, limits=limits) as http:
-        table = pd.read_csv(
-            io.BytesIO(read(http, f"{LABELS}/LABELS.csv")), keep_default_na=False
-        )
-        print(f"{len(table)} labels: {list(table.columns)}")
 
-        def photo(row) -> None:
-            path = data / "photos" / f"{row.item}.jpg"
+        def table(name: str) -> pd.DataFrame:
+            text = io.BytesIO(read(http, f"{LABELS}/{name}"))
+            return pd.read_csv(text, keep_default_na=False)
+
+        def photo(job: tuple[Path, str]) -> None:
+            path, remote = job
             if not path.exists():
                 part = path.with_suffix(".part")
-                part.write_bytes(read(http, row.image))
+                part.write_bytes(read(http, remote))
                 part.rename(path)
 
+        sample = table("sample.csv")
+        sample.to_csv(data / "meta" / "sample.csv", index=False)
+        labels = table("LABELS.csv").merge(
+            sample[["item", "observer"]], on="item", validate="1:1"
+        )
+        labels.to_parquet(data / "meta" / "labels.parquet")
+        jobs = [
+            (data / "photos" / f"{r.item}.jpg", r.image) for r in labels.itertuples()
+        ]
+        if (HERE / "birds.csv").exists():
+            (data / "flocks").mkdir(exist_ok=True)
+            photos = pd.read_csv(HERE / "birds.csv").photo.unique()
+            jobs += [
+                (data / "flocks" / f"{p}.jpg", f"{FLOCKS}/{p}.jpg") for p in photos
+            ]
         with ThreadPoolExecutor(16) as pool:
-            list(pool.map(photo, table.itertuples()))
-    table.to_parquet(data / "meta" / "labels.parquet")
+            list(pool.map(photo, jobs))
+    print(f"{len(labels)} labels, {len(jobs)} photos")
 
 
 if __name__ == "__main__":

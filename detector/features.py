@@ -15,6 +15,7 @@ than a patch still has one, and the averages are matrix products that fit into t
 
 import argparse
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -24,6 +25,7 @@ import onnxruntime
 from PIL import Image, ImageOps
 
 SIDE, GRID = 576, 36
+SUFFIXES = (".jpg", ".jpeg", ".png")
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
 BACKBONE = "/backbone/backbone.0/encoder/encoder"
@@ -66,11 +68,7 @@ def session(model: onnx.ModelProto | Path, threads: int, providers=None):
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = threads
     options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-    source = (
-        str(model)
-        if isinstance(model, (str, Path))
-        else model.SerializeToString()
-    )
+    source = str(model) if isinstance(model, (str, Path)) else model.SerializeToString()
     return onnxruntime.InferenceSession(
         source, options, providers=providers or ["CPUExecutionProvider"]
     )
@@ -78,8 +76,8 @@ def session(model: onnx.ModelProto | Path, threads: int, providers=None):
 
 def network_input(photo: Image.Image) -> np.ndarray:
     """The upright photo squashed as beaker does it: bilinear with antialiasing."""
-    small = ImageOps.exif_transpose(photo).convert("RGB")
-    small = np.asarray(small.resize((SIDE, SIDE), Image.BILINEAR), np.float32) / 255
+    small = photo.convert("RGB").resize((SIDE, SIDE), Image.BILINEAR)
+    small = np.asarray(small, np.float32) / 255
     return ((small - np.float32(MEAN)) / np.float32(STD)).transpose(2, 0, 1)[None]
 
 
@@ -161,7 +159,7 @@ def distinct(boxes: np.ndarray, scores: np.ndarray, least: float, same: float = 
     return np.array(kept, int)
 
 
-def describe(outputs: dict[str, np.ndarray], most: int = 30) -> dict[str, np.ndarray]:
+def describe(outputs: dict[str, np.ndarray], most: int) -> dict[str, np.ndarray]:
     """The features of one look: rows are the birds; the scene has one row."""
     boxes = corners(outputs["boxes"][0].astype(np.float64))
     scores = 1 / (1 + np.exp(-outputs["logits"][0, :, BIRD].astype(np.float64)))
@@ -184,34 +182,51 @@ def describe(outputs: dict[str, np.ndarray], most: int = 30) -> dict[str, np.nda
     return found
 
 
-def run(model, photos: list[Path], flip: bool, readers: int = 2):
-    """Yield (photo, width, height, features)."""
+def part_of(photo: Image.Image, bird: np.ndarray, key: str) -> Image.Image:
+    """A random part of the photo, half to nine tenths as long, with the whole bird in it if that fits."""
+    chance = np.random.default_rng(zlib.crc32(key.encode()))
+    share = chance.uniform(0.5, 0.9)
+    low, high = np.maximum(bird[2:] + 0.03 - share, 0), bird[:2] - 0.03
+    middle = (bird[:2] + bird[2:]) / 2
+    start = np.where(
+        high > low, low + (high - low) * chance.uniform(size=2), middle - share / 2
+    )
+    left, top = np.clip(start, 0, 1 - share)
+    w, h = photo.size
+    return photo.crop(
+        (int(left * w), int(top * h), int((left + share) * w), int((top + share) * h))
+    )
+
+
+def run(model, photos: list[Path], view: str, birds: dict, most: int, readers: int):
+    """Yield (photo, its size, features)."""
     names = [o.name for o in model.get_outputs()]
     short = {v: k for k, v in (QUERIES | MAPS).items()}
     names = [short.get(name, name) for name in names]
 
     def read(path: Path):
         with Image.open(path) as photo:
-            size = ImageOps.exif_transpose(photo).size
+            photo = ImageOps.exif_transpose(photo)
+            if view == "part" and path.stem in birds:
+                photo = part_of(photo, birds[path.stem], path.stem)
             pixels = network_input(photo)
-        return pixels[..., ::-1].copy() if flip else pixels, size
+        return pixels[..., ::-1].copy() if view == "mirror" else pixels, photo.size
 
     with ThreadPoolExecutor(readers) as pool:
         waiting = []
         rest = iter(photos)
         for path in rest:
             waiting.append((path, pool.submit(read, path)))
-            if len(waiting) < 8:
-                continue
-            yield finish(model, names, *waiting.pop(0))
+            if len(waiting) >= 4 * readers:
+                yield finish(model, names, *waiting.pop(0), most)
         for pair in waiting:
-            yield finish(model, names, *pair)
+            yield finish(model, names, *pair, most)
 
 
-def finish(model, names, path, reading):
+def finish(model, names, path, reading, most):
     pixels, size = reading.result()
     outputs = model.run(None, {model.get_inputs()[0].name: pixels})
-    return path, size, describe(dict(zip(names, outputs, strict=True)))
+    return path, size, describe(dict(zip(names, outputs, strict=True)), most)
 
 
 def save(path: Path, rows: list, **more) -> None:
@@ -238,14 +253,26 @@ def main() -> None:
     parser.add_argument("--photos", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--threads", type=int, default=4)
-    parser.add_argument("--flip", action="store_true", help="mirror the photos")
+    parser.add_argument("--view", choices=("whole", "mirror", "part"), default="whole")
+    parser.add_argument("--birds", type=Path, help="for --view part: the whole view's")
+    parser.add_argument("--most", type=int, default=30, help="birds of a photo")
     parser.add_argument("--first", type=int, help="only this many photos")
-    parser.add_argument("--provider", default="CPUExecutionProvider")
+    parser.add_argument("--cuda", action="store_true")
     args = parser.parse_args()
-    photos = sorted(p for p in args.photos.iterdir() if p.suffix != ".part")
-    model = session(with_taps(args.model), args.threads, [args.provider])
+    photos = sorted(p for p in args.photos.rglob("*") if p.suffix in SUFFIXES)
+    birds = {}
+    if args.birds:
+        known = np.load(args.birds)
+        first = np.unique(known["bird_photo"], return_index=True)
+        birds = dict(
+            zip(known["photo"][first[0]], known["boxes"][first[1]], strict=True)
+        )
+    provider = "CUDAExecutionProvider" if args.cuda else "CPUExecutionProvider"
+    model = session(with_taps(args.model), args.threads, [provider])
     rows, start = [], time.time()
-    for row in run(model, photos[: args.first], args.flip):
+    for row in run(
+        model, photos[: args.first], args.view, birds, args.most, args.threads
+    ):
         rows.append(row)
         if len(rows) % 200 == 0:
             speed = len(rows) / (time.time() - start)
