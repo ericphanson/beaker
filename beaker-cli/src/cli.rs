@@ -474,8 +474,8 @@ pub struct Collage {
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "3000x2000", value_parser = size)]
     pub size: [u32; 2],
 
-    /// How the birds are arranged. The last seven are patterns, which repeat the one to three birds that suit them
-    /// best. [default: rosette for one bird, pairs for two, packed for more]
+    /// How the birds are arranged. The last seven are patterns, which repeat the birds that suit them best.
+    /// [default: rosette for one bird, pairs for two, packed for more]
     #[arg(long, value_parser = layout())]
     pub layout: Option<Design>,
 

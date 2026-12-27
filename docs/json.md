@@ -65,7 +65,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.places[].turned_degrees` | How far the bird is turned clockwise | |
 | `collage.places[].mirrored` | Whether left and right are swapped, which is done before turning | |
 | `collage.places[].flaw` | Why the bird would have been left out if there were enough others | |
-| `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and use one to three birds | |
+| `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
