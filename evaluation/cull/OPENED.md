@@ -50,3 +50,8 @@ sheet, a key, an answer or a result of the test, apart from what is listed here 
   `../series` the programs of both freezes put the same shots first, asked with stored lines.
 - The author's page has the same photos. `sheets.py page` wrote the list anew, with what the new rule says of them, and
   a script told only that nothing else in it is different.
+- On dev the program was asked with 707 more photos, 100 of them from each of the other three parts. Of all 1,307 it
+  says the same as from stored lines.
+
+If W wins question 2, `cull` has to order by s/e and not by its `detail`: on the open parts these two put another shot
+first in 127 of 874 series (`order.py cases`), and nobody was asked about that.

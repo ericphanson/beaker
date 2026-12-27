@@ -7,7 +7,8 @@ side by side across the head, W, which is s/e and not the `detail` of the progra
 and the numbers are those of the second round of ../series, where W is called G.
 
     alias order="uv run --with-requirements order.py python -I order.py"
-    order cases EVAL              how many cases the open parts have, and what intervals to expect
+    order cases EVAL              how many cases the open parts have, what intervals to expect, and how often
+                                  the program's `detail` would put another shot first than W
     order sheets EVAL             the sheets for the sealed part, and the key
     order report EVAL --open      every number, and what follows by the plan
 
@@ -36,7 +37,7 @@ sys.path.insert(0, str(HERE.parent / "series"))
 import doubles  # noqa: E402
 import label  # noqa: E402
 import second  # noqa: E402
-from score import Report, agreement, read_labels  # noqa: E402
+from score import Report, agreement, box_area, detail_of, read_labels  # noqa: E402
 from second import OWN, Choices, Second  # noqa: E402
 
 SEALED, NAME = "test-3", "order"  # the part, and what its key and answers are called
@@ -134,6 +135,30 @@ def cases(options):
         cells = [part, len(some), len(people), *(by[s] for s in SOURCES)]
         cells.append(f"±{second.expected(people, share=0.35):.0f}")
         print("| " + " | ".join(map(str, cells)) + " |")
+    by_detail(choices)
+
+
+def by_detail(choices):
+    """How often the `detail` of the program, the root of a head's size by the width of its edges, would put
+    another shot first than W, which divides the size itself"""
+
+    def most(name, root):
+        found = [-1.0]
+        for bird in choices.facts.found[name].get("birds", []):
+            about = bird.get("sharpness")
+            if about and about["part"] == "head":
+                measure = detail_of(bird, about)
+                root_of_size = box_area(bird["head"]) ** 0.25
+                found.append(measure / root_of_size if root else measure)
+        return max(found)
+
+    series = [names for source in SOURCES for names in choices.series(source)]
+    series = [s for s in series if max(most(name, False) for name in s) >= 0]
+    other = sum(
+        max(s, key=lambda n: most(n, False)) != max(s, key=lambda n: most(n, True))
+        for s in series
+    )
+    print(f"`detail` puts another shot first than W in {other} of {len(series)} series")
 
 
 def sheets(options):
