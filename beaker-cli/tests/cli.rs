@@ -1012,9 +1012,9 @@ fn identify_names_a_bird_and_keeps_the_place_to_itself() {
 
     let found = folder.json(&["identify", "a.jpg"]);
     assert_eq!(found[0]["place"], "unknown");
-    let guesses = found[0]["birds"][0]["species"]["guesses"]
-        .as_array()
-        .unwrap();
+    let species = &found[0]["birds"][0]["species"];
+    assert_eq!(species["family"]["scientific"], "Corvidae");
+    let guesses = species["guesses"].as_array().unwrap();
     assert_eq!(guesses.len(), 5);
     assert_eq!(guesses[0]["scientific"], "Pica pica");
 }

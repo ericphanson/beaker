@@ -38,6 +38,7 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `birds[].species.rank` | `species`, `genus` or `family`: how finely it is named. `bird` if not even the family is sure | `identify` |
 | `birds[].species.scientific`, `birds[].species.english` | The name. Some genera have no English one | |
 | `birds[].species.probability` | From 0 to 1 | |
+| `birds[].species.family` | The family of that species or genus: `scientific` and `english` name, and `order`, such as `Strigiformes`. Missing if the `rank` is `bird`. Input lines do not need it, because beaker looks it up by the scientific name | |
 | `birds[].species.guesses[]` | The five most probable species, sure or not, each with `scientific`, `english` and `probability` | |
 | `place` | By which place the birds were named: that in the `photo`, the one you said is `near`, or `unknown`. Never the place itself | `identify` |
 | `birds[].crops[]` | The files with crops | `crop` |
@@ -109,8 +110,8 @@ jq -r 'select(any(.birds[]?; .sharpness.verdict == "sharp")) | .photo' birds.jso
 beaker identify --json photos/ > names.jsonl
 jq -r '.birds[]?.species | select(.rank == "species") | .english' names.jsonl | sort | uniq -c | sort -n
 
-# The shots of owls alone, compared with each other
-jq -c 'select(any(.birds[]?; .species.english // "" | test("Owl")))' names.jsonl | beaker cull
+# Only the shots of owls, compared with each other
+jq -c 'select(any(.birds[]?; .species.family.order == "Strigiformes"))' names.jsonl | beaker cull
 
 # Without the doubtful birds; the lines of photos that failed stay as they are
 jq -c '(.birds | values) |= map(select(.confidence >= 0.7))' birds.jsonl | beaker collage -o sure.png
