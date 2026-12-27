@@ -2,6 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' blob: 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'">
 <title>Beaker</title>
 <style>
   html, body { margin: 0; height: 100%; background: #1a1a1a; overflow: hidden }
@@ -9,6 +10,25 @@
 </style>
 <canvas id="beaker"></canvas>
 <script type="module">
+  // Threads need headers that only the service worker adds here, so the first visit loads the page a second time.
+  const isolate = async () => {
+    const reloaded = `reloaded ${location.pathname}`;
+    if (crossOriginIsolated) return sessionStorage.removeItem(reloaded);
+    const { installing, waiting, active } = await navigator.serviceWorker.register('sw.js');
+    if (sessionStorage.getItem(reloaded)) return; // It did not help, so go on without threads
+    const worker = installing ?? waiting ?? active;
+    while (!['activated', 'redundant'].includes(worker.state)) {
+      await new Promise(resolve => worker.addEventListener('statechange', resolve, { once: true }));
+    }
+    sessionStorage.setItem(reloaded, 'yes');
+    location.reload();
+    await new Promise(() => {}); // Nothing may start before that
+  };
+  await isolate().catch(error => console.warn('No threads:', error));
+
+  // A preview is in pr/<number>/ and uses the models of the main site.
+  const MODELS = new URL(/\/pr\/\d+\/$/.test(new URL('.', location).pathname) ? '../../models/' : 'models/', location);
+
   const files = new Map();
   const keep = chosen => {
     const paths = [...chosen].map(file => [file.webkitRelativePath || file.name, file]);
@@ -25,10 +45,10 @@
       input.click();
     }),
     read: async path => new Uint8Array(await files.get(path).arrayBuffer()),
-    models: () => new URL('/models/', location).href,
-    runtime: () => new URL('/ort/', location).href,
+    models: () => MODELS.href,
+    runtime: () => new URL('./ort/', location).href,
   };
-  const { default: init } = await import('./pkg/beaker-gui.js');
+  const { default: init } = await import('./app/beaker-gui.js');
   const start = performance.now();
   await init();
   window.started = performance.now() - start;

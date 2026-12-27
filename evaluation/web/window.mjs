@@ -1,20 +1,20 @@
 // Runs beaker-gui in browsers at desktop and phone size: opens some photos, waits until they are judged, and measures how
 // long the page did not respond.
 //
-//   node window.mjs PKG_DIR MODEL_DIR ORT_DIR PHOTO_DIR SCREENSHOT_DIR [BROWSERS]
+//   node window.mjs SITE PHOTO_DIR SCREENSHOT_DIR [BROWSERS]
 //
-// PKG_DIR is the output of `build.sh beaker-gui beaker-gui`. The page is a single canvas without elements, so the button's
+// SITE is the output of `just web-build`, with the models (`python3 scripts/pages.py models SITE`). The page is a single canvas without elements, so the button's
 // position is hard-coded from a screenshot.
 
 import { mkdirSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { serve } from './serve.mjs';
+import { serve } from '../../beaker-gui/web/serve.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
-const [pkg, models, ort, photos, shots, browsers = 'chromium,firefox,webkit'] = process.argv.slice(2);
+const [site, photos, shots, browsers = 'chromium,firefox,webkit'] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
-const server = await serve({ '/': join(import.meta.dirname, '../../beaker-gui/web'), '/pkg/': pkg, '/models/': models, '/ort/': ort });
+const server = await serve(() => site);
 const files = readdirSync(photos).filter(name => name.endsWith('.jpg')).sort().slice(0, 8).map(name => join(photos, name));
 const { hasTouch, ...iPhone } = playwright.devices['iPhone 15'];
 const NARROW = { width: 412, height: 839 };
@@ -39,8 +39,8 @@ for (const name of browsers.split(',')) {
     page.on('console', message => message.type() === 'error' && problems.add(message.text().slice(0, 300)));
     page.on('pageerror', error => problems.add(String(error).slice(0, 300)));
     const shot = what => page.screenshot({ path: join(shots, `${name}-${size}-${what}.png`) });
-    await page.goto(server.url + '/index.html');
-    const started = await page.waitForFunction(() => window.started, null, { timeout: 15000 }).catch(() => null);
+    await page.goto(server.address);
+    const started = await page.waitForFunction(() => crossOriginIsolated && window.started, null, { timeout: 15000 }).catch(() => null);
     await page.waitForTimeout(1000);
     await shot('start');
     console.log(`${name} ${browser.version()} ${size}: starts in ${(await started?.jsonValue())?.toFixed()} ms; accessibility tree: ${JSON.stringify(await page.locator('body').ariaSnapshot())}`);

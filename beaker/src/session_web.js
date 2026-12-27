@@ -198,18 +198,24 @@ async function* download({ role, name, url, bytes, sha256 }) {
   }
   try {
     let have = disk?.read(content, { at: 0 }) ?? 0;
-    for (let tries = 3; ; tries--) {
+    for (let wait = 1000, from = url; ; wait *= 2) {
+      const before = have;
       try {
         if (have < bytes) {
-          for await (have of fetched(url, content, have, disk)) yield have;
+          for await (have of fetched(from, content, have, disk)) yield have;
         }
         if ((await digest(content)) === sha256) break;
         have = 0;
         disk?.truncate(0);
         throw new Error('the file is damaged');
       } catch (error) {
-        if (tries === 0) throw new Error(`cannot download ${url}: ${error.message}`);
-        await sleep(1000);
+        if (have > before) wait = 1000;
+        if (wait > 16_000) throw new Error(`${url}: ${error.message}`);
+        for (let left = wait; left > 0; left -= 100) {
+          yield have;
+          await sleep(100);
+        }
+        from = escaped(url);
       }
     }
   } finally {
@@ -217,6 +223,13 @@ async function* download({ role, name, url, bytes, sha256 }) {
   }
   await removeOthers(role, name).catch(() => {});
   return content;
+}
+
+// The same address with some letters of the file name written as %XX. After a deployment, GitHub's CDN can report for ten
+// minutes that a new file does not exist, but it takes this for another file.
+function escaped(url) {
+  const escape = letter => (Math.random() < 0.5 ? letter : `%${letter.charCodeAt(0).toString(16)}`);
+  return url.replace(/[^/]*$/, name => name.replace(/[a-z]/g, escape));
 }
 
 // Yields the number of bytes that are here, and at last all of them.
@@ -233,7 +246,11 @@ async function* fetched(url, content, have, disk) {
     if (chunk?.done) throw new Error('the connection was interrupted');
     if (chunk) {
       content.set(chunk.value, have);
-      disk?.write(chunk.value, { at: have });
+      try {
+        disk?.write(chunk.value, { at: have });
+      } catch {
+        disk = undefined; // The storage is full
+      }
       have += chunk.value.length;
       next = reader.read();
     }
@@ -306,6 +323,7 @@ async function openOnGpu(content, path) {
   if (isFallbackAdapter) throw new Error('the browser only emulates a GPU');
   // The JSPI build is smaller and starts faster, but not all browsers support it
   const ort = await import(`${path}${'Suspending' in WebAssembly ? 'ort.jspi.min.mjs' : 'ort.webgpu.min.mjs'}`);
+  ort.env.logLevel = 'error';
   ort.env.wasm.wasmPaths = path;
   ort.env.wasm.numThreads = 1;
   ort.env.webgpu.powerPreference = 'high-performance';

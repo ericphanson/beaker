@@ -35,3 +35,11 @@ beaker-cli = { path = "../beaker-cli" }
 chrono = "0.4"
 egui_kittest = "0.30"
 tempfile = "3.8"
+
+# For `just web-build`: a smaller download that also compiles faster in the browser
+[profile.web]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
