@@ -172,8 +172,8 @@ inline void chunk(Lane lane, thread Queries &Q, device half *k, device half *v, 
     two.run(e, V, acc);
 }
 
-// Attention in registers only. The last chunk has 32 keys as well, with those past the end masked: with 16, an accumulating
-// product of 32 x 64 gives wrong numbers in some 16 x 16 blocks (macOS 26.6.2).
+// Attention in registers only. The last chunk has 32 keys as well, with those past the end masked: with 16
+// the answers are wrong, and the cause was not found (LOG.md, 41).
 // 16 queries at a time: with 32, the registers of a thread are over full and fewer SIMD groups share a core.
 // Threadgroups: 16 queries, head, window
 template <int T, int D, int TAIL, int SPACE>

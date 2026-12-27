@@ -67,9 +67,9 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
    - Five passes per transformer block instead of about forty operations.
 
    Right at once, and about 0.27 of Core ML while the machine is busy. Two traps on the way. Cooperative tensors cannot
-   be copied, and those with 8 columns have elements that are not valid and overwrite others when not checked. An
-   accumulating `matmul2d` of 32 x 64 with an inner dimension of 16 gives wrong numbers in two of its eight 16 x 16
-   blocks on macOS 26.6.2; 32 is fine.
+   be copied, and those with 8 columns have elements that are not valid and overwrite others when not checked. A
+   last chunk of 16 keys in attention gives wrong numbers, 32 is fine. (Corrected after experiment 41: this entry first
+   blamed `matmul2d` of macOS 26.6.2.)
 2. A profile that can be trusted. The GPU's clock wanders with the load on the machine (the same pass takes 30 to 60 us), so
    `detect_profile` times ten runs in a row of each pass between two runs of a fixed product, and reports the median ratio
    to that product, scaled to the 29.5 us which it takes at full clock. The sum of the passes then agrees with the whole to
@@ -121,3 +121,11 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
 34. Two or four 32-column tiles side by side in one threadgroup are faster than single tiles of 64: 5 to 10% for each large
    pass (34, 35, 37). Why is not known; the test kernels show the same to within 1%, on several runs. With barriers between
    passes 16 rows are best for `narrow`; without barriers 32 rows, by a third. Batches overlap, so they use 32.
+38. The three neighbours in a line of a 3 x 3 convolution lie one after another in memory, so a tensor with 384 columns whose
+   rows start 128 apart overlaps itself, and nine products become three. The answers stay the same to the bit.
+39. Neither an empty command buffer ahead nor a first half of the photo brings the start of the GPU forward: 90 us from commit to
+   start, whatever comes first.
+41. The tail of 16 keys once more, because the gain would be 0.8 us in each windowed block. It is wrong in the same way when
+   its product is not accumulated and when it loads its own queries. Alone, the products of `matmul2d` in all these shapes,
+   accumulating or not, and the row reductions agree with plain arithmetic, so the fault is in this engine's kernel and not
+   in macOS. It was not found; all rows of a window are affected.

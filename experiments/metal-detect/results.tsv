@@ -14,7 +14,7 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 12	reverted						The four windows as four chains of passes that overlap: test kernel only, 1.05 to 1.50 of one chain, so not built
 13	reverted						Tiles of 8 rows in the settle passes, for 38 threadgroups instead of 19: 5.7 to 11.1 us and 25.5 to 29.8 us; 8 rows cost the matrix hardware as much as 16
 14	this					true	Attention with 16 queries at a time instead of 32, for half the registers: window 34.3 to 24.2 us, world 101 to 67 us, queries 17.6 to 11.1 us; 0.915 in turns
-15	reverted						Attention: tail of 16 keys (wrong numbers, the bug of macOS again), exp2 or a 16-bit exp instead of exp (no change), chunks of 64 keys (wrong, no gain)
+15	reverted						Attention: tail of 16 keys (wrong numbers, see 41), exp2 or a 16-bit exp instead of exp (no change), chunks of 64 keys (wrong, no gain)
 16	reverted						Tiles of 32 rows first and of 16 at the end of a pass, so that cores finish together: project 23.6 to 22.5 us, widen no change, narrow and join 20% slower
 17	not built						Passes that overlap, each threadgroup waiting on counters of the ones before: up to 17% to gain, but Metal promises neither progress between threadgroups nor coherent tensors
 18	b0d8648					true	Class and box on other threadgroups than the direction: answer 25.4 to 18.1 us
@@ -38,3 +38,7 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 36	reverted						Attention with 2, 3 or 6 heads to a threadgroup: window 24.4 to 25.3, 25.4, 37.0 us; world 67.0, 66.7, 71.4, 84.1
 37	this	0.473	0.325	0.324		true	values in pairs of 32 x 32 tiles, dense_relu in fours of 16 x 32, dense_heads in pairs: 13.4 to 8.4, 11.5 to 9.3, 4.35 to 4.07 us each
 38	this					true	The three neighbours in a line of a convolution as one product of 384 inputs with overlapping rows: convolve 16.3 to 14.9 us each; 0.994 in turns
+39	reverted					true	An empty command buffer to wake the GPU before the photo is copied: 1.006 in turns, the start still takes 90 us
+40	reverted					true	Patches of the upper half sent off while the lower half is copied: 1.003 in turns
+41	reverted					false	Attention tail of 16 keys as a product of its own: window 24.7 to 23.9 us, but wrong; not a fault of macOS as first thought
+42	reverted					true	Patches with twelve tiles of 32 columns instead of six of 64: 29.4 to 30.8 us
