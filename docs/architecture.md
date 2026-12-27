@@ -36,11 +36,11 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 | `mark` | what a file that beaker made comes from, and whether it was changed | `photo` paths |
 | `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline`, `record`, `watch` |
 | `outputs` | names of output files; saving JPEG, PNG and text safely; copying photos | `photo` types, `mark` |
-| `watch` | what beaker is doing, told as it happens; stopping it; speed and time left | names of steps and models |
+| `watch` | what beaker is doing, told as it happens, and the words for it; stopping it; speed and time left | names of steps and models |
 | `pipeline` | take photos as they come, several at once, through a command; order, errors, stopping | `watch`, nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder, `watch` |
 | `session` | open a model on a device; what it ran on | ONNX Runtime, `coreml`, `watch` |
-| `coreml` | run beaker's own models on a Mac's GPU | Core ML, plans made by `tools/coreml.py` |
+| `coreml` | run beaker's own models on a Mac's GPU | Core ML, plans made by `tools/coreml.py`, `watch` |
 | `sharpness` | how much fine detail a region has; whether a head is sharp, which depends on its size | nothing |
 | `detector` | birds and their parts, and how sharp they are | `session`, `sharpness`, `photo` and `species` types |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |

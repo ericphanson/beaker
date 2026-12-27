@@ -25,8 +25,10 @@ pub enum Event {
         done: u64,
         total: Option<u64>,
     },
-    /// Takes up to a second, and much longer when CoreML sees a model for the first time.
+    /// Takes up to a second.
     Opening { role: Role },
+    /// Core ML makes the model ready for this Mac's GPU, once, which takes up to 15 seconds.
+    Preparing { role: Role },
     Opened {
         role: Role,
         device: Device,
@@ -88,6 +90,70 @@ impl Watch<'_> {
     pub fn check(&self) -> Result<()> {
         ensure!(!self.is_stopped(), "stopped");
         Ok(())
+    }
+}
+
+/// In words, what beaker does beside going through the photos, which only the caller can count. The program
+/// and the window show the same.
+#[derive(Debug, Clone, Default)]
+pub struct Stage {
+    event: Option<Event>,
+    pace: Pace,
+}
+
+impl Stage {
+    pub fn hear(&mut self, event: Event) {
+        match event {
+            Event::Photo { .. } => return,
+            // Told once before the server answers.
+            Event::Downloading { total: None, .. } => self.pace = Pace::default(),
+            Event::Downloading { done, .. } => self.pace.note(done),
+            Event::Saving { done, .. } => self.pace.note(done as u64),
+            _ => {}
+        }
+        self.event = Some(event);
+    }
+
+    /// What to say, and which share of it is done, if that is known. Nothing once a model is open.
+    pub fn text(&self) -> Option<(String, Option<f32>)> {
+        let megabytes = |bytes: u64| (bytes as f64 / 1e6).round();
+        let text = match self.event? {
+            Event::Opened { .. } | Event::Photo { .. } => return None,
+            Event::Searching { photos: 0 } => "Looking for photos".into(),
+            Event::Searching { photos } => {
+                format!("Looking for photos: {} so far", grouped(photos as u64))
+            }
+            Event::Waiting { role } => {
+                format!("Waiting for another beaker to download {}", role.title())
+            }
+            Event::Downloading {
+                role,
+                done,
+                total: Some(total),
+            } => {
+                let (title, all) = (role.title(), megabytes(total));
+                let mut text = format!("Downloading {title}: {} of {all} MB", megabytes(done));
+                if let Some(left) = self.pace.left(total) {
+                    text += &format!(", {left}");
+                }
+                return Some((text, Some(done as f32 / total as f32)));
+            }
+            Event::Downloading { role, done: 0, .. } => format!("Downloading {}", role.title()),
+            Event::Downloading { role, done, .. } => {
+                format!("Downloading {}: {} MB", role.title(), megabytes(done))
+            }
+            Event::Opening { role } => format!("Opening {}", role.title()),
+            Event::Preparing { role } => format!(
+                "Preparing {} for this Mac's GPU, only this once: up to 15 s",
+                role.title()
+            ),
+            Event::Arranging => "Arranging the birds".into(),
+            Event::Saving { done, all } => {
+                let text = format!("Saving: {}", self.pace.line(all as u64));
+                return Some((text, Some(done as f32 / all as f32)));
+            }
+        };
+        Some((text, None))
     }
 }
 
@@ -226,6 +292,44 @@ mod tests {
         assert_eq!(pace(&resumed).speed(), Some(20.0));
         let anew = [(3.0, 0), (4.0, 1), (5.0, 2), (6.0, 3)];
         assert_eq!(pace(&[resumed, anew].concat()).speed(), Some(1.0));
+    }
+
+    #[test]
+    fn a_stage_says_what_takes_time() {
+        let role = Role::Detect;
+        let downloading = |total| Event::Downloading {
+            role,
+            done: 12_000_000,
+            total,
+        };
+        for (event, told) in [
+            (Event::Searching { photos: 0 }, "Looking for photos"),
+            (
+                Event::Searching { photos: 1240 },
+                "Looking for photos: 1,240 so far",
+            ),
+            (Event::Opening { role }, "Opening the bird detector"),
+            (
+                Event::Waiting { role },
+                "Waiting for another beaker to download the bird detector",
+            ),
+            (
+                downloading(Some(31_360_052)),
+                "Downloading the bird detector: 12 of 31 MB",
+            ),
+            (downloading(None), "Downloading the bird detector: 12 MB"),
+        ] {
+            let mut stage = Stage::default();
+            stage.hear(event);
+            assert_eq!(stage.text().unwrap().0, told);
+            let (device, seconds) = (Device::Cpu, 0.3);
+            stage.hear(Event::Opened {
+                role,
+                device,
+                seconds,
+            });
+            assert_eq!(stage.text(), None);
+        }
     }
 
     #[test]

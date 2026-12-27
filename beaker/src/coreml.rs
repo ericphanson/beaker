@@ -36,6 +36,7 @@ use serde::Deserialize;
 
 use crate::models::ModelFile;
 use crate::session::image_input;
+use crate::watch::{Event, Watch};
 
 const PLANS: [&[u8]; 3] = [
     include_bytes!("coreml/detect.plan"),
@@ -165,6 +166,7 @@ impl Engine {
     pub fn open(
         file: &ModelFile,
         plan: Plan,
+        watch: &Watch,
         other: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer> + Send + 'static,
     ) -> Result<Self> {
         let folder = dirs::cache_dir().context("this user has no cache folder")?;
@@ -189,10 +191,7 @@ impl Engine {
                 files.open(&plan, &onnx, other)
             }))
         } else {
-            log::info!(
-                "Preparing {} for this Mac's GPU, once: up to 15 seconds",
-                file.name
-            );
+            watch.tell(Event::Preparing { role: file.role });
             let _alone = alone(&files.lock, true)?;
             forget_others(&folder, &file.name, &plan.key);
             State::Open(files.open(&plan, &file.path, other)?)

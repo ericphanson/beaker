@@ -329,7 +329,7 @@ impl Search<'_> {
 
     /// The photos in lines, up to the first broken one.
     fn lines(&mut self, path: &Path, bytes: &[u8]) -> Result<(Vec<Source>, Vec<Record>)> {
-        let (records, problem) = record::read(bytes);
+        let (mut records, problem) = record::read(bytes);
         if let Some((line, error)) = problem {
             // Another program's JSON is not broken.
             let is_other = error.to_string().starts_with("missing field `photo`");
@@ -340,11 +340,20 @@ impl Search<'_> {
         }
         let wanted = records.iter().filter(|record| record.error.is_none());
         let wanted = Vec::from_iter(wanted.map(|record| Path::new(&record.photo)));
+        let has_some = |folder: &Path| wanted.iter().any(|photo| folder.join(photo).exists());
+        // The window runs in no folder that the user knows.
+        let folder = path.parent().unwrap_or(Path::new(""));
+        let is_beside = !has_some(Path::new("")) && has_some(folder);
         ensure!(
-            wanted.len() < 2 || wanted.iter().any(|photo| photo.exists()),
-            "none of the {} photos in it is here; run beaker in the folder where it was made",
+            wanted.len() < 2 || is_beside || has_some(Path::new("")),
+            "none of the {} photos in it is here or beside it; run beaker in the folder where it was made",
             wanted.len()
         );
+        if is_beside {
+            for record in &mut records {
+                record.photo = name_of(&folder.join(&record.photo));
+            }
+        }
         let mut photos = Vec::new();
         for record in &records {
             self.watch.check()?;
@@ -1410,6 +1419,20 @@ mod tests {
         // Nobody reads standard input unasked.
         let found = find(&["-".into()], false, None, None, &Watch::default()).unwrap();
         assert!(found.problems[0].1.to_string().contains("no such file"));
+    }
+
+    #[test]
+    fn lines_also_name_photos_from_the_folder_of_their_file() {
+        let folder = folder(&["day/b/a.jpg", "birds.jsonl"]);
+        let line =
+            r#"{"photo":"day/b/a.jpg","relative":"b/a.jpg","width":600}{"photo":"gone.jpg"}"#;
+        fs::write(folder.path().join("birds.jsonl"), line).unwrap();
+        let found = find_in(&folder, &["birds.jsonl"], false);
+        let photo = folder.path().join("day/b/a.jpg");
+        assert_eq!(found.photos[0].path, photo);
+        assert_eq!(found.photos[0].relative, Path::new("b/a.jpg"));
+        assert_eq!(found.known[&photo].width, Some(600));
+        assert_eq!(found.problems.len(), 1);
     }
 
     #[test]
