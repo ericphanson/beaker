@@ -56,6 +56,25 @@ Six of the main runs were thrown away and repeated because other programs were t
 build, with a fix that the first timings led to: beaker reached for the GPU, which takes 25 ms, also when the
 model had no use for it.
 
+## Processor time of the resizing
+
+Each photo is made smaller for the models. The library for that shares out even a small photo among all threads, which then
+go on looking for work. Since 27 December 2026 beaker does it on one thread for photos under 8 megapixels. The answers are
+the same to the last byte. Medians per photo of `detect` on the GPU:
+
+| Photos | Seconds, many threads | one | Processor cycles, many threads | one |
+|---|---|---|---|---|
+| 600 small ones | 0.0065 | 0.0066 | 0.094 billion | 0.059 billion |
+| 24 of 2 megapixels | 0.014 | 0.014 | 0.106 billion | 0.079 billion |
+| 24 of 6 megapixels | 0.015 | 0.015 | 0.170 billion | 0.121 billion |
+| 24 of 12 megapixels | 0.016 | 0.016 | 0.258 billion | 0.179 billion |
+
+In runs that took turns, the program with this change was 1.4% faster on 150 small photos (0.9 to 2.1%) and 3.6% on 600 (3.0 to 4.1%).
+
+Larger photos would also take a third less, but one large photo alone would take longer with `--device cpu`: 3.7 ms of 267 for
+12 megapixels, 4.9 ms of 294 for 20, and 10.6 ms of 311 for 45. For 6 megapixels it is 2.4 ms of 263. On the GPU
+there is no such difference, because the model is still being opened meanwhile. We did not measure the power itself.
+
 ## Does it say the same?
 
 Development photos, on a MacBook Pro with an M5 Max and macOS 26.6. The processor is ONNX Runtime

@@ -21,6 +21,7 @@ use ort::logging::LogLevel;
 use ort::session::builder::AutoDevicePolicy;
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
+use rayon::{ThreadPool, ThreadPoolBuilder};
 use serde::Serialize;
 
 #[cfg(target_os = "macos")]
@@ -318,8 +319,24 @@ fn resized(
     let crop = CroppedImage::new(&photo, region.x, region.y, region.width, region.height)?;
     let mut small = Image::new(width, height, PixelType::U8x3);
     let bilinear = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
-    Resizer::new().resize(&crop, &mut small, &bilinear)?;
+    let mut resize = || Resizer::new().resize(&crop, &mut small, &bilinear);
+    let is_small = u64::from(region.width) * u64::from(region.height) < SMALL;
+    ALONE.with(|alone| match alone {
+        Some(alone) if is_small => alone.install(resize),
+        _ => resize(),
+    })?;
     Ok(small.into_vec())
+}
+
+/// Pixels of a photo that is resized on one thread. The resizer shares out even the smallest photo among all
+/// threads, and those then look for more work for longer than the resizing takes. With many photos that is
+/// about a third of beaker's processor time. A large photo is ready some milliseconds sooner that way:
+/// evaluation/speed/RESULTS.md.
+const SMALL: u64 = 8_000_000;
+
+thread_local! {
+    /// The resizer has no setting for the number of threads, but asks how many there are where it runs.
+    static ALONE: Option<ThreadPool> = ThreadPoolBuilder::new().num_threads(1).build().ok();
 }
 
 /// Opens a model on an NVIDIA card or a Mac's GPU if beaker can use one for it, or else on the CPU. It
