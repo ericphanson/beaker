@@ -238,6 +238,10 @@ geometry and embedding together isn't better than either alone at the same lengt
 | geometry with a close-up | 30 s | as in point 2 |
 | embedding with a close-up, less the mean of dev | 10 s | 0.67 |
 
+**BiRefNet's outlines on dev** (added in the evening of 2026-12-27, before they were scored on the test sequences): the best setting is an overlap of 0.50 and a
+pause of 5 s, as for macOS, with 15 poses hidden and 174 places. That is not 6 or fewer, so they get no verdict on the test sequences. They are scored there at
+the settings above and at this one, and reported.
+
 ### Other people's photos
 
 [`series/`](../series/RESULTS.md) has pairs of neighbouring shots from Flickr by about 800 people. Two AI judges said of each pair whether one of the two

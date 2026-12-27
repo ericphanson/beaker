@@ -493,8 +493,9 @@ def frozen() -> dict[str, Setting]:
         "embedding, close-up": Setting(
             "embedding, close-up", "embedding, both, less the mean, close-up", 10, 0.67
         ),
-        "outline, macOS, 0.50, 5 s": Setting(OUTLINES[0], OUTLINES[0], 5, 0.50),
     }
+    for rule in OUTLINES:  # the best setting on dev is the same for both
+        found[f"{rule}, 0.50, 5 s"] = Setting(rule, rule, 5, 0.50)
     for rule in OUTLINES:
         for pause in (2, 60):
             for least in (0.60, 0.75):
