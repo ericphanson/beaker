@@ -115,3 +115,16 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 113	reverted						Shaders compiled with the option for small size: Apple's compiler service crashes on them
 114	not built						How much the sums for the norms cost, by leaving them out (wrong answers): join and narrow 0.35 us each, 8 us together, so nothing to gain by other ways to compute them
 115	this	0.377	0.272	0.269		true	The values of the first self-attention are the same for every photo, because the queries start the same: computed once, kept with the weights. 0.996 [0.992, 1.001] in turns, many 0.996 [0.994, 0.999]
+116	reverted					true	Single photos on a hot GPU with the tiles of batches, 32 rows, in join and narrow: hot 0.994 [0.991, 1.004], cool 1.016 [1.011, 1.022]; in narrow only 0.992 [0.988, 1.008] and 1.008
+117	reverted					true	Chunks of 64 or 128 keys in the global blocks: 0.999 [0.994, 1.012] and 1.048 in turns, many 1.002 and 1.085
+118	reverted					true	Batches: one dispatch for the four photos of a group instead of four, in project, attention, join, widen and narrow, with the scratch of a group in one buffer. A test kernel gained 1.9%, the network nothing: many 1.000 [0.999, 1.002], single photos 1.008
+119	reverted					true	The GPU kept awake from the end of one call into the next, the photo copied on 2 or 4 cores (copy 102 to 73 us), and both: 0.995 to 1.000 in turns, none beyond the noise
+120	reverted					true	Batches: every other pass takes the photos of a group in reverse, so that it starts with what the caches still hold: many 0.996 [0.991, 1.003]
+121	not built					true	Other layouts of the weights, test kernels of widen and narrow: tiles turned, so that a SIMD group reads whole rows, 0.981 [0.934, 1.032] and 1.022; one matrix instead of tiles 0.986 and 0.994. No difference on a busy machine
+122	reverted					true	Scratch in private memory, with only the photo and the answers shared: 1.001 [0.996, 1.004] in turns, many 0.999, batches on a hot GPU 0.996 [0.992, 1.019]. The order of 120 on a hot GPU: 1.008
+123	reverted					true	Pipelines compiled for a fixed number of threads (requiredThreadsPerThreadgroup, new in macOS 26): 0.998 [0.995, 1.011], many 0.992 [0.988, 0.999] where an engine against itself gives 0.997; on a hot GPU 1.010 and 1.001
+124	reverted					true	project and widen with 64 columns to a tile, for half the reads on a hot GPU: hot 1.005 [0.995, 1.015], batches 1.009 [0.961, 1.014]; cool 1.052 and 1.022
+125	reverted					true	The last group of a batch ends as a single photo does, with its last steps in a command buffer of their own and polling: 0.988, 0.991, 0.996, 0.991 and 0.999 for batches of 2, 3, 4, 8 and 16. Not worth a second way to notice errors
+126	reverted					true	fuse, the four values and encode in one pass, with the rows between them in threadgroup memory: 14.4 + 20.1 + 6.5 to 38.0 us, but values and encode overlap now; 1.005 [1.002, 1.007] in turns, many 1.006
+127	reverted					true	Batches: four or six groups of 16 queries side by side in the global blocks: 50.0 to 48.9 us in the profile, many 0.998 [0.992, 1.004] and 1.005 in turns. Again on a quiet machine: 119 1.000 and 123 1.004
+end	7a1704c	0.381	0.409	0.284	0.224	true	Three full runs of the judge on the final build, machine busy. The others: 0.387, 0.382, 0.277, 0.233 and 0.408, 0.386, 0.302, 0.238

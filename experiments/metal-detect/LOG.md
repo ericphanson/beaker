@@ -193,6 +193,44 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
 97. Found through 96: eight photos in step won short runs and lost 10% on a hot GPU, so memory that does not fit the caches costs power. The first try was wrong:
    attention leaves the last 12 rows of its result alone, and `join` relied on them being 0. They now lie behind the shared part.
    The spare rows from the repair of the NaN fault are gone: since the tails have 16 keys (51), nothing reads past the end.
+98. 27 and 28 again in another form, with the same result: work put beside a pass that leaves cores free gains nothing.
+107. 108 is the only way found to let the GPU work during the copy of the photo. It gains 1% and costs 1.7%, because the passes at the front get
+   shorter and there are three more of them.
+110. An attempt to explain why the network takes longer than the sum of its passes (61). It is neither the change of pipelines nor of
+   buffers (109). Three blocks at a time take exactly their sum, twelve without a pause 5% more, so the GPU seemed to slow down within a millisecond. In
+   the last profile, on a quiet machine, the difference was 43 us instead of 130 to 170. So it depends on what else runs, and that it is a matter of power is
+   a guess that fits, not something measured.
+115. The only work found that is the same for every photo. In the profile it is one of eight small passes; its place beside another one makes the gain
+   smaller still.
+118. A test kernel can mislead: one large dispatch instead of four gained 1.9% there. In the network the four overlap, and nothing is left.
+119. Shorter waits before the start gain nothing in a row of photos, as in 82.
+123. The header files on this Mac are of macOS 27 and name settings for kernels that wait for each other (`forwardProgressUsage`,
+   `contentionRelief`). 17 was not built because Metal promises no progress between threadgroups; it estimated up to 17%. With macOS 27 that
+   could be tried again. It could not be tested here, on macOS 26.6.2.
+125. Batches of 2 to 8 photos would gain 0.4 to 1.2%, those of 16 nothing.
+127. The end: experiments 98 to 127, on the shapes of passes, on joining and splitting them, on waits between processor and GPU, on memory
+   and its layout, and on options of Metal, gained 0.8% for single photos (103 and 115) and 1.0% for batches together.
+
+## The budget at the end
+
+Microseconds on the GPU for a photo, at full clock, from `detect_profile`. The start is the engine after experiment 4, which had no form of its own for
+batches.
+
+| Part | Single, start | Single, end | In batches, end | GMAC | GMAC/ms, single and in batches |
+| --- | --- | --- | --- | --- | --- |
+| project, join | 400 | 378 | 335 | 9.2 | 24, 27 |
+| widen, narrow | 770 | 686 | 634 | 18.4 | 27, 29 |
+| window, world | 646 | 305 | 266 | 6.8 | 22, 26 |
+| Photo to patches | 29 | 19 | 18 | 0.4 | 21, 22 |
+| Projector (gather, convolve, fuse) | 182 | 119 | 94 | 1.9 | 16, 20 |
+| Scoring, choice, first queries, values | in the next | 53 | 29 | 0.5 | 10, 18 |
+| Decoder and heads | 453 | 211 | 106 | 1.9 | 9, 18 |
+| Sum | 2480 | 1769 | 1481 | 39.0 | 22, 26 |
+| In one piece | 2564 | 1812 | 1514 | | |
+
+The best rate measured for these products without any barrier is about 34 GMAC/ms, so 39.0 GMAC take at least 1.15 ms. (The table at the start
+left out the patches and a part of the scoring.) Single photos get 0.65 of that rate and batches 0.78. The rest goes to the ends of about 100 passes, to products with a short inner side (attention,
+projector), and in the decoder to passes with work for only 19 of 40 cores.
 
 ## Continuous work
 
@@ -209,6 +247,18 @@ The advantage shrinks when the GPU slows down: from 0.41 to 0.53 for single phot
 their lead over single photos altogether, though they were measured last, on a warmer machine. So the limit is then power, and what
 counts is energy per photo, not how well the GPU is filled.
 
+Again at the end, after experiment 127. The GPU slowed down far more this time, for both; why is not known.
+
+| | First second | Last 10 s | Last 10 s, of Core ML |
+| --- | --- | --- | --- |
+| Core ML, single photos | 5.98 ms | 14.28 ms | 1 |
+| Engine, single photos | 2.62 ms | 6.93 ms | 0.49 |
+| Core ML, batches of 16 | 7.73 ms | 14.03 ms | 1 |
+| Engine, batches of 16 | 2.45 ms | 5.86 ms | 0.42 |
+
+In between, after 64 and 70, it was 0.56 and 0.58 for single photos and 0.47 for batches. The runs differ too much to say how much of this is the engine; in turns on a hot GPU,
+97 alone gained 1.6 and 3.8%.
+
 ## Which Macs
 
 Known, from Apple's feature set tables (March 2026) and the guide to Metal Performance Primitives:
@@ -216,7 +266,7 @@ Known, from Apple's feature set tables (March 2026) and the guide to Metal Perfo
 - Tensors in shaders need Metal 4, so macOS 26, and a GPU of family Apple7 or later, which is every Mac with an M1 or newer.
   Before macOS 26, and on Intel, the shaders do not compile and the engine does not open.
 - The matrix hardware in the GPU cores is new in the M5 (family Apple10). On older GPUs the same calls exist, without it.
-- All products of this engine use it: `matmul2d` in every kernel but `awake`, `score`, `choose` and `normal`. There is no other way
+- All products of this engine use it: `matmul2d` in every kernel but `awake`, `cut`, `score`, `choose` and `normal`. There is no other way
   through the network, so on an older GPU everything would run on the ordinary arithmetic units.
 
 Not known, since this Mac has an M5 Max and nothing else was at hand:
@@ -235,7 +285,7 @@ Not known, since this Mac has an M5 Max and nothing else was at hand:
 
 - After one photo with NaN, every later answer of that engine was wrong. The last chunk of keys in attention runs over the
   end of the buffer. Those rows have the weight 0, but 0 x NaN is NaN, and what lay there was left over from the photo
-  before. Now 32 rows that nothing writes lie there. Ordinary photos were never affected. A photo with NaN or infinity still
+  before. Since 51 the last chunk is shorter and reads only rows that the same photo has written. Ordinary photos were never affected. A photo with NaN or infinity still
   gets NaN as its own answer, without an error.
 - An error of the GPU in the first of the two command buffers of a photo was not looked at, so the answer would have been
   wrong without a word. Found by reading the code; it has never been seen to happen, and there is no test for it.
