@@ -36,3 +36,7 @@ hard to judge. The choice between the rules by the author's own shots ([plan](PL
 | question 1, judge B | `0f61486eb4cf312c644cd7752aa19559e77e3534a90eaf86d591d6f40aedaa9f` |
 | question 2, judge A | `ce2d35249837eff741fd2d323c742019c531bf04dde428f74d983e0bd3cf8bbf` |
 | question 2, judge B | `67de75917de4d9a787fe8b289b69db29b5f27cfdcd085953f2c026bfe3965cd0` |
+
+**The second freeze.** The author's own shots chose √s/e below 11.5 in place of s/e below 150. The program has it since
+9326b41, and the plan that is tested since 3fb3079, both of 2026-12-27. Until then nobody had looked at a photo, a
+sheet, a key, an answer or a result of the test, apart from what is listed here and in the plan.
