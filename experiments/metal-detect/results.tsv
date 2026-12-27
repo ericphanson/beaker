@@ -64,3 +64,11 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 62	reverted					true	Threadgroups in bands of 2, 4 or 8 rows, as Apple's guide advises (Morton order): project 7 to 23% slower, narrow 25 to 40%
 63	reverted					true	Inner dimension of narrow split into 128 or 384 with barriers between, as the guide advises, or 512 without: 28.0 to 29.6, 29.0, 28.7 us
 64	this					true	Not for speed: a check, when the pipelines are first compiled, that tiles lie in registers as the shaders assume; the names of the prepared files depend on GPU and macOS
+65	reverted					true	The processor writes the photo in 16 bits and in the order of the patches, so that patches is a plain product: 29.4 to 15.2 us on the GPU, but taking in the photo 96 to 182 us; 1.013 [1.010, 1.017] in turns
+66	reverted					true	The photo in 16 bits in its own order: 1.002 [0.989, 1.016] in turns
+67	reverted					true	Values for the looks beside refer, which leaves 21 cores free, or one by one beside the decoder: 0.992 [0.983, 1.000] at best in turns, many 0.999
+68	reverted					true	Other numbers of SIMD groups in the decoder products: half as many 0.98 to 1.08, twice as many 1.06 to 1.22 of the time now
+69	reverted					true	Keys as columns instead of rows for the scores of attention, in a program of its own: 0.998 [0.996, 1.001]
+70	this	0.409	0.310	0.283		true	Sleep only until the last 20 steps, in a command buffer of their own, and poll an event for these: 0.977 [0.975, 0.980] in turns; on a hot GPU 1.006, where an engine against itself gives 1.003
+71	not built					true	Hidden units of the MLPs that add less than the rounding of 16 bits, to leave them out: none in 11 of 12 blocks
+72	not built					true	One step of Strassen, 7 products of 16 x 32 x 192 instead of 8: test kernel 1.15 of the tiles in use, with the sums of the inputs given for nothing

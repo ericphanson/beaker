@@ -451,7 +451,7 @@ struct Engine {
     }
     // The steps from `first` up to `last`. Command buffers of one queue may overlap, and the buffers are not tracked by Metal,
     // so the second part of a photo has to wait for a fence; those of different photos share nothing that is written.
-    id<MTLCommandBuffer> submit(Arena &a, size_t first, size_t last) {
+    id<MTLCommandBuffer> submit(Arena &a, size_t first, size_t last, uint64_t signal = 0) {
         id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
         id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         if (first) [encoder waitForFence:a.fence];
@@ -461,6 +461,7 @@ struct Engine {
         }
         if (last < steps.size()) [encoder updateFence:a.fence];
         [encoder endEncoding];
+        if (signal) [commands encodeSignalEvent:done value:signal];
         [commands commit];
         return commands;
     }
@@ -480,16 +481,36 @@ struct Engine {
         wake();
         memcpy((uint8_t *)a.scratch.contents + photo.offset, in, 3 * SIDE * SIDE * 4);
         double copied = CACurrentMediaTime();
+        mark(a);
         id<MTLCommandBuffer> first = submit(a, 0, 6);
         double ready = CACurrentMediaTime();
-        a.commands = submit(a, 6, steps.size());
+        middle = submit(a, 6, steps.size() - TAIL);
+        a.commands = submit(a, steps.size() - TAIL, steps.size(), ++turn);
         times[0] = copied - start, times[1] = ready - copied, times[2] = ready, one = first;
     }
+    // An answer that the GPU has not written still has the mark. Then the command buffer is asked what went wrong.
+    static constexpr uint32_t MARK = 0x7fc0dead; // a NaN that no arithmetic gives
+    template <typename F> void answers(Arena &a, F f) {
+        uint8_t *m = (uint8_t *)a.scratch.contents;
+        for (auto [at, n] : {std::pair(boxes, ROWS * 4), {logits, ROWS * 4}, {directions, ROWS * 2}}) for (int k = 0; k < n; k++) f(((uint32_t *)(m + at.offset))[k]);
+    }
+    void mark(Arena &a) { answers(a, [](uint32_t &v) { v = MARK; }); }
+    bool marked(Arena &a) {
+        bool any = false;
+        answers(a, [&](uint32_t &v) { any |= v == MARK; });
+        return any;
+    }
+    // `waitUntilCompleted` returns 60 us after the end. So the thread sleeps only until the last steps, and polls an event for those.
     void collect(Arena &a, float *b, float *l, float *d) {
-        finish(a.commands), finish(one); // the last one first: it is done last
+        [middle waitUntilCompleted];
+        const double until = CACurrentMediaTime() + 500e-6;
+        while (done.signaledValue < turn && CACurrentMediaTime() < until) for (int k = 0; k < 20; k++) __builtin_arm_yield();
+        if (done.signaledValue < turn || marked(a)) [a.commands waitUntilCompleted];
+        for (auto c : {a.commands, middle, one}) if (c.error) throw std::runtime_error(c.error.localizedDescription.UTF8String);
+        if (marked(a)) throw std::runtime_error("the GPU left a photo without an answer");
         double end = CACurrentMediaTime();
-        times[2] = one.GPUStartTime - times[2], times[3] = a.commands.GPUEndTime - one.GPUStartTime, times[4] = end - a.commands.GPUEndTime;
-        a.commands = one = nil;
+        times[2] = one.GPUStartTime - times[2], times[3] = middle.GPUEndTime - one.GPUStartTime, times[4] = end - middle.GPUEndTime;
+        a.commands = middle = one = nil;
         take(a, b, l, d);
         times[5] = CACurrentMediaTime() - end;
     }
@@ -498,7 +519,11 @@ struct Engine {
         memcpy(b, m + boxes.offset, ROWS * 16), memcpy(l, m + logits.offset, ROWS * 16), memcpy(d, m + directions.offset, ROWS * 8);
     }
     id<MTLCommandBuffer> one;
-    double times[6] = {}; // of the last single call, in s: copy in, encode the first part, commit to start, GPU, end to return, copy out
+    id<MTLSharedEvent> done = [device newSharedEvent];
+    uint64_t turn = 0;
+    id<MTLCommandBuffer> middle;
+    static constexpr int TAIL = 20; // steps, about 0.15 ms
+    double times[6] = {}; // of the last single call, in s: copy in, encode the first part, commit to start, GPU without the last steps, these and the return, copy out
 
     void predict(const float *in, float *b, float *l, float *d) {
         start(arena(0), in);

@@ -168,6 +168,14 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
 61. The profile adds up to 1821 us, the network in one piece takes 1993. At experiment 37 it was 2027 and 2066. A pass that runs ten times in a row
    finds its data in the caches, so its gains are flattered a little; `ab.py` decides. A supposed loss of 5% from the
    32 spare rows of the NaN repair was the clock: in turns, 1.006 [0.979, 1.031].
+70. What was right about 57 without what was wrong. A thread that sleeps in `waitUntilCompleted` wakes 60 us after the GPU is done, so it
+   now sleeps until 20 steps before the end, 0.15 ms, and polls for the rest. On a hot GPU, in stretches of 3 s in turns
+   (`engine/hot.py`), this costs nothing that can be told from noise. Two traps. A timer instead of the command buffer overslept by
+   hundreds of microseconds. And after polling, nobody has asked the command buffer for errors, so the answers get a mark before
+   each photo, and when one is left the engine waits, asks, and fails. That was tested by leaving out the last steps on purpose.
+71. The smallest hidden units that together hold a thousandth of an update number 43 in the first block, 0 to 2 in the others.
+72. Seven products took 0.85 of the time of eight, close to 7/8, but tiles with half the inner dimension and 16 rows are so much worse than
+   those of 32 x 32 x 384 that nothing is left.
 
 ## Continuous work
 
