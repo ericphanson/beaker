@@ -20,3 +20,6 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 18	b0d8648					true	Class and box on other threadgroups than the direction: answer 25.4 to 18.1 us
 19	reverted						The last MLP product of a decoder layer as 76 free tiles and a norm by row: 25.3 us on 40 cores as on 19 before. A tile of 16 x 64 x 2048 takes 23 us in one SIMD group, a sixth of what a core can do
 20	this					true	The same with four SIMD groups sharing the 2048: 25.5 to 13.7 + 2.1 us; eight are slower (16.5)
+21	reverted						narrow with 2, 3 or 4 SIMD groups sharing the 1536: 30.7, 33.5, 37.0 us against 30.7; large passes have enough tiles under way
+22	reverted	0.463	0.471	0.321	0.767	true	16-bit destination for the products of widen and project: 405 to 387 us and 285 to 279 in the profile, but 0.995 in turns, and confidence_mean passes that of Core ML. A cheaper 16-bit GELU: 7 us, not kept either
+23	this	0.418	0.433	0.327	0.284	true	Weights and list of steps in a prepared file, mapped without a copy, and a binary archive: open 0.287 to 0.050 s

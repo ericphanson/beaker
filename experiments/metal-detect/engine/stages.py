@@ -15,6 +15,7 @@ import judge  # noqa: E402
 
 number = int(sys.argv[1]) if len(sys.argv) > 1 else 0
 photo = np.load(judge.DATA / "photos.npy", mmap_mode="r")[number : number + 1].copy()
+os.environ["DETECT_FRESH"] = "1"  # the prepared file does not keep the names of stages
 engine = judge.Engine(Path(__file__).parent / "build/detect.dylib")
 engine(photo)
 library = engine.library

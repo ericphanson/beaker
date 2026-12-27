@@ -23,7 +23,7 @@ struct At {
 };
 struct Arg { At at; size_t bytes; bool written; }; // bytes: how far the step may go, to find what depends on what
 struct Step {
-    std::string name;
+    std::string name, kernel;
     id<MTLComputePipelineState> pipeline;
     std::vector<Arg> args;
     std::vector<size_t> scratch;
@@ -40,7 +40,6 @@ struct Engine {
     std::vector<uint8_t> weights;
     size_t room = 0;
     std::vector<Step> steps;
-    std::map<std::string, id<MTLComputePipelineState>> pipelines;
     std::map<std::string, std::function<Floats(const uint8_t *)>> stages; // for comparisons with ONNX Runtime
     // Room for one photo on its way through the network
     struct Arena { id<MTLBuffer> scratch; id<MTLFence> fence; id<MTLCommandBuffer> commands; };
@@ -113,24 +112,13 @@ struct Engine {
 
     At space(size_t bytes) { size_t at = room; room += (bytes + 255) / 256 * 256; return {1, at}; }
     void step(const std::string &name, const char *kernel, std::vector<Arg> args, MTLSize groups, int threads, std::vector<size_t> scratch = {}) {
-        auto &p = pipelines[kernel];
-        if (!p) {
-            NSError *error = nil;
-            id<MTLFunction> f = [library newFunctionWithName:@(kernel)];
-            if (!f) throw std::runtime_error(std::string("no kernel ") + kernel);
-            MTLComputePipelineDescriptor *d = [MTLComputePipelineDescriptor new];
-            d.computeFunction = f;
-            d.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
-            p = [device newComputePipelineStateWithDescriptor:d options:0 reflection:nil error:&error];
-            if (!p) throw std::runtime_error(error.localizedDescription.UTF8String);
-        }
         bool barrier = false;
         for (size_t s = steps.size(); s-- > 0 && !barrier;) {
             for (auto &a : steps[s].args) for (auto &b : args)
                 barrier |= (a.written || b.written) && a.at.buffer == b.at.buffer && a.at.offset < b.at.offset + b.bytes && b.at.offset < a.at.offset + a.bytes;
             if (steps[s].barrier) break;
         }
-        steps.push_back({name, p, args, scratch, groups, MTLSizeMake(threads, 1, 1), barrier});
+        steps.push_back({name, kernel, nil, args, scratch, groups, MTLSizeMake(threads, 1, 1), barrier});
     }
     static Arg in(At at, size_t bytes = 1) { return {at, bytes, false}; }
     static Arg out(At at, size_t bytes) { return {at, bytes, true}; }
@@ -316,17 +304,108 @@ struct Engine {
             stages[name] = [at = at, columns = columns](const uint8_t *m) { auto *f = (const float *)(m + at.offset); return Floats(f, f + ROWS * columns); };
     }
 
-    explicit Engine(const char *onnx) : path(onnx) {
+    // ---- Opening. What takes long is kept in files of $DETECT_CACHE: the weights as the shaders want them, together with the
+    // list of steps, and the compiled pipelines. Their names hold a hash of all that they depend on.
+
+    struct Kept { // goes through the fields of the plan, to write or to read them
+        std::string bytes; size_t at = 0; bool reading;
+        void raw(void *p, size_t n) {
+            if (!reading) { bytes.append((const char *)p, n); return; }
+            if (at + n > bytes.size()) throw std::runtime_error("damaged file");
+            memcpy(p, bytes.data() + at, n), at += n;
+        }
+        template <class T> void one(T &v) { static_assert(std::is_trivially_copyable_v<T>); raw(&v, sizeof v); }
+        void one(std::string &v) { size_t n = v.size(); one(n); if (reading) v.resize(std::min(n, bytes.size())); raw(v.data(), n); }
+        template <class T> void one(std::vector<T> &v) { size_t n = v.size(); one(n); if (reading) v.resize(std::min(n, bytes.size())); for (size_t k = 0; k < n; k++) one(v[k]); }
+        void one(Step &s) { one(s.name), one(s.kernel), one(s.args), one(s.scratch), one(s.groups), one(s.threads), one(s.barrier); }
+    };
+    void plan(Kept &k) { k.one(room), k.one(photo), k.one(boxes), k.one(logits), k.one(directions), k.one(steps); }
+
+    static constexpr size_t PAGE = 16384;
+    std::unique_ptr<Mapped> prepared;
+    // A file has the length of the plan and of the weights, the plan, and from the next page on the weights
+    bool load(const std::string &from) {
+        auto m = std::make_unique<Mapped>(from);
+        size_t head[2];
+        if (m->size < sizeof head) return false;
+        memcpy(head, m->data, sizeof head);
+        size_t start = (sizeof head + head[0] + PAGE - 1) / PAGE * PAGE;
+        if (m->size != start + head[1]) return false;
+        Kept k{std::string((const char *)m->data + sizeof head, head[0]), 0, true};
+        plan(k);
+        fixed = [device newBufferWithBytesNoCopy:(void *)(m->data + start) length:head[1] options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked deallocator:nil];
+        prepared = std::move(m);
+        return fixed != nil;
+    }
+    void save(const std::string &to) {
+        Kept k{"", 0, false};
+        plan(k);
+        size_t head[2] = {k.bytes.size(), weights.size()}, start = (sizeof head + head[0] + PAGE - 1) / PAGE * PAGE;
+        const std::string part = to + "." + std::to_string(getpid());
+        FILE *f = fopen(part.c_str(), "wb");
+        if (!f) return;
+        bool good = fwrite(head, sizeof head, 1, f) == 1 && fwrite(k.bytes.data(), head[0], 1, f) == 1 && !fseek(f, start, SEEK_SET) && fwrite(weights.data(), weights.size(), 1, f) == 1;
+        good &= !fclose(f);
+        if (!good || rename(part.c_str(), to.c_str())) unlink(part.c_str());
+    }
+    static uint64_t hash(const void *p, size_t n, uint64_t h = 14695981039346656037ull) { // FNV-1a
+        for (size_t k = 0; k < n; k++) h = (h ^ ((const uint8_t *)p)[k]) * 1099511628211ull;
+        return h;
+    }
+
+    void compile(const std::string &cache) {
         NSError *error = nil;
         MTLCompileOptions *options = [MTLCompileOptions new];
         options.languageVersion = MTLLanguageVersion4_0;
         library = [device newLibraryWithSource:[[NSString alloc] initWithBytes:shaders_metal length:shaders_metal_len encoding:NSUTF8StringEncoding] options:options error:&error];
         if (!library) throw std::runtime_error(error.localizedDescription.UTF8String);
-        build();
-        file.reset();
-        fixed = [device newBufferWithBytes:weights.data() length:weights.size() options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked];
+        NSURL *url = cache.empty() ? nil : [NSURL fileURLWithPath:@(cache.c_str())];
+        MTLBinaryArchiveDescriptor *a = [MTLBinaryArchiveDescriptor new];
+        a.url = url && access(cache.c_str(), R_OK) == 0 ? url : nil;
+        id<MTLBinaryArchive> archive = url ? [device newBinaryArchiveWithDescriptor:a error:nil] : nil;
+        std::map<std::string, id<MTLComputePipelineState>> pipelines;
+        for (auto &s : steps) {
+            auto &p = pipelines[s.kernel];
+            if (!p) {
+                MTLComputePipelineDescriptor *d = [MTLComputePipelineDescriptor new];
+                d.computeFunction = [library newFunctionWithName:@(s.kernel.c_str())];
+                if (!d.computeFunction) throw std::runtime_error("no kernel " + s.kernel);
+                d.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
+                if (archive) d.binaryArchives = @[archive];
+                p = [device newComputePipelineStateWithDescriptor:d options:0 reflection:nil error:&error];
+                if (!p) throw std::runtime_error(error.localizedDescription.UTF8String);
+                if (archive && !a.url) [archive addComputePipelineFunctionsWithDescriptor:d error:nil];
+            }
+            s.pipeline = p;
+        }
+        if (archive && !a.url) [archive serializeToURL:url error:nil];
+    }
+
+    explicit Engine(const char *onnx) : path(onnx) {
+        std::string plans, code;
+        if (const char *cache = getenv("DETECT_CACHE"); cache && !getenv("DETECT_FRESH")) {
+            struct stat s = {};
+            stat(onnx, &s);
+            uint64_t shaders = hash(shaders_metal, shaders_metal_len), h = hash(SOURCES, strlen(SOURCES), shaders);
+            h = hash(onnx, strlen(onnx), h), h = hash(&s.st_size, sizeof s.st_size, h), h = hash(&s.st_mtimespec, sizeof s.st_mtimespec, h);
+            const std::string system = [NSProcessInfo processInfo].operatingSystemVersionString.UTF8String, gpu = device.name.UTF8String;
+            shaders = hash(system.data(), system.size(), hash(gpu.data(), gpu.size(), shaders));
+            [[NSFileManager defaultManager] createDirectoryAtPath:@(cache) withIntermediateDirectories:YES attributes:nil error:nil];
+            plans = std::string(cache) + "/detect-" + std::to_string(h) + ".weights", code = std::string(cache) + "/detect-" + std::to_string(shaders) + ".pipelines";
+        }
+        bool ready = false;
+        if (!plans.empty()) try { ready = load(plans); } catch (const std::exception &) {}
+        if (!ready) {
+            steps.clear(), room = 0;
+            build();
+            file.reset();
+            weights.resize((weights.size() + PAGE - 1) / PAGE * PAGE);
+            fixed = [device newBufferWithBytes:weights.data() length:weights.size() options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked];
+            if (!plans.empty()) save(plans);
+            weights = {};
+        }
+        compile(code);
         arena(0);
-        weights = {};
     }
 
     void encode(id<MTLComputeCommandEncoder> encoder, const Step &s, id<MTLBuffer> scratch) {
@@ -412,7 +491,8 @@ struct Engine {
         steps.reserve(steps.size() + 1);
         for (auto &s : steps) { if (!kinds.count(s.name)) kinds[s.name] = {&s, 0, {}}, order.push_back(s.name); kinds[s.name].n++; }
         step("reference", "reference", {out({1, 0}, 1), out({1, 2 << 20}, 1), out({1, 4 << 20}, 1)}, MTLSizeMake(24, 41, 1), 32);
-        const Step plain = steps.back();
+        Step plain = steps.back();
+        plain.pipeline = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"reference"] error:nil];
         steps.pop_back();
         const Step *reference = &plain;
         kinds["(all)"] = {nullptr, 1, {}}, order.push_back("(all)");
