@@ -215,7 +215,7 @@ async function* download({ role, name, url, bytes, sha256 }) {
           yield have;
           await sleep(100);
         }
-        from = escaped(url);
+        from = another(url);
       }
     }
   } finally {
@@ -225,11 +225,11 @@ async function* download({ role, name, url, bytes, sha256 }) {
   return content;
 }
 
-// The same address with some letters of the file name written as %XX. After a deployment, GitHub's CDN can report for ten
-// minutes that a new file does not exist, but it takes this for another file.
-function escaped(url) {
-  const escape = letter => (Math.random() < 0.5 ? letter : `%${letter.charCodeAt(0).toString(16)}`);
-  return url.replace(/[^/]*$/, name => name.replace(/[a-z]/g, escape));
+// The same address for a retry. After a deployment, GitHub's CDN can report for ten minutes that a new file does not exist,
+// but it takes a path with more slashes for another file (see `fresh` in beaker-gui/web/sw.js).
+function another(url) {
+  const slashes = '/'.repeat(1 + Math.floor(Date.now() / 5000) % 121);
+  return url.replace(/[^/]*$/, name => slashes + name);
 }
 
 // Yields the number of bytes that are here, and at last all of them.
