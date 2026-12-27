@@ -406,11 +406,11 @@ kernel void refer(device half *e [[buffer(0)]], device const int *chosen [[buffe
                   uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
     constexpr int M = 16;
-    for (int k = i; k < M * 256; k += 128) { int r = g * M + k / 256; one[k] = r < ROWS ? e[chosen[r] * 256 + k % 256] : 0; }
+    for (int k = i; k < M * 256; k += 256) { int r = g * M + k / 256; one[k] = r < ROWS ? e[chosen[r] * 256 + k % 256] : 0; }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    linear<256, 64, true>(lane, one, weights, bias, two, 256, sg);
+    linear<256, 32, true>(lane, one, weights, bias, two, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    linear<256, 64, true>(lane, two, weights + 65536, bias + 256, one, 256, sg);
+    linear<256, 32, true>(lane, two, weights + 65536, bias + 256, one, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (sg == 0) linear<256, 8, false>(lane, one, weights + 131072, bias + 512, out, 8, 0); // four of the eight are needed
     threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -423,17 +423,17 @@ kernel void refer(device half *e [[buffer(0)]], device const int *chosen [[buffe
         ((threadgroup float4 *)out)[i * 2] = b;
     } else if (i < M) ((threadgroup float4 *)out)[i * 2] = 0;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    for (int k = i; k < M * 512; k += 128) {
+    for (int k = i; k < M * 512; k += 256) {
         int part = k % 512 / 128, j = k % 128;
         float x = out[k / 512 * 8 + (part == 0 ? 1 : part == 1 ? 0 : part)] * 6.2831854820251465f / divisors[j];
         one[k] = half(j % 2 ? cos(x) : sin(x));
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    linear<512, 64, true>(lane, one, weights + 133120, bias + 520, two, 256, sg);
+    linear<512, 32, true>(lane, one, weights + 133120, bias + 520, two, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    linear<256, 64, false>(lane, two, weights + 264192, bias + 776, one, 256, sg);
+    linear<256, 32, false>(lane, two, weights + 264192, bias + 776, one, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    for (int k = i; k < M * 256; k += 128) {
+    for (int k = i; k < M * 256; k += 256) {
         int at = g * M * 256 + k;
         position[at] = one[k];
         both[at] = one[k] + queries[at];
@@ -470,7 +470,7 @@ template <int K>
                        device half *out [[buffer(6)]], device half *both [[buffer(7)]], threadgroup float2 *shared [[threadgroup(0)]],
                        uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    constexpr int M = 16, N = 64;
+    constexpr int M = 16, N = 32;
     constexpr auto desc = matmul2d_descriptor(M, N, K);
     using A = Flat<device half, K, M>;
     using B = Flat<device half, N, K>;
@@ -483,7 +483,7 @@ template <int K>
         auto at = at_of<N>(lane, k);
         y[k] += bias[sg * N + at[0]] + x[(g * M + at[1]) * 256 + sg * N + at[0]];
     }
-    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-5f, false, shared, sg, 4, M);
+    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-5f, false, shared, sg, 8, M);
     EACH(y, k) {
         auto at = at_of<N>(lane, k);
         int i = (g * M + at[1]) * 256 + sg * N + at[0];
@@ -582,7 +582,7 @@ kernel void answer(device half *x [[buffer(0)]], device const float2 *wb [[buffe
     Lane lane = lane_of(li);
     constexpr int M = 16;
     const int g = at.x, h = at.y;
-    for (int m = sg; m < M; m += 4) {
+    for (int m = sg; m < M; m += 8) {
         device half *row = x + (g * M + m) * 256;
         float2 s = 0;
         for (int c = li; c < 256; c += 32) { float v = row[c]; s += float2(v, v * v); }
@@ -592,9 +592,9 @@ kernel void answer(device half *x [[buffer(0)]], device const float2 *wb [[buffe
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (sg == 0 && h == 0) linear<256, 8, false>(lane, zero, weights + 2 * 133120, bias + 2 * 520, out, 8, 0); // class
-    linear<256, 64, true>(lane, zero, weights + h * 133120, bias + h * 520, one, 256, sg);
+    linear<256, 32, true>(lane, zero, weights + h * 133120, bias + h * 520, one, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    linear<256, 64, true>(lane, one, weights + h * 133120 + 65536, bias + h * 520 + 256, two, 256, sg);
+    linear<256, 32, true>(lane, one, weights + h * 133120 + 65536, bias + h * 520 + 256, two, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (sg == 0) linear<256, 8, false>(lane, two, weights + h * 133120 + 131072, bias + h * 520 + 512, out + M * 8, 8, 0);
     threadgroup_barrier(mem_flags::mem_threadgroup);

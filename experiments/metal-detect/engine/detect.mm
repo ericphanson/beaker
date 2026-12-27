@@ -264,9 +264,9 @@ struct Engine {
         const std::string R = T + "enc_out_bbox_embed.0/layers.", H = T + "decoder/ref_point_head/layers.";
         At start = halves(wider(o.values("onnx::Expand_4797"), ROWROOM * 256));
         step("refer", "refer", {in(e, C256), in(chosen, ROWS * 4),
-             in(halves(joined({tiled(w(R + "0"), 256, 256, 64), tiled(w(R + "1"), 256, 256, 64), tiled(w(R + "2"), 256, 4, 8), tiled(w(H + "0"), 512, 256, 64), tiled(w(H + "1"), 256, 256, 64)}))),
+             in(halves(joined({tiled(w(R + "0"), 256, 256, 32), tiled(w(R + "1"), 256, 256, 32), tiled(w(R + "2"), 256, 4, 8), tiled(w(H + "0"), 512, 256, 32), tiled(w(H + "1"), 256, 256, 32)}))),
              in(floats(joined({b(R + "0"), b(R + "1"), wider(b(R + "2"), 8), b(H + "0"), b(H + "1")}))), in(floats(o.values("onnx::Expand_4815"))), in(floats(o.values(T + "decoder/Constant_7_output_0"))), in(start),
-             out(refs, ROWS * 16), out(position, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 128, {16 * 512 * 2, 16 * 256 * 2, 16 * 32});
+             out(refs, ROWS * 16), out(position, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 256, {16 * 512 * 2, 16 * 256 * 2, 16 * 32});
         stages[T + "Concat_10_output_0"] = [refs](const uint8_t *m) { auto *f = (const float *)(m + refs.offset); return Floats(f, f + ROWS * 4); };
         stages[T + "decoder/ref_point_head/layers.1/Add_output_0"] = rows(position, ROWS, 256);
 
@@ -279,12 +279,12 @@ struct Engine {
             step("dense_heads", "dense_heads", {in(x, Q), in(matrix(o.of(S + "MatMul_2_output_0"), 256, 256, 32)), in(floats(o.of(S + "Add_2_output_0"))), out(qkv + ROWROOM * 512 * 2, ROWROOM * 256 * 2)}, MTLSizeMake(8, 19, 1), 32);
             step("queries", "queries", {in(qkv, ROWROOM * 768 * 2), out(a, Q), in(eight)}, MTLSizeMake(19, 8, 1), 32);
             At y = space(Q), z = space(Q), v = space(Q);
-            step("settle_attention", "settle_attention", {in(a, Q), in(matrix(turned(o.values(d + "self_attn.out_proj.weight"), 256), 256, 256, 64)), in(floats(o.values(d + "self_attn.out_proj.bias"))), in(wb(d + "norm1")), in(x, Q), in(position, Q), out(y, Q), out(both, Q)},
-                 MTLSizeMake(19, 1, 1), 128, {512});
+            step("settle_attention", "settle_attention", {in(a, Q), in(matrix(turned(o.values(d + "self_attn.out_proj.weight"), 256), 256, 256, 32)), in(floats(o.values(d + "self_attn.out_proj.bias"))), in(wb(d + "norm1")), in(x, Q), in(position, Q), out(y, Q), out(both, Q)},
+                 MTLSizeMake(19, 1, 1), 256, {1024});
             stages[L + "norm1/LayerNormalization_output_0"] = rows(y, ROWS, 256);
             step("look", "look", {in(both, Q), in(matrix(beside({w(C + "sampling_offsets"), w(C + "attention_weights")}, 256), 256, 96, 48)), in(floats(joined({b(C + "sampling_offsets"), b(C + "attention_weights")}))), in(refs, ROWS * 16), in(seen[l], C256), out(found, Q)},
                  MTLSizeMake(19, 1, 1), 128, {16 * 96 * 4});
-            step("settle_attention", "settle_attention", {in(found, Q), in(matrix(w(C + "output_proj"), 256, 256, 64)), in(floats(b(C + "output_proj"))), in(wb(d + "norm2")), in(y, Q), in(position, Q), out(z, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 128, {512});
+            step("settle_attention", "settle_attention", {in(found, Q), in(matrix(w(C + "output_proj"), 256, 256, 32)), in(floats(b(C + "output_proj"))), in(wb(d + "norm2")), in(y, Q), in(position, Q), out(z, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 256, {1024});
             step("dense_relu", "dense_relu", {in(z, Q), in(matrix(w(L + "linear1"), 256, 2048, 64)), in(floats(b(L + "linear1"))), out(wide, ROWROOM * 2048 * 2)}, MTLSizeMake(32, 19, 1), 32);
             step("shrink", "shrink", {in(wide, ROWROOM * 2048 * 2), in(matrix(w(L + "linear2"), 2048, 256, 64)), in(floats(b(L + "linear2"))), in(z, Q), out(raw, Q)}, MTLSizeMake(4, 19, 1), 128, {16 * 64 * 4 * 4});
             step("normal", "normal", {in(raw, Q), in(wb(d + "norm3")), in(position, Q), out(v, Q), out(both, Q)}, MTLSizeMake(1, ROWROOM, 1), 32);
@@ -292,14 +292,14 @@ struct Engine {
             x = v;
         }
         auto head = [&](const std::string &name, int N, const std::string &sum) {
-            return std::pair{joined({tiled(w(name + "0"), 256, 256, 64), tiled(w(name + "1"), 256, 256, 64), tiled(w(name + "2"), 256, N, 8)}),
+            return std::pair{joined({tiled(w(name + "0"), 256, 256, 32), tiled(w(name + "1"), 256, 256, 32), tiled(w(name + "2"), 256, N, 8)}),
                              joined({b(name + "0"), b(name + "1"), wider(sum.empty() ? b(name + "2") : o.of(sum), 8)})};
         };
         auto [w1, b1] = head("/bbox_embed/layers.", 4, "");
         auto [w2, b2] = head("/orient_embed/layers.", 2, "directions");
         boxes = space(ROWS * 16), logits = space(ROWS * 16), directions = space(ROWS * 8);
         step("answer", "answer", {in(x, Q), in(wb(t + "decoder.norm")), in(halves(joined({w1, w2, tiled(w("/class_embed"), 256, 4, 8)}))), in(floats(joined({b1, b2, wider(o.of("logits"), 8)}))), in(refs, ROWS * 16), out(boxes, ROWS * 16), out(logits, ROWS * 16), out(directions, ROWS * 8)},
-             MTLSizeMake(19, 2, 1), 128, {16 * 256 * 2, 16 * 256 * 2, 16 * 256 * 2, 2 * 16 * 32});
+             MTLSizeMake(19, 2, 1), 256, {16 * 256 * 2, 16 * 256 * 2, 16 * 256 * 2, 2 * 16 * 32});
         for (auto [name, at, columns] : {std::tuple{"boxes", boxes, 4}, {"logits", logits, 4}, {"directions", directions, 2}})
             stages[name] = [at = at, columns = columns](const uint8_t *m) { auto *f = (const float *)(m + at.offset); return Floats(f, f + ROWS * columns); };
     }

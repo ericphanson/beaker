@@ -25,3 +25,4 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 23	this	0.418	0.433	0.327	0.284	true	Weights and list of steps in a prepared file, mapped without a copy, and a binary archive: open 0.287 to 0.050 s
 24	reverted	0.516				false	Test before building 8-bit products: hidden layer of the MLP rounded to 8 bits with a scale per 64 numbers. pixels_mean 0.138 against a limit of 0.052, so not built
 25	this					true	Projector in tiles of 32 columns instead of 64, twice the SIMD groups: gather 37.0 to 32.7, convolve 6 x 21.3 to 6 x 16.1, fuse 19.2 to 17.4 us; 0.984 in turns
+26	this					true	The same for the small products of the decoder: refer 35.2 to 24.8, answer 17.7 to 14.0, settle_attention 8 x 5.8 to 8 x 4.9 us; 0.989 in turns
