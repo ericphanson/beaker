@@ -117,7 +117,10 @@ With the models in ONNX Runtime Web on 4 threads (median of 8 photos of 3 megapi
 | Cut them out | 3556 | 3810 | 3452 | 98% |
 | Arrange 10 birds in a collage of 1500 × 1000 | 446 | 415 | 438 | none |
 
-So beaker's own code is fast enough, and the models are what matters. The next chapter has their times on a GPU.
+So beaker's own code is fast enough, and the models are what matters. A GPU makes them much faster: with WebGPU in Chromium
+on an NVIDIA RTX A4000, and with rewritten model files, the detector took 32 ms, the species model 15 ms and the cutout model
+167 ms per photo. That was a different machine, so the times cannot be compared directly with the table. The first photo
+there took about 6 s, because the browser first has to start the runtime, open the model and compile its shaders.
 
 **Memory:** beaker's wasm memory grew to 28 MB for photos of 3 megapixels, 59 MB for 12, 116 MB for 24 and 228 MB for 48, not
 counting the models. Wasm memory never shrinks, so a worker that has read one huge photo keeps that much until it is ended.
@@ -148,8 +151,8 @@ for pages that are not isolated. To use more cores, read several photos in sever
 ### The window
 
 Today's window (egui 0.30) runs in a browser as a trial. You can open photos, look at them, and it finds the birds and
-proposes which photos to keep. Of about 3,800 lines, 210 are specific to browsers and 600 to native programs; everything else
-is shared.
+proposes which photos to keep. Of its 3,800 lines, 210 are in files only for browsers (`web.rs`, `work/web.rs`) and 540 in
+the one only for native programs (`work/native.rs`); almost everything else is shared.
 
 | | Chromium | Firefox | WebKit |
 |---|---|---|---|
