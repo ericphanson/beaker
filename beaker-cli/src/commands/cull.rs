@@ -6,23 +6,22 @@ use std::process::ExitCode;
 
 use anyhow::{ensure, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use beaker::count;
+use beaker::detector::Bird;
+use beaker::mark::{may_replace, Origin};
+use beaker::outputs::{copies, copy_shot, create_folder, has_copy, save_bytes, Outputs};
+use beaker::overlay::shrunk;
+use beaker::photo::{parent, real, Photo, Source};
+use beaker::record::Record;
+use beaker::series::{rank, sharpest, Place, Shot};
+use beaker::sidecar::{self, escape};
+use beaker::watch::Event;
 use image::codecs::jpeg::JpegEncoder;
-use image::imageops::crop_imm;
 use image::RgbImage;
 
 use super::{check_input, check_usage, find, Finder, Job};
 use crate::cli::{Cull, General};
-use crate::count;
-use crate::detector::Bird;
-use crate::mark::{may_replace, Origin};
-use crate::outputs::{copies, copy_shot, create_folder, has_copy, save_bytes, Outputs};
-use crate::overlay::shrunk;
-use crate::photo::{parent, real, Source};
 use crate::progress;
-use crate::record::Record;
-use crate::series::{rank, sharpest, Place, Shot};
-use crate::sidecar::{self, escape};
-use crate::watch::Event;
 
 /// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
 const WHOLE_SIDE: u32 = 360;
@@ -73,7 +72,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             finder.find(photo, record)?;
             let pictures = args.sheet.is_some();
             pictures
-                .then(|| pictures_of(&photo.pixels, record.birds()))
+                .then(|| pictures_of(photo, record.birds()))
                 .transpose()
         },
         |source, record, pictures| {
@@ -215,15 +214,13 @@ fn save(
     Ok(is_decided)
 }
 
-fn pictures_of(pixels: &RgbImage, birds: &[Bird]) -> Result<Pictures> {
+fn pictures_of(photo: &Photo, birds: &[Bird]) -> Result<Pictures> {
     let head = sharpest(birds).and_then(|bird| {
         let bbox = bird.head.unwrap_or(bird.body).bbox;
-        let bbox = bbox.padded(HEAD_MARGIN);
-        let rect = bbox.square_pixels(pixels.width(), pixels.height())?;
-        let crop = crop_imm(pixels, rect.x, rect.y, rect.width, rect.height);
-        Some(jpeg(&shrunk(&crop.to_image(), HEAD_SIDE)))
+        let crop = photo.crop(bbox, HEAD_MARGIN, false)?.into_rgb8();
+        Some(jpeg(&shrunk(&crop, HEAD_SIDE)))
     });
-    Ok((jpeg(&shrunk(pixels, WHOLE_SIDE))?, head.transpose()?))
+    Ok((jpeg(&shrunk(&photo.pixels, WHOLE_SIDE))?, head.transpose()?))
 }
 
 fn jpeg(pixels: &RgbImage) -> Result<Vec<u8>> {

@@ -3,9 +3,9 @@
 use std::process::ExitCode;
 
 use anyhow::Result;
+use beaker::models::known;
 
 use super::print_all;
-use crate::models::known;
 
 pub fn run() -> Result<ExitCode> {
     let mut lines = vec![format!("beaker {}", env!("CARGO_PKG_VERSION"))];

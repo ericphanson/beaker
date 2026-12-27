@@ -3,12 +3,12 @@
 use std::process::ExitCode;
 
 use anyhow::Result;
+use beaker::detector::{line, Bird};
+use beaker::overlay;
+use beaker::species::short;
 
 use super::{Finder, Job};
 use crate::cli::{Boxes, General, ModelArgs};
-use crate::detector::{line, Bird};
-use crate::overlay;
-use crate::species::short;
 
 /// Longest side of the picture.
 const SIDE: u32 = 2048;

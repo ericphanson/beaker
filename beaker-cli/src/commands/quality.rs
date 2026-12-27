@@ -3,12 +3,12 @@
 use std::process::ExitCode;
 
 use anyhow::Result;
+use beaker::models::Role;
+use beaker::quality::Scorer;
+use beaker::sharpness::measure;
 
 use super::{find, open, Job};
 use crate::cli::{General, Quality};
-use crate::models::Role;
-use crate::quality::Scorer;
-use crate::sharpness::measure;
 
 pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
     let job = Job::new(

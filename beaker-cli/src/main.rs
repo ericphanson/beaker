@@ -16,7 +16,7 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(Ok(error)) => error.exit(),
         Err(Err(error)) => {
-            log::error!("{error:#}");
+            log::error!("{}", commands::explain(&error));
             ExitCode::FAILURE
         }
     }

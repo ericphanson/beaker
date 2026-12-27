@@ -3,13 +3,13 @@
 use std::process::ExitCode;
 
 use anyhow::Result;
+use beaker::count;
+use beaker::cutout::{on_background, Cutter, Subject};
+use beaker::models::Role;
+use beaker::record;
 
 use super::{check_usage, open, Finder, Job};
 use crate::cli::{Cutout, General, ModelArgs, Target};
-use crate::count;
-use crate::cutout::{on_background, Cutter, Subject};
-use crate::models::Role;
-use crate::record;
 
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     let output = args.to.output.as_ref();

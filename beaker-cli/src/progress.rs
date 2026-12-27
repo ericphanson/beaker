@@ -5,9 +5,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use beaker::watch::{grouped, Event, Pace, Stage, Step, Watch, WAKE};
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
-
-use crate::watch::{grouped, Event, Pace, Stage, Step, Watch, WAKE};
 
 /// How long the next program of a pipe has to print what beaker gave it, before the line is back.
 const MOMENT: Duration = Duration::from_millis(25);
@@ -203,7 +202,7 @@ impl Line {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::Role;
+    use beaker::models::Role;
 
     /// What a line for so many photos says after some events.
     fn text(photos: usize, events: &[Event]) -> String {

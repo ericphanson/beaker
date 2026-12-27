@@ -21,6 +21,7 @@ use image::{
 use rayon::prelude::*;
 
 use crate::count;
+use crate::geometry::{BBox, PixelRect};
 use crate::mark::{id, made_from, MANY};
 use crate::pipeline::Item;
 use crate::record::{self, Record};
@@ -43,7 +44,10 @@ pub const INPUT: &str = "-";
 
 const INPUT_NAME: &str = "standard input";
 
-const OTHER: &str = "this is not what beaker prints with --json";
+const OTHER: &str = "this is not what beaker prints as JSON";
+
+/// The problem with a folder that has no photos but other folders, in which `find` did not look.
+pub const ONLY_FOLDERS: &str = "no photos in this folder itself";
 
 /// A larger photo is an error, not a reason to run out of memory.
 const MOST_PIXELS: u64 = 400_000_000;
@@ -362,7 +366,7 @@ impl Search<'_> {
         let is_beside = has_some(folder) && real(folder) != real(Path::new("."));
         ensure!(
             wanted.len() < 2 || is_beside || has_some(Path::new("")),
-            "none of the {} photos in it is here or beside it; run beaker in the folder where it was made",
+            "none of the {} photos in it is here or beside it; put it in the folder where it was made",
             wanted.len()
         );
         if is_beside {
@@ -403,12 +407,12 @@ impl Search<'_> {
             let files = self.walk(path, Vec::new())?;
             let is_visible = |name: &OsStr| !name.as_encoded_bytes().starts_with(b".");
             let mut folders = entries(path)?.into_iter().filter(|entry| entry.is_folder);
-            let hint = if !self.recursive && folders.any(|entry| is_visible(&entry.name)) {
-                "; --recursive also looks in the folders inside it"
-            } else {
-                ""
-            };
-            ensure!(!files.is_empty(), "no photos in this folder{hint}");
+            let has_folders = folders.any(|entry| is_visible(&entry.name));
+            ensure!(
+                !files.is_empty() || self.recursive || !has_folders,
+                ONLY_FOLDERS
+            );
+            ensure!(!files.is_empty(), "no photos in this folder");
             self.choose(path, files)
         } else if path.exists() {
             self.met();
@@ -852,6 +856,27 @@ fn split_alpha(image: DynamicImage) -> (RgbImage, Option<GrayImage>) {
 }
 
 impl Photo {
+    /// A square round a box, with this margin as a share of the box; a rectangle where the photo is too small
+    /// for it. Transparent parts show mid grey unless they are to stay `clear`. `None` if the box is outside.
+    pub fn crop(&self, bbox: BBox, margin: f32, clear: bool) -> Option<DynamicImage> {
+        let (width, height) = self.pixels.dimensions();
+        let PixelRect {
+            x,
+            y,
+            width,
+            height,
+        } = bbox.padded(margin).square_pixels(width, height)?;
+        let clear = clear.then(|| self.with_alpha()).flatten();
+        Some(match clear {
+            Some(pixels) => imageops::crop_imm(&pixels, x, y, width, height)
+                .to_image()
+                .into(),
+            None => imageops::crop_imm(&self.pixels, x, y, width, height)
+                .to_image()
+                .into(),
+        })
+    }
+
     /// The photo as it was before `split_alpha`, if any of it is transparent.
     pub fn with_alpha(&self) -> Option<RgbaImage> {
         let alpha = self.alpha.as_ref()?;
@@ -1613,7 +1638,7 @@ mod tests {
             "missing.jpg: no such file or folder",
             "b.heic: neither a kind of photo beaker reads (JPEG",
             "empty: no photos in this folder",
-            "outer: no photos in this folder; --recursive",
+            "outer: no photos in this folder itself",
             "*.png: no photos match this pattern",
             "a[.jpg: no such file, nor a valid pattern",
         ];

@@ -96,8 +96,8 @@ pub struct Choice {
     pub md5: Option<String>,
     /// The folder for downloads; `None` is `onnx-models` in the user's cache folder.
     pub cache: Option<PathBuf>,
-    /// What errors call `path`, `url` and `md5`.
-    pub names: [String; 3],
+    /// What errors call `path`, `url`, `md5` and `cache`.
+    pub names: [String; 4],
 }
 
 impl Default for Choice {
@@ -107,7 +107,7 @@ impl Default for Choice {
             url: None,
             md5: None,
             cache: None,
-            names: ["path", "url", "md5"].map(String::from),
+            names: ["path", "url", "md5", "cache"].map(String::from),
         }
     }
 }
@@ -117,13 +117,16 @@ impl Choice {
     /// `ONNX_MODEL_CACHE_DIR`. Nothing else in the library reads it.
     pub fn from_env(role: Role) -> Self {
         let variable = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-        let names = ["PATH", "URL", "CHECKSUM"].map(|what| variable_name(role, what));
+        let role = role.name().to_uppercase();
+        let [path, url, md5] =
+            ["PATH", "URL", "CHECKSUM"].map(|what| format!("BEAKER_{role}_MODEL_{what}"));
+        let names = [path, url, md5, "ONNX_MODEL_CACHE_DIR".into()];
         let text = |name| variable(name).map(|value| value.to_string_lossy().into_owned());
         Self {
             path: variable(&names[0]).map(PathBuf::from),
             url: text(&names[1]),
             md5: text(&names[2]),
-            cache: variable("ONNX_MODEL_CACHE_DIR").map(|folder| with_home(folder.into())),
+            cache: variable(&names[3]).map(|folder| with_home(folder.into())),
             names,
         }
     }
@@ -133,13 +136,18 @@ impl Choice {
         match &self.cache {
             Some(folder) => Ok(folder.clone()),
             None => Ok(dirs::cache_dir()
-                .context("this user has no cache folder; name one with ONNX_MODEL_CACHE_DIR")?
+                .with_context(|| {
+                    format!(
+                        "this user has no cache folder; name one with {}",
+                        self.names[3]
+                    )
+                })?
                 .join("onnx-models")),
         }
     }
 
     fn source(&self, role: Role) -> Result<Source> {
-        let [path_name, url_name, md5_name] = &self.names;
+        let [path_name, url_name, md5_name, _] = &self.names;
         match (&self.path, &self.url, &self.md5) {
             (None, None, None) => Ok(Source::Web(Remote::known(
                 default_model(role),
@@ -267,16 +275,6 @@ fn with_home(path: PathBuf) -> PathBuf {
     }
 }
 
-fn variable_name(role: Role, what: &str) -> String {
-    let role = match role {
-        Role::Detect => "DETECT",
-        Role::Cutout => "CUTOUT",
-        Role::Quality => "QUALITY",
-        Role::Identify => "IDENTIFY",
-    };
-    format!("BEAKER_{role}_MODEL_{what}")
-}
-
 /// A model on the web, and its place in the cache.
 struct Remote {
     role: Role,
@@ -320,12 +318,10 @@ impl Remote {
         file.map_err(|error| {
             anyhow!(
                 "cannot download {}: {error:#}\n\
-                 To go on without the download, put a copy of {} at {}, \
-                 or name a copy with {}.",
+                 To go on without the download, put a copy of {} at {}.",
                 self.role.title(),
                 self.url,
                 self.path.display(),
-                variable_name(self.role, "PATH"),
             )
         })
     }
@@ -348,12 +344,8 @@ impl Remote {
 
     fn download(&self, watch: &Watch) -> Result<ModelFile> {
         let folder = self.path.parent().unwrap_or(Path::new("."));
-        fs::create_dir_all(folder).with_context(|| {
-            format!(
-                "cannot make the folder {} (ONNX_MODEL_CACHE_DIR names another)",
-                folder.display()
-            )
-        })?;
+        fs::create_dir_all(folder)
+            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
 
         // Held until the end of this function, so that two beakers do not download the same file.
         let lock_path = beside(&self.path, "lock");
@@ -705,7 +697,7 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         let url = Some("https://a/b.onnx");
         let explain = |choice: Choice| {
-            let names = ["--file", "--url", "--checksum"].map(String::from);
+            let names = ["--file", "--url", "--checksum", ""].map(String::from);
             let choice = Choice { names, ..choice };
             choice.source(Role::Detect).err().unwrap().to_string()
         };
@@ -937,7 +929,6 @@ mod tests {
         assert!(missing.contains("HTTP 404"), "{missing}");
         let place = place(&url, None, cache.path());
         assert!(missing.contains(place.to_str().unwrap()), "{missing}");
-        assert!(missing.contains("BEAKER_CUTOUT_MODEL_PATH"), "{missing}");
 
         let (url, _) = serve(vec![answer(
             "200 OK",

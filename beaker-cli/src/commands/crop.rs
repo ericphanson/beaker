@@ -5,12 +5,11 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result};
-use image::imageops::crop_imm;
+use beaker::count;
+use beaker::detector::{line, Bird, Class};
 
 use super::{Finder, Job};
 use crate::cli::{Crop, General, ModelArgs, Parts, Target};
-use crate::count;
-use crate::detector::{line, Bird, Class};
 
 pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
     let job = Job::of_pictures(&args.to, &args.photos, general, |record| {
@@ -31,7 +30,6 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
     let done = job.run(
         |source, photo, record| {
             finder.find(photo, record)?;
-            let (width, height) = photo.pixels.dimensions();
             let birds = record.birds.as_deref_mut().unwrap_or_default();
             all.fetch_add(birds.len(), Ordering::Relaxed);
             let blind = birds.iter().filter(|bird| bird.eyes.is_empty());
@@ -42,22 +40,14 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
                 for class in wanted() {
                     let parts = bird.parts(class);
                     for (k, part) in parts.iter().enumerate() {
-                        let rect = part.bbox.padded(args.padding);
-                        let rect = rect.square_pixels(width, height).with_context(|| {
+                        let crop = photo.crop(part.bbox, args.padding, is_png);
+                        let crop = crop.with_context(|| {
                             format!("the box of the {} is outside the photo", class.name())
                         })?;
                         // Both eyes of one bird can be visible.
                         let letter = (parts.len() > 1).then(|| char::from(b'a' + k as u8 % 26));
                         let letter = letter.map(String::from).unwrap_or_default();
                         let suffix = format!("_crop-{}{number}{letter}", class.name());
-                        let (x, y, width, height) = (rect.x, rect.y, rect.width, rect.height);
-                        let clear = is_png.then(|| photo.with_alpha()).flatten();
-                        let crop = match clear {
-                            Some(clear) => crop_imm(&clear, x, y, width, height).to_image().into(),
-                            None => crop_imm(&photo.pixels, x, y, width, height)
-                                .to_image()
-                                .into(),
-                        };
                         let file = job.save(source, photo, &suffix, "jpg", &crop)?;
                         bird.crops.push(file);
                     }

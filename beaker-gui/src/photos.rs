@@ -19,7 +19,7 @@ use egui::{
 use crate::choice::{Choice, Seen};
 use crate::picture::{Picture, EVERYTHING};
 use crate::style::{GROUND, QUIET, RED, TEXT};
-use crate::work::{self, missing, tell, Full, Handle, News, Post, Saved, Target, Unnamed};
+use crate::work::{self, missing, Full, Handle, News, Post, Saved, Target, Unnamed};
 
 /// Memory for photos with all their pixels, in bytes. The one shown and its two neighbours are at hand
 /// in any case.
@@ -595,7 +595,7 @@ impl Photos {
             }
         };
         let nowhere = self.found.problems.iter();
-        let nowhere = nowhere.map(|(name, problem)| line(name, &tell(problem)));
+        let nowhere = nowhere.map(|(name, problem)| line(name, &format!("{problem:#}")));
         let failed = self.choice.problems.iter();
         let failed = failed
             .map(|(&i, problem)| line(&self.choice.photos[i].path.to_string_lossy(), problem));

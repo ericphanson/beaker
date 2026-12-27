@@ -4,16 +4,16 @@ use std::io;
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Result};
+use beaker::collage::{compose, cut_out, save_memory};
+use beaker::count;
+use beaker::cutout::{on_background, Cutter};
+use beaker::models::Role;
+use beaker::record::InCollage;
 use image::DynamicImage;
 
 use super::{check_usage, find, open, save_as, Finder, Job};
 use crate::cli::{Background, Collage, General, ModelArgs};
-use crate::collage::{compose, cut_out, save_memory};
-use crate::count;
-use crate::cutout::{on_background, Cutter};
-use crate::models::Role;
 use crate::progress;
-use crate::record::InCollage;
 
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     check_usage(

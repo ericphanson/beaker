@@ -1,7 +1,5 @@
-//! The program `beaker`. All that it does for a photo is in the library of that name.
-
-// The modules moved here from the library as they were.
-pub use beaker::*;
+//! The program `beaker`. What it knows about photos is in the library of that name: here are only the
+//! arguments, the words and the line of progress.
 
 pub mod cli;
 pub mod commands;

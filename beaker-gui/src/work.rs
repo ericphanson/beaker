@@ -7,7 +7,7 @@ use std::sync::mpsc::{sync_channel, Sender, SyncSender};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 
-use anyhow::{bail, ensure, Error, Result};
+use anyhow::{anyhow, bail, ensure, Error, Result};
 use beaker::detector::{self, Detector};
 use beaker::models::{self, Choice, Role};
 use beaker::outputs::{self, Outputs};
@@ -88,16 +88,6 @@ impl Post {
     }
 }
 
-/// What went wrong, without advice about the command line.
-pub fn tell(error: &Error) -> String {
-    let text = format!("{error:#}");
-    let parts = text.split_inclusive([';', '\n']).enumerate();
-    // What went wrong comes first, and may name a folder like "1 May -- Texel".
-    let parts = parts.filter(|(k, part)| *k == 0 || !part.contains(" --"));
-    let parts: String = parts.map(|(_, part)| part).collect();
-    parts.trim_end_matches([';', '\n']).to_string()
-}
-
 /// Tells a thread to stop.
 pub type Stop = Arc<AtomicBool>;
 
@@ -155,7 +145,7 @@ fn judging(post: Post, work: impl FnOnce(&Post, &Watch) -> Result<()> + Send + '
             },
             stop,
         };
-        let result = work(&post, &watch).map_err(|error| tell(&error));
+        let result = work(&post, &watch).map_err(|error| format!("{error:#}"));
         post.send(News::Ended(result));
     })
 }
@@ -165,25 +155,23 @@ fn judging(post: Post, work: impl FnOnce(&Post, &Watch) -> Result<()> + Send + '
 fn find(paths: &[PathBuf], watch: &Watch) -> Result<Found> {
     let mut found = photo::find(paths, false, None, None, watch)?;
     let is_folder = |(path, _): &mut (String, Error)| Path::new(path).is_dir();
-    let empty = Vec::from_iter(found.problems.extract_if(.., is_folder));
+    let empty = found.problems.extract_if(.., is_folder);
+    let empty = Vec::from_iter(empty.map(|(path, _)| PathBuf::from(path)));
     if !empty.is_empty() {
-        let inside = |path: &Path| path.join("**");
-        let is_empty = |path: &Path| empty.iter().any(|(empty, _)| Path::new(empty) == path);
         // One search for all, which finds each photo only once.
-        let paths = paths.iter().map(|path| match is_empty(path) {
-            true => inside(path),
+        let paths = paths.iter().map(|path| match empty.contains(path) {
+            true => path.join("**"),
             false => path.clone(),
         });
         found = photo::find(&Vec::from_iter(paths), false, None, None, watch)?;
         // The user knows the folder, not the pattern.
-        for (path, problem) in empty {
-            let inside = inside(Path::new(&path));
-            let known = found
-                .problems
-                .iter_mut()
-                .find(|(path, _)| Path::new(path) == inside);
-            if let Some(known) = known {
-                *known = (path, problem);
+        for (name, problem) in &mut found.problems {
+            let folder = Path::new(name).parent().unwrap_or(Path::new(""));
+            if name.ends_with("**") && empty.iter().any(|empty| empty == folder) {
+                *name = folder.display().to_string();
+                if problem.to_string().starts_with("no photos") {
+                    *problem = anyhow!("no photos in this folder, nor in those inside it");
+                }
             }
         }
     }
@@ -268,7 +256,7 @@ fn judge_all(
         |_, job, result| {
             // After a stop, it need not be the photo's fault.
             if result.is_ok() || !watch.is_stopped() {
-                let result = result.map_err(|error| tell(&error));
+                let result = result.map_err(|error| format!("{error:#}"));
                 post.send(News::Judged(job.index, result));
             }
         },
@@ -297,7 +285,7 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
             let screen = post.picture(&photo.pixels, side.min(SCREEN));
             Arc::new(Full { photo, screen })
         });
-        post.send(News::Full(i, full.map_err(|error| tell(&error))));
+        post.send(News::Full(i, full.map_err(|error| format!("{error:#}"))));
     });
 }
 
@@ -316,12 +304,12 @@ pub fn name(post: Post) -> (SyncSender<Unnamed>, Handle) {
         let namer = match model.and_then(|model| Namer::new(model, species::SURE)) {
             Ok(namer) => namer,
             Err(_) if stop.load(Ordering::Relaxed) => return,
-            Err(error) => return post.send(News::Nameless(tell(&error))),
+            Err(error) => return post.send(News::Nameless(format!("{error:#}"))),
         };
         for (i, full, seen) in photos {
             let mut birds = seen.birds.unwrap_or_default();
             let names = namer.name(&full.photo, seen.shot.taken, &mut birds, None, false);
-            let text = names.map_or_else(|error| tell(&error), |_| species::line(&birds));
+            let text = names.map_or_else(|error| format!("{error:#}"), |_| species::line(&birds));
             post.send(News::Named(i, text));
         }
     });
@@ -342,7 +330,7 @@ pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) -
             stop,
         };
         let saved = save_all(&photos, fates, &target, &watch);
-        post.send(News::Saved(saved.map_err(|error| tell(&error))));
+        post.send(News::Saved(saved.map_err(|error| format!("{error:#}"))));
     })
 }
 
@@ -398,7 +386,7 @@ fn save_all(
             }
         };
         match result {
-            Some(Err(error)) => errors.push(tell(&error)),
+            Some(Err(error)) => errors.push(format!("{error:#}")),
             result => saved += usize::from(result.is_some()),
         }
     }
@@ -437,18 +425,6 @@ mod tests {
         Post {
             news: channel().0,
             ctx: egui::Context::default(),
-        }
-    }
-
-    #[test]
-    fn errors_do_not_speak_of_the_command_line() {
-        for (error, told) in [
-            ("no; use --this, or --that", "no"),
-            ("a: b\nGo on, or --go.", "a: b"),
-            ("a--b; c", "a--b; c"),
-            ("a -- b/c.xmp: d; use --this", "a -- b/c.xmp: d"),
-        ] {
-            assert_eq!(tell(&anyhow::anyhow!(error)), told);
         }
     }
 
@@ -515,7 +491,10 @@ mod tests {
         assert_eq!(names, [Path::new("100/1.jpg"), Path::new("2.jpg")]);
         let (folder, problem) = &found.problems[0];
         assert!(folder.ends_with("c"));
-        assert_eq!(tell(problem), "no photos in this folder");
+        assert_eq!(
+            problem.to_string(),
+            "no photos in this folder, nor in those inside it"
+        );
     }
 
     #[test]

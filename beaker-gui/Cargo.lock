@@ -659,7 +659,6 @@ dependencies = [
  "ab_glyph",
  "anyhow",
  "chrono",
- "clap",
  "dirs",
  "fast_image_resize",
  "flate2",

@@ -4,10 +4,10 @@ use std::fmt::Write as _;
 use std::process::ExitCode;
 
 use anyhow::Result;
+use beaker::models::{fetch, is_here, known, others, Choice, Role};
 
 use super::print_all;
 use crate::cli::Models;
-use crate::models::{fetch, is_here, known, others, Choice, Role};
 use crate::progress;
 
 pub fn run(args: &Models) -> Result<ExitCode> {

@@ -3,11 +3,11 @@
 use std::process::ExitCode;
 
 use anyhow::Result;
+use beaker::detector::{line, Detector};
+use beaker::models::Role;
 
 use super::{find, open, Job};
 use crate::cli::{Detect, General};
-use crate::detector::{line, Detector};
-use crate::models::Role;
 
 pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
     let job = Job::new(

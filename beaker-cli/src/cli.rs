@@ -3,17 +3,16 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use clap::builder::{PathBufValueParser, TypedValueParser as _};
+use beaker::detector::Class;
+use beaker::models::{Choice, Role};
+use beaker::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
+use beaker::pipeline::cores;
+use beaker::session::{Device, Options};
+use beaker::{series, species};
+use clap::builder::{PathBufValueParser, PossibleValue, PossibleValuesParser, TypedValueParser};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Args, CommandFactory, Error, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
-
-use crate::detector::Class;
-use crate::models::{Choice, Role};
-use crate::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
-use crate::pipeline::cores;
-use crate::session::{Device, Options};
-use crate::{series, species};
 
 #[derive(Parser)]
 #[command(
@@ -107,7 +106,7 @@ pub enum Command {
 #[command(next_help_heading = "General options")]
 pub struct General {
     /// Where the models run
-    #[arg(long, global = true, value_enum, default_value_t)]
+    #[arg(long, global = true, default_value = "auto", value_parser = device())]
     pub device: Device,
 
     /// Run the models on at most this many CPU threads; reading and saving photos takes a few more
@@ -120,6 +119,17 @@ pub struct General {
 
     #[command(flatten)]
     pub verbosity: Verbosity<WarnLevel>,
+}
+
+fn device() -> impl TypedValueParser<Value = Device> {
+    let auto = PossibleValue::new("auto").help("The fastest one that is available");
+    let names = [auto, "cpu".into(), "coreml".into(), "cuda".into()];
+    PossibleValuesParser::new(names).map(|name| match name.as_str() {
+        "cpu" => Device::Cpu,
+        "coreml" => Device::Coreml,
+        "cuda" => Device::Cuda,
+        _ => Device::Auto,
+    })
 }
 
 /// Never more than the machine has cores: thousands of threads bring it to a halt.
@@ -222,8 +232,14 @@ impl ModelArgs {
             path: self.model_path.clone(),
             url: self.model_url.clone(),
             md5: self.model_checksum.clone(),
-            names: ["--model-path", "--model-url", "--model-checksum"].map(String::from),
-            ..from_env
+            names: [
+                "--model-path",
+                "--model-url",
+                "--model-checksum",
+                &from_env.names[3],
+            ]
+            .map(String::from),
+            cache: from_env.cache,
         }
     }
 }
@@ -246,8 +262,8 @@ pub struct Search {
 }
 
 impl Search {
-    pub fn options(&self) -> crate::detector::Options {
-        crate::detector::Options {
+    pub fn options(&self) -> beaker::detector::Options {
+        beaker::detector::Options {
             confidence: self.confidence,
             tiles: self.small_birds,
             close_ups: if self.close_ups { 8 } else { 0 },

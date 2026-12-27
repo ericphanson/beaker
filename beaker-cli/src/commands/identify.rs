@@ -4,14 +4,14 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
+use beaker::count;
+use beaker::models::Role;
+use beaker::record::Record;
+use beaker::sidecar;
+use beaker::species::{keywords, line, Namer, PlaceFrom};
 
 use super::{check_input, find, open, usage_error, Finder, Job};
 use crate::cli::{General, Identify, ModelArgs};
-use crate::count;
-use crate::models::Role;
-use crate::record::Record;
-use crate::sidecar;
-use crate::species::{keywords, line, Namer, PlaceFrom};
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     let mut found = find(&args.photos, None)?;

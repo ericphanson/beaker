@@ -564,8 +564,13 @@ fn the_cpu_is_only_the_cpu() {
 fn a_wrong_model_is_explained() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     fs::write(folder.path("not.onnx"), "hello").unwrap();
-    for (path, expected) in [("missing.onnx", "missing.onnx"), ("not.onnx", "not.onnx")] {
-        let output = folder.beaker(&["detect", "a.jpg", "--model-path", path]);
+    for (option, expected) in [
+        ("--model-path=missing.onnx", "missing.onnx"),
+        ("--model-path=not.onnx", "not.onnx"),
+        #[cfg(target_os = "linux")]
+        ("--device=coreml", "; --device cpu always works"),
+    ] {
+        let output = folder.beaker(&["detect", "a.jpg", option]);
         assert_eq!(output.status.code(), Some(1));
         assert!(errors(&output).contains(expected), "{}", errors(&output));
     }
@@ -1685,6 +1690,7 @@ fn lines_that_cannot_be_used_are_explained() {
     fs::write(folder.path("notes.txt"), "Dear diary").unwrap();
     fs::write(folder.path("a.jpg.json"), "{\n\"title\": \"a.jpg\"\n}").unwrap();
     fs::create_dir(folder.path("my photos")).unwrap();
+    fs::create_dir_all(folder.path("days/monday")).unwrap();
     let share = r#"{"photo":"a.jpg","birds":[{"bbox":{"x1":0.1,"y1":0.2,"x2":0.8,"y2":0.9}}]}"#;
     fs::write(folder.path("shares.jsonl"), share).unwrap();
     fs::write(folder.path("input.jsonl"), r#"{"photo":"-"}"#).unwrap();
@@ -1716,7 +1722,7 @@ fn lines_that_cannot_be_used_are_explained() {
         (
             &["cutout", "birds.jsonl"],
             1,
-            "pixels now, not 600 x 400; run beaker detect again",
+            "600 x 400: the photo changed after its birds were found; run beaker detect again",
         ),
         (
             &["cutout", "shares.jsonl"],
@@ -1743,6 +1749,11 @@ fn lines_that_cannot_be_used_are_explained() {
             &["cull"],
             2,
             "Which photos? For those in this folder: beaker cull .",
+        ),
+        (
+            &["detect", "days"],
+            1,
+            "no photos in this folder itself; --recursive also looks in the folders inside it",
         ),
         (&["a.jpg"], 2, "such as: beaker detect a.jpg"),
         (&["my photos"], 2, "such as: beaker detect \"my photos\""),

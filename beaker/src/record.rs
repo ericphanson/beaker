@@ -19,6 +19,9 @@ use crate::series::Place;
 use crate::sharpness::Sharpness;
 use crate::species::PlaceFrom;
 
+/// Why a record does not fit its photo any more.
+pub const CHANGED: &str = "the photo changed after its birds were found";
+
 /// A part is `None` until a command has looked for it. But where `width` is known, so are `taken` and
 /// `focal_mm`, and a bird without `sharpness` has none, as far as the photo tells.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -137,10 +140,11 @@ impl Record {
     pub fn check(&self, photo: &Photo) -> Result<()> {
         let (width, height) = photo.pixels.dimensions();
         if let (Some(old_width), Some(old_height)) = (self.width, self.height) {
-            ensure!(
-                (width, height) == (old_width, old_height),
-                "it is {width} x {height} pixels now, not {old_width} x {old_height}; run beaker detect again"
-            );
+            if (width, height) != (old_width, old_height) {
+                let sizes =
+                    format!("{width} x {height} pixels now, not {old_width} x {old_height}");
+                return Err(Error::msg(CHANGED).context(format!("it is {sizes}")));
+            }
         }
         for (k, bird) in self.birds().iter().enumerate() {
             let inside = bird.body.bbox.clipped(width, height);
@@ -182,11 +186,11 @@ impl Record {
     }
 
     /// What is left to say of a photo that cannot be handled.
-    pub fn failed(&self, error: &Error) -> Self {
+    pub fn failed(&self, error: String) -> Self {
         Self {
             photo: self.photo.clone(),
             relative: self.relative.clone(),
-            error: Some(format!("{error:#}")),
+            error: Some(error),
             others: self.others.clone(),
             ..Self::default()
         }
@@ -391,8 +395,8 @@ mod tests {
 
     #[test]
     fn a_failure_keeps_what_is_the_user_s() {
-        let failed = one(FULL).failed(&anyhow::anyhow!("no").context("it is cut short"));
-        let line = r#"{"photo":"day/M\u00f6we \ud83d\udc26.jpg","relative":"b/a.jpg","error":"it is cut short: no","zoo":null,"id":12345678901234567,"note":{"b":[1.0,2],"a":0.1}}"#;
+        let failed = one(FULL).failed("it is cut short".into());
+        let line = r#"{"photo":"day/M\u00f6we \ud83d\udc26.jpg","relative":"b/a.jpg","error":"it is cut short","zoo":null,"id":12345678901234567,"note":{"b":[1.0,2],"a":0.1}}"#;
         assert_eq!(failed.line(), format!("{line}\n"));
     }
 }

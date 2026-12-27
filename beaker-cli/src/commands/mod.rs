@@ -7,21 +7,23 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use anyhow::{anyhow, ensure, Context, Error, Result};
+use beaker::count;
+use beaker::detector::{self, Detector};
+use beaker::mark::{may_replace, Origin};
+use beaker::models::{self, Role};
+use beaker::outputs::{self, create_folder, encode, Outputs};
+use beaker::photo::{
+    self, left_out, name_of, parent, real, Found, Photo, Source, INPUT, ONLY_FOLDERS,
+};
+use beaker::pipeline::{self, workers};
+use beaker::record::{Record, CHANGED};
+use beaker::session::{Device, Model};
+use beaker::watch::Watch;
 use clap::error::ErrorKind;
 use image::DynamicImage;
 
 use crate::cli::{Cli, Command, General, ModelArgs, Output, Photos, Search, Target};
-use crate::count;
-use crate::detector::{self, Detector};
-use crate::mark::{may_replace, Origin};
-use crate::models::{self, Role};
-use crate::outputs::{self, create_folder, encode, Outputs};
-use crate::photo::{self, left_out, name_of, parent, real, Found, Photo, Source, INPUT};
-use crate::pipeline::{self, workers};
 use crate::progress;
-use crate::record::Record;
-use crate::session::Model;
-use crate::watch::Watch;
 
 pub mod boxes;
 pub mod collage;
@@ -64,6 +66,18 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
 }
 
 const NO_PHOTOS: &str = "no photos came in";
+
+/// What went wrong and, if that is a matter of an option or a command, which one helps. The library knows
+/// none.
+pub fn explain(error: &Error) -> String {
+    let advice = match (error.downcast_ref(), error.downcast_ref()) {
+        (Some(Device::Coreml | Device::Cuda), _) => "; --device cpu always works",
+        (_, Some(&ONLY_FOLDERS)) => "; --recursive also looks in the folders inside it",
+        (_, Some(&CHANGED)) => "; run beaker detect again",
+        _ => "",
+    };
+    format!("{error:#}{advice}")
+}
 
 pub fn open(role: Role, args: &ModelArgs, general: &General) -> Result<Model> {
     let watch = progress::watch();
@@ -361,7 +375,8 @@ impl<'a> Job<'a> {
     /// Tells what went wrong with a photo.
     pub fn fail(&self, record: &Record, error: &Error) -> io::Result<()> {
         self.failed.fetch_add(1, Ordering::Relaxed);
-        log::error!("{}: {error:#}", record.photo);
+        let error = explain(error);
+        log::error!("{}: {error}", record.photo);
         if self.photos.json {
             return self.print(&record.failed(error).line());
         }

@@ -31,7 +31,7 @@ use crate::models::ModelFile;
 use crate::watch::{Event, Watch};
 
 /// Where a model runs.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Device {
     /// The fastest one that is available.
@@ -222,13 +222,8 @@ impl Model {
             #[cfg(target_os = "macos")]
             Engine::CoreMl(engine) => engine.infer(input, facts),
         };
-        outputs.with_context(|| {
-            let hint = match self.run.device {
-                Device::Cpu => "",
-                _ => "; --device cpu always works",
-            };
-            format!("{} failed on {}{hint}", self.run.name, self.run.device)
-        })
+        let outputs = outputs.context(self.run.device);
+        outputs.with_context(|| format!("{} failed on this device", self.run.name))
     }
 }
 
@@ -372,33 +367,31 @@ fn open_on(
 ) -> Result<Model> {
     #[cfg(target_os = "macos")]
     if let (Device::Coreml, Some(plan)) = (device, coreml::plan(file)) {
-        return Model::with_coreml(file, plan, threads, watch).with_context(|| {
-            let path = file.path.display();
-            format!("cannot open {path} on {device}; --device cpu always works")
-        });
+        let model = Model::with_coreml(file, plan, threads, watch).context(device);
+        return model.with_context(|| cannot_open(file));
     }
     Model::with_onnx(file, device, threads)
 }
 
+fn cannot_open(file: &ModelFile) -> String {
+    format!("cannot open {} on this device", file.path.display())
+}
+
 fn open_session(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Session> {
     let failed = |why: String| {
-        let advice = match device {
+        let hint = match device {
             Device::Cuda if cfg!(feature = "cuda") => {
-                "Are the NVIDIA driver, CUDA and cuDNN installed? If not, use --device cpu."
+                "are the NVIDIA driver, CUDA and cuDNN installed?"
             }
-            Device::Cuda => {
-                "Use --device cpu, or build beaker with `cargo build --release --features cuda`."
-            }
-            Device::Coreml => "CoreML is part of macOS. If it does not work, use --device cpu.",
+            Device::Cuda => "beaker was built without its feature `cuda`",
+            Device::Coreml => "CoreML is part of macOS",
             Device::Auto | Device::Cpu => {
-                "Is this a whole ONNX file? If beaker downloaded it, delete it to download it again."
+                "is this a whole ONNX file? If beaker downloaded it, delete it to download it again"
             }
         };
-        let path = file.path.display();
-        anyhow!(
-            "cannot open {path} on {device}: {}. {advice}",
-            why.trim().trim_end_matches('.')
-        )
+        let why = why.trim().trim_end_matches('.');
+        let error = anyhow!("{why}; {hint}").context(device);
+        error.context(cannot_open(file))
     };
     let cache = match device {
         Device::Coreml if provider(device, None).is_some() => coreml_cache(&file.md5),
@@ -726,10 +719,10 @@ pub(crate) mod tests {
 
     #[cfg(not(target_os = "macos"))]
     #[test]
-    fn a_missing_device_is_an_error_with_advice() {
+    fn an_error_says_which_device_is_missing() {
         let file = onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]);
         let error = open(&file, Device::Coreml).err().unwrap();
-        assert!(error.to_string().contains("--device cpu"), "{error}");
+        assert_eq!(error.downcast_ref(), Some(&Device::Coreml), "{error:#}");
         #[cfg(not(feature = "cuda"))]
         assert!(open(&file, Device::Cuda).is_err());
     }
