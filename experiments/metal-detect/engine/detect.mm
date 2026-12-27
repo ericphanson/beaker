@@ -1,6 +1,7 @@
 // The detector on the GPU, by hand. See engine.h of the harness for the four functions, shaders.metal for the arithmetic.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
 #include <functional>
 #include <map>
 #include <memory>
@@ -41,7 +42,16 @@ struct Engine {
     std::vector<Step> steps;
     std::map<std::string, id<MTLComputePipelineState>> pipelines;
     std::map<std::string, std::function<Floats(const uint8_t *)>> stages; // for comparisons with ONNX Runtime
-    id<MTLBuffer> buffers[2];
+    // Room for one photo on its way through the network
+    struct Arena { id<MTLBuffer> scratch; id<MTLFence> fence; id<MTLCommandBuffer> commands; };
+    static constexpr int ARENAS = 3;
+    std::map<int, Arena> arenas;
+    Arena &arena(int k) {
+        Arena &a = arenas[k];
+        if (!a.scratch) a = {[device newBufferWithLength:room options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked], [device newFence], nil};
+        return a;
+    }
+    id<MTLBuffer> fixed;
     At photo, boxes, logits, directions;
 
     // ---- Weights
@@ -313,40 +323,70 @@ struct Engine {
         if (!library) throw std::runtime_error(error.localizedDescription.UTF8String);
         build();
         file.reset();
-        buffers[0] = [device newBufferWithBytes:weights.data() length:weights.size() options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked];
-        buffers[1] = [device newBufferWithLength:room options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked];
+        fixed = [device newBufferWithBytes:weights.data() length:weights.size() options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked];
+        arena(0);
         weights = {};
     }
 
-    void encode(id<MTLComputeCommandEncoder> encoder, const Step &s) {
+    void encode(id<MTLComputeCommandEncoder> encoder, const Step &s, id<MTLBuffer> scratch) {
         [encoder setComputePipelineState:s.pipeline];
-        for (size_t k = 0; k < s.args.size(); k++) [encoder setBuffer:buffers[s.args[k].at.buffer] offset:s.args[k].at.offset atIndex:k];
+        for (size_t k = 0; k < s.args.size(); k++) [encoder setBuffer:s.args[k].at.buffer ? scratch : fixed offset:s.args[k].at.offset atIndex:k];
         for (size_t k = 0; k < s.scratch.size(); k++) [encoder setThreadgroupMemoryLength:s.scratch[k] atIndex:k];
         [encoder dispatchThreadgroups:s.groups threadsPerThreadgroup:s.threads];
     }
     static void finish(id<MTLCommandBuffer> commands) {
-        [commands commit];
         [commands waitUntilCompleted];
         if (commands.error) throw std::runtime_error(commands.error.localizedDescription.UTF8String);
     }
-    void run() {
+    // The steps from `first` up to `last`. Command buffers of one queue may overlap, and the buffers are not tracked by Metal,
+    // so the second part of a photo has to wait for a fence; those of different photos share nothing that is written.
+    id<MTLCommandBuffer> submit(Arena &a, size_t first, size_t last) {
         id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
         id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-        for (auto &s : steps) {
-            if (s.barrier) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers];
-            encode(encoder, s);
+        if (first) [encoder waitForFence:a.fence];
+        for (size_t k = first; k < last; k++) {
+            if (steps[k].barrier && k > first) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers];
+            encode(encoder, steps[k], a.scratch);
         }
+        if (last < steps.size()) [encoder updateFence:a.fence];
         [encoder endEncoding];
-        finish(commands);
-        lastGpu = (commands.GPUEndTime - commands.GPUStartTime) * 1e3;
+        [commands commit];
+        return commands;
     }
-    double lastGpu = 0;
+    // The GPU starts on the first steps while the processor still encodes the rest
+    void start(Arena &a, const float *in) {
+        double start = CACurrentMediaTime();
+        memcpy((uint8_t *)a.scratch.contents + photo.offset, in, 3 * SIDE * SIDE * 4);
+        double copied = CACurrentMediaTime();
+        id<MTLCommandBuffer> first = submit(a, 0, 6);
+        double ready = CACurrentMediaTime();
+        a.commands = submit(a, 6, steps.size());
+        times[0] = copied - start, times[1] = ready - copied, times[2] = ready, one = first;
+    }
+    void collect(Arena &a, float *b, float *l, float *d) {
+        finish(a.commands);
+        double end = CACurrentMediaTime();
+        times[2] = one.GPUStartTime - times[2], times[3] = a.commands.GPUEndTime - one.GPUStartTime, times[4] = end - a.commands.GPUEndTime;
+        a.commands = one = nil;
+        const uint8_t *m = (const uint8_t *)a.scratch.contents;
+        memcpy(b, m + boxes.offset, ROWS * 16), memcpy(l, m + logits.offset, ROWS * 16), memcpy(d, m + directions.offset, ROWS * 8);
+        times[5] = CACurrentMediaTime() - end;
+    }
+    id<MTLCommandBuffer> one;
+    double times[6] = {}; // of the last single call, in s: copy in, encode the first part, commit to start, GPU, end to return, copy out
 
     void predict(const float *in, float *b, float *l, float *d) {
-        uint8_t *m = (uint8_t *)buffers[1].contents;
-        memcpy(m + photo.offset, in, 3 * SIDE * SIDE * 4);
-        run();
-        memcpy(b, m + boxes.offset, ROWS * 16), memcpy(l, m + logits.offset, ROWS * 16), memcpy(d, m + directions.offset, ROWS * 8);
+        start(arena(0), in);
+        collect(arena(0), b, l, d);
+    }
+    // Several photos are under way at once, each in its own arena: the ends of one photo's passes fill with work of another
+    void predict_many(int n, const float *in, float *b, float *l, float *d) {
+        auto get = [&](int k) { collect(arena(k % ARENAS), b + k * ROWS * 4, l + k * ROWS * 4, d + k * ROWS * 2); };
+        for (int k = 0; k < n; k++) {
+            if (k >= ARENAS) get(k - ARENAS);
+            start(arena(k % ARENAS), in + size_t(k) * 3 * SIDE * SIDE);
+        }
+        for (int k = std::max(0, n - ARENAS); k < n; k++) get(k);
     }
 
     // Prints the GPU time of each kind of step, ten runs in a row of it with barriers. The clock of the GPU wanders with the
@@ -358,9 +398,10 @@ struct Engine {
         auto time = [&](const Step *s) {
             id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
             id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-            if (s) for (int k = 0; k < 10; k++) { encode(encoder, *s); [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; }
-            else for (auto &s : steps) { if (s.barrier) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; encode(encoder, s); }
+            if (s) for (int k = 0; k < 10; k++) { encode(encoder, *s, arena(0).scratch); [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; }
+            else for (auto &s : steps) { if (s.barrier) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; encode(encoder, s, arena(0).scratch); }
             [encoder endEncoding];
+            [commands commit];
             finish(commands);
             return (commands.GPUEndTime - commands.GPUStartTime) * (s ? 1e5 : 1e6);
         };
@@ -418,16 +459,14 @@ int detect_predict(void *engine, const float *photo, float *boxes, float *logits
     return guarded([&] { ((Engine *)engine)->predict(photo, boxes, logits, directions); });
 }
 int detect_predict_many(void *engine, int n, const float *photos, float *boxes, float *logits, float *directions) {
-    return guarded([&] {
-        for (int k = 0; k < n; k++) ((Engine *)engine)->predict(photos + size_t(k) * 3 * SIDE * SIDE, boxes + k * ROWS * 4, logits + k * ROWS * 4, directions + k * ROWS * 2);
-    });
+    return guarded([&] { ((Engine *)engine)->predict_many(n, photos, boxes, logits, directions); });
 }
 void detect_close(void *engine) { delete (Engine *)engine; }
 
 // For study only: the values of a tensor of the ONNX file (a "+" marks grids with the channels last), and times
 long detect_stage(void *engine, const char *name, float *to) {
     auto *e = (Engine *)engine;
-    Floats v = e->stages.at(name)((const uint8_t *)e->buffers[1].contents);
+    Floats v = e->stages.at(name)((const uint8_t *)e->arena(0).scratch.contents);
     if (to) std::copy(v.begin(), v.end(), to);
     return v.size();
 }
@@ -437,5 +476,6 @@ const char *detect_stages(void *engine) {
     for (auto &[name, _] : ((Engine *)engine)->stages) all += name + "\n";
     return all.c_str();
 }
+void detect_times(void *engine, double *us) { for (int k = 0; k < 6; k++) us[k] = ((Engine *)engine)->times[k] * 1e6; }
 void detect_profile(void *engine) { guarded([&] { ((Engine *)engine)->profile(); }); }
 }

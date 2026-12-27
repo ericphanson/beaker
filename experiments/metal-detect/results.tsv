@@ -7,3 +7,6 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 5	reverted					false	Attention with chunks of 64 keys: 50% slower and wrong
 6	queries in registers	0.331	0.420	0.309		true	Attention loads its 32 queries into registers once: 326 to 309 us and 329 to 302 us; 0.966 of the engine before in turns
 7	reverted	0.304	0.380	0.283		false	Attention sums in 16 bits: 2% faster, but confidence_p99 is 0.0162 and the limit 0.0140
+8	reverted					false	Photo in one command buffer, the rest in more, without a fence: 0.77 of the time, but the parts overlapped and the answers were wrong
+9	reverted					true	Photo buffer wrapped without a copy: copying 92 to 27 us, but commit to start 100 to 300 us; 1.009 in turns
+10	reverted					true	Spinning on a shared event instead of waitUntilCompleted: 40 us sooner at the end, 1.000 in turns
