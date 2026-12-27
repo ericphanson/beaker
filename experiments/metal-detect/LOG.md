@@ -162,6 +162,12 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
    with a core spinning, in short bursts on a warm machine. Sleeping for a part and polling after that gives a part of the gain. On a cool
    machine it is 3%. In continuous work the core and the GPU share one budget of power, and polling is 5% slower. The judge measures
    short bursts and would have rewarded it. Whoever needs single photos in bursts at any price can have it.
+58. Threadgroups that share keys help and those that share queries, or heads that share nothing (36), do not. Together with 34, 35 and 62
+   this gives one rule: tiles that read the same large input should run side by side at the same time. Rows of tiles in the
+   usual order do that already for the products.
+61. The profile adds up to 1821 us, the network in one piece takes 1993. At experiment 37 it was 2027 and 2066. A pass that runs ten times in a row
+   finds its data in the caches, so its gains are flattered a little; `ab.py` decides. A supposed loss of 5% from the
+   32 spare rows of the NaN repair was the clock: in turns, 1.006 [0.979, 1.031].
 
 ## Continuous work
 
@@ -177,6 +183,26 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
 The advantage shrinks when the GPU slows down: from 0.41 to 0.53 for single photos, from 0.32 to 0.49 for batches. Batches lose
 their lead over single photos altogether, though they were measured last, on a warmer machine. So the limit is then power, and what
 counts is energy per photo, not how well the GPU is filled.
+
+## Which Macs
+
+Known, from Apple's feature set tables (March 2026) and the guide to Metal Performance Primitives:
+
+- Tensors in shaders need Metal 4, so macOS 26, and a GPU of family Apple7 or later, which is every Mac with an M1 or newer.
+  Before macOS 26, and on Intel, the shaders do not compile and the engine does not open.
+- The matrix hardware in the GPU cores is new in the M5 (family Apple10). On older GPUs the same calls exist, without it.
+- All products of this engine use it: `matmul2d` in every kernel but `awake`, `score`, `choose` and `normal`. There is no other way
+  through the network, so on an older GPU everything would run on the ordinary arithmetic units.
+
+Not known, since this Mac has an M5 Max and nothing else was at hand:
+
+- Whether the shaders run on an M1 to M4 at all. Their registers may hold tiles in another order. `layout` checks that when the
+  engine is first opened on a GPU and a version of macOS, and the engine then fails to open. The failure was tested by breaking
+  the formula on purpose.
+- How fast it would be there. The tile sizes were chosen on this GPU by measuring, and nothing says that they suit another. I would expect
+  Core ML to be the better choice on those Macs. According to a report on the web, llama.cpp switches its own use of these
+  operations off for M1 to M4 by the name of the chip; I have not checked that in its code.
+- How an M5 or M5 Pro with fewer cores behaves. Several shapes were chosen for 40 cores.
 
 ## Cases that the judge does not try
 

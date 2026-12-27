@@ -21,7 +21,7 @@ using Strided = tensor<device half, dextents<int, 2>, tensor_inline>;
 inline Strided strided(device half *at, int n, int m, int step) { return Strided(at, dextents<int, 2>(n, m), array<int, 2>{1, step}); }
 
 // Where the elements of a cooperative tensor are, as macOS 26.6 lays them out in a SIMD group: the lanes share blocks of 16 x 16,
-// each with 4 columns in 2 rows of every block, 8 rows apart; blocks go along the columns first. `layout_is_known` checks it.
+// each with 4 columns in 2 rows of every block, 8 rows apart; blocks go along the columns first. `layout` checks it.
 struct Lane { ushort row, column; };
 inline Lane lane_of(ushort i) { return {ushort(i / 2 % 4 + i / 16 * 4), ushort(i / 8 % 2 * 8 + i % 2 * 4)}; }
 template <int N> inline ushort half_row(ushort k) { return k / (N / 2) * 2 + k / 4 % 2; } // of 8 rows each; k is known when compiled
@@ -192,11 +192,14 @@ inline void chunk(Lane lane, thread Queries &Q, device half *k, device half *v, 
 
 // Attention in registers only. The last chunk has TAIL keys, with those past the end masked.
 // 16 queries at a time: with 32, the registers of a thread are over full and fewer SIMD groups share a core.
-// Threadgroups: 16 queries, head, window
+// Threadgroups: 16 queries for each SIMD group, head, window. Two side by side with the same keys take a sixth less time in
+// the windows than one.
 template <int T, int D, int TAIL, int SPACE>
-[[kernel]] void attend(device half *qkv [[buffer(0)]], device half *out [[buffer(1)]], constant int &heads [[buffer(2)]], uint3 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
+[[kernel]] void attend(device half *qkv [[buffer(0)]], device half *out [[buffer(1)]], constant int &heads [[buffer(2)]], uint3 place [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint sgs [[simdgroups_per_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
     constexpr int M = 16;
+    const uint3 g = uint3(place.x * sgs + sg, place.yz);
+    if (g.x * M >= T) return;
     int first = g.z * T, row = first + g.x * M;
     device half *q = qkv + (g.y * SPACE + row) * D, *k = qkv + ((heads + g.y) * SPACE + first) * D, *v = k + heads * SPACE * D;
     constexpr auto mix = matmul2d_descriptor(M, D, 32, false, false, false, SUM);
@@ -664,4 +667,27 @@ kernel void reference(device half *a [[buffer(0)]], device half *w [[buffer(1)]]
 kernel void awake(uint i [[thread_position_in_grid]]) {
     volatile thread uint x = i;
     for (int k = 0; k < 4000; k++) x = x * 1664525u + 1013904223u;
+}
+
+// Counts the elements that are not where `at_of` and `half_row` say, for each shape of tile in use
+template <int M, int N, int K> inline int misplaced(Lane lane) {
+    constexpr auto desc = matmul2d_descriptor(M, N, K);
+    matmul2d<desc, execution_simdgroup> op;
+    using A = Flat<device half, K, M>;
+    using W = Flat<device half, N, K>;
+    auto y = op.template get_destination_cooperative_tensor<A, W, float>();
+    auto left = op.template get_left_input_cooperative_tensor<half, half, float>();
+    auto rows = op.template get_row_reduction_destination_cooperative_tensor<A, W, float>();
+    int wrong = y.get_capacity() != M * N / 32 || rows.get_capacity() != M / 8 || left.get_capacity() != M * K / 32;
+    EACH(y, k) { auto at = y.get_multidimensional_index(k); wrong += any(ushort2(at[0], at[1]) != at_of<N>(lane, k)); }
+    EACH(left, k) { auto at = left.get_multidimensional_index(k); wrong += any(ushort2(at[0], at[1]) != at_of<K>(lane, k)); }
+    EACH(rows, k) wrong += rows.get_multidimensional_index(k)[0] != lane.row + k * 8;
+    return wrong;
+}
+kernel void layout(device atomic_int &wrong [[buffer(0)]], uint li [[thread_index_in_simdgroup]], uint width [[threads_per_simdgroup]]) {
+    Lane lane = lane_of(li);
+    int n = width != 32;
+    n += misplaced<16, 16, 64>(lane) + misplaced<16, 32, 32>(lane) + misplaced<16, 64, 16>(lane) + misplaced<16, 64, 32>(lane) +
+         misplaced<16, 32, 64>(lane) + misplaced<16, 64, 64>(lane) + misplaced<32, 32, 64>(lane);
+    atomic_fetch_add_explicit(&wrong, n, memory_order_relaxed);
 }

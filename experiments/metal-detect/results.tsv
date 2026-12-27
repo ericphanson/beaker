@@ -57,3 +57,10 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 55	reverted					true	First command buffer committed before the photo is copied, waiting for a shared event: 1.005 in turns; from signal to start takes 88 us as well, and with the GPU awake (56) it adds nothing either
 56	this					true	One SIMD group counts for 0.15 ms while the photo is copied, so that the GPU does not sleep: commit to start 92 to 40 us, 0.990 [0.984, 0.997] in turns
 57	reverted					true	Polling for the end instead of sleeping: 0.840 [0.830, 0.853] in turns, but only because the GPU keeps higher clocks while a processor core is busy. Over 20 s of work 5% slower than sleeping (4.24 against 4.04 ms), and it costs a whole core
+58	this					true	Two groups of 16 queries side by side in a threadgroup, with the same keys: window 20.2 to 16.5, world 52.3 to 51.0 us; three and four no better
+59	this	0.417	0.305	0.303		true	The same in the decoder: queries 7.3 to 7.0 us; with 58 0.989 [0.983, 0.994] in turns, many 0.980. GELU left out for a test: widen 0.3 us less, so nothing to gain there
+60	reverted					true	Other numbers of tiles in a threadgroup of the four large passes: 1, 3, 4, 6, 8, 12 in columns, 2 x 2, 1 x 2 and 1 x 4: all slower or equal
+61	reverted					true	Gaps and alignments of the scratch buffers (4, 16, 64 KB): no difference within 2 to 4%, on a busy machine
+62	reverted					true	Threadgroups in bands of 2, 4 or 8 rows, as Apple's guide advises (Morton order): project 7 to 23% slower, narrow 25 to 40%
+63	reverted					true	Inner dimension of narrow split into 128 or 384 with barriers between, as the guide advises, or 512 without: 28.0 to 29.6, 29.0, 28.7 us
+64	this					true	Not for speed: a check, when the pipelines are first compiled, that tiles lie in registers as the shaders assume; the names of the prepared files depend on GPU and macOS

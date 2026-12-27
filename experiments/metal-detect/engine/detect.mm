@@ -187,7 +187,7 @@ struct Engine {
             step("project", "project", {in(x, X), in(now, STATS), in(w1), in(b1), out(qkv, ROOM * 1152 * 2)}, MTLSizeMake(18, ROOM / 32, 1), 64);
             At seen = apart ? space(X) : turns[0];
             bool all = l == 3 || l == 6 || l == 9;
-            step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(82, 6, 1) : MTLSizeMake(21, 6, 4), 32);
+            step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(41, 6, 1) : MTLSizeMake(11, 6, 4), 64);
             stages[A + "Reshape_3_output_0"] = rows(seen, TOKENS, 384);
             auto [w2, b2] = leave(L + "attention/output/dense", w + "layer_scale1.lambda1", 384);
             At y = apart ? space(X) : turns[1];
@@ -292,7 +292,7 @@ struct Engine {
             for (auto *v : {&wq, &wk, &bq, &bk}) multiply(*v, powf(32, -0.25f));
             step("dense_heads", "dense_heads", {in(both, Q), in(matrix(beside({wq, wk}, 256), 256, 512, 32)), in(floats(joined({bq, bk}))), out(qkv, ROWROOM * 512 * 2)}, MTLSizeMake(8, 19, 1), 64);
             step("dense_heads", "dense_heads", {in(x, Q), in(matrix(o.of(S + "MatMul_2_output_0"), 256, 256, 32)), in(floats(o.of(S + "Add_2_output_0"))), out(qkv + ROWROOM * 512 * 2, ROWROOM * 256 * 2)}, MTLSizeMake(4, 19, 1), 64);
-            step("queries", "queries", {in(qkv, ROWROOM * 768 * 2), out(a, Q), in(eight)}, MTLSizeMake(19, 8, 1), 32);
+            step("queries", "queries", {in(qkv, ROWROOM * 768 * 2), out(a, Q), in(eight)}, MTLSizeMake(10, 8, 1), 64);
             At z = space(Q), v = space(Q);
             step("cross", "cross", {in(a, Q), in(x, Q), in(position, Q), in(matrix(turned(o.values(d + "self_attn.out_proj.weight"), 256), 256, 256, 32)), in(floats(o.values(d + "self_attn.out_proj.bias"))), in(wb(d + "norm1")),
                                     in(matrix(beside({w(C + "sampling_offsets"), w(C + "attention_weights")}, 256), 256, 96, 32)), in(floats(joined({b(C + "sampling_offsets"), b(C + "attention_weights")}))), in(refs, ROWS * 16), in(seen[l], C256),
@@ -366,6 +366,20 @@ struct Engine {
         return h;
     }
 
+    // The shaders know by heart where the library keeps the elements of its tiles. That holds for this GPU and this macOS, so it
+    // is checked whenever the pipelines are compiled for a new one, and the engine rather fails than answers wrongly.
+    void checkLayout(id<MTLComputePipelineState> layout) {
+        id<MTLBuffer> wrong = [device newBufferWithLength:4 options:MTLResourceStorageModeShared];
+        id<MTLCommandBuffer> commands = [queue commandBuffer];
+        id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
+        [encoder setComputePipelineState:layout];
+        [encoder setBuffer:wrong offset:0 atIndex:0];
+        [encoder dispatchThreadgroups:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
+        [encoder endEncoding];
+        [commands commit];
+        finish(commands);
+        if (*(int *)wrong.contents) throw std::runtime_error("this GPU or macOS keeps the elements of cooperative tensors in another order than the shaders assume");
+    }
     void compile(const std::string &cache) {
         NSError *error = nil;
         MTLCompileOptions *options = [MTLCompileOptions new];
@@ -393,6 +407,7 @@ struct Engine {
         };
         for (auto &s : steps) s.pipeline = pipeline(s.kernel), s.batchPipeline = pipeline(s.batchKernel);
         awake = pipeline("awake");
+        if (!a.url) checkLayout(pipeline("layout"));
         if (archive && !a.url) [archive serializeToURL:url error:nil];
     }
 
@@ -401,7 +416,8 @@ struct Engine {
         if (const char *cache = getenv("DETECT_CACHE"); cache && !getenv("DETECT_FRESH")) {
             struct stat s = {};
             stat(onnx, &s);
-            uint64_t shaders = hash(shaders_metal, shaders_metal_len), h = hash(SOURCES, strlen(SOURCES), shaders);
+            const std::string here = std::string(device.name.UTF8String) + NSProcessInfo.processInfo.operatingSystemVersionString.UTF8String;
+            uint64_t shaders = hash(shaders_metal, shaders_metal_len, hash(here.data(), here.size())), h = hash(SOURCES, strlen(SOURCES), shaders);
             h = hash(onnx, strlen(onnx), h), h = hash(&s.st_size, sizeof s.st_size, h), h = hash(&s.st_mtimespec, sizeof s.st_mtimespec, h);
             const std::string system = [NSProcessInfo processInfo].operatingSystemVersionString.UTF8String, gpu = device.name.UTF8String;
             shaders = hash(system.data(), system.size(), hash(gpu.data(), gpu.size(), shaders));
