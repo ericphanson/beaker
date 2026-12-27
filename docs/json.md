@@ -6,14 +6,14 @@ With `--json`, every command prints its results as [JSON Lines](https://jsonline
 beaker detect --json photos/ > birds.jsonl
 ```
 
-Every command also accepts these records as input instead of photos, from a file or a pipe. It reuses the results they contain, so you can run detection once and pass the output on to other commands:
+Every command also accepts these records as input instead of photos, from a file or a pipe. All commands except `detect` then use the birds in the records instead of running the detector again, so you can run detection once and pass the output on to other commands:
 
 ```bash
 beaker identify birds.jsonl
 beaker detect --json photos/ | beaker identify --json | beaker cull
 ```
 
-Here is a record from `beaker detect`. It is shown on several lines, with rounded numbers and without the eyes and the beak, to make it easier to read:
+Here is a record from `beaker detect`. To make it easier to read, we added line breaks, rounded the numbers, and left out the eyes and the beak:
 
 ```json
 {"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,
@@ -24,7 +24,7 @@ Here is a record from `beaker detect`. It is shown on several lines, with rounde
 
 ## Fields
 
-The last column shows which command adds the field. Since commands keep the fields of their input, a record that went through several commands contains the results of all of them.
+The last column shows which commands add the field. If a field has no entry there, it is added by the same commands as the one above it. Since commands keep the fields of their input, a record that went through several commands contains the results of all of them.
 
 | Field | Description | Added by |
 |---|---|---|
@@ -37,19 +37,19 @@ The last column shows which command adds the field. Since commands keep the fiel
 | `birds[].number` | Number of the bird, starting at 1. Only present if there are several | |
 | `birds[].bbox` | Bounding box, from the top left corner (`x1`, `y1`) to the bottom right corner (`x2`, `y2`) | |
 | `birds[].confidence` | Confidence from 0 to 1. Birds below 0.7 are considered doubtful | |
-| `birds[].angle_degrees` | Direction from tail to head. 0 points to the right and 90 down | |
+| `birds[].angle_degrees` | Direction from the tail to the head, in degrees clockwise: 0 is right, 90 is down, 180 is left, and 270 is up | |
 | `birds[].head`, `birds[].eyes[]`, `birds[].beak` | The detected parts, each with a `bbox` and a `confidence`. The head also has `angle_degrees`, the direction from the eye to the beak | |
 | `birds[].sharpness.part` | What the sharpness was measured on: the center of the `head`, or the whole `bird` if no head was detected | |
-| `birds[].sharpness.verdict` | `sharp`, `soft` or `blurred`. If the bird cannot be judged, `too_small` or `no_head` | |
+| `birds[].sharpness.verdict` | `sharp`, `soft` or `blurred`. If the sharpness can't be judged, `too_small` or `no_head` | |
 | `birds[].sharpness.blur` | Blur score from 0 (sharp) to 100. Heads over 200 pixels are scored as if they were scaled down to 200 pixels | |
-| `birds[].sharpness.resolved` | Number of edge widths that fit across the measured region. The edge width in pixels, which `cull` uses to rank shots, is `pixels / resolved` | |
+| `birds[].sharpness.resolved` | Length of the shorter side of the measured region divided by the width of its edges. The edge width in pixels, which `cull` uses to rank shots, is therefore `pixels / resolved` | |
 | `birds[].sharpness.pixels` | Length of the shorter side of the measured region | |
 | `birds[].sharpness.detail` | Size of the head divided by the edge width, where the size is the square root of the area of its bounding box. By default, `cull` rejects photos in which no head reaches 150 | |
-| `birds[].species.rank` | `species`, `genus` or `family`, depending on how certain the identification is. `bird` if not even the family is certain | `identify` |
+| `birds[].species.rank` | `species`, `genus` or `family`, depending on how certain the identification is, or `bird` if even the family is uncertain | `identify` |
 | `birds[].species.scientific`, `birds[].species.english` | The name at that rank. Some genera have no English name | |
 | `birds[].species.probability` | Probability of that name, from 0 to 1 | |
 | `birds[].species.guesses[]` | The five most likely species, regardless of how certain they are, each with `scientific`, `english` and `probability` | |
-| `place` | Which location was used for the identification: the one in the `photo`, the one passed with `--near` (`near`), or none (`unknown`). For privacy, the location itself is not included | `identify` |
+| `place` | Source of the location that was used for the identification: `photo` (the EXIF metadata), `near` (the `--near` option), or `unknown` (no location was used). For privacy reasons, the location itself is not included | `identify` |
 | `birds[].crops[]` | Paths of the crops | `crop` |
 | `boxes` | Path of the copy with bounding boxes | `boxes` |
 | `cull.series` | Number of the series that the photo belongs to | `cull` |
@@ -69,7 +69,7 @@ The last column shows which command adds the field. Since commands keep the fiel
 
 A field is omitted if the command did not compute it, or if there is nothing to report. For example, if a record has a `width` but no `taken`, the photo has no capture time.
 
-The output only contains ASCII characters, so `ö` is written as `\u00f6`. JSON can't represent file names that are not valid Unicode. Beaker reports an error for these photos, and writes the invalid bytes as `\xf6`, for example, in the `photo` field.
+The output only contains ASCII characters, so `ö` is written as `\u00f6`. File names that are not valid Unicode can't be represented in JSON, so beaker reports an error for these photos. In the `photo` field of the error record, each invalid byte is written as an escape sequence such as `\xf6`.
 
 ## Records as input
 
@@ -87,22 +87,28 @@ If a command has to open a photo, it checks that the size matches the record and
 
 ### Order and streaming
 
-A command prints exactly one record for each record it reads, in the same order. The only exception is `identify --only`, which skips photos without a matching bird. Each record is printed as soon as it is done, so the commands in a pipe run at the same time.
+Most commands print one record for each record they read, in the same order. Each record is printed as soon as it is done, so the commands in a pipe run at the same time. `identify --only` works the same way, but skips photos without a matching bird.
 
-In some cases, a command has to read all its input first:
+In some cases, a command has to read all its input before it can start:
 
 - `cull` and `collage`, because they compare photos with each other,
 - `identify --xmp`,
 - commands with a single output file, as in `-o bird.png` or `-o -`,
-- if you pass records together with photos or directories.
+- any command, if you pass records together with photos or directories.
 
-A photo that appears more than once is then only processed once, using its last record. This makes it easy to process only the photos that you added since the last run: `beaker identify birds.jsonl photos/` only runs the detector on photos that are not in `birds.jsonl`.
+The order and number of records can then be different:
 
-You can append the output to the file you are reading from, since beaker only reads up to where the file ended at the start.
+- `cull` sorts its output by series, with the sharpest shot of each series first.
+- Records of missing photos are printed before all others.
+- A photo that appears more than once is only processed once, using its last record. This makes it easy to process only the photos that you added since the last run: `beaker identify birds.jsonl photos/` only runs the detector on photos that are not in `birds.jsonl`.
+
+If you want to match the output with the input, compare the `photo` fields instead of relying on the order.
+
+It is safe to append the output to the input file, as in `beaker identify --json birds.jsonl >> birds.jsonl`. Beaker only processes the records that were in the file when it started.
 
 ### Paths
 
-If the records come from a file, relative paths are relative to the directory of that file. If none of the photos exist there, or if the records are piped, they are relative to the current directory. In that case, run the command in the directory where the records were created.
+If the records are in a file, beaker looks for the photos relative to the directory of that file, and if none of them exist there, relative to the current directory. If the records are piped, paths are always relative to the current directory, so run all commands of a pipe in the same directory.
 
 With `-o DIR`, photos with the same name from different directories don't overwrite each other's results. The second one gets a subdirectory, for example `results/a_crop-bird.jpg` and `results/day2/a_crop-bird.jpg`.
 
@@ -114,7 +120,7 @@ A photo that was read from stdin (`"photo":"-"`) can't be opened again by the ne
 
 If a photo fails, its record has an `error`. Later commands pass the record on unchanged and also exit with status 1, except for `detect`, which tries the photo again.
 
-If a line is not valid JSON, beaker ignores the rest of the input. The last record it prints then has an `error` with the line number.
+If a line is not valid JSON, beaker ignores the rest of the input and prints a record whose `error` contains the line number. This is the last record in the output, or the first one if the command [reads all its input before it starts](#order-and-streaming).
 
 ### Creating your own records
 
@@ -161,9 +167,9 @@ split -n l/2 birds.jsonl part-      # creates part-aa and part-ab
 beaker identify --json part-aa > names-aa.jsonl
 ```
 
-## From another program
+## Using beaker from Python or another language
 
-Loading a model takes longer than processing a photo. If your program processes photos one at a time, start beaker once and keep it running. For example, in Python:
+Loading a model takes longer than processing a photo. If your program processes photos one at a time, it should therefore start beaker once and keep it running. For example, in Python:
 
 ```python
 import json, subprocess

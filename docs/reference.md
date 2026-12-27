@@ -9,6 +9,7 @@ This page has the details that are too long for the [README](../README.md). The 
 - [Exit status](#exit-status)
 - [Speed and devices](#speed-and-devices)
 - [Models](#models)
+- [Upgrading from 0.6](#upgrading-from-06)
 
 ## Input files
 
@@ -20,13 +21,12 @@ Every command accepts photos, directories, glob patterns, and the [JSON Lines](j
 | CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2 | Beaker reads the JPEG preview that the camera embeds in the RAW file. Bounding boxes refer to the preview, which can be smaller than the RAW image. Previews below 1,000 pixels on the longer side are rejected |
 | HEIC, AVIF, JPEG XL, GIF, PSD and other RAW formats | Not supported. Export these photos as JPEG first |
 
-When beaker searches a directory or a pattern, it skips
+Beaker skips some of the files it finds, and prints a warning with the number of skipped files:
 
-- RAW and HEIC files for which there is a JPEG with the same name in the same directory,
-- images that beaker created from other photos in the input, so that you can process the same directory again,
-- files in formats that it cannot read.
-
-It prints a warning with the number of files it skipped.
+- RAW and HEIC files, if the input also contains a JPEG with the same name in the same directory.
+- Images that beaker created from other photos in the input, so that you can process the same directory again. `cull` and `identify --xmp` skip all images created by beaker, unless the input contains nothing else.
+- Images in the output directory, unless you pass that directory as input.
+- Files in formats that beaker can't read. If you list such a file explicitly, you get an error instead.
 
 ## Output files
 
@@ -43,7 +43,7 @@ The output for `photo.jpg` is saved next to it:
 
 If the directory contains both `photo.jpg` and `photo.png`, the extension becomes part of the name, as in `photo.jpg_cutout.png` and `photo.png_cutout.png`.
 
-With `-o DIR`, all files are saved in that directory. The structure of the subdirectories is kept, so `beaker crop --recursive -o crops photos/` writes the crops for `photos/may/a.jpg` to `crops/may/`. If two directories on the command line contain photos with the same name, each of them gets its own subdirectory. Images from stdin are named `photo_cutout.png`, `photo-2_cutout.png` and so on.
+With `-o DIR`, all files are saved in that directory. With `--recursive`, the subdirectory structure is preserved, so `beaker crop --recursive -o crops photos/` writes the crops for `photos/may/a.jpg` to `crops/may/`. If two directories on the command line contain photos with the same name, each of them gets its own subdirectory. Images from stdin are named `photo_cutout.png`, `photo-2_cutout.png` and so on.
 
 If a command produces exactly one image, `-o` can also be a `.png` or `.jpg` file, or `-` for stdout.
 
@@ -57,13 +57,13 @@ Beaker never overwrites one of the input photos, or any other file that it did n
 
 Otherwise, beaker prints a warning and uses a different name, such as `photo.jpg_cutout.png`, or `photo.jpg-2_cutout.png` if that is also taken.
 
-A file that you specify with `-o`, such as `-o bird.png`, will also be replaced if beaker created it from a different photo. If the file was not created by beaker or has been edited, the command fails instead of choosing another name.
+A file that you specify with `-o`, such as `-o bird.png`, will also be replaced if beaker created it from a different photo. If the file was not created by beaker, has been edited or is read-only, the command fails instead of choosing another name.
 
 Each file is first written under a temporary name and then renamed, so you never end up with half an image if you interrupt a run.
 
 ### Metadata
 
-Crops, cutouts and copies with bounding boxes keep the EXIF metadata of the photo, for example the capture time, camera, copyright and location, and also its color profile. Remove the location before you share these images if it should stay private.
+Crops, cutouts and copies with bounding boxes retain the color profile of the photo and its EXIF metadata, for example the capture time, the camera, the copyright and the GPS location. If the location should stay private, remove it before you share these images.
 
 ## XMP sidecar files
 
@@ -76,7 +76,7 @@ The file for `photo.jpg` is `photo.xmp`. If there is another photo with the same
 
 Beaker never changes a sidecar file that was written or edited by another program. It reports an error for that photo instead. Ratings that you chose yourself in [`beaker-gui`](../beaker-gui/README.md) are also kept.
 
-Whether an editor finds these files depends on the program:
+Not all photo editors read these files automatically:
 
 - [darktable](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/) reads them when it imports a photo.
 - [digiKam](https://docs.digikam.org/en/setup_application/metadata_settings.html) reads them if "Sidecar file names are compatible with commercial programs" is enabled in its metadata settings.
@@ -91,11 +91,11 @@ Beaker uses a separate confidence threshold for each class: 0.5 for birds, 0.42 
 | False positives among the doubtful birds | about 1 in 3 | about 1 in 2 |
 | False positives among the others | about 2% | 2 to 3% |
 
-`--small-birds` also runs the detector on up to three overlapping tiles along the longer side of the photo, which makes small birds appear larger. It has no effect on photos of up to 1035 pixels on the longer side.
+`--small-birds` also runs the detector on a grid of overlapping tiles that covers the whole photo, with two or three tiles along the longer side. Small birds take up more of a tile than of the whole photo, so the detector is more likely to find them. A large photo with an aspect ratio of 3:2 is split into 6 tiles, so detection takes several times as long. The option has no effect if the longer side of the photo is 1035 pixels or less.
 
-`--close-ups` runs the detector again on crops of the 8 largest birds. In our tests, this found a correct eye for 5 percentage points more of the birds that are small enough to benefit from it.
+`--close-ups` runs the detector again on enlarged crops of the 8 largest birds, mainly to find more eyes. It skips birds that already fill most of the photo, since a crop would hardly enlarge them. For the other birds, this increased the percentage with a correctly detected eye by about 5 points in our tests.
 
-Angles are in degrees. 0 points to the right and 90 down. The angle of a bird goes from its tail to its head, and the angle of a head from the eye to the beak.
+Orientations are given as angles in degrees, measured clockwise from the positive horizontal axis: 0 means facing right, 90 facing down, 180 facing left, and 270 facing up. For a bird, this is the direction from the tail to the head, and for a head, the direction from the eye to the beak.
 
 The [evaluation of the detector](../evaluation/detector/RESULTS.md) explains how we chose these rules and how well they work.
 
@@ -114,12 +114,13 @@ If a photo fails, beaker prints the error to stderr and continues with the other
 By default, beaker uses the fastest device that is available for each model:
 
 - **Macs with Apple silicon and macOS 15 or newer:** The detector, the species model and the cutout model run on the GPU, using Core ML. The quality model always runs on the CPU. When you use a model for the first time, macOS has to prepare it, which usually takes about a second, but we have seen up to 15 seconds. This happens again after an update of macOS.
+- **Macs with an M5 or newer and macOS 26 or newer:** <!-- metal_detect --> The detector uses beaker's own implementation for these GPUs instead of Core ML, which reduces the time for `detect` by 32 to 56% on an M5 Max. If this implementation doesn't work on your computer, beaker prints a warning and falls back to Core ML. To always use Core ML, pass `--device coreml`.
 - **NVIDIA GPUs:** Build beaker with `--features cuda`.
 - **Everything else:** The CPU, with all cores. Use `--threads 4`, for example, to leave some of them for other programs.
 
 On the same computer, beaker gives identical results every time. Between devices, there are small differences: bounding boxes usually move by less than a pixel, and birds with nearly the same confidence can swap places in the output. If you need the results on a Mac to match other platforms, use `--device cpu`.
 
-The [README](../README.md#performance) has timings for a MacBook Pro. [`evaluation/speed`](../evaluation/speed/RESULTS.md) explains how we measured them and compares the results of CPU and GPU. To time beaker on your own photos, use [`tools/bench.py`](../tools/bench.py).
+The [README](../README.md#performance) has timings for a MacBook Pro and for a server without a GPU. [`evaluation/speed`](../evaluation/speed/RESULTS.md) explains how we measured them and compares the results of CPU and GPU. To time beaker on your own photos, use [`tools/bench.py`](../tools/bench.py).
 
 ## Models
 
@@ -135,3 +136,26 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 | Quality model | `BEAKER_QUALITY_MODEL_PATH`, `BEAKER_QUALITY_MODEL_URL`, `BEAKER_QUALITY_MODEL_CHECKSUM` |
 
 The model has to have the same inputs and outputs as the one it replaces. [`identify/README.md`](../identify/README.md#onnx-file) documents them for the species model. `beaker version` shows which models and environment variables are in use.
+
+## Upgrading from 0.6
+
+The command line changed in version 0.7:
+
+| 0.6 | 0.7 |
+|---|---|
+| `cargo install --git ... beaker` | `cargo install --git ... beaker-cli` |
+| `beaker detect --crop=head` | `beaker crop --part head` |
+| `beaker detect --bounding-box` | `beaker boxes` |
+| `beaker detect -c 0.6` | `beaker detect --confidence 0.6` |
+| `--output-dir DIR` | `-o DIR`, or `--output DIR` |
+| `--metadata`, `--metadata-index FILE` | `--json > FILE` |
+| `--force` | removed. Beaker replaces its own earlier output, but no other files |
+| `beaker cutout --background-color "255,255,255,255"` | `beaker cutout --background white` |
+| `beaker cutout --save-mask` | `beaker cutout --mask` |
+| `beaker cutout --alpha-matting`, `--post-process` | removed |
+| `beaker detect --refine-detection-quality` | removed. `detect` always measures the sharpness of each head |
+| `beaker quality --save-heatmap`, and the options for tuning the score | removed |
+
+- **Position of options:** `--recursive` and `--permissive` now have to come after the command, as in `beaker detect --recursive photos/`.
+- **File names:** Crops are saved as `photo_crop-head.jpg` (previously `photo_crop_head.jpg`), and copies with bounding boxes as `photo_boxes.jpg` (previously `photo_bounding-box.jpg`).
+- **Results:** The detector and the cutout model are new, and there is a new blur score, so you will get different detections, confidences and cutouts.

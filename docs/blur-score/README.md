@@ -2,7 +2,7 @@
 
 This page describes how beaker measures the sharpness of a bird's head or of a whole photo, and shows how well the method works on synthetic blur. How well the results agree with human perception is a different question, which is covered in [evaluation/sharpness](../../evaluation/sharpness/RESULTS.md).
 
-The code is in [sharpness.rs](../../beaker/src/sharpness.rs). [regions.py](regions.py) is a Python implementation of the same method, which produces the tables below. We checked it on the 1,032 birds in the second part of the test set of the evaluation, where it returns the same scores and labels as beaker.
+The code is in [sharpness.rs](../../beaker/src/sharpness.rs). [regions.py](regions.py) is a Python implementation of the same method, which we used to create the tables below. It returned the same scores and labels as beaker for all 1,032 birds that we compared.
 
 `blur` goes from 0 (sharp) to 100 (no fine detail left). What is measured depends on the command:
 
@@ -16,24 +16,28 @@ The idea, which goes back to Crete et al. (2007), is to blur the photo a little 
 1. Convert the photo to grayscale at full resolution, and blur it with a sigma of 1 px to reduce noise. The sum of the squared Sobel gradients is the energy `E`.
 2. Blur the result with a sigma of 2 px and compute the energy again, which gives `E'`. The ratio is `r = E' / E`.
 
-The advantage of a ratio is that it depends on sharpness, but hardly on the content of the photo. For example, halving the contrast doesn't change it. Up to version 0.5, beaker compared the energy with a fixed threshold instead. That distinguishes a photo blurred by 2 px from a different, sharp photo in only 61% of the cases, compared to 99% for the ratio. The [documentation of version 0.6.1](https://github.com/ericphanson/beaker/blob/beaker-v0.6.1/docs/blur-score/README.md) describes these tests, which used 400 photos.
+The advantage of a ratio is that it depends on the sharpness, but hardly on the content of the photo. For example, halving the contrast doesn't change it. Up to version 0.5, beaker compared the energy with a fixed threshold instead. We tested both methods on pairs of different photos, one of them sharp and the other blurred by 2 px. The ratio identified the blurry one in 99% of the cases, and the energy in only 61%. The [documentation of version 0.6.1](https://github.com/ericphanson/beaker/blob/beaker-v0.6.1/docs/blur-score/README.md) describes these tests, which used 400 photos.
 
 Three refinements are needed for birds in real photos:
 
 1. **Only pixels inside the region count.** The filters read up to 10 px beyond its edge, but these pixels don't add to the energy.
 2. **The direction with the highest ratio counts.** Motion blur affects edges in one direction and leaves the others sharp, so the sum over all directions would hide it. We compute the sums of `gx²`, `gy²` and `gx·gy` before and after the second blur. They determine the ratio in every direction, and the highest one is an eigenvalue of a 2×2 matrix. We add 2% of the total energy to each direction, so that a direction without any edges doesn't decide the result.
-3. **Noise is removed by averaging, not by subtracting it.** Noise looks like fine detail. To detect it, we look at the flattest tenth of the 8×8 blocks and compare their mean energy with that of all blocks. If the flat blocks contain noise, this value drops after the second blur. If they contain fine texture such as plumage, it hardly changes. If it drops by more than 0.03, the region is measured again at half the size, and so on, as long as its shorter side has at least 32 px. Since noise only makes edges look narrower, we use the largest edge width of all sizes. Blocks that are overexposed or completely black are ignored, because their noise is clipped.
+3. **Noisy photos are also measured at smaller sizes.** Noise looks like fine detail, so it makes a blurry photo seem sharper. Scaling the photo down averages the noise out.
 
-If the flattest tenth has more than 35% of the mean energy at every size, the region contains nothing but noise, and `blur` is 100.
+   To detect noise, we split the region into blocks of 8×8 pixels, take the 10% of the blocks with the least energy, and divide their mean energy by the mean energy of all blocks. If these flat blocks contain noise, this ratio drops after the second blur. If they contain fine texture such as plumage, it hardly changes. If it drops by more than 0.03, we measure the region again at half the size, and repeat this as long as its shorter side is at least 32 px. Since noise can only make edges look narrower, the result is the largest edge width across all sizes.
+
+   Blocks that are overexposed or almost black (with a mean brightness above 250 or below 5 out of 255) are ignored, because the noise in them is clipped.
+
+If the flattest 10% of the blocks have more than 35% of the mean energy at every size, we assume that the region contains nothing but noise, and set `blur` to 100.
 
 An edge of width `w` has the ratio `r = w / √(w² + 2²)`. Therefore the edge width in pixels is `w = 2r / √(1 − r²)`, which includes the 1 px from the first blur. The largest edge width, converted to full resolution, gives the two scores:
 
 - `blur = 100 · (r − 0.15) / 0.85`, limited to the range from 0 to 100
-- `resolved = shorter side / w`, the number of edge widths that fit across the region
+- `resolved = shorter side / w`, which measures how much detail the region contains
 
 ### Labels
 
-The label of a head depends on the edge width. We [fitted](../../evaluation/sharpness/limits.py) the two limits to the judgments of two AI judges on 153 heads:
+The label of a head depends on the edge width. We [chose](../../evaluation/sharpness/limits.py) the two limits so that the labels match those of two AI judges as well as possible on 153 heads:
 
 | Label | Edge width | Blur |
 |---|---|---|
@@ -69,9 +73,11 @@ The table compares three measures. "Core / rim" is the one that beaker 0.6 used,
 
 ### Noise
 
-For this test, we enlarged each photo 4 times, blurred it, and simulated a camera: we added sensor noise with a standard deviation of 0, 4 or 10 (out of 255) behind a color filter, interpolated the colors, and saved the result as a JPEG at quality 90. The table shows the median `blur` of the heads. The blur widths are relative to the original size. If heads are only measured at full resolution, strong noise hides strong blur. With the additional measurements at smaller sizes, it doesn't.
+For this test, we enlarged each photo by a factor of 4, blurred it, and simulated a camera: we applied a color filter array, added sensor noise with a standard deviation of 0, 4 or 10 (out of 255), interpolated the colors (demosaicing), and saved the result as a JPEG with quality 90. The blur widths in the table refer to the original size.
 
-| Blur | Full size only: 0 | 4 | 10 | sharpness.rs: 0 | 4 | 10 |
+The values are the median `blur` of the heads. If the heads are only measured at full size, strong noise can hide strong blur: with a blur of 8 px, the score drops from 97 to 9. The additional measurements at smaller sizes prevent this.
+
+| Blur | Full size only, no noise | Full size only, noise 4 | Full size only, noise 10 | sharpness.rs, no noise | sharpness.rs, noise 4 | sharpness.rs, noise 10 |
 |---|---|---|---|---|---|---|
 | none | 57 | 56 | 51 | 57 | 56 | 54 |
 | Gaussian 1 px | 86 | 83 | 69 | 86 | 85 | 85 |
@@ -84,7 +90,7 @@ A common alternative is to estimate the noise from the finest diagonal differenc
 
 ### Plain backgrounds
 
-Here we cut out the enlarged birds and placed them in front of an overexposed sky or a black background, where a photo has no visible noise. The table shows the median `blur`. The values in parentheses show what it would be if overexposed and black blocks were not ignored.
+Overexposed and black areas of a photo have no visible noise, even if the rest of it does. For this test, we cut out the enlarged birds and placed them in front of a white or a black background. The table shows the median `blur`. The values in parentheses show what it would be if beaker didn't ignore overexposed and black blocks.
 
 | Background | Blur | Head, no noise | Head, noise 10 | Bird, no noise | Bird, noise 10 |
 |---|---|---|---|---|---|
@@ -99,7 +105,7 @@ Here we cut out the enlarged birds and placed them in front of an overexposed sk
 
 ### Resolution
 
-This table shows how the labels change if the enlarged photos are scaled down. It includes all three noise levels. The cells contain the percentages of heads labeled sharp / soft / blurred.
+This table shows how the labels change if the enlarged photos are scaled down again. Each cell contains the percentages of heads labeled sharp / soft / blurred, across all three noise levels.
 
 | Blur | Full | Half | Quarter |
 |---|---|---|---|
@@ -121,8 +127,8 @@ Measuring a region of 2000×2000 px takes 55 ms on one thread and 15 ms on four 
 - The limits for the labels are based on the judgments of two AI judges. They have not been checked by a person yet.
 - The labels are meant for the center of a head. The limits are not valid for whole birds or whole photos.
 - The score measures sharpness at the level of pixels. If the same bird is photographed with more but softer pixels, its label gets worse, as the last table shows.
-- A region smaller than 64 px, which corresponds to a head smaller than 107 px, can't be measured at half the size, so strong noise can still lower its `blur`.
-- Regions with a uniform texture are mistaken for noise, whether the texture is faint or strong. For example, the grass in `example.jpg` is in focus (`--box 594 660 100 100`), but has a `blur` of 100. It used to be 8, thanks to an additional rule for strong textures. We [removed that rule](../../evaluation/sharpness/RESULTS.md#constants) because it didn't change a single label on 1,047 birds.
+- A region smaller than 64 px, which corresponds to a head smaller than 107 px, can't be measured at half the size, so strong noise can still make it look sharper than it is.
+- Regions with a uniform texture are mistaken for noise. For example, the grass in `example.jpg` is in focus (`--box 594 660 100 100`), but has a `blur` of 100. We used to have an additional rule for strong textures, which resulted in a `blur` of 8 for this region, but [removed it](../../evaluation/sharpness/RESULTS.md#constants) because it didn't change a single label on 1,047 birds.
 - The edges of JPEG blocks count as detail, but this hardly matters down to quality 30. When we saved [98 heads](../../evaluation/sharpness/results/after-test2.csv) at that quality, the label changed for 3 of them, and none changed from sharp to blurred or the other way around.
 
 ## Reproducing the results
