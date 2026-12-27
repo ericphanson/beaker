@@ -164,11 +164,12 @@ inline void chunk(Lane lane, thread Queries &Q, device half *k, device half *v, 
 
 // Attention in registers only. The last chunk has 32 keys as well, with those past the end masked: with 16, an accumulating
 // product of 32 x 64 gives wrong numbers in some 16 x 16 blocks (macOS 26.6.2).
-// Threadgroups: 32 queries, head, window
+// 16 queries at a time: with 32, the registers of a thread are over full and fewer SIMD groups share a core.
+// Threadgroups: 16 queries, head, window
 template <int T, int D, int TAIL, int SPACE>
 [[kernel]] void attend(device half *qkv [[buffer(0)]], device half *out [[buffer(1)]], constant int &heads [[buffer(2)]], uint3 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    constexpr int M = 32;
+    constexpr int M = 16;
     int first = g.z * T, row = first + g.x * M;
     device half *q = qkv + (g.y * SPACE + row) * D, *k = qkv + ((heads + g.y) * SPACE + first) * D, *v = k + heads * SPACE * D;
     constexpr auto mix = matmul2d_descriptor(M, D, 32, false, false, false, SUM);

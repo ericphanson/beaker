@@ -10,3 +10,7 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 8	reverted					false	Photo in one command buffer, the rest in more, without a fence: 0.77 of the time, but the parts overlapped and the answers were wrong
 9	reverted					true	Photo buffer wrapped without a copy: copying 92 to 27 us, but commit to start 100 to 300 us; 1.009 in turns
 10	reverted					true	Spinning on a shared event instead of waitUntilCompleted: 40 us sooner at the end, 1.000 in turns
+11	4b600e7	0.514	0.450	0.291		true	First six passes committed while the rest is encoded, with a fence: 0.98 in turns. Three photos of a batch overlap, each in its own scratch: many 0.70 in turns
+12	reverted						The four windows as four chains of passes that overlap: test kernel only, 1.05 to 1.50 of one chain, so not built
+13	reverted						Tiles of 8 rows in the settle passes, for 38 threadgroups instead of 19: 5.7 to 11.1 us and 25.5 to 29.8 us; 8 rows cost the matrix hardware as much as 16
+14	this					true	Attention with 16 queries at a time instead of 32, for half the registers: window 34.3 to 24.2 us, world 101 to 67 us, queries 17.6 to 11.1 us; 0.915 in turns

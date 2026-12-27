@@ -189,7 +189,7 @@ struct Engine {
             step("project", "project", {in(x, X), in(now, STATS), in(w1), in(b1), out(qkv, ROOM * 1152 * 2)}, MTLSizeMake(18, ROOM / 32, 1), 32);
             At seen = space(X); // each layer its own scratch, so that every stage can be looked at
             bool all = l == 3 || l == 6 || l == 9;
-            step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(41, 6, 1) : MTLSizeMake(11, 6, 4), 32);
+            step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(82, 6, 1) : MTLSizeMake(21, 6, 4), 32);
             stages[A + "Reshape_3_output_0"] = rows(seen, TOKENS, 384);
             auto [w2, b2] = leave(L + "attention/output/dense", w + "layer_scale1.lambda1", 384);
             At y = space(X);
@@ -289,7 +289,7 @@ struct Engine {
             for (auto *v : {&wq, &wk, &bq, &bk}) multiply(*v, powf(32, -0.25f));
             step("dense_heads", "dense_heads", {in(both, Q), in(matrix(beside({wq, wk}, 256), 256, 512, 32)), in(floats(joined({bq, bk}))), out(qkv, ROWROOM * 512 * 2)}, MTLSizeMake(16, 19, 1), 32);
             step("dense_heads", "dense_heads", {in(x, Q), in(matrix(o.of(S + "MatMul_2_output_0"), 256, 256, 32)), in(floats(o.of(S + "Add_2_output_0"))), out(qkv + ROWROOM * 512 * 2, ROWROOM * 256 * 2)}, MTLSizeMake(8, 19, 1), 32);
-            step("queries", "queries", {in(qkv, ROWROOM * 768 * 2), out(a, Q), in(eight)}, MTLSizeMake(10, 8, 1), 32);
+            step("queries", "queries", {in(qkv, ROWROOM * 768 * 2), out(a, Q), in(eight)}, MTLSizeMake(19, 8, 1), 32);
             At y = space(Q), z = space(Q), v = space(Q);
             step("settle_attention", "settle_attention", {in(a, Q), in(matrix(turned(o.values(d + "self_attn.out_proj.weight"), 256), 256, 256, 64)), in(floats(o.values(d + "self_attn.out_proj.bias"))), in(wb(d + "norm1")), in(x, Q), in(position, Q), out(y, Q), out(both, Q)},
                  MTLSizeMake(19, 1, 1), 128, {512});
