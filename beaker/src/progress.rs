@@ -223,11 +223,10 @@ impl Line {
         if io::stdin().is_terminal() {
             text = format!("{} {text}", ["|", "/", "-", "\\"][self.turns % 4]);
             self.turns += 1;
-            self.next = Some(now + WAKE);
         } else {
             text = format!("  {text}");
-            self.next = Some(now + Duration::from_secs(1));
         }
+        self.next = Some(now + WAKE);
         let bar = self.bar.get_or_insert_with(|| {
             let template = wiper().to_string() + "{wide_msg}";
             let style = ProgressStyle::with_template(&template).expect("the template is valid");

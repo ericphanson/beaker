@@ -74,6 +74,8 @@ pub struct Found {
     pub problems: Vec<(String, anyhow::Error)>,
     /// Real paths of files that are not among the photos.
     pub left_out: BTreeMap<PathBuf, Why>,
+    /// Those of the photos that beaker made from something else.
+    pub made: HashSet<PathBuf>,
 }
 
 /// Why a file is left out.
@@ -180,13 +182,19 @@ pub fn find(
     watch.tell(Event::Searching { photos: number });
     let id = |photo: &Source| id(&photo.path).to_lowercase();
     let ids: HashSet<String> = photos.iter().map(id).collect();
-    let origin = |photo: &Source| watch.check().map(|()| made_from(&photo.path));
+    let origin = |photo: &Source| {
+        watch.check()?;
+        Ok(made_from(&photo.path).filter(|from| *from != id(photo)))
+    };
     let origins: Vec<_> = photos.par_iter().map(origin).collect::<Result<_>>()?;
+    let each = photos.iter().zip(&origins);
+    let made = each.filter(|(_, from)| from.is_some());
+    found.made = made.map(|(photo, _)| photo.path.clone()).collect();
     let only_collages = origins.iter().all(|from| from.as_deref() == Some(MANY));
     let mut origins = origins.into_iter();
-    let made = photos.extract_if(.., |photo| match origins.next().flatten() {
+    let made = photos.extract_if(.., |_| match origins.next().flatten() {
         Some(from) if from == MANY => !only_collages,
-        Some(from) => from != id(photo) && ids.contains(&from),
+        Some(from) => ids.contains(&from),
         None => false,
     });
     let made = made.collect();
@@ -199,9 +207,7 @@ impl Found {
     /// Leaves out what is no shot of its own when shots are compared: what beaker made, unless there is
     /// nothing else, and what is in the folder for `copies`.
     pub fn keep_shots(&mut self, copies: Option<&Path>) {
-        let is_made = |photo: &Source| {
-            made_from(&photo.path).is_some_and(|from| from != id(&photo.path).to_lowercase())
-        };
+        let is_made = |photo: &Source| self.made.contains(&photo.path);
         if !self.photos.iter().all(is_made) {
             let made = self.photos.extract_if(.., |photo| is_made(photo));
             let made = made.collect();
