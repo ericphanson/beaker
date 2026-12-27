@@ -1,4 +1,4 @@
-//! XMP files beside photos, where photo programs look for stars and keywords.
+//! XMP sidecar files, from which photo programs read star ratings and keywords.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -9,27 +9,27 @@ use anyhow::{ensure, Context, Result};
 use crate::outputs::{save_bytes, Outputs};
 use crate::photo::Source;
 
-/// What a sidecar gives as the program that wrote it, by whose the stars are.
+/// The name of the program that wrote a sidecar. It shows whether beaker or the photographer chose the stars.
 const PROPOSED: &str = "beaker";
 const DECIDED: &str = "beaker, stars by the photographer";
 
-/// What beaker says about a photo.
+/// The contents of a sidecar file written by beaker.
 #[derive(Debug, Default, PartialEq)]
 pub struct Sidecar {
     pub stars: Option<u8>,
-    /// Whether the stars are what the photographer decided in the window, not what beaker proposes.
+    /// Whether the photographer chose the stars in the GUI, as opposed to a suggestion by beaker.
     pub is_decided: bool,
     pub keywords: Vec<String>,
 }
 
-/// The stars that the photographer decided on at an earlier time.
+/// The stars that the photographer chose earlier.
 pub fn decided_stars(photo: &Source, outputs: &Outputs) -> Option<u8> {
     let (_, sidecar) = load(photo, outputs, &outputs.sidecar(photo)).ok()?;
     sidecar.filter(|sidecar| sidecar.is_decided)?.stars
 }
 
-/// Changes what a photo's sidecar says. One that beaker cannot have written like this is left alone,
-/// and is an error if there is something to say.
+/// Updates the sidecar of a photo. A sidecar that was written or edited by another program is never changed. It is an
+/// error if there is something to write in that case.
 pub fn update(
     photo: &Source,
     outputs: &Outputs,
@@ -37,7 +37,7 @@ pub fn update(
 ) -> Result<()> {
     let path = outputs.sidecar(photo);
     change_one(photo, outputs, &path, &mut change)?;
-    // The next `load` would believe an old decision there.
+    // Otherwise the next `load` would use an outdated decision from that file.
     let long = outputs.long_sidecar(photo);
     let long = long.filter(|long| *long != path && read(long).is_some());
     long.map_or(Ok(()), |long| change_one(photo, outputs, &long, change))
@@ -61,29 +61,29 @@ fn change_one(
     }
     ensure!(
         !is_anothers,
-        "{} has edits by another program, so nothing was saved in it",
+        "{} was written or edited by another program, so it was not changed",
         path.display()
     );
     let is_read_only = fs::metadata(path).is_ok_and(|file| file.permissions().readonly());
     ensure!(
         !is_read_only,
-        "{} is read-only, so nothing was saved in it",
+        "{} is read-only, so it was not changed",
         path.display()
     );
     ensure!(
         photo.path.exists(),
-        "{} is no longer there, so nothing was saved beside it",
+        "{} no longer exists, so no sidecar was written for it",
         photo.path.display()
     );
     let is_as_read = |path: &Path| fs::read_to_string(path).ok() == old;
     save_bytes(path, text.as_bytes(), is_as_read)
 }
 
-/// The text of a photo's sidecar at `path`, if there is one, and what beaker says there: `None` if
-/// another program wrote it.
+/// The text of a photo's sidecar at `path`, if it exists, and its parsed contents, which are `None` if another program
+/// has written or edited it.
 ///
-/// The sidecar of `a.jpg` is `a.xmp`, but `a.jpg.xmp` while `a.tif` is beside it, so a decision may be
-/// in the other file. The one in `a.jpg.xmp` counts, and until there is that file the one in `a.xmp`.
+/// The sidecar of `a.jpg` is `a.xmp`, but if there is also an `a.tif`, it is `a.jpg.xmp`. An earlier decision may
+/// therefore be in the other file. If `a.jpg.xmp` exists, its decision is used, and otherwise the one in `a.xmp`.
 fn load(
     photo: &Source,
     outputs: &Outputs,
@@ -95,7 +95,7 @@ fn load(
             (Some(text), sidecar)
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => (None, Some(Sidecar::default())),
-        // Beaker writes only UTF-8.
+        // Beaker only writes UTF-8, so another program has written this file.
         Err(error) if error.kind() == io::ErrorKind::InvalidData => (None, None),
         Err(error) => return Err(error).with_context(|| format!("cannot read {}", path.display())),
     };
@@ -110,13 +110,13 @@ fn load(
     Ok((text, sidecar))
 }
 
-/// `None` if there is no file, or if beaker cannot have written it.
+/// `None` if the file does not exist, or if another program has written or edited it.
 fn read(path: &Path) -> Option<Sidecar> {
     Sidecar::read(&fs::read_to_string(path).ok()?)
 }
 
 impl Sidecar {
-    /// `None` if beaker cannot have written this.
+    /// `None` if this is not exactly what beaker would write.
     fn read(text: &str) -> Option<Self> {
         let after = |start| text.split(start).skip(1);
         let until = |rest: &str, end| rest.split(end).next().unwrap_or_default().to_string();
@@ -163,7 +163,7 @@ impl Sidecar {
     }
 }
 
-/// Text as it stands in XML and HTML.
+/// Escapes text for XML and HTML.
 pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -201,7 +201,7 @@ mod tests {
         move |sidecar| sidecar.keywords = names.clone()
     }
 
-    /// A photo in a folder, and where its sidecar goes.
+    /// Creates a photo in a directory, and the outputs that determine the name of its sidecar.
     fn photo(folder: &TempDir, name: &str) -> (Source, Outputs) {
         let path = folder.path().join(name);
         fs::write(&path, "").unwrap();
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(decided_stars(&a, &outputs), Some(1));
         update(&a, &outputs, decide(5)).unwrap();
         assert_eq!(decided_stars(&a, &outputs), Some(5));
-        // The names of the birds in one photo are not those in the other.
+        // The two photos can show different birds, so keywords are not taken over.
         update(&tif, &to_tif, rate(1)).unwrap();
         assert!(read(&to_tif.sidecar(&tif)).unwrap().keywords.is_empty());
 
@@ -285,16 +285,16 @@ mod tests {
         for theirs in [
             b"<x:xmpmeta x:xmptk=\"darktable\"/>".to_vec(),
             b"\xff\xfe<\0x\0".to_vec(),
-            // By hand, or by a program that leaves beaker's name in the file.
+            // Edited by hand, or by a program that keeps beaker's name in the file.
             ours.replace("xmp:Rating", "xmp:Label=\"Red\" xmp:Rating")
                 .into_bytes(),
             Vec::new(),
         ] {
             fs::write(&path, &theirs).unwrap();
             let error = update(&a, &outputs, rate(1)).unwrap_err().to_string();
-            assert!(error.contains("edits by another program"), "{error}");
+            assert!(error.contains("edited by another program"), "{error}");
             assert!(update(&a, &outputs, name(&NAMES)).is_err());
-            // Without anything to save, nothing went wrong.
+            // This is not an error if there is nothing to write.
             update(&a, &outputs, name(&[])).unwrap();
             assert_eq!(fs::read(&path).unwrap(), theirs);
             assert_eq!(decided_stars(&a, &outputs), None);
@@ -326,7 +326,7 @@ mod tests {
         };
         let outputs = Outputs::new(std::slice::from_ref(&photo), None);
         let error = update(&photo, &outputs, rate(5)).unwrap_err().to_string();
-        assert!(error.contains("a.jpg is no longer there"), "{error}");
+        assert!(error.contains("a.jpg no longer exists"), "{error}");
         assert!(!day.exists());
     }
 
@@ -337,7 +337,7 @@ mod tests {
         let path = outputs.sidecar(&a);
         update(&a, &outputs, name(&[])).unwrap();
         assert!(!path.exists());
-        // But old names go.
+        // But old names are removed.
         update(&a, &outputs, name(&NAMES)).unwrap();
         let (tif, to_tif) = photo(&folder, "a.tif");
         update(&tif, &to_tif, name(&[])).unwrap();

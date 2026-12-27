@@ -1,62 +1,59 @@
 # Working on beaker
 
-Commands and facts. [`AGENTS.md`](../AGENTS.md) has the standards, and
-[`docs/architecture.md`](../docs/architecture.md) says how the code fits together.
+This page has the commands and facts you need to work on the code. See [`AGENTS.md`](../AGENTS.md) for the coding standards, [`docs/architecture.md`](../docs/architecture.md) for the structure of the code, and [`docs/writing.md`](../docs/writing.md) for the style of documentation, help texts and messages.
 
-## Set up
+## Setup
 
-Rust 1.93 or later (`rustup update`), and two tools as binaries:
+You need Rust 1.93 or newer (`rustup update`), `just` and `cargo-nextest`. Both tools are available as prebuilt binaries:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
 curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin   # latest/mac on macOS
-just models   # downloads the models, about 120 MB, for the end-to-end tests
+just models   # download the models for the end-to-end tests, about 120 MB
 ```
 
 ## Commands
 
-| Command | What it does |
+| Command | Description |
 |---|---|
-| `just ci-dev` | clippy and the unit tests. **Before every push** |
-| `just ci` | formatting, clippy, release build, all tests, the program on the example photos. **Before a pull request** |
-| `just test` | all tests |
-| `just fmt` | format |
-| `just smoke-test` | run the release binary on the example photos |
-| `just gui-ci` | the same for `beaker-gui/`, which is a workspace of its own |
+| `just ci-dev` | Run clippy and the unit tests. **Required before every push** |
+| `just ci` | Check the formatting, run clippy, build the release binary, run all tests, and run the binary on the example photos. **Required before a pull request** |
+| `just test` | Run all tests |
+| `just fmt` | Format the code |
+| `just smoke-test` | Run the release binary on the example photos |
+| `just gui-ci` | Run the checks and tests for `beaker-gui/`, which is a separate workspace |
 
-To try something: `cargo run --profile fast --bin beaker -- boxes example.jpg`. The `fast`
-profile is optimised but links in seconds.
+To try out a change, use the `fast` profile. It is optimized, but links within seconds:
 
-## Where things are
+```bash
+cargo run --profile fast --bin beaker -- boxes example.jpg
+```
 
-| Path | What |
+## Directories
+
+| Path | Contents |
 |---|---|
-| `beaker/src/` | the library |
-| `beaker-cli/src/` | the program: arguments, progress, and `commands/` with one file per command |
-| `beaker-cli/tests/cli.rs` | end-to-end tests: the real program with the real models |
-| `beaker-gui/` | desktop app on the same library |
-| `detector/`, `identify/` | data, training, evaluation and export of the detector and the species model |
-| `tools/` | renting GPUs, storing datasets, benchmarks, shrinking and releasing models |
-| `detect_rfdetr/`, `quality_model/`, `cutout_model/`, `pose_model/` | how the other models were made, and experiments |
+| `beaker/src/` | The library |
+| `beaker-cli/src/` | The command-line tool: arguments, progress display, and one file per command in `commands/` |
+| `beaker-cli/tests/cli.rs` | End-to-end tests, which run the actual binary with the actual models |
+| `beaker-gui/` | The desktop app, which uses the same library |
+| `detector/`, `identify/` | Data preparation, training, evaluation and export of the detector and the species model |
+| `evaluation/` | Evaluation of the hand-written rules |
+| `tools/` | Scripts to rent GPUs, store datasets, run benchmarks, and quantize and release models |
+| `detect_rfdetr/`, `quality_model/`, `cutout_model/`, `pose_model/` | Code for the other models, and experiments |
 
 ## Tests
 
-- Unit tests sit in the module they test. They use no network and no model.
-- `beaker-cli/tests/cli.rs` runs the program in a temporary folder. Settings from the environment are
-  given to that process only.
-- A test that needs a downloaded model outside `cli.rs` is `#[ignore]`d; `just test` and
-  `just gui-test` run it.
+- Unit tests are in the module that they test. They don't use the network or any models.
+- The tests in `beaker-cli/tests/cli.rs` run the binary in a temporary directory. They only set environment variables for that process.
+- Tests outside `cli.rs` that need a downloaded model are marked with `#[ignore]`. `just test` and `just gui-test` run them anyway.
+- One test compares the fields listed in `docs/json.md` with the JSON output of all commands, so update that file if you change a field.
 
-## Do not commit
+## Files that should not be committed
 
-Results (`*_cutout.png`, `*_crop-*.jpg`, `*_boxes.jpg`), model files, credentials,
-or photos that are not free to share. `example*.jpg` and `example-no-bg.png` are used by the README
-and the tests: keep them.
+Don't commit output files (`*_cutout.png`, `*_crop-*.jpg`, `*_boxes.jpg`), models, credentials, or photos without a free license. The example images in the root directory (`example*.jpg`, `example_cutout.png` and `example-no-bg.png`) are used by the README and the tests, so don't delete them.
 
-## When something fails
+## Troubleshooting
 
-- **A model does not download.** `beaker models` shows what is missing and where it goes. In a
-  network without access to `github.com` and `objects.githubusercontent.com`, put a copy of the file
-  there, or name it with `--model-path`.
-- **A commit is refused.** The pre-commit hooks may have fixed files: look at `git diff`, stage, and
-  commit again.
+- **A model can't be downloaded.** `beaker models` shows which models are missing and where they are stored. If your network blocks `github.com` or `release-assets.githubusercontent.com`, copy the file to that directory, or pass it with `--model-path`.
+- **A commit is rejected.** The pre-commit hooks may have fixed some files. Check the changes with `git diff`, stage them, and commit again.

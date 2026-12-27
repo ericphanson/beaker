@@ -1,14 +1,14 @@
-"""Fetch the chosen photos, find the bird in each, and pack the crops into one file.
+"""Download the selected photos, detect the main bird in each of them, and pack the crops into one file.
 
     python pack.py --photos photos.parquet --detector CHECKPOINT --out DIR --name crops
 
-Writes NAME.bin (JPEG files, one after the other) and NAME.parquet (the rows of --photos, plus
-where the crop is and what the detector saw). A crop is a square around the bird's box, SIDE pixels
-wide, with MARGIN of the box's longer side on every side: more than beaker takes, so that training
-can move the frame. Where the square leaves the photo it is GREY.
+Writes NAME.bin (the concatenated JPEG files) and NAME.parquet (the rows of --photos, along with the position of the crop
+in NAME.bin and the output of the detector). The crops are squares centered on the bounding box of the bird, and scaled
+to SIDE pixels. On each side, we add a margin of MARGIN, as a fraction of the longer side of the box. This is more than
+beaker uses, to leave room for random crops during training. Areas outside the photo are filled with gray.
 
-Every worker fetches, decodes, waits for the GPU, crops and writes; the main process runs the
-detector (needs the environment of ../detector). A 4090 with 16 cores packs about 600 photos/s.
+The worker processes download, decode, crop and save the photos, and the main process runs the detector on the GPU. This
+script needs the Python environment of ../detector. An RTX 4090 with 16 CPU cores processes about 600 photos per second.
 """
 
 import argparse
@@ -27,10 +27,10 @@ import numpy as np
 import pandas as pd
 
 SIDE, MARGIN = 384, 0.25
-GREY = (124, 116, 104)  # ImageNet's mean colour, RGB
+GREY = (124, 116, 104)  # the mean color of ImageNet, as RGB
 URL = "https://inaturalist-open-data.s3.amazonaws.com/photos/{}/large.{}"
 LEAST_SCORE = 0.4
-LOOK, BATCH = 576, 64  # the detector's input and photos per batch
+LOOK, BATCH = 576, 64  # input size of the detector, and photos per batch
 
 
 async def fetch(
@@ -57,7 +57,7 @@ async def fetch_all(urls: list[str]) -> list[bytes | None]:
 
 
 def square(photo: np.ndarray, box: np.ndarray, margin: float, side: int) -> np.ndarray:
-    """The box with a margin, as a square of `side` pixels, grey outside of the photo."""
+    """Crops the box with a margin, as a square of `side` pixels. Areas outside the photo are gray."""
     centre = (box[:2] + box[2:]) / 2
     half = max(box[2:] - box[:2]) * (0.5 + margin)
     x0, y0 = np.floor(centre - half).astype(int)
@@ -76,7 +76,7 @@ def square(photo: np.ndarray, box: np.ndarray, margin: float, side: int) -> np.n
 
 
 def main_bird(boxes: np.ndarray, scores: np.ndarray) -> tuple[int, int, float]:
-    """The bird that the photo is about, how many there are, and the next one's relative area."""
+    """The index of the main bird, the number of birds, and the area of the largest other bird relative to the main one."""
     sure = np.flatnonzero(scores >= LEAST_SCORE)
     if len(sure) == 0:
         return -1, 0, 0.0
@@ -179,7 +179,9 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--name", default="crops")
     parser.add_argument("--workers", type=int, default=40)
-    parser.add_argument("--limit", type=int, help="only the first photos, for a trial")
+    parser.add_argument(
+        "--limit", type=int, help="only process this many photos, for a quick test"
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 

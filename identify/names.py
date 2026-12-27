@@ -1,10 +1,10 @@
-"""Replace the English names that table.py found by those that iNaturalist shows by default.
+"""Replace the English names chosen by table.py with the ones that iNaturalist shows by default.
 
     python names.py --data data
 
-The list that comes with the taxonomy has all English names of a bird without saying which is the
-usual one: its first for Accipiter gentilis is "Gos". This asks iNaturalist's API, 30 species and one
-second at a time, and rewrites `english` in species.parquet and groups.parquet.
+The taxonomy export lists all English names of a species, but not which of them is the most common. For example, the first
+one for Accipiter gentilis is "Gos". This script therefore looks up the default names with iNaturalist's API, in batches
+of 30 species with one request per second, and updates the `english` column in species.parquet and groups.parquet.
 """
 
 import argparse

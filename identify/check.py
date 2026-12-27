@@ -1,10 +1,10 @@
-"""Run the exported files the way beaker will: one photo at a time, on the CPU, from ONNX Runtime.
+"""Test the exported ONNX files under the same conditions as in beaker: one photo at a time, on the CPU, with ONNX Runtime.
 
     python check.py --photos check.parquet --out check.json bird-species-32-bit.onnx bird-species.onnx
 
-`--photos` has rows of the test photos (evaluate.py writes test-photos.parquet; a few hundred are
-enough). Each photo is fetched in full size, the detector's box is scaled to it and cropped, so this
-tests the whole path and not only the file. Prints accuracy, agreement with the first file, and time.
+--photos is a table of test photos. A few hundred rows of the test-photos.parquet that evaluate.py writes are enough. The
+script downloads each photo at full size, scales the bounding box accordingly and crops the bird, so it tests the
+preprocessing as well as the model. It prints the accuracy, the agreement with the first file, and the time per photo.
 """
 
 import argparse
@@ -23,7 +23,7 @@ from PIL import Image
 
 
 def crop(photo: np.ndarray, box: np.ndarray, facts: dict) -> np.ndarray:
-    """The network's input, in the same steps as beaker's: cut a square, fill, shrink, normalise."""
+    """Prepares the input of the model with the same steps as beaker: crop a square, pad it, resize it, normalize it."""
     side = int(facts["beaker.input_size"])
     grey, mean, std = (
         np.array(facts[f"beaker.{key}"].split(","), np.float32)

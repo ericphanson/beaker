@@ -1,20 +1,22 @@
-"""Choose the species and the photos, from iNaturalist's open data tables.
+"""Select species and photos from the iNaturalist open data tables.
 
     python table.py --tables DIR --out DIR
 
-`--tables` holds taxa.csv.gz, observations.csv.gz and photos.csv.gz from
+The --tables directory has to contain taxa.csv.gz, observations.csv.gz and photos.csv.gz from
 https://inaturalist-open-data.s3.amazonaws.com and VernacularNames-english.csv from
-https://www.inaturalist.org/taxa/inaturalist-taxonomy.dwca.zip. Writes:
+https://www.inaturalist.org/taxa/inaturalist-taxonomy.dwca.zip. The script writes:
 
-  species.parquet    one row per label, sorted by family, genus and scientific name
-  groups.parquet     the genera and families of those species, with English names
-  photos.parquet     the chosen photos: `split` (by observer) and `sample` (see below)
-  sightings.parquet  every research-grade observation of a labelled species: place, day and split
+  species.parquet    one row per species, sorted by family, genus and scientific name
+  groups.parquet     the genera and families of these species, with English names
+  photos.parquet     the selected photos, with their `split` and `sample` (see below)
+  sightings.parquet  location, date and split of every research-grade observation of these species
 
-No observer is in two splits. `balanced` takes about the same number of photos of every species,
-spread over observers, places and months. `natural` takes photos as people post them, so common
-species dominate, and species that have no label are in it too (label -1). `unlisted` has a few
-photos of every species without a label, to see what the model says then.
+The data is split by observer, so no observer is in more than one split. There are three samples:
+
+  balanced  about the same number of photos for every species, from as many observers, places and months as possible
+  natural   a random sample of all photos, so common species dominate. It also contains species that the model does not
+            cover, which have the label -1
+  unlisted  a few photos of every species that the model does not cover, to test what happens with unknown species
 """
 
 import argparse
@@ -24,9 +26,9 @@ from pathlib import Path
 
 import duckdb
 
-BIRDS = 3  # iNaturalist's taxon number of Aves
+BIRDS = 3  # iNaturalist's taxon ID for birds (Aves)
 FREE = "('CC0', 'CC-BY', 'CC-BY-NC')"
-# Hundredths of the observers. The rest train.
+# Percentage of the observers in each split. The others are in the training set.
 TEST, DEV = 12, 6
 
 
@@ -35,7 +37,7 @@ def read(path: Path) -> str:
 
 
 def taxa(db: duckdb.DuckDBPyConnection, tables: Path) -> None:
-    """`bird`: every bird taxon with the species it belongs to, and that species' genus and family."""
+    """Creates the table `bird`, which maps every bird taxon, including subspecies, to its species, genus and family."""
     db.execute(f"""
         CREATE TABLE taxon AS SELECT taxon_id::INT AS id, ancestry, rank, name, active = 'true' AS active
         FROM {read(tables / "taxa.csv.gz")}
@@ -60,7 +62,8 @@ def taxa(db: duckdb.DuckDBPyConnection, tables: Path) -> None:
 
 
 def scan(tables: Path, work: Path, taxa_file: Path) -> None:
-    """The two big tables, cut down to what is used. They are single gzip streams: one core each."""
+    """Extracts the rows and columns we need from the two large tables, in parallel. A gzip file can only be read by one
+    thread, so this uses two CPU cores."""
 
     def observations():
         duckdb.connect().execute(f"""
@@ -97,12 +100,42 @@ def main() -> None:
     )
     parser.add_argument("--tables", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--least", type=int, default=30, help="training photos needed")
-    parser.add_argument("--train", type=int, default=130, help="most photos a species")
-    parser.add_argument("--dev", type=int, default=6)
-    parser.add_argument("--test", type=int, default=10)
-    parser.add_argument("--natural", type=int, default=20000, help="photos a split")
-    parser.add_argument("--unlisted", type=int, default=3, help="photos a species")
+    parser.add_argument(
+        "--least",
+        type=int,
+        default=30,
+        help="minimum number of training photos for a species to be included",
+    )
+    parser.add_argument(
+        "--train",
+        type=int,
+        default=130,
+        help="maximum number of training photos per species",
+    )
+    parser.add_argument(
+        "--dev",
+        type=int,
+        default=6,
+        help="maximum number of validation photos per species in the balanced sample",
+    )
+    parser.add_argument(
+        "--test",
+        type=int,
+        default=10,
+        help="maximum number of test photos per species in the balanced sample",
+    )
+    parser.add_argument(
+        "--natural",
+        type=int,
+        default=20000,
+        help="number of photos per split in the natural sample",
+    )
+    parser.add_argument(
+        "--unlisted",
+        type=int,
+        default=3,
+        help="maximum number of photos per species in the unlisted sample",
+    )
     args = parser.parse_args()
     work = args.out / "work"
     work.mkdir(parents=True, exist_ok=True)

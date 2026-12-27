@@ -1,4 +1,4 @@
-//! The command line.
+//! Command-line arguments.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -14,11 +14,23 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Args, CommandFactory, Error, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
+/// Shown at the end of `beaker --help`.
+const EXAMPLES: &str = "\
+Examples:
+  beaker detect photos/             List the birds in each photo
+  beaker identify photos/           Identify the species
+  beaker crop --part head photos/   Save a crop of each head
+  beaker cutout photo.jpg           Remove the background
+
+Run 'beaker help <command>' to see the options of a command. For more documentation, see
+https://github.com/ericphanson/beaker";
+
 #[derive(Parser)]
 #[command(
     name = "beaker",
     version,
-    about = "Finds birds in photos, picks the sharpest shots, and cuts birds out",
+    about = "Detect, identify, crop and cut out birds in photos, and pick the sharpest shots",
+    after_help = EXAMPLES,
     arg_required_else_help = true
 )]
 pub struct Cli {
@@ -29,7 +41,7 @@ pub struct Cli {
     pub command: Command,
 }
 
-/// Reads the command line. Without photos, a command takes them from standard input if that `is_fed`.
+/// Parses the command line. If no photos are given and stdin `is_fed`, the command reads them from stdin.
 pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
     let error = match Cli::try_parse_from(&line) {
         Err(error) => error,
@@ -51,9 +63,10 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
             let mut words = line.iter().skip(1).filter_map(|word| word.to_str());
             let name = words.find(|word| beaker.find_subcommand(word).is_some());
             let command = name.and_then(|name| beaker.find_subcommand_mut(name));
-            let command = command.expect("a command misses the photos");
+            let command = command.expect("only a subcommand can lack photos");
             let name = command.get_name();
-            let text = format!("Which photos? For those in this folder: beaker {name} .");
+            let text =
+                format!("no photos given. To process the current directory, run: beaker {name} .");
             Err(command.error(error.kind(), text))
         }
         ErrorKind::InvalidSubcommand
@@ -62,7 +75,8 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
             let photos = about(ContextKind::InvalidSubcommand);
             let quote = if photos.contains(' ') { "\"" } else { "" };
             let text = format!(
-                "say what to do with {photos}, such as: beaker detect {quote}{photos}{quote}"
+                "'{photos}' is not a command. To detect the birds in it, run: \
+                 beaker detect {quote}{photos}{quote}"
             );
             Err(beaker.error(error.kind(), text))
         }
@@ -72,48 +86,56 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Find birds and their heads, eyes and beaks; say how sharp they are
+    /// Detect birds, heads, eyes and beaks, and measure how sharp each head is
+    ///
+    /// For each photo, this prints the number of birds and how sharp the sharpest head is: a label (sharp, soft or
+    /// blurred), the blur score from 0 (sharp) to 100 (very blurry), and the detail, which is the size of the head
+    /// divided by the width of its edges.
     Detect(Detect),
     /// Sort shots taken in quick succession into series, and each series by how sharp the bird is
     Cull(Cull),
-    /// Say which species the birds are
+    /// Identify the species of each bird
     Identify(Identify),
     /// Save crops of the birds, or of their heads, eyes or beaks
     ///
-    /// They are JPEGs, in which transparent parts turn grey. A crop that -o saves as .png keeps them.
+    /// Crops are saved as square JPEGs. If the photo is too small for a square, the crop is a rectangle. If the input
+    /// is an image with a transparent background, the background is filled with gray. To keep it transparent, save a
+    /// single crop as a PNG, for example with -o bird.png.
     Crop(Crop),
-    /// Save copies of the photos with boxes drawn round the birds
+    /// Save copies of the photos with bounding boxes drawn on them
     ///
-    /// The birds' names are drawn too, if they are known: beaker identify --json photos/ | beaker boxes.
-    /// Transparent parts turn grey.
+    /// To label the boxes with species names, identify the birds first: beaker identify --json photos/ | beaker
+    /// boxes. The copies are saved as JPEGs, scaled down to at most 2048 pixels on the longer side. Transparent
+    /// areas are filled with gray.
     Boxes(Boxes),
-    /// Remove the background: keeps what stands out within the box of each bird
+    /// Remove the background, keeping only the birds
     Cutout(Cutout),
     /// Arrange the birds of many photos in one picture
     ///
     /// Cutouts, which have transparent parts, are used as they are.
     Collage(Collage),
-    /// Score whole photos for technical quality, from 0 to 100; higher is better
+    /// Score the technical quality of whole photos from 0 to 100 (higher is better)
     Quality(Quality),
-    /// List beaker's models, or download them for use without a network
+    /// List the models that beaker uses, or download them for offline use
     Models(Models),
-    /// Show the version, the models and the settings from the environment
+    /// Show the version, the default models, and settings from environment variables
     Version,
 }
 
-/// Options that all commands share.
+/// Options shared by all commands.
 #[derive(Args, Debug, Clone)]
 #[command(next_help_heading = "General options")]
 pub struct General {
-    /// Where the models run
+    /// Device to run the models on
     #[arg(long, global = true, default_value = "auto", value_parser = device())]
     pub device: Device,
 
-    /// Run the models on at most this many CPU threads; reading and saving photos takes a few more
+    /// Maximum number of CPU threads for running the models; reading and saving photos uses a few more
+    /// [default: all cores]
     #[arg(long, global = true, value_name = "N", value_parser = threads)]
     pub threads: Option<usize>,
 
-    /// Print without colour
+    /// Disable colored output
     #[arg(long, global = true)]
     pub no_color: bool,
 
@@ -122,7 +144,7 @@ pub struct General {
 }
 
 fn device() -> impl TypedValueParser<Value = Device> {
-    let auto = PossibleValue::new("auto").help("The fastest one that is available");
+    let auto = PossibleValue::new("auto").help("The fastest available device");
     let names = [auto, "cpu".into(), "coreml".into(), "cuda".into()];
     PossibleValuesParser::new(names).map(|name| match name.as_str() {
         "cpu" => Device::Cpu,
@@ -132,10 +154,10 @@ fn device() -> impl TypedValueParser<Value = Device> {
     })
 }
 
-/// Never more than the machine has cores: thousands of threads bring it to a halt.
+/// Limited to the number of cores, since thousands of threads would bring the machine to a halt.
 fn threads(text: &str) -> Result<usize, String> {
     match text.parse() {
-        Ok(0) | Err(_) => Err("give a number from 1".into()),
+        Ok(0) | Err(_) => Err("expected a whole number of at least 1".into()),
         Ok(threads) => Ok(cores().min(threads)),
     }
 }
@@ -149,39 +171,39 @@ impl General {
     }
 }
 
-/// Which photos, and how to tell about them.
+/// The photos to process, and how to report the results.
 #[derive(Args, Debug, Clone)]
-#[command(next_help_heading = "Photos and results")]
+#[command(next_help_heading = "Input and output")]
 pub struct Photos {
-    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is a photo or
-    /// such lines from standard input
+    /// Photos, directories, glob patterns such as "*.jpg", or JSON Lines files written with --json. Use - to read
+    /// a photo or JSON Lines from stdin
     #[arg(required = true, value_name = "PHOTOS", help_heading = None)]
     pub photos: Vec<PathBuf>,
 
-    /// Also look in subfolders
+    /// Search directories recursively
     #[arg(short, long)]
     pub recursive: bool,
 
-    /// Print one JSON object per photo instead of text
+    /// Print the results as JSON Lines, with one record per photo
     #[arg(long)]
     pub json: bool,
 
-    /// Exit with success unless every photo failed
+    /// Only exit with status 1 if all photos fail (default: if any of them fails)
     #[arg(long)]
     pub permissive: bool,
 }
 
-/// Where the pictures that a command makes of each photo go.
+/// Where to save the images that a command creates for each photo.
 #[derive(Args, Debug, Clone)]
-#[command(next_help_heading = "Photos and results")]
+#[command(next_help_heading = "Input and output")]
 pub struct Output {
-    /// Save here instead of next to each photo: in a folder, where subfolders are kept; or the picture
-    /// of one photo in a file such as bird.png, or to standard output with `-`
+    /// Output directory (default: next to each photo). With --recursive, the subdirectory structure is preserved.
+    /// If there is only one image to save, this can also be a .png or .jpg file, or - for stdout
     #[arg(short, long, value_name = "PATH", value_parser = PathBufValueParser::new().try_map(target))]
     pub output: Option<Target>,
 }
 
-/// What `-o` names.
+/// The destination given with `-o`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Folder(PathBuf),
@@ -190,7 +212,7 @@ pub enum Target {
 }
 
 impl Target {
-    /// Whether it has room for one picture only.
+    /// Whether it can only hold one image.
     pub fn is_single(&self) -> bool {
         !matches!(self, Target::Folder(_))
     }
@@ -204,25 +226,25 @@ impl Target {
     }
 }
 
-/// Another model than beaker's own.
+/// Options to replace the default model.
 #[derive(Args, Debug, Clone, Default)]
-#[command(next_help_heading = "Use another model")]
+#[command(next_help_heading = "Model options")]
 pub struct ModelArgs {
-    /// ONNX file to use
+    /// Use this ONNX file instead of the default model
     #[arg(long, value_name = "FILE", conflicts_with = "model_url")]
     pub model_path: Option<PathBuf>,
 
-    /// Address to download an ONNX file from
+    /// Download an ONNX file from this URL and use it instead of the default model
     #[arg(long, value_name = "URL")]
     pub model_url: Option<String>,
 
-    /// MD5 checksum the download must have
+    /// Expected MD5 checksum of the file at --model-url
     #[arg(long, value_name = "MD5", requires = "model_url")]
     pub model_checksum: Option<String>,
 }
 
 impl ModelArgs {
-    /// The command line wins over the environment.
+    /// Options on the command line take precedence over environment variables.
     pub fn choice(&self, role: Role) -> Choice {
         let from_env = Choice::from_env(role);
         if self.model_path.is_none() && self.model_url.is_none() {
@@ -244,19 +266,20 @@ impl ModelArgs {
     }
 }
 
-/// How hard to look for birds.
+/// Options for the bird detector.
 #[derive(Args, Debug, Clone, Copy)]
 pub struct Search {
-    /// Least confidence for a bird, 0 to 1 [default: 0.5]; below 0.7 it is reported as doubtful
-    #[arg(long, value_name = "SHARE", value_parser = share)]
+    /// Minimum confidence for birds, from 0 to 1. Birds below 0.7 are marked as doubtful [default: 0.5]
+    #[arg(long, value_name = "FRACTION", value_parser = fraction)]
     pub confidence: Option<f32>,
 
-    /// Also search the photo in tiles, to find birds that are small in the frame (slower; changes
-    /// nothing in photos of up to 1035 pixels)
+    /// Also run the detector on overlapping tiles of the photo, to find birds that are small in the frame. This
+    /// is slower and gives more false positives. It has no effect if the longer side of the photo is 1035 pixels
+    /// or less
     #[arg(long)]
     pub small_birds: bool,
 
-    /// Look again from nearer at the 8 largest birds, to find more of their eyes (slower)
+    /// Run the detector again on close-ups of the 8 largest birds, to find more of their eyes (slower)
     #[arg(long)]
     pub close_ups: bool,
 }
@@ -285,13 +308,12 @@ pub struct Detect {
 
 #[derive(Args, Debug, Clone)]
 pub struct Crop {
-    /// What to crop: bird, head, eye, beak or all, separated by commas. Crops are square unless the
-    /// photo is too small for it
+    /// What to crop: bird, head, eye, beak or all. Separate several parts with commas
     #[arg(long, value_name = "PARTS", value_delimiter = ',', value_parser = parts, default_value = "bird")]
     pub part: Vec<Parts>,
 
-    /// Margin round each crop, as a share of the box
-    #[arg(long, value_name = "SHARE", default_value_t = 0.25)]
+    /// Margin to add on each side of the bounding box, as a fraction of its longer side
+    #[arg(long, value_name = "FRACTION", default_value_t = 0.25)]
     pub padding: f32,
 
     #[command(flatten)]
@@ -318,19 +340,20 @@ pub struct Boxes {
 
 #[derive(Args, Debug, Clone)]
 pub struct Cutout {
-    /// Put the bird on a plain colour, such as white, "#d0e8f0" or 208,232,240, and save a JPEG
-    #[arg(long, value_name = "COLOUR", alias = "background-color", value_parser = color)]
+    /// Fill the background with a color, such as white, "#d0e8f0" or 208,232,240, and save a JPEG instead of a
+    /// transparent PNG
+    #[arg(long, value_name = "COLOR", alias = "background-color", value_parser = color)]
     pub background: Option<[u8; 3]>,
 
-    /// Trim the result to the bird
+    /// Crop the result to the birds, leaving a margin of 5%
     #[arg(long)]
     pub trim: bool,
 
-    /// Also save the mask, white where the bird is
+    /// Also save the mask, as a PNG with the birds in white
     #[arg(long, alias = "save-mask")]
     pub mask: bool,
 
-    /// Cut out the main subject of the photo, bird or not
+    /// Cut out the main subject of the photo, even if it is not a bird
     #[arg(long)]
     pub any_subject: bool,
 
@@ -393,28 +416,28 @@ pub struct Cull {
 
 #[derive(Args, Debug, Clone)]
 pub struct Identify {
-    /// Where photos that do not say so were taken, in degrees, such as 52.37,4.9 or -33.86,151.21.
-    /// Names are much surer with a place
+    /// Location to assume for photos without GPS data, in degrees, such as 52.37,4.9 or -33.86,151.21. The
+    /// identification is more accurate when the location is known
     #[arg(long, value_name = "LAT,LON", allow_hyphen_values = true, value_parser = place)]
     pub near: Option<Place>,
 
-    /// Ignore where the photos were taken: for zoos, aviaries and pets
+    /// Ignore where the photos were taken. Use this for birds in zoos and aviaries, and for pets
     #[arg(long, conflicts_with = "near")]
     pub anywhere: bool,
 
-    /// How many of 100 names should be right. With fewer, more birds get the name of a species instead
-    /// of a genus or family
-    // At 95 a single name can be a guess: where the place is known, a probability of 42% is enough.
-    #[arg(long, value_name = "NUMBER", default_value = species::SURE, value_parser = ["95", "98"])]
+    /// Target accuracy of the reported names, in percent. With 95, beaker reports more species, but also more
+    /// wrong ones. With 98, it falls back to the genus or family more often
+    // Even at 95, a single name can be a guess: if the location is known, a probability of 42% is enough.
+    #[arg(long, value_name = "PERCENT", default_value = species::SURE, value_parser = ["95", "98"])]
     pub sure: String,
 
-    /// Keep only these birds, by their English or scientific name or a part of it, such as
-    /// osprey,"grey heron",larus. Leaves out all other birds, and photos without one of these
+    /// Only report these birds, and skip photos without them. Accepts English and scientific names, or whole
+    /// words from them, such as osprey,"gray heron",larus
     #[arg(long, value_name = "NAMES", value_delimiter = ',', value_parser = bird_name)]
     pub only: Vec<String>,
 
-    /// Write the English and scientific names of the species to PHOTO.xmp files beside the photos, as
-    /// keywords
+    /// Write the English and scientific names of the species as keywords to an XMP sidecar file (PHOTO.xmp)
+    /// next to each photo
     #[arg(long)]
     pub xmp: bool,
 
@@ -471,7 +494,7 @@ pub struct Quality {
 
 #[derive(Args, Debug, Clone)]
 pub struct Models {
-    /// Download the models that are not on this machine yet
+    /// Download all models that have not been downloaded yet
     #[arg(long)]
     pub download: bool,
 }
@@ -484,7 +507,7 @@ fn target(path: PathBuf) -> Result<Target, &'static str> {
     } else if has_extension(&path, &["png", "jpg", "jpeg"]) {
         Ok(Target::File(path))
     } else if is_photo(&path) || is_unreadable(&path) || path.exists() {
-        Err("name a folder, or a picture that ends in .png or .jpg")
+        Err("expected a directory, or a file ending in .png or .jpg")
     } else {
         Ok(Target::Folder(path))
     }
@@ -531,12 +554,12 @@ fn parts(text: &str) -> Result<Parts, String> {
 
 fn bird_name(text: &str) -> Result<String, String> {
     if species::words(text).is_empty() {
-        return Err("expected a bird's name, such as osprey".to_string());
+        return Err("expected the name of a bird, such as osprey".to_string());
     }
     Ok(text.trim().to_string())
 }
 
-fn share(text: &str) -> Result<f32, String> {
+fn fraction(text: &str) -> Result<f32, String> {
     match text.parse::<f32>() {
         Ok(value) if (0.0..=1.0).contains(&value) => Ok(value),
         _ => Err("expected a number from 0 to 1".to_string()),
@@ -585,21 +608,21 @@ fn size(text: &str) -> Result<[u32; 2], String> {
     }
 }
 
-/// A colour name, `#rgb`, `#rrggbb` or `r,g,b`.
+/// Parses a color name, `#rgb`, `#rrggbb` or `r,g,b`.
 fn color(text: &str) -> Result<[u8; 3], String> {
     let text = text.trim().to_lowercase();
     let named = [
         ("white", [255; 3]),
         ("black", [0; 3]),
-        ("grey", [128; 3]),
         ("gray", [128; 3]),
+        ("grey", [128; 3]),
         ("green", [0, 177, 64]),
         ("blue", [0, 71, 187]),
     ];
     if let Some((_, value)) = named.iter().find(|(name, _)| *name == text) {
         return Ok(*value);
     }
-    let wrong = || "expected a name such as white, #rrggbb, or r,g,b".to_string();
+    let wrong = || "expected white, black, gray, green, blue, #rrggbb or r,g,b".to_string();
     let numbers: Vec<u8> = if let Some(hex) = text.strip_prefix('#') {
         let wide: String = match hex.len() {
             3 => hex.chars().flat_map(|c| [c, c]).collect(),
@@ -627,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn photos_can_come_from_standard_input() {
+    fn photos_can_come_from_stdin() {
         let parse = |line: &str, is_fed| {
             let words = Vec::from_iter(line.split(' ').map(OsString::from));
             super::parse(words, is_fed).map(|cli| match cli.command {
@@ -647,7 +670,10 @@ mod tests {
                 "beaker --no-color cull",
                 "beaker cull .\n\nUsage: beaker cull [OPTIONS]",
             ),
-            ("beaker src", "such as: beaker detect src"),
+            (
+                "beaker src",
+                "To detect the birds in it, run: beaker detect src",
+            ),
             ("beaker cul", "'cull'"),
         ] {
             let error = parse(line, false).unwrap_err();

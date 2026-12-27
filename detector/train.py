@@ -1,9 +1,9 @@
-"""Train beaker's detector on a pack.
+"""Train beaker's detector on the files from pack.py.
 
     python train.py --data DIR --out DIR --photos 1500000
 
-Progress goes to `log.jsonl` in --out. The run writes `last.pth` regularly and continues from it when
-it is started again with the same arguments.
+Progress is logged to `log.jsonl` in the output directory. A checkpoint is saved to `last.pth` regularly. To resume an
+interrupted run, start it again with the same arguments.
 """
 
 import argparse
@@ -22,7 +22,7 @@ from torch.utils.data import DataLoader
 
 
 def parameter_groups(model, lr: float, encoder_lr: float) -> list[dict]:
-    """RF-DETR's recipe: earlier encoder layers and the decoder learn more slowly."""
+    """Learning rates as in RF-DETR, which are lower for the decoder and the first layers of the encoder."""
     args = populate_args(
         lr=lr, lr_encoder=encoder_lr, lr_vit_layer_decay=0.8, lr_component_decay=0.7
     )
@@ -43,24 +43,26 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument(
-        "--data", type=Path, required=True, help="folder with train.bin"
+        "--data", type=Path, required=True, help="directory with train.bin"
     )
     parser.add_argument(
-        "--labels", default="train.parquet", help="label file in --data"
+        "--labels", default="train.parquet", help="name of the label file in --data"
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--size", default="medium", choices=("nano", "small", "medium"))
     parser.add_argument(
-        "--init", type=Path, help="start from this checkpoint instead of COCO"
+        "--init",
+        type=Path,
+        help="checkpoint to start from (default: the weights trained on COCO)",
     )
     parser.add_argument(
-        "--photos", type=int, required=True, help="how many photos to train on in all"
+        "--photos", type=int, required=True, help="total number of training samples"
     )
     parser.add_argument(
         "--batch",
         type=int,
         default=20,
-        help="photos of 576 px per step; more if they are smaller. 20 need 21 GB",
+        help="batch size for images of 576 px, which is increased for smaller ones. 20 needs 21 GB of GPU memory",
     )
     parser.add_argument(
         "--sizes", type=int, nargs="+", default=[448, 512, 576, 640, 704, 768]
@@ -69,13 +71,18 @@ def main() -> None:
         "--groups",
         type=int,
         default=13,
-        help="query groups; more is slower and learns faster",
+        help="number of query groups. More groups converge in fewer steps, but each step takes longer",
     )
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--encoder-lr", type=float, default=1.5e-4)
     parser.add_argument("--mosaic", type=float, default=0.15)
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--save-every", type=int, default=2000, help="steps")
+    parser.add_argument(
+        "--save-every",
+        type=int,
+        default=2000,
+        help="number of steps between checkpoints",
+    )
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -143,7 +150,7 @@ def main() -> None:
         )
         + "\n"
     )
-    # The GPU waits for Python in between; compiled layers ask less of it.
+    # Compile the layers, because otherwise the GPU has to wait for Python between the operations.
     for layer in [
         *model.backbone[0].encoder.encoder.encoder.layer,
         *model.transformer.decoder.layers,

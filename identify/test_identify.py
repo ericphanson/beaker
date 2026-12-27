@@ -1,4 +1,4 @@
-"""uv run --with pytest pytest test_identify.py"""
+"""Tests for errors that would otherwise go unnoticed. Run them with `uv run --with pytest pytest test_identify.py`."""
 
 import math
 
@@ -18,12 +18,12 @@ def test_threshold_holds_and_is_the_lowest():
     right = dice.random(20000) < sure
     cut = threshold(sure, right, 0.9)
     assert right[sure >= cut].mean() >= 0.9
-    # Calibrated confidences above c are right (1 + c) / 2 of the time.
+    # With calibrated confidences, the accuracy of all answers above c is (1 + c) / 2.
     assert abs(cut - 0.8) < 0.03
 
 
 def test_beaker_and_training_see_the_same_bird():
-    """The crop from the whole photo, and the middle of the stored crop."""
+    """Compares the crop from the original photo with the center of the stored crop."""
     steps = np.linspace(0, 1, 600, dtype=np.float32)
     photo = np.stack(np.meshgrid(steps, steps[:500]), -1)
     photo = np.uint8(255 * np.dstack([photo, photo[..., :1] * 0.5]))

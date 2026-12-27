@@ -1146,8 +1146,8 @@ pub mod tests {
         window.get_by_label_contains("0.jpg");
         window.get_by_label("Leave to beaker: not judged yet");
         let opening = doing(Watched::Opening { role });
-        hears(&mut window, opening, "Opening the bird detector");
-        let told = "Preparing the bird detector for this Mac's GPU, only this once: up to 15 s";
+        hears(&mut window, opening, "Loading the bird detector");
+        let told = "Preparing the bird detector for the GPU. This is only needed once and takes up to 15 s";
         hears(&mut window, doing(Watched::Preparing { role }), told);
         assert!(!window.state().is_judging());
         let (device, seconds) = (beaker::session::Device::Cpu, 0.3);

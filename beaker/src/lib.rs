@@ -1,5 +1,7 @@
-//! Finds birds in photos, names them, judges how sharp they are, picks the best shot of a series and
-//! cuts birds out.
+//! Detect birds in photos, identify their species, measure how sharp they are, pick the best shots of a series, and
+//! remove the background.
+//!
+//! This example detects the birds in a photo and crops each of them:
 //!
 //! ```no_run
 //! use beaker::detector::Detector;
@@ -9,8 +11,8 @@
 //! use beaker::{outputs, photo};
 //!
 //! # fn main() -> anyhow::Result<()> {
-//! let watch = Watch::default(); // or one that hears what beaker does, and can stop it
-//! let file = models::locate(Role::Detect, &Choice::default(), &watch)?; // downloads it the first time
+//! let watch = Watch::default(); // use your own `Watch` to show progress or to cancel
+//! let file = models::locate(Role::Detect, &Choice::default(), &watch)?; // downloads the model the first time
 //! let detector = Detector::new(Model::open(&file, Options::default(), &watch)?)?;
 //!
 //! let photo = photo::read("magpie.jpg".as_ref())?; // or photo::decode(&bytes, "magpie.jpg".as_ref())
@@ -24,32 +26,38 @@
 //! # }
 //! ```
 //!
-//! Every part works like this one: open a model once, then ask it about each photo. [`species::Namer`] names the
-//! birds that a detector found, [`cutout::Cutter`] cuts them out, and [`quality::Scorer`] scores photos.
-//! [`series::rank`] and [`sharpness`] need no model. `examples/names.rs` is a small program that uses two of them.
+//! The other models work in the same way: load the model once, and then run it on each photo. [`species::Namer`]
+//! identifies the birds that the detector has found, [`cutout::Cutter`] removes the background, and [`quality::Scorer`]
+//! scores the technical quality of a photo. [`series::rank`] and [`sharpness`] do not need a model. See
+//! `examples/names.rs` for a small program that detects and identifies birds.
 //!
-//! # In your own program
+//! # Using beaker in your own program
 //!
-//! - **Files are a layer on top.** [`photo::decode`] and [`outputs::encode`] take and give bytes. For files,
-//!   [`photo::find`] finds photos in folders, and [`outputs::Outputs`] chooses names under which nothing is lost.
-//! - **Many photos:** [`pipeline::run`] takes several at once, keeps their order and the memory within bounds, and
-//!   makes an error or a panic the result of that photo alone. Several threads may ask an open model, but all models
-//!   take turns: open each once, and give it the threads in [`session::Options::threads`].
-//! - **The environment:** beaker's own variables are read only by [`models::Choice::from_env`], with which a program
-//!   uses the same models as the command `beaker`. The user's cache folder and a proxy are found as usual;
-//!   [`models::Choice::cache`] names another folder.
-//! - **Other threads:** photos are read and shrunk in rayon's global pool, which is yours to set up.
-//! - **Before you leave `main`**, wait for threads that open a model. ONNX Runtime can crash if the process ends
-//!   under it.
-//! - **ONNX Runtime** comes through one exact version of the crate `ort`, a release candidate. If you use `ort`
-//!   too, ask for the same.
-//! - **The place** where a photo was taken stays in the EXIF data of the pictures made from it. If they are for
-//!   others, set [`photo::Photo::exif`] to `None` first. The colour profile, which they need, stays.
-//! - **The models** for finding and naming birds are for non-commercial use only; the README has the terms.
-//! - Errors say what is wrong. What to do about it is said where it does not depend on the program.
+//! - **Files:** [`photo::decode`] and [`outputs::encode`] work on bytes in memory, so you do not have to use files. If
+//!   you do, [`photo::find`] finds the photos in directories, and [`outputs::Outputs`] chooses output paths that do not
+//!   overwrite other files.
+//! - **Many photos:** [`pipeline::run`] processes several photos in parallel. It returns the results in order, limits
+//!   the memory use, and turns errors and panics into the result of the affected photo.
+//! - **Threads:** you can use a model from several threads. ONNX Runtime only runs one model at a time, so the calls
+//!   take turns, even if they use different models, and loading a model twice does not make it faster. Load each model
+//!   only once, and set the number of threads with [`session::Options::threads`]. On the GPU of a Mac, different models
+//!   can run at the same time. Decoding and resizing photos uses the global thread pool of rayon, which you can
+//!   configure yourself.
+//! - **Environment variables:** beaker's own environment variables are only read by [`models::Choice::from_env`]. Use it
+//!   if your program should use the same models as the `beaker` command. Models are stored in the user's cache directory,
+//!   unless you set [`models::Choice::cache`]. Downloads always use the proxy settings from the environment, such as
+//!   `HTTPS_PROXY`.
+//! - **Exiting:** if a thread is still loading a model, wait for it before you return from `main`. Otherwise ONNX
+//!   Runtime can crash.
+//! - **ONNX Runtime:** beaker depends on an exact version of the `ort` crate, because it is a release candidate. If you
+//!   use `ort` as well, you need the same version.
+//! - **Privacy:** images created from a photo keep its EXIF data, including the GPS location. To remove it, set
+//!   [`photo::Photo::exif`] to `None` before saving them. The color profile is stored separately and is not affected.
+//! - **License of the models:** the models for detecting and identifying birds may only be used for non-commercial
+//!   purposes. See the README for the terms.
 //!
-//! In another language, keep the command `beaker identify --json` running, and give it a line for each photo:
-//! `docs/json.md`. `docs/architecture.md` says how the parts fit together.
+//! From other languages, you can run `beaker identify --json` as a subprocess and send it one line of JSON per photo, as
+//! described in `docs/json.md`. The structure of the code is described in `docs/architecture.md`.
 
 mod ask;
 pub mod collage;
@@ -77,7 +85,7 @@ pub mod sidecar;
 pub mod species;
 pub mod watch;
 
-/// `1 bird`, `1,240 birds`.
+/// Formats a number with a noun, such as `1 bird` or `1,240 birds`.
 pub fn count(n: usize, noun: &str) -> String {
     let number = watch::grouped(n as u64);
     format!("{number} {noun}{}", if n == 1 { "" } else { "s" })

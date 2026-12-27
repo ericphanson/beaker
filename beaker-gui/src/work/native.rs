@@ -262,7 +262,7 @@ fn save_all(
             fates.retain(|fate| !there.contains(&photos[fate.photo]));
             ensure!(
                 !fates.is_empty(),
-                "the photos are in {} already; copy them to another folder",
+                "the photos are already in {}; choose another folder",
                 folder.display()
             );
             outputs::create_folder(folder)?;
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
 
         let refused = copy(&day).err().unwrap().to_string();
-        assert!(refused.contains("copy them to another folder"), "{refused}");
+        assert!(refused.contains("the photos are already in"), "{refused}");
         assert_eq!(fs::read_dir(day.path()).unwrap().count(), 3);
     }
 
@@ -405,7 +405,10 @@ mod tests {
             "no photos in this folder, nor in those inside it"
         );
         fs::write(folder.path().join("a.heic"), "").unwrap();
-        assert_eq!(problem(), "no photos here, apart from those left out");
+        assert_eq!(
+            problem(),
+            "no photos to process, because beaker skipped all the files it found"
+        );
     }
 
     #[test]

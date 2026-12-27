@@ -1,11 +1,13 @@
-"""Train the picture network on a pack of crops.
+"""Train the image network on the crops from pack.py.
 
     python train.py --data DIR --out DIR --model vit_small_patch14_reg4_dinov2.lvd142m \\
         --side 224 --photos 8000000
 
-Progress goes to `log.jsonl` in --out. The run writes `last.pth` regularly and continues from it when
-it is started again. `--init` starts from the averaged weights of another run, which may have had
-another --side: train on small pictures first and finish on larger ones.
+Progress is logged to `log.jsonl` in the output directory. A checkpoint is saved to `last.pth` regularly. To resume an
+interrupted run, start it again with the same arguments.
+
+Use --init to start from the averaged (EMA) weights of another run. The input size can be different, so you can train at a
+low resolution first and then finetune at a higher one, which is faster.
 """
 
 import argparse
@@ -26,7 +28,7 @@ from timm.optim import param_groups_layer_decay
 
 
 def fit_positions(weights: dict, model: torch.nn.Module) -> dict:
-    """Stretches the position table of a transformer to the model's input size."""
+    """Interpolates the position embeddings of a vision transformer to the input size of the model."""
     old = weights.get("pos_embed")
     if old is not None and old.shape != model.pos_embed.shape:
         size = model.patch_embed.grid_size
@@ -39,7 +41,7 @@ def fit_positions(weights: dict, model: torch.nn.Module) -> dict:
 
 @torch.inference_mode()
 def predict(model, path: Path, table, side: int, workers: int = 12, batch: int = 512):
-    """Logits (as 16-bit floats, on the CPU) for all rows of the table."""
+    """Computes the logits for all rows of the table, as 16-bit floats on the CPU."""
     model.eval()
     rows = np.array_split(np.arange(len(table)), math.ceil(len(table) / batch))
     found = []
@@ -66,25 +68,46 @@ def main() -> None:
     )
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--model", required=True, help="a name from timm")
-    parser.add_argument("--init", type=Path, help="final.pth of another run")
+    parser.add_argument(
+        "--model", required=True, help="name of a pretrained model in timm"
+    )
+    parser.add_argument(
+        "--init", type=Path, help="checkpoint (final.pth) to start from"
+    )
     parser.add_argument("--side", type=int, default=224)
-    parser.add_argument("--photos", type=int, required=True, help="to train on in all")
+    parser.add_argument(
+        "--photos", type=int, required=True, help="total number of training samples"
+    )
     parser.add_argument("--batch", type=int, default=512)
-    parser.add_argument("--lr", type=float, default=1e-3, help="for the last layer")
+    parser.add_argument(
+        "--lr", type=float, default=1e-3, help="learning rate of the last layer"
+    )
     parser.add_argument("--layer-decay", type=float, default=0.8)
     parser.add_argument("--weight-decay", type=float, default=0.05)
-    parser.add_argument("--warmup", type=int, default=500, help="steps")
+    parser.add_argument(
+        "--warmup", type=int, default=500, help="number of warmup steps"
+    )
     parser.add_argument("--smooth", type=float, default=0.1)
     parser.add_argument("--drop-path", type=float, default=0.1)
     parser.add_argument(
-        "--smallest", type=float, default=0.35, help="share of the crop to see"
+        "--smallest",
+        type=float,
+        default=0.35,
+        help="minimum area of a random crop, as a fraction of the image",
     )
     parser.add_argument(
-        "--families", type=int, default=1, help="use one family in so many"
+        "--families",
+        type=int,
+        default=1,
+        help="only train on one in N families, for quick experiments",
     )
     parser.add_argument("--workers", type=int, default=20)
-    parser.add_argument("--save-every", type=int, default=2000, help="steps")
+    parser.add_argument(
+        "--save-every",
+        type=int,
+        default=2000,
+        help="number of steps between checkpoints",
+    )
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

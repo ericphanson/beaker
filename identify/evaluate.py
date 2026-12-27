@@ -1,12 +1,14 @@
-"""Fit the last few numbers on the dev photos, then score everything on the test photos.
+"""Choose the temperature, the weight of the location and the confidence thresholds on the validation set, and then
+evaluate the complete model on the test set.
 
     python evaluate.py --data DIR --picture final.pth --place place.pth --out DIR
 
-Writes answer.pt (temperature, weight of the place, thresholds; for export.py) and results.json.
+Writes the chosen parameters to answer.pt, which export.py needs, and the metrics to results.json.
 
-Two kinds of photos are scored apart: `balanced` has as many of a rare species as of a common one,
-`natural` is what people post. Both count equally when the numbers are fitted, and a threshold has
-to hold on both. A third kind, `unlisted`, shows species that the model does not know.
+The metrics are computed separately for each kind of photo. `balanced` has a similar number of photos for every species,
+and `natural` is a random sample of the photos that people upload. Both have the same weight when the parameters are
+chosen, and a threshold has to reach its target accuracy on both. `unlisted` contains species that the model doesn't
+cover.
 """
 
 import argparse
@@ -28,7 +30,7 @@ SAMPLES = ("balanced", "natural")
 
 
 class Split:
-    """The photos of one split: logits, places and truth on the GPU."""
+    """The photos of one split, with the logits of the image network, the locations and the labels."""
 
     def __init__(
         self, table: pd.DataFrame, picture: torch.Tensor, place_model, names: dict
@@ -43,7 +45,7 @@ class Split:
         self.label = torch.from_numpy(table.label.to_numpy(np.int64)).cuda()
         self.truth = {"species": self.label}
         for level in LEVELS[1:]:
-            # A bird without a label may still belong to a genus or family that has one.
+            # Even if the model doesn't cover the species of a bird, it may cover its genus or family.
             index = pd.Index(names[level]).get_indexer(table[level])
             self.truth[level] = torch.from_numpy(index).cuda()
 
@@ -60,7 +62,7 @@ class Split:
 
 
 def fit(answer: Answer, dev: Split, steps: int = 300) -> None:
-    """Least surprise on the dev photos, half with and half without the place."""
+    """Minimizes the cross-entropy on the validation set, using half of the samples with and half without the location."""
     optimiser = torch.optim.Adam(answer.parameters(), lr=0.03)
     pools = [
         torch.from_numpy(
@@ -87,7 +89,7 @@ def fit(answer: Answer, dev: Split, steps: int = 300) -> None:
 def outcome(
     answer: Answer, split: Split, use_place: bool, groups: dict
 ) -> pd.DataFrame:
-    """For each photo and level: the confidence and whether it is right."""
+    """For each photo and rank (species, genus, family): the best answer, its confidence, and whether it is correct."""
     found = []
     for rows in torch.arange(len(split.table), device="cuda").split(2048):
         chance = split.scores(answer, rows, use_place).softmax(-1)
@@ -109,7 +111,7 @@ def outcome(
 
 
 def threshold(sure: np.ndarray, right: np.ndarray, target: float) -> float:
-    """The lowest confidence above which a share of `target` is right."""
+    """The lowest threshold for which at least a fraction `target` of the answers above it is correct."""
     order = np.argsort(-sure)
     share = np.cumsum(right[order]) / np.arange(1, len(order) + 1)
     good = np.flatnonzero((share >= target) & (np.arange(len(order)) >= 30))
@@ -117,8 +119,8 @@ def threshold(sure: np.ndarray, right: np.ndarray, target: float) -> float:
 
 
 def choose(results: list[pd.DataFrame], target: float) -> list[float]:
-    """One threshold for each level. Each photo gets the finest level that passes, so a level is
-    judged by the photos that the finer ones left over."""
+    """Chooses a threshold for each rank. The threshold for the genus only considers photos for which no species is
+    reported, and the one for the family only those for which no genus is reported either."""
     left = results
     chosen = []
     for level in LEVELS:
@@ -134,7 +136,7 @@ def choose(results: list[pd.DataFrame], target: float) -> list[float]:
 
 
 def answers(result: pd.DataFrame, cuts: list[float]) -> dict:
-    """What the user would read: how often each level is named, and how often it is right."""
+    """How often beaker would report each rank with these thresholds, and how often these answers are correct."""
     out, left = {}, result
     for level, cut in zip(LEVELS, cuts, strict=True):
         named = left[left[f"{level}_sure"] >= cut]
@@ -167,7 +169,7 @@ def scores(result: pd.DataFrame) -> dict:
 
 
 def region(lat: np.ndarray, lon: np.ndarray) -> pd.Series:
-    """Rectangles on the map, so the borders are rough."""
+    """The part of the world for each location. These are rectangles on the map, so the borders are only approximate."""
     parts = {
         "North America": (lon < -50) & (lat >= 25),
         "Central and South America": lon < -30,
@@ -182,7 +184,7 @@ def region(lat: np.ndarray, lon: np.ndarray) -> pd.Series:
 
 
 def slices(table: pd.DataFrame, species: pd.DataFrame) -> dict[str, pd.Series]:
-    """Ways to cut the test photos: how common the species is, how large the bird is, and so on."""
+    """Subgroups of the test photos, for example by how common the species is, or by the size of the bird."""
     known = species.reindex(table.label).reset_index(drop=True)
     table = table.reset_index(drop=True)
     bird = np.maximum(table.x1 - table.x0, table.y1 - table.y0)
@@ -214,7 +216,9 @@ def main() -> None:
     parser.add_argument("--place", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
-        "--dev-only", action="store_true", help="do not look at the test photos"
+        "--dev-only",
+        action="store_true",
+        help="only use the validation set, not the test set",
     )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

@@ -1,16 +1,19 @@
-"""Fill in the labels that people did not draw.
+"""Add labels that are missing in the original datasets.
 
-Only CUB has heads, eyes and beaks, and the other sources miss some birds. Two teachers fix that:
+Only CUB has labels for heads, eyes and beaks, and in most of the other sources, some of the birds are not labeled. We
+use two other models, the "teachers", to fill these gaps:
 
-    python teacher.py crops --data DIR          cut CUB's training birds out, as `crops.bin`
+    # Crop the birds in CUB's training photos, and save them as `crops.bin` and `crops.parquet`
+    python teacher.py crops --data DIR
+    # Train a detector for heads, eyes and beaks on these crops
     python train.py --data DIR --labels crops.parquet --out DIR/teacher --photos 250000 \\
-        --sizes 384 448 512 --mosaic 0          a parts detector that sees one bird, large
+        --sizes 384 448 512 --mosaic 0
+    # Add the missing labels, and write `train-parts.parquet`
     python teacher.py label --data DIR --teacher DIR/teacher/final.pth
-                                                write `train-parts.parquet`
 
-`label` runs the parts teacher on every labelled bird. A part it is sure of becomes a label, and one
-it is unsure of becomes a region where that class is not taught. It also runs COCO's largest RF-DETR
-on whole photos: a bird that it sees and nobody labelled becomes an ignored region.
+The `label` step runs the part detector on every labeled bird. Confident predictions become labels. For the others, the
+loss ignores the predicted region for that class. This step also runs the largest RF-DETR trained on COCO on the whole
+photos. If it detects a bird that has no label, the loss ignores that region as well.
 """
 
 import argparse
@@ -25,9 +28,9 @@ import pandas as pd
 from data import ANY, BEAK, BIRD, EYE, HEAD, Labels, Pack, decode
 from evaluate import Detector, ahead
 
-MARGIN = 0.25  # of the bird's box, added on each side of a crop
-SIDE = 448  # of the parts teacher's input
-SMALLEST = 20  # pixels: the parts of a smaller bird cannot be seen
+MARGIN = 0.25  # on each side of a crop, as a fraction of the size of the bird's box
+SIDE = 448  # input size of the part detector, in pixels
+SMALLEST = 20  # pixels. The parts of smaller birds are not visible
 
 
 def crop_box(bird: np.ndarray, width: int, height: int) -> np.ndarray:
@@ -60,11 +63,11 @@ ABSENT, SURE_HEAD = 0.1, 0.5
 
 
 def part_thresholds(teacher: Detector, data: Path) -> dict[int, tuple[float, float]]:
-    """Per class, the score below which a part counts as absent, and the score above which it is
-    labelled, which is where 97% of the boxes on held-out crops are right.
+    """Two thresholds for each class. Below the lower one, we assume that there is no such part. Above the higher
+    one, the prediction becomes a label. We choose it so that 97% of these predictions are correct on held-out crops.
 
-    Those crops are sharp and nearly all show a head, so they cannot say what a low score means for
-    a blurred bird or one that hides its head. Hence the two constants."""
+    The lower threshold is fixed. The held-out crops can't tell us what a low score means for a blurry bird or a hidden
+    head, because they are sharp and nearly all of them show a head."""
     pack = Pack(data / "crops.parquet", "dev")
     seen = {c: ([], [], 0) for c in (HEAD, EYE, BEAK)}
     for i in range(len(pack)):
@@ -103,7 +106,7 @@ def part_thresholds(teacher: Detector, data: Path) -> dict[int, tuple[float, flo
 
 
 def look(detector: Detector, images: list[np.ndarray]):
-    """(boxes in fractions of each image, scores by class, direction vectors) per image."""
+    """For each image: boxes as fractions of the image size, scores for each class, and direction vectors."""
     side = (detector.side, detector.side)
     batch = np.stack(
         [cv2.resize(image, side, interpolation=cv2.INTER_AREA) for image in images]
@@ -121,7 +124,7 @@ def look(detector: Detector, images: list[np.ndarray]):
 
 
 def parts_of(bird, crop, answer, thresholds):
-    """Labels for one bird, in photo pixels: its body angle, its parts, and the unsure regions."""
+    """The angle of the body, the labels of the parts, and the uncertain regions for one bird, in pixels of the photo."""
     boxes, scores, orient = answer
     size = crop[2:] - crop[:2]
     boxes = boxes * np.tile(size, 2) + np.tile(crop[:2], 2)
@@ -161,7 +164,7 @@ def parts_of(bird, crop, answer, thresholds):
                 unsure.append((boxes[q], c))
         if (
             c == HEAD and head is None and kept
-        ):  # an unsure head: nothing in it can be trusted either
+        ):  # If the head is uncertain, the eyes and the beak are too.
             return body, labels, [(bird, k) for k in (HEAD, EYE, BEAK)]
     return body, labels, unsure
 
@@ -177,7 +180,8 @@ def label(args: argparse.Namespace) -> None:
 
     todo = table.index[[bool((c == BIRD).any()) for c in table.classes]].to_numpy()
     new = {i: pack.labels(i) for i in todo}
-    # Labels.known became regions covering the photo; drop those, since parts are known from now on.
+    # For classes that are not in `known`, pack.labels() adds a region that covers the whole photo. We don't need these
+    # regions any more, because now we have labels for the parts.
     for i in todo:
         given = table.loc[i]
         new[i].ignore = np.asarray(given.ignore, np.float32).reshape(-1, 4)
@@ -189,7 +193,7 @@ def label(args: argparse.Namespace) -> None:
         "eyes": 0,
         "beaks": 0,
         "unsure": 0,
-        "unlabelled birds": 0,
+        "unlabeled birds": 0,
     }
 
     def cut(chunk):
@@ -250,7 +254,7 @@ def label(args: argparse.Namespace) -> None:
                     regions += unsure
                     counts["unsure"] += len(unsure) > 0
                 labels.orient[labels.classes == BIRD] = body
-                # Neighbours in a flock can claim one head twice.
+                # In a flock, the same head can be found in the crops of two birds.
                 extra = [
                     e
                     for k, e in enumerate(extra)
@@ -264,8 +268,8 @@ def label(args: argparse.Namespace) -> None:
                     counts[name] += sum(e[1] == c for e in extra)
                 if table.source.at[i] not in (
                     "coco-bird",
-                ):  # COCO's own boxes are complete
-                    sure = scores[:, 0] >= args.unlabelled
+                ):  # All birds in COCO are labeled.
+                    sure = scores[:, 0] >= args.unlabeled
                     seen_birds = found[sure] * [width, height, width, height]
                     known = np.concatenate([birds, labels.ignore])
                     missed = (
@@ -274,7 +278,7 @@ def label(args: argparse.Namespace) -> None:
                         else []
                     )
                     regions += [(b, ANY) for b in missed]
-                    counts["unlabelled birds"] += len(missed)
+                    counts["unlabeled birds"] += len(missed)
                 new[i] = labels + Labels(
                     [e[0] for e in extra],
                     [e[1] for e in extra],
@@ -286,7 +290,8 @@ def label(args: argparse.Namespace) -> None:
                 print(n * 32, "of", len(todo), counts, flush=True)
     out = table.copy()
     for name in ("boxes", "classes", "orient", "ignore", "ignore_classes"):
-        # A column at a time: assigned to one cell, some arrays of one number turn into the number.
+        # Assign whole columns, because pandas would turn some arrays with one element into a number if we assigned
+        # them to a single cell.
         found = {i: getattr(new[i], name).ravel() for i in todo}
         out[name] = pd.Series(out[name].to_dict() | found, dtype=object)
     out["known"] = 0b1111
@@ -305,13 +310,17 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--teacher", type=Path)
     parser.add_argument(
-        "--unlabelled",
+        "--unlabeled",
         type=float,
         default=0.35,
-        help="COCO score of a bird nobody labelled",
+        help="minimum confidence at which a bird found by the COCO model counts as unlabeled",
     )
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--limit", type=int, help="photos per source, for a trial")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        help="only use this many photos per source, for a quick test",
+    )
     args = parser.parse_args()
     {"crops": crops, "label": label}[args.step](args)
 

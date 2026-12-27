@@ -1,5 +1,5 @@
-//! The line in each file that beaker makes. It tells what the file is made from, and whether it still
-//! is as beaker left it.
+//! The mark in each file created by beaker. It records which photo the file was created from, and contains a checksum
+//! that shows whether the file has been modified since.
 
 use std::fs::{self, File};
 use std::io::Read;
@@ -17,30 +17,31 @@ use web_time::SystemTime;
 use crate::photo::{is_raw, parent, real, text, INPUT};
 
 const MARK: &str = "beaker: made from ";
-/// What stands for the photos of a collage.
+/// Used in place of a photo name for collages.
 pub(crate) const MANY: &str = "many photos";
-/// The mark is within this many bytes from the start of a file, also in a JPEG in which another program
-/// put the EXIF data, XMP, IPTC and colour profile before it: four blocks of up to 64 KB. To read as much
-/// costs little beside the photos, which have megabytes.
+/// The mark is within this many bytes of the start of a file, even if another program has inserted EXIF data, XMP,
+/// IPTC and a color profile before it, which are blocks of up to 64 KB each. Reading this much is cheap compared to
+/// the photos, which have several megabytes.
 const START: usize = 5 * 64 * 1024;
 
-/// What a file is made from.
+/// The photo that a file is created from.
 pub struct Origin {
-    /// The photo's name, after that of its folder unless the file is known to be in the same one.
+    /// The name of the photo, preceded by the name of its directory unless the file is in the same directory.
     name: String,
-    /// What tells the photo from others of that name: its time or else, in another folder, its place.
-    /// The file has only a checksum of it, because a path tells more about the user than belongs in a
-    /// picture to share.
+    /// Distinguishes the photo from others with the same name. This is the capture time or, if there is none and the
+    /// file is in a different directory, the path of the photo's directory. The file only contains a checksum of it,
+    /// because a path can contain private information that should not end up in shared images.
     details: String,
 }
 
-/// Stands for this run. A later one cannot know whether standard input gives it the same photo.
+/// Identifies this run. A later run cannot tell whether it gets the same photo from stdin.
 static RUN: LazyLock<String> =
     LazyLock::new(|| format!("{:?}", (SystemTime::now(), process::id())));
 
 impl Origin {
-    /// Of what is made from `photo`, and saved as `file` if beaker knows where that will be. If it does not, and
-    /// the photo has a bare name, as one that came as bytes, there is no folder to tell.
+    /// The origin of an image created from `photo`. `file` is the path where the image will be saved, if it is known.
+    /// If it is not, and `photo` is a bare file name, as for a photo decoded from memory, the mark does not contain the
+    /// name of a directory.
     pub fn new(file: Option<&Path>, photo: &Path, taken: Option<NaiveDateTime>) -> Self {
         if photo == Path::new(INPUT) {
             return Origin {
@@ -63,7 +64,7 @@ impl Origin {
         }
     }
 
-    /// Of a file made from the photos of a run.
+    /// The origin of a file created from several photos.
     pub fn many() -> Self {
         Origin {
             name: MANY.into(),
@@ -71,26 +72,27 @@ impl Origin {
         }
     }
 
-    /// The line for a file that is `rest` without it.
+    /// The mark for a file whose other contents are `rest`.
     pub fn mark(&self, rest: &[u8]) -> String {
         format!("{}{:08x}\n", self.start(), checksum(rest))
     }
 
-    /// The mark up to the checksum of the rest of the file.
+    /// The mark without the checksum of the rest of the file.
     fn start(&self) -> String {
         let details = checksum(self.details.as_bytes());
         format!("{MARK}{} #{details:08x}-", self.name)
     }
 
-    /// Whether nothing is lost when beaker writes `file`: there is none, or beaker made it from the
-    /// same photo and nobody changed it or made it read-only.
+    /// Whether beaker may write to `file` without destroying anything. This is the case if the file does not exist, or
+    /// if beaker created it from the same photo and it has not been modified or made read-only since.
     pub fn may_write(&self, file: &Path) -> bool {
         let start = self.start().to_lowercase();
         is_free(file) || unchanged(file).is_some_and(|mark| mark.starts_with(&start))
     }
 }
 
-/// The same for a file that the user named, whatever it was made from.
+/// Like [`Origin::may_write`], but the file may have been created from any photo. Used for files that the user
+/// specified explicitly.
 pub fn may_replace(file: &Path) -> bool {
     is_free(file) || unchanged(file).is_some()
 }
@@ -99,12 +101,12 @@ pub(crate) fn is_free(file: &Path) -> bool {
     file.symlink_metadata().is_err()
 }
 
-/// The mark of a file, in lower case, if that still is as beaker left it.
+/// The mark of a file in lowercase, if the file has not been modified or made read-only.
 fn unchanged(file: &Path) -> Option<String> {
     let is_read_only = file.metadata().ok()?.permissions().readonly();
     let bytes = fs::read(file).ok()?;
     let line = line(&bytes[..bytes.len().min(START)])?;
-    // What belongs to the mark before and after its line: see `encode` in `outputs`.
+    // Number of bytes before and after the line that also belong to the mark. See `encode` in `outputs`.
     let (before, after) = match bytes[0] {
         0xff => (4, 0),
         0x89 => (21, 4),
@@ -123,7 +125,7 @@ fn checksum(bytes: &[u8]) -> u32 {
     check.sum()
 }
 
-/// Where the mark is.
+/// The position of the mark.
 fn line(start: &[u8]) -> Option<std::ops::Range<usize>> {
     let is_mark = |part: &[u8]| part == MARK.as_bytes();
     let from = start.windows(MARK.len()).position(is_mark)?;
@@ -131,11 +133,11 @@ fn line(start: &[u8]) -> Option<std::ops::Range<usize>> {
     Some(from..from + length)
 }
 
-/// What beaker made a file from, also if it was changed since: the `id` of a photo in lower case, or
-/// `MANY`. `None` if beaker did not make it, or if it took the place of that photo.
+/// The `id` in lowercase of the photo that a file was created from, or `MANY`. This also works if the file has been
+/// modified. `None` if beaker did not create the file, or if the file has replaced that photo.
 pub(crate) fn made_from(file: &Path) -> Option<String> {
     if is_raw(file) {
-        return None; // Beaker makes none, so there is no need to open them.
+        return None; // Beaker does not create RAW files, so there is no need to open them.
     }
     let mut start = Vec::with_capacity(START);
     let opened = File::open(file).ok()?;
@@ -150,7 +152,7 @@ pub(crate) fn made_from(file: &Path) -> Option<String> {
     Some(from).filter(|from| *from != id(file).to_lowercase())
 }
 
-/// The photo's name after that of its folder.
+/// The name of the photo's directory and of the photo, such as `day1/a.jpg`.
 pub(crate) fn id(photo: &Path) -> String {
     let folder = real(parent(photo));
     let [folder, name] = [folder.file_name(), photo.file_name()].map(Option::unwrap_or_default);
@@ -164,7 +166,7 @@ mod tests {
     use std::path::PathBuf;
     use tempfile::tempdir;
 
-    /// Writes what stands for a file that beaker made.
+    /// Writes a stand-in for a file created by beaker.
     fn make(file: &Path, photo: &Path, taken: Option<NaiveDateTime>) {
         fs::create_dir_all(parent(file)).unwrap();
         let mark = Origin::new(Some(file), photo, taken).mark(b"# results");
@@ -213,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn a_photo_that_came_as_bytes_has_no_folder() {
+    fn a_photo_from_stdin_has_no_directory() {
         let mark = Origin::new(None, Path::new("upload.jpg"), None).mark(b"");
         assert!(mark.starts_with("beaker: made from upload.jpg #"), "{mark}");
     }
@@ -234,7 +236,7 @@ mod tests {
         assert!(may(&far, "card2/100/a.jpg", day(1)), "the folder was moved");
         assert!(!may(&far, "card1/100/a.jpg", day(2)));
 
-        // Beside the photo, the folder does not matter, so that it can be moved.
+        // Next to the photo, the directory is not part of the mark, so that it can be moved.
         make(&path("day/a_cutout.png"), &path("day/a.jpg"), None);
         fs::rename(path("day"), path("moved")).unwrap();
         assert!(may(&path("moved/a_cutout.png"), "moved/a.jpg", None));
