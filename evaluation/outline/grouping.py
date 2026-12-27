@@ -9,7 +9,7 @@
     grouping dev PRIVATE                             every rule and setting on the dev sequences, and the choice
     grouping test PRIVATE --open                     the frozen settings on the test sequences, once; the outlines of
                                                      BiRefNet, whose masks come later, with --only BiRefNet
-    grouping check PRIVATE                           counts that whosthat published, and geometry shuffled between shots
+    grouping check PRIVATE                           counts in the report of the author's other app, and geometry shuffled between shots
     grouping people SERIES [--looks FILE]            the frozen geometry on pairs of shots by other people; with FILE from
                                                      look.py --photos also the embedding, on the dev part
     grouping limits PRIVATE --series SERIES          afterwards: other limits for the same pose
@@ -259,7 +259,7 @@ def overlaps(outlines: list) -> np.ndarray:
 
 
 def mac_reading(row: dict) -> dict | None:
-    """What `whosthat` proposes to use: the first of three crops in which macOS finds a subject"""
+    """What the author's other app proposes to use: the first of three crops in which macOS finds a subject"""
     if not row.get("size") or row.get("error"):
         return None
     floor = 1024 * (max(row["size"]) / 5184) ** 2
@@ -578,7 +578,7 @@ def test(options):
 
 
 def check(options):
-    """Do these counts agree with those that whosthat published, and does the gain need the right shots?"""
+    """Do these counts agree with those in the report of the author's other app, and does the gain need the right shots?"""
     published = {
         ("dev", 0.60): (16, 216),
         ("dev", 0.75): (7, 273),

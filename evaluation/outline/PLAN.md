@@ -2,7 +2,7 @@
 
 `beaker cull` puts shots taken less than 2 seconds apart into one series, keeps the best one, and throws out shots whose
 head has too little detail. It never looks at the pose, and it never uses the bird's outline (its mask), because BiRefNet
-needs about 3 seconds per bird on a CPU. The author's other project, `whosthat`, uses the outline for both jobs. This
+needs about 3 seconds per bird on a CPU. The author's other app uses the outline for both jobs. This
 evaluation asks three questions:
 
 - **A. Grouping.** If a series is also split where the pose changes, are fewer poses lost for the same number of photos to
@@ -24,23 +24,23 @@ shots show the same pose, and which poses are similar enough that one would do f
 
 | Part | Sequences | Judged shots | Poses |
 |---|---|---|---|
-| dev, the 34 that `whosthat` was tuned on | 34 | 434 | 179 |
+| dev, the 34 that the author's other app was tuned on | 34 | 434 | 179 |
 | test, the other 27 | 27 | 196 | 108 |
 
 The photos are private, so this folder has only counts and rates.
 
-**What we already knew.** `whosthat`'s own report gives the results of two rules on both parts: outlines from macOS that overlap
+**What we already knew.** The report of the author's other app gives the results of two rules on both parts: outlines from macOS that overlap
 by at least 0.60 hide 16 and 10 poses in lists of 216 and 112 places, and at least 0.75 hides 7 and 5 in 273 and 149. Its shots,
 its order within a stack and its time window differ from ours, but the test part isn't fresh for those two rules. No rule
 that uses time alone or the detector has been scored on either part, by anyone.
 
 **Limits known beforehand.** All photos are by one photographer, so the intervals cover new sequences of his and not other
-people. The sequences were chosen because `whosthat`'s stacks change with its threshold there, so the shares are not those of a
+people. The sequences were chosen because that app's stacks change with its threshold there, so the shares are not those of a
 whole library. Some test sequences are from the same days as dev sequences.
 
 ### Measures
 
-They are those of `whosthat`'s experiment. A rule puts the judged shots of a sequence into groups, and each group shows one shot, the
+They are those of that app's experiment. A rule puts the judged shots of a sequence into groups, and each group shows one shot, the
 one that `cull` ranks first.
 
 - **Poses hidden:** poses of which no shot is shown, neither one of its own nor one of a pose judged alike.
