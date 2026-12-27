@@ -5,22 +5,18 @@ use std::process::ExitCode;
 use anyhow::Result;
 use beaker::models::Role;
 use beaker::quality::Scorer;
+use beaker::record::Record;
 use beaker::sharpness::measure;
 
-use super::{find, open, Job};
+use super::{open, Job};
 use crate::cli::{General, Quality};
 
 pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
-    let job = Job::new(
-        find(&args.photos, None)?,
-        &args.photos,
-        general,
-        None,
-        |record| {
-            (record.quality, record.sharpness) = (None, None);
-            true
-        },
-    )?;
+    let plan = |record: &mut Record| {
+        (record.quality, record.sharpness) = (None, None);
+        true
+    };
+    let job = Job::new(&args.photos, general, None, |_| Ok(()), plan)?;
     let scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
     job.run(
         |_, photo, record| {

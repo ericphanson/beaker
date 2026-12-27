@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -739,8 +740,12 @@ fn cull_keeps_no_shot_with_too_little_detail() {
         told.contains("b.jpg: series 2, 1 of 1, keep, head soft"),
         "{told}"
     );
-    let summary = "1 photo to keep of 2, from 2 series. In 1 of them (1 photo) no head has enough";
-    assert!(warned.contains(summary), "{warned}");
+    assert!(
+        warned.contains("1 of 2 photos to keep, from 2 series"),
+        "{warned}"
+    );
+    let hint = "In 1 of 2 series (1 photo) no head has enough detail: see --min-detail";
+    assert!(warned.contains(hint), "{warned}");
     let files = [
         "a.jpg",
         "a.xmp",
@@ -1680,6 +1685,64 @@ fn cull_needs_only_lines() {
     assert!(told.contains("standard input: line 5 is broken"), "{told}");
     assert!(told.contains("day/gone.jpg: no such file"), "{told}");
     assert!(told.contains("2 of 5 photos failed"), "{told}");
+}
+
+#[test]
+fn each_line_is_answered_before_the_next_one_comes() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "x/a.jpg")]);
+    let command = ["crop", "--json", "--part=bird", "-o", "out"];
+    let mut run = folder.command(&command);
+    let run = run.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut run = run.stderr(Stdio::piped()).spawn().unwrap();
+    let mut input = run.stdin.take().unwrap();
+    let mut output = BufReader::new(run.stdout.take().unwrap());
+    let mut ask = |line: &str| -> Value {
+        input.write_all(line.as_bytes()).unwrap();
+        let mut answer = String::new();
+        output.read_line(&mut answer).unwrap();
+        serde_json::from_str(&answer).unwrap()
+    };
+    let crops = |file: &str| serde_json::json!([file]);
+    assert_eq!(
+        ask(r#"{"photo":"gone.jpg","id":1}"#)["error"],
+        "no such file"
+    );
+    assert_eq!(
+        ask(EYELESS)["birds"][0]["crops"],
+        crops("out/a_crop-bird.jpg")
+    );
+    // The detector is opened only now. The other photo of that name keeps its folder's name.
+    let found = ask("\n{\"photo\":\"x/a.jpg\"}\n");
+    assert_eq!(found["birds"][0]["crops"], crops("out/x/a_crop-bird.jpg"));
+    // Asked again, it answers again.
+    assert_eq!(
+        ask(EYELESS)["birds"][0]["crops"],
+        crops("out/a_crop-bird.jpg")
+    );
+    assert_eq!(ask(r#"{"photo":"gone.jpg","id":2}"#)["id"], 2);
+    drop(input);
+    let output = run.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let told = errors(&output);
+    assert!(told.contains("saved 3 pictures in out\n"), "{told}");
+    assert!(told.contains("2 of 5 photos failed"), "{told}");
+}
+
+#[test]
+fn a_model_that_cannot_be_opened_ends_the_run_once() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
+    fs::write(folder.path("not.onnx"), "hello").unwrap();
+    let lines =
+        r#"{"photo":"a.jpg","birds":[]}{"photo":"a.jpg"}{"photo":"b.jpg"}{"photo":"a.jpg"}"#;
+    fs::write(folder.path("lines.jsonl"), lines).unwrap();
+    let mut run = folder.command(&["boxes", "--json", "lines.jsonl"]);
+    let run = run.env("BEAKER_DETECT_MODEL_PATH", "not.onnx").output();
+    let output = run.unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(self::lines(&output).len(), 1, "it needs no model");
+    let told = errors(&output);
+    assert_eq!(told.matches("error: ").count(), 1, "{told}");
+    assert!(told.starts_with("error: cannot open not.onnx"), "{told}");
 }
 
 #[test]

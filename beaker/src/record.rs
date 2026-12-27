@@ -2,10 +2,10 @@
 //! place of the photo. `docs/json.md` describes the fields.
 
 use std::borrow::Cow;
-use std::io;
-use std::path::{Component, PathBuf};
+use std::io::{self, BufReader, Cursor, Read};
+use std::path::{Component, Path, PathBuf};
 
-use anyhow::{ensure, Error, Result};
+use anyhow::{anyhow, ensure, Error, Result};
 use chrono::NaiveDateTime;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::detector::{or_default, Bird};
 use crate::geometry::PixelRect;
-use crate::photo::{name_of, Photo, Source};
+use crate::photo::{is_photo, name_of, Input, Photo, Source, INPUT};
 use crate::series::Place;
 use crate::sharpness::Sharpness;
 use crate::species::PlaceFrom;
@@ -127,6 +127,29 @@ impl Record {
         }
     }
 
+    /// With the path from `folder` as a path from the folder in which beaker runs.
+    pub(crate) fn below(mut self, folder: &Path) -> Self {
+        if self.photo != INPUT {
+            self.photo = name_of(&folder.join(&self.photo));
+        }
+        self
+    }
+
+    /// Why there is no photo to open, if so.
+    pub fn problem(&self) -> Option<String> {
+        let path = Path::new(&self.photo);
+        let is_input = path == Path::new(INPUT);
+        // A line can also tell of an argument that led to nothing.
+        let is_one = self.error.is_none() || is_photo(path);
+        let missing = if is_input {
+            "it came from standard input and cannot be read again; save it first"
+        } else {
+            "no such file"
+        };
+        let is_there = is_one && !is_input && path.is_file();
+        (!is_there).then(|| self.error.clone().unwrap_or(missing.into()))
+    }
+
     pub fn birds(&self) -> &[Bird] {
         self.birds.as_deref().unwrap_or_default()
     }
@@ -226,29 +249,96 @@ impl Formatter for Ascii {
     }
 }
 
-/// Reads records one after the other, however they are spaced, up to the first that is broken. The line
-/// in which that begins comes with the error.
-pub fn read(bytes: &[u8]) -> (Vec<Record>, Option<(usize, serde_json::Error)>) {
-    let bytes = utf8(bytes);
-    let mut records = Vec::new();
-    let mut stream = serde_json::Deserializer::from_slice(&bytes).into_iter();
-    while let Some(record) = stream.next() {
-        match record {
-            Ok(record) => records.push(record),
-            Err(error) => {
-                let rest = bytes[stream.byte_offset()..].trim_ascii_start();
-                let before = &bytes[..bytes.len() - rest.len()];
-                let line = before.iter().filter(|&&byte| byte == b'\n').count() + 1;
-                return (records, Some((line, error)));
-            }
-        }
-    }
-    (records, None)
+/// Records one after the other, however they are spaced, up to the first that is broken. Each comes as soon as
+/// its last letter is there, as another program may wait for the answer before it writes the next.
+pub struct Lines {
+    text: Text,
+    has_some: bool,
+    is_over: bool,
 }
 
-/// Whether a file that starts like this holds records, or nothing.
-pub fn is_lines(start: &[u8]) -> bool {
-    matches!(utf8(start).trim_ascii_start(), [] | [b'{', ..])
+impl Lines {
+    /// Reads the start of `input`, and gives it back if it holds something else than records or nothing.
+    pub fn open(input: Input) -> io::Result<Result<Self, Input>> {
+        let mut input = BufReader::new(input);
+        let mut start = Vec::new();
+        for byte in input.by_ref().bytes() {
+            let byte = byte?;
+            start.push(byte);
+            let is_letter = !byte.is_ascii_whitespace();
+            if start.len() >= 4 && is_letter && !utf8(&start).trim_ascii_start().is_empty() {
+                break;
+            }
+        }
+        let text = utf8(&start);
+        if !matches!(text.trim_ascii_start(), [] | [b'{', ..]) {
+            return Ok(Err(Box::new(Cursor::new(start).chain(input))));
+        }
+        let bytes: Input = if let Cow::Owned(_) = text {
+            input.read_to_end(&mut start)?;
+            Box::new(Cursor::new(utf8(&start).into_owned()))
+        } else {
+            Box::new(Cursor::new(text.into_owned()).chain(input))
+        };
+        Ok(Ok(Self {
+            text: Text { bytes, line: 1 },
+            has_some: false,
+            is_over: false,
+        }))
+    }
+}
+
+impl Iterator for Lines {
+    type Item = Result<Record>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.is_over {
+            return None;
+        }
+        let is_space = |byte: &io::Result<u8>| byte.as_ref().is_ok_and(u8::is_ascii_whitespace);
+        #[expect(clippy::unbuffered_bytes, reason = "`text` holds a buffer")]
+        let first = self.text.by_ref().bytes().find(|byte| !is_space(byte))?;
+        let line = self.text.line;
+        let record = first.map_err(Error::from).and_then(|first| {
+            let first = [first];
+            let text = first.chain(&mut self.text);
+            let mut letters = serde_json::Deserializer::from_reader(text);
+            Ok(Record::deserialize(&mut letters)?)
+        });
+        self.is_over = record.is_err();
+        let record = record.map_err(|error| {
+            let error = error.to_string();
+            // Another program's JSON is not broken.
+            if !self.has_some && error.starts_with("missing field `photo`") {
+                return anyhow!("this is not what beaker prints as JSON");
+            }
+            // The parser counts lines from the start of the record.
+            let error = match error.rsplit_once(" at line ") {
+                Some((error, place)) => match place.strip_prefix("1 ") {
+                    Some(column) => format!("{error} at {column}"),
+                    None => error.to_string(),
+                },
+                None => error,
+            };
+            anyhow!("line {line} is broken, so nothing from there on counts: {error}")
+        });
+        self.has_some = true;
+        Some(record)
+    }
+}
+
+/// Counts the lines that were read of it.
+struct Text {
+    bytes: Input,
+    line: usize,
+}
+
+impl Read for Text {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.bytes.read(buffer)?;
+        self.line += buffer[..read].iter().filter(|&&byte| byte == b'\n').count();
+        Ok(read)
+    }
 }
 
 /// Without a byte-order mark. Windows PowerShell saves what a program prints as UTF-16.
@@ -280,14 +370,19 @@ fn whole<'de, D: Deserializer<'de>>(input: D) -> Result<Option<u32>, D::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write as _;
 
     const FULL: &str = r#"{"photo":"day/M\u00f6we \ud83d\udc26.jpg","relative":"b/a.jpg","width":6000,"height":4000,"taken":"2026-05-01T06:00:00.120","focal_mm":600.1,"birds":[{"number":1,"bbox":{"x1":0.1,"y1":2.0,"x2":1234.5677,"y2":3999.9},"confidence":0.95,"angle_degrees":323.7,"head":{"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.7},"sharpness":{"part":"head","verdict":"too_small","blur":43.8,"resolved":40.8,"pixels":50,"detail":83.6},"species":{"rank":"species","scientific":"Pica pica","english":"Eurasian Magpie","probability":0.99,"guesses":[{"scientific":"Pica pica","probability":0.99}]},"crops":["day/a_crop-head.jpg"],"ring":"K7"},{"number":2,"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.5,"species":{"rank":"bird","guesses":[]}}],"place":"photo","cull":{"series":3,"rank":1,"of":5,"keep":true,"lacks_detail":false},"boxes":"day/a_boxes.jpg","cutout":{"file":"day/a_cutout.png","share":0.21,"bounds":{"x":1,"y":2,"width":3,"height":4}},"collage":{"file":"c.png","places":[{"x":1,"y":2,"width":3,"height":4}],"left_out":["too small"]},"quality":71.2,"sharpness":{"blur":43.8,"resolved":40.8,"pixels":4000},"zoo":null,"id":12345678901234567,"note":{"b":[1.0,2],"a":0.1}}"#;
 
+    fn open(bytes: &[u8]) -> Option<Lines> {
+        let input = Box::new(Cursor::new(bytes.to_vec()));
+        Lines::open(input).unwrap().ok()
+    }
+
     fn one(line: &str) -> Record {
-        let (mut records, error) = read(line.as_bytes());
-        assert!(error.is_none(), "{error:?}");
+        let mut records = Vec::from_iter(open(line.as_bytes()).unwrap());
         assert_eq!(records.len(), 1);
-        records.remove(0)
+        records.remove(0).unwrap()
     }
 
     #[test]
@@ -341,38 +436,72 @@ mod tests {
             little,
             big,
         ] {
-            assert!(is_lines(&bytes));
-            let (records, error) = read(&bytes);
-            assert!(error.is_none(), "{error:?}");
-            let names = Vec::from_iter(records.iter().map(|record| &record.photo));
+            let records = open(&bytes).unwrap();
+            let names = Vec::from_iter(records.map(|record| record.unwrap().photo));
             assert_eq!(names, ["ö.jpg", "b.jpg", "c.jpg"]);
         }
-        assert!(is_lines(b"") && is_lines(b" \n"));
-        assert!(!is_lines(b"\xff\xd8\xff\xe0") && !is_lines(b"[1]") && !is_lines(b"photo"));
+        for nothing in [&b""[..], b" \n"] {
+            assert_eq!(open(nothing).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn what_holds_no_lines_comes_back_whole() {
+        for other in [&b"\xff\xd8\xff\xe0 a photo"[..], b"[1]", b"\n photo", b"x"] {
+            let mut input = Lines::open(Box::new(Cursor::new(other)))
+                .unwrap()
+                .err()
+                .unwrap();
+            let mut bytes = Vec::new();
+            input.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, other);
+        }
+    }
+
+    #[test]
+    fn a_record_does_not_wait_for_the_next() {
+        let (reader, mut writer) = io::pipe().unwrap();
+        for end in ["", "\n"] {
+            write!(writer, "{{\"photo\":\"a.jpg\"}}{end}").unwrap();
+        }
+        let mut records = Lines::open(Box::new(reader)).unwrap().ok().unwrap();
+        for _ in 0..2 {
+            assert_eq!(records.next().unwrap().unwrap().photo, "a.jpg");
+        }
+        write!(writer, "{{\"photo\":\"b.jpg\"}}").unwrap();
+        assert_eq!(records.next().unwrap().unwrap().photo, "b.jpg");
+        drop(writer);
+        assert!(records.next().is_none());
     }
 
     #[test]
     fn what_comes_before_a_broken_line_counts() {
         for (broken, place) in [
-            (r#"{"photo":"b.j"#, "line 2 column 13"),
+            (r#"{"photo":"b.j"#, "at column 13"),
             // The parser notices only in the next line.
             (
                 "{\"photo\":\"b.jpg\",\"width\":12\n{\"photo\":\"c.jpg\"}",
-                "line 3",
+                "expected `,` or `}`",
             ),
             (r#"{"width":3}"#, "missing field `photo`"),
-            (r#"{"photo":"b.jpg","quality":"high"}"#, "line 2"),
+            (r#"{"photo":"b.jpg","quality":"high"}"#, "expected f32"),
             (r#"{"photo":"b.jpg","width":12.5}"#, "12.5 is no number"),
             (
                 r#"{"photo":"b.jpg","birds":[{"bbox":{"x1":1,"y1":2,"x2":3,"y2":4},"species":{"rank":"species","english":"Magpie"}}]}"#,
                 "missing field `scientific`",
             ),
-            ("oops", "line 2 column 1"),
+            ("oops", "expected value at column 1"),
         ] {
-            let (records, error) = read(format!("{{\"photo\":\"a.jpg\"}}\n{broken}").as_bytes());
-            let (line, error) = error.unwrap();
-            assert!(error.to_string().contains(place), "{error}");
-            assert_eq!((records.len(), line), (1, 2));
+            let lines = format!("{{\"photo\":\"a.jpg\"}}\n{broken}");
+            let mut records = Vec::from_iter(open(lines.as_bytes()).unwrap());
+            let error = records.pop().unwrap().unwrap_err().to_string();
+            assert!(error.starts_with("line 2 is broken"), "{error}");
+            assert!(
+                error.contains(place) && !error.contains("at line"),
+                "{error}"
+            );
+            assert_eq!(records.len(), 1);
+            assert!(records[0].is_ok());
         }
     }
 

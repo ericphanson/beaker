@@ -20,13 +20,13 @@ pub fn run(args: &Boxes, general: &General) -> Result<ExitCode> {
     })?;
     let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
     job.run(
-        |source, photo, record| {
+        |item, photo, record| {
             finder.find(photo, record)?;
             let birds = record.birds();
             if !birds.is_empty() {
                 let labels = Vec::from_iter(birds.iter().map(label));
                 let picture = overlay::draw(&photo.pixels, birds, &labels, SIDE).into();
-                record.boxes = Some(job.save(source, photo, "_boxes", "jpg", &picture)?);
+                record.boxes = Some(job.save(item, photo, "_boxes", "jpg", &picture)?);
             }
             Ok(())
         },

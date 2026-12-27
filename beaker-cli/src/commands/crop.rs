@@ -28,7 +28,7 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
     let is_png = args.to.output.as_ref().is_some_and(Target::is_png);
     let [all, eyeless] = [0, 0].map(AtomicUsize::new);
     let done = job.run(
-        |source, photo, record| {
+        |item, photo, record| {
             finder.find(photo, record)?;
             let birds = record.birds.as_deref_mut().unwrap_or_default();
             all.fetch_add(birds.len(), Ordering::Relaxed);
@@ -48,7 +48,7 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
                         let letter = (parts.len() > 1).then(|| char::from(b'a' + k as u8 % 26));
                         let letter = letter.map(String::from).unwrap_or_default();
                         let suffix = format!("_crop-{}{number}{letter}", class.name());
-                        let file = job.save(source, photo, &suffix, "jpg", &crop)?;
+                        let file = job.save(item, photo, &suffix, "jpg", &crop)?;
                         bird.crops.push(file);
                     }
                 }
@@ -73,7 +73,7 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
     let (all, eyeless) = (all.into_inner(), eyeless.into_inner());
     if is_wanted(Class::Eye) && eyeless > 0 {
         // The birds in lines can come from close-ups already.
-        let hint = if args.search.close_ups || job.knows_birds() {
+        let hint = if args.search.close_ups || job.has_lines {
             ""
         } else {
             "; --close-ups looks again from nearer"

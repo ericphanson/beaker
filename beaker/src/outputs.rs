@@ -2,8 +2,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::hash::BuildHasher;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::{fs, io, process};
 
 use anyhow::{anyhow, ensure, Context, Result};
@@ -39,7 +41,7 @@ pub struct Outputs {
     inputs: HashSet<String>,
     /// Keys of the folders with the names chosen for the photos.
     names: HashSet<String>,
-    has_warned: AtomicBool,
+    has_warned: Arc<AtomicBool>,
 }
 
 #[derive(Debug)]
@@ -77,11 +79,26 @@ impl Place {
 
 impl Outputs {
     pub fn new(sources: &[Source], output_dir: Option<&Path>) -> Self {
-        let paths = || sources.iter().map(|source| &source.path);
+        let paths = sources.iter().map(|source| &source.path);
         let folders = match output_dir {
             Some(output_dir) => folders_in(output_dir, sources),
-            None => paths().map(|path| path.with_file_name("")).collect(),
+            None => paths.map(|path| path.with_file_name("")).collect(),
         };
+        Self::in_folders(sources, folders, output_dir)
+    }
+
+    /// For one more photo of the run, whose outputs go to `folder`, as `Folders` chose it. Photos that are still
+    /// to come are safe too, as only what beaker made from this one is ever replaced.
+    pub fn of_next(&self, source: &Source, folder: PathBuf) -> Self {
+        let source = std::slice::from_ref(source);
+        Self {
+            has_warned: self.has_warned.clone(),
+            ..Self::in_folders(source, vec![folder], self.folder.as_deref())
+        }
+    }
+
+    fn in_folders(sources: &[Source], folders: Vec<PathBuf>, output_dir: Option<&Path>) -> Self {
+        let paths = || sources.iter().map(|source| &source.path);
         let mut places: Vec<Place> = paths()
             .zip(folders)
             .map(|(path, folder)| {
@@ -98,6 +115,12 @@ impl Outputs {
         // First among all photos in a folder, then among those of the run in an output folder.
         let homes: HashSet<&Path> = places.iter().map(|place| parent(&place.photo)).collect();
         let own: HashSet<&Path> = places.iter().map(|place| place.photo.as_path()).collect();
+        // Only files with the same start can take a name from a photo.
+        let start = |photo: &Path| {
+            let name = name(photo, 1).to_lowercase();
+            name.split('.').next().unwrap_or_default().to_string()
+        };
+        let starts: HashSet<String> = own.iter().map(|photo| start(photo)).collect();
         let stem = |photo: &Path| name(photo, 0).to_lowercase();
         let stems: HashSet<String> = own.iter().map(|photo| stem(photo)).collect();
         // Only files that would change the name of a photo of the run are opened.
@@ -106,7 +129,8 @@ impl Outputs {
         };
         let mut all: Vec<Place> = Vec::new();
         for home in homes {
-            let photos = files_in(home).filter(|file| is_photo(file) && !is_result(file));
+            let photos = files_in(home)
+                .filter(|file| is_photo(file) && starts.contains(&start(file)) && !is_result(file));
             all.extend(photos.map(|photo| Place::new(photo, home.into(), home.into())));
         }
         let mut names = choose_names(&mut all);
@@ -124,7 +148,7 @@ impl Outputs {
             places: paths().cloned().zip(places).collect(),
             inputs,
             names,
-            has_warned: AtomicBool::new(false),
+            has_warned: Arc::default(),
         }
     }
 
@@ -293,33 +317,83 @@ fn here(photo: &Path) -> PathBuf {
 /// named as it takes to keep photos of different folders apart (mostly none), then the folders below
 /// it.
 fn folders_in(output_dir: &Path, sources: &[Source]) -> Vec<PathBuf> {
-    // Each photo's folder, as the real path of the one the user named and the rest.
-    let homes: Vec<(PathBuf, &Path)> = sources
-        .iter()
-        .map(|source| {
-            let below = source.relative.parent().unwrap_or(Path::new(""));
-            (real(source.named()), below)
-        })
-        .collect();
-    let place = |above: usize, (named, below): &(PathBuf, &Path)| -> PathBuf {
-        let mut names: Vec<Component> = named.components().rev().take(above).collect();
-        names.retain(|name| matches!(name, Component::Normal(_)));
-        names.iter().rev().collect::<PathBuf>().join(below)
-    };
+    let homes = Vec::from_iter(sources.iter().map(Home::new));
     let keeps_apart = |&above: &usize| {
         let mut owners = HashMap::new();
         homes.iter().zip(sources).all(|(home, source)| {
-            let output = key(&place(above, home).join(name(&source.path, 0)));
+            let output = home.output(above, source);
             *owners.entry(output).or_insert(home) == home
         })
     };
-    let most = homes.iter().map(|(named, _)| named.iter().count()).max();
+    let most = homes.iter().map(|home| home.named.iter().count()).max();
     let most = most.unwrap_or(0);
     let above = (0..most).find(keeps_apart).unwrap_or(most);
     homes
         .iter()
-        .map(|home| output_dir.join(place(above, home)))
+        .map(|home| output_dir.join(home.folder(above)))
         .collect()
+}
+
+/// Chooses the folder for the outputs of photos that come one after the other. A photo from another folder
+/// than an earlier one of the same name keeps the name of its folder.
+#[derive(Debug, Default)]
+pub struct Folders {
+    output_dir: Option<PathBuf>,
+    /// The photo's folder by what its outputs are called. Hashes, as there can be a million.
+    owners: HashMap<u64, u64>,
+}
+
+impl Folders {
+    pub fn new(output_dir: Option<&Path>) -> Self {
+        Self {
+            output_dir: output_dir.map(Path::to_path_buf),
+            ..Self::default()
+        }
+    }
+
+    pub fn next(&mut self, source: &Source) -> PathBuf {
+        let Some(output_dir) = &self.output_dir else {
+            return source.path.with_file_name("");
+        };
+        let home = Home::new(source);
+        let id = self.owners.hasher().hash_one(&home);
+        let most = home.named.iter().count();
+        let above = (0..most).find(|&above| {
+            let output = self.owners.hasher().hash_one(home.output(above, source));
+            *self.owners.entry(output).or_insert(id) == id
+        });
+        output_dir.join(home.folder(above.unwrap_or(most)))
+    }
+}
+
+/// A photo's folder.
+#[derive(PartialEq, Eq, Hash)]
+struct Home {
+    /// The one that the user named, without symlinks.
+    named: PathBuf,
+    /// Those below it.
+    below: PathBuf,
+}
+
+impl Home {
+    fn new(source: &Source) -> Self {
+        Self {
+            named: real(source.named()),
+            below: source.relative.parent().unwrap_or(Path::new("")).into(),
+        }
+    }
+
+    /// The folder in that for results, with the names of so many folders `above` those below the named one.
+    fn folder(&self, above: usize) -> PathBuf {
+        let mut names: Vec<Component> = self.named.components().rev().take(above).collect();
+        names.retain(|name| matches!(name, Component::Normal(_)));
+        names.iter().rev().collect::<PathBuf>().join(&self.below)
+    }
+
+    /// The key of what the photo's outputs are called there.
+    fn output(&self, above: usize, source: &Source) -> String {
+        key(&self.folder(above).join(name(&source.path, 0)))
+    }
 }
 
 /// A picture as JPEG or PNG. One made from a single `photo` keeps its colour profile and metadata. `file`

@@ -1,6 +1,5 @@
 //! `beaker collage`
 
-use std::io;
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Result};
@@ -11,7 +10,7 @@ use beaker::models::Role;
 use beaker::record::InCollage;
 use image::DynamicImage;
 
-use super::{check_usage, find, open, save_as, Finder, Job};
+use super::{check_usage, find, open, save_as, standard_input, Finder, Job};
 use crate::cli::{Background, Collage, General, ModelArgs};
 use crate::progress;
 
@@ -20,8 +19,9 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         !args.output.is_jpeg() || args.background != Background::Transparent,
         "a JPEG cannot be transparent: end the name of the --output in .png",
     )?;
-    let found = find(&args.photos, None)?;
-    let mut job = Job::new(found, &args.photos, general, Some(&args.output), |record| {
+    let found = find(&args.photos, None, standard_input())?;
+    let output = Some(&args.output);
+    let mut job = Job::of_found(found, &args.photos, general, output, |record| {
         record.collage = None;
         // Also without a bird, as a ready cutout has none that the detector sees.
         true
@@ -39,11 +39,11 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         |_, record, cut| {
             records.push(record);
             cuts.push(cut);
-            save_memory(&mut cuts, args.size).map_err(io::Error::other)
+            save_memory(&mut cuts, args.size)
         },
     );
     if told.is_err() || records.is_empty() {
-        return job.finish(told);
+        return job.finish(told, None);
     }
 
     let collage = compose(&cuts, args.size, args.seed, &progress::watch())?;
@@ -88,5 +88,5 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         let line = format!("{birds} on {size}, saved {name}\n");
         told = told.and_then(|()| job.print(&line));
     }
-    job.finish(told)
+    job.finish(told, None)
 }

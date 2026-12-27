@@ -21,16 +21,17 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
         args.background.is_some() || !output.is_some_and(Target::is_jpeg),
         "a JPEG cannot be transparent: add --background white, or end the name in .png",
     )?;
-    let job = Job::of_pictures(&args.to, &args.photos, general, |record| {
+    let any_subject = args.any_subject;
+    let job = Job::of_pictures(&args.to, &args.photos, general, move |record| {
         record.cutout = None;
-        record.may_have_birds() || args.any_subject
+        record.may_have_birds() || any_subject
     })?;
     let finder =
         (!args.any_subject).then(|| Finder::new(&job, &ModelArgs::default(), &args.search));
     let finder = finder.transpose()?;
     let cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
     job.run(
-        |source, photo, record| {
+        |item, photo, record| {
             let mut boxes = None;
             if let Some(finder) = &finder {
                 finder.find(photo, record)?;
@@ -45,9 +46,9 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
                 Some(color) => (on_background(&subject.pixels, color).into(), "jpg"),
                 None => (subject.pixels.into(), "png"),
             };
-            let file = job.save(source, photo, "_cutout", extension, &picture)?;
+            let file = job.save(item, photo, "_cutout", extension, &picture)?;
             let mask = args.mask.then(|| subject.mask.into());
-            let mask = mask.map(|mask| job.save(source, photo, "_mask", "png", &mask));
+            let mask = mask.map(|mask| job.save(item, photo, "_mask", "png", &mask));
             record.cutout = Some(record::Cutout {
                 file,
                 mask: mask.transpose()?,

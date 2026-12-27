@@ -19,7 +19,7 @@ use beaker::watch::Event;
 use image::codecs::jpeg::JpegEncoder;
 use image::RgbImage;
 
-use super::{check_input, check_usage, find, Finder, Job};
+use super::{check_input, check_usage, find, standard_input, Finder, Job};
 use crate::cli::{Cull, General};
 use crate::progress;
 
@@ -52,11 +52,11 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             parent(sheet).display()
         );
     }
-    let mut found = find(&args.photos, None)?;
+    let mut found = find(&args.photos, None, standard_input())?;
     check_input(args.xmp || output.is_some() || args.sheet.is_some(), &found)?;
     found.keep_shots(output);
     let copies = output.map(|to| copies(&found.photos, to)).transpose()?;
-    let mut job = Job::new(found, &args.photos, general, None, |record| {
+    let mut job = Job::of_found(found, &args.photos, general, None, |record| {
         record.cull = None;
         record.birds.is_none() || record.width.is_none() || args.sheet.is_some()
     })?;
@@ -81,7 +81,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         },
     );
     if told.is_err() {
-        return job.finish(told);
+        return job.finish(told, None);
     }
 
     let shot = |(source, record, _): &(Source, Record, _)| {
@@ -148,17 +148,11 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         }
         sheet += "</section>\n";
     }
-    let summary = format!(
-        "{} to keep of {all}, from {} series",
-        count(kept, "photo"),
-        ranked.len()
-    );
-    if out.is_empty() {
-        log::info!("{summary}");
-    } else {
+    if !out.is_empty() {
         log::warn!(
-            "{summary}. In {} of them ({}) no head has enough detail: see --min-detail",
+            "In {} of {} series ({}) no head has enough detail: see --min-detail",
             out.len(),
+            ranked.len(),
             count(out.iter().map(|series| series.len()).sum(), "photo")
         );
     }
@@ -178,7 +172,12 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     if let Some(path) = &args.sheet {
         save_sheet(path, &sheet)?;
     }
-    job.finish(told)
+    let end = format!(
+        "{kept} of {} to keep, from {} series",
+        count(all, "photo"),
+        ranked.len()
+    );
+    job.finish(told, Some(end))
 }
 
 fn save_sheet(path: &Path, series: &str) -> Result<()> {

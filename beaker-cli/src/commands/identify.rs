@@ -1,5 +1,7 @@
 //! `beaker identify`
 
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -8,25 +10,29 @@ use beaker::count;
 use beaker::models::Role;
 use beaker::record::Record;
 use beaker::sidecar;
-use beaker::species::{keywords, line, Namer, PlaceFrom};
+use beaker::species::{keywords, line, short, Namer, PlaceFrom, Rank};
 
-use super::{check_input, find, open, usage_error, Finder, Job};
+use super::{check_input, open, usage_error, Finder, Job};
 use crate::cli::{General, Identify, ModelArgs};
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
-    let mut found = find(&args.photos, None)?;
-    check_input(args.xmp, &found)?;
-    if args.xmp {
-        found.keep_shots(None);
-    }
-    let mut job = Job::new(found, &args.photos, general, None, |record| {
+    // Names of an earlier run may have to go from the sidecar, unless the photo is left out.
+    let clears = args.xmp && args.only.is_empty();
+    let plan = move |record: &mut Record| {
         record.place = None;
         for bird in record.birds.iter_mut().flatten() {
             bird.species = None;
         }
-        // Names of an earlier run may have to go from the sidecar, unless the photo is left out.
-        record.may_have_birds() || (args.xmp && args.only.is_empty())
-    })?;
+        record.may_have_birds() || clears
+    };
+    let prepare = |found: &mut _| {
+        check_input(args.xmp, found)?;
+        if args.xmp {
+            found.keep_shots(None);
+        }
+        Ok(())
+    };
+    let mut job = Job::new(&args.photos, general, None, prepare, plan)?;
     job.saves |= args.xmp;
     let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
     let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
@@ -37,8 +43,9 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     })?;
     let is_left_out = |record: &Record| only.is_some() && record.birds().is_empty();
     let (unplaced, mut left_out) = (AtomicUsize::new(0), 0);
+    let mut seen = Seen::default();
     let told = job.each(
-        |source, photo, record| {
+        |item, photo, record| {
             finder.find(photo, record)?;
             if record.may_have_birds() {
                 let birds = record.birds.as_deref_mut().unwrap_or_default();
@@ -55,7 +62,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
                 });
             }
             if args.xmp && !is_left_out(record) {
-                sidecar::update(source, &job.outputs, |sidecar| {
+                sidecar::update(&item.source, job.outputs(item), |sidecar| {
                     sidecar.keywords = keywords(record.birds());
                 })?;
             }
@@ -66,6 +73,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
                 left_out += 1;
                 return Ok(());
             }
+            seen.add(&record);
             job.tell(&record, &line(record.birds()))
         },
     );
@@ -76,12 +84,102 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
             args.only.join(" or ")
         );
     }
+    let mut end = seen.line();
     let unplaced = unplaced.into_inner();
     if unplaced > 0 && !args.anywhere {
-        log::info!(
-            "{} without a place; tell it with --near LAT,LON for surer names",
-            count(unplaced, "photo")
+        let (photos, verb) = (
+            count(unplaced, "photo"),
+            if unplaced == 1 { "does" } else { "do" },
+        );
+        end +=
+            &format!("\n{photos} {verb} not say where they were taken; --near makes names surer");
+    }
+    job.finish(told, Some(end))
+}
+
+/// What there was in all photos together.
+#[derive(Default)]
+struct Seen {
+    /// In how many photos each species was.
+    species: BTreeMap<String, usize>,
+    /// Birds of which not even the species is sure.
+    unsure: usize,
+}
+
+impl Seen {
+    fn add(&mut self, record: &Record) {
+        let mut names = Vec::new();
+        for bird in record.birds() {
+            let species = bird.species.as_ref();
+            match species
+                .filter(|answer| answer.rank == Rank::Species)
+                .and_then(short)
+            {
+                Some(name) => names.push(name),
+                None => self.unsure += 1,
+            }
+        }
+        names.sort();
+        names.dedup();
+        for name in names {
+            *self.species.entry(name).or_default() += 1;
+        }
+    }
+
+    /// `7 species: Osprey (41 photos), Eurasian Magpie (12) and 5 more; 3 birds unsure`
+    fn line(&self) -> String {
+        let mut species = Vec::from_iter(&self.species);
+        species.sort_by_key(|(_, photos)| Reverse(**photos));
+        let named = species
+            .iter()
+            .take(5)
+            .enumerate()
+            .map(|(k, (name, photos))| match k {
+                0 => format!("{name} ({})", count(**photos, "photo")),
+                _ => format!("{name} ({photos})"),
+            });
+        let mut line = match species.len() {
+            0 => "no bird with a sure name".to_string(),
+            all => format!("{all} species: {}", Vec::from_iter(named).join(", ")),
+        };
+        if species.len() > 5 {
+            line += &format!(" and {} more", species.len() - 5);
+        }
+        if self.unsure > 0 {
+            line += &format!("; {} unsure", count(self.unsure, "bird"));
+        }
+        line
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_end_names_the_species_of_most_photos() {
+        let bird = |rank: &str, name: &str| {
+            format!(
+                r#"{{"bbox":{{"x1":1,"y1":1,"x2":9,"y2":9}},"species":{{"rank":"{rank}","scientific":"{name}"}}}}"#
+            )
+        };
+        let mut seen = Seen::default();
+        assert_eq!(seen.line(), "no bird with a sure name");
+        for birds in [
+            vec![
+                bird("species", "a"),
+                bird("species", "b"),
+                bird("species", "b"),
+            ],
+            vec![bird("species", "b"), bird("genus", "c")],
+            Vec::from_iter(["d", "e", "f", "g"].map(|name| bird("species", name))),
+        ] {
+            let line = format!(r#"{{"photo":"a.jpg","birds":[{}]}}"#, birds.join(","));
+            seen.add(&serde_json::from_str(&line).unwrap());
+        }
+        assert_eq!(
+            seen.line(),
+            "6 species: b (2 photos), a (1), d (1), e (1), f (1) and 1 more; 1 bird unsure"
         );
     }
-    job.finish(told)
 }

@@ -64,16 +64,28 @@ and fails; the line with the `error` shows such bytes as `\xf6`.
 
 Name a file of lines, or pipe them in. `-` stands for standard input beside other arguments.
 
+- **One line comes out for each line that goes in, in the same order**, also for a photo that is missing or broken:
+  that one has an `error`. Each comes as soon as it is done, whatever is still to come, so commands in a pipe work at
+  the same time, and [another program can keep one running](#from-another-program). Only `identify --only` leaves
+  lines out.
+- `cull` and `collage` compare photos, so they wait for the last line, and so does everything for one picture
+  (`-o bird.png`, `-o -`) and for lines beside photos or folders. Then a photo that is named twice counts once, as
+  the last line about it says, and a line wins over the photo in a folder: `beaker identify birds.jsonl photos/`
+  looks for birds only in the photos that came since. Missing photos are told first.
+- Lines name exactly what to handle. Pictures that beaker made, and RAW files beside their JPEG, are left out where
+  photos are found, as by `detect photos/`, and by `cull`.
 - Paths count from the folder of the file. If none of the photos is there, or the lines come through a pipe,
   they count from the folder in which beaker runs, so run it where you made the lines.
 - The photo `-` cannot be read again, so save it first and give it a name.
-- A photo named twice counts once, as the last line about it says. A line wins over the photo in a folder,
-  so `beaker identify birds.jsonl photos/` looks for birds only in the photos that came since.
 - `detect` looks for the birds anew. All others take the birds in a line as they are, and `"birds":[]` as none.
+  They look only where a line has no `birds`, and take no options for that, such as `--small-birds`, beside lines.
 - `detect` keeps the line's `taken` and `focal_mm`, so that a camera clock you corrected stays right. To read
   them from the photos again, name the photos, or remove both with `jq -c 'del(.taken, .focal_mm)'`.
 - A line with an `error` is passed on as it is, and the run exits 1 as if the photo had failed there. `detect`
   tries the photo again.
+- Where a line is no valid JSON, nothing from there on counts. The last line that comes out says so.
+- With `-o results/`, a photo that has the name of an earlier one from another folder keeps the name of its folder:
+  `results/a_crop.jpg` and `results/day2/a_crop.jpg`.
 - A command that opens a photo compares it with the line. If its size is another, or a bird's box is not in
   it, the photo fails. `cull` opens no photo whose birds it knows, unless for `--sheet`: after you changed some,
   run `detect` again.
@@ -101,9 +113,33 @@ jq -c 'select(any(.birds[]?; .species.english // "" | test("Owl")))' names.jsonl
 # Without the doubtful birds; the lines of photos that failed stay as they are
 jq -c '(.birds | values) |= map(select(.confidence >= 0.7))' birds.jsonl | beaker collage -o sure.png
 
-# Try again what failed
-jq -c 'select(.error)' birds.jsonl | beaker detect --json
+# Try again what failed, with any command
+jq -c 'select(.error) | {photo}' names.jsonl | beaker identify --json
 
 # Share the work between two computers that see the same folder
 split -n l/2 birds.jsonl part-                                         # part-aa and part-ab
+beaker identify --json part-aa > names-aa.jsonl                        # and part-ab on the other
 ```
+
+## From another program
+
+Opening a model takes longer than most photos, so keep one `beaker` running and ask it about photo after photo. In
+Python:
+
+```python
+import json, subprocess
+
+beaker = subprocess.Popen(["beaker", "identify", "--json"], text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+def birds(photo):
+    print(json.dumps({"photo": photo}), file=beaker.stdin, flush=True)
+    answer = json.loads(beaker.stdout.readline())
+    return answer.get("birds"), answer.get("error")
+
+print(birds("example.jpg"))
+beaker.stdin.close()  # ends it
+```
+
+Errors also go to standard error, which `stderr=subprocess.DEVNULL` hides. To have several photos done at once, write
+from one thread and read in another. A program in Rust can use [the library](../beaker/src/lib.rs).
