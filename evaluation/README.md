@@ -11,6 +11,7 @@ alternatives.
 | `series/` | what forms a series, and which shot is kept: [results](series/RESULTS.md) |
 | `detector/` | thresholds, tiles, close-ups, joining boxes, which part belongs to which bird: [results](detector/RESULTS.md) |
 | `cutout/` | margins, levels, stray pieces, edge colours, "no bird here": [results](./cutout/RESULTS.md) |
+| `speed/` | how long beaker takes on a Mac, and whether its GPU says the same as the processor: [results](speed/RESULTS.md) |
 
 ## Protocol
 

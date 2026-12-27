@@ -68,6 +68,9 @@ models, which was slower than the processor.
 - The first time, `coreml` puts plan and weights together in the user's cache folder, checks the sum, and
   compares the answers for one picture with those of ONNX Runtime. If they differ, beaker uses the processor
   on this Mac until macOS is updated.
-- Later runs open the model in the background while the first photo is read.
+- Later runs open the model in the background while the first photo is read. They give it the same picture
+  again and compare a checksum of the answers, because Core ML's own cache can be damaged, for example when
+  several programs open a new model at the same time. If the answers are wrong, beaker builds the model again.
+  A lock file lets only one beaker at a time open a model.
 - **A new model needs a new plan.** Without one it still works, on the processor. A test fails if a plan is
   for a model that beaker does not download.
