@@ -12,7 +12,7 @@ use beaker::record::Record;
 use beaker::sidecar;
 use beaker::species::{keywords, line, short, Namer, PlaceFrom, Rank};
 
-use super::{check_input, open, usage_error, Finder, Job};
+use super::{check_input, find, open, standard_input, usage_error, Finder, Job};
 use crate::cli::{General, Identify, ModelArgs};
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
@@ -25,15 +25,16 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         }
         record.may_have_birds() || clears
     };
-    let prepare = |found: &mut _| {
-        check_input(args.xmp, found)?;
-        if args.xmp {
-            found.keep_shots(None);
-        }
-        Ok(())
+    let mut job = if args.xmp {
+        // What beaker made gets no XMP file, unless there is nothing else, which only all lines tell.
+        let mut found = find(&args.photos, None, standard_input())?;
+        check_input(true, &found)?;
+        found.keep_shots(None);
+        Job::of_found(found, &args.photos, general, None, plan)?
+    } else {
+        Job::new(&args.photos, general, None, |_| Ok(()), plan)?
     };
-    let mut job = Job::new(&args.photos, general, None, prepare, plan)?;
-    job.saves |= args.xmp;
+    job.saves = args.xmp;
     let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
     let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
     let only = (!args.only.is_empty()).then(|| namer.only(&args.only));

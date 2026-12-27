@@ -68,10 +68,11 @@ Name a file of lines, or pipe them in. `-` stands for standard input beside othe
   that one has an `error`. Each comes as soon as it is done, whatever is still to come, so commands in a pipe work at
   the same time, and [another program can keep one running](#from-another-program). Only `identify --only` leaves
   lines out.
-- `cull` and `collage` compare photos, so they wait for the last line, and so does everything for one picture
-  (`-o bird.png`, `-o -`) and for lines beside photos or folders. Then a photo that is named twice counts once, as
-  the last line about it says, and a line wins over the photo in a folder: `beaker identify birds.jsonl photos/`
-  looks for birds only in the photos that came since. Missing photos are told first.
+- `cull` and `collage` compare photos, so they wait for the last line, and so do `identify --xmp` and everything for
+  one picture (`-o bird.png`, `-o -`) and for lines beside photos or folders. Then a photo that is named twice counts
+  once, as the last line about it says, and a line wins over the photo in a folder:
+  `beaker identify birds.jsonl photos/` looks for birds only in the photos that came since. Missing photos are told
+  first.
 - Lines name exactly what to handle. Pictures that beaker made, and RAW files beside their JPEG, are left out where
   photos are found, as by `detect photos/`, and by `cull` and `identify --xmp`.
 - A file counts as it is at the start, so a command can add its answers to the file that it reads.

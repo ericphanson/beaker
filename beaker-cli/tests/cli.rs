@@ -1398,6 +1398,10 @@ fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
     // A picture that beaker made is no photo of its own.
     let crop = folder.beaker(&["crop", "--part=head", "in/one.jpg"]);
     assert!(crop.status.success(), "{}", errors(&crop));
+    // Without its photo it is one, but not for `cull` and XMP files, as there are others.
+    fs::write(folder.path("alone.jpg"), &one).unwrap();
+    let crop = folder.beaker(&["crop", "-o", "in", "alone.jpg"]);
+    assert!(crop.status.success(), "{}", errors(&crop));
 
     // The last one is not there.
     let photos = ["--json", "-r", "in", "other/one.jpg"];
@@ -1405,6 +1409,7 @@ fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
     for command in [
         &["identify"][..],
         &["identify", "--only=magpie"],
+        &["identify", "--xmp"],
         &["crop", "--part=all", "-o", "out"],
         &["boxes", "-o", "out"],
         &["cull"],
@@ -1415,10 +1420,9 @@ fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
         let piped = fed(&folder, &[command, &["--json"]].concat(), &birds.stdout);
         let [whole_told, piped_told] =
             [&whole, &piped].map(|output| String::from_utf8_lossy(&output.stdout));
-        let photos = if command.contains(&"--only=magpie") {
-            4
-        } else {
-            5
+        let photos = match command {
+            ["identify", "--only=magpie" | "--xmp"] | ["cull"] => 5,
+            _ => 6,
         };
         assert_eq!(
             whole_told.lines().count(),
