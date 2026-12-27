@@ -93,6 +93,28 @@ By either of the last two, detail would have replaced the width. The plan had le
 whole head is compared with its middle. A rule is not changed because of numbers reckoned afterwards, so which of the
 two suits photographers better is open.
 
+#### One photo in two versions
+
+Later it turned out that the marks do not only tell shots apart. People upload a photo and then a crop or an edit of
+it, with the same time. Beaker takes the two for two shots, one of them marked, though nobody chose between shots
+there. It came to light while a page for the author was made: 5 of its first 43 pairs were one photo twice.
+[doubles.py](doubles.py) lays the files of a series on each other and compares the bird in them. From a correlation
+of 0.97 on they count as one photo. That was fixed by looking at pairs on both sides of the border, before its effect
+on any number was known. Of 479 series of Commons, 74 pairs are doubles, 63 of them of a marked and an unmarked file
+([list](labels/doubles.csv)).
+
+| Without them ([numbers](labels/without-doubles.csv)) | As counted | Without doubles |
+|---|---|---|
+| marked shots stand lower with detail, points, dev and test-2, which decided | 8 (1 to 14) | 6 (−3 to 14) |
+| the same, all three parts | 5 (0 to 10) | 3 (−3 to 9) |
+| judges keep the shot by width, not by detail | 35% (28 to 42) | 35% (28 to 43) |
+| the same, on Commons alone | 33% (21 to 46) | 31% (16 to 48) |
+
+So the reason that stopped detail falls: its interval includes 0. How firmly depends on the border. From 0.9 on it
+is 4 points (−4 to 13), but if only files from 0.99 on count as one photo, it stays, with 8 (0.4 to 16). The judges'
+preference does not hang on doubles. **No rule changes because of this.** It was reckoned after test-2 was open, so
+the choice between width and detail is asked again on test-3, without doubles, by the [plan of `cull/`](../cull/PLAN.md).
+
 ## What forms a series
 
 | Rule | Measure | Dev | Test | Verdict | Now |
@@ -205,4 +227,6 @@ a blur of 0, so that the earliest came first; now the one with the narrowest edg
 - **The author's answers** come before all else. `second.py person DIR --part dev` makes his page, on which the
   shots of two ways to choose stand beside each other, and `label.py person` those of the first round. If he prefers
   detail as the judges do, that is a reason to ask test-3, with more shots that photographers chose themselves.
+- **Width or detail** is asked on test-3 [without doubles](#one-photo-in-two-versions), by the
+  [plan of `cull/`](../cull/PLAN.md).
 - **Fewer wrong joins** need something other than time, such as what the photos show. No repair is known.

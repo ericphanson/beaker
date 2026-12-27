@@ -14,3 +14,7 @@ that of 17c501b, with which dev and test-1 were run. `test-3` is closed.
 After test-2 was open, all numbers that decided something were computed again from the judges' own files, with separate
 code. Every one held. `second.py after` was then written, to show how firm the reason is for which detail was not
 adopted. It decides nothing.
+
+Later still, `doubles.py` found that 63 comparisons of a marked with an unmarked file, 19 of them in test-2, are of
+[one photo in two versions](RESULTS.md#one-photo-in-two-versions). Without them, what stopped "most detail across the
+head" is no longer clear. The entry above stays as it was decided. Test-3 was not touched for this.
