@@ -85,22 +85,22 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
             args.only.join(" or ")
         );
     }
-    let mut end = seen.line();
+    let mut end = Vec::from_iter(seen.line());
     let unplaced = unplaced.into_inner();
     if unplaced > 0 && !args.anywhere {
-        let (photos, verb) = (
-            count(unplaced, "photo"),
-            if unplaced == 1 { "does" } else { "do" },
-        );
-        end +=
-            &format!("\n{photos} {verb} not say where they were taken; --near makes names surer");
+        let photos = match unplaced {
+            1 => "1 photo does not say where it was".to_string(),
+            _ => format!("{} do not say where they were", count(unplaced, "photo")),
+        };
+        end.push(format!("{photos} taken; --near makes names surer"));
     }
-    job.finish(told, Some(end))
+    job.finish(told, (!end.is_empty()).then(|| end.join("\n")))
 }
 
 /// What there was in all photos together.
 #[derive(Default)]
 struct Seen {
+    photos: usize,
     /// In how many photos each species was.
     species: BTreeMap<String, usize>,
     /// Birds of which not even the species is sure.
@@ -109,6 +109,7 @@ struct Seen {
 
 impl Seen {
     fn add(&mut self, record: &Record) {
+        self.photos += 1;
         let mut names = Vec::new();
         for bird in record.birds() {
             let species = bird.species.as_ref();
@@ -127,8 +128,8 @@ impl Seen {
         }
     }
 
-    /// `7 species: Osprey (41 photos), Eurasian Magpie (12) and 5 more; 3 birds unsure`
-    fn line(&self) -> String {
+    /// `7 species: Osprey (41 photos), Eurasian Magpie (12) and 5 more; 3 birds unsure`. Nothing without photos.
+    fn line(&self) -> Option<String> {
         let mut species = Vec::from_iter(&self.species);
         species.sort_by_key(|(_, photos)| Reverse(**photos));
         let named = species
@@ -149,7 +150,7 @@ impl Seen {
         if self.unsure > 0 {
             line += &format!("; {} unsure", count(self.unsure, "bird"));
         }
-        line
+        (self.photos > 0).then_some(line)
     }
 }
 
@@ -165,7 +166,9 @@ mod tests {
             )
         };
         let mut seen = Seen::default();
-        assert_eq!(seen.line(), "no bird with a sure name");
+        assert_eq!(seen.line(), None);
+        seen.add(&Record::default());
+        assert_eq!(seen.line().unwrap(), "no bird with a sure name");
         for birds in [
             vec![
                 bird("species", "a"),
@@ -179,7 +182,7 @@ mod tests {
             seen.add(&serde_json::from_str(&line).unwrap());
         }
         assert_eq!(
-            seen.line(),
+            seen.line().unwrap(),
             "6 species: b (2 photos), a (1), d (1), e (1), f (1) and 1 more; 1 bird unsure"
         );
     }

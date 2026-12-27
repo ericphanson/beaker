@@ -43,14 +43,22 @@ pub fn watch() -> Watch<'static> {
     }
 }
 
-/// From now on, the line counts the photos that are done.
-pub fn begin(photos: usize) {
-    change(|line| line.begin(photos));
+/// From now on, the line counts the photos that are done: so many already.
+pub fn begin(done: usize) {
+    change(|line| line.begin(done));
+}
+
+/// Tells how many photos there are, which may show only when most are done.
+pub fn all(photos: usize) {
+    change(|line| line.photos = photos);
 }
 
 /// Takes the line away.
 pub fn end() {
-    begin(0);
+    change(|line| {
+        line.photos = 0;
+        line.begin(0);
+    });
 }
 
 /// Takes the line away while `print` writes to standard output.
@@ -120,12 +128,16 @@ struct Line {
 }
 
 impl Line {
-    fn begin(&mut self, photos: usize) {
+    fn begin(&mut self, done: usize) {
         *self = Line {
             bar: self.bar.take(),
-            photos,
+            photos: self.photos,
+            done,
             ..Line::default()
         };
+        if done > 0 {
+            self.pace.note(done as u64);
+        }
     }
 
     fn hear(&mut self, event: Event) {
@@ -146,7 +158,7 @@ impl Line {
             return Some(stage);
         }
         match (self.photos, self.step) {
-            // The command before this one in a pipe may know their number, and counts them on this line.
+            // The command before this one in a pipe may still be there, and counts them on this line.
             (0, _) | (1, None | Some(Step::Done | Step::Failed)) => None,
             (1, Some(Step::Reading)) => Some(("Reading the photo".into(), None)),
             (1, Some(Step::Looking)) => Some(("Looking at the photo".into(), None)),
@@ -206,8 +218,10 @@ mod tests {
 
     /// What a line for so many photos says after some events.
     fn text(photos: usize, events: &[Event]) -> String {
-        let mut line = Line::default();
-        line.begin(photos);
+        let mut line = Line {
+            photos,
+            ..Line::default()
+        };
         for &event in events {
             line.hear(event);
         }
@@ -227,5 +241,10 @@ mod tests {
         assert_eq!(text(3, &steps.map(photo)), "2 of 3, 1 failed");
         assert_eq!(text(1, &[photo(Step::Looking)]), "Looking at the photo");
         assert_eq!(text(0, &[photo(Step::Reading)]), "");
+        let mut line = Line::default();
+        line.begin(1);
+        line.hear(photo(Step::Done));
+        line.photos = 1240;
+        assert_eq!(line.text().unwrap().0, "2 of 1,240");
     }
 }

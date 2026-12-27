@@ -53,6 +53,19 @@ impl fmt::Display for Device {
     }
 }
 
+/// What failed on which device. Another one may do.
+#[derive(Debug)]
+pub struct Failed {
+    what: String,
+    pub device: Device,
+}
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} on {}", self.what, self.device)
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Options {
     pub device: Device,
@@ -222,8 +235,10 @@ impl Model {
             #[cfg(target_os = "macos")]
             Engine::CoreMl(engine) => engine.infer(input, facts),
         };
-        let outputs = outputs.context(self.run.device);
-        outputs.with_context(|| format!("{} failed on this device", self.run.name))
+        outputs.with_context(|| Failed {
+            what: format!("{} failed", self.run.name),
+            device: self.run.device,
+        })
     }
 }
 
@@ -367,14 +382,17 @@ fn open_on(
 ) -> Result<Model> {
     #[cfg(target_os = "macos")]
     if let (Device::Coreml, Some(plan)) = (device, coreml::plan(file)) {
-        let model = Model::with_coreml(file, plan, threads, watch).context(device);
-        return model.with_context(|| cannot_open(file));
+        let model = Model::with_coreml(file, plan, threads, watch);
+        return model.with_context(|| cannot_open(file, device));
     }
     Model::with_onnx(file, device, threads)
 }
 
-fn cannot_open(file: &ModelFile) -> String {
-    format!("cannot open {} on this device", file.path.display())
+fn cannot_open(file: &ModelFile, device: Device) -> Failed {
+    Failed {
+        what: format!("cannot open {}", file.path.display()),
+        device,
+    }
 }
 
 fn open_session(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Session> {
@@ -390,8 +408,7 @@ fn open_session(file: &ModelFile, device: Device, threads: Option<usize>) -> Res
             }
         };
         let why = why.trim().trim_end_matches('.');
-        let error = anyhow!("{why}; {hint}").context(device);
-        error.context(cannot_open(file))
+        anyhow!("{why}; {hint}").context(cannot_open(file, device))
     };
     let cache = match device {
         Device::Coreml if provider(device, None).is_some() => coreml_cache(&file.md5),
@@ -722,7 +739,8 @@ pub(crate) mod tests {
     fn an_error_says_which_device_is_missing() {
         let file = onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]);
         let error = open(&file, Device::Coreml).err().unwrap();
-        assert_eq!(error.downcast_ref(), Some(&Device::Coreml), "{error:#}");
+        let failed: &Failed = error.downcast_ref().unwrap();
+        assert_eq!(failed.device, Device::Coreml, "{error:#}");
         #[cfg(not(feature = "cuda"))]
         assert!(open(&file, Device::Cuda).is_err());
     }

@@ -168,8 +168,12 @@ fn a_broken_photo_does_not_spoil_the_others() {
         assert!(told[1]["birds"][0]["sharpness"]["blur"].is_number());
         assert!(errors(&output).contains("b.jpg"));
     }
-    let output = folder.beaker(&["detect", "b.jpg", "--permissive"]);
+    fs::write(folder.path("c.jpg"), "").unwrap();
+    let output = folder.beaker(&["detect", "b.jpg", "c.jpg", "--permissive"]);
     assert_eq!(output.status.code(), Some(1), "every photo failed");
+    let told = errors(&output);
+    assert!(told.ends_with("2 of 2 photos failed\n"), "{told}");
+    assert!(!told.contains("0 birds"), "{told}");
 }
 
 #[test]
@@ -495,6 +499,14 @@ fn results_go_to_the_output_folder_and_keep_subfolders() {
 }
 
 #[test]
+fn only_pictures_that_were_saved_are_counted() {
+    let folder = Folder::with(&[(ONE, "in/a.jpg"), (ONE, "in/day/b.jpg"), (ONE, "out/day")]);
+    // A file is where a folder has to go.
+    let told = errors(&folder.beaker(&["crop", "-r", "in", "-o", "out"]));
+    assert!(told.contains("saved 1 picture in out\n"), "{told}");
+}
+
+#[test]
 fn cutout_keeps_the_bird_and_nothing_else() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let found = folder.json(&["cutout", "a.jpg", "--mask"]);
@@ -567,7 +579,7 @@ fn a_wrong_model_is_explained() {
     fs::write(folder.path("not.onnx"), "hello").unwrap();
     for (option, expected) in [
         ("--model-path=missing.onnx", "missing.onnx"),
-        ("--model-path=not.onnx", "not.onnx"),
+        ("--model-path=not.onnx", "cannot open not.onnx on the CPU: "),
         #[cfg(target_os = "linux")]
         ("--device=coreml", "; --device cpu always works"),
     ] {
@@ -629,6 +641,11 @@ fn a_terminal_shows_what_beaker_does_unless_it_is_to_be_quiet() {
         let has_own_line = before.ends_with('\n') || before.ends_with("\x1b[2K");
         assert!(has_own_line, "{all}");
     }
+    // Their number shows when the last line came, before the first photo is done.
+    let lines = r#"{"photo":"a.jpg"}{"photo":"b.jpg"}"#;
+    fs::write(folder.path("lines.jsonl"), lines).unwrap();
+    let piped = shown("detect --json - < lines.jsonl | cat");
+    assert!(piped.contains("░ 0 of 2"), "{piped}");
     let picture = shown("cutout -o - a.jpg");
     assert!(
         picture.contains("a terminal cannot show the picture: add > FILE"),
@@ -1033,7 +1050,9 @@ fn identify_can_leave_out_all_other_birds() {
     // Beaker is sure only of the genus, in which all are magpies.
     assert_eq!(only("magpie").0, ["./a.jpg"]);
     // Nothing is written about a photo that is left out.
-    assert_eq!(only("osprey").0.len(), 0);
+    let (photos, told) = only("osprey");
+    assert_eq!(photos.len(), 0);
+    assert!(!told.contains("no bird with a sure name"), "{told}");
     assert_eq!(folder.files(), ["a.jpg", "b.jpg", "b.xmp"]);
     let names = fs::read_to_string(folder.path("b.xmp")).unwrap();
     assert!(names.contains("Monk Parakeet"), "{names}");
@@ -1872,6 +1891,11 @@ fn lines_that_cannot_be_used_are_explained() {
         assert!(errors(&output).contains("no photos came in"));
     }
     assert!(errors(&fed(&folder, &["cull"], b"a.jpg\n")).contains("standard input: "));
+    let gone = br#"{"photo":"x/a.jpg"}{"photo":"x/b.jpg"}"#;
+    let told = errors(&fed(&folder, &["boxes"], gone));
+    let advice =
+        "none of these 2 photos is here; run beaker in the folder where the lines were made";
+    assert!(told.contains(advice), "{told}");
 }
 
 #[test]

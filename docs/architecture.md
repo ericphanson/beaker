@@ -22,16 +22,17 @@ and one file per command. `beaker-gui/` is a window on the same library.
 3. **Say what happened, and what is happening.** Each photo gives one line on stdout, or one
    [JSON object](json.md) with `--json`, unless `identify --only` leaves it out. Diagnostics go to stderr.
    Whatever can take a second tells a `Watch` what it does, and ends soon when the `Watch` says stop. The
-   library only tells; the program and the window draw. After several photos, a command ends with one line that
-   sums them up, on stderr.
+   library only tells; the program and the window draw. After several photos, `detect`, `identify`, `cull` and the
+   commands that save pictures of each photo end by summing them up, on stderr.
 4. **Pixels are upright, and coordinates are pixels.** EXIF orientation is applied when a photo is
    read, and every box refers to the upright photo at full size.
 5. **Decode once.** A photo is read a single time for each answer, and at most a few are in memory.
 6. **Use what is known.** Every command takes the lines of another in place of photos, finds what is missing,
    and does its own part anew. So `beaker cull photos/` prints the same as
    `beaker detect --json photos/ | beaker cull`. A command does one thing; what another does comes through
-   the pipe. It answers each line as it comes, one for one and in order, and holds only a few in memory. Whatever
-   must know all photos first, as `cull` does, reads the lines to their end: `photo::lines` or `photo::find`.
+   the pipe. It answers each line as it comes, one for one and in order, and reads at most a thousand ahead.
+   Whatever must know all photos first, as `cull` does, reads the lines to their end: `photo::lines` or
+   `photo::find`.
 7. **Results do not depend on order, speed or machine load.** Photos are reported in the order given,
    then by name. Beaker chooses a device for each model once, when it opens it, and chooses the same
    one next time. Another device gives slightly other numbers, as a rule by less than a pixel:

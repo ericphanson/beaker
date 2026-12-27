@@ -87,7 +87,7 @@ Name a file of lines, or pipe them in. `-` stands for standard input beside othe
   tries the photo again.
 - Where a line is no valid JSON, nothing from there on counts. The last line that comes out says so.
 - With `-o results/`, a photo that has the name of an earlier one from another folder keeps the name of its folder:
-  `results/a_crop.jpg` and `results/day2/a_crop.jpg`.
+  `results/a_crop-bird.jpg` and `results/day2/a_crop-bird.jpg`.
 - A command that opens a photo compares it with the line. If its size is another, or a bird's box is not in
   it, the photo fails. `cull` opens no photo whose birds it knows, unless for `--sheet`: after you changed some,
   run `detect` again.

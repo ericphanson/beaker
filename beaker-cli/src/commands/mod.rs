@@ -5,10 +5,12 @@ use std::io::{self, IsTerminal, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::sync_channel;
 use std::sync::{Mutex, OnceLock, PoisonError};
+use std::thread;
 use std::time::Instant;
 
-use anyhow::{anyhow, ensure, Context, Error, Result};
+use anyhow::{anyhow, bail, ensure, Context, Error, Result};
 use beaker::count;
 use beaker::detector::{self, Detector};
 use beaker::mark::{may_replace, Origin};
@@ -18,8 +20,8 @@ use beaker::photo::{
     self, left_out, name_of, parent, real, Found, Input, Photo, Source, INPUT, ONLY_FOLDERS,
 };
 use beaker::pipeline::{self, workers};
-use beaker::record::{Record, CHANGED};
-use beaker::session::{Device, Model};
+use beaker::record::{Record, CHANGED, MISSING};
+use beaker::session::{Device, Failed, Model};
 use beaker::watch::Watch;
 use clap::error::ErrorKind;
 use image::DynamicImage;
@@ -70,10 +72,14 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
 
 const NO_PHOTOS: &str = "no photos came in";
 
+/// So many lines are read ahead. Their number, and so the time left, shows when the last one was read.
+const AHEAD: usize = 1000;
+
 /// What went wrong and, if that is a matter of an option or a command, which one helps. The library knows
 /// none.
 pub fn explain(error: &Error) -> String {
-    let advice = match (error.downcast_ref(), error.downcast_ref()) {
+    let device = error.downcast_ref().map(|failed: &Failed| failed.device);
+    let advice = match (device, error.downcast_ref()) {
         (Some(Device::Coreml | Device::Cuda), _) => "; --device cpu always works",
         (_, Some(&ONLY_FOLDERS)) => "; --recursive also looks in the folders inside it",
         (_, Some(&CHANGED)) => "; run beaker detect again",
@@ -193,7 +199,19 @@ impl<'a> Job<'a> {
         let folder = folder_of(output);
         let mut folders = Folders::new(folder);
         let all = lines.count;
-        let mut items = lines
+        let (sender, ahead) = sync_channel(AHEAD);
+        thread::spawn(move || {
+            let mut photos = 0;
+            for line in lines {
+                if sender.send(line).is_err() {
+                    return; // The run is over.
+                }
+                photos += 1;
+            }
+            progress::all(photos);
+        });
+        let mut items = ahead
+            .into_iter()
             .map(move |line| {
                 let (record, problem) = match line {
                     Ok(record) => {
@@ -293,13 +311,23 @@ impl<'a> Job<'a> {
             failed_earlier: AtomicUsize::new(0),
         };
         let mut items = items.peekable();
+        let mut missing = 0;
         while let Some(item) = items.next_if(|item| item.problem.is_some()) {
             job.done.fetch_add(1, Ordering::Relaxed);
+            let is_missing = item.problem.as_deref() == Some(MISSING);
+            missing += usize::from(is_missing && item.record.error.is_none());
             if job.tell_problem(&item).is_err() {
                 break; // The next one will meet that too, and `each` knows what to do.
             }
         }
-        ensure!(items.peek().is_some(), "there is no photo to handle");
+        if items.peek().is_none() {
+            ensure!(
+                missing < 2,
+                "none of these {} is here; run beaker in the folder where the lines were made",
+                count(missing, "photo")
+            );
+            bail!("there is no photo to handle");
+        }
         match output {
             Some(Target::Folder(folder)) => create_folder(folder)?,
             Some(Target::File(file)) => create_folder(parent(file))?,
@@ -372,9 +400,10 @@ impl<'a> Job<'a> {
         extension: &str,
         picture: &DynamicImage,
     ) -> Result<String> {
-        self.saved.fetch_add(1, Ordering::Relaxed);
         if let Some(output) = self.output.filter(|output| output.is_single()) {
-            return save_as(output, picture, extension, Some(photo));
+            let name = save_as(output, picture, extension, Some(photo))?;
+            self.saved.fetch_add(1, Ordering::Relaxed);
+            return Ok(name);
         }
         let (source, outputs) = (&item.source, self.outputs(item));
         let path = outputs.path(source, photo.taken, suffix, extension);
@@ -391,6 +420,7 @@ impl<'a> Job<'a> {
                 _ => error,
             }
         })?;
+        self.saved.fetch_add(1, Ordering::Relaxed);
         Ok(name_of(&path))
     }
 
@@ -419,8 +449,10 @@ impl<'a> Job<'a> {
         let json = self.photos.json;
         let items = self.items.lock();
         let items = items.unwrap_or_else(PoisonError::into_inner).take();
-        let missing = self.done.load(Ordering::Relaxed);
-        progress::begin(self.all.map_or(0, |all| all - missing));
+        progress::begin(self.done.load(Ordering::Relaxed));
+        if let Some(all) = self.all {
+            progress::all(all);
+        }
         pipeline::run(
             items.into_iter().flatten(),
             workers(self.general.threads),
@@ -472,25 +504,26 @@ impl<'a> Job<'a> {
         stopped
     }
 
-    /// Says `end` if there were several photos and all is told. Returns the exit code.
+    /// Says `end` if there were several photos, not all of them failed, and all is told. Returns the exit code.
     pub fn finish(&self, told: Result<()>, end: Option<String>) -> Result<ExitCode> {
         let done = self.done.load(Ordering::Relaxed);
+        let failed = self.failed.load(Ordering::Relaxed);
+        let all_failed = failed + self.failed_earlier.load(Ordering::Relaxed);
+        let is_worth_it = done > 1 && all_failed < done && log::log_enabled!(Level::Warn);
         match told {
             Ok(()) => {
-                if let Some(end) = end.filter(|_| done > 1 && log::log_enabled!(Level::Warn)) {
+                if let Some(end) = end.filter(|_| is_worth_it) {
                     let _ = print_to(io::stderr(), &(end + "\n"));
                 }
             }
             Err(error) if is_closed(&error) => {}
             Err(error) => return Err(error),
         }
-        let failed = self.failed.load(Ordering::Relaxed);
         let all = self.all.unwrap_or(done);
         if failed > 0 {
             log::warn!("{failed} of {} failed", count(all, "photo"));
         }
-        let failed = failed + self.failed_earlier.load(Ordering::Relaxed);
-        let bad = failed > 0 && (failed == all || !self.photos.permissive);
+        let bad = all_failed > 0 && (all_failed == all || !self.photos.permissive);
         Ok(ExitCode::from(u8::from(bad)))
     }
 

@@ -19,6 +19,9 @@ use crate::series::Place;
 use crate::sharpness::Sharpness;
 use crate::species::PlaceFrom;
 
+/// Why the photo of a record cannot be opened, unless that is another reason.
+pub const MISSING: &str = "no such file";
+
 /// Why a record does not fit its photo any more.
 pub const CHANGED: &str = "the photo changed after its birds were found";
 
@@ -144,7 +147,7 @@ impl Record {
         let missing = if is_input {
             "it came from standard input and cannot be read again; save it first"
         } else {
-            "no such file"
+            MISSING
         };
         let is_there = is_one && !is_input && path.is_file();
         (!is_there).then(|| self.error.clone().unwrap_or(missing.into()))

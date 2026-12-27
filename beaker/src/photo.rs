@@ -341,11 +341,13 @@ pub fn lines(
 ) -> Result<Option<Lines>> {
     let is_input = |path: &PathBuf| path == Path::new(INPUT);
     let may_hold_lines = |path: &PathBuf| {
-        if path.is_file() {
+        if is_input(path) {
+            true
+        } else if path.is_file() {
             !is_photo(path) && open_lines(path).is_ok()
         } else {
             // A pipe can be opened only once.
-            is_input(path) || (path.exists() && !path.is_dir())
+            path.exists() && !path.is_dir()
         }
     };
     if arguments.is_empty() || !arguments.iter().all(may_hold_lines) {
@@ -354,7 +356,8 @@ pub fn lines(
     let mut piped = None;
     if arguments.iter().any(is_input) {
         let bytes = input.take().unwrap_or_else(|| Box::new(io::empty()));
-        match watch.wait(|| record::Lines::open(bytes))?? {
+        let opened = watch.wait(|| record::Lines::open(bytes))?;
+        match opened.context(INPUT_NAME)? {
             Ok(lines) => piped = Some(lines),
             Err(photo) => {
                 *input = Some(photo);
@@ -459,7 +462,7 @@ fn home_of_lines(
     }
     ensure!(
         wanted < 2 || is_beside || is_here,
-        "none of the {wanted} photos in it is here or beside it; put it in the folder where it was made"
+        "none of the {wanted} photos in it is here or beside it; go to the folder where it was made, or put it there"
     );
     Ok(if is_beside {
         folder.into()
