@@ -115,13 +115,13 @@ pub fn judge(paths: Vec<PathBuf>, post: Post) {
 
 /// The photos in `paths`. Cameras put photos in folders inside a folder, so one without photos of its
 /// own stands for those inside it.
-fn find(paths: &[PathBuf]) -> Found {
+fn find(paths: &[PathBuf]) -> Result<Found> {
     let watch = Watch::default();
-    let mut found = photo::find(paths, false, None, &watch);
+    let mut found = photo::find(paths, false, None, &watch)?;
     if !found.problems.is_empty() {
         let leads_nowhere = |path: &PathBuf, recursive| {
             let found = photo::find(slice::from_ref(path), recursive, None, &watch);
-            found.photos.is_empty()
+            found.is_ok_and(|found| found.photos.is_empty())
         };
         // One search for all, which finds each photo only once.
         let paths = paths.iter().map(|path| {
@@ -131,14 +131,14 @@ fn find(paths: &[PathBuf]) -> Found {
                 path.clone()
             }
         });
-        found = photo::find(&Vec::from_iter(paths), false, None, &watch);
+        found = photo::find(&Vec::from_iter(paths), false, None, &watch)?;
     }
     found.keep_shots(None);
-    found
+    Ok(found)
 }
 
 fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
-    let found = find(paths);
+    let found = find(paths)?;
     let photos = found.photos.clone();
     if !post.send(News::Found(found)) || photos.is_empty() {
         return Ok(());
@@ -379,7 +379,7 @@ mod tests {
             fs::create_dir_all(photo.parent().unwrap()).unwrap();
             fs::write(photo, "").unwrap();
         }
-        let found = find(&["a", "b", "c"].map(|folder| root.path().join(folder)));
+        let found = find(&["a", "b", "c"].map(|folder| root.path().join(folder))).unwrap();
         let names = Vec::from_iter(found.photos.iter().map(|photo| &photo.relative));
         assert_eq!(names, [Path::new("100/1.jpg"), Path::new("2.jpg")]);
         let (folder, problem) = &found.problems[0];
@@ -394,7 +394,7 @@ mod tests {
         fs::create_dir(&card).unwrap();
         fs::write(card.join("a.jpg"), "a").unwrap();
         let copy = |to: &Path| {
-            let photos = find(&[day.path().into()]).photos;
+            let photos = find(&[day.path().into()]).unwrap().photos;
             let fates = (0..photos.len()).map(|photo| Fate {
                 photo,
                 keep: true,

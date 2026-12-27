@@ -186,11 +186,10 @@ impl Shape {
 /// Finds a place for each shape. The same arguments give the same places; another `seed` gives
 /// others.
 pub fn arrange(shapes: &[Shape], canvas: [u32; 2], seed: u64, watch: &Watch) -> Result<Collage> {
-    let birds = shapes.len();
-    if birds == 0 {
+    if shapes.is_empty() {
         return Ok(Collage::default());
     }
-    watch.tell(Event::Arranging { birds });
+    watch.tell(Event::Arranging);
     let usual = median(shapes.iter().map(Shape::look));
     let birds = shapes.iter().enumerate().map(|(index, shape)| Bird {
         index,

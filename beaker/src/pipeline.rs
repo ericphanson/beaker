@@ -171,13 +171,14 @@ fn feed<I: Item>(
     for item in items {
         // What is wrong with the item is for `read` to say.
         memory.push_back(attempt(|| item.memory()).unwrap_or(0.0));
-        if let Some(read_jobs) = read_jobs.upgrade() {
-            let _ = read_jobs.send((count, item));
+        match read_jobs.upgrade() {
+            Some(read_jobs) => drop(read_jobs.send((count, item))),
+            None => return count, // The run is over.
         }
         count += 1;
         while memory.len() == most_open || memory.iter().sum::<f64>() >= MOST_MEMORY {
             if freed.recv().is_err() {
-                return count; // The run is over.
+                return count;
             }
             memory.pop_front();
         }
@@ -503,6 +504,20 @@ mod tests {
         let finished = stopped_after(200, items);
         let pulled = pulled.load(Ordering::SeqCst);
         assert!(pulled <= finished + 8, "{pulled} for {finished}");
+    }
+
+    #[test]
+    fn nothing_is_asked_of_the_source_once_the_run_is_over() {
+        let pulled = counter();
+        let items = (0..).inspect(move |_| {
+            pulled.fetch_add(1, Ordering::SeqCst);
+            nap(50).unwrap();
+        });
+        stopped_after(20, items);
+        let before = pulled.load(Ordering::SeqCst);
+        nap(300).unwrap();
+        let after = pulled.load(Ordering::SeqCst);
+        assert!(after <= before + 1, "{before}, then {after}");
     }
 
     #[test]

@@ -84,7 +84,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             sheet.display()
         );
     }
-    let mut found = find(&args.photos);
+    let mut found = find(&args.photos)?;
     found.keep_shots(args.copy_to.as_deref());
     let mut job = Job::with(found, "cull", &args.photos, general)?;
     job.saves |= args.xmp || args.copy_to.is_some() || args.sheet.is_some();
@@ -148,6 +148,11 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             if let Some(copies) = copies.as_ref().filter(|_| !report.findings.keep) {
                 old_copies += usize::from(has_copy(&source, copies));
             }
+            if args.xmp || copies.is_some() {
+                let all = looks.len();
+                progress::watch().tell(Event::Saving { done, all });
+                done += 1;
+            }
             let saved = save(args, &job, &source, copies.as_ref(), &report, &mut decided)
                 .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run));
             // Whether or not the line can be printed, the other photos get their copies and stars.
@@ -158,11 +163,6 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
                     job.tell_failure(&Failure::new(&source, &error))
                 }
             });
-            if args.xmp || copies.is_some() {
-                done += 1;
-                let all = looks.len();
-                progress::watch().tell(Event::Saving { done, all });
-            }
         }
         sheet += "</section>\n";
     }

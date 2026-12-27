@@ -615,7 +615,8 @@ fn the_command_line_wins_over_the_environment() {
 fn a_terminal_shows_what_beaker_does_unless_it_is_to_be_quiet() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
     let shown = |arguments: &str| {
-        let command = format!("{} {arguments}", env!("CARGO_BIN_EXE_beaker"));
+        // With jobs, as in a shell that a user types in.
+        let command = format!("set -m; {} {arguments}", env!("CARGO_BIN_EXE_beaker"));
         let mut script = Command::new("script");
         script.args(["-qec", &command, "/dev/null"]);
         let output = script.current_dir(&folder.0).output().unwrap();
@@ -623,11 +624,16 @@ fn a_terminal_shows_what_beaker_does_unless_it_is_to_be_quiet() {
     };
     for arguments in ["detect .", "detect . | cat"] {
         let all = shown(arguments);
-        let steps = ["Looking for photos", "Opening the bird detector", "1 of 2"];
+        let steps = ["Looking for photos", "Opening the bird detector", "0 of 2"];
         for text in [&steps[..], &["b.jpg: 1 bird, head"]].concat() {
             assert!(all.contains(text), "no {text} in {all}");
         }
+        let (before, _) = all.split_once("./b.jpg: ").unwrap();
+        let has_own_line = before.ends_with('\n') || before.ends_with("\x1b[2K");
+        assert!(has_own_line, "{all}");
     }
+    let background = shown("detect . > found.txt & wait");
+    assert!(!background.contains("Opening"), "{background}");
     let quiet = shown("detect --quiet .");
     assert_eq!(quiet.lines().count(), 2, "{quiet}");
     assert!(quiet.starts_with("./a.jpg: "), "{quiet}");

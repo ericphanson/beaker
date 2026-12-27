@@ -122,13 +122,13 @@ impl Place {
 
 /// The photos that files, folders and glob patterns in `arguments` stand for: in the order given,
 /// by name within a folder or pattern, and each only once. What beaker made is taken only without
-/// the photo that it comes from. A search that is told to stop does not find all.
+/// the photo that it comes from. A search that is told to stop fails.
 pub fn find(
     arguments: &[PathBuf],
     recursive: bool,
     output_dir: Option<&Path>,
     watch: &Watch,
-) -> Found {
+) -> Result<Found> {
     watch.tell(Event::Searching { photos: 0 });
     let mut search = Search {
         recursive,
@@ -144,6 +144,7 @@ pub fn find(
             Ok(more) => photos.extend(more),
             Err(problem) => search.report(argument, problem),
         }
+        watch.check()?;
     }
     let mut found = search.found;
     let mut taken = HashSet::new();
@@ -155,8 +156,8 @@ pub fn find(
     watch.tell(Event::Searching { photos: number });
     let id = |photo: &Source| id(&photo.path).to_lowercase();
     let ids: HashSet<String> = photos.iter().map(id).collect();
-    let origin = |photo: &Source| made_from(&photo.path).filter(|_| !watch.is_stopped());
-    let origins: Vec<_> = photos.par_iter().map(origin).collect();
+    let origin = |photo: &Source| watch.check().map(|()| made_from(&photo.path));
+    let origins: Vec<_> = photos.par_iter().map(origin).collect::<Result<_>>()?;
     let only_collages = origins.iter().all(|from| from.as_deref() == Some(MANY));
     let mut origins = origins.into_iter();
     let made = photos.extract_if(.., |photo| match origins.next().flatten() {
@@ -167,7 +168,7 @@ pub fn find(
     let made = made.collect();
     found.leave_out(made, Why::Made);
     found.photos = photos;
-    found
+    Ok(found)
 }
 
 impl Found {
@@ -253,7 +254,6 @@ struct Search<'a> {
 
 impl Search<'_> {
     fn argument(&mut self, path: &Path) -> Result<Vec<Source>> {
-        self.watch.check()?;
         if path.is_dir() {
             let files = self.walk(path, Vec::new())?;
             let is_visible = |name: &OsStr| !name.as_encoded_bytes().starts_with(b".");
@@ -928,6 +928,7 @@ mod tests {
     use crate::mark::Origin;
     use image::codecs::jpeg::JpegEncoder;
     use image::{ImageEncoder, Luma, Rgb};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tempfile::{tempdir, TempDir};
 
     // --- find ---
@@ -947,7 +948,7 @@ mod tests {
         let inside = arguments.iter().map(|name| folder.path().join(name));
         let arguments: Vec<PathBuf> = inside.collect();
         let out = folder.path().join("out");
-        find(&arguments, recursive, Some(&out), &Watch::default())
+        find(&arguments, recursive, Some(&out), &Watch::default()).unwrap()
     }
 
     fn relative(found: &Found) -> Vec<String> {
@@ -988,6 +989,22 @@ mod tests {
         assert_eq!(found.photos[1].path, folder.path().join("day/IMG_2.JPG"));
         assert!(found.problems.is_empty());
         assert_eq!(relative(&find_in(&folder, &["day/*"], false)), sorted);
+    }
+
+    #[test]
+    fn a_search_that_is_stopped_fails() {
+        let folder = folder(&["a.jpg", "b.jpg"]);
+        for photos in [0, 2] {
+            let stop = AtomicBool::new(false);
+            let watch = Watch {
+                tell: &|event| {
+                    stop.fetch_or(event == Event::Searching { photos }, Ordering::Relaxed);
+                },
+                stop: &stop,
+            };
+            let found = find(&[folder.path().into()], false, None, &watch);
+            assert_eq!(found.unwrap_err().to_string(), "stopped");
+        }
     }
 
     #[cfg(unix)]
@@ -1067,7 +1084,7 @@ mod tests {
     fn a_leading_dot_is_no_folder_to_keep() {
         // Tests run in the package's folder, and the example photos are beside it.
         let pattern = ["./../example*.jpg".into()];
-        let found = find(&pattern, false, None, &Watch::default());
+        let found = find(&pattern, false, None, &Watch::default()).unwrap();
         assert!(
             relative(&found).iter().any(|name| name == "example.jpg"),
             "{found:?}"

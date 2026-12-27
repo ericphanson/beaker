@@ -70,7 +70,7 @@ pub struct Job<'a> {
 
 impl<'a> Job<'a> {
     pub fn new(name: &'static str, photos: &'a Photos, general: &'a General) -> Result<Self> {
-        Self::with(find(photos), name, photos, general)
+        Self::with(find(photos)?, name, photos, general)
     }
 
     /// Tells which photos are missing, before any model is opened.
@@ -241,7 +241,7 @@ impl<'a> Job<'a> {
     }
 }
 
-pub fn find(photos: &Photos) -> Found {
+pub fn find(photos: &Photos) -> Result<Found> {
     let output_dir = photos.output_dir.as_deref();
     let start = Instant::now();
     let found = photo::find(
@@ -249,10 +249,10 @@ pub fn find(photos: &Photos) -> Found {
         photos.recursive,
         output_dir,
         &progress::watch(),
-    );
+    )?;
     let number = count(found.photos.len(), "photo");
     log::info!("Found {number} in {:.2} s", start.elapsed().as_secs_f64());
-    found
+    Ok(found)
 }
 
 /// Takes a step with a photo, and tells how long it took.
@@ -343,7 +343,7 @@ pub fn name_of(path: &Path) -> String {
 
 /// Prints one line above the progress bar. Flushed, so that a reader sees each photo as it is done.
 fn print(line: &str) -> io::Result<()> {
-    progress::global_mp().suspend(|| {
+    progress::suspend(|| {
         let mut out = io::stdout().lock();
         progress::wipe(&mut out)?;
         writeln!(out, "{line}")?;

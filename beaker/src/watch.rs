@@ -36,8 +36,8 @@ pub enum Event {
     Photo { index: usize, step: Step },
     /// Copies of photos, and stars: for how many of the photos that is done.
     Saving { done: usize, all: usize },
-    /// The birds of a collage. Takes a second or more.
-    Arranging { birds: usize },
+    /// Finding a place for each bird of a collage. Takes a second or more.
+    Arranging,
 }
 
 /// What happens to a photo now.
@@ -126,10 +126,16 @@ impl Pace {
         self.counts.back().map_or(0, |&(_, done)| done)
     }
 
-    /// How many are done in a second.
+    /// How many are done in a second. It falls while the next is longer in coming than usual.
     pub fn speed(&self) -> Option<f64> {
+        self.speed_at(Instant::now())
+    }
+
+    fn speed_at(&self, now: Instant) -> Option<f64> {
         let (&(start, before), &(end, done)) = self.counts.front().zip(self.counts.back())?;
-        let seconds = (end - start).as_secs_f64();
+        let usual = (end - start) / (self.counts.len() - 1).max(1) as u32;
+        let seconds = (now - start).saturating_sub(usual).max(end - start);
+        let seconds = seconds.as_secs_f64();
         let is_known = self.counts.len() >= FEW && seconds >= 1.0 && done > before;
         is_known.then(|| (done - before) as f64 / seconds)
     }
@@ -206,6 +212,13 @@ mod tests {
         let fast = (1..=140).map(|n| (100.0 + n as f64 * 0.5, 10 + n));
         let pace = pace(&slow.chain(fast).collect::<Vec<_>>());
         assert_eq!(pace.speed(), Some(2.0));
+    }
+
+    #[test]
+    fn a_long_wait_counts_as_slow() {
+        let pace = pace(&[(0.0, 0), (1.0, 1), (2.0, 2), (3.0, 3), (4.0, 4)]);
+        let after = |seconds| pace.speed_at(pace.counts[0].0 + Duration::from_secs(seconds));
+        assert_eq!([4, 5, 9, 41].map(after), [1.0, 1.0, 0.5, 0.1].map(Some));
     }
 
     #[test]

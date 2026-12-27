@@ -1,19 +1,32 @@
 //! Shows what beaker is doing on one line of the terminal, below all that it prints.
 
 use std::io::{self, IsTerminal, Write};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 
-use crate::models::Role;
-use crate::report::count;
 use crate::watch::{grouped, Event, Pace, Step, Watch, WAKE};
+
+/// How long the next program of a pipe has to print what beaker gave it, before the line is back.
+const MOMENT: Duration = Duration::from_millis(25);
+/// Characters of the bar.
+const WIDTH: u64 = 20;
 
 /// It draws on standard error, if that is a terminal.
 static BARS: LazyLock<MultiProgress> = LazyLock::new(MultiProgress::new);
-static LINE: LazyLock<Mutex<Line>> = LazyLock::new(Mutex::default);
+static LINE: LazyLock<Mutex<Line>> = LazyLock::new(|| {
+    if !BARS.is_hidden() {
+        thread::spawn(|| loop {
+            thread::sleep(MOMENT);
+            change(|_| ());
+        });
+    }
+    Mutex::default()
+});
 
-/// The line of the whole program. A clone is another handle to the same one.
+/// For messages, which go above the line. A clone is another handle to the same one.
 pub fn global_mp() -> MultiProgress {
     BARS.clone()
 }
@@ -26,14 +39,8 @@ pub fn hide() {
 /// Hears what the library does, and draws it.
 pub fn watch() -> Watch<'static> {
     Watch {
-        tell: &tell,
+        tell: &|event| change(|line| line.hear(event)),
         ..Watch::default()
-    }
-}
-
-fn tell(event: Event) {
-    if !BARS.is_hidden() {
-        change(|line| line.hear(event));
     }
 }
 
@@ -44,11 +51,26 @@ pub fn begin(photos: usize) {
 
 /// Takes the line away.
 pub fn end() {
-    change(Line::clear);
+    begin(0);
+}
+
+/// Takes the line away while `print` writes to standard output.
+pub fn suspend<T>(print: impl FnOnce() -> T) -> T {
+    let mut line = line();
+    line.clear();
+    let printed = print();
+    line.next = (!io::stdout().is_terminal()).then(|| Instant::now() + MOMENT);
+    printed
 }
 
 fn change(change: impl FnOnce(&mut Line)) {
-    change(&mut LINE.lock().unwrap_or_else(PoisonError::into_inner));
+    let mut line = line();
+    change(&mut line);
+    line.draw();
+}
+
+fn line() -> MutexGuard<'static, Line> {
+    LINE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Clears what the other commands of a pipe may have drawn where `out` goes on.
@@ -69,12 +91,28 @@ fn wiper() -> &'static str {
     }
 }
 
+/// Whether the user does something else in this terminal.
+fn is_in_background() -> bool {
+    #[cfg(unix)]
+    {
+        let front = rustix::termios::tcgetpgrp(io::stderr());
+        front.is_ok_and(|front| front != rustix::process::getpgrp())
+    }
+    #[cfg(not(unix))]
+    false
+}
+
 #[derive(Default)]
 struct Line {
     bar: Option<ProgressBar>,
+    /// It is not drawn again before this.
+    next: Option<Instant>,
+    /// Of the spinner.
+    turns: usize,
+    /// What beaker does, except for steps of photos that are counted.
+    stage: Option<Event>,
+    /// Of what is counted: photos, or bytes.
     pace: Pace,
-    /// What `pace` is about, if not photos.
-    download: Option<Role>,
     /// How many there are, if that is known.
     photos: usize,
     done: usize,
@@ -88,75 +126,76 @@ impl Line {
             photos,
             ..Line::default()
         };
-        if photos > 1 {
-            self.count_photos();
-        }
     }
 
     fn hear(&mut self, event: Event) {
         match event {
-            Event::Searching { photos: 0 } => self.say("Looking for photos"),
-            Event::Searching { photos } => {
-                let photos = grouped(photos as u64);
-                self.say(&format!("Looking for photos: {photos} so far"));
-            }
-            Event::Waiting { role } => {
-                let model = role.title();
-                self.say(&format!("Waiting for another beaker to download {model}"));
-            }
-            Event::Downloading { role, done, total } => {
-                if self.download.replace(role) != Some(role) {
-                    self.pace = Pace::default();
+            Event::Opened { .. } => return,
+            // Told once before the server answers.
+            Event::Downloading { total: None, .. } => self.pace = Pace::default(),
+            Event::Downloading { done, .. } => self.pace.note(done),
+            Event::Saving { done, .. } => self.pace.note(done as u64),
+            Event::Photo { step, .. } if self.photos > 1 => {
+                if !matches!(step, Step::Done | Step::Failed) {
+                    return;
                 }
+                self.done += 1;
+                self.failed += usize::from(step == Step::Failed);
+                self.pace.note(self.done as u64);
+            }
+            _ => {}
+        }
+        self.stage = Some(event);
+    }
+
+    /// What to say now, and how many of how many are done.
+    fn text(&self) -> Option<(String, Option<(u64, u64)>)> {
+        let photos = self.photos as u64;
+        let text = match self.stage {
+            None | Some(Event::Photo { .. }) if photos > 1 => {
+                let mut text = self.pace.line(photos);
+                if self.failed > 0 {
+                    text += &format!(", {} failed", grouped(self.failed as u64));
+                }
+                return Some((text, Some((self.done as u64, photos))));
+            }
+            Some(Event::Photo { step, .. }) if photos == 1 => match step {
+                Step::Reading => "Reading the photo".into(),
+                Step::Looking => "Looking at the photo".into(),
+                Step::Saving => "Saving".into(),
+                Step::Done | Step::Failed => return None,
+            },
+            // The command before this one in a pipe may know their number, and counts them on this line.
+            None | Some(Event::Photo { .. } | Event::Opened { .. }) => return None,
+            Some(Event::Searching { photos: 0 }) => "Looking for photos".into(),
+            Some(Event::Searching { photos }) => {
+                format!("Looking for photos: {} so far", grouped(photos as u64))
+            }
+            Some(Event::Waiting { role }) => {
+                format!("Waiting for another beaker to download {}", role.title())
+            }
+            Some(Event::Downloading { role, done, total }) => {
                 let megabytes = |bytes: u64| (bytes as f64 / 1e6).round();
                 let mut text = format!("Downloading {}", role.title());
                 if let Some(total) = total {
                     text += &format!(": {} of {} MB", megabytes(done), megabytes(total));
-                    self.pace.note(done);
                     if let Some(left) = self.pace.left(total) {
                         text += &format!(", {left}");
                     }
                 } else if done > 0 {
                     text += &format!(": {} MB", megabytes(done));
                 }
-                self.show(&text, total.map(|total| (done, total)));
+                return Some((text, total.map(|total| (done, total))));
             }
-            Event::Opening { role } => self.say(&format!("Opening {}", role.title())),
-            Event::Opened { .. } => {}
-            // The command before this one in a pipe may know their number, and counts them on this line.
-            Event::Photo { .. } if self.photos == 0 => self.clear(),
-            Event::Photo { step, .. } if self.photos == 1 => match step {
-                Step::Reading => self.say("Reading the photo"),
-                Step::Looking => self.say("Looking at the photo"),
-                Step::Saving => self.say("Saving"),
-                Step::Done | Step::Failed => {}
-            },
-            Event::Photo { step, .. } => {
-                if matches!(step, Step::Done | Step::Failed) {
-                    self.done += 1;
-                    self.failed += usize::from(step == Step::Failed);
-                    self.pace.note(self.done as u64);
-                    self.count_photos();
-                }
-            }
-            Event::Arranging { birds } => self.say(&format!("Arranging {}", count(birds, "bird"))),
-            Event::Saving { done, all } => {
+            Some(Event::Opening { role }) => format!("Opening {}", role.title()),
+            Some(Event::Arranging) => "Arranging the birds".into(),
+            Some(Event::Saving { done, all }) => {
                 let (done, all) = (done as u64, all as u64);
-                self.pace.note(done);
-                self.show(
-                    &format!("Saving: {}", self.pace.line(all)),
-                    Some((done, all)),
-                );
+                let text = format!("Saving: {}", self.pace.line(all));
+                return Some((text, Some((done, all))));
             }
-        }
-    }
-
-    fn count_photos(&mut self) {
-        let mut text = self.pace.line(self.photos as u64);
-        if self.failed > 0 {
-            text += &format!(", {} failed", grouped(self.failed as u64));
-        }
-        self.show(&text, Some((self.done as u64, self.photos as u64)));
+        };
+        Some((text, None))
     }
 
     fn clear(&mut self) {
@@ -165,39 +204,37 @@ impl Line {
         }
     }
 
-    fn say(&mut self, text: &str) {
-        self.show(text, None);
-    }
-
-    /// Draws a text, and a bar that is full as far as so many of all are done.
-    fn show(&mut self, text: &str, share: Option<(u64, u64)>) {
-        // Of the commands of a pipe, only the first moves while nothing happens, and so draws its line
-        // again when another has wiped it. Two that did would flicker.
-        let moves = io::stdin().is_terminal();
-        let template = match share {
-            Some(_) => "{spinner} {bar:20} {wide_msg}",
-            None => "{spinner} {wide_msg}",
+    fn draw(&mut self) {
+        let Some((mut text, share)) = self.text() else {
+            return self.clear();
         };
-        let template = wiper().to_string() + template;
-        let style = ProgressStyle::with_template(&template).expect("the template is valid");
-        let style = style.tick_chars("|/-\\ ");
-        let bar = self.bar.get_or_insert_with(|| {
-            let bar = ProgressBar::no_length().with_style(style.clone());
-            let bar = BARS.add(bar.with_message(text.to_string()));
-            if moves {
-                bar.enable_steady_tick(WAKE);
-            }
-            bar
-        });
-        bar.set_message(text.to_string());
-        bar.set_style(style);
-        if let Some((done, all)) = share {
-            bar.set_length(all);
-            bar.set_position(done);
+        let now = Instant::now();
+        let is_early = self.next.is_some_and(|next| now < next);
+        if is_early || BARS.is_hidden() || is_in_background() {
+            return;
         }
-        // Changes that come too fast are not drawn, and this may be the last one for long.
-        if !moves {
-            bar.force_draw();
+        if let Some((done, all)) = share {
+            let full = (WIDTH * done / all.max(1)).min(WIDTH) as usize;
+            let rest = WIDTH as usize - full;
+            text = format!("{}{} {text}", "█".repeat(full), "░".repeat(rest));
+        }
+        // Of the commands of a pipe, only the first moves, and so draws its line again when another has
+        // wiped it. Two that did would flicker.
+        if io::stdin().is_terminal() {
+            text = format!("{} {text}", ["|", "/", "-", "\\"][self.turns % 4]);
+            self.turns += 1;
+            self.next = Some(now + WAKE);
+        } else {
+            text = format!("  {text}");
+            self.next = Some(now + Duration::from_secs(1));
+        }
+        let bar = self.bar.get_or_insert_with(|| {
+            let template = wiper().to_string() + "{wide_msg}";
+            let style = ProgressStyle::with_template(&template).expect("the template is valid");
+            BARS.add(ProgressBar::no_length().with_style(style))
+        });
+        if bar.message() != text {
+            bar.clone().with_message(text).force_draw();
         }
     }
 }
@@ -205,6 +242,7 @@ impl Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::Role;
 
     /// What a line for so many photos says after some events.
     fn text(photos: usize, events: &[Event]) -> String {
@@ -213,7 +251,7 @@ mod tests {
         for &event in events {
             line.hear(event);
         }
-        line.bar.map_or(String::new(), |bar| bar.message())
+        line.text().map_or(String::new(), |(text, _)| text)
     }
 
     fn photo(step: Step) -> Event {
