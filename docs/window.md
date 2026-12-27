@@ -115,6 +115,8 @@ just web-check   # clippy for browsers
 
 `app/tests.rs` drives the whole GUI without a screen, using [egui_kittest](https://docs.rs/egui_kittest). `opened` and `analyzed` start it with a few photos and made-up detections, and `photos_with_lines` creates files that can be opened without a model. The tests find buttons by their accessible names, so a button without one can't be tested. Two tests need the bird detector.
 
+`just web-check` only finds code that doesn't compile. To see whether the GUI works in Chromium, Firefox and WebKit, install the tools with `evaluation/web/setup.sh`, build it with `evaluation/web/build.sh`, and run `evaluation/web/window.mjs`. It opens a folder of photos at desktop and phone size, and saves screenshots and errors.
+
 To print how long it takes to filter and draw 3,000 photos, run:
 
 ```bash
