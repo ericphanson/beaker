@@ -112,7 +112,7 @@ struct Engine {
             d.computeFunction = f;
             d.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
             p = [device newComputePipelineStateWithDescriptor:d options:0 reflection:nil error:&error];
-            if (!p) throw std::runtime_error(error.description.UTF8String);
+            if (!p) throw std::runtime_error(error.localizedDescription.UTF8String);
         }
         bool barrier = false;
         for (size_t s = steps.size(); s-- > 0 && !barrier;) {
@@ -151,7 +151,7 @@ struct Engine {
         // Statistics of the rows: of the results of blocks 2, 5, 8 and 11, which the projector needs, and others
         At kept = space(STATS * 4), stats = space(STATS), sums = space(STATS), x = space(X);
         step("patches", "patches", {in(photo, 3 * SIDE * SIDE * 4), in(matrix(turned(o.values(b + "embeddings.patch_embeddings.projection.weight"), 384), 768, 384, 64)), in(halves(table)), out(x, X), out(stats, STATS)},
-             MTLSizeMake(1, ROOM / 32, 1), 128, {32 * 768 * 2});
+             MTLSizeMake(1, ROOM / 16, 1), 192, {16 * 768 * 2});
         stages[B + "embeddings/Concat_1_output_0"] = rows(x, TOKENS, 384);
 
         At qkv = space(ROOM * 1152 * 2), wide = space(ROOM * 1536 * 2), six = weight<int>(1, [](int *n) { *n = 6; });
@@ -188,7 +188,7 @@ struct Engine {
             step("widen", "widen", {in(y, X), in(sums, STATS), in(w3), in(b3), out(wide, ROOM * 1536 * 2)}, MTLSizeMake(24, ROOM / 32, 1), 32);
             auto [w4, b4] = leave(L + "mlp/fc2", w + "layer_scale2.lambda1", 1536);
             At z = space(X), next = l % 3 == 2 ? kept + l / 3 * STATS : stats;
-            step("narrow", "narrow", {in(wide, ROOM * 1536 * 2), in(w4), in(b4), in(y, X), out(z, X), out(next, STATS)}, MTLSizeMake(6, ROOM / 32, 1), 32);
+            step("narrow", "narrow", {in(wide, ROOM * 1536 * 2), in(w4), in(b4), in(y, X), out(z, X), out(next, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 32);
             stages[L + "Add_1_output_0"] = rows(z, TOKENS, 384);
             x = z, now = next;
             if (l % 3 == 2) features[l / 3] = x;
@@ -310,7 +310,7 @@ struct Engine {
         MTLCompileOptions *options = [MTLCompileOptions new];
         options.languageVersion = MTLLanguageVersion4_0;
         library = [device newLibraryWithSource:[[NSString alloc] initWithBytes:shaders_metal length:shaders_metal_len encoding:NSUTF8StringEncoding] options:options error:&error];
-        if (!library) throw std::runtime_error(error.description.UTF8String);
+        if (!library) throw std::runtime_error(error.localizedDescription.UTF8String);
         build();
         file.reset();
         buffers[0] = [device newBufferWithBytes:weights.data() length:weights.size() options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked];
@@ -327,7 +327,7 @@ struct Engine {
     static void finish(id<MTLCommandBuffer> commands) {
         [commands commit];
         [commands waitUntilCompleted];
-        if (commands.error) throw std::runtime_error(commands.error.description.UTF8String);
+        if (commands.error) throw std::runtime_error(commands.error.localizedDescription.UTF8String);
     }
     void run() {
         id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
@@ -349,31 +349,47 @@ struct Engine {
         memcpy(b, m + boxes.offset, ROWS * 16), memcpy(l, m + logits.offset, ROWS * 16), memcpy(d, m + directions.offset, ROWS * 8);
     }
 
-    // Prints the GPU time of each step alone, from ten runs in a row of it, and of the whole
+    // Prints the GPU time of each kind of step, ten runs in a row of it with barriers. The clock of the GPU wanders with the
+    // load on the machine, so each measurement lies between two of a reference, and what counts is the median ratio to it.
+    // $ONLY_TIMES: 1 for all, or names with commas between.
     void profile() {
         int lock = open((std::string(getenv("HOME")) + "/.cache/beaker-perf/gpu.lock").c_str(), O_RDWR);
         flock(lock, LOCK_EX);
-        auto median = [](std::vector<double> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
-        std::map<std::string, std::pair<int, double>> sums;
+        auto time = [&](const Step *s) {
+            id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
+            id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+            if (s) for (int k = 0; k < 10; k++) { encode(encoder, *s); [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; }
+            else for (auto &s : steps) { if (s.barrier) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; encode(encoder, s); }
+            [encoder endEncoding];
+            finish(commands);
+            return (commands.GPUEndTime - commands.GPUStartTime) * (s ? 1e5 : 1e6);
+        };
+        struct Kind { const Step *step; int n; std::vector<double> ratios; };
+        std::map<std::string, Kind> kinds;
         std::vector<std::string> order;
-        double all = 0;
-        for (auto &s : steps) {
-            std::vector<double> ms;
-            for (int r = 0; r < 15; r++) {
-                id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
-                id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-                for (int k = 0; k < 10; k++) { encode(encoder, s); [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; }
-                [encoder endEncoding];
-                finish(commands);
-                ms.push_back((commands.GPUEndTime - commands.GPUStartTime) * 100);
+        for (auto &s : steps) { if (!kinds.count(s.name)) kinds[s.name] = {&s, 0, {}}, order.push_back(s.name); kinds[s.name].n++; }
+        kinds["(all)"] = {nullptr, 1, {}}, order.push_back("(all)");
+        const Step *reference = kinds["project"].step;
+        double best = 1e9;
+        const std::string only = std::string(",") + (getenv("ONLY_TIMES") ?: "") + ",";
+        for (int r = 0; r < 80; r++) {
+            for (auto &[name, k] : kinds) {
+                if (only != ",1," && only.find("," + name + ",") == std::string::npos) continue;
+                double before = time(reference), t = time(k.step), after = time(reference);
+                if (std::max(before, after) < 1.15 * std::min(before, after)) best = std::min({best, before, after}), k.ratios.push_back(2 * t / (before + after));
             }
-            if (!sums.count(s.name)) order.push_back(s.name);
-            sums[s.name].first++, sums[s.name].second += median(ms), all += median(ms);
+            usleep(1000);
         }
-        for (auto &n : order) fprintf(stderr, "%-18s x %2d  %7.4f ms each  %7.4f ms\n", n.c_str(), sums[n].first, sums[n].second / sums[n].first, sums[n].second);
-        std::vector<double> gpu, cpu;
-        for (int r = 0; r < 60; r++) { double t = clock_gettime_nsec_np(CLOCK_UPTIME_RAW); run(); cpu.push_back((clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t) * 1e-6); gpu.push_back(lastGpu); }
-        fprintf(stderr, "sum of the steps %.3f ms, whole on the GPU %.3f ms, with the way there and back %.3f ms, barriers %ld of %ld\n", all, median(gpu), median(cpu), std::count_if(steps.begin(), steps.end(), [](auto &s) { return s.barrier; }), steps.size());
+        double sum = 0;
+        for (auto &n : order) {
+            Kind &k = kinds[n];
+            if (k.ratios.empty()) continue;
+            std::sort(k.ratios.begin(), k.ratios.end());
+            double t = k.ratios[k.ratios.size() / 2] * best;
+            if (k.step) sum += t * k.n;
+            else fprintf(stderr, "%-18s        sum of the above     %7.1f us, %ld barriers\n", "", sum, std::count_if(steps.begin(), steps.end(), [](auto &s) { return s.barrier; }));
+            fprintf(stderr, "%-18s x %2d  %7.2f us each  %7.1f us\n", n.c_str(), k.n, t, t * k.n);
+        }
         flock(lock, LOCK_UN);
         close(lock);
     }

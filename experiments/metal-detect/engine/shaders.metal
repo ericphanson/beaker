@@ -19,6 +19,14 @@ template <class T, int N, int M> using Flat = tensor<T, extents<int, N, M>, tens
 using Strided = tensor<device half, dextents<int, 2>, tensor_inline>;
 inline Strided strided(device half *at, int n, int m, int step) { return Strided(at, dextents<int, 2>(n, m), array<int, 2>{1, step}); }
 
+// Where the elements of a cooperative tensor are, as macOS 26.6 lays them out in a SIMD group: the lanes share blocks of 16 x 16,
+// each with 4 columns in 2 rows of every block, 8 rows apart; blocks go along the columns first. `layout_is_known` checks it.
+struct Lane { ushort row, column; };
+inline Lane lane_of(ushort i) { return {ushort(i / 2 % 4 + i / 16 * 4), ushort(i / 8 % 2 * 8 + i % 2 * 4)}; }
+template <int N> inline ushort half_row(ushort k) { return k / (N / 2) * 2 + k / 4 % 2; } // of 8 rows each; k is known when compiled
+template <int N> inline ushort2 at_of(Lane l, ushort k) { return ushort2(l.column + k % 4 + k % (N / 2) / 8 * 16, l.row + half_row<N>(k) * 8); }
+
+#define KERNEL(name, ...) template [[host_name(#name)]] [[kernel]] decltype(__VA_ARGS__) __VA_ARGS__;
 #define EACH(t, k) _Pragma("clang loop unroll(full)") for (ushort k = 0; k < t.get_capacity(); k++)
 constant float LOW = -1e30f; // fast arithmetic may take infinity for impossible
 constexpr constant auto SUM = matmul2d_descriptor::mode::multiply_accumulate;
@@ -34,18 +42,19 @@ inline float gelu(float x) {
 
 kernel void patches(device const float *photo [[buffer(0)]], device half *weights [[buffer(1)]], device half *table [[buffer(2)]],
                     device half *out [[buffer(3)]], device float2 *stats [[buffer(4)]], threadgroup half *cut [[threadgroup(0)]],
-                    uint2 g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]]) {
-    constexpr int M = 32;
-    for (int m = i / 32; m < M; m += 4) {
-        int t = g.y * M + m, w = t / WINDOWED, k = t % WINDOWED - 1, lane = i % 32;
+                    uint2 g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
+    constexpr int M = 16; // six SIMD groups with 64 columns each
+    for (int m = i / 32; m < M; m += 6) {
+        int t = g.y * M + m, w = t / WINDOWED, k = t % WINDOWED - 1;
         bool real = k >= 0 && t < TOKENS;
         int x = (w % 2 * WINDOW + k % WINDOW) * PATCH, y = (w / 2 * WINDOW + k / WINDOW) * PATCH;
-        for (int c = lane; c < 768; c += 32)
+        for (int c = i % 32; c < 768; c += 32)
             cut[m * 768 + c] = real ? half(photo[(c / 256) * SIDE * SIDE + (y + c % 256 / PATCH) * SIDE + x + c % PATCH]) : 0;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    int n = i / 32; // of six tiles, four groups do 0 to 3, then two 4 and 5
-    for (; n < 6; n += 4) {
+    int n = i / 32;
+    {
         constexpr auto desc = matmul2d_descriptor(M, 64, 768);
         matmul2d<desc, execution_simdgroup> op;
         Flat<threadgroup half, 768, M> A(cut, extents<int, 768, M>());
@@ -54,7 +63,7 @@ kernel void patches(device const float *photo [[buffer(0)]], device half *weight
         decltype(y) squares;
         op.run(A, W, y);
         EACH(y, k) {
-            auto at = y.get_multidimensional_index(k);
+            auto at = at_of<64>(lane, k);
             y[k] += table[(g.y * M + at[1]) * 384 + n * 64 + at[0]];
             out[(g.y * M + at[1]) * 384 + n * 64 + at[0]] = half(y[k]);
             squares[k] = y[k] * y[k];
@@ -62,7 +71,7 @@ kernel void patches(device const float *photo [[buffer(0)]], device half *weight
         auto a = op.get_row_reduction_destination_cooperative_tensor<decltype(A), decltype(W), float>();
         decltype(a) b;
         reduce_rows(y, a), reduce_rows(squares, b);
-        EACH(a, k) stats[(g.y * M + a.get_multidimensional_index(k)[0]) * 6 + n] = float2(a[k], b[k]);
+        EACH(a, k) stats[(g.y * M + (lane.row + k * 8)) * 6 + n] = float2(a[k], b[k]);
     }
 }
 
@@ -77,7 +86,8 @@ inline float2 spread(device const float2 *stats, int parts, int width, float eps
 // Norm, product, bias, perhaps GELU
 template <int M, int N, bool ACT, bool HEADS>
 [[kernel]] void enter(device half *x [[buffer(0)]], device const float2 *stats [[buffer(1)]], device half *weights [[buffer(2)]],
-                      device const float2 *bias [[buffer(3)]], device half *out [[buffer(4)]], uint2 g [[threadgroup_position_in_grid]]) {
+                      device const float2 *bias [[buffer(3)]], device half *out [[buffer(4)]], uint2 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr auto desc = matmul2d_descriptor(M, N, 384);
     matmul2d<desc, execution_simdgroup> op;
     Flat<device half, 384, M> A(x + g.y * M * 384, extents<int, 384, M>());
@@ -86,25 +96,26 @@ template <int M, int N, bool ACT, bool HEADS>
     auto rows = op.template get_row_reduction_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     op.run(A, W, y);
     float2 s[M / 8];
-    EACH(rows, k) s[k] = spread(stats + (g.y * M + rows.get_multidimensional_index(k)[0]) * 6, 6, 384, 1e-6f);
+    EACH(rows, k) s[k] = spread(stats + (g.y * M + (lane.row + k * 8)) * 6, 6, 384, 1e-6f);
     auto z = op.template get_destination_cooperative_tensor<decltype(A), decltype(W), half>();
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
-        float2 b = bias[g.x * N + at[0]], r = s[at[1] / 8];
+        auto at = at_of<N>(lane, k);
+        float2 b = bias[g.x * N + at[0]], r = s[half_row<N>(k)];
         float v = r.y * (y[k] - r.x * b.x) + b.y;
         z[k] = half(ACT ? gelu(v) : v);
     }
     if (HEADS) { Flat<device half, N, M> C(out + (g.x * ROOM + g.y * M) * N, extents<int, N, M>()); z.store(C); }
     else { auto C = strided(out + g.y * M * 1536 + g.x * N, N, M, 1536); z.store(C); }
 }
-template [[host_name("project")]] [[kernel]] void enter<32, 64, false, true>(device half *, device const float2 *, device half *, device const float2 *, device half *, uint2);
-template [[host_name("widen")]] [[kernel]] void enter<32, 64, true, false>(device half *, device const float2 *, device half *, device const float2 *, device half *, uint2);
+KERNEL(project, enter<32, 64, false, true>)
+KERNEL(widen, enter<32, 64, true, false>)
 
 // x += a W + b, and the statistics of the new x
 template <int M, int N, int K>
 [[kernel]] void leave(device half *a [[buffer(0)]], device half *weights [[buffer(1)]], device half *bias [[buffer(2)]],
                       device half *x [[buffer(3)]], device half *out [[buffer(4)]], device float2 *stats [[buffer(5)]],
-                      uint2 g [[threadgroup_position_in_grid]]) {
+                      uint2 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr auto desc = matmul2d_descriptor(M, N, K);
     matmul2d<desc, execution_simdgroup> op;
     Flat<device half, K, M> A(a + g.y * M * K, extents<int, K, M>());
@@ -113,7 +124,7 @@ template <int M, int N, int K>
     decltype(y) squares;
     op.run(A, W, y);
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
+        auto at = at_of<N>(lane, k);
         int c = g.x * N + at[0], i = (g.y * M + at[1]) * 384 + c;
         y[k] += float(bias[c]) + x[i];
         out[i] = half(y[k]);
@@ -122,14 +133,14 @@ template <int M, int N, int K>
     auto p = op.template get_row_reduction_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     decltype(p) q;
     reduce_rows(y, p), reduce_rows(squares, q);
-    EACH(p, k) stats[(g.y * M + p.get_multidimensional_index(k)[0]) * 6 + g.x] = float2(p[k], q[k]);
+    EACH(p, k) stats[(g.y * M + (lane.row + k * 8)) * 6 + g.x] = float2(p[k], q[k]);
 }
-template [[host_name("join")]] [[kernel]] void leave<32, 64, 384>(device half *, device half *, device half *, device half *, device half *, device float2 *, uint2);
-template [[host_name("narrow")]] [[kernel]] void leave<32, 64, 1536>(device half *, device half *, device half *, device half *, device half *, device float2 *, uint2);
+KERNEL(join, leave<32, 64, 384>)
+KERNEL(narrow, leave<16, 64, 1536>)
 
 // Adds a chunk of C keys to the softmax-weighted sum: `top`, `sum` and `acc` are of the keys so far, relative to exp(top)
 template <int M, int D, int C, class Acc, class Row>
-inline void chunk(device half *q, device half *k, device half *v, int last, thread Row &top, thread Row &sum, thread Acc &acc) {
+inline void chunk(Lane lane, device half *q, device half *k, device half *v, int last, thread Row &top, thread Row &sum, thread Acc &acc) {
     constexpr auto scores = matmul2d_descriptor(M, C, D, false, true);
     constexpr auto mix = matmul2d_descriptor(M, D, C, false, false, false, SUM);
     matmul2d<scores, execution_simdgroup> one;
@@ -138,17 +149,17 @@ inline void chunk(device half *q, device half *k, device half *v, int last, thre
     Flat<device half, D, C> K(k, extents<int, D, C>()), V(v, extents<int, D, C>());
     auto s = one.template get_destination_cooperative_tensor<decltype(Q), decltype(K), float>();
     one.run(Q, K, s);
-    if (last < C) EACH(s, i) if (s.get_multidimensional_index(i)[0] >= last) s[i] = LOW;
+    if (last < C) EACH(s, i) if (at_of<C>(lane, i)[0] >= last) s[i] = LOW;
     auto high = one.template get_row_reduction_destination_cooperative_tensor<decltype(Q), decltype(K), float>();
     decltype(high) part;
     reduce_rows(s, high, reduction_operation::max, float(LOW));
     float f[M / 8], h[M / 8];
     EACH(high, i) { h[i] = max(high[i], top[i]); f[i] = exp(top[i] - h[i]); top[i] = h[i]; }
     auto e = two.template get_left_input_cooperative_tensor<half, half, float>();
-    EACH(s, i) { s[i] = exp(s[i] - h[s.get_multidimensional_index(i)[1] / 8]); e[i] = half(s[i]); }
+    EACH(s, i) { s[i] = exp(s[i] - h[half_row<C>(i)]); e[i] = half(s[i]); }
     reduce_rows(s, part);
     EACH(part, i) sum[i] = sum[i] * f[i] + part[i];
-    EACH(acc, i) acc[i] *= f[acc.get_multidimensional_index(i)[1] / 8];
+    EACH(acc, i) acc[i] *= f[half_row<D>(i)];
     two.run(e, V, acc);
 }
 
@@ -156,7 +167,8 @@ inline void chunk(device half *q, device half *k, device half *v, int last, thre
 // product of 32 x 64 gives wrong numbers in some 16 x 16 blocks (macOS 26.6.2).
 // Threadgroups: 32 queries, head, window
 template <int T, int D, int TAIL, int SPACE>
-[[kernel]] void attend(device half *qkv [[buffer(0)]], device half *out [[buffer(1)]], constant int &heads [[buffer(2)]], uint3 g [[threadgroup_position_in_grid]]) {
+[[kernel]] void attend(device half *qkv [[buffer(0)]], device half *out [[buffer(1)]], constant int &heads [[buffer(2)]], uint3 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 32;
     int first = g.z * T, row = first + g.x * M;
     device half *q = qkv + (g.y * SPACE + row) * D, *k = qkv + ((heads + g.y) * SPACE + first) * D, *v = k + heads * SPACE * D;
@@ -169,40 +181,40 @@ template <int T, int D, int TAIL, int SPACE>
     float top[M / 8], sum[M / 8];
     EACH(rows, i) top[i] = LOW, sum[i] = 0;
     int t = 0;
-    for (; t + 32 <= T; t += 32) chunk<M, D, 32>(q, k + t * D, v + t * D, 32, top, sum, acc);
-    chunk<M, D, TAIL>(q, k + t * D, v + t * D, T - t, top, sum, acc);
+    for (; t + 32 <= T; t += 32) chunk<M, D, 32>(lane, q, k + t * D, v + t * D, 32, top, sum, acc);
+    chunk<M, D, TAIL>(lane, q, k + t * D, v + t * D, T - t, top, sum, acc);
     EACH(rows, i) sum[i] = 1 / sum[i];
     EACH(acc, i) {
-        auto at = acc.get_multidimensional_index(i);
-        if (g.x * M + at[1] < T) out[(row + at[1]) * heads * D + g.y * D + at[0]] = half(acc[i] * sum[at[1] / 8]);
+        auto at = at_of<D>(lane, i);
+        if (g.x * M + at[1] < T) out[(row + at[1]) * heads * D + g.y * D + at[0]] = half(acc[i] * sum[half_row<D>(i)]);
     }
 }
-template [[host_name("window")]] [[kernel]] void attend<WINDOWED, 64, 32, ROOM>(device half *, device half *, constant int &, uint3);
-template [[host_name("world")]] [[kernel]] void attend<TOKENS, 64, 32, ROOM>(device half *, device half *, constant int &, uint3);
-template [[host_name("queries")]] [[kernel]] void attend<ROWS, 32, 32, ROWROOM>(device half *, device half *, constant int &, uint3);
+KERNEL(window, attend<WINDOWED, 64, 32, ROOM>)
+KERNEL(world, attend<TOKENS, 64, 32, ROOM>)
+KERNEL(queries, attend<ROWS, 32, 32, ROWROOM>)
 
 // ---- The projector, on grids with a border. In each threadgroup four SIMD groups share the columns of some rows.
 
 // Norm over the columns that the SIMD groups of a threadgroup hold in `y`, times w, plus b, perhaps SiLU
-template <class Op, class A, class B, class Y>
-inline void norm(thread Op &op, thread Y &y, device const float2 *wb, int column, int width, float eps, bool silu, threadgroup float2 *shared, uint sg, uint sgs, int M) {
+template <int N, class A, class B, class Op, class Y>
+inline void norm(Lane lane, thread Op &op, thread Y &y, device const float2 *wb, int column, int width, float eps, bool silu, threadgroup float2 *shared, uint sg, uint sgs, int M) {
     auto p = op.template get_row_reduction_destination_cooperative_tensor<A, B, float>();
     decltype(p) q;
     Y squares;
     EACH(y, k) squares[k] = y[k] * y[k];
     reduce_rows(y, p), reduce_rows(squares, q);
-    EACH(p, k) shared[sg * M + p.get_multidimensional_index(k)[0]] = float2(p[k], q[k]);
+    EACH(p, k) shared[sg * M + (lane.row + k * 8)] = float2(p[k], q[k]);
     threadgroup_barrier(mem_flags::mem_threadgroup);
     float2 r[4];
     EACH(p, k) {
         float2 s = 0;
-        for (uint j = 0; j < sgs; j++) s += shared[j * M + p.get_multidimensional_index(k)[0]];
+        for (uint j = 0; j < sgs; j++) s += shared[j * M + (lane.row + k * 8)];
         s /= width;
         r[k] = float2(s.x, rsqrt(max(s.y - s.x * s.x, 0.0f) + eps));
     }
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
-        float2 c = wb[column + at[0]], s = r[at[1] / 8];
+        auto at = at_of<N>(lane, k);
+        float2 c = wb[column + at[0]], s = r[half_row<N>(k)];
         float v = (y[k] - s.x) * s.y * c.x + c.y;
         y[k] = silu ? v / (1 + exp(-v)) : v;
     }
@@ -213,7 +225,8 @@ inline void norm(thread Op &op, thread Y &y, device const float2 *wb, int column
 kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], device half *x2 [[buffer(2)]], device half *x3 [[buffer(3)]],
                    device const float2 *stats [[buffer(4)]], device half *weights [[buffer(5)]], device const float2 *bias [[buffer(6)]],
                    device const float2 *wb [[buffer(7)]], device half *out [[buffer(8)]], threadgroup float2 *shared [[threadgroup(0)]],
-                   uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]]) {
+                   uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 16, N = 64;
     constexpr auto desc = matmul2d_descriptor(M, N, 384);
     using A = Flat<device half, 384, M>;
@@ -229,16 +242,16 @@ kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]],
         op.run(a, b, z);
         auto rows = op.get_row_reduction_destination_cooperative_tensor<A, B, float>();
         float2 s[M / 8];
-        EACH(rows, k) s[k] = spread(stats + (f * ROOM + g * M + rows.get_multidimensional_index(k)[0]) * 6, 6, 384, 1e-6f);
+        EACH(rows, k) s[k] = spread(stats + (f * ROOM + g * M + (lane.row + k * 8)) * 6, 6, 384, 1e-6f);
         EACH(z, k) {
-            auto at = z.get_multidimensional_index(k);
-            float2 c = bias[f * 256 + sg * N + at[0]], r = s[at[1] / 8];
+            auto at = at_of<N>(lane, k);
+            float2 c = bias[f * 256 + sg * N + at[0]], r = s[half_row<N>(k)];
             y[k] += r.y * (z[k] - r.x * c.x) + c.y;
         }
     }
-    norm<decltype(op), A, B>(op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 4, M);
+    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 4, M);
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
+        auto at = at_of<N>(lane, k);
         int t = g * M + at[1], w = t / WINDOWED, p = t % WINDOWED - 1;
         if (p >= 0 && t < TOKENS) out[place(w % 2 * WINDOW + p % WINDOW, w / 2 * WINDOW + p / WINDOW) * 256 + sg * N + at[0]] = half(y[k]);
     }
@@ -249,7 +262,8 @@ inline bool inside(int k) { return k < GRID * LINE && k % LINE < GRID; } // k co
 // 3 x 3 convolution of 128 channels, norm, SiLU. `in` has `step` channels, of which 128 are used
 kernel void convolve(device half *in [[buffer(0)]], device half *weights [[buffer(1)]], device const float2 *wb [[buffer(2)]],
                      device half *out [[buffer(3)]], constant int &step [[buffer(4)]], threadgroup float2 *shared [[threadgroup(0)]],
-                     uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]]) {
+                     uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 16, N = 64;
     constexpr auto desc = matmul2d_descriptor(M, N, 128, false, false, false, SUM);
     using A = Strided;
@@ -263,9 +277,9 @@ kernel void convolve(device half *in [[buffer(0)]], device half *weights [[buffe
         B b(weights + (sg * 9 + s) * N * 128, extents<int, N, 128>());
         op.run(a, b, y);
     }
-    norm<decltype(op), A, B>(op, y, wb, sg * N, 128, 1e-6f, true, shared, sg, 2, M);
+    norm<N, A, B>(lane, op, y, wb, sg * N, 128, 1e-6f, true, shared, sg, 2, M);
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
+        auto at = at_of<N>(lane, k);
         if (inside(g * M + at[1])) out[(first + at[1]) * 128 + sg * N + at[0]] = half(y[k]);
     }
 }
@@ -273,7 +287,8 @@ kernel void convolve(device half *in [[buffer(0)]], device half *weights [[buffe
 // The five parts to 256 channels, with two norms: the features that the decoder looks at
 kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], device half *x2 [[buffer(2)]], device half *x3 [[buffer(3)]],
                  device half *weights [[buffer(4)]], device const float2 *wb [[buffer(5)]], device half *out [[buffer(6)]],
-                 threadgroup float2 *shared [[threadgroup(0)]], uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]]) {
+                 threadgroup float2 *shared [[threadgroup(0)]], uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 16, N = 64;
     constexpr auto desc = matmul2d_descriptor(M, N, 128, false, false, false, SUM);
     using A = Strided;
@@ -287,10 +302,10 @@ kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], d
         B b(weights + (sg * 5 + s) * N * 128, extents<int, N, 128>());
         op.run(a, b, y);
     }
-    norm<decltype(op), A, B>(op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 4, M);
-    norm<decltype(op), A, B>(op, y, wb + 256, sg * N, 256, 1e-6f, false, shared, sg, 4, M);
+    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 4, M);
+    norm<N, A, B>(lane, op, y, wb + 256, sg * N, 256, 1e-6f, false, shared, sg, 4, M);
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
+        auto at = at_of<N>(lane, k);
         if (inside(g * M + at[1])) out[(first + at[1]) * 256 + sg * N + at[0]] = half(y[k]);
     }
 }
@@ -299,7 +314,8 @@ kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], d
 
 // Values for the deformable attention of one decoder layer
 kernel void values(device half *memory [[buffer(0)]], device half *weights [[buffer(1)]], device half *bias [[buffer(2)]],
-                   device half *out [[buffer(3)]], uint2 g [[threadgroup_position_in_grid]]) {
+                   device half *out [[buffer(3)]], uint2 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 32, N = 64;
     constexpr auto desc = matmul2d_descriptor(M, N, 256);
     matmul2d<desc, execution_simdgroup> op;
@@ -309,7 +325,7 @@ kernel void values(device half *memory [[buffer(0)]], device half *weights [[buf
     auto y = op.get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     op.run(A, W, y);
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
+        auto at = at_of<N>(lane, k);
         if (inside(g.y * M + at[1])) out[(first + at[1]) * 256 + g.x * N + at[0]] = half(y[k] + bias[g.x * N + at[0]]);
     }
 }
@@ -317,7 +333,8 @@ kernel void values(device half *memory [[buffer(0)]], device half *weights [[buf
 // Linear layer and norm of the places, for the score and the box
 kernel void encode(device half *memory [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]],
                    device const float2 *wb [[buffer(3)]], device half *out [[buffer(4)]], threadgroup float2 *shared [[threadgroup(0)]],
-                   uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]]) {
+                   uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 16, N = 64;
     constexpr auto desc = matmul2d_descriptor(M, N, 256);
     using A = Flat<device half, 256, M>;
@@ -328,8 +345,8 @@ kernel void encode(device half *memory [[buffer(0)]], device half *weights [[buf
     B b(weights + sg * N * 256, extents<int, N, 256>());
     auto y = op.get_destination_cooperative_tensor<A, B, float>();
     op.run(a, b, y);
-    EACH(y, k) y[k] += bias[sg * N + y.get_multidimensional_index(k)[0]];
-    norm<decltype(op), A, B>(op, y, wb, sg * N, 256, 1e-5f, false, shared, sg, 4, M);
+    EACH(y, k) y[k] += bias[sg * N + at_of<N>(lane, k)[0]];
+    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-5f, false, shared, sg, 4, M);
     Strided C = strided(out + g * M * 256 + sg * N, N, M, 256);
     auto z = op.get_destination_cooperative_tensor<A, B, half>();
     EACH(y, k) z[k] = half(y[k]);
@@ -359,7 +376,7 @@ kernel void choose(device const float *scores [[buffer(0)]], device int *out [[b
 
 // Linear layer of 16 rows in threadgroup memory; each SIMD group does the columns N * sg and on. Bias as float.
 template <int K, int N, bool RELU, class To>
-inline void linear(threadgroup half *a, device half *weights, device const float *bias, threadgroup To *out, int width, uint sg) {
+inline void linear(Lane lane, threadgroup half *a, device half *weights, device const float *bias, threadgroup To *out, int width, uint sg) {
     constexpr int M = 16;
     constexpr auto desc = matmul2d_descriptor(M, N, K);
     matmul2d<desc, execution_simdgroup> op;
@@ -368,7 +385,8 @@ inline void linear(threadgroup half *a, device half *weights, device const float
     auto y = op.template get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     op.run(A, W, y);
     EACH(y, k) if (y.is_valid_element(k)) { // eight columns do not fill a block
-        auto at = y.get_multidimensional_index(k);
+        auto index = y.get_multidimensional_index(k);
+        ushort2 at = N % 16 ? ushort2(index[0], index[1]) : at_of<N>(lane, k);
         float v = y[k] + bias[sg * N + at[0]];
         out[at[1] * width + sg * N + at[0]] = To(RELU ? max(v, 0.0f) : v);
     }
@@ -379,15 +397,16 @@ kernel void refer(device half *e [[buffer(0)]], device const int *chosen [[buffe
                   device const float4 *learned [[buffer(4)]], device const float *divisors [[buffer(5)]], device half *queries [[buffer(6)]],
                   device float4 *boxes [[buffer(7)]], device half *position [[buffer(8)]], device half *both [[buffer(9)]],
                   threadgroup half *one [[threadgroup(0)]], threadgroup half *two [[threadgroup(1)]], threadgroup float *out [[threadgroup(2)]],
-                  uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]]) {
+                  uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 16;
     for (int k = i; k < M * 256; k += 128) { int r = g * M + k / 256; one[k] = r < ROWS ? e[chosen[r] * 256 + k % 256] : 0; }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    linear<256, 64, true>(one, weights, bias, two, 256, sg);
+    linear<256, 64, true>(lane, one, weights, bias, two, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    linear<256, 64, true>(two, weights + 65536, bias + 256, one, 256, sg);
+    linear<256, 64, true>(lane, two, weights + 65536, bias + 256, one, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (sg == 0) linear<256, 8, false>(one, weights + 131072, bias + 512, out, 8, 0); // four of the eight are needed
+    if (sg == 0) linear<256, 8, false>(lane, one, weights + 131072, bias + 512, out, 8, 0); // four of the eight are needed
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (i < M && g * M + i < uint(ROWS)) {
         int r = g * M + i, p = chosen[r];
@@ -404,9 +423,9 @@ kernel void refer(device half *e [[buffer(0)]], device const int *chosen [[buffe
         one[k] = half(j % 2 ? cos(x) : sin(x));
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    linear<512, 64, true>(one, weights + 133120, bias + 520, two, 256, sg);
+    linear<512, 64, true>(lane, one, weights + 133120, bias + 520, two, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    linear<256, 64, false>(two, weights + 264192, bias + 776, one, 256, sg);
+    linear<256, 64, false>(lane, two, weights + 264192, bias + 776, one, 256, sg);
     threadgroup_barrier(mem_flags::mem_threadgroup);
     for (int k = i; k < M * 256; k += 128) {
         int at = g * M * 256 + k;
@@ -420,7 +439,8 @@ kernel void refer(device half *e [[buffer(0)]], device const int *chosen [[buffe
 // y = a W + b, 300 rows to a head's worth of columns; perhaps with ReLU, or per head as `attend` wants it
 template <int N, bool RELU, bool HEADS, int WIDTH>
 [[kernel]] void dense(device half *a [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]],
-                      device half *out [[buffer(3)]], uint2 g [[threadgroup_position_in_grid]]) {
+                      device half *out [[buffer(3)]], uint2 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 16;
     constexpr auto desc = matmul2d_descriptor(M, N, 256);
     matmul2d<desc, execution_simdgroup> op;
@@ -429,20 +449,21 @@ template <int N, bool RELU, bool HEADS, int WIDTH>
     auto y = op.template get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     op.run(A, W, y);
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
+        auto at = at_of<N>(lane, k);
         float v = y[k] + bias[g.x * N + at[0]];
         out[HEADS ? (g.x * ROWROOM + g.y * M + at[1]) * N + at[0] : (g.y * M + at[1]) * WIDTH + g.x * N + at[0]] = half(RELU ? max(v, 0.0f) : v);
     }
 }
-template [[host_name("dense_heads")]] [[kernel]] void dense<32, false, true, 0>(device half *, device half *, device const float *, device half *, uint2);
-template [[host_name("dense_relu")]] [[kernel]] void dense<64, true, false, 2048>(device half *, device half *, device const float *, device half *, uint2);
+KERNEL(dense_heads, dense<32, false, true, 0>)
+KERNEL(dense_relu, dense<64, true, false, 2048>)
 
 // x = norm(x + a W + b), and x + position
 template <int K>
 [[kernel]] void settle(device half *a [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]],
                        device const float2 *wb [[buffer(3)]], device half *x [[buffer(4)]], device half *position [[buffer(5)]],
                        device half *out [[buffer(6)]], device half *both [[buffer(7)]], threadgroup float2 *shared [[threadgroup(0)]],
-                       uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]]) {
+                       uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 16, N = 64;
     constexpr auto desc = matmul2d_descriptor(M, N, K);
     using A = Flat<device half, K, M>;
@@ -453,24 +474,25 @@ template <int K>
     auto y = op.template get_destination_cooperative_tensor<A, B, float>();
     op.run(left, right, y);
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
+        auto at = at_of<N>(lane, k);
         y[k] += bias[sg * N + at[0]] + x[(g * M + at[1]) * 256 + sg * N + at[0]];
     }
-    norm<decltype(op), A, B>(op, y, wb, sg * N, 256, 1e-5f, false, shared, sg, 4, M);
+    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-5f, false, shared, sg, 4, M);
     EACH(y, k) {
-        auto at = y.get_multidimensional_index(k);
+        auto at = at_of<N>(lane, k);
         int i = (g * M + at[1]) * 256 + sg * N + at[0];
         out[i] = half(y[k]);
         both[i] = half(y[k] + position[i]);
     }
 }
-template [[host_name("settle_attention")]] [[kernel]] void settle<256>(device half *, device half *, device const float *, device const float2 *, device half *, device half *, device half *, device half *, threadgroup float2 *, uint, uint);
-template [[host_name("settle_mlp")]] [[kernel]] void settle<2048>(device half *, device half *, device const float *, device const float2 *, device half *, device half *, device half *, device half *, threadgroup float2 *, uint, uint);
+KERNEL(settle_attention, settle<256>)
+KERNEL(settle_mlp, settle<2048>)
 
 // Deformable attention: 16 heads look at 2 points each. Writes what they see, before the output layer
 kernel void look(device half *both [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]], device const float4 *boxes [[buffer(3)]],
                  device half *values [[buffer(4)]], device half *out [[buffer(5)]], threadgroup float *where [[threadgroup(0)]],
-                 uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]]) {
+                 uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 16, N = 48; // 64 offsets and 32 scores
     constexpr auto desc = matmul2d_descriptor(M, N, 256);
     matmul2d<desc, execution_simdgroup> op;
@@ -479,7 +501,7 @@ kernel void look(device half *both [[buffer(0)]], device half *weights [[buffer(
         Flat<device half, N, 256> W(weights + sg * N * 256, extents<int, N, 256>());
         auto y = op.get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
         op.run(A, W, y);
-        EACH(y, k) { auto at = y.get_multidimensional_index(k); where[at[1] * 96 + sg * N + at[0]] = y[k] + bias[sg * N + at[0]]; }
+        EACH(y, k) { auto at = at_of<N>(lane, k); where[at[1] * 96 + sg * N + at[0]] = y[k] + bias[sg * N + at[0]]; }
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     // A thread does one head of one query: 256 for 128 threads
@@ -511,24 +533,25 @@ kernel void look(device half *both [[buffer(0)]], device half *weights [[buffer(
 kernel void answer(device half *x [[buffer(0)]], device const float2 *wb [[buffer(1)]], device half *weights [[buffer(2)]], device const float *bias [[buffer(3)]],
                    device const float4 *refs [[buffer(4)]], device float4 *boxes [[buffer(5)]], device float4 *logits [[buffer(6)]], device float2 *directions [[buffer(7)]],
                    threadgroup half *zero [[threadgroup(0)]], threadgroup half *one [[threadgroup(1)]], threadgroup half *two [[threadgroup(2)]], threadgroup float *out [[threadgroup(3)]],
-                   uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+                   uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
     constexpr int M = 16;
     for (int m = sg; m < M; m += 4) {
         device half *row = x + (g * M + m) * 256;
         float2 s = 0;
-        for (int c = lane; c < 256; c += 32) { float v = row[c]; s += float2(v, v * v); }
+        for (int c = li; c < 256; c += 32) { float v = row[c]; s += float2(v, v * v); }
         s = simd_sum(s) / 256;
         float r = rsqrt(max(s.y - s.x * s.x, 0.0f) + 1e-5f);
-        for (int c = lane; c < 256; c += 32) zero[m * 256 + c] = half((row[c] - s.x) * r * wb[c].x + wb[c].y);
+        for (int c = li; c < 256; c += 32) zero[m * 256 + c] = half((row[c] - s.x) * r * wb[c].x + wb[c].y);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (sg == 0) linear<256, 8, false>(zero, weights + 2 * 133120, bias + 2 * 520, out, 8, 0); // class
+    if (sg == 0) linear<256, 8, false>(lane, zero, weights + 2 * 133120, bias + 2 * 520, out, 8, 0); // class
     for (int h = 0; h < 2; h++) { // box, direction
-        linear<256, 64, true>(zero, weights + h * 133120, bias + h * 520, one, 256, sg);
+        linear<256, 64, true>(lane, zero, weights + h * 133120, bias + h * 520, one, 256, sg);
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        linear<256, 64, true>(one, weights + h * 133120 + 65536, bias + h * 520 + 256, two, 256, sg);
+        linear<256, 64, true>(lane, one, weights + h * 133120 + 65536, bias + h * 520 + 256, two, 256, sg);
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        if (sg == 0) linear<256, 8, false>(two, weights + h * 133120 + 131072, bias + h * 520 + 512, out + (h + 1) * M * 8, 8, 0);
+        if (sg == 0) linear<256, 8, false>(lane, two, weights + h * 133120 + 131072, bias + h * 520 + 512, out + (h + 1) * M * 8, 8, 0);
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
     uint r = g * M + i;
