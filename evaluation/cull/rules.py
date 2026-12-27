@@ -16,6 +16,10 @@
                                                      `--part test` on the test, where it only says how many differ;
                                                      with `--lines` from stored lines, which takes seconds
     rules report EVAL --part test --open             the frozen limit on the test
+    rules left EVAL --beaker FILE --before FILE      what `cull` leaves of whole shoots, now and with the program
+                                                     from before the test, and what the judges say about it
+
+Since the test the program orders by s/e and rejects nothing unless asked, so `check` and `left` pass the limit.
 
 EVAL is the folder that holds sharpness/ and cull/, each with its photos and runs. The answers about the
 photos of ../sharpness are those of its second round, `runs/merged` there. FOLDER is not published: it holds
@@ -26,6 +30,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections import defaultdict
 from itertools import combinations, permutations
 from pathlib import Path
 
@@ -581,24 +586,25 @@ def own(options):
     print(f"{text}By the plan: {by_own(kept_lost, caught)}")
 
 
-def from_lines(options, here: dict[str, dict]):
+def from_lines(top: Path, program: Path, here: dict[str, dict], limit: float):
     """What `cull` says of the stored answers of `detect`, whose `detail` may be that of an earlier rule"""
     names, lines = {}, []
     for name, row in here.items():
-        path = str(options.eval / name)
+        path = str(top / name)
         names[path], row = name, json.loads(json.dumps(row))
         for bird in row.get("birds") or []:
             about = sharpness.about(bird)
             if about["found"] and about["part"] == "head":
                 bird["sharpness"]["detail"] = MEASURES[RULE](about)
         lines.append(json.dumps(row | {"photo": path}) + "\n")
-    command = ["nice", options.beaker, "--threads", "1", "cull", "--json", "-"]
+    command = ["nice", program, "--threads", "1", "cull", "--json", "-"]
+    command += [f"--min-detail={limit}"]
     text = "".join(lines)
     said = subprocess.run(command, input=text, capture_output=True, text=True)
     rows = [json.loads(line) for line in said.stdout.splitlines()]
     if len(rows) != len(here) or any("cull" not in row for row in rows):
-        raise SystemExit(f"{options.beaker} did not answer about every photo")
-    return (json.dumps(row | {"photo": names[row["photo"]]}) + "\n" for row in rows)
+        raise SystemExit(f"{program} did not answer about every photo")
+    return [row | {"photo": names[row["photo"]]} for row in rows]
 
 
 def alike(a: dict, b: dict) -> bool:
@@ -627,6 +633,14 @@ def alike(a: dict, b: dict) -> bool:
     return bool(np.allclose(first, other, **near))
 
 
+def shows(row: dict) -> float:
+    """What the program orders shots by since the test: s/e of the best head, or below all of these of the
+    best bird without one, or nothing"""
+    found = [sharpness.about(bird) for bird in row.get("birds") or []]
+    found = [(MEASURES["s/e"](a), a["part"]) for a in found if a["found"]]
+    return max((v if part == "head" else v - 1e9 for v, part in found), default=-1e12)
+
+
 def check(options):
     """Asks `cull` about all photos of dev, or of the test, and compares what it throws out and keeps with this
     script. From stored lines it does not look for birds again, and the detail in them is this script's. That
@@ -642,7 +656,8 @@ def check(options):
         if options.lines:
             whole = {row["photo"]: row for row in answers.read_lines(to)}
             to = to.with_stem(f"{part}-lines")
-            to.write_text("".join(from_lines(options, here)))
+            rows = from_lines(options.eval, options.beaker, here, LIMIT)
+            to.write_text("".join(json.dumps(row) + "\n" for row in rows))
             both_ = [r for r in answers.read_lines(to) if r["photo"] in whole]
             other = sum(not alike(row, whole[row["photo"]]) for row in both_)
             print(f"{part}: {len(both_)} also asked with the photo, {other} differ")
@@ -650,16 +665,22 @@ def check(options):
         else:
             left = answers.todo(here, to)
             files = {name: options.eval / name for name in left}
-            answers.ask(options.beaker, "cull", files, to)
-        kept = False  # whether an earlier shot of the series was
+            answers.ask(options.beaker, f"cull --min-detail={LIMIT}", files, to)
+        kept, before = (
+            False,
+            None,
+        )  # whether an earlier shot of the series was, and what it shows
         for row in answers.read_lines(to):
             ours, place = judged(here[row["photo"]]), row["cull"]
             kept = kept and place["rank"] > 1
+            shown = shows(row)
+            same_order = place["rank"] == 1 or before >= shown - 1e-3
+            before = shown
             theirs = [b["sharpness"] for b in row["birds"] if "sharpness" in b]
             detail = max((s["detail"] for s in theirs if "detail" in s), default=NAN)
             # Of a head without edges this script says a ten-thousandth, the program 0.
             near = {"rtol": 1e-4, "atol": 1e-3, "equal_nan": True}
-            same = np.isclose(ours[RULE], detail, **near)
+            same = same_order and np.isclose(ours[RULE], detail, **near)
             same &= place["lacks_detail"] == bool(ours[RULE] < LIMIT)
             keep = bool(theirs) and not place["lacks_detail"] and not kept
             # A shot without a head does not move up.
@@ -671,14 +692,105 @@ def check(options):
     return int(wrong > 0)
 
 
+def outings(top: Path, part: str) -> list[dict]:
+    """The photos of whole outings from ../series, whose photographers held no shot back as far as one can tell"""
+    who = pl.read_parquet(HERE.parent / "series/files.parquet").select("id", "who")
+    who = dict(who.iter_rows())
+    rows = read(top / f"series/runs/facts-2/{part}/flickr-detect.jsonl")
+    return [
+        {"photo": photo, "group": who[Path(photo).stem], "row": row}
+        for photo, row in rows.items()
+    ]
+
+
+def timed(top: Path, part: str) -> list[dict]:
+    """The photos of whole shoots whose times are those of the camera, not of an upload"""
+    known = dict(listed(part).select("path", "timed").iter_rows())
+    return [p for p in photos(top, [part]) if known[p["photo"].removeprefix("cull/")]]
+
+
+def left(options):
+    """How many photos of whole shoots `cull` leaves, and what the judges say about these. Before: by 1/e and
+    without a limit. Now: by s/e. With the limit: as now, with `--min-detail`. The judges saw at most two photos
+    of each person, one of a series, drawn without regard to what `cull` keeps, so each person counts about
+    the same in what they say."""
+    ways = {"before": (options.before, 0), "now": (options.beaker, 0)}
+    ways["with the limit"] = options.beaker, LIMIT
+    said = [
+        row
+        for name in ("dev", "test")
+        for row in sharpness.asked(sharpness.read_labels(name, HERE / "labels"), "one")
+    ]
+    said = {row["photo"]: both(row, "verdict") for row in said}
+
+    def counted(everything: list[dict]) -> tuple[list[dict], list[dict]]:
+        """A row for each photo, and one for each series with a bird"""
+        rows = {p["photo"]: p["row"] for p in everything if "error" not in p["row"]}
+        found = {
+            way: {row["photo"]: row["cull"] for row in answered}
+            for way, (program, limit) in ways.items()
+            for answered in [from_lines(options.eval, program, rows, limit)]
+        }
+        every, series = [], defaultdict(list)
+        for p in everything:
+            if (photo := p["photo"]) not in rows:
+                continue
+            verdict = said.get(photo)
+            one = {"group": p["group"], "weight": 1.0}
+            one |= {way: found[way][photo]["keep"] for way in ways}
+            one |= {"delete": verdict == "delete", "keep": verdict == "keep"}
+            one |= {"said": photo in said, "bird": shows(p["row"]) > -1e12}
+            every.append(one)
+            series[found["now"][photo]["series"]].append(one)
+        some = [s for s in series.values() if any(one["bird"] for one in s)]
+        lost = [
+            {"group": s[0]["group"], "weight": 1.0}
+            | {"none left": not any(one["with the limit"] for one in s)}
+            for s in some
+        ]
+        return every, lost
+
+    out, kinds = Report(), {"outings": [], "shoots": []}
+    # The program needs the photos, and those of test-1 and test-2 are no longer here.
+    kinds["outings"] = ["dev", "test-3"]
+    kinds["shoots"] = ["shoots-dev", "shoots-test"]
+    for kind, parts in kinds.items():
+        load = outings if kind == "outings" else timed
+        by_part = {part: counted(load(options.eval, part)) for part in parts}
+        by_part["all"] = tuple(sum(rows, []) for rows in zip(*by_part.values()))
+        for part, (every, lost) in by_part.items():
+            table = sharpness.rows_of(every)
+            shares = {way: Weighted(way) for way in ways}
+            out.add(kind, "photos left", table, shares, subgroup=part)
+            some = pick(table, table["bird"])
+            out.add(kind, "photos with a bird left", some, shares, subgroup=part)
+            title = "series with a bird of which the limit leaves nothing"
+            shares = {"none left": Weighted("none left")}
+            out.add(kind, title, sharpness.rows_of(lost), shares, subgroup=part)
+            if kind == "outings":
+                continue
+            asked = {f"judged photos left, {way}": table[way] for way in ways}
+            # The best shot of a series, unless another head in the photo has more detail
+            only = table["now"] & ~table["with the limit"]
+            asked["judged photos that only the limit rejects"] = only
+            for title, among in asked.items():
+                some = pick(table, table["said"] & among)
+                shares = {f"both {w}": Weighted(w) for w in ("delete", "keep")}
+                out.add(kind, title, some, shares, subgroup=part)
+    out.print()
+    out.save(HERE / "results/left.csv")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (run, known, opinion, report, limits, own, check)}
+    steps = (run, known, opinion, report, limits, own, check, left)
+    steps = {f.__name__: f for f in steps}
     parser.add_argument("step", choices=steps)
     parser.add_argument("eval", type=Path)
     parts = ["shoots-dev", "shoots-test", "test3", "test"]
     parser.add_argument("--part", choices=parts, default=parts[0])
     parser.add_argument("--beaker", type=Path)
+    parser.add_argument("--before", type=Path, help="the program of commit 9326b41")
     parser.add_argument("--own", type=Path, help="the folder of the author's own shots")
     parser.add_argument("--lines", action="store_true", help="do not ask with photos")
     parser.add_argument("--open", action="store_true", help="show the sealed part")

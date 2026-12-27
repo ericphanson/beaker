@@ -8,6 +8,7 @@
     score run DIR --part dev --variant now --beaker FILE   ask the program; goes on where it stopped
     score facts DIR --part dev --beaker FILE               what its rules know of each photo, from a
                                                            program built with facts.patch
+    score run DIR ... --facts facts-2 --lines              the same from stored facts, which takes seconds
     score check DIR --part dev                             the rules below against the program's answers
     score fit DIR                                          thresholds of the alternatives, on dev
     score constants DIR --variant now [--rules RULES]      each constant off, halved, doubled, on dev
@@ -15,7 +16,8 @@
     score expect DIR --part dev                            how wide the intervals will be
 
 The program of `facts` is built from the commit that facts.patch names: git apply facts.patch, cargo build. The
-facts are kept in DIR/runs/FACTS/PART, by default of the first round; second.py is the second round.
+facts are kept in DIR/runs/FACTS/PART, by default of the first round; second.py is the second round. The program of today
+follows --rules gap=2,zoom=0.5,turned=0,area=0,smallest=0,detail=1.
 DIR holds photos/ from fetch.py. The program's answers are kept in DIR/runs/VARIANT/PART, so that metrics
 can change without asking again. A variant is the name of a run, or changes to the rules, such as
 "gap=10,zoom=0.2", which are computed from the facts. --rules says by which rules the first variant works,
@@ -121,6 +123,25 @@ def ask(options, arguments, where, out):
     unfinished.rename(out)
 
 
+def ask_again(options, arguments, known, where, out):
+    """The program's answers from the stored ones of `detect`, as if the photos were below `where`"""
+    if out.exists():
+        return
+    files = {path.stem: str(path) for path in sorted(where.glob("*/*.jpg"))}
+    rows = [
+        row | {"photo": files[Path(row["photo"]).stem]} for row in read_lines(known)
+    ]
+    # As the program reads them: by the arguments, which are the folders, then by name
+    rows.sort(key=lambda row: row["photo"])
+    command = ["nice", str(options.beaker), *arguments, "--json", "--threads", "1", "-"]
+    text = "".join(json.dumps(row) + "\n" for row in rows)
+    told = subprocess.run(command, input=text, capture_output=True, text=True)
+    if len(told.stdout.splitlines()) != len(rows):
+        raise SystemExit(f"{options.beaker} failed: {told.stderr[-300:]}")
+    out.write_text(told.stdout)
+    print(f"{out}: {len(rows)} photos", flush=True)
+
+
 def own_folders(folder, part, source, photos):
     """The same files again, with a folder for each series; links that take no space."""
     top = folder / "links" / part / source
@@ -151,20 +172,21 @@ def run(options):
         raise SystemExit(f"{out} holds the answers of another program; delete it first")
     note.write_text(json.dumps(about) + "\n")
     sources = sources_of(photos, options)
-    for source in AS_USERS:
-        if source in sources:
+    ways = [("", AS_USERS, []), ("-own", OF_ITS_OWN, ["--gap", str(NO_PAUSE)])]
+    for suffix, some, gap in ways:
+        for source in (source for source in some if source in sources):
             where = folder / "photos" / part / source
-            ask(
-                options,
-                ["cull", *options.option],
-                where,
-                out / f"{source}.jsonl",
-            )
-    for source in OF_ITS_OWN:
-        if source in sources:
-            where = own_folders(folder, part, source, photos)
-            arguments = ["cull", *options.option, "--gap", str(NO_PAUSE)]
-            ask(options, arguments, where, out / f"{source}-own.jsonl")
+            if suffix:
+                where = own_folders(folder, part, source, photos)
+            arguments = ["cull", *options.option, *gap]
+            to = out / f"{source}{suffix}.jsonl"
+            if options.lines:
+                known = (
+                    folder / "runs" / options.facts / part / f"{source}-detect.jsonl"
+                )
+                ask_again(options, arguments, known, where, to)
+            else:
+                ask(options, arguments, where, to)
 
 
 def sources_of(photos, options):
@@ -394,7 +416,15 @@ class Place:
     sharp: bool | None  # whether the bird is
 
 
-def read_run(folder, name, part, own):
+def read_run(folder, name, part, own, detail=False):
+    """`detail` tells by what the program orders heads: how many edge widths fit across them, as it does
+    today, or the width of their edges, as it did in both rounds"""
+
+    def worse(bird):
+        judged = bird["sharpness"]
+        width = judged["pixels"] / judged["resolved"] if judged["resolved"] else 1e6
+        return judged["part"] != "head", -detail_of(bird, judged) if detail else width
+
     places = {}
     for source in OF_ITS_OWN if own else AS_USERS:
         for one in part.split("+"):
@@ -403,11 +433,8 @@ def read_run(folder, name, part, own):
             for row in read_lines(path) if path.exists() else []:
                 if "error" in row:
                     raise SystemExit(f"{name} failed on {row['photo']}: {row['error']}")
-                judged = [b["sharpness"] for b in row["birds"] if "sharpness" in b]
-                # The program goes by the narrowest edges, as `better` in series.rs.
-                judged.sort(
-                    key=lambda s: (s["part"] != "head", -s["resolved"] / s["pixels"])
-                )
+                birds = [bird for bird in row["birds"] if "sharpness" in bird]
+                judged = [bird["sharpness"] for bird in sorted(birds, key=worse)]
                 photo, cull = Path(row["photo"]), row["cull"]
                 places[photo.stem] = Place(
                     # Several programs answered, and each counted its series from 1.
@@ -448,8 +475,9 @@ def check(options):
     facts = Facts(options.dir, options.part, options.facts)
     wrong = 0
     for own in (False, True):
-        ours = computed(facts, Rules.of(options.rules) or Rules(), own)
-        theirs = read_run(options.dir, options.variant, options.part, own)
+        rules = Rules.of(options.rules) or Rules()
+        ours = computed(facts, rules, own)
+        theirs = read_run(options.dir, options.variant, options.part, own, rules.detail)
 
         def partition(places):
             by = defaultdict(set)
@@ -458,6 +486,7 @@ def check(options):
             return {name: by[place.series] for name, place in places.items()}
 
         a, b = partition(ours), partition(theirs)
+        ours = {name: place for name, place in ours.items() if name in theirs}
         assert set(ours) == set(theirs), "not the same photos"
         for name in ours:
             same = a[name] == b[name] and all(
@@ -1567,6 +1596,7 @@ def main():
         default=HERE / "labels",
         help="folder of labels-PART.csv and results",
     )
+    parser.add_argument("--lines", action="store_true", help="`run` from stored facts")
     parser.add_argument("--open", action="store_true", help="show a sealed part")
     options = parser.parse_args()
     return steps[options.step](options)
