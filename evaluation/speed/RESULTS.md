@@ -1,6 +1,60 @@
 # How fast is beaker on a Mac: results
 
-**Not finished.** The final timings are still to come. [Plan](PLAN.md).
+Measured on 27 December 2026 by the [plan](PLAN.md), on a MacBook Pro with an M5 Max (18 processor cores, 40 GPU
+cores), macOS 26.6, on mains power. "Before" is `eph/ultra` at dc7815b, where every model runs on the processor,
+one photo at a time. "Now" is the same with the models on the GPU and up to 8 photos under way.
+
+## How long it takes
+
+Seconds for a whole run, from start to exit. The photos have 11 to 22 megapixels.
+
+| Command | 1 photo, before | now | 24 photos, before | now | 192 photos, before | now |
+|---|---|---|---|---|---|---|
+| `detect` | 0.25 | 0.22 | 1.97 | 0.39 | 20.0 | 2.0 |
+| `cull` | 0.25 | 0.22 | 1.99 | 0.39 | 19.3 | 1.9 |
+| `identify` | 0.37 | 0.23 | 3.44 | 0.46 | 33.4 | 4.2 |
+| `cutout` | 1.02 | 0.38 | 21.6 | 1.5 | not measured | 19.7 |
+| `quality` | 0.062 | 0.066 | 0.43 | 0.37 | | |
+
+How many times faster, with the 95% interval:
+
+| Command | 1 photo | 24 photos | 192 photos |
+|---|---|---|---|
+| `detect` | 1.1 | 5.1 (5.1 to 5.2) | 9.8 (8.6 to 10.0) |
+| `cull` | 1.1 | 5.2 (5.1 to 5.2) | 10.1 (10.1 to 10.1) |
+| `identify` | 1.6 | 7.5 (7.4 to 7.7) | 8.3 (8.0 to 8.4) |
+| `cutout` | 2.7 | 14.1 (11.8 to 14.5) | |
+| `quality` | 0.94 | 1.2 | |
+
+- **Differences below 3% mean nothing here.** The same program under a second name came out up to 2.7% faster, though
+  the interval of that excluded zero.
+- `quality` runs on the processor in both. For one photo it is 4 ms slower than before.
+- `cutout` slows down in a long run: 63 ms for each of 24 photos, 102 ms for each of 192. The GPU lowers its speed as
+  it warms up. The old program would have needed several minutes for each run on 192 photos, so there is none.
+- The old `detect` took a quarter longer per photo in the long run than in the one on 24, probably because the processor
+  warms up too. The new one took a third less, because starting counts for less. So it gains more there.
+- Processor time per photo in the runs on 24: `detect` 0.51 before and 0.07 s now, `identify` 0.85 and 0.11 s, `cutout`
+  5.8 and 0.36 s.
+- Most memory in the runs on 24: `detect` 1.15 and 0.77 GB, `identify` 1.39 and 1.18 GB, `cutout` 4.2 and 1.7 GB.
+
+**The first run** of each model takes longer, because Core ML prepares it: 0.8 s for `detect`, 1.3 s for `identify` and
+2.4 s for `cutout`, against 0.25, 0.37 and 1.0 s before. That is with empty caches of beaker and Core ML. On a Mac that
+had never run the model at all, we have seen up to 15 seconds.
+
+**One prediction**, after a second of work, called from Python on the same picture:
+
+| Model | Processor, ms | GPU, ms |
+|---|---|---|
+| Detector | 69 | 9.2 |
+| Species | 25 | 3.1 |
+| Cutout | 380 | 29, and 41 when warm |
+
+What limits `detect` now is the GPU. In a run on 600 small photos it was predicting 99.9% of the time, while the 8 threads
+spent about 73% of theirs waiting for it.
+
+Six of the main runs were thrown away and repeated because other programs were too busy. The timings of `quality` are from a later
+build, with a fix that the first timings led to: beaker reached for the GPU, which takes 25 ms, also when the
+model had no use for it.
 
 ## Does it say the same?
 
@@ -13,22 +67,49 @@ Development photos, on a MacBook Pro with an M5 Max and macOS 26.6. The processo
 - **Finding birds**, 2,925 photos: both miss the same 11.3% of 2,647 birds. In 4 photos the GPU reports 1 or 2 birds
   more, all with a confidence of 0.50 to 0.52, where 0.5 is the limit.
 
-**It fails the plan's strict rule** (no score worse by more than 0.2 points or with an interval that
+**One run on each device fails the plan's strict rule** (no score worse by more than 0.2 points or with an interval that
 excludes zero on the bad side) in these places:
 
 | Score | Processor | GPU | Difference, 95% interval |
 |---|---|---|---|
 | Photos without birds in which `cutout` shows something | 11 of 406 | 12 of 406 | +0.2 (0.0 to +0.7) |
 | Birds, F1 | 81.8 | 81.7 | -0.1 (-0.2 to -0.0) |
-| Birds, F1, with close-ups (`--crop`) | 81.8 | 81.5 | -0.3 (-0.5 to -0.1) |
+| Birds, F1, with close-ups (`--crop=all`) | 81.8 | 81.5 | -0.3 (-0.5 to -0.1) |
 | False birds per 100 photos, with close-ups | 22.0 | 22.4 | +0.4 (+0.1 to +0.7) |
 
-The first two come from the 4 photos above. With close-ups the GPU also misses 4 birds more and none fewer. In
-209 boxes from the same close-ups, the two models have no difference in one direction (mean confidence -0.00006,
-standard error 0.0008). What differs is which boxes pass the limit, and the rule for close-ups then takes
-any box that overlaps the bird, also a small wrong one. On the processor a close-up replaces a box by one that
-overlaps it by less than half in 6 photos, on the GPU in the same 6 and 4 more. Whether that is chance is
-open: 4 to 0 is not enough to tell.
+**Over 8 versions of each photo the GPU passes the same rule.** In each version every colour value is changed by -1, 0 or +1 at
+random ([plan](PLAN.md#chance-or-bias), `chance.py`). The scores are means over the versions:
+
+| Score | Processor | GPU | Difference, 95% interval | In single versions |
+|---|---|---|---|---|
+| Birds missed, % | 11.30 | 11.30 | +0.01 (-0.02 to +0.03) | -0.04 to +0.11 |
+| False birds per 100 photos | 22.06 | 21.98 | -0.08 (-0.17 to -0.02) | -0.46 to +0.05 |
+| Birds, F1 | 81.71 | 81.74 | +0.03 (0.00 to +0.07) | -0.06 to +0.22 |
+| Photos without birds that get one, % | 21.15 | 21.00 | -0.15 (-0.32 to -0.02) | -0.50 to 0.00 |
+| With close-ups: birds missed, % | 11.40 | 11.40 | +0.01 (-0.02 to +0.05) | -0.04 to +0.11 |
+| False birds per 100 photos | 22.17 | 22.09 | -0.08 (-0.16 to 0.00) | -0.46 to +0.10 |
+| Birds, F1 | 81.64 | 81.66 | +0.03 (-0.02 to +0.07) | -0.07 to +0.22 |
+| Photos without birds that get one, % | 21.15 | 21.00 | -0.15 (-0.32 to -0.02) | -0.50 to 0.00 |
+
+The changed photos move the scores of the processor alone by more than that: its F1 is between 81.6 and 81.8. We do
+not conclude that the GPU is better. The differences in its favour are as small, and mostly from one of the versions.
+
+**Why the original photos say otherwise.** With close-ups, -0.3 is more than in any of the 8 versions. All of it comes
+from 8 of the 2,925 photos, and one build gives the same on both devices as the two used first:
+
+- In 7 of them the processor also gives the GPU's answer in some of the versions, and the GPU the processor's, about
+  equally often. An example is a photo without birds where the processor reports none in the original. In the versions
+  each device reports one in 6 of 8.
+- In the last one the boxes are the same to 0.1 pixels. They overlap the label by almost exactly 0.5, the least that
+  counts as found.
+
+So a few birds are near a limit, and in the original photos they fell the processor's way. What this does not show:
+
+- The cutouts were not repeated. Their one photo more comes from the detector, too.
+- The processor looked only at the 281 photos with unsettled answers. Of the others, 150 were checked in 2 versions, and all of them
+  in the original photos: none scored differently.
+- With close-ups the outcome depends on small changes more than it has to, because any box that overlaps the bird can replace
+  its box. That is so on both devices.
 
 **Names of birds**, the same 2,925 photos with 3,707 birds that both find; the place is known for 23 photos:
 
