@@ -205,14 +205,14 @@ struct Engine {
         for (int f = 0; f < 4; f++) {
             Floats part(m.begin() + f * 384 * 256, m.begin() + (f + 1) * 384 * 256), u, bias(256), t(part.size());
             fold(part, u, bias, o.values(b + "layernorm.weight"), o.values(b + "layernorm.bias"));
-            tiles(part, 384, 256, 64, t.data());
+            tiles(part, 384, 256, 32, t.data());
             ws.push_back(t);
             for (int c = 0; c < 256; c++) us.push_back(u[c]), us.push_back(bias[c]);
         }
         auto [s1, t1] = scales(M + "cv1/bn/");
         size_t C256 = PLACES * 256 * 2, C128 = PLACES * 128 * 2, X = ROOM * 384 * 2;
         At base = space(C256), y = base + 256; // the second half of the channels goes on
-        step("gather", "gather", {in(features[0], X), in(features[1], X), in(features[2], X), in(features[3], X), in(kept, STATS * 4), in(halves(joined(ws))), in(floats(us)), in(pairs(s1, t1)), out(base, C256)}, MTLSizeMake(ROOM / 16, 1, 1), 128, {512});
+        step("gather", "gather", {in(features[0], X), in(features[1], X), in(features[2], X), in(features[3], X), in(kept, STATS * 4), in(halves(joined(ws))), in(floats(us)), in(pairs(s1, t1)), out(base, C256)}, MTLSizeMake(ROOM / 16, 1, 1), 256, {1024});
         stages[M + "cv1/act/Mul_output_0+"] = grid(base, 256);
         At parts[3];
         for (int l = 0; l < 3; l++) for (const char *part : {"/cv1", "/cv2"}) {
@@ -220,22 +220,22 @@ struct Engine {
             Floats c = o.of(name + "/conv/Conv_output_0"); // out x in x 3 x 3
             auto [s, t] = scales(name + "/bn/");
             At weights = weight<Half>(c.size(), [&](Half *to) {
-                for (int tile = 0; tile < 2; tile++) for (int k = 0; k < 9; k++) for (int i = 0; i < 128; i++) for (int n = 0; n < 64; n++) *to++ = c[((tile * 64 + n) * 128 + i) * 9 + k];
+                for (int tile = 0; tile < 4; tile++) for (int k = 0; k < 9; k++) for (int i = 0; i < 128; i++) for (int n = 0; n < 32; n++) *to++ = c[((tile * 32 + n) * 128 + i) * 9 + k];
             });
             int step1 = l == 0 && part[3] == '1' ? 256 : 128;
             At z = space(C128);
-            step("convolve", "convolve", {in(y, step1 == 256 ? C256 - 256 : C128), in(weights), in(pairs(s, t)), out(z, C128), in(weight<int>(1, [&](int *n) { *n = step1; }))}, MTLSizeMake(84, 1, 1), 64, {512});
+            step("convolve", "convolve", {in(y, step1 == 256 ? C256 - 256 : C128), in(weights), in(pairs(s, t)), out(z, C128), in(weight<int>(1, [&](int *n) { *n = step1; }))}, MTLSizeMake(84, 1, 1), 128, {512});
             stages[name + "/act/Mul_output_0+"] = grid(z, 128);
             y = parts[l] = z;
         }
         Floats c = turned(o.of(M + "cv2/conv/Conv_output_0"), 256);
         At weights = weight<Half>(c.size(), [&](Half *to) {
-            for (int tile = 0; tile < 4; tile++) for (int k = 0; k < 640; k++) for (int n = 0; n < 64; n++) *to++ = c[k * 256 + tile * 64 + n];
+            for (int tile = 0; tile < 8; tile++) for (int k = 0; k < 640; k++) for (int n = 0; n < 32; n++) *to++ = c[k * 256 + tile * 32 + n];
         });
         auto [s2, t2] = scales(M + "cv2/bn/");
         auto [s3, t3] = scales(P + "stages.0.1/");
         memory = space(C256);
-        step("fuse", "fuse", {in(base, C256), in(parts[0], C128), in(parts[1], C128), in(parts[2], C128), in(weights), in(pairs(joined({s2, s3}), joined({t2, t3}))), out(memory, C256)}, MTLSizeMake(84, 1, 1), 128, {512});
+        step("fuse", "fuse", {in(base, C256), in(parts[0], C128), in(parts[1], C128), in(parts[2], C128), in(weights), in(pairs(joined({s2, s3}), joined({t2, t3}))), out(memory, C256)}, MTLSizeMake(84, 1, 1), 256, {1024});
         stages[P + "stages.0.1/Add_1_output_0+"] = grid(memory, 256);
     }
 

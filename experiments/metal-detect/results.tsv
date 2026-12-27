@@ -23,3 +23,5 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 21	reverted						narrow with 2, 3 or 4 SIMD groups sharing the 1536: 30.7, 33.5, 37.0 us against 30.7; large passes have enough tiles under way
 22	reverted	0.463	0.471	0.321	0.767	true	16-bit destination for the products of widen and project: 405 to 387 us and 285 to 279 in the profile, but 0.995 in turns, and confidence_mean passes that of Core ML. A cheaper 16-bit GELU: 7 us, not kept either
 23	this	0.418	0.433	0.327	0.284	true	Weights and list of steps in a prepared file, mapped without a copy, and a binary archive: open 0.287 to 0.050 s
+24	reverted	0.516				false	Test before building 8-bit products: hidden layer of the MLP rounded to 8 bits with a scale per 64 numbers. pixels_mean 0.138 against a limit of 0.052, so not built
+25	this					true	Projector in tiles of 32 columns instead of 64, twice the SIMD groups: gather 37.0 to 32.7, convolve 6 x 21.3 to 6 x 16.1, fuse 19.2 to 17.4 us; 0.984 in turns

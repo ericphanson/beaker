@@ -198,7 +198,8 @@ KERNEL(window, attend<WINDOWED, 64, 32, ROOM>)
 KERNEL(world, attend<TOKENS, 64, 32, ROOM>)
 KERNEL(queries, attend<ROWS, 32, 32, ROWROOM>)
 
-// ---- The projector, on grids with a border. In each threadgroup four SIMD groups share the columns of some rows.
+// ---- The projector, on grids with a border. In each threadgroup SIMD groups with 32 columns each share some rows: with 64
+// there are too few tiles to keep the matrix hardware busy.
 
 // Norm over the columns that the SIMD groups of a threadgroup hold in `y`, times w, plus b, perhaps SiLU
 template <int N, class A, class B, class Op, class Y>
@@ -232,7 +233,7 @@ kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]],
                    device const float2 *wb [[buffer(7)]], device half *out [[buffer(8)]], threadgroup float2 *shared [[threadgroup(0)]],
                    uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    constexpr int M = 16, N = 64;
+    constexpr int M = 16, N = 32;
     constexpr auto desc = matmul2d_descriptor(M, N, 384);
     using A = Flat<device half, 384, M>;
     using B = Flat<device half, N, 384>;
@@ -242,7 +243,7 @@ kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]],
     for (int f = 0; f < 4; f++) {
         device half *x = f == 0 ? x0 : f == 1 ? x1 : f == 2 ? x2 : x3;
         A a(x + g * M * 384, extents<int, 384, M>());
-        B b(weights + (f * 4 + sg) * N * 384, extents<int, N, 384>());
+        B b(weights + (f * 8 + sg) * N * 384, extents<int, N, 384>());
         auto z = op.get_destination_cooperative_tensor<A, B, float>();
         op.run(a, b, z);
         auto rows = op.get_row_reduction_destination_cooperative_tensor<A, B, float>();
@@ -254,7 +255,7 @@ kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]],
             y[k] += r.y * (z[k] - r.x * c.x) + c.y;
         }
     }
-    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 4, M);
+    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 8, M);
     EACH(y, k) {
         auto at = at_of<N>(lane, k);
         int t = g * M + at[1], w = t / WINDOWED, p = t % WINDOWED - 1;
@@ -269,7 +270,7 @@ kernel void convolve(device half *in [[buffer(0)]], device half *weights [[buffe
                      device half *out [[buffer(3)]], constant int &step [[buffer(4)]], threadgroup float2 *shared [[threadgroup(0)]],
                      uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    constexpr int M = 16, N = 64;
+    constexpr int M = 16, N = 32;
     constexpr auto desc = matmul2d_descriptor(M, N, 128, false, false, false, SUM);
     using A = Strided;
     using B = Flat<device half, N, 128>;
@@ -282,7 +283,7 @@ kernel void convolve(device half *in [[buffer(0)]], device half *weights [[buffe
         B b(weights + (sg * 9 + s) * N * 128, extents<int, N, 128>());
         op.run(a, b, y);
     }
-    norm<N, A, B>(lane, op, y, wb, sg * N, 128, 1e-6f, true, shared, sg, 2, M);
+    norm<N, A, B>(lane, op, y, wb, sg * N, 128, 1e-6f, true, shared, sg, 4, M);
     EACH(y, k) {
         auto at = at_of<N>(lane, k);
         if (inside(g * M + at[1])) out[(first + at[1]) * 128 + sg * N + at[0]] = half(y[k]);
@@ -294,7 +295,7 @@ kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], d
                  device half *weights [[buffer(4)]], device const float2 *wb [[buffer(5)]], device half *out [[buffer(6)]],
                  threadgroup float2 *shared [[threadgroup(0)]], uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    constexpr int M = 16, N = 64;
+    constexpr int M = 16, N = 32;
     constexpr auto desc = matmul2d_descriptor(M, N, 128, false, false, false, SUM);
     using A = Strided;
     using B = Flat<device half, N, 128>;
@@ -307,8 +308,8 @@ kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], d
         B b(weights + (sg * 5 + s) * N * 128, extents<int, N, 128>());
         op.run(a, b, y);
     }
-    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 4, M);
-    norm<N, A, B>(lane, op, y, wb + 256, sg * N, 256, 1e-6f, false, shared, sg, 4, M);
+    norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-6f, true, shared, sg, 8, M);
+    norm<N, A, B>(lane, op, y, wb + 256, sg * N, 256, 1e-6f, false, shared, sg, 8, M);
     EACH(y, k) {
         auto at = at_of<N>(lane, k);
         if (inside(g * M + at[1])) out[(first + at[1]) * 256 + sg * N + at[0]] = half(y[k]);
