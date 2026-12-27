@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["beaker", "beaker-cli"]
+members = ["beaker", "beaker-cli", "beaker-collage"]
 
 [workspace.package]
 version      = "0.7.0"

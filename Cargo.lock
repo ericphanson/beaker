@@ -300,6 +300,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "beaker-collage"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "fast_image_resize",
+ "image",
+ "libm",
+ "rayon",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bit_field"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
