@@ -23,11 +23,11 @@ struct At {
 };
 struct Arg { At at; size_t bytes; bool written; }; // bytes: how far the step may go, to find what depends on what
 struct Step {
-    std::string name, kernel;
-    id<MTLComputePipelineState> pipeline;
+    std::string name, kernel, batchKernel; // the second for batches, if it is not the same
+    id<MTLComputePipelineState> pipeline, batchPipeline;
     std::vector<Arg> args;
     std::vector<size_t> scratch;
-    MTLSize groups, threads;
+    MTLSize groups, batchGroups, threads;
     bool barrier; // before it
 };
 
@@ -118,15 +118,17 @@ struct Engine {
                 barrier |= (a.written || b.written) && a.at.buffer == b.at.buffer && a.at.offset < b.at.offset + b.bytes && b.at.offset < a.at.offset + a.bytes;
             if (steps[s].barrier) break;
         }
-        steps.push_back({name, kernel, nil, args, scratch, groups, MTLSizeMake(threads, 1, 1), barrier});
+        steps.push_back({name, kernel, kernel, nil, nil, args, scratch, groups, groups, MTLSizeMake(threads, 1, 1), barrier});
     }
+    // Another shape for the last step in batches
+    void inBatches(const char *kernel, MTLSize groups) { steps.back().batchKernel = kernel, steps.back().batchGroups = groups; }
     static Arg in(At at, size_t bytes = 1) { return {at, bytes, false}; }
     static Arg out(At at, size_t bytes) { return {at, bytes, true}; }
 
     void build() {
         const Onnx &o = onnx();
         const std::string B = "/backbone/backbone.0/encoder/encoder/", b = "backbone.0.encoder.encoder.";
-        const size_t X = ROOM * 384 * 2, STATS = ROOM * 6 * 8;
+        const size_t X = ROOM * 384 * 2, STATS = ROOM * 12 * 8;
         auto rows = [](At at, int rows, int columns) {
             return [=](const uint8_t *m) { auto *h = (const Half *)(m + at.offset); return Floats(h, h + rows * columns); };
         };
@@ -174,22 +176,24 @@ struct Engine {
                 Floats m = o.of(layer + "/MatMul_output_0"), v = o.of(layer + "/Add_output_0"), s = o.values(scale);
                 for (size_t k = 0; k < m.size(); k++) m[k] *= s[k % 384];
                 for (int k = 0; k < 384; k++) v[k] *= s[k];
-                return std::pair{matrix(m, K, 384, 64), halves(v)};
+                return std::pair{matrix(m, K, 384, 32), halves(v)};
             };
             auto [w1, b1] = enter(beside(ws, 384), joined(bs), w + "norm1", 1152);
-            step("project", "project", {in(x, X), in(now, STATS), in(w1), in(b1), out(qkv, ROOM * 1152 * 2)}, MTLSizeMake(9, ROOM / 32, 1), 128);
+            step("project", "project", {in(x, X), in(now, STATS), in(w1), in(b1), out(qkv, ROOM * 1152 * 2)}, MTLSizeMake(18, ROOM / 32, 1), 64);
             At seen = apart ? space(X) : turns[0];
             bool all = l == 3 || l == 6 || l == 9;
             step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(82, 6, 1) : MTLSizeMake(21, 6, 4), 32);
             stages[A + "Reshape_3_output_0"] = rows(seen, TOKENS, 384);
             auto [w2, b2] = leave(L + "attention/output/dense", w + "layer_scale1.lambda1", 384);
             At y = apart ? space(X) : turns[1];
-            step("join", "join", {in(seen, X), in(w2), in(b2), in(x, X), out(y, X), out(sums, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 32);
+            step("join", "join", {in(seen, X), in(w2), in(b2), in(x, X), out(y, X), out(sums, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 64);
+            inBatches("join_batch", MTLSizeMake(6, ROOM / 32, 1));
             auto [w3, b3] = enter(o.of(L + "mlp/fc1/MatMul_output_0"), o.of(L + "mlp/fc1/Add_output_0"), w + "norm2", 1536);
             step("widen", "widen", {in(y, X), in(sums, STATS), in(w3), in(b3), out(wide, ROOM * 1536 * 2)}, MTLSizeMake(12, ROOM / 32, 1), 128);
             auto [w4, b4] = leave(L + "mlp/fc2", w + "layer_scale2.lambda1", 1536);
             At z = apart || l % 3 == 2 ? space(X) : turns[2 + l % 2], next = l % 3 == 2 ? kept + l / 3 * STATS : stats;
-            step("narrow", "narrow", {in(wide, ROOM * 1536 * 2), in(w4), in(b4), in(y, X), out(z, X), out(next, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 32);
+            step("narrow", "narrow", {in(wide, ROOM * 1536 * 2), in(w4), in(b4), in(y, X), out(z, X), out(next, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 64);
+            inBatches("narrow_batch", MTLSizeMake(6, ROOM / 32, 1));
             stages[L + "Add_1_output_0"] = rows(z, TOKENS, 384);
             x = z, now = next;
             if (l % 3 == 2) features[l / 3] = x;
@@ -320,7 +324,7 @@ struct Engine {
         template <class T> void one(T &v) { static_assert(std::is_trivially_copyable_v<T>); raw(&v, sizeof v); }
         void one(std::string &v) { size_t n = v.size(); one(n); if (reading) v.resize(std::min(n, bytes.size())); raw(v.data(), n); }
         template <class T> void one(std::vector<T> &v) { size_t n = v.size(); one(n); if (reading) v.resize(std::min(n, bytes.size())); for (size_t k = 0; k < n; k++) one(v[k]); }
-        void one(Step &s) { one(s.name), one(s.kernel), one(s.args), one(s.scratch), one(s.groups), one(s.threads), one(s.barrier); }
+        void one(Step &s) { one(s.name), one(s.kernel), one(s.batchKernel), one(s.args), one(s.scratch), one(s.groups), one(s.batchGroups), one(s.threads), one(s.barrier); }
     };
     void plan(Kept &k) { k.one(room), k.one(photo), k.one(boxes), k.one(logits), k.one(directions), k.one(steps); }
 
@@ -367,20 +371,21 @@ struct Engine {
         a.url = url && access(cache.c_str(), R_OK) == 0 ? url : nil;
         id<MTLBinaryArchive> archive = url ? [device newBinaryArchiveWithDescriptor:a error:nil] : nil;
         std::map<std::string, id<MTLComputePipelineState>> pipelines;
-        for (auto &s : steps) {
-            auto &p = pipelines[s.kernel];
+        auto pipeline = [&](const std::string &kernel) {
+            auto &p = pipelines[kernel];
             if (!p) {
                 MTLComputePipelineDescriptor *d = [MTLComputePipelineDescriptor new];
-                d.computeFunction = [library newFunctionWithName:@(s.kernel.c_str())];
-                if (!d.computeFunction) throw std::runtime_error("no kernel " + s.kernel);
+                d.computeFunction = [library newFunctionWithName:@(kernel.c_str())];
+                if (!d.computeFunction) throw std::runtime_error("no kernel " + kernel);
                 d.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
                 if (archive) d.binaryArchives = @[archive];
                 p = [device newComputePipelineStateWithDescriptor:d options:0 reflection:nil error:&error];
                 if (!p) throw std::runtime_error(error.localizedDescription.UTF8String);
                 if (archive && !a.url) [archive addComputePipelineFunctionsWithDescriptor:d error:nil];
             }
-            s.pipeline = p;
-        }
+            return p;
+        };
+        for (auto &s : steps) s.pipeline = pipeline(s.kernel), s.batchPipeline = pipeline(s.batchKernel);
         if (archive && !a.url) [archive serializeToURL:url error:nil];
     }
 
@@ -411,11 +416,11 @@ struct Engine {
         arena(0);
     }
 
-    void encode(id<MTLComputeCommandEncoder> encoder, const Step &s, id<MTLBuffer> scratch) {
-        [encoder setComputePipelineState:s.pipeline];
+    void encode(id<MTLComputeCommandEncoder> encoder, const Step &s, id<MTLBuffer> scratch, bool batch = false) {
+        [encoder setComputePipelineState:batch ? s.batchPipeline : s.pipeline];
         for (size_t k = 0; k < s.args.size(); k++) [encoder setBuffer:s.args[k].at.buffer ? scratch : fixed offset:s.args[k].at.offset atIndex:k];
         for (size_t k = 0; k < s.scratch.size(); k++) [encoder setThreadgroupMemoryLength:s.scratch[k] atIndex:k];
-        [encoder dispatchThreadgroups:s.groups threadsPerThreadgroup:s.threads];
+        [encoder dispatchThreadgroups:batch ? s.batchGroups : s.groups threadsPerThreadgroup:s.threads];
     }
     static void finish(id<MTLCommandBuffer> commands) {
         [commands waitUntilCompleted];
@@ -423,13 +428,13 @@ struct Engine {
     }
     // The steps from `first` up to `last`. Command buffers of one queue may overlap, and the buffers are not tracked by Metal,
     // so the second part of a photo has to wait for a fence; those of different photos share nothing that is written.
-    id<MTLCommandBuffer> submit(Arena &a, size_t first, size_t last) {
+    id<MTLCommandBuffer> submit(Arena &a, size_t first, size_t last, bool batch) {
         id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
         id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         if (first) [encoder waitForFence:a.fence];
         for (size_t k = first; k < last; k++) {
             if (steps[k].barrier && k > first) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers];
-            encode(encoder, steps[k], a.scratch);
+            encode(encoder, steps[k], a.scratch, batch);
         }
         if (last < steps.size()) [encoder updateFence:a.fence];
         [encoder endEncoding];
@@ -437,13 +442,13 @@ struct Engine {
         return commands;
     }
     // The GPU starts on the first steps while the processor still encodes the rest
-    void start(Arena &a, const float *in) {
+    void start(Arena &a, const float *in, bool batch = false) {
         double start = CACurrentMediaTime();
         memcpy((uint8_t *)a.scratch.contents + photo.offset, in, 3 * SIDE * SIDE * 4);
         double copied = CACurrentMediaTime();
-        id<MTLCommandBuffer> first = submit(a, 0, 6);
+        id<MTLCommandBuffer> first = submit(a, 0, 6, batch);
         double ready = CACurrentMediaTime();
-        a.commands = submit(a, 6, steps.size());
+        a.commands = submit(a, 6, steps.size(), batch);
         times[0] = copied - start, times[1] = ready - copied, times[2] = ready, one = first;
     }
     void collect(Arena &a, float *b, float *l, float *d) {
@@ -467,7 +472,7 @@ struct Engine {
         auto get = [&](int k) { collect(arena(k % ARENAS), b + k * ROWS * 4, l + k * ROWS * 4, d + k * ROWS * 2); };
         for (int k = 0; k < n; k++) {
             if (k >= ARENAS) get(k - ARENAS);
-            start(arena(k % ARENAS), in + size_t(k) * 3 * SIDE * SIDE);
+            start(arena(k % ARENAS), in + size_t(k) * 3 * SIDE * SIDE, n > 2);
         }
         for (int k = std::max(0, n - ARENAS); k < n; k++) get(k);
     }

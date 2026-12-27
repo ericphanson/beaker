@@ -3,7 +3,7 @@
 //
 // Layer norms before a matrix product are folded into it: with mean m and scale s of a row x,
 //     norm(x) W + b = s (x W' - m u) + b',   W' = diag(w) W,  u = w W,  b' = b + v W   (w, v: weight and bias of the norm)
-// so that only m and s are needed. The pass that writes x leaves sums and sums of squares for each tile of 64 columns.
+// so that only m and s are needed. The pass that writes x leaves sums and sums of squares for each tile of 32 columns.
 #include <metal_stdlib>
 #include <metal_tensor>
 #include <MetalPerformancePrimitives/MetalPerformancePrimitives.h>
@@ -12,6 +12,7 @@ using namespace mpp::tensor_ops;
 
 constant int SIDE = 576, PATCH = 16, GRID = 36, WINDOW = 18, WINDOWED = 325, TOKENS = 1300, ROOM = 1312, ROWS = 300, ROWROOM = 304;
 // Grids are kept with a border of zeros: a place is one of 38 rows of 37, so that a row's right border is the next row's left
+constant int PARTS = 12; // of a row of the backbone, 32 columns each, in the sums for the norms
 constant int LINE = 37;
 inline int place(int x, int y) { return (y + 1) * LINE + x + 1; }
 
@@ -71,7 +72,10 @@ kernel void patches(device const float *photo [[buffer(0)]], device half *weight
         auto a = op.get_row_reduction_destination_cooperative_tensor<decltype(A), decltype(W), float>();
         decltype(a) b;
         reduce_rows(y, a), reduce_rows(squares, b);
-        EACH(a, k) stats[(g.y * M + (lane.row + k * 8)) * 6 + n] = float2(a[k], b[k]);
+        EACH(a, k) {
+            device float2 *to = stats + (g.y * M + (lane.row + k * 8)) * PARTS + n * 2;
+            to[0] = float2(a[k], b[k]), to[1] = 0;
+        }
     }
 }
 
@@ -83,13 +87,14 @@ inline float2 spread(device const float2 *stats, int parts, int width, float eps
     return float2(s.x, rsqrt(max(s.y - s.x * s.x, 0.0f) + eps));
 }
 
-// Norm, product, bias, perhaps GELU. Threadgroups of four tiles side by side take 6% less time than single ones.
-template <int M, int N, bool ACT, bool HEADS>
+// Norm, product, bias, perhaps GELU. Two or four tiles side by side in a threadgroup, of
+// 32 columns, take 5 to 10% less time than single ones of 64.
+template <int M, int N, int SIDE_BY_SIDE, bool ACT, bool HEADS>
 [[kernel]] void enter(device half *x [[buffer(0)]], device const float2 *stats [[buffer(1)]], device half *weights [[buffer(2)]],
                       device const float2 *bias [[buffer(3)]], device half *out [[buffer(4)]], uint2 place [[threadgroup_position_in_grid]],
                       uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    const uint2 g = uint2(place.x * 4 + sg, place.y);
+    const uint2 g = uint2(place.x * SIDE_BY_SIDE + sg, place.y);
     constexpr auto desc = matmul2d_descriptor(M, N, 384);
     matmul2d<desc, execution_simdgroup> op;
     Flat<device half, 384, M> A(x + g.y * M * 384, extents<int, 384, M>());
@@ -98,7 +103,7 @@ template <int M, int N, bool ACT, bool HEADS>
     auto rows = op.template get_row_reduction_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     op.run(A, W, y);
     float2 s[M / 8];
-    EACH(rows, k) s[k] = spread(stats + (g.y * M + (lane.row + k * 8)) * 6, 6, 384, 1e-6f);
+    EACH(rows, k) s[k] = spread(stats + (g.y * M + (lane.row + k * 8)) * PARTS, PARTS, 384, 1e-6f);
     auto z = op.template get_destination_cooperative_tensor<decltype(A), decltype(W), half>();
     EACH(y, k) {
         auto at = at_of<N>(lane, k);
@@ -109,15 +114,16 @@ template <int M, int N, bool ACT, bool HEADS>
     if (HEADS) { auto C = strided(out + (g.x * N / 64 * ROOM + g.y * M) * 64 + g.x * N % 64, N, M, 64); z.store(C); }
     else { auto C = strided(out + g.y * M * 1536 + g.x * N, N, M, 1536); z.store(C); }
 }
-KERNEL(project, enter<32, 32, false, true>)
-KERNEL(widen, enter<32, 32, true, false>)
+KERNEL(project, enter<32, 32, 2, false, true>)
+KERNEL(widen, enter<32, 32, 4, true, false>)
 
 // x += a W + b, and the statistics of the new x
 template <int M, int N, int K>
 [[kernel]] void leave(device half *a [[buffer(0)]], device half *weights [[buffer(1)]], device half *bias [[buffer(2)]],
                       device half *x [[buffer(3)]], device half *out [[buffer(4)]], device float2 *stats [[buffer(5)]],
-                      uint2 g [[threadgroup_position_in_grid]], uint li [[thread_index_in_simdgroup]]) {
+                      uint2 place [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
+    const uint2 g = uint2(place.x * 2 + sg, place.y);
     constexpr auto desc = matmul2d_descriptor(M, N, K);
     matmul2d<desc, execution_simdgroup> op;
     Flat<device half, K, M> A(a + g.y * M * K, extents<int, K, M>());
@@ -135,10 +141,12 @@ template <int M, int N, int K>
     auto p = op.template get_row_reduction_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     decltype(p) q;
     reduce_rows(y, p), reduce_rows(squares, q);
-    EACH(p, k) stats[(g.y * M + (lane.row + k * 8)) * 6 + g.x] = float2(p[k], q[k]);
+    EACH(p, k) stats[(g.y * M + (lane.row + k * 8)) * PARTS + g.x] = float2(p[k], q[k]);
 }
-KERNEL(join, leave<16, 64, 384>)
-KERNEL(narrow, leave<16, 64, 1536>)
+KERNEL(join, leave<16, 32, 384>)
+KERNEL(narrow, leave<16, 32, 1536>)
+KERNEL(join_batch, leave<32, 32, 384>) // when passes of several photos overlap, larger tiles are better
+KERNEL(narrow_batch, leave<32, 32, 1536>)
 
 // Adds a chunk of C keys to the softmax-weighted sum: `top`, `sum` and `acc` are of the keys so far, relative to exp(top)
 template <int M, int D, int C, class Queries, class Acc, class Row>
@@ -250,7 +258,7 @@ kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]],
         op.run(a, b, z);
         auto rows = op.get_row_reduction_destination_cooperative_tensor<A, B, float>();
         float2 s[M / 8];
-        EACH(rows, k) s[k] = spread(stats + (f * ROOM + g * M + (lane.row + k * 8)) * 6, 6, 384, 1e-6f);
+        EACH(rows, k) s[k] = spread(stats + (f * ROOM + g * M + (lane.row + k * 8)) * PARTS, PARTS, 384, 1e-6f);
         EACH(z, k) {
             auto at = at_of<N>(lane, k);
             float2 c = bias[f * 256 + sg * N + at[0]], r = s[half_row<N>(k)];

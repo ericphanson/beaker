@@ -34,3 +34,4 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 32	this					true	Layers of the backbone take turns with four pieces of scratch: 0.994 [0.992, 0.996] in turns
 33	reverted					true	Tiles of a pass in the other order, neighbours with the same weights and not the same rows: 1.033 in turns
 34	this					true	widen and project in tiles of 32 x 32, four side by side in a threadgroup, instead of single 32 x 64: widen 33.6 to 29.2, project 23.7 to 22.5 us; 0.955 in turns
+35	this	0.274	0.352	0.186	0.271	true	narrow, join and project in tiles of 32 columns, two side by side: 30.5 to 27.8, 9.6 to 8.8, 22.5 to 22.1 us; tiles of 32 rows for batches; 0.974 in turns, many 1.001 (1.04 with 16 rows)
