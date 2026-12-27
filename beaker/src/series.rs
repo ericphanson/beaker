@@ -251,7 +251,7 @@ mod tests {
         let found = |side| Found {
             bbox: BBox::new(0.0, 0.0, side, side),
             confidence: 0.9,
-            angle_degrees: None,
+            ..Found::default()
         };
         let side = head.unwrap_or(1000.0);
         let sharpness = Sharpness {

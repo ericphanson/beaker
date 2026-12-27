@@ -343,7 +343,7 @@ pub mod tests {
         Found {
             bbox: BBox::new(x, y, x + side, y + side),
             confidence: 0.9,
-            angle_degrees: None,
+            ..Found::default()
         }
     }
 

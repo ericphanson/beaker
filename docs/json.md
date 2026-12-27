@@ -18,8 +18,10 @@ Here is a record from `beaker detect`. To make it easier to read, we added line 
 ```json
 {"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,
  "birds":[{"bbox":{"x1":358.3,"y1":379.3,"x2":1010.9,"y2":777.7},"confidence":0.95,"angle_degrees":323.7,
+           "pose":{"name":"on_ground","confidence":1.00},
            "head":{"bbox":{"x1":811.4,"y1":378.4,"x2":939.2,"y2":459.5},"confidence":0.89,"angle_degrees":12.9},
-           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50,"detail":8.2}}]}
+           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50,"detail":8.2}}],
+ "habitat":{"name":"town_or_garden","confidence":0.69}}
 ```
 
 ## Fields
@@ -38,6 +40,8 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].bbox` | Bounding box, from the top left corner (`x1`, `y1`) to the bottom right corner (`x2`, `y2`) | |
 | `birds[].confidence` | Confidence from 0 to 1. Birds below 0.7 are considered doubtful | |
 | `birds[].angle_degrees` | Direction from the tail to the head, in degrees clockwise: 0 is right, 90 is down, 180 is left, and 270 is up | |
+| `birds[].pose.name` | What the bird is doing or where it is: `flying`, `in_water` (swimming or standing in water), `on_ground`, `in_vegetation` (on a branch, a reed or another plant) or `on_structure` (on a wire, a post, a roof, a feeder or something else made by people). If it is uncertain, the bird has no `pose` | |
+| `birds[].pose.confidence` | Confidence from 0 to 1. For flying birds it is at least 0.61, and for the others at least 0.589 | |
 | `birds[].head`, `birds[].eyes[]`, `birds[].beak` | The detected parts, each with a `bbox` and a `confidence`. The head also has `angle_degrees`, the direction from the eye to the beak | |
 | `birds[].sharpness.part` | What the sharpness was measured on: the center of the `head`, or the whole `bird` if no head was detected | |
 | `birds[].sharpness.verdict` | `sharp`, `soft` or `blurred`. If the sharpness can't be judged, `too_small` or `no_head` | |
@@ -49,6 +53,8 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].species.scientific`, `birds[].species.english` | The name at that rank. Some genera have no English name | |
 | `birds[].species.probability` | Probability of that name, from 0 to 1 | |
 | `birds[].species.guesses[]` | The five most likely species, regardless of how certain they are, each with `scientific`, `english` and `probability` | |
+| `habitat.name` | The surroundings: `open_water` (sea, lake or river), `wetland` (marsh, reedbed or flooded trees), `shore`, `forest`, `open_land` (scrub, grassland, farmland or desert), `rock_or_snow`, or `town_or_garden` (also parks and feeders). If it is uncertain, if the photo only shows the sky, or if no bird was detected, the record has no `habitat` | all but `quality` |
+| `habitat.confidence` | Confidence from 0 to 1, at least 0.464 | |
 | `place` | Source of the location that was used for the identification: `photo` (the EXIF metadata), `near` (the `--near` option), or `unknown` (no location was used). For privacy reasons, the location itself is not included | `identify` |
 | `birds[].crops[]` | Paths of the crops | `crop` |
 | `boxes` | Path of the copy with bounding boxes | `boxes` |
@@ -77,7 +83,7 @@ You can pass one or more files with records, or pipe them to stdin. If you combi
 
 ### What is reused
 
-All commands except `detect` reuse the `birds` in a record, and only run the detector on photos whose record has no `birds`. Detection options such as `--small-birds` are therefore not allowed along with records; pass them to `beaker detect` instead. `detect` always runs detection again.
+All commands except `detect` reuse the `birds` and the `habitat` in a record, and only run the detector on photos whose record has no `birds`. Detection options such as `--small-birds` are therefore not allowed along with records; pass them to `beaker detect` instead. `detect` always runs detection again. Records that were created with an older model have no `pose` and no `habitat`, but they still work. To add both, pass the records to `beaker detect --json`.
 
 Each command replaces its own results from an earlier run. Everything else is passed through, including fields that beaker doesn't know, either at the top level or in a bird. Unknown fields in nested objects such as `head` are dropped, and integers with 20 or more digits can lose precision.
 
@@ -144,6 +150,18 @@ jq -r 'select(.birds[0]) | .photo' birds.jsonl
 
 # List photos with a sharp bird
 jq -r 'select(any(.birds[]?; .sharpness.verdict == "sharp")) | .photo' birds.jsonl
+
+# List photos with a flying bird
+jq -r 'select(any(.birds[]?; .pose.name == "flying")) | .photo' birds.jsonl
+
+# List photos of birds on the shore or on open water, unless the habitat is uncertain
+jq -r 'select(.habitat.name == "shore" or .habitat.name == "open_water") | .photo' birds.jsonl
+
+# Count the poses
+jq -r '.birds[]? | .pose.name // "uncertain"' birds.jsonl | sort | uniq -c
+
+# Make a collage of flying birds only
+jq -c '(.birds | values) |= map(select(.pose.name == "flying"))' birds.jsonl | beaker collage -o flying.png
 
 # Leave out doubtful birds (records with errors stay as they are)
 jq -c '(.birds | values) |= map(select(.confidence >= 0.7))' birds.jsonl | beaker collage -o confident.png

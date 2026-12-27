@@ -1,6 +1,6 @@
-//! Detecting birds and their heads, eyes and beaks.
+//! Detecting birds and their heads, eyes and beaks, along with the pose of each bird and the habitat.
 
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
 use std::{array, fmt, mem};
 
 use anyhow::{bail, ensure, Context, Result};
@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use crate::count;
 use crate::geometry::{BBox, PixelRect};
 use crate::photo::Photo;
+use crate::scene::{Classes, Habitat, Label, Pose};
 use crate::session::{image_input, Model};
 use crate::sharpness::{measure, Sharpness, Verdict};
 use crate::species::Answer;
@@ -19,11 +20,6 @@ use crate::species::Answer;
 const CLASSES: &str = "bird,head,eye,beak";
 const THRESHOLDS: &str = "0.4,0.4,0.4,0.4";
 const SIDE: usize = 576;
-
-/// The thresholds stored in the released model, and better ones to use instead. The stored thresholds are optimal for
-/// photos like the training data, while the others work better on other photos. The next model file should contain
-/// them, so that this is no longer needed.
-const REPLACED: (&str, &str) = ("0.46,0.42,0.36,0.42", "0.5,0.42,0.36,0.25");
 
 /// Birds with a lower confidence are reported as doubtful. In photos with birds, about a third of the detections below
 /// this value are wrong, compared to about 2% of those above it.
@@ -87,6 +83,9 @@ pub struct Found {
     /// Only birds (from tail to head) and heads (from the eye to the beak) have a direction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angle_degrees: Option<f32>,
+    /// Only birds have a pose. `None` if it is uncertain, or if the model does not predict it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pose: Option<Label<Pose>>,
 }
 
 /// Treats `null` like a missing field.
@@ -206,16 +205,34 @@ fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
     })
 }
 
-/// A summary such as `2 birds (1 doubtful), best head soft (blur 48, detail 8.4)`.
+/// A summary such as `2 birds in vegetation (1 doubtful), best head soft (blur 48, detail 8.4)`, or
+/// `3 birds, 2 flying, 1 in water` if their poses differ.
 pub fn line(birds: &[Bird]) -> String {
     if birds.is_empty() {
         return "no birds".to_string();
     }
     let mut line = count(birds.len(), "bird");
+    let mut poses: Vec<(Pose, usize)> = Vec::new();
+    for pose in birds.iter().filter_map(|bird| bird.body.pose) {
+        match poses.iter_mut().find(|(name, _)| *name == pose.name) {
+            Some((_, number)) => *number += 1,
+            None => poses.push((pose.name, 1)),
+        }
+    }
+    poses.sort_by_key(|&(_, number)| Reverse(number));
+    if let [(pose, number)] = poses[..] {
+        if number == birds.len() {
+            line += &format!(" {pose}");
+            poses.clear();
+        }
+    }
     match birds.iter().filter(|bird| bird.is_doubtful()).count() {
         0 => (),
         _ if birds.len() == 1 => line += " (doubtful)",
         doubtful => line += &format!(" ({doubtful} doubtful)"),
+    }
+    for (pose, number) in poses {
+        line += &format!(", {number} {pose}");
     }
     if let Some(judged) = best(birds).and_then(|bird| bird.sharpness) {
         let whose = if birds.len() > 1 && judged.verdict != Verdict::NoHead {
@@ -267,6 +284,15 @@ pub struct Options {
     pub close_ups: usize,
 }
 
+/// What the detector found in a photo.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Detections {
+    /// Sorted by decreasing confidence.
+    pub birds: Vec<Bird>,
+    /// `None` if it is uncertain, if there are no birds, or if the model does not predict it.
+    pub habitat: Option<Label<Habitat>>,
+}
+
 pub struct Detector {
     pub model: Model,
     network: Network,
@@ -274,21 +300,32 @@ pub struct Detector {
 
 impl Detector {
     pub fn new(model: Model) -> Result<Self> {
+        let ranks = model.output_ranks();
+        let has_scene = ranks == [3, 3, 3, 3, 2];
         ensure!(
-            model.output_ranks() == [3, 3, 3],
+            has_scene || ranks == [3, 3, 3],
             "{} is not a compatible bird detector",
             model.run.name
         );
         let network = Network::new(model.input_size(), |key| model.metadata(key))?;
+        ensure!(
+            has_scene == network.scene.is_some(),
+            "the outputs of {} do not match its metadata",
+            model.run.name
+        );
         Ok(Self { model, network })
     }
 
-    /// Detects the birds in a photo and measures their sharpness. The birds are sorted by decreasing confidence.
-    pub fn find(&self, photo: &Photo, options: Options) -> Result<Vec<Bird>> {
+    /// Detects the birds in a photo and measures their sharpness.
+    pub fn find(&self, photo: &Photo, options: Options) -> Result<Detections> {
         let Self { model, network } = self;
+        let mut habitat = None;
         let look = |region: PixelRect| {
             let input = image_input(&photo.pixels, Some(region), network.input, MEAN, SD)?;
-            network.read(&model.infer(input, None)?, region, options.confidence)
+            let outputs = model.infer(input, None)?;
+            // The first region is the full photo.
+            habitat.get_or_insert_with(|| network.habitat(&outputs));
+            network.read(&outputs, region, options.confidence)
         };
         let mut birds = search(photo.pixels.dimensions(), network.input, options, look)?;
         let has_several = birds.len() > 1;
@@ -296,7 +333,9 @@ impl Detector {
             bird.number = has_several.then_some(k + 1);
             bird.sharpness = judge(bird, photo);
         }
-        Ok(birds)
+        // We only evaluated the habitat for photos with birds.
+        let habitat = habitat.flatten().filter(|_| !birds.is_empty());
+        Ok(Detections { birds, habitat })
     }
 }
 
@@ -315,6 +354,8 @@ struct Network {
     classes: Vec<Option<(usize, f32)>>,
     /// Whether the angles refer to the square input of the network, and not to the photo.
     squashed_angles: bool,
+    /// The classes of the pose and the habitat, if the model predicts them.
+    scene: Option<(Classes<Pose>, Classes<Habitat>)>,
 }
 
 impl Network {
@@ -329,10 +370,7 @@ impl Network {
             .parse()
             .with_context(|| format!("invalid beaker.input_size in the model: \"{side}\""))?;
         let names = value("beaker.classes", CLASSES);
-        let mut thresholds = value("beaker.thresholds", THRESHOLDS);
-        if thresholds == REPLACED.0 {
-            thresholds = REPLACED.1.to_string();
-        }
+        let thresholds = value("beaker.thresholds", THRESHOLDS);
         let thresholds: Vec<f32> = thresholds
             .split(',')
             .map(|text| text.trim().parse())
@@ -352,6 +390,8 @@ impl Network {
             "photo" => false,
             other => bail!("invalid beaker.angle_space in the model: \"{other}\""),
         };
+        let poses = Classes::new("pose", &metadata)?;
+        let habitats = Classes::new("habitat", &metadata)?;
         Ok(Self {
             input: input.unwrap_or((side, side)),
             classes: names
@@ -360,7 +400,13 @@ impl Network {
                 .map(|(name, threshold)| Some((index(name)?, threshold)))
                 .collect(),
             squashed_angles,
+            scene: poses.zip(habitats),
         })
+    }
+
+    fn habitat(&self, outputs: &[ArrayD<f32>]) -> Option<Label<Habitat>> {
+        let ((_, habitats), probabilities) = self.scene.as_ref().zip(outputs.get(4))?;
+        habitats.best(probabilities.iter().copied())
     }
 
     /// Converts the output for `region` to boxes in pixel coordinates of the photo.
@@ -370,11 +416,22 @@ impl Network {
         region: PixelRect,
         bird_threshold: Option<f32>,
     ) -> Result<Boxes> {
-        let [boxes, logits, directions] = outputs else {
+        let [boxes, logits, directions, others @ ..] = outputs else {
             bail!(
-                "a detector has 3 outputs, but this model has {}",
+                "a detector has at least 3 outputs, but this model has {}",
                 outputs.len()
             );
+        };
+        let poses = match (&self.scene, others) {
+            (Some((classes, habitats)), [poses, habitat]) => {
+                ensure!(
+                    habitat.shape() == [1, habitats.len()],
+                    "unexpected output shape {:?} for the habitat",
+                    habitat.shape()
+                );
+                Some((classes, poses))
+            }
+            _ => None,
         };
         let queries = boxes.shape().get(1).copied().unwrap_or(0);
         ensure!(
@@ -386,6 +443,13 @@ impl Network {
             logits.shape(),
             directions.shape()
         );
+        if let Some((classes, probabilities)) = poses {
+            ensure!(
+                probabilities.shape() == [1, queries, classes.len()],
+                "unexpected output shape {:?} for the poses",
+                probabilities.shape()
+            );
+        }
         let (width, height) = (region.width as f32, region.height as f32);
         let mut found = Boxes::default();
         for query in 0..queries {
@@ -425,6 +489,9 @@ impl Network {
                             HEAD => degrees(direction),
                             _ => None,
                         },
+                        pose: poses.filter(|_| class == BIRD).and_then(|(classes, all)| {
+                            classes.best((0..classes.len()).map(|k| all[[0, query, k]]))
+                        }),
                     });
                 }
             }
@@ -556,7 +623,7 @@ fn close_up(bird: BBox, regions: &[PixelRect], (width, height): (u32, u32)) -> O
 }
 
 /// Replaces a bird with the same bird from its close-up, if it was found there. If the close-up has no head, the bird
-/// keeps its previous parts.
+/// keeps its previous parts. It always keeps its pose, because a close-up shows less of the surroundings.
 fn refine(birds: &mut [Bird], i: usize, closer: Vec<Bird>) {
     let overlap = |bird: &Bird, j: usize| bird.body.bbox.iou(&birds[j].body.bbox);
     let same = closer
@@ -568,6 +635,7 @@ fn refine(birds: &mut [Bird], i: usize, closer: Vec<Bird>) {
     if let Some(mut bird) = same {
         let known = &birds[i];
         bird.body.confidence = bird.body.confidence.max(known.body.confidence);
+        bird.body.pose = known.body.pose;
         if bird.head.is_none() && known.head.is_some() {
             (bird.head, bird.eyes, bird.beak) = (known.head, known.eyes.clone(), known.beak);
         }
@@ -676,7 +744,7 @@ mod tests {
         Found {
             bbox: BBox::new(x1, y1, x2, y2),
             confidence,
-            angle_degrees: None,
+            ..Found::default()
         }
     }
 
@@ -783,15 +851,66 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_released_model_gets_better_thresholds() {
-        let least = |text: &str| {
-            let network = Network::new(None, |k| (k == "beaker.thresholds").then(|| text.into()));
-            let classes = network.unwrap().classes;
-            classes.iter().map(|c| c.unwrap().1).collect::<Vec<_>>()
+    /// A model that also predicts two poses and two habitats.
+    fn model_with_scene() -> Network {
+        let describe = |key: &str| {
+            let value = match key {
+                "beaker.pose" => "flying,in_water",
+                "beaker.habitat" => "forest,shore",
+                "beaker.pose_threshold" | "beaker.habitat_threshold" => "0.6",
+                _ => return None,
+            };
+            Some(value.to_string())
         };
-        assert_eq!(least(REPLACED.0), [0.5, 0.42, 0.36, 0.25]);
-        assert_eq!(least("0.46,0.4,0.4,0.4"), [0.46, 0.4, 0.4, 0.4]);
+        Network::new(None, describe).unwrap()
+    }
+
+    #[test]
+    fn birds_get_the_pose_of_their_query() {
+        let sure = |x, p| ([x, 0.5, 0.1, 0.1], [p, 0.9, 0.0, 0.0, 0.0], [1.0, 0.0]);
+        let mut outputs = outputs(&[sure(0.2, 0.7), sure(0.5, 0.9), sure(0.8, 0.8)]);
+        let network = model_with_scene();
+        let poses = vec![0.1, 0.9, 0.5, 0.5, 0.8, 0.2];
+        outputs.push(ArrayD::from_shape_vec(vec![1, 3, 2], poses).unwrap());
+        outputs.push(ArrayD::from_shape_vec(vec![1, 2], vec![0.3, 0.7]).unwrap());
+        let [birds, heads, ..] = network.read(&outputs, PHOTO, None).unwrap();
+        let poses = Vec::from_iter(birds.iter().map(|bird| bird.pose.map(|pose| pose.name)));
+        assert_eq!(poses, [None, Some(Pose::Flying), Some(Pose::InWater)]);
+        assert!(heads.len() == 3 && heads.iter().all(|head| head.pose.is_none()));
+        assert_eq!(network.habitat(&outputs).unwrap().name, Habitat::Shore);
+
+        // An older model has neither.
+        let [birds, ..] = first_model().read(&outputs[..3], PHOTO, None).unwrap();
+        assert!(birds.iter().all(|bird| bird.pose.is_none()));
+        assert_eq!(first_model().habitat(&outputs[..3]), None);
+
+        for (output, shape) in [(3, vec![1, 3, 6]), (4, vec![1, 10])] {
+            let mut wrong = outputs.clone();
+            wrong[output] = ArrayD::zeros(shape);
+            assert!(network.read(&wrong, PHOTO, None).is_err());
+        }
+    }
+
+    #[test]
+    fn a_summary_counts_the_poses() {
+        let posed = |poses: &[Option<Pose>]| {
+            let bird = |&pose: &Option<Pose>| {
+                let mut bird = bird(0.0, 0.0, 100.0, 0.9);
+                bird.body.pose = pose.map(|name| Label {
+                    name,
+                    confidence: 0.9,
+                });
+                bird
+            };
+            line(&Vec::from_iter(poses.iter().map(bird)))
+        };
+        let (flying, water) = (Some(Pose::Flying), Some(Pose::InWater));
+        assert_eq!(posed(&[None]), "1 bird");
+        assert_eq!(posed(&[flying]), "1 bird flying");
+        assert_eq!(posed(&[water, water]), "2 birds in water");
+        assert_eq!(posed(&[water, None]), "2 birds, 1 in water");
+        let mixed = [water, flying, None, flying];
+        assert_eq!(posed(&mixed), "4 birds, 2 flying, 1 in water");
     }
 
     #[test]
@@ -803,6 +922,7 @@ mod tests {
             ("beaker.input_size", "large"),
             ("beaker.angle_space", "round"),
             ("beaker.classes", "dog,cat,cow,hen"),
+            ("beaker.pose", "dancing"),
         ] {
             let network = Network::new(None, |k| (k == key).then(|| value.to_string()));
             assert!(network.is_err(), "{key} = {value}");
@@ -1162,6 +1282,20 @@ mod tests {
     }
 
     #[test]
+    fn a_close_up_does_not_change_the_pose() {
+        let posed = |name, confidence| {
+            let mut bird = bird(100.0, 100.0, 400.0, confidence);
+            bird.body.pose = Some(Label { name, confidence });
+            bird
+        };
+        let known = posed(Pose::InWater, 0.6);
+        let mut birds = [known.clone()];
+        refine(&mut birds, 0, vec![posed(Pose::OnGround, 0.9)]);
+        assert_eq!(birds[0].body.confidence, 0.9);
+        assert_eq!(birds[0].body.pose, known.body.pose);
+    }
+
+    #[test]
     fn close_ups_do_not_give_one_head_to_two_birds() {
         let sure = found(1000.0, 1000.0, 1200.0, 1160.0, 0.9);
         let unsure = found(1100.0, 1000.0, 1300.0, 1160.0, 0.6);
@@ -1224,10 +1358,13 @@ mod tests {
             close_ups: 1,
             ..Options::default()
         };
-        let birds = Detector::new(model).unwrap().find(&photo, options).unwrap();
-        let [bird] = &birds[..] else {
-            panic!("one bird, not {birds:?}");
+        let found = Detector::new(model).unwrap().find(&photo, options).unwrap();
+        let [bird] = &found.birds[..] else {
+            panic!("one bird, not {found:?}");
         };
+        // It is standing on a lawn.
+        assert_eq!(bird.body.pose.unwrap().name, Pose::OnGround);
+        assert_eq!(found.habitat.unwrap().name, Habitat::TownOrGarden);
         let truth = BBox::new(361.0, 382.0, 1010.0, 760.0);
         assert!(bird.body.bbox.iou(&truth) > 0.85, "{bird:?}");
         // The bird is walking to the right, with its tail lower than its head.

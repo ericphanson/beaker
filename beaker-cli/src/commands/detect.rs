@@ -21,7 +21,7 @@ pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
     let (mut birds, mut with_birds, mut photos) = (0, 0, 0);
     let told = job.each(
         |_, photo, record| {
-            record.birds = Some(detector.find(photo, args.search.options())?);
+            record.set_detections(detector.find(photo, args.search.options())?);
             Ok(())
         },
         |_, record, ()| {
@@ -29,7 +29,11 @@ pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
             birds += found;
             with_birds += usize::from(found > 0);
             photos += 1;
-            job.tell(&record, &line(record.birds()))
+            let habitat = record
+                .habitat
+                .map(|habitat| format!(", habitat: {}", habitat.name));
+            let line = line(record.birds()) + &habitat.unwrap_or_default();
+            job.tell(&record, &line)
         },
     );
     let end = format!(

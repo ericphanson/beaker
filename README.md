@@ -2,7 +2,7 @@
 
 [![Beaker CI](https://github.com/ericphanson/beaker/actions/workflows/beaker-ci.yml/badge.svg?branch=main)](https://github.com/ericphanson/beaker/actions/workflows/beaker-ci.yml)
 
-Beaker is a command-line tool for bird photos. It detects birds along with their heads, eyes and beaks, identifies the species, and measures how sharp each head is. It can also crop the birds, remove the background, and pick the sharpest shots from a burst.
+Beaker is a command-line tool for bird photos. It detects birds along with their heads, eyes and beaks, identifies the species, measures how sharp each head is, and recognizes flying birds and the habitat. It can also crop the birds, remove the background, and pick the sharpest shots from a burst.
 
 The models run locally, so your photos never leave your computer. Note that the detector and the species model may only be used for non-commercial research and education (see [License](#license)).
 
@@ -10,7 +10,7 @@ The models run locally, so your photos never leave your computer. Note that the 
 
 | Command | Description |
 |---|---|
-| `beaker detect` | Detect birds, heads, eyes and beaks, and measure how sharp the heads are |
+| `beaker detect` | Detect birds, heads, eyes and beaks, measure how sharp the heads are, and predict the pose of each bird and the habitat |
 | `beaker identify` | Identify the species of each bird |
 | `beaker crop` | Save crops of the birds, or of their heads, eyes or beaks |
 | `beaker boxes` | Save copies of the photos with bounding boxes drawn on them |
@@ -39,14 +39,14 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (31 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 46 MB, and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (32 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 46 MB, and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading from version 0.6, note that many options have changed. [Upgrading from 0.6](./docs/reference.md#upgrading-from-06) lists the new ones.
 
 ## Quick start
 
 ```bash
-beaker detect photos/                      # list the birds in each photo and how sharp they are
+beaker detect photos/                      # list the birds in each photo, their sharpness and pose, and the habitat
 beaker identify photos/                    # identify the species
 beaker crop --part head photos/            # save a square crop of each head
 beaker cutout photo.jpg                    # remove the background and save a transparent PNG
@@ -60,18 +60,18 @@ This repository has two example photos, one of a magpie and one of two parakeets
 
 ```console
 $ beaker detect example.jpg example-2-birds.jpg
-example.jpg: 1 bird, head soft (blur 44, detail 8.2)
-example-2-birds.jpg: 2 birds, best head soft (blur 47, detail 10.8)
+example.jpg: 1 bird on the ground, head soft (blur 44, detail 8.2), habitat: town or garden
+example-2-birds.jpg: 2 birds, 1 on the ground, best head soft (blur 47, detail 10.8), habitat: town or garden
 Found 3 birds in 2 of 2 photos
 ```
 
-After the number of birds, each line shows how sharp the head is that shows the most detail. [What the results mean](#what-the-results-mean) explains the label ("soft"), the blur score and the detail.
+Each line shows the number of birds and their poses, how sharp the head is that shows the most detail, and the habitat. Poses and habitats are left out if they are uncertain, as for the second parakeet. [What the results mean](#what-the-results-mean) explains the poses, the label ("soft"), the blur score and the detail.
 
 The next two commands create the pictures below. The one at the top of this page was made with `beaker boxes example.jpg`.
 
 ```console
 $ beaker crop --part head example.jpg
-example.jpg: 1 bird, head soft (blur 44, detail 8.2), saved 1 crop
+example.jpg: 1 bird on the ground, head soft (blur 44, detail 8.2), saved 1 crop
 $ beaker cutout --trim example.jpg
 example.jpg: 1 bird cut out, saved example_cutout.png
 ```
@@ -189,6 +189,9 @@ beaker identify --json --only osprey photos/ | beaker cull -o ospreys/
 
 # List all photos with a sharp bird
 beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .sharpness.verdict == "sharp")) | .photo'
+
+# List all photos with a flying bird
+beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .pose.name == "flying")) | .photo'
 ```
 
 [docs/json.md](./docs/json.md) describes all fields, and has more examples, including how to use beaker from Python.
@@ -196,6 +199,8 @@ beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .sharpness.verdict =
 ## What the results mean
 
 - **Confidence** goes from 0 to 1. Birds below 0.5 are not reported, and birds below 0.7 are marked as "doubtful". In photos with birds, about a third of the doubtful birds are false positives, compared to 2% of the others. Use `--confidence 0.7` to leave out the doubtful ones, but note that most of them are real birds.
+- **Pose** is what a bird is doing or where it is: flying, in water, on the ground, in vegetation, or on a structure such as a wire, a post or a feeder. In our tests, 90% of the birds got a pose. For the others, it was uncertain, or the bird was not detected.
+- **Habitat** describes the surroundings of the birds: open water, wetland, shore, forest, open land, rock or snow, or town or garden. It is only reported for photos with birds. About a quarter of the photos have no habitat, either because it is uncertain or because the photo only shows the sky.
 - **Blur** goes from 0 (sharp) to 100 (very blurry). It is measured at full resolution on the center of the head, and is fairly insensitive to contrast and noise. A blur of up to 43 is labeled "sharp", 63 or more "blurred", and anything in between "soft". Heads smaller than about 55 pixels get no label, and neither do birds whose head is not visible. Since the same blur is less noticeable on a large head, heads over 200 pixels are scored as if they were scaled down to 200 pixels. [How it works](./docs/blur-score/README.md)
 - **Detail** is the square root of the head's size divided by the width of its edges, both in pixels. It is low if the head is blurry, but also if it is small. A head that is four times as large has the same detail if its edges are twice as wide. `cull --min-detail` uses it to reject blurry shots.
 - **Quality** goes from 0 to 100, where higher is better. It is a model's estimate of how people would rate the technical quality of the photo as a whole, and has nothing to do with birds.
@@ -248,6 +253,13 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 - If a head is inside the bounding boxes of two birds, it is assigned to the wrong one in about 9% of the cases.
 - Photos taken at night, with a phone or with a long lens are not covered by our tests.
 
+**Pose and habitat** ([evaluation](./evaluation/pose/RESULTS.md))
+
+- About 94% of the poses and 88% of the habitats that beaker reports are correct for photos from iNaturalist. For everyday photos from Flickr, only about 80% of the poses are (based on 47 birds). The labels of these test photos also come from an AI model.
+- "Flying" is the most reliable pose: 96% of the birds that are reported as flying really are. In photos of flocks, however, only two thirds of the flying birds are reported as flying, mostly because the detector misses the smallest ones.
+- Birds on a wire, a fence or a post are often reported as "in vegetation" if there are plants behind them. Of the birds on structures that got a pose, 77% got the correct one.
+- The poses are less reliable if the bird does something unusual for its species (88% correct). If the confidence is below 0.7, only about 60% are correct.
+
 **Species** ([evaluation](./identify/README.md#results))
 
 - The model covers 7,306 species, about two thirds of all bird species. Its training data contains hardly any pets or poultry. If a bird belongs to a species that is not covered, beaker reports a wrong species in about 10% of the cases. Otherwise, it falls back to a genus or a family, or leaves the bird unidentified.
@@ -273,11 +285,12 @@ See [Culling](#culling) for the limitations of `beaker cull`.
 
 All commands except `quality` use this model. We trained it specifically for beaker. [`detector/`](./detector/README.md) contains the training code and more details.
 
-- **Architecture:** RF-DETR Medium, about 30M parameters, with an additional output for the orientation of birds and heads
+- **Architecture:** RF-DETR Medium, about 30M parameters, with additional outputs for the orientation of birds and heads, the pose of each bird, and the habitat
 - **Training data:** 117,000 photos from CUB-200-2011, iNaturalist, Open Images and COCO, 42,000 of them without a bird. Only CUB-200-2011 has labels for heads, eyes and beaks. In the other photos, those were labeled by a model trained on CUB-200-2011.
 - **Classes:** 4 (bird, head, eye, beak)
 - **Input size:** 576x576 pixels
-- **File size:** 31 MB, with weights quantized to 8 bits
+- **Poses and habitats:** 5 poses and 7 habitats, predicted by two small classifiers. They were trained on 2,046 iNaturalist photos labeled by an AI model, and on about 26,000 photos that were labeled automatically by other models.
+- **File size:** 32 MB, with weights quantized to 8 bits
 
 These are the results of `beaker detect` with its default settings on the held-out test set of [`evaluation/detector`](./evaluation/detector/RESULTS.md), which has 1,401 birds in photos that were not used for training. The numbers in parentheses are 95% confidence intervals.
 
@@ -292,6 +305,15 @@ These are the results of `beaker detect` with its default settings on the held-o
 The precision for birds was measured only on photos that contain birds. The model also predicts an orientation: from the tail to the head for a bird, and from the eye to the beak for a head. The median error is 2.2° for birds and 2.9° for heads, measured on CUB-200-2011.
 
 The detector of beaker 0.6 was only trained on CUB-200-2011, which has mostly large birds and no photos without birds. The new one finds 92% of the birds in field photos (up from 62%), 76% in photos of flocks (up from 23%), and 63% in everyday scenes (up from 29%). It also has far fewer false positives: it reports a bird in 1.8% of the photos of other animals, down from 87%. [`detector/README.md`](./detector/README.md#results) has the full comparison, including the average precision.
+
+We tested the poses and habitats on 1,525 other iNaturalist photos, by people whose photos were not used to train the classifiers:
+
+| | Reported | Correct if reported |
+|---|---|---|
+| Pose | 90.1% (88.5 to 91.6) | 93.7% (92.4 to 95.0) |
+| Habitat | 74.6% (72.3 to 76.8) | 87.9% (86.0 to 89.7) |
+
+Some photos fit two habitats, so the labels include a second choice, which also counts as correct. If only the first choice counts, 79.5% are correct.
 
 ### Species model
 
