@@ -1,115 +1,73 @@
-# How beaker is built
+# Architecture
 
-Beaker takes photos of birds and answers five questions: where the birds are, which species they are,
-how sharp they are, which shot of a burst to keep, and what the bird looks like without its background.
+Beaker consists of three packages:
 
-It is three packages. `beaker/` is a library that does the work; it prints nothing, reads no arguments and
-knows no option's name. `beaker-cli/` is the program `beaker`: arguments, words for people, the line of progress,
-and one file per command. `beaker-gui/` is a window on the same library.
+- **`beaker/`** is the library that does the actual work. It doesn't print anything, doesn't parse arguments, and its error messages don't mention command-line options.
+- **`beaker-cli/`** is the command-line tool `beaker`. It handles arguments, text output and the progress bar, and has one file per command.
+- **`beaker-gui/`** is a desktop app that uses the same library.
 
-## Rules
+## Design principles
 
-1. **Never harm a photo.** No output path may equal an input path of the run, as far as beaker knows them yet,
-   and a file is replaced only if beaker made it and nobody changed it since. It must also be from the same
-   photo, unless the user named the file. What beaker makes carries a mark with the photo's name and a checksum
-   of the rest of the file. Outputs are written to a temporary name and renamed. Beaker creates the folder that the user gives for
-   results before the first photo, and later only folders within it: a photo's folder may have another name by
-   then, and must not come back. An XMP file has no mark: beaker changes only one that it can have written word
-   for word, and only the window changes stars that the file calls the photographer's.
-2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
-   (with `--permissive`: only when every photo failed). A run that saves files also goes on when nobody
-   reads its output any more, as after `| head`.
-3. **Say what happened, and what is happening.** Each photo gives one line on stdout, or one
-   [JSON object](json.md) with `--json`, unless `identify --only` leaves it out. Diagnostics go to stderr.
-   Whatever can take a second tells a `Watch` what it does, and ends soon when the `Watch` says stop. The
-   library only tells; the program and the window draw. After several photos, `detect`, `identify`, `cull` and the
-   commands that save pictures of each photo end by summing them up, on stderr.
-4. **Pixels are upright, and coordinates are pixels.** EXIF orientation is applied when a photo is
-   read, and every box refers to the upright photo at full size.
-5. **Decode once.** A photo is read a single time for each answer, and at most a few are in memory.
-6. **Use what is known.** Every command takes the lines of another in place of photos, finds what is missing,
-   and does its own part anew. So `beaker cull photos/` prints the same as
-   `beaker detect --json photos/ | beaker cull`. A command does one thing; what another does comes through
-   the pipe. It answers each line as it comes, one for one and in order, and reads at most a thousand ahead.
-   Whatever must know all photos first, as `cull` does, reads the lines to their end: `photo::lines` or
-   `photo::find`.
-7. **Results do not depend on order, speed or machine load.** Photos are reported in the order given,
-   then by name. Beaker chooses a device for each model once, when it opens it, and chooses the same
-   one next time. Another device gives slightly other numbers, as a rule by less than a pixel:
-   [how much](../evaluation/speed/RESULTS.md).
+1. **Never overwrite the user's files.** Beaker never writes to one of the input photos, and only replaces a file if beaker created it and nobody has edited it since. The file also has to be from the same photo, unless the user specified the file name with `-o`. To check this, beaker adds a mark to its images that contains the name of the photo and a checksum of the rest of the file. Outputs are written to a temporary file, which is then renamed.
 
-## Modules
+   Beaker creates the output directory before it processes the first photo. Later, it only creates subdirectories inside it. If a directory that existed at the start is gone, the user has probably renamed it, and beaker reports an error instead of creating it again.
 
-| Module | Job | Knows about |
+   XMP sidecar files have no mark. Beaker only changes a sidecar file if its content is exactly what beaker itself would have written. Star ratings that the user chose in the GUI are recorded as such in the file, and only the GUI changes them.
+2. **An error in one photo doesn't stop the run.** Beaker reports the error, continues with the other photos, and exits with status 1 at the end. With `--permissive`, it only does so if every photo failed. Commands that save files also keep running if stdout is closed, for example by `| head`.
+3. **Report results and progress.** Each photo produces one line on stdout, or one [JSON record](json.md) with `--json`, unless `identify --only` filters it out. Diagnostics and the summary at the end go to stderr. Every operation that can take a second or more reports its progress to a `Watch`, and stops soon after the `Watch` is canceled. The library only sends these events. The CLI and the GUI decide how to display them.
+4. **Coordinates are in pixels, after applying the EXIF orientation.** Beaker rotates each photo when it reads it, and every bounding box refers to the result at full resolution.
+5. **Decode each photo only once.** All steps of a command share the decoded photo, and only a few photos are in memory at the same time.
+6. **Commands can be combined.** Every command accepts the JSON records of the others, reuses the results in them, and only computes what is missing. For example, `beaker cull photos/` prints the same as `beaker detect --json photos/ | beaker cull`. A command prints one record for each record it reads, in the same order, and as soon as possible. The exceptions are `identify --only`, which skips photos, and `cull`, which sorts them by series and rank. A command reads at most 1,000 records ahead. Commands that need all photos at once, such as `cull`, read their whole input first (`photo::find` instead of `photo::lines`).
+7. **Results are deterministic.** They don't depend on which photo finishes first or on how busy the machine is. Photos are reported in the order of the arguments, and sorted by name within a directory. Beaker selects a device for each model when it loads the model, and makes the same choice in every run. Results on another device differ slightly, usually by less than a pixel ([measurements](../evaluation/speed/RESULTS.md)).
+
+## Modules of the library
+
+| Module | Purpose | Depends on |
 |---|---|---|
-| `geometry` | `BBox`, `PixelRect` | nothing |
-| `mark` | what a file that beaker made comes from, and whether it was changed | `photo` paths |
-| `photo` | find photos and lines in arguments; read a photo (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline`, `record`, `watch` |
-| `outputs` | names of output files; saving JPEG, PNG and text safely; copying photos | `photo` types, `mark` |
-| `watch` | what beaker is doing, told as it happens, and the words for it; stopping it; speed and time left | names of steps and models |
-| `pipeline` | take photos as they come, several at once, through a command; order, errors, stopping | `watch`, nothing about birds |
-| `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder, `watch` |
-| `session` | open a model on a device; what it ran on | ONNX Runtime, `engines`, `watch` |
-| `engines` | other ways to run beaker's own models; whether their answers are right | Core ML, Metal, plans made by `tools/coreml.py`, `watch` |
-| `sharpness` | how much fine detail a region has; whether a head is sharp, which depends on its size | nothing |
-| `detector` | birds and their parts, and how sharp they are | `session`, `sharpness`, `photo` and `species` types |
+| `geometry` | Bounding boxes: `BBox`, `PixelRect` | |
+| `mark` | Marks in the files created by beaker, which identify the original photo and show whether the file was edited | paths from `photo` |
+| `photo` | Finding photos and records in the arguments, and reading photos (pixels, color profile, EXIF) | `mark`, `pipeline`, `record`, `watch` |
+| `outputs` | Choosing names for output files, saving JPEG, PNG and text files without overwriting others, copying photos | `mark`, types from `photo` |
+| `watch` | Progress events with their descriptions, cancellation, speed and remaining time | names of steps and models |
+| `pipeline` | Processing several photos in parallel while keeping them in order, handling errors and cancellation | `watch` |
+| `models` | Selecting, downloading and verifying model files | `watch` |
+| `session` | Running a model on a device, with ONNX Runtime or one of the `engines` | `engines`, `watch` |
+| `engines` | Faster ways to run beaker's own models on Macs, and checking that their output is correct | plans created by `tools/coreml.py`, `watch` |
+| `sharpness` | Measuring the sharpness of a region, and deciding whether a head is sharp | |
+| `detector` | Detecting birds and their parts, and measuring their sharpness | `session`, `sharpness`, types from `photo` and `species` |
+| `species` | Identifying the species, genus or family of a bird from the image, location and date | `session`, types from `photo` and `detector` |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
-| `cutout` | mask from a photo and the birds' boxes; cut out without the background's colour | `session`, `photo` types |
-| `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session`, `photo` and `detector` types |
-| `series` | which photos were taken in quick succession; which of them is sharpest, and which are thrown out whatever the others are like | capture times, `photo` paths, `detector` types |
-| `collage` | cuts birds out of many photos for a collage; also offers all of the crate `beaker-collage`, which arranges and draws them, and has its own documentation | `cutout`, `photo` and `detector` types, `beaker-collage` |
-| `overlay` | draw boxes on a photo | `detector` types |
-| `sidecar` | stars and keywords in XMP files beside photos, and whose the stars are; leaves files of other programs alone | `outputs`, `photo` types |
-| `record` | all that is known about a photo, as a line of JSON | the types above |
+| `cutout` | Computing a mask from a photo and its bounding boxes, and removing the background color from the edges | `session`, types from `photo` |
+| `series` | Grouping photos into series, ranking them by sharpness, and rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
+| `collage` | Cutting the birds out of many photos for a collage. It re-exports the crate `beaker-collage`, which arranges and draws them | `cutout`, types from `photo` and `detector`, `beaker-collage` |
+| `overlay` | Drawing bounding boxes on a photo | types from `detector` |
+| `sidecar` | Reading and writing star ratings and keywords in XMP sidecar files | `outputs`, types from `photo` |
+| `record` | The JSON record of a photo | the types above |
 
-The library invents no paths itself. Its errors say what is wrong; where an option or a command helps, `explain` in
-the program's `commands` adds which, by what the error holds, never by its words.
-
-The program has `cli`, the arguments; `progress`, the line on the terminal that shows what beaker does; and
-`commands`, whose `Job` takes photos or lines through one of them.
+In the CLI, `cli` defines the arguments, `progress` displays the progress, and `commands` contains a `Job` that runs photos or records through a command. If an option or another command can help with an error, `explain` in `commands` adds a hint to the message. To decide which hint to add, it looks at the type of the error, or compares it with constants exported by the library. It doesn't match on the text of the message.
 
 ## Engines
 
-ONNX Runtime can run every model on every computer. `beaker/src/engines` holds faster ways for some models on some
-computers. `--device auto` tries them in the order of the list in `engines/mod.rs`, and takes ONNX Runtime
-if none fits.
+ONNX Runtime can run every model on every computer. `beaker/src/engines` contains faster alternatives for some models, which so far only exist for Macs. `--device auto` tries them in the order of the list in `engines/mod.rs`, and uses ONNX Runtime if none of them is suitable.
 
-- **Nothing outside the folder names an engine**, so that one can come and go without changes elsewhere. To add one, put a
-  file or folder there with a function that opens a model, and name it twice in `engines/mod.rs`: as a module and in the
-  list. To remove one, delete these.
-- An engine decides itself whether it is for a model and a computer. If not, the next one is asked, in
-  silence. If it fails to open, beaker warns and asks the next one.
-- `engines/check.rs` compares an engine's answers for a picture of a bird with ONNX Runtime's, the first time and after each
-  update of macOS. Later runs compare a checksum.
+- **Independence.** The rest of the code doesn't depend on a particular engine. To add one, create a file or directory in `engines` with a function that opens a model, and add it to `engines/mod.rs` twice: as a module and in the list. To remove one, delete it along with everything that `git grep` finds for its name outside `evaluation`.
+- **Selection.** Each engine decides whether it supports a model and a computer. If it doesn't, beaker tries the next one without a message. If an engine fails, beaker prints a warning and tries the next one, or uses the CPU if there is none left.
+- **Checking.** `engines/check.rs` runs an engine on a test image of a bird and compares the output with that of ONNX Runtime. This happens on first use, and again after each update of macOS or beaker. Later runs only compare a checksum of the output.
 
 ### Core ML
 
-On Macs with Apple's own processor and macOS 15 or later, the detector, the cutout model and the species
-model run on the GPU through Core ML. ONNX Runtime can also use Core ML, but hands it only parts of these
-models, which was slower than the processor.
+On Macs with Apple silicon and macOS 15 or newer, the detector, the cutout model and the species model run on the GPU through Core ML. ONNX Runtime also has a Core ML backend, but it only runs parts of these models on Core ML, which was slower than using the CPU.
 
-- `tools/coreml.py` translates a released ONNX file into a *plan*: a compiled Core ML model without its
-  weights, and where in the ONNX file each weight is. The plans are built into beaker, 0.4 MB in all. A
-  model that has no plan, such as one given with `--model-path`, runs in ONNX Runtime.
-- The first time, `engines/coreml.rs` puts plan and weights together in the user's cache folder, checks the sum, and
-  compares the answers for one picture with those of ONNX Runtime. If they differ, beaker uses the processor
-  on this Mac until macOS is updated.
-- Later runs open the model in the background while the first photo is read. They give it the same picture
-  again and compare a checksum of the answers, because Core ML's own cache can be damaged, for example when
-  several programs open a new model at the same time. If the answers are wrong, beaker builds the model again.
-  A lock file lets only one beaker at a time open a model.
-- **A new model needs a new plan.** Without one it still works, on the processor. A test fails if a plan is
-  for a model that beaker does not download.
+- **Plans.** `tools/coreml.py` converts a released ONNX file to a *plan*: a compiled Core ML model without its weights, along with the position of each weight in the ONNX file. The plans are embedded in the binary and take up 0.4 MB in total. Models without a plan, for example those passed with `--model-path`, run in ONNX Runtime.
+- **First use.** When a model is used for the first time, `engines/coreml.rs` combines the plan and the weights in the user's cache directory and verifies the checksum. It then compares the output for a test image with that of ONNX Runtime. If the results differ, beaker uses the CPU on this Mac until macOS or beaker is updated.
+- **Later runs.** The model is loaded in the background while the first photo is decoded. Core ML has a cache of its own that can become corrupted, for example if several programs load a new model at the same time. Beaker therefore runs the test image again and compares a checksum of the output. If it is wrong, beaker rebuilds the model. A lock file ensures that only one instance of beaker loads a model at a time.
+- **New models need a new plan.** Without one, a model still works, but runs on the CPU. A test fails if there is a plan for a model that beaker doesn't download.
 
 ### The detector on an M5
 
-`engines/metal_detect` runs the released detector on a Mac with an M5 or later and macOS 26 or later, with shaders written for this one
-model and for the hardware for matrices in these GPUs. Its answers are as close to ONNX Runtime's as Core
-ML's are, and it takes about half the time: [results](../evaluation/speed/RESULTS.md).
+On Macs with an M5 or newer and macOS 26 or newer, `engines/metal_detect` runs the released detector. Its shaders are written for this one model, and use the matrix hardware of these GPUs. The output is as close to that of ONNX Runtime as with Core ML, and the detector takes about half the time ([results](../evaluation/speed/RESULTS.md#the-detectors-own-engine-on-an-m5)).
 
-- `network.rs` lists the passes of the network, and which weights go where; `weights.rs` reads them from the ONNX file each time;
-  `gpu.rs` runs the passes, for up to three photos at once.
-- **It knows one file**, by its MD5. A new detector runs through Core ML or ONNX Runtime instead, and a test fails until
-  this folder is deleted or made anew.
-- `--device coreml` avoids it. There is no option that asks for it.
-- GitHub's Macs have no M5. Its tests with the model end early there, so run `just ci` on an M5 before a release.
+- **Files.** `network.rs` lists the passes of the network and the weights that each of them needs. `weights.rs` reads the weights from the ONNX file on every run. `gpu.rs` runs the passes, for up to three photos at once.
+- **Supported model.** The engine only supports one model file, which it identifies by its MD5 checksum. A new detector runs through Core ML or ONNX Runtime instead, and a test fails until this directory is removed or updated.
+- **Options.** `--device coreml` avoids this engine. There is no option to request it.
+- **Tests.** GitHub's Macs don't have an M5, so the tests that need one end early there. Run `just ci` on an M5 before each release.

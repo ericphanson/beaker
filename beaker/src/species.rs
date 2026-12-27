@@ -1,5 +1,5 @@
-//! Which species a bird is, from its picture and from what lives where the photo was taken.
-//! `identify/README.md` describes the model.
+//! Identifying the species of a bird from its appearance, and from the location and date of the photo. The model is
+//! described in `identify/README.md`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,51 +17,51 @@ use crate::geometry::BBox;
 use crate::photo::{Photo, Place};
 use crate::session::{image_input, numbers, Model};
 
-/// How many of 100 names should be right, unless told otherwise.
+/// The default target accuracy of the names, in percent.
 pub const SURE: &str = "98";
 
-/// Birds that the model sees at a time: a flock at once would need gigabytes.
+/// Number of birds per batch. Processing a large flock in one batch would need gigabytes of memory.
 const BATCH: usize = 8;
 const GUESSES: usize = 5;
-/// A larger square round a bird, which one as long as a panorama would need, is cut from a smaller
-/// copy of the photo. This is 24 times what the model sees, so no detail is lost.
+/// Maximum side length of the square around a bird. Larger squares, which can occur in panoramas, are cut from a
+/// downscaled copy of the photo. This is 24 times the input size of the model, so no detail is lost.
 const LARGEST: f64 = 8192.0;
 
-/// How finely a bird is named.
+/// The taxonomic rank to which a bird was identified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Rank {
     Species,
     Genus,
     Family,
-    /// Not even the family is sure.
+    /// Not even the family is certain enough.
     Bird,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Name {
     pub scientific: String,
-    /// Some genera have none.
+    /// Some genera have no English name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub english: Option<String>,
-    /// A name that somebody wrote is certain if nothing else is said.
+    /// Defaults to 1, for names that were entered by hand.
     #[serde(default = "certain", deserialize_with = "or_certain")]
     pub probability: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Answer {
-    /// The finest rank that is sure enough.
+    /// The lowest rank for which the name is certain enough.
     pub rank: Rank,
     /// `None` for `Rank::Bird`.
     #[serde(flatten, deserialize_with = "name_if_any")]
     pub name: Option<Name>,
-    /// The most probable species, sure or not.
+    /// The most likely species, regardless of how certain they are.
     #[serde(default, deserialize_with = "or_default")]
     pub guesses: Vec<Name>,
 }
 
-/// By itself, a flattened `Option` takes a name with a mistake for none.
+/// Reports an error if a name is invalid. By default, a flattened `Option` would silently become `None`.
 fn name_if_any<'de, D: Deserializer<'de>>(input: D) -> Result<Option<Name>, D::Error> {
     let fields = Map::deserialize(input)?;
     let is_said = |key| fields.get(key).is_some_and(|value| !value.is_null());
@@ -72,13 +72,13 @@ fn name_if_any<'de, D: Deserializer<'de>>(input: D) -> Result<Option<Name>, D::E
     name.map(Some).map_err(D::Error::custom)
 }
 
-/// Where the place comes from by which birds were named. The place itself is nobody's business but the
-/// photographer's.
+/// The source of the location that was used to identify the birds. The location itself is not part of the output, to
+/// protect the photographer's privacy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaceFrom {
     Photo,
-    /// The user said near what the photo was taken.
+    /// The location given by the user.
     Near,
     Unknown,
 }
@@ -89,20 +89,20 @@ pub struct Namer {
 }
 
 impl Namer {
-    /// `sure` is how many of 100 names should be right, one of those the model has thresholds for.
+    /// `sure` is the target accuracy in percent. The model has to contain thresholds for this value.
     pub fn new(model: Model, sure: &str) -> Result<Self> {
         ensure!(
             model.input_ranks() == [4, 2] && model.output_ranks() == [2],
-            "{} does not name birds",
+            "{} is not a species model",
             model.run.name
         );
         let facts = Facts::new(|key| model.metadata(key), sure)
-            .with_context(|| format!("beaker cannot use the model {}", model.run.name))?;
+            .with_context(|| format!("cannot use the species model {}", model.run.name))?;
         Ok(Self { model, facts })
     }
 
-    /// Names the birds of a photo, by when it was `taken`, and by where as the photo tells, unless that is
-    /// `anywhere`, or else by what is `near`.
+    /// Identifies the birds in a photo and stores the results in `birds`. This takes into account the date from `taken`
+    /// and the location of the photo. If the photo has no location, or if `anywhere` is set, `near` is used instead.
     pub fn name(
         &self,
         photo: &Photo,
@@ -125,13 +125,13 @@ impl Namer {
         })
     }
 
-    /// The scientific names of the species that one of `wanted` fits, and of each genus and family in
-    /// which one fits every species. Fails if one fits no species.
+    /// The scientific names of all species that match one of `wanted`, and of all genera and families in which every
+    /// species matches. Fails if one of `wanted` does not match any species.
     pub fn only(&self, wanted: &[String]) -> Result<HashSet<String>> {
         self.facts.only(wanted)
     }
 
-    /// `day` is the day of the year; it says nothing without a place.
+    /// `day` is the day of the year. It is only used if the location is known.
     fn answers(
         &self,
         pixels: &RgbImage,
@@ -158,14 +158,14 @@ impl Namer {
             let species = facts.ranks[0].1.names.len();
             ensure!(
                 outputs[0].shape() == [birds.len(), species],
-                "the model lists {species} species, but its output is {:?}",
+                "the species model lists {species} species, but its output has the shape {:?}",
                 outputs[0].shape()
             );
             for chances in outputs[0].outer_iter() {
                 let chances: Vec<f32> = chances.iter().copied().collect();
                 ensure!(
                     chances.iter().all(|chance| chance.is_finite()),
-                    "the model gave no probabilities"
+                    "the species model did not return probabilities"
                 );
                 answers.push(facts.answer(&chances, place.is_some()));
             }
@@ -174,9 +174,9 @@ impl Namer {
     }
 }
 
-/// The words of a bird's name, in small letters, as people type it who have no key for its accents. American
-/// English has "gray" where British has "grey", and the model knows some birds by the one and some by the
-/// other. Hawaiian names are written with an ʻokina, an apostrophe, or neither.
+/// Splits the name of a bird into lowercase words for comparison. Accents are removed, so that names can be typed
+/// without them. "gray" and "grey" are treated as the same, since the names in the model use both spellings. The ʻokina
+/// in Hawaiian names is removed too, because it is also written as an apostrophe or left out.
 pub fn words(name: &str) -> Vec<String> {
     let name = name.to_lowercase().replace("gray", "grey");
     let name = name.replace(['ʻ', '’'], "'").replace("'s", " s");
@@ -186,7 +186,7 @@ pub fn words(name: &str) -> Vec<String> {
     words.map(String::from).collect()
 }
 
-/// A small letter without its accent.
+/// Removes the accent from a lowercase letter.
 fn plain(letter: char) -> char {
     match letter {
         'à'..='å' | 'ā'..='ą' => 'a',
@@ -200,7 +200,7 @@ fn plain(letter: char) -> char {
     }
 }
 
-/// `Eurasian Magpie`, or `genus Pica`. `None` if not even the family is sure.
+/// The short form of a name, such as `Eurasian Magpie` or `genus Pica`. `None` if not even the family is certain enough.
 pub fn short(answer: &Answer) -> Option<String> {
     let name = answer.name.as_ref()?;
     Some(match answer.rank {
@@ -210,7 +210,7 @@ pub fn short(answer: &Answer) -> Option<String> {
     })
 }
 
-/// What is known of the birds' species, the surest first, and those without a name last.
+/// The answers for the birds, sorted by decreasing probability. Birds without a name come last.
 fn by_sureness(birds: &[Bird]) -> Vec<&Answer> {
     let mut answers = Vec::from_iter(birds.iter().filter_map(|bird| bird.species.as_ref()));
     let sureness = |answer: &Answer| answer.name.as_ref().map_or(0.0, |name| name.probability);
@@ -218,7 +218,7 @@ fn by_sureness(birds: &[Bird]) -> Vec<&Answer> {
     answers
 }
 
-/// The English and scientific names of the species that are sure.
+/// The English and scientific names of the birds that were identified to species.
 pub fn keywords(birds: &[Bird]) -> Vec<String> {
     let mut keywords = Vec::new();
     for answer in by_sureness(birds) {
@@ -232,7 +232,7 @@ pub fn keywords(birds: &[Bird]) -> Vec<String> {
     keywords
 }
 
-/// `Carrion Crow (Corvus corone) 99%; 2 birds of unsure kind`
+/// A summary such as `Carrion Crow (Corvus corone) 99%; 2 birds unidentified`.
 pub fn line(birds: &[Bird]) -> String {
     if birds.is_empty() {
         return "no birds".to_string();
@@ -249,14 +249,14 @@ pub fn line(birds: &[Bird]) -> String {
         }
     }
     let kinds = kinds.into_iter().map(|(kind, number)| match &kind.name {
-        None => format!("{} of unsure kind", count(number, "bird")),
+        None => format!("{} unidentified", count(number, "bird")),
         Some(name) if number == 1 => describe(kind.rank, name),
         Some(name) => format!("{number} x {}", describe(kind.rank, name)),
     });
     kinds.collect::<Vec<_>>().join("; ")
 }
 
-/// `Eurasian Magpie (Pica pica) 97%`, or `genus Pica (Typical Magpies) 97%, species unsure`.
+/// `Eurasian Magpie (Pica pica) 97%`, or `genus Pica (Typical Magpies) 97%, species uncertain`.
 fn describe(rank: Rank, name: &Name) -> String {
     let (scientific, english) = (&name.scientific, name.english.as_deref());
     let both = match (rank, english) {
@@ -264,34 +264,34 @@ fn describe(rank: Rank, name: &Name) -> String {
         (Rank::Species, Some(english)) => format!("{english} ({scientific})"),
         (_, Some(english)) => format!("{scientific} ({english})"),
     };
-    // Nothing is ever quite sure.
+    // The result is never 100% certain.
     let percent = (name.probability * 100.0).round().min(99.0);
     match rank {
-        Rank::Genus => format!("genus {both} {percent}%, species unsure"),
-        Rank::Family => format!("family {both} {percent}%, genus unsure"),
+        Rank::Genus => format!("genus {both} {percent}%, species uncertain"),
+        Rank::Family => format!("family {both} {percent}%, genus uncertain"),
         _ => format!("{both} {percent}%"),
     }
 }
 
-/// What the model file says about its input and output.
+/// The description of the input and output from the metadata of the model file.
 struct Facts {
     side: usize,
-    /// Space round the bird on each side, in lengths of its box.
+    /// Margin on each side of the bird, as a fraction of the longer side of its box.
     margin: f64,
-    /// What stands for the world outside the photo.
+    /// Color for the area outside the photo.
     fill: [u8; 3],
     mean: [f32; 3],
     sd: [f32; 3],
     ranks: [(Rank, Groups); 3],
-    /// The least probability for a name of each rank, if the place is unknown and if it is known.
+    /// The minimum probability for each rank, first for an unknown and then for a known location.
     least: [[f32; 3]; 2],
 }
 
 /// The names of one rank.
 struct Groups {
-    /// Scientific and English.
+    /// Scientific and English names.
     names: Vec<(String, Option<String>)>,
-    /// Which of them each species belongs to.
+    /// For each species, the index of the name it belongs to.
     of: Vec<usize>,
 }
 
@@ -299,13 +299,14 @@ impl Facts {
     fn new(metadata: impl Fn(&str) -> Option<String>, sure: &str) -> Result<Self> {
         let value = |key: &str| {
             let key = format!("beaker.{key}");
-            metadata(&key).with_context(|| format!("it does not say {key}"))
+            metadata(&key).with_context(|| format!("the metadata has no {key}"))
         };
         let list = value("species")?;
         let species: Vec<Vec<&str>> = list.lines().map(|l| l.split('\t').collect()).collect();
         ensure!(
             !species.is_empty() && species.iter().all(|columns| columns.len() == 3),
-            "its species are not lines of scientific name, English name and family"
+            "beaker.species has to contain one line per species with the scientific name, English name and family, \
+             separated by tabs"
         );
         let genera = species
             .iter()
@@ -314,7 +315,7 @@ impl Facts {
         let [margin] = numbers(&value("crop_margin")?)?;
         ensure!(
             (0.0..=1.0).contains(&margin),
-            "its beaker.crop_margin is {margin}, not a share of the bird's length"
+            "beaker.crop_margin is {margin}, but has to be between 0 and 1"
         );
         Ok(Self {
             side: numbers::<_, 1>(&value("input_size")?)?[0],
@@ -337,7 +338,7 @@ impl Facts {
         })
     }
 
-    /// A square round the middle of the bird, as `crop` in identify/check.py cuts it.
+    /// Crops a square centered on the bird, in the same way as `crop` in identify/check.py.
     fn square(&self, pixels: &RgbImage, bird: BBox) -> RgbImage {
         let bird = bird.clipped(pixels.width(), pixels.height());
         let [x1, y1, x2, y2] = [bird.x1, bird.y1, bird.x2, bird.y2].map(f64::from);
@@ -375,10 +376,7 @@ impl Facts {
             let mut fitting = (0..names.len())
                 .filter(|&k| names[k].iter().any(fits))
                 .peekable();
-            ensure!(
-                fitting.peek().is_some(),
-                "beaker knows no species called \"{wanted}\""
-            );
+            ensure!(fitting.peek().is_some(), "no species matches \"{wanted}\"");
             fitting.for_each(|k| is_wanted[k] = true);
         }
         let groups = self.ranks.iter().flat_map(|(_, groups)| {
@@ -393,7 +391,7 @@ impl Facts {
         Ok(groups.collect())
     }
 
-    /// The finest name that is sure enough, given the probability of each species.
+    /// The name of the lowest rank that is certain enough, given the probability of each species.
     fn answer(&self, chances: &[f32], is_place_known: bool) -> Answer {
         let least = self.least[usize::from(is_place_known)];
         let mut names = self.ranks.iter().zip(least).map(|((rank, groups), least)| {
@@ -410,7 +408,7 @@ impl Facts {
 }
 
 impl Groups {
-    /// `list` has a line for each name, and `of` the scientific name for each species.
+    /// `list` has one line per name, and `of` returns the scientific name of the group for each species.
     fn new<'a>(list: &str, of: impl Iterator<Item = &'a str>) -> Result<Self> {
         let names: Vec<(String, Option<String>)> = list
             .lines()
@@ -427,13 +425,13 @@ impl Groups {
                 index
                     .get(name)
                     .copied()
-                    .with_context(|| format!("it does not list {name}"))
+                    .with_context(|| format!("the metadata has no entry for {name}"))
             })
             .collect::<Result<_>>()?;
         Ok(Self { names, of })
     }
 
-    /// The most probable names. A name is as probable as its species together.
+    /// The most probable names. The probability of a name is the sum over its species.
     fn best(&self, chances: &[f32], count: usize) -> Vec<Name> {
         let mut sums = vec![0.0; self.names.len()];
         for (&group, chance) in self.of.iter().zip(chances) {
@@ -456,7 +454,7 @@ mod tests {
     use crate::session::tests::{node, onnx, open, tensor, FLOAT};
     use crate::session::Device;
 
-    /// Three made-up species, two of them of one genus, in one family.
+    /// Three fictional species in one family. Two of them are in the same genus.
     const METADATA: [(&str, &str); 12] = [
         ("beaker.input_size", "5"),
         ("beaker.crop_margin", "0.125"),
@@ -475,7 +473,7 @@ mod tests {
         ("beaker.thresholds_95_place", "0.95,0.95,0.95"),
     ];
 
-    /// The same with another value for one key.
+    /// The same metadata with a different value for one key.
     fn facts(key: &str, value: Option<&str>) -> Result<Facts> {
         let find = |wanted: &str| METADATA.iter().find(|(key, _)| *key == wanted);
         let metadata = |wanted: &str| match wanted == key {
@@ -485,7 +483,7 @@ mod tests {
         Facts::new(metadata, "90")
     }
 
-    /// A network whose steps end in `species`, the probabilities.
+    /// A network whose last step outputs `species`, the probabilities.
     fn namer(steps: &[Vec<u8>]) -> Namer {
         let inputs = [
             tensor("photo", FLOAT, &[None, Some(3), Some(5), Some(5)]),
@@ -498,8 +496,8 @@ mod tests {
 
     #[test]
     fn the_network_sees_what_python_shows_it() {
-        // Of a bird at the edge of the photo and of a small one, by `crop` in identify/check.py with
-        // the numbers above, times 255. A shift by one pixel changes the second by 1.5 on average.
+        // The output of `crop` in identify/check.py times 255, for a bird at the edge of the photo and for a small bird,
+        // with the metadata above. A shift by one pixel changes the second one by 1.5 on average.
         let python: [([f32; 4], [u8; 75]); 2] = [
             (
                 [700.4, 500.2, 1279.6, 950.7],
@@ -540,14 +538,14 @@ mod tests {
 
     #[test]
     fn a_bird_as_long_as_a_panorama_does_not_take_all_memory() {
-        // Red, then blue, in a square that would need 1.9 GB.
+        // Red on the left and blue on the right. At full size, the square would need 1.9 GB.
         let color = |x| [Rgb([200, 0, 0]), Rgb([0, 0, 200])][usize::from(x >= 10_000)];
         let photo = RgbImage::from_fn(20_000, 100, |x, _| color(x));
         let facts = facts("", None).unwrap();
         let square = facts.square(&photo, BBox::new(0.0, 0.0, 20_000.0, 100.0));
         let side = square.width();
         assert!(side <= 8192, "{side}");
-        // The bird takes the middle 80%, and one row in 250.
+        // The bird covers the middle 80% of the width, and one row in 250.
         let at =
             |x: f32, y: f32| *square.get_pixel((x * side as f32) as u32, (y * side as f32) as u32);
         assert_eq!([at(0.11, 0.5), at(0.49, 0.5)], [color(0); 2]);
@@ -555,13 +553,13 @@ mod tests {
         for (x, y) in [(0.09, 0.5), (0.91, 0.5), (0.5, 0.49), (0.5, 0.51)] {
             assert_eq!(at(x, y), Rgb(facts.fill), "{x} {y}");
         }
-        // What a box from elsewhere has outside the photo does not count.
+        // The part of a box that is outside the photo is ignored.
         let endless = BBox::new(-5.0, 0.0, 1e30, 100.0);
         assert!(facts.square(&photo, endless) == square);
     }
 
     #[test]
-    fn a_bird_gets_the_finest_name_that_is_sure() {
+    fn a_bird_gets_the_most_specific_name_that_is_certain_enough() {
         let facts = facts("", None).unwrap();
         let name = |chances: [f32; 3], is_place_known| {
             let answer = facts.answer(&chances, is_place_known);
@@ -575,7 +573,7 @@ mod tests {
         assert_eq!(name([0.4, 0.45, 0.15], false), expect(Rank::Genus, "Avis"));
         assert_eq!(name([0.3, 0.3, 0.4], false), expect(Rank::Family, "Avidae"));
         assert_eq!(name([0.2, 0.2, 0.2], false), (Rank::Bird, None));
-        // With a place, less is enough.
+        // If the location is known, the thresholds are lower.
         assert_eq!(
             name([0.05, 0.62, 0.33], true),
             expect(Rank::Species, "Avis viridis")
@@ -600,7 +598,7 @@ mod tests {
             names.sort();
             anyhow::Ok(names.join(", "))
         };
-        // In a genus of one species, that is what the bird is.
+        // If a genus has only one species, the genus matches too.
         assert_eq!(only(&["blue bird"]).unwrap(), "Caela, Caela azul");
         assert_eq!(
             only(&["RED", "azul"]).unwrap(),
@@ -610,7 +608,10 @@ mod tests {
         assert!(only(&["bird"]).unwrap().contains("Avidae"));
         for unknown in ["birds", "bird red", "red green", "avidae"] {
             let error = only(&["red", unknown]).unwrap_err().to_string();
-            assert!(error.ends_with(&format!("called \"{unknown}\"")), "{error}");
+            assert!(
+                error.ends_with(&format!("matches \"{unknown}\"")),
+                "{error}"
+            );
         }
         assert_eq!(
             words("Ross's Gray-headed  Gull"),
@@ -627,7 +628,7 @@ mod tests {
 
     #[test]
     fn each_bird_of_a_flock_gets_its_own_name() {
-        // The average colour of a bird decides its species.
+        // In this network, the average color of a bird determines its species.
         let steps = [
             node("GlobalAveragePool", "photo", "average", &[]),
             node("Flatten", "average", "species", &[]),
@@ -678,19 +679,19 @@ mod tests {
         ];
         let expected = expected.map(|(name, value)| (name.to_string(), value));
         assert_eq!(chances(here, Some(206)).unwrap(), expected);
-        // What is unknown is "not a number", which this network hands on as a probability.
+        // An unknown location is passed as NaN, which this network returns as a probability.
         for (place, day) in [(here, None), (None, Some(206)), (None, None)] {
             let error = chances(place, day).unwrap_err().to_string();
-            assert!(error.contains("no probabilities"), "{error}");
+            assert!(error.contains("did not return probabilities"), "{error}");
         }
     }
 
     #[test]
     fn a_model_that_says_too_little_is_refused() {
         for (key, value, hint) in [
-            ("beaker.species", None, "does not say beaker.species"),
+            ("beaker.species", None, "the metadata has no beaker.species"),
             ("beaker.species", Some("Avis ruber\tRed Bird"), "and family"),
-            ("beaker.genus", Some("Avis\tBirds"), "does not list Caela"),
+            ("beaker.genus", Some("Avis\tBirds"), "no entry for Caela"),
             (
                 "beaker.thresholds_90_place",
                 None,
@@ -730,10 +731,10 @@ mod tests {
     const UNKNOWN: (Rank, &str, &str, f32) = (Rank::Bird, "", "", 0.0);
 
     #[test]
-    fn birds_are_counted_by_name_with_the_surest_first() {
+    fn birds_are_counted_by_name_with_the_most_certain_first() {
         assert_eq!(line(&[]), "no birds");
         assert_eq!(line(&named(&[MAGPIE])), "Eurasian Magpie (Pica pica) 97%");
-        assert_eq!(line(&named(&[UNKNOWN])), "1 bird of unsure kind");
+        assert_eq!(line(&named(&[UNKNOWN])), "1 bird unidentified");
         let (genus, family) = (Rank::Genus, Rank::Family);
         let many = named(&[
             UNKNOWN,
@@ -746,7 +747,7 @@ mod tests {
         assert_eq!(
             line(&many),
             "Carrion Crow (Corvus corone) 99%; 2 x Eurasian Magpie (Pica pica) 97%; \
-             genus Larus (Gulls) 96%, species unsure; 2 birds of unsure kind"
+             genus Larus (Gulls) 96%, species uncertain; 2 birds unidentified"
         );
         let coarse = named(&[
             (family, "Laridae", "Gulls", 0.98),
@@ -754,12 +755,12 @@ mod tests {
         ]);
         assert_eq!(
             line(&coarse),
-            "family Laridae (Gulls) 98%, genus unsure; genus Aceros 96%, species unsure"
+            "family Laridae (Gulls) 98%, genus uncertain; genus Aceros 96%, species uncertain"
         );
     }
 
     #[test]
-    fn only_sure_species_become_keywords_and_each_once() {
+    fn only_identified_species_become_keywords_and_each_once() {
         let birds = named(&[
             (Rank::Genus, "Larus", "Gulls", 0.99),
             (Rank::Species, "Pica nuttalli", "", 0.96),

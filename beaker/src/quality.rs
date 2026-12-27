@@ -1,4 +1,4 @@
-//! The PaQ-2-PiQ score: how much people tend to like a photo's technical quality.
+//! The PaQ-2-PiQ score, which predicts how people rate the technical quality of a photo.
 
 use anyhow::{ensure, Context, Result};
 use image::RgbImage;
@@ -6,7 +6,7 @@ use ndarray::ArrayD;
 
 use crate::session::{image_input, Model};
 
-/// Height and width for a model that takes any size, as in quality_model/run_onnx.py.
+/// Input height and width for models that accept any size, as in quality_model/run_onnx.py.
 const SIZE: (usize, usize) = (224, 224);
 
 pub struct Scorer {
@@ -17,26 +17,29 @@ impl Scorer {
     pub fn new(model: Model) -> Result<Self> {
         ensure!(
             model.input_ranks() == [4] && model.output_ranks() == [2],
-            "{} does not score photos",
+            "{} is not a quality model",
             model.run.name
         );
         Ok(Self { model })
     }
 
-    /// The whole photo's score, about 0 (bad) to 100 (good).
+    /// The score of the whole photo, from 0 (bad) to 100 (good).
     pub fn score(&self, pixels: &RgbImage) -> Result<f32> {
         let size = self.model.input_size().unwrap_or(SIZE);
-        // The model was trained on values from 0 to 1, without normalisation.
+        // The model was trained on values from 0 to 1, without normalization.
         let input = image_input(pixels, None, size, [0.0; 3], [1.0; 3])?;
         photo_score(&self.model.infer(input, None)?)
     }
 }
 
-/// The model's only output is the photo's score, followed by those of 20 × 20 blocks.
+/// The model has one output, which contains the score of the photo, followed by the scores of 20 × 20 blocks.
 fn photo_score(outputs: &[ArrayD<f32>]) -> Result<f32> {
     let score = outputs.first().and_then(|output| output.first());
-    let score = score.context("the quality model gave no score")?;
-    ensure!(score.is_finite(), "the quality model's score is {score}");
+    let score = score.context("the quality model did not return a score")?;
+    ensure!(
+        score.is_finite(),
+        "the quality model returned an invalid score: {score}"
+    );
     Ok(score.clamp(0.0, 100.0))
 }
 

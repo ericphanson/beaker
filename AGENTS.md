@@ -26,7 +26,7 @@ All development workflows use `just` commands, and tests require `cargo-nextest`
 
 ## Focus Areas
 
-- **Rust (`beaker/`, `beaker-cli/`)**: `beaker/` is the library, `beaker-cli/` the program. Check `beaker-ci.yml` workflow.
+- **Rust (`beaker/`, `beaker-cli/`, `beaker-gui/`)**: `beaker/` is the library, `beaker-cli/` the command-line tool, and `beaker-gui/` the desktop app. Check the `beaker-ci.yml` and `beaker-gui-ci.yml` workflows.
 - **Python/Training**: Separate top-level environments. New models test against CLI requiring both directories.
 
 ## Proposal Planning & Technical Decision Making
@@ -130,6 +130,10 @@ just --list
 3. Create the pull request
 
 **Never skip these validation steps** - they prevent CI failures and wasted time.
+## Writing
+
+Read [docs/writing.md](docs/writing.md) before you write documentation, help texts, messages, reports or comments.
+
 ## Coding Standards
 
 ### DRY (Don't Repeat Yourself)
@@ -145,7 +149,7 @@ just --list
 - **Inline trivial wrappers**: Replace 1-line wrapper functions with direct calls to avoid unnecessary indirection
 
 ### Code Style Standards for Rust code
-- **Output**: No emojis. Colour only through `env_logger` styles, which respect `NO_COLOR`, `--no-color` and pipes
+- **Output**: No emojis. Use color only through `env_logger` styles, which respect `NO_COLOR`, `--no-color` and pipes
 - **Consistent formatting**: Use `cargo fmt` for automatic code formatting
 - **Clear error messages**: Include context and suggestions in error messages
 
@@ -153,8 +157,8 @@ just --list
 - **Small diff**: Minimize the number of changed lines
 - **Simple and targeted**: Address one specific issue per PR
 - **Breaking changes are acceptable**: Don't prioritize backwards compatibility at this development stage
-- **Preserve example files**: Do not delete `example-no-bg.png` and the `example*.jpg` files, which the README and the tests use
-- **No test artifacts**: Do not commit test output files (crops, cutouts, lines of JSON), temporary files, or build artifacts
+- **Preserve example files**: Do not delete `example-no-bg.png`, `example_cutout.png` and the `example*.jpg` files, which the README and the tests use
+- **No test artifacts**: Do not commit test output files (crops, cutouts, JSON Lines), temporary files, or build artifacts
 - **CI validation**: Always run `just ci` before finalizing to ensure CI passes on first attempt
 
 ### Test Environment Variable Isolation
@@ -174,7 +178,7 @@ If you encounter download or connection issues:
 1. **Request allowlisting** for these URLs:
    - `api.github.com` (for GitHub API access)
    - `github.com` (for repository access)
-   - `objects.githubusercontent.com` (for asset downloads)
+   - `release-assets.githubusercontent.com` (for asset downloads)
    - Any ONNX Runtime download URLs
 
 2. **Common Error Messages**:

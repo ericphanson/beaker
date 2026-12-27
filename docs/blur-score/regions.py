@@ -2,12 +2,12 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "opencv-python-headless"]
 # ///
-"""Python reference for beaker/src/sharpness.rs, and the tests behind its choices.
+"""Python implementation of beaker/src/sharpness.rs, and tests with synthetic blur.
 
-It blurs photos of CUB-200-2011 on purpose, measures the heads and the birds, and prints the tables
-of the section "Sharpness of a bird" in README.md.
+The tests blur photos from CUB-200-2011, measure the heads and the birds, and print the tables of the section
+"Evidence" in README.md. They also need the segmentations of the dataset, in segmentations/ next to CUB_200_2011.
 
-usage: uv run regions.py <CUB_200_2011> [--n 100] [--jobs 3]      with segmentations/ beside it
+usage: uv run regions.py <CUB_200_2011> [--n 100] [--jobs 3]
        uv run regions.py --photo PATH [--box X Y WIDTH HEIGHT]
 """
 
@@ -22,18 +22,23 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-# The constants of the measure and of the verdict. evaluation/sharpness/score.py changes them, to see
-# what each is good for.
+# The constants of the method. evaluation/sharpness/score.py changes them to test whether each of them is needed.
 DENOISE, REBLUR = 1.0, 2.0  # px
 BLOCK, FLATTEST = 8, 0.1
 NOISY, EVEN, SMALLEST = 0.03, 0.35, 32
-WORST, SHARED = True, 0.02  # the worst direction decides, and the energy it gets
+WORST, SHARED = (
+    True,
+    0.02,
+)  # use the blurriest direction, and add this fraction of the total energy to each
 BLACK, BLOWN_OUT = 5, 250
-SHARP, BLURRED = (0, 1.2), (0, 1.9)  # px; the zeros are for limits that grow with √side
+SHARP, BLURRED = (
+    (0, 1.2),
+    (0, 1.9),
+)  # px; the zeros are factors for limits that grow with √side
 USUAL = 200  # px; in a larger head, edges may be (size / USUAL)^WIDER times as wide
 WIDER = 0.25
-MIDDLE = 0.6  # of a head's box, on each side; its corners show what is behind the bird
-TIE = 0  # points of blur by which two shots must differ for `cull` to keep only one
+MIDDLE = 0.6  # fraction of the width and height of the head's box that is measured; the corners show the background
+TIE = 0  # if the blur of two shots differs by less than this, `cull` keeps both
 VERDICTS = ("sharp", "soft", "blurred")
 
 
@@ -48,7 +53,7 @@ def reach(sigma):
 
 
 def patch(gray, x, y, width, height, factor, margin):
-    """A rectangle and its margin, from a photo made `factor` times smaller by averaging."""
+    """Crops a rectangle with a margin from a photo that is downscaled by `factor`, averaging the pixels."""
     rows, cols = gray.shape[0] // factor, gray.shape[1] // factor
     x0, y0 = max(x - margin, 0), max(y - margin, 0)
     x1, y1 = min(x + width + margin, cols), min(y + height + margin, rows)
@@ -74,10 +79,10 @@ def gradients(p, inset):
 
 
 def survival(gray, weights, x, y, width, height, factor):
-    """The share of the edge energy that survives a second blur, in all directions together and in
-    the direction where it is highest; by how much the second blur lowers the energy of the flattest
-    blocks relative to the mean; and whether there is only noise."""
-    margin = reach(DENOISE) + reach(REBLUR) + 1  # of both blurs and the Sobel filter
+    """Returns the fraction of the edge energy that remains after a second blur, for all directions together and for the
+    direction in which it is highest. Also returns how much the second blur reduces the energy of the flattest blocks
+    compared to the mean, and whether the region only contains noise."""
+    margin = reach(DENOISE) + reach(REBLUR) + 1  # for both blurs and the Sobel filter
     p = patch(gray, x, y, width, height, factor, margin)
     calm, again = half_gauss(DENOISE), half_gauss(REBLUR)
     fine = cv2.sepFilter2D(p, -1, calm, calm)
@@ -105,14 +110,14 @@ def survival(gray, weights, x, y, width, height, factor):
         return None
     overall = np.trace(after) / np.trace(before)
     means = [np.trace(t) / w.sum(dtype=np.float64) for t in tensors]
-    # Shared energy keeps a direction with hardly any edges from deciding.
+    # Adding some of the total energy prevents a direction with hardly any edges from determining the result.
     before, after = (t + SHARED * np.trace(t) * np.eye(2) for t in tensors)
     worst = np.linalg.eigvals(np.linalg.solve(before, after)).real.max()
 
     area = by_block(w)
     middles = fine[margin + BLOCK // 2 :: BLOCK, margin + BLOCK // 2 :: BLOCK]
     middles = middles[: len(starts[0]), : len(starts[1])]
-    # Where the photo is blown out or black, its noise is cut off too.
+    # Overexposed and black areas don't show any noise, because the values are clipped.
     usable = (area >= BLOCK * BLOCK / 2) & (middles >= BLACK) & (middles <= BLOWN_OUT)
     blocks = np.stack([e[usable] / area[usable] for e in energies])
     flattest = np.zeros(2)
@@ -125,7 +130,7 @@ def survival(gray, weights, x, y, width, height, factor):
 
 
 def edge_width(gray, box, mask=None):
-    """Width of the region's edges in pixels, or None if there are none."""
+    """Returns the width of the edges in the region in pixels, or `None` if there are no edges."""
     x, y, w, h = box
     widest, all_noise, factor = 0.0, True, 1
     while True:
@@ -143,7 +148,7 @@ def edge_width(gray, box, mask=None):
         overall, worst, noise, only_noise = found
         ratio = min(worst if WORST else overall, 0.9999)
         width = REBLUR * ratio / np.sqrt(1 - ratio**2)
-        # At full size, with a denoising blur of 1 px, which the limits of the verdict allow for.
+        # This is at full resolution and includes the denoising blur of 1 px. The limits for the labels take that into account.
         squared = factor**2 * (width**2 - DENOISE**2) + 1
         widest = max(widest, np.sqrt(max(squared, 0)))
         all_noise &= only_noise
@@ -159,8 +164,8 @@ def verdict(width, pixels):
 
 
 def in_head(width, size):
-    """An edge as wide in a head of the usual size as this one in a head of `size`, the root of its box's
-    area. Heads that are smaller than usual count as usual."""
+    """Converts the width of an edge in a head of `size`, the square root of the area of its box, to the equivalent width
+    in a head of the usual size. The width is not changed for smaller heads."""
     return width / max(size / USUAL, 1) ** WIDER
 
 
@@ -169,8 +174,9 @@ def blur_score(ratio):
 
 
 def measure(gray, box, mask=None, head=0):
-    """blur, resolved, verdict. A mask of zeros and ones shrinks the box to its own extent. If the box is
-    the middle of a head, `head` is the size of that, which blur and verdict take into account."""
+    """Returns `blur`, `resolved` and `verdict`. If there is a mask of zeros and ones, the box is reduced to the extent of
+    the mask. If the box is the middle of a head, `head` is the size of the whole head, which affects `blur` and
+    `verdict`."""
     if mask is not None:
         x, y, w, h = box
         rows, columns = np.nonzero(mask[y : y + h, x : x + w])
@@ -188,7 +194,7 @@ def measure(gray, box, mask=None, head=0):
 
 
 def middle(box):
-    """The part of a head's box, given by two corners, that is measured."""
+    """Returns the part of a head's box that is measured. The box is given by two of its corners."""
     x0, y0, x1, y1 = box
     dx, dy = (x1 - x0) * (1 - MIDDLE) / 2, (y1 - y0) * (1 - MIDDLE) / 2
     return x0 + dx, y0 + dy, x1 - dx, y1 - dy
@@ -202,7 +208,8 @@ def grey(rgb):
 
 
 def head_boxes(cub):
-    """path, head box, bird box; the head's from the keypoints round it, as in detector/pack.py"""
+    """Yields the path, the box of the head and the box of the bird. The box of the head is derived from the keypoints, as in
+    detector/pack.py."""
 
     def table(name):
         return [line.split(" ", 1) for line in (cub / name).read_text().splitlines()]
@@ -277,17 +284,17 @@ def jpeg(image, quality):
 
 
 def camera(image, noise, rng):
-    """What a sensor behind a colour filter makes of the image: noise that is no longer white."""
+    """Simulates a sensor with a color filter array. After demosaicing, the noise is no longer white."""
     h, w = (n // 2 * 2 for n in image.shape[:2])
     raw = np.empty((h, w), np.float32)
     for y, x, channel in ((0, 0, 0), (0, 1, 1), (1, 0, 1), (1, 1, 2)):
         raw[y::2, x::2] = image[y:h:2, x:w:2, channel]
     raw += rng.normal(0, noise, raw.shape).astype(np.float32)
-    # OpenCV names a pattern by its second row and column.
+    # OpenCV names a Bayer pattern after its second row and column.
     return jpeg(cv2.cvtColor(to_bytes(raw), cv2.COLOR_BayerBG2RGB_EA), 90)
 
 
-# The measure of beaker 0.5 and 0.6 for one detection ------------------------------------------------
+# The score of beaker 0.5 and 0.6 for a single detection ------------------------------------------------
 
 
 def core_over_ring(gray, box):
@@ -303,7 +310,10 @@ def core_over_ring(gray, box):
 
 # Tests -----------------------------------------------------------------------------------------------
 
-BACKGROUNDS = {"white": 300, "black": -50}  # beyond what a photo can hold
+BACKGROUNDS = {
+    "white": 300,
+    "black": -50,
+}  # outside the range of a photo, so they are clipped
 
 
 @contextmanager
@@ -343,7 +353,7 @@ def test_photo(job):
         rows.append(("measures", name, "all directions", blur_score(overall)))
         rows.append(("measures", name, "sharpness.rs", measure(gray, box)[0]))
 
-    # The same scene as a camera with 4 times the pixels would take it.
+    # The same scene, photographed by a camera with 4 times as many pixels.
     x, y, w, h = pixels_of(bird, 1, photo.shape)
     x0, y0, x1, y1 = max(x - 30, 0), max(y - 30, 0), x + w + 30, y + h + 30
     scene = cv2.resize(
@@ -373,7 +383,7 @@ def test_photo(job):
                     plain = blur_score(survival(gray, None, *box, 1)[1])
                     rows.append(("full size only", name, noise, plain))
 
-    # The same bird in front of a blown-out sky or in the dark, which show no noise.
+    # The same bird in front of an overexposed sky or a black background, which don't show any noise.
     masks = path.parents[3] / "segmentations"
     mask = cv2.imread(str(masks / path.parent.name / f"{path.stem}.png"), 0)
     share = np.float32(mask)[y0:y1, x0:x1, None] / 255
@@ -393,7 +403,7 @@ def test_photo(job):
 
 
 def auc(sharp, blurred):
-    """The chance that a blurred photo scores blurrier than a sharp one."""
+    """Returns the probability that a blurred photo gets a higher blur score than a sharp one."""
     s, b = np.array(sharp)[:, None], np.array(blurred)[None]
     return ((b > s) + 0.5 * (b == s)).mean()
 
@@ -452,7 +462,7 @@ def report(rows):
     def shares(seen):
         return " / ".join(f"{100 * seen.count(v) / len(seen):.0f}" for v in VERDICTS)
 
-    print("\nVerdicts on a head, % sharp / soft / blurred, all noise levels")
+    print("\nLabels of the heads, % sharp / soft / blurred, all noise levels")
     table(
         ("Blur at CUB size", "4x", "2x", "1x"),
         [
@@ -495,9 +505,16 @@ def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
-    p.add_argument("cub", type=Path, nargs="?", help="the unpacked CUB_200_2011")
-    p.add_argument("--n", type=int, default=100, help="photos (100)")
-    p.add_argument("--jobs", type=int, default=3, help="processes (3)")
+    p.add_argument(
+        "cub",
+        type=Path,
+        nargs="?",
+        help="directory with the extracted CUB_200_2011 dataset",
+    )
+    p.add_argument("--n", type=int, default=100, help="number of photos (default: 100)")
+    p.add_argument(
+        "--jobs", type=int, default=3, help="number of processes (default: 3)"
+    )
     p.add_argument("--photo", type=Path)
     p.add_argument("--box", type=int, nargs=4)
     args = p.parse_args()

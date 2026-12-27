@@ -1,4 +1,4 @@
-//! Which model file to use, and how it gets onto this machine.
+//! Selecting, downloading and verifying the model files.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
@@ -10,7 +10,7 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 
 use crate::watch::{Event, Watch, WAKE};
 
-/// Beaker's own models. The first one of a role is the one it uses by default.
+/// The models that beaker can download. The first one of each role is the default.
 const KNOWN: &[Known] = &[
     Known {
         role: Role::Detect,
@@ -66,7 +66,7 @@ impl Role {
         }
     }
 
-    /// What to call its model.
+    /// The name of the model in messages.
     pub fn title(self) -> &'static str {
         match self {
             Role::Detect => "the bird detector",
@@ -77,7 +77,7 @@ impl Role {
     }
 }
 
-/// A model beaker knows and can download.
+/// A model that beaker can download.
 #[derive(Debug, Clone, Copy)]
 pub struct Known {
     pub role: Role,
@@ -87,16 +87,16 @@ pub struct Known {
     pub bytes: u64,
 }
 
-/// Which model to use, and where downloads are kept. By default it is beaker's own model.
+/// Which model to use, and where to store downloads. The default is beaker's own model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
-    /// A file. Without one, the model is downloaded.
+    /// Path of a local model file. If it is `None`, the model is downloaded.
     pub path: Option<PathBuf>,
     pub url: Option<String>,
     pub md5: Option<String>,
-    /// The folder for downloads; `None` is `onnx-models` in the user's cache folder.
+    /// Directory for downloaded models. The default is `onnx-models` in the user's cache directory.
     pub cache: Option<PathBuf>,
-    /// What errors call `path`, `url`, `md5` and `cache`.
+    /// The names of `path`, `url`, `md5` and `cache` in error messages, such as the names of the command-line options.
     pub names: [String; 4],
 }
 
@@ -113,8 +113,8 @@ impl Default for Choice {
 }
 
 impl Choice {
-    /// What the environment says: `BEAKER_<ROLE>_MODEL_PATH`, `_URL` and `_CHECKSUM`, and
-    /// `ONNX_MODEL_CACHE_DIR`. Nothing else in the library reads these.
+    /// Reads the environment variables `BEAKER_<ROLE>_MODEL_PATH`, `_URL` and `_CHECKSUM`, and
+    /// `ONNX_MODEL_CACHE_DIR`. This is the only place in the library that reads them.
     pub fn from_env(role: Role) -> Self {
         let variable = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
         let role = role.name().to_uppercase();
@@ -131,14 +131,14 @@ impl Choice {
         }
     }
 
-    /// Where downloads are kept.
+    /// The directory for downloaded models.
     pub fn folder(&self) -> Result<PathBuf> {
         match &self.cache {
             Some(folder) => Ok(folder.clone()),
             None => Ok(dirs::cache_dir()
                 .with_context(|| {
                     format!(
-                        "this user has no cache folder; name one with {}",
+                        "cannot determine the cache directory of this user; set it with {}",
                         self.names[3]
                     )
                 })?
@@ -154,15 +154,15 @@ impl Choice {
                 &self.folder()?,
             ))),
             (Some(_), Some(_), _) => {
-                bail!("{path_name} and {url_name} both name a model: use one of them")
+                bail!("{path_name} and {url_name} cannot be used together")
             }
             (_, None, Some(_)) => {
-                bail!("{md5_name} is for checking a download: add {url_name}, or leave it out")
+                bail!("{md5_name} is only used to verify a download, so it requires {url_name}")
             }
             (Some(path), None, None) => {
                 ensure!(
                     path.is_file(),
-                    "{path_name}: there is no file at {}",
+                    "{path_name}: no such file: {}",
                     path.display()
                 );
                 Ok(Source::File(path.clone()))
@@ -170,13 +170,13 @@ impl Choice {
             (None, Some(url), md5) => {
                 ensure!(
                     url.starts_with("https://") || url.starts_with("http://"),
-                    "{url_name}: {url} is not a web address. For a file, use {path_name}"
+                    "{url_name}: {url} is not an http(s) URL. For a local file, use {path_name}"
                 );
                 let md5 = md5.as_ref().map(|md5| md5.trim().to_ascii_lowercase());
                 if let Some(md5) = &md5 {
                     ensure!(
                         md5.len() == 32 && md5.chars().all(|c| c.is_ascii_hexdigit()),
-                        "{md5_name}: {md5:?} is not an MD5 checksum, which has 32 hexadecimal digits"
+                        "{md5_name}: {md5:?} is not an MD5 checksum (32 hexadecimal digits)"
                     );
                 }
                 Ok(Source::Web(Remote::new(role, url, md5, &self.folder()?)))
@@ -190,22 +190,22 @@ enum Source {
     Web(Remote),
 }
 
-/// A model file on this machine, checked.
+/// A local model file that has been verified.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelFile {
     pub role: Role,
     pub path: PathBuf,
-    /// The known model's name, or the file's stem for the user's own.
+    /// The name of a model from [`known`], or the file name without its extension for other models.
     pub name: String,
     pub md5: String,
 }
 
-/// All models beaker can download.
+/// All models that beaker can download.
 pub fn known() -> &'static [Known] {
     KNOWN
 }
 
-/// The model beaker uses for `role` unless told otherwise.
+/// The default model for `role`.
 pub fn default_model(role: Role) -> &'static Known {
     KNOWN
         .iter()
@@ -213,9 +213,9 @@ pub fn default_model(role: Role) -> &'static Known {
         .expect("every role has a model")
 }
 
-/// Finds the model file for `role`, downloading it if it is not here yet.
+/// Returns the model file for `role`, downloading it first if it is not in the cache.
 ///
-/// A download without a checksum is kept and used again, even if the file at its address changes.
+/// A file that was downloaded without a checksum is reused, even if the file at the URL has changed since.
 pub fn locate(role: Role, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
     match choice.source(role)? {
         Source::File(path) => Ok(ModelFile {
@@ -232,12 +232,12 @@ pub fn locate(role: Role, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
     }
 }
 
-/// Finds the file of a known model in the folder of `choice`, downloading it if it is not there yet.
+/// Returns the file of a known model, downloading it first if it is not in the cache directory of `choice`.
 pub fn fetch(known: &Known, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
     Remote::known(known, &choice.folder()?).get(choice, watch)
 }
 
-/// Models in `folder` that beaker does not use by itself, with their sizes.
+/// Model files in `folder` that are not used by default, with their sizes.
 pub fn others(folder: &Path) -> Result<Vec<(String, u64)>> {
     let used = KNOWN.iter().map(|known| Remote::known(known, folder).path);
     let used: Vec<PathBuf> = used.collect();
@@ -253,21 +253,21 @@ pub fn others(folder: &Path) -> Result<Vec<(String, u64)>> {
     Ok(others)
 }
 
-/// Whether a known model is in `folder` and needs no download. It looks at the size only.
+/// Whether a known model has already been downloaded to `folder`. Only the file size is compared.
 pub fn is_here(known: &Known, folder: &Path) -> bool {
     let file = fs::metadata(Remote::known(known, folder).path);
     file.is_ok_and(|file| file.len() == known.bytes)
 }
 
-/// How many bytes the model for `role` has, if beaker has to download it first. The user's own model does
-/// not count.
+/// The size in bytes of the model for `role`, if it still has to be downloaded. `None` if a custom model is
+/// configured.
 pub fn missing(role: Role, choice: &Choice) -> Option<u64> {
     let (known, folder) = (default_model(role), choice.folder().ok()?);
     let is_known = choice.path.is_none() && choice.url.is_none();
     (is_known && !is_here(known, &folder)).then_some(known.bytes)
 }
 
-/// Expands a leading `~`, which shells leave alone inside quotes.
+/// Expands a leading `~`, since shells do not do this inside quotes.
 fn with_home(path: PathBuf) -> PathBuf {
     match (path.strip_prefix("~"), dirs::home_dir()) {
         (Ok(rest), Some(home)) => home.join(rest),
@@ -275,7 +275,7 @@ fn with_home(path: PathBuf) -> PathBuf {
     }
 }
 
-/// A model on the web, and its place in the cache.
+/// A model to download, and its path in the cache.
 struct Remote {
     role: Role,
     name: String,
@@ -295,8 +295,8 @@ impl Remote {
         }
     }
 
-    /// The user's own. Its file is named by a hash of the address and the checksum, because many
-    /// addresses end in the same `model.onnx`.
+    /// A custom model. The file name includes a hash of the URL and the checksum, because many URLs end in the same
+    /// `model.onnx`.
     fn new(role: Role, url: &str, md5: Option<String>, cache: &Path) -> Self {
         let name = url_stem(url);
         let key = md5::compute(format!("{url} {}", md5.as_deref().unwrap_or_default()));
@@ -309,7 +309,7 @@ impl Remote {
         }
     }
 
-    /// Errors use the names in `choice`.
+    /// Uses the names from `choice` in error messages.
     fn get(&self, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
         if let Some(file) = self.cached()? {
             return Ok(file);
@@ -320,8 +320,8 @@ impl Remote {
         file.map_err(|error| {
             anyhow!(
                 "cannot download {}: {error:#}\n\
-                 To go on without the download, put a copy of {} at {}, or name a copy with {path_name}. \
-                 {cache_name} names another folder.",
+                 To continue without the download, save {} as {}, or set {path_name} to a local copy. \
+                 Use {cache_name} to change the cache directory.",
                 self.role.title(),
                 self.url,
                 self.path.display(),
@@ -329,7 +329,7 @@ impl Remote {
         })
     }
 
-    /// The file in the cache, if there is one and it is the right one.
+    /// The file from the cache, if it exists and has the expected checksum.
     fn cached(&self) -> Result<Option<ModelFile>> {
         if !self.path.is_file() {
             return Ok(None);
@@ -348,16 +348,16 @@ impl Remote {
     fn download(&self, watch: &Watch) -> Result<ModelFile> {
         let folder = self.path.parent().unwrap_or(Path::new("."));
         fs::create_dir_all(folder)
-            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
+            .with_context(|| format!("cannot create the directory {}", folder.display()))?;
 
-        // Held until the end of this function, so that two beakers do not download the same file.
+        // Held until the end of this function, so that two processes do not download the same file.
         let lock_path = beside(&self.path, "lock");
         let lock = OpenOptions::new()
             .create(true)
-            .read(true) // Windows locks no file that is open for appending only
+            .read(true) // Windows cannot lock a file that is only open for appending.
             .append(true)
             .open(&lock_path)
-            .with_context(|| format!("cannot write {}", lock_path.display()))?;
+            .with_context(|| format!("cannot write to {}", lock_path.display()))?;
         loop {
             match lock.try_lock() {
                 Ok(()) => break,
@@ -366,9 +366,9 @@ impl Remote {
                     watch.check()?;
                     thread::sleep(WAKE);
                 }
-                // Some network drives have no locks
+                // Some network drives do not support locks.
                 Err(TryLockError::Error(error)) => {
-                    log::warn!("Downloading without a lock: {error}");
+                    log::warn!("Cannot lock the model cache, downloading without a lock: {error}");
                     break;
                 }
             }
@@ -377,11 +377,14 @@ impl Remote {
             return Ok(file);
         }
         if self.path.exists() {
-            log::warn!("{} is damaged: replacing it", self.path.display());
+            log::warn!(
+                "{} is corrupt and will be downloaded again",
+                self.path.display()
+            );
         }
 
         let part = beside(&self.path, "part");
-        // It may have been stopped just before the end
+        // An earlier download may have been stopped after the last byte.
         let right = |md5: &str| md5_of(&part).is_ok_and(|have| have == md5);
         if !self.md5.as_deref().is_some_and(right) {
             self.transfer(&part, watch)?;
@@ -391,18 +394,18 @@ impl Remote {
             if md5 != *expected {
                 fs::remove_file(&part)?;
                 bail!(
-                    "the file has the wrong checksum ({md5}, not {expected}). It was deleted; \
-                     if this happens again, the file at this address is another one"
+                    "the downloaded file has the wrong checksum ({md5} instead of {expected}) and was deleted. \
+                     If this happens again, the file at this URL has probably changed"
                 );
             }
         }
         fs::rename(&part, &self.path)
-            .with_context(|| format!("cannot write {}", self.path.display()))?;
+            .with_context(|| format!("cannot write to {}", self.path.display()))?;
         self.cached()?
-            .context("the file changed after the download")
+            .context("the file was modified after the download")
     }
 
-    /// Downloads into `part`, asking again for the rest if the connection breaks.
+    /// Downloads to `part`, and resumes the download if the connection breaks.
     fn transfer(&self, part: &Path, watch: &Watch) -> Result<()> {
         log::info!("Downloading {} from {}", self.name, self.url);
         let mut pauses = [1, 3].into_iter();
@@ -415,15 +418,15 @@ impl Remote {
             let Some(pause) = pauses.next() else {
                 return Err(error);
             };
-            log::warn!("{error:#}; trying again");
+            log::warn!("{error:#}; retrying");
             watch.wait(move || thread::sleep(Duration::from_secs(pause)))?;
         }
     }
 
-    /// Asks once for what is missing from `part`.
+    /// Sends one request for the bytes that are missing from `part`.
     fn request(&self, part: &Path, watch: &Watch) -> Result<(), Stop> {
-        let writing = || format!("cannot write {}", part.display());
-        // Not for appending, because Windows would refuse to empty it
+        let writing = || format!("cannot write to {}", part.display());
+        // Not opened for appending, because Windows would then refuse to truncate the file.
         let mut file = OpenOptions::new()
             .create(true)
             .write(true)
@@ -431,7 +434,7 @@ impl Remote {
             .open(part)
             .with_context(writing)?;
         let mut have = file.seek(SeekFrom::End(0)).with_context(writing)?;
-        // Without a checksum, nobody would notice if the two halves came from different files.
+        // Without a checksum there is no way to tell whether the two parts come from the same file.
         if have > 0 && self.md5.is_none() {
             empty(&mut file).with_context(writing)?;
             have = 0;
@@ -440,7 +443,7 @@ impl Remote {
             let role = self.role;
             watch.tell(Event::Downloading { role, done, total });
         };
-        // It may take the server a while to answer.
+        // Reported before the request, since the server may take a while to respond.
         tell(have, None);
 
         let mut request = agent().get(&self.url);
@@ -450,7 +453,7 @@ impl Remote {
         let response = match watch.wait(move || request.call())? {
             Err(ureq::Error::StatusCode(416)) => {
                 empty(&mut file).with_context(writing)?;
-                let error = anyhow!("the server does not know the part that is here");
+                let error = anyhow!("the server could not resume the partial download");
                 return Err(Stop::Broken(error));
             }
             response => response?,
@@ -461,7 +464,7 @@ impl Remote {
         }
         let body = response.into_body();
         if body.mime_type() == Some("text/html") {
-            let error = anyhow!("this is the address of a web page, not of a model file");
+            let error = anyhow!("the URL points to a web page, not to a model file");
             return Err(Stop::Final(error));
         }
 
@@ -477,7 +480,7 @@ impl Remote {
             };
             let (bytes, rest) = watch
                 .wait(read)?
-                .map_err(|error| Stop::Broken(anyhow!("the connection broke ({error})")))?;
+                .map_err(|error| Stop::Broken(anyhow!("the connection was lost ({error})")))?;
             if bytes.is_empty() {
                 break;
             }
@@ -491,7 +494,7 @@ impl Remote {
 
 /// Why a request failed.
 enum Stop {
-    /// Asking again for the rest may help.
+    /// Worth retrying.
     Broken(anyhow::Error),
     Final(anyhow::Error),
 }
@@ -506,13 +509,13 @@ impl From<ureq::Error> for Stop {
     fn from(error: ureq::Error) -> Self {
         match error {
             ureq::Error::StatusCode(404) => {
-                Stop::Final(anyhow!("there is no file at this address (HTTP 404)"))
+                Stop::Final(anyhow!("there is no file at this URL (HTTP 404)"))
             }
-            ureq::Error::StatusCode(code) if code == 429 || code >= 500 => {
-                Stop::Broken(anyhow!("the server is too busy or broken (HTTP {code})"))
-            }
+            ureq::Error::StatusCode(code) if code == 429 || code >= 500 => Stop::Broken(anyhow!(
+                "the server is overloaded or has a problem (HTTP {code})"
+            )),
             ureq::Error::StatusCode(code) => {
-                Stop::Final(anyhow!("the server refuses (HTTP {code})"))
+                Stop::Final(anyhow!("the server refused the request (HTTP {code})"))
             }
             ureq::Error::Io(error)
                 if matches!(
@@ -520,12 +523,14 @@ impl From<ureq::Error> for Stop {
                     ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset
                 ) =>
             {
-                Stop::Broken(anyhow!("the server hung up ({error})"))
+                Stop::Broken(anyhow!("the server closed the connection ({error})"))
             }
             ureq::Error::Io(error) => Stop::Final(anyhow!(
-                "cannot reach the server ({error}). Is this machine online?"
+                "cannot reach the server ({error}). Check your internet connection"
             )),
-            ureq::Error::Timeout(_) => Stop::Final(anyhow!("the server does not answer ({error})")),
+            ureq::Error::Timeout(_) => {
+                Stop::Final(anyhow!("the server did not respond in time ({error})"))
+            }
             error => Stop::Final(anyhow!(error)),
         }
     }
@@ -545,7 +550,7 @@ fn empty(file: &mut File) -> io::Result<()> {
     file.rewind()
 }
 
-/// The last part of an address without `.onnx`, in characters that any file system takes.
+/// The last part of a URL without `.onnx`, restricted to characters that are valid in file names everywhere.
 fn url_stem(url: &str) -> String {
     let path = url.split(['?', '#']).next().unwrap_or(url);
     let last = path.rsplit('/').next().unwrap_or(path);
@@ -573,8 +578,8 @@ fn md5_of(path: &Path) -> io::Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-/// The md5 of a file in the cache. It is written down beside the file, with the size and time of the
-/// file, because hashing the largest model takes longer than most runs should wait.
+/// The MD5 checksum of a file in the cache. It is stored next to the file, together with the size and modification
+/// time, because hashing the largest model on every run would take too long.
 fn remembered_md5(path: &Path) -> io::Result<String> {
     let file = fs::metadata(path)?;
     let time = file.modified()?.duration_since(UNIX_EPOCH);
@@ -589,7 +594,7 @@ fn remembered_md5(path: &Path) -> io::Result<String> {
     }
     let md5 = md5_of(path)?;
     if let Err(error) = fs::write(&note, format!("{md5} {stamp}")) {
-        log::debug!("cannot write {}: {error}", note.display());
+        log::debug!("cannot write to {}: {error}", note.display());
     }
     Ok(md5)
 }
@@ -629,7 +634,7 @@ mod tests {
         answer("200 OK", &length, body)
     }
 
-    /// Gives one answer to each request, and then the requests it got. It is gone after the last.
+    /// Starts a server that sends one answer per request and then exits. Returns its URL, and the requests it received.
     fn serve(answers: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/model.onnx", listener.local_addr().unwrap());
@@ -661,7 +666,7 @@ mod tests {
         locate(Role::Cutout, &download(url, md5, cache), &Watch::default())
     }
 
-    /// Where a download goes.
+    /// The path of a download in the cache.
     fn place(url: &str, md5: Option<&str>, cache: &Path) -> PathBuf {
         Remote::new(Role::Cutout, url, md5.map(String::from), cache).path
     }
@@ -680,7 +685,7 @@ mod tests {
         }
         for known in known() {
             assert!(known.url.starts_with("https://"), "{}", known.name);
-            // These also have to be good names for files, and lowercase to compare equal
+            // Names have to be valid file names, and checksums lowercase so that they compare equal.
             assert_eq!(url_stem(known.name), known.name);
             assert!(known.md5.len() == 32 && known.md5 == known.md5.to_lowercase());
             let twins = KNOWN.iter().filter(|other| other.md5 == known.md5);
@@ -705,9 +710,9 @@ mod tests {
             choice.source(Role::Detect).err().unwrap().to_string()
         };
         let both = explain(choice(Some(file.path()), url, None));
-        assert!(both.contains("--file and --url"), "{both}");
+        assert!(both.contains("--file and --url cannot"), "{both}");
         let lone_checksum = explain(choice(None, None, Some("00")));
-        assert!(lone_checksum.contains("add --url"), "{lone_checksum}");
+        assert!(lone_checksum.contains("requires --url"), "{lone_checksum}");
         let bad_checksum = explain(choice(None, url, Some("sha256:00")));
         assert!(bad_checksum.contains("32 hexadecimal digits"));
         let not_a_url = explain(choice(None, Some("./b.onnx"), None));
@@ -721,7 +726,7 @@ mod tests {
         let md5 = Some(" F1E20FE90DA342A7529C89F4D39B7FF9\n");
         let asked = choice(None, Some("https://a/b"), md5);
         let Source::Web(remote) = asked.source(Role::Detect).unwrap() else {
-            panic!("it is on the web");
+            panic!("expected a download");
         };
         let md5 = "f1e20fe90da342a7529c89f4d39b7ff9";
         assert_eq!(remote.md5.as_deref(), Some(md5));
@@ -760,7 +765,7 @@ mod tests {
         let request = server.join().unwrap().remove(0);
         let agent = concat!("user-agent: beaker/", env!("CARGO_PKG_VERSION"), "\r\n");
         assert!(request.contains(agent), "{request}");
-        // The server is gone, so this can only come from the cache
+        // The server has exited, so this can only come from the cache.
         assert_eq!(get(&url, Some(&md5), &cache).unwrap(), file);
     }
 
@@ -799,7 +804,7 @@ mod tests {
         assert_eq!(told.last(), Some(&event(MODEL.len() as u64)));
     }
 
-    /// A server that takes a request and says nothing, and another beaker that has the lock.
+    /// Tests a server that accepts a request but never responds, and another process that holds the lock.
     #[test]
     fn a_download_and_the_wait_for_another_can_be_stopped() {
         let cache = tempfile::tempdir().unwrap();
@@ -866,7 +871,7 @@ mod tests {
     #[test]
     fn a_download_stopped_at_its_very_end_is_not_repeated() {
         let cache = tempfile::tempdir().unwrap();
-        // Nobody answers here
+        // Nothing listens on this port.
         let url = "http://127.0.0.1:1/model.onnx";
         let md5 = md5_hex(MODEL);
         let path = place(url, Some(&md5), cache.path());
@@ -903,7 +908,7 @@ mod tests {
         let (url, _) = serve(vec![whole(MODEL), whole(MODEL)]);
         let md5 = md5_hex(MODEL);
         let file = get(&url, Some(&md5), cache.path()).unwrap();
-        // As long as before, so only the time gives it away
+        // The size stays the same, so only the modification time shows that the file was changed.
         fs::write(&file.path, MODEL.to_ascii_uppercase()).unwrap();
         let later = std::time::SystemTime::now() + Duration::from_secs(1);
         let damaged = File::options().append(true).open(&file.path).unwrap();
@@ -932,7 +937,8 @@ mod tests {
         assert!(missing.contains("HTTP 404"), "{missing}");
         let place = place(&url, None, cache.path());
         assert!(missing.contains(place.to_str().unwrap()), "{missing}");
-        let ways_out = "or name a copy with Choice::path. Choice::cache names another folder.";
+        let ways_out =
+            "or set Choice::path to a local copy. Use Choice::cache to change the cache directory.";
         assert!(missing.ends_with(ways_out), "{missing}");
 
         let (url, _) = serve(vec![answer(
@@ -942,7 +948,7 @@ mod tests {
         )]);
         assert!(fail(&url).contains("web page"));
 
-        // Nobody listens there any more
+        // The server has exited by now.
         let refused = fail(&url);
         assert!(refused.contains("cannot reach the server"), "{refused}");
     }

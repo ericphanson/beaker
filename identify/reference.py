@@ -1,10 +1,10 @@
-"""How well does BioCLIP 2 (MIT licence, 15 times larger) name the same test crops without training?
+"""Evaluate BioCLIP 2 on the same test crops, for comparison. It has an MIT license, and is much larger than our model.
 
     python reference.py --data DIR --out bioclip2.json
 
-Every species is described to the text network by its scientific and English name; the nearest
-description wins. BioCLIP 2 was trained on iNaturalist photos, and nobody checked whether these test
-photos are among them, so its score may be flattered.
+We use the model zero-shot: we compute text embeddings for the scientific and English names of all species, and choose
+the species whose embedding is closest to that of the image. BioCLIP 2 was trained on iNaturalist photos, and we did not
+check whether these include our test photos, so its accuracy may be overestimated.
 """
 
 import argparse
@@ -51,7 +51,7 @@ def main() -> None:
             ]
             words = words + F.normalize(torch.cat(parts).float(), dim=-1)
         words = F.normalize(words, dim=-1)
-        # Our crops are normalised for ImageNet; CLIP has its own numbers.
+        # Our crops are normalized with the mean and standard deviation of ImageNet, but CLIP uses different ones.
         own, clip = (
             (MEAN, STD),
             (prepare.transforms[-1].mean, prepare.transforms[-1].std),

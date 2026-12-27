@@ -1,5 +1,5 @@
-//! What is known about a photo, as a line of JSON: what every command prints with `--json`, and takes in
-//! place of the photo. `docs/json.md` describes the fields.
+//! The JSON record of a photo. Every command prints one record per line with `--json`, and accepts records as input in
+//! place of photos. The fields are described in `docs/json.md`.
 
 use std::borrow::Cow;
 use std::io::{self, BufReader, Cursor, Read};
@@ -19,22 +19,23 @@ use crate::series::Place;
 use crate::sharpness::Sharpness;
 use crate::species::PlaceFrom;
 
-/// Why the photo of a record cannot be opened, unless that is another reason.
+/// The error for a record whose photo does not exist.
 pub const MISSING: &str = "no such file";
 
-/// Why a record does not fit its photo any more.
-pub const CHANGED: &str = "the photo changed after its birds were found";
+/// The error for a record that no longer matches its photo.
+pub const CHANGED: &str = "the photo has changed since its birds were detected";
 
-/// A part is `None` until a command has looked for it. But where `width` is known, so are `taken` and
-/// `focal_mm`, and a bird without `sharpness` has none, as far as the photo tells.
+/// The results for one photo. A field is `None` until a command has computed it. If `width` is set, the metadata has
+/// been read, so `taken` and `focal_mm` are only `None` if the photo does not have them. In the same way, if a bird has
+/// no `sharpness`, it could not be measured.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Record {
-    /// The path from the folder in which beaker runs.
+    /// The path of the photo, absolute or relative to the current directory.
     pub photo: String,
-    /// The path below the folder that the user named, unless that is just the file's name.
+    /// The path relative to the directory given by the user, unless this is just the file name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relative: Option<String>,
-    /// Of the upright photo, in pixels.
+    /// Width in pixels, after applying the EXIF orientation.
     #[serde(
         default,
         deserialize_with = "whole",
@@ -57,46 +58,46 @@ pub struct Record {
     pub place: Option<PlaceFrom>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cull: Option<Place>,
-    /// The picture with boxes drawn on it.
+    /// File name of the copy with bounding boxes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub boxes: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cutout: Option<Cutout>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collage: Option<InCollage>,
-    /// Of the whole photo, from 0 to 100, higher is better.
+    /// Technical quality of the whole photo, from 0 to 100. Higher is better.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quality: Option<f32>,
-    /// Of the whole photo.
+    /// Sharpness of the whole photo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<Sharpness>,
-    /// Why the photo could not be handled.
+    /// Why the photo could not be processed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// What the user added.
+    /// Fields that beaker does not know. They are passed through unchanged.
     #[serde(flatten)]
     pub others: Map<String, Value>,
 }
 
-/// What was cut out of a photo.
+/// The result of `beaker cutout` for a photo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cutout {
     pub file: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mask: Option<String>,
-    /// The subject's share of the photo.
+    /// Fraction of the photo that the subject covers.
     pub share: f64,
-    /// The subject's place in the photo.
+    /// Bounding box of the subject.
     pub bounds: PixelRect,
 }
 
-/// What a collage shows of a photo.
+/// The result of `beaker collage` for a photo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InCollage {
     pub file: String,
-    /// Of the photo's birds in the collage. Birds that overlap share one.
+    /// Where the birds of this photo are in the collage. Birds that overlap are cut out together and share one place.
     pub places: Vec<PlaceInCollage>,
-    /// Why other birds are not in the collage.
+    /// The reasons why birds of this photo are not in the collage.
     #[serde(
         default,
         deserialize_with = "or_default",
@@ -108,16 +109,16 @@ pub struct InCollage {
 /// Where a bird is in a collage.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaceInCollage {
-    /// The box around the bird, without its border.
+    /// The bounding box of the bird, without its border.
     #[serde(flatten)]
     pub bounds: PixelRect,
-    /// By how much it is turned clockwise.
+    /// How far the bird is turned clockwise.
     #[serde(default, deserialize_with = "or_default")]
     pub turned_degrees: f32,
-    /// Whether left and right are swapped. That is done before it is turned.
+    /// Whether left and right are swapped, which is done before turning.
     #[serde(default, deserialize_with = "or_default")]
     pub mirrored: bool,
-    /// What is wrong with a bird that would be left out if there were more.
+    /// Why the bird would have been left out if there were enough others.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flaw: Option<String>,
 }
@@ -136,7 +137,7 @@ impl Record {
     pub fn source(&self) -> Source {
         let path = PathBuf::from(&self.photo);
         let relative = self.relative.as_ref().map(PathBuf::from);
-        // Another one could lead out of the folder for results.
+        // Other values could point outside of the output directory.
         let is_inner = |part: Component| matches!(part, Component::Normal(_));
         let relative = relative
             .filter(|relative| path.ends_with(relative) && relative.components().all(is_inner));
@@ -147,7 +148,7 @@ impl Record {
         }
     }
 
-    /// With the path from `folder` as a path from the folder in which beaker runs.
+    /// Converts a path relative to `folder` to one relative to the current directory.
     pub(crate) fn below(mut self, folder: &Path) -> Self {
         if self.photo != INPUT {
             self.photo = name_of(&folder.join(&self.photo));
@@ -155,14 +156,14 @@ impl Record {
         self
     }
 
-    /// Why there is no photo to open, if so.
+    /// Why the photo cannot be opened, or `None` if it exists.
     pub fn problem(&self) -> Option<String> {
         let path = Path::new(&self.photo);
         let is_input = path == Path::new(INPUT);
-        // A line can also tell of an argument that led to nothing.
+        // A record can also contain the error for an argument that was not a photo.
         let is_one = self.error.is_none() || is_photo(path);
         let missing = if is_input {
-            "it came from standard input and cannot be read again; save it first"
+            "this photo was read from stdin and cannot be read again; save it to a file first"
         } else {
             MISSING
         };
@@ -174,12 +175,12 @@ impl Record {
         self.birds.as_deref().unwrap_or_default()
     }
 
-    /// Not if somebody looked and found none.
+    /// False if the detector has been run and found no birds.
     pub fn may_have_birds(&self) -> bool {
         self.birds.as_ref().is_none_or(|birds| !birds.is_empty())
     }
 
-    /// Fails if the birds are not in the photo, or it is not the one that the record is about.
+    /// Fails if the size of the photo does not match the record, or if a bird is outside the photo.
     pub fn check(&self, photo: &Photo) -> Result<()> {
         let (width, height) = photo.pixels.dimensions();
         if let (Some(old_width), Some(old_height)) = (self.width, self.height) {
@@ -191,18 +192,18 @@ impl Record {
         }
         for (k, bird) in self.birds().iter().enumerate() {
             let inside = bird.body.bbox.clipped(width, height);
-            // Other programs give boxes as shares of the photo, from 0 to 1.
+            // Some programs write boxes as fractions of the photo size, from 0 to 1.
             ensure!(
                 inside.width() > 1.0 && inside.height() > 1.0,
-                "the box of bird {} is not in the photo, which has {width} x {height} pixels; give x1, \
-                 y1, x2 and y2 in pixels",
+                "the bounding box of bird {} is empty or outside the photo ({width} x {height} pixels); x1, y1, x2 \
+                 and y2 have to be in pixels",
                 k + 1
             );
         }
         Ok(())
     }
 
-    /// Notes what the photo itself says, unless that is known.
+    /// Adds the size and metadata of the photo, unless the record already has them.
     pub fn note(&mut self, photo: &Photo) {
         if self.width.is_none() || self.height.is_none() {
             let (width, height) = photo.pixels.dimensions();
@@ -212,7 +213,7 @@ impl Record {
         }
     }
 
-    /// Forgets what `beaker detect` finds, and what hangs on that.
+    /// Removes the results of `beaker detect`, and all results that depend on them.
     pub fn forget_birds(&mut self) {
         *self = Self {
             width: None,
@@ -228,7 +229,7 @@ impl Record {
         };
     }
 
-    /// What is left to say of a photo that cannot be handled.
+    /// The record of a photo that could not be processed.
     pub fn failed(&self, error: String) -> Self {
         Self {
             photo: self.photo.clone(),
@@ -239,7 +240,8 @@ impl Record {
         }
     }
 
-    /// One line of ASCII, which survives every shell, with its line break.
+    /// The record as one line of JSON, including the line break. It only contains ASCII characters, so that shells
+    /// with other encodings do not corrupt it.
     pub fn line(&self) -> String {
         let mut line = Vec::new();
         self.serialize(&mut Serializer::with_formatter(&mut line, Ascii))
@@ -248,7 +250,7 @@ impl Record {
     }
 }
 
-/// Writes other letters as `\u00f6`.
+/// Escapes all other characters, as in `\u00f6`.
 struct Ascii;
 
 impl Formatter for Ascii {
@@ -269,8 +271,9 @@ impl Formatter for Ascii {
     }
 }
 
-/// Records one after the other, however they are spaced, up to the first that is broken. Each comes as soon as
-/// its last letter is there, as another program may wait for the answer before it writes the next.
+/// Reads records from a stream, up to the first invalid one. The whitespace between them does not matter. Each record
+/// is returned as soon as its last byte has arrived, because the program that writes them may wait for a response
+/// before it sends the next one.
 pub struct Lines {
     text: Text,
     has_some: bool,
@@ -278,7 +281,8 @@ pub struct Lines {
 }
 
 impl Lines {
-    /// Reads the start of `input`, and gives it back if it holds something else than records or nothing.
+    /// Checks the start of `input`. If it contains something other than JSON records, returns the unchanged input as
+    /// an error. Empty input is accepted.
     pub fn open(input: Input) -> io::Result<Result<Self, Input>> {
         let mut input = BufReader::new(input);
         let mut start = Vec::new();
@@ -328,11 +332,11 @@ impl Iterator for Lines {
         self.is_over = record.is_err();
         let record = record.map_err(|error| {
             let error = error.to_string();
-            // Another program's JSON is not broken.
+            // This is probably valid JSON from another program.
             if !self.has_some && error.starts_with("missing field `photo`") {
-                return anyhow!("this is not what beaker prints as JSON");
+                return anyhow!("not a JSON record from beaker: the field `photo` is missing");
             }
-            // The parser counts lines from the start of the record.
+            // The parser counts lines from the start of the record, so its line number is dropped.
             let error = match error.rsplit_once(" at line ") {
                 Some((error, place)) => match place.strip_prefix("1 ") {
                     Some(column) => format!("{error} at {column}"),
@@ -340,14 +344,14 @@ impl Iterator for Lines {
                 },
                 None => error,
             };
-            anyhow!("line {line} is broken, so nothing from there on counts: {error}")
+            anyhow!("line {line} is invalid, so the rest of the input is ignored: {error}")
         });
         self.has_some = true;
         Some(record)
     }
 }
 
-/// Counts the lines that were read of it.
+/// Counts lines while reading.
 struct Text {
     bytes: Input,
     line: usize,
@@ -361,7 +365,7 @@ impl Read for Text {
     }
 }
 
-/// Without a byte-order mark. Windows PowerShell saves what a program prints as UTF-16.
+/// Converts to UTF-8 and removes a byte order mark. Windows PowerShell saves the output of programs as UTF-16.
 fn utf8(bytes: &[u8]) -> Cow<'_, [u8]> {
     let from_utf16 = |unit: fn([u8; 2]) -> u16| {
         let units = bytes.as_chunks().0.iter().map(|&pair| unit(pair));
@@ -377,11 +381,11 @@ fn utf8(bytes: &[u8]) -> Cow<'_, [u8]> {
     }
 }
 
-/// Also takes `1280.0`, which pandas makes of 1280 if another photo has none.
+/// Also accepts `1280.0`, since pandas converts integers to floats if the column has missing values.
 fn whole<'de, D: Deserializer<'de>>(input: D) -> Result<Option<u32>, D::Error> {
     let whole = |number: f64| {
         let is_whole = f64::from(number as u32) == number;
-        let error = || D::Error::custom(format!("{number} is no number of pixels"));
+        let error = || D::Error::custom(format!("{number} is not a whole number of pixels"));
         is_whole.then_some(number as u32).ok_or_else(error)
     };
     Option::deserialize(input)?.map(whole).transpose()
@@ -425,7 +429,7 @@ mod tests {
         let size = (record.width, record.height);
         assert_eq!((size, record.cull), ((None, Some(960)), None));
         let bird = &record.birds.unwrap()[0];
-        // A box that somebody drew is no doubtful bird.
+        // A box without a confidence, for example one drawn by hand, is not a doubtful bird.
         assert_eq!((bird.body.confidence, bird.is_doubtful()), (1.0, false));
         assert_eq!((bird.head, bird.eyes.len(), bird.crops.len()), (None, 0, 0));
         assert!(bird.others.is_empty() && record.others.is_empty());
@@ -466,7 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn what_holds_no_lines_comes_back_whole() {
+    fn input_without_records_is_returned_unchanged() {
         for other in [&b"\xff\xd8\xff\xe0 a photo"[..], b"[1]", b"\n photo", b"x"] {
             let mut input = Lines::open(Box::new(Cursor::new(other)))
                 .unwrap()
@@ -498,14 +502,17 @@ mod tests {
     fn what_comes_before_a_broken_line_counts() {
         for (broken, place) in [
             (r#"{"photo":"b.j"#, "at column 13"),
-            // The parser notices only in the next line.
+            // The parser only notices this in the next line.
             (
                 "{\"photo\":\"b.jpg\",\"width\":12\n{\"photo\":\"c.jpg\"}",
                 "expected `,` or `}`",
             ),
             (r#"{"width":3}"#, "missing field `photo`"),
             (r#"{"photo":"b.jpg","quality":"high"}"#, "expected f32"),
-            (r#"{"photo":"b.jpg","width":12.5}"#, "12.5 is no number"),
+            (
+                r#"{"photo":"b.jpg","width":12.5}"#,
+                "12.5 is not a whole number",
+            ),
             (
                 r#"{"photo":"b.jpg","birds":[{"bbox":{"x1":1,"y1":2,"x2":3,"y2":4},"species":{"rank":"species","english":"Magpie"}}]}"#,
                 "missing field `scientific`",
@@ -515,7 +522,7 @@ mod tests {
             let lines = format!("{{\"photo\":\"a.jpg\"}}\n{broken}");
             let mut records = Vec::from_iter(open(lines.as_bytes()).unwrap());
             let error = records.pop().unwrap().unwrap_err().to_string();
-            assert!(error.starts_with("line 2 is broken"), "{error}");
+            assert!(error.starts_with("line 2 is invalid"), "{error}");
             assert!(
                 error.contains(place) && !error.contains("at line"),
                 "{error}"

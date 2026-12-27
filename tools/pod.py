@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["httpx>=0.28"]
 # ///
-"""Rent a GPU or a CPU machine on RunPod, and make sure it stops billing.
+"""Rent a machine with or without a GPU on RunPod, and make sure that it is terminated in time.
 
     tools/pod.py up NAME --gpu "NVIDIA GeForce RTX 4090" --hours 4 [--max-price 0.40] [--disk 60]
     tools/pod.py up NAME --cpu cpu5c --vcpu 8 --hours 1
@@ -13,12 +13,12 @@
     tools/pod.py pull NAME REMOTE LOCAL     copy from the pod
     tools/pod.py down NAME                  terminate
 
-A pod's main process runs under `timeout --hours`, and the pod is set to terminate when that process
-exits, so it ends on time even if nobody is watching. Pods are terminated rather than stopped: a
-stopped pod still bills for its disk.
+The main process of a pod runs under `timeout` with the number of --hours, and the pod is terminated when this process
+exits. This way it ends on time even if you forget about it or lose your connection. Pods are always terminated and never
+just stopped, because you would still have to pay for the disk of a stopped pod.
 
-No credential is sent to a pod. Community Cloud machines belong to third parties, so put nothing on
-one that you would not show its owner. Credentials come from the environment (see
+This script never sends credentials to a pod. Machines in the Community Cloud belong to third parties, so don't put
+anything on them that their owners shouldn't see. The credentials for RunPod are read from environment variables (see
 `.envrc.local.example`).
 """
 
@@ -69,7 +69,7 @@ def find(name: str) -> dict:
 
 
 def reachable(name: str) -> dict:
-    """The API sometimes omits the SSH address of a running pod for a moment."""
+    """Returns the pod once its SSH address is available. The API sometimes omits it for a moment, even for running pods."""
     for _ in range(10):
         pod = find(name)
         if (pod.get("ssh") or {}).get("direct"):
@@ -83,7 +83,7 @@ def balance() -> float:
 
 
 def remote(pod: dict) -> tuple[list[str], str, str]:
-    """Options shared by ssh and scp, then the port and the login."""
+    """The options that ssh and scp have in common, the port, and the user name with the address."""
     direct = (pod.get("ssh") or {}).get("direct")
     if not direct:
         raise ConnectionError("the pod has no public SSH port yet")
@@ -116,8 +116,8 @@ def terminate(pod_id: str) -> None:
 
 
 def create(args: argparse.Namespace, kind: str) -> dict | None:
-    """One attempt at one type of machine. None means that none is free at the moment."""
-    # The deadline is the container's own: when `timeout` ends the main process, the pod terminates.
+    """Tries once to rent a machine of this type. Returns `None` if none is available at the moment."""
+    # The container enforces the time limit itself: when `timeout` ends the main process, the pod is terminated.
     start = (
         'mkdir -p -m 700 /root/.ssh; echo "$PUBLIC_KEY" > /root/.ssh/authorized_keys; '
         "chmod 600 /root/.ssh/authorized_keys; "
@@ -138,7 +138,7 @@ def create(args: argparse.Namespace, kind: str) -> dict | None:
     body = {
         "name": PREFIX + args.name,
         "image": args.image or (CPU_IMAGE if args.cpu else IMAGE),
-        # CPU machines exist only in RunPod's own data centers.
+        # CPU machines are only available in RunPod's own data centers.
         "cloud": "SECURE" if args.secure or args.cpu else "COMMUNITY",
         **machine,
         "disk": args.disk,
@@ -146,7 +146,7 @@ def create(args: argparse.Namespace, kind: str) -> dict | None:
         "env": {"PUBLIC_KEY": KEY.with_suffix(".pub").read_text().strip()},
         "cmd": ["bash", "-c", start],
         "restarts": {"policy": "NEVER", "terminateOnExit": True},
-        # A backup in case the container never reaches the command above.
+        # This is a fallback in case the container never gets to run the command above.
         "stopAt": (datetime.now(UTC) + timedelta(hours=args.hours + 0.25)).isoformat(
             timespec="seconds"
         ),
@@ -158,7 +158,7 @@ def create(args: argparse.Namespace, kind: str) -> dict | None:
     response = httpx.post(f"{API}/pods", json=body, headers=headers, timeout=120)
     if response.is_error:
         print(f"{kind}: HTTP {response.status_code} {response.text[:200]}", flush=True)
-        # RunPod answers 400 both when it has no machine free and when the request is wrong.
+        # RunPod returns status 400 for invalid requests, but also if no machine is available.
         if "available" not in response.text and response.status_code < 500:
             sys.exit(1)
         return None
@@ -176,7 +176,7 @@ def up(args: argparse.Namespace) -> None:
         )
     ):
         if time.time() > give_up:
-            sys.exit("no machine was free")
+            sys.exit("no machine is available")
         time.sleep(30)
     kind = (pod.get("gpu") or pod["cpu"])["id"]
     print(f"{pod['id']}: {kind} at ${pod['cost']}/h", flush=True)
@@ -202,9 +202,11 @@ def up(args: argparse.Namespace) -> None:
             print(f"ready after {time.time() - started:.0f} s\n{result.stdout}")
             if args.cpu or "cuInit 0" in result.stdout:
                 return
-            # Some hosts list a GPU that CUDA cannot use.
+            # On some hosts, the GPU is listed, but CUDA can't use it.
             terminate(pod["id"])
-            sys.exit("CUDA does not start on this machine; try again for another one")
+            sys.exit(
+                "CUDA doesn't work on this machine; try again to get a different one"
+            )
     terminate(pod["id"])
     sys.exit(f"no SSH within {args.boot_minutes} minutes")
 
@@ -217,27 +219,51 @@ def main() -> None:
     make = commands.add_parser("up")
     make.add_argument("name")
     kind = make.add_mutually_exclusive_group(required=True)
-    kind.add_argument("--gpu", action="append", help="repeat for fallbacks, best first")
     kind.add_argument(
-        "--cpu", action="append", metavar="FLAVOR", help="such as cpu5c or cpu5g"
+        "--gpu", action="append", help="GPU type; repeat the option to add fallbacks"
+    )
+    kind.add_argument(
+        "--cpu",
+        action="append",
+        metavar="FLAVOR",
+        help="CPU type, such as cpu5c or cpu5g",
     )
     make.add_argument(
         "--hours",
         type=float,
         required=True,
-        help="the pod terminates itself after this",
+        help="time limit after which the pod is terminated",
     )
-    make.add_argument("--max-price", type=float, default=0.40, help="dollars per hour")
-    make.add_argument("--disk", type=int, default=60, help="GB")
-    make.add_argument("--vcpu", type=int, default=8, help="a power of two for --cpu")
-    make.add_argument("--ram", type=int, default=24, help="GB, with --gpu")
-    make.add_argument("--image", help=f"default: {IMAGE}, or {CPU_IMAGE}")
     make.add_argument(
-        "--secure", action="store_true", help="RunPod's own data centers; costs more"
+        "--max-price",
+        type=float,
+        default=0.40,
+        help="maximum price per hour in dollars",
+    )
+    make.add_argument("--disk", type=int, default=60, help="disk size in GB")
+    make.add_argument(
+        "--vcpu",
+        type=int,
+        default=8,
+        help="number of CPU cores; has to be a power of two with --cpu",
+    )
+    make.add_argument(
+        "--ram", type=int, default=24, help="memory in GB, only with --gpu"
+    )
+    make.add_argument(
+        "--image", help=f"Docker image (default: {IMAGE}, or {CPU_IMAGE} with --cpu)"
+    )
+    make.add_argument(
+        "--secure",
+        action="store_true",
+        help="only use RunPod's own data centers, which cost more",
     )
     make.add_argument("--boot-minutes", type=float, default=10)
     make.add_argument(
-        "--wait-minutes", type=float, default=0, help="keep trying for a free machine"
+        "--wait-minutes",
+        type=float,
+        default=0,
+        help="how long to keep trying if no machine is available",
     )
     commands.add_parser("list")
     run = commands.add_parser("ssh")
@@ -256,7 +282,7 @@ def main() -> None:
 
     if args.command == "up":
         if not re.fullmatch(r"[a-z0-9-]+", args.name):
-            sys.exit("use lower-case letters, digits and dashes in the name")
+            sys.exit("the name can only contain lowercase letters, digits and dashes")
         up(args)
     elif args.command == "list":
         for pod in pods():

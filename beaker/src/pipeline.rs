@@ -1,4 +1,4 @@
-//! Takes several photos at once through a command, and hands over the results in order.
+//! Processing several photos in parallel, and returning the results in order.
 
 use std::any::Any;
 use std::collections::VecDeque;
@@ -14,14 +14,14 @@ use crate::watch::{Event, Step, Watch, WAKE};
 /// Enough for ten photos of 45 megapixels.
 const MOST_MEMORY: f64 = 1.5e9;
 
-/// What goes through the steps.
+/// An item to process, such as a photo.
 pub trait Item: Send + 'static {
-    /// About how many bytes of memory it takes.
+    /// Approximate memory use in bytes.
     fn memory(&self) -> Result<f64>;
 }
 
-/// How many photos to work on at the same time, with models that run on this many threads. More than 8 only
-/// take more memory: evaluation/speed/RESULTS.md.
+/// The number of photos to process in parallel, given the number of threads for the models. Using more than 8 only
+/// increases the memory use, see evaluation/speed/RESULTS.md.
 pub fn workers(threads: Option<usize>) -> usize {
     threads.unwrap_or_else(cores).clamp(2, 8)
 }
@@ -30,17 +30,17 @@ pub fn cores() -> usize {
     thread::available_parallelism().map_or(1, usize::from)
 }
 
-/// Takes every item through `read` and `finish`, on `workers` threads that each see an item through, and
-/// hands each to `done` on the calling thread, in order, with its number and its result. An error or a
-/// panic is the result of that item only.
+/// Runs `read` and `finish` for every item on `workers` threads, and calls `done` on the calling thread with the index
+/// and the result of each item, in the original order. If an item fails or panics, this only affects its own result.
 ///
-/// `items` has a thread of its own, so results do not wait for an item that is long in coming, as from a
-/// pipe. At most `2 * workers` items are under way at any time, of which `workers` are in memory. None is
-/// begun while the others take `MOST_MEMORY`, so together they take no more than that and one item. That is
-/// without what `finish` needs besides, such as a mask, for up to `workers` items at once.
+/// `items` is read on a separate thread, so that finished results do not have to wait for an iterator that blocks, for
+/// example on a pipe. At most `2 * workers` items are in progress at any time, and at most `workers` of them are in
+/// memory. No new item is started while the others use more than `MOST_MEMORY`, so together they use at most that much
+/// plus one item. This does not include additional memory that `finish` needs, such as a mask, for up to `workers` items
+/// at once.
 ///
-/// Told to stop, it drops the items that have not got to `finish`, and hands over the others: up to
-/// `workers` of them still go through all of `finish`. Nobody waits for `items`.
+/// If `watch` stops the run, items that have not reached `finish` yet are dropped, and the others are completed. These
+/// are at most `workers` items. The function does not wait for `items` in that case.
 pub fn run<I: Item, A, B>(
     items: impl Iterator<Item = I> + Send + 'static,
     workers: usize,
@@ -52,7 +52,7 @@ pub fn run<I: Item, A, B>(
     B: Send + 'static,
 {
     let workers = workers.max(1);
-    // Results that wait for that of an earlier item take none of the threads
+    // Results that are waiting for an earlier item do not occupy a thread.
     let most_open = 2 * workers;
     let tell = |index, step| watch.tell(Event::Photo { index, step });
     let handle = |index, item: &I| {
@@ -75,8 +75,8 @@ pub fn run<I: Item, A, B>(
     let (events, news) = channel::<News<I, B>>();
     let to_do = Mutex::new(to_do);
 
-    // It is not in the scope below and has only a weak handle to the workers, because nobody is to wait
-    // for an item that may never come.
+    // This thread is not part of the scope below and only has a weak reference to the queue, so that the function does
+    // not wait for an item that may never arrive.
     let jobs = Arc::new(jobs);
     thread::spawn({
         let (events, jobs) = (events.clone(), Arc::downgrade(&jobs));
@@ -97,13 +97,13 @@ pub fn run<I: Item, A, B>(
                 let _ = events.send(News::Idle);
             });
         }
-        // Moved here so that they close, and the threads end, even when `done` panics.
+        // Moved into the scope so that the channels are closed and the threads exit even if `done` panics.
         let (mut jobs, room) = (Some(jobs), room);
 
-        let mut open = VecDeque::new(); // what there is of the items under way, in order
-        let mut first = 0; // number of the front of `open`
-        let mut end = None; // how many items there are, once that is known
-        let mut idle = 0; // threads that have nothing to do any more
+        let mut open = VecDeque::new(); // results of the items in progress, in order
+        let mut first = 0; // index of the front of `open`
+        let mut end = None; // total number of items, once it is known
+        let mut idle = 0; // number of threads that are finished
         while end.is_none_or(|end| first < end) && idle < workers {
             match news.recv_timeout(WAKE) {
                 Ok(News::End(Ok(items))) => end = Some(items),
@@ -124,13 +124,13 @@ pub fn run<I: Item, A, B>(
                     };
                     done(first, item, result);
                     tell(first, step);
-                    // Dropped items make no room, because no more are wanted.
+                    // Dropped items do not free a slot, because no more items should be started.
                     let _ = room.send(());
                 }
                 first += 1;
             }
             if watch.is_stopped() {
-                // The threads answer what they were given, and then end.
+                // The threads finish the items they have already received, and then exit.
                 jobs = None;
             }
         }
@@ -138,21 +138,21 @@ pub fn run<I: Item, A, B>(
     });
 }
 
-/// Gives the items to the workers, each when the bounds allow it, and returns how many there were.
+/// Sends the items to the workers as soon as the limits allow it, and returns the number of items.
 fn feed<I: Item>(
     items: impl Iterator<Item = I>,
     most_open: usize,
     freed: &Receiver<()>,
     jobs: &Weak<Sender<(usize, I)>>,
 ) -> usize {
-    let mut memory = VecDeque::new(); // of the items under way, in order
+    let mut memory = VecDeque::new(); // memory use of the items in progress, in order
     let mut count = 0;
     for item in items {
-        // What is wrong with the item is for `read` to say.
+        // If this fails, `read` will report the error.
         memory.push_back(attempt(|| item.memory()).unwrap_or(0.0));
         match jobs.upgrade() {
             Some(jobs) => drop(jobs.send((count, item))),
-            None => return count, // The run is over.
+            None => return count, // The run has ended.
         }
         count += 1;
         while memory.len() == most_open || memory.iter().sum::<f64>() >= MOST_MEMORY {
@@ -165,17 +165,17 @@ fn feed<I: Item>(
     count
 }
 
-/// What the threads tell the calling one.
+/// Messages from the worker threads to the calling thread.
 enum News<I, B> {
-    /// How many items there were, or why their source broke.
+    /// The total number of items, or the panic of their iterator.
     End(thread::Result<usize>),
-    /// What came of an item. `None` if it was dropped.
+    /// The result of an item. `None` if it was dropped.
     Item(usize, Option<(I, Result<B>)>),
-    /// A thread has nothing to do any more.
+    /// A thread has finished.
     Idle,
 }
 
-/// `None` when there will be no more.
+/// The next job. `None` if there are no more jobs.
 fn next_job<T>(jobs: &Mutex<Receiver<T>>) -> Option<T> {
     jobs.lock().ok()?.recv().ok()
 }
@@ -214,7 +214,7 @@ mod tests {
         }
     }
 
-    /// Runs 0..`count` and returns what `done` saw, with errors as text.
+    /// Runs the items 0..`count` and returns the arguments of `done`, with errors as text.
     fn collect<A>(
         count: usize,
         workers: usize,
@@ -299,7 +299,7 @@ mod tests {
         Box::leak(Box::default())
     }
 
-    /// Counts how many copies are alive, and the most there ever were.
+    /// Counts the number of live instances, and its maximum.
     struct Counted(&'static AtomicUsize);
 
     impl Counted {
@@ -328,7 +328,7 @@ mod tests {
                     started.fetch_add(1, Ordering::SeqCst);
                     if slow == "first read" && i == 0 {
                         nap(60)?;
-                        // The results of the others wait for this one
+                        // The results of the other items wait for this one.
                         assert!(started.load(Ordering::SeqCst) <= 2 * WORKERS);
                     }
                     Ok(Counted::new(alive, most))
@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(alive.load(Ordering::SeqCst), 0);
     }
 
-    /// Hands over what `items` gives until it is stopped after `milliseconds`, and returns how much.
+    /// Processes `items` until the run is stopped after `milliseconds`, and returns the number of results.
     fn stopped_after(
         milliseconds: usize,
         items: impl Iterator<Item = usize> + Send + 'static,
@@ -502,7 +502,7 @@ mod tests {
     #[test]
     fn items_overlap() {
         let (read, finished) = (AtomicUsize::new(0), AtomicUsize::new(0));
-        // Each step waits until the other item is there too.
+        // Each step waits until the other item has also reached it.
         let wait_for_two = |count: &AtomicUsize| {
             count.fetch_add(1, Ordering::SeqCst);
             let start = Instant::now();

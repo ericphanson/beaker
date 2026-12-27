@@ -3,17 +3,17 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "psutil"]
 # ///
-"""Time whole beaker runs on your own photos, for one or more builds.
+"""Measure how long beaker takes on your own photos, and compare several builds or options.
 
     tools/bench.py --photos FOLDER NEW=target/release/beaker OLD=/path/to/other/beaker
     tools/bench.py ... GPU=target/release/beaker "CPU=target/release/beaker --device cpu"
 
-Prints the seconds of a run on each number of photos (--counts), the median of all rounds, and the ratio to
-the first build with its 95% interval. The builds take turns. The photos are copied to a temporary folder
-first, so nothing is written next to them.
+For each number of photos (--counts), this prints the median time of a run in seconds, and the ratio to the first build
+with a 95% confidence interval. The builds take turns, so that changes in the load of the computer affect all of them.
+The photos are copied to a temporary directory first, so nothing is written next to them.
 
-Other programs disturb the measurement. A run is repeated if they used too much of the GPU (only Macs tell)
-or of the processor meanwhile. evaluation/speed/PLAN.md says why it is done this way.
+If other programs use too much of the CPU or GPU during a run, the run is repeated. GPU usage can only be measured on
+Macs. evaluation/speed/PLAN.md explains the method.
 """
 
 import argparse
@@ -48,7 +48,7 @@ DRAWS = 5000
 
 
 def gpu_seconds() -> Counter:
-    """What each process has used of a Mac's GPU so far."""
+    """Total GPU time of each process so far, in seconds. Only works on Macs."""
     used = Counter()
     if sys.platform != "darwin":
         return used
@@ -62,21 +62,21 @@ def gpu_seconds() -> Counter:
 
 
 def processor_seconds() -> float:
-    """What all programs have used of the processor so far, but for this one."""
+    """Total CPU time of all processes except this one so far, in seconds."""
     all_cores, own = psutil.cpu_times(), os.times()
     return all_cores.user + all_cores.nice + all_cores.system - own.user - own.system
 
 
 def first_run(program: list[str], command: list[str], photos: Path) -> dict | None:
-    """What a run takes that finds nothing in the caches except the downloaded models. macOS keeps what it
-    prepares for a program under the program's name."""
+    """Measures a run with empty caches, except for the downloaded models. macOS caches compiled models by the name of the
+    program, so we copy the program and give it a new name."""
     models = os.environ.get("ONNX_MODEL_CACHE_DIR")
     models = models or str(Path.home() / "Library/Caches/onnx-models")
     with tempfile.TemporaryDirectory() as home:
         copy = Path(home) / f"beaker-{Path(home).name}"
         shutil.copy(program[0], copy)
         environment = {"HOME": home, "ONNX_MODEL_CACHE_DIR": models}
-        # macOS looks at each new program once, which is not beaker's time
+        # macOS scans each new program when it starts for the first time, which we don't want to measure
         subprocess.run([copy, "--version"], capture_output=True, check=True)
         found = run([str(copy), *program[1:]], command, photos, environment)
         shutil.rmtree(Path.home() / "Library/Caches" / copy.name, ignore_errors=True)
@@ -86,7 +86,7 @@ def first_run(program: list[str], command: list[str], photos: Path) -> dict | No
 def run(
     program: list[str], command: list[str], photos: Path, environment: dict = {}
 ) -> dict | None:
-    """What a run took, or None if this build cannot do that."""
+    """Measures a single run. Returns `None` if it fails, for example because this build doesn't have the command."""
     own = os.getpid()
     with tempfile.TemporaryDirectory() as results:
         output = ["-o", results] if command[0] in SAVING else []
@@ -101,16 +101,16 @@ def run(
         _, status, used = os.wait4(process.pid, 0)
         seconds = time.perf_counter() - start
         after = gpu_seconds(), processor_seconds()
-        # Including the time that the counting itself takes
+        # The usage of the other programs also covers the time it takes to measure it
         watched = time.perf_counter() - start
     if status != 0:
         return None
 
-    # What a process used that ended meanwhile is not known.
+    # Processes that ended during the run are not included, because we can't get their GPU time any more.
     gpu = after[0] - before[0]
     others_gpu = sum(gpu[p] for p in gpu if p not in (own, process.pid))
     processor = used.ru_utime + used.ru_stime
-    # Linux counts in kilobytes
+    # ru_maxrss is in bytes on macOS, and in kilobytes on Linux
     unit = 1 if sys.platform == "darwin" else 1024
     return {
         "seconds": seconds,
@@ -122,7 +122,7 @@ def run(
 
 
 def quiet_run(args, program: list[str], command: list[str], photos: Path):
-    """Repeats a run until no other program disturbs it. Returns it, and how many were thrown away."""
+    """Repeats a run until the other programs are below the limits. Returns the result and the number of discarded runs."""
     for thrown in range(args.patience + 1):
         time.sleep(args.pause)
         found = (first_run if args.first else run)(program, command, photos)
@@ -138,7 +138,7 @@ def quiet_run(args, program: list[str], command: list[str], photos: Path):
 
 
 def interval(ratios: np.ndarray) -> tuple[float, float]:
-    """95% of the medians when whole rounds are drawn again."""
+    """95% confidence interval of the median, from a bootstrap over the rounds."""
     draws = np.random.default_rng(0).choice(ratios, (DRAWS, len(ratios)))
     return tuple(np.quantile(np.median(draws, axis=1), [0.025, 0.975]))
 
@@ -159,7 +159,7 @@ def show(rows: list[dict], first: str) -> None:
         base = runs.get((command, count, first), {})
         both = sorted(set(found) & set(base))
         ratios = [found[k]["seconds"] / base[k]["seconds"] for k in both]
-        ratio = ""  # if the first build cannot do it
+        ratio = ""  # if the first build doesn't support this command
         if ratios:
             low, high = interval(np.array(ratios))
             ratio = f"{np.median(ratios):.3f}  {low:.3f} to {high:.3f}"
@@ -178,20 +178,37 @@ def main() -> None:
     parser.add_argument("--photos", type=Path, required=True)
     parser.add_argument("--counts", type=int, nargs="+", default=[1, 24])
     parser.add_argument(
-        "--first", action="store_true", help="time the first run on a Mac"
+        "--first",
+        action="store_true",
+        help="measure the first run on a Mac, when macOS has to prepare the models",
     )
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--only", nargs="+", choices=COMMANDS, default=list(COMMANDS))
-    parser.add_argument("--pause", type=float, default=1, help="seconds before a run")
-    parser.add_argument("--save", type=Path, help="add each run to this JSONL file")
     parser.add_argument(
-        "--others-gpu", type=float, default=0.1, help="the share they may use"
+        "--pause", type=float, default=1, help="pause before each run, in seconds"
     )
     parser.add_argument(
-        "--others-processor", type=float, default=2, help="the cores they may use"
+        "--save",
+        type=Path,
+        help="append the results of each run to this JSON Lines file",
     )
     parser.add_argument(
-        "--patience", type=int, default=20, help="how often to repeat a disturbed run"
+        "--others-gpu",
+        type=float,
+        default=0.1,
+        help="repeat a run if other programs used more than this fraction of the GPU",
+    )
+    parser.add_argument(
+        "--others-processor",
+        type=float,
+        default=2,
+        help="repeat a run if other programs used more than this many CPU cores",
+    )
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=20,
+        help="maximum number of times to repeat a run",
     )
     parser.add_argument("builds", nargs="+", metavar="NAME=PROGRAM")
     args = parser.parse_args()
@@ -212,7 +229,7 @@ def main() -> None:
             copies.mkdir()
             for k in range(count):
                 shutil.copy(photos[k % len(photos)], copies / f"{k:05d}.jpg")
-        # Once, so that the caches are full
+        # Run each build once without measuring it, to fill the caches
         for name, program in builds.items():
             for command in args.only:
                 photo = Path(folder) / str(min(args.counts))

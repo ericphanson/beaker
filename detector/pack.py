@@ -2,17 +2,18 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "opencv-python-headless", "pandas", "pyarrow"]
 # ///
-"""Pack every photo and its boxes into two files that a rented machine can fetch quickly.
+"""Pack the photos and bounding boxes of all sources into two files per split.
 
     uv run detector/pack.py --data DIR --out DIR [--only train|test]
 
-Writes `<split>.bin` (the JPEG files, one after the other) and `<split>.parquet` (one row per photo).
-README.md says where each source comes from and how to lay `--data` out.
+Two large files are much faster to copy to a rented GPU than 100,000 small ones. For each split, this writes
+`<split>.bin` (the concatenated JPEG files) and `<split>.parquet` (one row per photo). README.md lists the sources and
+the subdirectories that --data has to contain.
 
-Row format. Boxes are x0, y0, x1, y1 in pixels of the stored photo, flattened into one list.
-  boxes, classes, orient        labelled objects; `orient` is an angle in radians, or NaN
-  ignore, ignore_classes        regions where nothing is taught or scored; class -1 means every class
-  known                         bit c is set when every object of class c in the photo is labelled
+Boxes are stored as x0, y0, x1, y1 in pixels of the stored photo, flattened into one list. The columns are:
+  boxes, classes, orient        the labeled objects. `orient` is an angle in radians, or NaN
+  ignore, ignore_classes        regions that are ignored in training and evaluation. Class -1 stands for all classes
+  known                         a bit mask. Bit c is set if every object of class c in the photo is labeled
 """
 
 import argparse
@@ -33,12 +34,12 @@ ALL_KNOWN = 0b1111
 BIRD_KNOWN = 0b0001
 
 
-# A photo's row, and a function that reads its file: most jobs skip most photos without reading them.
+# The row of a photo, and a function that reads its file. Each job only reads the photos that it packs.
 Job = tuple[dict, Callable[[], bytes]]
 
 
 def bucket(key: str, buckets: int) -> int:
-    """A stable pseudo-random number for a photo, so that splits never move between runs."""
+    """A pseudorandom number that only depends on the photo, so that the splits are the same in every run."""
     return zlib.crc32(f"beaker {key}".encode()) % buckets
 
 
@@ -69,7 +70,7 @@ def row(
 
 
 class Tar:
-    """Photos of an uncompressed tar, read through an index of member, offset and size."""
+    """The photos in an uncompressed tar file, for which there is an index with the name, offset and size of each file."""
 
     def __init__(self, path: Path):
         self.file = path.open("rb")
@@ -97,11 +98,11 @@ HEAD_POINTS = ("beak", "crown", "forehead", "left eye", "nape", "right eye", "th
 def cub_objects(
     bird: np.ndarray, points: dict[str, np.ndarray]
 ) -> tuple[list, list, list]:
-    """The bird's box, and head, eye and beak boxes made from the visible keypoints.
+    """The box of the bird, and boxes for its head, eyes and beak, which are derived from the visible keypoints.
 
-    A keypoint becomes a box by adding a margin of 15% of the head's extent, kept between 2% and 8%
-    of the bird's size. v1 used 10 px everywhere, which is right for a bird of median size in CUB
-    and wrong by several times for a bird that fills the frame or hardly shows.
+    We turn a keypoint into a box by adding a margin of 15% of the size of the head, but at least 2% and at most 8% of
+    the size of the bird. For v1, the margin was always 10 px. That works for birds of the median size in CUB, but it
+    is several times too small or too large for birds that fill the frame or are tiny.
     """
     size = float(np.sqrt((bird[2] - bird[0]) * (bird[3] - bird[1])))
     head = np.array([points[name] for name in HEAD_POINTS if name in points]).reshape(
@@ -178,7 +179,7 @@ def cub(data: Path, split: str) -> Iterator[Job]:
             )
 
 
-# iNaturalist 2017: boxes drawn by people, on photos of every size of bird ----------------------------
+# iNaturalist 2017: boxes drawn by people, with birds of all sizes -----------------------------------
 
 
 def inat17(data: Path, split: str) -> Iterator[Job]:
@@ -213,7 +214,7 @@ def inat17(data: Path, split: str) -> Iterator[Job]:
         )
 
 
-# Open Images V7: flocks, with group boxes ------------------------------------------------------------
+# Open Images V7: flocks, some with group boxes ------------------------------------------------------------
 
 
 def openimages(data: Path, split: str) -> Iterator[Job]:
@@ -255,7 +256,7 @@ def as_list(value) -> list:
     return json.loads(value) if isinstance(value, str) else list(value)
 
 
-# iNaturalist flocks at full resolution, boxed by two large COCO detectors and checked ----------------
+# iNaturalist flocks at full resolution, with checked boxes from two large COCO detectors ----------------
 
 
 def flocks_train(data: Path, split: str) -> Iterator[Job]:
@@ -401,7 +402,7 @@ SOURCES = {
 
 
 def shrink(row: dict, jpeg: bytes, limit: int) -> tuple[dict, bytes] | None:
-    """Drop unreadable photos and box slivers, and store no photo larger than training can use."""
+    """Scales the photo down to `limit` and drops tiny boxes. Returns `None` if the photo can't be decoded."""
     photo = cv2.imdecode(
         np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION
     )
@@ -453,7 +454,7 @@ def main() -> None:
         "--long-side",
         type=int,
         default=1600,
-        help="the flock photos of the test set are stored at 2048",
+        help="maximum length of the longer side of training photos, in pixels. For test photos, it is always 2048",
     )
     parser.add_argument("--jobs", type=int, default=6)
     args = parser.parse_args()

@@ -33,7 +33,7 @@ pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
         },
     );
     let end = format!(
-        "{} in {with_birds} of {}",
+        "Found {} in {with_birds} of {}",
         count(birds, "bird"),
         count(photos, "photo")
     );

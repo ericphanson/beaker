@@ -1,4 +1,4 @@
-//! Runs the real program with the real models on the example photos.
+//! Runs the beaker binary with the real models on the example photos.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -13,7 +13,7 @@ use image::GenericImageView;
 use serde_json::Value;
 use tempfile::TempDir;
 
-/// A folder with copies of the example photos, in which beaker runs.
+/// A temporary directory with copies of the example photos, which is the current directory of the runs.
 struct Folder(TempDir);
 
 impl Folder {
@@ -49,7 +49,7 @@ impl Folder {
         self.command(arguments).output().unwrap()
     }
 
-    /// The JSON objects that a run which must succeed prints.
+    /// Runs beaker with `--json`, checks that it succeeds, and returns its output.
     fn json(&self, arguments: &[&str]) -> Vec<Value> {
         let output = self.beaker(&[arguments, &["--json"]].concat());
         assert!(output.status.success(), "{}", errors(&output));
@@ -87,14 +87,14 @@ fn errors(output: &Output) -> String {
 }
 
 const ONE: &str = "example.jpg";
-/// Its head has too little detail for `cull`, which matters only to some tests.
+/// The head in `ONE` has too little detail for `cull`. This turns the check off for tests where it does not matter.
 const ANY: &str = "--min-detail=0";
 
-/// Where somebody drew a box round the bird of the photo.
+/// A record with a box around the bird that was drawn by hand.
 const EYELESS: &str =
     r#"{"photo":"a.jpg","birds":[{"bbox":{"x1":358,"y1":379,"x2":1010,"y2":777}}]}"#;
 
-/// Saves the photo of one bird twice in one picture.
+/// Saves an image that shows the photo with one bird twice, side by side.
 fn save_two_birds(to: &Path) {
     let one = image::open(Path::new("..").join(ONE)).unwrap().to_rgb8();
     let mut two = image::RgbImage::new(one.width() * 2, one.height());
@@ -126,7 +126,7 @@ fn detect_finds_a_bird_and_its_parts() {
     assert!(inside(&bird["beak"], bird));
     assert!(inside(&bird["eyes"][0], &bird["head"]));
     assert_eq!(bird["sharpness"]["part"], "head");
-    assert_eq!(folder.files(), ["a.jpg"], "nothing was asked to be saved");
+    assert_eq!(folder.files(), ["a.jpg"], "detect does not save any files");
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn a_second_run_does_not_use_the_results_of_the_first() {
 }
 
 #[test]
-fn the_work_is_done_also_when_nobody_reads_about_it() {
+fn all_photos_are_processed_even_if_stdout_is_closed() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg"), (ONE, "c.jpg")]);
     let unread = |arguments: &[&str]| {
         let mut command = folder.command(arguments);
@@ -207,7 +207,7 @@ fn the_work_is_done_also_when_nobody_reads_about_it() {
     let sheet = fs::read_to_string(folder.path("sheet.html")).unwrap();
     assert_eq!(sheet.matches("<figure>").count(), 3);
     let crop = ["crop", "--part=head", "a.jpg", "b.jpg", "c.jpg", "no.jpg"];
-    assert_eq!(unread(&crop), Some(1), "one argument is no photo");
+    assert_eq!(unread(&crop), Some(1), "one of the photos does not exist");
     for name in ["a", "b", "c"] {
         for file in ["best/NAME.jpg", "NAME.xmp", "NAME_crop-head.jpg"] {
             assert!(folder.path(&file.replace("NAME", name)).exists(), "{name}");
@@ -226,7 +226,7 @@ fn a_photo_is_never_overwritten() {
 }
 
 #[test]
-fn files_that_beaker_did_not_make_stay_and_are_told_once() {
+fn files_that_beaker_did_not_create_are_kept_with_one_warning() {
     let folder = Folder::with(&[
         (ONE, "a.jpg"),
         (ONE, "b.jpg"),
@@ -245,7 +245,7 @@ fn files_that_beaker_did_not_make_stay_and_are_told_once() {
         let output = folder.beaker(command);
         assert!(output.status.success(), "{}", errors(&output));
         let told = errors(&output);
-        assert_eq!(told.matches("Kept ").count(), 1, "{told}");
+        assert_eq!(told.matches("Not overwriting ").count(), 1, "{told}");
     }
     for (bytes, name) in &before {
         assert!(fs::read(folder.path(name)).unwrap() == *bytes, "{name}");
@@ -270,7 +270,7 @@ fn results_that_were_edited_stay() {
     };
     let first = make();
     assert_eq!(make(), first, "nothing was edited yet");
-    // The mark is still there, as it is after some editors.
+    // These changes keep the mark of beaker, as some editors do.
     let mut edited = Vec::new();
     for name in first.iter().filter(|name| *name != "a.jpg") {
         let mut bytes = fs::read(folder.path(name)).unwrap();
@@ -288,7 +288,7 @@ fn results_that_were_edited_stay() {
 }
 
 #[test]
-fn photos_of_one_name_from_folders_of_one_name_keep_their_results_in_an_output_folder() {
+fn photos_with_the_same_name_and_directory_name_keep_their_results_in_an_output_directory() {
     let folder = Folder::with(&[
         (ONE, "card1/100/a.jpg"),
         ("example-2-birds.jpg", "card2/100/a.jpg"),
@@ -297,7 +297,7 @@ fn photos_of_one_name_from_folders_of_one_name_keep_their_results_in_an_output_f
     run("card1/100");
     run("card2/100");
     assert_eq!(fs::read_dir(folder.path("out")).unwrap().count(), 2);
-    // Another card in the same place, whose numbers start again.
+    // Another card in the same location, on which the numbering starts again.
     for time in ["2026:05:01 06:00:00", "2026:06:01 06:00:00"] {
         let photo = with_time(&fs::read(Path::new("..").join(ONE)).unwrap(), time);
         fs::write(folder.path("card1/100/a.jpg"), photo).unwrap();
@@ -309,7 +309,7 @@ fn photos_of_one_name_from_folders_of_one_name_keep_their_results_in_an_output_f
 }
 
 #[test]
-fn a_pattern_that_the_shell_expands_does_not_take_results_for_photos() {
+fn images_created_by_beaker_are_skipped_if_the_shell_expands_a_pattern() {
     let folder = Folder::with(&[(ONE, "photos/a.jpg")]);
     let run = |names: &[String]| {
         let names = names.iter().map(String::as_str);
@@ -320,20 +320,20 @@ fn a_pattern_that_the_shell_expands_does_not_take_results_for_photos() {
     };
     let (first, told) = run(&folder.files());
     assert_eq!(first.len(), 3);
-    assert!(!told.contains("Left out"), "{told}");
+    assert!(!told.contains("Skipped"), "{told}");
     let (second, told) = run(&first);
     assert_eq!(second, first);
     assert!(
-        told.contains("Left out 2 images that beaker made"),
+        told.contains("Skipped 2 images created by beaker (to process one, pass it without the original photo)"),
         "{told}"
     );
-    // On its own, a result is a photo.
+    // Without the original photo, the crop is processed like any other photo.
     let (third, _) = run(&["photos/a_crop-bird.jpg".to_string()]);
     assert!(third.len() > first.len());
 }
 
 #[test]
-fn results_in_another_folder_are_not_taken_for_photos() {
+fn images_created_by_beaker_in_another_directory_are_skipped() {
     let folder = Folder::with(&[(ONE, "photos/a.jpg")]);
     folder.json(&["crop", "--part=head", "-o", "crops", "photos"]);
     assert_eq!(folder.json(&["crop", "--part=head", "-r", "."]).len(), 1);
@@ -380,7 +380,7 @@ fn an_output_folder_used_twice_keeps_the_results_of_both_runs() {
 }
 
 #[test]
-fn missing_photos_are_told_before_a_model_is_opened() {
+fn missing_photos_are_reported_before_a_model_is_loaded() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     for command in ["detect", "cutout", "quality", "cull", "identify"] {
         for photos in [&["nope.jpg"][..], &["a.jpg", "nope.jpg"]] {
@@ -396,7 +396,7 @@ fn missing_photos_are_told_before_a_model_is_opened() {
 }
 
 #[test]
-fn photos_that_beaker_cannot_read_are_told_once() {
+fn unsupported_files_are_reported_once() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     for name in ["b.HEIC", "c.HEIC", "a.HEIC", "d.avif"] {
         fs::write(folder.path(name), "").unwrap();
@@ -405,12 +405,12 @@ fn photos_that_beaker_cannot_read_are_told_once() {
     assert!(output.status.success());
     let told = errors(&output);
     assert_eq!(told.lines().count(), 1, "{told}");
-    assert!(told.contains("Left out 3 AVIF/HEIC files that beaker cannot read"));
+    assert!(told.contains("Skipped 3 AVIF/HEIC files that beaker cannot read"));
     assert!(told.contains("export them as JPEG"), "{told}");
 }
 
 #[test]
-fn pictures_made_from_a_photo_keep_its_metadata() {
+fn images_created_from_a_photo_keep_its_metadata() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let photo = with_time(
         &fs::read(folder.path("a.jpg")).unwrap(),
@@ -431,7 +431,7 @@ fn pictures_made_from_a_photo_keep_its_metadata() {
         let report = &folder.json(&["quality", name])[0];
         assert_eq!(report["taken"], "2026-05-01T06:00:00", "{name}");
     }
-    // The same time, but no other shots of the series.
+    // The images have the same capture time, but are not counted as other shots of the series.
     assert_eq!(folder.json(&["cull", "."]).len(), 1);
 }
 
@@ -445,7 +445,7 @@ fn a_name_with_a_line_break_gives_one_line() {
     assert_eq!(told.lines().count(), 1);
 }
 
-/// Macs and Windows have no such names.
+/// Such names do not exist on macOS and Windows.
 #[cfg(target_os = "linux")]
 #[test]
 fn names_need_not_be_unicode() {
@@ -465,20 +465,21 @@ fn names_need_not_be_unicode() {
     assert_eq!(photos, ["./a.jpg", "./b\\xff.jpg", "./c.jpg"]);
     assert!(folder.path("b\u{fffd}_crop-head.jpg").exists());
 
-    // No line of JSON can name it.
+    // The name cannot be written as JSON.
     let output = run(&[OsStr::new("."), OsStr::new("--json")]);
     assert_eq!(output.status.code(), Some(1));
     let failed = lines(&output);
     let failed = Vec::from_iter(failed.iter().filter(|line| line["error"].is_string()));
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0]["photo"], "./b\\xff.jpg");
-    assert!(errors(&output).contains("rename it"));
+    assert!(errors(&output).contains("not valid Unicode"));
+    assert!(errors(&output).contains("rename the file"));
 
     let to = OsStr::from_bytes(b"out\xff");
     assert!(run(&["a.jpg".as_ref(), "-o".as_ref(), to]).status.success());
     assert!(folder.0.path().join(to).join("a_crop-head.jpg").exists());
     let output = run(&["a.jpg".as_ref(), "--json".as_ref(), "-o".as_ref(), to]);
-    assert!(errors(&output).contains("is not Unicode"));
+    assert!(errors(&output).contains("is not valid Unicode"));
     assert!(output.stdout.is_empty());
 }
 
@@ -499,11 +500,11 @@ fn results_go_to_the_output_folder_and_keep_subfolders() {
 }
 
 #[test]
-fn only_pictures_that_were_saved_are_counted() {
+fn only_images_that_were_saved_are_counted() {
     let folder = Folder::with(&[(ONE, "in/a.jpg"), (ONE, "in/day/b.jpg"), (ONE, "out/day")]);
-    // A file is where a folder has to go.
+    // "out/day" cannot be created as a directory, because there is a file with this name.
     let told = errors(&folder.beaker(&["crop", "-r", "in", "-o", "out"]));
-    assert!(told.contains("saved 1 picture in out\n"), "{told}");
+    assert!(told.contains("Saved 1 image to out\n"), "{told}");
 }
 
 #[test]
@@ -525,7 +526,7 @@ fn cutout_keeps_the_bird_and_nothing_else() {
     assert_eq!(share(|p| p[3] == 0 && (p[0], p[1], p[2]) != (0, 0, 0)), 0.0);
     let mask = image::open(folder.path("a_mask.png")).unwrap().to_luma8();
     assert_eq!(mask.dimensions(), cutout.dimensions());
-    // The magpie stands on grass, which stays behind as what lies outside its box does.
+    // The magpie stands on grass, which is removed like everything else outside its bounding box.
     let found = folder.json(&["detect", "a.jpg"]);
     let bbox = &found[0]["birds"][0]["bbox"];
     let side = |name: &str| bbox[name].as_f64().unwrap();
@@ -545,7 +546,7 @@ fn cutout_keeps_the_bird_and_nothing_else() {
 }
 
 #[test]
-fn cutout_on_a_colour_trimmed_to_the_bird() {
+fn cutout_on_a_color_trimmed_to_the_bird() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     folder.json(&["cutout", "a.jpg", "--background=#ff0000", "--trim"]);
     let trimmed = image::open(folder.path("a_cutout.jpg")).unwrap().to_rgb8();
@@ -563,7 +564,7 @@ fn quality_scores_a_photo() {
     assert!((0.0..100.0).contains(&found[0]["sharpness"]["blur"].as_f64().unwrap()));
 }
 
-/// On a Mac, ort hands models to CoreML unless told not to, and compiles them in each run.
+/// On a Mac, ort uses Core ML by default, which compiles the models again in every run.
 #[test]
 fn the_cpu_is_only_the_cpu() {
     let folder = Folder::with(&[("example.jpg", "a.jpg")]);
@@ -581,7 +582,7 @@ fn a_wrong_model_is_explained() {
         ("--model-path=missing.onnx", "missing.onnx"),
         ("--model-path=not.onnx", "cannot open not.onnx on the CPU: "),
         #[cfg(target_os = "linux")]
-        ("--device=coreml", "; --device cpu always works"),
+        ("--device=coreml", "; try --device cpu"),
     ] {
         let output = folder.beaker(&["detect", "a.jpg", option]);
         assert_eq!(output.status.code(), Some(1));
@@ -598,33 +599,33 @@ fn the_command_line_wins_over_the_environment() {
         errors(&command.output().unwrap())
     };
     let from_env = told(&["detect", "a.jpg"]);
-    let old = "BEAKER_DETECT_MODEL_PATH: there is no file at old.onnx";
+    let old = "BEAKER_DETECT_MODEL_PATH: no such file: old.onnx";
     assert!(from_env.contains(old), "{from_env}");
     let from_command = told(&["detect", "a.jpg", "--model-path=new.onnx"]);
-    let new = "--model-path: there is no file at new.onnx";
+    let new = "--model-path: no such file: new.onnx";
     assert!(from_command.contains(new), "{from_command}");
 }
 
 #[test]
-fn a_folder_that_cannot_be_made_for_models_has_ways_out() {
+fn a_cache_directory_that_cannot_be_created_has_workarounds() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let mut run = folder.command(&["detect", "a.jpg"]);
     let told = errors(&run.env("ONNX_MODEL_CACHE_DIR", "a.jpg/x").output().unwrap());
-    let ways_out =
-        "or name a copy with BEAKER_DETECT_MODEL_PATH. ONNX_MODEL_CACHE_DIR names another folder.";
+    let workarounds = "or set BEAKER_DETECT_MODEL_PATH to a local copy. \
+                       Use ONNX_MODEL_CACHE_DIR to change the cache directory.";
     assert!(
-        told.contains("cannot make the folder a.jpg/x: ") && told.contains(ways_out),
+        told.contains("cannot create the directory a.jpg/x: ") && told.contains(workarounds),
         "{told}"
     );
 }
 
-/// `script` gives beaker a terminal.
+/// Uses `script` to run beaker in a terminal.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_terminal_shows_what_beaker_does_unless_it_is_to_be_quiet() {
+fn a_terminal_shows_progress_unless_quiet_is_set() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
     let shown = |arguments: &str| {
-        // With jobs, as in a shell that a user types in.
+        // With job control, as in an interactive shell.
         let command = format!("set -m; {} {arguments}", env!("CARGO_BIN_EXE_beaker"));
         let mut script = Command::new("script");
         script.args(["-qec", &command, "/dev/null"]);
@@ -633,7 +634,7 @@ fn a_terminal_shows_what_beaker_does_unless_it_is_to_be_quiet() {
     };
     for arguments in ["detect .", "detect . | cat"] {
         let all = shown(arguments);
-        let steps = ["Looking for photos", "Opening the bird detector", "0 of 2"];
+        let steps = ["Looking for photos", "Loading the bird detector", "0 of 2"];
         for text in [&steps[..], &["b.jpg: 1 bird, head"]].concat() {
             assert!(all.contains(text), "no {text} in {all}");
         }
@@ -641,18 +642,18 @@ fn a_terminal_shows_what_beaker_does_unless_it_is_to_be_quiet() {
         let has_own_line = before.ends_with('\n') || before.ends_with("\x1b[2K");
         assert!(has_own_line, "{all}");
     }
-    // Their number shows when the last line came, before the first photo is done.
+    // The total is shown once all input has been read, even if no photo is finished yet.
     let lines = r#"{"photo":"a.jpg"}{"photo":"b.jpg"}"#;
     fs::write(folder.path("lines.jsonl"), lines).unwrap();
     let piped = shown("detect --json - < lines.jsonl | cat");
     assert!(piped.contains("░ 0 of 2"), "{piped}");
     let picture = shown("cutout -o - a.jpg");
     assert!(
-        picture.contains("a terminal cannot show the picture: add > FILE"),
+        picture.contains("cannot write an image to the terminal; redirect stdout to a file"),
         "{picture}"
     );
     let background = shown("detect . > found.txt & wait");
-    assert!(!background.contains("Opening"), "{background}");
+    assert!(!background.contains("Loading"), "{background}");
     let quiet = shown("detect --quiet .");
     assert_eq!(quiet.lines().count(), 2, "{quiet}");
     assert!(quiet.starts_with("./a.jpg: "), "{quiet}");
@@ -676,7 +677,7 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
     let folder = Folder::new();
     let photo = fs::read(Path::new("..").join(ONE)).unwrap();
     let pixels = image::load_from_memory(&photo).unwrap();
-    // The blurred shot comes first and has the time of the sharp one.
+    // The blurred shot comes first, and has the same capture time as the sharp one.
     let mut blurred = std::io::Cursor::new(Vec::new());
     pixels
         .blur(4.0)
@@ -860,14 +861,14 @@ fn cull_copies_from_wherever_the_photos_are() {
         assert_eq!(output.status.code(), Some(1), "{arguments:?}");
         assert!(errors(&output).contains(hint), "{}", errors(&output));
     };
-    refuse(&["100", "--output=100"], "copy them to another folder");
+    refuse(&["100", "--output=100"], "choose another output directory");
     refuse(
         &["100/i.jpg", "--output=100"],
-        "copy them to another folder",
+        "choose another output directory",
     );
     refuse(
         &["-r", "trip", "--output=trip/raw"],
-        "in the folder for results",
+        "in the output directory",
     );
 }
 
@@ -879,10 +880,13 @@ fn cull_leaves_out_what_beaker_made_also_without_its_photo() {
     let output = folder.beaker(&["cull", ".", "--json"]);
     assert_eq!(lines(&output).len(), 1);
     let told = errors(&output);
-    assert!(told.contains("Left out 2 images that beaker"), "{told}");
+    assert!(
+        told.contains("Skipped 2 images created by beaker"),
+        "{told}"
+    );
     let output = folder.beaker(&["identify", "--xmp", "."]);
     assert!(
-        errors(&output).contains("Left out 2"),
+        errors(&output).contains("Skipped 2 images created by beaker"),
         "{}",
         errors(&output)
     );
@@ -902,12 +906,18 @@ fn cull_never_copies_a_copy_and_tells_what_it_leaves_out() {
     copy(&["day"]);
     let files = ["best/1.jpg", "best/mine.jpg", "day/1.jpg"];
     assert_eq!(folder.files(), files);
-    // What the shell makes of `*/1.jpg`.
+    // The arguments after the shell has expanded `*/1.jpg`.
     let told = copy(&["best/1.jpg", "day/1.jpg"]);
-    assert!(told.contains("Left out 1 image in the folder"), "{told}");
+    assert!(
+        told.contains("Skipped 1 image in the output directory"),
+        "{told}"
+    );
     assert_eq!(folder.files(), files);
     let told = copy(&["-r", "."]);
-    assert!(told.contains("Left out 2 images in the folder"), "{told}");
+    assert!(
+        told.contains("Skipped 2 images in the output directory"),
+        "{told}"
+    );
 }
 
 #[test]
@@ -993,7 +1003,7 @@ fn a_sheet_replaces_only_a_sheet() {
 }
 
 #[test]
-fn identify_names_a_bird_and_keeps_the_place_to_itself() {
+fn identify_names_a_bird_and_does_not_print_the_location() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let told = |extra: &[&str]| {
         let arguments = ["identify", "a.jpg", "--near", "50.123,8.456"];
@@ -1020,7 +1030,7 @@ fn identify_names_a_bird_and_keeps_the_place_to_itself() {
 }
 
 #[test]
-fn identify_believes_the_place_in_a_photo_unless_told_otherwise() {
+fn identify_prefers_the_location_in_the_photo_unless_told_otherwise() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let photo = with_place(&fs::read(folder.path("a.jpg")).unwrap());
     fs::write(folder.path("a.jpg"), photo).unwrap();
@@ -1045,14 +1055,14 @@ fn identify_can_leave_out_all_other_birds() {
     };
     let (photos, told) = only("Osprey,monk parakeet");
     assert_eq!(photos, ["./b.jpg"]);
-    let left_out = "Left out 1 photo without a bird that is surely Osprey or monk parakeet";
-    assert!(told.contains(left_out), "{told}");
-    // Beaker is sure only of the genus, in which all are magpies.
+    let skipped = "Skipped 1 photo in which no bird was identified as Osprey or monk parakeet";
+    assert!(told.contains(skipped), "{told}");
+    // The bird was only identified to genus, but all species of the genus are magpies.
     assert_eq!(only("magpie").0, ["./a.jpg"]);
-    // Nothing is written about a photo that is left out.
+    // No sidecar is written for a photo that was skipped.
     let (photos, told) = only("osprey");
     assert_eq!(photos.len(), 0);
-    assert!(!told.contains("no bird with a sure name"), "{told}");
+    assert!(!told.contains("no species identified"), "{told}");
     assert_eq!(folder.files(), ["a.jpg", "b.jpg", "b.xmp"]);
     let names = fs::read_to_string(folder.path("b.xmp")).unwrap();
     assert!(names.contains("Monk Parakeet"), "{names}");
@@ -1065,12 +1075,12 @@ fn crop_says_when_eyes_are_missing() {
     assert!(output.status.success(), "{}", errors(&output));
     let line = String::from_utf8_lossy(&output.stdout).into_owned();
     assert_eq!(line, "a.jpg: 1 bird, no eye or beak found\n");
-    // Perhaps with close-ups already.
-    assert!(errors(&output).contains("No eye found on 1 of 1 bird\n"));
+    // The boxes come from JSON, so --close-ups might have been used already.
+    assert!(errors(&output).contains("No eyes were found for 1 of 1 bird\n"));
     let small = image::open(folder.path("a.jpg")).unwrap().thumbnail(80, 80);
     small.save(folder.path("small.png")).unwrap();
     let output = folder.beaker(&["crop", "--part=eye", "small.png"]);
-    let hint = "No eye found on 1 of 1 bird; --close-ups looks again from nearer";
+    let hint = "No eyes were found for 1 of 1 bird; try --close-ups to find more";
     assert!(errors(&output).contains(hint), "{}", errors(&output));
     let output = folder.beaker(&["crop", "--part=eye", "--close-ups", "a.jpg"]);
     assert!(!errors(&output).contains("--close-ups"));
@@ -1097,7 +1107,7 @@ fn stars_and_names_share_a_sidecar_in_either_order() {
     fs::write(folder.path("c/c.xmp"), "theirs").unwrap();
     let output = folder.beaker(&[names, &["c"]].concat());
     assert_eq!(output.status.code(), Some(1));
-    assert!(errors(&output).contains("c.xmp has edits by another program"));
+    assert!(errors(&output).contains("c.xmp was written or edited by another program"));
     assert_eq!(read("c/c.xmp"), "theirs");
 }
 
@@ -1224,7 +1234,7 @@ fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
     }
     let before = fs::read(folder.path("collage.png")).unwrap();
     let told = folder.beaker(&["collage", "."]);
-    assert!(errors(&told).contains("one of the photos"));
+    assert!(errors(&told).contains("one of the input photos"));
     assert_eq!(fs::read(folder.path("collage.png")).unwrap(), before);
 }
 
@@ -1259,9 +1269,9 @@ fn collage_keeps_the_colors_of_cutouts() {
 fn collage_never_replaces_a_photo_and_needs_a_bird() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
     let before = fs::read(folder.path("b.jpg")).unwrap();
-    // What the shell makes of `-o *.jpg`.
+    // The arguments after the shell has expanded `-o *.jpg`.
     for (output, code, hint) in [
-        ("b.jpg", 1, "not as beaker made it"),
+        ("b.jpg", 1, "beaker only overwrites its own files"),
         ("c.gif", 2, "name the picture to make"),
         ("folder", 2, "name the picture to make"),
     ] {
@@ -1275,7 +1285,7 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
     beaker::outputs::save(&folder.path("old.png"), &picture, None, |_| true).unwrap();
     let told = folder.beaker(&["collage", "old.png", "-o", "old.png"]);
     assert_eq!(told.status.code(), Some(1));
-    assert!(errors(&told).contains("one of the photos"));
+    assert!(errors(&told).contains("one of the input photos"));
     fs::remove_file(folder.path("old.png")).unwrap();
 
     image::RgbImage::from_pixel(400, 300, image::Rgb([90, 120, 160]))
@@ -1293,7 +1303,7 @@ fn a_model_for_another_job_is_refused() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let list = folder.beaker(&["models", "--download"]).stdout;
     let list = String::from_utf8(list).unwrap();
-    let place = list.lines().find_map(|l| l.strip_prefix("folder   "));
+    let place = list.lines().find_map(|l| l.strip_prefix("cache    "));
     let files = fs::read_dir(place.unwrap()).unwrap();
     let models: Vec<PathBuf> = files.map(|file| file.unwrap().path()).collect();
     let model = |role: &str| {
@@ -1337,19 +1347,26 @@ fn fields_of(value: &Value, path: &str, all: &mut BTreeSet<String>) {
 }
 
 #[test]
-fn the_documentation_names_all_that_is_printed_and_nothing_else() {
+fn the_documentation_lists_exactly_the_fields_that_are_printed() {
     let folder = Folder::with(&[("example-no-bg.png", "ready.png")]);
     save_two_birds(&folder.path("in/sub/two.jpg"));
     let two = fs::read(folder.path("in/sub/two.jpg")).unwrap();
     let two = with_time(&two, "2026:05:01 06:00:00");
     fs::write(folder.path("in/sub/two.jpg"), two).unwrap();
     fs::write(folder.path("in/broken.jpg"), "hello").unwrap();
-    // Too small for a collage.
+    // This bird is too small for a collage. It is only left out if there are enough others.
     let ready = image::open(folder.path("ready.png")).unwrap();
-    ready
-        .thumbnail(20, 20)
-        .save(folder.path("in/tiny.png"))
+    fs::create_dir(folder.path("many")).unwrap();
+    for tiny in ["in/tiny.png", "many/tiny.png"] {
+        ready.thumbnail(20, 20).save(folder.path(tiny)).unwrap();
+    }
+    for k in 0..6 {
+        fs::copy(
+            folder.path("ready.png"),
+            folder.path(&format!("many/{k}.png")),
+        )
         .unwrap();
+    }
     let mut printed = BTreeSet::new();
     for command in [
         &["detect"][..],
@@ -1359,6 +1376,7 @@ fn the_documentation_names_all_that_is_printed_and_nothing_else() {
         &["cull"],
         &["cutout", "--mask"],
         &["collage"],
+        &["collage", "many"],
         &["quality"],
     ] {
         let output = folder.beaker(&[command, &["--json", "-r", "in"]].concat());
@@ -1394,7 +1412,7 @@ fn the_documentation_names_all_that_is_printed_and_nothing_else() {
     }
 }
 
-/// Runs beaker with `input` in its standard input.
+/// Runs beaker with `input` as stdin.
 fn fed(folder: &Folder, arguments: &[&str], input: &[u8]) -> Output {
     fs::write(folder.path(".input"), input).unwrap();
     let input = fs::File::open(folder.path(".input")).unwrap();
@@ -1402,7 +1420,7 @@ fn fed(folder: &Folder, arguments: &[&str], input: &[u8]) -> Output {
 }
 
 #[test]
-fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
+fn photos_and_the_output_of_detect_give_the_same_results() {
     let folder = Folder::with(&[(ONE, "in/one.jpg")]);
     let one = fs::read(folder.path("in/one.jpg")).unwrap();
     let raw = [b"II*\0\0\0\0\0", &one[..]].concat();
@@ -1457,7 +1475,7 @@ fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
 }
 
 #[test]
-fn one_picture_can_go_to_a_file_or_to_standard_output() {
+fn a_single_image_can_be_saved_to_a_file_or_stdout() {
     let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
     let photos = ["a.jpg", "b.jpg"].map(|name| fs::read(folder.path(name)).unwrap());
     let cutout = |arguments: &[&str]| {
@@ -1468,11 +1486,11 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
     let line = String::from_utf8(cutout(&["-o", "new/bird.png", "a.jpg"]).stdout).unwrap();
     assert_eq!(line, "a.jpg: 1 bird cut out, saved new/bird.png\n");
     let bird = fs::read(folder.path("new/bird.png")).unwrap();
-    // What is transparent stays so.
+    // Transparent areas remain transparent.
     folder.json(&["crop", "-o", "new/crop.png", "new/bird.png"]);
     let crop = image::open(folder.path("new/crop.png")).unwrap();
     assert_eq!(crop.get_pixel(0, 0).0[3], 0);
-    // The file is beaker's own, so another picture may replace it.
+    // The file was created by beaker, so it can be replaced.
     cutout(&["-o", "new/bird.png", "b.jpg"]);
     assert_ne!(fs::read(folder.path("new/bird.png")).unwrap(), bird);
     cutout(&["-o", "white.JPG", "--background=white", "a.jpg"]);
@@ -1482,7 +1500,7 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
     let output = cutout(&["-o", "-", "a.jpg"]);
     let picture = image::load_from_memory(&output.stdout).unwrap();
     assert_eq!(picture, image::load_from_memory(&bird).unwrap());
-    let line = "a.jpg: 1 bird cut out, saved to standard output\n";
+    let line = "a.jpg: 1 bird cut out, saved to stdout\n";
     assert_eq!(errors(&output), line);
     let output = folder.beaker(&["collage", "-o", "-", "a.jpg", "b.jpg"]);
     assert!(output.status.success(), "{}", errors(&output));
@@ -1495,17 +1513,17 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
         (
             &["cutout", "-o", "a.png", "a.jpg", "b.jpg"][..],
             2,
-            "there are 2 photos: name a folder",
+            "the results of 2 photos to a single file or stdout; use -o with a directory",
         ),
         (
             &["cutout", "-o", "-", "."],
             2,
-            "there are 4 photos: name a folder",
+            "the results of 4 photos to a single file or stdout; use -o with a directory",
         ),
         (
             &["cutout", "-o", "a.png", "--mask", "a.jpg"],
             2,
-            "--mask makes a second picture",
+            "--mask saves a second image",
         ),
         (
             &["cutout", "-o", "a_.jpg", "a.jpg"],
@@ -1515,12 +1533,12 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
         (
             &["cutout", "-o", "a.avif", "a.jpg"],
             2,
-            "ends in .png or .jpg",
+            "expected a directory, or a file ending in .png or .jpg",
         ),
         (
             &["cutout", "-o", "-", "--json", "a.jpg"],
             2,
-            "both need standard output",
+            "both write to stdout",
         ),
         (
             &["cull", "-o", "a.webp", "a.jpg"],
@@ -1530,18 +1548,22 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
         (
             &["cutout", "-o", "mine.png", "a.jpg"],
             1,
-            "not as beaker made it",
+            "mine.png already exists, and beaker only overwrites its own files",
         ),
-        (&["crop", "-o", "a.jpg", "a.jpg"], 1, "one of the photos"),
+        (
+            &["crop", "-o", "a.jpg", "a.jpg"],
+            1,
+            "one of the input photos",
+        ),
         (
             &["crop", "-o", "b.png", "b.jpg"],
             1,
-            "b.jpg: 2 birds: name a folder with -o",
+            "b.jpg: 2 birds cannot be saved to a single file or stdout; use -o with a directory",
         ),
         (
             &["crop", "-o", "-", "--part=head,eye", "a.jpg"],
             1,
-            "2 crops: name a folder",
+            "2 crops cannot be saved to a single file or stdout",
         ),
         (
             &["cutout", "-o", "sky.png", "--json", "sky.bmp"],
@@ -1556,7 +1578,7 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
         (
             &["cull", "--model-path=none", "-o", "mine.png/x", "a.jpg"],
             1,
-            "error: cannot write in mine.png/x: ",
+            "error: cannot write to mine.png/x: ",
         ),
     ] {
         let sky = image::RgbImage::from_pixel(400, 300, image::Rgb([90, 120, 160]));
@@ -1577,14 +1599,14 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
 }
 
 #[test]
-fn a_photo_can_come_from_standard_input() {
+fn a_photo_can_come_from_stdin() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "download")]);
     let photo = fs::read(folder.path("a.jpg")).unwrap();
     let found = &folder.json(&["detect", "a.jpg"])[0]["birds"];
     let output = fed(&folder, &["detect", "--json"], &photo);
     assert_eq!(lines(&output)[0]["photo"], "-");
     assert_eq!(lines(&output)[0]["birds"], *found);
-    // Nor does a file need a name that says what it is.
+    // Files do not need an extension either.
     assert_eq!(folder.json(&["detect", "download"])[0]["birds"], *found);
 
     let cut = folder.beaker(&["cutout", "-o", "-", "a.jpg"]).stdout;
@@ -1592,7 +1614,7 @@ fn a_photo_can_come_from_standard_input() {
     let [cut, other] = [cut, output.stdout].map(|cut| image::load_from_memory(&cut).unwrap());
     assert_eq!(cut, other);
 
-    // Beaker cannot know whether it is the same photo again.
+    // Beaker does not know whether this is the same photo again.
     for _ in 0..2 {
         let output = fed(&folder, &["crop", "--part=head", "-o", "out", "-"], &photo);
         assert!(output.status.success(), "{}", errors(&output));
@@ -1604,31 +1626,31 @@ fn a_photo_can_come_from_standard_input() {
     );
 
     for (arguments, input, code, hint) in [
-        (&["crop"][..], &photo[..], 2, "say where to save with -o"),
+        (
+            &["crop"][..],
+            &photo[..],
+            2,
+            "the photo comes from stdin; use -o to choose where to save the result",
+        ),
         (
             &["identify", "--xmp"],
             &photo,
             2,
-            "has no file: save it first",
+            "the photo cannot come from stdin; save it to a file first",
         ),
         (
             &["cull", "-o", "best"],
             &photo,
             2,
-            "has no file: save it first",
+            "the photo cannot come from stdin; save it to a file first",
         ),
         (
             &["cull", "--sheet=sheet.html"],
             &photo,
             2,
-            "has no file: save it first",
+            "the photo cannot come from stdin; save it to a file first",
         ),
-        (
-            &["detect"],
-            b"GIF89a",
-            1,
-            "standard input: neither a kind of photo",
-        ),
+        (&["detect"], b"GIF89a", 1, "stdin: unsupported file type"),
         (&["detect"], &photo[..1000], 1, "cannot read -: "),
     ] {
         let output = fed(&folder, arguments, input);
@@ -1638,7 +1660,7 @@ fn a_photo_can_come_from_standard_input() {
     }
 }
 
-/// A line about a photo of one bird, whose edges are so many pixels wide.
+/// A JSON record of a photo with one bird. `edge` is the width of its edges in pixels.
 fn line_of(photo: &str, taken: &str, edge: f32) -> String {
     let (resolved, detail) = (900.0 / edge, 1500.0 / edge);
     format!(
@@ -1648,9 +1670,9 @@ fn line_of(photo: &str, taken: &str, edge: f32) -> String {
 }
 
 #[test]
-fn cull_needs_only_lines() {
+fn cull_only_needs_json_records() {
     let folder = Folder::new();
-    // Not even photos, as beaker need not open them.
+    // The files do not have to be photos, since beaker does not open them.
     fs::create_dir(folder.path("day")).unwrap();
     for name in ["a", "b", "c"] {
         fs::write(folder.path(&format!("day/{name}.jpg")), name).unwrap();
@@ -1672,9 +1694,9 @@ fn cull_needs_only_lines() {
     let expected =
         |of: [u8; 3]| Vec::from_iter(sharpest_first.clone().into_iter().zip(of.map(Value::from)));
     assert_eq!(of(&told), expected([2, 2, 1]));
-    assert_eq!(told[0]["card"], 2, "what others added stays");
+    assert_eq!(told[0]["card"], 2, "unknown fields are kept");
     assert_eq!(told[0]["birds"][0]["ring"], "K7");
-    // Its own part is made anew.
+    // The field `cull` is replaced.
     let again = Vec::from_iter(told.iter().map(Value::to_string)).join("\n");
     let again = fed(&folder, &["cull", "--json", "--gap=60"], again.as_bytes());
     assert_eq!(of(&lines(&again)), expected([3, 3, 3]));
@@ -1703,7 +1725,7 @@ fn cull_needs_only_lines() {
         [(true, false), (false, false), (true, false)]
     );
 
-    // What is wrong with some lines does not spoil the others.
+    // Errors in some records do not affect the others.
     let [a, b, _] = [0, 1, 2].map(|k| all.lines().nth(k).unwrap());
     let odd = format!(
         "{a}\n{}\n{{\"photo\":\"x.jpg\",\"error\":\"it is cut short\"}}\n{b}\n{}",
@@ -1714,18 +1736,18 @@ fn cull_needs_only_lines() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert_eq!(output.status.code(), Some(1));
     assert!(
-        text.contains("x.jpg: failed earlier: it is cut short"),
+        text.contains("x.jpg: skipped because of an earlier error: it is cut short"),
         "{text}"
     );
     assert_eq!(text.lines().count(), 3, "{text}");
     let told = errors(&output);
-    assert!(told.contains("standard input: line 5 is broken"), "{told}");
+    assert!(told.contains("stdin: line 5 is invalid"), "{told}");
     assert!(told.contains("day/gone.jpg: no such file"), "{told}");
     assert!(told.contains("2 of 5 photos failed"), "{told}");
 }
 
 #[test]
-fn each_line_is_answered_before_the_next_one_comes() {
+fn each_record_is_answered_before_the_next_one_arrives() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "x/a.jpg")]);
     let command = ["crop", "--json", "--part=bird", "-o", "out"];
     let mut run = folder.command(&command);
@@ -1748,10 +1770,10 @@ fn each_line_is_answered_before_the_next_one_comes() {
         ask(EYELESS)["birds"][0]["crops"],
         crops("out/a_crop-bird.jpg")
     );
-    // The detector is opened only now. The other photo of that name keeps its folder's name.
+    // The detector is only loaded now. The crop goes to a subdirectory, because the photo has the same name.
     let found = ask("\n{\"photo\":\"x/a.jpg\"}\n");
     assert_eq!(found["birds"][0]["crops"], crops("out/x/a_crop-bird.jpg"));
-    // Asked again, it answers again.
+    // The same record can be sent again.
     assert_eq!(
         ask(EYELESS)["birds"][0]["crops"],
         crops("out/a_crop-bird.jpg")
@@ -1761,14 +1783,14 @@ fn each_line_is_answered_before_the_next_one_comes() {
     let output = run.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     let told = errors(&output);
-    assert!(told.contains("saved 3 pictures in out\n"), "{told}");
+    assert!(told.contains("Saved 3 images to out\n"), "{told}");
     assert!(told.contains("2 of 5 photos failed"), "{told}");
 }
 
-/// A run that reads its own answers never ends, but for the limit on the size of files.
+/// If beaker read its own output, it would run until it reaches the limit for the file size.
 #[cfg(unix)]
 #[test]
-fn answers_may_be_added_to_the_file_of_the_lines() {
+fn output_can_be_appended_to_the_input_file() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let lines = "{\"photo\":\"a.jpg\",\"birds\":[]}\n".repeat(100);
     for input in ["lines.jsonl", "< lines.jsonl"] {
@@ -1811,14 +1833,14 @@ fn options_are_checked_before_a_model_is_downloaded() {
         let told = errors(&output);
         assert_eq!(output.status.code(), Some(2), "{told}");
         assert!(
-            told.contains("--small-birds does not go with lines"),
+            told.contains("--small-birds cannot be used with JSON input"),
             "{told}"
         );
     }
 }
 
 #[test]
-fn lines_that_cannot_be_used_are_explained() {
+fn errors_in_the_input_are_explained() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let line = line_of("a.jpg", "2026-05-01T06:00:00", 1.5);
     fs::write(folder.path("birds.jsonl"), &line).unwrap();
@@ -1829,7 +1851,7 @@ fn lines_that_cannot_be_used_are_explained() {
     let share = r#"{"photo":"a.jpg","birds":[{"bbox":{"x1":0.1,"y1":0.2,"x2":0.8,"y2":0.9}}]}"#;
     fs::write(folder.path("shares.jsonl"), share).unwrap();
     fs::write(folder.path("input.jsonl"), r#"{"photo":"-"}"#).unwrap();
-    // Not even if there is such a file.
+    // This fails even if there is a file named "-".
     fs::copy(folder.path("a.jpg"), folder.path("-")).unwrap();
     let elsewhere = line.replace("a.jpg", "x/a.jpg") + &line.replace("a.jpg", "x/b.jpg");
     fs::write(folder.path("elsewhere.jsonl"), elsewhere).unwrap();
@@ -1852,46 +1874,54 @@ fn lines_that_cannot_be_used_are_explained() {
         (
             &["identify", "--only=osprey,magpies", "a.jpg"],
             2,
-            "beaker knows no species called \"magpies\"; give words of",
+            "no species matches \"magpies\"; use whole words of",
         ),
         (
             &["cutout", "birds.jsonl"],
             1,
-            "600 x 400: the photo changed after its birds were found; run beaker detect again",
+            "600 x 400: the photo has changed since its birds were detected; run beaker detect again",
         ),
         (
             &["cutout", "shares.jsonl"],
             1,
-            "the box of bird 1 is not in the photo, which has 1280 x 960 pixels",
+            "the bounding box of bird 1 is empty or outside the photo (1280 x 960 pixels)",
         ),
-        (&["cull", "notes.txt"], 1, "nor what it prints as JSON"),
+        (
+            &["cull", "notes.txt"],
+            1,
+            "notes.txt: unsupported file type. Beaker reads JPEG",
+        ),
         (
             &["identify", "input.jsonl"],
             1,
-            "-: it came from standard input and cannot be read again; save it first",
+            "-: this photo was read from stdin and cannot be read again; save it to a file first",
         ),
         (
             &["cull", "a.jpg.json"],
             1,
-            "a.jpg.json: this is not what beaker prints",
+            "a.jpg.json: not a JSON record from beaker: the field `photo` is missing",
         ),
         (
             &["cull", "elsewhere.jsonl"],
             1,
-            "none of the 2 photos in it is here",
+            "none of the 2 photos listed in this file were found next to it",
         ),
         (
             &["cull"],
             2,
-            "Which photos? For those in this folder: beaker cull .",
+            "no photos given. To process the current directory, run: beaker cull .",
         ),
         (
             &["detect", "days"],
             1,
-            "no photos in this folder itself; --recursive also looks in the folders inside it",
+            "no photos directly in this directory; use --recursive to include its subdirectories",
         ),
-        (&["a.jpg"], 2, "such as: beaker detect a.jpg"),
-        (&["my photos"], 2, "such as: beaker detect \"my photos\""),
+        (
+            &["a.jpg"],
+            2,
+            "'a.jpg' is not a command. To detect the birds in it, run: beaker detect a.jpg",
+        ),
+        (&["my photos"], 2, "run: beaker detect \"my photos\""),
     ] {
         let output = folder.beaker(arguments);
         let told = errors(&output);
@@ -1906,13 +1936,13 @@ fn lines_that_cannot_be_used_are_explained() {
     ] {
         let output = fed(&folder, command, b"");
         assert_eq!(output.status.code(), Some(code));
-        assert!(errors(&output).contains("no photos came in"));
+        assert!(errors(&output).contains("the input contains no photos"));
     }
-    assert!(errors(&fed(&folder, &["cull"], b"a.jpg\n")).contains("standard input: "));
+    assert!(errors(&fed(&folder, &["cull"], b"a.jpg\n")).contains("stdin: "));
     let gone = br#"{"photo":"x/a.jpg"}{"photo":"x/b.jpg"}"#;
     let told = errors(&fed(&folder, &["boxes"], gone));
     let advice =
-        "none of these 2 photos is here; run beaker in the folder where the lines were made";
+        "none of these 2 photos were found. If their paths are relative, run beaker in the directory";
     assert!(told.contains(advice), "{told}");
 }
 
@@ -1948,7 +1978,7 @@ fn a_box_by_hand_is_enough() {
         "{told:?}"
     );
     assert_eq!(told[0]["width"], found[0]["width"]);
-    // Detect looks for itself.
+    // `detect` replaces the birds in the input.
     let told = lines(&fed(
         &folder,
         &["detect", "--json"],
