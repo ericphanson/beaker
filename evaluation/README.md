@@ -1,7 +1,7 @@
 # Evaluation
 
-Beaker's models are combined with many hand-written rules and thresholds, which decide for example when a head counts as
-"blurred", which shots belong to the same series, which bird a head belongs to, and how much of a mask is haze. We
+Beaker combines its models with many hand-written rules and thresholds. For example, they decide when a head is labeled
+"blurred", which shots belong to the same series, which bird a head belongs to, and which parts of a mask to remove. We
 evaluate these rules the same way as the models: on large and varied datasets that we did not use to choose them, and in
 comparison with simpler alternatives.
 
@@ -12,7 +12,7 @@ comparison with simpler alternatives.
 | `sharpness/` | the blur score and the labels "sharp", "soft" and "blurred" | [results](sharpness/RESULTS.md) |
 | `series/` | which photos are grouped into a series, and which shot is kept | [results](series/RESULTS.md) |
 | `cull/` | which shots are rejected because the bird is not sharp, and how the shots in a series are ranked | [plan](cull/PLAN.md) |
-| `speed/` | how long beaker takes on a Mac, and whether the GPU gives the same results as the CPU | [results](speed/RESULTS.md) |
+| `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
 
 ## Protocol
 
@@ -38,7 +38,7 @@ If a rule fails, we consider these options in order:
 
 1. Remove the rule, if the simpler alternative is as good.
 2. Improve it on the validation set, and test it on the next part of the test set.
-3. Let beaker report that it does not know the answer.
+3. Mark the result as uncertain, like the birds that beaker reports as "doubtful".
 4. Drop the feature.
 
 Failures are documented where users will see them, together with the other limitations of the feature.
@@ -65,7 +65,7 @@ decides whether we adopt them.
 | Measure sharpness only in the inner 60% of the head box | Twigs in the corners of the box made a blurred head look sharp in 2 of 18 synthetic photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
 | Never label a bird "sharp" if its head is not visible | Branches in the box were in focus in 2 of 3 synthetic photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
 | Measure the eye instead of the head, if one is detected | The eye gave the correct order in 14 of 14 pairs, compared to 18 of 19 for the head | `sharpness/`: [not adopted](sharpness/RESULTS.md#candidates). `series/`: not adopted |
-| Rank shots by the amount of detail across the head instead of the edge width in pixels | In a burst by beaker's author, the closer of two shots was ranked second, although it shows more detail | `series/`: not adopted, but [still open](series/RESULTS.md#width-or-detail). Two AI judges prefer it in 65% of the cases. The shots marked by people spoke against it, but some of those turned out to be [two versions of the same photo](series/RESULTS.md#one-photo-in-two-versions). [`cull/`](cull/PLAN.md) will test it again |
+| Rank shots by the amount of detail across the head instead of the edge width in pixels | In a burst by beaker's author, the closer of two shots was ranked second, although it shows more detail | `series/`: not adopted, but [still open](series/RESULTS.md#width-or-detail). Two AI judges preferred the shot with more detail in 65% of the cases. The shots that people had marked as good suggested the opposite, but some of those pairs turned out to be [two versions of the same photo](series/RESULTS.md#one-photo-in-two-versions). [`cull/`](cull/PLAN.md) will test it again |
 | Allow wider edges in large heads | The limits did not depend on the size of the head, and a burst by beaker's author raised the question whether they should | `sharpness/`: [adopted for heads from 200 pixels, based on limited evidence](sharpness/RESULTS.md#how-firm-that-is). Not adopted for smaller heads |
-| Accept a bird just below the threshold if its head was detected with high confidence | A large toucan was reported as "no birds", although its head had a confidence of 0.73 | `detector/`: [rejected](detector/RESULTS.md#a-rule-we-rejected), since it adds more than twice as many false birds as real ones |
+| Accept a bird just below the threshold if its head was detected with high confidence | A large toucan was reported as "no birds", although its head had a confidence of 0.73 | `detector/`: [rejected](detector/RESULTS.md#a-rule-we-rejected), since it adds more than twice as many false positives as real birds |
 | Use a larger input for the cutout model, or check the mask against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence in 1 of 24 photos | `cutout/`: [both rejected](./cutout/RESULTS.md#alternatives-we-rejected). The larger input was no better, and the check gave too many false alarms |

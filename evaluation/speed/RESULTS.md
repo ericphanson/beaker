@@ -190,7 +190,7 @@ The large differences come from the crop and not from the GPU. The species model
 to whole pixels. The box from the GPU can be off by a few hundredths of a pixel, and this sometimes shifts the crop or
 changes its size by one pixel. We checked this for the 17 birds in 10 of the photos with the largest differences:
 
-| | Birds | Largest difference in the probability of the most likely species |
+| Comparison | Birds | Largest difference in the probability of the most likely species |
 |---|---|---|
 | GPU and CPU on the same crop | 17 | 0.004 |
 | CPU on both crops, where they are not the same | 9 | 0.42 |

@@ -11,11 +11,11 @@ criteria are in [PLAN.md](./PLAN.md), [OPENED.md](./OPENED.md) records each use 
 ## Summary
 
 The main metric is the failure rate: the percentage of photos whose cutout would have to be redone by hand. A cutout
-fails if
+fails if at least one of these is true:
 
-- more than 10% of the area of the birds is missing,
-- or it includes other things with an area of more than 10% of the birds,
-- or a bird that matters, meaning one that is at least a third as long as the largest, is mostly missing.
+- More than 10% of the birds' area is missing.
+- It includes parts of the background, and their area is more than 10% of the birds' area.
+- One of the birds is mostly missing. We ignore birds that are less than a third as long as the largest one.
 
 | Failure rate | Validation, 2,450 photos | Test, 1,347 photos |
 |---|---|---|
@@ -23,7 +23,7 @@ fails if
 | **After** (commit a359466) | 13.3% (11.8 to 15.0) | **21.8% (19.4 to 24.3)** |
 | Improvement, in percentage points | 1.1 (0.3 to 1.9) | 3.1 (2.0 to 4.3) |
 
-Parentheses contain 95% confidence intervals.
+The numbers in parentheses are 95% confidence intervals.
 
 - **About one in five cutouts still fails**, and beaker cannot tell which ones. We tried to add a warning, but it did
   not meet our criteria.
@@ -34,9 +34,9 @@ Parentheses contain 95% confidence intervals.
 - **Small birds and groups are the hardest.** Half of the cutouts fail if the largest bird is shorter than a tenth of
   the photo's longer side, and more than a third if there are several birds. Most missing birds were already missed by
   the detector.
-- **BiRefNet_lite is much better than ISNet**, which fails on 16.1 points more of the test photos.
-- **The color correction at soft edges failed its original criterion** on very narrow edges, although it is still better
-  than both alternatives there.
+- **BiRefNet_lite is much better than ISNet.** With ISNet, the failure rate on the test set is 16.1 points higher.
+- **The color correction at soft edges failed its original criterion**, which was for very narrow edges. It is still
+  better than both alternatives there.
 
 ## Data and labels
 
@@ -55,8 +55,8 @@ Both sets combine several public datasets. `files.parquet` lists the photos with
 | Photos without birds, from COCO and Open Images | 1,253 | 1,120 | mostly people, rooms and streets |
 
 The scripts call the validation set `dev`. The held-out test set consists of three parts, and this report uses only the
-first, `sealed-1`. Photos by the same photographer, or from the same video or series, are in only one set, as far as
-these are known. We found [one exception](#appendix-details-for-the-record) later.
+first, `sealed-1`. Photos by the same photographer, or from the same video or series, are always in the same set, if we
+know that they belong together. We found [one exception](#appendix-details-for-the-record) later.
 
 The two sets do not have the same mix of sources, which explains most of the difference in their failure rates. The
 validation set has many more photos from Open Images, which are easy. Within each source the failure rates are similar,
@@ -73,12 +73,12 @@ a photo if either of them rejected it: 209 of 999 on the validation set and 159 
 | Judges agree on whether to reject a photo | 968 of 999 (kappa 0.89) | 966 of 987 (kappa 0.91) |
 | Same answer when a photo was shown twice | 98 to 100% | 98 to 100% |
 
-We mixed in control photos with known answers. The only ones the judges got wrong were one or two of the 16 good
-outlines and, on the test set, one of the 6 photos with a bird that was not outlined and one of the 8 photos of a bird
-without any outline.
+We also mixed in control photos with known answers, and the judges got nearly all of them right. They wrongly rejected
+one or two of the 16 good outlines. On the test set, they also accepted one of the 6 photos in which one bird had no
+outline, and one of the 8 photos without any outline.
 
-After the test, one AI judge looked at a random sample of 60 of the 289 test photos that an earlier version of beaker
-had failed on. In 3 of them the label was wrong (5%; 1 to 14), and in the other 57 the cutout was.
+After the test, one AI judge looked at a random sample of 60 of the 289 test photos on which an earlier version of beaker
+had failed. In 3 of them (5%; 1 to 14), the label was wrong. In the other 57, it was the cutout.
 
 ## Results
 
@@ -101,67 +101,67 @@ it. Compared with the version before this evaluation:
 
 | | Validation | Test |
 |---|---|---|
-| Photos in which a bird is mostly missing | 200 instead of 169, +1.3 points (0.8 to 1.8) | 174 instead of 164, +0.7 (0.3 to 1.2) |
-| Photos that lack over a tenth of the birds' area | +1.1 (0.7 to 1.6) | +0.6 (0.1 to 1.0) |
+| Photos in which a bird is mostly missing | up from 169 to 200, +1.3 points (0.8 to 1.8) | up from 164 to 174, +0.7 points (0.3 to 1.2) |
+| Photos in which more than 10% of the birds' area is missing | +1.1 points (0.7 to 1.6) | +0.6 points (0.1 to 1.0) |
 
 **False positives.** In 18 of the 1,120 test photos without birds (1.6%; 0.9 to 2.4), beaker produces a cutout.
 
-**Trimming.** On the validation set, the cutouts that `--trim` leaves more than a fifth too long went down from 1.6% to
-0.7%.
+**Trimming.** `--trim` sometimes leaves too much space around the birds. The percentage of cutouts that are more than 20%
+longer than they should be fell from 1.6% to 0.7% on the validation set.
 
 ### What changed
 
 | | Before | After |
 |---|---|---|
-| Things that the model finds next to a bird | removed if they are a separate piece that is mostly outside the box | removed if they are outside the box |
+| Other objects that the model includes in the mask | removed if they are not connected to the bird and mostly outside its box | everything outside the box is removed |
 | Opacity | contrast stretched, so that 5% became 0 and 95% became 100% | used as the model returns it |
-| If no pixel reaches an opacity of 50% | that bird is left out, or there is no cutout if it applies to the whole photo | only the check of the whole photo remains, and the `peak` field was removed |
+| If no pixel reaches an opacity of 50% | the bird is left out, and if this applies to the whole photo, there is no cutout | only the check for the whole photo remains, and the `peak` field was removed |
 | `bounds` and `--trim` use pixels with an opacity of at least | 10% | 50% |
 
 ### Ablation of the rules
 
-Each row compares a rule with an alternative. Unless a row says otherwise, the numbers are how many percentage points
-**more** photos fail with the alternative. "Passed" and "failed" refer to the criteria that were fixed in the plan
-before the test set was used. In most rows, a rule passes if the difference is significant and at least as large as the
-plan requires.
+Each row compares one of beaker's rules with an alternative. Unless the row says otherwise, the numbers show how much
+higher the failure rate is with the alternative, in percentage points. A positive number means that beaker's rule is
+better. "Passed" and "failed" refer to the criteria that we had set in the plan before we used the test set. In most rows,
+a rule passes if the difference is significant and at least as large as the plan requires.
 
 We measured these comparisons on an earlier version called `after`, and did not repeat them for commit a359466. Only the
-first row is about that commit. The sections on colors, rejected alternatives and constants below also use `after` or
-the version before this evaluation, with the old rules of the detector. The [differences between the
+first row is about that commit. The results for colors, rejected alternatives and constants below also come from `after`,
+or from the version before this evaluation. Both use the old rules of the detector. The [differences between the
 versions](#evaluated-versions) are small.
 
 | Rule | Alternative | Validation | Test | Outcome |
 |---|---|---|---|---|
 | Commit a359466 as a whole | version before this evaluation | 1.1 (0.3 to 1.9) | 3.1 (2.0 to 4.3) | still better |
 | `after` as a whole | version before this evaluation | 1.5 (0.8 to 2.2) | 3.4 (2.4 to 4.5) | passed |
-| Keep only what is inside the box | keep everything the model finds | 1.9 (1.2 to 2.7) | 4.0 (3.0 to 5.2) | passed |
-| | remove only separate pieces, as before | 1.6 (0.9 to 2.3) | 3.3 (2.3 to 4.4) | passed |
-| Show the model a 25% margin around each bird | no margin | 1.9 (1.0 to 2.8) | 3.1 (1.7 to 4.6) | passed |
-| | the whole photo (`--any-subject`) | 8.6 (7.1 to 10.2) | 15.7 (13.4 to 18.3) | passed |
-| One pass per bird, in photos with two or more birds | one pass for all birds | 17.1 (11.6 to 22.9) | 21.2 (15.9 to 26.9) | passed |
-| Combine overlapping crops by their maximum, in photos where another bird is nearby | by their mean | 12.3 (7.3 to 17.6) | 15.2 (9.9 to 20.5) | passed |
-| Leave the opacity as it is | stretch the contrast; photos with a hazy background | -0.1 (-0.3 to 0.0) | -0.2 (-0.5 to 0.0) | passed: stretching would have had to remove 5 points |
-| `bounds` from an opacity of 50% | from 10%; trimming errors | 0.4 (0.2 to 0.7) | 0.2 (-0.2 to 0.6) | passed; 1 of 1,058 cutouts is trimmed too tightly |
-| Keep a bird even if none of its pixels reaches 50% opacity | leave it out; false detections that this removes | 0 of 52 | 0 of 22 | undecided, since the plan requires at least 30 false detections |
+| Remove everything outside the box | keep everything that the model finds | 1.9 (1.2 to 2.7) | 4.0 (3.0 to 5.2) | passed |
+| | only remove separate pieces, as before | 1.6 (0.9 to 2.3) | 3.3 (2.3 to 4.4) | passed |
+| Crop the photo with a margin of 25% around each bird | no margin | 1.9 (1.0 to 2.8) | 3.1 (1.7 to 4.6) | passed |
+| | run the model on the whole photo (`--any-subject`) | 8.6 (7.1 to 10.2) | 15.7 (13.4 to 18.3) | passed |
+| Run the model once per bird (only photos with two or more birds) | run it once for all birds | 17.1 (11.6 to 22.9) | 21.2 (15.9 to 26.9) | passed |
+| Use the maximum opacity where crops overlap (only photos in which another bird is nearby) | use the mean | 12.3 (7.3 to 17.6) | 15.2 (9.9 to 20.5) | passed |
+| Use the opacity as the model returns it | stretch the contrast, which is meant to remove haze. The numbers are the change in the percentage of photos with a hazy background | -0.1 (-0.3 to 0.0) | -0.2 (-0.5 to 0.0) | passed, since stretching the contrast had to reduce this by at least 5 points to be worth it |
+| Compute `bounds` from pixels with an opacity of at least 50% | at least 10%. The numbers show how much higher the percentage of trimming errors is | 0.4 (0.2 to 0.7) | 0.2 (-0.2 to 0.6) | passed. With 50%, 1 of 1,058 cutouts is trimmed too tightly |
+| Keep a bird even if none of its pixels reaches an opacity of 50% | leave it out. The numbers show how many of the false detections this removes | 0 of 52 | 0 of 22 | undecided, since the plan requires at least 30 false detections |
 | BiRefNet_lite | ISNet | 12.5 (10.9 to 14.0) | 16.1 (13.7 to 18.5) | passed |
 
-The 50% check for single birds did not make any cutout fail either. Since it made no difference, we left it out.
+The 50% check for single birds did not cause any failures either. Since it made no difference, we removed it.
 
 **Color correction.** At a soft edge, the colors of a photo are a mix of bird and background, so beaker estimates the
-color of the bird alone. We tested this on birds with precise outlines, by making edges whose true colors are known. The
-numbers are how much lower the color error is with beaker's estimate:
+color of the bird alone. We tested this on birds with precise outlines, by creating artificial edges whose true colors
+are known. The numbers show how much lower the color error is with beaker's estimate:
 
 | Edge width | Alternative | Validation | Test | Outcome |
 |---|---|---|---|---|
-| 1 pixel | the photo's own colors | 14% (12 to 17) | 13% (10 to 16) | **failed** (at least 25%) |
+| 1 pixel | the photo's own colors | 14% (12 to 17) | 13% (10 to 16) | **failed** (criterion: at least 25%) |
 | | the color of the nearest opaque pixel | 18% (14 to 22) | 20% (16 to 24) | better |
-| 4, 8 and 16 pixels | the photo's own colors | 50, 46 and 38% | 48, 44 and 36% | passed (at least 25%) |
+| 4, 8 and 16 pixels | the photo's own colors | 50, 46 and 38% | 48, 44 and 36% | passed (criterion: at least 25%) |
 | | the color of the nearest opaque pixel | 25, 29 and 30% | 29, 33 and 34% | passed |
 
-The estimate failed the criterion that we had originally set, which was for photos shrunk to a quarter of their size,
-with edges 1 pixel wide. We kept it because it is better than both alternatives there too. We only added the wider edges
-after we had seen it fail on the validation set, and we already knew the validation results when we set their criterion.
-The test set confirms them, but they are weaker evidence.
+Our original criterion only covered edges that are 1 pixel wide, which we created by shrinking photos to a quarter of
+their size, and the color estimate failed it. We kept the estimate anyway, because it is still better than both
+alternatives. We added the tests with wider edges after this failure, and chose their criterion when we already knew the
+results on the validation set. The test set confirms these results, but they are weaker evidence than the others.
 
 ### Alternatives we rejected
 
@@ -169,15 +169,15 @@ We dropped two ideas based on the validation set and did not test them further:
 
 - **BiRefNet_lite with an input of 1,024 pixels.** The failure rate is 0.6 points higher (-0.2 to 1.3), and it takes 1.5
   to 1.7 times as long.
-- **A warning if a detected box is mostly transparent.** We required that it find half of the missing birds and warn
-  about at most 1% of the good photos. With a limit of 10% opacity it finds 38%. With 15% it finds 55%, but warns about
-  1.5% of the good photos.
+- **A warning if a detected box is mostly transparent.** Our criteria were that it finds at least half of the missing
+  birds, and that beaker shows it for at most 1% of the good photos. With a limit of 10% opacity, it only finds 38% of the
+  missing birds. With 15%, it finds 55%, but beaker also shows it for 1.5% of the good photos.
 
 ### Quantizing the model to 8 bits
 
 After the ablations, we switched to a version of the model with 8-bit weights, which halves the download. On the
 validation set, its failure rate is 0.1 points lower (-0.3 to 0.0; [table](./reports/dev-8-bit.md)). For comparison,
-running the same model twice gives a difference of 0.0 (0.0 to 0.1), because rounding on a GPU varies from run to run.
+running the same model twice gives a difference of 0.0 (0.0 to 0.1), since GPU results vary slightly from run to run.
 We did not use a new part of the test set for this, since no rule changed. The results for commit a359466 include it.
 
 ### Ablation of the constants
@@ -226,8 +226,8 @@ the validation set. In the two sets together, 21 more photos fail and 4 no longe
 - On the validation set, the failure rate went up by 1.8 points in photos with two or more birds (0.3 to 3.9) and by
   1.3 points on COCONut (0.2 to 2.5). These are 99% intervals. For a cutout rule, the plan would count this as a failure
   in a subgroup. The test set does not confirm it, with 0.3 (-0.9 to 1.7) and 0.3 (-0.5 to 1.2).
-- In return, fewer photos without birds produce a cutout: 18 instead of 22 of 1,120 on the test set, and 42 instead of
-  50 of 1,253 on the validation set.
+- In return, beaker produces fewer cutouts for photos without birds. The number went down from 22 to 18 of 1,120 photos on
+  the test set, and from 50 to 42 of 1,253 on the validation set.
 
 The number of photos in which a bird is mostly missing was 182 with `after` on the validation set and 166 on the test
 set. It is now 200 and 174.
@@ -240,12 +240,12 @@ commit eeea560 `unmerged` and commit a359466 `merged`. In all tables, failed cut
 
 - **Things that touch the bird** inside its box are not removed, such as a branch, a cage or a face.
 - **Parts of the bird outside the box**, such as toes or a tail, are cut off in a straight line. This rule increased the
-  photos that lack over a tenth of the birds' area by 0.3 points (0.1 to 0.6), as measured with `after`, before the
-  detector's new rules.
+  percentage of photos in which more than 10% of the birds' area is missing by 0.3 points (0.1 to 0.6). We measured this
+  with `after`, before the detector's new rules.
 - **Birds that are cut off by the photo's edge** used to lack a strip along that edge, because detected boxes often end
-  a few pixels before it. This affected 96 of 431 such photos in the validation set. Beaker now extends these boxes to
-  the edge. That leaves 10 of 431, and 2 of 197 instead of 30 on the test set, and causes no new failures in either. We
-  added this after the test set had been used, so the evidence is weaker
+  a few pixels before it. Beaker now extends these boxes to the edge. The number of affected photos went down from 96 to
+  10 of 431 on the validation set, and from 30 to 2 of 197 on the test set, without any new failures. We added this after
+  the test set had been used, so the evidence is weaker
   ([details](./OPENED.md#a-repair-after-sealed-1)). It is included in commit a359466, but not in `after`.
 - **The photos without birds show people, rooms and streets**, not empty branches, so the false positive rate may be
   higher for typical bird photos.
@@ -291,10 +291,10 @@ them empty.
 
 **Food.** Open Images labels some roast and raw poultry as birds, and we did not have its outlines checked. Beaker
 detects none of them, so 4 photos in the validation set and 5 in the test set count as failures although they should not
-be in the data ([fowl.txt](./fowl.txt)). Without them, 288 of 1,342 test photos fail (21.5%). Among birds that fill at
-least 60% of the photo, it is 36 of 354, or 10.2% instead of 11.4%. The only comparison this affects is the one with
-running the model on the whole photo, where it makes beaker's approach look better. All other variants miss these photos
-as well.
+be in the data ([fowl.txt](./fowl.txt)). Without them, 288 of 1,342 test photos fail (21.5%). For birds that take up at
+least 60% of the photo, the failure rate goes down from 11.4% to 10.2% (36 of 354). Leaving these photos out would only
+change the comparison with running the model on the whole photo, in favor of beaker's approach. All other variants miss
+these photos as well.
 
 **One video is in both sets.** The OVIS clips 18ad3117 (validation) and 5d518b42 (test) show the same herd of zebras
 with a small bird above it, with 4 frames each. All variants fail on the 4 test frames. Without them, 289 of
