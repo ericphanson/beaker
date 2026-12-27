@@ -153,4 +153,75 @@ Reported for each rule: seconds per photo on this server's CPU with 4 threads, a
 
 ## What the development sequences said
 
-*To be added before the test sequences are scored.*
+Added on 2026-12-27, before any rule was scored on the 27 test sequences or on other people's photos.
+
+Beaker finds a bird in 432 of the 434 judged shots. The 177 poses that they show are the maximum that can be hidden. In 249 shots the cut-out is the
+whole photo, so both looks are the same; the scale of the geometry comes from the other 185.
+
+| Best setting in a list of at most 180 places, today's length | Poses hidden | Places |
+|---|---|---|
+| today: a pause of 2 s | 30 | 180 |
+| the best 2 of each series, 10 s | 43 | 157 |
+| **geometry**, 30 s | 12 | 173 |
+| **embedding**, bird and head, as they are, at least 0.936, 30 s | 10 | 175 |
+| thumbnail, at least 0.48, 30 s | 19 | 170 |
+| outline, macOS, at least 0.50, 5 s | 19 | 177 |
+| geometry with a close-up, 30 s | 9 | 178 |
+| embedding with a close-up, less the mean, at least 0.67, 10 s | 9 | 179 |
+
+(`results/grouping-dev.csv` has all settings.) So the numbers that the detector gives for free do better here than the outline. A threshold for both
+geometry and embedding together isn't better than either alone at the same length. Whether the pause is 10, 30 or 60 s hardly matters.
+
+### Changes to the plan
+
+1. **Two candidates.** By the letter the candidate is the embedding, with 10 poses hidden against 12. This difference means nothing, and geometry is much
+   simpler to build: all four numbers are already in the JSON, while the embedding needs a new model file and 512 numbers per bird. So both get a verdict,
+   with intervals of 97.5% instead of 95%, because there are two. If both pass, geometry is the one to build unless the embedding hides clearly fewer poses, that is
+   with the whole 95% interval of the difference.
+2. **Round numbers.** Geometry is frozen as something that one can read. Divide the difference in the position of the head by 0.2 of the
+   bird's box, that in the direction of the body by 28°, that in the direction of the head by 38°, and that of the logarithm of the aspect ratio by
+   log 1.38. Two shots show the same pose if the sum of the squares is at most 1. If a head is missing, the sum is scaled up from the numbers that are there.
+   On dev this gives the same 12 poses hidden and 173 places. The embedding's threshold is 0.935, which also changes nothing.
+3. **BiRefNet's masks come later.** Our processes share three cores with other work, and a mask takes 14 seconds of processor time. Its
+   outlines are scored at 0.60 and 0.75, which need no fitting, and at the best setting of dev. If they hide 6 poses or fewer on dev in at most 180 places,
+   which is a third fewer than the embedding, they get a verdict on the test sequences by the same table.
+4. **Other people's photos**, as a second test of geometry, since one photographer can't speak for all. See the next section.
+
+### Frozen settings
+
+| Rule | Pause | Threshold |
+|---|---|---|
+| **geometry** (candidate) | 30 s | as in point 2 |
+| **embedding** (candidate) | 30 s | 0.935 |
+| both of these with today's pause | 2 s | the same |
+| the best 2 of each series | 10 s | |
+| thumbnail | 30 s | 0.48 |
+| outline, macOS and BiRefNet | 2 s and 60 s | 0.60 and 0.75 |
+| outline, macOS, best on dev | 5 s | 0.50 |
+| geometry with a close-up | 30 s | as in point 2 |
+| embedding with a close-up, less the mean of dev | 10 s | 0.67 |
+
+### Other people's photos
+
+[`series/`](../series/RESULTS.md) has pairs of neighbouring shots from Flickr by about 800 people. Two AI judges said of each pair whether one of the two
+shots would do for both. All three opened parts are used. They have been open for other questions, but no rule with the detector's directions was ever
+compared with them, and nothing of the above was chosen on them. Only pairs of birds count, from the strata `flickr` and `pairs`, with their weights. Intervals
+are over people.
+
+- *Wrongly joined:* of the pairs that a rule puts in one group, the share of which one shot doesn't do for both.
+- *Wrongly cut:* of the pairs of which one shot does for both, the share that the rule separates.
+
+Geometry is compared with today's rule in two forms, both with the frozen numbers:
+
+| Form | Holds for other people if |
+|---|---|
+| a pause of 30 s and the same pose | it wrongly cuts at least 5 points fewer pairs, with an interval above zero, and wrongly joins at most 2 points more. This is the condition that `series/` set for every alternative |
+| today's 2 s and the same pose | it wrongly joins fewer pairs, with an interval that excludes zero |
+
+| The 27 sequences | Other people | Recommendation |
+|---|---|---|
+| a candidate is worth building | the first form holds | build it with the pause of 30 s |
+| a candidate is worth building | only the second form holds | build it with today's pause, as an option that makes the list longer |
+| anything else | | do not change `cull`, and say why |
+
+The embedding needs the photos, which are only here for the dev part of `series/`. If time allows it is compared there and reported.

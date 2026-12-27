@@ -7,10 +7,13 @@
     alias grouping="uv run --with-requirements grouping.py python -I grouping.py"
     grouping birds PRIVATE --part dev --out LIST     the birds that need a mask, for masks.py
     grouping dev PRIVATE                             every rule and setting on the dev sequences, and the choice
-    grouping test PRIVATE --open                     the settings frozen in FROZEN on the test sequences, once
+    grouping test PRIVATE --open                     the frozen settings on the test sequences, once; the outlines of
+                                                     BiRefNet, whose masks come later, with --only BiRefNet
+    grouping people SERIES                           the frozen geometry on pairs of shots by other people
 
 PRIVATE holds `user-pose-sequences/v1` in pose/, its poses split into poses-dev.json and poses-test.json, what look.py found in
-look-<part>.npz, and the masks in masks-a/. Only counts and rates are printed and saved, in results/.
+look-<part>.npz, and the masks in masks-a/. SERIES holds the data of ../series, with its runs. Only counts and rates are
+printed and saved, in results/.
 """
 
 import argparse
@@ -46,11 +49,14 @@ STEPS = 100  # thresholds tried for each rule
 SIDE = 96  # of an outline
 DRAWS = 10_000
 KEEPS = 2, 3
-FREE = "geometry", "embedding", "thumbnail"
 OUTLINES = "outline, macOS", "outline, BiRefNet"
-# rule: (the measure, pause, threshold), from dev. Filled in before the test sequences are scored.
-FROZEN: dict[str, tuple[str, float, float]] = {}
-CANDIDATE = ""
+# How far two shots of one pose may differ: place of the head in the bird's box, direction of body and head, log of the
+# aspect ratio. Rounded from the best setting on dev.
+LIMITS = np.array([0.2, np.radians(28), np.radians(38), np.log(1.38)])
+FROZEN_PAUSE = 30
+WORTH = 2 / 3  # of the poses that time alone hides
+CANDIDATES = "geometry", "embedding"
+LEVEL = 97.5  # of the candidates' intervals, because there are two
 
 
 # ── What is known of each shot ───────────────────────────────
@@ -188,8 +194,10 @@ def geometry(look: dict, a: str, i, b: str, j) -> np.ndarray:
 
 
 def scales(look: dict) -> np.ndarray:
-    """How much each number of the geometry differs, as a median, between two looks at the same photo"""
-    both = np.flatnonzero(look["whole_found"] & look["close_found"])
+    """How much each number of the geometry differs, as a median, between two looks at the same photo. Where the
+    cut-out is the whole photo, both looks are one."""
+    both = look["whole_found"] & look["close_found"]
+    both = np.flatnonzero(both & (look["whole_box"] != look["close_box"]).any(1))
     return np.nanmedian(geometry(look, "whole", both, "close", both), 0)
 
 
@@ -215,6 +223,10 @@ def measure_all(sequences: list[Sequence], look: dict, private: Path, fit: dict)
             apart = geometry(look, which, at[:, None], which, at[None]) / fit["scales"]
             with np.errstate(invalid="ignore"):
                 s.similar["geometry" + suffix] = -np.sqrt(np.nanmean(apart**2, -1))
+            apart = np.nanmean(
+                (geometry(look, which, at[:, None], which, at[None]) / LIMITS) ** 2, -1
+            )
+            s.similar["frozen geometry" + suffix] = -4 * apart
             made = {}
             for name in ("vector", "head_vector"):
                 vectors = look[f"{which}_{name}"][at]
@@ -324,6 +336,8 @@ def thresholds(sequences, measure: str) -> np.ndarray:
         [s.similar[measure][np.triu_indices(len(s.names), 1)] for s in sequences]
     )
     values = values[np.isfinite(values)]
+    if not len(values):
+        return values
     return np.unique(np.quantile(values, np.linspace(0, 1, STEPS + 1)))
 
 
@@ -337,6 +351,8 @@ def settings(sequences) -> list[Setting]:
     out = [Setting("time", "", p) for p in PAUSES]
     out += [Setting("keep", "", p, keep=k) for p in PAUSES[1:] for k in KEEPS]
     for measure in sequences[0].similar:
+        if measure.startswith("frozen"):
+            continue
         found = thresholds(sequences, measure)
         if rule_of(measure) in OUTLINES:
             found = np.union1d(np.round(np.arange(0.3, 0.96, 0.01), 2), found[:0])
@@ -361,8 +377,8 @@ def choose(scored: list, length: float) -> dict:
     return {rule: value[1:] for rule, value in best.items()}
 
 
-def interval(values: np.ndarray) -> tuple[float, float]:
-    low, high = np.percentile(values, [2.5, 97.5])
+def interval(values: np.ndarray, level: float = 95) -> tuple[float, float]:
+    low, high = np.percentile(values, [50 - level / 2, 50 + level / 2])
     return float(low), float(high)
 
 
@@ -383,6 +399,7 @@ def compared(line: np.ndarray, counts: np.ndarray) -> dict:
         "places": int(places), "places_95": interval(drawn[:, 1]),
         "time_hides": time, "time_hides_95": interval(drawn[:, 2]),
         "fewer": time - hidden, "fewer_95": interval(drawn[:, 3]),
+        "fewer_wide": interval(drawn[:, 3], LEVEL),
         "share": hidden / time if time else np.nan,
     }  # fmt: skip
 
@@ -452,6 +469,273 @@ def dev(options):
         print(f"    {rule!r}: ({s.measure!r}, {s.pause:g}, {s.least!r}),")
 
 
+def frozen() -> dict[str, Setting]:
+    """What PLAN.md froze, by name"""
+    both = "embedding, both, as it is"
+    found = {
+        "today": Setting("time", "", TODAY),
+        "geometry": Setting("geometry", "frozen geometry", FROZEN_PAUSE, -1),
+        "embedding": Setting("embedding", both, FROZEN_PAUSE, 0.935),
+        "geometry, pause 2 s": Setting("geometry", "frozen geometry", TODAY, -1),
+        "embedding, pause 2 s": Setting("embedding", both, TODAY, 0.935),
+        "best 2 of each series, 10 s": Setting("keep", "", 10, keep=2),
+        "thumbnail": Setting("thumbnail", "thumbnail", 30, 0.48),
+        "geometry, close-up": Setting(
+            "geometry, close-up", "frozen geometry, close-up", FROZEN_PAUSE, -1
+        ),
+        "embedding, close-up": Setting(
+            "embedding, close-up", "embedding, both, less the mean, close-up", 10, 0.67
+        ),
+        "outline, macOS, 0.50, 5 s": Setting(OUTLINES[0], OUTLINES[0], 5, 0.50),
+    }
+    for rule in OUTLINES:
+        for pause in (2, 60):
+            for least in (0.60, 0.75):
+                name = f"{rule}, {least:.2f}, {pause} s"
+                found[name] = Setting(rule, rule, pause, least)
+    return found
+
+
+def test(options):
+    if not options.open:
+        raise SystemExit("the test sequences are sealed. --open shows them, once")
+    fit = dict(np.load(options.private / "fit.npz"))
+    parts = {}
+    for part in ("dev", "test"):
+        sequences, look = load(options.private, part)
+        about(sequences)
+        measure_all(sequences, look, options.private, fit)
+        parts[part] = sequences
+    wanted = {
+        name: s
+        for name, s in frozen().items()
+        if ("BiRefNet" in name) == (options.only == "BiRefNet")
+    }
+    saved = []
+    for part, sequences in (*parts.items(), ("both", parts["dev"] + parts["test"])):
+        line = time_line(sequences)
+        counts = {name: s.counts(sequences) for name, s in wanted.items()}
+        rows = [(name, compared(line, c)) for name, c in counts.items()]
+        print(f"\n## {part}\n")
+        print_table(rows)
+        for name, r in rows:
+            low, high = r["fewer_wide"]
+            ends = [
+                f"{v:.2f}"
+                for key in ("hidden_95", "places_95", "fewer_95", "fewer_wide")
+                for v in r[key]
+            ]
+            numbers = (
+                r["hidden"],
+                r["places"],
+                f"{r['time_hides']:.2f}",
+                f"{r['fewer']:.2f}",
+            )
+            saved.append([part, name, *numbers, *ends])
+            if name in CANDIDATES:
+                enough = r["hidden"] <= WORTH * r["time_hides"]
+                says = (
+                    "worth building"
+                    if enough and low > 0
+                    else "not shown"
+                    if r["fewer"] > 0
+                    else "fails"
+                )
+                print(
+                    f"\n{name}: {LEVEL}% interval of the difference {low:.1f} to {high:.1f}, {says}"
+                )
+        if set(CANDIDATES) <= set(counts):
+            apart = counts["geometry"] - counts["embedding"]
+            rng = np.random.default_rng(1)
+            drawn = [
+                apart[rng.integers(len(apart), size=len(apart))].sum(0)
+                for _ in range(DRAWS)
+            ]
+            for k, what in enumerate(("poses hidden", "places")):
+                low, high = interval(np.array(drawn)[:, k])
+                print(
+                    f"geometry less embedding, {what}: {apart[:, k].sum()} ({low:.0f} to {high:.0f})"
+                )
+        for pause, c in zip(PAUSES, line):
+            saved.append([part, f"time alone, {pause:g} s", *c.sum(0)])
+    name = "test-birefnet" if options.only else "test"
+    with (HERE / f"results/grouping-{name}.csv").open("w", newline="") as f:
+        out = csv.writer(f, lineterminator="\n")
+        out.writerow(
+            "part rule hidden places time_hides fewer hidden_low hidden_high places_low places_high "
+            "fewer_low fewer_high fewer_wide_low fewer_wide_high".split()
+        )
+        out.writerows(saved)
+
+
+# ── Other people's photos ────────────────────────────────────
+
+
+def facts_of(row: dict) -> dict:
+    """What the geometry needs, of the bird that `cull` judges the photo by"""
+    nothing = {
+        "box": [np.nan] * 4,
+        "head": [np.nan] * 4,
+        "angle": np.nan,
+        "head_angle": np.nan,
+    }
+
+    def rank(bird):
+        s = bird["sharpness"]
+        return s["part"] != "head", s["pixels"] / s["resolved"] if s[
+            "resolved"
+        ] else np.inf
+
+    def corners(found):
+        return [found["bbox"][k] for k in ("x1", "y1", "x2", "y2")]
+
+    birds = [b for b in row.get("birds") or [] if b.get("sharpness")]
+    found = {
+        "taken": datetime.fromisoformat(row["taken"]),
+        "focal": row.get("focal_mm"),
+        "birds": len(birds),
+    }
+    if not birds:
+        return found | nothing
+    best = min(birds, key=rank)
+    head = best.get("head")
+    return found | {
+        "box": corners(best),
+        "angle": np.radians(best.get("angle_degrees", np.nan)),
+        "head": corners(head) if head else [np.nan] * 4,
+        "head_angle": np.radians(head.get("angle_degrees", np.nan)) if head else np.nan,
+    }
+
+
+def pairs_of_people(series: Path) -> list[dict]:
+    """A row for each judge who could tell, so that each counts half where they differ"""
+    rows = []
+    for part in ("dev", "test-1", "test-2"):
+        seen = {}
+        for source in ("flickr", "pairs"):
+            with (series / f"runs/facts-2/{part}/{source}-detect.jsonl").open() as f:
+                seen |= {Path(r["photo"]).stem: r for r in map(json.loads, f)}
+        with (HERE.parent / f"series/labels/labels-{part}.csv").open(newline="") as f:
+            labels = [
+                r
+                for r in csv.DictReader(f)
+                if r["kind"] == "two" and r["repeat"] == "0"
+            ]
+        for label in labels:
+            if label["control"] or not label["stratum"].startswith(("flickr", "pairs")):
+                continue
+            two = [facts_of(seen[name]) for name in label["shots"].split()]
+            for judge in "12":
+                if label[f"bird_{judge}"] == "yes" and label[f"one_{judge}"] in (
+                    "yes",
+                    "no",
+                ):
+                    row = {
+                        "part": part,
+                        "who": label["who"],
+                        "weight": float(label["weight"] or 1) / 2,
+                    }
+                    rows.append(
+                        row | {"one": label[f"one_{judge}"] == "yes", "two": two}
+                    )
+    return rows
+
+
+def people(options):
+    rows = pairs_of_people(options.private)
+    first, second = ([row["two"][k] for row in rows] for k in (0, 1))
+    keys = "box", "head", "angle", "head_angle"
+    look = {
+        f"{w}_{k}": np.array([t[k] for t in two], float)
+        for w, two in (("a", first), ("b", second))
+        for k in keys
+    }
+    every = np.arange(len(rows))
+    with np.errstate(all="ignore"):
+        apart = 4 * np.nanmean(
+            (geometry(look, "a", every, "b", every) / LIMITS) ** 2, -1
+        )
+    same = ~(apart > 1)  # also if nothing is known
+    seconds = np.array(
+        [abs((b["taken"] - a["taken"]).total_seconds()) for a, b in zip(first, second)]
+    )
+    zoom = np.array(
+        [
+            not (a["focal"] and b["focal"])
+            or max(a["focal"], b["focal"]) <= OTHER_VIEW * min(a["focal"], b["focal"])
+            for a, b in zip(first, second)
+        ]
+    )
+    rules = {f"time alone, {p} s": zoom & (seconds <= p) for p in (2, 1, 3, 5, 10, 30)}
+    rules |= {
+        f"geometry, pause {p} s": rules[f"time alone, {p} s"] & same
+        for p in (2, 5, 10, 30)
+    }
+    several = np.array([max(a["birds"], b["birds"]) > 1 for a, b in zip(first, second)])
+    part = np.array([row["part"] for row in rows])
+    groups = {"all": every >= 0, "one bird": ~several, "several birds": several}
+    groups |= {p: part == p for p in ("dev", "test-1", "test-2")}
+    one = np.array([row["one"] for row in rows])
+    weight = np.array([row["weight"] for row in rows])
+    who = np.array([row["who"] for row in rows])
+    saved = []
+    for group, mask in groups.items():
+        _, person = np.unique(who[mask], return_inverse=True)
+        count = person.max() + 1
+        draws = np.random.default_rng(0).multinomial(
+            count, np.full(count, 1 / count), DRAWS
+        )
+
+        def sums(values):
+            return np.bincount(person, values[mask] * weight[mask], count)
+
+        print(f"\n## {group}: {mask.sum() / 2:.0f} pairs, {count} people\n")
+        print(
+            "| Rule | Wrongly joined | less today's | Wrongly cut | less today's |\n|---|---|---|---|---|"
+        )
+        today = None
+        for name, joined in rules.items():
+            shares = []
+            for top, bottom in ((joined & ~one, joined), (~joined & one, one)):
+                top, bottom = sums(top), sums(bottom)
+                with np.errstate(all="ignore"):
+                    shares.append(
+                        (top.sum() / bottom.sum(), draws @ top / (draws @ bottom))
+                    )
+            today = today or shares
+            cells = []
+            for (value, drawn), (value_0, drawn_0) in zip(shares, today):
+                low, high = np.nanpercentile(drawn, [2.5, 97.5])
+                less = np.nanpercentile(drawn - drawn_0, [2.5, 97.5])
+                cells += [f"{value:.1%} ({low:.1%} to {high:.1%})"]
+                cells += [
+                    f"{100 * (value - value_0):+.1f} ({100 * less[0]:.1f} to {100 * less[1]:.1f})"
+                ]
+                saved.append(
+                    [
+                        group,
+                        name,
+                        len(cells) // 2,
+                        *(
+                            f"{v:.4f}"
+                            for v in (value, low, high, value - value_0, *less)
+                        ),
+                    ]
+                )
+            print(f"| {name} | " + " | ".join(cells) + " |")
+    with (HERE / "results/grouping-people.csv").open("w", newline="") as f:
+        out = csv.writer(f, lineterminator="\n")
+        out.writerow(
+            "group rule measure value low high less_today less_low less_high".split()
+        )
+        out.writerows(
+            [
+                [g, n, ("", "wrongly joined", "wrongly cut")[k], *rest]
+                for g, n, k, *rest in saved
+            ]
+        )
+
+
 def birds(options):
     """What needs a mask"""
     with (options.private / "pose/MANIFEST.csv").open() as f:
@@ -467,11 +751,13 @@ def birds(options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (birds, dev)}
+    steps = {f.__name__: f for f in (birds, dev, test, people)}
     parser.add_argument("step", choices=steps)
-    parser.add_argument("private", type=Path)
+    parser.add_argument("private", type=Path, metavar="PRIVATE or SERIES")
     parser.add_argument("--part", choices=["dev", "test"], default="dev")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--open", action="store_true", help="score the test sequences")
+    parser.add_argument("--only", choices=["BiRefNet"], help="score nothing else")
     options = parser.parse_args()
     steps[options.step](options)
 
