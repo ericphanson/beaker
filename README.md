@@ -4,7 +4,7 @@
 
 Beaker is a command-line tool for bird photos. It detects birds along with their heads, eyes and beaks, identifies the species, and measures how sharp each head is. It can also crop the birds, remove the background, and pick the sharpest shots from a burst.
 
-The models run locally, so your photos never leave your computer. Note that the detector and the species model may only be used for non-commercial research and education, see [License](#license).
+The models run locally, so your photos never leave your computer. Note that the detector and the species model may only be used for non-commercial research and education (see [License](#license)).
 
 ![A magpie with bounding boxes around its body and its head, and arrows showing which way each of them is facing](./example_bounding-box.jpg)
 
@@ -225,7 +225,7 @@ On Macs with Apple silicon and macOS 15 or newer, beaker runs its larger models 
 | `cutout` | 0.4 s | 1.5 s | 18 s |
 
 <!-- metal_detect: this paragraph, and the table -->
-These times include a faster implementation of the detector for Macs with an M5 or newer and macOS 26 or newer. Other Macs use Core ML instead, which takes 0.2, 0.4 and 1.6 seconds for `detect` on the same MacBook. We have only measured an M5 Max with 40 GPU cores.
+Beaker has a faster implementation of the detector for Macs with an M5 or newer and macOS 26 or newer, which was used for these measurements. Other Macs use Core ML instead, which takes 0.2, 0.4 and 1.6 seconds for `detect` on the same MacBook. We have only measured an M5 Max with 40 GPU cores.
 
 On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about 10 times as long as its GPU. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect`, 2.3 seconds with `identify` and 10 seconds with `cutout`. [More on speed and devices](./docs/reference.md#speed-and-devices)
 
@@ -236,7 +236,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 **Detection** ([evaluation](./evaluation/detector/RESULTS.md))
 
 - Small birds are often missed. Of the birds that are smaller than about 5% of the photo's width, beaker finds about 70% in photos of flocks, but only 35% in everyday scenes and 30% in photos from camera traps.
-- `--small-birds` increases this to about 40% for camera traps, at the cost of 1 or 2 additional false positives per 10 photos. Most of these are marked as doubtful. For camera-trap photos without any birds, the percentage of photos with a false positive goes up from 4% to 18%. The option has no effect if the longer side of the photo is 1035 pixels or less.
+- `--small-birds` increases this to about 40% for camera traps, at the cost of 1 or 2 additional false positives per 10 photos. Most of these are marked as doubtful. For camera-trap photos without any birds, the percentage of photos with a false positive goes up from 4% to 18%. The option has no effect if the longer side of the photo is 1,035 pixels or less.
 - False positives are rare in ordinary photos without birds: they occur in fewer than 1% of everyday scenes and in 2% of photos of other animals. They are more common if something in the photo resembles a bird. We tested this on photos without birds in which another classifier had wrongly detected one. Beaker reports a bird in 20% of them, and in about half of these cases it is not marked as doubtful.
 - If a head is inside the bounding boxes of two birds, it is assigned to the wrong one in about 9% of the cases.
 - Photos taken at night, with a phone or with a long lens are not covered by our tests.
