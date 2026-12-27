@@ -1,0 +1,4 @@
+*.dylib
+*.air
+*.metallib
+__pycache__/
