@@ -26,9 +26,15 @@ import numpy as np
 DENOISE, REBLUR = 1.0, 2.0  # px
 BLOCK, FLATTEST = 8, 0.1
 NOISY, EVEN, SMALLEST = 0.03, 0.35, 32
-WORST, SHARED = True, 0.02  # use the blurriest direction, and add this fraction of the total energy to each
+WORST, SHARED = (
+    True,
+    0.02,
+)  # use the blurriest direction, and add this fraction of the total energy to each
 BLACK, BLOWN_OUT = 5, 250
-SHARP, BLURRED = (0, 1.2), (0, 1.9)  # px; the zeros are factors for limits that grow with √side
+SHARP, BLURRED = (
+    (0, 1.2),
+    (0, 1.9),
+)  # px; the zeros are factors for limits that grow with √side
 USUAL = 200  # px; in a larger head, edges may be (size / USUAL)^WIDER times as wide
 WIDER = 0.25
 MIDDLE = 0.6  # fraction of the width and height of the head's box that is measured; the corners show the background

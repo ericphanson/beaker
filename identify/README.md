@@ -1,6 +1,6 @@
 # Species model
 
-This directory contains the code to prepare the data for, train, evaluate and export the model that `beaker identify` uses. The model combines an image classifier with a second network that predicts which species are likely at the location and time of year where the photo was taken. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one.
+This directory contains the training code for the model behind `beaker identify`, from data preparation to evaluation and ONNX export. The model combines an image classifier with a second network that predicts which species are likely at the location and time of year where the photo was taken. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one.
 
 | File | Purpose |
 |---|---|
@@ -75,7 +75,13 @@ Beaker only reports a species if its probability is above a threshold, and other
 
 On the balanced photos, the accuracy is within 0.4 percentage points of the target.
 
-**Unknown species.** We also tested 8,956 photos of 3,356 species that the model doesn't know. With the thresholds for 90%, 95% and 98%, the model gives them the name of a wrong species in 54%, 26% and 9% of the photos without a location, and in 99%, 43% and 11% with one.
+**Unknown species.** We also tested 8,956 photos of 3,356 species that the model doesn't cover. Any species that it reports for them is wrong. This table shows how often that happens:
+
+| Target accuracy | Without location | With location |
+|---|---|---|
+| 90% | 54% | 99% |
+| 95% | 26% | 43% |
+| 98% (default) | 9% | 11% |
 
 ### Comparison with BioCLIP 2
 
@@ -83,7 +89,7 @@ On the balanced photos, the accuracy is within 0.4 percentage points of the targ
 
 ### The exported model
 
-Storing the weights in 8 bits changes the most likely species in 4 of 1,000 natural photos, and changes the accuracy by a single photo ([`check.json`](results/check.json); the timings in that file are from a busy machine). On a Ryzen 9 7950X, one bird takes 62 ms with four threads and 212 ms with one.
+Storing the weights with 8 bits hardly affects the results. Out of 1,000 natural photos, the most likely species changed for 4, and the number of correct answers changed by one ([`check.json`](results/check.json); the timings in that file are from a busy machine). On a Ryzen 9 7950X, one bird takes 62 ms with four threads and 212 ms with one.
 
 The complete pipeline, which starts from the full-size photo, is at least as accurate as the packed crops. On 1,000 photos, the accuracy is 88.6% compared to 86.6% without a location, and 93.8% compared to 93.6% with one.
 
@@ -102,8 +108,8 @@ We made these comparisons on the validation set:
 
 - **The labels are not perfect.** iNaturalist users vote on the species, and there is one label for the whole photo. We looked at 48 natural photos in which the model was confident but disagreed with the label. In about 18 of them, the model was clearly right about the bird in the crop, and the label referred to another bird in the photo. With a known location, the accuracy on natural photos is 95.8% if there is only one bird in the photo, and 76.1% if there are five or more.
 - **The benefit of the location may be overestimated**, because iNaturalist users also know the location when they identify a bird.
-- **A wrong location is worse than none.** If we randomly swap the locations of the validation photos, the accuracy drops to 85% (balanced) and 79% (natural), compared to 87.5% without a location. Some species that only live on islands are mistaken for common relatives.
-- **Research-grade photos are easier than average.** They show birds that people were able to identify, so blurry, distant or unusual birds are rarer than on a typical memory card. For birds smaller than 60 px, the accuracy is 55% without and 74% with a location.
+- **The location can also be misleading.** Some species that only live on islands are mistaken for common relatives. A wrong location is worse than none: if we randomly swap the locations of the validation photos, the accuracy drops to 85% (balanced) and 79% (natural), compared to 87.5% without a location.
+- **Research-grade photos are easier than average.** They show birds that people were able to identify, so there are fewer blurry, distant or unusual birds than among the photos that you would take on a typical day. For birds smaller than 60 px, the accuracy is 55% without and 74% with a location.
 - 3% of the test photos are not included in the results because the detector found no bird in them.
 - There are hardly any pets or poultry in the data, because iNaturalist excludes captive animals from research grade.
 - 7,306 species are only about two thirds of all bird species.
@@ -132,9 +138,9 @@ The file contains the following metadata. All keys start with `beaker.`:
 | `thresholds_90_place`, `thresholds_95_place`, `thresholds_98_place` | The same if the location is known |
 | `temperature`, `place_weight`, `place_floor` | Parameters that are already applied inside the model, for information only. The first value of each is for an unknown location |
 
-To get the name to report, take the most likely species. If its probability is below the first threshold, add up the probabilities by genus and compare the highest sum with the second threshold. If that is also too low, do the same for the families with the third threshold. If that fails as well, the answer is just "bird".
+To decide which name to report, start with the most likely species. If its probability is below the first threshold, add up the probabilities by genus and compare the highest sum with the second threshold. If that is also too low, do the same for the families with the third threshold. If that fails as well, the answer is just "bird".
 
-`thresholds_95_place` has a threshold of 1 for the genus, so no genus is ever reported at this setting. Among the few photos that are below the threshold for species, there is no threshold at which 95% of the genera would be correct.
+Note that the genus threshold in `thresholds_95_place` is 1, which means that beaker never reports a genus at this setting. If the location is known, only about 3% of the photos are below the species threshold, and for these photos, no genus threshold reaches an accuracy of 95%.
 
 ## Training
 

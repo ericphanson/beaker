@@ -3,25 +3,27 @@
 # requires-python = ">=3.12,<3.13"
 # dependencies = ["coremltools==9.0", "numpy>=2", "onnx==1.24.0", "onnxsim==0.9.0"]
 # ///
-"""Make the plans by which beaker runs its released models on a Mac's GPU, through Core ML.
+"""Convert beaker's released models to Core ML "plans", which beaker uses to run them on the GPU of a Mac.
 
     tools/coreml.py detect|cutout|identify [--model FILE.onnx] [--package FOLDER]
 
-writes `beaker/src/engines/coreml/MODEL.plan`, which is built into beaker. A plan is a Core ML model without the
-weights: it says where in the released ONNX file each of them is, so nobody has to download them twice.
-`beaker/src/engines/coreml.rs` puts the two together on the user's Mac.
+This writes `beaker/src/engines/coreml/MODEL.plan`, which is embedded in the binary. A plan is a compiled Core ML model
+without its weights. It contains the position of each weight in the released ONNX file instead, so that users don't have
+to download the weights twice. `beaker/src/engines/coreml.rs` combines the plan and the weights on the user's Mac.
 
-A plan is a line of JSON about the model, and then, compressed: a line of JSON that lists the files and the
-weights, the files, and the bytes of the weights that are not in the ONNX file.
+The file format of a plan is a line of JSON that describes the model, followed by compressed data: another line of JSON
+that lists the files and the weights, the files themselves, and the weights that are not in the ONNX file.
 
-Then compare it with ONNX Runtime, on a Mac:
+After creating a plan, compare its output with that of ONNX Runtime on a Mac:
 
     cargo nextest run --cargo-profile fast --lib --run-ignored only the_gpu_says_the_same
 
-Needs Xcode for its `coremlcompiler`. `--package` also keeps the .mlpackage, to look at in Xcode.
+This script needs the `coremlcompiler` from Xcode. Use `--package` to keep the .mlpackage as well, which you can open in
+Xcode.
 
-The arithmetic is that of the ONNX file, in 16 bits instead of 32, except for coordinates: 16 bits place a
-point in the photo only to a 2000th of its side. `evaluation/speed/` measures what that changes.
+The operations are the same as in the ONNX file, but with 16-bit floats instead of 32-bit ones. Coordinates are an
+exception, because 16 bits only allow a precision of about 1/2000 of the size of the photo. `evaluation/speed/` measures
+how this affects the results.
 """
 
 import argparse
@@ -45,10 +47,10 @@ from onnxsim import simplify
 
 PLANS = Path(__file__).parent.parent / "beaker/src/engines/coreml"
 CACHE = Path.home() / "Library/Caches/onnx-models"
-TARGET = ct.target.macOS15  # the first with `scaled_dot_product_attention`
+TARGET = ct.target.macOS15  # the first version with `scaled_dot_product_attention`
 
-# The released file, the shapes of inputs whose size is free, and the steps (by the name of their first
-# output) that need 32 bits.
+# The released file, the shapes of inputs with a variable size, and the operations that need 32 bits, which are identified
+# by the name of their first output.
 MODELS = {
     "detect": (
         "bird-orientation-detector-v2.0.0-2584a6a18bbea49020e3568943784044.onnx",
@@ -64,14 +66,14 @@ MODELS = {
     "identify": (
         "bird-species-model-v1.0.0-d21f1df4a77821702f722920355fee03.onnx",
         {"photo": [1, 3, 336, 336], "place": [1, 3]},
-        # 16 bits move a place by up to 7 km, which can make another species the best
+        # With 16 bits, locations change by up to 7 km, which can change the most likely species
         r"^/place/|^/Slice|^/IsNaN",
     ),
 }
 
 
 class Rank6:
-    """A tensor with 6 dimensions, one of them 1, without that one: Core ML has at most 5."""
+    """Removes a dimension of size 1 from a tensor with 6 dimensions, because Core ML only supports 5."""
 
     def __init__(self, value, one: int):
         self.value, self.one = value, one
@@ -88,7 +90,7 @@ def is_known(*values) -> bool:
 
 
 def constant(value):
-    """A NumPy array as Core ML takes it; anything else as it is."""
+    """Converts NumPy arrays to a type that Core ML supports. Returns anything else unchanged."""
     if not isinstance(value, np.ndarray):
         return value
     narrow = {np.dtype(np.int64): np.int32, np.dtype(np.float64): np.float32}
@@ -97,14 +99,14 @@ def constant(value):
 
 
 class Converter:
-    """Goes through the steps of an ONNX graph and adds the same steps to a Core ML program."""
+    """Converts the operations of an ONNX graph to a Core ML program, one by one."""
 
     def __init__(self, graph: onnx.GraphProto):
         self.graph = graph
         self.weights = {t.name: numpy_helper.to_array(t) for t in graph.initializer}
         self.inputs = [v for v in graph.input if v.name not in self.weights]
         self.maker = {output: node for node in graph.node for output in node.output}
-        self.origin = {}  # name of a Core ML step -> first output of the ONNX step it is for
+        self.origin = {}  # name of a Core ML operation -> first output of the ONNX operation that it comes from
 
     def program(self):
         def body(*arguments):
@@ -122,7 +124,7 @@ class Converter:
 
         names = ", ".join(
             v.name for v in self.inputs
-        )  # Core ML reads them off the signature
+        )  # Core ML gets the names of the inputs from the signature
         scope = {"body": body}
         exec(f"def main({names}): return body({names})", scope)
 
@@ -269,13 +271,13 @@ class Converter:
         result = mb.linear(x=source, weight=weight, **extra)
         if source is x:
             return result
-        # onnxsim flattens x for this; undone where the next step gives it its shape back
+        # onnxsim flattens x for this operation. If the next one restores the shape, we can skip both
         flat = mb.reshape(x=result, shape=[x.shape[0], weight.shape[0]])
         self.before_reshape[flat] = result
         return flat
 
     def _attention(self):
-        """softmax(q k' / sqrt(d) + bias) v as one step, for which the GPU has faster code."""
+        """Converts softmax(q k' / sqrt(d) + bias) v to a single attention operation, which is faster on the GPU."""
 
         def known(name):
             value = self.values[name]
@@ -430,7 +432,7 @@ class Converter:
             if (indices == first + np.arange(count)).all():
                 return self._part(x, axis, first, first + count)
             if count == size and (indices == (first + np.arange(size)) % size).all():
-                # Swin's windows move round: two slices are faster than looking up each row
+                # This is the cyclic shift of the windows in Swin. Two slices are faster than a gather over all rows
                 parts = [self._part(x, axis, *p) for p in ((first, size), (0, first))]
                 return mb.concat(values=parts, axis=axis)
         return mb.gather(x=x, indices=constant(indices), axis=axis)
@@ -444,7 +446,7 @@ class Converter:
     def Constant(self, value):
         return np.asarray(numpy_helper.to_array(value))
 
-    # Pictures -----------------------------------------------------------------------------------------
+    # Images -------------------------------------------------------------------------------------------
 
     def Conv(
         self,
@@ -507,7 +509,7 @@ class Converter:
         )
 
     def DeformConv(self, x, weight, offsets, bias, mask, pads, **how):
-        """Looks up all pixels that the kernel wants, side by side, and then weighs them."""
+        """Samples all the pixels that the kernel needs into one large image, and then applies a regular convolution."""
         assert how["strides"] == [1, 1] and how["dilations"] == [1, 1]
         assert how["group"] == how["offset_group"] == 1
         _, channels, height, width = x.shape
@@ -523,7 +525,9 @@ class Converter:
         name = "exact_" + re.sub(r"\W", "_", self.node.output[0])
         where = mb.add(x=where, y=place[None].astype(np.float32), name=name + "_place")
         where = mb.add(x=where, y=step.astype(np.float32), name=name + "_step")
-        where = mb.reverse(x=where, axes=[3], name=name + "_order")  # to x, y
+        where = mb.reverse(
+            x=where, axes=[3], name=name + "_order"
+        )  # from (y, x) to (x, y)
         where = mb.reshape(
             x=where, shape=[1, points * height, width, 2], name=name + "_shape"
         )
@@ -548,8 +552,8 @@ class Converter:
 
 
 def keep_places_exact() -> None:
-    """Leaves the places that `resample` looks up in 32 bits. In 16 bits they are off by up to 1/16 of a
-    pixel in a map that is 192 wide. `ct.convert` takes no such rule: it uses this class whatever it is given.
+    """Keeps the coordinates for `resample` in 32 bits. With 16 bits, they would be off by up to 1/16 of a pixel in a
+    feature map with a width of 192. `ct.convert` has no option for this, so we replace the class that it uses.
     """
     rounded = ct.transform.FP16ComputePrecision
     usual = rounded.should_cast_parameter
@@ -562,7 +566,7 @@ def keep_places_exact() -> None:
 
 
 def compiled(program, exact, folder: Path, package: Path) -> dict[str, bytes]:
-    """The files of the Core ML model, by name."""
+    """Reads the files of the compiled Core ML model. Returns a dict from file name to content."""
     keep_places_exact()
     model = ct.convert(
         program,
@@ -578,14 +582,16 @@ def compiled(program, exact, folder: Path, package: Path) -> dict[str, bytes]:
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
     root = folder / f"{package.stem}.mlmodelc"
     files = {str(p.relative_to(root)): p for p in root.rglob("*") if p.is_file()}
-    # Nothing at run time reads this one, and it holds the time and the versions of the tools
+    # This file is not needed to run the model. It contains the time and the versions of the tools, so it would change
+    # with every run
     return {
         name: p.read_bytes() for name, p in files.items() if name != "metadata.json"
     }
 
 
 def tensors(model: onnx.ModelProto, file: bytes):
-    """Each weight of the ONNX file, with where it is: tools/shrink.py stores most as 8 bits and scales."""
+    """Returns the weights of the ONNX file and their positions. tools/shrink.py stores most of them as 8-bit integers with
+    scales."""
     stored = {t.name: t for t in model.graph.initializer}
     kinds = {1: "f32", 3: "i8", 10: "f16"}
 
@@ -614,7 +620,7 @@ def tensors(model: onnx.ModelProto, file: bytes):
 
 
 def normalisations(graph: onnx.GraphProto):
-    """What each batch normalisation multiplies its channels by: Core ML does that to the weights."""
+    """Returns the factors of each batch normalization, because Core ML multiplies them into the weights."""
     values = {t.name: numpy_helper.to_array(t) for t in graph.initializer}
     for node in graph.node:
         if node.op_type == "BatchNormalization":
@@ -624,8 +630,8 @@ def normalisations(graph: onnx.GraphProto):
 
 
 def scaled(piece: bytes, sources, factors):
-    """The ONNX weights and factors that make this piece, but for rounding, and the piece as beaker will
-    calculate it."""
+    """Finds the ONNX weights and factors that result in this part of the Core ML weights, except for rounding. Also
+    returns the values that beaker will compute from them."""
     values = np.frombuffer(piece, np.float16)
     for source, wide in sources:
         if source["bits"] != 16 or wide.size != values.size:
@@ -646,8 +652,8 @@ def scaled(piece: bytes, sources, factors):
 def recipe(
     weights: bytes, model: onnx.ModelProto, simple: onnx.ModelProto, file: bytes
 ):
-    """Which parts of Core ML's weights are in the ONNX file, the bytes that are not, and the weights that
-    these two make."""
+    """Splits the Core ML weights into parts that can be computed from the ONNX file and the remaining bytes. Also returns
+    the weights that result from combining both."""
     weights = bytearray(weights)
     factors = list(normalisations(simple.graph))
     known, sources = {}, []
@@ -681,7 +687,7 @@ def recipe(
     for _ in range(count):
         sentinel, _kind, size, start = struct.unpack("<IIQQ", weights[head : head + 24])
         assert sentinel == 0xDEADBEEF
-        for pieces in (1, 3):  # queries, keys and values can share a matrix
+        for pieces in (1, 3):  # queries, keys and values can be stored in one matrix
             if size % pieces:
                 continue
             piece = size // pieces
