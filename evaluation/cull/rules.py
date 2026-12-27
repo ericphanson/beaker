@@ -350,7 +350,7 @@ SIZES = list(GROUPS)[1:3]  # what beaker can see of a photo before it judges it
 
 def verdict(report: Report, table: dict) -> str:
     """What follows on the test for the frozen rule: its outcome, and that of the subgroups. Heads of a size
-    that fails are left alone, and the rule has to pass without them."""
+    that fails are left alone, and the rule has to pass without them; those numbers are added to the report."""
     rule = named(RULE, LIMIT)
     says, failed = outcome_of(report, rule), []
     for group in list(GROUPS)[1:]:
@@ -364,6 +364,9 @@ def verdict(report: Report, table: dict) -> str:
         rest = Report()
         of_rules(rest, table | {RULE: value}, [(RULE, LIMIT)])
         without = outcome_of(rest, rule)
+        ours = f"{rule}, but not for {' and '.join(alone)}"
+        rows = [row for row in rest.rows if row["subgroup"] == "all"]
+        report.rows += [row | {"variant": ours} for row in rows]
         if says == "passes":
             says = without if without == "passes" else "not shown"
         says += f"; {' and '.join(alone)} have to be left alone, and then: {without}"
@@ -482,6 +485,7 @@ def report(options):
     of_rules(out, asked, rules)
     compare(out, asked)
     without_head(out, everything)
+    says = verdict(out, asked) if test else None
     out.print()
     out.save(HERE / f"results/{'test' if test else 'dev'}.csv")
     print("\n| Duds thrown out: | more than | points | 95% |\n|---|---|---|---|")
@@ -491,7 +495,7 @@ def report(options):
         gain, low, high = (100 * value for value in found)
         print(f"| {first} | {other} | {gain:+.1f} | {low:.1f} to {high:.1f} |")
     if test:
-        print(f"\n{named(RULE, LIMIT)}: {verdict(out, asked)}")
+        print(f"\n{named(RULE, LIMIT)}: {says}")
         return
     print(f"\nBy the plan: {choice(asked)}, limits {by_plan}")
 

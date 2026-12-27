@@ -4,6 +4,13 @@ A part is opened once, for all questions of [PLAN.md](PLAN.md) together. Failure
 
 | Date | Part | Commit of beaker | Commit of the plan | Rule | Result |
 |---|---|---|---|---|---|
+| 2026-12-27 | `../sharpness` test3 and `shoots-test` | 9326b41 | 3fb3079 | 1: a shot is thrown out if √s/e is below 11.5 for every head in it | **fails**: it loses 7.9% (3.4 to 14.8) of the good shots over photos and 7.8% (3.4 to 14.2) over photographers, where 5% were allowed. It catches 78% (63 to 89) and 75% (65 to 84) of the duds. Heads under 200 px fail by themselves, with 38% (13 to 65) lost; without them it catches 10% (3 to 22) and 14% (8 to 23), too few. `cull` throws nothing out. [Numbers](results/test.csv) |
+| 2026-12-27 | `../series` test-3 | 825f66a, whose order is that of 9326b41 | 3fb3079 | 2: W, by s/e, in place of A, by 1/e | **W replaces A**: judges keep the shot of A in 35.5% (27 to 45) of 90 series; it is not spoilt less often, +2 points (−5 to 7); marked shots do not stand clearly lower with W without doubles, −1 point (−10 to 8) here and 2 (−3 to 7) in all four parts. [Numbers](results/order.csv) |
+
+Both were opened at 14:21 UTC, after the judges' answers had been read in and committed as 9cdf703. Both judges count by the
+plan: each deletes 6 of 6 strongly blurred controls and keeps 12 of 12 untouched ones, and they answer alike in 31
+and 29 of 33 photos asked twice. The numbers of the first line were reckoned again from the judges' own files and the program's own
+`lacks_detail`, and those of the second from its own boxes, with separate code. All held.
 
 Of `shoots-test` the photos were downloaded and compared by hash with beaker's training photos. Of `../sharpness` test3,
 two photos from Wikimedia Commons were there; of each photographer in the list the first two were downloaded on
