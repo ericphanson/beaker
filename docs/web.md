@@ -1,8 +1,8 @@
 # Beaker in a browser
 
 Beaker can run entirely in a browser: a static site downloads the program and the models, and the photos never leave the
-computer. There is no such site yet. This document is for the people who will build it. It says what was tried in December
-2026, what works, how long it takes, and what is missing.
+computer. This document is for the people who build that site. It says what was tried in December 2026, what works, how long
+it takes, and what is missing. The [last chapter](#the-site-on-github-pages) describes how the site is built and published.
 
 ## The library and the window
 
@@ -553,7 +553,7 @@ WebKit.
 
 - **`sw.js` is a service worker that adds the headers for shared memory.** On the first visit the page therefore loads twice.
   If the service worker cannot start, the site still works, but with one thread.
-- **A new version appears on the next visit**, about a minute after it was deployed. The service worker always loads
+- **A new version appears on the next visit**, at most a minute after it was deployed. The service worker always loads
   `index.html` from GitHub. All other files are in directories with a version in the name, so it can keep them, and it never
   combines files of two versions. When you add a file, put it into one of these directories.
 - **After the first visit the site also works offline**, except for the models. The service worker ignores them, because a
@@ -563,7 +563,9 @@ WebKit.
   keeps "not found" for as long. After a deployment, GitHub's servers switch to the new version one after the other. So a file
   that is new can be missing at first, and then stay missing for ten minutes. Neither a query nor `Cache-Control` in the
   request helps, but the CDN takes `beaker//index.html` for a different file than `beaker/index.html`. `fresh` in `sw.js` uses
-  that, and the page has to do the same if a model that it needs is not found.
+  that, and the page has to do the same if a model that it needs is not found. We opened a preview every 3 seconds during a
+  deployment, in Chromium and WebKit: both showed the new version within seconds of the end of the deployment, and no visit
+  failed.
 - **The content security policy in `index.html` allows no other host.** Photos cannot leave the computer by accident, and
   scripts, fonts and models have to be part of the site.
 
