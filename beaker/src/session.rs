@@ -336,7 +336,11 @@ thread_local! {
 /// Opens a model on an NVIDIA card or a Mac's GPU if beaker can use one for it, or else on the CPU. It
 /// chooses once: a run that changed the device half-way would give other numbers each time.
 fn open_on_fastest(file: &ModelFile, threads: Option<usize>, watch: &Watch) -> Result<Model> {
-    let not_using = |device, error| log::warn!("Not using {device}: {error:#}");
+    let mut has_failed = false;
+    let mut not_using = |device, error| {
+        has_failed = true;
+        log::warn!("Not using {device}: {error:#}");
+    };
     if provider(Device::Cuda, None).is_some() {
         match Model::with_onnx(file, Device::Cuda, threads) {
             Ok(model) => return Ok(model),
@@ -350,6 +354,9 @@ fn open_on_fastest(file: &ModelFile, threads: Option<usize>, watch: &Watch) -> R
             Ok(None) => {}
             Err(error) => not_using(way.0, error),
         }
+    }
+    if has_failed {
+        log::warn!("Using the CPU instead for {}", file.name);
     }
     Model::with_onnx(file, Device::Cpu, threads)
 }

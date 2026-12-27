@@ -7,7 +7,7 @@
     uv run evaluation/speed/chance.py --data DIR --program BEAKER --work FOLDER
 
 DIR is the folder of evaluation/detector/fetch.py. FOLDER keeps the changed photos (about 2 GB for each version) and the
-answers, so the script can be stopped and started again.
+answers, so the script can be stopped and started again. Another program needs another folder.
 """
 
 import argparse
@@ -110,7 +110,7 @@ def main() -> None:
 
     def ask(device: str, way: str, v: int, keys: list, name: str) -> dict:
         photos = [score.path_of(folders[v], *key) for key in keys]
-        out = args.work / f"{name}-{way}-{v}.jsonl"
+        out = args.work / f"{args.device}-{name}-{way}-{v}.jsonl"
         return look(args.program.resolve(), device, way, photos, out)
 
     for way in LOOKS:
@@ -190,7 +190,7 @@ def main() -> None:
             )
     table = pd.DataFrame(lines)
     print(table.round(3).to_string(index=False))
-    (args.work / "result.json").write_text(json.dumps(lines, indent=1))
+    (args.work / f"{args.device}-result.json").write_text(json.dumps(lines, indent=1))
 
 
 if __name__ == "__main__":

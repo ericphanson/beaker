@@ -165,11 +165,11 @@ pub fn open(file: &ModelFile, watch: &Watch, other: Other) -> Result<Option<Open
     };
     let folder = dirs::cache_dir().context("this user has no cache folder")?;
     let folder = folder.join("beaker/coreml");
-    fs::create_dir_all(&folder)?;
+    fs::create_dir_all(&folder).with_context(|| format!("cannot make {}", folder.display()))?;
     let files = Files {
         model: folder.join(format!("{}.mlmodelc", plan.key)),
         lock: folder.join(format!("{}.lock", plan.key)),
-        check: Check::new(folder.join(format!("{}.checked", plan.key)), &plan.gpu),
+        check: Check::new(&folder, &plan.key, &plan.gpu),
     };
     let verdict = files.check.verdict();
     ensure!(verdict != Some(Verdict::Wrong), WRONG);
@@ -461,7 +461,7 @@ fn forget_others(folder: &Path, name: &str, key: &str) {
         let _ = match hash.and_then(|rest| rest.split_once('.')) {
             Some((hash, _)) if hash.len() != 32 || file.starts_with(key) => Ok(()),
             Some((_, "mlmodelc")) => fs::remove_dir_all(entry.path()),
-            Some((_, "checked")) => fs::remove_file(entry.path()),
+            Some((_, rest)) if rest.ends_with("checked") => fs::remove_file(entry.path()),
             _ => Ok(()),
         };
     }
@@ -666,11 +666,11 @@ mod tests {
         ];
         for name in old.iter().chain(&others) {
             fs::create_dir(folder.path().join(format!("{name}.mlmodelc"))).unwrap();
-            fs::write(folder.path().join(format!("{name}.checked")), "").unwrap();
+            fs::write(folder.path().join(format!("{name}.0.7.0.checked")), "").unwrap();
         }
         forget_others(folder.path(), "birds-v1", &key);
         for (name, is_there) in old.iter().chain(&others).zip([false, true, true, true]) {
-            for extension in ["mlmodelc", "checked"] {
+            for extension in ["mlmodelc", "0.7.0.checked"] {
                 let path = folder.path().join(format!("{name}.{extension}"));
                 assert_eq!(path.exists(), is_there, "{name}");
             }

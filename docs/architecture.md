@@ -103,7 +103,7 @@ models, which was slower than the processor.
 
 ### The detector on an M5
 
-`engines/metal_detect` runs the released detector on a Mac with an M5 and macOS 26 or later, with shaders written for this one
+`engines/metal_detect` runs the released detector on a Mac with an M5 or later and macOS 26 or later, with shaders written for this one
 model and for the hardware for matrices in these GPUs. Its answers are as close to ONNX Runtime's as Core
 ML's are, and it takes about half the time: [results](../evaluation/speed/RESULTS.md).
 

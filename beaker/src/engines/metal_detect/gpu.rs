@@ -113,13 +113,16 @@ impl Gpu {
             .collect();
         let mut pipelines = pipelines?;
         let layout = pipelines.remove("layout").context("no layout")?;
-        let of_passes = network
-            .passes
-            .iter()
-            .map(|pass| pipelines[pass.kernel].clone());
+        let of_passes = network.passes.iter().map(|pass| {
+            let pipeline = &pipelines[pass.kernel];
+            if pipeline.maxTotalThreadsPerThreadgroup() < pass.threads {
+                bail!(Unfit::new("it runs too few threads together"));
+            }
+            Ok(pipeline.clone())
+        });
         let opened = Self {
             queue: gpu.newCommandQueue().context("the GPU takes no work")?,
-            pipelines: of_passes.collect(),
+            pipelines: of_passes.collect::<Result<_>>()?,
             weights: weights?,
             idle: Mutex::new(idle?),
             returned: Condvar::new(),

@@ -61,18 +61,15 @@ pub fn open(file: &ModelFile, watch: &Watch, other: Other) -> Result<Option<Open
     let folder = dirs::cache_dir().context("this user has no cache folder")?;
     let folder = folder.join("beaker/metal_detect");
     // Another version of this engine has a note of its own
-    let note = format!("{:x}.checked", md5::compute(SOURCES.concat()));
-    let check = Check::new(folder.join(note), &gpu.name().to_string());
+    let engine = format!("{:x}", md5::compute(SOURCES.concat()));
+    let check = Check::new(&folder, &engine, &gpu.name().to_string());
     match check.verdict() {
         Some(Verdict::Right(_)) => {}
         Some(Verdict::Wrong) => {
             log::debug!("The detector's own engine does not work on this Mac");
             return Ok(None);
         }
-        None => {
-            watch.tell(Event::Preparing { role: file.role });
-            fs::create_dir_all(&folder)?;
-        }
+        None => watch.tell(Event::Preparing { role: file.role }),
     }
 
     let shape = [1, 3, SIDE as i64, SIDE as i64];
@@ -152,7 +149,7 @@ mod tests {
     fn it_answers_as_the_processor_does() {
         let Some((gpu, file)) = here() else { return };
         let folder = tempfile::tempdir().unwrap();
-        let check = Check::new(folder.path().join("note"), "test");
+        let check = Check::new(folder.path(), "note", "test");
         let engine = Gpu::open(&gpu, SHADERS, fs::read(&file.path).unwrap()).unwrap();
         let (device, threads) = (Device::Cpu, None);
         let processor = Model::open(&file, Options { device, threads }, &Watch::default()).unwrap();

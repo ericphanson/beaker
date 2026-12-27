@@ -2,7 +2,7 @@
 //! Finds out whether an engine answers on this Mac's GPU as ONNX Runtime does on the processor.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use ndarray::{Array2, Array4, ArrayD};
@@ -35,10 +35,14 @@ pub enum Verdict {
 }
 
 impl Check {
-    /// `gpu` names the GPU, and whatever else the note is to be about besides the version of macOS.
-    pub fn new(note: PathBuf, gpu: &str) -> Self {
+    /// `name` is the engine's and the model's, as far as they matter, and `gpu` the GPU's.
+    pub fn new(folder: &Path, name: &str, gpu: &str) -> Self {
         let system = NSProcessInfo::processInfo().operatingSystemVersionString();
         let here = format!("{system}, {gpu}: ");
+        // Each version of beaker has its own, because it may have repaired the engine, or this comparison. In one
+        // file, two versions on the same Mac would undo each other's.
+        let version = env!("CARGO_PKG_VERSION");
+        let note = folder.join(format!("{name}.{version}.checked"));
         Self { note, here }
     }
 
@@ -58,7 +62,8 @@ impl Check {
 
     /// Without the note the next run compares again, which is no reason to stop.
     fn write(&self, text: &str) {
-        if let Err(error) = fs::write(&self.note, self.here.clone() + text) {
+        let folder = self.note.parent().map_or(Ok(()), fs::create_dir_all);
+        if let Err(error) = folder.and_then(|()| fs::write(&self.note, self.here.clone() + text)) {
             log::debug!("cannot write {}: {error}", self.note.display());
         }
     }
@@ -169,6 +174,18 @@ pub fn agree(ours: &Answer, theirs: &Answer) -> bool {
 mod tests {
     use super::*;
     use ndarray::{arr1, Array3};
+
+    #[test]
+    fn a_note_needs_no_folder_and_holds_for_one_gpu() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path().join("new");
+        let check = Check::new(&folder, "a", "GPU");
+        assert_eq!(check.verdict(), None);
+        check.refuse();
+        assert_eq!(check.verdict(), Some(Verdict::Wrong));
+        assert_eq!(Check::new(&folder, "a", "other GPU").verdict(), None);
+        assert_eq!(Check::new(&folder, "b", "GPU").verdict(), None);
+    }
 
     #[test]
     fn the_checksum_tells_answers_apart() {

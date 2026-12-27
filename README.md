@@ -189,18 +189,19 @@ Seconds for a whole run on photos of 11 to 22 megapixels, on a MacBook Pro with 
 | | 1 photo | 24 photos | 192 photos |
 |---|---|---|---|
 | `detect`, `cull` | 0.1 | 0.2 | 1.2 |
-| `identify` | 0.2 | 0.4 | 2.4 |
-| `cutout` | 0.4 | 1.5 | 20 |
+| `identify` | 0.2 | 0.4 | 2.2 |
+| `cutout` | 0.4 | 1.5 | 18 |
 
 On a Mac with Apple's own processor and macOS 15 or later, beaker runs its larger models on the GPU. The first run
 with each model takes longer, because macOS prepares the model for the GPU: about 1 second as a rule, and up to
 15. This happens again after an update of macOS.
 
-On an M5 with macOS 26 or later, the detector has a faster engine, written for this GPU, and the table is with it. Without it
-`detect` takes 0.2, 0.4 and 1.6 seconds there: `--device coreml`. Other M5s and older Macs were not measured.
+<!-- metal_detect: this paragraph, and the table -->
+On an M5 or later with macOS 26 or later, the detector has a faster engine, and the table is with it. Without it, with
+`--device coreml`, `detect` takes 0.2, 0.4 and 1.6 seconds. Only an M5 Max with 40 GPU cores was measured.
 
 On other computers beaker runs on the processor, or on an NVIDIA card if built with `--features cuda`. For 24
-photos, the processor of the same Mac took 5 to 14 times as long as its GPU.
+photos, the processor of the same Mac took about 10 times as long as its GPU.
 
 The same computer gives the same results each time. Another device gives slightly other numbers: boxes move by
 less than a pixel, as a rule, and birds that are equally sure may change places in the list. `--device cpu`

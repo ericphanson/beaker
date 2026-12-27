@@ -152,8 +152,10 @@ when a photo is cropped a little differently.
 ## The detector's own engine on an M5
 
 Measured on 27 December 2026 on the same Mac by the [plan](METAL-PLAN.md). "Before" is `eph/ultra` at ccaeb7e, with the
-detector in Core ML. "Now" has the engine in `beaker/src/engines/metal_detect`. The desktop used up to a quarter of
-the GPU during the runs. The builds took turns, so that this held for both.
+detector in Core ML. "Now" has the engine in `beaker/src/engines/metal_detect`. The builds took turns: 25 rounds for `detect` on
+one photo, 11 to 15 for the other commands on one photo, 5 to 9 on 24 and 192, 7 on 600, and 3 for `cutout` on 192.
+The desktop was in use. A run was repeated if other programs used more than 25% of the GPU or 3 processor cores (4 for `identify` on
+1 and 192 photos), which is more than the 10% and 2 cores allowed above.
 
 Seconds for a whole run:
 
@@ -163,26 +165,29 @@ Seconds for a whole run:
 | `detect` | 24 large | 0.40 | 0.22 | 0.55 (0.54 to 0.57) |
 | `detect` | 192 large | 1.64 | 1.16 | 0.68 (0.65 to 0.74) |
 | `detect` | 600 small | 5.30 | 2.43 | 0.47 (0.44 to 0.48) |
+| `cull` | 1 large | 0.207 | 0.091 | 0.44 (0.42 to 0.45) |
 | `cull` | 24 large | 0.40 | 0.22 | 0.57 (0.47 to 0.61) |
 | `cull` | 192 large | 1.88 | 1.23 | 0.70 (0.60 to 0.73) |
-| `identify` | 1 large | 0.239 | 0.166 | 0.69 (0.68 to 0.70) |
+| `identify` | 1 large | 0.230 | 0.162 | 0.70 (0.69 to 0.71) |
 | `identify` | 24 large | 0.49 | 0.38 | 0.80 (0.77 to 0.81) |
-| `identify` | 192 large | 2.83 | 2.43 | 0.89 (0.75 to 1.01) |
+| `identify` | 192 large | 2.50 | 2.20 | 0.86 (0.84 to 0.89) |
 | `cutout` | 1 large | 0.387 | 0.374 | 0.97 (0.96 to 0.98) |
 | `cutout` | 24 large | 1.52 | 1.49 | 0.99 (0.97 to 1.01) |
+| `cutout` | 192 large | 18.3 | 17.7 | 0.96 (0.94 to 1.02) |
 
 Large photos have 11 to 22 megapixels, small ones 1.6 in the median. With large photos, reading them now takes most of the time.
 
 - **One photo gains most of all**, because the engine opens in 0.05 s and Core ML needs longer to get ready.
 - **`cutout` and `identify` now open their own model before the detector.** At first `cutout` on one photo took 8% longer, because the
-  engine opens before anything else goes on, and the slower model had to wait for it. `identify` on 192 photos was measured before
-  that change.
+  engine opens before anything else goes on, and the slower model had to wait for it.
+- **The same program under a second name** came out within 2% of the first, for `detect`, `cull` and `identify` on one photo
+  and `identify` on 192.
 - **The first run** takes 0.9 s, as before. macOS then compiles the shaders, and beaker compares the answers with ONNX Runtime's.
 - **Memory** at its highest is up to 80 MB more: 757 instead of 680 MB for the 600 small photos.
 - The plan's limits were 25% less time for 600 small photos, and one photo not slower. Both are met.
 - The number of photos at once on the GPU is three: two took 5% longer, and four were no faster.
 - **Known only for an M5 Max with 40 GPU cores.** On an M5 with fewer cores the gain may differ. The engine is never used on older
-  Macs.
+  Macs. It is used on later ones, if its answers there are right.
 
 **Its answers**, compared with the processor (`--device cpu`):
 
@@ -212,3 +217,19 @@ Large photos have 11 to 22 megapixels, small ones 1.6 in the median. With large 
 - **Long runs.** 10,000 predictions from 8 threads: memory stays at 214 MB, with 8 open files.
 - **Others are not touched.** With `--device cpu` and `--device coreml`, all eight commands that take photos write the same bytes as before.
 - **It can be deleted** by the instructions in its folder: three lines elsewhere, and all remaining tests pass.
+
+## The processor of the same Mac, and its memory arena
+
+Measured on 27 December 2026 with `--device cpu`, on 24 large photos in 4 rounds, with the arena of ONNX Runtime on and off
+([why](LINUX.md#the-memory-arena-of-onnx-runtime)). Seconds for a whole run, and most memory:
+
+| Command | GPU | Processor, arena on | Off | Memory, arena on | Off |
+|---|---|---|---|---|---|
+| `detect` | 0.21 | 2.08 | 2.04 | 1.47 GB | 1.40 GB |
+| `cull` | 0.21 | 2.08 | 2.09 | 1.47 GB | 1.39 GB |
+| `identify` | 0.36 | 3.58 | 3.52 | 1.94 GB | 1.72 GB |
+| `cutout` | 2.56 | 25.8 | 25.9 | 9.3 GB | 8.9 GB |
+
+- **The arena does not change the time on this Mac**, and takes 4 to 13% more memory. On Linux it makes `cutout` 18% faster.
+- The processor takes about 10 times as long as the GPU. `cutout` took longer here on both than in the tables above, probably because
+  the runs on the processor heat the Mac up.
