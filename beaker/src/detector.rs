@@ -1,4 +1,4 @@
-//! Boxes round birds and their heads, eyes and beaks.
+//! Detecting birds and their heads, eyes and beaks.
 
 use std::{array, fmt, mem};
 
@@ -14,44 +14,45 @@ use crate::session::{image_input, Model};
 use crate::sharpness::{measure, Sharpness, Verdict};
 use crate::species::Answer;
 
-// What the first released model is, which says nothing about itself.
+// Defaults for the first released model, which has no metadata.
 const CLASSES: &str = "bird,head,eye,beak";
 const THRESHOLDS: &str = "0.4,0.4,0.4,0.4";
 const SIDE: usize = 576;
 
-/// The thresholds in the file of the released model, which were best on photos like those it was
-/// trained with, and what does better on others. The next file should bring these itself.
+/// The thresholds stored in the released model, and better ones to use instead. The stored thresholds are optimal for
+/// photos like the training data, while the others work better on other photos. The next model file should contain
+/// them, so that this is no longer needed.
 const REPLACED: (&str, &str) = ("0.46,0.42,0.36,0.42", "0.5,0.42,0.36,0.25");
 
-/// In photos with birds, 1 in 3 of the boxes with less confidence than this is no bird, and 1 in 45
-/// of the others.
+/// Birds with a lower confidence are reported as doubtful. In photos with birds, about a third of the detections below
+/// this value are wrong, compared to about 2% of those above it.
 const SURE: f32 = 0.7;
 
-// ImageNet's, which every RF-DETR was trained with.
+// Mean and standard deviation of ImageNet, which all RF-DETR models are trained with.
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const SD: [f32; 3] = [0.229, 0.224, 0.225];
 
-// Every rule and number from here on was compared with simpler ones: evaluation/detector/RESULTS.md.
+// All rules and constants below were compared with simpler alternatives. See evaluation/detector/RESULTS.md.
 
-/// Two boxes of a class are the same thing above this overlap. Birds may hide each other, but eyes
-/// and beaks keep apart: where their boxes meet, one is a loose guess.
+/// Two boxes of the same class with a higher overlap (IoU) are considered duplicates. Birds can partly hide each other,
+/// but eyes and beaks normally do not overlap, so if their boxes do, one of them is usually inaccurate.
 const SAME: [f32; 4] = [0.5, 0.5, 0.1, 0.1];
 
-/// Tiles along the longer side of the photo.
+/// Maximum number of tiles along the longer side of the photo.
 const MOST_TILES: u32 = 3;
-/// The share of a tile that the next one repeats.
+/// Overlap between neighboring tiles, as a fraction of the tile size.
 const TILE_OVERLAP: f32 = 0.2;
 
-/// Space round the bird on each side of a close-up, in lengths of the bird.
+/// Margin on each side of the bird in a close-up, as a fraction of the longer side of its box.
 const CLOSE_UP_MARGIN: f32 = 0.125;
-/// A close-up that enlarges the bird by less than this is not worth its time.
+/// Close-ups that would enlarge the bird by less than this factor are skipped to save time.
 const CLOSE_UP_GAIN: f32 = 1.3;
 
-/// Width and height of what is measured of a head, in those of its box. In the box's corners there is
-/// often a sharp background behind a blurred head.
+/// The part of a head box that is used to measure sharpness, as a fraction of its width and height. The corners of the
+/// box often show the background, which can be sharp behind a blurred head.
 const MIDDLE: f32 = 0.6;
 
-/// What a box is round.
+/// The object classes of the detector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Class {
@@ -74,20 +75,20 @@ impl Class {
     }
 }
 
-/// One box of any class.
+/// A detected bird, head, eye or beak.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Found {
     pub bbox: BBox,
-    /// From 0 to 1. A box from elsewhere counts as certain if nothing else is said.
+    /// From 0 to 1. Defaults to 1, for boxes from other programs.
     #[serde(default = "certain", deserialize_with = "or_certain")]
     pub confidence: f32,
-    /// Which way it points in the upright photo: 0 is right, 90 is down, 180 is left, 270 is up.
-    /// Only birds (tail to head) and heads (back of the head to beak) have one.
+    /// The direction in the photo after applying the EXIF orientation: 0 is right, 90 is down, 180 is left, 270 is up.
+    /// Only birds (from tail to head) and heads (from the eye to the beak) have a direction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angle_degrees: Option<f32>,
 }
 
-/// Takes `null` for what is left out.
+/// Treats `null` like a missing field.
 pub(crate) fn or_default<'de, T, D>(input: D) -> Result<T, D::Error>
 where
     T: Default + Deserialize<'de>,
@@ -104,10 +105,10 @@ pub(crate) fn or_certain<'de, D: Deserializer<'de>>(input: D) -> Result<f32, D::
     Ok(Option::deserialize(input)?.unwrap_or(certain()))
 }
 
-/// A bird, the parts that belong to it, and all else that is known about it.
+/// A bird with its parts, and the results of all commands for it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Bird {
-    /// From 1, if the photo has several birds.
+    /// Number of the bird, starting at 1. `None` if it is the only bird in the photo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub number: Option<usize>,
     #[serde(flatten)]
@@ -122,25 +123,25 @@ pub struct Bird {
     pub eyes: Vec<Found>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beak: Option<Found>,
-    /// `None` if there is nothing to measure.
+    /// `None` if the sharpness could not be measured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<Judged>,
-    /// `None` until a `Namer` has seen the bird.
+    /// `None` if the bird has not been identified with a `Namer`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub species: Option<Answer>,
-    /// The files with crops of the bird.
+    /// File names of the crops of this bird.
     #[serde(
         default,
         deserialize_with = "or_default",
         skip_serializing_if = "Vec::is_empty"
     )]
     pub crops: Vec<String>,
-    /// What the user added.
+    /// Fields that beaker does not know. They are passed through unchanged.
     #[serde(flatten)]
     pub others: Map<String, Value>,
 }
 
-/// The sharpness of a bird's head, or of all of it when no head was found.
+/// The sharpness of a bird's head, or of the whole bird if no head was found.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Judged {
     pub part: Class,
@@ -156,14 +157,14 @@ impl fmt::Display for Judged {
         }
         write!(f, "{} (blur {:.0}", self.verdict, self.sharpness.blur)?;
         if let Some(detail) = self.sharpness.detail {
-            // Rounded down, so that what is under a limit also looks so.
+            // Rounded down, so that a value just below a threshold is not displayed as the threshold.
             write!(f, ", detail {}", detail.floor())?;
         }
         f.write_str(")")
     }
 }
 
-/// Measures the head, or all of a bird without one, which gets no verdict.
+/// Measures the sharpness of the head. If no head was found, the whole bird is measured, but gets no verdict.
 fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
     let (width, height) = photo.pixels.dimensions();
     let measured = |bbox: BBox| measure(&photo.pixels, Some(bbox.pixels(width, height)?));
@@ -184,7 +185,7 @@ fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
     })
 }
 
-/// `2 birds (1 doubtful), sharpest head soft (blur 48)`
+/// A summary such as `2 birds (1 doubtful), sharpest head soft (blur 48)`.
 pub fn line(birds: &[Bird]) -> String {
     if birds.is_empty() {
         return "no birds".to_string();
@@ -216,7 +217,7 @@ impl Bird {
         self.body.confidence < SURE
     }
 
-    /// This bird's boxes of one class.
+    /// The boxes of this bird for one class.
     pub fn parts(&self, class: Class) -> Vec<Found> {
         match class {
             Class::Bird => vec![self.body],
@@ -229,12 +230,12 @@ impl Bird {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Options {
-    /// Least confidence for a bird; `None` uses the threshold stored in the model.
+    /// Minimum confidence for birds. `None` uses the default for the model.
     pub confidence: Option<f32>,
-    /// Also look at overlapping tiles of the photo, to find birds too small for the whole-photo pass.
+    /// Also run the detector on overlapping tiles of the photo, to find birds that are too small in the full photo.
     pub tiles: bool,
-    /// Look again at each of the (at most this many) largest birds, cropped from the full-size
-    /// photo, to place its parts better.
+    /// Run the detector again on close-ups of this many birds, starting with the largest, to locate their parts more
+    /// accurately.
     pub close_ups: usize,
 }
 
@@ -247,14 +248,14 @@ impl Detector {
     pub fn new(model: Model) -> Result<Self> {
         ensure!(
             model.output_ranks() == [3, 3, 3],
-            "{} is no detector that beaker can use",
+            "{} is not a compatible bird detector",
             model.run.name
         );
         let network = Network::new(model.input_size(), |key| model.metadata(key))?;
         Ok(Self { model, network })
     }
 
-    /// The birds in a photo, most confident first, and how sharp they are.
+    /// Detects the birds in a photo and measures their sharpness. The birds are sorted by decreasing confidence.
     pub fn find(&self, photo: &Photo, options: Options) -> Result<Vec<Bird>> {
         let Self { model, network } = self;
         let look = |region: PixelRect| {
@@ -276,15 +277,15 @@ type Boxes = [Vec<Found>; 4];
 const BIRD: usize = 0;
 const HEAD: usize = 1;
 
-/// How to talk to a model.
+/// The input and output format of a model.
 #[derive(Debug, PartialEq)]
 struct Network {
     /// Height and width.
     input: (usize, usize),
-    /// Index in `Boxes` and least confidence for each class of the model; `None` for classes that
-    /// beaker does not use.
+    /// Index in `Boxes` and minimum confidence for each class of the model. `None` for classes that beaker does not
+    /// use.
     classes: Vec<Option<(usize, f32)>>,
-    /// Angles are measured in the square the network sees, not in the photo.
+    /// Whether the angles refer to the square input of the network, and not to the photo.
     squashed_angles: bool,
 }
 
@@ -298,7 +299,7 @@ impl Network {
         let side: usize = side
             .trim()
             .parse()
-            .with_context(|| format!("the model's input size is \"{side}\""))?;
+            .with_context(|| format!("invalid beaker.input_size in the model: \"{side}\""))?;
         let names = value("beaker.classes", CLASSES);
         let mut thresholds = value("beaker.thresholds", THRESHOLDS);
         if thresholds == REPLACED.0 {
@@ -308,20 +309,20 @@ impl Network {
             .split(',')
             .map(|text| text.trim().parse())
             .collect::<Result<_, _>>()
-            .with_context(|| format!("the model's thresholds are \"{thresholds}\""))?;
+            .with_context(|| format!("invalid beaker.thresholds in the model: \"{thresholds}\""))?;
         let names: Vec<&str> = names.split(',').map(str::trim).collect();
         ensure!(
             names.len() == thresholds.len()
                 && names.contains(&"bird")
                 && thresholds.iter().all(|t| (0.0..=1.0).contains(t)),
-            "the model has classes {names:?} and thresholds {thresholds:?}"
+            "invalid classes or thresholds in the model: {names:?}, {thresholds:?}"
         );
         let known: Vec<&str> = CLASSES.split(',').collect();
         let index = |name| known.iter().position(|k| k == name);
         let squashed_angles = match value("beaker.angle_space", "squashed").as_str() {
             "squashed" => true,
             "photo" => false,
-            other => bail!("the model measures angles in \"{other}\""),
+            other => bail!("invalid beaker.angle_space in the model: \"{other}\""),
         };
         Ok(Self {
             input: input.unwrap_or((side, side)),
@@ -334,7 +335,7 @@ impl Network {
         })
     }
 
-    /// The boxes from one look at `region`, in pixels of the photo.
+    /// Converts the output for `region` to boxes in pixel coordinates of the photo.
     fn read(
         &self,
         outputs: &[ArrayD<f32>],
@@ -365,7 +366,7 @@ impl Network {
             let [top, bottom] = [cy - h / 2.0, cy + h / 2.0].map(|y| y.clamp(0.0, 1.0) * height);
             let (x, y) = (region.x as f32, region.y as f32);
             let bbox = BBox::new(left + x, top + y, right + x, bottom + y);
-            // Also false for boxes that are not numbers.
+            // Also skips boxes with NaN coordinates.
             if !(bbox.x2 > bbox.x1 && bbox.y2 > bbox.y1) {
                 continue;
             }
@@ -391,7 +392,7 @@ impl Network {
                         bbox,
                         confidence,
                         angle_degrees: match class {
-                            // The models were taught the way from the crown to the tail.
+                            // The models were trained with the direction from the crown to the tail.
                             BIRD => degrees((-direction.0, -direction.1)),
                             HEAD => degrees(direction),
                             _ => None,
@@ -404,14 +405,15 @@ impl Network {
     }
 }
 
-/// The angle of a vector, from 0 up to 360, or `None` if it has no direction.
+/// The angle of a vector in degrees, from 0 to below 360. `None` if the vector is zero.
 fn degrees((x, y): (f32, f32)) -> Option<f32> {
     let some = x.is_finite() && y.is_finite() && (x, y) != (0.0, 0.0);
-    // Rounding can turn a tiny negative angle into 360 itself.
+    // Rounding can turn a tiny negative angle into exactly 360.
     some.then(|| y.atan2(x).to_degrees().rem_euclid(360.0) % 360.0)
 }
 
-/// The most confident of the boxes that are round the same thing, best first.
+/// Removes duplicates: keeps the most confident of the boxes around the same object. The result is sorted by decreasing
+/// confidence.
 fn distinct(mut boxes: Boxes) -> Boxes {
     for (boxes, same) in boxes.iter_mut().zip(SAME) {
         let mut all = mem::take(boxes);
@@ -425,7 +427,7 @@ fn distinct(mut boxes: Boxes) -> Boxes {
     boxes
 }
 
-/// Look at the photo, its tiles and its largest birds, as the options say.
+/// Runs the detector on the photo and, depending on the options, on its tiles and on close-ups of the largest birds.
 fn search(
     (width, height): (u32, u32),
     input: (usize, usize),
@@ -461,8 +463,8 @@ fn search(
     Ok(birds)
 }
 
-/// Overlapping squares that cover the photo. The network never sees them enlarged, so a small photo
-/// has fewer or none.
+/// Overlapping square tiles that cover the photo. Tiles are never smaller than the input of the network, so small
+/// photos have fewer tiles or none.
 fn tiles((width, height): (u32, u32), (rows, columns): (usize, usize)) -> Vec<PixelRect> {
     let longest = width.max(height) as f32;
     let side = (2..=MOST_TILES)
@@ -473,7 +475,7 @@ fn tiles((width, height): (u32, u32), (rows, columns): (usize, usize)) -> Vec<Pi
         return Vec::new();
     };
     let starts = |length: u32| {
-        // How many tiles reach over this side of the photo; a pixel less overlap does not matter.
+        // Number of tiles needed for this side of the photo. An overlap that is one pixel smaller does not matter.
         let count = (length as f32 / side as f32 - TILE_OVERLAP) / (1.0 - TILE_OVERLAP);
         let count = (count - 0.01).ceil().max(1.0) as u32;
         let last = length.saturating_sub(side);
@@ -490,8 +492,8 @@ fn tiles((width, height): (u32, u32), (rows, columns): (usize, usize)) -> Vec<Pi
         .collect()
 }
 
-/// One box per thing, from looks at overlapping parts of the photo. Boxes cut by the edge of a tile
-/// do not count: another tile or the whole photo shows the bird better.
+/// Merges the detections from the photo and its tiles into one box per object. Boxes that are cut off by the edge of a
+/// tile are dropped, because another tile or the full photo shows the bird better.
 fn join(looks: Vec<(PixelRect, Boxes)>, photo: (u32, u32)) -> Boxes {
     let mut all = Boxes::default();
     for (region, boxes) in looks {
@@ -502,7 +504,7 @@ fn join(looks: Vec<(PixelRect, Boxes)>, photo: (u32, u32)) -> Boxes {
     distinct(all)
 }
 
-/// Whether the box touches an edge of the region that lies inside the photo.
+/// Whether the box touches an edge of the region that is not also an edge of the photo.
 fn is_cut(bbox: &BBox, region: PixelRect, (width, height): (u32, u32)) -> bool {
     let (right, bottom) = (region.x + region.width, region.y + region.height);
     let (dx, dy) = (region.width as f32 * 0.01, region.height as f32 * 0.01);
@@ -512,7 +514,8 @@ fn is_cut(bbox: &BBox, region: PixelRect, (width, height): (u32, u32)) -> bool {
         || (bottom < height && bbox.y2 > bottom as f32 - dy)
 }
 
-/// A square round the bird, unless the closest look so far showed it almost as large.
+/// The region for a close-up, which is a square around the bird. `None` if the bird was already almost as large in one
+/// of the earlier regions.
 fn close_up(bird: BBox, regions: &[PixelRect], (width, height): (u32, u32)) -> Option<PixelRect> {
     let area = |r: &PixelRect| r.width as f32 * r.height as f32;
     let region = bird.padded(CLOSE_UP_MARGIN).square_pixels(width, height)?;
@@ -524,14 +527,14 @@ fn close_up(bird: BBox, regions: &[PixelRect], (width, height): (u32, u32)) -> O
     ((seen / area(&region)).sqrt() >= CLOSE_UP_GAIN).then_some(region)
 }
 
-/// Replace a bird by the same bird in a close-up, if it is there. It keeps its parts if the close-up
-/// shows no head.
+/// Replaces a bird with the same bird from its close-up, if it was found there. If the close-up has no head, the bird
+/// keeps its previous parts.
 fn refine(birds: &mut [Bird], i: usize, closer: Vec<Bird>) {
     let overlap = |bird: &Bird, j: usize| bird.body.bbox.iou(&birds[j].body.bbox);
     let same = closer
         .into_iter()
         .filter(|bird| overlap(bird, i) > SAME[BIRD])
-        // Not if it is rather one of its neighbours, or that bird would be reported twice.
+        // Skip it if it matches one of the neighboring birds better, or that bird would be reported twice.
         .filter(|bird| (0..birds.len()).all(|j| overlap(bird, j) <= overlap(bird, i)))
         .max_by(|a, b| overlap(a, i).total_cmp(&overlap(b, i)));
     if let Some(mut bird) = same {
@@ -544,7 +547,8 @@ fn refine(birds: &mut [Bird], i: usize, closer: Vec<Bird>) {
     }
 }
 
-/// Close-ups may give one head to two neighbours. The more certain bird, which comes first, keeps it.
+/// If the close-ups assigned the same head to two neighboring birds, the bird with the higher confidence keeps it. That
+/// is the one that comes first.
 fn settle(birds: &mut [Bird]) {
     for i in 1..birds.len() {
         let (before, rest) = birds.split_at_mut(i);
@@ -559,7 +563,7 @@ fn settle(birds: &mut [Bird]) {
     }
 }
 
-/// Give each part to the bird it belongs to, and drop parts that belong to none.
+/// Assigns each part to the bird it belongs to, and drops parts that belong to none.
 fn attach([bodies, heads, eyes, beaks]: Boxes) -> Vec<Bird> {
     let mut birds: Vec<Bird> = bodies
         .into_iter()
@@ -584,29 +588,28 @@ fn attach([bodies, heads, eyes, beaks]: Boxes) -> Vec<Bird> {
     birds
 }
 
-/// How well a head fits a bird: it lies in the bird's box, towards the end the bird points to.
+/// How well a head fits a bird. The head should be inside the bird's box, at the end that the bird points to.
 fn head_fits(head: &Found, bird: &Found) -> f32 {
     let ((x, y), (bird_x, bird_y)) = (head.bbox.center(), bird.bbox.center());
-    // From -1 at the bird's back end to 1 at its front end.
+    // From -1 at the tail end of the bird to 1 at the head end.
     let forward = bird.angle_degrees.map_or(0.0, |angle| {
         let (sin, cos) = angle.to_radians().sin_cos();
         let across = (x - bird_x) / (bird.bbox.width() / 2.0);
         let down = (y - bird_y) / (bird.bbox.height() / 2.0);
         (across * cos + down * sin).clamp(-1.0, 1.0)
     });
-    // The direction is wrong now and then, so it decides only between birds.
+    // The direction is sometimes wrong, so it only affects the choice between birds, but never rules one out.
     head.bbox.share_inside(&bird.bbox) * (2.0 + forward) * head.confidence
 }
 
-/// How well an eye or beak fits a bird: by its head, or a bit less well by its body if no head was
+/// How well an eye or beak fits a bird. This uses the head of the bird or, with a lower score, its body if no head was
 /// found.
 fn part_fits(part: &Found, bird: &Bird) -> f32 {
     let (whole, trust) = bird.head.map_or((bird.body, 0.5), |head| (head, 1.0));
     part.bbox.share_inside(&whole.bbox) * trust * part.confidence
 }
 
-/// Pairs parts with places, at most one of each, the best fit first. Parts that score 0 everywhere
-/// stay out.
+/// Assigns parts to places one to one, starting with the best fit. Parts that score 0 everywhere are dropped.
 fn assign(
     parts: &[Found],
     places: usize,
@@ -660,7 +663,7 @@ mod tests {
         Network::new(Some((576, 576)), |_| None).unwrap()
     }
 
-    /// What the network says about one query: box, probability of each class, direction.
+    /// The output of the network for one query: box, probability of each class, direction.
     type Query = ([f32; 4], [f32; 5], [f32; 2]);
 
     fn outputs(queries: &[Query]) -> Vec<ArrayD<f32>> {
@@ -679,7 +682,7 @@ mod tests {
     fn angles_are_those_of_the_photo_not_of_the_square() {
         for (width, height) in [(3000, 2000), (2000, 3000), (4000, 1000), (800, 800)] {
             for truth in [10.0f32, 45.0, 100.0, 170.0, 200.0, 350.0] {
-                // A step in this direction in the photo, as the network sees it in its square.
+                // A step in this direction in the photo, in the coordinates of the square input of the network.
                 let (sin, cos) = truth.to_radians().sin_cos();
                 let squashed = [cos / width as f32, sin / height as f32];
                 let query = ([0.5, 0.5, 0.2, 0.2], [0.9, 0.9, 0.9, 0.0, 0.0], squashed);
@@ -694,7 +697,7 @@ mod tests {
                     .unwrap();
                 let head = heads[0].angle_degrees.unwrap();
                 assert!((head - truth).abs() < 0.01, "{head} is not {truth}");
-                // The network points from head to tail.
+                // The network returns the direction from head to tail.
                 let bird = birds[0].angle_degrees.unwrap();
                 assert!(
                     (bird - (truth + 180.0) % 360.0).abs() < 0.01,
@@ -745,7 +748,7 @@ mod tests {
         let network = Network::new(None, describe).unwrap();
         assert_eq!(network.input, (640, 640));
         assert_eq!(network.classes, [None, Some((BIRD, 0.42)), Some((3, 0.3))]);
-        // The shape of the input is what the model accepts, whatever it says.
+        // The actual input shape of the model takes precedence over the metadata.
         assert_eq!(
             Network::new(Some((384, 512)), describe).unwrap().input,
             (384, 512)
@@ -867,7 +870,7 @@ mod tests {
 
     #[test]
     fn overlapping_birds_get_their_own_heads() {
-        // The front bird's head lies in both boxes, and is the more certain one.
+        // The head of the front bird is inside both boxes, and has the higher confidence.
         let front = facing(0.0, found(0.0, 0.0, 100.0, 100.0, 0.9));
         let back = facing(0.0, found(20.0, 0.0, 200.0, 100.0, 0.8));
         let shared = found(60.0, 10.0, 90.0, 40.0, 0.9);
@@ -912,12 +915,12 @@ mod tests {
             vec![stray, beak],
         ];
         let [heads, eyes, beaks] = parts.clone();
-        // "far" has no head here, and its box holds every part too.
+        // "far" has no head here, and its box also contains all parts.
         let birds = attach([vec![far, near], heads, eyes, beaks]);
         assert_eq!(birds[1].head, Some(near_head));
         assert_eq!(birds[1].eyes, [eye, second]);
         assert_eq!(birds[1].beak, Some(beak));
-        // Without any head the parts go by the birds.
+        // Without any heads, the parts are assigned based on the birds.
         let [_, eyes, beaks] = parts;
         let birds = attach([vec![near], vec![], eyes, beaks]);
         assert_eq!((birds[0].eyes.len(), birds[0].beak), (2, Some(beak)));
@@ -961,7 +964,7 @@ mod tests {
         }
     }
 
-    /// A network that sees what is larger than a twentieth of the region it looks at.
+    /// A network that detects objects larger than a twentieth of the region.
     fn eyes_on(world: &[Bird]) -> impl FnMut(PixelRect) -> Result<Boxes> + '_ {
         |region| {
             let edge = BBox::new(
@@ -993,7 +996,7 @@ mod tests {
         }
     }
 
-    /// A bird of this length with a head of a third of it, and an eye.
+    /// A bird of this length. The head has a third of the length, and there is one eye.
     fn bird(x: f32, y: f32, length: f32, confidence: f32) -> Bird {
         let head = length / 3.0;
         Bird {
@@ -1022,7 +1025,7 @@ mod tests {
 
     #[test]
     fn tiles_find_small_birds_once() {
-        // One small bird, one in the overlap of four tiles, and one that no tile holds whole.
+        // One small bird, one in the overlap of four tiles, and one that does not fit into any tile.
         let world = [
             bird(200.0, 200.0, 130.0, 0.5),
             bird(960.0, 900.0, 130.0, 0.6),
@@ -1072,7 +1075,7 @@ mod tests {
     }
 
     #[test]
-    fn neighbours_that_overlap_stay_two_birds() {
+    fn neighbors_that_overlap_stay_two_birds() {
         let birds = [
             found(100.0, 100.0, 500.0, 500.0, 0.9),
             found(240.0, 100.0, 640.0, 500.0, 0.8),
@@ -1085,7 +1088,7 @@ mod tests {
 
     #[test]
     fn close_ups_add_parts_of_small_birds() {
-        // The small bird's eye is too small for the first look. The big bird fills the photo.
+        // The eye of the small bird is too small to be found in the full photo. The big bird fills the photo.
         let world = [
             bird(100.0, 100.0, 400.0, 0.5),
             bird(700.0, 0.0, 2300.0, 0.9),
@@ -1136,7 +1139,7 @@ mod tests {
         let unsure = found(1100.0, 1000.0, 1300.0, 1160.0, 0.6);
         let head = found(1110.0, 1000.0, 1180.0, 1070.0, 0.9);
         let eye = found(1130.0, 1010.0, 1150.0, 1030.0, 0.9);
-        // Heads show only in a close-up, and each close-up shows one bird.
+        // Heads are only detected in close-ups, and each close-up shows one bird.
         let look = |region: PixelRect| {
             let bird = match region.x + region.width / 2 {
                 _ if region.width == 3000 => {
@@ -1158,7 +1161,7 @@ mod tests {
     }
 
     #[test]
-    fn a_close_up_of_a_neighbour_changes_nothing() {
+    fn a_close_up_of_a_neighbor_changes_nothing() {
         let [first, second] = [0.0, 40.0].map(|x| bird(x, 0.0, 200.0, 0.5));
         let mut birds = vec![first.clone(), second.clone()];
         let nearly_second = bird(35.0, 0.0, 200.0, 0.9);
@@ -1199,23 +1202,23 @@ mod tests {
         };
         let truth = BBox::new(361.0, 382.0, 1010.0, 760.0);
         assert!(bird.body.bbox.iou(&truth) > 0.85, "{bird:?}");
-        // It walks to the right, with its tail lower than its head.
+        // The bird is walking to the right, with its tail lower than its head.
         assert!((290.0..350.0).contains(&bird.body.angle_degrees.unwrap()));
         assert!(bird.head.unwrap().bbox.contains((860.0, 425.0)));
         assert!(bird.beak.unwrap().bbox.contains((925.0, 425.0)));
         assert_eq!(bird.eyes.len(), 1);
     }
 
-    /// A chequered bird with a head of `head` px. `middle` is the blur in the middle of a head of 200 px,
-    /// and `rest` that everywhere else.
+    /// A bird with a checkered pattern and a head of `head` px. `middle` is the blur in the middle of a head of 200 px,
+    /// and `rest` is the blur everywhere else.
     fn judged(rest: f32, middle: f32, head: Option<f32>) -> Judged {
-        let chequered = RgbImage::from_fn(400, 400, |x, y| {
+        let checkered = RgbImage::from_fn(400, 400, |x, y| {
             Rgb([if (x / 20 + y / 20) % 2 == 0 { 70 } else { 180 }; 3])
         });
-        let mut pixels = blur(&chequered, rest);
-        let inside = blur(&chequered, middle);
+        let mut pixels = blur(&checkered, rest);
+        let inside = blur(&checkered, middle);
         for (x, y, pixel) in pixels.enumerate_pixels_mut() {
-            // Including the 10 px beyond the region that the filters read
+            // Includes the 10 px around the region that the filters also read.
             if (130..270).contains(&x) && (130..270).contains(&y) {
                 *pixel = *inside.get_pixel(x, y);
             }
@@ -1276,7 +1279,7 @@ mod tests {
         assert!(head.starts_with("head sharp (blur ") && head.contains(", detail "));
     }
 
-    /// The line about birds with these confidences, and verdicts with their blur.
+    /// The summary for birds with these confidences, and these verdicts with their blur.
     fn line_about(birds: &[(f32, Option<(Verdict, f32)>)]) -> String {
         let bird = |&(confidence, judged): &(f32, Option<(Verdict, f32)>)| Bird {
             body: found(0.0, 0.0, 9.0, 9.0, confidence),

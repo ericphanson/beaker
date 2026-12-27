@@ -1,9 +1,10 @@
-"""Turn a checkpoint of train.py into the ONNX file beaker runs.
+"""Export a checkpoint from train.py to an ONNX file for beaker.
 
     python export.py --checkpoint final.pth --out DIR --name bird-detector-v2 --side 576 \\
         --thresholds 0.42 0.35 0.30 0.30
 
-Writes NAME.onnx in 32 bits. Store it in 8 with `tools/shrink.py`, and score that with evaluate.py.
+Writes NAME.onnx with 32-bit weights. Use `tools/shrink.py` to quantize the weights to 8 bits, and then evaluate the
+quantized model with evaluate.py.
 """
 
 import argparse
@@ -20,7 +21,7 @@ OUTPUTS = ["boxes", "logits", "directions"]
 
 
 def describe(model: onnx.ModelProto, args: argparse.Namespace) -> None:
-    """What beaker needs to know to use the file."""
+    """Adds the metadata that describes the inputs, outputs and thresholds of the model."""
     facts = {
         "beaker.name": args.name,
         "beaker.classes": ",".join(CLASSES),
@@ -52,7 +53,7 @@ def main() -> None:
         type=float,
         nargs=len(CLASSES),
         required=True,
-        help="best confidence for " + ", ".join(CLASSES),
+        help="default confidence thresholds for " + ", ".join(CLASSES),
     )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

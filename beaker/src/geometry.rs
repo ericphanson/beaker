@@ -1,8 +1,8 @@
-//! Boxes, in pixels of the upright photo.
+//! Bounding boxes, in pixel coordinates after applying the EXIF orientation.
 
 use serde::{Deserialize, Serialize};
 
-/// A box with real-valued corners: `(x1, y1)` is the top left.
+/// A bounding box. `(x1, y1)` is the top left corner and `(x2, y2)` the bottom right corner.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct BBox {
     pub x1: f32,
@@ -11,7 +11,7 @@ pub struct BBox {
     pub y2: f32,
 }
 
-/// Whole pixels inside an image.
+/// A rectangle of whole pixels inside an image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PixelRect {
     pub x: u32,
@@ -51,7 +51,7 @@ impl BBox {
         .area()
     }
 
-    /// Shared area over joint area: 1 for the same box, 0 for boxes that do not touch.
+    /// Intersection over union: 1 for identical boxes, 0 for boxes that do not overlap.
     pub fn iou(&self, other: &BBox) -> f32 {
         let shared = self.intersection(other);
         let joint = self.area() + other.area() - shared;
@@ -62,7 +62,7 @@ impl BBox {
         }
     }
 
-    /// The share of this box that lies in `other`.
+    /// The fraction of this box that is inside `other`.
     pub fn share_inside(&self, other: &BBox) -> f32 {
         if self.area() > 0.0 {
             self.intersection(other) / self.area()
@@ -75,21 +75,21 @@ impl BBox {
         x >= self.x1 && x <= self.x2 && y >= self.y1 && y <= self.y2
     }
 
-    /// The part of the box that is in an image.
+    /// The part of the box that is inside an image of this size.
     pub fn clipped(&self, width: u32, height: u32) -> BBox {
         let [x1, x2] = [self.x1, self.x2].map(|x| x.clamp(0.0, width as f32));
         let [y1, y2] = [self.y1, self.y2].map(|y| y.clamp(0.0, height as f32));
         BBox::new(x1, y1, x2, y2)
     }
 
-    /// The box made `times` as wide and high round the same centre.
+    /// Scales the width and height of the box by a factor, keeping its center.
     pub fn scaled(&self, times: f32) -> BBox {
         let (x, y) = self.center();
         let (across, down) = (self.width() / 2.0 * times, self.height() / 2.0 * times);
         BBox::new(x - across, y - down, x + across, y + down)
     }
 
-    /// The box grown on every side by `share` of its longer side.
+    /// Extends the box on each side by `share` times its longer side.
     pub fn padded(&self, share: f32) -> BBox {
         let margin = self.width().max(self.height()) * share;
         BBox::new(
@@ -100,8 +100,8 @@ impl BBox {
         )
     }
 
-    /// The pixels this box touches in an image, or `None` if there are none (a box that is empty,
-    /// not a number, or outside the image).
+    /// The pixels of an image that the box covers, including partly covered ones. `None` if the box is empty, contains
+    /// NaN, or is outside the image.
     pub fn pixels(&self, width: u32, height: u32) -> Option<PixelRect> {
         if !(self.width() > 0.0 && self.height() > 0.0) {
             return None;
@@ -118,8 +118,8 @@ impl BBox {
         })
     }
 
-    /// The smallest square of whole pixels round this box, moved (not shrunk) to stay inside the
-    /// image. It is not square only when the image is too small to hold the square.
+    /// The smallest square of whole pixels around the box. If necessary, it is moved to stay inside the image. The result
+    /// is only not square if the image is too small for the square.
     pub fn square_pixels(&self, width: u32, height: u32) -> Option<PixelRect> {
         let inner = self.pixels(width, height)?;
         let side = inner.width.max(inner.height);
@@ -155,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scaled_box_keeps_its_centre() {
+    fn a_scaled_box_keeps_its_center() {
         let middle = BBox::new(10.0, 20.0, 30.0, 60.0).scaled(0.5);
         assert_eq!(middle, BBox::new(15.0, 30.0, 25.0, 50.0));
     }

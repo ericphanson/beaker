@@ -1,10 +1,11 @@
-"""Turn the two networks and the fitted numbers into the ONNX file beaker runs.
+"""Export the image network, the location network and the parameters from evaluate.py to a single ONNX file for beaker.
 
     python export.py --data DIR --picture final.pth --place place.pth --answer answer.pt \\
         --out bird-species-32-bit.onnx
     ../tools/shrink.py bird-species-32-bit.onnx --out bird-species.onnx
 
-check.py scores the files. Everything beaker needs is in the metadata; README.md describes the keys.
+Use check.py to test the exported files. Everything that beaker needs to run the model is stored in the metadata, which is
+described in README.md.
 """
 
 import argparse
@@ -25,7 +26,7 @@ def numbers(values) -> str:
 
 
 def facts(args: argparse.Namespace, side: int, saved: dict) -> dict[str, str]:
-    """What beaker needs to know to use the file."""
+    """Adds the metadata that beaker needs to run the model."""
     species = pd.read_parquet(args.data / "species.parquet").sort_values("label")
     if not (species.scientific.str.split(" ").str[0] == species.genus).all():
         sys.exit(

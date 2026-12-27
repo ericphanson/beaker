@@ -1,6 +1,6 @@
 [package]
 name         = "beaker"
-description  = "Finds birds in photos, names them, judges how sharp they are, and cuts them out"
+description  = "Detect birds in photos, identify their species, measure their sharpness, and remove the background"
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
@@ -9,8 +9,8 @@ repository.workspace   = true
 authors.workspace      = true
 
 [features]
-# Lets models run on an NVIDIA GPU. Needs the CUDA and cuDNN libraries at run time, and the
-# libonnxruntime_providers_*.so that the build puts beside the program.
+# Support for NVIDIA GPUs. Requires the CUDA and cuDNN libraries at run time, and the
+# libonnxruntime_providers_*.so files that the build copies next to the program.
 cuda = ["ort/cuda", "ort/copy-dylibs"]
 
 [dependencies]

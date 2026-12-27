@@ -1,4 +1,4 @@
-//! Masks: which pixels belong to a bird.
+//! Background removal: computing a mask of the birds, and cutting them out.
 
 use anyhow::{ensure, Context, Result};
 use fast_image_resize::images::TypedImage;
@@ -13,18 +13,18 @@ use crate::geometry::{BBox, PixelRect};
 use crate::photo::Photo;
 use crate::session::{image_input, numbers, Model};
 
-/// What the model sees round a bird, as a share of its longer side. It needs some background to tell
-/// the bird from it.
+/// Margin around a bird in the input of the model, as a fraction of its longer side. The model needs some background
+/// around the bird to distinguish the two.
 const MARGIN: f32 = 0.25;
 
-/// What stays round a trimmed cutout, as a share of its longer side.
+/// Margin around a trimmed cutout, as a fraction of its longer side.
 const TRIM_MARGIN: f32 = 0.05;
 
-/// A box that ends this close to the edge of the photo reaches it, as a share of the box's longer side.
-/// Boxes are not exact, and a strip of a bird that the photo cuts off would be missing.
+/// Boxes that end this close to the edge of the photo are extended to the edge, as a fraction of the longer side of the
+/// box. Boxes are not exact, so a strip would otherwise be missing from birds that are cut off by the edge.
 const AT_EDGE: f32 = 0.01;
 
-/// Opacity from which a pixel counts as part of the subject.
+/// Minimum opacity for a pixel to count as part of the subject.
 pub const HALF: u8 = 128;
 
 pub struct Cutter {
@@ -35,17 +35,17 @@ pub struct Cutter {
 }
 
 impl Cutter {
-    /// Takes ISNet, or any model that says in its metadata how it wants its pixels: `beaker.mean`
-    /// and `beaker.sd`, each three numbers with commas between them.
+    /// Accepts ISNet, or any model whose metadata contains the normalization as `beaker.mean` and `beaker.sd`, each with
+    /// three numbers separated by commas.
     pub fn new(model: Model) -> Result<Self> {
         ensure!(
             model.output_ranks().first() == Some(&4),
-            "{} does not make masks",
+            "{} is not a background removal model",
             model.run.name
         );
         let size = model.input_size().unwrap_or((1024, 1024));
         let channels = |key: &str, isnet: f32| match model.metadata(key) {
-            Some(text) => numbers(&text).with_context(|| format!("the model's {key}")),
+            Some(text) => numbers(&text).with_context(|| format!("invalid {key} in the model")),
             None => Ok([isnet; 3]),
         };
         let mean = channels("beaker.mean", 0.5)?;
@@ -58,9 +58,9 @@ impl Cutter {
         })
     }
 
-    /// The opacity of the birds in `boxes` (each looked at on its own, and joined), or without `boxes`
-    /// of the main subject of the whole photo. It is as large as the photo; 0 is background, and what is
-    /// clear in the photo.
+    /// Computes a mask with the size of the photo, in which 0 is background and 255 is opaque. With `boxes`, the model
+    /// is run once for each bird and the results are merged. Without `boxes`, the mask shows the main subject of the
+    /// whole photo. Areas that are transparent in the photo are always 0.
     pub fn mask(&self, photo: &Photo, boxes: Option<&[BBox]>) -> Result<GrayImage> {
         let pixels = &photo.pixels;
         let (width, height) = pixels.dimensions();
@@ -93,17 +93,17 @@ impl Cutter {
         Ok(mask)
     }
 
-    /// How much of the subject the model sees in each part of `view`, 0 to 1.
+    /// Runs the model on `view`, and returns the opacity from 0 to 1.
     fn look(&self, pixels: &RgbImage, view: PixelRect) -> Result<Array2<f32>> {
         let input = image_input(pixels, Some(view), self.size, self.mean, self.sd)?;
         let output = self.model.infer(input, None)?.into_iter().next();
-        let map = output.context("the cutout model gave no output")?;
-        let map = map
-            .into_dimensionality::<Ix4>()
-            .context("the cutout model must give [1, 1, height, width]")?;
+        let map = output.context("the cutout model did not return any output")?;
+        let map = map.into_dimensionality::<Ix4>().context(
+            "the output of the cutout model has to have the shape [1, 1, height, width]",
+        )?;
         ensure!(
             map.dim().1 == 1 && map.iter().all(|value| (-0.01..=1.01).contains(value)),
-            "the cutout model must give one opacity from 0 to 1 for each pixel"
+            "the output of the cutout model has to contain values from 0 to 1"
         );
         Ok(map.index_axis_move(Axis(0), 0).index_axis_move(Axis(0), 0))
     }
@@ -120,7 +120,7 @@ fn with_margin(region: &PixelRect, margin: f32, width: u32, height: u32) -> Opti
     .pixels(width, height)
 }
 
-/// The region, moved to the edge of the photo where it ends within `AT_EDGE` of it.
+/// Extends the region to the edges of the photo that are within `AT_EDGE` of it.
 fn up_to_the_edge(region: &PixelRect, width: u32, height: u32) -> PixelRect {
     let room = (AT_EDGE * region.width.max(region.height) as f32) as u32;
     let side = |start: u32, length: u32, last: u32| {
@@ -139,8 +139,8 @@ fn up_to_the_edge(region: &PixelRect, width: u32, height: u32) -> PixelRect {
     }
 }
 
-/// Clears what lies outside the box of the bird. The model also takes what the bird touches: its perch,
-/// its reflection, a hand, another bird.
+/// Clears everything outside the bounding box of the bird. The model also includes things that touch the bird, such as
+/// its perch, its reflection, a hand or another bird.
 fn clear_outside(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect) {
     let (rows, columns) = opacity.dim();
     let is_inside = |index: usize, count: usize, view: (u32, u32), region: (u32, u32)| {
@@ -156,7 +156,7 @@ fn clear_outside(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect)
     }
 }
 
-/// Adds what the model saw in `view`; where views overlap, the higher opacity stays.
+/// Merges the opacity from `view` into the mask. If views overlap, the higher opacity is used.
 fn join(mask: &mut GrayImage, view: PixelRect, opacity: ArrayView2<f32>) -> Result<()> {
     let opacity = enlarge(opacity, view.width, view.height)?;
     let stride = mask.width() as usize;
@@ -171,7 +171,7 @@ fn join(mask: &mut GrayImage, view: PixelRect, opacity: ArrayView2<f32>) -> Resu
     Ok(())
 }
 
-/// The smallest rectangle round all pixels with this opacity or more.
+/// The smallest rectangle around all pixels with at least this opacity.
 pub fn bounds(mask: &GrayImage, least: u8) -> Option<PixelRect> {
     let is_in = |alpha: &u8| *alpha >= least;
     let rows = mask.par_chunks(mask.width().max(1) as usize);
@@ -191,7 +191,8 @@ pub fn bounds(mask: &GrayImage, least: u8) -> Option<PixelRect> {
     })
 }
 
-/// Resizes before rounding to 8 bits, so that a mask made much larger has no steps along its edge.
+/// Resizes the opacity map. This happens before rounding to 8 bits, so that the edges of a mask that is enlarged a lot
+/// have no visible steps.
 fn enlarge(map: ArrayView2<f32>, width: u32, height: u32) -> Result<Vec<F32>> {
     let (rows, columns) = map.dim();
     let map = map.iter().copied().map(F32::new).collect();
@@ -206,16 +207,16 @@ fn enlarge(map: ArrayView2<f32>, width: u32, height: u32) -> Result<Vec<F32>> {
 /// A subject without its background.
 pub struct Subject {
     pub pixels: RgbaImage,
-    /// Its opacity.
+    /// The opacity of each pixel.
     pub mask: GrayImage,
-    /// Its share of the photo.
+    /// Fraction of the photo that the subject covers.
     pub share: f64,
-    /// Its place in the photo.
+    /// Bounding box of the subject in the photo.
     pub bounds: PixelRect,
 }
 
 impl Subject {
-    /// The subject that a mask shows; `None` if nothing stands out.
+    /// Cuts out the subject with a mask. `None` if the mask is empty.
     pub fn new(photo: &RgbImage, mask: GrayImage, is_trimmed: bool) -> Option<Self> {
         let bounds = bounds(&mask, HALF)?;
         let size = mask.iter().filter(|&&opacity| opacity >= HALF).count();
@@ -240,11 +241,12 @@ impl Subject {
     }
 }
 
-/// The subject alone, with clean colours along its edge and nothing hidden under clear pixels.
+/// Cuts out the subject. The background color is removed from the pixels along its edge, and fully transparent pixels
+/// do not contain any hidden colors.
 ///
-/// A pixel on the edge shows a mix of subject and background. Both colours are estimated twice, as
-/// in Forte's "Approximate Fast Foreground Colour Estimation" (2021): from averages over a wide
-/// neighbourhood, and then from those first estimates close by.
+/// The color of a pixel on the edge is a mix of subject and background. Both colors are estimated in two steps, as in
+/// Forte's "Approximate Fast Foreground Colour Estimation" (2021): first from averages over a wide neighborhood, and
+/// then from these first estimates in a small neighborhood.
 pub fn cut(pixels: &RgbImage, mask: &GrayImage) -> RgbaImage {
     assert_eq!(pixels.dimensions(), mask.dimensions());
     let mut cutout = RgbaImage::new(pixels.width(), pixels.height());
@@ -273,19 +275,20 @@ pub fn on_background(cutout: &RgbaImage, color: [u8; 3]) -> RgbImage {
     flat
 }
 
-/// Side of the blocks that the wide averages are made of.
+/// Side length in pixels of the blocks for the wide averages.
 const BLOCK: u32 = 8;
-/// Blocks in each direction that a wide average takes in: 44 pixels, wider than most soft edges.
+/// Number of blocks in each direction that are included in a wide average. This is 44 pixels, which is wider than most
+/// soft edges.
 const REACH: u32 = 5;
-/// Where the second estimate looks, in pixels.
+/// Pixel offsets that the second estimate uses.
 const NEAR: [i64; 5] = [-4, -2, 0, 2, 4];
 
 type Color = [f32; 3];
 
-/// Likely colours of the subject and of the background.
+/// Estimated colors of the subject and the background.
 type Pair = (Color, Color);
 
-/// A weighted sum of colours, and the sum of the weights.
+/// A weighted sum of colors, and the sum of the weights.
 #[derive(Clone, Copy, Default)]
 struct Sum([f32; 4]);
 
@@ -306,7 +309,7 @@ impl Sum {
     }
 }
 
-/// The colours round each block of the photo, block rows from the top.
+/// The average colors around each block of the photo, in row-major order.
 fn wide_averages(pixels: &RgbImage, mask: &GrayImage) -> Vec<Pair> {
     let (width, height) = pixels.dimensions();
     let (columns, rows) = (width.div_ceil(BLOCK), height.div_ceil(BLOCK));
@@ -320,7 +323,7 @@ fn wide_averages(pixels: &RgbImage, mask: &GrayImage) -> Vec<Pair> {
             for y in top..(top + BLOCK).min(height) {
                 for x in left..(left + BLOCK).min(width) {
                     let (color, alpha) = look(pixels, mask, x, y);
-                    // Squared, so that pure pixels count for more than mixed ones.
+                    // Squared, so that pure pixels have a higher weight than mixed ones.
                     sums.0.add(color, alpha * alpha);
                     sums.1.add(color, (1.0 - alpha) * (1.0 - alpha));
                 }
@@ -373,7 +376,7 @@ fn mix(subject: Color, background: Color, alpha: f32) -> Color {
     std::array::from_fn(|c| subject[c] * alpha + background[c] * (1.0 - alpha))
 }
 
-/// The smallest change to both colours that makes their mix the colour that was seen.
+/// Applies the smallest change to both colors for which their mix is the color of the pixel.
 fn unmix(seen: Color, alpha: f32, (subject, background): Pair) -> Pair {
     let mixed = mix(subject, background, alpha);
     let size = alpha * alpha + (1.0 - alpha) * (1.0 - alpha);
@@ -398,8 +401,8 @@ mod tests {
         }
     }
 
-    /// Opacity of a disc with a soft edge that is `soft` pixels wide on either side of its rim.
-    fn disc(x: u32, y: u32, size: u32, soft: f32) -> f32 {
+    /// Opacity of a disk whose edge is blurred by `soft` pixels on both sides.
+    fn disk(x: u32, y: u32, size: u32, soft: f32) -> f32 {
         let center = size as f32 / 2.0;
         let distance = (x as f32 - center).hypot(y as f32 - center);
         ((center * 0.7 - distance) / (2.0 * soft) + 0.5).clamp(0.0, 1.0)
@@ -434,7 +437,7 @@ mod tests {
 
     #[test]
     fn a_box_that_almost_reaches_the_edge_of_the_photo_reaches_it() {
-        // 1% of 300 pixels is room for 3.
+        // 1% of 300 pixels is 3 pixels.
         assert_eq!(
             up_to_the_edge(&rect(3, 4, 300, 193), 1000, 200),
             rect(0, 4, 303, 196)
@@ -463,21 +466,21 @@ mod tests {
     #[test]
     fn an_enlarged_mask_has_a_smooth_edge() {
         let mut mask = GrayImage::new(640, 640);
-        let small = Array2::from_shape_fn((64, 64), |(y, x)| disc(x as u32, y as u32, 64, 2.0));
+        let small = Array2::from_shape_fn((64, 64), |(y, x)| disk(x as u32, y as u32, 64, 2.0));
         join(&mut mask, rect(0, 0, 640, 640), small.view()).unwrap();
         let row: Vec<u8> = (320..640).map(|x| mask.get_pixel(x, 320).0[0]).collect();
         assert_eq!((row[0], row[319]), (255, 0));
         assert!(row.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] <= 12));
     }
 
-    /// Mean difference between the cutout's colours and the true ones on the soft edge, and
-    /// between the photo's colours and the true ones.
+    /// Mean difference on the soft edge between the colors of the cutout and the true ones, and between the colors of the
+    /// photo and the true ones.
     fn edge_error(soft: f32) -> (f32, f32) {
         let size = 200;
         let subject = |x: u32, y: u32| [180.0 + (x % 40) as f32, 90.0, 40.0 + (y / 4) as f32];
         let background = |x: u32| [20.0, 150.0 + (x / 4) as f32, 230.0];
         let mask = GrayImage::from_fn(size, size, |x, y| {
-            Luma([(disc(x, y, size, soft) * 255.0).round() as u8])
+            Luma([(disk(x, y, size, soft) * 255.0).round() as u8])
         });
         let photo = RgbImage::from_fn(size, size, |x, y| {
             let alpha = f32::from(mask.get_pixel(x, y).0[0]) / 255.0;
@@ -554,7 +557,7 @@ mod tests {
             (found.y + found.height) as f32,
         );
         assert!(found.iou(&magpie) > 0.85, "{found:?}");
-        // Without a bird there is nothing, not the main subject.
+        // If there are no birds, the mask is empty and does not show the main subject.
         assert_eq!(bounds(&cutter.mask(&photo, Some(&[])).unwrap()), None);
 
         let mut state = 1_u32;
@@ -571,7 +574,7 @@ mod tests {
     fn speed() {
         let (width, height) = (5184, 3888);
         let small =
-            Array2::from_shape_fn((1024, 1024), |(y, x)| disc(x as u32, y as u32, 1024, 3.0));
+            Array2::from_shape_fn((1024, 1024), |(y, x)| disk(x as u32, y as u32, 1024, 3.0));
         let photo = RgbImage::from_fn(width, height, |x, y| Rgb([x as u8, y as u8, (x ^ y) as u8]));
         for _ in 0..3 {
             let start = std::time::Instant::now();

@@ -1,4 +1,4 @@
-"""Checks of the parts that would be wrong without looking wrong."""
+"""Tests for the metrics and the label handling, where a bug would lead to wrong results instead of an error."""
 
 import numpy as np
 from data import BIRD, HEAD, Labels
@@ -36,7 +36,7 @@ def test_second_box_on_a_bird_is_wrong_but_one_in_an_ignored_region_is_not():
 
 
 def test_average_precision_by_hand():
-    # right, wrong, right of 2 truths: 0.5 * 1 + 0.5 * 2/3
+    # Correct, wrong, correct, with 2 labels: 0.5 * 1 + 0.5 * 2/3
     assert np.isclose(
         average_precision(np.array([3, 2, 1.0]), np.array([1, 0, 1]), 2), 0.5 + 1 / 3
     )

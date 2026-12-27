@@ -1,4 +1,4 @@
-"""How good a detector is, from its boxes and the labels of a pack. No model code in here."""
+"""Metrics for detectors, computed from predicted and labeled boxes. This module doesn't depend on any model code."""
 
 import numpy as np
 from data import BEAK, BIRD, EYE, HEAD
@@ -14,7 +14,7 @@ def pairwise_iou(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def covered(a: np.ndarray, regions: np.ndarray) -> np.ndarray:
-    """The largest share of each box that lies in one region."""
+    """For each box, the largest fraction of it that is inside a single region."""
     if not len(regions) or not len(a):
         return np.zeros(len(a))
     size = np.minimum(a[:, None, 2:], regions[None, :, 2:]) - np.maximum(
@@ -29,7 +29,8 @@ def covered(a: np.ndarray, regions: np.ndarray) -> np.ndarray:
 def match(
     boxes, scores, truth, ignore, threshold: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """For each box, best first: 1 right, 0 wrong, -1 not counted; and the truth it found, or -1."""
+    """For each box, sorted by score: 1 if it is correct, 0 if it is wrong, or -1 if it is ignored. Also the index of the
+    label it matches, or -1."""
     order = np.argsort(-scores, kind="stable")
     verdict, found = np.zeros(len(boxes), int), np.full(len(boxes), -1)
     iou = (
@@ -51,7 +52,7 @@ def match(
 
 
 def average_precision(scores: np.ndarray, verdicts: np.ndarray, truths: int) -> float:
-    """Area under the precision-recall curve, all points, precision made monotone."""
+    """Average precision: the area under the precision-recall curve at all points, with monotonic precision."""
     keep = verdicts >= 0
     order = np.argsort(-scores[keep], kind="stable")
     right = verdicts[keep][order] == 1
@@ -64,7 +65,7 @@ def average_precision(scores: np.ndarray, verdicts: np.ndarray, truths: int) -> 
 
 
 def bird_report(photos: list[dict], threshold: float) -> dict:
-    """`photos`: dicts with predictions (boxes, classes, scores) and `labels`, width, height."""
+    """`photos` are dicts with the predictions (boxes, classes, scores), the `labels`, and the width and height."""
     ious = np.arange(0.5, 1.0, 0.05)
     scores, verdicts = [], [[] for _ in ious]
     truths, counts, share, found50 = 0, [], [], []
@@ -101,7 +102,7 @@ def bird_report(photos: list[dict], threshold: float) -> dict:
         "false_boxes_per_photo": false_boxes / max(len(photos), 1),
         "precision": float(hit.sum() / max(hit.sum() + false_boxes, 1)),
     }
-    # Side of the bird as a share of the side of the photo: under 5% a bird is a speck.
+    # Size of the bird as a fraction of the size of the photo. Birds below 5% are tiny.
     for name, low, high in (
         ("under 5%", 0, 0.05),
         ("5-10%", 0.05, 0.1),
@@ -125,7 +126,7 @@ def bird_report(photos: list[dict], threshold: float) -> dict:
 
 
 def empty_report(photos: list[dict], threshold: float) -> dict:
-    """Photos without a bird: how often a bird box appears anyway."""
+    """False positives in photos without birds."""
     top = np.array(
         [max(p["scores"][p["classes"] == BIRD], default=0.0) for p in photos]
     )
@@ -133,7 +134,7 @@ def empty_report(photos: list[dict], threshold: float) -> dict:
 
 
 def parts_report(photos: list[dict], thresholds: list[float]) -> dict:
-    """Head, eye, beak and direction on photos of one bird (CUB)."""
+    """Metrics for heads, eyes, beaks and orientations, on photos with a single bird (CUB)."""
     report = {}
     for c, name in ((HEAD, "head"), (EYE, "eye"), (BEAK, "beak")):
         scores, verdicts, truths, distance, present, top = [], [], 0, [], [], []
@@ -152,7 +153,7 @@ def parts_report(photos: list[dict], thresholds: list[float]) -> dict:
             top.append(score.max(initial=0.0))
             head = labels.boxes[labels.classes == HEAD]
             if len(truth) and len(head):
-                # The best box's distance to the nearest true part, in head sizes. A miss is infinite.
+                # Distance from the best box to the nearest labeled part, in head sizes. Infinite if there is no box.
                 error = np.inf
                 if len(score) and score.max() >= thresholds[c]:
                     middle = boxes[score.argmax()].reshape(2, 2).mean(0)
@@ -190,7 +191,7 @@ def parts_report(photos: list[dict], thresholds: list[float]) -> dict:
 def auc(positive: np.ndarray, negative: np.ndarray) -> float:
     ranks = np.concatenate([positive, negative]).argsort().argsort().astype(float)
     values = np.concatenate([positive, negative])
-    for value in np.unique(values):  # ties share their mean rank
+    for value in np.unique(values):  # tied values get their mean rank
         same = values == value
         if same.sum() > 1:
             ranks[same] = ranks[same].mean()
@@ -199,7 +200,7 @@ def auc(positive: np.ndarray, negative: np.ndarray) -> float:
 
 
 def best_threshold(photos: list[dict], wanted: int = BIRD) -> float:
-    """The score that gives a class the best F1. Choose it on development photos, never on the test set."""
+    """The score threshold with the best F1 for a class. Only use this on the validation set, never on the test set."""
     grid = np.arange(0.1, 0.8, 0.02)
     scores, verdicts, truths = [], [], 0
     for photo in photos:

@@ -3,14 +3,15 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2", "onnx>=1.19"]
 # ///
-"""Store the weights of an ONNX model in fewer bits, and still calculate in 32.
+"""Reduce the size of an ONNX model by storing its weights with 8 or 16 bits.
 
     tools/shrink.py model.onnx --bits 8 --out model-small.onnx
 
-ONNX Runtime turns the weights back once, when it loads the file, so the model is as fast as before.
-With 8 bits, each row or column of a matrix (or channel of a convolution) has its own scale, whichever
-way is closer to the truth; small tensors stay as they are. The answers change a little: score the
-result before you use it.
+ONNX Runtime converts the weights back to 32 bits when it loads the file, so the model is as fast as before. With 8 bits,
+each row or column of a matrix (or each channel of a convolution) has its own scale. The script uses rows or columns,
+depending on which results in the smaller error. Small tensors are not changed.
+
+The output of the model changes slightly, so evaluate the result before you use it.
 """
 
 import argparse
@@ -22,7 +23,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 
 def widen(model: onnx.ModelProto) -> None:
-    """Undo an earlier `--bits 16`."""
+    """Converts weights that are stored as 16-bit floats back to 32 bits."""
     half = {
         t.name: t for t in model.graph.initializer if t.data_type == TensorProto.FLOAT16
     }

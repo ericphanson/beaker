@@ -1,4 +1,4 @@
-"""Batches of crops: the CPU only decodes, the GPU does everything else."""
+"""Load batches of crops. The CPU only decodes the images, and the GPU does the rest."""
 
 import math
 from pathlib import Path
@@ -12,13 +12,13 @@ from pack import MARGIN, SIDE
 from torch.utils.data import DataLoader, Dataset
 
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
-# beaker crops the bird's box with this share of its longer side added on every side.
+# The margin that beaker adds on each side of the bird, as a fraction of the longer side of its box.
 RUN_MARGIN = 0.125
 RUN_SHARE = (1 + 2 * RUN_MARGIN) / (1 + 2 * MARGIN)
 
 
 class Crops(Dataset):
-    """Whole batches of a pack, decoded: `rows` is a list of arrays of row numbers."""
+    """A dataset whose items are decoded batches. `rows` contains an array of row numbers for each batch."""
 
     def __init__(self, path: Path, table: pd.DataFrame, rows: list[np.ndarray]):
         self.path, self.rows = path, rows
@@ -46,7 +46,7 @@ class Crops(Dataset):
 
 
 def read(folder: Path, name: str = "crops") -> pd.DataFrame:
-    """The rows of a pack that have a crop."""
+    """Loads the table of a file from pack.py, without the photos in which no bird was detected."""
     table = pd.read_parquet(folder / f"{name}.parquet")
     return table[table.birds > 0].reset_index(drop=True)
 
@@ -64,7 +64,7 @@ def loader(
 
 
 def epochs(count: int, batch: int, photos: int, seed: int) -> list[np.ndarray]:
-    """Batches that go through all rows again and again, in a new order each time."""
+    """Batches of row numbers for any number of epochs, shuffled again for each epoch."""
     dice = np.random.default_rng(seed)
     rounds = math.ceil(photos / count)
     order = np.concatenate([dice.permutation(count) for _ in range(rounds)])
@@ -79,7 +79,7 @@ def normalise(photos: torch.Tensor) -> torch.Tensor:
 
 
 def as_run(photos: torch.Tensor, side: int) -> torch.Tensor:
-    """What beaker will feed to the network: the middle of the stored crop."""
+    """The input that beaker would use, which is the center of the stored crop."""
     photos = photos.permute(0, 3, 1, 2).float()
     edge = round(SIDE * (1 - RUN_SHARE) / 2)
     photos = photos[..., edge : SIDE - edge, edge : SIDE - edge]
@@ -88,7 +88,7 @@ def as_run(photos: torch.Tensor, side: int) -> torch.Tensor:
 
 
 def augment(photos: torch.Tensor, side: int, smallest: float = 0.35) -> torch.Tensor:
-    """A random frame, turn, flip, softness and colour for each photo."""
+    """Applies a random crop, rotation, flip, blur and color change to each photo."""
     n, device = len(photos), photos.device
     photos = photos.permute(0, 3, 1, 2).float()
 
@@ -109,7 +109,7 @@ def augment(photos: torch.Tensor, side: int, smallest: float = 0.35) -> torch.Te
         ],
         1,
     )
-    # Shrinking by `scale` would alias, so soften first; a random share is softened much more.
+    # Blur the photos before they are scaled down by `scale`, to avoid aliasing. Blur 25% of them more, as augmentation.
     scale = share * SIDE / side
     sigma = 0.35 * scale + dice(0, 1.6) * (dice(0, 1) < 0.25)
     steps = torch.arange(-4, 5, device=device)
@@ -129,6 +129,6 @@ def augment(photos: torch.Tensor, side: int, smallest: float = 0.35) -> torch.Te
     photos = ((photos - middle) * contrast + middle) * bright
     grey = photos.mean(1, keepdim=True)
     photos = (photos - grey) * colour + grey
-    # The light's colour: a gain for red and one for blue.
+    # Change the color temperature, by multiplying the red and blue channels with random factors.
     gains = torch.stack([dice(-0.1, 0.1), dice(0, 0), dice(-0.1, 0.1)], 1).exp()
     return normalise((photos * gains[..., None, None]).clamp(0, 255))

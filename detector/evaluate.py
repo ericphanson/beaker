@@ -1,9 +1,10 @@
-"""Score detectors on the test pack.
+"""Evaluate one or more detectors on the test set.
 
     python evaluate.py --data DIR --model NAME=PATH[@SIZE] ... --out results.json
 
-PATH is a checkpoint from train.py, an ONNX file, `coco-medium` for the published COCO weights, or
-`v1:CHECKPOINT` for beaker's first detector. SIZE is the input side in pixels, 576 by default.
+PATH is a checkpoint from train.py, an ONNX file, `coco-medium` for the published weights trained on COCO, or
+`v1:CHECKPOINT` for beaker's first detector. SIZE is the input size in pixels (default: 576). Results of other models
+that are already in results.json are kept.
 """
 
 import argparse
@@ -22,7 +23,7 @@ from model import COCO_BIRD, coco_model, load, normalise
 
 
 class Detector:
-    """Photos in, boxes out. The four ways of storing a model end in the same list of boxes."""
+    """Runs a model in any of the four formats, and returns the boxes in the same form for all of them."""
 
     def __init__(self, path: str, side: int):
         self.side, self.columns = side, [0, 1, 2, 3]
@@ -34,7 +35,7 @@ class Detector:
             wanted = ["CUDAExecutionProvider", "CPUExecutionProvider"]
             have = onnxruntime.get_available_providers()
             options = onnxruntime.SessionOptions()
-            # The default is a thread per core of the machine, however few a container may use
+            # By default, ONNX Runtime uses one thread per core of the machine, even if the container may only use a few of them
             options.intra_op_num_threads = 8
             self.session = onnxruntime.InferenceSession(
                 path, options, providers=[p for p in wanted if p in have]
@@ -88,7 +89,7 @@ def first_detector(path: Path) -> torch.nn.Module:
 
 
 def ahead(pool: ThreadPoolExecutor, work, items, depth: int = 16):
-    """(item, work(item)) in order, with at most `depth` results waiting."""
+    """Yields (item, work(item)) in order, and computes at most `depth` results in advance."""
     waiting = deque()
     for item in items:
         waiting.append((item, pool.submit(work, item)))
@@ -102,7 +103,7 @@ def ahead(pool: ThreadPoolExecutor, work, items, depth: int = 16):
 def predict(
     detector: Detector, pack: Pack, rows, batch: int = 32, lowest: float = 0.05
 ) -> list[dict]:
-    """Boxes in photo pixels, every class above `lowest`, at most 300 per photo."""
+    """All boxes with a score above `lowest`, in pixels of the photo, but at most 300 per photo."""
 
     def read(chunk) -> np.ndarray:
         side = (detector.side, detector.side)
@@ -125,7 +126,7 @@ def predict(
                 query, column = query[best], column[best]
                 centre, size = b[query, :2], b[query, 2:]
                 corners = np.concatenate([centre - size / 2, centre + size / 2], 1)
-                # The network sees a square; its angles are turned back to the photo's shape.
+                # The photo was squeezed into a square, so convert the angles back to the original aspect ratio.
                 angles = np.arctan2(o[query, 1] * height, o[query, 0] * width)
                 found.append(
                     {
@@ -165,15 +166,21 @@ def main() -> None:
     parser.add_argument("--labels", default="test.parquet")
     parser.add_argument("--split", default="test")
     parser.add_argument("--model", action="append", required=True)
-    parser.add_argument("--limit", type=int, default=3000, help="photos per source")
+    parser.add_argument(
+        "--limit", type=int, default=3000, help="maximum number of photos per source"
+    )
     parser.add_argument(
         "--thresholds",
         type=float,
         nargs=len(CLASSES),
         metavar=tuple(name.upper() for name in CLASSES),
-        help="by default the best of each on the development photos",
+        help="confidence threshold for each class (default: the ones with the best F1 on the validation set)",
     )
-    parser.add_argument("--dev", default="train.parquet", help="labels to choose on")
+    parser.add_argument(
+        "--dev",
+        default="train.parquet",
+        help="label file with the validation set, which is used to choose the thresholds",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     pack = Pack(args.data / args.labels, args.split)
