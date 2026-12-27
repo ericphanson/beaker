@@ -75,3 +75,9 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 73	reverted					true	Batches: the next four photos copied and encoded before the wait for the earlier ones, with a third set of scratch, 0.996 [0.991, 1.002]; the first four copied on four cores, 1.000; both 0.993 [0.988, 0.998]
 74	this	0.424	0.269	0.279		true	Batches: shrink without sharing between SIMD groups, 10.9 to 6.3 us for each photo, and window with three groups of 16 queries side by side, 14.9 to 13.3 us
 75	this					true	Batches: gather and fuse with tiles of 32 rows, 29.9 to 27.0 and 11.6 to 10.4 us; 74 and 75 many 0.981 [0.980, 0.983] in turns. The same in convolve, 9.4 to 8.4 us, changes the last bits, and a batch has to give the same answers as single photos
+76	reverted					true	Batches: 1, 3, 4, 6 or 8 SIMD groups side by side in project, widen, world, queries and dense_relu: all slower than now or equal
+77	not built					true	Other types for the products, test kernel: relaxed precision, bfloat for inputs, sums or both, and sums in 16 bits all take 0.998 to 1.002 of the time now, 8-bit weights 0.986, 8 bits on both sides 0.544
+78	not built					true	8 bits on both sides, simulated in ONNX Runtime with a scale for each channel, row and column: confidence_mean 0.0035 with project alone in 8 bits, 0.0049 widen, 0.0028 join, 0.0049 narrow, against a limit of 0.0018
+79	not built					true	refer and cross taken apart: each of their products takes 2 to 5 us where the arithmetic needs 1.2, the rest is spread over many steps of 0.4 to 3.5 us; no single part to remove
+80	reverted					true	The MLP of a decoder layer in one pass of 38 threadgroups, each with 16 rows and half of the hidden numbers: 27.9 us instead of 9.3 + 12.7, 1.019 [1.013, 1.022] in turns
+81	reverted					true	Weights in a private buffer or in ordinary memory instead of the mapped file: 1.004 [0.995, 1.015] and 1.002 in turns

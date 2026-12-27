@@ -9,6 +9,8 @@ long       1,000 photos in one process: memory, open files and the first answer 
 reopen     30 engines opened and closed: memory
 
 This checks answers, not times. It still holds the judge's lock, so as not to disturb the timings of others.
+
+ONNX Runtime 1.32 opens nine files some seconds after it is loaded, so `inputs`, which needs it, comes last.
 """
 
 import os
@@ -175,7 +177,7 @@ def reopen(_: judge.Engine) -> None:
     )
 
 
-CASES = {f.__name__: f for f in (inputs, nan, sizes, processes, long, reopen)}
+CASES = {f.__name__: f for f in (long, reopen, nan, sizes, processes, inputs)}
 ours = judge.Engine(path)
 for name in sys.argv[2:] or CASES:
     with judge.alone():
