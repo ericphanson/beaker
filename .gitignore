@@ -38,3 +38,6 @@ beaker/*.tif
 *.pth
 *.onnx
 .models
+
+# The website
+node_modules
