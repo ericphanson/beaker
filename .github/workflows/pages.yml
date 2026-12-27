@@ -83,6 +83,10 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
 
+      # Some of GitHub's servers get the new version up to 50 seconds after the deployment. If somebody follows the link before,
+      # GitHub's CDN keeps "not found" for ten minutes.
+      - run: sleep 60
+
       - run: python3 scripts/pages.py comment
         env:
           GH_TOKEN: ${{ github.token }}
