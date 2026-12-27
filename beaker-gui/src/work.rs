@@ -14,7 +14,7 @@ use beaker::outputs::{self, Outputs};
 use beaker::photo::{self, Found, Photo, Source};
 use beaker::pipeline::{self, workers};
 use beaker::record::Record;
-use beaker::series::{sharpest, Shot};
+use beaker::series::Shot;
 use beaker::session::{self, Model};
 use beaker::species::{self, Namer};
 use beaker::watch::{Event, Watch};
@@ -247,9 +247,10 @@ fn judge_all(
             post.send(News::Read(job.index, seen.clone(), thumbnail));
             Ok((photo, seen, record.birds))
         },
-        |_, (photo, mut seen, birds)| {
+        |job, (photo, mut seen, birds)| {
             let birds = birds.map_or_else(|| look(&photo), Ok)?;
-            seen.shot.sharpness = sharpest(&birds).and_then(|bird| bird.sharpness);
+            let (taken, focal_mm) = (seen.shot.taken, seen.shot.focal_mm);
+            seen.shot = Shot::new(&job.source.path, taken, focal_mm, &birds);
             seen.birds = Some(birds);
             Ok(seen)
         },
