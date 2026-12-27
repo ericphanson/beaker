@@ -135,7 +135,7 @@ template <int M, int N, int K>
     reduce_rows(y, p), reduce_rows(squares, q);
     EACH(p, k) stats[(g.y * M + (lane.row + k * 8)) * 6 + g.x] = float2(p[k], q[k]);
 }
-KERNEL(join, leave<32, 64, 384>)
+KERNEL(join, leave<16, 64, 384>)
 KERNEL(narrow, leave<16, 64, 1536>)
 
 // Adds a chunk of C keys to the softmax-weighted sum: `top`, `sum` and `acc` are of the keys so far, relative to exp(top)
@@ -562,4 +562,16 @@ kernel void answer(device half *x [[buffer(0)]], device const float2 *wb [[buffe
         boxes[r] = float4(d.xy * b.zw + b.xy, exp(d.zw) * b.zw);
         directions[r] = o[2 * (2 * M + i)].xy;
     }
+}
+
+// A plain product, 1312 x 384 by 384 x 1536. Not part of the detector: the profile measures against it
+kernel void reference(device half *a [[buffer(0)]], device half *w [[buffer(1)]], device half *c [[buffer(2)]], uint2 g [[threadgroup_position_in_grid]]) {
+    constexpr auto desc = matmul2d_descriptor(32, 64, 384);
+    matmul2d<desc, execution_simdgroup> op;
+    Flat<device half, 384, 32> A(a + g.y * 32 * 384, extents<int, 384, 32>());
+    Flat<device half, 64, 384> W(w + g.x * 64 * 384, extents<int, 64, 384>());
+    Strided C = strided(c + g.y * 32 * 1536 + g.x * 64, 64, 32, 1536);
+    auto y = op.get_destination_cooperative_tensor<decltype(A), decltype(W), half>();
+    op.run(A, W, y);
+    y.store(C);
 }

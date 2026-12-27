@@ -183,7 +183,7 @@ struct Engine {
             stages[A + "Reshape_3_output_0"] = rows(seen, TOKENS, 384);
             auto [w2, b2] = leave(L + "attention/output/dense", w + "layer_scale1.lambda1", 384);
             At y = space(X);
-            step("join", "join", {in(seen, X), in(w2), in(b2), in(x, X), out(y, X), out(sums, STATS)}, MTLSizeMake(6, ROOM / 32, 1), 32);
+            step("join", "join", {in(seen, X), in(w2), in(b2), in(x, X), out(y, X), out(sums, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 32);
             auto [w3, b3] = enter(o.of(L + "mlp/fc1/MatMul_output_0"), o.of(L + "mlp/fc1/Add_output_0"), w + "norm2", 1536);
             step("widen", "widen", {in(y, X), in(sums, STATS), in(w3), in(b3), out(wide, ROOM * 1536 * 2)}, MTLSizeMake(24, ROOM / 32, 1), 32);
             auto [w4, b4] = leave(L + "mlp/fc2", w + "layer_scale2.lambda1", 1536);
@@ -367,25 +367,31 @@ struct Engine {
         struct Kind { const Step *step; int n; std::vector<double> ratios; };
         std::map<std::string, Kind> kinds;
         std::vector<std::string> order;
+        steps.reserve(steps.size() + 1);
         for (auto &s : steps) { if (!kinds.count(s.name)) kinds[s.name] = {&s, 0, {}}, order.push_back(s.name); kinds[s.name].n++; }
+        step("reference", "reference", {out({1, 0}, 1), out({1, 2 << 20}, 1), out({1, 4 << 20}, 1)}, MTLSizeMake(24, 41, 1), 32);
+        const Step plain = steps.back();
+        steps.pop_back();
+        const Step *reference = &plain;
         kinds["(all)"] = {nullptr, 1, {}}, order.push_back("(all)");
-        const Step *reference = kinds["project"].step;
         double best = 1e9;
         const std::string only = std::string(",") + (getenv("ONLY_TIMES") ?: "") + ",";
         for (int r = 0; r < 80; r++) {
             for (auto &[name, k] : kinds) {
                 if (only != ",1," && only.find("," + name + ",") == std::string::npos) continue;
                 double before = time(reference), t = time(k.step), after = time(reference);
-                if (std::max(before, after) < 1.15 * std::min(before, after)) best = std::min({best, before, after}), k.ratios.push_back(2 * t / (before + after));
+                best = std::min({best, before, after});
+                if (std::max(before, after) < 1.15 * std::min(before, after)) k.ratios.push_back(2 * t / (before + after));
             }
             usleep(1000);
         }
+        fprintf(stderr, "times as if the reference took 29.5 us; its best now is %.1f us\n", best);
         double sum = 0;
         for (auto &n : order) {
             Kind &k = kinds[n];
             if (k.ratios.empty()) continue;
             std::sort(k.ratios.begin(), k.ratios.end());
-            double t = k.ratios[k.ratios.size() / 2] * best;
+            double t = k.ratios[k.ratios.size() / 2] * 29.5; // what the reference takes at the full clock
             if (k.step) sum += t * k.n;
             else fprintf(stderr, "%-18s        sum of the above     %7.1f us, %ld barriers\n", "", sum, std::count_if(steps.begin(), steps.end(), [](auto &s) { return s.barrier; }));
             fprintf(stderr, "%-18s x %2d  %7.2f us each  %7.1f us\n", n.c_str(), k.n, t, t * k.n);
