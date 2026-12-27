@@ -14,6 +14,7 @@ authors.workspace      = true
 cuda = ["ort/cuda", "ort/copy-dylibs"]
 
 [dependencies]
+beaker-collage = { path = "../beaker-collage" }
 log = "0.4"
 ort    = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "half", "download-binaries", "tls-rustls", "api-24"] }
 image  = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff", "rayon"] }

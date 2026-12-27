@@ -8,7 +8,7 @@ use image::{GrayImage, Luma, Rgba, RgbaImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::bird::{largest_piece, resized, Bird};
+use crate::bird::{largest_piece, resized, Bird, IN_ONE_PIECE};
 use crate::distance::distances;
 use crate::geometry::{median, Point, Rect};
 use crate::place::Place;
@@ -22,10 +22,9 @@ const SHADOW: [u8; 3] = [18, 20, 38];
 /// The border also fills gaps that are up to twice this wide, in widths of the border. With more, it
 /// would fill notches and the space between legs.
 const CLOSED: f32 = 0.75;
-/// A bird in pieces gets one border around all of them if this distance, in sizes of the bird, is
-/// enough to bridge the gaps, and pieces with less than the rest of this fraction do not count.
+/// A bird in pieces gets one border around all of them if one of these distances, in sizes of the bird,
+/// is enough to bridge the gaps.
 const BRIDGED: [f32; 3] = [0.03, 0.06, 0.1];
-const IN_ONE_PIECE: f32 = 0.97;
 
 /// Before a bird is turned, its picture is reduced to this many times the final size, which keeps it
 /// sharp without making edges jagged.
@@ -93,7 +92,7 @@ impl Sticker {
         let shadow = finish.shadow.clamp(0.0, 1.0);
         let closed = CLOSED * border;
         let mut padding = border + closed;
-        if border > 0.0 && bird.is_torn() {
+        if border > 0.0 && bird.is_in_pieces() {
             padding = border + BRIDGED[2] * size;
         }
         if shadow > 0.0 {
@@ -105,7 +104,11 @@ impl Sticker {
             let shape = Vec::from_iter(pixels.pixels().map(|p| p.0[3] >= 128));
             let columns = pixels.width() as usize;
             let bridged = BRIDGED.map(|bridged| bridged * size);
-            let bridged = if bird.is_torn() { &bridged[..] } else { &[] };
+            let bridged = if bird.is_in_pieces() {
+                &bridged[..]
+            } else {
+                &[]
+            };
             let border = around(&shape, columns, border, closed, bridged);
             let [r, g, b] = finish.border_color;
             for (pixel, opacity) in pixels.pixels_mut().zip(border) {

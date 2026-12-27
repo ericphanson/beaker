@@ -252,6 +252,7 @@ version = "0.7.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "beaker-collage",
  "chrono",
  "dirs",
  "fast_image_resize",

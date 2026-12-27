@@ -57,7 +57,7 @@ and one file per command. `beaker-gui/` is a window on the same library.
 | `cutout` | mask from a photo and the birds' boxes; cut out without the background's colour | `session`, `photo` types |
 | `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session`, `photo` and `detector` types |
 | `series` | which photos were taken in quick succession; which of them is sharpest, and which are thrown out whatever the others are like | capture times, `photo` paths, `detector` types |
-| `collage` | cuts birds out of many photos and finds each a place on a canvas, by outline | `cutout`, `photo` and `detector` types, `watch` |
+| `collage` | cuts birds out of many photos for a collage; also offers all of the crate `beaker-collage`, which arranges and draws them, and has its own documentation | `cutout`, `photo` and `detector` types, `beaker-collage` |
 | `overlay` | draw boxes on a photo | `detector` types |
 | `sidecar` | stars and keywords in XMP files beside photos, and whose the stars are; leaves files of other programs alone | `outputs`, `photo` types |
 | `record` | all that is known about a photo, as a line of JSON | the types above |

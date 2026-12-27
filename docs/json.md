@@ -52,6 +52,8 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `cutout.bounds` | The subject's place in the photo: `x`, `y`, `width`, `height` | |
 | `collage.file` | The collage, once it is saved | `collage` |
 | `collage.places[]` | Where the photo's birds are in it: `x`, `y`, `width`, `height`. Birds that overlap share one place | |
+| `collage.places[].turned_degrees`, `collage.places[].mirrored` | By how many degrees the bird is turned clockwise, and whether its left and right are swapped, which is done first | |
+| `collage.places[].flaw` | Why the bird would have been left out if there were more | |
 | `collage.left_out[]` | Why other birds are not in it | |
 | `quality` | From 0 to 100, higher is better | `quality` |
 | `sharpness` | `blur`, `resolved` and `pixels` of the whole photo | `quality` |

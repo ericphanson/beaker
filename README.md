@@ -123,6 +123,8 @@ which compare photos, wait for the last one.
 ```bash
 beaker collage photos/ -o collage.png
 beaker collage *.jpg -o poster.jpg --size 4000x6000 --background '#dce8f2'
+beaker collage *.jpg -o ring.png --layout ring          # birds in a ring that look at each other
+beaker collage *.jpg -o look.png --gaze 0.5,0 --spacing -12   # overlapping; all look at the top
 ```
 
 ![28 birds of many colours, cut out of their photos and laid out side by side without touching](./example_collage.jpg)
@@ -133,10 +135,14 @@ beaker collage *.jpg -o poster.jpg --size 4000x6000 --background '#dce8f2'
 
 </details>
 
-Beaker cuts out each bird and fits them together by their outlines. Cutouts that you already have, with a
-transparent background, are used as they are. Birds are never enlarged, so the picture is smaller than
-`--size` if the photos have too few pixels. The same photos give the same collage; `--seed 1` gives
-another.
+Beaker cuts out each bird and fits them together by their outlines. It mirrors and turns the birds a little so that
+they all look to the same side; `--gaze` makes them look somewhere else, `--max-turn` limits how far they are turned,
+and `--no-mirror` keeps left and right as they were. A bird that looks into the camera stays as it is. Birds that are
+blurred, tiny, cut off by the edge of the photo, or partly hidden by a branch are left out if there are enough others.
+
+Cutouts that you already have, with a transparent background, are used as they are. Birds are never enlarged, so the
+picture is smaller than `--size` if the photos have too few pixels. The same photos give the same collage; `--seed 1`
+gives another.
 
 ### What the results mean
 

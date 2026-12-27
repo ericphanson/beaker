@@ -48,6 +48,8 @@ const LEVEL: f32 = 10.0;
 /// The largest piece of an intact cutout has at least this fraction of its area. In others, a branch
 /// or a leaf in front of the bird is missing.
 const WHOLE: f32 = 0.8;
+/// Smaller specks than the rest of this fraction do not count as pieces.
+pub(crate) const IN_ONE_PIECE: f32 = 0.98;
 /// At the edge of the photo, a bird is cut off if it touches the edge over more than this fraction of
 /// its length.
 const CUT_AT_EDGE: f32 = 0.05;
@@ -73,6 +75,8 @@ pub struct About {
     pub at_edge: [bool; 4],
     /// `None` until somebody or a model has looked.
     pub is_flying: Option<bool>,
+    /// How many other birds are in the picture, because they overlap in the photo.
+    pub others: usize,
     /// The species, for captions.
     pub names: Option<Names>,
     /// The position of the species in a field guide, for sorting birds by family.
@@ -167,9 +171,14 @@ impl Bird {
         looks_at_us(&self.about)
     }
 
+    /// Whether a part of the bird is apart from the rest, so that a border has to join them.
+    pub fn is_in_pieces(&self) -> bool {
+        self.whole < IN_ONE_PIECE && self.about.others == 0
+    }
+
     /// Whether something in front of the bird tore the cutout into pieces.
     pub fn is_torn(&self) -> bool {
-        self.whole < WHOLE
+        self.whole < WHOLE && self.about.others == 0
     }
 
     /// Whether a point, in units, is on the face or less than `reach` away from it.

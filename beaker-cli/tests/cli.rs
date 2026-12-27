@@ -1240,7 +1240,8 @@ fn collage_keeps_the_colors_of_cutouts() {
         })
     });
     cutout.save(folder.path("disc.png")).unwrap();
-    let told = folder.json(&["collage", "disc.png", "--background=transparent"]);
+    let plain = ["--background=transparent", "--border=0", "--shadow=0"];
+    let told = folder.json(&[&["collage", "disc.png"][..], &plain].concat());
     let [left, top] =
         ["x", "y"].map(|side| told[0]["collage"]["places"][0][side].as_u64().unwrap() as u32);
     let collage = image::open(folder.path("collage.png")).unwrap();
