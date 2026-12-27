@@ -9,6 +9,7 @@ alternatives.
 |---|---|
 | `sharpness/` | the blur measure and its verdicts: [results](sharpness/RESULTS.md) |
 | `series/` | what forms a series, and which shot is kept: [results](series/RESULTS.md) |
+| `cull/` | which shots are thrown out because the bird is not sharp, and by what a series is ordered: [plan](cull/PLAN.md) |
 | `detector/` | thresholds, tiles, close-ups, joining boxes, which part belongs to which bird: [results](detector/RESULTS.md) |
 | `cutout/` | margins, levels, stray pieces, edge colours, "no bird here": [results](./cutout/RESULTS.md) |
 | `speed/` | how long beaker takes on a Mac, and whether its GPU says the same as the processor: [results](speed/RESULTS.md) |
@@ -52,7 +53,7 @@ evidence of its folder.
 | Measure only the inner 60% of a head box | twigs in the corners made a blurred head look sharp: 2 of 18 made photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
 | Never say "sharp" of a bird without a visible head | in-focus branches in its box: 2 of 3 made photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
 | Judge the eye where there is one | right in 14 of 14 pairs, against 18 of 19 for heads | `sharpness/`: [not adopted](sharpness/RESULTS.md#candidates); `series/` |
-| Compare the detail across the head, not the width of edges in pixels | of two shots the closer one comes second, though it shows more: a burst of the author's | `series/`: not adopted, and [open](series/RESULTS.md#width-or-detail): two AI judges prefer it in 65%, the shots that people marked speak against it, but not firmly |
+| Compare the detail across the head, not the width of edges in pixels | of two shots the closer one comes second, though it shows more: a burst of the author's | `series/`: not adopted, and [open](series/RESULTS.md#width-or-detail): two AI judges prefer it in 65%; the marked shots that stopped it were in part [one photo twice](series/RESULTS.md#one-photo-in-two-versions). Asked again in [`cull/`](cull/PLAN.md) |
 | In a large head an edge may be wider | the limits were the same at any size; a burst of the author's raised the question | `sharpness/`: [adopted from 200 px, on narrow evidence; not for smaller heads](sharpness/RESULTS.md#how-firm-that-is) |
 | A confident head is evidence for a bird just under the threshold | a large toucan was "no birds", its head at 0.73 | `detector/`: dropped, 9 birds more and 23 false ones |
 | A larger input for a mask, or a check against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence: 1 of 24 photos | `cutout/`: both dropped, [no better or too many false alarms](./cutout/RESULTS.md) |

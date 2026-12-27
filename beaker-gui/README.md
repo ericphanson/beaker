@@ -48,6 +48,9 @@ keep has 5 stars, one that you reject 1. Nothing is written before that, and the
 never changed. The files with the stars say which of them are your decisions. If you open the photos
 again, these are read back, and `beaker cull --xmp` leaves them as they are.
 
+If no photo of a series is proposed, no head in it has enough detail: the button "Leave to beaker" says so,
+and [`cull`](../README.md#what-the-results-mean) goes by the same limit.
+
 It needs OpenGL. On Linux the dialogs for files need a desktop portal or `zenity`, and Wayland takes no
 dropped files.
 

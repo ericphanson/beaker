@@ -440,6 +440,7 @@ impl Photos {
                 let proposal = match has_verdict {
                     _ if place.keep => "Leave to beaker: keep",
                     _ if !is_judged => "Leave to beaker: not judged yet",
+                    _ if place.lacks_detail => "Leave to beaker: too little detail",
                     true => "Leave to beaker: not the best",
                     false => "Leave to beaker: no bird to judge",
                 };
@@ -1331,7 +1332,7 @@ pub mod tests {
         use clap::Parser;
         let folder = tempfile::tempdir().unwrap();
         let at = |name: &str| folder.path().join(name);
-        let bird = image::open("../example.jpg").unwrap();
+        let bird = image::open("../example-2-birds.jpg").unwrap();
         for (i, (blur, minute)) in [(4.0, 0), (0.0, 0), (2.0, 0), (1.0, 9)].iter().enumerate() {
             let mut jpeg = std::io::Cursor::new(Vec::new());
             let shot = if *blur > 0.0 {
@@ -1366,7 +1367,8 @@ pub mod tests {
             std::collections::BTreeMap::from_iter(files)
         };
         assert_eq!(files("window").len(), 8);
-        assert_eq!(files("best of window").len(), 2);
+        // The last shot is alone, but blurred.
+        assert_eq!(files("best of window").len(), 1);
         assert!(files("window") == files("cull"));
         assert!(files("best of window") == files("best of cull"));
     }

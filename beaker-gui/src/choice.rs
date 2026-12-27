@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use beaker::detector::Bird;
 use beaker::geometry::BBox;
 use beaker::photo::Source;
-use beaker::series::{rank, sharpest, Place, Shot, GAP, KEEP};
+use beaker::series::{rank, sharpest, Place, Shot, GAP, KEEP, MIN_DETAIL};
 
 /// No photo further than this from the one shown is read ahead.
 const FAR: usize = 8;
@@ -92,7 +92,7 @@ impl Choice {
             .enumerate()
             .filter_map(|(i, seen)| Some((i, &seen.as_ref()?.shot)))
             .unzip();
-        let ranked = rank(&shots, GAP, KEEP);
+        let ranked = rank(&shots, GAP, KEEP, MIN_DETAIL);
         let places = ranked.iter().flatten().map(|&(k, place)| (seen[k], place));
         self.places = places.collect();
         let series = |series: &Vec<(usize, Place)>| series.iter().map(|&(k, _)| seen[k]).collect();
@@ -364,6 +364,7 @@ pub mod tests {
                 blur,
                 resolved: 200.0 - blur,
                 pixels: 200,
+                detail: Some(400.0 - 4.0 * blur),
             };
             Bird {
                 sharpness: Some(Judged {
@@ -467,6 +468,22 @@ pub mod tests {
         choice.go_to(2);
         choice.decide(None);
         assert_eq!(keeps(&choice), [1, 4, 5, 6]);
+    }
+
+    #[test]
+    fn a_series_without_a_sharp_shot_keeps_none_unless_the_photographer_does() {
+        let mut choice = Choice::new(vec![source("0.jpg"), source("1.jpg")]);
+        // Details of 120 and 100
+        for (i, blur) in [70.0, 75.0].into_iter().enumerate() {
+            answer(&mut choice, i, Ok(seen(i as u32, Some(blur))));
+        }
+        let place = choice.place(0).unwrap();
+        assert!(place.rank == 1 && place.lacks_detail);
+        let fates = |choice: &Choice| Vec::from_iter(choice.fates().iter().map(|f| f.stars));
+        assert_eq!((choice.kept(), fates(&choice)), (0, vec![Some(1); 2]));
+        choice.go_to(0);
+        choice.decide(Some(true));
+        assert_eq!((choice.kept(), fates(&choice)), (1, vec![Some(5), Some(1)]));
     }
 
     #[test]

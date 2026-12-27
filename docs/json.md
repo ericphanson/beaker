@@ -8,7 +8,7 @@ is missing, and does its own part anew.
 {"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,
  "birds":[{"bbox":{"x1":358.3,"y1":379.3,"x2":1010.9,"y2":777.7},"confidence":0.95,"angle_degrees":323.7,
            "head":{"bbox":{"x1":811.4,"y1":378.4,"x2":939.2,"y2":459.5},"confidence":0.89,"angle_degrees":12.9},
-           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50}}]}
+           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50,"detail":83.1}}]}
 ```
 
 (Here on several lines, with shorter numbers and without the eye and the beak, so that you can read it.)
@@ -34,6 +34,7 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `birds[].sharpness.blur` | From 0, sharp, to 100. For a head of over 200 pixels, as if it had 200 | |
 | `birds[].sharpness.resolved` | How much of the detail is left when the photo is shrunk: the number of blur widths across what was measured. `pixels / resolved` is the width of the edges, by which `cull` goes | |
 | `birds[].sharpness.pixels` | The shorter side of what was measured | |
+| `birds[].sharpness.detail` | Of a head: its size, the root of its box's area, divided by the width of its edges. `cull` throws out a photo in which no head has 150 | |
 | `birds[].species.rank` | `species`, `genus` or `family`: how finely it is named. `bird` if not even the family is sure | `identify` |
 | `birds[].species.scientific`, `birds[].species.english` | The name. Some genera have no English one | |
 | `birds[].species.probability` | From 0 to 1 | |
@@ -44,6 +45,7 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `cull.series` | The number of the series | `cull` |
 | `cull.rank`, `cull.of` | The photo's place in the series, 1 being the sharpest, and how many there are | |
 | `cull.keep` | Whether to keep it: `true` or `false` | |
+| `cull.lacks_detail` | Whether it is thrown out for that, whatever its rank | |
 | `cutout.file` | The file with the cutout | `cutout` |
 | `cutout.mask` | The file with the mask | `cutout --mask` |
 | `cutout.share` | The subject's share of the photo, from 0 to 1 | |
@@ -77,7 +79,7 @@ Name a file of lines, or pipe them in. `-` stands for standard input beside othe
   run `detect` again.
 - Of the fields, only `photo` is needed, and of a bird only `bbox`. So you can bring your own boxes:
   `{"photo":"a.jpg","birds":[{"bbox":{"x1":10,"y1":20,"x2":300,"y2":400}}]}`. Without `sharpness`, though,
-  `cull` has nothing to judge them by. To correct a name, give `rank` and `scientific`, and `english` if you like.
+  `cull` has nothing to judge them by, and without its `detail` it throws no photo out. To correct a name, give `rank` and `scientific`, and `english` if you like.
 - Fields that beaker does not know, in the line or in a bird, pass through untouched, except that whole numbers
   of 20 digits or more can lose some. Inside other fields, such as `head`, they are dropped.
 

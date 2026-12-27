@@ -20,7 +20,7 @@ use crate::overlay::shrunk;
 use crate::photo::{parent, real, Source};
 use crate::progress;
 use crate::record::Record;
-use crate::series::{judgement, rank, sharpest, Shot};
+use crate::series::{rank, sharpest, Place, Shot};
 use crate::sidecar::{self, escape};
 use crate::watch::Event;
 
@@ -96,7 +96,17 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             count(timeless, "photo")
         );
     }
-    let ranked = rank(&Vec::from_iter(&shots), args.gap, args.keep);
+    let ranked = rank(
+        &Vec::from_iter(&shots),
+        args.gap,
+        args.keep,
+        args.min_detail,
+    );
+    let is_out = |series: &&Vec<(usize, Place)>| {
+        let has = |what: fn(&Place) -> bool| series.iter().any(|(_, place)| what(place));
+        has(|place| place.lacks_detail) && !has(|place| place.keep)
+    };
+    let out = Vec::from_iter(ranked.iter().filter(is_out));
     let mut sheet = String::new();
     let all = seen.len();
     let (mut done, mut kept, mut old_copies, mut decided) = (0, 0, 0, 0);
@@ -108,7 +118,8 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             record.cull = Some(place);
             let birds = record.birds();
             if let Some(pictures) = pictures.take() {
-                add_card(&mut sheet, source, place.keep, &judgement(birds), &pictures);
+                let judgement = place.judgement(birds);
+                add_card(&mut sheet, source, place.keep, &judgement, &pictures);
             }
             let stars = place.stars(birds);
             if args.xmp || copies.is_some() {
@@ -138,11 +149,20 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         }
         sheet += "</section>\n";
     }
-    log::info!(
-        "{} to keep, from {} series",
+    let summary = format!(
+        "{} to keep of {all}, from {} series",
         count(kept, "photo"),
         ranked.len()
     );
+    if out.is_empty() {
+        log::info!("{summary}");
+    } else {
+        log::warn!(
+            "{summary}. In {} of them ({}) no head has enough detail: see --min-detail",
+            out.len(),
+            count(out.iter().map(|series| series.len()).sum(), "photo")
+        );
+    }
     if let (Some(folder), true) = (output, old_copies > 0) {
         log::warn!(
             "{} also holds {} of an earlier run that this one would not keep",

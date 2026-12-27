@@ -86,6 +86,8 @@ fn errors(output: &Output) -> String {
 }
 
 const ONE: &str = "example.jpg";
+/// Its head has too little detail for `cull`, which matters only to some tests.
+const ANY: &str = "--min-detail=0";
 
 /// Where somebody drew a box round the bird of the photo.
 const EYELESS: &str =
@@ -196,7 +198,7 @@ fn the_work_is_done_also_when_nobody_reads_about_it() {
         run.wait().unwrap().code()
     };
     let keep = ["--keep=3", "--xmp", "--output=best", "--sheet=sheet.html"];
-    assert_eq!(unread(&[&["cull", "."], &keep[..]].concat()), Some(0));
+    assert_eq!(unread(&[&["cull", ".", ANY], &keep[..]].concat()), Some(0));
     let sheet = fs::read_to_string(folder.path("sheet.html")).unwrap();
     assert_eq!(sheet.matches("<figure>").count(), 3);
     let crop = ["crop", "--part=head", "a.jpg", "b.jpg", "c.jpg", "no.jpg"];
@@ -659,7 +661,8 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
     }
     let before = fs::read(folder.path("1.jpg")).unwrap();
 
-    let arguments = ["cull", ".", "--xmp", "--output=best", "--sheet=sheet.html"];
+    let results = ["--xmp", "--output=best", "--sheet=sheet.html"];
+    let arguments = [&["cull", ".", ANY], &results[..]].concat();
     let found = folder.json(&arguments);
     let summary: Vec<(String, u64, u64, bool)> = found
         .iter()
@@ -715,6 +718,65 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
 }
 
 #[test]
+fn cull_keeps_no_shot_with_too_little_detail() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
+    let results = ["cull", ".", "--xmp", "--output=best", "--sheet=sheet.html"];
+    let output = folder.beaker(&results);
+    let (told, warned) = (
+        String::from_utf8(output.stdout.clone()).unwrap(),
+        errors(&output),
+    );
+    assert!(
+        told.contains("a.jpg: series 1, 1 of 1, too little detail, head soft"),
+        "{told}"
+    );
+    assert!(
+        told.contains("b.jpg: series 2, 1 of 1, keep, head soft"),
+        "{told}"
+    );
+    let summary = "1 photo to keep of 2, from 2 series. In 1 of them (1 photo) no head has enough";
+    assert!(warned.contains(summary), "{warned}");
+    let files = [
+        "a.jpg",
+        "a.xmp",
+        "b.jpg",
+        "b.xmp",
+        "best/b.jpg",
+        "sheet.html",
+    ];
+    assert_eq!(folder.files(), files);
+    let text = |file| fs::read_to_string(folder.path(file)).unwrap();
+    assert!(text("a.xmp").contains("xmp:Rating=\"1\""));
+    let sheet = text("sheet.html");
+    assert!(sheet.contains("aria-pressed=\"false\"") && sheet.contains("too little detail"));
+
+    // The limit is in the unit that `detect` prints, and the head with the most detail counts.
+    let details = |photo: &str| {
+        let birds = &folder.json(&["detect", photo])[0]["birds"];
+        let detail = |bird: &Value| bird["sharpness"]["detail"].as_f64().unwrap();
+        birds
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(detail)
+            .fold(0.0, f64::max)
+    };
+    for photo in ["a.jpg", "b.jpg"] {
+        for (limit, out) in [
+            (details(photo).floor(), false),
+            (details(photo).ceil(), true),
+        ] {
+            let limit = format!("--min-detail={limit}");
+            let place = &folder.json(&["cull", photo, &limit])[0]["cull"];
+            assert_eq!(
+                (&place["lacks_detail"], &place["keep"]),
+                (&out.into(), &(!out).into())
+            );
+        }
+    }
+}
+
+#[test]
 fn cull_copies_from_wherever_the_photos_are() {
     let folder = Folder::with(&[
         (ONE, "trip/raw/a.jpg"),
@@ -729,7 +791,7 @@ fn cull_copies_from_wherever_the_photos_are() {
     let photos = folder.files();
     let copies = |arguments: &[&str]| -> Vec<String> {
         for run in 0..2 {
-            let told = folder.json(&[&["cull", "--keep=9"], arguments].concat());
+            let told = folder.json(&[&["cull", "--keep=9", ANY], arguments].concat());
             assert!(!told.is_empty(), "run {run} of {arguments:?}");
         }
         let mut files = folder.files();
@@ -793,7 +855,7 @@ fn cull_leaves_out_what_beaker_made_also_without_its_photo() {
 fn cull_never_copies_a_copy_and_tells_what_it_leaves_out() {
     let folder = Folder::with(&[(ONE, "day/1.jpg"), ("example-2-birds.jpg", "best/mine.jpg")]);
     let copy = |photos: &[&str]| {
-        let output = folder.beaker(&[&["cull", "--json", "--output=best"], photos].concat());
+        let output = folder.beaker(&[&["cull", "--json", "--output=best", ANY], photos].concat());
         assert_eq!(lines(&output).len(), 1, "{photos:?}");
         errors(&output)
     };
@@ -812,7 +874,7 @@ fn cull_never_copies_a_copy_and_tells_what_it_leaves_out() {
 fn stars_that_cannot_be_saved_do_not_stop_the_copy() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     fs::write(folder.path("a.xmp"), "<x:xmpmeta x:xmptk=\"darktable\"/>").unwrap();
-    let output = folder.beaker(&["cull", "--xmp", "--output=best", "a.jpg"]);
+    let output = folder.beaker(&["cull", "--xmp", "--output=best", ANY, "a.jpg"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(errors(&output).contains("a.xmp"), "{}", errors(&output));
     assert_eq!(folder.files(), ["a.jpg", "a.xmp", "best/a.jpg"]);
@@ -829,6 +891,7 @@ fn cull_takes_a_raw_file_and_its_jpeg_for_one_shot() {
     fs::write(folder.path("a.DNG"), raw).unwrap();
     let arguments = [
         "cull",
+        ANY,
         "--keep=2",
         "--xmp",
         "--output=best",
@@ -854,9 +917,9 @@ fn cull_tells_about_copies_that_it_would_not_make_now() {
         let photo = with_time(&photo, &format!("2026:05:01 06:00:0{k}"));
         fs::write(folder.path(name), photo).unwrap();
     }
-    folder.json(&["cull", ".", "--keep=3", "--output=best"]);
+    folder.json(&["cull", ".", "--keep=3", "--output=best", ANY]);
     let files = folder.files();
-    let output = folder.beaker(&["cull", ".", "--output=best"]);
+    let output = folder.beaker(&["cull", ".", "--output=best", ANY]);
     assert!(output.status.success());
     let told = errors(&output);
     assert!(
@@ -1000,7 +1063,7 @@ fn stars_and_names_share_a_sidecar_in_either_order() {
 fn stars_go_with_the_bird_but_those_of_the_photographer_stay() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let read = || fs::read_to_string(folder.path("a.xmp")).unwrap();
-    folder.json(&["cull", "--xmp", "a.jpg"]);
+    folder.json(&["cull", "--xmp", "a.jpg", ANY]);
     assert!(read().contains("xmp:Rating=\"5\""), "{}", read());
     folder.json(&["cull", "--xmp", "--confidence=0.99", "a.jpg"]);
     assert!(!read().contains("xmp:Rating"), "{}", read());
@@ -1530,9 +1593,9 @@ fn a_photo_can_come_from_standard_input() {
 
 /// A line about a photo of one bird, whose edges are so many pixels wide.
 fn line_of(photo: &str, taken: &str, edge: f32) -> String {
-    let resolved = 900.0 / edge;
+    let (resolved, detail) = (900.0 / edge, 1500.0 / edge);
     format!(
-        r#"{{"photo":"{photo}","width":600,"height":400,"taken":"{taken}","birds":[{{"bbox":{{"x1":10.0,"y1":10.0,"x2":300.0,"y2":300.0}},"confidence":0.9,"sharpness":{{"part":"head","verdict":"sharp","blur":40.0,"resolved":{resolved:?},"pixels":900}},"ring":"K7"}}],"card":2}}
+        r#"{{"photo":"{photo}","width":600,"height":400,"taken":"{taken}","birds":[{{"bbox":{{"x1":10.0,"y1":10.0,"x2":300.0,"y2":300.0}},"confidence":0.9,"sharpness":{{"part":"head","verdict":"sharp","blur":40.0,"resolved":{resolved:?},"pixels":900,"detail":{detail:?}}},"ring":"K7"}}],"card":2}}
 "#
     )
 }
@@ -1568,6 +1631,30 @@ fn cull_needs_only_lines() {
     let again = Vec::from_iter(told.iter().map(Value::to_string)).join("\n");
     let again = fed(&folder, &["cull", "--json", "--gap=60"], again.as_bytes());
     assert_eq!(of(&lines(&again)), expected([3, 3, 3]));
+
+    // Details of 1000, 1500 and 750, and lines from elsewhere without any
+    let kept = |all: &str| {
+        let told = fed(
+            &folder,
+            &["cull", "--json", "--min-detail=1001"],
+            all.as_bytes(),
+        );
+        let told = lines(&told);
+        let of = |shot: &Value| {
+            (
+                shot["cull"]["keep"] == true,
+                shot["cull"]["lacks_detail"] == true,
+            )
+        };
+        Vec::from_iter(told.iter().map(of))
+    };
+    let expected = [(true, false), (false, true), (false, true)];
+    assert_eq!(kept(&all), expected);
+    let without = all.replace("\"detail\"", "\"other\"");
+    assert_eq!(
+        kept(&without),
+        [(true, false), (false, false), (true, false)]
+    );
 
     // What is wrong with some lines does not spoil the others.
     let [a, b, _] = [0, 1, 2].map(|k| all.lines().nth(k).unwrap());

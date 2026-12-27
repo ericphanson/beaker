@@ -57,7 +57,7 @@ agreement with that person on dev, corrected for chance (Cohen's kappa), is belo
 is left, a person labels or the question stays open. All agreements are reported as the ceiling.
 
 **Every result is provisional until that person, beaker's author, has answered on dev.** `label.py person`
-makes the page for it, which works without a network. The AI labellers stand in for him until then.
+makes the page for it, which works without a network. The AI labellers stand in for the author until then.
 
 - **Pairs**, two shots in random order: Is there a live bird? Would one of the two do for both? (Yes, no,
   cannot tell.) Which is better? Which has a fault that spoils it?
@@ -148,7 +148,7 @@ least blur of the whole photo. Dev shows which is the strongest; the tests compa
 - The strongest alternative does as well or better in both: it replaces the rule. If the two disagree, the
   result holds for one photographer, and is reported so.
 - Beaker keeps a reject in more than 20% of the series, or no less often than the first shot is one.
-  At one in five, a user has to check every series himself. Here the estimate decides, not its interval,
+  At one in five, users have to check every series themselves. Here the estimate decides, not its interval,
   which will be wide.
 
 **Expected intervals.** *Chance*: ±10 points in `archive` (37 series in test-1), ±8 to 9 in `commons`,
