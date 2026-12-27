@@ -149,6 +149,12 @@ pub struct Line {
     pub points: Vec<(Point, f32)>,
 }
 
+/// The color that a person would name for a place, for [`About::surroundings`](crate::About::surroundings): that of
+/// leaves or water and not of the gray between them. `None` without colors.
+pub fn typical(colors: impl Iterator<Item = [u8; 3]>) -> Option<[u8; 3]> {
+    Palette::from_colors(colors).typical().map(color::rgb)
+}
+
 const WARM_WHITE: [u8; 3] = [0xf6, 0xf1, 0xe4];
 const CREAM: [u8; 3] = [0xf1, 0xe4, 0xc4];
 

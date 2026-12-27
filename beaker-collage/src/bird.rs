@@ -88,6 +88,26 @@ pub struct About {
     pub order: Option<u32>,
 }
 
+impl About {
+    /// Two eyes, or a bill in the middle of the head. The angle of such a head is arbitrary.
+    pub fn looks_at_us(&self) -> bool {
+        let eyes = self.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
+        let eyes = Vec::from_iter(eyes.map(|eye| eye.area.center()));
+        let bill = self.bill.map(|bill| bill.area.center());
+        // With both eyes in view, the bill is between them unless the head is turned.
+        let has_two_eyes = eyes.len() > 1
+            && bill.is_none_or(|bill| {
+                let line = eyes[1] - eyes[0];
+                let along = (bill - eyes[0]).dot(line) / line.dot(line).max(1e-6);
+                (0.15..=0.85).contains(&along)
+            });
+        let has_central_bill = self.head.zip(bill).is_some_and(|(head, bill)| {
+            (bill - head.area.center()).length() < CENTRAL_BILL * head.area.side()
+        });
+        has_two_eyes || has_central_bill
+    }
+}
+
 /// A part of a bird, as found by the detector.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Part {
@@ -215,9 +235,9 @@ impl Bird {
         (pixel - self.middle) / self.unit
     }
 
-    /// Two eyes, or a bill in the middle of the head. The angle of such a head is arbitrary.
+    /// See [`About::looks_at_us`].
     pub fn looks_at_us(&self) -> bool {
-        looks_at_us(&self.about)
+        self.about.looks_at_us()
     }
 
     /// Whether a part of the bird is apart from the rest, so that a border has to join them.
@@ -431,29 +451,12 @@ fn face(bird: &Bird) -> Vec<Point> {
         .collect()
 }
 
-fn looks_at_us(about: &About) -> bool {
-    let eyes = about.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
-    let eyes = Vec::from_iter(eyes.map(|eye| eye.area.center()));
-    let bill = about.bill.map(|bill| bill.area.center());
-    // With both eyes in view, the bill is between them unless the head is turned.
-    let has_two_eyes = eyes.len() > 1
-        && bill.is_none_or(|bill| {
-            let line = eyes[1] - eyes[0];
-            let along = (bill - eyes[0]).dot(line) / line.dot(line).max(1e-6);
-            (0.15..=0.85).contains(&along)
-        });
-    let has_central_bill = about.head.zip(bill).is_some_and(|(head, bill)| {
-        (bill - head.area.center()).length() < CENTRAL_BILL * head.area.side()
-    });
-    has_two_eyes || has_central_bill
-}
-
 /// Where the bird looks, from the line between its eye and the tip of its bill.
 fn gaze(about: &About) -> Option<f32> {
     // Without an eye and a bill, the head is turned away or tucked in, and its angle is a guess.
     let is_guess = about.eyes.is_empty() && about.bill.is_none();
     let angle = about.head_angle.filter(|angle| angle.is_finite())?;
-    if about.head.is_none() || is_guess || looks_at_us(about) {
+    if about.head.is_none() || is_guess || about.looks_at_us() {
         return None;
     }
     // Raised by up to `LEVEL`, and less for a bird that looks steeply up or down.
@@ -482,7 +485,7 @@ pub struct Outline {
 }
 
 impl Outline {
-    fn new(is_in: &[bool], columns: usize, middle: Point, scale: f32) -> Self {
+    pub(crate) fn new(is_in: &[bool], columns: usize, middle: Point, scale: f32) -> Self {
         let rows = is_in.len() / columns;
         let (wide, high) = (columns + 2 * MARGIN, rows + 2 * MARGIN);
         let mut padded = vec![false; wide * high];

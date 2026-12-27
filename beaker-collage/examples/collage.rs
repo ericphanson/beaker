@@ -4,28 +4,45 @@
 //!
 //! `birds.json` is a list of objects with a `file` and the fields of `About`. STYLE is JSON with the
 //! fields of `Style` that should differ from the defaults, such as `{"layout": {"shape": {"text": "2026"}}}`.
-//! `"print": {"technique": "spiral"}` prints the result.
+//! `"print": {"technique": "spiral"}` prints the result. Instead of a layout, there can be a pattern, such as
+//! `rosette`, for which STYLE has `size` and the fields of `Choices`.
 
 use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 use beaker_collage::image::{self, DynamicImage};
+use beaker_collage::pattern::{Choices, Drawn, Pattern};
 use beaker_collage::print::{self, Print, Scene, INKS};
 use beaker_collage::{arrange, ground, made_up, About, Arrangement, Bird, Finish, Layout, Style};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 fn main() -> Result<()> {
     let args = Vec::from_iter(std::env::args().skip(1));
     let [out, layout, count, rest @ ..] = &args[..] else {
         anyhow::bail!("usage: collage OUT LAYOUT COUNT [STYLE.json] [BIRDS]");
     };
+    let changes = rest.first().map_or("{}", String::as_str);
+    let changes: Value = serde_json::from_str(changes).context("the style is not JSON")?;
+    if let Some(pattern) = Pattern::ALL
+        .into_iter()
+        .find(|known| known.name() == layout)
+    {
+        let birds = birds(rest.get(1), count)?;
+        let start = Instant::now();
+        let size = json!([1800, 1200]);
+        let size = serde_json::from_value(changes.get("size").cloned().unwrap_or(size))?;
+        let choices: Choices = serde_json::from_value(changes)?;
+        let Drawn { picture, birds } = pattern.picture(&birds, size, &choices, &|_| true)?;
+        println!("birds {birds:?}");
+        println!("{layout}: {:.1} ms", start.elapsed().as_secs_f64() * 1e3);
+        DynamicImage::from(picture).into_rgb8().save(out)?;
+        return Ok(());
+    }
     let mut layouts = Layout::ALL.into_iter();
     let named = layouts.find(|known| known.name() == layout);
     let mut layout = named.context("there is no such layout")?;
     let mut size = [1800, 1200];
-    let changes = rest.first().map_or("{}", String::as_str);
-    let changes: Value = serde_json::from_str(changes).context("the style is not JSON")?;
     if let Some(changed) = changes.get("layout") {
         layout = serde_json::from_value(changed.clone())?;
     }
@@ -44,10 +61,7 @@ fn main() -> Result<()> {
     let time = |what: &str, start: Instant| {
         println!("{what}: {:.1} ms", start.elapsed().as_secs_f64() * 1e3);
     };
-    let birds = match rest.get(1) {
-        Some(directory) => read(Path::new(directory), count)?,
-        None => made_up::birds(count.parse()?),
-    };
+    let birds = birds(rest.get(1), count)?;
     time("birds", start);
     let start = Instant::now();
     let found = arrange(&birds, size, &style, &|_| true)?;
@@ -115,6 +129,13 @@ fn quality(birds: &[Bird], found: &Arrangement) -> String {
         "{width} x {height}, {:.1}% covered, sizes {least:.0} to {most:.0}, left out {:?}, flawed {:?}",
         100.0 * covered, found.left_out, found.flawed
     )
+}
+
+fn birds(directory: Option<&String>, which: &str) -> Result<Vec<Bird>> {
+    match directory {
+        Some(directory) => read(Path::new(directory), which),
+        None => Ok(made_up::birds(which.parse()?)),
+    }
 }
 
 /// The first birds in a directory, or those with these numbers, such as "3,8,12" or "3,".

@@ -189,6 +189,17 @@ impl Dice {
         least + (most - least) * self.roll()
     }
 
+    /// Approximately normally distributed around 0, with a standard deviation of 1.
+    pub fn bell(&mut self) -> f32 {
+        let sum: f32 = (0..6).map(|_| self.roll()).sum();
+        (sum - 3.0) * 1.41
+    }
+
+    /// Dice for a task that runs at the same time as others.
+    pub fn fork(&mut self) -> Self {
+        Self(self.next())
+    }
+
     /// A whole number less than `count`.
     pub fn below(&mut self, count: usize) -> usize {
         (self.next() % count.max(1) as u64) as usize

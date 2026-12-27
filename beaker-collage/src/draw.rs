@@ -89,12 +89,14 @@ pub fn draw(canvas: &mut RgbaImage, birds: &[Bird], places: &[Place], finish: &F
 
 /// Draws birds without borders and shadows. Each cuts a gap of this many pixels into those below it.
 pub(crate) fn draw_apart(canvas: &mut RgbaImage, birds: &[Bird], places: &[Place], gap: f32) {
+    /// Pixels. With less, the gap would be too wide, because its edge is smoothed.
+    const SMOOTH: f32 = 2.0;
     for places in places.chunks(rayon::current_num_threads()) {
         let gaps = places.par_iter().map(|place| {
             let bird = &birds[place.bird];
-            let (corner, pixels) = rendered(bird, place, gap.ceil() as i32 + 1);
+            let (corner, pixels) = rendered(bird, place, (gap + SMOOTH).ceil() as i32 + 1);
             let shape = Vec::from_iter(pixels.pixels().map(|p| p.0[3] >= 128));
-            let gap = around(&shape, pixels.width() as usize, gap, 0.0, &[]);
+            let gap = around(&shape, pixels.width() as usize, gap, SMOOTH, &[]);
             (corner, pixels, gap)
         });
         for ([left, top], pixels, gap) in Vec::from_par_iter(gaps) {
@@ -365,6 +367,23 @@ fn shadow_of(pixels: &RgbaImage, size: f32, strength: f32) -> GrayImage {
 mod tests {
     use super::*;
     use crate::made_up;
+
+    #[test]
+    fn a_gap_is_only_around_the_bird() {
+        let birds = [made_up::disc(20.0)];
+        let places = [40.0, 50.0].map(|x| Place::new(0, Point::new(x, 40.0), birds[0].unit));
+        let mut canvas = RgbaImage::new(100, 100);
+        draw_apart(&mut canvas, &birds, &places, 3.0);
+        let opacity = |x: u32, y: u32| canvas.get_pixel(x, y).0[3];
+        // On the second disc, in the gap to its left, and on the first one, in the box of the second.
+        let seen = [
+            opacity(50, 40),
+            opacity(28, 40),
+            opacity(21, 40),
+            opacity(28, 26),
+        ];
+        assert_eq!(seen, [255, 0, 255, 255]);
+    }
 
     /// A bird at its own size with its top left pixel there, and nothing around it.
     fn as_it_was(bird: &Bird, x: f32, y: f32) -> Place {

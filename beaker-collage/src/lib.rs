@@ -23,9 +23,22 @@
 //!    with the others. The result is an [`Arrangement`]: one [`Place`] for each bird, from back to
 //!    front. A place is a position, a size, a turn, and whether the bird is mirrored, and nothing else.
 //! 3. [`Arrangement::picture`] draws everything: the background, what is behind the birds, the birds, and
-//!    what is in front of them. A window draws the birds itself, as textured quads ([`Place::corners`],
+//!    what is in front of them. A GUI draws the birds itself, as textured quads ([`Place::corners`],
 //!    [`draw::Sticker`]), and moves them with [`motion::Motion`]. The [`Setting`] (paper, wires, captions)
 //!    does not move, so [`Setting::draw_below`] and [`Setting::draw_above`] make two more textures.
+//!
+//! # Patterns and prints
+//!
+//! A [`Pattern`] repeats a few birds. [`Pattern::picture`] chooses the birds that suit it and draws them, with a
+//! few [`pattern::Choices`]. The modules of [`pattern`] have more to choose from, for a program in which a
+//! person changes a pattern. Flowers and tiles look best with the leaves and the sky of the photo, for which
+//! [`pattern::kaleidoscope::Source`] needs the part of the photo around the head
+//! ([`pattern::kaleidoscope::Head::surroundings`]).
+//!
+//! [`print::print`] prints a [`print::Scene`] in a few inks. A scene is an arrangement or any picture with a
+//! transparent background, and has a center from which the lines start.
+//!
+//! [`Design`] is a layout or a pattern, and [`Design::of`] is what suits a number of birds.
 //!
 //! # Units
 //!
@@ -57,7 +70,7 @@
 //! * [`geometry::Dice`] gives random numbers. Use only these, and `libm` instead of `f32::sin`, so that a
 //!   seed gives the same picture everywhere.
 //!
-//! `cargo run --release -p beaker-collage --example collage` draws a layout with made-up birds or your own.
+//! `cargo run --release -p beaker-collage --example collage` draws a layout, a pattern or a print with made-up birds or your own.
 //! `--example speed` prints how long each step takes for 10, 40 and 100 birds.
 
 pub mod aim;
@@ -72,6 +85,7 @@ mod layouts;
 pub mod made_up;
 pub mod motion;
 mod packing;
+pub mod pattern;
 pub mod place;
 pub mod print;
 pub mod seats;
@@ -86,6 +100,7 @@ pub use aim::{Aiming, Gaze, Look};
 pub use bird::{About, Bird, Names, Part};
 pub use draw::{draw, Finish};
 pub use geometry::{Point, Rect};
+pub use pattern::Pattern;
 pub use place::Place;
 pub use setting::Setting;
 
@@ -165,6 +180,25 @@ impl Layout {
             Self::Shape(_) => "shape",
             Self::Repeat => "repeat",
             Self::Flock(_) => "flock",
+        }
+    }
+}
+
+/// A [layout](Layout), which shows each bird once, or a [pattern](Pattern) of one or a few of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Design {
+    Layout(Layout),
+    Pattern(Pattern),
+}
+
+impl Design {
+    /// What suits this many birds, if a person has no other wish.
+    pub fn of(count: usize) -> Self {
+        match count {
+            0 | 1 => Self::Pattern(Pattern::Rosette),
+            2 => Self::Layout(Layout::Pairs),
+            _ => Self::Layout(Layout::Packed),
         }
     }
 }

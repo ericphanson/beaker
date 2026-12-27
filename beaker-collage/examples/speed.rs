@@ -9,6 +9,8 @@ use std::time::Instant;
 
 use anyhow::Result;
 use beaker_collage::motion::Motion;
+use beaker_collage::pattern::{Choices, Pattern};
+use beaker_collage::print::{print, Print, Scene, Technique};
 use beaker_collage::{arrange, geometry, made_up, Bird, Finish, Layout, Look, Point, Style};
 
 const RUNS: u64 = 5;
@@ -59,7 +61,30 @@ fn main() -> Result<()> {
             black_box(packed.picture(birds, &Finish::default()));
             Ok(())
         })
-    })
+    })?;
+    for pattern in Pattern::ALL {
+        measure(pattern.name(), &|birds| {
+            median(|seed| {
+                let choices = Choices {
+                    seed,
+                    ..Choices::default()
+                };
+                let picture = pattern.picture(birds, SIZE, &choices, &|_| true);
+                picture.map(drop)
+            })
+        })?;
+    }
+    // These include the scene, in which the birds are drawn.
+    for technique in Technique::ALL {
+        measure(technique.name(), &|birds| {
+            let packed = arrange(birds, SIZE, &style, &|_| true)?;
+            median(|_| {
+                let scene = Scene::of(&packed, birds);
+                print(&scene, &Print::of(technique), &|_, _| true).map(drop)
+            })
+        })?;
+    }
+    Ok(())
 }
 
 fn row(name: &str, values: [f32; 3]) {
