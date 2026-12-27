@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::hash::BuildHasher;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::{fs, io, process};
 
 use anyhow::{anyhow, ensure, Context, Result};
@@ -42,6 +42,33 @@ pub struct Outputs {
     /// Keys of the folders with the names chosen for the photos.
     names: HashSet<String>,
     has_warned: Arc<AtomicBool>,
+    listing: Arc<Mutex<Listing>>,
+}
+
+/// The photos in the folder that was read last, by `start` of their names. The next photo of a run is mostly
+/// from there too, and to read a large folder again for each takes long.
+#[derive(Debug, Default)]
+struct Listing {
+    folder: PathBuf,
+    photos: HashMap<String, Vec<PathBuf>>,
+}
+
+impl Listing {
+    /// Reads `folder`, unless it did so last and knows these `photos`.
+    fn read(&mut self, folder: &Path, photos: &HashSet<&Path>) {
+        let is_known = |photo: &&Path| {
+            let namesakes = self.photos.get(&start(photo));
+            namesakes.is_some_and(|files| files.iter().any(|file| file == photo))
+        };
+        if self.folder == folder && photos.iter().all(is_known) {
+            return;
+        }
+        self.folder = folder.into();
+        self.photos.clear();
+        for photo in files_in(folder).filter(|file| is_photo(file)) {
+            self.photos.entry(start(&photo)).or_default().push(photo);
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -84,20 +111,25 @@ impl Outputs {
             Some(output_dir) => folders_in(output_dir, sources),
             None => paths.map(|path| path.with_file_name("")).collect(),
         };
-        Self::in_folders(sources, folders, output_dir)
+        Self::in_folders(sources, folders, output_dir, Arc::default())
     }
 
     /// For one more photo of the run, whose outputs go to `folder`, as `Folders` chose it. Photos that are still
     /// to come are safe too, as only what beaker made from this one is ever replaced.
     pub fn of_next(&self, source: &Source, folder: PathBuf) -> Self {
-        let source = std::slice::from_ref(source);
+        let (source, listing) = (std::slice::from_ref(source), self.listing.clone());
         Self {
             has_warned: self.has_warned.clone(),
-            ..Self::in_folders(source, vec![folder], self.folder.as_deref())
+            ..Self::in_folders(source, vec![folder], self.folder.as_deref(), listing)
         }
     }
 
-    fn in_folders(sources: &[Source], folders: Vec<PathBuf>, output_dir: Option<&Path>) -> Self {
+    fn in_folders(
+        sources: &[Source],
+        folders: Vec<PathBuf>,
+        output_dir: Option<&Path>,
+        listing: Arc<Mutex<Listing>>,
+    ) -> Self {
         let paths = || sources.iter().map(|source| &source.path);
         let mut places: Vec<Place> = paths()
             .zip(folders)
@@ -115,11 +147,6 @@ impl Outputs {
         // First among all photos in a folder, then among those of the run in an output folder.
         let homes: HashSet<&Path> = places.iter().map(|place| parent(&place.photo)).collect();
         let own: HashSet<&Path> = places.iter().map(|place| place.photo.as_path()).collect();
-        // Only files with the same start can take a name from a photo.
-        let start = |photo: &Path| {
-            let name = name(photo, 1).to_lowercase();
-            name.split('.').next().unwrap_or_default().to_string()
-        };
         let starts: HashSet<String> = own.iter().map(|photo| start(photo)).collect();
         let stem = |photo: &Path| name(photo, 0).to_lowercase();
         let stems: HashSet<String> = own.iter().map(|photo| stem(photo)).collect();
@@ -129,8 +156,10 @@ impl Outputs {
         };
         let mut all: Vec<Place> = Vec::new();
         for home in homes {
-            let photos = files_in(home)
-                .filter(|file| is_photo(file) && starts.contains(&start(file)) && !is_result(file));
+            let mut listing = listing.lock().unwrap_or_else(PoisonError::into_inner);
+            listing.read(home, &own);
+            let photos = starts.iter().filter_map(|start| listing.photos.get(start));
+            let photos = photos.flatten().filter(|file| !is_result(file)).cloned();
             all.extend(photos.map(|photo| Place::new(photo, home.into(), home.into())));
         }
         let mut names = choose_names(&mut all);
@@ -149,6 +178,7 @@ impl Outputs {
             inputs,
             names,
             has_warned: Arc::default(),
+            listing,
         }
     }
 
@@ -279,6 +309,12 @@ fn name(photo: &Path, choice: usize) -> String {
         1 => text(photo.file_name()),
         n => format!("{}-{n}", text(photo.file_name())),
     }
+}
+
+/// Only files with the same one can take a name from each other.
+fn start(photo: &Path) -> String {
+    let name = name(photo, 1).to_lowercase();
+    name.split('.').next().unwrap_or_default().to_string()
 }
 
 /// The first of `photo`, `photo-2`, `photo-3`... after which no file in the folder is called, so that all
@@ -753,6 +789,25 @@ mod tests {
             cutouts(&folder, &["may/day1", "june/day1/c.jpg"], Some("out")),
             ["out/a_cutout.png", "out/c_cutout.png"]
         );
+    }
+
+    #[test]
+    fn a_photo_that_came_meanwhile_counts_for_the_names_of_the_next() {
+        let folder = folder(&["a.jpg"]);
+        let run = Outputs::new(&[], Some(Path::new("out")));
+        let name = |photo: &str| {
+            let source = Source {
+                path: folder.path().join(photo),
+                relative: photo.into(),
+            };
+            let outputs = run.of_next(&source, "out".into());
+            let path = outputs.path(&source, None, "_cutout", "png");
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        assert_eq!(name("a.jpg"), "a_cutout.png");
+        fs::write(folder.path().join("a.png"), "").unwrap();
+        assert_eq!(name("a.png"), "a.png_cutout.png");
+        assert_eq!(name("a.jpg"), "a.jpg_cutout.png");
     }
 
     #[test]
