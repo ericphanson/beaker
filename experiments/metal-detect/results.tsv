@@ -50,3 +50,7 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 48	this					true	Attention rescales its running sums only in chunks that raise a maximum: world 67 to 57, window 24.7 to 23.7 us. Not in the decoder (11.0 to 12.7 us)
 49	this					true	Reads and writes of four columns at once instead of one, in attention, projector, values: window 23.7 to 21.8, world 57 to 55, convolve 13.7 to 12.6, values 8.7 to 6.2, fuse 17.3 to 15.1, gather 33.6 to 31.1 us; 47 to 49 together 0.959 [0.955, 0.962] in turns, many 0.978
 50	this	0.323	0.388	0.227	0.266	true	The same in all other kernels, and GELU without a branch: about 7 us over ten kinds of pass; 0.955 [0.953, 0.958] in turns against 44, many 0.976
+51	this					true	Masking of the last keys by a choice instead of a conditional store, which the compiler gets wrong for 16 x 16 tensors, so the tail of 16 keys works: window 21.7 to 20.1, world 55.4 to 52.3, queries 10.0 to 7.9 us
+52	this					true	Chunks of 64 keys, wrong in 5 for the same reason: queries 7.9 to 6.8 us, kept there; window 21.1 against 20.1, world no change
+53	this					true	Four columns at once in shrink, refer and answer: 13.4 to 12.7, 24.9 to 24.4, 13.7 to 13.3 us; 51 to 53 together 0.983 [0.977, 0.992] in turns, many 0.981
+54	this	0.443	0.338	0.291	0.255	true	Product and norm after self-attention, the look at the photo, and its product and norm in one pass instead of three, with the rows between them in threadgroup memory: 16.2 to 11.7 us a layer; with 51 to 53 0.965 [0.960, 0.973] in turns, many 0.979

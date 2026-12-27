@@ -38,6 +38,8 @@ inline float4 load(device const half *p) { return float4(*(device const half4 *)
 struct Pairs { float4 x, y; };
 inline Pairs pairs(device const float2 *p) { float4 a = *(device const float4 *)p, b = *(device const float4 *)(p + 2); return {float4(a.xz, b.xz), float4(a.yw, b.yw)}; }
 inline void save(device half *p, float4 v) { *(device half4 *)p = half4(v); }
+inline float4 load(threadgroup const half *p) { return float4(*(threadgroup const half4 *)p); }
+inline void save(threadgroup half *p, float4 v) { *(threadgroup half4 *)p = half4(v); }
 constant float LOW = -1e30f; // fast arithmetic may take infinity for impossible
 constexpr constant auto SUM = matmul2d_descriptor::mode::multiply_accumulate;
 
@@ -172,7 +174,8 @@ inline void chunk(Lane lane, thread Queries &Q, device half *k, device half *v, 
     Flat<device half, D, C> K(k, extents<int, D, C>()), V(v, extents<int, D, C>());
     auto s = one.template get_destination_cooperative_tensor<decltype(Q), decltype(K), float>();
     one.run(Q, K, s);
-    if (last < C) EACH(s, i) if (at_of<C>(lane, i)[0] >= last) s[i] = LOW;
+    // Not `if (...) s[i] = LOW`: with 16 keys the compiler of macOS 26.6.2 makes wrong numbers of that (LOG.md, 51)
+    if (last < C) EACH(s, i) s[i] = at_of<C>(lane, i)[0] >= last ? LOW : s[i];
     auto high = one.template get_row_reduction_destination_cooperative_tensor<decltype(Q), decltype(K), float>();
     decltype(high) part;
     reduce_rows(s, high, reduction_operation::max, float(LOW));
@@ -187,8 +190,7 @@ inline void chunk(Lane lane, thread Queries &Q, device half *k, device half *v, 
     two.run(e, V, acc);
 }
 
-// Attention in registers only. The last chunk has 32 keys as well, with those past the end masked: with 16
-// the answers are wrong, and the cause was not found (LOG.md, 41).
+// Attention in registers only. The last chunk has TAIL keys, with those past the end masked.
 // 16 queries at a time: with 32, the registers of a thread are over full and fewer SIMD groups share a core.
 // Threadgroups: 16 queries, head, window
 template <int T, int D, int TAIL, int SPACE>
@@ -211,6 +213,7 @@ template <int T, int D, int TAIL, int SPACE>
     Flat<device half, D, M> from(q, extents<int, D, M>());
     Q.load(from);
     int t = 0;
+    if (D == 32) for (; t + 64 <= T; t += 64) chunk<M, D, 64>(lane, Q, k + t * D, v + t * D, 64, top, sum, acc);
     for (; t + 32 <= T; t += 32) chunk<M, D, 32>(lane, Q, k + t * D, v + t * D, 32, top, sum, acc);
     chunk<M, D, TAIL>(lane, Q, k + t * D, v + t * D, T - t, top, sum, acc);
     EACH(rows, i) sum[i] = 1 / sum[i];
@@ -219,9 +222,9 @@ template <int T, int D, int TAIL, int SPACE>
         if (g.x * M + at[1] < T) save(out + (row + at[1]) * heads * D + g.y * D + at[0], GET(acc, i) * sum[half_row<D>(i)]);
     }
 }
-KERNEL(window, attend<WINDOWED, 64, 32, ROOM>)
+KERNEL(window, attend<WINDOWED, 64, 16, ROOM>)
 KERNEL(world, attend<TOKENS, 64, 32, ROOM>)
-KERNEL(queries, attend<ROWS, 32, 32, ROWROOM>)
+KERNEL(queries, attend<ROWS, 32, 16, ROWROOM>)
 
 // ---- The projector, on grids with a border. In each threadgroup SIMD groups with 32 columns each share some rows: with 64
 // there are too few tiles to keep the matrix hardware busy.
@@ -419,11 +422,15 @@ inline void linear(Lane lane, threadgroup half *a, device half *weights, device 
     Flat<device half, N, K> W(weights + sg * N * K, extents<int, N, K>());
     auto y = op.template get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
     op.run(A, W, y);
-    EACH(y, k) if (y.is_valid_element(k)) { // eight columns do not fill a block
-        auto index = y.get_multidimensional_index(k);
-        ushort2 at = N % 16 ? ushort2(index[0], index[1]) : at_of<N>(lane, k);
+    if (N % 16) EACH(y, k) { // eight columns do not fill a block
+        if (!y.is_valid_element(k)) continue;
+        auto at = y.get_multidimensional_index(k);
         float v = y[k] + bias[sg * N + at[0]];
         out[at[1] * width + sg * N + at[0]] = To(RELU ? max(v, 0.0f) : v);
+    } else FOURS(y, k) {
+        auto at = at_of<N>(lane, k);
+        float4 v = GET(y, k) + *(device const float4 *)(bias + sg * N + at[0]);
+        *(threadgroup vec<To, 4> *)(out + at[1] * width + sg * N + at[0]) = vec<To, 4>(RELU ? max(v, 0.0f) : v);
     }
 }
 
@@ -493,36 +500,81 @@ template <int N, bool RELU, bool HEADS, int WIDTH>
 KERNEL(dense_heads, dense<32, false, true, 0>)
 KERNEL(dense_relu, dense<32, true, false, 2048>)
 
-// x = norm(x + a W + b), and x + position
-template <int K>
-[[kernel]] void settle(device half *a [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]],
-                       device const float2 *wb [[buffer(3)]], device half *x [[buffer(4)]], device half *position [[buffer(5)]],
-                       device half *out [[buffer(6)]], device half *both [[buffer(7)]], threadgroup float2 *shared [[threadgroup(0)]],
-                       uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
-    Lane lane = lane_of(li);
+
+// out = norm(x + a W + bias), and perhaps both = out + position, for 16 rows of 256 in 8 SIMD groups
+template <bool BOTH, class In, class Rest, class Out>
+inline void residual(Lane lane, In a, device half *weights, device const float *bias, device const float2 *wb, Rest x, Out out,
+                     device const half *position, threadgroup half *both, threadgroup float2 *shared, uint sg) {
     constexpr int M = 16, N = 32;
-    constexpr auto desc = matmul2d_descriptor(M, N, K);
-    using A = Flat<device half, K, M>;
-    using B = Flat<device half, N, K>;
+    constexpr auto desc = matmul2d_descriptor(M, N, 256);
+    using A = Flat<metal::remove_pointer_t<In>, 256, M>;
+    using B = Flat<device half, N, 256>;
     matmul2d<desc, execution_simdgroup> op;
-    A left(a + g * M * K, extents<int, K, M>());
-    B right(weights + sg * N * K, extents<int, N, K>());
+    A left(a, extents<int, 256, M>());
+    B right(weights + sg * N * 256, extents<int, N, 256>());
     auto y = op.template get_destination_cooperative_tensor<A, B, float>();
     op.run(left, right, y);
     FOURS(y, k) {
         auto at = at_of<N>(lane, k);
-        float4 v = GET(y, k) + *(device const float4 *)(bias + sg * N + at[0]) + load(x + (g * M + at[1]) * 256 + sg * N + at[0]);
+        int c = sg * N + at[0];
+        float4 v = GET(y, k) + *(device const float4 *)(bias + c) + load(x + at[1] * 256 + c);
         PUT(y, k, v);
     }
     norm<N, A, B>(lane, op, y, wb, sg * N, 256, 1e-5f, false, shared, sg, 8, M);
     FOURS(y, k) {
         auto at = at_of<N>(lane, k);
-        int i = (g * M + at[1]) * 256 + sg * N + at[0];
+        int i = at[1] * 256 + sg * N + at[0];
         save(out + i, GET(y, k));
-        save(both + i, GET(y, k) + load(position + i));
+        if (BOTH) save(both + i, GET(y, k) + load(position + i));
     }
 }
-KERNEL(settle_attention, settle<256>)
+// What follows self-attention: its product and norm, the look at the photo, the product and norm of that
+kernel void cross(device half *a [[buffer(0)]], device half *x [[buffer(1)]], device const half *position [[buffer(2)]],
+                  device half *w1 [[buffer(3)]], device const float *b1 [[buffer(4)]], device const float2 *wb1 [[buffer(5)]],
+                  device half *w2 [[buffer(6)]], device const float *b2 [[buffer(7)]], device const float4 *boxes [[buffer(8)]], device half *values [[buffer(9)]],
+                  device half *w3 [[buffer(10)]], device const float *b3 [[buffer(11)]], device const float2 *wb3 [[buffer(12)]], device half *out [[buffer(13)]],
+                  threadgroup float2 *shared [[threadgroup(0)]], threadgroup half *now [[threadgroup(1)]], threadgroup half *both [[threadgroup(2)]], threadgroup float *where [[threadgroup(3)]],
+                  uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    Lane lane = lane_of(li);
+    constexpr int M = 16, N = 32; // 64 offsets and 32 scores
+    const int first = g * M * 256;
+    residual<true>(lane, a + first, w1, b1, wb1, x + first, now, position + first, both, shared, sg);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (sg < 3) {
+        constexpr auto desc = matmul2d_descriptor(M, N, 256);
+        matmul2d<desc, execution_simdgroup> op;
+        Flat<threadgroup half, 256, M> A(both, extents<int, 256, M>());
+        Flat<device half, N, 256> W(w2 + sg * N * 256, extents<int, N, 256>());
+        auto y = op.get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
+        op.run(A, W, y);
+        EACH(y, k) { auto at = at_of<N>(lane, k); where[at[1] * 96 + sg * N + at[0]] = y[k] + b2[sg * N + at[0]]; }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    // A thread does one head of one query, and its result takes the place of `both`
+    const int r = i / 16, head = i % 16;
+    if (g * M + r < uint(ROWS)) {
+        threadgroup const float2 *offsets = (threadgroup const float2 *)(where + r * 96) + head * 2;
+        float2 s = ((threadgroup const float2 *)(where + r * 96 + 64))[head];
+        s = exp(s - max(s.x, s.y));
+        s /= s.x + s.y;
+        float4 b = boxes[g * M + r];
+        float4 sum[4] = {0, 0, 0, 0};
+        for (int p = 0; p < 2; p++) {
+            float2 at = (b.xy + offsets[p] * b.zw * 0.25f) * GRID - 0.5f, low = floor(at), f = at - low;
+            for (int j = 0; j < 4; j++) {
+                float2 c = low + float2(j & 1, j >> 1);
+                if (any(c < 0) || any(c >= GRID)) continue;
+                float w = s[p] * (j & 1 ? f.x : 1 - f.x) * (j >> 1 ? f.y : 1 - f.y);
+                device const half4 *v = (device const half4 *)(values + place(c.x, c.y) * 256 + head * 16);
+                for (int c = 0; c < 4; c++) sum[c] += w * float4(v[c]);
+            }
+        }
+        threadgroup half4 *to = (threadgroup half4 *)(both + r * 256 + head * 16);
+        for (int c = 0; c < 4; c++) to[c] = half4(sum[c]);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    residual<false>(lane, both, w3, b3, wb3, now, out + first, position, both, shared, sg);
+}
 
 // The same in two passes, for wide inputs: tiles of x + a W + b that need not wait for each other, then the norm by row.
 // One SIMD group alone gets a sixth of a core's matrix rate, so SHARE of them do a part of the inner dimension each.
@@ -541,13 +593,12 @@ kernel void shrink(device half *a [[buffer(0)]], device half *weights [[buffer(1
     EACH(y, k) parts[(sg * 16 + k) * 32 + li] = y[k]; // in the order of the registers
     threadgroup_barrier(mem_flags::mem_threadgroup);
     Lane lane = lane_of(li);
-    for (int k = sg; k < 16; k += SHARE) {
-        float v = 0;
-        for (int p = 0; p < SHARE; p++) v += parts[(p * 16 + k) * 32 + li];
-        auto at = at_of<N>(lane, k);
-        int to = (g.y * M + at[1]) * 256 + g.x * N + at[0];
-        out[to] = half(v + bias[g.x * N + at[0]] + x[to]);
-    }
+    // and each adds up a part of the 16 registers: four columns
+    auto at = at_of<N>(lane, sg * 4);
+    int to = (g.y * M + at[1]) * 256 + g.x * N + at[0];
+    float4 v = load(x + to) + *(device const float4 *)(bias + g.x * N + at[0]);
+    for (int p = 0; p < SHARE; p++) for (int k = 0; k < 4; k++) v[k] += parts[(p * 16 + sg * 4 + k) * 32 + li];
+    save(out + to, v);
 }
 kernel void normal(device half4 *x [[buffer(0)]], device const float2 *wb [[buffer(1)]], device half4 *position [[buffer(2)]],
                    device half4 *out [[buffer(3)]], device half4 *both [[buffer(4)]], uint2 g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]]) {
@@ -561,47 +612,6 @@ kernel void normal(device half4 *x [[buffer(0)]], device const float2 *wb [[buff
         device const float2 *p = wb + c * 4;
         float4 y = (v[k] - s.x) * r * float4(p[0].x, p[1].x, p[2].x, p[3].x) + float4(p[0].y, p[1].y, p[2].y, p[3].y);
         out[at] = half4(y), both[at] = half4(y + float4(position[at]));
-    }
-}
-
-// Deformable attention: 16 heads look at 2 points each. Writes what they see, before the output layer
-kernel void look(device half *both [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]], device const float4 *boxes [[buffer(3)]],
-                 device half *values [[buffer(4)]], device half *out [[buffer(5)]], threadgroup float *where [[threadgroup(0)]],
-                 uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
-    Lane lane = lane_of(li);
-    constexpr int M = 16, N = 48; // 64 offsets and 32 scores
-    constexpr auto desc = matmul2d_descriptor(M, N, 256);
-    matmul2d<desc, execution_simdgroup> op;
-    Flat<device half, 256, M> A(both + g * M * 256, extents<int, 256, M>());
-    if (sg < 2) {
-        Flat<device half, N, 256> W(weights + sg * N * 256, extents<int, N, 256>());
-        auto y = op.get_destination_cooperative_tensor<decltype(A), decltype(W), float>();
-        op.run(A, W, y);
-        EACH(y, k) { auto at = at_of<N>(lane, k); where[at[1] * 96 + sg * N + at[0]] = y[k] + bias[sg * N + at[0]]; }
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    // A thread does one head of one query: 256 for 128 threads
-    for (int k = i; k < M * 16; k += 128) {
-        int r = k / 16, head = k % 16;
-        if (g * M + r >= uint(ROWS)) break;
-        threadgroup const float2 *offsets = (threadgroup const float2 *)(where + r * 96) + head * 2;
-        float2 s = ((threadgroup const float2 *)(where + r * 96 + 64))[head];
-        s = exp(s - max(s.x, s.y));
-        s /= s.x + s.y;
-        float4 b = boxes[g * M + r];
-        float4 sum[4] = {0, 0, 0, 0};
-        for (int p = 0; p < 2; p++) {
-            float2 at = (b.xy + offsets[p] * b.zw * 0.25f) * GRID - 0.5f, low = floor(at), f = at - low;
-            for (int j = 0; j < 4; j++) {
-                float2 c = low + float2(j & 1, j >> 1);
-                if (any(c < 0) || any(c >= GRID)) continue;
-                float w = s[p] * (j & 1 ? f.x : 1 - f.x) * (j >> 1 ? f.y : 1 - f.y);
-                device const half4 *v = (device const half4 *)(values + place(c.x, c.y) * 256 + head * 16);
-                for (int c = 0; c < 4; c++) sum[c] += w * float4(v[c]);
-            }
-        }
-        device half4 *to = (device half4 *)(out + (g * M + r) * 256 + head * 16);
-        for (int c = 0; c < 4; c++) to[c] = half4(sum[c]);
     }
 }
 

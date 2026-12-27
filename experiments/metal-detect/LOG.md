@@ -68,8 +68,7 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
 
    Right at once, and about 0.27 of Core ML while the machine is busy. Two traps on the way. Cooperative tensors cannot
    be copied, and those with 8 columns have elements that are not valid and overwrite others when not checked. A
-   last chunk of 16 keys in attention gives wrong numbers, 32 is fine. (Corrected after experiment 41: this entry first
-   blamed `matmul2d` of macOS 26.6.2.)
+   last chunk of 16 keys in attention gives wrong numbers, 32 is fine. (The cause: 51.)
 2. A profile that can be trusted. The GPU's clock wanders with the load on the machine (the same pass takes 30 to 60 us), so
    `detect_profile` times ten runs in a row of each pass between two runs of a fixed product, and reports the median ratio
    to that product, scaled to the 29.5 us which it takes at full clock. The sum of the passes then agrees with the whole to
@@ -90,8 +89,7 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
 
 3. Tile shapes matter most where a pass ends in a wide inner dimension: 16 x 64 beats 32 x 64 by 20% in `narrow` and
    `join`. With 1312 rows, 32-row tiles make 41 rows of threadgroups for 40 cores.
-5. Chunks of 64 keys gave wrong numbers. The cause was not found: the position arithmetic for 64 columns, or the accumulating
-   product with an inner dimension of 64. It was slower as well (54 against 36 us), so it was not pursued.
+5. Chunks of 64 keys gave wrong numbers (the cause: 51). It was slower as well (54 against 36 us), so it was not pursued.
 7. 16-bit sums in attention fail the judge's limit for the confidences. Small gains in precision-sensitive places are not
    worth it. A mean difference (0.00083 against 0.00075 for Core ML) would have passed; the 99th percentile did not.
 8. A warning. Splitting a prediction into two command buffers seemed to take 23% off, most when split in the middle. It was
@@ -127,8 +125,8 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
    start, whatever comes first.
 41. The tail of 16 keys once more, because the gain would be 0.8 us in each windowed block. It is wrong in the same way when
    its product is not accumulated and when it loads its own queries. Alone, the products of `matmul2d` in all these shapes,
-   accumulating or not, and the row reductions agree with plain arithmetic, so the fault is in this engine's kernel and not
-   in macOS. It was not found; all rows of a window are affected.
+   accumulating or not, and the row reductions agree with plain arithmetic, so the fault is elsewhere in the kernel.
+   Found in 51.
 44. Photos in step beat photos that merely overlap: with one barrier for four of them, the end of a pass is paid once for
    four. Groups of 2, 3, 4, 6, 8 and 16 were tried, with one to three groups under way. Four in two groups need the least
    memory of those that cannot be told apart. My first numbers for this were worthless: the settings were weak C++ symbols,
@@ -150,6 +148,13 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
 49. The fixed part was largely the way results were written: one register at a time, two bytes each, though each lane holds four columns
    next to each other. Four at once cost nothing in precision and helped nearly every small pass. `join` and `narrow` did
    not change.
+51. The wrong tail, found at last by running `attend` alone against plain arithmetic: right with 336 keys, where the tail is
+   full, and wrong with 325, where it is masked. The mask was `if (column >= last) s[i] = LOW`, a conditional store into a
+   cooperative tensor of 16 x 16. Written as `s[i] = column >= last ? LOW : s[i]` it is right. The two mean the same, so this looks
+   like a fault of the shader compiler of macOS 26.6.2. Other widths (32) were right both ways. No other kernel stores into a
+   cooperative tensor under a condition.
+54. Joining passes failed for the large products (45) and works here: three small passes over the same 19 groups of rows, where
+   the floor of a pass, 2.9 us, was a good part of each.
 
 ## Cases that the judge does not try
 
