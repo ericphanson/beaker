@@ -15,11 +15,11 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     let output = args.to.output.as_ref();
     check_usage(
         !args.mask || !output.is_some_and(Target::is_single),
-        "--mask makes a second picture: name a folder with -o",
+        "--mask saves a second image, so -o has to be a directory",
     )?;
     check_usage(
         args.background.is_some() || !output.is_some_and(Target::is_jpeg),
-        "a JPEG cannot be transparent: add --background white, or end the name in .png",
+        "JPEG does not support transparency; add --background white, or save to a .png file",
     )?;
     let any_subject = args.any_subject;
     let job = Job::of_pictures(&args.to, &args.photos, general, move |record| {
@@ -58,15 +58,17 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
             Ok(())
         },
         |record| match &record.cutout {
-            Some(cutout) if args.any_subject => format!("subject cut out, saved {}", cutout.file),
+            Some(cutout) if args.any_subject => {
+                format!("main subject cut out, saved {}", cutout.file)
+            }
             Some(cutout) => {
                 let birds = count(record.birds().len(), "bird");
                 format!("{birds} cut out, saved {}", cutout.file)
             }
             None if !args.any_subject && record.birds().is_empty() => {
-                "no birds; --any-subject cuts out something else".to_string()
+                "no birds; use --any-subject to cut out the main subject instead".to_string()
             }
-            None => "nothing stands out from the background".to_string(),
+            None => "found nothing to cut out".to_string(),
         },
     )
 }

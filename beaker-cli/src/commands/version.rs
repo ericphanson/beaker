@@ -12,7 +12,7 @@ pub fn run() -> Result<ExitCode> {
     let models = known().iter();
     lines.extend(models.map(|model| format!("{:<8} {}", model.role.name(), model.name)));
     lines.push(env!("CARGO_PKG_REPOSITORY").into());
-    // What else decides which models run.
+    // Environment variables that change which models are used.
     for (name, value) in std::env::vars_os() {
         let name = name.to_string_lossy();
         if name.starts_with("BEAKER_") || name == "ONNX_MODEL_CACHE_DIR" {

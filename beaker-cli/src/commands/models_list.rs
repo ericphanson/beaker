@@ -11,7 +11,7 @@ use crate::cli::Models;
 use crate::progress;
 
 pub fn run(args: &Models) -> Result<ExitCode> {
-    // All models are in one folder.
+    // All models are stored in the same directory.
     let folder = Choice::from_env(Role::Detect).folder()?;
     let mut text = String::new();
     for model in known() {
@@ -31,12 +31,12 @@ pub fn run(args: &Models) -> Result<ExitCode> {
             model.name
         )?;
     }
-    write!(text, "folder   {}", folder.display())?;
+    write!(text, "cache    {}", folder.display())?;
     for (name, bytes) in others(&folder)? {
         let megabytes = bytes as f64 / 1e6;
         write!(
             text,
-            "\nother    {name}, {megabytes:.0} MB, from an older beaker or --model-url"
+            "\nother    {name}, {megabytes:.0} MB, from an older version of beaker or --model-url"
         )?;
     }
     print_all(&text)

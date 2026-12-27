@@ -1,4 +1,4 @@
-//! One file per command, and the loop they share.
+//! One module per command, and the main loop that they share.
 
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, IsTerminal, Read as _, Write};
@@ -46,7 +46,7 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .build_global()
-            .context("cannot limit the number of threads")?;
+            .context("cannot set the number of threads")?;
     }
     let done = match &cli.command {
         Command::Detect(args) => detect::run(args, &cli.general),
@@ -61,7 +61,7 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Version => version::run(),
     };
     match done {
-        // The command before this one in a pipe found none.
+        // The previous command in the pipeline found no photos.
         Err(error) if error.downcast_ref() == Some(&NO_PHOTOS) => {
             log::warn!("{NO_PHOTOS}");
             Ok(ExitCode::SUCCESS)
@@ -70,18 +70,19 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
     }
 }
 
-const NO_PHOTOS: &str = "no photos came in";
+const NO_PHOTOS: &str = "the input contains no photos";
 
-/// So many lines are read ahead. Their number, and so the time left, shows when the last one was read.
+/// Number of input lines to read ahead. The total, and with it the remaining time, is known once the last
+/// line has been read.
 const AHEAD: usize = 1000;
 
-/// What went wrong and, if that is a matter of an option or a command, which one helps. The library knows
-/// none.
+/// The error message, with a hint if an option or another command would help. The hints are added here
+/// because the library is also used without the command line.
 pub fn explain(error: &Error) -> String {
     let device = error.downcast_ref().map(|failed: &Failed| failed.device);
     let advice = match (device, error.downcast_ref()) {
-        (Some(Device::Coreml | Device::Cuda), _) => "; --device cpu always works",
-        (_, Some(&ONLY_FOLDERS)) => "; --recursive also looks in the folders inside it",
+        (Some(Device::Coreml | Device::Cuda), _) => "; try --device cpu",
+        (_, Some(&ONLY_FOLDERS)) => "; use --recursive to include its subdirectories",
         (_, Some(&CHANGED)) => "; run beaker detect again",
         _ => "",
     };
@@ -94,30 +95,30 @@ pub fn open(role: Role, args: &ModelArgs, general: &General) -> Result<Model> {
     Model::open(&file, general.session(), &watch)
 }
 
-/// The photos of a run, and where their results go.
+/// The photos to process in one run, and where the results go.
 pub struct Job<'a> {
     photos: &'a Photos,
     general: &'a General,
-    /// Where pictures go, if not beside the photos.
+    /// Where to save images, if not next to the photos.
     output: Option<&'a Target>,
-    /// `None` once they are under way.
+    /// `None` once processing has started.
     items: Mutex<Option<Items>>,
-    /// The photo from standard input.
+    /// The photo read from stdin.
     input: Option<Vec<u8>>,
-    /// Whether lines came, perhaps beside photos.
+    /// Whether the input includes JSON records, perhaps in addition to photos.
     pub has_lines: bool,
-    /// Whether birds must be looked for, as far as that is known before the first photo.
+    /// Whether the detector is needed, as far as this is known before the first photo.
     needs_detector: bool,
     outputs: Outputs,
-    /// Whether the run saves files. Then it goes on when nobody reads what it prints any more.
+    /// Whether the command saves files. If so, it keeps running even after its stdout has been closed.
     pub saves: bool,
     saved: AtomicUsize,
-    /// Photos and arguments, if their number is known.
+    /// Total number of photos, including inputs that could not be read, if it is known.
     all: Option<usize>,
-    /// Those that were handled, and how many of them failed.
+    /// How many of them have been processed, and how many of those failed.
     done: AtomicUsize,
     failed: AtomicUsize,
-    /// How many had failed before they came here.
+    /// How many had already failed in a previous command.
     failed_earlier: AtomicUsize,
 }
 
@@ -126,18 +127,18 @@ type Items = Box<dyn Iterator<Item = Item> + Send>;
 pub struct Item {
     pub source: Source,
     record: Record,
-    /// Whether the command needs more than the record.
+    /// Whether the photo has to be opened, because the record does not have everything the command needs.
     opens: bool,
-    /// Why there is no photo.
+    /// Why the photo cannot be used.
     problem: Option<String>,
-    /// Where the files of a photo go that came in a line of its own.
+    /// Output directory of a photo that was read from a JSON record.
     folder: Option<PathBuf>,
     outputs: OnceLock<Outputs>,
 }
 
 impl Item {
-    /// `plan` clears what the command finds out anew from the record of a photo, and says whether it must
-    /// open the photo for that.
+    /// `plan` removes the results that the command is going to compute again from the record, and returns whether
+    /// the command needs to open the photo.
     fn new(
         mut record: Record,
         problem: Option<String>,
@@ -166,8 +167,8 @@ impl pipeline::Item for Item {
 }
 
 impl<'a> Job<'a> {
-    /// Finds the photos, which `prepare` may look at, or takes lines as they come. `plan` is that of
-    /// `Item::new`.
+    /// Finds the photos and passes them to `prepare`, or streams JSON records from the input. See `Item::new`
+    /// for `plan`.
     pub fn new(
         photos: &'a Photos,
         general: &'a General,
@@ -176,7 +177,7 @@ impl<'a> Job<'a> {
         plan: impl Fn(&mut Record) -> bool + Send + 'static,
     ) -> Result<Self> {
         let mut input = standard_input();
-        // Whether there is one photo for one picture shows only when all lines are here.
+        // With a single output file, all lines are read first to check that there is only one photo.
         if !output.is_some_and(Target::is_single) {
             let lines = photo::lines(&photos.photos, &mut input, &progress::watch())?;
             if let Some(lines) = lines {
@@ -204,7 +205,7 @@ impl<'a> Job<'a> {
             let mut photos = 0;
             for line in lines {
                 if sender.send(line).is_err() {
-                    return; // The run is over.
+                    return; // The run has ended.
                 }
                 photos += 1;
             }
@@ -249,7 +250,7 @@ impl<'a> Job<'a> {
         check_output(output, &found.photos, photos.json)?;
         if found.photos.is_empty() && found.problems.is_empty() && found.left_out.is_empty() {
             let is_promised = output.is_some_and(Target::is_single);
-            ensure!(!is_promised, "{NO_PHOTOS}, so there is no picture");
+            ensure!(!is_promised, "{NO_PHOTOS}, so there is no image to save");
             return Err(Error::msg(NO_PHOTOS));
         }
         if let Some(text) = left_out(&found.left_out) {
@@ -267,7 +268,7 @@ impl<'a> Job<'a> {
             let known = found.known.remove(&source.path);
             let record = known.unwrap_or_else(|| Record::new(&source));
             items.push(Item {
-                // A record cannot spell every name.
+                // The record cannot represent every path.
                 source,
                 ..Item::new(record, None, &plan)
             });
@@ -285,7 +286,7 @@ impl<'a> Job<'a> {
         })
     }
 
-    /// Tells which photos are missing, if they come first, before any model is opened.
+    /// Reports unusable photos at the start of the input right away, before any model is loaded.
     fn begin(
         items: Items,
         all: Option<usize>,
@@ -317,16 +318,17 @@ impl<'a> Job<'a> {
             let is_missing = item.problem.as_deref() == Some(MISSING);
             missing += usize::from(is_missing && item.record.error.is_none());
             if job.tell_problem(&item).is_err() {
-                break; // The next one will meet that too, and `each` knows what to do.
+                break; // stdout is closed. The next write will fail too, and `each` handles that.
             }
         }
         if items.peek().is_none() {
             ensure!(
                 missing < 2,
-                "none of these {} is here; run beaker in the folder where the lines were made",
+                "none of these {} were found. If their paths are relative, run beaker in the directory where the \
+                 JSON records were created",
                 count(missing, "photo")
             );
-            bail!("there is no photo to handle");
+            bail!("no photos to process");
         }
         match output {
             Some(Target::Folder(folder)) => create_folder(folder)?,
@@ -339,7 +341,7 @@ impl<'a> Job<'a> {
         })
     }
 
-    /// Finds the photos for a command that makes pictures of each.
+    /// Finds the photos for a command that saves images for each of them.
     pub fn of_pictures(
         to: &'a Output,
         photos: &'a Photos,
@@ -350,9 +352,11 @@ impl<'a> Job<'a> {
         let check = |found: &mut Found| {
             let all = found.photos.len() + found.problems.len();
             let is_single = output.is_some_and(Target::is_single);
-            let text = format!("-o names one picture, but there are {all} photos: name a folder");
+            let text = format!(
+                "cannot save the results of {all} photos to a single file or stdout; use -o with a directory"
+            );
             check_usage(!is_single || all < 2, &text)?;
-            let text = "a photo from standard input has no folder: say where to save with -o";
+            let text = "the photo comes from stdin; use -o to choose where to save the result";
             check_usage(output.is_some() || found.input.is_none(), text)
         };
         let mut job = Self::new(photos, general, output, check, plan)?;
@@ -360,8 +364,9 @@ impl<'a> Job<'a> {
         Ok(job)
     }
 
-    /// Runs a command that says all about a photo as soon as it is done. `line` says it to a person,
-    /// without the photo's name, also why there is not the picture that `-o` names.
+    /// Runs a command that reports on each photo as soon as it is done. `line` returns the text for the terminal,
+    /// without the name of the photo. It is also the error message if there is no image to save to the file given
+    /// with `-o`.
     pub fn run(
         &self,
         handle: impl Fn(&Item, &Photo, &mut Record) -> Result<()> + Sync,
@@ -374,24 +379,24 @@ impl<'a> Job<'a> {
             }
             self.tell(&record, &line(&record))
         });
-        let saved = count(self.saved.load(Ordering::Relaxed), "picture");
-        let place = folder_of(self.output).map(|folder| format!(" in {}", folder.display()));
+        let saved = count(self.saved.load(Ordering::Relaxed), "image");
+        let place = folder_of(self.output).map(|folder| format!(" to {}", folder.display()));
         let end = format!("saved {saved}{}", place.unwrap_or_default());
         self.finish(told, self.saves.then_some(end))
     }
 
-    /// Fails before anything is saved if there are more `pictures` of a photo than `-o` has room for.
+    /// Fails, before anything is saved, if a photo has several `pictures` but `-o` is a single file.
     pub fn check_room(&self, pictures: usize, noun: &str) -> Result<()> {
         ensure!(
             pictures < 2 || !self.output.is_some_and(Target::is_single),
-            "{}: name a folder with -o",
+            "{} cannot be saved to a single file or stdout; use -o with a directory",
             count(pictures, noun)
         );
         Ok(())
     }
 
-    /// Saves a picture of a photo: where `-o` says, or under the photo's name and `suffix` beside it.
-    /// Returns what to call it.
+    /// Saves an image made from a photo to the location given with `-o`, or next to the photo with `suffix` added to
+    /// the name. Returns how to refer to the image in the output.
     pub fn save(
         &self,
         item: &Item,
@@ -415,7 +420,7 @@ impl<'a> Job<'a> {
             let cause = error.root_cause().downcast_ref().map(io::Error::kind);
             match (cause, self.output) {
                 (Some(PermissionDenied | ReadOnlyFilesystem), None) => {
-                    anyhow!("{error:#}; save it elsewhere with -o")
+                    anyhow!("{error:#}; use -o to choose another output directory")
                 }
                 _ => error,
             }
@@ -424,7 +429,7 @@ impl<'a> Job<'a> {
         Ok(name_of(&path))
     }
 
-    /// Where the files of a photo go.
+    /// The output files of a photo.
     pub fn outputs<'b>(&'b self, item: &'b Item) -> &'b Outputs {
         let Some(folder) = &item.folder else {
             return &self.outputs;
@@ -433,8 +438,8 @@ impl<'a> Job<'a> {
         item.outputs.get_or_init(of_next)
     }
 
-    /// Reads every photo that must be opened and gives it to `handle`, several at once. That adds what it
-    /// finds out to the photo's record. Hands all to `done` in the order of the photos, until that fails.
+    /// Reads the photos that have to be opened and calls `handle` on them, several at a time, to add the results
+    /// to their records. Calls `done` for every photo, in the order of the input, until it fails.
     pub fn each<C: Send + Default + 'static>(
         &self,
         handle: impl Fn(&Item, &Photo, &mut Record) -> Result<C> + Sync,
@@ -461,7 +466,7 @@ impl<'a> Job<'a> {
                 let path = &item.source.path;
                 ensure!(
                     !json || path.to_str().is_some(),
-                    "its path is not Unicode, which --json cannot print; rename it"
+                    "the path is not valid Unicode, so it cannot be written as JSON; rename the file"
                 );
                 if !item.opens {
                     return Ok(None);
@@ -479,7 +484,7 @@ impl<'a> Job<'a> {
                     return Ok((record, C::default()));
                 };
                 record.note(&photo);
-                let made = timed(&item.source, "finished", || {
+                let made = timed(&item.source, "processed", || {
                     handle(item, &photo, &mut record)
                 })?;
                 Ok((record, made))
@@ -504,7 +509,8 @@ impl<'a> Job<'a> {
         stopped
     }
 
-    /// Says `end` if there were several photos, not all of them failed, and all is told. Returns the exit code.
+    /// Prints the closing line `end` if there were several photos and not all of them failed. Returns the exit
+    /// status.
     pub fn finish(&self, told: Result<()>, end: Option<String>) -> Result<ExitCode> {
         let done = self.done.load(Ordering::Relaxed);
         let failed = self.failed.load(Ordering::Relaxed);
@@ -527,7 +533,7 @@ impl<'a> Job<'a> {
         Ok(ExitCode::from(u8::from(bad)))
     }
 
-    /// Prints what is known about a photo, or `line` for a person.
+    /// Prints the record of a photo with `--json`, and `line` otherwise.
     pub fn tell(&self, record: &Record, line: &str) -> Result<()> {
         if self.photos.json {
             return self.print(&record.line());
@@ -535,35 +541,43 @@ impl<'a> Job<'a> {
         if self.general.verbosity.is_silent() {
             return Ok(());
         }
-        // A name can have a line break.
+        // File names can contain line breaks.
         let line = format!("{}: {line}", record.photo);
         self.print(&(line.replace(char::is_control, "?") + "\n"))
     }
 
-    /// Tells why there is no photo, or what went wrong with it before it came here.
+    /// Reports why a photo cannot be used, or that a previous command failed on it.
     fn tell_problem(&self, item: &Item) -> Result<()> {
         let record = &item.record;
         if let Some(error) = &record.error {
             self.failed_earlier.fetch_add(1, Ordering::Relaxed);
-            return self.tell(record, &format!("failed earlier: {error}"));
+            return self.tell(
+                record,
+                &format!("skipped because of an earlier error: {error}"),
+            );
         }
         let problem = item.problem.clone().unwrap_or_default();
         self.fail(record, &Error::msg(problem))
     }
 
-    /// Tells what went wrong with a photo.
+    /// Reports that a photo failed.
     pub fn fail(&self, record: &Record, error: &Error) -> Result<()> {
         self.failed.fetch_add(1, Ordering::Relaxed);
         let error = explain(error);
-        log::error!("{}: {error}", record.photo);
+        // Some errors already start with the name of the photo.
+        if error.starts_with(&format!("cannot read {}: ", record.photo)) {
+            log::error!("{error}");
+        } else {
+            log::error!("{}: {error}", record.photo);
+        }
         if self.photos.json {
             return self.print(&record.failed(error).line());
         }
         Ok(())
     }
 
-    /// Prints where the picture does not go. A reader that has seen enough, such as `head`, ends only a
-    /// run that is for the reader alone.
+    /// Prints to stdout, or to stderr if the image goes to stdout. If the reader closes the pipe, as `head` does,
+    /// a command that saves files keeps running.
     fn print(&self, text: &str) -> Result<()> {
         let printed = match self.output {
             Some(Target::StandardOutput) => print_to(io::stderr(), text),
@@ -576,7 +590,7 @@ impl<'a> Job<'a> {
     }
 }
 
-/// What is known about something that is no photo.
+/// The record of an input that could not be read as a photo.
 fn named(name: String) -> Record {
     Record {
         photo: name,
@@ -584,7 +598,7 @@ fn named(name: String) -> Record {
     }
 }
 
-/// Finds birds in the photos of which no line says where they are.
+/// Detects the birds in photos that do not have them in their record yet.
 pub struct Finder<'a> {
     /// Opened for the first photo that needs it.
     detector: OnceLock<Result<Detector, NoDetector>>,
@@ -593,7 +607,7 @@ pub struct Finder<'a> {
     options: detector::Options,
 }
 
-/// Why no photo can be searched, which ends the run.
+/// The detector could not be loaded, which ends the run.
 #[derive(Debug, Clone)]
 struct NoDetector(String);
 
@@ -621,8 +635,8 @@ impl<'a> Finder<'a> {
             let option = options.into_iter().flatten().next();
             let name = option.as_deref().unwrap_or_default();
             let text = format!(
-                "{name} does not go with lines, which can say already where the birds are. To search with \
-                 it: beaker detect {name} --json photos/ > birds.jsonl"
+                "{name} cannot be used with JSON input, which can already contain the detected birds. Use it with \
+                 beaker detect instead: beaker detect {name} --json photos/ > birds.jsonl"
             );
             check_usage(option.is_none(), &text)?;
         }
@@ -663,18 +677,18 @@ fn check_usage(is_right: bool, text: &str) -> Result<()> {
     Err(usage_error(text))
 }
 
-/// Ends the run as clap does.
+/// An error that ends the run in the same way as an error from clap.
 fn usage_error(text: &str) -> Error {
     clap::Error::raw(ErrorKind::ArgumentConflict, format!("{text}\n")).into()
 }
 
-/// Of a file, only what it holds now: the run may add its answers to it.
+/// Reads stdin. If it is a file, stops at its current end, because the output may be appended to the same file.
 pub fn standard_input() -> Option<Input> {
     let size = rest_of_input().unwrap_or(u64::MAX);
     Some(Box::new(io::stdin().take(size)))
 }
 
-/// How much is left to read of a file in standard input.
+/// Number of bytes left to read, if stdin is a file.
 #[cfg(unix)]
 fn rest_of_input() -> Option<u64> {
     use std::io::Seek as _;
@@ -684,13 +698,13 @@ fn rest_of_input() -> Option<u64> {
     size.checked_sub(file.stream_position().ok()?)
 }
 
-/// Elsewhere a pipe may pass for an empty file.
+/// On other platforms, a pipe could be mistaken for an empty file.
 #[cfg(not(unix))]
 fn rest_of_input() -> Option<u64> {
     None
 }
 
-/// Finds the photos. What is in `folder` for results is left out.
+/// Finds the photos, except for those in the output directory `folder`.
 pub fn find(photos: &Photos, folder: Option<&Path>, input: Option<Input>) -> Result<Found> {
     let start = Instant::now();
     let found = photo::find(
@@ -712,7 +726,7 @@ fn folder_of(output: Option<&Target>) -> Option<&Path> {
     }
 }
 
-/// Fails if a command cannot save to `output`, or would replace something there that is not beaker's.
+/// Fails if a command cannot write to `output`, or if this would overwrite a file that beaker did not create.
 fn check_output(output: Option<&Target>, photos: &[Source], json: bool) -> Result<()> {
     let path = match output {
         None => return Ok(()),
@@ -720,33 +734,34 @@ fn check_output(output: Option<&Target>, photos: &[Source], json: bool) -> Resul
         Some(Target::StandardOutput) => {
             check_usage(
                 !json,
-                "-o - and --json both need standard output: name a file",
+                "-o - and --json both write to stdout; use -o with a file",
             )?;
-            let text = "a terminal cannot show the picture: add > FILE, or name the file with -o";
+            let text = "cannot write an image to the terminal; redirect stdout to a file, or use -o with a file";
             return check_usage(!io::stdout().is_terminal(), text);
         }
     };
     let name = path.display();
     ensure!(
         !json || path.to_str().is_some(),
-        "{name} is not Unicode, so --json cannot print it; choose another name with -o"
+        "{name} is not valid Unicode, so it cannot be written as JSON; choose another name with -o"
     );
     if let Some(Target::File(path)) = output {
         let is_photo = |photo: &Source| real(&photo.path) == real(path);
         ensure!(
             !photos.iter().any(is_photo),
-            "{name} is also one of the photos; choose another name with -o"
+            "{name} is one of the input photos; choose another name with -o"
         );
         ensure!(
             may_replace(path),
-            "{name} exists and is read-only or not as beaker made it; choose another name with -o"
+            "{name} already exists, and beaker only overwrites its own files if they have not been edited or made \
+             read-only since; choose another name with -o"
         );
     }
     Ok(())
 }
 
-/// Saves the one picture for which `output` has room, there as PNG or JPEG by `extension` if it is not a
-/// file. Returns what to call it.
+/// Saves an image to the single file `output`, or writes it to stdout in the format of `extension`. Returns how to
+/// refer to the image in the output.
 fn save_as(
     output: &Target,
     picture: &DynamicImage,
@@ -763,11 +778,11 @@ fn save_as(
         out.write_all(&bytes)?;
         out.flush()
     })
-    .context("cannot write to standard output")?;
-    Ok("to standard output".to_string())
+    .context("cannot write to stdout")?;
+    Ok("to stdout".to_string())
 }
 
-/// Takes a step with a photo, and tells how long it took.
+/// Runs one step for a photo, and logs how long it took.
 fn timed<T>(source: &Source, step: &str, take: impl FnOnce() -> T) -> T {
     let start = Instant::now();
     let result = take();
@@ -776,13 +791,13 @@ fn timed<T>(source: &Source, step: &str, take: impl FnOnce() -> T) -> T {
     result
 }
 
-/// For what goes beside each photo, or needs its file.
+/// Fails if the photo comes from stdin but the command needs a file, for example to write another file next to it.
 fn check_input(is_needed: bool, found: &Found) -> Result<()> {
-    let text = "a photo from standard input has no file: save it first";
+    let text = "with these options, the photo cannot come from stdin; save it to a file first";
     check_usage(!is_needed || found.input.is_none(), text)
 }
 
-/// Whether the reader of standard output, such as `head`, has seen enough.
+/// Whether the reader of stdout, such as `head`, has closed the pipe.
 fn is_closed(error: &Error) -> bool {
     let error = error.downcast_ref::<io::Error>();
     error.is_some_and(|error| error.kind() == io::ErrorKind::BrokenPipe)
@@ -792,18 +807,17 @@ fn print(lines: &str) -> Result<()> {
     print_to(io::stdout(), lines)
 }
 
-/// Prints whole lines above the line of progress. Flushed, so that a reader sees each photo as it is
-/// done.
+/// Prints whole lines above the progress line, and flushes them so that each photo shows up as soon as it is done.
 fn print_to(mut out: impl Write + IsTerminal, lines: &str) -> Result<()> {
     progress::suspend(|| {
         progress::wipe(&mut out)?;
         out.write_all(lines.as_bytes())?;
         out.flush()
     })
-    .context("cannot write to standard output")
+    .context("cannot write to stdout")
 }
 
-/// Prints all that a command has to say.
+/// Prints the entire output of a command.
 fn print_all(text: &str) -> Result<ExitCode> {
     match print(&format!("{text}\n")) {
         Err(error) if is_closed(&error) => {}

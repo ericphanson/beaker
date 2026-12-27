@@ -42,7 +42,10 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
                     for (k, part) in parts.iter().enumerate() {
                         let crop = photo.crop(part.bbox, args.padding, is_png);
                         let crop = crop.with_context(|| {
-                            format!("the box of the {} is outside the photo", class.name())
+                            format!(
+                                "the bounding box of the {} is outside the photo",
+                                class.name()
+                            )
                         })?;
                         // Both eyes of one bird can be visible.
                         let letter = (parts.len() > 1).then(|| char::from(b'a' + k as u8 % 26));
@@ -72,27 +75,28 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
     );
     let (all, eyeless) = (all.into_inner(), eyeless.into_inner());
     if is_wanted(Class::Eye) && eyeless > 0 {
-        // The birds in lines can come from close-ups already.
+        // Birds from JSON records may already have been detected with --close-ups.
         let hint = if args.search.close_ups || job.has_lines {
             ""
         } else {
-            "; --close-ups looks again from nearer"
+            "; --close-ups may find more"
         };
-        log::warn!("No eye found on {eyeless} of {}{hint}", count(all, "bird"));
+        log::warn!("Found no eye on {eyeless} of {}{hint}", count(all, "bird"));
     }
     done
 }
 
-/// What tells the files of a photo's birds apart, such as `-03`. Nothing for a bird that always was alone.
+/// The number that is added to the file name for each bird in a photo, such as `-03`. Empty if only one bird was
+/// detected.
 fn numbers(birds: &[Bird]) -> Vec<String> {
     let mut numbers = Vec::from_iter(birds.iter().map(|bird| bird.number));
-    // Somebody who brings boxes need not number them.
+    // Records from other programs may not have numbers.
     let known: BTreeSet<_> = numbers.iter().flatten().collect();
     if birds.len() > 1 && known.len() < birds.len() {
         numbers = (1..=birds.len()).map(Some).collect();
     }
     let text = |number: Option<usize>| match number {
-        // Two digits, so that the names sort, whichever birds are left out.
+        // Two digits, so that the file names sort correctly.
         Some(number) => format!("-{number:02}"),
         None => String::new(),
     };
