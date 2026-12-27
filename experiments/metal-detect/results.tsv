@@ -17,3 +17,6 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 15	reverted						Attention: tail of 16 keys (wrong numbers, the bug of macOS again), exp2 or a 16-bit exp instead of exp (no change), chunks of 64 keys (wrong, no gain)
 16	reverted						Tiles of 32 rows first and of 16 at the end of a pass, so that cores finish together: project 23.6 to 22.5 us, widen no change, narrow and join 20% slower
 17	not built						Passes that overlap, each threadgroup waiting on counters of the ones before: up to 17% to gain, but Metal promises neither progress between threadgroups nor coherent tensors
+18	b0d8648					true	Class and box on other threadgroups than the direction: answer 25.4 to 18.1 us
+19	reverted						The last MLP product of a decoder layer as 76 free tiles and a norm by row: 25.3 us on 40 cores as on 19 before. A tile of 16 x 64 x 2048 takes 23 us in one SIMD group, a sixth of what a core can do
+20	this					true	The same with four SIMD groups sharing the 2048: 25.5 to 13.7 + 2.1 us; eight are slower (16.5)

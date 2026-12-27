@@ -282,7 +282,7 @@ struct Engine {
         stages[T + "Concat_10_output_0"] = [refs](const uint8_t *m) { auto *f = (const float *)(m + refs.offset); return Floats(f, f + ROWS * 4); };
         stages[T + "decoder/ref_point_head/layers.1/Add_output_0"] = rows(position, ROWS, 256);
 
-        At x = start, qkv = space(ROWROOM * 768 * 2), a = space(Q), found = space(Q), wide = space(ROWROOM * 2048 * 2), eight = weight<int>(1, [](int *n) { *n = 8; });
+        At x = start, qkv = space(ROWROOM * 768 * 2), a = space(Q), found = space(Q), raw = space(Q), wide = space(ROWROOM * 2048 * 2), eight = weight<int>(1, [](int *n) { *n = 8; });
         for (int l = 0; l < 4; l++) {
             const std::string L = name(l), S = L + "self_attn/", C = L + "cross_attn/", d = t + "decoder.layers." + std::to_string(l) + ".";
             Floats wq = o.of(S + "MatMul_output_0"), wk = o.of(S + "MatMul_1_output_0"), bq = o.of(S + "Add_output_0"), bk = o.of(S + "Add_1_output_0");
@@ -298,7 +298,8 @@ struct Engine {
                  MTLSizeMake(19, 1, 1), 128, {16 * 96 * 4});
             step("settle_attention", "settle_attention", {in(found, Q), in(matrix(w(C + "output_proj"), 256, 256, 64)), in(floats(b(C + "output_proj"))), in(wb(d + "norm2")), in(y, Q), in(position, Q), out(z, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 128, {512});
             step("dense_relu", "dense_relu", {in(z, Q), in(matrix(w(L + "linear1"), 256, 2048, 64)), in(floats(b(L + "linear1"))), out(wide, ROWROOM * 2048 * 2)}, MTLSizeMake(32, 19, 1), 32);
-            step("settle_mlp", "settle_mlp", {in(wide, ROWROOM * 2048 * 2), in(matrix(w(L + "linear2"), 2048, 256, 64)), in(floats(b(L + "linear2"))), in(wb(d + "norm3")), in(z, Q), in(position, Q), out(v, Q), out(both, Q)}, MTLSizeMake(19, 1, 1), 128, {512});
+            step("shrink", "shrink", {in(wide, ROWROOM * 2048 * 2), in(matrix(w(L + "linear2"), 2048, 256, 64)), in(floats(b(L + "linear2"))), in(z, Q), out(raw, Q)}, MTLSizeMake(4, 19, 1), 128, {16 * 64 * 4 * 4});
+            step("normal", "normal", {in(raw, Q), in(wb(d + "norm3")), in(position, Q), out(v, Q), out(both, Q)}, MTLSizeMake(1, ROWROOM, 1), 32);
             stages[L + "norm3/LayerNormalization_output_0"] = rows(v, ROWS, 256);
             x = v;
         }

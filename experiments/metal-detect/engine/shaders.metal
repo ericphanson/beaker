@@ -491,7 +491,46 @@ template <int K>
     }
 }
 KERNEL(settle_attention, settle<256>)
-KERNEL(settle_mlp, settle<2048>)
+
+// The same in two passes, for wide inputs: tiles of x + a W + b that need not wait for each other, then the norm by row.
+// One SIMD group alone gets a sixth of a core's matrix rate, so SHARE of them do a part of the inner dimension each.
+constant int SHARE = 4;
+kernel void shrink(device half *a [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]], device half *x [[buffer(3)]],
+                   device half *out [[buffer(4)]], threadgroup float *parts [[threadgroup(0)]], uint2 g [[threadgroup_position_in_grid]],
+                   uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    constexpr int M = 16, N = 64, K = 2048 / SHARE;
+    constexpr auto desc = matmul2d_descriptor(M, N, K);
+    using B = Flat<device half, N, K>;
+    matmul2d<desc, execution_simdgroup> op;
+    Strided left = strided(a + g.y * M * 2048 + sg * K, K, M, 2048);
+    B right(weights + (g.x * 2048 + sg * K) * N, extents<int, N, K>());
+    auto y = op.get_destination_cooperative_tensor<Strided, B, float>();
+    op.run(left, right, y);
+    EACH(y, k) parts[(sg * 32 + k) * 32 + li] = y[k]; // in the order of the registers
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    Lane lane = lane_of(li);
+    for (int k = sg; k < 32; k += SHARE) {
+        float v = 0;
+        for (int p = 0; p < SHARE; p++) v += parts[(p * 32 + k) * 32 + li];
+        auto at = at_of<N>(lane, k);
+        int to = (g.y * M + at[1]) * 256 + g.x * N + at[0];
+        out[to] = half(v + bias[g.x * N + at[0]] + x[to]);
+    }
+}
+kernel void normal(device half4 *x [[buffer(0)]], device const float2 *wb [[buffer(1)]], device half4 *position [[buffer(2)]],
+                   device half4 *out [[buffer(3)]], device half4 *both [[buffer(4)]], uint2 g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]]) {
+    float4 v[2];
+    float2 s = 0;
+    for (int k = 0; k < 2; k++) v[k] = float4(x[g.y * 64 + k * 32 + i]), s += float2(dot(v[k], 1), dot(v[k], v[k]));
+    s = simd_sum(s) / 256;
+    float r = rsqrt(max(s.y - s.x * s.x, 0.0f) + 1e-5f);
+    for (int k = 0; k < 2; k++) {
+        int c = k * 32 + i, at = g.y * 64 + c;
+        device const float2 *p = wb + c * 4;
+        float4 y = (v[k] - s.x) * r * float4(p[0].x, p[1].x, p[2].x, p[3].x) + float4(p[0].y, p[1].y, p[2].y, p[3].y);
+        out[at] = half4(y), both[at] = half4(y + float4(position[at]));
+    }
+}
 
 // Deformable attention: 16 heads look at 2 points each. Writes what they see, before the output layer
 kernel void look(device half *both [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]], device const float4 *boxes [[buffer(3)]],
