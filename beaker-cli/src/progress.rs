@@ -1,4 +1,4 @@
-//! Shows what beaker is doing on one line of the terminal, below all that it prints.
+//! A progress line in the terminal, shown below the rest of the output.
 
 use std::io::{self, IsTerminal, Write};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 use beaker::watch::{grouped, Event, Pace, Stage, Step, Watch, WAKE};
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 
-/// How long the next program of a pipe has to print what beaker gave it, before the line is back.
+/// How long the next program in a pipeline has to print its output before the progress line is drawn again.
 const MOMENT: Duration = Duration::from_millis(25);
-/// Characters of the bar.
+/// Width of the progress bar in characters.
 const WIDTH: usize = 20;
 
-/// It draws on standard error, if that is a terminal.
+/// Draws on stderr, if that is a terminal.
 static BARS: LazyLock<MultiProgress> = LazyLock::new(MultiProgress::new);
 static LINE: LazyLock<Mutex<Line>> = LazyLock::new(|| {
     if !BARS.is_hidden() {
@@ -25,17 +25,18 @@ static LINE: LazyLock<Mutex<Line>> = LazyLock::new(|| {
     Mutex::default()
 });
 
-/// For messages, which go above the line. A clone is another handle to the same one.
+/// The `MultiProgress` that log messages are printed through, so that they appear above the progress line. Clones
+/// share the same state.
 pub fn global_mp() -> MultiProgress {
     BARS.clone()
 }
 
-/// For `--quiet`.
+/// Hides the progress line, for `--quiet`.
 pub fn hide() {
     BARS.set_draw_target(ProgressDrawTarget::hidden());
 }
 
-/// Hears what the library does, and draws it.
+/// A `Watch` that updates the progress line with events from the library.
 pub fn watch() -> Watch<'static> {
     Watch {
         tell: &|event| change(|line| line.hear(event)),
@@ -43,17 +44,17 @@ pub fn watch() -> Watch<'static> {
     }
 }
 
-/// From now on, the line counts the photos that are done: so many already.
+/// Starts counting processed photos, of which `done` are already finished.
 pub fn begin(done: usize) {
     change(|line| line.begin(done));
 }
 
-/// Tells how many photos there are, which may show only when most are done.
+/// Sets the total number of photos, which may only become known when most of them are done.
 pub fn all(photos: usize) {
     change(|line| line.photos = photos);
 }
 
-/// Takes the line away.
+/// Removes the progress line.
 pub fn end() {
     change(|line| {
         line.photos = 0;
@@ -61,7 +62,7 @@ pub fn end() {
     });
 }
 
-/// Takes the line away while `print` writes to standard output.
+/// Removes the progress line while `print` writes to stdout.
 pub fn suspend<T>(print: impl FnOnce() -> T) -> T {
     let mut line = line();
     line.clear();
@@ -80,7 +81,7 @@ fn line() -> MutexGuard<'static, Line> {
     LINE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Clears what the other commands of a pipe may have drawn where `out` goes on.
+/// Clears the current line before writing to `out`, since other commands in the pipeline may have drawn there.
 pub fn wipe(out: &mut (impl Write + IsTerminal)) -> io::Result<()> {
     if out.is_terminal() {
         out.write_all(wiper().as_bytes())?;
@@ -88,7 +89,7 @@ pub fn wipe(out: &mut (impl Write + IsTerminal)) -> io::Result<()> {
     Ok(())
 }
 
-/// Clears the line of the terminal, if beaker is in a pipe.
+/// The escape sequence that clears the current line of the terminal, if beaker is part of a pipeline.
 fn wiper() -> &'static str {
     let is_alone = io::stdin().is_terminal() && io::stdout().is_terminal();
     if is_alone {
@@ -98,7 +99,7 @@ fn wiper() -> &'static str {
     }
 }
 
-/// Whether the user does something else in this terminal.
+/// Whether beaker is a background job of this terminal.
 fn is_in_background() -> bool {
     #[cfg(unix)]
     {
@@ -112,15 +113,15 @@ fn is_in_background() -> bool {
 #[derive(Default)]
 struct Line {
     bar: Option<ProgressBar>,
-    /// It is not drawn again before this.
+    /// The line is not redrawn before this time.
     next: Option<Instant>,
-    /// Of the spinner.
+    /// Position of the spinner.
     turns: usize,
-    /// What beaker does beside the photos.
+    /// Work other than processing photos, such as a download.
     stage: Stage,
-    /// What happens to the photo, if there is only one.
+    /// The current step, shown if there is only one photo.
     step: Option<Step>,
-    /// How many photos there are, if that is known.
+    /// Total number of photos, or 0 if it is not known.
     photos: usize,
     done: usize,
     failed: usize,
@@ -152,16 +153,16 @@ impl Line {
         }
     }
 
-    /// What to say now, and which share of it is done.
+    /// The current text, and the fraction of the work that is done.
     fn text(&self) -> Option<(String, Option<f32>)> {
         if let Some(stage) = self.stage.text() {
             return Some(stage);
         }
         match (self.photos, self.step) {
-            // The command before this one in a pipe may still be there, and counts them on this line.
+            // The previous command of the pipeline may still be running and showing its count on this line.
             (0, _) | (1, None | Some(Step::Done | Step::Failed)) => None,
             (1, Some(Step::Reading)) => Some(("Reading the photo".into(), None)),
-            (1, Some(Step::Looking)) => Some(("Looking at the photo".into(), None)),
+            (1, Some(Step::Looking)) => Some(("Processing the photo".into(), None)),
             (photos, _) => {
                 let mut text = self.pace.line(photos as u64);
                 if self.failed > 0 {
@@ -179,7 +180,7 @@ impl Line {
     }
 
     fn draw(&mut self) {
-        let Some((mut text, share)) = self.text() else {
+        let Some((mut text, fraction)) = self.text() else {
             return self.clear();
         };
         let now = Instant::now();
@@ -187,12 +188,12 @@ impl Line {
         if is_early || BARS.is_hidden() || is_in_background() {
             return;
         }
-        if let Some(share) = share {
-            let full = ((WIDTH as f32 * share) as usize).min(WIDTH);
+        if let Some(fraction) = fraction {
+            let full = ((WIDTH as f32 * fraction) as usize).min(WIDTH);
             text = format!("{}{} {text}", "█".repeat(full), "░".repeat(WIDTH - full));
         }
-        // Of the commands of a pipe, only the first moves, and so draws its line again when another has
-        // wiped it. Two that did would flicker.
+        // In a pipeline, only the first command has a spinner, so only that one keeps redrawing the line after
+        // another command has cleared it. With several spinners the line would flicker.
         if io::stdin().is_terminal() {
             text = format!("{} {text}", ["|", "/", "-", "\\"][self.turns % 4]);
             self.turns += 1;
@@ -216,7 +217,7 @@ mod tests {
     use super::*;
     use beaker::models::Role;
 
-    /// What a line for so many photos says after some events.
+    /// The text of the progress line for this number of photos, after some events.
     fn text(photos: usize, events: &[Event]) -> String {
         let mut line = Line {
             photos,
@@ -235,11 +236,11 @@ mod tests {
     #[test]
     fn photos_are_counted_when_their_number_is_known() {
         let opening = Event::Opening { role: Role::Detect };
-        assert_eq!(text(3, &[opening]), "Opening the bird detector");
+        assert_eq!(text(3, &[opening]), "Loading the bird detector");
         assert_eq!(text(3, &[]), "0 of 3");
         let steps = [Step::Reading, Step::Done, Step::Looking, Step::Failed];
         assert_eq!(text(3, &steps.map(photo)), "2 of 3, 1 failed");
-        assert_eq!(text(1, &[photo(Step::Looking)]), "Looking at the photo");
+        assert_eq!(text(1, &[photo(Step::Looking)]), "Processing the photo");
         assert_eq!(text(0, &[photo(Step::Reading)]), "");
         let mut line = Line::default();
         line.begin(1);

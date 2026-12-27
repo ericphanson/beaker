@@ -1,59 +1,71 @@
-# Evaluating the rules
+# Evaluation
 
-Beaker decides many things by rules and thresholds that nobody trained: when a head is "blurred",
-which shots form a series, which head belongs to which bird, how much of a mask is haze. They are
-evaluated like the models: on large, varied data that they were not chosen on, with numbers for the
-alternatives.
+Beaker combines its models with many hand-written rules and thresholds. For example, they decide when a head is labeled
+"blurred", which shots belong to the same series, which bird a head belongs to, and which parts of a mask to remove. We
+evaluate these rules the same way as the models: on large and varied datasets that we did not use to choose them, and in
+comparison with simpler alternatives.
 
-| Folder | Rules |
-|---|---|
-| `sharpness/` | the blur measure and its verdicts: [results](sharpness/RESULTS.md) |
-| `series/` | what forms a series, and which shot is kept: [results](series/RESULTS.md) |
-| `cull/` | which shots are thrown out because the bird is not sharp, and by what a series is ordered: [plan](cull/PLAN.md) |
-| `detector/` | thresholds, tiles, close-ups, joining boxes, which part belongs to which bird: [results](detector/RESULTS.md) |
-| `cutout/` | margins, levels, stray pieces, edge colours, "no bird here": [results](./cutout/RESULTS.md) |
-| `speed/` | how long beaker takes on a Mac, and whether its GPU says the same as the processor: [results](speed/RESULTS.md) |
+| Directory | What is evaluated | Report |
+|---|---|---|
+| `detector/` | confidence thresholds, duplicate removal, tiling, close-ups, and how heads, eyes and beaks are assigned to birds | [results](detector/RESULTS.md) |
+| `cutout/` | the choice of segmentation model, the margin around each bird, what to remove from a mask, opacity, edge colors | [results](./cutout/RESULTS.md) |
+| `sharpness/` | the blur score and the labels "sharp", "soft" and "blurred" | [results](sharpness/RESULTS.md) |
+| `series/` | which photos are grouped into a series, and which shot is kept | [results](series/RESULTS.md) |
+| `cull/` | which shots are rejected because the bird is not sharp, and how the shots in a series are ranked | [plan](cull/PLAN.md) |
+| `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
 
 ## Protocol
 
-1. **Test the program, not a copy of it.** Results come from `beaker … --json` or its files.
-2. **Write the plan first.** Before the test photos are opened, `PLAN.md` in the folder names the
-   question, the metric, the simplest alternative to compare with, the subgroups, and the result that
-   counts as failure.
-3. **Development and test are apart.** They share no photo, photographer, series or place. Nothing in
-   the test set was used to train a model or to choose a rule. The test set comes in three sealed
-   parts of equal make-up.
-4. **A sealed part is opened once.** If the rule fails, it is changed on development data only and
-   tested on the next part. `OPENED.md` lists every opening with its date, commit and result,
-   failures included.
-5. **Large and varied.** At least 1,000 photos per question where such data exists, from more than one
-   source, with small and large birds, phones and long lenses, good and bad light. Where less exists,
-   the result says so.
-6. **Uncertainty is shown.** 95% intervals from resampling whole photographers or series, not single
-   photos. Subgroups are reported, not only the mean.
-7. **Every constant earns its place.** On development data each rule is switched off, and each constant
-   halved and doubled. What makes no measurable difference is removed.
-8. **Labels are honest.** People's labels first. If an AI labels, it does so without seeing beaker's
-   answer, twice and independently, and the agreement is reported as the ceiling.
+1. **Test the actual program.** Results come from the output of `beaker … --json` or the files it writes, not from a
+   reimplementation.
+2. **Write the plan first.** Before anyone looks at the test photos, `PLAN.md` defines the question, the metric, the
+   simplest alternative to compare with, the subgroups, and which result counts as a failure.
+3. **Keep the validation and test sets separate.** They have no photo, photographer, series or place in common. Nothing
+   in the test set was used to train a model or to choose a rule. The test set is split into three parts with a similar
+   composition.
+4. **Use each part of the test set once.** If a rule fails, we change it using the validation set only, and then test it
+   on the next part. `OPENED.md` lists every use of the test set with its date, commit and result, including failures.
+5. **Use large and varied data.** We aim for at least 1,000 photos per question, from more than one source, with small
+   and large birds, phones and long lenses, and good and bad light. Reports state where we had less than that.
+6. **Report the uncertainty.** 95% confidence intervals come from resampling whole photographers or series, not single
+   photos. We report results for subgroups as well as the average.
+7. **Justify every constant.** On the validation set, we switch off each rule, and halve and double each constant.
+   Whatever makes no measurable difference is removed.
+8. **Be honest about labels.** We prefer labels made by people. If an AI labels the data, two judges do so independently
+   and without seeing beaker's answer, and we report their agreement as the upper limit for what beaker can achieve.
 
-What to do when a rule fails, in this order: remove it if the simple alternative is as good; repair it on
-development data and open the next part; let beaker say that it does not know; drop the feature.
-A failure is written down where users see it, under the rule's limits.
+If a rule fails, we consider these options in order:
 
-Photos are not in the repository. Each folder has a script that fetches them, and the list of files
-with checksums.
+1. Remove the rule, if the simpler alternative is as good.
+2. Improve it on the validation set, and test it on the next part of the test set.
+3. Mark the result as uncertain, like the birds that beaker reports as "doubtful".
+4. Drop the feature.
+
+Failures are documented where users will see them, together with the other limitations of the feature.
+
+### Terms
+
+- The scripts and plans call the validation set `dev`. The three parts of the test set are called `test1` to `test3` or
+  `sealed-1` to `sealed-3`, and using one of them is called "opening" it.
+- Each plan defines when exactly a rule *passes* or *fails*. If the confidence interval is too wide to tell, the result
+  is *undecided*, which does not count as a pass.
+
+### Data
+
+The photos are not in this repository. Each directory has a list of the files with checksums and a script that downloads
+them. `speed/` uses the validation photos of `detector/` and `cutout/`.
 
 ## Candidates
 
-Changes that came up in reviews and look right on a few photos. Each is adopted or dropped on the
-evidence of its folder.
+These changes were suggested in reviews and looked promising on a few photos. The evaluation in the listed directory
+decides whether we adopt them.
 
-| Change | Because | Decided in |
+| Change | Reason | Outcome |
 |---|---|---|
-| Measure only the inner 60% of a head box | twigs in the corners made a blurred head look sharp: 2 of 18 made photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
-| Never say "sharp" of a bird without a visible head | in-focus branches in its box: 2 of 3 made photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
-| Judge the eye where there is one | right in 14 of 14 pairs, against 18 of 19 for heads | `sharpness/`: [not adopted](sharpness/RESULTS.md#candidates); `series/` |
-| Compare the detail across the head, not the width of edges in pixels | of two shots the closer one comes second, though it shows more: a burst of the author's | `series/`: not adopted, and [open](series/RESULTS.md#width-or-detail): two AI judges prefer it in 65%; the marked shots that stopped it were in part [one photo twice](series/RESULTS.md#one-photo-in-two-versions). Asked again in [`cull/`](cull/PLAN.md) |
-| In a large head an edge may be wider | the limits were the same at any size; a burst of the author's raised the question | `sharpness/`: [adopted from 200 px, on narrow evidence; not for smaller heads](sharpness/RESULTS.md#how-firm-that-is) |
-| A confident head is evidence for a bird just under the threshold | a large toucan was "no birds", its head at 0.73 | `detector/`: dropped, 9 birds more and 23 false ones |
-| A larger input for a mask, or a check against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence: 1 of 24 photos | `cutout/`: both dropped, [no better or too many false alarms](./cutout/RESULTS.md) |
+| Measure sharpness only in the inner 60% of the head box | Twigs in the corners of the box made a blurred head look sharp in 2 of 18 synthetic photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
+| Never label a bird "sharp" if its head is not visible | Branches in the box were in focus in 2 of 3 synthetic photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
+| Measure the eye instead of the head, if one is detected | The eye gave the correct order in 14 of 14 pairs, compared to 18 of 19 for the head | `sharpness/`: [not adopted](sharpness/RESULTS.md#candidates). `series/`: not adopted |
+| Rank shots by the amount of detail across the head instead of the edge width in pixels | In a burst by beaker's author, the closer of two shots was ranked second, although it shows more detail | `series/`: not adopted, but [still open](series/RESULTS.md#width-or-detail). Two AI judges preferred the shot with more detail in 65% of the cases. The shots that people had marked as good suggested the opposite, but some of those pairs turned out to be [two versions of the same photo](series/RESULTS.md#one-photo-in-two-versions). [`cull/`](cull/PLAN.md) will test it again |
+| Allow wider edges in large heads | The limits did not depend on the size of the head, and a burst by beaker's author raised the question whether they should | `sharpness/`: [adopted for heads from 200 pixels, based on limited evidence](sharpness/RESULTS.md#how-firm-that-is). Not adopted for smaller heads |
+| Accept a bird just below the threshold if its head was detected with high confidence | A large toucan was reported as "no birds", although its head had a confidence of 0.73 | `detector/`: [rejected](detector/RESULTS.md#a-rule-we-rejected), since it adds more than twice as many false positives as real birds |
+| Use a larger input for the cutout model, or check the mask against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence in 1 of 24 photos | `cutout/`: [both rejected](./cutout/RESULTS.md#alternatives-we-rejected). The larger input was no better, and the check gave too many false alarms |

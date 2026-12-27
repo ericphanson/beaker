@@ -23,34 +23,34 @@ use super::{check_input, check_usage, find, standard_input, Finder, Job};
 use crate::cli::{Cull, General};
 use crate::progress;
 
-/// Longest sides of the two pictures of each photo on the sheet: all of it, and the bird's head.
+/// The HTML page shows the whole photo and the bird's head, scaled down to these sizes.
 const WHOLE_SIDE: u32 = 360;
 const HEAD_SIDE: u32 = 480;
-/// Space round the head on each side, in lengths of the head.
+/// Margin around the head on each side, as a fraction of its size.
 const HEAD_MARGIN: f32 = 0.3;
 
 const SHEET: &str = include_str!("sheet.html");
 
-/// JPEGs of a photo and of the head it is judged by, for the sheet.
+/// JPEGs of the photo and of the head that it is judged by, for the HTML page.
 type Pictures = (Vec<u8>, Option<Vec<u8>>);
 
 pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
-    check_usage(args.gap >= 0.0, "--gap is a number of seconds from 0")?;
+    check_usage(args.gap >= 0.0, "--gap must not be negative")?;
     let is_limit = args.min_detail.is_none_or(|detail| detail >= 0.0);
-    check_usage(is_limit, "--min-detail cannot be negative")?;
+    check_usage(is_limit, "--min-detail must not be negative")?;
     let output = args.output.as_deref();
     if let Some(sheet) = &args.sheet {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
-        check_usage(is_html, "--sheet makes a web page: end its name in .html")?;
+        check_usage(is_html, "the file name for --sheet must end in .html")?;
         ensure!(
             may_replace(sheet),
-            "{} exists and is read-only or not a sheet as beaker made it; choose another name",
+            "{} already exists, but is read-only or was not created by beaker; choose another name for --sheet",
             sheet.display()
         );
         let is_in_output = output.is_some_and(|to| real(sheet).starts_with(real(to)));
         ensure!(
             parent(sheet).is_dir() || is_in_output,
-            "there is no folder {}, where the --sheet is to go",
+            "cannot save the --sheet, because the directory {} does not exist",
             parent(sheet).display()
         );
     }
@@ -93,7 +93,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let timeless = shots.iter().filter(|shot| shot.taken.is_none()).count();
     if timeless > 0 && shots.len() > 1 {
         log::warn!(
-            "Found no capture time in {}; each such photo is a series of its own",
+            "Photos without a capture time form their own series ({})",
             count(timeless, "photo")
         );
     }
@@ -130,7 +130,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
                 stars,
                 copies.as_ref(),
             );
-            // Whether or not the line can be printed, the other photos get their copies and stars.
+            // The other photos are still copied and rated if the output can't be printed.
             told = told.and(match saved {
                 Ok(is_decided) => {
                     decided += usize::from(is_decided);
@@ -152,7 +152,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let rejected = Vec::from_iter(ranked.iter().filter(is_rejected));
     if !rejected.is_empty() {
         log::warn!(
-            "Kept nothing of {} of the {} series ({}), because no head in them reaches --min-detail",
+            "Kept nothing from {} of {} series ({}), because no head in them reaches --min-detail",
             rejected.len(),
             ranked.len(),
             count(rejected.iter().map(|series| series.len()).sum(), "photo")
@@ -160,14 +160,14 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     }
     if let (Some(folder), true) = (output, old_copies > 0) {
         log::warn!(
-            "{} also holds {} of an earlier run that this one would not keep",
+            "{} still contains {} from an earlier run that would not be kept now",
             folder.display(),
             count(old_copies, "photo")
         );
     }
     if decided > 0 {
         log::warn!(
-            "Left the stars of {} as you decided in beaker-gui",
+            "Did not change the ratings that you set in beaker-gui ({})",
             count(decided, "photo")
         );
     }
@@ -183,15 +183,17 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
 }
 
 fn save_sheet(path: &Path, series: &str) -> Result<()> {
-    let (start, rest) = SHEET.split_once("{{mark}}").expect("the page has a mark");
+    let (start, rest) = SHEET
+        .split_once("{{mark}}")
+        .expect("the template contains {{mark}}");
     let rest = rest.replace("{{series}}", series);
     let mark = Origin::many().mark(format!("{start}{rest}").as_bytes());
     let page = format!("{start}{mark}{rest}");
     save_bytes(path, page.as_bytes(), may_replace)
 }
 
-/// Copies the photo if it is to `keep`, and writes down its `stars`. Tells whether those that it has are
-/// the photographer's, which stay.
+/// Copies the photo if we `keep` it, and saves its `stars`. Returns true if the user already rated the photo in
+/// beaker-gui, in which case the rating is not changed.
 fn save(
     args: &Cull,
     outputs: &Outputs,
@@ -258,7 +260,7 @@ fn add_card(
 }
 
 fn file_url(path: &Path) -> String {
-    // Bytes, because a name need not be Unicode.
+    // File names are not always valid Unicode.
     let path = path.as_os_str().as_encoded_bytes();
     let mut url = String::from("file://");
     if !path.starts_with(b"/") {
@@ -282,7 +284,7 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn a_sheet_is_known_as_beakers_own() {
+    fn only_pages_created_by_beaker_are_overwritten() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("sheet.html");
         for series in ["<section>1", "<section>2"] {

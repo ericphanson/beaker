@@ -1,6 +1,7 @@
-//! Groups shots taken in quick succession into series, and orders each series by how much one can see of
-//! the bird's head. evaluation/series/RESULTS.md compares both with what people would do, and
-//! evaluation/cull/RESULTS.md does so for the optional limit below which no shot is kept.
+//! Grouping shots into series, ranking the shots of a series, and rejecting those with too little detail.
+//!
+//! See evaluation/series/RESULTS.md for how well the series and the ranking match the choices of people, and
+//! evaluation/cull/RESULTS.md for the limit on the detail.
 
 use std::path::{Path, PathBuf};
 

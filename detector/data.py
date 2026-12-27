@@ -1,4 +1,4 @@
-"""Photos and labels from a pack (see pack.py), augmented for training."""
+"""Load the photos and labels written by pack.py, and augment them for training."""
 
 import os
 from pathlib import Path
@@ -13,9 +13,10 @@ cv2.setNumThreads(0)
 
 BIRD, HEAD, EYE, BEAK = range(4)
 CLASSES = ("bird", "head", "eye", "beak")
-ANY = -1  # as the class of an ignore region: every class
+ANY = -1  # In an ignored region, this class stands for all classes
 
-# How often each source is drawn. Sources differ 60-fold in size, and only CUB has human part labels.
+# Sampling weights of the sources. The largest one has 60 times as many photos as the smallest, and only CUB has part
+# labels made by people.
 WEIGHTS = {
     "cub": 0.18,
     "inat17": 0.36,
@@ -28,7 +29,7 @@ WEIGHTS = {
 
 
 class Labels:
-    """The objects and ignore regions of one photo, kept in step with it through crops and flips."""
+    """The labeled objects and ignored regions of a photo, which can be transformed along with the photo."""
 
     def __init__(self, boxes, classes, orient, ignore, ignore_classes):
         self.boxes = np.asarray(boxes, np.float32).reshape(-1, 4)
@@ -38,10 +39,10 @@ class Labels:
         self.ignore_classes = np.asarray(ignore_classes, np.int64)
 
     def map(self, scale, offset) -> "Labels":
-        """Move every box: `new = old * scale + offset`, each an (x, y) pair.
+        """Transforms every box by `new = old * scale + offset`, where `scale` and `offset` are (x, y) pairs.
 
-        Angles follow the pixels: squeezing a wide photo into a square turns a bird towards the
-        vertical. The network answers in its own square, and the caller undoes the squeeze.
+        The angles are transformed as well. For example, if a wide photo is squeezed into a square, birds become more
+        vertical. The angles that the network predicts refer to this square, so callers have to convert them back.
         """
         orient = np.arctan2(
             np.sin(self.orient) * scale[1], np.cos(self.orient) * scale[0]
@@ -72,14 +73,14 @@ class Labels:
     def clip(
         self, width: float, height: float, smallest: float, visible: float = 0.4
     ) -> "Labels":
-        """Cut boxes at the edge. What is mostly outside, or too small to learn, is ignored instead."""
+        """Clips the boxes at the edge of the image. Objects that are mostly outside or too small become ignored regions."""
         limits = np.array([width, height] * 2, np.float32)
         cut = np.clip(self.boxes, 0, limits)
         size, full = cut[:, 2:] - cut[:, :2], self.boxes[:, 2:] - self.boxes[:, :2]
         part = size.prod(1) / np.maximum(full.prod(1), 1e-6)
         keep = (part >= visible) & (size.min(1, initial=np.inf) >= smallest)
         demoted = ~keep & (part > 0)
-        # An angle needs the whole object: it runs from one end of it to the other.
+        # The orientation is only defined if both ends of the object are visible.
         orient = np.where(part > 0.9, self.orient, np.nan)
         ignore = np.clip(np.concatenate([self.ignore, cut[demoted]]), 0, limits)
         ignore_classes = np.concatenate([self.ignore_classes, self.classes[demoted]])
@@ -102,7 +103,8 @@ class Labels:
 def decode(
     jpeg: bytes, longest: int | None = None, shape: tuple[int, int] | None = None
 ) -> np.ndarray:
-    """RGB pixels in stored order. A photo much larger than needed is decoded at half or quarter size."""
+    """Decodes a photo as RGB, without applying the EXIF orientation. If the photo is much larger than needed, it is
+    decoded at half or a quarter of its size, which is faster."""
     flag = cv2.IMREAD_COLOR
     if longest and shape:
         for factor, reduced in (
@@ -120,14 +122,14 @@ def decode(
 
 class Pack:
     def __init__(self, path: Path, split: str | None = None):
-        """`path` is the parquet file; the photos are in the .bin beside it."""
+        """`path` is the .parquet file. The photos are in the .bin file with the same name."""
         table = pd.read_parquet(path)
         self.table = (
             table if split is None else table[table.split == split]
         ).reset_index(drop=True)
         name = path.name.split(".")[0].split("-")[
             0
-        ]  # train-parts.parquet shares train.bin
+        ]  # train-parts.parquet uses the photos in train.bin
         self.file = os.open(path.with_name(f"{name}.bin"), os.O_RDONLY)
 
     def __len__(self) -> int:
@@ -144,7 +146,7 @@ class Pack:
     def labels(self, i: int) -> Labels:
         columns = ("boxes", "classes", "orient", "ignore", "ignore_classes")
         labels = Labels(*(self.table[name].iat[i] for name in columns))
-        # A class that nobody labelled in this photo must not be taught as absent.
+        # If not all objects of a class are labeled in this photo, ignore this class in the whole photo.
         unknown = [c for c in range(4) if not self.table.known.iat[i] >> c & 1]
         height, width = self.shape(i)
         everywhere = [[0, 0, width, height]] * len(unknown)
@@ -152,7 +154,7 @@ class Pack:
 
 
 def photometric(pixels: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Exposure, colour and the faults of real photos: blur, noise, JPEG and lost resolution."""
+    """Random changes of exposure and color, blur, noise, JPEG artifacts and lower resolution."""
     if rng.random() < 0.7:
         gain = rng.uniform(0.7, 1.35, 3) ** np.array([1, 0.3, 0.3])
         table = np.arange(256) / 255.0
@@ -172,7 +174,7 @@ def photometric(pixels: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     if rng.random() < 0.12:
         if rng.random() < 0.5:
             pixels = cv2.GaussianBlur(pixels, (0, 0), rng.uniform(0.5, 2.5))
-        else:  # motion
+        else:  # motion blur
             n = int(rng.integers(3, 14))
             kernel = np.zeros((n, n), np.float32)
             angle = rng.uniform(0, np.pi)
@@ -209,13 +211,13 @@ def resize(
     method = cv2.INTER_AREA if shrinks else cv2.INTER_LINEAR
     if (
         rng is not None and rng.random() < 0.2
-    ):  # the app and other users will not resample as we do
+    ):  # beaker resizes photos with a different filter, so make the model robust to that
         method = int(rng.choice([cv2.INTER_LINEAR, cv2.INTER_CUBIC, cv2.INTER_AREA]))
     return cv2.resize(pixels, (width, height), interpolation=method)
 
 
 class TrainSet(Dataset):
-    """Items are (index, size): the sampler picks one square size for a whole batch."""
+    """The training set. The keys are (index, size, draw), because BalancedBatches chooses one size for each batch."""
 
     def __init__(self, pack: Pack, mosaic: float = 0.15, seed: int = 0):
         self.pack, self.mosaic, self.seed = pack, mosaic, seed
@@ -228,17 +230,19 @@ class TrainSet(Dataset):
     def crop(
         self, i: int, size: int, rng: np.random.Generator, zoom: float
     ) -> tuple[np.ndarray, Labels]:
-        """The photo, or with probability `zoom` a part of it, squeezed into a square."""
+        """The whole photo, or with probability `zoom` a random crop, squeezed into a square."""
         height, width = self.pack.shape(i)
         labels = self.pack.labels(i)
         left, top, right, bottom = 0.0, 0.0, float(width), float(height)
         if rng.random() < zoom:
-            # Side lengths between a quarter of the photo and all of it, somewhat log-uniform.
+            # The side lengths of the crop are between 25% and 100% of the photo, with a roughly log-uniform distribution.
             side = np.exp(rng.uniform(np.log(0.25), 0))
             stretch = np.exp(rng.uniform(-0.35, 0.35))
             w, h = min(1.0, side * stretch) * width, min(1.0, side / stretch) * height
             birds = labels.boxes[labels.classes == BIRD]
-            if len(birds) and rng.random() < 0.85:  # keep a bird in the picture
+            if (
+                len(birds) and rng.random() < 0.85
+            ):  # make sure that the crop contains a bird
                 bird = birds[rng.integers(len(birds))]
                 cx, cy = (bird[:2] + bird[2:]) / 2 + rng.uniform(-0.4, 0.4, 2) * (w, h)
                 left, top = np.clip(
@@ -262,7 +266,7 @@ class TrainSet(Dataset):
         i, size, draw = item
         rng = np.random.default_rng((self.seed, i, draw))
         if rng.random() < self.mosaic:
-            # Four photos in one: many birds at once, small, against different backgrounds.
+            # Mosaic: combine four photos, to get images with many small birds and different backgrounds.
             canvas = np.empty((size, size, 3), np.uint8)
             middle = np.round(rng.uniform(0.3, 0.7, 2) * size).astype(int)
             labels = Labels([], [], [], [], [])
@@ -286,7 +290,8 @@ class TrainSet(Dataset):
 
 
 def collate(batch):
-    """Stacks the photos and joins their labels; `photo` and `ignore_photo` say whose they are."""
+    """Stacks the photos and concatenates their labels. `photo` and `ignore_photo` contain the index of the photo that
+    each label and ignored region belongs to."""
     photos = torch.from_numpy(np.stack([pixels for pixels, _ in batch])).permute(
         0, 3, 1, 2
     )
@@ -317,11 +322,11 @@ def collate(batch):
 
 
 class BalancedBatches(Sampler):
-    """Batches of (photo, size, draw), with sources mixed by weight and one size per batch.
+    """Batches of (photo, size, draw), with photos from all sources according to their weights.
 
-    A batch has `batch` photos of 576 px, or as many of another size as have the same number of
-    pixels, so that every step fills the GPU. A resumed run goes on after the `start` photos it has
-    seen.
+    All photos in a batch have the same size. `batch` is the number of photos per batch at 576 px. For other sizes, it is
+    adjusted so that every batch has about the same number of pixels and uses the same amount of GPU memory. When a run is
+    resumed, the first `start` photos are skipped.
     """
 
     def __init__(

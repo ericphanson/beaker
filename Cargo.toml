@@ -16,8 +16,8 @@ codegen-units  = 1
 strip          = true
 rpath          = true
 
-# Optimised like a release build but without link-time optimisation, for tests: every integration
-# test links its own binary, and LTO makes each of those links slow.
+# Optimized like a release build, but without link-time optimization. This is for the tests: every
+# integration test links its own binary, which would be slow with LTO.
 [profile.fast]
 inherits       = "release"
 lto            = false

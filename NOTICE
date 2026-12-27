@@ -24,8 +24,8 @@ SOFTWARE.
 
 ------------------------------------------------------------------------------
 
-The model behind `beaker cutout` is BiRefNet_lite (https://github.com/ZhengPeng7/BiRefNet), licensed
-under the MIT License:
+`beaker cutout` and `beaker collage` use the BiRefNet_lite model (https://github.com/ZhengPeng7/BiRefNet),
+which is licensed under the MIT License:
 
 Copyright (c) 2024 ZhengPeng
 

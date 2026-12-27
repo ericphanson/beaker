@@ -3,17 +3,18 @@
 # requires-python = ">=3.11"
 # dependencies = ["httpx>=0.28"]
 # ///
-"""Store beaker's datasets, checkpoints and results on Bunny, under `beaker/` and nowhere else.
+"""Upload and download beaker's datasets, checkpoints and results, which are stored on Bunny.
 
-    tools/bunny.py ls [PATH]              list a folder
-    tools/bunny.py put LOCAL REMOTE       upload a file, or a folder recursively
-    tools/bunny.py get REMOTE LOCAL       download a file, or a folder recursively
-    tools/bunny.py sign FOLDER [--hours]  a base URL that can read that folder until it expires
+    tools/bunny.py ls [PATH]              list a directory
+    tools/bunny.py put LOCAL REMOTE       upload a file or a directory, including its subdirectories
+    tools/bunny.py get REMOTE LOCAL       download a file or a directory, including its subdirectories
+    tools/bunny.py sign FOLDER [--hours]  create a temporary URL for reading a directory
 
-Paths are relative to `beaker/`. The storage zone is shared with other projects and its key can
-change all of it, so this tool refuses any path outside `beaker/`, and it has no delete command.
-For the same reason the key never goes to a rented machine: `sign` makes a read-only link to one
-folder for that. Treat the link as a secret until it expires. Credentials come from the environment (see `.envrc.local.example`).
+All paths are relative to `beaker/`. The storage zone is shared with other projects, and the access key works for all of
+them. To protect their files, this tool refuses any path outside `beaker/`, and has no command to delete files.
+
+Never copy the access key to a rented machine. Use `sign` instead, which creates a read-only link to a single directory.
+Keep the link secret until it expires. The credentials are read from environment variables (see `.envrc.local.example`).
 """
 
 import argparse
@@ -39,7 +40,7 @@ def env(name: str) -> str:
 
 
 def remote_path(path: str) -> str:
-    """`path` below the project's prefix. Anything that would leave the prefix is refused."""
+    """Adds the project's prefix to `path`. Exits with an error if the result would be outside of it."""
     parts = PurePosixPath(path.strip("/")).parts
     if ".." in parts or (parts and parts[0].endswith(":")):
         sys.exit(f"refusing remote path {path!r}")
@@ -121,7 +122,7 @@ def download(http: httpx.Client, remote: str, local: Path) -> None:
 
 
 def sign(folder: str, hours: float) -> str:
-    """Append `/file` to the result to read a file in `folder`. Bunny's directory token, in the path."""
+    """Creates a URL with a directory token of Bunny in its path. Append `/file` to read a file in `folder`."""
     scope = f"/{remote_path(folder)}/"
     expires = int(time.time() + hours * 3600)
     text = f"{env('BUNNY_AUTH_PRIVATE_TOKEN')}{scope}{expires}token_path={scope}"

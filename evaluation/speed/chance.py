@@ -7,7 +7,7 @@
     uv run evaluation/speed/chance.py --data DIR --program BEAKER --work FOLDER
 
 DIR is the folder of evaluation/detector/fetch.py. FOLDER keeps the changed photos (about 2 GB for each version) and the
-answers, so the script can be stopped and started again.
+answers, so the script can be stopped and started again. Another program needs another folder.
 """
 
 import argparse
@@ -91,6 +91,7 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--program", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--device", default="coreml", help="auto: Metal, on an M5")
     args = parser.parse_args()
     files = score.photos_of("dev")
     keys = list(zip(files.source, files.id, strict=True))
@@ -109,21 +110,19 @@ def main() -> None:
 
     def ask(device: str, way: str, v: int, keys: list, name: str) -> dict:
         photos = [score.path_of(folders[v], *key) for key in keys]
-        out = args.work / f"{name}-{way}-{v}.jsonl"
+        out = args.work / f"{args.device}-{name}-{way}-{v}.jsonl"
         return look(args.program.resolve(), device, way, photos, out)
 
     for way in LOOKS:
         for v in range(VERSIONS):
-            answers["coreml", way, v] = ask("coreml", way, v, keys, "gpu")
+            answers["gpu", way, v] = ask(args.device, way, v, keys, "gpu")
     labels = pd.read_parquet(score.HERE / "labels.parquet")
     judged = pd.read_csv(score.HERE / "judged.csv")
     truth = score.truths(files, labels, judged)
     measures = {m.name: m for m in score.MEASURES if m.name in MEASURES}
 
     def settled(id: str) -> bool:
-        ways = [
-            [answers["coreml", way, v][id] for v in range(VERSIONS)] for way in LOOKS
-        ]
+        ways = [[answers["gpu", way, v][id] for v in range(VERSIONS)] for way in LOOKS]
         return all(is_settled(versions, truth[id].birds) for versions in ways)
 
     unsettled = [key for key in keys if not settled(key[1])]
@@ -140,7 +139,7 @@ def main() -> None:
         for v in range(2):
             found = ask("cpu", way, v, others, "others")
             for _, key in others:
-                ours = score.compare(truth[key], answers["coreml", way, v][key])
+                ours = score.compare(truth[key], answers["gpu", way, v][key])
                 theirs = score.compare(truth[key], found[key])
                 for name, column in (("birds", "missed"), ("said", "right")):
                     # Sorted, because birds that are equally sure may change places
@@ -152,10 +151,10 @@ def main() -> None:
     weights = score.draws(files)
     lines = []
     for way in LOOKS:
-        sums = {name: {"cpu": [], "coreml": []} for name in measures}
+        sums = {name: {"cpu": [], "gpu": []} for name in measures}
         for v in range(VERSIONS):
-            gpu = answers["coreml", way, v]
-            for device in ("cpu", "coreml"):
+            gpu = answers["gpu", way, v]
+            for device in ("cpu", "gpu"):
                 said = gpu | answers[device, way, v]
                 rows = score.tables(truth, said)
                 for name, m in measures.items():
@@ -173,15 +172,15 @@ def main() -> None:
                 ]
                 value[device] = scale * groups[0].sum() / groups[1].sum()
                 drawn[device] = scale * (weights @ groups[0]) / (weights @ groups[1])
-            low, high = np.percentile(drawn["coreml"] - drawn["cpu"], [2.5, 97.5])
-            each = np.subtract(single["coreml"], single["cpu"])
+            low, high = np.percentile(drawn["gpu"] - drawn["cpu"], [2.5, 97.5])
+            each = np.subtract(single["gpu"], single["cpu"])
             lines.append(
                 {
                     "way": way,
                     "score": name,
                     "processor": value["cpu"],
-                    "gpu": value["coreml"],
-                    "difference": value["coreml"] - value["cpu"],
+                    "gpu": value["gpu"],
+                    "difference": value["gpu"] - value["cpu"],
                     "low": low,
                     "high": high,
                     "each version": " ".join(f"{d:+.2f}" for d in each),
@@ -191,7 +190,7 @@ def main() -> None:
             )
     table = pd.DataFrame(lines)
     print(table.round(3).to_string(index=False))
-    (args.work / "result.json").write_text(json.dumps(lines, indent=1))
+    (args.work / f"{args.device}-result.json").write_text(json.dumps(lines, indent=1))
 
 
 if __name__ == "__main__":

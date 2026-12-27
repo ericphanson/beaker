@@ -22,8 +22,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Whether something was put into standard input: not the keyboard, and not nothing, as in a job that
-/// runs by itself.
+/// Whether stdin is a pipe, socket or file. It is not if it is a terminal, or `/dev/null` as in a cron job.
 #[cfg(unix)]
 fn is_fed() -> bool {
     use std::os::fd::AsFd;
@@ -41,8 +40,7 @@ fn is_fed() -> bool {
     !io::IsTerminal::is_terminal(&io::stdin())
 }
 
-/// Messages go to standard error, above the line of progress. `RUST_LOG` decides unless `-v` or `-q`
-/// is given.
+/// Sends log messages to stderr, above the progress line. `RUST_LOG` sets the level unless `-v` or `-q` is given.
 fn start_log(cli: &Cli) {
     if cli.general.verbosity.log_level_filter() < LevelFilter::Warn {
         progress::hide();

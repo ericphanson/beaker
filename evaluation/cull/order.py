@@ -11,6 +11,8 @@ and the numbers are those of the second round of ../series, where W is called G.
                                   the program's `detail` would put another shot first than W
     order sheets EVAL             the sheets for the sealed part, and the key
     order report EVAL --open      every number, and what follows by the plan
+    order now EVAL                how often the shots that people chose rank above others, with W and with A,
+                                  on all three test parts; made after the opening, decides nothing
 
 EVAL/series holds the photos and runs of ../series. Before `sheets`, there, with the frozen program:
 
@@ -216,9 +218,40 @@ def report(options):
     print(f"\nQuestion 2: {says}")
 
 
+def now(options):
+    parts = "test-1+test-2+test-3"
+    same = same_in(list_of(options.dir)) | same_in(doubles.LIST)
+    choices = Order(options.dir, parts, same)
+    labels = read_labels("test-1+test-2") + read_labels(NAME, HERE / "labels")
+    out = Report()
+    out.head(f"{parts}: shots that people chose")
+    for letter in ("A", W):
+        order = choices.orders[letter][1]
+        name = {"A": "A", W: "W"}[letter]
+        marked = doubles.marked_first(labels, choices, letter, same)
+        out.add("marked on Commons: ranked above another shot", name, marked)
+        finished = second.rank_of_marked(labels, choices, "archive", letter)
+        out.add("edited by the photographer: ranked above another shot", name, finished)
+        rows = second.marked_series("archive", labels, choices.facts)
+        own = choices.program.own
+        first = second.kept_share(
+            rows,
+            own,
+            choices.facts,
+            lambda k, o, order=order: second.leader(k + o, order, choices.facts) in k,
+        )
+        out.add("edited by the photographer: ranked first", name, first)
+    chance = second.kept_share(
+        rows, own, choices.facts, lambda k, o: len(k) / len(k + o)
+    )
+    out.add("edited by the photographer: ranked first", "a random shot", chance)
+    out.print()
+    out.save(HERE / "results/order-now.csv")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (cases, sheets, report)}
+    steps = {f.__name__: f for f in (cases, sheets, report, now)}
     parser.add_argument("step", choices=steps)
     parser.add_argument("eval", type=Path)
     parser.add_argument("--open", action="store_true", help="show the sealed part")

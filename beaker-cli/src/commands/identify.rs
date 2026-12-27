@@ -16,7 +16,7 @@ use super::{check_input, find, open, standard_input, usage_error, Finder, Job};
 use crate::cli::{General, Identify, ModelArgs};
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
-    // Names of an earlier run may have to go from the sidecar, unless the photo is left out.
+    // The sidecar may contain names from an earlier run that have to be removed, unless the photo is skipped.
     let clears = args.xmp && args.only.is_empty();
     let plan = move |record: &mut Record| {
         record.place = None;
@@ -26,7 +26,8 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         record.may_have_birds() || clears
     };
     let mut job = if args.xmp {
-        // What beaker made gets no XMP file, unless there is nothing else, which only all lines tell.
+        // Images created by beaker get no XMP file, unless there are no other photos. To know this, all lines have
+        // to be read first.
         let mut found = find(&args.photos, None, standard_input())?;
         check_input(true, &found)?;
         found.keep_shots(None);
@@ -35,11 +36,13 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         Job::new(&args.photos, general, None, |_| Ok(()), plan)?
     };
     job.saves = args.xmp;
-    let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
+    let finder = Finder::unopened(&job, &ModelArgs::default(), &args.search)?;
     let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
+    finder.open()?;
     let only = (!args.only.is_empty()).then(|| namer.only(&args.only));
     let only = only.transpose().map_err(|error| {
-        let hint = "give words of an English or scientific name, such as gull or \"grey heron\"";
+        let hint =
+            "use whole words of an English or scientific name, such as gull or \"gray heron\"";
         usage_error(&format!("--only: {error}; {hint}"))
     })?;
     let is_left_out = |record: &Record| only.is_some() && record.birds().is_empty();
@@ -80,7 +83,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     );
     if left_out > 0 {
         log::warn!(
-            "Left out {} without a bird that is surely {}",
+            "Skipped {} in which no bird was identified as {}",
             count(left_out, "photo"),
             args.only.join(" or ")
         );
@@ -88,23 +91,23 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     let mut end = Vec::from_iter(seen.line());
     let unplaced = unplaced.into_inner();
     if unplaced > 0 && !args.anywhere {
-        let photos = match unplaced {
-            1 => "1 photo does not say where it was".to_string(),
-            _ => format!("{} do not say where they were", count(unplaced, "photo")),
-        };
-        end.push(format!("{photos} taken; --near makes names surer"));
+        let have = if unplaced == 1 { "has" } else { "have" };
+        end.push(format!(
+            "{} {have} no location data; use --near to set the location and get more accurate names",
+            count(unplaced, "photo")
+        ));
     }
     job.finish(told, (!end.is_empty()).then(|| end.join("\n")))
 }
 
-/// What there was in all photos together.
+/// Statistics over all photos.
 #[derive(Default)]
 struct Seen {
     photos: usize,
-    /// In how many photos each species was.
+    /// Number of photos with each species.
     species: BTreeMap<String, usize>,
-    /// Birds of which not even the species is sure.
-    unsure: usize,
+    /// Number of birds that were not identified to species.
+    uncertain: usize,
 }
 
 impl Seen {
@@ -118,7 +121,7 @@ impl Seen {
                 .and_then(short)
             {
                 Some(name) => names.push(name),
-                None => self.unsure += 1,
+                None => self.uncertain += 1,
             }
         }
         names.sort();
@@ -128,8 +131,13 @@ impl Seen {
         }
     }
 
-    /// `7 species: Osprey (41 photos), Eurasian Magpie (12) and 5 more; 3 birds unsure`. Nothing without photos.
+    /// Such as `7 species: Osprey (41 photos), Eurasian Magpie (12) and 5 more; 3 birds not identified to species`.
+    /// `None` if there were no photos.
     fn line(&self) -> Option<String> {
+        let uncertain = format!(
+            "{} not identified to species",
+            count(self.uncertain, "bird")
+        );
         let mut species = Vec::from_iter(&self.species);
         species.sort_by_key(|(_, photos)| Reverse(**photos));
         let named = species
@@ -141,14 +149,15 @@ impl Seen {
                 _ => format!("{name} ({photos})"),
             });
         let mut line = match species.len() {
-            0 => "no bird with a sure name".to_string(),
+            0 if self.uncertain > 0 => uncertain.clone(),
+            0 => "no species identified".to_string(),
             all => format!("{all} species: {}", Vec::from_iter(named).join(", ")),
         };
         if species.len() > 5 {
             line += &format!(" and {} more", species.len() - 5);
         }
-        if self.unsure > 0 {
-            line += &format!("; {} unsure", count(self.unsure, "bird"));
+        if self.uncertain > 0 && !species.is_empty() {
+            line += &format!("; {uncertain}");
         }
         (self.photos > 0).then_some(line)
     }
@@ -159,7 +168,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_end_names_the_species_of_most_photos() {
+    fn the_closing_line_lists_the_most_common_species() {
         let bird = |rank: &str, name: &str| {
             format!(
                 r#"{{"bbox":{{"x1":1,"y1":1,"x2":9,"y2":9}},"species":{{"rank":"{rank}","scientific":"{name}"}}}}"#
@@ -168,7 +177,11 @@ mod tests {
         let mut seen = Seen::default();
         assert_eq!(seen.line(), None);
         seen.add(&Record::default());
-        assert_eq!(seen.line().unwrap(), "no bird with a sure name");
+        assert_eq!(seen.line().unwrap(), "no species identified");
+        let mut genus = Seen::default();
+        let line = format!(r#"{{"photo":"a.jpg","birds":[{}]}}"#, bird("genus", "c"));
+        genus.add(&serde_json::from_str(&line).unwrap());
+        assert_eq!(genus.line().unwrap(), "1 bird not identified to species");
         for birds in [
             vec![
                 bird("species", "a"),
@@ -183,7 +196,7 @@ mod tests {
         }
         assert_eq!(
             seen.line().unwrap(),
-            "6 species: b (2 photos), a (1), d (1), e (1), f (1) and 1 more; 1 bird unsure"
+            "6 species: b (2 photos), a (1), d (1), e (1), f (1) and 1 more; 1 bird not identified to species"
         );
     }
 }

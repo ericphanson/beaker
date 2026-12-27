@@ -10,7 +10,7 @@ use beaker::species::short;
 use super::{Finder, Job};
 use crate::cli::{Boxes, General, ModelArgs};
 
-/// Longest side of the picture.
+/// Maximum length of the longer side of the saved image, in pixels.
 const SIDE: u32 = 2048;
 
 pub fn run(args: &Boxes, general: &General) -> Result<ExitCode> {
@@ -37,7 +37,7 @@ pub fn run(args: &Boxes, general: &General) -> Result<ExitCode> {
     )
 }
 
-/// `Eurasian Magpie, soft`, or `0.95 soft` without a name.
+/// The text next to a box, such as `Eurasian Magpie, soft`, or `0.95 soft` for a bird without a name.
 fn label(bird: &Bird) -> String {
     let (name, gap) = match bird.species.as_ref().and_then(short) {
         Some(name) => (name, ", "),

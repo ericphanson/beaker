@@ -1,4 +1,4 @@
-//! What beaker is doing, told as it happens, and a way to stop it.
+//! Progress events, and a way to cancel long-running operations.
 
 use std::collections::VecDeque;
 use std::panic::resume_unwind;
@@ -12,59 +12,59 @@ use anyhow::{ensure, Result};
 use crate::models::Role;
 use crate::session::Device;
 
-/// How long beaker waits, for whatever it may be, before it looks at `stop` again.
+/// Maximum time that beaker waits for anything before it checks `stop` again.
 pub const WAKE: Duration = Duration::from_millis(100);
 
-/// Told from any thread, so what is told of two photos can come in any order.
+/// A progress event. Events can be sent from any thread, so events for different photos can arrive in any order.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
-    /// Photos found so far, told now and then.
+    /// Searching for photos. Sent from time to time, with the number of photos found so far.
     Searching { photos: usize },
-    /// Which of the photos found beaker made itself. To see that it opens each, which a slow drive takes
-    /// minutes for.
+    /// Checking which of the photos were created by beaker. This opens every file, which can take minutes on a slow
+    /// drive.
     Checking { done: usize, all: usize },
-    /// Another beaker is downloading the model.
+    /// Waiting for another process that is downloading the model.
     Waiting { role: Role },
-    /// Bytes. Not all servers say how many there are.
+    /// Downloading a model. The numbers are in bytes. Not all servers report the total size.
     Downloading {
         role: Role,
         done: u64,
         total: Option<u64>,
     },
-    /// Takes up to a second.
+    /// Loading a model, which takes up to a second.
     Opening { role: Role },
-    /// Core ML makes the model ready for this Mac's GPU, once, which takes up to 15 seconds.
+    /// The model is being compiled for the GPU of this Mac. This is only done once, and takes up to 15 seconds.
     Preparing { role: Role },
     Opened {
         role: Role,
         device: Device,
         seconds: f64,
     },
-    /// Photos are counted from 0.
+    /// Progress for one photo. The index starts at 0.
     Photo { index: usize, step: Step },
-    /// Copies of photos, and stars: for how many of the photos that is done.
+    /// Saving copies of the photos, or star ratings, with the number of photos that are done.
     Saving { done: usize, all: usize },
-    /// Finding a place for each bird of a collage. Takes a second or more.
+    /// Computing the layout of a collage, which takes a second or more.
     Arranging,
 }
 
-/// What happens to a photo now.
+/// The current step for a photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     Reading,
-    /// Models look at it, and what they say is saved.
+    /// Running the models and saving the results.
     Looking,
     Done,
     Failed,
 }
 
-/// Who hears what beaker does, and can stop it. By default nobody does.
+/// Receives progress events, and can cancel an operation. The default ignores all events and never cancels.
 ///
 /// ```
 /// use std::sync::atomic::AtomicBool;
 /// use beaker::watch::Watch;
 ///
-/// let stop = AtomicBool::new(false); // another thread may set it
+/// let stop = AtomicBool::new(false); // set this to true from another thread to cancel
 /// let watch = Watch { tell: &|event| eprintln!("{event:?}"), stop: &stop };
 /// ```
 #[derive(Clone, Copy)]
@@ -92,14 +92,14 @@ impl Watch<'_> {
         self.stop.load(Ordering::Relaxed)
     }
 
-    /// Fails once beaker is to stop.
+    /// Returns an error if the operation has been canceled.
     pub fn check(&self) -> Result<()> {
         ensure!(!self.is_stopped(), "stopped");
         Ok(())
     }
 
-    /// Runs `work` on a thread of its own, because nothing else can interrupt the wait for a server or a pipe
-    /// that is silent. Fails once beaker is to stop, and then nobody waits for `work`.
+    /// Runs `work` on a separate thread, because there is no other way to interrupt a read from a server or pipe that
+    /// does not send anything. If the operation is canceled, this returns an error without waiting for `work`.
     pub(crate) fn wait<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
@@ -114,15 +114,15 @@ impl Watch<'_> {
                 Err(RecvTimeoutError::Disconnected) => resume_unwind(
                     thread
                         .join()
-                        .expect_err("only a panic keeps it from sending"),
+                        .expect_err("the thread only fails to send if it panics"),
                 ),
             }
         }
     }
 }
 
-/// In words, what beaker does beside going through the photos, which only the caller can count. The program
-/// and the window show the same.
+/// Turns events into a status text, which is shared by the command line and the GUI. It covers everything except the
+/// processing of photos, since only the caller knows how many there are.
 #[derive(Debug, Clone, Default)]
 pub struct Stage {
     event: Option<Event>,
@@ -133,7 +133,7 @@ impl Stage {
     pub fn hear(&mut self, event: Event) {
         match event {
             Event::Photo { .. } => return,
-            // Told once before the server answers.
+            // Sent once before the server has responded.
             Event::Downloading { total: None, .. } => self.pace = Pace::default(),
             Event::Downloading { done, .. } => self.pace.note(done),
             Event::Checking { done, .. } | Event::Saving { done, .. } => {
@@ -144,7 +144,7 @@ impl Stage {
         self.event = Some(event);
     }
 
-    /// What to say, and which share of it is done, if that is known. Nothing once a model is open.
+    /// The status text, and the fraction that is done, if it is known. `None` once a model has been loaded.
     pub fn text(&self) -> Option<(String, Option<f32>)> {
         let text = match self.event? {
             Event::Opened { .. } | Event::Photo { .. } => return None,
@@ -154,11 +154,14 @@ impl Stage {
             }
             Event::Checking { done, all } => {
                 let line = self.pace.line(all as u64);
-                let text = format!("Looking through the photos: {line}");
+                let text = format!("Checking the photos: {line}");
                 return Some((text, Some(done as f32 / all as f32)));
             }
             Event::Waiting { role } => {
-                format!("Waiting for another beaker to download {}", role.title())
+                format!(
+                    "Waiting for another beaker process to download {}",
+                    role.title()
+                )
             }
             Event::Downloading {
                 role,
@@ -176,9 +179,9 @@ impl Stage {
             Event::Downloading { role, done, .. } => {
                 format!("Downloading {}: {} MB", role.title(), megabytes(done))
             }
-            Event::Opening { role } => format!("Opening {}", role.title()),
+            Event::Opening { role } => format!("Loading {}", role.title()),
             Event::Preparing { role } => format!(
-                "Preparing {} for this Mac's GPU, only this once: up to 15 s",
+                "Preparing {} for the GPU. This is only needed once and takes up to 15 s",
                 role.title()
             ),
             Event::Arranging => "Arranging the birds".into(),
@@ -191,28 +194,28 @@ impl Stage {
     }
 }
 
-/// `Pace` forgets what is older than this,
+/// `Pace` drops counts that are older than this.
 const RECENT: Duration = Duration::from_secs(60);
-/// but keeps at least this many counts, and tells nothing before it has them.
+/// But it always keeps this many counts, and does not report a speed until it has them.
 const FEW: usize = 4;
 
-/// How fast a count goes up, and how long the rest will take. It is about the last minute, so that a slow
-/// beginning is forgotten, and starts at the first count, so that the time before does not matter.
+/// Measures the speed of an operation, and estimates the remaining time. This is based on the last minute, so that a
+/// slow start does not matter for long. Time before the first count is ignored.
 #[derive(Debug, Clone, Default)]
 pub struct Pace {
-    /// What the count was when.
+    /// The counts with their times.
     counts: VecDeque<(Instant, u64)>,
 }
 
 impl Pace {
-    /// Notes that so many are done now.
+    /// Records the number of items that are done now.
     pub fn note(&mut self, done: u64) {
         self.note_at(Instant::now(), done);
     }
 
     fn note_at(&mut self, now: Instant, done: u64) {
         if done < self.done() {
-            // Such as a download that begins again.
+            // For example, a download that starts again from the beginning.
             self.counts.clear();
         }
         self.counts.push_back((now, done));
@@ -225,7 +228,7 @@ impl Pace {
         self.counts.back().map_or(0, |&(_, done)| done)
     }
 
-    /// How many are done in a second. It falls while the next is longer in coming than usual.
+    /// Items per second. This decreases while the next item takes longer than usual.
     pub fn speed(&self) -> Option<f64> {
         self.speed_at(Instant::now())
     }
@@ -239,7 +242,7 @@ impl Pace {
         is_known.then(|| (done - before) as f64 / seconds)
     }
 
-    /// Such as `17 min left`, until `all` are done.
+    /// The estimated time until `all` items are done, such as `17 min left`.
     pub fn left(&self, all: u64) -> Option<String> {
         let seconds = all.saturating_sub(self.done()) as f64 / self.speed()?;
         let minutes = (seconds / 60.0).round();
@@ -252,14 +255,14 @@ impl Pace {
         })
     }
 
-    /// Such as `35 of 1,240, 1.2 a second, 17 min left`.
+    /// Progress with speed and remaining time, such as `35 of 1,240, 1.2 per second, 17 min left`.
     pub fn line(&self, all: u64) -> String {
         let mut line = format!("{} of {}", grouped(self.done()), grouped(all));
         if let Some((speed, left)) = self.speed().zip(self.left(all)) {
             line += &if speed < 1.0 {
                 format!(", {:.1} s each, {left}", 1.0 / speed)
             } else {
-                format!(", {speed:.1} a second, {left}")
+                format!(", {speed:.1} per second, {left}")
             };
         }
         line
@@ -270,7 +273,7 @@ pub fn megabytes(bytes: u64) -> u64 {
     (bytes as f64 / 1e6).round() as u64
 }
 
-/// `1,240`
+/// Formats a number with thousands separators, such as `1,240`.
 pub fn grouped(n: u64) -> String {
     if n < 1000 {
         n.to_string()
@@ -283,7 +286,7 @@ pub fn grouped(n: u64) -> String {
 mod tests {
     use super::*;
 
-    /// The pace after these counts, each with its time in seconds.
+    /// A `Pace` with these counts, each with its time in seconds.
     fn pace(counts: &[(f64, u64)]) -> Pace {
         let start = Instant::now();
         let mut pace = Pace::default();
@@ -294,16 +297,16 @@ mod tests {
     }
 
     #[test]
-    fn a_line_tells_speed_and_time_left_once_they_are_known() {
+    fn a_line_has_the_speed_and_time_left_once_they_are_known() {
         assert_eq!(Pace::default().line(1240), "0 of 1,240");
         let early = pace(&[(9.0, 1), (9.5, 2), (10.0, 3)]);
         assert_eq!(early.line(1240), "3 of 1,240");
         let burst = pace(&[(9.0, 1), (9.0, 2), (9.0, 3), (9.1, 4)]);
         assert_eq!(burst.line(5), "4 of 5");
-        // The nine seconds before the first photo do not count.
+        // The nine seconds before the first photo are ignored.
         let known = pace(&[(9.0, 1), (9.5, 2), (10.0, 3), (10.5, 4)]);
-        assert_eq!(known.line(1240), "4 of 1,240, 2.0 a second, 10 min left");
-        assert_eq!(known.line(10), "4 of 10, 2.0 a second, 3 s left");
+        assert_eq!(known.line(1240), "4 of 1,240, 2.0 per second, 10 min left");
+        assert_eq!(known.line(10), "4 of 10, 2.0 per second, 3 s left");
         assert_eq!(known.left(20_000).unwrap(), "2 h 47 min left");
         let slow = pace(&[(0.0, 1), (4.0, 2), (8.0, 3), (12.0, 4)]);
         assert_eq!(slow.line(14), "4 of 14, 4.0 s each, 40 s left");
@@ -325,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn what_was_here_before_is_no_speed() {
+    fn items_that_were_done_before_do_not_count() {
         let resumed = [(0.0, 500), (0.5, 510), (1.0, 520), (2.0, 540)];
         assert_eq!(pace(&resumed).speed(), Some(20.0));
         let anew = [(3.0, 0), (4.0, 1), (5.0, 2), (6.0, 3)];
@@ -333,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_says_what_takes_time() {
+    fn a_stage_describes_the_current_operation() {
         let role = Role::Detect;
         let downloading = |total| Event::Downloading {
             role,
@@ -348,12 +351,12 @@ mod tests {
             ),
             (
                 Event::Checking { done: 1, all: 1240 },
-                "Looking through the photos: 1 of 1,240",
+                "Checking the photos: 1 of 1,240",
             ),
-            (Event::Opening { role }, "Opening the bird detector"),
+            (Event::Opening { role }, "Loading the bird detector"),
             (
                 Event::Waiting { role },
-                "Waiting for another beaker to download the bird detector",
+                "Waiting for another beaker process to download the bird detector",
             ),
             (
                 downloading(Some(31_360_052)),
