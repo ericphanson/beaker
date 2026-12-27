@@ -97,3 +97,9 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 95	reverted					true	Attention tiles that split their keys between two SIMD groups, which then add up their sums: world 51.2 to 59.6, window 16.5 to 22.9 us
 96	reverted					true	Other groups in batches: 8 in step, two groups: many 0.982 [0.976, 0.986] in short bursts but 1.097 [1.079, 1.116] on a hot GPU; 2 in step, four groups: 1.015 and 0.96 to 0.99; after 97 the latter is no better
 97	this	0.378	0.270	0.268		true	Buffers whose times do not overlap share memory, and join and narrow work in place: live in a layer 6 MB instead of 10. Steady 0.990 [0.982, 0.998], many 0.986 [0.984, 0.988] in turns; on a hot GPU 0.984 [0.982, 0.987] and 0.962 [0.951, 0.970]
+98	reverted					true	Values for the looks of each decoder layer beside the layer before, in two buffers that take turns: 1.004 [1.000, 1.011], many 0.996
+99	reverted					true	The kernel that keeps the GPU awake on 8, 40 or 160 SIMD groups instead of one, to raise the clock: 0.999 to 1.002 in turns
+100	reverted					true	Kinds of barriers, 100 passes in a test: Metal 4 with or without cache flush costs what the old one does (1.45 us), the implicit one of a serial encoder less (1.09 us; 0.947 for the product of widen). In the network, serial encoders for the chains or for all: 1.007 and 1.006 in turns
+101	reverted					true	Batches with tiles that load less, for a hot GPU: attention with 32 queries 1.035 [1.013, 1.048] hot and 1.044 cool, project and widen with 64 rows 1.016 and 1.024
+102	reverted					true	Batches: join and narrow with tiles of 64 rows: 7.7 to 8.4 and 26.5 to 27.1 us
+103	this	0.376	0.385	0.326		true	Shapes of small passes: choose compares four at a time 5.9 to 3.3, values in tiles of 16 rows 6.2 to 5.4 each, cut in smaller groups 4.2 to 3.5, score four at a time 3.4 to 3.1 us. Judged on a busy machine. normal with eight rows to a threadgroup: no change, not kept

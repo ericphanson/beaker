@@ -54,7 +54,7 @@ template <class F> inline F gelu(F x) {
 
 // The photo in the order of the tokens, a row for each patch; rows without a patch are 0
 kernel void cut(device const float *photo [[buffer(0)]], device half4 *out [[buffer(1)]], uint g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]]) {
-    constexpr int M = 16; // rows to a threadgroup of 256
+    constexpr int M = 4; // rows to a threadgroup of 256
     for (int j = i; j < M * 192; j += 256) {
         int t = g * M + j / 192, c = j % 192 * 4, w = t / WINDOWED, k = t % WINDOWED - 1;
         int x = (w % 2 * WINDOW + k % WINDOW) * PATCH, y = (w / 2 * WINDOW + k / WINDOW) * PATCH;
@@ -336,7 +336,7 @@ kernel void values(device half *memory [[buffer(0)]], device half *weights [[buf
                    device half *out [[buffer(3)]], uint2 group [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
     const uint2 g = uint2(group.x * 2 + sg, group.y);
-    constexpr int M = 32, N = 32;
+    constexpr int M = 16, N = 32;
     constexpr auto desc = matmul2d_descriptor(M, N, 256);
     matmul2d<desc, execution_simdgroup> op;
     int first = place(0, 0) + g.y * M;
@@ -375,18 +375,22 @@ kernel void score(device half *e [[buffer(0)]], device const float4 *weights [[b
                   device float *out [[buffer(3)]], uint2 at [[thread_position_in_grid]], uint i [[thread_index_in_simdgroup]]) {
     int m = at.y;
     float4 s = 0;
-    for (int c = i; c < 256; c += 32) s += e[m * 256 + c] * weights[c];
+    for (int c = i * 4; c < 256; c += 128) s += float4x4(weights[c], weights[c + 1], weights[c + 2], weights[c + 3]) * load(e + m * 256 + c);
     s = simd_sum(s) + bias;
     if (i == 0) out[m] = inside(m) ? max(max(s.x, s.y), max(s.z, s.w)) : LOW;
 }
 
 // Places of the 300 best scores, best first
+inline int count(bool4 b) { return b.x + b.y + b.z + b.w; }
 kernel void choose(device const float *scores [[buffer(0)]], device int *out [[buffer(1)]], uint2 at [[thread_position_in_grid]], uint i [[thread_index_in_simdgroup]]) {
     int m = at.y;
     if (!inside(m)) return;
     float mine = scores[m];
     int rank = 0;
-    for (int k = i; k < GRID * LINE; k += 32) rank += scores[k] > mine || (scores[k] == mine && k < m);
+    for (int k = i * 4; k < GRID * LINE; k += 128) {
+        float4 s = *(device const float4 *)(scores + k);
+        rank += count(s > mine || (s == mine && k + int4(0, 1, 2, 3) < m));
+    }
     rank = simd_sum(rank);
     if (i == 0 && rank < ROWS) out[rank] = m;
 }

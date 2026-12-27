@@ -159,7 +159,7 @@ struct Engine {
         // Statistics of the rows: of the results of blocks 2, 5, 8 and 11, which the projector needs, and others
         At kept = space(STATS * 4), stats = space(STATS), sums = space(STATS), turn = space(X), x = turn;
         At features[4] = {space(X), space(X), space(X), space(X)}, cut = apart ? space(2 * X) : features[0]; // and [1]
-        step("cut", "cut", {in(photo, 3 * SIDE * SIDE * 4), out(cut, ROOM * 768 * 2)}, MTLSizeMake(ROOM / 16, 1, 1), 256);
+        step("cut", "cut", {in(photo, 3 * SIDE * SIDE * 4), out(cut, ROOM * 768 * 2)}, MTLSizeMake(ROOM / 4, 1, 1), 256);
         step("patches", "patches", {in(cut, ROOM * 768 * 2), in(matrix(turned(o.values(b + "embeddings.patch_embeddings.projection.weight"), 384), 768, 384, 32)), in(halves(Floats(384))), in(halves(table)), out(x, X), out(stats, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 64);
         inBatches("patches_batch", MTLSizeMake(6, ROOM / 32, 1), 64);
         stages[B + "embeddings/Concat_1_output_0"] = rows(x, TOKENS, 384);
@@ -274,7 +274,7 @@ struct Engine {
         for (int l = 0; l < 4; l++) {
             const std::string C = name(l) + "cross_attn/value_proj";
             seen[l] = space(C256);
-            step("values", "values", {in(memory, C256), in(matrix(w(C), 256, 256, 32)), in(halves(b(C))), out(seen[l], C256)}, MTLSizeMake(4, 42, 1), 64);
+            step("values", "values", {in(memory, C256), in(matrix(w(C), 256, 256, 32)), in(halves(b(C))), out(seen[l], C256)}, MTLSizeMake(4, 84, 1), 64);
         }
         At e = space(C256), scores = space(PLACES * 4), chosen = space(ROWS * 4), refs = space(ROWS * 16), position = space(Q), both = space(Q);
         step("encode", "encode", {in(memory, C256), in(matrix(w(T + "enc_output.0"), 256, 256, 64)), in(floats(b(T + "enc_output.0"))), in(wb(t + "enc_output_norm.0")), out(e, C256)}, MTLSizeMake(84, 1, 1), 128, {512});
