@@ -1192,7 +1192,7 @@ def kappa(pairs):
 
 
 def said(row, judge):
-    """(question, answer) of one judge, as far as he could tell. A pair also says which two of a series
+    """(question, answer) of one judge, as far as the judge could tell. A pair also says which two of a series
     belong together, and a series which two shots do."""
     if row["kind"] == "two":
         for question in ("bird", "one"):
@@ -1212,7 +1212,7 @@ def said(row, judge):
 
 
 def agreement(labels):
-    """Cohen's kappa between the judges, with the person, and of each judge with himself, without the
+    """Cohen's kappa between the judges, with the person, and of each judge asked twice, without the
     controls, on which it is easy to agree; and how many of these each got right."""
     print(
         "\n### Agreement\n\n| | question | same | kappa | answers |\n|---|---|---|---|---|"

@@ -541,8 +541,8 @@ def known_people():
 
 
 def preferences(labels, choices, letter, base="A", judges=JUDGES):
-    """A row for each judge of each case: how far he keeps the shot of `base` rather than the other, and
-    whether he throws away the one or the other."""
+    """A row for each judge of each case: how far the judge keeps the shot of `base` rather than the other, and
+    whether the judge throws away the one or the other."""
     by_pair = {frozenset(row["shots"]): row for row in asked(labels, "two")}
     without = known_people() if letter == "C" else ()
     rows = []

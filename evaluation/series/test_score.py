@@ -324,7 +324,7 @@ def test_the_kept_shot(sharpest, chance):
 
 
 def test_the_kept_shot_of_whole_bursts():
-    """Without labels: the photographer's own choice counts, and the series are drawn, as all are his."""
+    """Without labels: the photographer's own choice counts, and the series are drawn, as all are by one person."""
     shots = [{"birds": [bird(b)], "kept": b == 10} for b in (50, 10, 50, 50)]
     facts = Shots([("archive", "one", shots)] * 40)
     for name, photo in facts.photos.items():

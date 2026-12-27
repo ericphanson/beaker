@@ -207,7 +207,7 @@ a blur of 0, so that the earliest came first; now the one with the narrowest edg
 
 ## Limits
 
-- The author's own answers are missing. A judge whose kappa with him is below 0.6 is out.
+- The author's own answers are missing. A judge whose kappa with the author is below 0.6 is out.
 - Whole bursts at full size are by one photographer, and marked shots are few, from copies made smaller.
 - Dev is not neutral about the choice of the shot: rules were dropped and tried on it. Test-2 alone points the same
   way in each comparison above that is clear.
@@ -224,8 +224,8 @@ a blur of 0, so that the earliest came first; now the one with the narrowest edg
 
 ## Next
 
-- **The author's answers** come before all else. `second.py person DIR --part dev` makes his page, on which the
-  shots of two ways to choose stand beside each other, and `label.py person` those of the first round. If he prefers
+- **The author's answers** come before all else. `second.py person DIR --part dev` makes a page for them, on which the
+  shots of two ways to choose stand beside each other, and `label.py person` those of the first round. If the author prefers
   detail as the judges do, that is a reason to ask test-3, with more shots that photographers chose themselves.
 - **Width or detail** is asked on test-3 [without doubles](#one-photo-in-two-versions), by the
   [plan of `cull/`](../cull/PLAN.md).

@@ -20,13 +20,13 @@ keeps the best shot of each series, even if every shot of it is blurred, and a s
 ## What was known before
 
 Beaker's author judged [30 photos](labels/author.csv) of iNaturalist, one per photographer, spread over beaker's blur:
-imagine that it is your photo, and judge only how sharp the bird is. He deletes 19, keeps 3, and is unsure of 8. Among
-the 19 are one that beaker calls sharp and ten that it calls soft. So he is stricter than beaker's words. He does not
+imagine that it is your photo, and judge only how sharp the bird is. Of these, 19 were deleted, 3 kept, and 8 left as unsure. Among
+the 19 are one that beaker calls sharp and ten that it calls soft. So the author is stricter than beaker's words, and does not
 make allowance for a bird of few pixels; the judges of [`sharpness/`](../sharpness/RESULTS.md) were asked to.
 
 *e* is the width of an edge in pixels, *s* the size of the head: the root of width times height of its box. Of two
-photos that he judged differently, the one that he likes better comes first in 83% by 1/e, 91% by s/e and 93% by √s/e
-(`rules.py known`). These photos are few, and the measures were tried on them and on 34 photos of his own. They are
+photos that got different answers, the better liked one comes first in 83% by 1/e, 91% by s/e and 93% by √s/e
+(`rules.py known`). These photos are few, and the measures were tried on them and on 34 photos of the author's own. They are
 development data and never test data.
 
 ## Data
@@ -92,7 +92,7 @@ is neither right nor wrong.
 | no bird | 2 of 8 | 6 of 94 | 5 |
 
 The pool has 1,703 photos; of Flickr all are drawn. "Likely good" is √s/e from 10.7, about halfway between the lowest
-value that the author keeps and the highest but one that he deletes. With the author's 20, 33 repeats and the controls,
+value that the author keeps and the highest but one that the author deletes. With the author's 20, 33 repeats and the controls,
 that makes 388 items on 130 sheets. The SHA-256 of the key, which the judges do not get, is
 `099029434cf3c13e0006bb5aa9616f55d3ef00b2cbf3fd86fc84c88e8d953efe`.
 
@@ -103,12 +103,12 @@ loses hardly more. If 60% of the duds are caught, it is 43 to 76%. A single sour
 **The judges count** if each deletes at least 5 of the 6 strongly blurred controls, keeps at least half of the 12
 untouched ones, and answers alike when asked twice in at least 70%. If a judge fails, another takes the job. Their
 agreement with each other and with the author's 20 answers is reported as weighted kappa. If one of them keeps more
-than a quarter of what he deletes, he is stricter than the judges, and the documents say so beside every number.
+than a quarter of what the author deletes, the author is stricter than the judges, and the documents say so beside every number.
 
 **On dev both count.** They deleted 6 of 6 and 6 of 6 of the strongly blurred controls, kept 12 and 12 of the 12
 untouched ones, and answered alike in 32 and 31 of 33 photos asked twice. Their kappa with each other is 0.89, with
-the author's 20 answers 0.77 and 0.55. Neither is clearly stricter or laxer than he is: of the 13 that he deletes,
-they keep none. Where they differ from him, one is laxer once; the other is laxer three times and stricter three
+the author's 20 answers 0.77 and 0.55. Neither is clearly stricter or laxer than the author: of the 13 that the author deletes,
+they keep none. Where they differ from the author, one is laxer once; the other is laxer three times and stricter three
 times, each time by one step. So their answers are used as they are. Both had seen a list of the author's 30 photos by
 their numbers, but no sheet has such a number.
 
@@ -166,8 +166,8 @@ word (40 to 74). So by the plan the rule is s/e, with a limit of 160.
 **The rule: a shot is thrown out if no head in it has a detail of 150**, that is if s/e is below 150 for all of them.
 150 is easier to remember than 160, loses no more and catches 1 point less. A limit of 100 or 120 would be easier still,
 but catches 11 or 4 points less. `cull` has it as `--min-detail 150`, and `detect` prints each head's detail. `0` throws
-nothing out. Of the author's 30 photos it throws out all 19 that he deletes, 5 of 8 of which he is unsure, and none of
-the 3 that he keeps.
+nothing out. Of the author's 30 photos it throws out all 19 that the author deletes, 5 of the 8 unsure ones, and none of
+the 3 kept ones.
 
 **Two weak spots**, known beforehand:
 
@@ -175,6 +175,37 @@ the 3 that he keeps.
   duds, too: if they were left alone, only 9% would be caught.
 - *Small copies*: in the shoots, copies of 1,024 px, 505 of 677 photos are thrown out. Of the 64 with a bird
   that the judges were asked about, both delete 40 and keep 7; the rule throws out 27 and 1 of these.
+
+### Before the opening: large heads
+
+Added on 2026-12-27 at 07:00 UTC. The rule above was frozen and the program had run on the test, but nobody had
+seen an answer or a photo of it, and of its numbers only the detail of five photos in the list for the author's
+page. The author had not yet judged the photos below.
+
+**What was missed.** The duds of dev have small heads. Only 13 of the 126 have one from 200 px. A long lens gives larger
+ones: in 35 shots of the author's own, two birds in bursts, the heads measure 470 to 1,330 px. They are not published, and were
+known before. Nine were noted down as soft at a first look, and s/e below 150 throws out none of those with a head. The plan compared
+the rules over all duds together, so it could not show this. √s/e catches as many duds on dev and more of the large ones.
+
+| Caught on dev | Heads under 200 px (93 duds) | from 200 px (13 duds) |
+|---|---|---|
+| s/e below 150 | 99% (90 to 100) | 79% (39 to 98) |
+| √s/e below 11.5 | 95% (83 to 99) | 94% (55 to 100) |
+| 1/e below 0.65 | 43% (25 to 59) | 94% (55 to 100) |
+
+**So the author judges the 35 shots**, seen as the head and at full size: delete, unsure or keep. Then c, d and e are compared
+once more, with the limits that dev gave them (0.65, 150 and 11.5), none of which is moved:
+
+1. A rule that throws out more than one of the shots that the author keeps is out.
+2. For each of the others: the mean of three shares caught, of dev's duds with small heads, of those with large heads, and
+   of the shots that the author deletes. The highest wins. d stays if the winner is less than 5 points ahead.
+3. If the author gives no answers, the notes of the first look stand in for them, and the results say so.
+
+Shots without a head do not count. The 35 shots come from one person, so they choose between the rules and prove nothing. The
+test decides about the chosen rule by the table below, which does not change. Its sample was drawn for s/e, but the weights
+hold for any rule. The other rules' numbers are reported beside it.
+
+### The test
 
 **On the test**, once, with the rule and limit frozen in `rules.py`:
 
@@ -220,7 +251,7 @@ as on dev, one of three such tests loses 4 of 10, and then they are left alone. 
 rest would catch too little, and the rule would be off by default.
 
 **The author** answers about 30 photos of iNaturalist that are also on the sheets, one per photographer, two thirds of them
-with a detail between 100 and 225 (`sheets.py page`). His answers are reported beside the rule and the judges, by the
+with a detail between 100 and 225 (`sheets.py page`). The answers are reported beside the rule and the judges, by the
 measures above, and decide nothing, because they are few.
 
 **Fixed whatever the rule:**
@@ -260,8 +291,8 @@ for each. Test-3 decides alone, because the other parts are known.
 25 to 45%.
 
 **W orders by s/e**, so it is G. Dev, test-1 and test-2 have 84, 108 and 95 such cases without doubles (`order.py
-cases`), 28 and 21 of the last two in `archive`, which one person took. Whole people are drawn for the intervals, so he
-counts as one; the share without him is reported. All series of Commons are asked about too, 51 people's, because
+cases`), 28 and 21 of the last two in `archive`, which one person took. Whole people are drawn for the intervals, so this one
+counts once; the share without `archive` is reported. All series of Commons are asked about too, 51 people's, because
 the marks need to know which shots are one series. If W replaces A, a series still keeps only shots with enough detail,
 and `detect` still shows both numbers. If A stays, nothing changes. `order.py`, tried on test-2, gives the numbers that
 the second round published.

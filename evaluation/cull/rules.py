@@ -391,8 +391,8 @@ def checks(labels: list[dict], i: int) -> list[tuple[str, str]]:
         ("the same when asked twice", f"{sum(twice)} of {len(twice)}"),
         ("kappa with the other", f"{sharpness.kappa(*pairs):.2f}"),
     ]
-    his = [r for r in labels if r["stratum"] == "author" and r["repeat"] == "0"]
-    by_author = [(said[r["name"]], SAID[r["extra"]]) for r in his]
+    own = [r for r in labels if r["stratum"] == "author" and r["repeat"] == "0"]
+    by_author = [(said[r["name"]], SAID[r["extra"]]) for r in own]
     if by_author:
         bad = [mine for mine, theirs in by_author if theirs == 0]
         pairs = np.array(by_author, float).T
@@ -404,7 +404,7 @@ def checks(labels: list[dict], i: int) -> list[tuple[str, str]]:
 
 
 def known(options):
-    """Of two photos that the author judged differently, how often is the one that he likes better first?"""
+    """Of two photos that the author judged differently, how often is the better liked one first?"""
     said = pl.read_csv(HERE / "labels/author.csv").rows()
     row = {p["photo"]: p["row"] for p in photos(options.eval, DEV[:1])}
     judged_ = [(SAID[verdict], judged(row[photo])) for photo, verdict in said]
@@ -510,10 +510,10 @@ def limits(options):
     row = {p["photo"]: p["row"] for p in photos(options.eval, DEV[:1])}
     said = pl.read_csv(HERE / "labels/author.csv").rows()
     for verdict in SAID:
-        his = [
+        own = [
             judged(row[photo])[RULE] < LIMIT for photo, word in said if word == verdict
         ]
-        print(f"the author's photos, {verdict}: {sum(his)} of {len(his)} thrown out")
+        print(f"the author's photos, {verdict}: {sum(own)} of {len(own)} thrown out")
     whole = [judged(p["row"]) for p in photos(options.eval, DEV[3:])]
     out = [p["kind"] == "head" and p[RULE] < LIMIT for p in whole]
     print(

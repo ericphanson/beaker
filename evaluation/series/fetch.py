@@ -819,8 +819,8 @@ def still_whole(photos):
 
 def split(photos, hashes):
     """Deals photographers to the parts, those with many photos and those with few in turn. Whoever has
-    a photo like one of somebody else goes where that one goes. Who is in the list already stays in his
-    part, so that nothing seen in dev gets into a test."""
+    a photo like one of somebody else goes where that one goes. Who is in the list already stays in the
+    same part, so that nothing seen in dev gets into a test."""
     earlier = {}
     if LIST.exists():
         for row in pl.read_parquet(LIST).to_dicts():
