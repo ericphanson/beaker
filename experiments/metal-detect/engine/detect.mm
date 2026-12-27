@@ -218,9 +218,13 @@ struct Engine {
         }
         auto [s1, t1] = scales(M + "cv1/bn/");
         size_t C256 = PLACES * 256 * 2, C128 = PLACES * 128 * 2, X = ROOM * 384 * 2;
-        At base = space(C256), y = base + 256; // the second half of the channels goes on
+        At base = space(C256), y = base + C128; // two grids of 128 channels, and the second goes on
         step("gather", "gather", {in(features[0], X), in(features[1], X), in(features[2], X), in(features[3], X), in(kept, STATS * 4), in(halves(joined(ws))), in(floats(us)), in(pairs(s1, t1)), out(base, C256)}, MTLSizeMake(ROOM / 16, 1, 1), 256, {1024});
-        stages[M + "cv1/act/Mul_output_0+"] = grid(base, 256);
+        stages[M + "cv1/act/Mul_output_0+"] = [one = grid(base, 128), two = grid(y, 128)](const uint8_t *m) {
+            Floats a = one(m), b = two(m), v;
+            for (size_t k = 0; k < a.size(); k += 128) v.insert(v.end(), a.begin() + k, a.begin() + k + 128), v.insert(v.end(), b.begin() + k, b.begin() + k + 128);
+            return v;
+        };
         At parts[3];
         for (int l = 0; l < 3; l++) for (const char *part : {"/cv1", "/cv2"}) {
             const std::string name = M + "m." + std::to_string(l) + part;
@@ -229,9 +233,8 @@ struct Engine {
             At weights = weight<Half>(c.size(), [&](Half *to) {
                 for (int tile = 0; tile < 4; tile++) for (int k = 0; k < 9; k++) for (int i = 0; i < 128; i++) for (int n = 0; n < 32; n++) *to++ = c[((tile * 32 + n) * 128 + i) * 9 + k];
             });
-            int step1 = l == 0 && part[3] == '1' ? 256 : 128;
             At z = space(C128);
-            step("convolve", "convolve", {in(y, step1 == 256 ? C256 - 256 : C128), in(weights), in(pairs(s, t)), out(z, C128), in(weight<int>(1, [&](int *n) { *n = step1; }))}, MTLSizeMake(84, 1, 1), 128, {512});
+            step("convolve", "convolve", {in(y, C128), in(weights), in(pairs(s, t)), out(z, C128)}, MTLSizeMake(84, 1, 1), 128, {512});
             stages[name + "/act/Mul_output_0+"] = grid(z, 128);
             y = parts[l] = z;
         }

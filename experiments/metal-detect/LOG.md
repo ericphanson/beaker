@@ -115,7 +115,7 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
 24. 8-bit products (8-bit inputs as well as weights) are 1.6 times as fast, and the MLP is half of the arithmetic. Before
    building it, a test rounded only the hidden layer of the MLP to 8 bits, with a scale for each 64 numbers. The errors
    were four times those of Core ML, far over the limit.
-29. An empty round trip costs the same with Metal 4's command queue as with the old one, and spinning saves 13 us at most.
+29. The round trip of a small dispatch costs the same with Metal 4's command queue as with the old one, and spinning saves 13 us at most.
 31. 8-bit weights would halve the 57 MB read for each photo. They were 12% slower, both at full clock and under sustained load,
    where the clock falls to about half. 48 different matrices are read as fast as one, so memory does not limit it.
 34. Two or four 32-column tiles side by side in one threadgroup are faster than single tiles of 64: 5 to 10% for each large

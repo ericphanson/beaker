@@ -13,7 +13,7 @@ using namespace mpp::tensor_ops;
 constant int SIDE = 576, PATCH = 16, GRID = 36, WINDOW = 18, WINDOWED = 325, TOKENS = 1300, ROOM = 1312, ROWS = 300, ROWROOM = 304;
 // Grids are kept with a border of zeros: a place is one of 38 rows of 37, so that a row's right border is the next row's left
 constant int PARTS = 12; // of a row of the backbone, 32 columns each, in the sums for the norms
-constant int LINE = 37;
+constant int LINE = 37, PLACES = 1440;
 inline int place(int x, int y) { return (y + 1) * LINE + x + 1; }
 
 template <class T, int N, int M> using Flat = tensor<T, extents<int, N, M>, tensor_inline>;      // M rows of N, one after another
@@ -237,7 +237,7 @@ inline void norm(Lane lane, thread Op &op, thread Y &y, device const float2 *wb,
     threadgroup_barrier(mem_flags::mem_threadgroup);
 }
 
-// The four features, each with its norm folded in, to 256 channels, from windows to the grid
+// The four features, each with its norm folded in, to 256 channels, from windows to two grids of 128 channels
 kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], device half *x2 [[buffer(2)]], device half *x3 [[buffer(3)]],
                    device const float2 *stats [[buffer(4)]], device half *weights [[buffer(5)]], device const float2 *bias [[buffer(6)]],
                    device const float2 *wb [[buffer(7)]], device half *out [[buffer(8)]], threadgroup float2 *shared [[threadgroup(0)]],
@@ -269,28 +269,29 @@ kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]],
     EACH(y, k) {
         auto at = at_of<N>(lane, k);
         int t = g * M + at[1], w = t / WINDOWED, p = t % WINDOWED - 1;
-        if (p >= 0 && t < TOKENS) out[place(w % 2 * WINDOW + p % WINDOW, w / 2 * WINDOW + p / WINDOW) * 256 + sg * N + at[0]] = half(y[k]);
+        if (p >= 0 && t < TOKENS) out[place(w % 2 * WINDOW + p % WINDOW, w / 2 * WINDOW + p / WINDOW) * 128 + sg % 4 * N + at[0] + sg / 4 * PLACES * 128] = half(y[k]);
     }
 }
 
 inline bool inside(int k) { return k < GRID * LINE && k % LINE < GRID; } // k counts from the first place
 
-// 3 x 3 convolution of 128 channels, norm, SiLU. `in` has `step` channels, of which 128 are used
+// 3 x 3 convolution of 128 channels, norm, SiLU. The three neighbours in a line lie one after another in memory, so a line
+// is one product with 384 inputs, whose rows overlap
 kernel void convolve(device half *in [[buffer(0)]], device half *weights [[buffer(1)]], device const float2 *wb [[buffer(2)]],
-                     device half *out [[buffer(3)]], constant int &step [[buffer(4)]], threadgroup float2 *shared [[threadgroup(0)]],
+                     device half *out [[buffer(3)]], threadgroup float2 *shared [[threadgroup(0)]],
                      uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
     constexpr int M = 16, N = 32;
-    constexpr auto desc = matmul2d_descriptor(M, N, 128, false, false, false, SUM);
+    constexpr auto desc = matmul2d_descriptor(M, N, 384, false, false, false, SUM);
     using A = Strided;
-    using B = Flat<device half, N, 128>;
+    using B = Flat<device half, N, 384>;
     matmul2d<desc, execution_simdgroup> op;
     auto y = op.get_destination_cooperative_tensor<A, B, float>();
     EACH(y, k) y[k] = 0;
     int first = place(0, 0) + g * M;
-    for (int s = 0; s < 9; s++) {
-        A a = strided(in + (first + (s / 3 - 1) * LINE + s % 3 - 1) * step, 128, M, step);
-        B b(weights + (sg * 9 + s) * N * 128, extents<int, N, 128>());
+    for (int s = 0; s < 3; s++) {
+        A a = strided(in + (first + (s - 1) * LINE - 1) * 128, 384, M, 128);
+        B b(weights + (sg * 3 + s) * N * 384, extents<int, N, 384>());
         op.run(a, b, y);
     }
     norm<N, A, B>(lane, op, y, wb, sg * N, 128, 1e-6f, true, shared, sg, 4, M);
@@ -314,7 +315,7 @@ kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], d
     EACH(y, k) y[k] = 0;
     int first = place(0, 0) + g * M;
     for (int s = 0; s < 5; s++) {
-        A a = s < 2 ? strided(x0 + first * 256 + s * 128, 128, M, 256) : strided((s == 2 ? x1 : s == 3 ? x2 : x3) + first * 128, 128, M, 128);
+        A a = strided((s < 2 ? x0 + s * PLACES * 128 : s == 2 ? x1 : s == 3 ? x2 : x3) + first * 128, 128, M, 128);
         B b(weights + (sg * 5 + s) * N * 128, extents<int, N, 128>());
         op.run(a, b, y);
     }
