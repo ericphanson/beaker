@@ -1,19 +1,20 @@
 # Beaker in a browser
 
 Beaker can run entirely in a browser: a static site downloads the program and the models, and the photos never leave the
-computer. There is no such site yet. This document is for the people who will build it. It says what was tried in December 2026,
-what works, how long it takes, and what is missing.
+computer. There is no such site yet. This document is for the people who will build it. It says what was tried in December
+2026, what works, how long it takes, and what is missing.
 
 ## The library and the window
 
 **In short**
 
 - The library compiles to WebAssembly and gives the same results as the native build. It is a download of 1 MB.
-- The window compiles too, and today's version finds birds and proposes what to keep in Chromium, Firefox and WebKit, at desktop
-  and phone size. We recommend one egui code base for the native window and the site, not a second front end in HTML.
-- Nearly all of the time is spent in the models. Without a GPU, they need several threads, and a host such as GitHub Pages needs a
-  small service worker for that.
-- Before there can be a site, decoding has to move to a web worker, and saving, dropping files and accessibility have to be added.
+- The window compiles too, and today's version finds birds and proposes what to keep in Chromium, Firefox and WebKit, at
+  desktop and phone size. We recommend one egui code base for the native window and the site, not a second front end in HTML.
+- Nearly all of the time is spent in the models. Without a GPU, they need several threads, and a host such as GitHub Pages
+  needs a small service worker for that.
+- Before there can be a site, decoding has to move to a web worker, and saving, dropping files and accessibility have to be
+  added.
 
 ### What to build
 
@@ -24,8 +25,8 @@ what works, how long it takes, and what is missing.
 | `bash evaluation/web/build.sh beaker-web beaker_web OUT` | the library with JavaScript bindings |
 | `bash evaluation/web/build.sh beaker-gui beaker-gui OUT` | the window; serve `beaker-gui/web/index.html` next to it |
 
-The other scripts in `evaluation/web` made the measurements below, and start with a comment on how to run them. The version of
-the crate `wasm-bindgen` in `Cargo.lock` has to be exactly the version of the tool that `setup.sh` installs.
+The other scripts in `evaluation/web` made the measurements below, and start with a comment on how to run them. The version
+of the crate `wasm-bindgen` in `Cargo.lock` has to be exactly the version of the tool that `setup.sh` installs.
 
 | | wasm | gzip | Brotli |
 |---|---|---|---|
@@ -37,13 +38,13 @@ the crate `wasm-bindgen` in `Cargo.lock` has to be exactly the version of the to
 
 ### How the library runs a model
 
-The page runs the models, for example with ONNX Runtime Web, because that needs JavaScript in any case. It passes beaker a function
-that takes the inputs and returns a promise of the outputs. In Rust, this function is an `Engine` in `session_web.rs`, which replaces
-`session.rs` in a browser.
+The page runs the models, for example with ONNX Runtime Web, because that needs JavaScript in any case. It passes beaker a
+function that takes the inputs and returns a promise of the outputs. In Rust, this function is an `Engine` in
+`session_web.rs`, which replaces `session.rs` in a browser.
 
-Rust cannot block until a promise is resolved, so everything that runs a model is an `async` function: `find_async`, `name_async`,
-`mask_async`, `score_async` and `cut_out_async`. Native programs call the same functions without `_async`, which are ordinary
-functions and need no async runtime (`ask.rs`).
+Rust cannot block until a promise is resolved, so everything that runs a model is an `async` function: `find_async`,
+`name_async`, `mask_async`, `score_async` and `cut_out_async`. Native programs call the same functions without `_async`,
+which are ordinary functions and need no async runtime (`ask.rs`).
 
 These parts of the library do not work in a browser:
 
@@ -51,21 +52,23 @@ These parts of the library do not work in a browser:
 |---|---|---|
 | `models` | no HTTP client and no cache folder | the page downloads the models |
 | `photo::find`, `outputs::Outputs`, `sidecar`, and everything else that takes a path | there is no file system; `std::fs` compiles, but every call fails | `photo::decode` and `outputs::encode`, which work on bytes |
-| `pipeline::run`, `Watch::wait` | they start threads, which panics | a loop in a web worker |
+| `pipeline::run`, `Watch::wait` | they start threads, which fails | a loop in a web worker |
 | `std::time::Instant::now` | it compiles, but panics | the crate `web-time`, which `beaker` already uses |
 
 rayon needs no change: without threads it does the work on the current one.
 
 We tried three alternatives:
 
-- **The backend `ort-web` of the crate `ort`** would keep more of `session.rs`. It opened and ran the detector in all three browsers, but
-  only on the page itself: in a web worker it fails with "window is not defined". It cannot read the metadata of a model, which
-  beaker needs. Running a model is `async` there as well. By default it loads ONNX Runtime from cdn.pyke.io, and its source sends
-  a usage event to pyke.io from any page that is not local. Our own binding takes about 50 lines and has none of these problems.
-- **The backend `ort-tract`** was not tried. The next chapter says how fast tract itself is.
-- **JavaScript Promise Integration** lets ordinary Rust functions wait for a promise, so `ask.rs` and all the `_async` functions could go.
-  An experiment with it gave the same results in Chromium 161, Firefox 162 and WebKit 27.2. But it needs Chrome 137, Firefox 153 and a
-  very recent Safari, and wasm-bindgen calls its support experimental. It is worth another look in a year.
+- **The backend `ort-web` of the crate `ort`** would keep more of `session.rs`. It opened and ran the detector in all three
+  browsers, but only on the page itself: in a web worker it fails with "window is not defined". It cannot read the metadata
+  of a model, which beaker needs. Running a model is `async` there as well. By default it loads ONNX Runtime from
+  cdn.pyke.io, and its source sends a usage event to pyke.io from any page that is not local. Our own binding takes about 50
+  lines and has none of these problems.
+- **The backend `ort-tract`** uses tract, a runtime in Rust, in place of ONNX Runtime. We did not try it here.
+- **JavaScript Promise Integration** lets ordinary Rust functions wait for a promise, so `ask.rs` and all the `_async`
+  functions could go. An experiment with 4 photos gave the same results in Chromium 161, Firefox 162 and WebKit 27.2. But it
+  needs Chrome 137, Firefox 153 and a very recent Safari, and wasm-bindgen calls its support experimental. It is worth
+  another look in a year.
 
 ### Are the results the same?
 
@@ -80,13 +83,13 @@ Yes, in all three browsers:
 | 8 photos with 10 birds, with the detector and species model: birds, names, verdicts on sharpness, which photos to keep | the same; boxes differ by less than 0.1 pixels |
 | A collage of these birds | the same arrangement, with birds shifted by a few pixels |
 
-The RAW files were synthetic, with a preview in the format of CR2, NEF, ORF and RW2. Files from real cameras, CR3, ARW, DNG and RAF were
-not tested.
+The RAW files were synthetic, with a preview in the format of CR2, NEF, ORF and RW2. Files from real cameras, CR3, ARW, DNG
+and RAF were not tested.
 
 ### How long it takes
 
-All times are from a rented server with an EPYC 9575F and no GPU, of which we had 16 cores and which ran nothing else. The browsers are
-those of Playwright 1.66.1 on Linux: Chromium 161, Firefox 162 and WebKit 27.2, which is not quite Safari.
+All times are from a rented server with an EPYC 9575F and no GPU, of which we had 16 cores and which ran nothing else. The
+browsers are those of Playwright 1.66.1 on Linux: Chromium 161, Firefox 162 and WebKit 27.2, which is not quite Safari.
 
 Without a model, in milliseconds per photo, on one thread in the browser and with all cores in the native build:
 
@@ -102,7 +105,8 @@ Without a model, in milliseconds per photo, on one thread in the browser and wit
 | crop as JPEG | 56 | 62 | 62 | 70 |
 | **48 megapixels**: decode | 104 | 191 | 195 | 216 |
 
-The large photos are enlarged small ones. Their files are smaller than those of a camera, so real photos will take longer to decode.
+The large photos are enlarged small ones. Their files are smaller than those of a camera, so real photos will take longer to
+decode.
 
 With the models in ONNX Runtime Web on 4 threads (median of 8 photos of 3 megapixels, in milliseconds):
 
@@ -115,13 +119,14 @@ With the models in ONNX Runtime Web on 4 threads (median of 8 photos of 3 megapi
 
 So beaker's own code is fast enough, and the models are what matters. The next chapter has their times on a GPU.
 
-**Memory:** beaker's wasm memory grew to 28 MB for photos of 3 megapixels, 59 MB for 12, 116 MB for 24 and 228 MB for 48, not counting the
-models. Wasm memory never shrinks, so a worker that has read one huge photo keeps that much until it is ended.
+**Memory:** beaker's wasm memory grew to 28 MB for photos of 3 megapixels, 59 MB for 12, 116 MB for 24 and 228 MB for 48, not
+counting the models. Wasm memory never shrinks, so a worker that has read one huge photo keeps that much until it is ended.
 
 ### Threads and GitHub Pages
 
-Wasm threads need shared memory, which browsers allow only on pages that are *cross-origin isolated*: the server has to send two
-headers, and GitHub Pages cannot do that. A service worker of ten lines can add them instead (`evaluation/web/isolate-sw.js`):
+Wasm threads need shared memory, which browsers allow only on pages that are *cross-origin isolated*: the server has to send
+two headers, and GitHub Pages cannot do that. A service worker of ten lines can add them instead
+(`evaluation/web/isolate-sw.js`):
 
 | Host | One run of the detector in Chromium, Firefox, WebKit |
 |---|---|
@@ -132,17 +137,19 @@ headers, and GitHub Pages cannot do that. A service worker of ten lines can add 
 Each time is the fastest of six runs. We saw no reason for the last value; other runs of the same test took 0.70 s.
 
 - The service worker is ready after 0.05 to 0.1 s, but on the first visit the page then has to reload itself once.
-- An isolated page can load files from another host only if that host allows it, with CORS or a `Cross-Origin-Resource-Policy` header.
+- An isolated page can load files from another host only if that host allows it, with CORS or a
+  `Cross-Origin-Resource-Policy` header.
 - We tested this on a local server, below a path as on GitHub Pages, but not on GitHub Pages itself.
 
-**Build beaker itself without threads.** With 4 threads, only the sharpness of a whole photo got faster (from
-12 to 9 ms in Chromium, from 14 to 7 ms in WebKit), and decoding did not. Threads would also need a nightly compiler and leave no version for pages that are
-not isolated. To use more cores, read several photos in several web workers.
+**Build beaker itself without threads.** With 4 threads, only the sharpness of a whole photo got faster (from 12 to 9 ms in
+Chromium, from 14 to 7 ms in WebKit), and decoding did not. Threads would also need a nightly compiler, and a second build
+for pages that are not isolated. To use more cores, read several photos in several web workers.
 
 ### The window
 
-Today's window (egui 0.30) runs in a browser as a trial. You can open photos, look at them, and it finds the birds and proposes which
-photos to keep. Of about 3,800 lines, 210 are specific to browsers and 600 to native programs; everything else is shared.
+Today's window (egui 0.30) runs in a browser as a trial. You can open photos, look at them, and it finds the birds and
+proposes which photos to keep. Of about 3,800 lines, 210 are specific to browsers and 600 to native programs; everything else
+is shared.
 
 | | Chromium | Firefox | WebKit |
 |---|---|---|---|
@@ -151,53 +158,56 @@ photos to keep. Of about 3,800 lines, 210 are specific to browsers and 600 to na
 | Longest time without a new frame meanwhile, desktop size | 100 ms | 67 ms | 142 ms |
 | The same at phone size | 150 ms | 68 ms | 332 ms |
 
-These browsers drew without a GPU. The frames were late mainly because photos of 3 megapixels were decoded on the page's own thread. With
-24 megapixels, each photo would stop the page for more than 0.1 s.
+These browsers drew without a GPU. The frames were late mainly because photos of 3 megapixels were decoded on the page's own
+thread. With 24 megapixels, each photo would stop the page for more than 0.1 s.
 
 **What does not work yet:**
 
 - **Accessibility.** The window is a single canvas, and a screen reader sees only one empty text field. The crate
-  [egui-web-accesskit](https://crates.io/crates/egui-web-accesskit) adds hidden HTML elements for all texts, fields and buttons. In a small test
-  with egui 0.38, a script could then find the button by its name and press it, in Chromium and WebKit. The crate is new and has few users, so pin its version.
-  We did not try a real screen reader.
+  [egui-web-accesskit](https://crates.io/crates/egui-web-accesskit) adds hidden HTML elements for all texts, fields and
+  buttons. In a small test with egui 0.38, a script could then find the button by its name and press it, in Chromium and
+  WebKit. The crate is new and has few users, so pin its version. We did not try a real screen reader.
 - **Saving, and naming birds.** Neither is written. The names only need the same few lines as the detector. For saving, only
   Chromium can write into a folder; the other browsers can download single files or a ZIP file.
-- **Dropping photos** on the window does nothing in a browser, because the window looks for their paths. The button "Open a folder…"
-  opens a dialog, but was not tested further.
+- **Dropping photos** on the window does nothing in a browser, because the window looks for their paths. The button "Open a
+  folder…" opens a dialog, but was not tested further.
 - **Browsers without WebGL** show an empty page. The page should say what is wrong.
 - **What people expect of a web page**, such as searching or selecting its text, does not work on a canvas.
 
-Text input works: in egui 0.38, typed text, accents and a Japanese character arrived correctly in all three browsers, and buttons
-can be reached with Tab and pressed with Enter.
+Text input works: in egui 0.38, typed text, accents and a Japanese character arrived correctly in all three browsers, and
+buttons can be reached with Tab and pressed with Enter.
 
-We could not test real phones, on-screen keyboards, Safari itself, or how smoothly a GPU draws the window. Playwright's own phone
-emulation is misleading in Chromium: it reports a wrong size for the canvas, and everything appears 2.6 times too large. With a real
-scale factor (`--force-device-scale-factor`, see `window.mjs`), the window looks right.
+We could not test real phones, on-screen keyboards, Safari itself, or how smoothly a GPU draws the window. Playwright's own
+phone emulation is misleading in Chromium: it reports a wrong size for the canvas, and everything appears 2.6 times too
+large. With a real scale factor (`--force-device-scale-factor`, see `window.mjs`), the window looks right.
 
 ### egui or HTML?
 
 We recommend one code base in egui, with a phone layout, for these reasons:
 
 - It works. Everything except files, dialogs and background work compiled without changes.
-- The new window has a library, filters, a view for culling and a live collage maker. In HTML, all of this would have to be written, tested
-  and kept up to date a second time, in another language.
+- The new window has a library, filters, a view for culling and a live collage maker. In HTML, all of this would have to be
+  written, tested and kept up to date a second time, in another language.
 - The cost is a download of 2 MB, against more than 100 MB for the three models, and a start of 0.1 s.
 
-HTML would be better at accessibility, text, scrolling on phones, and everything else that browsers do by themselves. Keep it for the page around the
-window: the progress of the download, a message when WebGL is missing, and the statement that photos stay on the computer. If the window
-turns out to be awkward on real phones, the bindings in `beaker-web` are enough for a small HTML page for phones, for example one that makes a
-collage of a few photos.
+HTML would be better at accessibility, text, scrolling on phones, and everything else that browsers do by themselves. Keep it
+for the page around the window: the progress of the download, a message when WebGL is missing, and the statement that photos
+stay on the computer. If the window turns out to be awkward on real phones, the bindings in `beaker-web` are enough for a
+small HTML page for phones, for example one that makes a collage of a few photos.
 
 ### What to do next
 
-1. **Keep the window ready for browsers.** Use threads, `std::fs`, `rfd`, `dirs` and `Instant` only in files that are compiled for native programs, and
-   do everything slow behind functions that return at once and report later, as `beaker-gui/src/work.rs` does. Treat a photo's path as a
-   name: in a browser, a photo has a relative path at most, and nothing can be looked up beside it. Run `just web-check` in CI, because
-   native builds do not notice when one of these rules is broken.
-2. **Move the work to a web worker**: decoding, thumbnails, sharpness, models, cutouts. `whole-worker.js` already runs the whole pipeline in one, with
-   `beaker-web`. Send records as JSON, and pixels as transferable buffers. Only `work/web.rs` should have to change in the window.
-3. **Split `session.rs`.** `session_web.rs` contains about 110 lines copied from it, because ONNX Runtime and the preparation of images are in the same
-   file. With ONNX Runtime in `engines/onnx.rs`, both versions could share `Model`, `Device` and `image_input`.
+1. **Keep the window ready for browsers.** Use threads, `std::fs`, `rfd`, `dirs` and `Instant` only in files that are
+   compiled for native programs, and do everything slow behind functions that return at once and report later, as
+   `beaker-gui/src/work.rs` does. Treat a photo's path as a name: in a browser, a photo has a relative path at most, and
+   nothing can be looked up beside it. Run `just web-check` in CI, which finds what no longer compiles. `Instant`, `std::fs`
+   and threads compile but fail when they are used, so also open the window in a browser from time to time.
+2. **Move the work to a web worker**: decoding, thumbnails, sharpness, models, cutouts. `whole-worker.js` already runs the
+   whole pipeline in one, with `beaker-web`. Send records as JSON, and pixels as transferable buffers. Only `work/web.rs`
+   should have to change in the window.
+3. **Split `session.rs`.** `session_web.rs` contains about 110 lines copied from it, because ONNX Runtime and the preparation
+   of images are in the same file. With ONNX Runtime in `engines/onnx.rs`, both versions could share `Model`, `Device` and
+   `image_input`.
 4. **Write the missing parts**: names, dropped files, saving, the accessibility plugin, a message without WebGL.
-5. **Try it on real phones and in Safari** before adding more: text input, scrolling, memory with photos of 24 and 48 megapixels, and the service
-   worker on GitHub Pages.
+5. **Try it on real phones and in Safari** before adding more: text input, scrolling, memory with photos of 24 and 48
+   megapixels, and the service worker on GitHub Pages.
