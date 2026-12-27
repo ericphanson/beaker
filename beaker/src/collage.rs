@@ -94,7 +94,7 @@ pub fn cut_out(
     crate::ask::now(cut_out_async(photo, birds, cutter))
 }
 
-/// `cut_out`, also in a browser.
+/// `cut_out` for a browser, where running a model does not block.
 pub async fn cut_out_async(
     photo: &Photo,
     birds: &[detector::Bird],

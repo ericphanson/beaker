@@ -149,7 +149,7 @@ impl Namer {
         crate::ask::now(self.name_async(photo, taken, birds, near, anywhere))
     }
 
-    /// `name`, also in a browser.
+    /// `name` for a browser, where running a model does not block.
     pub async fn name_async(
         &self,
         photo: &Photo,
@@ -161,7 +161,9 @@ impl Namer {
         let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
         let own = photo.place.filter(|_| !anywhere);
         let day = taken.map(|time| time.ordinal());
-        let answers = self.answers(&photo.pixels, &boxes, own.or(near), day).await?;
+        let answers = self
+            .answers(&photo.pixels, &boxes, own.or(near), day)
+            .await?;
         for (bird, answer) in birds.iter_mut().zip(answers) {
             bird.species = Some(answer);
         }
@@ -702,7 +704,9 @@ mod tests {
             );
         }
         assert_eq!(answers.len(), birds.len());
-        assert!(now(namer.answers(&photo, &[], None, None)).unwrap().is_empty());
+        assert!(now(namer.answers(&photo, &[], None, None))
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

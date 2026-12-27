@@ -1,7 +1,8 @@
-//! `session` in a browser, where the page runs the models, for example in ONNX Runtime Web, and beaker asks it.
+//! `session` for browsers. The page runs the models, for example with ONNX Runtime Web, and hands beaker a function
+//! that does so as an `Engine`.
 //!
-//! `Device`, `Failed`, `Options`, `ModelRun`, `numbers` and `image_input` are copies from `session.rs`, which has
-//! them beside ONNX Runtime. Once that is in a file of its own, this one needs only `Engine` and `Model`.
+//! `Failed`, `ModelRun`, `numbers`, `image_input` and most of `Device` are copied from `session.rs`, where they are
+//! mixed with ONNX Runtime. Once ONNX Runtime has a file of its own in `engines`, only `Facts` is needed here.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -61,9 +62,10 @@ pub struct ModelRun {
 /// The outputs of a model, in its order.
 pub type Answer = Vec<ArrayD<f32>>;
 
-/// Runs a model that is open, in whatever way. The inputs are in the model's order.
+/// Runs a model. Inputs and outputs are in the model's order.
 pub trait Engine {
-    fn infer(&self, inputs: Vec<ArrayD<f32>>) -> Pin<Box<dyn Future<Output = Result<Answer>> + '_>>;
+    fn infer(&self, inputs: Vec<ArrayD<f32>>)
+        -> Pin<Box<dyn Future<Output = Result<Answer>> + '_>>;
 }
 
 /// A model whose first input is float images, `[batch, 3, height, width]`.
@@ -73,9 +75,9 @@ pub struct Model {
     file: Facts,
 }
 
-/// What an ONNX file says about its model. ONNX Runtime Web does not tell the metadata.
+/// Shapes and metadata, read from the ONNX file because ONNX Runtime Web does not expose the metadata.
 struct Facts {
-    /// Negative sizes are free.
+    /// A negative size means any size.
     inputs: Vec<Vec<i64>>,
     outputs: Vec<Vec<i64>>,
     metadata: HashMap<String, String>,
@@ -112,7 +114,7 @@ impl Model {
         self.file.metadata.get(key).cloned()
     }
 
-    /// The outputs in the model's order. `facts` are for a model with a second input: a row for each image.
+    /// The outputs in the model's order. `facts` is the second input, if the model has one: a row for each image.
     pub async fn ask(&self, input: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
         let facts = facts.map(Array2::into_dyn);
         let inputs = [input.into_dyn()].into_iter().chain(facts).collect();
@@ -128,9 +130,8 @@ impl Facts {
     fn read(file: &[u8]) -> Result<Self> {
         let model = Message(file);
         let graph = model.find(7)?.context("it has no graph")?;
-        let shapes = |field| -> Result<Vec<Vec<i64>>> {
-            graph.all(field)?.into_iter().map(shape).collect()
-        };
+        let shapes =
+            |field| -> Result<Vec<Vec<i64>>> { graph.all(field)?.into_iter().map(shape).collect() };
         let mut metadata = HashMap::new();
         for entry in model.all(14)? {
             let text = |field| -> Result<String> {
@@ -147,7 +148,7 @@ impl Facts {
     }
 }
 
-/// The sizes of an input or output, -1 for one that is free.
+/// The shape of an input or output, with -1 for a dimension of any size.
 fn shape(value: Message) -> Result<Vec<i64>> {
     let mut place = value;
     // Type, tensor, shape
@@ -162,12 +163,12 @@ fn shape(value: Message) -> Result<Vec<i64>> {
     place.all(1)?.into_iter().map(size).collect()
 }
 
-/// A part of an ONNX file, in the format of Protocol Buffers.
+/// A Protocol Buffers message in an ONNX file.
 #[derive(Clone, Copy)]
 struct Message<'a>(&'a [u8]);
 
 impl<'a> Message<'a> {
-    /// The number of each field with its value: a whole number, or bytes.
+    /// Each field's number and its value, which is either an integer or bytes.
     fn fields(self) -> impl Iterator<Item = Result<(u64, u64, Message<'a>)>> {
         let mut rest = self.0;
         std::iter::from_fn(move || (!rest.is_empty()).then(|| Self::field(&mut rest)))

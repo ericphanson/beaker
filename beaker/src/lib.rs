@@ -55,6 +55,7 @@ mod ask;
 pub mod collage;
 pub mod cutout;
 pub mod detector;
+#[cfg(not(target_arch = "wasm32"))]
 mod engines;
 mod families;
 pub mod geometry;

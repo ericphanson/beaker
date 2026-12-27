@@ -1,7 +1,7 @@
-//! One way to ask a model, whether it answers at once or, as in a browser, only after the page did other things.
+//! Lets the same code run a model natively, where the call blocks, and in a browser, where the result is a promise.
 //!
-//! What asks a model is an `async` function. Native models answer at once, so there `now` makes an ordinary
-//! function of it, and nobody needs a runtime for futures.
+//! Functions that run a model are written once, as `async` functions. Native models never wait, so `now` turns such a
+//! function into an ordinary one, and native callers need no async runtime.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -15,7 +15,7 @@ mod native {
     use crate::session::Model;
 
     impl Model {
-        /// `infer`, for code that has to wait for the answer in a browser.
+        /// `infer` under the name that `session_web` uses, where the caller has to wait for the result.
         pub async fn ask(
             &self,
             input: Array4<f32>,
@@ -25,11 +25,11 @@ mod native {
         }
     }
 
-    /// The result of a future that never waits.
+    /// Runs a future that never waits.
     pub fn now<T>(future: impl Future<Output = T>) -> T {
         match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
             Poll::Ready(result) => result,
-            Poll::Pending => unreachable!("only models in a browser answer later"),
+            Poll::Pending => unreachable!("native models do not wait"),
         }
     }
 }

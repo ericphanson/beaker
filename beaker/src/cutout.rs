@@ -66,7 +66,7 @@ impl Cutter {
         crate::ask::now(self.mask_async(photo, boxes))
     }
 
-    /// `mask`, also in a browser.
+    /// `mask` for a browser, where running a model does not block.
     pub async fn mask_async(&self, photo: &Photo, boxes: Option<&[BBox]>) -> Result<GrayImage> {
         let pixels = &photo.pixels;
         let (width, height) = pixels.dimensions();

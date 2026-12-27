@@ -29,7 +29,7 @@ impl Scorer {
         crate::ask::now(self.score_async(pixels))
     }
 
-    /// `score`, also in a browser.
+    /// `score` for a browser, where running a model does not block.
     pub async fn score_async(&self, pixels: &RgbImage) -> Result<f32> {
         let size = self.model.input_size().unwrap_or(SIZE);
         // The model was trained on values from 0 to 1, without normalisation.

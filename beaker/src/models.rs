@@ -422,7 +422,7 @@ impl Remote {
         }
     }
 
-    /// The page downloads the models. It has no files, so nothing gets this far.
+    /// Never called: in a browser, the page downloads the models.
     #[cfg(target_arch = "wasm32")]
     fn request(&self, _: &Path, _: &Watch) -> Result<(), Stop> {
         Err(Stop::Final(anyhow!("beaker cannot download in a browser")))

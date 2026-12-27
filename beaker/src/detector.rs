@@ -260,7 +260,7 @@ impl Detector {
         crate::ask::now(self.find_async(photo, options))
     }
 
-    /// `find`, also in a browser.
+    /// `find` for a browser, where running a model does not block.
     pub async fn find_async(&self, photo: &Photo, options: Options) -> Result<Vec<Bird>> {
         let Self { model, network } = self;
         let look = async |region: PixelRect| {
