@@ -446,7 +446,7 @@ pub fn heading(ui: &mut Ui, cx: &mut Cx) {
             });
         ui.add_space(8.0);
     }
-    let is_first = cx.nav.steps().is_empty() && !cx.is_selecting;
+    let is_first = cx.nav.steps().is_empty() && !cx.is_selecting && cx.nav.over.is_none();
     if cx.has_examples && !cx.settings.knows_examples && is_first {
         let text = "All of them are in the public domain. Add your own to see your birds here. Beaker works in this \
                     browser, so your photos stay on your device.";
@@ -564,6 +564,11 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
             (
                 "No birds yet",
                 "They appear here as soon as beaker has found them.",
+            )
+        } else if cx.status.is_waiting() {
+            (
+                "Beaker has not looked at these photos yet",
+                "It finds the birds, where their heads are, and how sharp they are.",
             )
         } else if cx.collection.photos.is_empty() {
             (

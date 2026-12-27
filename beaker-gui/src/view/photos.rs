@@ -11,7 +11,7 @@ use crate::collection::{
 use crate::frame::Frame;
 use crate::nav::{Over, Place, Step};
 use crate::settings::TileOf;
-use crate::style::{bold, italic, sans, BLUE, INK};
+use crate::style::{bold, italic, sans, INK};
 use crate::widgets::{self, columns, justified, sections, Did, Grid, Tile, Tiles};
 
 /// The line with the year above the pictures, and the caption below them.
@@ -260,7 +260,7 @@ fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile, has_caption: bool) {
     let mut job = LayoutJob::simple_singleline(words, sans(13.5), INK);
     if is_best && cx.frame.is_desk() {
         job.append(", ", 0.0, TextFormat::simple(sans(13.5), INK));
-        job.append(BEST, 0.0, TextFormat::simple(bold(13.5), BLUE));
+        job.append(BEST, 0.0, TextFormat::simple(bold(13.5), INK));
     }
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
     let at = pos2(rect.left(), rect.bottom() + 2.0);

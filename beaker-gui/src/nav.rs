@@ -290,7 +290,7 @@ impl Nav {
 
     /// Begins at the first level, and forgets where one was in all places. `is_own` is whether the photos are the
     /// owner's.
-    pub fn restart(&mut self, is_own: bool) {
+    pub fn restart(&mut self, place: Place, is_own: bool) {
         #[cfg(target_arch = "wasm32")]
         {
             self.history.is_own = is_own;
@@ -298,7 +298,7 @@ impl Nav {
         #[cfg(not(target_arch = "wasm32"))]
         let _ = is_own;
         self.steps = Default::default();
-        (self.place, self.over) = (Place::default(), None);
+        (self.place, self.over) = (place, None);
         self.replace(Via::Tab);
     }
 

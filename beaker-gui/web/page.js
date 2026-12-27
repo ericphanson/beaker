@@ -33,7 +33,7 @@ function keep(chosen) {
 function pick(folder) {
   return new Promise(resolve => {
     const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, webkitdirectory: folder });
-    if (!folder) input.accept = isTouch ? 'image/*' : `image/*,${RAW}`;
+    if (!folder) input.accept = isTouch ? 'image/jpeg,image/png,image/webp,image/tiff' : `image/*,${RAW}`;
     input.onchange = () => resolve(keep(input.files));
     input.oncancel = () => resolve([]);
     beaker.input = input; // Safari drops the dialog if nothing holds the element
@@ -238,6 +238,24 @@ for (const target of [window, visualViewport]) target?.addEventListener('resize'
 visualViewport?.addEventListener('scroll', () => scrollTo(0, 0));
 measure();
 
+// iPhones only show the keyboard if a field gets the focus while a finger is lifted. In egui, a field that a button
+// opens gets it some frames later. So the hidden field of eframe gets it at once, and keeps it until egui follows.
+let field = null; // The sides of a button that opens a text field
+let start = null;
+addEventListener('touchstart', ({ touches }) => {
+  start = touches.length === 1 ? { x: touches[0].clientX, y: touches[0].clientY, time: Date.now() } : null;
+}, { capture: true, passive: true });
+addEventListener('touchend', ({ changedTouches: [{ clientX: x, clientY: y }] }) => {
+  const isTap = start && Math.hypot(x - start.x, y - start.y) < 6 && Date.now() - start.time < 400;
+  if (!isTap || !field || x < field[0] || y < field[1] || x > field[2] || y > field[3]) return;
+  const canvas = document.getElementById('beaker');
+  const input = canvas.parentNode.querySelector('input[type=text]');
+  if (!input) return;
+  input.focus({ preventScroll: true });
+  input.blur = canvas.focus = () => {};
+  setTimeout(() => { delete input.blur; delete canvas.focus; }, 500);
+}, { capture: true, passive: true });
+
 // Safari enlarges the page with two fingers, and a long touch opens a menu.
 for (const type of ['gesturestart', 'contextmenu', 'dblclick']) {
   addEventListener(type, event => event.preventDefault(), { passive: false });
@@ -271,6 +289,7 @@ export const beaker = {
   hasDetector: () => hasDetector,
   covered: () => safe,
   canPickFolders: () => !isTouch && 'webkitdirectory' in HTMLInputElement.prototype,
+  typing: (...sides) => { field = sides[2] > sides[0] ? sides : null; },
   buzz: time => quietly(() => navigator.vibrate?.(time)),
   stored: key => quietly(() => localStorage.getItem(key)) ?? undefined,
   store: (key, text) => quietly(() => localStorage.setItem(key, text)),

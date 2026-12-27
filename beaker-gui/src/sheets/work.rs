@@ -35,6 +35,14 @@ impl Sheet for Work {
         progress(ui, cx);
         saving(ui, cx);
         problems(ui, cx);
+        let status = cx.status;
+        let is_done = status.state == State::Idle && status.done == status.all;
+        if is_done && status.failed + status.lost.len() == 0 {
+            say(
+                ui,
+                "Beaker has looked at every photo, and none of them failed.",
+            );
+        }
     }
 
     fn foot(&self, cx: &Cx) -> Vec<Verb> {

@@ -118,9 +118,11 @@ impl Sheet for Find {
 
 fn species(ui: &mut Ui, cx: &mut Cx, kind: &Kind) -> bool {
     let scientific = kind.name.as_ref().map(|name| name.scientific.clone());
-    let note = scientific
-        .filter(|name| name != kind.title())
-        .unwrap_or_default();
+    let note = scientific.filter(|name| name != kind.title());
+    let note = note.unwrap_or_else(|| match kind.name {
+        Some(_) => "The species is not certain".into(),
+        None => "Beaker is not sure what these are".into(),
+    });
     let photos = kind.photos.to_string();
     let best = kind.best;
     let end = End::Text(&photos);

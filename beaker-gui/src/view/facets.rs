@@ -81,7 +81,13 @@ fn names(ui: &mut Ui, cx: &mut Cx) {
     };
     let width = ui.available_width();
     let button = Button::new(&shown).font(sans(15.0)).wide(Some(width));
-    if button.name("Find by name").show(ui).clicked() {
+    let button = button.name("Find by name").show(ui);
+    #[cfg(target_arch = "wasm32")]
+    if matches!(cx.nav.over, None | Some(Over::Filter)) {
+        let rect = button.interact_rect;
+        crate::web::typing(rect.left(), rect.top(), rect.right(), rect.bottom());
+    }
+    if button.clicked() {
         cx.act(Action::Show(Over::Find));
     }
     ui.add_space(6.0);

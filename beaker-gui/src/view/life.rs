@@ -55,7 +55,9 @@ impl View for LifeList {
         let (species, photos) = (cx.shown.species, cx.shown.photos.len());
         // One species is one species, and two are two species.
         let mut text = format!("{} species", beaker::watch::grouped(species as u64));
-        if species == 0 && !cx.shown.kinds.is_empty() {
+        if species == 0 && cx.shown.kinds.is_empty() && cx.query.within == Within::Everything {
+            text = beaker::count(photos, "photo");
+        } else if species == 0 && !cx.shown.kinds.is_empty() {
             text = format!("{} without a name", beaker::count(cx.shown.birds, "bird"));
         } else if let Within::Family(key) = &cx.query.within {
             text = format!("{}: {text}", super::title_of_family(cx, key));

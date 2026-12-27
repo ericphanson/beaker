@@ -181,7 +181,14 @@ impl App {
         let _ = self.recent.add(paths.clone());
         // An address that was opened stays, but the examples lead nowhere in other photos.
         if !self.paths.is_empty() || self.has_examples {
-            self.nav.restart(true);
+            // Without names, a life list says nothing.
+            let has_names = work::ROLES.contains(&Role::Identify);
+            let place = if has_names {
+                Place::default()
+            } else {
+                Place::Photos
+            };
+            self.nav.restart(place, true);
         }
         self.close();
         self.filter = Filter::default();
@@ -192,7 +199,7 @@ impl App {
     /// Opens the photos that come with the site. Nothing has to be computed or downloaded for them but their pixels.
     fn show_examples(&mut self) {
         if !self.paths.is_empty() {
-            self.nav.restart(false);
+            self.nav.restart(Place::default(), false);
         }
         self.close();
         self.filter = Filter::default();
@@ -348,7 +355,7 @@ impl App {
             News::Saving(event) => self.status.saving.get_or_insert_default().hear(event),
             News::Saved(result) => self.saved(result),
             News::Trouble(problem) => {
-                self.status.trouble = Some(problem);
+                (self.status.trouble, self.status.is_seen) = (Some(problem), false);
                 self.nav.open(Over::Work);
             }
         }
@@ -404,6 +411,7 @@ impl App {
             self.nav.open(Over::Work);
         }
         self.status.saved = Some(result);
+        self.status.is_seen = false;
     }
 
     /// Writes what the owner decided about these photos into the diary.
@@ -644,7 +652,8 @@ impl App {
     fn set(&mut self, change: impl FnOnce(&mut Settings)) {
         change(&mut self.settings);
         if let Err(error) = self.settings.save() {
-            self.status.trouble = Some(format!("Beaker cannot save its settings: {error}"));
+            let problem = format!("Beaker cannot save its settings: {error}");
+            (self.status.trouble, self.status.is_seen) = (Some(problem), false);
         }
     }
 
@@ -799,6 +808,7 @@ impl App {
     }
 
     fn draw(&mut self, ui: &mut Ui) -> Vec<Action> {
+        self.status.is_seen |= self.nav.over == Some(Over::Work) && !self.status.is_working();
         let area = ui.ctx().content_rect();
         let frame = Frame::of(area.size());
         ui.painter()
@@ -809,7 +819,11 @@ impl App {
         let name = if self.has_examples {
             "Examples".into()
         } else {
-            title(&self.paths)
+            // Pickers of phones make up the names of files.
+            match self.paths.len() {
+                2.. if work::ADDS => "Your photos".into(),
+                _ => title(&self.paths),
+            }
         };
         let mut cx = Cx {
             frame,
@@ -926,6 +940,8 @@ fn drop_here(ctx: &egui::Context) {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        #[cfg(target_arch = "wasm32")]
+        crate::web::typing(0.0, 0.0, 0.0, 0.0);
         self.show(ui);
     }
 

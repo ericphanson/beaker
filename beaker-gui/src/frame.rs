@@ -329,6 +329,18 @@ fn doing(ui: &mut Ui, cx: &mut Cx) {
     } else {
         Look::Plain
     };
+    if status.is_waiting() && status.saving.is_none() {
+        // The sheet with the work has a "Go on", too.
+        let (text, name) = match status.state {
+            State::Stopped => ("Go on", "Go on finding birds"),
+            _ => ("Find birds", "Find birds in these photos"),
+        };
+        let button = Button::new(text).look(Look::Main).name(name);
+        if button.show(ui).clicked() {
+            cx.act(Action::GoOn);
+        }
+        return;
+    }
     if status.is_quiet() {
         let text = if cfg!(target_arch = "wasm32") {
             "Add photos"
@@ -351,9 +363,11 @@ fn doing(ui: &mut Ui, cx: &mut Cx) {
             _ => (format!("Birds in {}", status.numbers()), false),
         },
         State::Idle if status.trouble.is_some() => ("Not saved".into(), true),
-        State::Idle if status.failed > 0 => (format!("{} failed", status.failed), true),
+        State::Idle if status.failed + status.lost.len() > 0 => {
+            let failed = status.failed + status.lost.len();
+            (format!("{failed} failed"), true)
+        }
         State::Idle if status.nameless.is_some() => ("No names".into(), true),
-        State::Idle if !status.lost.is_empty() => ("Not found".into(), true),
         State::Idle => ("Saved".into(), false),
     };
     let color = if is_bad { RED } else { INK };
@@ -397,7 +411,8 @@ pub fn lines(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, is_first_le
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if cx.frame == Frame::Side && is_first_level {
+                // Beside an open drawer there is only room for the title.
+                if cx.frame == Frame::Side && is_first_level && rect.width() > 480.0 {
                     doing(ui, cx);
                     let width = (0.4 * ui.available_width()).min(200.0);
                     collection(ui, cx, width);

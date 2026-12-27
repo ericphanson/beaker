@@ -208,11 +208,6 @@ pub fn analyze(
             device: Device::Cpu,
             seconds: 0.0,
         }));
-        if options.names {
-            post.send(News::Nameless(
-                "Beaker cannot name birds in a browser yet.".into(),
-            ));
-        }
         let search = detector::Options {
             confidence: options.confidence,
             tiles: options.small_birds,

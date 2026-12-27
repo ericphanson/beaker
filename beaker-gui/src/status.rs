@@ -63,6 +63,8 @@ pub struct Status {
     pub trouble: Option<String>,
     /// What was opened but has no photos, with the reasons.
     pub lost: Vec<String>,
+    /// Whether the owner has seen what failed since the work began.
+    pub is_seen: bool,
 }
 
 impl Status {
@@ -147,6 +149,7 @@ impl Status {
         self.loads.clear();
         self.is_loading_detector = false;
         self.pace = Pace::default();
+        self.is_seen = false;
     }
 
     pub fn share(&self) -> f32 {
@@ -169,6 +172,11 @@ impl Status {
             .filter(|_| self.state == State::Working)
     }
 
+    /// Whether there are photos that nobody has asked beaker to look at yet, or not anymore.
+    pub fn is_waiting(&self) -> bool {
+        matches!(self.state, State::Idle | State::Stopped) && self.done < self.all
+    }
+
     /// Whether there is anything to say about it.
     pub fn is_quiet(&self) -> bool {
         let is_idle = matches!(self.state, State::Idle);
@@ -176,7 +184,7 @@ impl Status {
             && self.nameless.is_none()
             && self.trouble.is_none()
             && self.lost.is_empty();
-        is_idle && is_fine && self.saving.is_none() && self.saved.is_none()
+        is_idle && (is_fine || self.is_seen) && self.saving.is_none() && self.saved.is_none()
     }
 }
 

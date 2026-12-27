@@ -57,6 +57,8 @@ extern "C" {
     #[wasm_bindgen(js_name = dropped)]
     fn dropped_paths() -> js_sys::Array;
     pub fn buzz(milliseconds: u32);
+    /// Where a button is that opens a text field, for the on-screen keyboard.
+    pub fn typing(left: f32, top: f32, right: f32, bottom: f32);
     pub fn stored(key: &str) -> Option<String>;
     pub fn store(key: &str, text: &str);
 }
