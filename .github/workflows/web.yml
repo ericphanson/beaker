@@ -1,0 +1,90 @@
+name: Web
+
+# Builds and tests the website. When a run has succeeded, the workflow Pages publishes its artifact `site`: from eph/ultra
+# or main as https://ericphanson.github.io/beaker/, and from a pull request as a preview in pr/<number>/.
+#
+# This runs the code of pull requests from anybody, so it has no secrets and no write access.
+
+on:
+  push:
+    branches: [ main, eph/ultra ]
+    paths: &paths
+      - 'beaker/**'
+      - 'beaker-gui/**'
+      - 'scripts/*pages.py'
+      - '.github/workflows/web.yml'
+  pull_request:
+    # When a pull request is closed, this run does nothing, but Pages follows it and removes the preview.
+    types: [ opened, synchronize, reopened, closed ]
+    paths: *paths
+  workflow_dispatch:
+
+# Cancel old runs when new commits are pushed to the same PR/branch
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  closed:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Pages removes the preview."
+
+  build:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: beaker-gui/web/package-lock.json
+
+      - name: Install just and wasm-bindgen
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,wasm-bindgen@0.2.131 # The version in beaker-gui/Cargo.lock
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: beaker-gui
+          shared-key: web
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - run: just web-build
+
+      - name: Install browsers
+        run: npx --prefix beaker-gui/web playwright install --with-deps chromium webkit
+
+      - run: just web-test
+        env:
+          BROWSERS: chromium,webkit
+
+      - name: Test scripts/pages.py
+        run: |
+          pip install --quiet segno==1.6.6
+          python3 -m unittest discover -s scripts
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: target/site
+          retention-days: 90
+          if-no-files-found: error

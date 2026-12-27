@@ -23,7 +23,7 @@ computer. There is no such site yet. This document is for the people who will bu
 | `bash evaluation/web/setup.sh; . ~/web-tools/env.sh` | installs wasm-bindgen, wasm-opt, Node and the browsers of Playwright on an Ubuntu machine |
 | `just web-check` | checks that the bindings and the window compile for browsers |
 | `bash evaluation/web/build.sh beaker-web beaker_web OUT` | the library with JavaScript bindings |
-| `bash evaluation/web/build.sh beaker-gui beaker-gui OUT` | the window; serve `beaker-gui/web/index.html` next to it |
+| `bash evaluation/web/build.sh beaker-gui beaker-gui OUT` | the window; `just web` builds the complete site with it (see [below](#the-site-on-github-pages)) |
 
 The other scripts in `evaluation/web` made the measurements below, and start with a comment on how to run them. The version
 of the crate `wasm-bindgen` in `Cargo.lock` has to be exactly the version of the tool that `setup.sh` installs.
@@ -214,3 +214,60 @@ small HTML page for phones, for example one that makes a collage of a few photos
 4. **Write the missing parts**: names, dropped files, saving, the accessibility plugin, a message without WebGL.
 5. **Try it on real phones and in Safari** before adding more: text input, scrolling, memory with photos of 24 and 48
    megapixels, and the service worker on GitHub Pages.
+
+## The site on GitHub Pages
+
+`just web` builds the site and serves it at http://localhost:8080/beaker/, in the same way as GitHub Pages: under a path, with
+ten minutes of caching, and without the headers for shared memory. You need npm, `rustup target add wasm32-unknown-unknown`,
+and the wasm-bindgen version from `beaker-gui/Cargo.lock` (`cargo install wasm-bindgen-cli --version ... --locked`).
+`just web-build` only builds, into `target/site`, and `just web-test` checks how the result loads in Chromium, Firefox and
+WebKit.
+
+| File in the site | Comes from |
+|---|---|
+| `index.html`, `sw.js` | `beaker-gui/web` |
+| `app-<hash>/` | the window, compiled to wasm |
+| `ort-<version>/` | the npm package `onnxruntime-web`, pinned in `beaker-gui/web/package-lock.json` |
+| `models.md5` | `beaker-gui/web`; lists the models that the page uses, as `MD5  RELEASE/FILE` |
+| `models/<release>/<file>` | the releases of this repository; `scripts/pages.py` downloads them and checks the MD5 |
+
+### How it loads
+
+- **`sw.js` is a service worker that adds the headers for shared memory.** On the first visit the page therefore loads twice.
+  If the service worker cannot start, the site still works, but with one thread.
+- **A new version appears on the next visit.** `index.html` always comes from the network. All other files are in directories
+  with a version in the name, so the service worker can keep them, and never combines files of two versions. When you add a
+  file, put it into one of these directories: a file with a fixed name can be ten minutes old.
+- **After the first visit the site also works offline**, except for the models. The service worker ignores them, because a
+  model is too large to be kept without asking. The page has to keep them itself, by their path. Do not rely on the browser's
+  cache: every deployment changes the ETag of all files, so browsers download them again.
+- **The content security policy in `index.html` allows no other host.** Photos cannot leave the computer by accident, and
+  scripts, fonts and models have to be part of the site.
+
+### Previews and deployment
+
+Two workflows publish the site:
+
+1. **Web** (`web.yml`) builds and tests it, on pushes to `eph/ultra` and `main` and on every pull request that changes the
+   library, the window or the site. It has no secrets and no write access. The result is the artifact `site`.
+2. **Pages** (`pages.yml`) runs after it, always in the version on `main`. It downloads the newest build of the main site
+   (`main` if it has one, otherwise `eph/ultra`) and of each open pull request, adds the models, and publishes everything
+   together. Previews are at `https://ericphanson.github.io/beaker/pr/<number>/`, and a comment on the pull request has the
+   link and a QR code. When the pull request is closed, its preview is removed.
+
+Pull requests **from forks** are built, but their preview is only published when somebody with write access has read the changes,
+added the label `preview`, and started the workflow Pages by hand. This is because all of the site, and every other project
+at ericphanson.github.io, has the same origin: a page there can read what the site has stored in the browser, and people
+trust its address. Each new commit needs the label again (remove it, then add it back).
+
+If something is missing:
+
+| Problem | Reason |
+|---|---|
+| No comment on a pull request | It changes nothing that belongs to the site, or Web has not succeeded yet |
+| "could not be published" | See the warnings in the log of Pages. For example, a model is not in a release yet, or a build has more than 100 MB or 500 files |
+| The preview of a closed pull request is still there | GitHub does not start workflows for a pull request with conflicts. The next deployment removes it; deleting the branch starts one |
+| Pages fails with "the build has expired" | Artifacts are kept for 90 days. Run Web on the branch of the main site: `gh workflow run web.yml --ref main` |
+
+`scripts/test_pages.py` tests the assembly with damaged and hostile builds:
+`uv run --with segno python -m unittest discover -s scripts`.
