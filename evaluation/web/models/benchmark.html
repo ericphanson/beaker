@@ -1,0 +1,833 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Beaker model benchmark</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --line: color-mix(in srgb, CanvasText 18%, Canvas);
+        --soft: color-mix(in srgb, CanvasText 6%, Canvas);
+        --quiet: color-mix(in srgb, CanvasText 65%, Canvas);
+      }
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        max-width: 60rem;
+        margin: 0 auto;
+        padding: 1rem 1rem 4rem;
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin: 0.5rem 0;
+      }
+      h2 {
+        font-size: 1.1rem;
+        margin: 1.6rem 0 0.4rem;
+      }
+      p {
+        margin: 0.5rem 0;
+      }
+      button {
+        font: inherit;
+        padding: 0.6rem 1.1rem;
+        border-radius: 0.5rem;
+        border: 1px solid var(--line);
+        background: var(--soft);
+        color: inherit;
+        cursor: pointer;
+      }
+      button.go {
+        background: #1b6e53;
+        border-color: #1b6e53;
+        color: #fff;
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      label {
+        display: inline-flex;
+        gap: 0.4rem;
+        align-items: center;
+        margin: 0.2rem 1rem 0.2rem 0;
+        min-height: 2rem;
+      }
+      input[type='text'] {
+        font: inherit;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0.5rem;
+        border: 1px solid var(--line);
+        border-radius: 0.4rem;
+        background: Canvas;
+        color: inherit;
+      }
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        height: 24rem;
+        font:
+          12px/1.45 ui-monospace,
+          Menlo,
+          Consolas,
+          monospace;
+        white-space: pre;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 0.4rem;
+        padding: 0.6rem;
+        background: var(--soft);
+        color: inherit;
+      }
+      #status {
+        min-height: 1.5rem;
+      }
+      .quiet {
+        color: var(--quiet);
+        font-size: 0.92rem;
+      }
+      .warn {
+        border-left: 4px solid #b3541e;
+        padding: 0.1rem 0.8rem;
+        background: var(--soft);
+      }
+      details {
+        margin: 0.6rem 0;
+      }
+      summary {
+        cursor: pointer;
+      }
+      .row {
+        display: flex;
+        gap: 0.6rem;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      progress {
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Beaker model benchmark</h1>
+    <p>
+      Times beaker's four models in this browser, on the processor (WebAssembly) and on the GPU (WebGPU). It takes 3 to
+      10 minutes and loads up to 400 MB. Keep the page in the foreground, and close other heavy programs first. Nothing
+      is uploaded: the result is text at the bottom of this page, for you to copy.
+    </p>
+    <div id="died" class="warn" hidden></div>
+    <h2>What to run</h2>
+    <div id="models"></div>
+    <div id="backends"></div>
+    <details>
+      <summary>Where the model files come from</summary>
+      <p class="quiet">
+        By default the page loads them from the <code>m/</code> directory next to it. You can use another address that
+        allows cross-origin requests, or pick files that you downloaded from
+        <a href="https://github.com/ericphanson/beaker/releases">beaker's releases</a>. (The page can't fetch those
+        itself, because GitHub sends no CORS headers for release files.)
+      </p>
+      <p><input type="text" id="base" placeholder="m/" aria-label="Address of the model files" /></p>
+      <p><input type="file" id="pick" multiple accept=".onnx" aria-label="Model files" /></p>
+    </details>
+    <div class="row"><button class="go" id="go">Run the benchmark</button><button id="stop" disabled>Stop</button></div>
+    <p id="status" role="status"></p>
+    <progress id="bar" max="1" value="0" hidden></progress>
+    <h2>Result</h2>
+    <textarea id="out" readonly spellcheck="false" aria-label="Result"></textarea>
+    <div class="row"><button id="copy">Copy</button><span id="copied" class="quiet"></span></div>
+    <script type="module">
+      const VERSION = '1',
+        PHOTO = '__PHOTO__',
+        EXPECTED = __EXPECTED__;
+      const CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+      const IMAGENET = [
+          [0.485, 0.456, 0.406],
+          [0.229, 0.224, 0.225],
+        ],
+        PLAIN = [
+          [0, 0, 0],
+          [1, 1, 1],
+        ];
+      // `released` is the file that beaker downloads. `gpu` and `half` are the versions from webgpu_graphs.py that compute in 32 and 16 bits.
+      // `out` has the names and shapes of their outputs.
+      const MODELS = {
+        detect: {
+          title: 'Detector',
+          side: 576,
+          norm: IMAGENET,
+          released: 'detect.onnx',
+          gpu: 'detect.gpu-f32.onnx',
+          half: 'detect.gpu-f16.onnx',
+          out: { all: [1, 300, 10] },
+          names: /detector/,
+        },
+        species: {
+          title: 'Species',
+          side: 336,
+          norm: IMAGENET,
+          released: 'species.onnx',
+          gpu: 'species.gpu-f32.onnx',
+          half: 'species.gpu-f16.onnx',
+          out: { species: [1, 7306] },
+          names: /species/,
+          crop: true,
+        },
+        cutout: {
+          title: 'Cutout',
+          side: 768,
+          norm: IMAGENET,
+          released: 'cutout.onnx',
+          gpu: 'cutout.gpu-f32.onnx',
+          half: 'cutout.gpu-f16.onnx',
+          out: { opacity: [1, 1, 768, 768] },
+          names: /birefnet|cutout/,
+          crop: true,
+        },
+        quality: {
+          title: 'Quality',
+          side: 224,
+          norm: PLAIN,
+          released: 'quality.onnx',
+          gpu: 'quality.gpu-f32.onnx',
+          half: 'quality.gpu-f16.onnx',
+          out: { output: [1, 1] },
+          names: /quality/,
+        },
+      };
+      const $ = (id) => document.getElementById(id),
+        lines = [],
+        picked = new Map(),
+        q = new URLSearchParams(location.search);
+      const say = (t) => {
+          $('status').textContent = t;
+        },
+        log = (t) => {
+          lines.push(t);
+          $('out').value = lines.join('\n');
+          $('out').scrollTop = 1e9;
+          localStorage.setItem('beaker-bench-text', $('out').value);
+        };
+      const phone =
+        /iPhone|iPad|Android/.test(navigator.userAgent) ||
+        (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+
+      // Safari needs a lot of memory to compile the usual build, https://bugs.webkit.org/show_bug.cgi?id=304810. ONNX Runtime has another one for browsers that can suspend wasm
+      const BUILD =
+        q.get('build') ||
+        (/AppleWebKit(?!.*Chrom)/.test(navigator.userAgent) && 'Suspending' in WebAssembly ? 'jspi' : 'asyncify');
+      // Browser and hardware
+      const adapter = navigator.gpu
+        ? await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null)
+        : null;
+      const f16 = !!adapter?.features.has('shader-f16'),
+        threads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 0;
+      function about() {
+        const i = adapter?.info,
+          mb = (x) => Math.round(x / 2 ** 20) + ' MB';
+        return [
+          `beaker model benchmark ${VERSION}, ${new Date().toISOString().slice(0, 16)}Z, onnxruntime-web 1.31.1${navigator.gpu ? ', ' + BUILD + ' build for the GPU' : ''}`,
+          `Browser: ${navigator.userAgent}`,
+          `Processor: ${navigator.hardwareConcurrency} cores reported; threads ${threads ? 'available' : 'not available (the page is not cross-origin isolated)'}${navigator.deviceMemory ? `; ${navigator.deviceMemory} GB or more` : ''}`,
+          adapter
+            ? `GPU: ${[i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(' ') || 'unnamed'}${i.isFallbackAdapter || adapter.isFallbackAdapter || i.architecture == 'swiftshader' ? ' (SOFTWARE, so its times mean nothing)' : ''}; 16-bit floats ${f16 ? 'yes' : 'no'}; subgroups ${adapter.features.has('subgroups') ? `${i.subgroupMinSize}-${i.subgroupMaxSize}` : 'no'}; largest buffer ${mb(adapter.limits.maxBufferSize)}, binding ${mb(adapter.limits.maxStorageBufferBindingSize)}`
+            : `GPU: no WebGPU${navigator.gpu ? ' adapter' : ''}${self.isSecureContext ? '' : ' (it needs https or localhost)'}`,
+        ];
+      }
+      for (const [k, m] of Object.entries(MODELS))
+        $('models').insertAdjacentHTML(
+          'beforeend',
+          `<label><input type="checkbox" data-model="${k}" checked>${m.title}</label>`,
+        );
+      const BACKENDS = [
+        ['wasm-1', 'Processor, 1 thread', true],
+        ['wasm-n', `Processor, ${threads || 4} threads`, threads > 1],
+        ['gpu', 'GPU', !!adapter],
+        ['gpu-half', 'GPU, 16-bit floats', f16],
+      ];
+      for (const [k, t, can] of BACKENDS)
+        $('backends').insertAdjacentHTML(
+          'beforeend',
+          `<label><input type="checkbox" data-backend="${k}" ${can ? 'checked' : 'disabled'}>${t}${can ? '' : ' (not available)'}</label>`,
+        );
+      if (q.get('m')) $('base').value = q.get('m');
+      $('pick').onchange = (e) => {
+        for (const f of e.target.files)
+          for (const [k, m] of Object.entries(MODELS))
+            if (m.names.test(f.name.toLowerCase()))
+              picked.set(/f16/.test(f.name) ? m.half : /gpu/.test(f.name) ? m.gpu : m.released, f);
+        say(`Using ${picked.size} picked file(s).`);
+      };
+
+      // Phones close a page when it uses too much memory. If that happened last time, show how far it got
+      const before = localStorage.getItem('beaker-bench-running');
+      if (before) {
+        localStorage.removeItem('beaker-bench-running');
+        const t = localStorage.getItem('beaker-bench-text') || '';
+        $('died').hidden = false;
+        $('died').textContent =
+          `The browser closed this page last time while it ran "${before}", probably because memory ran out. The results up to then are below. Deselect that model and run the rest.`;
+        lines.push(...t.split('\n'), `KILLED: the browser closed the page during ${before}`);
+        $('out').value = lines.join('\n');
+      }
+
+      // Downloads a file with progress. NAME.parts.json can list the parts of a file that is split
+      async function read(name) {
+        if (picked.has(name)) return picked.get(name).arrayBuffer();
+        const base = new URL($('base').value || 'm/', location.href),
+          bar = $('bar');
+        const index = await fetch(new URL(name + '.parts.json', base))
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+        const parts = index ? index.parts : [name];
+        let total = index?.bytes || 0,
+          got = 0;
+        const chunks = [];
+        for (const p of parts) {
+          const r = await fetch(new URL(p, base));
+          if (!r.ok) throw Error(`${p}: status ${r.status}`);
+          if (!index) total = +r.headers.get('Content-Length') || 0;
+          for (const reader = r.body.getReader(); ; ) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            got += value.length;
+            bar.hidden = false;
+            bar.value = total ? got / total : 0;
+            say(`Loading ${name}: ${(got / 1e6).toFixed(1)}${total ? ` of ${(total / 1e6).toFixed(1)}` : ''} MB`);
+          }
+        }
+        bar.hidden = true;
+        return new Blob(chunks).arrayBuffer();
+      }
+      const local = await fetch('ort/ort.wasm.min.mjs', { method: 'HEAD' })
+        .then((r) => r.ok && /javascript/.test(r.headers.get('Content-Type')))
+        .catch(() => false);
+      const ORT = local ? new URL('ort/', location.href).href : CDN;
+
+      // Each measurement runs in its own worker. Terminating it afterwards frees the memory
+      function work() {
+        const memories = [],
+          Mem = WebAssembly.Memory;
+        WebAssembly.Memory = new Proxy(Mem, {
+          construct(t, a) {
+            const m = new t(...a);
+            memories.push(m);
+            return m;
+          },
+        });
+        for (const k of ['instantiate', 'instantiateStreaming']) {
+          const f = WebAssembly[k];
+          WebAssembly[k] = async (...a) => {
+            const r = await f.apply(WebAssembly, a),
+              i = r.instance || r;
+            for (const e of Object.values(i.exports || {}))
+              if (e instanceof Mem && !memories.includes(e)) memories.push(e);
+            return r;
+          };
+        }
+        const heap = () => memories.reduce((s, m) => s + m.buffer.byteLength, 0);
+        onmessage = async ({ data: o }) => {
+          try {
+            const gpu = o.gpu,
+              ort = await import(
+                o.ort + (gpu ? (o.build == 'jspi' ? 'ort.jspi.min.mjs' : 'ort.webgpu.min.mjs') : 'ort.wasm.min.mjs')
+              );
+            ort.env.wasm.wasmPaths = o.ort;
+            ort.env.wasm.numThreads = o.threads;
+            ort.env.logLevel = 'error';
+            if (gpu) ort.env.webgpu.powerPreference = 'high-performance';
+            let t = performance.now();
+            const s = await ort.InferenceSession.create(new Uint8Array(o.bytes), {
+              executionProviders: [gpu ? 'webgpu' : 'wasm'],
+              graphOptimizationLevel: 'all',
+              ...(o.record ? { enableGraphCapture: true } : {}),
+            });
+            o.bytes = null;
+            const load = performance.now() - t;
+            postMessage({ step: 'loaded', load });
+            const small = {
+                place: new Float32Array(3).fill(s.inputNames.includes('known') ? 0 : NaN),
+                known: new Float32Array(3),
+              },
+              shape = [1, 3, o.side, o.side];
+            let x = o.input;
+            let once = async () => {
+              const f = {};
+              for (const n of s.inputNames)
+                f[n] = new ort.Tensor('float32', (small[n] || x).slice(), small[n] ? [1, 3] : shape);
+              const r = await s.run(f),
+                d = [];
+              for (const n of s.outputNames) d.push(Float32Array.from(await r[n].getData()));
+              return d;
+            };
+            if (o.record) {
+              const G = await ort.env.webgpu.device,
+                U = GPUBufferUsage,
+                count = (d) => d.reduce((a, b) => a * b, 1),
+                make = (d) => {
+                  const b = G.createBuffer({
+                    size: Math.ceil(count(d) / 4) * 16,
+                    usage: U.STORAGE | U.COPY_SRC | U.COPY_DST,
+                  });
+                  return [b, ort.Tensor.fromGpuBuffer(b, { dataType: 'float32', dims: d })];
+                };
+              const I = Object.fromEntries(s.inputNames.map((n) => [n, make(small[n] ? [1, 3] : shape)])),
+                O = s.outputNames.map((n) => make(o.out[n])),
+                back = O.map(([b]) => G.createBuffer({ size: b.size, usage: U.MAP_READ | U.COPY_DST }));
+              const feeds = Object.fromEntries(s.inputNames.map((n) => [n, I[n][1]])),
+                fetches = Object.fromEntries(s.outputNames.map((n, j) => [n, O[j][1]]));
+              // Workaround for ONNX Runtime Web 1.31.1: it releases these buffers after the first run although the captured graph still uses them, and some sessions then fail. The buffers have a reference count in a symbol property, so add one
+              const held = new Set(),
+                mine = [...Object.values(I), ...O].map(([b]) => b),
+                hold = async (p) => {
+                  let on = true;
+                  p.then(
+                    () => (on = false),
+                    () => (on = false),
+                  );
+                  for (let i = 0; on && held.size < mine.length && i < 1e4; i++) {
+                    for (const b of mine)
+                      if (!held.has(b))
+                        for (const k of Object.getOwnPropertySymbols(b))
+                          if (Array.isArray(b[k])) {
+                            b[k][1]++;
+                            held.add(b);
+                          }
+                    await (i < 200 ? null : new Promise((r) => setTimeout(r)));
+                  }
+                  return p;
+                };
+              once = async () => {
+                for (const n of s.inputNames) G.queue.writeBuffer(I[n][0], 0, small[n] || x);
+                await hold(s.run(feeds, fetches));
+                const e = G.createCommandEncoder();
+                O.forEach(([b], j) => e.copyBufferToBuffer(b, 0, back[j], 0, b.size));
+                G.queue.submit([e.finish()]);
+                await Promise.all(back.map((b) => b.mapAsync(GPUMapMode.READ)));
+                return back.map((b, j) => {
+                  const v = new Float32Array(b.getMappedRange()).slice(0, count(o.out[s.outputNames[j]]));
+                  b.unmap();
+                  return v;
+                });
+              };
+            }
+            const ms = [];
+            let answer;
+            const began = performance.now();
+            while (ms.length < 2 || (ms.length < 21 && performance.now() - began < o.budget)) {
+              t = performance.now();
+              const d = await once();
+              ms.push(performance.now() - t);
+              answer = d;
+              postMessage({ step: 'run', n: ms.length, ms: ms.at(-1) });
+            }
+            // A captured graph can return the answer of its first run forever, so check that a different picture changes the answer
+            x = o.input.slice().reverse();
+            const other = await once();
+            x = o.input;
+            const again = await once();
+            const far = (a, b) =>
+              Math.max(...a.map((v, j) => v.reduce((m, y, i) => Math.max(m, Math.abs(y - b[j][i])), 0)));
+            const stuck =
+              far(answer, other) < 1e-6
+                ? 'a different picture gets the same answer'
+                : far(answer, again) > 1e-3 * (1 + far(answer, other))
+                  ? 'the same picture gets a different answer the second time'
+                  : '';
+            postMessage(
+              { step: 'done', load, ms, heap: heap(), stuck, answer },
+              answer.map((a) => a.buffer),
+            );
+          } catch (e) {
+            postMessage({
+              step: 'error',
+              error: String((e && e.message) || e)
+                .replace(/\s+/g, ' ')
+                .slice(0, 300),
+              heap: heap(),
+            });
+          }
+        };
+      }
+      const WORK = `(${work})()`;
+      let worker = null,
+        stopped = false;
+      const measure = (o, what) =>
+        new Promise((done) => {
+          worker = new Worker(URL.createObjectURL(new Blob([WORK], { type: 'text/javascript' })), { type: 'module' });
+          const end = (r) => {
+            worker?.terminate();
+            worker = null;
+            done(r);
+          };
+          worker.onerror = (e) => end({ error: e.message || 'the worker failed' });
+          $('stop').onclick = () => {
+            stopped = true;
+            end({ error: 'stopped' });
+          };
+          worker.onmessage = ({ data: d }) => {
+            if (d.step == 'loaded')
+              say(
+                `${what}: opened in ${(d.load / 1000).toFixed(1)} s, first run (on a GPU this includes compiling shaders)`,
+              );
+            else if (d.step == 'run') say(`${what}: run ${d.n} took ${Math.round(d.ms)} ms`);
+            else end(d);
+          };
+          worker.postMessage(o, [o.bytes]);
+        });
+
+      // The input: a public-domain photo, or a crop of the bird in it
+      const photo = await createImageBitmap(await (await fetch(PHOTO)).blob());
+      function input(m) {
+        const c = new OffscreenCanvas(m.side, m.side),
+          g = c.getContext('2d', { willReadFrequently: true });
+        g.imageSmoothingQuality = 'high';
+        const [x, y, w, h] = m.crop ? EXPECTED.crop : [0, 0, photo.width, photo.height];
+        g.drawImage(photo, x, y, w, h, 0, 0, m.side, m.side);
+        const p = g.getImageData(0, 0, m.side, m.side).data,
+          n = m.side * m.side,
+          v = new Float32Array(3 * n),
+          [mean, sd] = m.norm;
+        for (let c = 0; c < 3; c++) for (let i = 0; i < n; i++) v[c * n + i] = (p[4 * i + c] / 255 - mean[c]) / sd[c];
+        return v;
+      }
+      // The answer as text, and as numbers to compare with the first backend
+      const ANSWER = {
+        detect(d) {
+          let [b, l] = d;
+          if (d.length == 1) {
+            const pick = (a, n) =>
+              Float32Array.from({ length: 300 * n }, (_, i) => d[0][Math.floor(i / n) * 10 + a + (i % n)]);
+            b = pick(0, 4);
+            l = pick(4, 4);
+          }
+          let best = 0;
+          for (let i = 0; i < 300; i++) if (l[4 * i] > l[4 * best]) best = i;
+          const box = [...b.slice(4 * best, 4 * best + 4)];
+          return {
+            text: `bird ${(1 / (1 + Math.exp(-l[4 * best]))).toFixed(4)} at ${box.map((v) => v.toFixed(4))}`,
+            values: [1 / (1 + Math.exp(-l[4 * best])), ...box],
+          };
+        },
+        species([p]) {
+          let k = 0;
+          p.forEach((v, i) => {
+            if (v > p[k]) k = i;
+          });
+          return { text: `species ${k} at ${p[k].toFixed(4)}`, values: p };
+        },
+        cutout([p]) {
+          let n = 0;
+          for (const v of p) n += v > 0.5;
+          return { text: `${((100 * n) / p.length).toFixed(2)}% bird`, values: p };
+        },
+        quality([p]) {
+          return { text: `score ${p[0].toFixed(2)}`, values: p.slice(0, 1) };
+        },
+      };
+      const apart = (a, b) => {
+        let d = 0;
+        for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i]));
+        return d;
+      };
+
+      // The speed of the GPU without ONNX Runtime: a matrix product of the size used in the detector, and many tiny dispatches
+      async function bare() {
+        const out = [];
+        const want = ['shader-f16'].filter((f) => adapter.features.has(f));
+        const dev = await adapter.requestDevice({
+          requiredFeatures: want,
+          requiredLimits: {
+            maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, 2 ** 27),
+          },
+        });
+        const M = 1312,
+          K = 384,
+          N = 1536,
+          buf = (n) => dev.createBuffer({ size: n, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }),
+          end = dev.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const timed = async (pipe, binds, groups, count) => {
+          const go = async (n) => {
+            const e = dev.createCommandEncoder(),
+              p = e.beginComputePass();
+            p.setPipeline(pipe);
+            for (let i = 0; i < n; i++) {
+              p.setBindGroup(0, binds[i % binds.length]);
+              p.dispatchWorkgroups(...groups);
+            }
+            p.end();
+            e.copyBufferToBuffer(binds[0].last, 0, end, 0, 16);
+            const t = performance.now();
+            dev.queue.submit([e.finish()]);
+            await end.mapAsync(GPUMapMode.READ);
+            const ms = performance.now() - t;
+            end.unmap();
+            return ms;
+          };
+          await go(1);
+          await go(2);
+          const few = [],
+            many = [];
+          for (let i = 0; i < 5; i++) {
+            few.push(await go(count));
+            many.push(await go(3 * count));
+          }
+          const mid = (v) => v.sort((a, b) => a - b)[2];
+          return (mid(many) - mid(few)) / (2 * count);
+        };
+        for (const half of f16 ? [false, true] : [false]) {
+          const T = half ? 'f16' : 'f32',
+            b = half ? 2 : 4,
+            A = buf(M * K * b),
+            B = buf(K * N * b),
+            C = [buf(M * N * b), buf(M * N * b)];
+          const pipe = await dev.createComputePipelineAsync({
+            layout: 'auto',
+            compute: {
+              module: dev.createShaderModule({
+                code: `${half ? 'enable f16;' : ''}
+        alias V=vec4<${T}>;alias Q=mat4x4<${T}>;@group(0)@binding(0)var<storage,read>a:array<V>;@group(0)@binding(1)var<storage,read>b:array<Q>;@group(0)@binding(2)var<storage,read_write>c:array<V>;
+        @compute @workgroup_size(8,8)fn main(@builtin(global_invocation_id)g:vec3u){let r=g.y*4;if(r>=${M}){return;}var s:Q;for(var k=0u;k<${K / 4};k++){let q=b[g.x*${K / 4}+k];s[0]+=q*a[r*${K / 4}+k];s[1]+=q*a[(r+1)*${K / 4}+k];s[2]+=q*a[(r+2)*${K / 4}+k];s[3]+=q*a[(r+3)*${K / 4}+k];}
+        for(var i=0u;i<4;i++){c[(r+i)*${N / 4}+g.x]=s[i];}}`,
+              }),
+              entryPoint: 'main',
+            },
+          });
+          const binds = C.map((c) =>
+            Object.assign(
+              dev.createBindGroup({
+                layout: pipe.getBindGroupLayout(0),
+                entries: [A, B, c].map((x, i) => ({ binding: i, resource: { buffer: x } })),
+              }),
+              { last: c },
+            ),
+          );
+          const ms = await timed(pipe, binds, [N / 32, Math.ceil(M / 32), 1], 8);
+          out.push(
+            `matrix product in ${half ? 16 : 32} bits ${(((M * K * N) / 1e9 / ms) * 1000).toFixed(0)} billion multiply-adds/s`,
+          );
+          [A, B, ...C].forEach((x) => x.destroy());
+        }
+        const x = buf(256),
+          pipe = await dev.createComputePipelineAsync({
+            layout: 'auto',
+            compute: {
+              module: dev.createShaderModule({
+                code: '@group(0)@binding(0)var<storage,read_write>x:array<u32>;@compute @workgroup_size(64)fn main(@builtin(local_invocation_index)i:u32){x[i]+=1;}',
+              }),
+              entryPoint: 'main',
+            },
+          });
+        const bind = Object.assign(
+          dev.createBindGroup({
+            layout: pipe.getBindGroupLayout(0),
+            entries: [{ binding: 0, resource: { buffer: x } }],
+          }),
+          { last: x },
+        );
+        out.push(`one small dispatch ${(1000 * (await timed(pipe, [bind], [1], 1000))).toFixed(1)} microseconds`);
+        dev.destroy();
+        return out;
+      }
+
+      // The speed of one CPU thread without ONNX Runtime (kernel/lib.rs)
+      const KERNEL = '__KERNEL__';
+      async function thread() {
+        const w = new Worker(
+          URL.createObjectURL(
+            new Blob(
+              [
+                `onmessage=async({data:d})=>{const x=(await WebAssembly.instantiate(Uint8Array.from(atob(d),c=>c.charCodeAt(0)))).instance.exports;x.fill();const out=[];for(const f of['plain','fused','bytes']){x[f]();const v=[];for(let i=0;i<5;i++){const t=performance.now();x[f]();x[f]();v.push((performance.now()-t)/2)}v.sort((a,b)=>a-b);out.push(1296*384*1536/1e6/v[2])}postMessage(out)}`,
+              ],
+              { type: 'text/javascript' },
+            ),
+          ),
+        );
+        const r = await new Promise((ok, no) => {
+          w.onmessage = (e) => ok(e.data);
+          w.onerror = (e) => no(Error(e.message || 'failed'));
+          w.postMessage(KERNEL);
+        });
+        w.terminate();
+        return `matrix product ${r[0].toFixed(0)}, with fused multiply-add ${r[1].toFixed(0)}, in 8 bits ${r[2].toFixed(0)} billion multiply-adds/s`;
+      }
+
+      async function all() {
+        const results = [],
+          on = (k) => [...document.querySelectorAll(`[data-${k}]:checked`)].map((e) => e.dataset[k]);
+        stopped = false;
+        $('go').disabled = true;
+        $('stop').disabled = false;
+        lines.length = 0;
+        $('died').hidden = true;
+        about().forEach(log);
+        let lock = null;
+        try {
+          lock = await navigator.wakeLock?.request('screen');
+        } catch {}
+        const backends = on('backend');
+        if (backends.some((b) => b.startsWith('gpu'))) {
+          say('Timing plain matrix products on the GPU');
+          localStorage.setItem('beaker-bench-running', 'matrix products');
+          try {
+            log('GPU without ONNX Runtime: ' + (await bare()).join('; '));
+          } catch (e) {
+            log('GPU without ONNX Runtime: ' + String(e.message || e).slice(0, 200));
+          }
+        }
+        say('Timing plain matrix products on one thread');
+        try {
+          log('One CPU thread without ONNX Runtime: ' + (await thread()));
+        } catch (e) {
+          log('One CPU thread without ONNX Runtime: ' + String(e.message || e).slice(0, 200));
+        }
+        log('');
+        log(
+          [
+            'model',
+            'backend',
+            'open ms',
+            'first ms',
+            'median ms',
+            'fastest',
+            'runs',
+            'wasm MB',
+            'largest difference',
+            'answer',
+          ].join('\t'),
+        );
+        for (const k of on('model')) {
+          const m = MODELS[k];
+          let first = null;
+          const x = input(m);
+          for (const b of backends) {
+            if (stopped) break;
+            const gpu = b.startsWith('gpu'),
+              file = b == 'gpu-half' ? m.half : gpu ? m.gpu : m.released;
+            const what = `${m.title}, ${BACKENDS.find((v) => v[0] == b)[1]}`;
+            localStorage.setItem('beaker-bench-running', what);
+            let r;
+            if (phone && k == 'cutout' && !gpu && !q.has('all')) {
+              log([k, b, 'skipped: it needs more memory than phones give a page (add ?all to try)'].join('\t'));
+              continue;
+            }
+            try {
+              const bytes = await read(file);
+              say(`${what}: opening`);
+              const job = {
+                ort: ORT,
+                bytes,
+                gpu,
+                build: BUILD,
+                record: gpu && !q.has('norecord'),
+                threads: b == 'wasm-n' ? threads : 1,
+                side: m.side,
+                input: x,
+                out: m.out,
+                budget: +(q.get('budget') || 15000),
+              };
+              const others = [
+                ...(job.record ? [{ record: false }] : []),
+                ...(gpu && BUILD != 'asyncify' ? [{ record: false, build: 'asyncify' }] : []),
+              ];
+              r = await measure(job, what);
+              for (const change of others)
+                if (r.error && !stopped) {
+                  log(`(${what}, ${job.build}: ${r.error}. Trying again with ${JSON.stringify(change)})`);
+                  r = await measure({ ...job, ...change, bytes: await read(file) }, what);
+                }
+            } catch (e) {
+              r = { error: String(e.message || e) };
+            }
+            const row = { model: k, backend: b, file, ...r };
+            if (r.answer) {
+              const a = ANSWER[k](r.answer);
+              row.differs = first ? apart(first, a.values) : null;
+              first ??= a.values;
+              row.text = a.text;
+              const s = [...r.ms.slice(1)].sort((p, q) => p - q);
+              row.median = s[s.length >> 1];
+              log(
+                [
+                  k,
+                  b,
+                  Math.round(r.load),
+                  Math.round(r.ms[0]),
+                  row.median.toFixed(row.median < 100 ? 1 : 0),
+                  s[0].toFixed(s[0] < 100 ? 1 : 0),
+                  s.length,
+                  Math.round(r.heap / 2 ** 20),
+                  row.differs == null ? '-' : row.differs.toPrecision(2),
+                  (r.stuck ? `WRONG, ${r.stuck}: ` : '') + a.text,
+                ].join('\t'),
+              );
+            } else log([k, b, 'failed: ' + r.error].join('\t'));
+            delete row.answer;
+            results.push(row);
+          }
+        }
+        log('');
+        log(`Expected on the processor: ${EXPECTED.text}`);
+        log(stopped ? 'Stopped.' : 'Finished.');
+        localStorage.removeItem('beaker-bench-running');
+        lock?.release();
+        say(stopped ? 'Stopped.' : 'Finished. Please copy the text below.');
+        $('go').disabled = false;
+        $('stop').disabled = true;
+        window.results = { about: about(), results, text: lines.join('\n') };
+      }
+      $('go').onclick = () =>
+        all().catch((e) => {
+          log('The benchmark failed: ' + e.message);
+          $('go').disabled = false;
+        });
+      $('copy').onclick = async () => {
+        const t = $('out');
+        try {
+          await navigator.clipboard.writeText(t.value);
+        } catch {
+          t.select();
+          document.execCommand('copy');
+        }
+        $('copied').textContent = 'Copied.';
+      };
+      if (!before) about().forEach(log);
+      say('Ready.');
+      // Threads need two response headers that static hosts such as GitHub Pages do not send. The service worker adds them, and caches the files
+      if (
+        !self.crossOriginIsolated &&
+        self.isSecureContext &&
+        'serviceWorker' in navigator &&
+        /^http/.test(location.protocol) &&
+        !q.has('plain')
+      ) {
+        navigator.serviceWorker
+          .register('sw.js')
+          .then(async () => {
+            await navigator.serviceWorker.ready;
+            if (!sessionStorage.getItem('reloaded')) {
+              sessionStorage.setItem('reloaded', '1');
+              location.reload();
+            }
+          })
+          .catch(() => {});
+      }
+      if (q.has('run')) {
+        if (q.get('models'))
+          document
+            .querySelectorAll('[data-model]')
+            .forEach((e) => (e.checked = q.get('models').split(',').includes(e.dataset.model)));
+        if (q.get('backends'))
+          document
+            .querySelectorAll('[data-backend]')
+            .forEach((e) => (e.checked = !e.disabled && q.get('backends').split(',').includes(e.dataset.backend)));
+        $('go').click();
+      }
+    </script>
+  </body>
+</html>

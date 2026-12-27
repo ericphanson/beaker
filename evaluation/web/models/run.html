@@ -1,0 +1,152 @@
+<!doctype html><meta charset="utf-8" /><title>run</title>
+<body>
+  <script>
+    // Keeps hold of every wasm memory, to read its size afterwards. A wasm memory never shrinks, so this is its peak.
+    const memories = [];
+    const Mem = WebAssembly.Memory;
+    WebAssembly.Memory = new Proxy(Mem, {
+      construct(t, a) {
+        const m = new t(...a);
+        memories.push(m);
+        return m;
+      },
+    });
+    for (const k of ['instantiate', 'instantiateStreaming']) {
+      const f = WebAssembly[k];
+      WebAssembly[k] = async (...a) => {
+        const r = await f.apply(WebAssembly, a);
+        const i = r.instance || r;
+        for (const e of Object.values(i.exports || {})) if (e instanceof Mem && !memories.includes(e)) memories.push(e);
+        return r;
+      };
+    }
+    const heap = () => memories.reduce((s, m) => s + m.buffer.byteLength, 0);
+    const NORM = {
+      detect: [
+        [0.485, 0.456, 0.406],
+        [0.229, 0.224, 0.225],
+      ],
+      cutout: [
+        [0.485, 0.456, 0.406],
+        [0.229, 0.224, 0.225],
+      ],
+      species: [
+        [0.485, 0.456, 0.406],
+        [0.229, 0.224, 0.225],
+      ],
+      quality: [
+        [0, 0, 0],
+        [1, 1, 1],
+      ],
+    };
+    function tensor(ort, u8, side, model, half) {
+      const [mean, sd] = NORM[model],
+        n = side * side,
+        x = new Float32Array(3 * n);
+      for (let c = 0; c < 3; c++) {
+        const t = new Float32Array(256);
+        for (let b = 0; b < 256; b++) t[b] = (b / 255 - mean[c]) / sd[c];
+        for (let i = 0; i < n; i++) x[c * n + i] = t[u8[3 * i + c]];
+      }
+      return half
+        ? new ort.Tensor('float16', Float16Array.from(x), [1, 3, side, side])
+        : new ort.Tensor('float32', x, [1, 3, side, side]);
+    }
+    // For timing only: {name:[type,[sizes]]} filled with noise; whole numbers are 2 and 3, the corners of a box for the SAM family
+    function random(ort, feeds) {
+      let z = 1;
+      const r = () => {
+        z = (z * 48271) % 2147483647;
+        return z / 2147483647;
+      };
+      return Object.fromEntries(
+        Object.entries(feeds).map(([k, [t, d]]) => {
+          const n = d.reduce((a, b) => a * b, 1);
+          return [
+            k,
+            new ort.Tensor(
+              t,
+              t == 'int64'
+                ? BigInt64Array.from({ length: n }, (_, i) => BigInt(2 + (i % 2)))
+                : Float32Array.from({ length: n }, () => (/box|point/.test(k) ? r() * 900 : r() - 0.5)),
+              d,
+            ),
+          ];
+        }),
+      );
+    }
+    let S; // what is loaded
+    // The driver calls these one after another, and reads the processor time of the page's process in between.
+    async function load(o) {
+      // o: {file,model,ep,threads,half,opt,build,log,session}
+      S = { o };
+      const R = { isolated: self.crossOriginIsolated };
+      try {
+        const ort = (S.ort = await import(
+          './' + (o.dir || 'ort') + '/' + (o.build || (o.ep == 'webgpu' ? 'ort.webgpu.min.mjs' : 'ort.wasm.min.mjs'))
+        ));
+        ort.env.wasm.numThreads = o.threads;
+        ort.env.wasm.wasmPaths = new URL('./' + (o.dir || 'ort') + '/', location).href;
+        if (o.log) {
+          ort.env.logLevel = o.log;
+          ort.env.debug = true;
+        }
+        const get = async (u) => {
+          const r = await fetch(u);
+          if (!r.ok) throw Error(u + ' ' + r.status);
+          return r.arrayBuffer();
+        };
+        let bytes = new Uint8Array(await get(o.file));
+        S.side = o.side || { detect: 576, species: 336, cutout: 768, quality: 224 }[o.model];
+        if (!o.feeds) S.all = new Uint8Array(await get(`in/${o.input || o.model}.u8`));
+        const t = performance.now();
+        S.s = await ort.InferenceSession.create(bytes, {
+          executionProviders: [o.ep || 'wasm'],
+          graphOptimizationLevel: o.opt || 'all',
+          ...(o.session || {}),
+        });
+        bytes = null;
+        R.load_ms = performance.now() - t;
+        R.heap_load = heap();
+        R.outputs = S.s.outputNames;
+      } catch (e) {
+        R.error = String((e && e.message) || e).slice(0, 600);
+      }
+      return R;
+    }
+    async function run(from, count, save) {
+      const { o, s, ort, side, all } = S,
+        R = { ms: [] },
+        n = 3 * side * side;
+      try {
+        const outs = s.outputNames.map(() => []);
+        for (let k = from; k < from + count; k++) {
+          const f = o.feeds
+            ? random(ort, o.feeds)
+            : { [s.inputNames[0]]: tensor(ort, all.subarray(k * n, (k + 1) * n), side, o.model, o.half) };
+          // What is known of the place: NaN is unknown, except in the files for GPUs, which say so in an input of its own
+          if (!o.feeds)
+            for (const i of s.inputNames.slice(1))
+              f[i] = new ort.Tensor(
+                'float32',
+                new Float32Array(3).fill(s.inputNames.includes('known') ? 0 : NaN),
+                [1, 3],
+              );
+          const t = performance.now(),
+            r = await s.run(f),
+            d = [];
+          for (const k of s.outputNames) d.push(await r[k].getData());
+          R.ms.push(performance.now() - t);
+          if (save) d.forEach((v, j) => outs[j].push(Float32Array.from(v)));
+        }
+        if (save)
+          for (const [j, k] of s.outputNames.entries())
+            await fetch(`save/${save}.${k}.f32`, { method: 'POST', body: new Blob(outs[j]) });
+      } catch (e) {
+        R.error = String((e && e.message) || e).slice(0, 600);
+      }
+      R.heap = heap();
+      return R;
+    }
+  </script>
+</body>
