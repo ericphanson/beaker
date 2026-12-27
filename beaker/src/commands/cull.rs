@@ -233,7 +233,9 @@ pub fn rank(looks: &[&Look], gap: f64, keep: u16, min_detail: u16) -> Vec<Vec<(u
             let best = looks[i].best;
             let detail = best.and_then(|best| best.sharpness.detail);
             let lacks_detail = lacks_detail(detail, min_detail);
-            let keep = left > 0 && best.is_some() && !lacks_detail;
+            // A shot without a head does not move up when those with one are thrown out.
+            let has_room = left > 0 && (detail.is_some() || k < keep.into());
+            let keep = has_room && best.is_some() && !lacks_detail;
             left -= u16::from(keep);
             let place = Place {
                 series: ranked.len() + 1,
@@ -542,6 +544,21 @@ mod tests {
         assert!(headless.keep && !empty.keep);
         assert!(!headless.lacks_detail && !empty.lacks_detail);
         assert_eq!((headless.stars(), empty.stars()), (Some(5), None));
+    }
+
+    #[test]
+    fn a_shot_without_a_head_does_not_take_the_place_of_a_blurred_one() {
+        let [blurred, good, mut headless] = [(0, 90.0), (0, 200.0), (0, 0.0)].map(look_with);
+        let best = headless.best.as_mut().unwrap();
+        best.sharpness.detail = None;
+        best.part = crate::detector::Class::Bird;
+        let keeps = |looks: &[&Look], keep| {
+            let ranked = rank(looks, 2.0, keep, 150);
+            Vec::from_iter(ranked[0].iter().map(|(_, place)| place.keep))
+        };
+        assert_eq!(keeps(&[&blurred, &headless], 1), [false, false]);
+        assert_eq!(keeps(&[&blurred, &headless], 2), [false, true]);
+        assert_eq!(keeps(&[&good, &headless], 2), [true, true]);
     }
 
     #[test]

@@ -229,7 +229,8 @@ measures above, and decide nothing, because they are few.
   number of shots, so that nobody takes the silence for an empty card. A single shot is a series of one.
 - *Only a part is thrown out:* the best of the others is kept, by the order of question 2.
 - *Beaker finds a bird but no head:* the rules do not apply, since all of them were made for heads. Today such a shot
-  is kept if none of its series has a head. That stays. How many of them both judges delete is reported.
+  is kept if none of its series has a head. That stays: it does not take the place of a blurred head. How many of them
+  both judges delete is reported.
 - *Beaker finds no bird:* today such a shot is never kept and gets no stars. That stays. How many of them both judges
   keep is reported, and if it is over 10%, `cull` has to name these shots as not looked at, instead of leaving them out
   in silence.
