@@ -16,7 +16,7 @@
 //! let detector = Detector::new(Model::open(&file, Options::default(), &watch)?)?;
 //!
 //! let photo = photo::read("magpie.jpg".as_ref())?; // or photo::decode(&bytes, "magpie.jpg".as_ref())
-//! for bird in detector.find(&photo, Default::default())? {
+//! for bird in detector.find(&photo, Default::default())?.birds {
 //!     println!("{:?}, {:?}", bird.body.bbox, bird.sharpness);
 //!     if let Some(crop) = photo.crop(bird.body.bbox, 0.25, false) {
 //!         let jpeg: Vec<u8> = outputs::encode(&crop, "jpg", Some(&photo), None)?;
@@ -72,6 +72,7 @@ pub mod photo;
 pub mod pipeline;
 pub mod quality;
 pub mod record;
+pub mod scene;
 pub mod series;
 pub mod session;
 pub mod sharpness;

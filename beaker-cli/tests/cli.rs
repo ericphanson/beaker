@@ -441,7 +441,10 @@ fn a_name_with_a_line_break_gives_one_line() {
     let folder = Folder::with(&[(ONE, "a\nb.jpg")]);
     let output = folder.beaker(&["detect", "."]);
     let told = String::from_utf8(output.stdout).unwrap();
-    assert!(told.starts_with("./a?b.jpg: 1 bird, head"), "{told}");
+    assert!(
+        told.starts_with("./a?b.jpg: 1 bird on the ground, head"),
+        "{told}"
+    );
     assert_eq!(told.lines().count(), 1);
 }
 
@@ -635,7 +638,7 @@ fn a_terminal_shows_progress_unless_quiet_is_set() {
     for arguments in ["detect .", "detect . | cat"] {
         let all = shown(arguments);
         let steps = ["Looking for photos", "Loading the bird detector", "0 of 2"];
-        for text in [&steps[..], &["b.jpg: 1 bird, head"]].concat() {
+        for text in [&steps[..], &["b.jpg: 1 bird on the ground, head"]].concat() {
             assert!(all.contains(text), "no {text} in {all}");
         }
         let (before, _) = all.split_once("./b.jpg: ").unwrap();

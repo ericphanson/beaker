@@ -97,6 +97,8 @@ Beaker uses a separate confidence threshold for each class: 0.5 for birds, 0.42 
 
 Orientations are given as angles in degrees, measured clockwise from the positive horizontal axis: 0 means facing right, 90 facing down, 180 facing left, and 270 facing up. For a bird, this is the direction from the tail to the head, and for a head, the direction from the eye to the beak.
 
+The pose of a bird is reported if its confidence is at least 0.589, or 0.61 for flying birds. For the habitat, the threshold is 0.464. These thresholds can't be changed, but you can filter the [JSON output](json.md#recipes) if you need a higher confidence. We evaluated both without the options above ([results](../evaluation/pose/RESULTS.md)). With `--close-ups`, a bird keeps the pose from the full photo. With `--small-birds`, the pose of a bird that was found in a tile is based on that tile. The habitat always comes from the full photo.
+
 The [evaluation of the detector](../evaluation/detector/RESULTS.md) explains how we chose these rules and how well they work.
 
 ## Exit status

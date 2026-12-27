@@ -86,11 +86,12 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Detect birds, heads, eyes and beaks, and measure how sharp each head is
+    /// Detect birds, heads, eyes and beaks, measure how sharp each head is, and predict poses and the habitat
     ///
     /// For each photo, this prints the number of birds and how sharp the sharpest head is: a label (sharp, soft or
     /// blurred), the blur score from 0 (sharp) to 100 (very blurry), and the detail, which is the size of the head
-    /// divided by the width of its edges.
+    /// divided by the width of its edges. It also prints whether the birds are flying, in water, on the ground, in
+    /// vegetation or on a structure, and the habitat, unless they are uncertain.
     Detect(Detect),
     /// Sort shots taken in quick succession into series, and each series by how sharp the bird is
     Cull(Cull),
