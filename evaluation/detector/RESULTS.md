@@ -143,15 +143,16 @@ up to 0.4 false birds fewer in 100 photos. No verdict changed.
 - **Training data.** Photos were compared with the detector's by looks, and by photographer where known, but not with
   Objects365. 14 photos of dev and 4 of the test part, all from Wikimedia Commons, are by photographers whose other photos
   are in the training data; that came out after the opening. Without them no verdict changes. The shut parts lost theirs.
-- **A close-up may name another bird.** Its bird replaces the first box as soon as the two overlap at all. In 9 of dev's
-  2,925 photos they share less than 0.3 (IoU), and by eye about 6 of these boxes are worse: a tail, a wing, a neighbour.
-  The labels hardly show it: a least overlap of 0.5 changes F1 by +0.1 [−0.1, 0.2] on dev and by +0.2 [0.0, 0.5] on the
-  test part.
+- **A close-up named another bird.** Its bird replaced the first box as soon as the two overlapped at all. In 9 of dev's
+  2,925 photos they shared less than 0.3 (IoU), and by eye about 6 of these boxes were worse: a tail, a wing, a neighbour.
+  Now they must share more than 0.5. The labels hardly show it: F1 changes by +0.1 [−0.1, 0.2] on dev and by +0.2
+  [0.0, 0.5] on the test part. The rule rests on these numbers, which were seen before it was chosen. The shut parts have
+  not judged it, and the tables above are from before it.
 
 ## Next
 
 Pooled with this part, the next would make the intervals about 30% narrower. That may settle the threshold for heads and
-"doubtful", and it can judge two candidates: the lower threshold for heads, and a least overlap for a close-up's bird.
+"doubtful", and it can judge the lower threshold for heads, and the overlap that a close-up's bird must have.
 Beaks, tiles, close-ups and the owner of heads lie so near their bars that all three parts may not do it, and for tiles
 they speak only of Doñana. Of more use would be the author's own photos with every bird boxed: night, phone, long lens,
 flocks and birds that overlap.

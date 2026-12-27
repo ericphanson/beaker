@@ -127,8 +127,8 @@ So a few birds are near a limit, and in the original photos they fell the proces
 - The cutouts were not repeated. Their one photo more comes from the detector, too.
 - The processor looked only at the 281 photos with unsettled answers. Of the others, 150 were checked in 2 versions, and all of them
   in the original photos: none scored differently.
-- With close-ups the outcome depends on small changes more than it has to, because any box that overlaps the bird can replace
-  its box. That is so on both devices.
+- With close-ups the outcome depended on small changes more than it had to, on both devices: any box that overlapped the bird
+  could replace its box. Since then the two must share more than half (IoU).
 
 **Names of birds**, the same 2,925 photos with 3,707 birds that both find; the place is known for 23 photos:
 
