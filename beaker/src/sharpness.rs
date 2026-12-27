@@ -137,6 +137,11 @@ impl Sharpness {
     }
 }
 
+/// A head with at most the first blur is sharp, and one with at least the second is blurred.
+pub fn limits() -> [f32; 2] {
+    [SHARP, BLURRED].map(blur_of)
+}
+
 /// From the width of the edges in pixels
 fn blur_of(edge: f32) -> f32 {
     // An edge of width w grows to √(w² + 2²), so this is w / √(w² + 2²).

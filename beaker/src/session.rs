@@ -21,7 +21,7 @@ use ort::session::builder::AutoDevicePolicy;
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use rayon::{ThreadPool, ThreadPoolBuilder};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::engines::{Answer, Engine, Opened, Other, Way, WAYS};
 use crate::geometry::PixelRect;
@@ -29,7 +29,7 @@ use crate::models::ModelFile;
 use crate::watch::{Event, Watch};
 
 /// Where a model runs.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Device {
     /// The fastest one that is available.
