@@ -633,6 +633,82 @@ kernel void answer(device half *x [[buffer(0)]], device const float2 *wb [[buffe
     }
 }
 
+// ---- The pose of each bird, and the habitat
+
+constant int GROUPS = 19; // of four numbers for each patch: 8 for the box, 8 for what is below it, and 3 for the habitat
+
+// What both make of each patch: the features of layers 9 and 12, each with its norm folded in. It costs too little for matrix hardware.
+kernel void look(device const half4 *x9 [[buffer(0)]], device const half4 *x12 [[buffer(1)]], device const float2 *stats [[buffer(2)]],
+                 device const half4 *weights [[buffer(3)]], device const float2 *bias [[buffer(4)]], device float4 *out [[buffer(5)]],
+                 uint g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]]) {
+    const int at = g * 32 + i, t = at / GROUPS, n = at % GROUPS;
+    if (t >= TOKENS) return;
+    float4 sum = 0;
+    for (int f = 0; f < 2; f++) {
+        device const half4 *x = (f == 0 ? x9 : x12) + t * 96, *w = weights + (f * GROUPS + n) * 384;
+        float4 y = 0;
+        for (int k = 0; k < 96; k++) {
+            float4 v = float4(x[k]);
+            y += v.x * float4(w[k * 4]) + v.y * float4(w[k * 4 + 1]) + v.z * float4(w[k * 4 + 2]) + v.w * float4(w[k * 4 + 3]);
+        }
+        float2 r = spread(stats + (f * ROOM + t) * PARTS, PARTS, 384, 1e-6f);
+        Pairs b = pairs(bias + (f * GROUPS + n) * 4);
+        sum += r.y * (y - r.x * b.x) + b.y;
+    }
+    out[at] = sum;
+}
+
+// The share of a patch that is within an area
+inline float share(float2 low, float2 high, float2 patch) {
+    float2 sides = saturate(GRID * (min(high, (patch + 1) / GRID) - max(low, patch / GRID)));
+    return sides.x * sides.y;
+}
+// Means over the patches of a box, and over those of a strip below it that is wider by a margin on both sides
+kernel void pose(device const float4 *boxes [[buffer(0)]], device const float4 *patches [[buffer(1)]], device const float4 *bias [[buffer(2)]],
+                 device const float4 *weights [[buffer(3)]], device float *out [[buffer(4)]],
+                 uint g [[threadgroup_position_in_grid]], uint i [[thread_index_in_simdgroup]]) {
+    constexpr int N = 6;
+    const float4 box = boxes[g];
+    const float2 low = saturate(box.xy - box.zw / 2), high = saturate(box.xy + box.zw / 2);
+    const float margin = 0.25f * max(high.x - low.x, high.y - low.y);
+    float4 sums[16] = {};
+    float2 all = 0;
+    for (int t = i; t < TOKENS; t += 32) {
+        int w = t / WINDOWED, p = t % WINDOWED - 1;
+        if (p < 0) continue;
+        float2 patch = float2(w % 2 * WINDOW + p % WINDOW, w / 2 * WINDOW + p / WINDOW);
+        float inside = share(low, high, patch);
+        float below = share(float2(low.x - margin, high.y), high + margin, patch) + 0.001f * inside;
+        float2 much = float2(inside, below) + 1e-6f;
+        all += much;
+        for (int k = 0; k < 16; k++) sums[k] += much[k / 8] * patches[t * GROUPS + k];
+    }
+    all = simd_sum(all);
+    for (int k = 0; k < 16; k++) sums[k] = simd_sum(sums[k]);
+    float scores[N], most = LOW, total = 0;
+    for (int k = 0; k < 8; k++) sums[k] = gelu(sums[k] / all.x + sums[k + 8] / all.y + bias[k]);
+    for (int n = 0; n < N; n++) {
+        scores[n] = bias[8 + n / 4][n % 4];
+        for (int k = 0; k < 8; k++) scores[n] += dot(sums[k], weights[n * 8 + k]);
+        most = max(most, scores[n]);
+    }
+    for (int n = 0; n < N; n++) total += exp(scores[n] - most);
+    if (i < uint(N)) out[g * N + i] = exp(scores[i] - most) / total;
+}
+// A mean over all patches
+kernel void habitat(device const float4 *patches [[buffer(0)]], device const float4 *bias [[buffer(1)]], device float *out [[buffer(2)]],
+                    uint i [[thread_index_in_simdgroup]]) {
+    constexpr int N = 10;
+    float4 sums[3] = {};
+    for (int t = i; t < TOKENS; t += 32)
+        if (t % WINDOWED > 0) for (int k = 0; k < 3; k++) sums[k] += patches[t * GROUPS + 16 + k];
+    for (int k = 0; k < 3; k++) sums[k] = simd_sum(sums[k]) / (GRID * GRID) + bias[k];
+    float most = LOW, total = 0;
+    for (int n = 0; n < N; n++) most = max(most, sums[n / 4][n % 4]);
+    for (int n = 0; n < N; n++) total += exp(sums[n / 4][n % 4] - most);
+    if (i < uint(N)) out[i] = exp(sums[i / 4][i % 4] - most) / total;
+}
+
 // Counts the elements that are not where `at_of` and `half_row` say, for each shape of tile in use
 template <int M, int N, int K> inline int misplaced(Lane lane) {
     constexpr auto desc = matmul2d_descriptor(M, N, K);

@@ -3,6 +3,7 @@
 //! Metal does not track the memory here, so this file keeps the order. Within a photo a pass waits for those before it
 //! that `network.rs` says it needs. Each photo has its own memory, which is lent out until the GPU is done with it.
 
+use std::array;
 use std::collections::HashMap;
 use std::fmt;
 use std::slice;
@@ -20,7 +21,7 @@ use objc2_metal::{
 };
 use rayon::prelude::*;
 
-use super::network::{At, Buffer, Network, ROWS, SIDE};
+use super::network::{Buffer, Network, OUTPUTS, SIDE};
 use super::weights::Onnx;
 
 /// The numbers of a photo: 3 channels, each with `SIDE` rows of `SIDE`.
@@ -91,8 +92,8 @@ impl Memory {
     }
 }
 
-/// Boxes, scores and directions: 4, 4 and 2 numbers for each of the `ROWS` boxes.
-pub type Answer = [Vec<f32>; 3];
+/// The numbers of each of the `OUTPUTS`.
+pub type Answer = [Vec<f32>; 5];
 
 impl Gpu {
     /// Errors that hold `Unfit` will come again each time.
@@ -198,24 +199,12 @@ impl Gpu {
         })?;
         // SAFETY: the GPU is done.
         let bytes = unsafe { memory.bytes() };
-        let numbers = |at: At, count: usize| {
-            let numbers = bytes[at.offset..][..4 * count].as_chunks().0;
-            numbers
-                .iter()
-                .map(|&number| f32::from_ne_bytes(number))
-                .collect()
-        };
-        let Network {
-            boxes,
-            logits,
-            directions,
-            ..
-        } = self.network;
-        Ok([
-            numbers(boxes, 4 * ROWS),
-            numbers(logits, 4 * ROWS),
-            numbers(directions, 2 * ROWS),
-        ])
+        Ok(array::from_fn(|k| {
+            let count: usize = OUTPUTS[k].iter().product();
+            let numbers = &bytes[self.network.outputs[k].offset..][..4 * count];
+            let numbers = numbers.as_chunks().0.iter();
+            numbers.map(|&number| f32::from_ne_bytes(number)).collect()
+        }))
     }
 
     /// The shaders know by heart in which registers the GPU keeps the parts of a matrix. That may change with the

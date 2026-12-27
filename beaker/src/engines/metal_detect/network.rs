@@ -15,7 +15,18 @@ use super::weights::Onnx;
 /// Height and width of the photo.
 pub const SIDE: usize = 576;
 /// Boxes that the detector gives for each photo.
-pub const ROWS: usize = 300;
+const ROWS: usize = 300;
+const POSES: usize = 6;
+const HABITATS: usize = 10;
+
+/// The shapes of the outputs: boxes, scores, directions and poses, and the habitat of the photo.
+pub const OUTPUTS: [&[usize]; 5] = [
+    &[1, ROWS, 4],
+    &[1, ROWS, 4],
+    &[1, ROWS, 2],
+    &[1, ROWS, POSES],
+    &[1, HABITATS],
+];
 
 // As in shaders.metal
 const GRID: usize = 36;
@@ -31,6 +42,8 @@ const X: usize = ROOM * 384 * 2;
 const C128: usize = PLACES * 128 * 2;
 const C256: usize = 2 * C128;
 const Q: usize = ROWROOM * 256 * 2;
+/// Numbers that the pose and the habitat need of each patch. The pose takes 32 for the box, and 32 for what is below it.
+const SEEN: usize = 2 * 32 + HABITATS.next_multiple_of(4);
 /// Sums and sums of squares of each row, in 12 parts.
 const STATS: usize = ROOM * 12 * 8;
 
@@ -82,9 +95,8 @@ pub struct Network {
     /// Bytes that the passes need for a photo.
     pub work: usize,
     pub photo: At,
-    pub boxes: At,
-    pub logits: At,
-    pub directions: At,
+    /// Where the outputs are, as 32-bit numbers.
+    pub outputs: [At; 5],
 }
 
 fn reads(at: At, bytes: usize) -> Span {
@@ -332,9 +344,7 @@ impl Network {
             weights: Weights::default(),
             work: 0,
             photo: start,
-            boxes: start,
-            logits: start,
-            directions: start,
+            outputs: [start; 5],
         };
         // Numbers whose times do not overlap share memory: the less there is, the more of it the caches hold.
         // `wide` has the photo first, then in each layer the queries, keys and values together with the
@@ -343,7 +353,10 @@ impl Network {
         network.photo = wide;
         let (features, stats) = network.backbone(wide);
         let memory = network.projector(features, stats);
-        network.decoder(memory, wide);
+        let seen = network.look(features, stats);
+        let [boxes, logits, directions] = network.decoder(memory, wide);
+        let [pose, habitat] = network.scene(boxes, seen);
+        network.outputs = [boxes, logits, directions, pose, habitat];
         network
     }
 
@@ -653,6 +666,69 @@ impl Network {
         memory
     }
 
+    /// What the pose and the habitat need of each patch, from the last two features. The GPU does it beside the projector.
+    fn look(&mut self, features: [At; 4], stats: At) -> At {
+        let to = self.space(TOKENS * SEEN * 4);
+        let sizes = [Size::Halves(2 * 384 * SEEN), Size::Floats(2 * 2 * SEEN)];
+        let [weights, bias] = self.weights.add(sizes, |onnx| {
+            let scale = onnx.values(&format!("{BACKBONE}.layernorm.weight"))?;
+            let shift = onnx.values(&format!("{BACKBONE}.layernorm.bias"))?;
+            let (mut weights, mut biases) = (Vec::new(), Vec::new());
+            for [pose, habitat] in [["MatMul_25", "MatMul_165"], ["MatMul_29", "MatMul_169"]] {
+                let of = |name: &str| onnx.of(&format!("heads/{name}"));
+                let mut matrix = beside(&[of(pose)?, of(habitat)?], 384);
+                let columns = matrix.len() / 384;
+                let pairs = fold(&mut matrix, &vec![0.0; columns], &scale, &shift);
+                biases.extend(padded(pairs, 2 * SEEN));
+                weights.extend(tiles(&matrix, 384, columns, 4));
+            }
+            Ok([weights, biases])
+        });
+        let spans = vec![
+            reads(features[2], X),
+            reads(features[3], X),
+            reads(stats.plus(2 * STATS), 2 * STATS),
+            weights,
+            bias,
+            writes(to, TOKENS * SEEN * 4),
+        ];
+        let groups = (TOKENS * SEEN / 4).div_ceil(32);
+        self.pass("look", spans, [groups, 1, 1], 32);
+        to
+    }
+
+    /// The pose for each box, and the habitat.
+    fn scene(&mut self, boxes: At, seen: At) -> [At; 2] {
+        let pose = self.space(ROWS * POSES * 4);
+        let bias = self.weights.floats(32 + 8, |onnx| {
+            let bias = [onnx.of("heads/Add_146")?, onnx.of("heads/Add_158")?];
+            Ok(padded(bias.concat(), 32 + 8))
+        });
+        let weights = self.weights.floats(32 * POSES, |onnx| {
+            Ok(turned(&onnx.of("heads/MatMul_156")?, 32))
+        });
+        let spans = vec![
+            reads(boxes, ROWS * 16),
+            reads(seen, TOKENS * SEEN * 4),
+            bias,
+            weights,
+            writes(pose, ROWS * POSES * 4),
+        ];
+        self.pass("pose", spans, [ROWS, 1, 1], 32);
+        let habitat = self.space(HABITATS * 4);
+        let room = HABITATS.next_multiple_of(4);
+        let bias = self.weights.floats(room, move |onnx| {
+            Ok(padded(onnx.of("heads/Add_173")?, room))
+        });
+        let spans = vec![
+            reads(seen, TOKENS * SEEN * 4),
+            bias,
+            writes(habitat, HABITATS * 4),
+        ];
+        self.pass("habitat", spans, [1, 1, 1], 32);
+        [pose, habitat]
+    }
+
     fn norms(&mut self, count: usize, names: Vec<String>) -> Span {
         self.weights
             .floats(2 * count, move |onnx| norms(onnx, &names))
@@ -671,7 +747,8 @@ impl Network {
         self.weights.floats(2 * 256, move |onnx| norm(onnx, &name))
     }
 
-    fn decoder(&mut self, memory: At, wide: At) {
+    /// Boxes, scores and directions.
+    fn decoder(&mut self, memory: At, wide: At) -> [At; 3] {
         const DECODER: &str = "/transformer/decoder";
         let values: Vec<At> = (0..4)
             .map(|l| {
@@ -954,21 +1031,21 @@ impl Network {
                 .concat(),
             ])
         });
-        self.boxes = self.space(ROWS * 16);
-        self.logits = self.space(ROWS * 16);
-        self.directions = self.space(ROWS * 8);
+        let outputs = [ROWS * 16, ROWS * 16, ROWS * 8].map(|bytes| self.space(bytes));
+        let [better, logits, directions] = outputs;
         let spans = vec![
             reads(x, Q),
             last,
             weights,
             bias,
             reads(boxes, ROWS * 16),
-            writes(self.boxes, ROWS * 16),
-            writes(self.logits, ROWS * 16),
-            writes(self.directions, ROWS * 8),
+            writes(better, ROWS * 16),
+            writes(logits, ROWS * 16),
+            writes(directions, ROWS * 8),
         ];
         let shared = vec![16 * 256 * 2, 16 * 256 * 2, 16 * 256 * 2, 2 * 16 * 32];
         self.pass_sharing("answer", spans, [19, 2, 1], 256, shared);
+        outputs
     }
 }
 
