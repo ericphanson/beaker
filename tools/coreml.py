@@ -7,9 +7,9 @@
 
     tools/coreml.py detect|cutout|identify [--model FILE.onnx] [--package FOLDER]
 
-writes `beaker/src/coreml/MODEL.plan`, which is built into beaker. A plan is a Core ML model without the
+writes `beaker/src/engines/coreml/MODEL.plan`, which is built into beaker. A plan is a Core ML model without the
 weights: it says where in the released ONNX file each of them is, so nobody has to download them twice.
-`beaker/src/coreml.rs` puts the two together on the user's Mac.
+`beaker/src/engines/coreml.rs` puts the two together on the user's Mac.
 
 A plan is a line of JSON about the model, and then, compressed: a line of JSON that lists the files and the
 weights, the files, and the bytes of the weights that are not in the ONNX file.
@@ -43,7 +43,7 @@ from coremltools.converters.mil.mil.block import curr_block
 from onnx import helper, numpy_helper
 from onnxsim import simplify
 
-PLANS = Path(__file__).parent.parent / "beaker/src/coreml"
+PLANS = Path(__file__).parent.parent / "beaker/src/engines/coreml"
 CACHE = Path.home() / "Library/Caches/onnx-models"
 TARGET = ct.target.macOS15  # the first with `scaled_dot_product_attention`
 

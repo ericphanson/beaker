@@ -49,8 +49,8 @@ and one file per command. `beaker-gui/` is a window on the same library.
 | `watch` | what beaker is doing, told as it happens, and the words for it; stopping it; speed and time left | names of steps and models |
 | `pipeline` | take photos as they come, several at once, through a command; order, errors, stopping | `watch`, nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder, `watch` |
-| `session` | open a model on a device; what it ran on | ONNX Runtime, `coreml`, `watch` |
-| `coreml` | run beaker's own models on a Mac's GPU | Core ML, plans made by `tools/coreml.py`, `watch` |
+| `session` | open a model on a device; what it ran on | ONNX Runtime, `engines`, `watch` |
+| `engines` | other ways to run beaker's own models; whether their answers are right | Core ML, Metal, plans made by `tools/coreml.py`, `watch` |
 | `sharpness` | how much fine detail a region has; whether a head is sharp, which depends on its size | nothing |
 | `detector` | birds and their parts, and how sharp they are | `session`, `sharpness`, `photo` and `species` types |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
@@ -68,7 +68,21 @@ the program's `commands` adds which, by what the error holds, never by its words
 The program has `cli`, the arguments; `progress`, the line on the terminal that shows what beaker does; and
 `commands`, whose `Job` takes photos or lines through one of them.
 
-## Models on a Mac's GPU
+## Engines
+
+ONNX Runtime can run every model on every computer. `beaker/src/engines` holds faster ways for some models on some
+computers. `--device auto` tries them in the order of the list in `engines/mod.rs`, and takes ONNX Runtime
+if none fits.
+
+- **Nothing outside the folder names an engine**, so that one can come and go without changes elsewhere. To add one, put a
+  file or folder there with a function that opens a model, and name it twice in `engines/mod.rs`: as a module and in the
+  list. To remove one, delete these.
+- An engine decides itself whether it is for a model and a computer. If not, the next one is asked, in
+  silence. If it fails to open, beaker warns and asks the next one.
+- `engines/check.rs` compares an engine's answers for a picture of a bird with ONNX Runtime's, the first time and after each
+  update of macOS. Later runs compare a checksum.
+
+### Core ML
 
 On Macs with Apple's own processor and macOS 15 or later, the detector, the cutout model and the species
 model run on the GPU through Core ML. ONNX Runtime can also use Core ML, but hands it only parts of these
@@ -77,7 +91,7 @@ models, which was slower than the processor.
 - `tools/coreml.py` translates a released ONNX file into a *plan*: a compiled Core ML model without its
   weights, and where in the ONNX file each weight is. The plans are built into beaker, 0.4 MB in all. A
   model that has no plan, such as one given with `--model-path`, runs in ONNX Runtime.
-- The first time, `coreml` puts plan and weights together in the user's cache folder, checks the sum, and
+- The first time, `engines/coreml.rs` puts plan and weights together in the user's cache folder, checks the sum, and
   compares the answers for one picture with those of ONNX Runtime. If they differ, beaker uses the processor
   on this Mac until macOS is updated.
 - Later runs open the model in the background while the first photo is read. They give it the same picture
@@ -86,3 +100,16 @@ models, which was slower than the processor.
   A lock file lets only one beaker at a time open a model.
 - **A new model needs a new plan.** Without one it still works, on the processor. A test fails if a plan is
   for a model that beaker does not download.
+
+### The detector on an M5
+
+`engines/metal_detect` runs the released detector on a Mac with an M5 and macOS 26 or later, with shaders written for this one
+model and for the hardware for matrices in these GPUs. Its answers are as close to ONNX Runtime's as Core
+ML's are, and it takes about half the time: [results](../evaluation/speed/RESULTS.md).
+
+- `network.rs` lists the passes of the network, and which weights go where; `weights.rs` reads them from the ONNX file each time;
+  `gpu.rs` runs the passes, for up to three photos at once.
+- **It knows one file**, by its MD5. A new detector runs through Core ML or ONNX Runtime instead, and a test fails until
+  this folder is deleted or made anew.
+- `--device coreml` avoids it. There is no option that asks for it.
+- GitHub's Macs have no M5. Its tests with the model end early there, so run `just ci` on an M5 before a release.

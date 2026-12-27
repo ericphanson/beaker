@@ -26,10 +26,11 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
         record.cutout = None;
         record.may_have_birds() || any_subject
     })?;
+    // First, because it takes longest to get ready, which may go on in the background
+    let cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
     let finder =
         (!args.any_subject).then(|| Finder::new(&job, &ModelArgs::default(), &args.search));
     let finder = finder.transpose()?;
-    let cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
     job.run(
         |item, photo, record| {
             let mut boxes = None;

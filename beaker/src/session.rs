@@ -1,6 +1,5 @@
 //! Opening a model on a device.
 
-use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -24,8 +23,7 @@ use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use serde::Serialize;
 
-#[cfg(target_os = "macos")]
-use crate::coreml;
+use crate::engines::{Answer, Engine, Opened, Other, Way, WAYS};
 use crate::geometry::PixelRect;
 use crate::models::ModelFile;
 use crate::watch::{Event, Watch};
@@ -40,6 +38,8 @@ pub enum Device {
     Cpu,
     Coreml,
     Cuda,
+    /// An engine of beaker's own, which is written for one model. `Auto` chooses it where there is one.
+    Metal,
 }
 
 impl fmt::Display for Device {
@@ -49,6 +49,7 @@ impl fmt::Display for Device {
             Device::Cpu => "the CPU",
             Device::Coreml => "CoreML",
             Device::Cuda => "CUDA",
+            Device::Metal => "Metal",
         })
     }
 }
@@ -87,21 +88,7 @@ pub struct ModelRun {
 /// A model whose first input is float images, `[batch, 3, height, width]`.
 pub struct Model {
     pub run: ModelRun,
-    engine: Engine,
-    /// The input's shape. Negative sizes are free.
-    shape: [i64; 4],
-    input_ranks: Vec<usize>,
-    output_ranks: Vec<usize>,
-    metadata: HashMap<String, String>,
-}
-
-enum Engine {
-    Onnx {
-        session: Mutex<Session>,
-        half_input: bool,
-    },
-    #[cfg(target_os = "macos")]
-    CoreMl(coreml::Engine),
+    opened: Opened,
 }
 
 impl Model {
@@ -129,6 +116,23 @@ impl Model {
         Ok(model)
     }
 
+    /// In one of the `WAYS`.
+    fn with(
+        (device, open): Way,
+        file: &ModelFile,
+        threads: Option<usize>,
+        watch: &Watch,
+    ) -> Result<Option<Self>> {
+        let same_file = file.clone();
+        let other: Other = Box::new(move |images, facts| {
+            Self::with_onnx(&same_file, Device::Cpu, threads)?.infer(images, facts)
+        });
+        Ok(open(file, watch, other)?.map(|opened| Self {
+            run: ModelRun::new(file, device),
+            opened,
+        }))
+    }
+
     fn with_onnx(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Self> {
         let session = open_session(file, device, threads)?;
         let (shape, half_input) = image_shape(&session)
@@ -141,100 +145,58 @@ impl Model {
         };
         Ok(Self {
             run: ModelRun::new(file, device),
-            shape,
-            input_ranks: ranks(session.inputs()),
-            output_ranks: ranks(session.outputs()),
-            metadata,
-            engine: Engine::Onnx {
-                session: Mutex::new(session),
-                half_input,
+            opened: Opened {
+                metadata,
+                shape,
+                input_ranks: ranks(session.inputs()),
+                output_ranks: ranks(session.outputs()),
+                engine: Box::new(Onnx {
+                    session: Mutex::new(session),
+                    half_input,
+                }),
             },
-        })
-    }
-
-    /// On this Mac's GPU, without ONNX Runtime.
-    #[cfg(target_os = "macos")]
-    fn with_coreml(
-        file: &ModelFile,
-        plan: coreml::Plan,
-        threads: Option<usize>,
-        watch: &Watch,
-    ) -> Result<Self> {
-        let ranks = |values: &[(String, usize)]| values.iter().map(|(_, rank)| *rank).collect();
-        let (input_ranks, output_ranks) = (ranks(&plan.head.inputs), ranks(&plan.head.outputs));
-        let shape = plan.head.shape;
-        let same_file = file.clone();
-        let engine = coreml::Engine::open(file, plan, watch, move |images, facts| {
-            Self::with_onnx(&same_file, Device::Cpu, threads)?.infer(images, facts)
-        })?;
-        Ok(Self {
-            run: ModelRun::new(file, Device::Coreml),
-            engine: Engine::CoreMl(engine),
-            shape,
-            input_ranks,
-            output_ranks,
-            metadata: coreml::metadata(&file.path)?,
         })
     }
 
     /// How many dimensions each output has, which tells a detector from a mask or a score.
     pub fn output_ranks(&self) -> Vec<usize> {
-        self.output_ranks.clone()
+        self.opened.output_ranks.clone()
     }
 
     /// The same for the inputs: one that names species also wants to know the place.
     pub fn input_ranks(&self) -> Vec<usize> {
-        self.input_ranks.clone()
+        self.opened.input_ranks.clone()
     }
 
     /// Height and width the model wants, or `None` if it takes any size.
     pub fn input_size(&self) -> Option<(usize, usize)> {
-        let [_, _, height, width] = self.shape;
+        let [_, _, height, width] = self.opened.shape;
         Some((height.try_into().ok()?, width.try_into().ok()?))
     }
 
     /// A value stored in the model file, such as `beaker.classes`.
     pub fn metadata(&self, key: &str) -> Option<String> {
-        self.metadata.get(key).cloned()
+        self.opened.metadata.get(key).cloned()
     }
 
     /// The outputs in the model's order, as 32-bit floats. Whole numbers keep their value: a mask
     /// of bytes comes out as 0 to 255. `facts` are for a model with a second input: a row for each
     /// image.
     ///
-    /// Several threads may ask at once. They take turns: one prediction already keeps the device busy.
-    /// Models in ONNX Runtime also take turns with each other, so that together they use no more threads
-    /// than `Options` allows.
+    /// Several threads may ask at once. They take turns as far as one prediction keeps the device busy.
     pub fn infer(
         &self,
         input: Array4<f32>,
         facts: Option<Array2<f32>>,
     ) -> Result<Vec<ArrayD<f32>>> {
         ensure!(
-            fits(self.shape, input.shape()),
+            fits(self.opened.shape, input.shape()),
             "{} takes an input of {:?} (negative: any size), not {:?}",
             self.run.name,
-            self.shape,
+            self.opened.shape,
             input.shape()
         );
-        let outputs = match &self.engine {
-            Engine::Onnx {
-                session,
-                half_input,
-            } => {
-                static TURN: Mutex<()> = Mutex::new(());
-                let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-                let session = session.lock();
-                run(
-                    &mut session.unwrap_or_else(PoisonError::into_inner),
-                    *half_input,
-                    input,
-                    facts,
-                )
-            }
-            #[cfg(target_os = "macos")]
-            Engine::CoreMl(engine) => engine.infer(input, facts),
-        };
+        let outputs = self.opened.engine.infer(input, facts);
         outputs.with_context(|| Failed {
             what: format!("{} failed", self.run.name),
             device: self.run.device,
@@ -250,6 +212,23 @@ impl ModelRun {
             device,
             load_seconds: 0.0,
         }
+    }
+}
+
+/// A model in ONNX Runtime.
+struct Onnx {
+    session: Mutex<Session>,
+    half_input: bool,
+}
+
+impl Engine for Onnx {
+    /// Models in ONNX Runtime also take turns with each other, so that together they use no more threads
+    /// than `Options` allows.
+    fn infer(&self, images: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
+        static TURN: Mutex<()> = Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        run(&mut session, self.half_input, images, facts)
     }
 }
 
@@ -357,33 +336,35 @@ thread_local! {
 /// Opens a model on an NVIDIA card or a Mac's GPU if beaker can use one for it, or else on the CPU. It
 /// chooses once: a run that changed the device half-way would give other numbers each time.
 fn open_on_fastest(file: &ModelFile, threads: Option<usize>, watch: &Watch) -> Result<Model> {
+    let not_using = |device, error| log::warn!("Not using {device}: {error:#}");
     if provider(Device::Cuda, None).is_some() {
-        match open_on(file, Device::Cuda, threads, watch) {
+        match Model::with_onnx(file, Device::Cuda, threads) {
             Ok(model) => return Ok(model),
-            Err(error) => log::warn!("Using the CPU instead of {}: {error:#}", Device::Cuda),
+            Err(error) => not_using(Device::Cuda, error),
         }
     }
-    // Not through ONNX Runtime, whose CoreML is slower than the CPU with most of beaker's models
-    #[cfg(target_os = "macos")]
-    if let Some(plan) = coreml::plan(file) {
-        match Model::with_coreml(file, plan, threads, watch) {
-            Ok(model) => return Ok(model),
-            Err(error) => log::warn!("Using the CPU instead of {}: {error:#}", Device::Coreml),
+    // Not CoreML through ONNX Runtime, which is slower than the CPU with most of beaker's models
+    for &way in WAYS {
+        match Model::with(way, file, threads, watch) {
+            Ok(Some(model)) => return Ok(model),
+            Ok(None) => {}
+            Err(error) => not_using(way.0, error),
         }
     }
-    open_on(file, Device::Cpu, threads, watch)
+    Model::with_onnx(file, Device::Cpu, threads)
 }
 
 fn open_on(
     file: &ModelFile,
     device: Device,
     threads: Option<usize>,
-    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] watch: &Watch,
+    watch: &Watch,
 ) -> Result<Model> {
-    #[cfg(target_os = "macos")]
-    if let (Device::Coreml, Some(plan)) = (device, coreml::plan(file)) {
-        let model = Model::with_coreml(file, plan, threads, watch);
-        return model.with_context(|| cannot_open(file, device));
+    for &way in WAYS.iter().filter(|way| way.0 == device) {
+        let model = Model::with(way, file, threads, watch);
+        if let Some(model) = model.with_context(|| cannot_open(file, device))? {
+            return Ok(model);
+        }
     }
     Model::with_onnx(file, device, threads)
 }
@@ -403,6 +384,9 @@ fn open_session(file: &ModelFile, device: Device, threads: Option<usize>) -> Res
             }
             Device::Cuda => "beaker was built without its feature `cuda`",
             Device::Coreml => "CoreML is part of macOS",
+            Device::Metal => {
+                "only some models have an engine for it, and it runs only on some Macs"
+            }
             Device::Auto | Device::Cpu => {
                 "is this a whole ONNX file? If beaker downloaded it, delete it to download it again"
             }

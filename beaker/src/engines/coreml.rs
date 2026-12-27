@@ -1,13 +1,13 @@
+#![cfg(target_os = "macos")]
 //! Runs beaker's released models on a Mac's GPU, through Core ML.
 //!
 //! Core ML cannot read ONNX files. For each released model there is a plan, made by `tools/coreml.py`: a
 //! Core ML model without its weights, and where in the ONNX file they are. The two are put together once,
 //! in the user's cache folder.
 
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fs::{self, File, TryLockError};
-use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Write};
 use std::iter;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -35,29 +35,29 @@ use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice, MTLGPUFamily};
 use serde::Deserialize;
 
 use crate::models::ModelFile;
-use crate::session::image_input;
 use crate::watch::{Event, Watch};
+
+use super::check::{Check, Verdict, WRONG};
+use super::metadata::metadata;
+use super::{Answer, Engine, Opened, Other};
 
 const PLANS: [&[u8]; 3] = [
     include_bytes!("coreml/detect.plan"),
     include_bytes!("coreml/cutout.plan"),
     include_bytes!("coreml/identify.plan"),
 ];
-/// A bird, to see whether a model answers on this Mac as it does in ONNX Runtime.
-const CHECK: &[u8] = include_bytes!("coreml/check.jpg");
-
 /// The first line of a plan.
 #[derive(Debug, Deserialize)]
-pub struct Head {
+struct Head {
     /// Of the ONNX file.
     md5: String,
     /// Of the first input; -1 is any size.
-    pub shape: [i64; 4],
+    shape: [i64; 4],
     /// Of all files of the Core ML model.
     bytes: u64,
     /// Names, and how many dimensions they have.
-    pub inputs: Vec<(String, usize)>,
-    pub outputs: Vec<(String, usize)>,
+    inputs: Vec<(String, usize)>,
+    outputs: Vec<(String, usize)>,
 }
 
 /// The second line.
@@ -101,8 +101,8 @@ enum Kind {
     F32,
 }
 
-pub struct Plan {
-    pub head: Head,
+struct Plan {
+    head: Head,
     rest: &'static [u8],
     /// Names this plan and no other.
     key: String,
@@ -110,7 +110,7 @@ pub struct Plan {
 }
 
 /// How to run this model on the GPU, if beaker knows both.
-pub fn plan(file: &ModelFile) -> Option<Plan> {
+fn plan(file: &ModelFile) -> Option<Plan> {
     // The plans use operations that came with it
     const MACOS: NSOperatingSystemVersion = NSOperatingSystemVersion {
         majorVersion: 15,
@@ -137,7 +137,7 @@ pub fn plan(file: &ModelFile) -> Option<Plan> {
 }
 
 /// A model that is being opened, or is open.
-pub struct Engine {
+struct CoreMl {
     plan: Arc<Plan>,
     state: Mutex<State>,
 }
@@ -151,56 +151,58 @@ enum State {
 struct Loaded(Retained<MLModel>);
 
 // SAFETY: Apple allows a model on any thread, but on one at a time. `Loaded` is not `Sync`, and is moved
-// only from the thread that opens it to the `Engine`, which has it behind a lock.
+// only from the thread that opens it to `CoreMl`, which has it behind a lock.
 unsafe impl Send for Loaded {}
 
-/// What a model says about some images.
-type Answer = Vec<ArrayD<f32>>;
+/// Opens a model, if beaker has a plan for it and this Mac can use that. Usually this goes on in the
+/// background while the caller reads its first photo.
+///
+/// The first time on this Mac, and after each update of macOS, Core ML prepares the model for the GPU,
+/// which takes seconds.
+pub fn open(file: &ModelFile, watch: &Watch, other: Other) -> Result<Option<Opened>> {
+    let Some(plan) = plan(file) else {
+        return Ok(None);
+    };
+    let folder = dirs::cache_dir().context("this user has no cache folder")?;
+    let folder = folder.join("beaker/coreml");
+    fs::create_dir_all(&folder)?;
+    let files = Files {
+        model: folder.join(format!("{}.mlmodelc", plan.key)),
+        lock: folder.join(format!("{}.lock", plan.key)),
+        check: Check::new(folder.join(format!("{}.checked", plan.key)), &plan.gpu),
+    };
+    let verdict = files.check.verdict();
+    ensure!(verdict != Some(Verdict::Wrong), WRONG);
 
-impl Engine {
-    /// Opens a model. Usually this goes on in the background while the caller reads its first photo.
-    ///
-    /// The first time on this Mac, and after each update of macOS, Core ML prepares the model for the GPU,
-    /// which takes seconds. Then the answers for one picture are also compared with those of `other`. Each
-    /// later time they have to be the same as then, to the bit, or they are compared again.
-    pub fn open(
-        file: &ModelFile,
-        plan: Plan,
-        watch: &Watch,
-        other: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer> + Send + 'static,
-    ) -> Result<Self> {
-        let folder = dirs::cache_dir().context("this user has no cache folder")?;
-        let folder = folder.join("beaker/coreml");
-        fs::create_dir_all(&folder)?;
-        let system = NSProcessInfo::processInfo().operatingSystemVersionString();
-        let files = Files {
-            model: folder.join(format!("{}.mlmodelc", plan.key)),
-            lock: folder.join(format!("{}.lock", plan.key)),
-            note: folder.join(format!("{}.checked", plan.key)),
-            here: format!("{system}, {}: ", plan.gpu),
-        };
-        let earlier = files.note();
-        ensure!(earlier.as_deref() != Some(DIFFERENT), WRONG);
+    let ranks = |values: &[(String, usize)]| values.iter().map(|(_, rank)| *rank).collect();
+    let (input_ranks, output_ranks) = (ranks(&plan.head.inputs), ranks(&plan.head.outputs));
+    let shape = plan.head.shape;
+    let plan = Arc::new(plan);
+    let is_ready = verdict.is_some() && is_whole(&files.model, plan.head.bytes);
+    let state = if is_ready {
+        let (onnx, plan) = (file.path.clone(), plan.clone());
+        State::Opening(thread::spawn(move || {
+            let _alone = alone(&files.lock, false)?;
+            files.open(&plan, &onnx, &other)
+        }))
+    } else {
+        watch.tell(Event::Preparing { role: file.role });
+        let _alone = alone(&files.lock, true)?;
+        forget_others(&folder, &file.name, &plan.key);
+        State::Open(files.open(&plan, &file.path, &other)?)
+    };
+    let state = Mutex::new(state);
+    Ok(Some(Opened {
+        engine: Box::new(CoreMl { plan, state }),
+        shape,
+        input_ranks,
+        output_ranks,
+        metadata: metadata(&file.path)?,
+    }))
+}
 
-        let plan = Arc::new(plan);
-        let is_ready = earlier.is_some() && is_whole(&files.model, plan.head.bytes);
-        let state = if is_ready {
-            let (onnx, plan) = (file.path.clone(), plan.clone());
-            State::Opening(thread::spawn(move || {
-                let _alone = alone(&files.lock, false)?;
-                files.open(&plan, &onnx, other)
-            }))
-        } else {
-            watch.tell(Event::Preparing { role: file.role });
-            let _alone = alone(&files.lock, true)?;
-            forget_others(&folder, &file.name, &plan.key);
-            State::Open(files.open(&plan, &file.path, other)?)
-        };
-        let state = Mutex::new(state);
-        Ok(Self { plan, state })
-    }
-
-    pub fn infer(&self, images: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
+impl Engine for CoreMl {
+    fn infer(&self, images: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
         let head = &self.plan.head;
         let rows = (0..images.len_of(Axis(0))).map(|row| {
             let image = images.slice_axis(Axis(0), (row..=row).into());
@@ -238,10 +240,6 @@ impl State {
     }
 }
 
-/// The notes about a model on this Mac.
-const DIFFERENT: &str = "different";
-
-const WRONG: &str = "its answers on this Mac's GPU are not right";
 /// Keeps other beakers from opening this model until the file is dropped, or the program ends.
 ///
 /// When several programs open a model that is not in Core ML's own cache, they can find it half written
@@ -267,27 +265,14 @@ fn alone(lock: &Path, is_first: bool) -> Result<File> {
 struct Files {
     model: PathBuf,
     lock: PathBuf,
-    /// Says whether the answers on this Mac were right, and what they were.
-    note: PathBuf,
-    /// How the note begins if it is about this version of macOS and this GPU.
-    here: String,
+    check: Check,
 }
 
 impl Files {
-    fn note(&self) -> Option<String> {
-        let text = fs::read_to_string(&self.note).ok()?;
-        Some(text.strip_prefix(&self.here)?.to_owned())
-    }
-
     /// Opens a model whose answers are right. If something in the cache is broken, it is made again.
-    fn open(
-        &self,
-        plan: &Plan,
-        onnx: &Path,
-        other: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer>,
-    ) -> Result<Loaded> {
+    fn open(&self, plan: &Plan, onnx: &Path, other: &Other) -> Result<Loaded> {
         if is_whole(&self.model, plan.head.bytes) {
-            match self.try_open(plan, &other) {
+            match self.try_open(plan, other) {
                 Ok(Some(model)) => return Ok(model),
                 Ok(None) => log::debug!("{} answers wrongly", self.model.display()),
                 Err(error) => log::debug!("{error:#}"),
@@ -295,51 +280,21 @@ impl Files {
             fs::remove_dir_all(&self.model)?;
         }
         build(plan, onnx, &self.model)?;
-        let model = self.try_open(plan, &other)?;
+        let model = self.try_open(plan, other)?;
         if model.is_none() {
-            fs::write(&self.note, self.here.clone() + DIFFERENT)?;
+            self.check.refuse();
         }
         model.context(WRONG)
     }
 
     /// `None` if its answers are wrong. This also sets up the GPU, so that the first photo need not wait.
-    fn try_open(
-        &self,
-        plan: &Plan,
-        other: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer>,
-    ) -> Result<Option<Loaded>> {
+    fn try_open(&self, plan: &Plan, other: &Other) -> Result<Option<Loaded>> {
         let model = load(&self.model)?;
-        let ours = check(&plan.head, |image, facts| {
-            predict_one(&model, &plan.head, image, facts)
-        })?;
-        let sum = checksum(&ours);
-        if self.note().as_ref() != Some(&sum) {
-            let theirs = check(&plan.head, other)?;
-            if !ours.iter().zip(&theirs).all(|(a, b)| agree(a, b)) {
-                return Ok(None);
-            }
-            fs::write(&self.note, self.here.clone() + &sum)?;
-        }
-        Ok(Some(model))
+        let head = &plan.head;
+        let ours = |image, facts| predict_one(&model, head, image, facts);
+        let is_right = (self.check).is_right(head.shape, head.inputs.len(), ours, other)?;
+        Ok(is_right.then_some(model))
     }
-}
-
-/// The answers of `infer` for one picture of a bird: with and without a place and a day, if it takes them.
-fn check(
-    head: &Head,
-    infer: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer>,
-) -> Result<Vec<Answer>> {
-    let image = check_image(head)?;
-    let facts = match head.inputs.len() {
-        1 => vec![None],
-        // The second has numbers that 16 bits cannot hold
-        _ => vec![Some([f32::NAN; 3]), Some([-33.87, 151.21, 98.0])],
-    };
-    let answers = facts.into_iter().map(|facts| {
-        let facts = facts.map(|facts| Array2::from_shape_fn((1, 3), |(_, k)| facts[k]));
-        infer(image.clone(), facts)
-    });
-    answers.collect()
 }
 
 fn predict_one(
@@ -352,72 +307,6 @@ fn predict_one(
     let image = image.into_dyn();
     let inputs = iter::once(image.view()).chain(facts.as_ref().map(|facts| facts.view()));
     predict(model, head, &inputs.collect::<Vec<_>>())
-}
-
-fn checksum(answers: &[Answer]) -> String {
-    let mut sum = md5::Context::new();
-    for value in answers.iter().flatten().flatten() {
-        sum.consume(value.to_le_bytes());
-    }
-    format!("{:x}", sum.finalize())
-}
-
-/// Whether two answers are the same but for rounding.
-fn agree(ours: &Answer, theirs: &Answer) -> bool {
-    let shapes = |answer: &Answer| -> Vec<Vec<usize>> {
-        let shapes = answer.iter().map(|output| output.shape().to_vec());
-        shapes.collect()
-    };
-    if shapes(ours) != shapes(theirs) {
-        return false;
-    }
-    match (&ours[..], &theirs[..]) {
-        ([_, _, _], [_, _, _]) => {
-            // A detector: each box has a row in all three, and the rows may come in another order
-            let rows = |answer: &Answer| -> Vec<Vec<Vec<f32>>> {
-                let rows = |output: &ArrayD<f32>| {
-                    let rows = output.rows().into_iter().map(|row| row.to_vec());
-                    rows.collect()
-                };
-                answer.iter().map(rows).collect()
-            };
-            // Not so if something is not a number
-            let near = |a: &[f32], b: &[f32], most: f32| {
-                a.iter().zip(b).all(|(a, b)| (a - b).abs() <= most)
-            };
-            let same = |a: &[Vec<Vec<f32>>], j: usize, b: &[Vec<Vec<f32>>], k: usize| {
-                near(&a[0][j], &b[0][k], 0.01)
-                    && near(&a[1][j], &b[1][k], 0.5)
-                    && near(&a[2][j], &b[2][k], 0.1)
-            };
-            // Before the sigmoid: a confidence of 0.23. Beaker reports nothing below 0.25.
-            let count = |row: &[f32]| row.iter().any(|&sure| sure > -1.2 || sure.is_nan());
-            let (ours, theirs) = (rows(ours), rows(theirs));
-            let all_in = |a: &[Vec<Vec<f32>>], b: &[Vec<Vec<f32>>]| {
-                (0..a[1].len())
-                    .filter(|&j| count(&a[1][j]))
-                    .all(|j| (0..b[1].len()).any(|k| same(a, j, b, k)))
-            };
-            theirs[1].iter().any(|row| count(row))
-                && all_in(&ours, &theirs)
-                && all_in(&theirs, &ours)
-        }
-        // A mask, or a probability for each species
-        _ => ours.iter().zip(theirs).all(|(ours, theirs)| {
-            let apart: f32 = ours.iter().zip(theirs).map(|(a, b)| (a - b).abs()).sum();
-            // Not so if something is not a number
-            apart <= 0.05 * theirs.iter().map(|value| value.abs()).sum::<f32>()
-        }),
-    }
-}
-
-/// The picture of a bird as a model wants it.
-fn check_image(head: &Head) -> Result<Array4<f32>> {
-    let photo = image::load_from_memory(CHECK)?.into_rgb8();
-    let size = (head.shape[2] as usize, head.shape[3] as usize);
-    // ImageNet's, which all of these models want
-    let (mean, sd) = ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
-    image_input(&photo, None, size, mean, sd)
 }
 
 // Building ----------------------------------------------------------------------------------------------
@@ -675,75 +564,11 @@ fn told(error: Retained<NSError>) -> anyhow::Error {
     anyhow!("{}", error.localizedDescription())
 }
 
-// ONNX --------------------------------------------------------------------------------------------------
-
-/// The metadata of an ONNX file. ONNX Runtime would read all of the model for it.
-pub fn metadata(path: &Path) -> Result<HashMap<String, String>> {
-    /// A field of a message, with its bytes unless `wanted` is another.
-    fn field(file: &mut (impl Read + Seek), wanted: u64) -> Result<Option<(u64, Vec<u8>)>> {
-        let mut first = [0];
-        if file.read(&mut first)? == 0 {
-            return Ok(None);
-        }
-        file.seek(SeekFrom::Current(-1))?;
-        let tag = number(file)?;
-        let size = match tag & 7 {
-            0 => {
-                number(file)?;
-                return Ok(Some((tag >> 3, vec![])));
-            }
-            1 => 8,
-            2 => number(file)?,
-            5 => 4,
-            _ => bail!("it is no ONNX file"),
-        };
-        let mut bytes = Vec::new();
-        if tag >> 3 == wanted {
-            let read = file.take(size).read_to_end(&mut bytes)?;
-            ensure!(read as u64 == size, "it ends too early");
-        } else {
-            file.seek(SeekFrom::Current(size.try_into()?))?;
-        }
-        Ok(Some((tag >> 3, bytes)))
-    }
-
-    fn number(file: &mut impl Read) -> Result<u64> {
-        let (mut value, mut byte) = (0, [0]);
-        for shift in (0..64).step_by(7) {
-            file.read_exact(&mut byte)?;
-            value |= u64::from(byte[0] & 127) << shift;
-            if byte[0] < 128 {
-                return Ok(value);
-            }
-        }
-        bail!("it is no ONNX file")
-    }
-
-    const METADATA: u64 = 14;
-    let mut file = BufReader::new(File::open(path)?);
-    let mut metadata = HashMap::new();
-    while let Some((id, entry)) = field(&mut file, METADATA)? {
-        if id == METADATA {
-            let mut entry = std::io::Cursor::new(entry);
-            let mut text = [String::new(), String::new()];
-            for (wanted, text) in (1..).zip(&mut text) {
-                if let Some((_, bytes)) = field(&mut entry, wanted)? {
-                    *text = String::from_utf8(bytes)?;
-                }
-            }
-            let [key, value] = text;
-            metadata.insert(key, value);
-        }
-    }
-    Ok(metadata)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engines::check::{agree, answers};
     use crate::models::is_known;
-    use crate::session::tests::{node, onnx, tensor, FLOAT};
-    use ndarray::{arr1, Array3};
     use std::time::Duration;
 
     fn part(json: &str) -> Part {
@@ -818,49 +643,6 @@ mod tests {
     }
 
     #[test]
-    fn the_checksum_tells_answers_apart() {
-        let sum = |values: &[f32]| checksum(&[vec![arr1(values).into_dyn()]]);
-        assert_eq!(sum(&[0.5, 1.0]), sum(&[0.5, 1.0]));
-        assert_ne!(sum(&[0.5, 1.0]), sum(&[0.5, 1.000_000_1]));
-    }
-
-    #[test]
-    fn answers_agree_only_if_each_value_is_in_its_place() {
-        let answer = |values: &[f32]| vec![arr1(values).into_dyn()];
-        let theirs = answer(&[0.0, 0.05, 0.95]);
-        assert!(agree(&answer(&[0.01, 0.04, 0.95]), &theirs));
-        for wrong in [&[0.95, 0.05, 0.0][..], &[0.0, 0.05, f32::NAN], &[0.0, 0.05]] {
-            assert!(!agree(&answer(wrong), &theirs), "{wrong:?}");
-        }
-        assert!(!agree(&vec![], &theirs));
-    }
-
-    #[test]
-    fn a_detector_may_list_its_boxes_in_another_order() {
-        // Two boxes, and one that is none
-        let rows = |order: [usize; 3], moved: f32, turned: f32| -> Answer {
-            let boxes = [[0.2 + moved, 0.3], [0.7, 0.6], [0.9, 0.9]];
-            let sure = [[3.0, -4.0], [-5.0, 1.0], [-6.0, -6.0]];
-            let ways = [[1.0, 0.0], [turned, 1.0], [0.0, 1.0]];
-            let sorted = |rows: [[f32; 2]; 3]| {
-                Array3::from_shape_fn((1, 3, 2), |(_, k, c)| rows[order[k]][c]).into_dyn()
-            };
-            vec![sorted(boxes), sorted(sure), sorted(ways)]
-        };
-        let theirs = rows([0, 1, 2], 0.0, 0.0);
-        assert!(agree(&rows([1, 0, 2], 0.001, 0.01), &theirs));
-        assert!(!agree(&rows([1, 0, 2], 0.05, 0.0), &theirs));
-        assert!(!agree(&rows([0, 1, 2], 0.0, 0.5), &theirs));
-        assert!(!agree(&rows([0, 0, 2], 0.0, 0.0), &theirs));
-        assert!(!agree(&theirs, &rows([0, 0, 2], 0.0, 0.0)), "one too many");
-        let mut broken = rows([0, 1, 2], 0.0, 0.0);
-        broken[1][[0, 2, 0]] = f32::NAN;
-        assert!(!agree(&broken, &theirs));
-        let nothing = rows([2, 2, 2], 0.0, 0.0);
-        assert!(!agree(&nothing, &nothing), "that would prove nothing");
-    }
-
-    #[test]
     fn a_model_with_a_missing_file_is_not_whole() {
         let folder = tempfile::tempdir().unwrap();
         assert!(!is_whole(&folder.path().join("nothing"), 0));
@@ -870,25 +652,6 @@ mod tests {
         assert!(is_whole(folder.path(), 7));
         fs::remove_file(folder.path().join("b")).unwrap();
         assert!(!is_whole(folder.path(), 7));
-    }
-
-    #[test]
-    fn metadata_is_read_without_onnx_runtime() {
-        let shape = [Some(1); 4];
-        let file = onnx(
-            &[node("Relu", "photo", "map", &[])],
-            &[tensor("photo", FLOAT, &shape)],
-            &[tensor("map", FLOAT, &shape)],
-            &[("beaker.classes", "bird,tête"), ("empty", "")],
-        );
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("a.onnx");
-        fs::write(&path, &file).unwrap();
-        let read = metadata(&path).unwrap();
-        assert_eq!(read["beaker.classes"], "bird,tête");
-        assert_eq!((read["empty"].as_str(), read.len()), ("", 2));
-        fs::write(&path, &file[..file.len() - 3]).unwrap();
-        assert!(metadata(&path).is_err());
     }
 
     #[test]
@@ -950,11 +713,13 @@ mod tests {
                 let ours = metadata(&file.path).unwrap().remove(key);
                 assert_eq!(ours, model.metadata(key));
             }
-            let ours = check(&plan.head, |image, facts| {
+            let (shape, inputs) = (plan.head.shape, plan.head.inputs.len());
+            let ours = answers(shape, inputs, |image, facts| {
                 predict_one(&engine, &plan.head, image, facts)
             })
             .unwrap();
-            let theirs = check(&plan.head, |image, facts| model.infer(image, facts)).unwrap();
+            let theirs = |image, facts| model.infer(image, facts);
+            let theirs = answers(shape, inputs, theirs).unwrap();
             let mut pairs = ours.iter().zip(&theirs);
             assert!(pairs.all(|(a, b)| agree(a, b)), "{}", file.name);
         }

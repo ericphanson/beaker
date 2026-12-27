@@ -148,3 +148,67 @@ its size, by one pixel. For the 17 birds in 10 of the photos that differed most:
 
 So the species model itself is sensitive to one pixel, for some birds that it is not sure of. The same happens
 when a photo is cropped a little differently.
+
+## The detector's own engine on an M5
+
+Measured on 27 December 2026 on the same Mac by the [plan](METAL-PLAN.md). "Before" is `eph/ultra` at ccaeb7e, with the
+detector in Core ML. "Now" has the engine in `beaker/src/engines/metal_detect`. The desktop used up to a quarter of
+the GPU during the runs. The builds took turns, so that this held for both.
+
+Seconds for a whole run:
+
+| Command | Photos | Before | Now | Now / before, 95% interval |
+|---|---|---|---|---|
+| `detect` | 1 large | 0.228 | 0.100 | 0.44 (0.43 to 0.45) |
+| `detect` | 24 large | 0.40 | 0.22 | 0.55 (0.54 to 0.57) |
+| `detect` | 192 large | 1.64 | 1.16 | 0.68 (0.65 to 0.74) |
+| `detect` | 600 small | 5.30 | 2.43 | 0.47 (0.44 to 0.48) |
+| `cull` | 24 large | 0.40 | 0.22 | 0.57 (0.47 to 0.61) |
+| `cull` | 192 large | 1.88 | 1.23 | 0.70 (0.60 to 0.73) |
+| `identify` | 1 large | 0.239 | 0.166 | 0.69 (0.68 to 0.70) |
+| `identify` | 24 large | 0.49 | 0.38 | 0.80 (0.77 to 0.81) |
+| `identify` | 192 large | 2.83 | 2.43 | 0.89 (0.75 to 1.01) |
+| `cutout` | 1 large | 0.387 | 0.374 | 0.97 (0.96 to 0.98) |
+| `cutout` | 24 large | 1.52 | 1.49 | 0.99 (0.97 to 1.01) |
+
+Large photos have 11 to 22 megapixels, small ones 1.6 in the median. With large photos, reading them now takes most of the time.
+
+- **One photo gains most of all**, because the engine opens in 0.05 s and Core ML needs longer to get ready.
+- **`cutout` and `identify` now open their own model before the detector.** At first `cutout` on one photo took 8% longer, because the
+  engine opens before anything else goes on, and the slower model had to wait for it. `identify` on 192 photos was measured before
+  that change.
+- **The first run** takes 0.9 s, as before. macOS then compiles the shaders, and beaker compares the answers with ONNX Runtime's.
+- **Memory** at its highest is up to 80 MB more: 757 instead of 680 MB for the 600 small photos.
+- The plan's limits were 25% less time for 600 small photos, and one photo not slower. Both are met.
+- The number of photos at once on the GPU is three: two took 5% longer, and four were no faster.
+- **Known only for an M5 Max with 40 GPU cores.** On an M5 with fewer cores the gain may differ. The engine is never used on older
+  Macs.
+
+**Its answers**, compared with the processor (`--device cpu`):
+
+- **It passes the strict rule** over the 8 versions of 2,925 photos. No interval excludes zero, and no difference is
+  above 0.07 points, where 0.2 are allowed:
+
+| Score | Processor | Engine | Difference, 95% interval |
+|---|---|---|---|
+| Birds missed, % | 11.30 | 11.31 | +0.02 (-0.01 to +0.06) |
+| False birds per 100 photos | 22.06 | 22.01 | -0.05 (-0.13 to +0.03) |
+| Birds, F1 | 81.71 | 81.71 | 0.00 (-0.04 to +0.04) |
+| Photos without birds that get one, % | 21.15 | 21.08 | -0.06 (-0.19 to +0.02) |
+| With close-ups: birds missed, % | 11.30 | 11.30 | +0.01 (-0.03 to +0.04) |
+| False birds per 100 photos | 22.01 | 21.94 | -0.06 (-0.15 to +0.01) |
+| Birds, F1 | 81.79 | 81.81 | +0.02 (-0.02 to +0.06) |
+| Photos without birds that get one, % | 21.15 | 21.08 | -0.06 (-0.19 to +0.02) |
+
+- **The original photos**, once on each device, with and without close-ups: the same 11.3% of birds are missed. One photo more
+  without birds gets one, false birds per 100 photos are 22.2 instead of 22.0, and F1 is 81.7 instead of 81.8 (-0.2 to 0.0). As with Core
+  ML above, that is chance: over the 8 versions the differences vanish.
+- **Repeats.** `detect` on the 2,925 photos four times, two of them at the same time and one with `--threads 1`: the same to the last
+  byte. So are the outputs of 18 programs that start together on a Mac that has never run the engine.
+- **The same as the experiment**: all 106 passes with their 561 ranges of memory, and the answers for 238 photos, bit for
+  bit, also with 8 threads that ask at once.
+- **It falls back.** With shaders that do not compile, another order of the registers, or boxes that are 10% too large, beaker warns once
+  and gives Core ML's answers to the last byte. Later runs are silent.
+- **Long runs.** 10,000 predictions from 8 threads: memory stays at 214 MB, with 8 open files.
+- **Others are not touched.** With `--device cpu` and `--device coreml`, all eight commands that take photos write the same bytes as before.
+- **It can be deleted** by the instructions in its folder: three lines elsewhere, and all remaining tests pass.
