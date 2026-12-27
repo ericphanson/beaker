@@ -23,9 +23,11 @@ use crate::models::Role;
 use crate::outputs::{save_bytes, Outputs};
 use crate::overlay::shrunk;
 use crate::photo::{is_raw, is_unreadable, parent, real, Photo, Source};
+use crate::progress;
 use crate::report::{count, Failure, Findings, Report, Run};
 use crate::series::{better, group, Shot};
 use crate::sidecar::{self, escape};
+use crate::watch::Event;
 
 /// How many seconds may lie between the shots of a series, and how many of them to keep, unless told
 /// otherwise.
@@ -82,7 +84,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             sheet.display()
         );
     }
-    let mut found = find(&args.photos);
+    let mut found = find(&args.photos)?;
     found.keep_shots(args.copy_to.as_deref());
     let mut job = Job::with(found, "cull", &args.photos, general)?;
     job.saves |= args.xmp || args.copy_to.is_some() || args.sheet.is_some();
@@ -128,7 +130,7 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let ranked = rank(&all, args.gap, args.keep);
     let mut looks: Vec<_> = looks.into_iter().map(Some).collect();
     let mut sheet = String::new();
-    let (mut kept, mut old_copies, mut decided) = (0, 0, 0);
+    let (mut done, mut kept, mut old_copies, mut decided) = (0, 0, 0, 0);
     let mut told = Ok(());
     for series in &ranked {
         sheet += "<section>";
@@ -145,6 +147,11 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             }
             if let Some(copies) = copies.as_ref().filter(|_| !report.findings.keep) {
                 old_copies += usize::from(has_copy(&source, copies));
+            }
+            if args.xmp || copies.is_some() {
+                let all = looks.len();
+                progress::watch().tell(Event::Saving { done, all });
+                done += 1;
             }
             let saved = save(args, &job, &source, copies.as_ref(), &report, &mut decided)
                 .and_then(|()| job.record(&job.saver(&source, report.taken), &report, &run));

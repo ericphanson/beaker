@@ -1,10 +1,11 @@
 //! One file per command, and the loop they share.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use anyhow::{ensure, Context, Result};
 use chrono::NaiveDateTime;
@@ -18,6 +19,7 @@ use crate::pipeline::{self, Workers};
 use crate::progress;
 use crate::report::{count, save_section, Failure, Findings, Report, Run};
 use crate::session::{Model, ModelRun};
+use crate::watch::Watch;
 
 pub mod collage;
 pub mod cull;
@@ -48,7 +50,9 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
 }
 
 pub fn open(role: Role, args: &ModelArgs, general: &General) -> Result<Model> {
-    Model::open(&models::locate(role, &args.choice())?, general.session())
+    let watch = progress::watch();
+    let file = models::locate(role, &args.choice(role), &watch)?;
+    Model::open(&file, general.session(), &watch)
 }
 
 /// The photos of a run, and where their results go.
@@ -66,7 +70,7 @@ pub struct Job<'a> {
 
 impl<'a> Job<'a> {
     pub fn new(name: &'static str, photos: &'a Photos, general: &'a General) -> Result<Self> {
-        Self::with(find(photos), name, photos, general)
+        Self::with(find(photos)?, name, photos, general)
     }
 
     /// Tells which photos are missing, before any model is opened.
@@ -106,7 +110,7 @@ impl<'a> Job<'a> {
 
     /// Runs a command that says all about a photo as soon as it is done. `write` runs on several
     /// threads and returns the findings and the names of the files it saved.
-    pub fn run<B: Send, F: Findings>(
+    pub fn run<B: Send, F: Findings + 'static>(
         self,
         models: Vec<ModelRun>,
         infer: impl FnMut(&Photo) -> Result<B>,
@@ -134,36 +138,40 @@ impl<'a> Job<'a> {
 
     /// Reads every photo, gives it to `infer` one at a time and then to `write`, and hands the
     /// results to `done` in the order of the photos, until that fails.
-    pub fn each<B: Send, C: Send>(
+    pub fn each<B: Send, C: Send + 'static>(
         &self,
         mut infer: impl FnMut(&Photo) -> Result<B>,
         write: impl Fn(&Saver, &Photo, B) -> Result<C> + Sync,
         mut done: impl FnMut(&Source, Result<C>) -> io::Result<()>,
     ) -> io::Result<()> {
-        let bar = (self.sources.len() > 1 && io::stderr().is_terminal())
-            .then(|| progress::photos(self.sources.len()));
         let mut stopped = Ok(());
-        let cancel = AtomicBool::new(false);
+        let stop = AtomicBool::new(false);
+        let watch = Watch {
+            stop: &stop,
+            ..progress::watch()
+        };
+        progress::begin(self.sources.len());
         pipeline::run(
-            &self.sources,
+            self.sources.clone().into_iter(),
             workers(self.general.threads),
-            &cancel,
-            |source| photo::read(&source.path),
-            |_, photo| infer(&photo).map(|answer| (photo, answer)),
-            |source, (photo, answer)| write(&self.saver(source, photo.taken), &photo, answer),
+            &watch,
+            |source| timed(source, "read", || photo::read(&source.path)),
+            |source, photo| {
+                let answer = timed(source, "looked at", || infer(&photo))?;
+                Ok((photo, answer))
+            },
+            |source, (photo, answer)| {
+                let saver = self.saver(source, photo.taken);
+                timed(source, "finished", || write(&saver, &photo, answer))
+            },
             |_, source, result| {
                 if stopped.is_ok() {
-                    stopped = done(source, result);
-                    cancel.store(stopped.is_err(), Ordering::Relaxed);
-                }
-                if let Some(bar) = &bar {
-                    bar.inc(1);
+                    stopped = done(&source, result);
+                    stop.store(stopped.is_err(), Ordering::Relaxed);
                 }
             },
         );
-        if let Some(bar) = bar {
-            bar.finish_and_clear();
-        }
+        progress::end();
         stopped
     }
 
@@ -233,9 +241,27 @@ impl<'a> Job<'a> {
     }
 }
 
-pub fn find(photos: &Photos) -> Found {
+pub fn find(photos: &Photos) -> Result<Found> {
     let output_dir = photos.output_dir.as_deref();
-    photo::find(&photos.photos, photos.recursive, output_dir)
+    let start = Instant::now();
+    let found = photo::find(
+        &photos.photos,
+        photos.recursive,
+        output_dir,
+        &progress::watch(),
+    )?;
+    let number = count(found.photos.len(), "photo");
+    log::info!("Found {number} in {:.2} s", start.elapsed().as_secs_f64());
+    Ok(found)
+}
+
+/// Takes a step with a photo, and tells how long it took.
+fn timed<T>(source: &Source, step: &str, take: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let result = take();
+    let seconds = start.elapsed().as_secs_f64();
+    log::info!("{}: {step} in {seconds:.2} s", source.path.display());
+    result
 }
 
 fn check_xmp(xmp: bool, photos: &Photos) -> Result<()> {
@@ -317,8 +343,9 @@ pub fn name_of(path: &Path) -> String {
 
 /// Prints one line above the progress bar. Flushed, so that a reader sees each photo as it is done.
 fn print(line: &str) -> io::Result<()> {
-    progress::global_mp().suspend(|| {
+    progress::suspend(|| {
         let mut out = io::stdout().lock();
+        progress::wipe(&mut out)?;
         writeln!(out, "{line}")?;
         out.flush()
     })

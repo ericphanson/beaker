@@ -432,7 +432,9 @@ mod tests {
         let inside = |name: &&str| folder.path().join(name);
         let arguments: Vec<PathBuf> = arguments.iter().map(inside).collect();
         let output_dir = output_dir.map(|name| inside(&name));
-        let photos = photo::find(&arguments, true, output_dir.as_deref()).photos;
+        let watch = crate::watch::Watch::default();
+        let photos = photo::find(&arguments, true, output_dir.as_deref(), &watch);
+        let photos = photos.unwrap().photos;
         let outputs = Outputs::new(&photos, output_dir.as_deref());
         photos
             .iter()

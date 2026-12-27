@@ -594,6 +594,52 @@ fn a_wrong_model_is_explained() {
 }
 
 #[test]
+fn the_command_line_wins_over_the_environment() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let told = |arguments: &[&str]| {
+        let mut command = folder.command(arguments);
+        command.env("BEAKER_DETECT_MODEL_PATH", "old.onnx");
+        errors(&command.output().unwrap())
+    };
+    let from_env = told(&["detect", "a.jpg"]);
+    let old = "BEAKER_DETECT_MODEL_PATH: there is no file at old.onnx";
+    assert!(from_env.contains(old), "{from_env}");
+    let from_command = told(&["detect", "a.jpg", "--model-path=new.onnx"]);
+    let new = "--model-path: there is no file at new.onnx";
+    assert!(from_command.contains(new), "{from_command}");
+}
+
+/// `script` gives beaker a terminal.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_terminal_shows_what_beaker_does_unless_it_is_to_be_quiet() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
+    let shown = |arguments: &str| {
+        // With jobs, as in a shell that a user types in.
+        let command = format!("set -m; {} {arguments}", env!("CARGO_BIN_EXE_beaker"));
+        let mut script = Command::new("script");
+        script.args(["-qec", &command, "/dev/null"]);
+        let output = script.current_dir(&folder.0).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    for arguments in ["detect .", "detect . | cat"] {
+        let all = shown(arguments);
+        let steps = ["Looking for photos", "Opening the bird detector", "0 of 2"];
+        for text in [&steps[..], &["b.jpg: 1 bird, head"]].concat() {
+            assert!(all.contains(text), "no {text} in {all}");
+        }
+        let (before, _) = all.split_once("./b.jpg: ").unwrap();
+        let has_own_line = before.ends_with('\n') || before.ends_with("\x1b[2K");
+        assert!(has_own_line, "{all}");
+    }
+    let background = shown("detect . > found.txt & wait");
+    assert!(!background.contains("Opening"), "{background}");
+    let quiet = shown("detect --quiet .");
+    assert_eq!(quiet.lines().count(), 2, "{quiet}");
+    assert!(quiet.starts_with("./a.jpg: "), "{quiet}");
+}
+
+#[test]
 fn models_and_version_need_no_photo() {
     let folder = Folder::new();
     for command in ["models", "version"] {
