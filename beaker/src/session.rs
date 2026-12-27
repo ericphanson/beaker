@@ -1,6 +1,5 @@
 //! Opening a model on a device.
 
-use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -24,8 +23,7 @@ use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use serde::Serialize;
 
-#[cfg(target_os = "macos")]
-use crate::coreml;
+use crate::engines::{Answer, Engine, Opened, Other, Way, WAYS};
 use crate::geometry::PixelRect;
 use crate::models::ModelFile;
 use crate::watch::{Event, Watch};
@@ -40,8 +38,8 @@ pub enum Device {
     Cpu,
     Coreml,
     Cuda,
-    /// Beaker's own engine for its detector, on an M5. `Auto` chooses it. (metal-detector)
-    Metal, // metal-detector
+    /// An engine of beaker's own, which is written for one model. `Auto` chooses it where there is one.
+    Metal,
 }
 
 impl fmt::Display for Device {
@@ -51,7 +49,7 @@ impl fmt::Display for Device {
             Device::Cpu => "the CPU",
             Device::Coreml => "CoreML",
             Device::Cuda => "CUDA",
-            Device::Metal => "Metal", // metal-detector
+            Device::Metal => "Metal",
         })
     }
 }
@@ -93,39 +91,6 @@ pub struct Model {
     opened: Opened,
 }
 
-/// What a model says about some images.
-pub(crate) type Answer = Vec<ArrayD<f32>>;
-
-/// Runs a model that is open. Several threads may ask at once.
-pub(crate) trait Engine: Send + Sync {
-    fn infer(&self, images: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer>;
-}
-
-pub(crate) struct Opened {
-    pub engine: Box<dyn Engine>,
-    /// The first input's shape. Negative sizes are free.
-    pub shape: [i64; 4],
-    pub input_ranks: Vec<usize>,
-    pub output_ranks: Vec<usize>,
-    /// What is stored in the model's file.
-    pub metadata: HashMap<String, String>,
-}
-
-/// The same model in ONNX Runtime on the processor, to compare answers with.
-pub(crate) type Other = Box<dyn Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer> + Send>;
-
-/// Opens a model without ONNX Runtime. `None` if this way is not for this model, or not for this computer.
-type Open = fn(&ModelFile, &Watch, Other) -> Result<Option<Opened>>;
-
-/// The ways to run beaker's own models without ONNX Runtime, the fastest first.
-#[cfg(target_os = "macos")]
-const WAYS: &[(Device, Open)] = &[
-    (Device::Metal, crate::metal::open), // metal-detector
-    (Device::Coreml, coreml::open),
-];
-#[cfg(not(target_os = "macos"))]
-const WAYS: &[(Device, Open)] = &[];
-
 impl Model {
     pub fn open(file: &ModelFile, options: Options, watch: &Watch) -> Result<Self> {
         watch.check()?;
@@ -153,7 +118,7 @@ impl Model {
 
     /// In one of the `WAYS`.
     fn with(
-        (device, open): (Device, Open),
+        (device, open): Way,
         file: &ModelFile,
         threads: Option<usize>,
         watch: &Watch,
@@ -395,7 +360,7 @@ fn open_on(
     threads: Option<usize>,
     watch: &Watch,
 ) -> Result<Model> {
-    if let Some(&way) = WAYS.iter().find(|way| way.0 == device) {
+    for &way in WAYS.iter().filter(|way| way.0 == device) {
         let model = Model::with(way, file, threads, watch);
         if let Some(model) = model.with_context(|| cannot_open(file, device))? {
             return Ok(model);
@@ -419,7 +384,9 @@ fn open_session(file: &ModelFile, device: Device, threads: Option<usize>) -> Res
             }
             Device::Cuda => "beaker was built without its feature `cuda`",
             Device::Coreml => "CoreML is part of macOS",
-            Device::Metal => "it runs only beaker's detector, on an M5 with macOS 26", // metal-detector
+            Device::Metal => {
+                "only some models have an engine for it, and it runs only on some Macs"
+            }
             Device::Auto | Device::Cpu => {
                 "is this a whole ONNX file? If beaker downloaded it, delete it to download it again"
             }

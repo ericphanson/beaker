@@ -4,7 +4,7 @@
 //! It is written for one model and for hardware that begins with the M5. Everything else runs as if it were not there.
 //!
 //! **To remove it**, when there is a new detector or Core ML has become as fast: delete this folder, and what
-//! `git grep metal-detector` finds. `evaluation/speed/METAL-PLAN.md` tells why it is as it is, and the branch
+//! `git grep metal_detect` finds. `evaluation/speed/METAL-PLAN.md` tells why it is as it is, and the branch
 //! `eph/metal-detect` has the experiments that led to it.
 
 mod gpu;
@@ -18,10 +18,12 @@ use ndarray::{Array2, Array3, Array4};
 use objc2_foundation::{NSOperatingSystemVersion, NSProcessInfo};
 use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice, MTLGPUFamily};
 
-use crate::coreml::{metadata, Check, Verdict, WRONG};
 use crate::models::ModelFile;
-use crate::session::{Answer, Engine, Opened, Other};
 use crate::watch::{Event, Watch};
+
+use super::check::{Check, Verdict, WRONG};
+use super::metadata::metadata;
+use super::{Answer, Engine, Opened, Other};
 use gpu::{Gpu, Unfit};
 use network::{ROWS, SIDE};
 
@@ -57,7 +59,7 @@ pub fn open(file: &ModelFile, watch: &Watch, other: Other) -> Result<Option<Open
         return Ok(None);
     };
     let folder = dirs::cache_dir().context("this user has no cache folder")?;
-    let folder = folder.join("beaker/metal");
+    let folder = folder.join("beaker/metal_detect");
     // Another version of this engine has a note of its own
     let note = format!("{:x}.checked", md5::compute(SOURCES.concat()));
     let check = Check::new(folder.join(note), &gpu.name().to_string());
