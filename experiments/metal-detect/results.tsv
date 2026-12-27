@@ -42,3 +42,5 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 40	reverted					true	Patches of the upper half sent off while the lower half is copied: 1.003 in turns
 41	reverted					false	Attention tail of 16 keys as a product of its own: window 24.7 to 23.9 us, but wrong; not a fault of macOS as first thought
 42	reverted					true	Patches with twelve tiles of 32 columns instead of six of 64: 29.4 to 30.8 us
+43	reverted					true	Scores of the places folded into encode, one pass less: 10.2 to 8.0 us, 1.005 in turns
+44	this	0.488	0.324	0.305		true	Photos of a batch in step, four to a group, so that four share each barrier, and two groups under way, instead of three photos that overlap: many 0.893 [0.843, 0.931] in turns, single photos unchanged

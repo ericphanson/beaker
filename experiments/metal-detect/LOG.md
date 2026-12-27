@@ -129,3 +129,20 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
    its product is not accumulated and when it loads its own queries. Alone, the products of `matmul2d` in all these shapes,
    accumulating or not, and the row reductions agree with plain arithmetic, so the fault is in this engine's kernel and not
    in macOS. It was not found; all rows of a window are affected.
+44. Photos in step beat photos that merely overlap: with one barrier for four of them, the end of a pass is paid once for
+   four. Groups of 2, 3, 4, 6, 8 and 16 were tried, with one to three groups under way. Four in two groups need the least
+   memory of those that cannot be told apart. My first numbers for this were worthless: the settings were weak C++ symbols,
+   which the loader may share between the builds that `ab.py` loads into one process, and three groups wrote past the end of
+   an array of two, a crash. The table was measured again after both were mended. Symbols of the earlier builds were
+   checked: nothing of the engine is weak there, so the older comparisons stand.
+
+## Cases that the judge does not try
+
+`engine/edges.py` tries them. What it found, and what is now mended:
+
+- After one photo with NaN, every later answer of that engine was wrong. The last chunk of keys in attention runs over the
+  end of the buffer. Those rows have the weight 0, but 0 x NaN is NaN, and what lay there was left over from the photo
+  before. Now 32 rows that nothing writes lie there. Ordinary photos were never affected. A photo with NaN or infinity still
+  gets NaN as its own answer, without an error.
+- An error of the GPU in the first of the two command buffers of a photo was not looked at, so the answer would have been
+  wrong without a word. Found by reading the code; it has never been seen to happen, and there is no test for it.

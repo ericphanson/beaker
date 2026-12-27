@@ -15,6 +15,9 @@ extern "C" {
 using Half = _Float16;
 static const int GRID = 36, LINE = 37, PLACES = 1440, FIRST = LINE + 1; // places with their border, and a bit of room
 static const int TOKENS = 1300, ROOM = 1312, ROWROOM = 304;
+// The last chunk of keys in attention runs over the end of the values. Those rows have the weight 0, but 0 x NaN is NaN: after a
+// photo with NaN, what it left behind there would spoil all later ones. So nothing else lies there, and it stays 0.
+static const int SPARE = 32;
 
 // Somewhere in one of the two buffers: weights, which never change, and scratch
 struct At {
@@ -43,11 +46,12 @@ struct Engine {
     std::map<std::string, std::function<Floats(const uint8_t *)>> stages; // for comparisons with ONNX Runtime
     // Room for one photo on its way through the network
     struct Arena { id<MTLBuffer> scratch; id<MTLFence> fence; id<MTLCommandBuffer> commands; };
-    static constexpr int ARENAS = 3;
+    static constexpr int GROUP = 4, GROUPS = 2; // photos that go in step in a batch, and such groups under way
     std::map<int, Arena> arenas;
     Arena &arena(int k) {
         Arena &a = arenas[k];
         if (!a.scratch) a = {[device newBufferWithLength:room options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked], [device newFence], nil};
+        if (!a.scratch) throw std::runtime_error("no memory for a photo");
         return a;
     }
     id<MTLBuffer> fixed;
@@ -154,7 +158,7 @@ struct Engine {
              MTLSizeMake(1, ROOM / 16, 1), 192, {16 * 768 * 2});
         stages[B + "embeddings/Concat_1_output_0"] = rows(x, TOKENS, 384);
 
-        At qkv = space(ROOM * 1152 * 2), wide = space(ROOM * 1536 * 2), six = weight<int>(1, [](int *n) { *n = 6; });
+        At qkv = space((ROOM * 18 + SPARE) * 64 * 2), wide = space(ROOM * 1536 * 2), six = weight<int>(1, [](int *n) { *n = 6; });
         At features[4], now = stats;
         // Layers take turns with the scratch, except when the stages are to be looked at
         const bool apart = getenv("DETECT_FRESH");
@@ -280,7 +284,7 @@ struct Engine {
         stages[T + "Concat_10_output_0"] = [refs](const uint8_t *m) { auto *f = (const float *)(m + refs.offset); return Floats(f, f + ROWS * 4); };
         stages[T + "decoder/ref_point_head/layers.1/Add_output_0"] = rows(position, ROWS, 256);
 
-        At x = start, qkv = space(ROWROOM * 768 * 2), a = space(Q), found = space(Q), raw = space(Q), wide = space(ROWROOM * 2048 * 2), eight = weight<int>(1, [](int *n) { *n = 8; });
+        At x = start, qkv = space((ROWROOM * 24 + SPARE) * 32 * 2), a = space(Q), found = space(Q), raw = space(Q), wide = space(ROWROOM * 2048 * 2), eight = weight<int>(1, [](int *n) { *n = 8; });
         for (int l = 0; l < 4; l++) {
             const std::string L = name(l), S = L + "self_attn/", C = L + "cross_attn/", d = t + "decoder.layers." + std::to_string(l) + ".";
             Floats wq = o.of(S + "MatMul_output_0"), wk = o.of(S + "MatMul_1_output_0"), bq = o.of(S + "Add_output_0"), bk = o.of(S + "Add_1_output_0");
@@ -431,13 +435,13 @@ struct Engine {
     }
     // The steps from `first` up to `last`. Command buffers of one queue may overlap, and the buffers are not tracked by Metal,
     // so the second part of a photo has to wait for a fence; those of different photos share nothing that is written.
-    id<MTLCommandBuffer> submit(Arena &a, size_t first, size_t last, bool batch) {
+    id<MTLCommandBuffer> submit(Arena &a, size_t first, size_t last) {
         id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
         id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         if (first) [encoder waitForFence:a.fence];
         for (size_t k = first; k < last; k++) {
             if (steps[k].barrier && k > first) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers];
-            encode(encoder, steps[k], a.scratch, batch);
+            encode(encoder, steps[k], a.scratch);
         }
         if (last < steps.size()) [encoder updateFence:a.fence];
         [encoder endEncoding];
@@ -445,23 +449,26 @@ struct Engine {
         return commands;
     }
     // The GPU starts on the first steps while the processor still encodes the rest
-    void start(Arena &a, const float *in, bool batch = false) {
+    void start(Arena &a, const float *in) {
         double start = CACurrentMediaTime();
         memcpy((uint8_t *)a.scratch.contents + photo.offset, in, 3 * SIDE * SIDE * 4);
         double copied = CACurrentMediaTime();
-        id<MTLCommandBuffer> first = submit(a, 0, 6, batch);
+        id<MTLCommandBuffer> first = submit(a, 0, 6);
         double ready = CACurrentMediaTime();
-        a.commands = submit(a, 6, steps.size(), batch);
+        a.commands = submit(a, 6, steps.size());
         times[0] = copied - start, times[1] = ready - copied, times[2] = ready, one = first;
     }
     void collect(Arena &a, float *b, float *l, float *d) {
-        finish(a.commands);
+        finish(a.commands), finish(one); // the last one first: it is done last
         double end = CACurrentMediaTime();
         times[2] = one.GPUStartTime - times[2], times[3] = a.commands.GPUEndTime - one.GPUStartTime, times[4] = end - a.commands.GPUEndTime;
         a.commands = one = nil;
+        take(a, b, l, d);
+        times[5] = CACurrentMediaTime() - end;
+    }
+    void take(Arena &a, float *b, float *l, float *d) {
         const uint8_t *m = (const uint8_t *)a.scratch.contents;
         memcpy(b, m + boxes.offset, ROWS * 16), memcpy(l, m + logits.offset, ROWS * 16), memcpy(d, m + directions.offset, ROWS * 8);
-        times[5] = CACurrentMediaTime() - end;
     }
     id<MTLCommandBuffer> one;
     double times[6] = {}; // of the last single call, in s: copy in, encode the first part, commit to start, GPU, end to return, copy out
@@ -470,14 +477,36 @@ struct Engine {
         start(arena(0), in);
         collect(arena(0), b, l, d);
     }
-    // Several photos are under way at once, each in its own arena: the ends of one photo's passes fill with work of another
+    // Several photos go through the network in step, so that a barrier comes after the work of all of them, and while one such
+    // group is on the GPU the processor prepares the next, in other arenas
     void predict_many(int n, const float *in, float *b, float *l, float *d) {
-        auto get = [&](int k) { collect(arena(k % ARENAS), b + k * ROWS * 4, l + k * ROWS * 4, d + k * ROWS * 2); };
-        for (int k = 0; k < n; k++) {
-            if (k >= ARENAS) get(k - ARENAS);
-            start(arena(k % ARENAS), in + size_t(k) * 3 * SIDE * SIDE, n > 2);
+        const size_t photoSize = 3 * SIDE * SIDE;
+        if (n == 1) return predict(in, b, l, d);
+        id<MTLCommandBuffer> under[GROUPS] = {};
+        auto get = [&](int g) {
+            id<MTLCommandBuffer> c = under[g % GROUPS];
+            if (!c) return;
+            under[g % GROUPS] = nil;
+            try { finish(c); }
+            catch (...) { for (auto other : under) [other waitUntilCompleted]; throw; } // they still use their arenas
+            for (int k = g * GROUP; k < std::min(n, (g + 1) * GROUP); k++) take(arena(k % (GROUP * GROUPS)), b + k * ROWS * 4, l + k * ROWS * 4, d + k * ROWS * 2);
+        };
+        const int groups = (n + GROUP - 1) / GROUP;
+        for (int g = 0; g < groups; g++) {
+            if (g >= GROUPS) get(g - GROUPS);
+            const int first = g * GROUP, last = std::min(n, first + GROUP);
+            for (int k = first; k < last; k++) memcpy((uint8_t *)arena(k % (GROUP * GROUPS)).scratch.contents + photo.offset, in + k * photoSize, photoSize * 4);
+            id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
+            id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+            for (auto &s : steps) {
+                if (s.barrier) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers];
+                for (int k = first; k < last; k++) encode(encoder, s, arena(k % (GROUP * GROUPS)).scratch, true);
+            }
+            [encoder endEncoding];
+            [commands commit];
+            under[g % GROUPS] = commands;
         }
-        for (int k = std::max(0, n - ARENAS); k < n; k++) get(k);
+        for (int g = std::max(0, groups - GROUPS); g < groups; g++) get(g);
     }
 
     // Prints the GPU time of each kind of step, ten runs in a row of it with barriers. The clock of the GPU wanders with the
