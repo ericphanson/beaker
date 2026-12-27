@@ -4,13 +4,13 @@ One object per photo, on a line of its own: all that is known about the photo. A
 in place of photos uses what they say, finds out what is missing, and does its own part anew.
 
 ```json
-{"photo":"day/a.jpg","width":1280,"height":960,"taken":"2026-05-01T06:00:00","focal_mm":600.0,
- "birds":[{"bbox":{"x1":361.2,"y1":383.9,"x2":1010.5,"y2":780.3},"confidence":0.95,"angle_degrees":323.7,
-           "head":{"bbox":{"x1":793.1,"y1":383.9,"x2":938.7,"y2":505.0},"confidence":0.92,"angle_degrees":6.1},
-           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":56.2,"pixels":87}}]}
+{"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,
+ "birds":[{"bbox":{"x1":358.3,"y1":379.3,"x2":1010.9,"y2":777.7},"confidence":0.95,"angle_degrees":323.7,
+           "head":{"bbox":{"x1":811.4,"y1":378.4,"x2":939.2,"y2":459.5},"confidence":0.89,"angle_degrees":12.9},
+           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50}}]}
 ```
 
-(Here on five lines, so that you can read it.)
+(Here on several lines, with shorter numbers and without the eye and the beak, so that you can read it.)
 
 A field is missing if beaker has not looked, or found nothing: where there is a `width`, a missing `taken`
 means that the photo does not say. `"birds":[]` means that there are none.
@@ -28,7 +28,7 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `birds[].confidence` | From 0 to 1. Below 0.7 the bird is doubtful | |
 | `birds[].angle_degrees` | From tail to head: 0 is to the right, 90 to the bottom | |
 | `birds[].head`, `birds[].eyes[]`, `birds[].beak` | Each with `bbox` and `confidence`; a head also with `angle_degrees`, from the eye to the bill | |
-| `birds[].sharpness.part` | What was measured: `head`, or `bird` if no head was found | |
+| `birds[].sharpness.part` | What was measured: the middle of the `head`, or the `bird` if no head was found | |
 | `birds[].sharpness.verdict` | `sharp`, `soft`, `blurred`, `too_small` to say, or `no_head` | |
 | `birds[].sharpness.blur` | From 0, sharp, to 100 | |
 | `birds[].sharpness.resolved` | How much of the detail is left when the photo is shrunk: the number of blur widths across what was measured | |
@@ -47,7 +47,7 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `cutout.mask` | The file with the mask | `cutout --mask` |
 | `cutout.share` | The subject's share of the photo, from 0 to 1 | |
 | `cutout.bounds` | The subject's place in the photo: `x`, `y`, `width`, `height` | |
-| `collage.file` | The collage | `collage` |
+| `collage.file` | The collage, once it is saved | `collage` |
 | `collage.places[]` | Where the photo's birds are in it: `x`, `y`, `width`, `height`. Birds that overlap share one place | |
 | `collage.left_out[]` | Why other birds are not in it | |
 | `quality` | From 0 to 100, higher is better | `quality` |
@@ -55,7 +55,7 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `error` | Why the photo could not be handled. Then nothing else is said of it | all |
 
 Lines are plain ASCII: `ö` is written `\u00f6`. A photo whose name is not Unicode cannot be named in one,
-and fails.
+and fails; the line with the `error` shows such bytes as `\xf6`.
 
 ## Lines in place of photos
 
@@ -65,13 +65,18 @@ Name a file of lines, or pipe them in. `-` stands for standard input beside othe
 - A photo named twice counts once, as the last line about it says. A line wins over the photo in a folder,
   so `beaker identify birds.jsonl photos/` looks for birds only in the photos that came since.
 - `detect` looks for the birds anew. All others take the birds in a line as they are, and `"birds":[]` as none.
+- `detect` keeps the line's `taken` and `focal_mm`, so that a camera clock you corrected stays right. To read
+  them from the photos again, name the photos, or remove both with `jq -c 'del(.taken, .focal_mm)'`.
 - A line with an `error` is passed on as it is, and the run exits 1 as if the photo had failed there. `detect`
   tries the photo again.
-- If a photo has another size than its line says, it fails, because the boxes would be in the wrong places.
+- A command that opens a photo compares it with the line. If its size is another, or a bird's box is not in
+  it, the photo fails. `cull` opens no photo whose birds it knows, unless for `--sheet`: after you changed some,
+  run `detect` again.
 - Of the fields, only `photo` is needed, and of a bird only `bbox`. So you can bring your own boxes:
   `{"photo":"a.jpg","birds":[{"bbox":{"x1":10,"y1":20,"x2":300,"y2":400}}]}`. Without `sharpness`, though,
-  `cull` has nothing to judge them by.
-- Fields that beaker does not know, in the line or in a bird, pass through untouched.
+  `cull` has nothing to judge them by. To correct a name, give `rank` and `scientific`, and `english` if you like.
+- Fields that beaker does not know, in the line or in a bird, pass through untouched, except that whole numbers
+  of 20 digits or more can lose some. Inside other fields, such as `head`, they are dropped.
 
 ## Recipes
 
@@ -92,7 +97,7 @@ jq -c 'select(any(.birds[]?; .species.english // "" | test("Owl")))' names.jsonl
 jq -c '(.birds | values) |= map(select(.confidence >= 0.7))' birds.jsonl | beaker collage -o sure.png
 
 # Try again what failed
-jq -c 'select(.error) | {photo}' birds.jsonl | beaker detect --json
+jq -c 'select(.error)' birds.jsonl | beaker detect --json
 
 # Share the work between two computers that see the same folder
 split -n l/2 birds.jsonl part-                                         # part-aa and part-ab

@@ -29,19 +29,19 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 | Module | Job | Knows about |
 |---|---|---|
 | `geometry` | `BBox`, `PixelRect` | nothing |
-| `mark` | what a file that beaker made comes from, and whether it was changed | nothing |
+| `mark` | what a file that beaker made comes from, and whether it was changed | `photo` paths |
 | `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline`, `record` |
 | `outputs` | names of output files; saving JPEG, PNG and text safely; copying photos | `photo` types, `mark` |
 | `pipeline` | decode ahead, run models in order, write behind; progress, errors, cancelling | nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder |
 | `session` | open a model on a device; what it ran on | ONNX Runtime |
 | `sharpness` | how much fine detail a region has | nothing |
-| `detector` | birds and their parts, and how sharp they are | `session`, `sharpness`, `photo` types |
+| `detector` | birds and their parts, and how sharp they are | `session`, `sharpness`, `photo` and `species` types |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | mask from a photo and the birds' boxes; cut out without the background's colour | `session`, `photo` types |
-| `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session`, `detector` types |
-| `series` | which photos were taken in quick succession; which of them is sharpest | capture times, `detector` types |
-| `collage` | cuts birds out of many photos and finds each a place on a canvas, by outline | `cutout`, `detector` types |
+| `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session`, `photo` and `detector` types |
+| `series` | which photos were taken in quick succession; which of them is sharpest | capture times, `photo` paths, `detector` types |
+| `collage` | cuts birds out of many photos and finds each a place on a canvas, by outline | `cutout`, `photo` and `detector` types |
 | `overlay` | draw boxes on a photo | `detector` types |
 | `sidecar` | stars and keywords in XMP files beside photos, and whose the stars are; leaves files of other programs alone | `outputs`, `photo` types |
 | `record` | all that is known about a photo, as a line of JSON | the types above |

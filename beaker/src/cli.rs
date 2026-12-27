@@ -60,7 +60,10 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
             if Path::new(&about(ContextKind::InvalidSubcommand)).exists() =>
         {
             let photos = about(ContextKind::InvalidSubcommand);
-            let text = format!("say what to do with {photos}, such as: beaker detect {photos}");
+            let quote = if photos.contains(' ') { "\"" } else { "" };
+            let text = format!(
+                "say what to do with {photos}, such as: beaker detect {quote}{photos}{quote}"
+            );
             Err(beaker.error(error.kind(), text))
         }
         _ => Err(error),

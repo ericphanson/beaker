@@ -7,13 +7,14 @@ use std::path::{Component, PathBuf};
 
 use anyhow::{ensure, Error, Result};
 use chrono::NaiveDateTime;
+use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::ser::{Formatter, Serializer};
 use serde_json::{Map, Value};
 
-use crate::detector::Bird;
+use crate::detector::{or_default, Bird};
 use crate::geometry::PixelRect;
-use crate::photo::{Photo, Source};
+use crate::photo::{name_of, Photo, Source};
 use crate::series::Place;
 use crate::sharpness::Sharpness;
 use crate::species::PlaceFrom;
@@ -28,9 +29,17 @@ pub struct Record {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relative: Option<String>,
     /// Of the upright photo, in pixels.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "whole",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub width: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "whole",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub height: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taken: Option<NaiveDateTime>,
@@ -95,8 +104,8 @@ impl Record {
         let is_name = source.path.file_name() == Some(source.relative.as_os_str());
         let relative = (!is_name).then_some(&source.relative);
         Self {
-            photo: source.path.to_string_lossy().into_owned(),
-            relative: relative.map(|path| path.to_string_lossy().into_owned()),
+            photo: name_of(&source.path),
+            relative: relative.map(|path| name_of(path)),
             ..Self::default()
         }
     }
@@ -124,15 +133,23 @@ impl Record {
         self.birds.as_ref().is_none_or(|birds| !birds.is_empty())
     }
 
-    /// Fails if the photo is not the one that the record is about: its boxes would be in the wrong places.
-    pub fn check_size(&self, photo: &Photo) -> Result<()> {
-        let now = photo.pixels.dimensions();
-        if let (Some(width), Some(height)) = (self.width, self.height) {
+    /// Fails if the birds are not in the photo, or it is not the one that the record is about.
+    pub fn check(&self, photo: &Photo) -> Result<()> {
+        let (width, height) = photo.pixels.dimensions();
+        if let (Some(old_width), Some(old_height)) = (self.width, self.height) {
             ensure!(
-                (width, height) == now,
-                "it is {} x {} pixels now, not {width} x {height}; run beaker detect again",
-                now.0,
-                now.1
+                (width, height) == (old_width, old_height),
+                "it is {width} x {height} pixels now, not {old_width} x {old_height}; run beaker detect again"
+            );
+        }
+        for (k, bird) in self.birds().iter().enumerate() {
+            let inside = bird.body.bbox.clipped(width, height);
+            // Other programs give boxes as shares of the photo, from 0 to 1.
+            ensure!(
+                inside.width() > 1.0 && inside.height() > 1.0,
+                "the box of bird {} is not in the photo, which has {width} x {height} pixels; give x1, \
+                 y1, x2 and y2 in pixels",
+                k + 1
             );
         }
         Ok(())
@@ -205,14 +222,21 @@ impl Formatter for Ascii {
     }
 }
 
-/// Reads records one after the other, however they are spaced, up to the first that is broken.
-pub fn read(bytes: &[u8]) -> (Vec<Record>, Option<serde_json::Error>) {
+/// Reads records one after the other, however they are spaced, up to the first that is broken. The line
+/// in which that begins comes with the error.
+pub fn read(bytes: &[u8]) -> (Vec<Record>, Option<(usize, serde_json::Error)>) {
     let bytes = utf8(bytes);
     let mut records = Vec::new();
-    for record in serde_json::Deserializer::from_slice(&bytes).into_iter() {
+    let mut stream = serde_json::Deserializer::from_slice(&bytes).into_iter();
+    while let Some(record) = stream.next() {
         match record {
             Ok(record) => records.push(record),
-            Err(error) => return (records, Some(error)),
+            Err(error) => {
+                let rest = bytes[stream.byte_offset()..].trim_ascii_start();
+                let before = &bytes[..bytes.len() - rest.len()];
+                let line = before.iter().filter(|&&byte| byte == b'\n').count() + 1;
+                return (records, Some((line, error)));
+            }
         }
     }
     (records, None)
@@ -239,13 +263,14 @@ fn utf8(bytes: &[u8]) -> Cow<'_, [u8]> {
     }
 }
 
-/// Takes `null` for what is left out.
-pub(crate) fn or_default<'de, T, D>(input: D) -> Result<T, D::Error>
-where
-    T: Default + Deserialize<'de>,
-    D: Deserializer<'de>,
-{
-    Ok(Option::deserialize(input)?.unwrap_or_default())
+/// Also takes `1280.0`, which pandas makes of 1280 if another photo has none.
+fn whole<'de, D: Deserializer<'de>>(input: D) -> Result<Option<u32>, D::Error> {
+    let whole = |number: f64| {
+        let is_whole = f64::from(number as u32) == number;
+        let error = || D::Error::custom(format!("{number} is no number of pixels"));
+        is_whole.then_some(number as u32).ok_or_else(error)
+    };
+    Option::deserialize(input)?.map(whole).transpose()
 }
 
 #[cfg(test)]
@@ -274,14 +299,29 @@ mod tests {
 
     #[test]
     fn null_is_absent_and_a_box_is_enough_for_a_bird() {
-        let record = one(r#"{"photo":"a.jpg","width":null,"cull":null,"birds":[
-            {"bbox":{"x1":1,"y1":2,"x2":3,"y2":4},"confidence":null,"head":null,"eyes":null,"crops":null}]}"#);
-        assert_eq!((record.width, record.cull), (None, None));
+        let record = one(
+            r#"{"photo":"a.jpg","width":null,"height":960.0,"cull":null,"birds":[
+            {"bbox":{"x1":1,"y1":2,"x2":3,"y2":4},"confidence":null,"head":null,"eyes":null,"crops":null}]}"#,
+        );
+        let size = (record.width, record.height);
+        assert_eq!((size, record.cull), ((None, Some(960)), None));
         let bird = &record.birds.unwrap()[0];
         // A box that somebody drew is no doubtful bird.
         assert_eq!((bird.body.confidence, bird.is_doubtful()), (1.0, false));
         assert_eq!((bird.head, bird.eyes.len(), bird.crops.len()), (None, 0, 0));
         assert!(bird.others.is_empty() && record.others.is_empty());
+    }
+
+    #[test]
+    fn a_name_by_hand_is_certain() {
+        for probability in ["", r#","probability":null"#] {
+            let name = r#""scientific":"Pica pica","english":"Eurasian Magpie""#;
+            let record = one(&format!(
+                r#"{{"photo":"a.jpg","birds":[{{"bbox":{{"x1":1,"y1":2,"x2":3,"y2":4}},"species":{{"rank":"species",{name}{probability}}}}}]}}"#
+            ));
+            let species = record.birds()[0].species.clone().unwrap();
+            assert_eq!(species.name.unwrap().probability, 1.0);
+        }
     }
 
     #[test]
@@ -311,14 +351,24 @@ mod tests {
     fn what_comes_before_a_broken_line_counts() {
         for (broken, place) in [
             (r#"{"photo":"b.j"#, "line 2 column 13"),
+            // The parser notices only in the next line.
+            (
+                "{\"photo\":\"b.jpg\",\"width\":12\n{\"photo\":\"c.jpg\"}",
+                "line 3",
+            ),
             (r#"{"width":3}"#, "missing field `photo`"),
             (r#"{"photo":"b.jpg","quality":"high"}"#, "line 2"),
+            (r#"{"photo":"b.jpg","width":12.5}"#, "12.5 is no number"),
+            (
+                r#"{"photo":"b.jpg","birds":[{"bbox":{"x1":1,"y1":2,"x2":3,"y2":4},"species":{"rank":"species","english":"Magpie"}}]}"#,
+                "missing field `scientific`",
+            ),
             ("oops", "line 2 column 1"),
         ] {
             let (records, error) = read(format!("{{\"photo\":\"a.jpg\"}}\n{broken}").as_bytes());
-            let error = error.unwrap().to_string();
-            assert!(error.contains(place), "{error}");
-            assert_eq!(records.len(), 1);
+            let (line, error) = error.unwrap();
+            assert!(error.to_string().contains(place), "{error}");
+            assert_eq!((records.len(), line), (1, 2));
         }
     }
 

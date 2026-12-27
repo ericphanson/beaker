@@ -36,6 +36,8 @@ const UNREADABLE: [&str; 26] = [
     "3fr", "fff", "iiq", "rwl", "sr2", "srf", "mrw", "erf", "dcr", "kdc", "mef", "mos", "gpr",
 ];
 
+const OTHER: &str = "this is not what beaker prints with --json";
+
 /// A larger photo is an error, not a reason to run out of memory.
 const MOST_PIXELS: u64 = 400_000_000;
 /// A RAW file's preview with a shorter long side than this is a thumbnail, not a photo.
@@ -65,7 +67,8 @@ pub struct Found {
     pub photos: Vec<Source>,
     /// What lines among the arguments say about some of the photos, by path.
     pub known: HashMap<PathBuf, Record>,
-    /// Arguments that led to nothing, with the reason. Also folders below them that cannot be read.
+    /// Arguments that led to nothing, with the reason. Also folders below them that cannot be read, and
+    /// photos in lines that are not there.
     pub problems: Vec<(String, anyhow::Error)>,
     /// Real paths of files that are not among the photos.
     pub left_out: BTreeMap<PathBuf, Why>,
@@ -124,13 +127,19 @@ impl Place {
 }
 
 /// The photos that files, folders and glob patterns in `arguments` stand for, and those named in files of
-/// lines, or in standard input for `-`: in the order given, by name within a folder or pattern, and each
-/// only once, as the last line about it says. What beaker made is taken only without the photo that it
-/// comes from, and a RAW file only without its JPEG.
-pub fn find(arguments: &[PathBuf], recursive: bool, output_dir: Option<&Path>) -> Found {
+/// lines, or in `input` for `-`: in the order given, by name within a folder or pattern, and each only
+/// once, as the last line about it says. What beaker made is taken only without the photo that it comes
+/// from, and a RAW file only without its JPEG.
+pub fn find<'a>(
+    arguments: &[PathBuf],
+    recursive: bool,
+    output_dir: Option<&'a Path>,
+    input: Option<&'a mut dyn io::Read>,
+) -> Found {
     let mut search = Search {
         recursive,
         output_dir,
+        input,
         found: Found::default(),
     };
     let mut photos: Vec<Source> = Vec::new();
@@ -245,19 +254,18 @@ fn take_twins(photos: &mut Vec<Source>) -> Vec<Source> {
 struct Search<'a> {
     recursive: bool,
     output_dir: Option<&'a Path>,
+    input: Option<&'a mut dyn io::Read>,
     found: Found,
 }
 
 impl Search<'_> {
     /// The photos that an argument stands for, and what it says about them if it is lines.
     fn argument(&mut self, path: &Path) -> Result<(Vec<Source>, Vec<Record>)> {
-        if path == Path::new("-") {
+        let input = self.input.as_mut().filter(|_| path == Path::new("-"));
+        if let Some(input) = input {
             let mut bytes = Vec::new();
-            io::stdin().read_to_end(&mut bytes)?;
-            ensure!(
-                record::is_lines(&bytes),
-                "this is not what beaker prints with --json"
-            );
+            input.read_to_end(&mut bytes)?;
+            ensure!(record::is_lines(&bytes), OTHER);
             return self.lines(path, &bytes);
         }
         if path.exists() && !path.is_dir() && !is_photo(path) {
@@ -280,13 +288,14 @@ impl Search<'_> {
     /// The photos in lines, up to the first broken one.
     fn lines(&mut self, path: &Path, bytes: &[u8]) -> Result<(Vec<Source>, Vec<Record>)> {
         let (records, problem) = record::read(bytes);
-        if let Some(error) = problem {
-            let line = error.line();
+        if let Some((line, error)) = problem {
+            // Another program's JSON is not broken.
+            let is_other = error.to_string().starts_with("missing field `photo`");
+            ensure!(!is_other || !records.is_empty(), OTHER);
             let problem =
                 anyhow!("line {line} is broken, so nothing from there on counts: {error}");
             self.report(path, problem);
         }
-        let mut photos = Vec::from_iter(records.iter().map(Record::source));
         let wanted = records.iter().filter(|record| record.error.is_none());
         let wanted = Vec::from_iter(wanted.map(|record| Path::new(&record.photo)));
         ensure!(
@@ -294,6 +303,19 @@ impl Search<'_> {
             "none of the {} photos in it is here; run beaker in the folder where it was made",
             wanted.len()
         );
+        let mut photos = Vec::new();
+        for record in &records {
+            let photo = record.source();
+            // A line can also tell of an argument that led to nothing. That decides nothing about the
+            // photos, here as there.
+            let is_one = record.error.is_none() || is_photo(&photo.path);
+            if is_one && photo.path.is_file() {
+                photos.push(photo);
+            } else {
+                let why = record.error.as_deref().unwrap_or("no such file");
+                self.report(&photo.path, anyhow!("{why}"));
+            }
+        }
         if let Some(folder) = self.output_dir {
             let results = take_results(&mut photos, folder);
             self.found.leave_out(results, Why::InResults);
@@ -399,7 +421,7 @@ impl Search<'_> {
 
     /// Notes, once, what went wrong with an argument or a folder below it.
     fn report(&mut self, path: &Path, problem: anyhow::Error) {
-        let path = match path.display().to_string() {
+        let path = match name_of(path) {
             path if path == "-" => "standard input".to_string(),
             path => path,
         };
@@ -518,6 +540,17 @@ pub(crate) fn parent(path: &Path) -> &Path {
 
 pub(crate) fn text(name: &OsStr) -> String {
     name.to_string_lossy().into_owned()
+}
+
+/// A path as beaker prints it. Bytes that are not Unicode become `\xf6`, so that no two paths look the
+/// same.
+pub(crate) fn name_of(path: &Path) -> String {
+    let mut name = String::new();
+    for part in path.as_os_str().as_encoded_bytes().utf8_chunks() {
+        name += part.valid();
+        name.extend(part.invalid().iter().map(|byte| format!("\\x{byte:02x}")));
+    }
+    name
 }
 
 /// `folder`, or `.` when it is empty, as the parent of a bare file name is.
@@ -1006,7 +1039,8 @@ mod tests {
     fn find_in(folder: &TempDir, arguments: &[&str], recursive: bool) -> Found {
         let inside = arguments.iter().map(|name| folder.path().join(name));
         let arguments: Vec<PathBuf> = inside.collect();
-        find(&arguments, recursive, Some(&folder.path().join("out")))
+        let output_dir = folder.path().join("out");
+        find(&arguments, recursive, Some(&output_dir), None)
     }
 
     fn relative(found: &Found) -> Vec<String> {
@@ -1125,7 +1159,7 @@ mod tests {
     #[test]
     fn a_leading_dot_is_no_folder_to_keep() {
         // Tests run in the package's folder, and the example photos are beside it.
-        let found = find(&["./../example*.jpg".into()], false, None);
+        let found = find(&["./../example*.jpg".into()], false, None, None);
         assert!(
             relative(&found).iter().any(|name| name == "example.jpg"),
             "{found:?}"
@@ -1251,6 +1285,34 @@ mod tests {
         }
         let found = find_in(&folder, &["collage.png"], false);
         assert_eq!(relative(&found), ["collage.png"]);
+    }
+
+    #[test]
+    fn what_lines_say_of_no_photo_decides_nothing_about_the_photos() {
+        let folder = folder(&["a.CR2", "birds.jsonl"]);
+        let path = |name: &str| folder.path().join(name);
+        let crop = path("b_crop.jpg");
+        let mark = Origin::new(&crop, &path("b.jpg"), None).mark(b"");
+        fs::write(&crop, mark).unwrap();
+        let line = |name, error| serde_json::json!({"photo": path(name), "error": error});
+        let lines = [
+            line("a.jpg", Some("no such file or folder")),
+            line("b.jpg", Some("no such file or folder")),
+            line("birds.jsonl", Some("line 3 is broken")),
+            line("a.CR2", None),
+            line("b_crop.jpg", None),
+        ];
+        let lines = lines.map(|line| line.to_string()).concat();
+        let mut found = find(&["-".into()], false, None, Some(&mut lines.as_bytes()));
+        assert_eq!(relative(&found), ["a.CR2", "b_crop.jpg"]);
+        assert_eq!((found.problems.len(), found.known.len()), (3, 5));
+        assert_eq!(found.problems[2].1.to_string(), "line 3 is broken");
+        found.photos.remove(0);
+        found.keep_shots(None);
+        assert_eq!(relative(&found), ["b_crop.jpg"]);
+        // Nobody reads standard input unasked.
+        let found = find(&["-".into()], false, None, None);
+        assert!(found.problems[0].1.to_string().contains("no such file"));
     }
 
     #[test]

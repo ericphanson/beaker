@@ -448,15 +448,16 @@ fn names_need_not_be_unicode() {
     assert!(output.status.success(), "{}", errors(&output));
     let told = String::from_utf8(output.stdout).unwrap();
     let photos = Vec::from_iter(told.lines().filter_map(|line| line.split(':').next()));
-    assert_eq!(photos, ["./a.jpg", "./b\u{fffd}.jpg", "./c.jpg"]);
+    assert_eq!(photos, ["./a.jpg", "./b\\xff.jpg", "./c.jpg"]);
     assert!(folder.path("b\u{fffd}_crop-head.jpg").exists());
 
     // No line of JSON can name it.
     let output = run(&[OsStr::new("."), OsStr::new("--json")]);
     assert_eq!(output.status.code(), Some(1));
     let failed = lines(&output);
-    let failed = Vec::from_iter(failed.iter().map(|line| line["error"].is_string()));
-    assert_eq!(failed, [false, true, false]);
+    let failed = Vec::from_iter(failed.iter().filter(|line| line["error"].is_string()));
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["photo"], "./b\\xff.jpg");
     assert!(errors(&output).contains("rename it"));
 
     let to = OsStr::from_bytes(b"out\xff");
@@ -719,6 +720,12 @@ fn cull_leaves_out_what_beaker_made_also_without_its_photo() {
     assert_eq!(lines(&output).len(), 1);
     let told = errors(&output);
     assert!(told.contains("Left out 2 images that beaker"), "{told}");
+    let output = folder.beaker(&["identify", "--xmp", "."]);
+    assert!(
+        errors(&output).contains("Left out 2"),
+        "{}",
+        errors(&output)
+    );
     // They can be compared among themselves.
     let crops = ["cull", "a_crop-bird.jpg", "b_crop-bird.jpg"];
     assert_eq!(folder.json(&crops).len(), 2);
@@ -1066,9 +1073,10 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
     image::RgbImage::from_pixel(400, 300, image::Rgb([90, 120, 160]))
         .save(folder.path("sky.png"))
         .unwrap();
-    let told = folder.beaker(&["collage", "sky.png"]);
+    let told = folder.beaker(&["collage", "--json", "sky.png"]);
     assert_eq!(told.status.code(), Some(1));
     assert!(errors(&told).contains("no birds"), "{}", errors(&told));
+    assert_eq!(lines(&told)[0]["collage"], Value::Null, "there is none");
     assert_eq!(folder.files(), ["a.jpg", "b.jpg", "sky.png"]);
 }
 
@@ -1201,14 +1209,21 @@ fn a_command_says_the_same_about_photos_and_about_what_detect_says_of_them() {
     let crop = folder.beaker(&["detect", "--crop=head", "in/one.jpg"]);
     assert!(crop.status.success(), "{}", errors(&crop));
 
-    let birds = folder.beaker(&["detect", "--json", "-r", "in"]);
-    for command in ["identify", "cull", "cutout", "collage"] {
-        let whole = folder.beaker(&[command, "--json", "-r", "in"]);
-        let piped = fed(&folder, &[command, "--json"], &birds.stdout);
+    // The last one is not there.
+    let photos = ["--json", "-r", "in", "other/one.jpg"];
+    let birds = folder.beaker(&[&["detect"], &photos[..]].concat());
+    for command in [
+        &["identify"][..],
+        &["cull"],
+        &["cutout", "-o", "out"],
+        &["collage"],
+    ] {
+        let whole = folder.beaker(&[command, &photos].concat());
+        let piped = fed(&folder, &[command, &["--json"]].concat(), &birds.stdout);
         let [whole_told, piped_told] =
             [&whole, &piped].map(|output| String::from_utf8_lossy(&output.stdout));
-        assert_eq!(whole_told.lines().count(), 4, "{command}: {whole_told}");
-        assert_eq!(whole_told, piped_told, "{command}");
+        assert_eq!(whole_told.lines().count(), 5, "{command:?}: {whole_told}");
+        assert_eq!(whole_told, piped_told, "{command:?}");
         for output in [whole, piped] {
             assert_eq!(output.status.code(), Some(1), "a photo is broken");
         }
@@ -1282,6 +1297,10 @@ fn lines_that_cannot_be_used_are_explained() {
     let line = line_of("a.jpg", "2026-05-01T06:00:00", 40.0);
     fs::write(folder.path("birds.jsonl"), &line).unwrap();
     fs::write(folder.path("notes.txt"), "Dear diary").unwrap();
+    fs::write(folder.path("a.jpg.json"), "{\n\"title\": \"a.jpg\"\n}").unwrap();
+    fs::create_dir(folder.path("my photos")).unwrap();
+    let share = r#"{"photo":"a.jpg","birds":[{"bbox":{"x1":0.1,"y1":0.2,"x2":0.8,"y2":0.9}}]}"#;
+    fs::write(folder.path("shares.jsonl"), share).unwrap();
     let elsewhere = line.replace("a.jpg", "x/a.jpg") + &line.replace("a.jpg", "x/b.jpg");
     fs::write(folder.path("elsewhere.jsonl"), elsewhere).unwrap();
     for (arguments, code, hint) in [
@@ -1300,7 +1319,17 @@ fn lines_that_cannot_be_used_are_explained() {
             1,
             "pixels now, not 600 x 400; run beaker detect again",
         ),
+        (
+            &["cutout", "shares.jsonl"],
+            1,
+            "the box of bird 1 is not in the photo, which has 1280 x 960 pixels",
+        ),
         (&["cull", "notes.txt"], 1, "nor what it prints with --json"),
+        (
+            &["cull", "a.jpg.json"],
+            1,
+            "a.jpg.json: this is not what beaker prints",
+        ),
         (
             &["cull", "elsewhere.jsonl"],
             1,
@@ -1312,6 +1341,7 @@ fn lines_that_cannot_be_used_are_explained() {
             "Which photos? For those in this folder: beaker cull .",
         ),
         (&["a.jpg"], 2, "such as: beaker detect a.jpg"),
+        (&["my photos"], 2, "such as: beaker detect \"my photos\""),
     ] {
         let output = folder.beaker(arguments);
         let told = errors(&output);
@@ -1324,6 +1354,22 @@ fn lines_that_cannot_be_used_are_explained() {
         assert!(errors(&output).contains("no photos came in"));
     }
     assert!(errors(&fed(&folder, &["cull"], b"a.jpg\n")).contains("standard input: "));
+}
+
+#[test]
+fn a_corrected_time_counts_for_names() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
+    let mut found = folder.json(&["detect", "a.jpg", "b.jpg"]);
+    found[0]["taken"] = "2026-01-10T12:00:00".into();
+    let input = Vec::from_iter(found.iter().map(Value::to_string)).concat();
+    let told = fed(
+        &folder,
+        &["identify", "--json", "--near=52.37,4.9"],
+        input.as_bytes(),
+    );
+    let told = lines(&told);
+    let [january, july] = [0, 1].map(|k| &told[k]["birds"][0]["species"]["guesses"]);
+    assert!(january.is_array() && january != july, "{january}");
 }
 
 #[test]

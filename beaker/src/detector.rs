@@ -10,7 +10,6 @@ use serde_json::{Map, Value};
 use crate::count;
 use crate::geometry::{BBox, PixelRect};
 use crate::photo::Photo;
-use crate::record::or_default;
 use crate::session::{image_input, Model};
 use crate::sharpness::{measure, Sharpness, Verdict};
 use crate::species::Answer;
@@ -88,11 +87,20 @@ pub struct Found {
     pub angle_degrees: Option<f32>,
 }
 
-fn certain() -> f32 {
+/// Takes `null` for what is left out.
+pub(crate) fn or_default<'de, T, D>(input: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Ok(Option::deserialize(input)?.unwrap_or_default())
+}
+
+pub(crate) fn certain() -> f32 {
     1.0
 }
 
-fn or_certain<'de, D: Deserializer<'de>>(input: D) -> Result<f32, D::Error> {
+pub(crate) fn or_certain<'de, D: Deserializer<'de>>(input: D) -> Result<f32, D::Error> {
     Ok(Option::deserialize(input)?.unwrap_or(certain()))
 }
 

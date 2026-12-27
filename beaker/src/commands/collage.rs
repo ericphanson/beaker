@@ -3,7 +3,7 @@
 use std::io;
 use std::process::ExitCode;
 
-use anyhow::{ensure, Result};
+use anyhow::{anyhow, ensure, Result};
 use image::DynamicImage;
 
 use super::{check_usage, find, name_of, open, print, Finder, Job};
@@ -60,6 +60,16 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     }
 
     let collage = compose(&cuts, args.size, args.seed)?;
+    let (width, height) = collage.pixels.dimensions();
+    let saved = if collage.birds > 0 {
+        let picture = match args.background {
+            Background::Transparent => DynamicImage::from(collage.pixels),
+            Background::Plain(color) => on_background(&collage.pixels, color).into(),
+        };
+        save_collage(&args.output, &picture)
+    } else {
+        Err(anyhow!("no birds, so there is no collage"))
+    };
     let mut told = Ok(());
     for (mut record, (places, left_out)) in records.into_iter().zip(collage.photos) {
         let sizes = places.iter();
@@ -71,20 +81,14 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         } else {
             parts.join("; ")
         };
-        record.collage = Some(InCollage {
+        record.collage = (saved.is_ok() && !parts.is_empty()).then(|| InCollage {
             file: name_of(&args.output),
             places,
             left_out,
         });
         told = told.and_then(|()| job.tell(&record, &line));
     }
-    ensure!(collage.birds > 0, "no birds, so there is no collage");
-    let (width, height) = collage.pixels.dimensions();
-    let picture = match args.background {
-        Background::Transparent => DynamicImage::from(collage.pixels),
-        Background::Plain(color) => on_background(&collage.pixels, color).into(),
-    };
-    save_collage(&args.output, &picture)?;
+    saved?;
     if !args.json && !general.verbosity.is_silent() {
         let why = if [width, height] == args.size {
             ""

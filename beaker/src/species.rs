@@ -4,16 +4,17 @@
 use std::collections::HashMap;
 
 use anyhow::{ensure, Context, Result};
-use chrono::Datelike;
+use chrono::{Datelike, NaiveDateTime};
 use image::{imageops, Rgb, RgbImage};
 use ndarray::{concatenate, Array2, Axis};
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
 
 use crate::count;
-use crate::detector::Bird;
+use crate::detector::{certain, or_certain, or_default, Bird};
 use crate::geometry::BBox;
 use crate::photo::{Photo, Place};
-use crate::record::or_default;
 use crate::session::{image_input, numbers, Model};
 
 /// How many of 100 names should be right, unless told otherwise.
@@ -43,6 +44,8 @@ pub struct Name {
     /// Some genera have none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub english: Option<String>,
+    /// A name that somebody wrote is certain if nothing else is said.
+    #[serde(default = "certain", deserialize_with = "or_certain")]
     pub probability: f32,
 }
 
@@ -51,11 +54,22 @@ pub struct Answer {
     /// The finest rank that is sure enough.
     pub rank: Rank,
     /// `None` for `Rank::Bird`.
-    #[serde(flatten)]
+    #[serde(flatten, deserialize_with = "name_if_any")]
     pub name: Option<Name>,
     /// The most probable species, sure or not.
     #[serde(default, deserialize_with = "or_default")]
     pub guesses: Vec<Name>,
+}
+
+/// By itself, a flattened `Option` takes a name with a mistake for none.
+fn name_if_any<'de, D: Deserializer<'de>>(input: D) -> Result<Option<Name>, D::Error> {
+    let fields = Map::deserialize(input)?;
+    let is_said = |key| fields.get(key).is_some_and(|value| !value.is_null());
+    if !is_said("scientific") && !is_said("english") {
+        return Ok(None);
+    }
+    let name = Name::deserialize(Value::from(fields));
+    name.map(Some).map_err(D::Error::custom)
 }
 
 /// Where the place comes from by which birds were named. The place itself is nobody's business but the
@@ -87,18 +101,19 @@ impl Namer {
         Ok(Self { model, facts })
     }
 
-    /// Names the birds of a photo, by where it was taken as the photo tells, unless that is `anywhere`,
-    /// or else by what is `near`.
+    /// Names the birds of a photo, by when it was `taken`, and by where as the photo tells, unless that is
+    /// `anywhere`, or else by what is `near`.
     pub fn name(
         &mut self,
         photo: &Photo,
+        taken: Option<NaiveDateTime>,
         birds: &mut [Bird],
         near: Option<Place>,
         anywhere: bool,
     ) -> Result<PlaceFrom> {
         let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
         let own = photo.place.filter(|_| !anywhere);
-        let day = photo.taken.map(|time| time.ordinal());
+        let day = taken.map(|time| time.ordinal());
         let answers = self.answers(&photo.pixels, &boxes, own.or(near), day)?;
         for (bird, answer) in birds.iter_mut().zip(answers) {
             bird.species = Some(answer);
@@ -282,6 +297,7 @@ impl Facts {
 
     /// A square round the middle of the bird, as `crop` in identify/check.py cuts it.
     fn square(&self, pixels: &RgbImage, bird: BBox) -> RgbImage {
+        let bird = bird.clipped(pixels.width(), pixels.height());
         let [x1, y1, x2, y2] = [bird.x1, bird.y1, bird.x2, bird.y2].map(f64::from);
         let side = (x2 - x1).max(y2 - y1) * (1.0 + 2.0 * self.margin);
         if side > LARGEST {
@@ -466,6 +482,9 @@ mod tests {
         for (x, y) in [(0.09, 0.5), (0.91, 0.5), (0.5, 0.49), (0.5, 0.51)] {
             assert_eq!(at(x, y), Rgb(facts.fill), "{x} {y}");
         }
+        // What a box from elsewhere has outside the photo does not count.
+        let endless = BBox::new(-5.0, 0.0, 1e30, 100.0);
+        assert!(facts.square(&photo, endless) == square);
     }
 
     #[test]

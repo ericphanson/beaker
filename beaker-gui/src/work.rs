@@ -109,10 +109,10 @@ pub fn judge(paths: Vec<PathBuf>, post: Post) {
 /// The photos in `paths`. Cameras put photos in folders inside a folder, so one without photos of its
 /// own stands for those inside it.
 fn find(paths: &[PathBuf]) -> Found {
-    let mut found = photo::find(paths, false, None);
+    let mut found = photo::find(paths, false, None, None);
     if !found.problems.is_empty() {
         let leads_nowhere = |path: &PathBuf, recursive| {
-            let found = photo::find(slice::from_ref(path), recursive, None);
+            let found = photo::find(slice::from_ref(path), recursive, None, None);
             found.photos.is_empty()
         };
         // One search for all, which finds each photo only once.
@@ -123,7 +123,7 @@ fn find(paths: &[PathBuf]) -> Found {
                 path.clone()
             }
         });
-        found = photo::find(&Vec::from_iter(paths), false, None);
+        found = photo::find(&Vec::from_iter(paths), false, None, None);
     }
     found.keep_shots(None);
     found
@@ -205,7 +205,7 @@ pub fn name(post: Post) -> SyncSender<Unnamed> {
             }
         };
         for (i, full, mut birds) in photos {
-            let names = namer.name(&full.photo, &mut birds, None, false);
+            let names = namer.name(&full.photo, full.photo.taken, &mut birds, None, false);
             let text = names.map_or_else(|error| tell(&error), |_| species::line(&birds));
             post.send(News::Named(i, text));
         }

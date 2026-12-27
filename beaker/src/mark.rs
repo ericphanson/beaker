@@ -132,7 +132,7 @@ mod tests {
     fn only_an_unchanged_file_from_the_same_photo_may_be_replaced() {
         let folder = tempdir().unwrap();
         let path = |name: &str| folder.path().join(name);
-        let (file, photo) = (path("a.toml"), path("a.jpg"));
+        let (file, photo) = (path("a_cutout.png"), path("a.jpg"));
         let origin = Origin::new(&file, &photo, None);
         assert!(origin.may_write(&file), "there is no such file");
         make(&file, &photo, None);
@@ -177,7 +177,7 @@ mod tests {
         let day = |day| NaiveDate::from_ymd_opt(2026, 5, day)?.and_hms_opt(6, 0, 0);
         let may =
             |file: &PathBuf, photo, taken| Origin::new(file, &path(photo), taken).may_write(file);
-        let far = path("out/a.toml");
+        let far = path("out/a_cutout.png");
         make(&far, &path("card1/100/a.jpg"), None);
         assert!(may(&far, "card1/100/a.jpg", None));
         assert!(!may(&far, "card2/100/a.jpg", None));
@@ -186,10 +186,13 @@ mod tests {
         assert!(!may(&far, "card1/100/a.jpg", day(2)));
 
         // Beside the photo, the folder does not matter, so that it can be moved.
-        make(&path("day/a.toml"), &path("day/a.jpg"), None);
+        make(&path("day/a_cutout.png"), &path("day/a.jpg"), None);
         fs::rename(path("day"), path("moved")).unwrap();
-        assert!(may(&path("moved/a.toml"), "moved/a.jpg", None));
-        assert!(!may(&path("moved/a.toml"), "moved/a.jpg", day(1)));
-        assert_eq!(made_from(&path("moved/a.toml")).unwrap(), "moved/a.jpg");
+        assert!(may(&path("moved/a_cutout.png"), "moved/a.jpg", None));
+        assert!(!may(&path("moved/a_cutout.png"), "moved/a.jpg", day(1)));
+        assert_eq!(
+            made_from(&path("moved/a_cutout.png")).unwrap(),
+            "moved/a.jpg"
+        );
     }
 }

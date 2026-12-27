@@ -13,7 +13,11 @@ use crate::species::{keywords, line, Namer, PlaceFrom};
 
 pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     check_xmp(args.xmp, &args.photos)?;
-    let mut job = Job::new(find(&args.photos), &args.photos, general, |record| {
+    let mut found = find(&args.photos);
+    if args.xmp {
+        found.keep_shots(None);
+    }
+    let mut job = Job::new(found, &args.photos, general, |record| {
         record.place = None;
         for bird in record.birds.iter_mut().flatten() {
             bird.species = None;
@@ -30,7 +34,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
             finder.find(photo, record)?;
             if record.may_have_birds() {
                 let birds = record.birds.as_deref_mut().unwrap_or_default();
-                let place = namer.name(photo, birds, args.near, args.anywhere)?;
+                let place = namer.name(photo, record.taken, birds, args.near, args.anywhere)?;
                 unplaced += usize::from(place == PlaceFrom::Unknown);
                 record.place = Some(place);
             }

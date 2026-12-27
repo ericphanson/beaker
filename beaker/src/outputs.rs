@@ -501,7 +501,7 @@ mod tests {
         let inside = |name: &&str| folder.path().join(name);
         let arguments: Vec<PathBuf> = arguments.iter().map(inside).collect();
         let output_dir = output_dir.map(|name| inside(&name));
-        let photos = photo::find(&arguments, true, output_dir.as_deref()).photos;
+        let photos = photo::find(&arguments, true, output_dir.as_deref(), None).photos;
         let outputs = Outputs::new(&photos, output_dir.as_deref());
         photos
             .iter()
@@ -702,9 +702,8 @@ mod tests {
                 let outputs = Outputs::new(&sources, output_dir);
                 let mut seen = HashSet::new();
                 for source in &sources {
-                    for (suffix, extension) in [("_cutout", "png"), ("_mask", "png"), ("", "toml")]
-                    {
-                        let output = lower(outputs.path(source, None, suffix, extension));
+                    for suffix in ["_cutout", "_mask"] {
+                        let output = lower(outputs.path(source, None, suffix, "png"));
                         assert!(!inputs.contains(&output), "{output} from {sources:?}");
                         assert!(seen.insert(output.clone()), "{output} from {sources:?}");
                     }

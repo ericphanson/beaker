@@ -14,7 +14,7 @@ use crate::count;
 use crate::detector::{self, Detector};
 use crate::models::{self, Role};
 use crate::outputs::Outputs;
-use crate::photo::{self, left_out, Found, Photo, Source};
+use crate::photo::{self, left_out, name_of, Found, Photo, Source};
 use crate::pipeline::{self, Workers};
 use crate::progress;
 use crate::record::Record;
@@ -136,12 +136,20 @@ impl<'a> Job<'a> {
         let failed = |item: &&Item| item.record.error.is_some();
         job.failed_earlier = job.items.iter().filter(failed).count();
         for (photo, error) in found.problems {
-            let record = Record {
+            let known = found.known.remove(Path::new(&photo));
+            let mut record = known.unwrap_or_else(|| Record {
                 photo,
                 ..Record::default()
-            };
+            });
+            plan(&mut record);
             // If standard output is closed, the first photo will meet that too.
-            let _ = job.fail(&record, &error);
+            let _ = match &record.error {
+                Some(earlier) => {
+                    job.failed_earlier += 1;
+                    job.pass_on(&record, earlier)
+                }
+                None => job.fail(&record, &error),
+            };
         }
         ensure!(!job.items.is_empty(), "there is no photo to handle");
         Ok(job)
@@ -186,11 +194,10 @@ impl<'a> Job<'a> {
                     "its path is not Unicode, which --json cannot print; rename it"
                 );
                 if !item.opens {
-                    ensure!(path.exists() || item.record.error.is_some(), "no such file");
                     return Ok(None);
                 }
                 let photo = photo::read(path)?;
-                item.record.check_size(&photo)?;
+                item.record.check(&photo)?;
                 Ok(Some(photo))
             },
             |item, photo| {
@@ -213,9 +220,7 @@ impl<'a> Job<'a> {
                 if stopped.is_ok() {
                     stopped = match (result, &item.record.error) {
                         (Err(error), _) => self.fail(&item.record, &error),
-                        (Ok((record, _)), Some(error)) => {
-                            self.tell(&record, &format!("failed earlier: {error}"))
-                        }
+                        (Ok((record, _)), Some(error)) => self.pass_on(&record, error),
                         (Ok((record, made)), None) => done(&item.source, record, made),
                     };
                     cancel.store(stopped.is_err(), Ordering::Relaxed);
@@ -259,6 +264,11 @@ impl<'a> Job<'a> {
         // A name can have a line break.
         let line = format!("{}: {line}", record.photo);
         self.print(&(line.replace(char::is_control, "?") + "\n"))
+    }
+
+    /// Tells what went wrong with a photo before it came here.
+    fn pass_on(&self, record: &Record, error: &str) -> io::Result<()> {
+        self.tell(record, &format!("failed earlier: {error}"))
     }
 
     /// Tells what went wrong with a photo.
@@ -336,7 +346,8 @@ fn check_usage(is_right: bool, text: &str) -> Result<()> {
 
 pub fn find(photos: &Photos) -> Found {
     let output_dir = photos.output_dir.as_deref();
-    photo::find(&photos.photos, photos.recursive, output_dir)
+    let input = &mut io::stdin();
+    photo::find(&photos.photos, photos.recursive, output_dir, Some(input))
 }
 
 fn check_xmp(xmp: bool, photos: &Photos) -> Result<()> {
@@ -345,11 +356,6 @@ fn check_xmp(xmp: bool, photos: &Photos) -> Result<()> {
         "--xmp writes beside each photo, because photo programs look nowhere else; leave out \
          --output-dir",
     )
-}
-
-/// A file as it is named in what is printed.
-fn name_of(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
 }
 
 /// Prints whole lines above the progress bar. Flushed, so that a reader sees each photo as it is done.

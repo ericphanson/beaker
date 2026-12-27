@@ -90,7 +90,7 @@ Every command takes such lines in place of photos. It uses what they say and fin
 ```bash
 beaker detect --json photos/ > birds.jsonl   # find the birds once
 beaker identify birds.jsonl                  # name them
-beaker cull --gap 5 birds.jsonl              # and try another gap at once, without opening a photo
+beaker cull --gap 5 birds.jsonl              # and try another gap at once, without decoding a photo
 
 beaker identify --json photos/ | beaker cull --json --copy-to best/ > all.jsonl
 ```

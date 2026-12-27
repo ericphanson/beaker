@@ -75,6 +75,13 @@ impl BBox {
         x >= self.x1 && x <= self.x2 && y >= self.y1 && y <= self.y2
     }
 
+    /// The part of the box that is in an image.
+    pub fn clipped(&self, width: u32, height: u32) -> BBox {
+        let [x1, x2] = [self.x1, self.x2].map(|x| x.clamp(0.0, width as f32));
+        let [y1, y2] = [self.y1, self.y2].map(|y| y.clamp(0.0, height as f32));
+        BBox::new(x1, y1, x2, y2)
+    }
+
     /// The box made `times` as wide and high round the same centre.
     pub fn scaled(&self, times: f32) -> BBox {
         let (x, y) = self.center();
