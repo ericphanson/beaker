@@ -781,9 +781,7 @@ impl Photos {
                 );
                 if ui.button("Copy the kept photos to a folder…").clicked() {
                     let start = parent_of(&self.choice.photos);
-                    saving.folder = Some(ask(ctx, move |dialog| {
-                        Vec::from_iter(dialog.set_directory(start).pick_folder())
-                    }));
+                    saving.folder = Some(ask(ctx, Pick::FolderIn(start)));
                 }
                 quiet(ui, "With the RAW files beside them. No file there is replaced.");
             });
@@ -861,19 +859,35 @@ fn can_be_named(seen: &Seen) -> bool {
     !birds.is_empty() && birds.iter().all(|bird| bird.species.is_none())
 }
 
+/// What a file dialog lets the user choose.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // Not all of it works in a browser yet
+pub enum Pick {
+    Folders,
+    Files,
+    /// One folder. The dialog opens in this one.
+    FolderIn(PathBuf),
+}
+
 /// Opens the system's dialog for files on a thread of its own, where it blocks nothing.
-pub fn ask(
-    ctx: &egui::Context,
-    pick: impl FnOnce(rfd::FileDialog) -> Vec<PathBuf> + Send + 'static,
-) -> Receiver<Vec<PathBuf>> {
+#[cfg(not(target_arch = "wasm32"))]
+pub fn ask(ctx: &egui::Context, pick: Pick) -> Receiver<Vec<PathBuf>> {
     let (answer, dialog) = channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        let _ = answer.send(pick(rfd::FileDialog::new()));
+        let dialog = rfd::FileDialog::new();
+        let picked = match pick {
+            Pick::Folders => dialog.pick_folders(),
+            Pick::Files => dialog.pick_files(),
+            Pick::FolderIn(start) => dialog.set_directory(start).pick_folder().map(|it| vec![it]),
+        };
+        let _ = answer.send(picked.unwrap_or_default());
         ctx.request_repaint();
     });
     dialog
 }
+
+#[cfg(target_arch = "wasm32")]
+pub use crate::web::ask;
 
 /// What was chosen, once the dialog is closed; nothing if the user changed their mind.
 pub fn answer(dialog: &mut Option<Receiver<Vec<PathBuf>>>) -> Option<Vec<PathBuf>> {

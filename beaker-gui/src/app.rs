@@ -8,7 +8,7 @@ use beaker::watch::megabytes;
 use egui::{Event, Key, Modifiers, RichText, ViewportCommand};
 
 use crate::choice::Choice;
-use crate::photos::{answer, ask, quiet, Photos};
+use crate::photos::{answer, ask, quiet, Photos, Pick};
 use crate::recent::{title, Recent};
 use crate::style::{GROUND, PANEL, TEXT};
 use crate::work::missing;
@@ -68,15 +68,15 @@ impl App {
         let folder = ui.button("Open a folder…").clicked();
         let photos = ui.button("Open photos…").clicked();
         if folder {
-            self.ask(ui.ctx(), |dialog| dialog.pick_folders());
+            self.ask(ui.ctx(), Pick::Folders);
         } else if photos {
-            self.ask(ui.ctx(), |dialog| dialog.pick_files());
+            self.ask(ui.ctx(), Pick::Files);
         }
     }
 
-    fn ask(&mut self, ctx: &egui::Context, pick: fn(rfd::FileDialog) -> Option<Vec<PathBuf>>) {
+    fn ask(&mut self, ctx: &egui::Context, pick: Pick) {
         if self.dialog.is_none() {
-            self.dialog = Some(ask(ctx, move |dialog| pick(dialog).unwrap_or_default()));
+            self.dialog = Some(ask(ctx, pick));
         }
     }
 
@@ -157,7 +157,7 @@ impl App {
             }
         }
         if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::O)) {
-            self.ask(ctx, |dialog| dialog.pick_folders());
+            self.ask(ctx, Pick::Folders);
         }
         if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Q)) {
             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -239,6 +239,7 @@ impl eframe::App for App {
 
     /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which
     /// crashes.
+    #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // SAFETY: it ends the process, and nothing runs after it.
         unsafe { libc::_exit(0) }
