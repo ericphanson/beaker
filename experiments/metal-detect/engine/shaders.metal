@@ -139,13 +139,12 @@ KERNEL(join, leave<16, 64, 384>)
 KERNEL(narrow, leave<16, 64, 1536>)
 
 // Adds a chunk of C keys to the softmax-weighted sum: `top`, `sum` and `acc` are of the keys so far, relative to exp(top)
-template <int M, int D, int C, class Acc, class Row>
-inline void chunk(Lane lane, device half *q, device half *k, device half *v, int last, thread Row &top, thread Row &sum, thread Acc &acc) {
+template <int M, int D, int C, class Queries, class Acc, class Row>
+inline void chunk(Lane lane, thread Queries &Q, device half *k, device half *v, int last, thread Row &top, thread Row &sum, thread Acc &acc) {
     constexpr auto scores = matmul2d_descriptor(M, C, D, false, true);
     constexpr auto mix = matmul2d_descriptor(M, D, C, false, false, false, SUM);
     matmul2d<scores, execution_simdgroup> one;
     matmul2d<mix, execution_simdgroup> two;
-    Flat<device half, D, M> Q(q, extents<int, D, M>());
     Flat<device half, D, C> K(k, extents<int, D, C>()), V(v, extents<int, D, C>());
     auto s = one.template get_destination_cooperative_tensor<decltype(Q), decltype(K), float>();
     one.run(Q, K, s);
@@ -180,9 +179,14 @@ template <int T, int D, int TAIL, int SPACE>
     auto rows = op.template get_row_reduction_destination_cooperative_tensor<Any, Any, float>();
     float top[M / 8], sum[M / 8];
     EACH(rows, i) top[i] = LOW, sum[i] = 0;
+    constexpr auto scores = matmul2d_descriptor(M, 32, D, false, true);
+    matmul2d<scores, execution_simdgroup> one;
+    auto Q = one.template get_left_input_cooperative_tensor<half, half, float>();
+    Flat<device half, D, M> from(q, extents<int, D, M>());
+    Q.load(from);
     int t = 0;
-    for (; t + 32 <= T; t += 32) chunk<M, D, 32>(lane, q, k + t * D, v + t * D, 32, top, sum, acc);
-    chunk<M, D, TAIL>(lane, q, k + t * D, v + t * D, T - t, top, sum, acc);
+    for (; t + 32 <= T; t += 32) chunk<M, D, 32>(lane, Q, k + t * D, v + t * D, 32, top, sum, acc);
+    chunk<M, D, TAIL>(lane, Q, k + t * D, v + t * D, T - t, top, sum, acc);
     EACH(rows, i) sum[i] = 1 / sum[i];
     EACH(acc, i) {
         auto at = at_of<D>(lane, i);

@@ -70,3 +70,27 @@ matrix products (norms, softmax, GELU) has to happen in registers beside them, o
    be copied, and those with 8 columns have elements that are not valid and overwrite others when not checked. An
    accumulating `matmul2d` of 32 x 64 with an inner dimension of 16 gives wrong numbers in two of its eight 16 x 16
    blocks on macOS 26.6.2; 32 is fine.
+2. A profile that can be trusted. The GPU's clock wanders with the load on the machine (the same pass takes 30 to 60 us), so
+   `detect_profile` times ten runs in a row of each pass between two runs of a fixed product, and reports the median ratio
+   to that product, scaled to the 29.5 us which it takes at full clock. The sum of the passes then agrees with the whole to
+   4%: before this, one form of the engine seemed 30% faster than the other, which was only the clock.
+
+   | Stage, after experiment 4 | Passes | us |
+   | --- | --- | --- |
+   | widen: norm, MLP in, GELU | 12 | 404 |
+   | narrow: MLP out, residual | 12 | 366 |
+   | world: global attention | 3 | 325 |
+   | window: windowed attention | 9 | 321 |
+   | project: norm, queries, keys, values | 12 | 283 |
+   | join: attention out, residual | 12 | 117 |
+   | Projector: gather, convolve, fuse | 8 | 182 |
+   | Decoder, with scoring, choice and heads | 42 | 453 |
+   | patches | 1 | 29 |
+   | All, sum of the above and measured whole | 101 barriers | 2480, 2564 |
+
+3. Tile shapes matter most where a pass ends in a wide inner dimension: 16 x 64 beats 32 x 64 by 20% in `narrow` and
+   `join`. With 1312 rows, 32-row tiles make 41 rows of threadgroups for 40 cores.
+5. Chunks of 64 keys gave wrong numbers. The cause was not found: the position arithmetic for 64 columns, or the accumulating
+   product with an inner dimension of 64. It was slower as well (54 against 36 us), so it was not pursued.
+7. 16-bit sums in attention fail the judge's limit for the confidences. Small gains in precision-sensitive places are not
+   worth it. A mean difference (0.00083 against 0.00075 for Core ML) would have passed; the 99th percentile did not.

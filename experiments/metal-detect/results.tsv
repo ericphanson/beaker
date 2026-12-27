@@ -1,3 +1,9 @@
 number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 0	phase 1	15.170	12.376	14.251	1.113	true	Plain 32-bit version, one kernel per operation
 1	fast 1	0.271	0.404	0.280		true	16 bits; tensor operations on the matrix hardware; softmax, norms and GELU in registers beside the products (quick judge, busy machine)
+2	7a3ba5f						Element positions of cooperative tensors computed by hand instead of get_multidimensional_index: no measurable change (2705 to 2692 us of GPU), kept
+3	7a3ba5f						Tiles of 16 rows in patches (six SIMD groups) and narrow: 62 to 30 us and 469 to 370 us
+4	6ebff45						Tiles of 16 rows in join: 156 to 117 us. The same in project and widen: no gain, reverted
+5	reverted					false	Attention with chunks of 64 keys: 50% slower and wrong
+6	queries in registers	0.331	0.420	0.309		true	Attention loads its 32 queries into registers once: 326 to 309 us and 329 to 302 us; 0.966 of the engine before in turns
+7	reverted	0.304	0.380	0.283		false	Attention sums in 16 bits: 2% faster, but confidence_p99 is 0.0162 and the limit 0.0140
