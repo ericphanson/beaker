@@ -278,8 +278,12 @@ Every opening is in [OPENED.md](OPENED.md).
 
 - **People in photos.** Whoever draws the sheets may not look at them, so photos in which somebody can be recognised are
   not left out, as they were on dev. Sheets are not passed on. Whoever shows a photo of the test looks for people first.
-- **Commons is slow**, so of each photographer in test3 only the first two photos by the pool's hash were downloaded.
-  More are never drawn, but where one of the two is unfit, no third takes its place.
+- **Commons is slow**, so of each photographer in test3 only the first two photos by the pool's hash are downloaded, first
+  one of each, then the second ones, until the sheets are drawn. More than two are never drawn, but where one is unfit,
+  no other takes its place.
+- **The program** is built from commit 825f66a with `cargo build --profile fast`. Its SHA-256 is
+  `6e169d421d56f03a25997e4373c42d30d967d79152d8cd2d4c18c5a090badf9d`. Of all 4,153 photos of dev it says the same detail
+  as `rules.py`, and throws out and keeps the same (`rules.py check`).
 
 ## Limits known beforehand
 
