@@ -9,8 +9,8 @@ repository.workspace   = true
 authors.workspace      = true
 
 [features]
-# Run models on an NVIDIA GPU with `--device cuda`. Needs the CUDA and cuDNN libraries at run time, and
-# the libonnxruntime_providers_*.so that the build puts beside the program.
+# Lets models run on an NVIDIA GPU. Needs the CUDA and cuDNN libraries at run time, and the
+# libonnxruntime_providers_*.so that the build puts beside the program.
 cuda = ["ort/cuda", "ort/copy-dylibs"]
 
 [dependencies]

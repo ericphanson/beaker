@@ -17,8 +17,9 @@ sharpest shots of a burst, and cuts birds out of their background. Everything ru
 | `beaker quality` | scores whole photos for technical quality |
 | `beaker models` | lists the models, or downloads them for later use without a network |
 
-[`beaker-gui`](./beaker-gui/) is a window to go through a day of photos and choose for yourself, with
-`cull`'s proposals beside them.
+Each command does one thing, and they [fit together in pipes](#one-after-another), also with programs of your
+own. [`beaker-gui`](./beaker-gui/) is a window to go through a day of photos and choose for yourself, with
+`cull`'s proposals beside them. Both stand on a [library in Rust](#build-on-it).
 
 ![A magpie with a box round its body and one round its head, and arrows for their directions](./example_bounding-box.jpg)
 
@@ -62,7 +63,7 @@ beaker crop --part head,eye photos/          # of heads and eyes; --close-ups fi
 
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
 beaker cull --min-detail 100 burst/          # keep more; 0 keeps the best of each series, even if blurred
-beaker cull -o best/ burst/           # copy the photos to keep
+beaker cull -o best/ burst/                  # copy the photos to keep
 beaker cull --xmp burst/                     # star ratings for photo programs
                                              # these two save beaker's choice; for your own, use beaker-gui
 
@@ -92,7 +93,8 @@ compares photos with results.
 ### One after another
 
 With `--json`, a command prints [all that is known](./docs/json.md) about each photo on a line of its own.
-Every command takes such lines in place of photos. It uses what they say and finds out only what is missing:
+Every command takes such lines in place of photos, from a file or through a pipe. It uses what they say and finds
+out only what is missing:
 
 ```bash
 beaker detect --json photos/ > birds.jsonl   # find the birds once
@@ -101,6 +103,20 @@ beaker cull --gap 5 birds.jsonl              # and try another gap at once, with
 
 beaker identify --json --only osprey photos/ | beaker cull -o ospreys/
 ```
+
+Commands in a pipe work at the same time, as each answers a line as soon as it can. Only `cull` and `collage`,
+which compare photos, wait for the last one.
+
+### Build on it
+
+- With [jq](./docs/json.md#recipes) you can choose photos by all that beaker knows, and correct it.
+- Any program can [keep `beaker` running](./docs/json.md#from-another-program) and ask it about photo after photo.
+- In Rust, use the library. Its [front page](./beaker/src/lib.rs) shows how, and
+  [`names.rs`](./beaker/examples/names.rs) is a small whole program:
+
+  ```toml
+  beaker = { git = "https://github.com/ericphanson/beaker" }
+  ```
 
 ### Collage
 

@@ -3,12 +3,16 @@
 Beaker takes photos of birds and answers five questions: where the birds are, which species they are,
 how sharp they are, which shot of a burst to keep, and what the bird looks like without its background.
 
+It is three packages. `beaker/` is a library that does the work; it prints nothing, reads no arguments and
+knows no option's name. `beaker-cli/` is the program `beaker`: arguments, words for people, the line of progress,
+and one file per command. `beaker-gui/` is a window on the same library.
+
 ## Rules
 
-1. **Never harm a photo.** No output path may equal an input path of the run, and a file is replaced
-   only if beaker made it and nobody changed it since. It must also be from the same photo, unless the user
-   named the file. What beaker makes carries a mark with the photo's name and a checksum of the rest of the
-   file. Outputs are written to a temporary name and renamed. Beaker creates the folder that the user gives for
+1. **Never harm a photo.** No output path may equal an input path of the run, as far as beaker knows them yet,
+   and a file is replaced only if beaker made it and nobody changed it since. It must also be from the same
+   photo, unless the user named the file. What beaker makes carries a mark with the photo's name and a checksum
+   of the rest of the file. Outputs are written to a temporary name and renamed. Beaker creates the folder that the user gives for
    results before the first photo, and later only folders within it: a photo's folder may have another name by
    then, and must not come back. An XMP file has no mark: beaker changes only one that it can have written word
    for word, and only the window changes stars that the file calls the photographer's.
@@ -18,16 +22,18 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 3. **Say what happened, and what is happening.** Each photo gives one line on stdout, or one
    [JSON object](json.md) with `--json`, unless `identify --only` leaves it out. Diagnostics go to stderr.
    Whatever can take a second tells a `Watch` what it does, and ends soon when the `Watch` says stop. The
-   library only tells; the program and the window draw.
+   library only tells; the program and the window draw. After several photos, a command ends with one line that
+   sums them up, on stderr.
 4. **Pixels are upright, and coordinates are pixels.** EXIF orientation is applied when a photo is
    read, and every box refers to the upright photo at full size.
-5. **Decode once.** A photo is read a single time per run, and at most a few are in memory.
+5. **Decode once.** A photo is read a single time for each answer, and at most a few are in memory.
 6. **Use what is known.** Every command takes the lines of another in place of photos, finds what is missing,
    and does its own part anew. So `beaker cull photos/` prints the same as
    `beaker detect --json photos/ | beaker cull`. A command does one thing; what another does comes through
-   the pipe.
+   the pipe. It answers each line as it comes, one for one and in order, and holds only a few in memory. Whatever
+   must know all photos first, as `cull` does, reads the lines to their end: `photo::lines` or `photo::find`.
 7. **Results do not depend on order, speed or machine load.** Photos are reported in the order given,
-   then by name. Beaker chooses a device for each model once, before the first photo, and chooses the same
+   then by name. Beaker chooses a device for each model once, when it opens it, and chooses the same
    one next time. Another device gives slightly other numbers, as a rule by less than a pixel:
    [how much](../evaluation/speed/RESULTS.md).
 
@@ -37,7 +43,7 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 |---|---|---|
 | `geometry` | `BBox`, `PixelRect` | nothing |
 | `mark` | what a file that beaker made comes from, and whether it was changed | `photo` paths |
-| `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline`, `record`, `watch` |
+| `photo` | find photos and lines in arguments; read a photo (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline`, `record`, `watch` |
 | `outputs` | names of output files; saving JPEG, PNG and text safely; copying photos | `photo` types, `mark` |
 | `watch` | what beaker is doing, told as it happens, and the words for it; stopping it; speed and time left | names of steps and models |
 | `pipeline` | take photos as they come, several at once, through a command; order, errors, stopping | `watch`, nothing about birds |
@@ -54,10 +60,12 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 | `overlay` | draw boxes on a photo | `detector` types |
 | `sidecar` | stars and keywords in XMP files beside photos, and whose the stars are; leaves files of other programs alone | `outputs`, `photo` types |
 | `record` | all that is known about a photo, as a line of JSON | the types above |
-| `progress` | the line on the terminal that shows what beaker does | `watch`, indicatif |
-| `cli`, `commands/*` | arguments, and one file per command | everything |
 
-Modules above `progress` are a library: no printing, no arguments, no paths they invent themselves.
+The library invents no paths itself. Its errors say what is wrong; where an option or a command helps, `explain` in
+the program's `commands` adds which, by what the error holds, never by its words.
+
+The program has `cli`, the arguments; `progress`, the line on the terminal that shows what beaker does; and
+`commands`, whose `Job` takes photos or lines through one of them.
 
 ## Models on a Mac's GPU
 

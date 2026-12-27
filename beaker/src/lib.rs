@@ -1,5 +1,55 @@
 //! Finds birds in photos, names them, judges how sharp they are, picks the best shot of a series and
-//! cuts birds out. `docs/architecture.md` says how the parts fit together.
+//! cuts birds out.
+//!
+//! ```no_run
+//! use beaker::detector::Detector;
+//! use beaker::models::{self, Choice, Role};
+//! use beaker::session::{Model, Options};
+//! use beaker::watch::Watch;
+//! use beaker::{outputs, photo};
+//!
+//! # fn main() -> anyhow::Result<()> {
+//! let watch = Watch::default(); // or one that hears what beaker does, and can stop it
+//! let file = models::locate(Role::Detect, &Choice::default(), &watch)?; // downloads it the first time
+//! let detector = Detector::new(Model::open(&file, Options::default(), &watch)?)?;
+//!
+//! let photo = photo::read("magpie.jpg".as_ref())?; // or photo::decode(&bytes, name)
+//! for bird in detector.find(&photo, Default::default())? {
+//!     println!("{:?}, {:?}", bird.body.bbox, bird.sharpness);
+//!     if let Some(crop) = photo.crop(bird.body.bbox, 0.25, false) {
+//!         let jpeg: Vec<u8> = outputs::encode(&crop, "jpg", Some(&photo), None)?;
+//!     }
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Every part works like this one: open a model once, then ask it about each photo. [`species::Namer`] names the
+//! birds that a detector found, [`cutout::Cutter`] cuts them out, and [`quality::Scorer`] scores photos.
+//! [`series::rank`] and [`sharpness`] need no model. `examples/names.rs` is a small program that uses two of them.
+//!
+//! # In your own program
+//!
+//! - **Files are a layer on top.** [`photo::decode`] and [`outputs::encode`] take and give bytes. For files,
+//!   [`photo::find`] finds photos in folders, and [`outputs::Outputs`] chooses names under which nothing is lost.
+//! - **Many photos:** [`pipeline::run`] takes several at once, keeps their order and the memory within bounds, and
+//!   makes an error or a panic the result of that photo alone. An open model takes one photo at a time, and several
+//!   threads may ask it.
+//! - **The environment** is read only by [`models::Choice::from_env`], with which a program uses the same models as
+//!   the command `beaker`.
+//! - **Threads:** [`session::Options::threads`] is for the models. Photos are read and shrunk in rayon's global
+//!   pool, which is yours to set up.
+//! - **Before you leave `main`**, wait for threads that open a model. ONNX Runtime can crash if the process ends
+//!   under it.
+//! - **ONNX Runtime** comes through one exact version of the crate `ort`, a release candidate. If you use `ort`
+//!   too, ask for the same.
+//! - **The place** where a photo was taken stays in the EXIF data of the pictures made from it. Give no photo to
+//!   [`outputs::encode`] if they are for others.
+//! - **The models** for finding and naming birds are for non-commercial use only; the README has the terms.
+//! - Errors say what is wrong. What to do about it is said where it does not depend on the program.
+//!
+//! In another language, keep the command `beaker identify --json` running, and give it a line for each photo:
+//! `docs/json.md`. `docs/architecture.md` says how the parts fit together.
 
 pub mod collage;
 #[cfg(target_os = "macos")]
