@@ -58,7 +58,6 @@ pub mod cutout;
 pub mod detector;
 pub mod geometry;
 pub mod mark;
-#[cfg(target_os = "macos")]
 mod metal; // metal-detector
 pub mod models;
 pub mod outputs;

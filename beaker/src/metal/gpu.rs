@@ -273,13 +273,20 @@ fn compile(
     shaders: &str,
     network: &Network,
 ) -> Result<HashMap<&'static str, Pipeline>> {
-    let unfit =
-        |error: Retained<NSError>| anyhow!(Unfit::new(&error.localizedDescription().to_string()));
+    let text = |error: Retained<NSError>| error.localizedDescription().to_string();
     let options = MTLCompileOptions::new();
     options.setLanguageVersion(MTLLanguageVersion::Version4_0);
     let shaders = NSString::from_str(shaders);
     let library = gpu.newLibraryWithSource_options_error(&shaders, Some(&options));
-    let library = library.map_err(unfit)?;
+    let library = library.map_err(|error| {
+        let why = text(error);
+        // With a place in the source it will not compile the next time either. Without one, the compiler
+        // could not be started, although the error has the same code.
+        match why.contains("program_source:") {
+            true => anyhow!(Unfit::new(&why)),
+            false => anyhow!(why),
+        }
+    })?;
     let mut kernels: Vec<_> = network.passes.iter().map(|pass| pass.kernel).collect();
     kernels.push("layout");
     kernels.sort_unstable();
@@ -297,7 +304,7 @@ fn compile(
                 MTLPipelineOption::None,
                 None,
             );
-            Ok((kernel, pipeline.map_err(unfit)?))
+            Ok((kernel, pipeline.map_err(|error| anyhow!(text(error)))?))
         })
     });
     pipelines.collect()

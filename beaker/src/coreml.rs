@@ -284,7 +284,7 @@ impl Files {
         build(plan, onnx, &self.model)?;
         let model = self.try_open(plan, other)?;
         if model.is_none() {
-            self.check.refuse()?;
+            self.check.refuse();
         }
         model.context(WRONG)
     }
@@ -337,8 +337,15 @@ impl Check {
     }
 
     /// Notes that the GPU is not to run this model.
-    pub fn refuse(&self) -> Result<()> {
-        Ok(fs::write(&self.note, self.here.clone() + "different")?)
+    pub fn refuse(&self) {
+        self.write("different");
+    }
+
+    /// Without the note the next run compares again, which is no reason to stop.
+    fn write(&self, text: &str) {
+        if let Err(error) = fs::write(&self.note, self.here.clone() + text) {
+            log::debug!("cannot write {}: {error}", self.note.display());
+        }
     }
 
     /// Whether `ours` answers rightly, for a model with this shape of its first input, and so many inputs.
@@ -357,7 +364,7 @@ impl Check {
         let theirs = answers(shape, inputs, other)?;
         let is_right = ours.iter().zip(&theirs).all(|(a, b)| agree(a, b));
         if is_right {
-            fs::write(&self.note, self.here.clone() + &sum)?;
+            self.write(&sum);
         }
         Ok(is_right)
     }

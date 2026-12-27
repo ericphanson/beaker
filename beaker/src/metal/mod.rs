@@ -1,3 +1,4 @@
+#![cfg(target_os = "macos")]
 //! The released detector on the GPU of an M5, by hand and without Core ML: about twice as fast.
 //!
 //! It is written for one model and for hardware that begins with the M5. Everything else runs as if it were not there.
@@ -57,9 +58,9 @@ pub fn open(file: &ModelFile, watch: &Watch, other: Other) -> Result<Option<Open
     };
     let folder = dirs::cache_dir().context("this user has no cache folder")?;
     let folder = folder.join("beaker/metal");
-    // The note is worth nothing for another version of this engine
-    let here = format!("{}, {:x}", gpu.name(), md5::compute(SOURCES.concat()));
-    let check = Check::new(folder.join("detect.checked"), &here);
+    // Another version of this engine has a note of its own
+    let note = format!("{:x}.checked", md5::compute(SOURCES.concat()));
+    let check = Check::new(folder.join(note), &gpu.name().to_string());
     match check.verdict() {
         Some(Verdict::Right(_)) => {}
         Some(Verdict::Wrong) => {
@@ -82,7 +83,7 @@ pub fn open(file: &ModelFile, watch: &Watch, other: Other) -> Result<Option<Open
         Ok(engine) => Box::new(engine),
         Err(error) => {
             if error.is::<Unfit>() {
-                check.refuse()?;
+                check.refuse();
             }
             bail!(error);
         }

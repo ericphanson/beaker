@@ -1,5 +1,5 @@
 //! Reads the constants of an ONNX file: just enough of protobuf, and the ways that the released detector
-//! stores numbers.
+//! stores numbers. The MD5 of the file is known, so odd files need no care here.
 
 use std::collections::HashMap;
 use std::ops::Range;

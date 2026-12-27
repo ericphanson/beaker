@@ -24,11 +24,11 @@ use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use serde::Serialize;
 
+#[cfg(target_os = "macos")]
+use crate::coreml;
 use crate::geometry::PixelRect;
 use crate::models::ModelFile;
 use crate::watch::{Event, Watch};
-#[cfg(target_os = "macos")]
-use crate::{coreml, metal}; // metal-detector
 
 /// Where a model runs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -40,8 +40,7 @@ pub enum Device {
     Cpu,
     Coreml,
     Cuda,
-    /// Beaker's own engine for the detector. `Auto` chooses it. If one asks for it, that is an error where it
-    /// cannot run.
+    /// Beaker's own engine for its detector, on an M5. `Auto` chooses it. (metal-detector)
     Metal, // metal-detector
 }
 
@@ -121,7 +120,7 @@ type Open = fn(&ModelFile, &Watch, Other) -> Result<Option<Opened>>;
 /// The ways to run beaker's own models without ONNX Runtime, the fastest first.
 #[cfg(target_os = "macos")]
 const WAYS: &[(Device, Open)] = &[
-    (Device::Metal, metal::open), // metal-detector
+    (Device::Metal, crate::metal::open), // metal-detector
     (Device::Coreml, coreml::open),
 ];
 #[cfg(not(target_os = "macos"))]
@@ -420,7 +419,8 @@ fn open_session(file: &ModelFile, device: Device, threads: Option<usize>) -> Res
             }
             Device::Cuda => "beaker was built without its feature `cuda`",
             Device::Coreml => "CoreML is part of macOS",
-            _ => {
+            Device::Metal => "it runs only beaker's detector, on an M5 with macOS 26", // metal-detector
+            Device::Auto | Device::Cpu => {
                 "is this a whole ONNX file? If beaker downloaded it, delete it to download it again"
             }
         };

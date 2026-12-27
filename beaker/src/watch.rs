@@ -33,7 +33,7 @@ pub enum Event {
     },
     /// Takes up to a second.
     Opening { role: Role },
-    /// Core ML makes the model ready for this Mac's GPU, once, which takes up to 15 seconds.
+    /// The model is made ready for this Mac's GPU, once, which takes up to 15 seconds.
     Preparing { role: Role },
     Opened {
         role: Role,
