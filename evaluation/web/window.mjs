@@ -1,5 +1,5 @@
-// Runs beaker-gui in browsers at desktop and phone size: opens some photos, waits until they are judged, and measures how
-// long the page did not respond.
+// Runs beaker-gui in browsers at desktop and phone size: opens some photos, waits until it has read the last one, and
+// measures how long the page did not respond.
 //
 //   node window.mjs SITE PHOTO_DIR SCREENSHOT_DIR [BROWSERS]
 //
@@ -53,21 +53,21 @@ for (const name of browsers.split(',')) {
     if (chooser?.setFiles) {
       await page.evaluate(() => {
         window.gaps = [];
-        window.detected = 0;
-        const { detect } = window.beaker;
-        window.beaker.detect = async (...input) => { const answer = await detect(...input); window.detected++; return answer; };
+        window.count = 0;
+        const { read } = window.beaker;
+        window.beaker.read = path => { window.count++; return read(path); }; // It reads a photo after judging the one before
         let last = performance.now();
         const frame = now => { window.gaps.push(now - last); last = now; requestAnimationFrame(frame); };
         requestAnimationFrame(frame);
       });
       const start = Date.now();
       await chooser.setFiles(files);
-      const done = await page.waitForFunction(count => window.detected >= count, files.length, { timeout: 90000 }).catch(() => null);
+      const done = await page.waitForFunction(count => window.count >= count, files.length, { timeout: 90000 }).catch(() => null);
       const seconds = (Date.now() - start) / 1000;
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(4000);
       await shot('photos');
       const gaps = (await page.evaluate(() => window.gaps)).sort((a, b) => b - a);
-      console.log(`  ${done ? 'judged' : 'NOT judged'} ${files.length} photos in ${seconds.toFixed(1)} s; longest times without a frame: ${gaps.slice(0, 8).map(gap => gap.toFixed()).join(' ')} ms`);
+      console.log(`  ${done ? 'read' : 'did NOT read'} the last of ${files.length} photos after ${seconds.toFixed(1)} s; longest times without a frame: ${gaps.slice(0, 8).map(gap => gap.toFixed()).join(' ')} ms`);
       await page.keyboard.press('ArrowDown');
       await page.waitForTimeout(700);
       await shot('next');
