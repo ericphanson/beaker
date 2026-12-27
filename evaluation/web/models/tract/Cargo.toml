@@ -1,0 +1,18 @@
+[package]
+name = "tract-trial"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tract-onnx = { version = "=0.23.12", default-features = false }
+
+[profile.release]
+lto = "thin"
+panic = "abort"
+strip = true
+
+[workspace]
