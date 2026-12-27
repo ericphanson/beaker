@@ -22,20 +22,28 @@ silence. If it fails, beaker warns, "Not using Metal: ...", and tries the next o
 the engine where it can, and `--device coreml` avoids it. No script will then break when the engine goes. `Device::Metal` is
 only the name of what ran, for the log, the window and errors.
 
-**A folder of its own.**
+**A folder for engines.** Changed on 27 December, after the first version of the code: adding or deleting an engine should not touch
+other files. So all engines, Core ML too, are in `beaker/src/engines`, and only its `mod.rs` names them, twice: as a module and in
+the list.
 
 ```
-beaker/src/metal/mod.rs         when it can be used, opening, the check, predictions
-beaker/src/metal/network.rs     the passes of the network, their memory, and how the weights lie in it
-beaker/src/metal/weights.rs     reads the constants of the ONNX file
-beaker/src/metal/shaders.metal  the arithmetic, from the experiment
+beaker/src/engines/mod.rs         the list, and what an engine has to offer
+beaker/src/engines/check.rs       compares an engine's answers with ONNX Runtime's
+beaker/src/engines/metadata.rs    reads what is stored in an ONNX file
+beaker/src/engines/coreml.rs      Core ML
+beaker/src/engines/metal_detect/  the detector's engine:
+    mod.rs         when it can be used, opening, the check
+    gpu.rs         compiles the shaders and runs the passes
+    network.rs     the passes of the network, their memory, and how the weights lie in it
+    weights.rs     reads the constants of the ONNX file
+    shaders.metal  the arithmetic, from the experiment
 ```
 
-Each line outside the folder carries the word `metal-detector`. The head of `mod.rs` says: delete the folder and what
-`git grep metal-detector` finds. The compiler alone would not find a variant of `Device` that nobody uses, or features in `Cargo.toml`.
+To delete the engine: delete the folder and what `git grep metal_detect` finds, which is two lines in `engines/mod.rs` and one in
+`Cargo.toml`, and run `just fmt`. `Device::Metal` stays, because it is the name of any engine of beaker's own on a Mac's GPU.
 
-**What it shares with `coreml.rs`:** the check with the picture of a bird. Now that is mixed with Core ML's files. It becomes
-a small type of its own there, which both use, and which knows nothing of the engine.
+**The check** with the picture of a bird was mixed with Core ML's files. It becomes a small type of its own, which knows nothing of
+either engine.
 
 **Rust and not C++.** The host is written again with `objc2-metal`, which beaker has already. The shaders stay. So there is
 no C++ in the build, and errors and tests work as everywhere else.
@@ -73,7 +81,7 @@ Metal does not track these buffers, so the engine must keep order itself:
 - Its answer for the picture of a bird is right: compared with ONNX Runtime the first time, and with the checksum of that answer each
   later time. The note about it belongs to this macOS, this GPU and this engine, by the MD5 of its sources and shaders.
 - Three things are noted for good, and then the engine is not tried again: wrong answers, shaders that do not compile, registers laid out
-  in another way. Any other error is not noted.
+  in another way. Any other error is not noted, such as that the compiler could not be started.
 
 **In the foreground or the background?** Core ML opens in the background while the first photo is read. Then a failure cannot fall back any
 more, because the run has begun. If the engine opens fast enough, it opens before the first photo, and each failure falls back.
