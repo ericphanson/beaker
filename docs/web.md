@@ -1,8 +1,8 @@
 # Beaker in a browser
 
 Beaker can run entirely in a browser: a static site downloads the program and the models, and the photos never leave the
-computer. There is no such site yet. This document is for the people who will build it. It says what was tried in December
-2026, what works, how long it takes, and what is missing.
+computer. This document is for the people who build that site. It says what was tried in December 2026, what works, how long
+it takes, and what is missing. The [last chapter](#the-site-on-github-pages) describes how the site is built and published.
 
 ## The library and the window
 
@@ -23,7 +23,7 @@ computer. There is no such site yet. This document is for the people who will bu
 | `bash evaluation/web/setup.sh; . ~/web-tools/env.sh` | installs wasm-bindgen, wasm-opt, Node and the browsers of Playwright on an Ubuntu machine |
 | `just web-check` | checks that the bindings and the window compile for browsers |
 | `bash evaluation/web/build.sh beaker-web beaker_web OUT` | the library with JavaScript bindings |
-| `bash evaluation/web/build.sh beaker-gui beaker-gui OUT` | the window; serve `beaker-gui/web/index.html` next to it |
+| `bash evaluation/web/build.sh beaker-gui beaker-gui OUT` | the window; `just web` builds the complete site with it (see [below](#the-site-on-github-pages)) |
 
 The other scripts in `evaluation/web` made the measurements below, and start with a comment on how to run them. The version
 of the crate `wasm-bindgen` in `Cargo.lock` has to be exactly the version of the tool that `setup.sh` installs.
@@ -142,7 +142,7 @@ Each time is the fastest of six runs. We saw no reason for the last value; other
 - The service worker is ready after 0.05 to 0.1 s, but on the first visit the page then has to reload itself once.
 - An isolated page can load files from another host only if that host allows it, with CORS or a
   `Cross-Origin-Resource-Policy` header.
-- We tested this on a local server, below a path as on GitHub Pages, but not on GitHub Pages itself.
+- This works on GitHub Pages itself, too: see [below](#how-it-loads).
 
 **Build beaker itself without threads.** With 4 threads, only the sharpness of a whole photo got faster (from 12 to 9 ms in
 Chromium, from 14 to 7 ms in WebKit), and decoding did not. Threads would also need a nightly compiler, and a second build
@@ -495,12 +495,13 @@ A page can only read files from another origin if the server sends CORS headers.
 | jsDelivr | yes | Brotli | A good source for ONNX Runtime Web, which browsers may then cache for a year. It serves npm packages and files in GitHub repositories, not releases |
 | raw.githubusercontent.com | yes | not checked | Browsers cache it for only 5 minutes. Not meant for this |
 
-**Put the models on Hugging Face, and the site on GitHub Pages.** This keeps 140 MB of binary files out of the repository. If
-the models were on GitHub Pages, its (soft) limit of 100 GB a month would be reached at about 800 new visitors. The species
-model and the detector are for non-commercial use; say so in the model card.
+**The models are on GitHub Pages for now**, where the deployment adds them from the releases, so they are not in the
+repository and everything comes from one origin ([below](#previews-and-deployment)). The (soft) limit of 100 GB a month
+would be reached at about 800 new visitors. If there are that many, put the models on Hugging Face. The species model and the
+detector are for non-commercial use, so say so in the model card.
 
-If everything has to come from one origin, split the files into parts of less than 10 MB. The benchmark page can read such
-parts. A failed download then only repeats one part.
+Consider splitting the files into parts of less than 10 MB, which the benchmark page can read. A failed download then only
+repeats one part.
 
 To work offline, store the files in the Cache API, one entry per part, under a name with the checksum:
 
@@ -531,3 +532,67 @@ page for lack of memory, it says during which model.
 - Times on a quiet physical machine. Our virtual machines had their cores to themselves, but other customers were using the
   same host.
 - The accuracy of the 16-bit and dynamically quantized models on beaker's own test sets.
+
+## The site on GitHub Pages
+
+`just web` builds the site and serves it at http://localhost:8080/beaker/, in the same way as GitHub Pages: under a path,
+behind a cache, and without the headers for shared memory. You need npm, `rustup target add wasm32-unknown-unknown`,
+and the wasm-bindgen version from `beaker-gui/Cargo.lock` (`cargo install wasm-bindgen-cli --version ... --locked`).
+`just web-build` only builds, into `target/site`, and `just web-test` checks how the result loads in Chromium, Firefox and
+WebKit.
+
+| File in the site | Comes from |
+|---|---|
+| `index.html`, `sw.js` | `beaker-gui/web` |
+| `app-<hash>/` | the window, compiled to wasm |
+| `ort-<version>/` | the npm package `onnxruntime-web`, pinned in `beaker-gui/web/package-lock.json` |
+| `models.md5` | `beaker-gui/web`; lists the models that the page uses, as `MD5  RELEASE/FILE` |
+| `models/<release>/<file>` | the releases of this repository; `scripts/pages.py` downloads them and checks the MD5 |
+
+### How it loads
+
+- **`sw.js` is a service worker that adds the headers for shared memory.** On the first visit the page therefore loads twice.
+  If the service worker cannot start, the site still works, but with one thread.
+- **A new version appears on the next visit**, at most a minute after it was deployed. The service worker always loads
+  `index.html` from GitHub. All other files are in directories with a version in the name, so it can keep them, and it never
+  combines files of two versions. When you add a file, put it into one of these directories.
+- **After the first visit the site also works offline**, except for the models. The service worker ignores them, because a
+  model is too large to be kept without asking. The page has to keep them itself, by their path. Do not rely on the browser's
+  cache: every deployment changes the ETag of all files, so browsers download them again.
+- **GitHub's CDN is in the way of both.** It can answer with an old copy for up to ten minutes, also after a deployment, and it
+  keeps "not found" for as long. After a deployment, GitHub's servers switch to the new version one after the other. So a file
+  that is new can be missing at first, and then stay missing for ten minutes. Neither a query nor `Cache-Control` in the
+  request helps, but the CDN takes `beaker//index.html` for a different file than `beaker/index.html`. `fresh` in `sw.js` uses
+  that, and the page has to do the same if a model that it needs is not found. We opened a preview every 3 seconds during a
+  deployment, in Chromium and WebKit: both showed the new version within seconds of the end of the deployment, and no visit
+  failed.
+- **The content security policy in `index.html` allows no other host.** Photos cannot leave the computer by accident, and
+  scripts, fonts and models have to be part of the site.
+
+### Previews and deployment
+
+Two workflows publish the site:
+
+1. **Web** (`web.yml`) builds and tests it, on pushes to `eph/ultra` and `main` and on every pull request that changes the
+   library, the window or the site. It has no secrets and no write access. The result is the artifact `site`.
+2. **Pages** (`pages.yml`) runs after it, always in the version on `main`. It downloads the newest build of the main site
+   (`main` if it has one, otherwise `eph/ultra`) and of each open pull request, adds the models, and publishes everything
+   together. Previews are at `https://ericphanson.github.io/beaker/pr/<number>/`, and a comment on the pull request has the
+   link and a QR code. When the pull request is closed, its preview is removed.
+
+Pull requests **from forks** are built, but their preview is only published when somebody with write access has read the changes,
+added the label `preview`, and started the workflow Pages by hand. This is because all of the site, and every other project
+at ericphanson.github.io, has the same origin: a page there can read what the site has stored in the browser, and people
+trust its address. Each new commit needs the label again (remove it, then add it back).
+
+If something is missing:
+
+| Problem | Reason |
+|---|---|
+| No comment on a pull request | It changes nothing that belongs to the site, or Web has not succeeded yet |
+| "could not be published" | See the warnings in the log of Pages. For example, a model is not in a release yet, or a build has more than 100 MB or 500 files |
+| The preview of a closed pull request is still there | GitHub does not start workflows for a pull request with conflicts. The next deployment removes it; deleting the branch starts one |
+| Pages fails with "the build has expired" | Artifacts are kept for 90 days. Run Web on the branch of the main site: `gh workflow run web.yml --ref main` |
+
+`scripts/test_pages.py` tests the assembly with damaged and hostile builds:
+`uv run --with segno python -m unittest discover -s scripts`.

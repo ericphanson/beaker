@@ -36,3 +36,37 @@ gui-ci:
     @just gui-build
     @just gui-test
     @echo "GUI CI workflow complete!"
+
+# ── Website ──────────────────────────────────────────────────
+
+# Build the website into target/site. Needs npm, and wasm-bindgen in the version of beaker-gui/Cargo.lock
+web-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    site=target/site wasm="${CARGO_TARGET_DIR:-beaker-gui/target}/wasm32-unknown-unknown/web/beaker-gui.wasm"
+    export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" # Browsers have it since 2023
+    cargo build --profile web --target wasm32-unknown-unknown --manifest-path beaker-gui/Cargo.toml
+    npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+    mkdir -p "$site"
+    rm -rf "$site"/app* "$site"/ort*
+    wasm-bindgen --target web --no-typescript --out-dir "$site/app" "$wasm"
+    mkdir "$site/ort"
+    runtime=beaker-gui/web/node_modules/onnxruntime-web
+    cp "$runtime"/dist/{ort.wasm.min.mjs,ort-wasm-simd-threaded.mjs,ort-wasm-simd-threaded.wasm} "$site/ort"
+    # Directories are named after their version, because browsers and sw.js keep the files in them
+    app=app-$(find "$site/app" -type f | sort | xargs cat | git hash-object --stdin | cut -c1-12)
+    ort=ort-$(node -p "JSON.parse(fs.readFileSync('$runtime/package.json')).version")
+    mv "$site/app" "$site/$app"
+    mv "$site/ort" "$site/$ort"
+    sed "s|\./app/|./$app/|g; s|\./ort/|./$ort/|g" beaker-gui/web/index.html > "$site/index.html"
+    cp beaker-gui/web/{sw.js,models.md5} LICENSE NOTICE "$site"
+    du -h "$site"/*
+
+# Build the website and serve it on this computer as GitHub Pages would
+web port="8080": web-build
+    python3 scripts/pages.py models target/site
+    node beaker-gui/web/serve.mjs target/site {{ port }}
+
+# Test how the website in target/site loads. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
+web-test:
+    node --test beaker-gui/web/test.mjs

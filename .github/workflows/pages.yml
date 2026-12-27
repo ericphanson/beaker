@@ -1,0 +1,93 @@
+name: Pages
+
+# Publishes the site: the newest builds of the workflow Web, with a preview for each open pull request in pr/<number>/.
+#
+# This workflow has write access and runs for pull requests from anybody. It must therefore never check out or run
+# anything from a pull request. scripts/pages.py, from the default branch, treats the builds as untrusted data.
+
+on:
+  workflow_run:
+    workflows: [ Web ]
+    types: [ completed ]
+  delete: # Closing a pull request that has conflicts does not run Web. Usually its branch is deleted soon after.
+  workflow_dispatch:
+
+# One deployment at a time. Each one takes the newest builds when it starts, so a waiting one can be replaced by the next.
+# Runs that will be skipped are in other groups, because they would replace a waiting one, too.
+concurrency:
+  group: pages-${{ github.event.workflow_run.conclusion || 'success' }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  assemble:
+    if: (github.event.workflow_run.conclusion || 'success') == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pages: read
+      pull-requests: read
+    outputs:
+      comments: ${{ steps.site.outputs.comments }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Install the QR code library
+        run: |
+          echo "segno==1.6.6 --hash=sha256:28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7" > "$RUNNER_TEMP/requirements.txt"
+          pip install --quiet --require-hashes --only-binary :all: --target "$RUNNER_TEMP/python" -r "$RUNNER_TEMP/requirements.txt"
+
+      - id: site
+        run: python3 scripts/pages.py assemble "$RUNNER_TEMP/site"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: ${{ runner.temp }}/python
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: assemble
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      pages: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+  comment:
+    needs: [ assemble, deploy ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      # Some of GitHub's servers get the new version up to 50 seconds after the deployment. If somebody follows the link before,
+      # GitHub's CDN keeps "not found" for ten minutes.
+      - run: sleep 60
+
+      - run: python3 scripts/pages.py comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTS: ${{ needs.assemble.outputs.comments }}

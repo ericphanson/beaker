@@ -37,3 +37,11 @@ winit = "0.30"
 beaker-cli = { path = "../beaker-cli" }
 egui_kittest = { version = "0.38", features = ["eframe"] }
 tempfile = "3.8"
+
+# For `just web-build`: a smaller download that also compiles faster in the browser
+[profile.web]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
