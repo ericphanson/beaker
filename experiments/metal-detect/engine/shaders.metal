@@ -261,25 +261,26 @@ inline void norm(Lane lane, thread Op &op, thread Y &y, device const float2 *wb,
 }
 
 // The four features, each with its norm folded in, to 256 channels, from windows to two grids of 128 channels
-kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], device half *x2 [[buffer(2)]], device half *x3 [[buffer(3)]],
+template <int M>
+[[kernel]] void gathered(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], device half *x2 [[buffer(2)]], device half *x3 [[buffer(3)]],
                    device const float2 *stats [[buffer(4)]], device half *weights [[buffer(5)]], device const float2 *bias [[buffer(6)]],
                    device const float2 *wb [[buffer(7)]], device half *out [[buffer(8)]], threadgroup float2 *shared [[threadgroup(0)]],
                    uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    constexpr int M = 16, N = 32;
+    constexpr int N = 32;
     constexpr auto desc = matmul2d_descriptor(M, N, 384);
     using A = Flat<device half, 384, M>;
     using B = Flat<device half, N, 384>;
     matmul2d<desc, execution_simdgroup> op;
-    auto y = op.get_destination_cooperative_tensor<A, B, float>();
+    auto y = op.template get_destination_cooperative_tensor<A, B, float>();
     EACH(y, k) y[k] = 0;
     for (int f = 0; f < 4; f++) {
         device half *x = f == 0 ? x0 : f == 1 ? x1 : f == 2 ? x2 : x3;
         A a(x + g * M * 384, extents<int, 384, M>());
         B b(weights + (f * 8 + sg) * N * 384, extents<int, N, 384>());
-        auto z = op.get_destination_cooperative_tensor<A, B, float>();
+        auto z = op.template get_destination_cooperative_tensor<A, B, float>();
         op.run(a, b, z);
-        auto rows = op.get_row_reduction_destination_cooperative_tensor<A, B, float>();
+        auto rows = op.template get_row_reduction_destination_cooperative_tensor<A, B, float>();
         float2 s[M / 8];
         EACH(rows, k) s[k] = spread(stats + (f * ROOM + g * M + (lane.row + k * 8)) * PARTS, PARTS, 384, 1e-6f);
         EACH(z, k) {
@@ -295,6 +296,8 @@ kernel void gather(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]],
         if (p >= 0 && t < TOKENS) save(out + place(w % 2 * WINDOW + p % WINDOW, w / 2 * WINDOW + p / WINDOW) * 128 + sg % 4 * N + at[0] + sg / 4 * PLACES * 128, GET(y, k));
     }
 }
+KERNEL(gather, gathered<16>)
+KERNEL(gather_batch, gathered<32>)
 
 inline bool inside(int k) { return k < GRID * LINE && k % LINE < GRID; } // k counts from the first place
 
@@ -325,16 +328,17 @@ kernel void convolve(device half *in [[buffer(0)]], device half *weights [[buffe
 }
 
 // The five parts to 256 channels, with two norms: the features that the decoder looks at
-kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], device half *x2 [[buffer(2)]], device half *x3 [[buffer(3)]],
+template <int M>
+[[kernel]] void fused(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], device half *x2 [[buffer(2)]], device half *x3 [[buffer(3)]],
                  device half *weights [[buffer(4)]], device const float2 *wb [[buffer(5)]], device half *out [[buffer(6)]],
                  threadgroup float2 *shared [[threadgroup(0)]], uint g [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
     Lane lane = lane_of(li);
-    constexpr int M = 16, N = 32;
+    constexpr int N = 32;
     constexpr auto desc = matmul2d_descriptor(M, N, 128, false, false, false, SUM);
     using A = Strided;
     using B = Flat<device half, N, 128>;
     matmul2d<desc, execution_simdgroup> op;
-    auto y = op.get_destination_cooperative_tensor<A, B, float>();
+    auto y = op.template get_destination_cooperative_tensor<A, B, float>();
     EACH(y, k) y[k] = 0;
     int first = place(0, 0) + g * M;
     for (int s = 0; s < 5; s++) {
@@ -349,6 +353,8 @@ kernel void fuse(device half *x0 [[buffer(0)]], device half *x1 [[buffer(1)]], d
         if (inside(g * M + at[1])) save(out + (first + at[1]) * 256 + sg * N + at[0], GET(y, k));
     }
 }
+KERNEL(fuse, fused<16>)
+KERNEL(fuse_batch, fused<32>)
 
 // ---- The 300 queries
 
@@ -602,6 +608,33 @@ kernel void shrink(device half *a [[buffer(0)]], device half *weights [[buffer(1
     float4 v = load(x + to) + *(device const float4 *)(bias + g.x * N + at[0]);
     for (int p = 0; p < SHARE; p++) for (int k = 0; k < 4; k++) v[k] += parts[(p * 16 + sg * 4 + k) * 32 + li];
     save(out + to, v);
+}
+// In batches there are enough tiles under way without sharing. The parts are added in the same order, for the same answers.
+kernel void shrink_batch(device half *a [[buffer(0)]], device half *weights [[buffer(1)]], device const float *bias [[buffer(2)]], device half *x [[buffer(3)]],
+                         device half *out [[buffer(4)]], uint2 p [[threadgroup_position_in_grid]], uint sgs [[simdgroups_per_threadgroup]],
+                         uint sg [[simdgroup_index_in_threadgroup]], uint li [[thread_index_in_simdgroup]]) {
+    constexpr int M = 16, N = 32, K = 2048 / SHARE;
+    const uint2 g(p.x * sgs + sg, p.y);
+    constexpr auto desc = matmul2d_descriptor(M, N, K);
+    using B = Flat<device half, N, K>;
+    matmul2d<desc, execution_simdgroup> op;
+    auto y = op.get_destination_cooperative_tensor<Strided, B, float>();
+    Lane lane = lane_of(li);
+    float4 v[M * N / 128];
+    FOURS(y, k) {
+        auto at = at_of<N>(lane, k);
+        v[k / 4] = load(x + (g.y * M + at[1]) * 256 + g.x * N + at[0]) + *(device const float4 *)(bias + g.x * N + at[0]);
+    }
+    for (int s = 0; s < SHARE; s++) {
+        Strided left = strided(a + g.y * M * 2048 + s * K, K, M, 2048);
+        B right(weights + (g.x * 2048 + s * K) * N, extents<int, N, K>());
+        op.run(left, right, y);
+        FOURS(y, k) v[k / 4] += GET(y, k);
+    }
+    FOURS(y, k) {
+        auto at = at_of<N>(lane, k);
+        save(out + (g.y * M + at[1]) * 256 + g.x * N + at[0], v[k / 4]);
+    }
 }
 kernel void normal(device half4 *x [[buffer(0)]], device const float2 *wb [[buffer(1)]], device half4 *position [[buffer(2)]],
                    device half4 *out [[buffer(3)]], device half4 *both [[buffer(4)]], uint2 g [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]]) {

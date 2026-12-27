@@ -30,7 +30,7 @@ struct Step {
     id<MTLComputePipelineState> pipeline, batchPipeline;
     std::vector<Arg> args;
     std::vector<size_t> scratch;
-    MTLSize groups, batchGroups, threads;
+    MTLSize groups, batchGroups, threads, batchThreads;
     bool barrier; // before it
 };
 
@@ -123,10 +123,10 @@ struct Engine {
                 barrier |= (a.written || b.written) && a.at.buffer == b.at.buffer && a.at.offset < b.at.offset + b.bytes && b.at.offset < a.at.offset + a.bytes;
             if (steps[s].barrier) break;
         }
-        steps.push_back({name, kernel, kernel, nil, nil, args, scratch, groups, groups, MTLSizeMake(threads, 1, 1), barrier});
+        steps.push_back({name, kernel, kernel, nil, nil, args, scratch, groups, groups, MTLSizeMake(threads, 1, 1), MTLSizeMake(threads, 1, 1), barrier});
     }
     // Another shape for the last step in batches
-    void inBatches(const char *kernel, MTLSize groups) { steps.back().batchKernel = kernel, steps.back().batchGroups = groups; }
+    void inBatches(const char *kernel, MTLSize groups, int threads) { steps.back().batchKernel = kernel, steps.back().batchGroups = groups, steps.back().batchThreads = MTLSizeMake(threads, 1, 1); }
     static Arg in(At at, size_t bytes = 1) { return {at, bytes, false}; }
     static Arg out(At at, size_t bytes) { return {at, bytes, true}; }
 
@@ -188,17 +188,18 @@ struct Engine {
             At seen = apart ? space(X) : turns[0];
             bool all = l == 3 || l == 6 || l == 9;
             step(all ? "world" : "window", all ? "world" : "window", {in(qkv, ROOM * 1152 * 2), out(seen, X), in(six)}, all ? MTLSizeMake(41, 6, 1) : MTLSizeMake(11, 6, 4), 64);
+            if (!all) inBatches("window", MTLSizeMake(7, 6, 4), 96);
             stages[A + "Reshape_3_output_0"] = rows(seen, TOKENS, 384);
             auto [w2, b2] = leave(L + "attention/output/dense", w + "layer_scale1.lambda1", 384);
             At y = apart ? space(X) : turns[1];
             step("join", "join", {in(seen, X), in(w2), in(b2), in(x, X), out(y, X), out(sums, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 64);
-            inBatches("join_batch", MTLSizeMake(6, ROOM / 32, 1));
+            inBatches("join_batch", MTLSizeMake(6, ROOM / 32, 1), 64);
             auto [w3, b3] = enter(o.of(L + "mlp/fc1/MatMul_output_0"), o.of(L + "mlp/fc1/Add_output_0"), w + "norm2", 1536);
             step("widen", "widen", {in(y, X), in(sums, STATS), in(w3), in(b3), out(wide, ROOM * 1536 * 2)}, MTLSizeMake(12, ROOM / 32, 1), 128);
             auto [w4, b4] = leave(L + "mlp/fc2", w + "layer_scale2.lambda1", 1536);
             At z = apart || l % 3 == 2 ? space(X) : turns[2 + l % 2], next = l % 3 == 2 ? kept + l / 3 * STATS : stats;
             step("narrow", "narrow", {in(wide, ROOM * 1536 * 2), in(w4), in(b4), in(y, X), out(z, X), out(next, STATS)}, MTLSizeMake(6, ROOM / 16, 1), 64);
-            inBatches("narrow_batch", MTLSizeMake(6, ROOM / 32, 1));
+            inBatches("narrow_batch", MTLSizeMake(6, ROOM / 32, 1), 64);
             stages[L + "Add_1_output_0"] = rows(z, TOKENS, 384);
             x = z, now = next;
             if (l % 3 == 2) features[l / 3] = x;
@@ -224,7 +225,8 @@ struct Engine {
         auto [s1, t1] = scales(M + "cv1/bn/");
         size_t C256 = PLACES * 256 * 2, C128 = PLACES * 128 * 2, X = ROOM * 384 * 2;
         At base = space(C256), y = base + C128; // two grids of 128 channels, and the second goes on
-        step("gather", "gather", {in(features[0], X), in(features[1], X), in(features[2], X), in(features[3], X), in(kept, STATS * 4), in(halves(joined(ws))), in(floats(us)), in(pairs(s1, t1)), out(base, C256)}, MTLSizeMake(ROOM / 16, 1, 1), 256, {1024});
+        step("gather", "gather", {in(features[0], X), in(features[1], X), in(features[2], X), in(features[3], X), in(kept, STATS * 4), in(halves(joined(ws))), in(floats(us)), in(pairs(s1, t1)), out(base, C256)}, MTLSizeMake(ROOM / 16, 1, 1), 256, {2048});
+        inBatches("gather_batch", MTLSizeMake(ROOM / 32, 1, 1), 256);
         stages[M + "cv1/act/Mul_output_0+"] = [one = grid(base, 128), two = grid(y, 128)](const uint8_t *m) {
             Floats a = one(m), b = two(m), v;
             for (size_t k = 0; k < a.size(); k += 128) v.insert(v.end(), a.begin() + k, a.begin() + k + 128), v.insert(v.end(), b.begin() + k, b.begin() + k + 128);
@@ -250,7 +252,8 @@ struct Engine {
         auto [s2, t2] = scales(M + "cv2/bn/");
         auto [s3, t3] = scales(P + "stages.0.1/");
         memory = space(C256);
-        step("fuse", "fuse", {in(base, C256), in(parts[0], C128), in(parts[1], C128), in(parts[2], C128), in(weights), in(pairs(joined({s2, s3}), joined({t2, t3}))), out(memory, C256)}, MTLSizeMake(84, 1, 1), 256, {1024});
+        step("fuse", "fuse", {in(base, C256), in(parts[0], C128), in(parts[1], C128), in(parts[2], C128), in(weights), in(pairs(joined({s2, s3}), joined({t2, t3}))), out(memory, C256)}, MTLSizeMake(84, 1, 1), 256, {2048});
+        inBatches("fuse_batch", MTLSizeMake(42, 1, 1), 256);
         stages[P + "stages.0.1/Add_1_output_0+"] = grid(memory, 256);
     }
 
@@ -300,6 +303,7 @@ struct Engine {
                  MTLSizeMake(19, 1, 1), 256, {1024, 16 * 256 * 2, 16 * 256 * 2, 16 * 96 * 4});
             step("dense_relu", "dense_relu", {in(z, Q), in(matrix(w(L + "linear1"), 256, 2048, 32)), in(floats(b(L + "linear1"))), out(wide, ROWROOM * 2048 * 2)}, MTLSizeMake(16, 19, 1), 128);
             step("shrink", "shrink", {in(wide, ROWROOM * 2048 * 2), in(matrix(w(L + "linear2"), 2048, 256, 32)), in(floats(b(L + "linear2"))), in(z, Q), out(raw, Q)}, MTLSizeMake(8, 19, 1), 128, {16 * 32 * 4 * 4});
+            inBatches("shrink_batch", MTLSizeMake(4, 19, 1), 64);
             step("normal", "normal", {in(raw, Q), in(wb(d + "norm3")), in(position, Q), out(v, Q), out(both, Q)}, MTLSizeMake(1, ROWROOM, 1), 32);
             stages[L + "norm3/LayerNormalization_output_0"] = rows(v, ROWS, 256);
             x = v;
@@ -330,7 +334,7 @@ struct Engine {
         template <class T> void one(T &v) { static_assert(std::is_trivially_copyable_v<T>); raw(&v, sizeof v); }
         void one(std::string &v) { size_t n = v.size(); one(n); if (reading) v.resize(std::min(n, bytes.size())); raw(v.data(), n); }
         template <class T> void one(std::vector<T> &v) { size_t n = v.size(); one(n); if (reading) v.resize(std::min(n, bytes.size())); for (size_t k = 0; k < n; k++) one(v[k]); }
-        void one(Step &s) { one(s.name), one(s.kernel), one(s.batchKernel), one(s.args), one(s.scratch), one(s.groups), one(s.batchGroups), one(s.threads), one(s.barrier); }
+        void one(Step &s) { one(s.name), one(s.kernel), one(s.batchKernel), one(s.args), one(s.scratch), one(s.groups), one(s.batchGroups), one(s.threads), one(s.batchThreads), one(s.barrier); }
     };
     void plan(Kept &k) { k.one(room), k.one(photo), k.one(boxes), k.one(logits), k.one(directions), k.one(steps); }
 
@@ -443,7 +447,7 @@ struct Engine {
         [encoder setComputePipelineState:batch ? s.batchPipeline : s.pipeline];
         for (size_t k = 0; k < s.args.size(); k++) [encoder setBuffer:s.args[k].at.buffer ? scratch : fixed offset:s.args[k].at.offset atIndex:k];
         for (size_t k = 0; k < s.scratch.size(); k++) [encoder setThreadgroupMemoryLength:s.scratch[k] atIndex:k];
-        [encoder dispatchThreadgroups:batch ? s.batchGroups : s.groups threadsPerThreadgroup:s.threads];
+        [encoder dispatchThreadgroups:batch ? s.batchGroups : s.groups threadsPerThreadgroup:batch ? s.batchThreads : s.threads];
     }
     static void finish(id<MTLCommandBuffer> commands) {
         [commands waitUntilCompleted];
@@ -563,15 +567,19 @@ struct Engine {
 
     // Prints the GPU time of each kind of step, ten runs in a row of it with barriers. The clock of the GPU wanders with the
     // load on the machine, so each measurement lies between two of a reference, and what counts is the median ratio to it.
-    // $ONLY_TIMES: 1 for all, or names with commas between.
+    // $ONLY_TIMES: 1 for all, or names with commas between. $BATCH_TIMES: as they run in batches.
     void profile() {
         int lock = open((std::string(getenv("HOME")) + "/.cache/beaker-perf/gpu.lock").c_str(), O_RDWR);
         flock(lock, LOCK_EX);
+        const bool batch = getenv("BATCH_TIMES"); // of four photos in step, divided by four
+        auto put = [&](id<MTLComputeCommandEncoder> encoder, const Step &s) {
+            for (int k = 0; k < (batch && s.name != "reference" ? GROUP : 1); k++) encode(encoder, s, arena(k).scratch, batch && s.name != "reference");
+        };
         auto time = [&](const Step *s) {
             id<MTLCommandBuffer> commands = [queue commandBufferWithUnretainedReferences];
             id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-            if (s) for (int k = 0; k < 10; k++) { encode(encoder, *s, arena(0).scratch); [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; }
-            else for (auto &s : steps) { if (s.barrier) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; encode(encoder, s, arena(0).scratch); }
+            if (s) for (int k = 0; k < 10; k++) { put(encoder, *s); [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; }
+            else for (auto &s : steps) { if (s.barrier) [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers]; put(encoder, s); }
             [encoder endEncoding];
             [commands commit];
             finish(commands);
@@ -605,7 +613,7 @@ struct Engine {
             Kind &k = kinds[n];
             if (k.ratios.empty()) continue;
             std::sort(k.ratios.begin(), k.ratios.end());
-            double t = k.ratios[k.ratios.size() / 2] * 29.5; // what the reference takes at the full clock
+            double t = k.ratios[k.ratios.size() / 2] * 29.5 / (batch ? GROUP : 1); // what the reference takes at the full clock
             if (k.step) sum += t * k.n;
             else fprintf(stderr, "%-18s        sum of the above     %7.1f us, %ld barriers\n", "", sum, std::count_if(steps.begin(), steps.end(), [](auto &s) { return s.barrier; }));
             fprintf(stderr, "%-18s x %2d  %7.2f us each  %7.1f us\n", n.c_str(), k.n, t, t * k.n);

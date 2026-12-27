@@ -72,3 +72,6 @@ number	commit	steady_ratio	paced_ratio	many_ratio	open_ratio	right	idea
 70	this	0.409	0.310	0.283		true	Sleep only until the last 20 steps, in a command buffer of their own, and poll an event for these: 0.977 [0.975, 0.980] in turns; on a hot GPU 1.006, where an engine against itself gives 1.003
 71	not built					true	Hidden units of the MLPs that add less than the rounding of 16 bits, to leave them out: none in 11 of 12 blocks
 72	not built					true	One step of Strassen, 7 products of 16 x 32 x 192 instead of 8: test kernel 1.15 of the tiles in use, with the sums of the inputs given for nothing
+73	reverted					true	Batches: the next four photos copied and encoded before the wait for the earlier ones, with a third set of scratch, 0.996 [0.991, 1.002]; the first four copied on four cores, 1.000; both 0.993 [0.988, 0.998]
+74	this	0.424	0.269	0.279		true	Batches: shrink without sharing between SIMD groups, 10.9 to 6.3 us for each photo, and window with three groups of 16 queries side by side, 14.9 to 13.3 us
+75	this					true	Batches: gather and fuse with tiles of 32 rows, 29.9 to 27.0 and 11.6 to 10.4 us; 74 and 75 many 0.981 [0.980, 0.983] in turns. The same in convolve, 9.4 to 8.4 us, changes the last bits, and a batch has to give the same answers as single photos
