@@ -79,6 +79,14 @@ dev,"geometry, pause 10 s",wrongly joined,0.1554,0.0207,0.2986,0.0427,-0.0976,0.
 dev,"geometry, pause 10 s",wrongly cut,0.7157,0.6382,0.7865,0.1109,0.0107,0.2116
 dev,"geometry, pause 30 s",wrongly joined,0.3136,0.1682,0.4514,0.2009,0.0459,0.3452
 dev,"geometry, pause 30 s",wrongly cut,0.6703,0.5889,0.7479,0.0655,-0.0488,0.1793
+dev,"embedding, pause 2 s",wrongly joined,0.0132,0.0000,0.0388,-0.0995,-0.1639,-0.0457
+dev,"embedding, pause 2 s",wrongly cut,0.8767,0.8245,0.9234,0.2719,0.2032,0.3464
+dev,"embedding, pause 5 s",wrongly joined,0.0176,0.0000,0.0448,-0.0951,-0.1582,-0.0401
+dev,"embedding, pause 5 s",wrongly cut,0.7604,0.6909,0.8222,0.1556,0.0686,0.2465
+dev,"embedding, pause 10 s",wrongly joined,0.1632,0.0151,0.3145,0.0505,-0.1009,0.2064
+dev,"embedding, pause 10 s",wrongly cut,0.7453,0.6686,0.8141,0.1405,0.0458,0.2379
+dev,"embedding, pause 30 s",wrongly joined,0.3419,0.1848,0.4857,0.2291,0.0643,0.3796
+dev,"embedding, pause 30 s",wrongly cut,0.7151,0.6344,0.7890,0.1103,0.0052,0.2169
 test-1,"time alone, 2 s",wrongly joined,0.1370,0.0605,0.2251,0.0000,0.0000,0.0000
 test-1,"time alone, 2 s",wrongly cut,0.7001,0.6069,0.7795,0.0000,0.0000,0.0000
 test-1,"time alone, 1 s",wrongly joined,0.1341,0.0315,0.2613,-0.0029,-0.0756,0.0713

@@ -3,12 +3,13 @@
 `beaker cull` puts shots taken less than 2 seconds apart into one series, keeps the best one, and throws out shots whose
 head has too little detail. It never looks at the pose, and it never uses the bird's outline (its mask), because BiRefNet
 needs about 3 seconds per bird on a CPU. The author's other project, `whosthat`, uses the outline for both jobs. This
-evaluation asks two questions:
+evaluation asks three questions:
 
 - **A. Grouping.** If a series is also split where the pose changes, are fewer poses lost for the same number of photos to
   look at? The pose can come from the detector, which runs anyway, or from the outline.
 - **B. Sharpness.** Does the blur measure catch more bad shots when it is applied to the bird's outline instead of the middle
   of its head?
+- **C. Cut-off and hidden birds.** Does the outline find them better than the numbers that the detector gives for free?
 
 The [protocol](../README.md) applies. This plan was committed before any rule was scored on either question. What the
 development sequences say is added [below](#what-the-development-sequences-said) before the test sequences are scored.
@@ -145,6 +146,42 @@ it still has to win on a sealed part before it is built. If it doesn't win even 
 **Worth building** (then to be tested on a sealed part): the outline or both together catch at least 5 points more duds
 than the head by comparison 1, over photos, with a 95% interval over photographers that excludes zero. For the order it is 5 points more
 pairs, with the same condition. Anything else is not worth 3 seconds per photo.
+
+## C. Cut-off and hidden birds
+
+Added on 2026-12-27, in the evening, after the 27 sequences and other people's pairs had been scored for A, and before any result of B or C was
+seen. The rule that throws out blurred shots failed on its sealed photos, in the evaluation of `cull` itself. By default `cull` will only order the shots and throw nothing out.
+So the author also wants to know whether outlines can find birds that are cut off by the edge of the photo, or partly hidden behind something.
+
+### Data
+
+The development part of [`cutout/`](../cutout/PLAN.md): its photos from Open Images and PASCAL VOC that have exactly one bird. There are 1,604, by about 1,000
+photographers. For each box people have recorded whether it is *truncated*, meaning that the bird goes on beyond the photo (317), and *occluded*, meaning
+that something covers a part of it (198). There are also outlines drawn by people, and BiRefNet's masks from an earlier run. Nothing here comes from a
+sealed part.
+
+A photo counts if the most certain bird that `beaker detect` finds in it matches the bounds of the outline that people drew, with an overlap (IoU) of at least 0.5. The
+others are left out for all measures and counted.
+
+### What is compared
+
+| Input | Numbers |
+|---|---|
+| free | from the JSON of `detect`: confidence of the bird, distance of its box from each edge of the photo, aspect ratio, share of the photo, whether a head was found, its confidence, its place and size in the bird's box, both directions |
+| free and BiRefNet's outline | the same and, of the mask: share of the box that it fills, solidity (area over that of its convex hull), number of pieces, share outside the largest one, number of holes, length of the contour over the root of the area, share of the contour that lies on the edge of the photo, share of pixels that are neither clear nor opaque |
+| free and people's outline | the same with the outline drawn by people, without the last number. This shows what better masks could achieve |
+
+Each input feeds a random forest (500 trees, at least 5 photos in a leaf) that predicts one of the two labels. Its settings are not tuned. Scores are out of fold, with
+5 folds split by photographer, and are the mean of 10 such splits. For cut-off birds there is also the simplest rule: the box ends within 1% of its longer
+side of an edge of the photo, as in `cutout.rs`.
+
+**Measure:** the share of the cut-off, or hidden, birds that are found, averaged over all limits that flag at most 10% of the other birds. This is the
+measure of B. The shares at 5% flagged and the area under the curve are reported, too.
+
+**Worth building** (then to be tested on a sealed part): with BiRefNet's outline at least 5 points more are found than with the free numbers alone, with a 95% interval
+over photographers that excludes zero. Each of the two labels has its own verdict, with intervals of 97.5% because there are two.
+
+**What this can't show:** whether anybody would delete these photos. A twig in front of the tail is no reason to.
 
 ## Cost
 
