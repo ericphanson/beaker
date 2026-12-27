@@ -315,7 +315,7 @@ To use another model, give `--model-path` or `--model-url`, or set `BEAKER_DETEC
 
 ```bash
 cargo install just cargo-nextest
-just ci-dev      # format, clippy and the fast tests
+just ci-dev      # clippy and the fast tests
 just ci          # everything, as in CI
 ```
 
