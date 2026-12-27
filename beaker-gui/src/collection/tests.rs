@@ -18,6 +18,7 @@ fn found(x: f32, y: f32, side: f32) -> Found {
         bbox: BBox::new(x, y, x + side, y + side),
         confidence: 0.9,
         angle_degrees: None,
+        pose: None,
     }
 }
 
