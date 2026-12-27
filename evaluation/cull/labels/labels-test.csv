@@ -1,0 +1,389 @@
+name,repeat,control,truth,extra,stratum,weight,photo,group,shown,verdict_1,sharpness_1,shows_1,verdict_2,sharpness_2,shows_2,kind
+0161e7e217c3,0,,,,"commons, far above",1.2027,sharpness/test3/commons/4e3482391a89.jpg,commons a6e59220,"the head, made 2.9 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+01bb0b746444,0,untouched,sharp,strongly,,0.0000,sharpness/test2/commons/32e3f32c310d.jpg,commons 0a75bc3f,"the head, made 1.6 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+0299e6f720ea,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/68727a42f711/flickr-3144071676.jpg,flickr 717412a3f10b,"the head, enlarged 3 times",delete,soft,body,delete,soft,body,one
+04fa941bfacb,0,,,,"commons, far above",1.2027,sharpness/test3/commons/31e92fd88029.jpg,commons cc799381,"the head, made 1.2 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+05eb514cbc4d,0,,,,"commons, far above",1.2027,sharpness/test3/commons/0b279a865f8b.jpg,commons 3de92729,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+0642161566f7,0,,,,"inat, below",1.5600,sharpness/test3/inat/100849564.jpg,inat a8bdf458,"the head, at its own size",delete,soft,head,delete,soft,head,one
+071c12f0367f,0,,,,"commons, far above",1.2027,sharpness/test3/commons/e828937b351f.jpg,commons 1fc9a0dc,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+071c12f0367f+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/e828937b351f.jpg,commons 1fc9a0dc,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+079b62846d85,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/4ab5d7db58c0/flickr-3168623564.jpg,flickr 70480f739f46,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+08428acbe2d3,0,,,,"commons, far above",1.2027,sharpness/test3/commons/c47e0d332c17.jpg,commons 4fde8627,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+09008d5fc4fc,0,,,,"inat, below",1.5600,sharpness/test3/inat/299144560.jpg,inat a3f0cec9,"the head, at its own size",delete,soft,head,delete,soft,head,one
+09731c9d9807,0,,,,"inat, far above",1.0000,sharpness/test3/inat/378781648.jpg,inat 67c1956e,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+0a666cabca4d,0,,,,"inat, below",1.5600,sharpness/test3/inat/261853323.png,inat 9f8d2466,"the head, enlarged 2 times",keep,sharp,head,keep,sharp,head,one
+0b11a107bb9d,0,,,,"commons, below",1.0000,sharpness/test3/commons/5a76e3acb84d.jpg,commons 62887781,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+0b881248d50b,0,,,,"inat, far below",9.9000,sharpness/test3/inat/37958399.jpeg,inat 67faf626,"the head, enlarged 3 times",unsure,soft,head,unsure,soft,head,one
+0c0aa3e2476d,0,,,,"commons, below",1.0000,sharpness/test3/commons/91f1594d580d.jpg,commons 764d3b4b,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+0ce549978b54,0,,,,"inat, no head",7.5000,sharpness/test3/inat/206369478.jpeg,inat 94816792,"the bird, at its own size",delete,blurred,head,delete,soft,body,one
+125dd0c10be0,0,,,,"inat, above",1.0000,sharpness/test3/inat/151936670.jpeg,inat fd784fef,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+13409ad895ad,0,,,,"commons, no bird",1.0000,sharpness/test3/commons/91e06e59c7e3.jpg,commons 894e882f,,delete,unsure,none,delete,unsure,none,one
+13409ad895ad+,1,,,,"commons, no bird",1.0000,sharpness/test3/commons/91e06e59c7e3.jpg,commons 894e882f,,delete,unsure,none,delete,unsure,none,one
+13befdcc3d0f,0,,,,"inat, far below",9.9000,sharpness/test3/inat/348258911.jpeg,inat d6a8b406,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+140037ed6050,0,,,,"commons, far above",1.2027,sharpness/test3/commons/592ba5997f91.jpg,commons ddd8a3b4,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+140037ed6050+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/592ba5997f91.jpg,commons ddd8a3b4,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+152e76866e03,0,,,,"flickr, no head",1.0000,cull/photos/shoots-test/90c0b7bd63b2/flickr-3143269681.jpg,flickr 717412a3f10b,"the bird, at its own size",delete,soft,body,delete,soft,body,one
+15310b3b3157,0,,,,"flickr, no head",1.0000,cull/photos/shoots-test/92bc39398d3e/flickr-5020865558.jpg,flickr 25927f47b3e3,"the bird, made 1.5 times smaller; a piece of the bird, at its own size",delete,unsure,none,delete,unsure,none,one
+15bd8970da33,0,,,,"inat, below",1.5600,sharpness/test3/inat/1511847.jpg,inat e9e99dee,"the head, enlarged 2 times",unsure,soft,head,keep,sharp,head,one
+16520175bd95,0,,,,"inat, below",1.5600,sharpness/test3/inat/317835679.jpg,inat 5017d0e8,"the head, enlarged 2 times",delete,soft,head,delete,blurred,head,one
+16520175bd95+,1,,,,"inat, below",1.5600,sharpness/test3/inat/317835679.jpg,inat 5017d0e8,"the head, enlarged 2 times",delete,blurred,head,delete,soft,head,one
+17da5c85eb16,0,,,,"inat, above",1.0000,sharpness/test3/inat/338932178.jpg,inat 0231fb5a,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+181bb5391d56,0,,,,"inat, below",1.5600,sharpness/test3/inat/326293610.jpg,inat c7a6cf67,"the head, enlarged 3 times",unsure,soft,head,unsure,soft,head,one
+18de05efafcd,0,,,,"inat, below",1.5600,sharpness/test3/inat/231248791.jpg,inat 267f22d2,"the head, enlarged 2 times",keep,sharp,head,keep,sharp,head,one
+19db722ebe2d,0,,,,"commons, far above",1.2027,sharpness/test3/commons/6a885708d453.jpg,commons 63cd4244,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+19fe4b732976,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/1a29d12eb295/flickr-558130421.jpg,flickr 41e5386c2f7b,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+19fe4b732976+,1,,,,"flickr, far below",1.0000,cull/photos/shoots-test/1a29d12eb295/flickr-558130421.jpg,flickr 41e5386c2f7b,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+1a042947c07e,0,,,,"inat, no head",7.5000,sharpness/test3/inat/1459275.jpg,inat dc28b601,"the bird, at its own size",delete,blurred,body,delete,blurred,body,one
+1a550d76a2ca,0,,,,"commons, above",1.0000,sharpness/test3/commons/c7e777b8e6aa.jpg,commons 9911fe4d,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+1af63990045d,0,,,,"commons, above",1.0000,sharpness/test3/commons/905703594b46.jpg,commons 37200b13,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+1b0800dedbdd,0,,,,"inat, below",1.5600,sharpness/test3/inat/11510895.jpeg,inat 1ba3a19a,"the head, at its own size",delete,soft,head,delete,soft,head,one
+1ba5752f0dc1,0,,,,"inat, above",1.0000,sharpness/test3/inat/72568693.jpeg,inat da66e828,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+1c780f76b7da,0,,,,"commons, no bird",1.0000,sharpness/test3/commons/dd71982cf1d2.jpg,commons b87538ff,,delete,unsure,none,delete,unsure,none,one
+1d553ae77d59,0,,,,"inat, above",1.0000,sharpness/test3/inat/339015328.jpeg,inat ec8f61a4,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+23cacb59d461,0,untouched,sharp,weakly,,0.0000,sharpness/test2/commons/0fe32bb5ee95.jpg,commons d879119a,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+24b8a1e1fa59,0,,,,"commons, far above",1.2027,sharpness/test3/commons/e0714e02ff90.jpg,commons d3d9f72a,"the head, made 2.4 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+259b29ac75b9,0,,,,"commons, far above",1.2027,sharpness/test3/commons/fc86b70b9295.jpg,commons 0dc52015,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+26d67501a398,0,,,,"inat, no head",7.5000,sharpness/test3/inat/490283447.jpeg,inat 1f19a59f,"the bird, at its own size",delete,blurred,body,delete,blurred,body,one
+29610a4a4b2a,0,,,,"inat, above",1.0000,sharpness/test3/inat/132793270.jpeg,inat cd9ef186,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+2aca16ec508f,0,,,,"inat, above",1.0000,sharpness/test3/inat/436061548.jpg,inat 7605221b,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+2cdec76d9417,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/b7a8c9f0c4e5/flickr-3484328506.jpg,flickr e43d64a8e757,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+2d8e6a16adef,0,,,,"inat, far above",1.0000,sharpness/test3/inat/44285154.jpeg,inat 4caec30a,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+2f0451b7a6ca,0,,,,"inat, far below",9.9000,sharpness/test3/inat/17993753.jpeg,inat 1e14a209,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one
+2f433521183b,0,,,,"commons, far above",1.2027,sharpness/test3/commons/0c335fd21317.jpg,commons 161a5cd0,"the head, made 2.4 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+2f4957e3ea5e,0,,,,"inat, below",1.5600,sharpness/test3/inat/324498332.jpeg,inat 3ba58046,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one
+2f63d79bf871,0,,,,"inat, no head",7.5000,sharpness/test3/inat/7537936.jpg,inat d18b5f59,"the bird, enlarged 2 times",delete,soft,body,delete,soft,body,one
+2f9251b44d2c,0,,,,"commons, far above",1.2027,sharpness/test3/commons/a635994c9111.jpg,commons 174ff818,"the head, made 1.9 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+307010ec4776,0,,,,"inat, below",1.5600,sharpness/test3/inat/204787539.jpeg,inat 8bc1195e,"the head, at its own size",delete,soft,head,delete,soft,head,one
+3264760ceef2,0,,,,"inat, below",1.5600,sharpness/test3/inat/7429392.jpeg,inat 14f38366,"the head, at its own size",delete,soft,head,delete,soft,head,one
+32a3fd2bf222,0,,,,"commons, far below",1.0000,sharpness/test3/commons/10076ffd81c1.jpg,commons a45c1734,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+34362b502023,0,,,,"inat, far below",9.9000,sharpness/test3/inat/29531793.jpeg,inat 47d21ae2,"the head, enlarged 2 times",delete,blurred,head,delete,blurred,head,one
+34bb144519ce,0,strongly,delete,strongly,,0.0000,sharpness/test2/commons/13de80001f4e.jpg,commons 95c291da,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+3719baadca56,0,,,,"commons, far above",1.2027,sharpness/test3/commons/648d906ace19.jpg,commons f64bc3a6,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+374c74142afc,0,,,,"inat, above",1.0000,sharpness/test3/inat/348650294.jpeg,inat 2553bdbe,"the head, at its own size",keep,sharp,head,unsure,soft,head,one
+38a6ba105e83,0,,,,"inat, above",1.0000,sharpness/test3/inat/75411409.jpeg,inat af4a6de6,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3a570cbb7dcd,0,,,,"commons, above",1.0000,sharpness/test3/commons/91fd3ff60cdf.jpg,commons bf27ac9c,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3b2d68518db6,0,,,,"commons, far above",1.2027,sharpness/test3/commons/9d58ec12abca.jpg,commons 193a2662,"the head, made 1.2 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3b988cae06e0,0,,,,"inat, above",1.0000,sharpness/test3/inat/13018460.jpg,inat c84aa2f5,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3b988cae06e0+,1,,,,"inat, above",1.0000,sharpness/test3/inat/13018460.jpg,inat c84aa2f5,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3c94042f214b,0,,,,"inat, above",1.0000,sharpness/test3/inat/207164991.jpeg,inat 5306d920,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+3c9505dcdf83,0,,,,"commons, far above",1.2027,sharpness/test3/commons/c15fe0d6c77d.jpg,commons 245c4378,"the head, made 1.1 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3c9505dcdf83+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/c15fe0d6c77d.jpg,commons 245c4378,"the head, made 1.1 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3cb5a5d8fce4,0,,,,"flickr, below",1.0000,cull/photos/shoots-test/227dd7e7c0a7/flickr-4871246599.jpg,flickr 56ca6860a118,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+3d4c2e9da181,0,,,,"commons, far above",1.2027,sharpness/test3/commons/0a30eaa7bf05.jpg,commons fef9d335,"the head, made 3.6 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3d8717143c86,0,,,,"inat, far above",1.0000,sharpness/test3/inat/335725036.jpeg,inat c402acb0,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3d87f935e63e,0,,,,"flickr, no head",1.0000,cull/photos/shoots-test/5b1969fa4978/flickr-9736474083.jpg,flickr 36119a23a585,"the bird, made 1.8 times smaller; a piece of the bird, at its own size",delete,unsure,none,delete,unsure,none,one
+3d881be01611,0,,,,"commons, above",1.0000,sharpness/test3/commons/b2858bf28752.jpg,commons e3dace4b,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+3ed1280d8f96,0,,,,"commons, above",1.0000,sharpness/test3/commons/61fabd27e89d.jpg,commons ca465286,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+40d9b83c4a9b,0,,,,"inat, below",1.5600,sharpness/test3/inat/114238632.jpg,inat 3bcbcbad,"the head, enlarged 2 times",delete,blurred,head,delete,soft,head,one
+411d16f0ef70,0,,,,"inat, below",1.5600,sharpness/test3/inat/235473742.jpg,inat afa5c453,"the head, enlarged 2 times",delete,blurred,head,delete,blurred,head,one
+414df6ddb7af,0,strongly,delete,strongly,,0.0000,sharpness/test2/commons/1fc0398c919e.jpg,commons e3107014,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+41aa168660ae,0,untouched,sharp,strongly,,0.0000,sharpness/test2/commons/17f1595c4638.jpg,commons 5b4111a8,"the head, made 1.3 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+41db88e30d20,0,,,,"inat, above",1.0000,sharpness/test3/inat/370626406.jpg,inat 1d9be57b,"the head, enlarged 2 times",unsure,soft,head,unsure,soft,head,one
+42b1b69ddefb,0,,,,"inat, above",1.0000,sharpness/test3/inat/368546397.jpg,inat 30ec1fd2,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+4397a2ddfa7d,0,,,,"inat, below",1.5600,sharpness/test3/inat/3216739.jpg,inat 3d70af14,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one
+43d08eaa723e,0,,,,"inat, above",1.0000,sharpness/test3/inat/11280092.jpeg,inat 1ba3a19a,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+442e06d2e6ee,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/102811884e7f/flickr-3089509485.jpg,flickr 314d03f3134a,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+44dc8f0bebd8,0,,,,"inat, no bird",7.1667,sharpness/test3/inat/64118929.jpg,inat e8027886,,delete,unsure,none,delete,unsure,none,one
+456e6c7aefab,0,,,,"commons, far above",1.2027,sharpness/test3/commons/41d676221c26.jpg,commons c2de3ce3,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+456e6c7aefab+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/41d676221c26.jpg,commons c2de3ce3,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+459b9d7e3358,0,,,,"inat, below",1.5600,sharpness/test3/inat/92214306.jpeg,inat 0cda33ad,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+4695744d09b1,0,weakly,,weakly,,0.0000,sharpness/test2/commons/2c5f22f36c05.jpg,commons 8e94e735,"the head, made 2.5 times smaller; a piece of the head, at its own size",delete,blurred,head,delete,blurred,head,one
+469d338f5906,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/01c6c9588b2b/flickr-2714843572.jpg,flickr bfa44f2e3643,"the head, enlarged 3 times",delete,blurred,head,delete,soft,head,one
+4911082546e2,0,,,,"commons, far above",1.2027,sharpness/test3/commons/2c68b2579add.jpg,commons 12d2f372,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+4924f8cd25aa,0,,,,"inat, below",1.5600,sharpness/test3/inat/588806419.jpg,inat 3fb61947,"the head, enlarged 2 times",unsure,soft,head,unsure,soft,head,one
+49451a72e6b1,0,,,,"inat, below",1.5600,sharpness/test3/inat/101278642.jpg,inat 348a854e,"the head, at its own size",delete,soft,head,delete,soft,head,one
+4a00aaa9742f,0,,,,"inat, above",1.0000,sharpness/test3/inat/479941061.jpg,inat b19b3639,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+4a275c97eab7,0,,,,"inat, below",1.5600,sharpness/test3/inat/200349099.jpg,inat 1186359b,"the head, at its own size",delete,soft,head,delete,soft,head,one
+4a718f0ba9e6,0,,,,"commons, far below",1.0000,sharpness/test3/commons/8af139450b32.jpg,commons addfd363,"the head, enlarged 2 times",unsure,soft,head,unsure,soft,head,one
+4aa1307f42c9,0,,,,"commons, far above",1.2027,sharpness/test3/commons/a1c1d49a3b9c.jpg,commons ddb24ad9,"the head, made 1.6 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+4ad150508849,0,,,,"commons, above",1.0000,sharpness/test3/commons/8e6d49846866.jpg,commons 5110baf1,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+4ad633d210a8,0,,,,"inat, far below",9.9000,sharpness/test3/inat/129463170.jpeg,inat af4a6de6,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+4b197d00a753,0,,,,"commons, below",1.0000,sharpness/test3/commons/ea61bcc2d11e.jpg,commons 693f0400,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+4b2ac31dc339,0,,,,"inat, below",1.5600,sharpness/test3/inat/220894013.jpg,inat 3a44e4f2,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+4b2ac31dc339+,1,,,,"inat, below",1.5600,sharpness/test3/inat/220894013.jpg,inat 3a44e4f2,"the head, at its own size",delete,soft,head,delete,soft,head,one
+4c2cc3a4683d,0,,,,"inat, above",1.0000,sharpness/test3/inat/165615889.jpg,inat 7aaa8fba,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+4c7df036c00b,0,,,,"inat, above",1.0000,sharpness/test3/inat/508440970.jpg,inat 7a9e988f,"the head, enlarged 2 times",unsure,soft,head,unsure,soft,head,one
+4c98f7446c0b,0,,,,"inat, below",1.5600,sharpness/test3/inat/14380450.jpeg,inat 44477fd9,"the head, at its own size",delete,soft,head,delete,soft,head,one
+4cd06929c08a,0,,,,"inat, above",1.0000,sharpness/test3/inat/270658189.jpg,inat f77e4843,"the head, enlarged 2 times",unsure,soft,head,unsure,soft,head,one
+4d1d5bb1a745,0,,,,"inat, above",1.0000,sharpness/test3/inat/15266875.jpg,inat 1d7d04f9,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+4d5d422e4958,0,,,,"inat, below",1.5600,sharpness/test3/inat/14252274.jpeg,inat 44477fd9,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+4e8fc046b99b,0,,,,"commons, above",1.0000,sharpness/test3/commons/4569fa27204b.jpg,commons 6e84f91a,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+4f7fc1c5c61e,0,,,,"inat, below",1.5600,sharpness/test3/inat/114785335.jpg,inat 3bcbcbad,"the head, at its own size",delete,blurred,head,delete,blurred,body,one
+4fa72db53711,0,,,,"inat, below",1.5600,sharpness/test3/inat/471809195.jpeg,inat 514d72fd,"the head, enlarged 3 times",delete,soft,head,unsure,soft,head,one
+50ee3d1fb42d,0,,,,"inat, far above",1.0000,sharpness/test3/inat/147414690.jpg,inat 6c9fbe8f,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+5114a509716f,0,,,,"commons, far above",1.2027,sharpness/test3/commons/1180d8003a65.jpg,commons 48bc195d,"the head, made 2.0 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+51393729d751,0,,,,"inat, above",1.0000,sharpness/test3/inat/117658084.jpeg,inat bd1691ce,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+51cb499b4ed6,0,,,,"commons, far above",1.2027,sharpness/test3/commons/fb630f8d6eb4.jpg,commons fdb317c8,"the head, made 3.2 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+526b9efd33f3,0,,,,"commons, far above",1.2027,sharpness/test3/commons/0be3bcdcd13f.jpg,commons 96016bfc,"the head, made 2.2 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+52a62f8714a7,0,,,,"inat, far below",9.9000,sharpness/test3/inat/70275939.jpeg,inat dcff5536,"the head, enlarged 2 times",delete,soft,head,delete,blurred,head,one
+52f74e7cacb8,0,,,,"inat, no head",7.5000,sharpness/test3/inat/148565999.jpg,inat f34ac298,"the bird, at its own size",delete,blurred,body,delete,soft,body,one
+54e176e03f4b,0,,,,"commons, above",1.0000,sharpness/test3/commons/5e78888fa60d.jpg,commons 801c334a,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+55f4751416cf,0,untouched,sharp,strongly,,0.0000,sharpness/test2/commons/13de80001f4e.jpg,commons 95c291da,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+568a114b4abe,0,,,,"inat, below",1.5600,sharpness/test3/inat/100114294.jpeg,inat 1a117da4,"the head, at its own size",delete,soft,head,delete,soft,head,one
+56b7bf41caff,0,,,,"commons, above",1.0000,sharpness/test3/commons/3b5f88e591fd.jpg,commons 1112f614,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+5709120f6311,0,,,,"inat, below",1.5600,sharpness/test3/inat/105964504.jpeg,inat f638db00,"the head, at its own size",unsure,soft,head,delete,soft,head,one
+575d375ee382,0,,,,"commons, far above",1.2027,sharpness/test3/commons/858027eed5d8.jpg,commons 444b9216,"the head, made 2.2 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+57bea587aea8,0,,,,"inat, below",1.5600,sharpness/test3/inat/194277984.jpg,inat d399ec5a,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+57c2b9f88069,0,,,,"inat, above",1.0000,sharpness/test3/inat/15745579.jpg,inat 9c398682,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+57f89ec2e407,0,,,,"inat, below",1.5600,sharpness/test3/inat/452185722.jpeg,inat 7df92895,"the head, at its own size",delete,soft,head,delete,soft,head,one
+58119a6f71b7,0,strongly,delete,strongly,,0.0000,sharpness/test2/commons/32e3f32c310d.jpg,commons 0a75bc3f,"the head, made 1.6 times smaller; a piece of the head, at its own size",delete,blurred,head,delete,blurred,head,one
+589a0f1141e4,0,,,,"commons, far above",1.2027,sharpness/test3/commons/eb860262526e.jpg,commons 630ed4c9,"the head, made 1.1 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+5a2b12d13f60,0,,,,"commons, far above",1.2027,sharpness/test3/commons/bc2cea06bd44.jpg,commons 63cd4244,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+5a9e1edec99d,0,,,,"inat, below",1.5600,sharpness/test3/inat/354439855.jpeg,inat 8cf4e1b6,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+5aa93158474b,0,,,,"inat, below",1.5600,sharpness/test3/inat/106803934.jpg,inat f34ac298,"the head, enlarged 2 times",delete,soft,head,unsure,soft,head,one
+5ade095eba54,0,,,,"inat, above",1.0000,sharpness/test3/inat/336186541.jpeg,inat ce66bf41,"the head, at its own size",delete,soft,head,delete,soft,head,one
+5ade095eba54+,1,,,,"inat, above",1.0000,sharpness/test3/inat/336186541.jpeg,inat ce66bf41,"the head, at its own size",delete,soft,head,delete,soft,head,one
+5b7314ea2b26,0,,,,"inat, above",1.0000,sharpness/test3/inat/442762420.jpg,inat 1e941eb9,"the head, at its own size",delete,soft,head,delete,soft,head,one
+5b7314ea2b26+,1,,,,"inat, above",1.0000,sharpness/test3/inat/442762420.jpg,inat 1e941eb9,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+5bfc10ef3f59,0,,,,"commons, above",1.0000,sharpness/test3/commons/b81e61766266.jpg,commons 28f3806c,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+5cc579ff83e9,0,,,,"commons, far above",1.2027,sharpness/test3/commons/a6595b2b2e46.jpg,commons bec71055,"the head, made 1.8 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+5cc579ff83e9+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/a6595b2b2e46.jpg,commons bec71055,"the head, made 1.8 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+5cea4b7d3ab9,0,,,,"inat, above",1.0000,sharpness/test3/inat/201932136.jpeg,inat e463abd9,"the head, at its own size",delete,blurred,head,delete,soft,head,one
+5e5874f82aa6,0,,,,"inat, below",1.5600,sharpness/test3/inat/158712637.jpg,inat cc7d4da5,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one
+5e5874f82aa6+,1,,,,"inat, below",1.5600,sharpness/test3/inat/158712637.jpg,inat cc7d4da5,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one
+5e89b36ff213,0,,,,"inat, below",1.5600,sharpness/test3/inat/441784950.jpeg,inat c29aa88b,"the head, enlarged 2 times",delete,blurred,body,delete,soft,body,one
+5fae51a49924,0,,,,"inat, below",1.5600,sharpness/test3/inat/449052109.jpeg,inat 97b383bd,"the head, at its own size",delete,soft,head,delete,blurred,head,one
+60e1b154fd46,0,,,,"commons, above",1.0000,sharpness/test3/commons/01c98f1e88d6.jpg,commons 8f0970ec,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+6150ed9481f9,0,,,,"inat, below",1.5600,sharpness/test3/inat/384288327.jpeg,inat b2902ec5,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+61ef4fdeb4c4,0,,,,"inat, far below",9.9000,sharpness/test3/inat/252195219.jpg,inat 62ce3cfb,"the head, enlarged 2 times",delete,blurred,head,delete,blurred,body,one
+6254ea53346f,0,,,,"inat, below",1.5600,sharpness/test3/inat/489952509.jpeg,inat 1f19a59f,"the head, enlarged 2 times",delete,soft,head,unsure,soft,head,one
+644ac46a3d17,0,,,,"inat, below",1.5600,sharpness/test3/inat/2615530.jpg,inat 80ab6e0d,"the head, at its own size",delete,soft,head,delete,soft,head,one
+64b3446c57dd,0,,,,"commons, far above",1.2027,sharpness/test3/commons/05df8980ee63.jpg,commons c300a9bd,"the head, made 1.6 times smaller; a piece of the head, at its own size",unsure,soft,head,unsure,soft,head,one
+64c8e165663d,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/c9f439c7b40d/flickr-5911121995.jpg,flickr fe643cc57060,"the head, enlarged 2 times",delete,blurred,head,delete,blurred,head,one
+64dd3bdae849,0,,,,"commons, far above",1.2027,sharpness/test3/commons/2be89fde5412.jpg,commons b61236d1,"the head, made 1.6 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+669c7ae0cadf,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/cccf426c68b0/flickr-3168648432.jpg,flickr 70480f739f46,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+6898258a4c50,0,,,,"inat, below",1.5600,sharpness/test3/inat/237479324.jpeg,inat e2940978,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+6a118d8e0c27,0,,,,"inat, above",1.0000,sharpness/test3/inat/441594672.jpeg,inat 821a32dc,"the head, enlarged 2 times",unsure,soft,head,unsure,soft,head,one
+6b8f1dbf097c,0,,,,"inat, below",1.5600,sharpness/test3/inat/499369465.jpeg,inat b5597149,"the head, at its own size",delete,soft,head,delete,soft,head,one
+6ce2ffc8f914,0,,,,"commons, far above",1.2027,sharpness/test3/commons/564eeeb49ab6.jpg,commons 3de92729,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+6e1191ee152f,0,untouched,sharp,weakly,,0.0000,sharpness/test1/commons/0aaa51b7c3a3.jpg,commons ab127776,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+6e1e46f4fda3,0,,,,"inat, far above",1.0000,sharpness/test3/inat/25759915.jpeg,inat 67301ba5,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+6e1e46f4fda3+,1,,,,"inat, far above",1.0000,sharpness/test3/inat/25759915.jpeg,inat 67301ba5,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+6fe5830f86ab,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/c095aa288ed4/flickr-557877166.jpg,flickr 41e5386c2f7b,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+6ff944f7f360,0,,,,"inat, below",1.5600,sharpness/test3/inat/129265625.jpeg,inat 8831156e,"the head, enlarged 2 times",delete,blurred,body,delete,blurred,body,one
+70111d3846e1,0,,,,"commons, far above",1.2027,sharpness/test3/commons/0e256ece7747.jpg,commons f953127e,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+707e72e611c8,0,,,,"inat, above",1.0000,sharpness/test3/inat/187792203.jpeg,inat 5306d920,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+712c5e0337eb,0,,,,"inat, above",1.0000,sharpness/test3/inat/335576703.jpeg,inat ce66bf41,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+71e15373615b,0,,,,"inat, above",1.0000,sharpness/test3/inat/427740052.jpeg,inat 4f0348dc,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+71e15373615b+,1,,,,"inat, above",1.0000,sharpness/test3/inat/427740052.jpeg,inat 4f0348dc,"the head, at its own size",delete,blurred,head,delete,soft,head,one
+727095374e1f,0,,,,"inat, below",1.5600,sharpness/test3/inat/417316128.jpg,inat 84d681d2,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one
+73531242df44,0,,,,"inat, below",1.5600,sharpness/test3/inat/209626127.jpg,inat f8b332ff,"the head, at its own size",delete,soft,head,delete,soft,head,one
+73b3be2abb97,0,,,,"flickr, above",1.0000,cull/photos/shoots-test/6740ef89fb55/flickr-3436522483.jpg,flickr f6ebd0e2b39b,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+752f96d123a4,0,,,,"commons, far above",1.2027,sharpness/test3/commons/31454f7b74c8.jpg,commons 59c055b4,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+75b3ba12b16f,0,,,,"inat, above",1.0000,sharpness/test3/inat/148811242.jpg,inat 41839215,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+7badfc17f817,0,,,,"inat, below",1.5600,sharpness/test3/inat/228627797.jpeg,inat 7095e659,"the head, enlarged 2 times",delete,soft,head,unsure,soft,head,one
+7c354583834a,0,weakly,,weakly,,0.0000,sharpness/test2/commons/2c8703673a1c.jpg,commons db32d7de,"the head, made 1.5 times smaller; a piece of the head, at its own size",delete,blurred,head,delete,blurred,head,one
+7c8ea9568269,0,,,,"inat, no bird",7.1667,sharpness/test3/inat/4479113.jpg,inat 230eedda,,delete,unsure,none,delete,unsure,none,one
+7cc320de1996,0,strongly,delete,strongly,,0.0000,sharpness/test2/commons/17f1595c4638.jpg,commons 5b4111a8,"the head, made 1.3 times smaller; a piece of the head, at its own size",delete,blurred,head,delete,blurred,head,one
+7ccffeb7b6f9,0,,,,"inat, far above",1.0000,sharpness/test3/inat/337124388.jpg,inat a1350b1f,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+7e25d02b1cef,0,,,,"inat, above",1.0000,sharpness/test3/inat/466992643.jpg,inat ec4f251b,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+7e25d02b1cef+,1,,,,"inat, above",1.0000,sharpness/test3/inat/466992643.jpg,inat ec4f251b,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+80c08d63c60c,0,,,,"commons, far above",1.2027,sharpness/test3/commons/91fe0e4b8f6e.jpg,commons fdb317c8,"the head, made 2.0 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+80c08d63c60c+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/91fe0e4b8f6e.jpg,commons fdb317c8,"the head, made 2.0 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+8130d7f33d59,0,,,,"commons, above",1.0000,sharpness/test3/commons/4231c77df274.jpg,commons bec71055,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+814e41c992ad,0,,,,"inat, far above",1.0000,sharpness/test3/inat/270418151.jpeg,inat a4563467,"the head, made 1.7 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+8221cb8ee62e,0,,,,"inat, far below",9.9000,sharpness/test3/inat/1572502.jpg,inat 02b1e824,"the head, enlarged 2 times",delete,soft,head,delete,blurred,head,one
+82a38baa8341,0,,,,"inat, below",1.5600,sharpness/test3/inat/293866041.jpg,inat 40b9e2b9,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+82d08d077447,0,untouched,sharp,strongly,,0.0000,sharpness/test1/commons/1eacfc16884c.jpg,commons c434db8f,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+836869208b0c,0,,,,"commons, far above",1.2027,sharpness/test3/commons/dbbd88922a65.jpg,commons 983fc18b,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+83d1f60ac82c,0,,,,"inat, above",1.0000,sharpness/test3/inat/151401216.jpeg,inat fd784fef,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+853cb3e924c3,0,,,,"inat, above",1.0000,sharpness/test3/inat/314057998.jpg,inat e85e5557,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+860de401637a,0,,,,"commons, above",1.0000,sharpness/test3/commons/4b3c6acf82ed.jpg,commons cc799381,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+8701113c6d88,0,,,,"commons, above",1.0000,sharpness/test3/commons/c3135b29294a.jpg,commons 67ddc3f5,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+876873f086ed,0,,,,"inat, far below",9.9000,sharpness/test3/inat/456517751.jpeg,inat 6588d03b,"the head, enlarged 3 times",delete,blurred,body,delete,blurred,body,one
+8838c91446b1,0,,,,"commons, above",1.0000,sharpness/test3/commons/18076a105461.jpg,commons 2f7c4b79,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+8940f071bffc,0,,,,"commons, far above",1.2027,sharpness/test3/commons/2f11c1abc4e4.jpg,commons a700cd27,"the head, made 2.4 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+8ba578ffb917,0,,,,"inat, no head",7.5000,sharpness/test3/inat/64622093.jpg,inat 2ce7e0f6,"the bird, at its own size",delete,blurred,head,delete,blurred,body,one
+8be340850edc,0,,,,"inat, above",1.0000,sharpness/test3/inat/71855673.jpeg,inat 645a571d,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+8cebdf661a6d,0,,,,"commons, far below",1.0000,sharpness/test3/commons/29e17843d25e.jpg,commons f37512bb,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+8d48e9ca4d5d,0,,,,"inat, above",1.0000,sharpness/test3/inat/53559398.jpeg,inat 3a884964,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+8d9c307ff171,0,,,,"inat, far above",1.0000,sharpness/test3/inat/212322654.jpg,inat fb513e47,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+8f8c50925c9a,0,,,,"commons, no bird",1.0000,sharpness/test3/commons/329e8e3a1cd9.jpg,commons 9190c7d9,,keep,sharp,head,keep,sharp,head,one
+9287db6b8839,0,,,,"inat, below",1.5600,sharpness/test3/inat/156800368.jpeg,inat 107d674f,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+92d5ae765bdf,0,,,,"inat, above",1.0000,sharpness/test3/inat/469905221.jpg,inat ef473fb5,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+955c9c881513,0,,,,"inat, above",1.0000,sharpness/test3/inat/327266244.jpeg,inat 02bb25c5,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+96a33895e6df,0,strongly,delete,strongly,,0.0000,sharpness/test1/commons/1eacfc16884c.jpg,commons c434db8f,"the head, made 1.5 times smaller; a piece of the head, at its own size",delete,blurred,head,delete,blurred,head,one
+972be3f87bc6,0,,,,"inat, far below",9.9000,sharpness/test3/inat/191342523.jpeg,inat 836eec78,"the head, enlarged 3 times",delete,soft,head,unsure,soft,head,one
+98645d8e9f1b,0,untouched,sharp,strongly,,0.0000,sharpness/test2/commons/2ed99a135c06.jpg,commons d6517bd3,"the head, made 2.2 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+992aa82650ff,0,,,,"inat, far above",1.0000,sharpness/test3/inat/17071076.jpeg,inat 1e09a57b,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+995c195f3b03,0,,,,"inat, far above",1.0000,sharpness/test3/inat/202220229.jpeg,inat 982bce56,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+9968c3d9dcf7,0,,,,"inat, below",1.5600,sharpness/test3/inat/72185194.jpeg,inat 9a47744b,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+9c6a00c5b53a,0,,,,"flickr, no head",1.0000,cull/photos/shoots-test/4e696586cd98/flickr-4709607000.jpg,flickr 3ffe32215ec8,"the bird, at its own size",unsure,soft,body,unsure,soft,body,one
+9d1933dca9ab,0,,,,"commons, far above",1.2027,sharpness/test3/commons/f8960ad747e7.jpg,commons 77e84b01,"the head, made 1.4 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+9d6a680b2144,0,,,,"inat, below",1.5600,sharpness/test3/inat/342954140.jpeg,inat c0281d53,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+9ddb9403cce4,0,,,,"commons, above",1.0000,sharpness/test3/commons/886006fa4da8.jpg,commons 690c8fbf,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+9e2d408c4e7f,0,,,,"commons, far above",1.2027,sharpness/test3/commons/ad71660ecf43.jpg,commons 37200b13,"the head, made 2.0 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+9f2eebba5489,0,,,,"inat, no bird",7.1667,sharpness/test3/inat/89811487.jpg,inat 765542c6,,delete,unsure,none,delete,unsure,none,one
+9f87cb34a630,0,,,,"commons, far above",1.2027,sharpness/test3/commons/98b13462626a.jpg,commons 779e74fb,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+a043b462082d,0,,,,"inat, below",1.5600,sharpness/test3/inat/161116948.jpg,inat cc7d4da5,"the head, enlarged 3 times",delete,soft,head,delete,blurred,head,one
+a19dcc21d3c9,0,,,,"inat, below",1.5600,sharpness/test3/inat/11980500.jpeg,inat 8870474c,"the head, enlarged 2 times",delete,soft,head,unsure,soft,head,one
+a1e7792271b5,0,,,,"inat, above",1.0000,sharpness/test3/inat/269081238.jpg,inat f77e4843,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+a2b6239a0a89,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/696b37c8c029/flickr-318542093.jpg,flickr 50d635d56a89,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+a38bcf87cb5d,0,,,,"commons, far above",1.2027,sharpness/test3/commons/86512ccd41c1.jpg,commons 1112f614,"the head, made 1.8 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+a412a9a707eb,0,,,,"commons, above",1.0000,sharpness/test3/commons/00fb16adb9f8.jpg,commons 630ed4c9,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+a4e59e77df56,0,,,,"inat, above",1.0000,sharpness/test3/inat/348447029.jpeg,inat 55e1cc9d,"the head, at its own size",delete,soft,head,delete,soft,head,one
+a50c3b6f83e9,0,untouched,sharp,strongly,,0.0000,sharpness/test2/commons/1fc0398c919e.jpg,commons e3107014,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+a54a6b014d8a,0,,,,"inat, below",1.5600,sharpness/test3/inat/95691657.jpeg,inat 0cda33ad,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+a564ccd5fd78,0,,,,"commons, far above",1.2027,sharpness/test3/commons/7ef4dbed323f.jpg,commons 8f0970ec,"the head, made 1.6 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+a56e687f497c,0,,,,"commons, above",1.0000,sharpness/test3/commons/8cf178330af7.jpg,commons addfd363,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+a60245d17147,0,,,,"flickr, no bird",1.0000,cull/photos/shoots-test/48aada439549/flickr-9736676135.jpg,flickr 36119a23a585,,delete,unsure,none,delete,unsure,none,one
+a60245d17147+,1,,,,"flickr, no bird",1.0000,cull/photos/shoots-test/48aada439549/flickr-9736676135.jpg,flickr 36119a23a585,,delete,unsure,none,delete,unsure,none,one
+a6e71567ddba,0,,,,"inat, above",1.0000,sharpness/test3/inat/190330397.jpeg,inat 051659ec,"the head, at its own size",delete,soft,head,delete,soft,head,one
+a70b93f124d3,0,,,,"inat, above",1.0000,sharpness/test3/inat/427645174.jpeg,inat 4f0348dc,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+a72640c9d837,0,untouched,sharp,weakly,,0.0000,sharpness/test2/inat/448933461.jpg,inat 93a026ba,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+a7698e4dbb2e,0,,,,"commons, far above",1.2027,sharpness/test3/commons/434e8e71e453.jpg,commons fef9d335,"the head, made 1.4 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+a78b1cf0719d,0,,,,"inat, far below",9.9000,sharpness/test3/inat/233174088.jpg,inat 267f22d2,"the head, enlarged 3 times",keep,sharp,head,unsure,soft,head,one
+a78b1cf0719d+,1,,,,"inat, far below",9.9000,sharpness/test3/inat/233174088.jpg,inat 267f22d2,"the head, enlarged 3 times",keep,sharp,head,unsure,soft,head,one
+a7f03773cc0b,0,,,,"commons, far above",1.2027,sharpness/test3/commons/549d92844e34.jpg,commons 3c3072ce,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+a90a150f9c99,0,,,,"inat, below",1.5600,sharpness/test3/inat/117101446.jpeg,inat d8b0508a,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+a93a033500e8,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/6a6364e99894/flickr-4609569933.jpg,flickr 7a95d4e23644,"the head, enlarged 3 times",unsure,soft,head,delete,soft,head,one
+a9ac1b9a4871,0,,,,"commons, far above",1.2027,sharpness/test3/commons/55e9c8452dbc.jpg,commons 86dbffe7,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+aa08e07b9d9f,0,,,,"inat, far above",1.0000,sharpness/test3/inat/366659130.jpg,inat 67c1956e,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+aa156649a5c6,0,,,,"inat, above",1.0000,sharpness/test3/inat/24878940.jpeg,inat f520dca4,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+ab0e3827937b,0,,,,"commons, far above",1.2027,sharpness/test3/commons/f396c0938002.jpg,commons 795749bd,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+ab53792502bc,0,,,,"inat, below",1.5600,sharpness/test3/inat/422093037.jpg,inat d86d20ae,"the head, enlarged 2 times",delete,soft,head,unsure,soft,head,one
+ab5d88c23d6d,0,,,,"inat, far above",1.0000,sharpness/test3/inat/55127646.jpeg,inat d44ceb4e,"the head, made 2.3 times smaller; a piece of the head, at its own size",delete,blurred,head,delete,blurred,head,one
+ab5d88c23d6d+,1,,,,"inat, far above",1.0000,sharpness/test3/inat/55127646.jpeg,inat d44ceb4e,"the head, made 2.3 times smaller; a piece of the head, at its own size",delete,blurred,head,unsure,soft,head,one
+ad1d246cf298,0,,,,"inat, no bird",7.1667,sharpness/test3/inat/237645170.jpg,inat 57b50d68,,delete,blurred,body,delete,blurred,body,one
+ad9dc8a10b35,0,,,,"commons, far above",1.2027,sharpness/test3/commons/152b5f853445.jpg,commons 1981d3c8,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+ad9dc8a10b35+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/152b5f853445.jpg,commons 1981d3c8,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+adf7adc9fc27,0,,,,"commons, far above",1.2027,sharpness/test3/commons/911db2babe25.jpg,commons 616e0303,"the head, made 2.4 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+ae5c3696e97d,0,,,,"inat, far above",1.0000,sharpness/test3/inat/318948318.jpg,inat fb513e47,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+aec70e7a31dd,0,,,,"inat, below",1.5600,sharpness/test3/inat/1571500.jpg,inat 02b1e824,"the head, at its own size",delete,soft,head,delete,soft,head,one
+aeca9a80900f,0,,,,"commons, above",1.0000,sharpness/test3/commons/b2b9da9fbefe.jpg,commons df08c0eb,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+af2a6d56c322,0,,,,"inat, above",1.0000,sharpness/test3/inat/23485027.jpeg,inat f520dca4,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+af4f4e39157d,0,,,,"commons, far below",1.0000,sharpness/test3/commons/a02d003e2f3b.jpg,commons 6e84f91a,"the head, enlarged 3 times",unsure,soft,head,unsure,soft,head,one
+affa3917767a,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/784515c2090e/flickr-2997039718.jpg,flickr 0852e7e30774,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+b0554be05860,0,weakly,,weakly,,0.0000,sharpness/test2/commons/0fe32bb5ee95.jpg,commons d879119a,"the head, at its own size",delete,soft,head,delete,soft,head,one
+b13ad849ffcc,0,,,,"commons, above",1.0000,sharpness/test3/commons/8ec0722a35e8.jpg,commons ac2d339c,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+b1bcde93838f,0,,,,"commons, below",1.0000,sharpness/test3/commons/96a5a8f7c87d.jpg,commons 8eb9aae6,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+b1e5f7562e21,0,,,,"commons, far above",1.2027,sharpness/test3/commons/a456818e16d0.jpg,commons f577c627,"the head, made 1.7 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+b23cf43271b9,0,,,,"flickr, below",1.0000,cull/photos/shoots-test/e7f9f29950f5/flickr-3606015608.jpg,flickr f6ebd0e2b39b,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+b2f0a9cf4d06,0,,,,"inat, below",1.5600,sharpness/test3/inat/327581812.jpeg,inat 3ba58046,"the head, enlarged 3 times",delete,blurred,body,delete,blurred,head,one
+b3292d8cfd06,0,,,,"commons, far above",1.2027,sharpness/test3/commons/7e7b0a50513a.jpg,commons 81587aa5,"the head, made 2.0 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+b485cccfa3c2,0,,,,"inat, below",1.5600,sharpness/test3/inat/407718141.jpeg,inat 2f1947ae,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+b4c43ad10bf2,0,,,,"inat, above",1.0000,sharpness/test3/inat/545431181.jpg,inat d0bceff6,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+b50c78140d87,0,,,,"inat, below",1.5600,sharpness/test3/inat/11655987.jpeg,inat 762228c1,"the head, enlarged 2 times",delete,soft,head,unsure,soft,head,one
+b584b5a6f505,0,,,,"inat, above",1.0000,sharpness/test3/inat/335728123.jpeg,inat c402acb0,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+b59e574cda6a,0,,,,"inat, above",1.0000,sharpness/test3/inat/147414539.jpg,inat 6c9fbe8f,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+b5ae2829e490,0,,,,"commons, far above",1.2027,sharpness/test3/commons/2d783d885826.jpg,commons 59c055b4,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+b5e09bc26e19,0,weakly,,weakly,,0.0000,sharpness/test1/commons/0aaa51b7c3a3.jpg,commons ab127776,"the head, made 1.5 times smaller; a piece of the head, at its own size",delete,blurred,head,delete,blurred,head,one
+b653cf711679,0,,,,"commons, above",1.0000,sharpness/test3/commons/3263919ac4e7.jpg,commons 0d8ccab0,"the head, at its own size",keep,sharp,head,unsure,soft,head,one
+b7193364e46c,0,,,,"inat, below",1.5600,sharpness/test3/inat/25108985.jpeg,inat f998c18d,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+b72c687ad21d,0,,,,"commons, far above",1.2027,sharpness/test3/commons/fb112bf19030.jpg,commons a700cd27,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+b758660515db,0,,,,"inat, below",1.5600,sharpness/test3/inat/140330697.jpeg,inat 90a7cba8,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+b9aabfaff599,0,,,,"inat, above",1.0000,sharpness/test3/inat/320418310.jpeg,inat 5db95439,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+ba9bba57f713,0,,,,"inat, below",1.5600,sharpness/test3/inat/15268391.jpg,inat 1d7d04f9,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+baa1171092bf,0,,,,"commons, above",1.0000,sharpness/test3/commons/b93b7a3a9507.jpg,commons 62887781,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+bb3ce2043ba8,0,,,,"commons, far above",1.2027,sharpness/test3/commons/c29e41f32d0a.jpg,commons 161a5cd0,"the head, made 5.9 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+bca40fad26ba,0,,,,"commons, far above",1.2027,sharpness/test3/commons/eb8d9c68cc96.jpg,commons a45c1734,"the head, at its own size",keep,sharp,head,unsure,soft,head,one
+bca40fad26ba+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/eb8d9c68cc96.jpg,commons a45c1734,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+be3f0df861de,0,,,,"inat, below",1.5600,sharpness/test3/inat/15506895.jpg,inat abdc9c43,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+be8144e7c502,0,,,,"inat, far below",9.9000,sharpness/test3/inat/114724186.jpg,inat 5239c0ea,"the head, enlarged 3 times",delete,blurred,head,delete,blurred,head,one
+bf535654ad68,0,,,,"commons, far above",1.2027,sharpness/test3/commons/5934c74d3450.jpg,commons 5110baf1,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+bf7b35296c10,0,,,,"inat, far above",1.0000,sharpness/test3/inat/5473816.jpeg,inat f9695e27,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+bfa8e0ec8e14,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/24d059edb531/flickr-4709630526.jpg,flickr 3ffe32215ec8,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+bfb279eac663,0,,,,"commons, far above",1.2027,sharpness/test3/commons/211934c8e25a.jpg,commons 92f94d34,"the head, made 2.1 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+c02c732b0a1f,0,,,,"inat, far above",1.0000,sharpness/test3/inat/340746194.jpg,inat 06923e4a,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+c0de3f674e89,0,,,,"inat, below",1.5600,sharpness/test3/inat/79572097.jpeg,inat 78f24026,"the head, enlarged 2 times",unsure,soft,head,unsure,soft,head,one
+c11a926204ed,0,,,,"inat, above",1.0000,sharpness/test3/inat/299471368.jpg,inat 1705a070,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+c11fd75ccb15,0,,,,"commons, far above",1.2027,sharpness/test3/commons/a50fd5eea200.jpg,commons 089366f5,"the head, made 2.1 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+c1902c0eba57,0,,,,"inat, above",1.0000,sharpness/test3/inat/175186889.jpeg,inat dde1ed64,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+c1ac25cae3c5,0,,,,"inat, far below",9.9000,sharpness/test3/inat/501995184.jpg,inat 04b00f21,"the head, enlarged 3 times",delete,blurred,head,delete,blurred,body,one
+c23e16894b8c,0,,,,"commons, above",1.0000,sharpness/test3/commons/1a1fc13e4ce4.jpg,commons eb256462,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+c2b6387bb8a2,0,,,,"inat, below",1.5600,sharpness/test3/inat/109604586.jpg,inat c9f85a18,"the head, at its own size",delete,soft,head,delete,soft,head,one
+c2b6387bb8a2+,1,,,,"inat, below",1.5600,sharpness/test3/inat/109604586.jpg,inat c9f85a18,"the head, at its own size",delete,soft,head,delete,soft,head,one
+c2c1cce6718a,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/8538b59b444a/flickr-862916730.jpg,flickr 1c8b036edafb,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one
+c68b3ae41f9d,0,,,,"inat, below",1.5600,sharpness/test3/inat/31623293.jpeg,inat 63a57dee,"the head, at its own size",delete,blurred,head,delete,soft,head,one
+c6c7fe772af8,0,,,,"inat, below",1.5600,sharpness/test3/inat/55332281.jpg,inat af492c9a,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+c81c94e9688f,0,untouched,sharp,weakly,,0.0000,sharpness/test2/commons/2c5f22f36c05.jpg,commons 8e94e735,"the head, made 2.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+c86ab857647f,0,,,,"commons, far above",1.2027,sharpness/test3/commons/d784aa4b5a92.jpg,commons c92927b2,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+c8e6ca6e1067,0,,,,"commons, far above",1.2027,sharpness/test3/commons/22767b50346f.jpg,commons 6c5adc5c,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+c8e6ca6e1067+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/22767b50346f.jpg,commons 6c5adc5c,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+caeab7e53ef9,0,,,,"commons, above",1.0000,sharpness/test3/commons/2cfe592dce3e.jpg,commons 67ddc3f5,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+caf89e8d1196,0,,,,"commons, far above",1.2027,sharpness/test3/commons/4013ef07e988.jpg,commons 9a8afe22,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+caf89e8d1196+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/4013ef07e988.jpg,commons 9a8afe22,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+cafc0b484352,0,,,,"commons, far above",1.2027,sharpness/test3/commons/dd188f8372a1.jpg,commons 566d39c8,"the head, made 2.0 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+cb498ef55a28,0,weakly,,weakly,,0.0000,sharpness/test2/commons/1040cb8b7704.jpg,commons d876eaf4,"the head, made 1.6 times smaller; a piece of the head, at its own size",delete,soft,head,delete,soft,head,one
+cb789d0a8632,0,,,,"inat, far below",9.9000,sharpness/test3/inat/399966.jpg,inat e521bcfa,"the head, enlarged 3 times",delete,blurred,head,delete,soft,body,one
+cb789d0a8632+,1,,,,"inat, far below",9.9000,sharpness/test3/inat/399966.jpg,inat e521bcfa,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+ccfc10c35132,0,,,,"inat, far below",9.9000,sharpness/test3/inat/99463375.jpg,inat ae5be0e9,"the head, enlarged 3 times",delete,blurred,head,delete,blurred,head,one
+cd3a785246a2,0,,,,"inat, above",1.0000,sharpness/test3/inat/336451081.jpeg,inat 97cf4931,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+cd4a984e4304,0,,,,"inat, below",1.5600,sharpness/test3/inat/268860351.jpeg,inat 1705a070,"the head, enlarged 2 times",unsure,soft,head,unsure,soft,head,one
+cda80d2556cd,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/fd415590ae2b/flickr-3089490689.jpg,flickr 314d03f3134a,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+cec3485414d3,0,,,,"inat, below",1.5600,sharpness/test3/inat/389340094.jpeg,inat b2902ec5,"the head, at its own size",delete,blurred,head,delete,blurred,body,one
+ced6a8c9af7d,0,,,,"commons, far above",1.2027,sharpness/test3/commons/77dab397a6fc.jpg,commons df10d560,"the head, made 2.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+cf46dde4a862,0,,,,"commons, far above",1.2027,sharpness/test3/commons/39cbd34418d1.jpg,commons 9bbf2f34,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+cfac0a4fa50d,0,,,,"commons, above",1.0000,sharpness/test3/commons/e22c7accadf4.jpg,commons 9da81255,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+cff9bb7dc3ad,0,,,,"inat, no bird",7.1667,sharpness/test3/inat/345710007.jpeg,inat 8839d80a,,delete,unsure,none,delete,unsure,none,one
+d2122ffc9f49,0,,,,"commons, above",1.0000,sharpness/test3/commons/0376bf7696d3.jpg,commons c3ead7bd,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+d2cce5dd5a43,0,,,,"inat, far above",1.0000,sharpness/test3/inat/350766933.jpg,inat 06923e4a,"the head, at its own size",delete,blurred,head,delete,blurred,head,one
+d31323c8af01,0,,,,"inat, above",1.0000,sharpness/test3/inat/72538224.jpeg,inat 645a571d,"the head, at its own size",delete,soft,head,delete,soft,head,one
+d39280ad2bab,0,,,,"commons, far above",1.2027,sharpness/test3/commons/95a605559976.jpg,commons 9ec98f0b,"the head, at its own size",keep,sharp,head,unsure,soft,head,one
+d39280ad2bab+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/95a605559976.jpg,commons 9ec98f0b,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+d3b22a35a3da,0,,,,"inat, below",1.5600,sharpness/test3/inat/248431728.jpeg,inat 741f102b,"the head, at its own size",delete,soft,body,delete,soft,body,one
+d423732bef9f,0,,,,"commons, far above",1.2027,sharpness/test3/commons/01d4f2f04ebb.jpg,commons d157f53d,"the head, made 2.4 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+d58638921239,0,,,,"inat, far below",9.9000,sharpness/test3/inat/326180953.jpeg,inat 02bb25c5,"the head, enlarged 2 times",delete,blurred,head,delete,blurred,head,one
+d5975ce927ed,0,untouched,sharp,weakly,,0.0000,sharpness/test2/commons/2c8703673a1c.jpg,commons db32d7de,"the head, made 1.5 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+d5fd33e30b51,0,,,,"inat, above",1.0000,sharpness/test3/inat/548069174.jpg,inat 7a9e988f,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+d5fd33e30b51+,1,,,,"inat, above",1.0000,sharpness/test3/inat/548069174.jpg,inat 7a9e988f,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+d60b7125f625,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/eaffee1bb8c9/flickr-135436724.jpg,flickr 7ec755cf5e09,"the head, enlarged 3 times",unsure,soft,head,delete,soft,head,one
+d65594fbff86,0,,,,"inat, below",1.5600,sharpness/test3/inat/38618147.jpeg,inat deef009f,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one
+d71ac642c953,0,,,,"inat, below",1.5600,sharpness/test3/inat/110168930.jpeg,inat f638db00,"the head, at its own size",delete,soft,head,delete,soft,head,one
+d7472222846a,0,,,,"commons, far above",1.2027,sharpness/test3/commons/459f4b1bedf5.jpg,commons e3dace4b,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+d7472222846a+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/459f4b1bedf5.jpg,commons e3dace4b,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+d76e6aed115a,0,,,,"commons, above",1.0000,sharpness/test3/commons/04415e8e48e9.jpg,commons 12d2f372,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+d8691b82f78b,0,,,,"commons, below",1.0000,sharpness/test3/commons/23b451c9c7e1.jpg,commons 1a699e8c,"the head, enlarged 2 times",keep,sharp,head,keep,sharp,head,one
+d87c13529a33,0,,,,"inat, below",1.5600,sharpness/test3/inat/415653748.jpg,inat d86d20ae,"the head, enlarged 2 times",unsure,soft,head,unsure,soft,head,one
+d96625cb6edb,0,,,,"inat, above",1.0000,sharpness/test3/inat/314059467.jpg,inat e85e5557,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+da0676af89fd,0,,,,"commons, far above",1.2027,sharpness/test3/commons/348ccd66c0d9.jpg,commons 5841af9e,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+da777bae219a,0,,,,"flickr, no head",1.0000,cull/photos/shoots-test/b7cfbfbaf2d3/flickr-3149819537.jpg,flickr 341237e50a4c,"the bird, enlarged 3 times",delete,blurred,head,delete,blurred,head,one
+dcca3b6b1ae9,0,,,,"inat, below",1.5600,sharpness/test3/inat/187025876.jpg,inat a31640e5,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+dd6015023e46,0,,,,"commons, far above",1.2027,sharpness/test3/commons/5cffa86ff6ac.jpg,commons de72e69b,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+df2cb8d3fe98,0,,,,"commons, above",1.0000,sharpness/test3/commons/e8b9edf4f519.jpg,commons 4d874d4e,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+dfb02c8a1e92,0,,,,"commons, far above",1.2027,sharpness/test3/commons/0dc60b2b9d6e.jpg,commons c92927b2,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+dfb02c8a1e92+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/0dc60b2b9d6e.jpg,commons c92927b2,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+dfdf4f395684,0,,,,"inat, no head",7.5000,sharpness/test3/inat/102673403.jpeg,inat 5579e0f5,"the bird, at its own size",keep,sharp,head,keep,sharp,head,one
+e011720408f8,0,,,,"inat, above",1.0000,sharpness/test3/inat/165615911.jpg,inat 7aaa8fba,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+e06a6d5b5ec8,0,,,,"commons, far above",1.2027,sharpness/test3/commons/cb55b7d1c68a.jpg,commons 1fc9a0dc,"the head, made 1.3 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+e0ada213b9f0,0,strongly,delete,strongly,,0.0000,sharpness/test2/commons/2ed99a135c06.jpg,commons d6517bd3,"the head, made 2.2 times smaller; a piece of the head, at its own size",delete,blurred,head,delete,blurred,head,one
+e1853a90eb3f,0,,,,"inat, above",1.0000,sharpness/test3/inat/201926388.jpeg,inat e463abd9,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+e1d91ffc285a,0,,,,"commons, far above",1.2027,sharpness/test3/commons/f7df125cec70.jpg,commons d17a4b27,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+e4e115ddb1b5,0,,,,"inat, above",1.0000,sharpness/test3/inat/405823832.jpeg,inat 874e88d9,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+e6406093c610,0,,,,"inat, far below",9.9000,sharpness/test3/inat/374911058.jpeg,inat 5db95439,"the head, enlarged 2 times",delete,blurred,head,delete,blurred,head,one
+e70f485b5d89,0,,,,"commons, far above",1.2027,sharpness/test3/commons/a20a240119cf.jpg,commons 894e882f,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+e75892db478a,0,,,,"commons, far above",1.2027,sharpness/test3/commons/b61b92a2a0c2.jpg,commons c2de3ce3,"the head, at its own size",keep,sharp,head,unsure,soft,head,one
+e75996ea1ff3,0,,,,"flickr, far below",1.0000,cull/photos/shoots-test/67c66f84e80b/flickr-2996466145.jpg,flickr 0852e7e30774,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+e76b1d5200b7,0,,,,"inat, far below",9.9000,sharpness/test3/inat/241076330.jpg,inat 1a169e58,"the head, enlarged 3 times",delete,blurred,head,delete,soft,head,one
+e7d709f97a25,0,,,,"inat, below",1.5600,sharpness/test3/inat/436357159.jpeg,inat c29aa88b,"the head, at its own size",delete,soft,head,delete,soft,head,one
+e7da5d95670d,0,,,,"inat, above",1.0000,sharpness/test3/inat/321583210.jpg,inat c7a6cf67,"the head, at its own size",unsure,soft,head,keep,sharp,head,one
+e7da5d95670d+,1,,,,"inat, above",1.0000,sharpness/test3/inat/321583210.jpg,inat c7a6cf67,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+e7dafb7f31ac,0,untouched,sharp,weakly,,0.0000,sharpness/test2/commons/1040cb8b7704.jpg,commons d876eaf4,"the head, made 1.6 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+e85bcbe44473,0,,,,"inat, above",1.0000,sharpness/test3/inat/343473752.jpg,inat 45afd05c,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+ebaa93683aa0,0,,,,"inat, below",1.5600,sharpness/test3/inat/294372415.jpeg,inat bb487dc4,"the head, enlarged 3 times",delete,soft,head,unsure,soft,head,one
+ebccf69f8461,0,,,,"inat, no head",7.5000,sharpness/test3/inat/594189581.jpg,inat d0bceff6,"the bird, at its own size",delete,unsure,none,delete,unsure,body,one
+ee1e54bfe71e,0,,,,"inat, no bird",7.1667,sharpness/test3/inat/557544930.jpg,inat 2a60dc98,,delete,unsure,body,delete,soft,body,one
+ef06002d907f,0,,,,"commons, far above",1.2027,sharpness/test3/commons/96ac9941028f.jpg,commons 86dbffe7,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+ef135bd7edc6,0,,,,"commons, below",1.0000,sharpness/test3/commons/b03d541e6d9d.jpg,commons 946cd863,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+f10a72c8dadb,0,,,,"inat, above",1.0000,sharpness/test3/inat/176957065.jpg,inat 9e943c90,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+f247dc64238c,0,,,,"inat, below",1.5600,sharpness/test3/inat/479741688.jpg,inat b19b3639,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+f2561938d657,0,,,,"inat, below",1.5600,sharpness/test3/inat/1452422.jpg,inat dc28b601,"the head, at its own size",delete,soft,head,delete,soft,head,one
+f36119ed2c54,0,,,,"inat, far below",9.9000,sharpness/test3/inat/83474712.jpeg,inat 78f24026,"the head, enlarged 3 times",delete,blurred,head,delete,blurred,head,one
+f38a140d5659,0,,,,"commons, above",1.0000,sharpness/test3/commons/40cc7e88036f.jpg,commons f577c627,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+f3ff3c282572,0,,,,"commons, no head",1.0000,sharpness/test3/commons/0c1d8a8ac3ac.jpg,commons 77e84b01,"the bird, made 5.1 times smaller; a piece of the bird, at its own size",keep,sharp,head,keep,sharp,head,one
+f4395579351a,0,,,,"commons, far above",1.2027,sharpness/test3/commons/964a53ead364.jpg,commons bfde7865,"the head, made 2.2 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+f47d2abfac71,0,,,,"inat, above",1.0000,sharpness/test3/inat/329907098.jpeg,inat 5e9a448c,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+f583e7e0ef14,0,,,,"inat, above",1.0000,sharpness/test3/inat/51196688.jpeg,inat 5213a98e,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+f5936c2ed874,0,,,,"commons, far above",1.2027,sharpness/test3/commons/dc2d6a15b38c.jpg,commons 5841af9e,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+f5936c2ed874+,1,,,,"commons, far above",1.2027,sharpness/test3/commons/dc2d6a15b38c.jpg,commons 5841af9e,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+f7fbb9fba8a6,0,,,,"commons, above",1.0000,sharpness/test3/commons/f68f792d4581.jpg,commons 28f3806c,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+f82345568272,0,,,,"inat, far below",9.9000,sharpness/test3/inat/114042835.jpg,inat b770aa5c,"the head, enlarged 3 times",delete,soft,head,delete,soft,head,one
+f99661da2b14,0,,,,"inat, above",1.0000,sharpness/test3/inat/96337271.jpeg,inat 2f4db6db,"the head, at its own size",unsure,soft,head,unsure,soft,head,one
+faf87b7361c9,0,,,,"inat, above",1.0000,sharpness/test3/inat/450224158.jpeg,inat 97b383bd,"the head, at its own size",delete,soft,head,delete,soft,head,one
+fb4cf6513403,0,,,,"inat, above",1.0000,sharpness/test3/inat/256076886.jpeg,inat 6704a39f,"the head, at its own size",delete,soft,head,unsure,soft,head,one
+fdcb21afb9c9,0,weakly,,weakly,,0.0000,sharpness/test2/inat/448933461.jpg,inat 93a026ba,"the head, at its own size",delete,soft,head,delete,soft,head,one
+feddb56ae272,0,,,,"commons, far above",1.2027,sharpness/test3/commons/60683cc8d425.jpg,commons 3c3072ce,"the head, made 1.7 times smaller; a piece of the head, at its own size",keep,sharp,head,keep,sharp,head,one
+ff2f5d7b314e,0,,,,"commons, far above",1.2027,sharpness/test3/commons/23e5c0ba0782.jpg,commons e89f40fc,"the head, at its own size",keep,sharp,head,keep,sharp,head,one
+ff658ef01b33,0,,,,"inat, below",1.5600,sharpness/test3/inat/78923087.jpg,inat 348a854e,"the head, enlarged 2 times",delete,blurred,head,delete,blurred,head,one
+ffabd9804a08,0,,,,"inat, below",1.5600,sharpness/test3/inat/29212506.jpeg,inat 0b5fdee4,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one
+ffabd9804a08+,1,,,,"inat, below",1.5600,sharpness/test3/inat/29212506.jpeg,inat 0b5fdee4,"the head, enlarged 2 times",delete,soft,head,delete,soft,head,one

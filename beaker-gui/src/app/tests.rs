@@ -605,8 +605,8 @@ fn the_gui_saves_what_cull_does() {
         BTreeMap::from_iter(files)
     };
     assert_eq!(files("gui").len(), 8);
-    // The last shot is alone, but blurred.
-    assert_eq!(files("best of gui").len(), 1);
+    // The last shot is blurred, but the only one of its series.
+    assert_eq!(files("best of gui").len(), 2);
     assert!(files("gui") == files("cull"));
     assert!(files("best of gui") == files("best of cull"));
 }

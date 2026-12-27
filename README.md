@@ -15,7 +15,7 @@ The models run locally, so your photos never leave your computer. Note that the 
 | `beaker crop` | Save crops of the birds, or of their heads, eyes or beaks |
 | `beaker boxes` | Save copies of the photos with bounding boxes drawn on them |
 | `beaker cutout` | Remove the background |
-| `beaker cull` | Group similar shots into series and pick the sharpest shot of each |
+| `beaker cull` | Group similar shots into series and pick the best shot of each |
 | `beaker collage` | Arrange the birds from many photos in one picture |
 | `beaker quality` | Score the technical quality of whole photos |
 | `beaker models` | List the models, or download them for offline use |
@@ -50,7 +50,7 @@ beaker detect photos/                      # list the birds in each photo and ho
 beaker identify photos/                    # identify the species
 beaker crop --part head photos/            # save a square crop of each head
 beaker cutout photo.jpg                    # remove the background and save a transparent PNG
-beaker cull --sheet choice.html photos/    # pick the sharpest shots, and show them on an HTML page
+beaker cull --sheet choice.html photos/    # pick the best shots, and show them on an HTML page
 beaker collage photos/ -o collage.png      # arrange all the birds in one picture
 ```
 
@@ -60,18 +60,18 @@ This repository has two example photos, one of a magpie and one of two parakeets
 
 ```console
 $ beaker detect example.jpg example-2-birds.jpg
-example.jpg: 1 bird, head soft (blur 44, detail 83)
-example-2-birds.jpg: 2 birds, sharpest head soft (blur 44, detail 144)
+example.jpg: 1 bird, head soft (blur 44, detail 8.2)
+example-2-birds.jpg: 2 birds, best head soft (blur 47, detail 10.8)
 Found 3 birds in 2 of 2 photos
 ```
 
-After the number of birds, each line shows how sharp the sharpest head in the photo is. [What the results mean](#what-the-results-mean) explains the label ("soft"), the blur score and the detail.
+After the number of birds, each line shows how sharp the head is that shows the most detail. [What the results mean](#what-the-results-mean) explains the label ("soft"), the blur score and the detail.
 
 The next two commands create the pictures below. The one at the top of this page was made with `beaker boxes example.jpg`.
 
 ```console
 $ beaker crop --part head example.jpg
-example.jpg: 1 bird, head soft (blur 44, detail 83), saved 1 crop
+example.jpg: 1 bird, head soft (blur 44, detail 8.2), saved 1 crop
 $ beaker cutout --trim example.jpg
 example.jpg: 1 bird cut out, saved example_cutout.png
 ```
@@ -117,27 +117,34 @@ Crops are square, and each bird or part gets its own file. A cutout contains all
 
 ### Culling
 
-<!-- cull: numbers follow from evaluation/cull -->
+<!-- cull: the numbers come from evaluation/cull/RESULTS.md and evaluation/series/RESULTS.md -->
 
 ```bash
 beaker cull --sheet choice.html photos/    # show which shots would be kept, on an HTML page
 beaker cull -o best/ photos/               # copy the photos to keep to another directory
 beaker cull --xmp photos/                  # save star ratings in XMP sidecar files
+beaker cull --min-detail 11.5 photos/      # also reject the best shot of a series if it is blurry
 ```
 
-`beaker cull` groups photos into series of similar shots, ranks each series by how sharp the bird's head is, and suggests which shot to keep. It never moves or deletes your photos.
+`beaker cull` groups photos into series of similar shots, ranks the shots of each series by how much you can see of the bird's head, and suggests which shot to keep. It never moves or deletes your photos.
 
-Two consecutive shots in the same directory belong to the same series if they were taken at most 2 seconds apart (`--gap`) and the focal length changed by at most a factor of 2. A photo without a capture time forms its own series. Within a series, shots are ranked by the width of the edges in the bird's head, in pixels: the narrower the edges, the sharper the shot. Shots without a visible head come last.
+Two consecutive shots in the same directory belong to the same series if they were taken at most 2 seconds apart (`--gap`) and the focal length changed by at most a factor of 2. A photo without a capture time forms its own series. Within a series, shots are ranked by the size of the bird's head divided by the width of its edges, so a head ranks higher if it is sharper or if it is larger. Shots without a visible head come last, and photos in which beaker does not detect a bird are never kept.
 
-The sharpest shot of a series can still be blurry. `cull` therefore also rejects every shot in which no head has a [detail](#what-the-results-mean) of at least 150, even if there is nothing left of the series then. Use `--min-detail` to change this limit, or `--min-detail 0` to always keep the sharpest shot. Shots without a visible head have no detail score, so the limit doesn't apply to them. The limit is meant for full-size files from the camera. Smaller copies have less detail: `example.jpg`, which was scaled down, only has 83.
+By default, `cull` keeps the best shot of every series, even if all of them are blurry, because we have not found a reliable way to tell blurry shots from good ones. To reject blurry shots anyway, use `--min-detail`. This rejects every shot in which no head has the given [detail](#what-the-results-mean), even if nothing is left of the series. In our [test on new photos](./evaluation/cull/RESULTS.md), a limit of 11.5 had these effects:
+
+| | Rejected | 95% confidence interval |
+|---|---|---|
+| Blurry shots, which two AI judges would both delete | 78% | 63 to 89% |
+| Good shots, which both would keep | 8% | 3 to 15% |
+| Good shots with a head smaller than 200 pixels (only 16 shots) | 38% | 13 to 65% |
+
+If your birds are usually far away, use a lower limit. Don't use 11.5 for photos that were scaled down, because they have less detail: after we scaled the same photos to 1,024 pixels, it rejected 45% of the good shots.
 
 Look at the `--sheet` before you delete anything, because the choices are far from perfect. In our [evaluation](./evaluation/series/RESULTS.md), we compared them with the choices of photographers and of two AI judges:
 
-- **The detail limit has [not been tested](./evaluation/cull/PLAN.md) on new photos yet.** On the photos that we used to choose it, it rejected 83% of the shots that both judges would delete because of blur, and about 2% of the shots that both would keep. It is too strict for small heads: of the 10 good shots with heads smaller than 200 pixels, it rejected 3. If your birds are usually far away, use a lower limit.
 - **Shots in the same series can show different things**, because beaker groups them by time and focal length and not by content. In about 15% of the pairs of consecutive shots in a series, each shot shows something that the other one doesn't. A shorter `--gap` of 1 second does not improve this. On the other hand, beaker only groups about a quarter of the consecutive shots that do belong together.
-- **The ranking is better than chance, but far from perfect.** Given two shots of the same series, beaker preferred the one that the photographer had chosen to edit in 65% of the cases, and the one that had been marked as one of the best on Wikimedia Commons in 60%. For 72 bursts by one photographer, its first choice was the photographer's own choice 15 times, compared to 9 times by chance.
-- **Small heads can rank above larger ones that show more detail**, because the ranking uses the width of the edges in pixels. Where this makes a difference, the AI judges preferred the shot with more detail in 65% of the series. The few shots marked on Wikimedia Commons suggest the opposite, although not conclusively, so we have not changed this yet.
-- **Bad poses and hidden heads are not detected.** In series that contain good shots as well as shots ruined by such a problem, beaker kept a ruined one in 24% of the cases (95% confidence interval: 9 to 43%).
+- **The ranking is better than chance, but far from perfect.** Given two shots of the same series, beaker preferred the one that the photographer had chosen to edit in 69% of the cases, and the one that had been marked as one of the best on Wikimedia Commons in 61%. For 108 bursts by one photographer, its first choice was the photographer's own choice 28 times, compared to 14 times by chance.
+- **Bad poses and hidden heads are not detected.** In series that contain good shots as well as shots ruined by such a problem, beaker kept a ruined one in 21% of the cases (95% confidence interval: 7 to 38%).
 
 ### Collages
 
@@ -190,7 +197,7 @@ beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .sharpness.verdict =
 
 - **Confidence** goes from 0 to 1. Birds below 0.5 are not reported, and birds below 0.7 are marked as "doubtful". In photos with birds, about a third of the doubtful birds are false positives, compared to 2% of the others. Use `--confidence 0.7` to leave out the doubtful ones, but note that most of them are real birds.
 - **Blur** goes from 0 (sharp) to 100 (very blurry). It is measured at full resolution on the center of the head, and is fairly insensitive to contrast and noise. A blur of up to 43 is labeled "sharp", 63 or more "blurred", and anything in between "soft". Heads smaller than about 55 pixels get no label, and neither do birds whose head is not visible. Since the same blur is less noticeable on a large head, heads over 200 pixels are scored as if they were scaled down to 200 pixels. [How it works](./docs/blur-score/README.md)
-- **Detail** is the size of the head divided by the width of its edges, both in pixels. It is low if the head is blurry, but also if it is small. `cull` rejects shots with a detail below 150.
+- **Detail** is the square root of the head's size divided by the width of its edges, both in pixels. It is low if the head is blurry, but also if it is small. A head that is four times as large has the same detail if its edges are twice as wide. `cull --min-detail` uses it to reject blurry shots.
 - **Quality** goes from 0 to 100, where higher is better. It is a model's estimate of how people would rate the technical quality of the photo as a whole, and has nothing to do with birds.
 
 All coordinates are in pixels, after applying the EXIF orientation.

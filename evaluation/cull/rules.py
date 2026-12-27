@@ -11,18 +11,32 @@
     rules opinion EVAL                               the measures beside the words of ../sharpness
     rules report EVAL                                the rules on dev, and what follows by the plan
     rules limits EVAL                                what each round limit of the chosen rule does on dev
-    rules check EVAL --beaker FILE                   that `cull` throws out on dev what this script does
+    rules own EVAL --own FOLDER                      which rule the author's own shots choose
+    rules check EVAL --beaker FILE                   that `cull` throws out on dev what this script does; with
+                                                     `--part test` on the test, where it only says how many differ;
+                                                     with `--lines` from stored lines, which takes seconds
     rules report EVAL --part test --open             the frozen limit on the test
+    rules left EVAL --beaker FILE --before FILE      what `cull` leaves of whole shoots, now and with the program
+                                                     from before the test, and what the judges say about it
+    rules scaled EVAL --beaker FILE                  what the limit does with copies of 1,024 px of the photos that
+                                                     the judges saw; made after the test, decides nothing
+
+Since the test the program orders by s/e and rejects nothing unless asked, so `check` and `left` pass the limit.
 
 EVAL is the folder that holds sharpness/ and cull/, each with its photos and runs. The answers about the
-photos of ../sharpness are those of its second round, `runs/merged` there.
+photos of ../sharpness are those of its second round, `runs/merged` there. FOLDER is not published: it holds
+own-answers.txt, a line `<photo> keep|unsure|delete` for each shot, and detect.jsonl, the program's answers.
 """
 
 import argparse
+import json
+import subprocess
 import sys
+from collections import defaultdict
 from itertools import combinations, permutations
 from pathlib import Path
 
+import cv2
 import numpy as np
 import polars as pl
 
@@ -55,9 +69,18 @@ LEAST_CAUGHT = 0.25  # of the shots that both delete, by the estimate; and by th
 SURELY_CAUGHT = 0.10
 STEPS = {"1/e": 0.05, "s/e": 10, "√s/e": 0.5}  # limits are round numbers
 LARGE = 200  # px, from which a head is large
-# What the test is asked about, set from dev and committed before it is opened. By the plan the limit is 160;
-# 150 is easier to remember, loses no more good shots and catches one dud in a hundred less.
-RULE, LIMIT = "s/e", 150
+SMALL = (
+    1024  # px, the longer side of the copies that `scaled` makes, as those of Flickr
+)
+# What dev gave. For s/e the plan gave 160, but 150 is easier to remember, loses no more good shots and catches
+# one dud in a hundred less.
+FROM_DEV = {"1/e": 0.65, "s/e": 150, "√s/e": 11.5}
+MOST_KEPT_LOST = 1  # shots that the author keeps, and a rule may still throw out
+AHEAD = 0.05  # by so much another rule has to be better than s/e to take its place
+# What the test decides about, committed before it is opened. Dev alone chose s/e, the author's own shots
+# chose √s/e: see `own`.
+RULE = "√s/e"
+LIMIT = FROM_DEV[RULE]
 
 
 # ── Photos and what beaker says about them ───────────────────
@@ -338,7 +361,7 @@ SIZES = list(GROUPS)[1:3]  # what beaker can see of a photo before it judges it
 
 def verdict(report: Report, table: dict) -> str:
     """What follows on the test for the frozen rule: its outcome, and that of the subgroups. Heads of a size
-    that fails are left alone, and the rule has to pass without them."""
+    that fails are left alone, and the rule has to pass without them; those numbers are added to the report."""
     rule = named(RULE, LIMIT)
     says, failed = outcome_of(report, rule), []
     for group in list(GROUPS)[1:]:
@@ -352,6 +375,9 @@ def verdict(report: Report, table: dict) -> str:
         rest = Report()
         of_rules(rest, table | {RULE: value}, [(RULE, LIMIT)])
         without = outcome_of(rest, rule)
+        ours = f"{rule}, but not for {' and '.join(alone)}"
+        rows = [row for row in rest.rows if row["subgroup"] == "all"]
+        report.rows += [row | {"variant": ours} for row in rows]
         if says == "passes":
             says = without if without == "passes" else "not shown"
         says += f"; {' and '.join(alone)} have to be left alone, and then: {without}"
@@ -465,10 +491,12 @@ def report(options):
     judges(labels)
     asked = with_bird(everything)
     by_plan = {rule: limit_on(asked, rule) for rule in MEASURES} if not test else {}
-    out, rules = Report(), [(WORD, None), *by_plan.items(), (RULE, LIMIT)]
+    out = Report()
+    rules = list(dict.fromkeys([(WORD, None), *by_plan.items(), *FROM_DEV.items()]))
     of_rules(out, asked, rules)
     compare(out, asked)
     without_head(out, everything)
+    says = verdict(out, asked) if test else None
     out.print()
     out.save(HERE / f"results/{'test' if test else 'dev'}.csv")
     print("\n| Duds thrown out: | more than | points | 95% |\n|---|---|---|---|")
@@ -478,7 +506,7 @@ def report(options):
         gain, low, high = (100 * value for value in found)
         print(f"| {first} | {other} | {gain:+.1f} | {low:.1f} to {high:.1f} |")
     if test:
-        print(f"\n{named(RULE, LIMIT)}: {verdict(out, asked)}")
+        print(f"\n{named(RULE, LIMIT)}: {says}")
         return
     print(f"\nBy the plan: {choice(asked)}, limits {by_plan}")
 
@@ -486,7 +514,7 @@ def report(options):
 def limits(options):
     """What each round limit of the chosen rule does on dev, and what it would without small heads"""
     asked = with_bird(labelled(options)[1])
-    rules = [(RULE, limit) for limit in range(100, 201, STEPS[RULE])]
+    rules = [(RULE, LIMIT + k * STEPS[RULE]) for k in range(-7, 8)]
     out = Report()
     of_rules(out, asked, rules)
     print(
@@ -521,24 +549,144 @@ def limits(options):
     )
 
 
+def by_own(kept_lost: dict[str, int], caught: dict[str, list[float]]) -> str | None:
+    """The rule by the three steps of the plan: `kept_lost` counts the shots that the author keeps and a
+    rule throws out, `caught` has the shares of duds that it finds"""
+    fine = [rule for rule in kept_lost if kept_lost[rule] <= MOST_KEPT_LOST]
+    if not fine:
+        return None
+    mean = {rule: np.mean(caught[rule]) for rule in fine}
+    best = max(fine, key=mean.get)
+    if "s/e" in fine and mean[best] - mean["s/e"] < AHEAD:
+        return "s/e"
+    return best
+
+
+def own(options):
+    """The choice between the rules by the author's own shots. Prints counts and nothing about a single one."""
+    lines = (options.own / "own-answers.txt").read_text().splitlines()
+    said = [line.split() for line in lines]
+    row = {Path(n).stem: r for n, r in read(options.own / "detect.jsonl").items()}
+    found = [(verdict, judged(row[photo])) for photo, verdict in said]
+    heads = [(verdict, about) for verdict, about in found if about["kind"] == "head"]
+    print(f"{len(said)} shots, {len(heads)} with a head")
+    asked = with_bird(labelled(options)[1])
+    kept_lost, caught, rows = {}, {}, []
+    for rule, limit in FROM_DEV.items():
+        name, out = named(rule, limit), thrown(asked, rule, limit)
+        cells = {"rule": name}
+        for verdict in reversed(SAID):
+            own_ = [about[rule] < limit for v, about in heads if v == verdict]
+            cells |= {f"{verdict}, thrown out": sum(own_), f"{verdict}, all": len(own_)}
+        duds = [
+            share(out, asked["dud"] & group(asked), asked["weight"])
+            for group in (GROUPS[size] for size in SIZES)
+        ]
+        kept_lost[rule] = cells["keep, thrown out"]
+        caught[rule] = [*duds, cells["delete, thrown out"] / cells["delete, all"]]
+        names = "dev, small heads", "dev, large heads", "the author's shots", "mean"
+        shares = [*caught[rule], np.mean(caught[rule])]
+        rows.append(cells | {n: round(float(v), 4) for n, v in zip(names, shares)})
+    text = pl.DataFrame(rows).write_csv()
+    (HERE / "results/own.csv").write_text(text)
+    print(f"{text}By the plan: {by_own(kept_lost, caught)}")
+
+
+def from_lines(top: Path, program: Path, here: dict[str, dict], limit: float):
+    """What `cull` says of the stored answers of `detect`, whose `detail` may be that of an earlier rule"""
+    names, lines = {}, []
+    for name, row in here.items():
+        path = str(top / name)
+        names[path], row = name, json.loads(json.dumps(row))
+        for bird in row.get("birds") or []:
+            about = sharpness.about(bird)
+            if about["found"] and about["part"] == "head":
+                bird["sharpness"]["detail"] = MEASURES[RULE](about)
+        lines.append(json.dumps(row | {"photo": path}) + "\n")
+    command = ["nice", program, "--threads", "1", "cull", "--json", "-"]
+    command += [f"--min-detail={limit}"]
+    text = "".join(lines)
+    said = subprocess.run(command, input=text, capture_output=True, text=True)
+    rows = [json.loads(line) for line in said.stdout.splitlines()]
+    if len(rows) != len(here) or any("cull" not in row for row in rows):
+        raise SystemExit(f"{program} did not answer about every photo")
+    return [row | {"photo": names[row["photo"]]} for row in rows]
+
+
+def alike(a: dict, b: dict) -> bool:
+    """Whether two answers of `cull` say the same: boxes and measures to a ten-thousandth, and what it does.
+    Which shots are in the series can differ, since photos are asked about by the hundred. `blur` does not
+    count: some lines are older than the one that allows for large heads, and no rule goes by it."""
+
+    def numbers(row):
+        found = []
+        for bird in row["birds"]:
+            boxes = [bird["bbox"], *([bird["head"]["bbox"]] if "head" in bird else [])]
+            found += [box[side] for box in boxes for side in ("x1", "y1", "x2", "y2")]
+            about = bird.get("sharpness", {})
+            found += [about.get(k, NAN) for k in ("pixels", "resolved", "detail")]
+        return found
+
+    first, other = numbers(a), numbers(b)
+    if (
+        len(first) != len(other)
+        or a["cull"]["lacks_detail"] != b["cull"]["lacks_detail"]
+    ):
+        return False
+    near = {"rtol": 1e-4, "atol": 1e-3, "equal_nan": True}
+    if a["cull"]["of"] == b["cull"]["of"] and a["cull"]["keep"] != b["cull"]["keep"]:
+        return False
+    return bool(np.allclose(first, other, **near))
+
+
+def shows(row: dict) -> float:
+    """What the program orders shots by since the test: s/e of the best head, or below all of these of the
+    best bird without one, or nothing"""
+    found = [sharpness.about(bird) for bird in row.get("birds") or []]
+    found = [(MEASURES["s/e"](a), a["part"]) for a in found if a["found"]]
+    return max((v if part == "head" else v - 1e9 for v, part in found), default=-1e12)
+
+
 def check(options):
-    """Asks `cull` about all photos of dev, and compares what it throws out and keeps with this script"""
+    """Asks `cull` about all photos of dev, or of the test, and compares what it throws out and keeps with this
+    script. From stored lines it does not look for birds again, and the detail in them is this script's. That
+    says the same as from the photos if, where there are answers of both kinds, none differ."""
     wrong = 0
-    for part in DEV:
-        here = {p["photo"]: p["row"] for p in photos(options.eval, [part])}
+    for part in TEST if options.part == "test" else DEV:
+        everything = photos(options.eval, [part])
+        here = {p["photo"]: p["row"] for p in everything if "error" not in p["row"]}
+        if broken := len(everything) - len(here):
+            print(f"{part}: {broken} files are no photos that beaker can read")
         to = options.eval / "cull/runs/check" / f"{part}.jsonl"
         to.parent.mkdir(parents=True, exist_ok=True)
-        left = answers.todo(here, to)
-        answers.ask(options.beaker, "cull", {n: options.eval / n for n in left}, to)
-        kept = False  # whether an earlier shot of the series was
+        if options.lines:
+            whole = {row["photo"]: row for row in answers.read_lines(to)}
+            to = to.with_stem(f"{part}-lines")
+            rows = from_lines(options.eval, options.beaker, here, LIMIT)
+            to.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            both_ = [r for r in answers.read_lines(to) if r["photo"] in whole]
+            other = sum(not alike(row, whole[row["photo"]]) for row in both_)
+            print(f"{part}: {len(both_)} also asked with the photo, {other} differ")
+            wrong += other
+        else:
+            left = answers.todo(here, to)
+            files = {name: options.eval / name for name in left}
+            answers.ask(options.beaker, f"cull --min-detail={LIMIT}", files, to)
+        kept, before = (
+            False,
+            None,
+        )  # whether an earlier shot of the series was, and what it shows
         for row in answers.read_lines(to):
             ours, place = judged(here[row["photo"]]), row["cull"]
             kept = kept and place["rank"] > 1
+            shown = shows(row)
+            same_order = place["rank"] == 1 or before >= shown - 1e-3
+            before = shown
             theirs = [b["sharpness"] for b in row["birds"] if "sharpness" in b]
             detail = max((s["detail"] for s in theirs if "detail" in s), default=NAN)
             # Of a head without edges this script says a ten-thousandth, the program 0.
             near = {"rtol": 1e-4, "atol": 1e-3, "equal_nan": True}
-            same = np.isclose(ours[RULE], detail, **near)
+            same = same_order and np.isclose(ours[RULE], detail, **near)
             same &= place["lacks_detail"] == bool(ours[RULE] < LIMIT)
             keep = bool(theirs) and not place["lacks_detail"] and not kept
             # A shot without a head does not move up.
@@ -550,14 +698,153 @@ def check(options):
     return int(wrong > 0)
 
 
+def outings(top: Path, part: str) -> list[dict]:
+    """The photos of whole outings from ../series, whose photographers held no shot back as far as one can tell"""
+    who = pl.read_parquet(HERE.parent / "series/files.parquet").select("id", "who")
+    who = dict(who.iter_rows())
+    rows = read(top / f"series/runs/facts-2/{part}/flickr-detect.jsonl")
+    return [
+        {"photo": photo, "group": who[Path(photo).stem], "row": row}
+        for photo, row in rows.items()
+    ]
+
+
+def timed(top: Path, part: str) -> list[dict]:
+    """The photos of whole shoots whose times are those of the camera, not of an upload"""
+    known = dict(listed(part).select("path", "timed").iter_rows())
+    return [p for p in photos(top, [part]) if known[p["photo"].removeprefix("cull/")]]
+
+
+def left(options):
+    """How many photos of whole shoots `cull` leaves, and what the judges say about these. Before: by 1/e and
+    without a limit. Now: by s/e. With the limit: as now, with `--min-detail`. The judges saw at most two photos
+    of each person, one of a series, drawn without regard to what `cull` keeps, so each person counts about
+    the same in what they say."""
+    ways = {"before": (options.before, 0), "now": (options.beaker, 0)}
+    ways["with the limit"] = options.beaker, LIMIT
+    said = [
+        row
+        for name in ("dev", "test")
+        for row in sharpness.asked(sharpness.read_labels(name, HERE / "labels"), "one")
+    ]
+    said = {row["photo"]: both(row, "verdict") for row in said}
+
+    def counted(everything: list[dict]) -> tuple[list[dict], list[dict]]:
+        """A row for each photo, and one for each series with a bird"""
+        rows = {p["photo"]: p["row"] for p in everything if "error" not in p["row"]}
+        found = {
+            way: {row["photo"]: row["cull"] for row in answered}
+            for way, (program, limit) in ways.items()
+            for answered in [from_lines(options.eval, program, rows, limit)]
+        }
+        every, series = [], defaultdict(list)
+        for p in everything:
+            if (photo := p["photo"]) not in rows:
+                continue
+            verdict = said.get(photo)
+            one = {"group": p["group"], "weight": 1.0}
+            one |= {way: found[way][photo]["keep"] for way in ways}
+            one |= {"delete": verdict == "delete", "keep": verdict == "keep"}
+            one |= {"said": photo in said, "bird": shows(p["row"]) > -1e12}
+            every.append(one)
+            series[found["now"][photo]["series"]].append(one)
+        some = [s for s in series.values() if any(one["bird"] for one in s)]
+        lost = [
+            {"group": s[0]["group"], "weight": 1.0}
+            | {"none left": not any(one["with the limit"] for one in s)}
+            for s in some
+        ]
+        return every, lost
+
+    out, kinds = Report(), {"outings": [], "shoots": []}
+    # The program needs the photos, and those of test-1 and test-2 are no longer here.
+    kinds["outings"] = ["dev", "test-3"]
+    kinds["shoots"] = ["shoots-dev", "shoots-test"]
+    for kind, parts in kinds.items():
+        load = outings if kind == "outings" else timed
+        by_part = {part: counted(load(options.eval, part)) for part in parts}
+        by_part["all"] = tuple(sum(rows, []) for rows in zip(*by_part.values()))
+        for part, (every, lost) in by_part.items():
+            table = sharpness.rows_of(every)
+            shares = {way: Weighted(way) for way in ways}
+            out.add(kind, "photos left", table, shares, subgroup=part)
+            some = pick(table, table["bird"])
+            out.add(kind, "photos with a bird left", some, shares, subgroup=part)
+            title = "series with a bird of which the limit leaves nothing"
+            shares = {"none left": Weighted("none left")}
+            out.add(kind, title, sharpness.rows_of(lost), shares, subgroup=part)
+            if kind == "outings":
+                continue
+            asked = {f"judged photos left, {way}": table[way] for way in ways}
+            # The best shot of a series, unless another head in the photo has more detail
+            only = table["now"] & ~table["with the limit"]
+            asked["judged photos that only the limit rejects"] = only
+            for title, among in asked.items():
+                some = pick(table, table["said"] & among)
+                shares = {f"both {w}": Weighted(w) for w in ("delete", "keep")}
+                out.add(kind, title, some, shares, subgroup=part)
+    out.print()
+    out.save(HERE / "results/left.csv")
+
+
+def scaled(options):
+    """What the limit throws out of the photos of dev and the test that the judges saw, and of copies of them
+    whose longer side has 1,024 px. The judges saw only the photos themselves."""
+    to = options.eval / "cull/scaled"
+    to.mkdir(parents=True, exist_ok=True)
+    out = Report()
+    for part in ("dev", "test"):
+        asked = argparse.Namespace(eval=options.eval, part=part, open=True)
+        table, files = with_bird(labelled(asked)[1]), {}
+        for photo in table["photo"]:
+            copy = to / f"{photo.replace('/', '_')}.jpg"
+            if not copy.exists():
+                pixels = cv2.imread(str(options.eval / photo))
+                by = SMALL / max(pixels.shape[:2])
+                if by >= 1:
+                    continue
+                pixels = cv2.resize(pixels, None, None, by, by, cv2.INTER_AREA)
+                cv2.imwrite(str(copy), pixels, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            files[str(photo)] = copy
+        lines = to / f"{part}.jsonl"
+        left = answers.todo(files, lines)
+        answers.ask(
+            options.beaker, "detect", {name: files[name] for name in left}, lines
+        )
+        rows = read(lines)
+        larger = np.array([str(photo) in rows for photo in table["photo"]])
+        table = pick(table, larger)
+        small = [judged(rows[str(photo)])[RULE] for photo in table["photo"]]
+        table |= {"detail of the copy": np.array(small)}
+        table["as it is"] = thrown(table, RULE, LIMIT)
+        with np.errstate(invalid="ignore"):
+            table[f"at {SMALL} px"] = table["detail of the copy"] < LIMIT
+        for word, what in (("kept", "kept by both"), ("dud", "deleted by both")):
+            some = pick(table, table[word])
+            shares = {way: Weighted(way) for way in ("as it is", f"at {SMALL} px")}
+            out.add(part, f"{what}, below {LIMIT}", some, shares)
+            medians = [np.nanmedian(some[x]) for x in (RULE, "detail of the copy")]
+            print(
+                f"{part}, {what}: {len(some['photo'])} photos, median detail"
+                f" {medians[0]:.1f}, of the copies {medians[1]:.1f}; below {LIMIT}"
+                f" {some['as it is'].sum()} and {some[f'at {SMALL} px'].sum()}"
+            )
+    out.print()
+    out.save(HERE / "results/scaled.csv")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (run, known, opinion, report, limits, check)}
+    steps = (run, known, opinion, report, limits, own, check, left, scaled)
+    steps = {f.__name__: f for f in steps}
     parser.add_argument("step", choices=steps)
     parser.add_argument("eval", type=Path)
     parts = ["shoots-dev", "shoots-test", "test3", "test"]
     parser.add_argument("--part", choices=parts, default=parts[0])
     parser.add_argument("--beaker", type=Path)
+    parser.add_argument("--before", type=Path, help="the program of commit 9326b41")
+    parser.add_argument("--own", type=Path, help="the folder of the author's own shots")
+    parser.add_argument("--lines", action="store_true", help="do not ask with photos")
     parser.add_argument("--open", action="store_true", help="show the sealed part")
     options = parser.parse_args()
     return steps[options.step](options)

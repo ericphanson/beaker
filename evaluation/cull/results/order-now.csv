@@ -1,0 +1,8 @@
+question,what,group,variant,value,low,high,rows,people,verdict
+test-1+test-2+test-3: shots that people chose,marked on Commons: ranked above another shot,all,A,0.6128,0.5404,0.6839,351,109,
+test-1+test-2+test-3: shots that people chose,edited by the photographer: ranked above another shot,all,A,0.6491,0.5896,0.7062,108,108,
+test-1+test-2+test-3: shots that people chose,edited by the photographer: ranked first,all,A,0.2130,0.1389,0.2963,108,108,
+test-1+test-2+test-3: shots that people chose,marked on Commons: ranked above another shot,all,W,0.6094,0.5494,0.6679,351,109,
+test-1+test-2+test-3: shots that people chose,edited by the photographer: ranked above another shot,all,W,0.6851,0.6272,0.7412,108,108,
+test-1+test-2+test-3: shots that people chose,edited by the photographer: ranked first,all,W,0.2593,0.1759,0.3519,108,108,
+test-1+test-2+test-3: shots that people chose,edited by the photographer: ranked first,all,a random shot,0.1294,0.1131,0.1467,108,108,

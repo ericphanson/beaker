@@ -3,12 +3,16 @@
 `beaker cull`, measured on 2026-12-26 by [PLAN.md](PLAN.md). But for the one photographer of whole bursts, nobody is in
 two parts.
 
+**Changed on 2026-12-27:** `cull` now puts the shot with the most detail across the head first. Test-3 [decided
+that](../cull/RESULTS.md#ranking-the-shots-of-a-series). The numbers below are of the order before, by the width of the
+edges, unless they say otherwise.
+
 | | Photos / people | Used for |
 |---|---|---|
 | dev | 2,619 / 567 | examining and changing the rules |
 | test-1 | 3,193 / 572 | testing them |
 | test-2 | 2,743 / 523 | testing them again, merged with a new detector and a new measure of sharpness, and comparing six other ways to choose |
-| test-3 | | closed |
+| test-3 | 2,704 / 530 | choosing between [width and detail](#width-or-detail), in [`cull/`](../cull/RESULTS.md#ranking-the-shots-of-a-series) |
 
 Each test part was [opened once](OPENED.md). In brackets are 95% intervals from drawing whole people again, or whole
 series where all are by one. The numbers of test-2 are in [one file](labels/results-test-2-merged.csv), made by
@@ -26,15 +30,15 @@ least so where people marked or finished shots: there the judges said at most wh
 - **Its order is better than chance, but no expert's.** A shot that the photographer finished stands above another
   of its series in 65% (58 to 72), one that people marked in 60% (52 to 67). Of 72 whole bursts it put the
   photographer's shot first in 15. Drawing lots would do so in 9.
-- **It goes by the width of edges in pixels, not by how much the head shows.** So it can prefer a small head to a
+- **It went by the width of edges in pixels, not by how much the head shows.** So it could prefer a small head to a
   large one with edges a little wider. In 27% of the series another shot has more detail across the head, and there
-  the judges would rather keep that one in 65% (58 to 72). [Why it stays so](#width-or-detail).
+  the judges would rather keep that one in 65% (58 to 72). [That is why it changed](#width-or-detail).
 - **It does not see a bad pose.** Where one shot of a series is spoilt and another is not, it kept the spoilt one in
-  24% (9 to 43), few examples. Taking the first shot would have done so in 60%.
+  24% (9 to 43), few examples. By today's order it is 21% (7 to 38). Taking the first shot would have done so in 60%.
 
 ## Which shot is kept
 
-Beaker prefers a head to a bird without one, then the narrowest edges in pixels. Each other way was compared with that
+Beaker preferred a head to a bird without one, then the narrowest edges in pixels. Each other way was compared with that
 where it keeps another shot, 19 to 158 series in each part. At 50% the judges like both equally. The last three
 columns are differences in points, beaker's order less the other:
 
@@ -46,7 +50,7 @@ The numbers are of dev and test-2 together, but those for *finished* of test-2 o
 
 | Instead | Judges keep beaker's shot | On test-2 alone | Spoilt | Marked | Finished | Follows |
 |---|---|---|---|---|---|---|
-| The most detail across the head | **35% (28 to 42)** | 34% (25 to 44) | +2 (0 to 4) | **+8 (1 to 14)** | −8 (−19 to 2) | the evidence contradicts itself; the order stays |
+| The most detail across the head | **35% (28 to 42)** | 34% (25 to 44) | +2 (0 to 4) | **+8 (1 to 14)** | −8 (−19 to 2) | the evidence contradicts itself; the order stayed, until [test-3](../cull/RESULTS.md#ranking-the-shots-of-a-series) |
 | Heads of few pixels last, the rule that went on dev | 53% (43 to 62) | 56% (44 to 68) | **−6 (−11 to −2)** | −1 (−2 to 0) | 0 | stays out |
 | Edges of the whole head, not of its middle | 51% (42 to 60) | 43% (30 to 56) | +2 (0 to 6) | −2 (−9 to 4) | +3 (−3 to 10) | undecided, the middle stays |
 | Heads not before birds without one | **66% (53 to 79)** | 61% (42 to 81) | **−16 (−28 to −6)** | 0 (−2 to 2) | +1 (0 to 1) | a head first stays |
@@ -63,8 +67,9 @@ The shot that a judge likes best of a whole series is another matter: on test-1 
 
 ### Width or detail?
 
-Beaker compares the width of edges in pixels. The other way divides the size of the head by that width, which asks
-how much of the eye and the feathers one would see.
+Beaker compared the width of edges in pixels. The other way, which it uses now, divides the size of the head by that width, which asks
+how much of the eye and the feathers one would see. That is not the `detail` of the JSON, which divides the root
+of the size.
 
 - **For detail:** both judges prefer its shots, by the same 65%, on dev as on test-2, and by 62 to 67% in each
   source; also where both ways judge the largest bird, which the sheets show closely: 68% (60 to 75).
@@ -77,7 +82,7 @@ how much of the eye and the feathers one would see.
   first in 73% (66 to 79) by detail and 61% (54 to 67) by width. They are judges of the same kind.
 
 The plan said before the opening that people's own choices can stop a rule, whatever the judges prefer. So the width
-stays. That does not show that it is better. Few shots are marked, for reasons that nobody wrote down, on copies that
+stayed at first. That does not show that it is better. Few shots are marked, for reasons that nobody wrote down, on copies that
 were made smaller. And what stopped detail is [not firm](labels/after-test-2.csv), as was reckoned after the opening:
 
 | Marked shots stand lower with detail, points | |
@@ -90,8 +95,8 @@ were made smaller. And what stopped detail is [not firm](labels/after-test-2.csv
 | dev and test-2, without 22 of the 79 people, whose photos had chosen the measure of blur in `sharpness/` | 5 (−3 to 14): 11 (2 to 22) on dev, −6 (−18 to 9) on test-2 |
 
 By either of the last two, detail would have replaced the width. The plan had left such people out only where the
-whole head is compared with its middle. A rule is not changed because of numbers reckoned afterwards, so which of the
-two suits photographers better is open.
+whole head is compared with its middle. A rule is not changed because of numbers reckoned afterwards, so test-2 left
+open which of the two suits photographers better.
 
 #### One photo in two versions
 
@@ -112,8 +117,10 @@ on any number was known. Of 479 series of Commons, 74 pairs are doubles, 63 of t
 
 So the reason that stopped detail falls: its interval includes 0. How firmly depends on the border. From 0.9 on it
 is 4 points (−4 to 13), but if only files from 0.99 on count as one photo, it stays, with 8 (0.4 to 16). The judges'
-preference does not hang on doubles. **No rule changes because of this.** It was reckoned after test-2 was open, so
-the choice between width and detail is asked again on test-3, without doubles, by the [plan of `cull/`](../cull/PLAN.md).
+preference does not hang on doubles. **No rule changed because of this.** It was reckoned after test-2 was open, so
+the choice between width and detail was asked again on test-3, without doubles, by the [plan of `cull/`](../cull/PLAN.md).
+There the judges kept the shot by width in 35.5% (27 to 45) of 90 series, and the marked shots did not stand clearly
+lower with detail, −1 point (−10 to 8). So [detail replaced the width](../cull/RESULTS.md#ranking-the-shots-of-a-series).
 
 ## What forms a series
 
@@ -188,6 +195,9 @@ and `commons` in dev, but for one series. In its first three shots 5 or 6 pixels
 a blur of 0, so that the earliest came first; now the one with the narrowest edges does. The same happens in one of the
 88 series of `commons` in test-2.
 
+Today's program orders by the detail across the head. `score.py check` agrees with it on dev and test-3, given
+`detail=1` among the rules.
+
 ## The labels
 
 | Cohen's kappa between the judges | dev | test-1 | dev, second round | test-2 |
@@ -225,8 +235,7 @@ a blur of 0, so that the earliest came first; now the one with the narrowest edg
 ## Next
 
 - **The author's answers** come before all else. `second.py person DIR --part dev` makes a page for them, on which the
-  shots of two ways to choose stand beside each other, and `label.py person` those of the first round. If the author prefers
-  detail as the judges do, that is a reason to ask test-3, with more shots that photographers chose themselves.
-- **Width or detail** is asked on test-3 [without doubles](#one-photo-in-two-versions), by the
-  [plan of `cull/`](../cull/PLAN.md).
+  shots of two ways to choose stand beside each other, and `label.py person` those of the first round.
+- **More shots that photographers chose themselves** would show whether they, too, prefer detail to width. No part of the
+  test is left, so this needs new photos.
 - **Fewer wrong joins** need something other than time, such as what the photos show. No repair is known.

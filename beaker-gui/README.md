@@ -43,7 +43,7 @@ On a Mac, use Cmd instead of Ctrl.
 
 Keeping a photo gives it 5 stars, and rejecting it gives it 1 star. Beaker remembers your ratings automatically. To use them in other programs, save them to XMP sidecar files with "Export". You can also save the suggestions of beaker for all photos in "Series", or copy the photos to keep to another folder, just like `beaker cull --xmp` and `beaker cull -o` do. Beaker reads your ratings back from the sidecar files, and `beaker cull --xmp` does not change them. It never modifies the photos themselves.
 
-If beaker doesn't suggest any photo of a series, no head in it has enough detail. In that case, the button "Leave to beaker" says so.
+Beaker always suggests keeping the best shot of a series, even if it is blurry. Unlike [`beaker cull`](../README.md#culling), the GUI has no option to reject shots with too little detail yet.
 
 ## Opening results from the command line
 

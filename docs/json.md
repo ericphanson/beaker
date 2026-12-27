@@ -19,7 +19,7 @@ Here is a record from `beaker detect`. To make it easier to read, we added line 
 {"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,
  "birds":[{"bbox":{"x1":358.3,"y1":379.3,"x2":1010.9,"y2":777.7},"confidence":0.95,"angle_degrees":323.7,
            "head":{"bbox":{"x1":811.4,"y1":378.4,"x2":939.2,"y2":459.5},"confidence":0.89,"angle_degrees":12.9},
-           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50,"detail":83.1}}]}
+           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50,"detail":8.2}}]}
 ```
 
 ## Fields
@@ -42,9 +42,9 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].sharpness.part` | What the sharpness was measured on: the center of the `head`, or the whole `bird` if no head was detected | |
 | `birds[].sharpness.verdict` | `sharp`, `soft` or `blurred`. If the sharpness can't be judged, `too_small` or `no_head` | |
 | `birds[].sharpness.blur` | Blur score from 0 (sharp) to 100. Heads over 200 pixels are scored as if they were scaled down to 200 pixels | |
-| `birds[].sharpness.resolved` | Length of the shorter side of the measured region divided by the width of its edges. The edge width in pixels, which `cull` uses to rank shots, is therefore `pixels / resolved` | |
+| `birds[].sharpness.resolved` | Length of the shorter side of the measured region divided by the width of its edges. The width of the edges in pixels is therefore `pixels / resolved`. `cull` ranks shots by the size of the head divided by this width | |
 | `birds[].sharpness.pixels` | Length of the shorter side of the measured region | |
-| `birds[].sharpness.detail` | Size of the head divided by the edge width, where the size is the square root of the area of its bounding box. By default, `cull` rejects photos in which no head reaches 150 | |
+| `birds[].sharpness.detail` | How fine the edges of a head are for its size: the square root of the size, divided by the width of the edges in pixels. The size is the square root of the area of the bounding box. `cull --min-detail` rejects photos in which no head reaches the limit | |
 | `birds[].species.rank` | `species`, `genus` or `family`, depending on how certain the identification is, or `bird` if even the family is uncertain | `identify` |
 | `birds[].species.scientific`, `birds[].species.english` | The name at that rank. Some genera have no English name | |
 | `birds[].species.probability` | Probability of that name, from 0 to 1 | |
@@ -54,9 +54,9 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].crops[]` | Paths of the crops | `crop` |
 | `boxes` | Path of the copy with bounding boxes | `boxes` |
 | `cull.series` | Number of the series that the photo belongs to | `cull` |
-| `cull.rank`, `cull.of` | Rank of the photo in its series, where 1 is the sharpest, and the number of photos in the series | |
+| `cull.rank`, `cull.of` | Rank of the photo in its series, where 1 is the best shot, and the number of photos in the series | |
 | `cull.keep` | Whether `cull` suggests keeping the photo | |
-| `cull.lacks_detail` | Whether the photo was rejected because no head has enough detail | |
+| `cull.lacks_detail` | Whether the photo was rejected because no head reaches `--min-detail` | |
 | `cutout.file` | Path of the cutout | `cutout` |
 | `cutout.mask` | Path of the mask | `cutout --mask` |
 | `cutout.share` | Fraction of the photo that the birds cover, from 0 to 1 | |
@@ -99,7 +99,7 @@ In some cases, a command has to read all its input before it can start:
 
 The order and number of records can then be different:
 
-- `cull` sorts its output by series, with the sharpest shot of each series first.
+- `cull` sorts its output by series, with the best shot of each series first.
 - Records of missing photos are printed before all others.
 - A photo that appears more than once is only processed once, using its last record. This makes it easy to process only the photos that you added since the last run: `beaker identify birds.jsonl photos/` only runs the detector on photos that are not in `birds.jsonl`.
 

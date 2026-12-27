@@ -267,11 +267,10 @@ pub fn cull(
     records: &str,
     gap: Option<f64>,
     keep: Option<u16>,
-    min_detail: Option<u16>,
+    min_detail: Option<f32>,
 ) -> Answered<String> {
     let gap = gap.unwrap_or(series::GAP);
     let keep = keep.unwrap_or(series::KEEP);
-    let min_detail = min_detail.unwrap_or(series::MIN_DETAIL);
     let records: Result<Vec<Record>, _> = records.lines().map(serde_json::from_str).collect();
     let mut records = records?;
     let shot = |record: &Record| {

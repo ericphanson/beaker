@@ -125,7 +125,7 @@ impl Picture {
                 bird.head.iter().for_each(|head| draw(head.bbox, 1.0, HEAD));
             }
             // The one whose sharpness counts for the photo.
-            if let Some(bird) = one.sharpest().map(|k| &one.birds()[k]) {
+            if let Some(bird) = one.best_bird().map(|k| &one.birds()[k]) {
                 draw(bird.head.unwrap_or(bird.body).bbox, 2.0, HEAD);
             }
         }

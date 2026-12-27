@@ -135,7 +135,6 @@ pub fn rating(ui: &mut Ui, cx: &mut Cx, photo: usize) {
     let proposal = match cx.collection.place(photo) {
         _ if widgets::is_narrow(ui) => "Leave to beaker",
         Some(place) if place.keep => "Leave to beaker: keep",
-        Some(place) if place.lacks_detail => "Leave to beaker: too little detail",
         Some(_) if cx.collection.photos[photo].birds().is_empty() => "Leave to beaker",
         Some(_) => "Leave to beaker: not the best",
         None => "Leave to beaker",

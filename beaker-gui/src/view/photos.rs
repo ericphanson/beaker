@@ -236,10 +236,10 @@ const BEST: &str = "your best photo";
 fn caption(collection: &Collection, shown: &Shown, photo: usize, is_kind: bool) -> (String, bool) {
     let one = &collection.photos[photo];
     // On the page of a species, its name would be the same everywhere.
-    let sharpest = one
-        .sharpest()
+    let name = one
+        .best_bird()
         .map(|bird| collection.name(Item::bird(photo, bird)));
-    let name = sharpest.and_then(|(_, name)| Some(name?.english.as_ref()?.to_string()));
+    let name = name.and_then(|(_, name)| Some(name?.english.as_ref()?.to_string()));
     let verdict = match one.problem {
         Some(_) => "failed".into(),
         None => one.verdict(),

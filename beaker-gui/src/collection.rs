@@ -7,11 +7,11 @@ mod shown;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use beaker::detector::{Bird, Class};
+use beaker::detector::{best, Bird, Class, Worth};
 use beaker::geometry::PixelRect;
 use beaker::photo::Source;
 use beaker::record::Record;
-use beaker::series::{rank, sharpest, Place, Shot, GAP, KEEP, MIN_DETAIL};
+use beaker::series::{rank, Place, Shot, GAP, KEEP};
 use beaker::species::{words, Family, Name, Rank};
 
 pub use filter::{direction, Filter, NameClass, When, MONTHS};
@@ -92,15 +92,15 @@ impl Photo {
         name.to_string_lossy().replace(char::is_control, "?")
     }
 
-    /// The bird whose sharpness counts for the whole photo.
-    pub fn sharpest(&self) -> Option<usize> {
-        let best = sharpest(self.birds())?;
+    /// The bird by which `beaker cull` ranks the photo.
+    pub fn best_bird(&self) -> Option<usize> {
+        let best = best(self.birds())?;
         self.birds().iter().position(|bird| bird == best)
     }
 
     /// `head sharp`, `no birds`, and so on.
     pub fn verdict(&self) -> String {
-        match sharpest(self.birds()).and_then(|bird| bird.sharpness) {
+        match best(self.birds()).and_then(|bird| bird.sharpness) {
             Some(judged) => judged.verdict.to_string(),
             None if self.is_analyzed() => "no birds".into(),
             None => String::new(),
@@ -127,8 +127,6 @@ pub struct Rules {
     pub gap: f64,
     /// How many shots to keep of each series.
     pub keep: u16,
-    /// How much detail a head needs to be kept.
-    pub min_detail: u16,
 }
 
 impl Default for Rules {
@@ -136,7 +134,6 @@ impl Default for Rules {
         Self {
             gap: GAP,
             keep: KEEP,
-            min_detail: MIN_DETAIL,
         }
     }
 }
@@ -408,12 +405,8 @@ impl Collection {
             .filter(read)
             .map(|(i, photo)| (i, &photo.shot))
             .unzip();
-        let Rules {
-            gap,
-            keep,
-            min_detail,
-        } = self.rules;
-        let ranked = rank(&shots, gap, keep, min_detail);
+        let Rules { gap, keep } = self.rules;
+        let ranked = rank(&shots, gap, keep, None);
         let places = ranked.iter().flatten();
         self.places = places.map(|&(k, place)| (read[k], place)).collect();
         let series = ranked
@@ -458,9 +451,9 @@ impl Collection {
     /// off. With the head by which each shot itself is judged, it was 37. Not tried on real series.
     pub fn focus(&self, photo: usize) -> Option<(f32, f32)> {
         let series = self.series.iter().find(|series| series.contains(&photo))?;
-        let (best, seen) = (&self.photos[series[0]], &self.photos[photo]);
-        let model = sharpest(best.birds())?;
-        let (from, to) = (best.size()?, seen.size()?);
+        let (first, seen) = (&self.photos[series[0]], &self.photos[photo]);
+        let model = best(first.birds())?;
+        let (from, to) = (first.size()?, seen.size()?);
         let scale = |k: usize| to[k] as f32 / from[k] as f32;
         let here = |(x, y): (f32, f32)| (x * scale(0), y * scale(1));
         let (x, y) = here(model.body.bbox.center());
@@ -635,17 +628,11 @@ pub fn grid_shape(size: Option<[u32; 2]>) -> (f32, Option<PixelRect>) {
 }
 
 /// Decides which photo of a species is shown on the life list: the one with the most stars from the owner, then one
-/// with a visible head, then the one with the most detail in it, which is what `beaker cull` goes by. Without the
-/// owner's stars, a photo is between those with 2 stars, which are rejected, and those with 3.
-pub fn merit(stars: Option<u8>, bird: &Bird) -> (u8, bool, bool, f32) {
-    let judged = bird.sharpness.filter(|judged| judged.part == Class::Head);
-    let detail = judged.and_then(|judged| judged.sharpness.detail);
-    (
-        stars.map_or(5, |stars| 2 * stars),
-        !bird.is_doubtful(),
-        judged.is_some(),
-        detail.unwrap_or(0.0),
-    )
+/// that is certainly a bird, then the one that `beaker cull` would rank first. Without the owner's stars, a photo is
+/// between those with 2 stars, which are rejected, and those with 3.
+pub fn merit(stars: Option<u8>, bird: &Bird) -> (u8, bool, Option<Worth>) {
+    let stars = stars.map_or(5, |stars| 2 * stars);
+    (stars, !bird.is_doubtful(), bird.worth())
 }
 
 /// A name for what was opened: `2026 July` or `2026 July and 2 more`. Files with lines of beaker count only alone.

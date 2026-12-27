@@ -286,7 +286,7 @@ impl Collection {
         let taken = |photo: usize| self.photos[photo].record.taken;
         let blur = |photo: usize| {
             let photo = &self.photos[photo];
-            let best = photo.sharpest().map(|k| &photo.birds()[k]);
+            let best = photo.best_bird().map(|k| &photo.birds()[k]);
             best.map_or(f32::INFINITY, |bird| match (bird.sharpness, bird.head) {
                 (Some(judged), Some(_)) => judged.sharpness.blur,
                 _ => 200.0,

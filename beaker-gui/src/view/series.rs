@@ -99,7 +99,8 @@ impl View for Series {
         let Some((mut row, mut shot)) = self.here(&rows) else {
             ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
                 if self.has_only_kept && !cx.shown.photos.is_empty() {
-                    let text = "beaker proposes the sharpest shot of each series, if the head has enough detail.";
+                    let text =
+                        "beaker suggests keeping the best shot of each series that shows a bird.";
                     super::empty(ui, "No photos to keep", text);
                 } else {
                     super::nothing(ui, cx);

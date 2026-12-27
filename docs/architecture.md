@@ -39,7 +39,7 @@ Beaker consists of three packages:
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | Computing a mask from a photo and its bounding boxes, and removing the background color from the edges | `session`, types from `photo` |
 | `families` | The family and order of each species, and the taxonomic sequence, from a table in the library | nothing |
-| `series` | Grouping photos into series, ranking them by sharpness, and rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
+| `series` | Grouping photos into series, ranking them by how much the bird's head shows, and optionally rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
 | `collage` | Arranging the birds from many photos on a canvas by their outlines | `cutout`, `watch`, types from `photo` and `detector` |
 | `overlay` | Drawing bounding boxes on a photo | types from `detector` |
 | `sidecar` | Reading and writing star ratings and keywords in XMP sidecar files | `outputs`, types from `photo` |
