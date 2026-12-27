@@ -356,19 +356,19 @@ pub struct Cull {
     #[arg(long, value_name = "SECONDS", default_value_t = series::GAP)]
     pub gap: f64,
 
-    /// How many photos to keep of each series at most, the sharpest first
+    /// Number of shots to keep from each series, best first
     #[arg(long, value_name = "N", default_value_t = series::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
 
-    /// Throw out each shot in which no head has this much detail, even the best of a series. The lines
-    /// of `detect` and `cull` give the detail: the root of the head's size divided by the width of its
-    /// edges, in pixels, so a head four times as large may have edges twice as wide. Blurred heads have
-    /// little, and so have small ones: use the camera's files, not smaller copies. 0 throws out nothing
-    #[arg(long, value_name = "DETAIL", default_value_t = series::MIN_DETAIL)]
-    pub min_detail: f32,
+    /// Only keep shots in which a head has at least this much detail, even if that leaves none of a series.
+    /// `detect` and `cull` print the detail. Off by default, because no limit tells blurred shots from good
+    /// ones reliably: in our test, 11.5 rejected 78% of the blurred shots (95% interval 63 to 89%), but
+    /// also 8% of the good ones (3 to 15%)
+    #[arg(long, value_name = "DETAIL")]
+    pub min_detail: Option<f32>,
 
-    /// Save a web page that shows the series side by side. Look at it before you delete anything:
-    /// beaker sees how sharp a bird is, not whether its pose is good or its head hidden
+    /// Save a web page that shows the shots of each series side by side. Check it before you delete
+    /// anything, because beaker does not notice a bad pose or a hidden head
     #[arg(long, value_name = "FILE")]
     pub sheet: Option<PathBuf>,
 

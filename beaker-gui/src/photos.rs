@@ -364,7 +364,7 @@ impl Photos {
             None => String::new(),
             Some(place) if of == 1 => format!("Series {} of {series}, one shot", place.series),
             Some(Place { series: k, .. }) => {
-                format!("Series {k} of {series}, shot {at} of {of}, sharpest first")
+                format!("Series {k} of {series}, shot {at} of {of}, most detail first")
             }
         }
     }
@@ -429,7 +429,7 @@ impl Photos {
             };
             add(&(judgement(seen.birds()) + whose), QUIET);
         }
-        let has_verdict = seen.is_some_and(|seen| seen.shot.sharpness.is_some());
+        let has_verdict = seen.is_some_and(|seen| seen.shot.worth.is_some());
         let mut line = Some(Label::new(line).truncate());
         if ui.available_width() < 1000.0 {
             // The buttons would leave little of it.
@@ -440,7 +440,6 @@ impl Photos {
                 let proposal = match has_verdict {
                     _ if place.keep => "Leave to beaker: keep",
                     _ if !is_judged => "Leave to beaker: not judged yet",
-                    _ if place.lacks_detail => "Leave to beaker: too little detail",
                     true => "Leave to beaker: not the best",
                     false => "Leave to beaker: no bird to judge",
                 };
@@ -980,7 +979,7 @@ pub mod tests {
         let ctx = &open.post.ctx;
         let thumbnail = ctx.load_texture("photo", image, egui::TextureOptions::LINEAR);
         let unjudged = Shot {
-            sharpness: None,
+            worth: None,
             ..seen.shot.clone()
         };
         let seen = Seen {
@@ -1333,9 +1332,7 @@ pub mod tests {
         use clap::Parser;
         let folder = tempfile::tempdir().unwrap();
         let at = |name: &str| folder.path().join(name);
-        // Small copy that it is, it would have too little detail.
         let bird = image::open("../example-2-birds.jpg").unwrap();
-        let bird = bird.unsharpen(1.0, 0);
         for (i, (blur, minute)) in [(4.0, 0), (0.0, 0), (2.0, 0), (1.0, 9)].iter().enumerate() {
             let mut jpeg = std::io::Cursor::new(Vec::new());
             let shot = if *blur > 0.0 {
@@ -1370,8 +1367,8 @@ pub mod tests {
             std::collections::BTreeMap::from_iter(files)
         };
         assert_eq!(files("window").len(), 8);
-        // The last shot is alone, but blurred.
-        assert_eq!(files("best of window").len(), 1);
+        // The last shot is blurred, but the only one of its series.
+        assert_eq!(files("best of window").len(), 2);
         assert!(files("window") == files("cull"));
         assert!(files("best of window") == files("best of cull"));
     }

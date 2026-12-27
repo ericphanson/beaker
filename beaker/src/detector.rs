@@ -1,5 +1,6 @@
 //! Boxes round birds and their heads, eyes and beaks.
 
+use std::cmp::Ordering;
 use std::{array, fmt, mem};
 
 use anyhow::{bail, ensure, Context, Result};
@@ -156,11 +157,31 @@ impl fmt::Display for Judged {
         }
         write!(f, "{} (blur {:.0}", self.verdict, self.sharpness.blur)?;
         if let Some(detail) = self.sharpness.detail {
-            // Rounded down, so that what is under a limit also looks so.
+            // Rounded down, so that a value below a limit also looks that way.
             write!(f, ", detail {:.1}", (detail * 10.0).floor() / 10.0)?;
         }
         f.write_str(")")
     }
+}
+
+/// What the shots of a series are ordered by: a visible head first, then how much one can see of it.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Worth {
+    has_head: bool,
+    /// How many edge widths fit across the head, or across the whole bird if no head was found. Both
+    /// blur and a lack of pixels lower it.
+    across: f32,
+}
+
+/// Sorts the best first, and whatever could not be measured last.
+pub fn best_first(a: Option<Worth>, b: Option<Worth>) -> Ordering {
+    b.partial_cmp(&a).expect("never NaN")
+}
+
+/// The bird that a photo is judged by, if any could be measured.
+pub fn best(birds: &[Bird]) -> Option<&Bird> {
+    let judged = birds.iter().filter(|bird| bird.sharpness.is_some());
+    judged.min_by(|a, b| best_first(a.worth(), b.worth()))
 }
 
 /// Measures the head, or all of a bird without one, which gets no verdict.
@@ -184,7 +205,7 @@ fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
     })
 }
 
-/// `2 birds (1 doubtful), sharpest head soft (blur 48)`
+/// `2 birds (1 doubtful), best head soft (blur 48, detail 8.4)`
 pub fn line(birds: &[Bird]) -> String {
     if birds.is_empty() {
         return "no birds".to_string();
@@ -195,23 +216,30 @@ pub fn line(birds: &[Bird]) -> String {
         _ if birds.len() == 1 => line += " (doubtful)",
         doubtful => line += &format!(" ({doubtful} doubtful)"),
     }
-    let judged = birds.iter().filter_map(|bird| bird.sharpness);
-    let sharpest = judged.min_by(|a, b| {
-        let by_blur = a.sharpness.blur.total_cmp(&b.sharpness.blur);
-        a.verdict.cmp(&b.verdict).then(by_blur)
-    });
-    if let Some(best) = sharpest {
-        let whose = if birds.len() > 1 && best.verdict != Verdict::NoHead {
-            "sharpest "
+    if let Some(judged) = best(birds).and_then(|bird| bird.sharpness) {
+        let whose = if birds.len() > 1 && judged.verdict != Verdict::NoHead {
+            "best "
         } else {
             ""
         };
-        line += &format!(", {whose}{best}");
+        line += &format!(", {whose}{judged}");
     }
     line
 }
 
 impl Bird {
+    /// `None` if there was nothing to measure.
+    pub fn worth(&self) -> Option<Worth> {
+        let Judged {
+            part, sharpness, ..
+        } = self.sharpness?;
+        let has_head = part == Class::Head;
+        let seen = self.head.filter(|_| has_head).unwrap_or(self.body);
+        // `max` turns the NaN of an odd JSON record into 0.
+        let across = sharpness.across(seen.bbox.area().sqrt()).max(0.0);
+        Some(Worth { has_head, across })
+    }
+
     pub fn is_doubtful(&self) -> bool {
         self.body.confidence < SURE
     }
@@ -1276,20 +1304,29 @@ mod tests {
         assert!(head.starts_with("head sharp (blur ") && head.contains(", detail "));
     }
 
-    /// The line about birds with these confidences, and verdicts with their blur.
-    fn line_about(birds: &[(f32, Option<(Verdict, f32)>)]) -> String {
-        let bird = |&(confidence, judged): &(f32, Option<(Verdict, f32)>)| Bird {
-            body: found(0.0, 0.0, 9.0, 9.0, confidence),
-            sharpness: judged.map(|(verdict, blur)| Judged {
-                part: Class::Head,
-                verdict,
-                sharpness: Sharpness {
-                    blur,
-                    resolved: 9.0,
-                    pixels: 9,
-                    detail: None,
-                },
-            }),
+    /// A confidence, and unless the bird was not measured, the length of its head, if it shows one, and the
+    /// width of its edges.
+    type About = (f32, Option<(Option<f32>, f32)>);
+
+    fn line_about(birds: &[About]) -> String {
+        let judged = |(side, edge): (Option<f32>, f32)| {
+            let measured = Sharpness {
+                blur: 40.0,
+                resolved: 90.0 / edge,
+                pixels: 90,
+                detail: None,
+            };
+            let head = side.map(|side| measured.in_head(side));
+            Judged {
+                part: side.map_or(Class::Bird, |_| Class::Head),
+                verdict: head.map_or(Verdict::NoHead, |head| head.verdict()),
+                sharpness: head.unwrap_or(measured),
+            }
+        };
+        let bird = |&(confidence, about): &About| Bird {
+            body: found(0.0, 0.0, 900.0, 900.0, confidence),
+            head: about.and_then(|(side, _)| Some(found(0.0, 0.0, side?, side?, 0.9))),
+            sharpness: about.map(judged),
             ..Bird::default()
         };
         line(&Vec::from_iter(birds.iter().map(bird)))
@@ -1305,17 +1342,16 @@ mod tests {
     }
 
     #[test]
-    fn the_line_names_the_sharpest_head_that_could_be_judged() {
-        let [soft, softer] = [48.0, 50.0].map(|blur| (0.9, Some((Verdict::Soft, blur))));
-        let tiny = (0.9, Some((Verdict::TooSmall, 25.0)));
-        let headless = (0.9, Some((Verdict::NoHead, 5.0)));
-        assert_eq!(
-            line_about(&[tiny, softer, soft, headless]),
-            "4 birds, sharpest head soft (blur 48)"
-        );
-        assert_eq!(
-            line_about(&[headless, tiny]),
-            "2 birds, sharpest head too small to judge (blur 25)"
-        );
+    fn the_line_describes_the_head_that_shows_the_most() {
+        let [small, large] = [(150.0, 1.0), (400.0, 2.0)]
+            .map(|(side, edge): (f32, f32)| (0.9, Some((Some(side), edge))));
+        let headless = (0.9, Some((None, 0.7)));
+        let line = line_about(&[small, headless, large]);
+        assert!(line.starts_with("3 birds, best head soft (blur "), "{line}");
+        assert!(line.ends_with(", detail 10.0)"), "{line}");
+        let line = line_about(&[headless, small]);
+        assert!(line.starts_with("2 birds, best head sharp"), "{line}");
+        let line = line_about(&[headless]);
+        assert_eq!(line, "1 bird, no head to judge (blur 40)");
     }
 }

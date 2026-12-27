@@ -7,13 +7,13 @@ use std::process::ExitCode;
 use anyhow::{ensure, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use beaker::count;
-use beaker::detector::Bird;
+use beaker::detector::{best, Bird};
 use beaker::mark::{may_replace, Origin};
 use beaker::outputs::{copies, copy_shot, create_folder, has_copy, save_bytes, Outputs};
 use beaker::overlay::shrunk;
 use beaker::photo::{parent, real, Photo, Source};
 use beaker::record::Record;
-use beaker::series::{rank, sharpest, Place, Shot};
+use beaker::series::{rank, Place, Shot};
 use beaker::sidecar::{self, escape};
 use beaker::watch::Event;
 use image::codecs::jpeg::JpegEncoder;
@@ -36,7 +36,8 @@ type Pictures = (Vec<u8>, Option<Vec<u8>>);
 
 pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     check_usage(args.gap >= 0.0, "--gap is a number of seconds from 0")?;
-    check_usage(args.min_detail >= 0.0, "--min-detail is a number from 0")?;
+    let is_limit = args.min_detail.is_none_or(|detail| detail >= 0.0);
+    check_usage(is_limit, "--min-detail cannot be negative")?;
     let output = args.output.as_deref();
     if let Some(sheet) = &args.sheet {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
@@ -102,11 +103,6 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         args.keep,
         args.min_detail,
     );
-    let is_out = |series: &&Vec<(usize, Place)>| {
-        let has = |what: fn(&Place) -> bool| series.iter().any(|(_, place)| what(place));
-        has(|place| place.lacks_detail) && !has(|place| place.keep)
-    };
-    let out = Vec::from_iter(ranked.iter().filter(is_out));
     let mut sheet = String::new();
     let all = seen.len();
     let (mut done, mut kept, mut old_copies, mut decided) = (0, 0, 0, 0);
@@ -149,12 +145,17 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         }
         sheet += "</section>\n";
     }
-    if !out.is_empty() {
+    let is_rejected = |series: &&Vec<(usize, Place)>| {
+        let has = |what: fn(&Place) -> bool| series.iter().any(|(_, place)| what(place));
+        has(|place| place.lacks_detail) && !has(|place| place.keep)
+    };
+    let rejected = Vec::from_iter(ranked.iter().filter(is_rejected));
+    if !rejected.is_empty() {
         log::warn!(
-            "In {} of {} series ({}) no head has enough detail: see --min-detail",
-            out.len(),
+            "Kept nothing of {} of the {} series ({}), because no head in them reaches --min-detail",
+            rejected.len(),
             ranked.len(),
-            count(out.iter().map(|series| series.len()).sum(), "photo")
+            count(rejected.iter().map(|series| series.len()).sum(), "photo")
         );
     }
     if let (Some(folder), true) = (output, old_copies > 0) {
@@ -215,7 +216,7 @@ fn save(
 }
 
 fn pictures_of(photo: &Photo, birds: &[Bird]) -> Result<Pictures> {
-    let head = sharpest(birds).and_then(|bird| {
+    let head = best(birds).and_then(|bird| {
         let bbox = bird.head.unwrap_or(bird.body).bbox;
         let crop = photo.crop(bbox, HEAD_MARGIN, false)?.into_rgb8();
         Some(jpeg(&shrunk(&crop, HEAD_SIDE)))
