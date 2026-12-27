@@ -44,7 +44,7 @@ The models are downloaded when a command first needs them: 31 MB for `detect` an
 
 ## Use
 
-Every command takes photos, folders, or patterns such as `"*.jpg"`.
+Every command takes photos, folders, patterns such as `"*.jpg"`, or [what another one found](#one-after-another).
 
 ```bash
 beaker detect photo.jpg                      # what is there, and how sharp is it?
@@ -65,7 +65,7 @@ beaker cull --xmp burst/                     # star ratings for photo programs
 beaker cutout photo.jpg                      # a transparent PNG
 beaker cutout --background white --trim photo.jpg
 
-beaker quality --json photos/ > scores.jsonl # one JSON object per photo
+beaker quality photos/                       # how would people rate them?
 ```
 
 Each photo gives one line:
@@ -75,13 +75,26 @@ in/example.jpg: 1 bird, head soft (blur 44, detail 83), saved 2 crops
 ```
 
 Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
-`example_boxes.jpg`, `example_cutout.png`. `--metadata` saves everything it found in
-`example.beaker.toml`, and `--recursive` looks in subfolders. `beaker help detect` has the rest.
+`example_boxes.jpg`, `example_cutout.png`. `--recursive` looks in subfolders. `beaker help detect` has the
+rest.
 
 Beaker replaces only files that it made from the same photo and that nobody changed or made read-only
 since, which it knows by a mark inside them. Where another file is in the way, the result gets the next
 free name. Given a photo and its results together, it takes only the photo, and `cull` never compares
 photos with results.
+
+### One after another
+
+With `--json`, a command prints [all that is known](./docs/json.md) about each photo on a line of its own.
+Every command takes such lines in place of photos. It uses what they say and finds out only what is missing:
+
+```bash
+beaker detect --json photos/ > birds.jsonl   # find the birds once
+beaker identify birds.jsonl                  # name them
+beaker cull --gap 5 birds.jsonl              # and try another gap at once, without decoding a photo
+
+beaker identify --json photos/ | beaker cull --json --copy-to best/ > all.jsonl
+```
 
 ### Collage
 
@@ -149,9 +162,20 @@ set, and Lightroom only for raw files.
 
 ### Speed
 
-On a Mac with Apple's own processor and macOS 15 or later, beaker runs its larger models on the GPU. It
-prepares each of them when you first use it, which takes up to 15 seconds, once, and again after an update of
-macOS. On other computers it runs on the processor, or on an NVIDIA card if built with `--features cuda`.
+Seconds for a whole run on photos of 11 to 22 megapixels, on a MacBook Pro with an M5 Max:
+
+| | 1 photo | 24 photos | 192 photos |
+|---|---|---|---|
+| `detect`, `cull` | 0.2 | 0.4 | 2 |
+| `identify` | 0.2 | 0.5 | 4 |
+| `cutout` | 0.4 | 1.5 | 20 |
+
+On a Mac with Apple's own processor and macOS 15 or later, beaker runs its larger models on the GPU. The first run
+with each model takes longer, because macOS prepares the model for the GPU: about 1 second as a rule, and up to
+15. This happens again after an update of macOS.
+
+On other computers beaker runs on the processor, or on an NVIDIA card if built with `--features cuda`. For 24
+photos, the processor of the same Mac took 5 to 14 times as long as its GPU.
 
 The same computer gives the same results each time. Another device gives slightly other numbers: boxes move by
 less than a pixel, as a rule, and birds that are equally sure may change places in the list. `--device cpu`

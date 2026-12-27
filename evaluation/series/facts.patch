@@ -1,3 +1,5 @@
+Fits commit 17c501b.
+
 diff --git a/beaker/src/commands/detect.rs b/beaker/src/commands/detect.rs
 index 22e6ad2..35ffa97 100644
 --- a/beaker/src/commands/detect.rs

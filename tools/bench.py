@@ -36,10 +36,10 @@ import psutil
 COMMANDS = {
     "detect": ["detect"],
     "detect, heads cropped": ["detect", "--crop=head"],
-    "detect, all results": ["detect", "--crop=all", "--metadata"],
+    "detect, all results": ["detect", "--crop=all", "--boxes"],
     "identify": ["identify"],
     "cutout": ["cutout"],
-    "quality": ["quality", "--metadata"],
+    "quality": ["quality"],
     "cull": ["cull"],
 }
 DRAWS = 5000

@@ -14,7 +14,7 @@
     score report DIR --part dev --variants now gap=10 [--rules RULES] [--open]
     score expect DIR --part dev                            how wide the intervals will be
 
-The program of `facts` is built like this: git apply facts.patch, cargo build, git checkout beaker. The
+The program of `facts` is built from the commit that facts.patch names: git apply facts.patch, cargo build. The
 facts are kept in DIR/runs/FACTS/PART, by default of the first round; second.py is the second round.
 DIR holds photos/ from fetch.py. The program's answers are kept in DIR/runs/VARIANT/PART, so that metrics
 can change without asking again. A variant is the name of a run, or changes to the rules, such as
@@ -74,7 +74,13 @@ def listed(part):
 
 def read_lines(path):
     with open(path) as lines:
-        return [json.loads(line) for line in lines]
+        rows = [json.loads(line) for line in lines]
+    for row in rows:
+        if "series" in row:  # the program before docs/json.md
+            row["cull"] = {k: row.pop(k) for k in ("series", "rank", "of", "keep")}
+            judged = row.pop("sharpness", None)
+            row["birds"] = [{"sharpness": judged}] if judged else []
+    return rows
 
 
 def ask(options, arguments, where, out):
@@ -392,13 +398,19 @@ def read_run(folder, name, part, own):
             for row in read_lines(path) if path.exists() else []:
                 if "error" in row:
                     raise SystemExit(f"{name} failed on {row['photo']}: {row['error']}")
-                judged = row.get("sharpness")
-                places[Path(row["photo"]).stem] = Place(
-                    (source, one, row["folder"], row["series"]),
-                    row["rank"],
-                    row["of"],
-                    (5 if row["keep"] else 1) if judged else None,
-                    judged["verdict"] == "sharp" if judged else None,
+                judged = [b["sharpness"] for b in row["birds"] if "sharpness" in b]
+                # The program goes by the narrowest edges, as `better` in series.rs.
+                judged.sort(
+                    key=lambda s: (s["part"] != "head", -s["resolved"] / s["pixels"])
+                )
+                photo, cull = Path(row["photo"]), row["cull"]
+                places[photo.stem] = Place(
+                    # Several programs answered, and each counted its series from 1.
+                    (source, one, photo.parent, cull["series"]),
+                    cull["rank"],
+                    cull["of"],
+                    (5 if cull["keep"] else 1) if judged else None,
+                    judged[0]["verdict"] == "sharp" if judged else None,
                 )
     return places
 

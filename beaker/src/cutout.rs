@@ -4,16 +4,21 @@ use anyhow::{ensure, Context, Result};
 use fast_image_resize::images::TypedImage;
 use fast_image_resize::pixels::F32;
 use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
+use image::imageops::crop_imm;
 use image::{GrayImage, Rgb, RgbImage, Rgba, RgbaImage};
 use ndarray::{Array2, ArrayView2, Axis, Ix4};
 use rayon::prelude::*;
 
 use crate::geometry::{BBox, PixelRect};
+use crate::photo::Photo;
 use crate::session::{image_input, numbers, Model};
 
 /// What the model sees round a bird, as a share of its longer side. It needs some background to tell
 /// the bird from it.
 const MARGIN: f32 = 0.25;
+
+/// What stays round a trimmed cutout, as a share of its longer side.
+const TRIM_MARGIN: f32 = 0.05;
 
 /// A box that ends this close to the edge of the photo reaches it, as a share of the box's longer side.
 /// Boxes are not exact, and a strip of a bird that the photo cuts off would be missing.
@@ -53,12 +58,14 @@ impl Cutter {
         })
     }
 
-    /// The opacity of the birds in `regions` (each looked at on its own, and joined), or of the main
-    /// subject of the whole photo when there are none. It is as large as the photo; 0 is background.
-    pub fn mask(&self, pixels: &RgbImage, regions: &[PixelRect]) -> Result<GrayImage> {
+    /// The opacity of the birds in `boxes` (each looked at on its own, and joined), or without `boxes`
+    /// of the main subject of the whole photo. It is as large as the photo; 0 is background, and what is
+    /// clear in the photo.
+    pub fn mask(&self, photo: &Photo, boxes: Option<&[BBox]>) -> Result<GrayImage> {
+        let pixels = &photo.pixels;
         let (width, height) = pixels.dimensions();
         let mut mask = GrayImage::new(width, height);
-        if regions.is_empty() {
+        if boxes.is_none() {
             let whole = PixelRect {
                 x: 0,
                 y: 0,
@@ -67,13 +74,21 @@ impl Cutter {
             };
             join(&mut mask, whole, self.look(pixels, whole)?.view())?;
         }
-        for region in regions {
-            let Some(view) = with_margin(region, width, height) else {
+        for bbox in boxes.into_iter().flatten() {
+            let region = bbox.pixels(width, height);
+            let view = region.and_then(|region| with_margin(&region, MARGIN, width, height));
+            let (Some(region), Some(view)) = (region, view) else {
                 continue;
             };
             let mut opacity = self.look(pixels, view)?;
-            clear_outside(&mut opacity, &up_to_the_edge(region, width, height), view);
+            clear_outside(&mut opacity, &up_to_the_edge(&region, width, height), view);
             join(&mut mask, view, opacity.view())?;
+        }
+        for (seen, own) in mask
+            .iter_mut()
+            .zip(photo.alpha.iter().flat_map(|a| a.iter()))
+        {
+            *seen = (u16::from(*seen) * u16::from(*own) / 255) as u8;
         }
         Ok(mask)
     }
@@ -94,14 +109,14 @@ impl Cutter {
     }
 }
 
-fn with_margin(region: &PixelRect, width: u32, height: u32) -> Option<PixelRect> {
+fn with_margin(region: &PixelRect, margin: f32, width: u32, height: u32) -> Option<PixelRect> {
     BBox::new(
         region.x as f32,
         region.y as f32,
         (region.x + region.width) as f32,
         (region.y + region.height) as f32,
     )
-    .padded(MARGIN)
+    .padded(margin)
     .pixels(width, height)
 }
 
@@ -186,6 +201,43 @@ fn enlarge(map: ArrayView2<f32>, width: u32, height: u32) -> Result<Vec<F32>> {
     let smooth = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom));
     Resizer::new().resize_typed(&map, &mut target, &smooth)?;
     Ok(large)
+}
+
+/// A subject without its background.
+pub struct Subject {
+    pub pixels: RgbaImage,
+    /// Its opacity.
+    pub mask: GrayImage,
+    /// Its share of the photo.
+    pub share: f64,
+    /// Its place in the photo.
+    pub bounds: PixelRect,
+}
+
+impl Subject {
+    /// The subject that a mask shows; `None` if nothing stands out.
+    pub fn new(photo: &RgbImage, mask: GrayImage, is_trimmed: bool) -> Option<Self> {
+        let bounds = bounds(&mask, HALF)?;
+        let size = mask.iter().filter(|&&opacity| opacity >= HALF).count();
+        let mut subject = Self {
+            pixels: cut(photo, &mask),
+            share: size as f64 / mask.len() as f64,
+            bounds,
+            mask,
+        };
+        if is_trimmed {
+            let (width, height) = photo.dimensions();
+            let PixelRect {
+                x,
+                y,
+                width,
+                height,
+            } = with_margin(&bounds, TRIM_MARGIN, width, height).unwrap_or(bounds);
+            subject.pixels = crop_imm(&subject.pixels, x, y, width, height).to_image();
+            subject.mask = crop_imm(&subject.mask, x, y, width, height).to_image();
+        }
+        Some(subject)
+    }
 }
 
 /// The subject alone, with clean colours along its edge and nothing hidden under clear pixels.
@@ -356,11 +408,11 @@ mod tests {
     #[test]
     fn views_get_a_margin_and_stay_in_the_photo() {
         assert_eq!(
-            with_margin(&rect(100, 100, 40, 20), 1000, 1000),
+            with_margin(&rect(100, 100, 40, 20), MARGIN, 1000, 1000),
             Some(rect(90, 90, 60, 40))
         );
         assert_eq!(
-            with_margin(&rect(0, 90, 40, 10), 100, 100),
+            with_margin(&rect(0, 90, 40, 10), MARGIN, 100, 100),
             Some(rect(0, 80, 50, 20))
         );
     }
@@ -490,9 +542,9 @@ mod tests {
         let file = locate(Role::Cutout, &Choice::from_env(Role::Cutout), &watch).unwrap();
         let model = Model::open(&file, Default::default(), &watch).unwrap();
         let cutter = Cutter::new(model).unwrap();
-        let photo = image::open("../example.jpg").unwrap().to_rgb8();
-        let magpie = rect(360, 380, 650, 400);
-        let mask = cutter.mask(&photo, &[magpie]).unwrap();
+        let mut photo = crate::photo::read("../example.jpg".as_ref()).unwrap();
+        let magpie = BBox::new(360.0, 380.0, 1010.0, 780.0);
+        let mask = cutter.mask(&photo, Some(&[magpie])).unwrap();
         let bounds = |mask: &GrayImage| bounds(mask, HALF);
         let found = bounds(&mask).unwrap();
         let found = BBox::new(
@@ -501,17 +553,16 @@ mod tests {
             (found.x + found.width) as f32,
             (found.y + found.height) as f32,
         );
-        assert!(
-            found.iou(&BBox::new(360.0, 380.0, 1010.0, 780.0)) > 0.85,
-            "{found:?}"
-        );
+        assert!(found.iou(&magpie) > 0.85, "{found:?}");
+        // Without a bird there is nothing, not the main subject.
+        assert_eq!(bounds(&cutter.mask(&photo, Some(&[])).unwrap()), None);
 
         let mut state = 1_u32;
-        let noise = RgbImage::from_fn(400, 300, |_, _| {
+        photo.pixels = RgbImage::from_fn(400, 300, |_, _| {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             Rgb([(state >> 24) as u8; 3])
         });
-        assert_eq!(bounds(&cutter.mask(&noise, &[]).unwrap()), None);
+        assert_eq!(bounds(&cutter.mask(&photo, None).unwrap()), None);
     }
 
     /// `cargo test --release --lib cutout::tests::speed -- --ignored --nocapture`

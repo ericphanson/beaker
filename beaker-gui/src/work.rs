@@ -8,16 +8,16 @@ use std::sync::Arc;
 use std::{slice, thread};
 
 use anyhow::{ensure, Error, Result};
-use beaker::commands::{cull, identify, workers};
 use beaker::detector::{self, Bird, Detector};
 use beaker::models::{self, Choice, Role};
-use beaker::outputs::Outputs;
+use beaker::outputs::{self, Outputs};
 use beaker::photo::{self, Found, Photo, Source};
-use beaker::report::{count, Findings};
+use beaker::pipeline::{self, workers};
+use beaker::series::Shot;
 use beaker::session::{self, Model};
-use beaker::species::Namer;
+use beaker::species::{self, Namer};
 use beaker::watch::Watch;
-use beaker::{overlay, pipeline, sidecar};
+use beaker::{count, overlay, sidecar};
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use image::RgbImage;
 
@@ -117,10 +117,10 @@ pub fn judge(paths: Vec<PathBuf>, post: Post) {
 /// own stands for those inside it.
 fn find(paths: &[PathBuf]) -> Result<Found> {
     let watch = Watch::default();
-    let mut found = photo::find(paths, false, None, &watch)?;
+    let mut found = photo::find(paths, false, None, None, &watch)?;
     if !found.problems.is_empty() {
         let leads_nowhere = |path: &PathBuf, recursive| {
-            let found = photo::find(slice::from_ref(path), recursive, None, &watch);
+            let found = photo::find(slice::from_ref(path), recursive, None, None, &watch);
             found.is_ok_and(|found| found.photos.is_empty())
         };
         // One search for all, which finds each photo only once.
@@ -131,7 +131,7 @@ fn find(paths: &[PathBuf]) -> Result<Found> {
                 path.clone()
             }
         });
-        found = photo::find(&Vec::from_iter(paths), false, None, &watch)?;
+        found = photo::find(&Vec::from_iter(paths), false, None, None, &watch)?;
     }
     found.keep_shots(None);
     Ok(found)
@@ -156,9 +156,9 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
         &watch,
         |source| photo::read(&source.path),
         |source, photo| {
-            let birds = detector.find(&photo.pixels, detector::Options::default())?;
+            let birds = detector.find(&photo, detector::Options::default())?;
             let seen = Seen {
-                look: cull::look(&photo, source, &birds, false)?,
+                shot: Shot::new(&source.path, photo.taken, photo.focal_mm, &birds),
                 birds,
                 size: photo.pixels.dimensions().into(),
                 stars: sidecar::decided_stars(source, &outputs),
@@ -205,7 +205,7 @@ pub type Unnamed = (usize, Arc<Full>, Vec<Bird>);
 pub fn name(post: Post) -> SyncSender<Unnamed> {
     let (jobs, photos) = sync_channel::<Unnamed>(1);
     thread::spawn(move || {
-        let namer = open(Role::Identify).and_then(|model| Namer::new(model, identify::SURE));
+        let namer = open(Role::Identify).and_then(|model| Namer::new(model, species::SURE));
         let namer = match namer {
             Ok(namer) => namer,
             Err(error) => {
@@ -213,9 +213,9 @@ pub fn name(post: Post) -> SyncSender<Unnamed> {
                 return;
             }
         };
-        for (i, full, birds) in photos {
-            let names = identify::name(&namer, &full.photo, birds, None, false);
-            let text = names.map_or_else(|error| tell(&error), |names| names.line());
+        for (i, full, mut birds) in photos {
+            let names = namer.name(&full.photo, full.photo.taken, &mut birds, None, false);
+            let text = names.map_or_else(|error| tell(&error), |_| species::line(&birds));
             post.send(News::Named(i, text));
         }
     });
@@ -253,7 +253,7 @@ fn save_all(
                 "the photos are in {} already; copy them to another folder",
                 folder.display()
             );
-            cull::copies(photos, folder)?
+            outputs::copies(photos, folder)?
         }
     };
     let (mut saved, mut others, mut errors) = (0, 0, Vec::new());
@@ -273,9 +273,9 @@ fn save_all(
                 others += usize::from(rated.is_ok());
                 rated.err().map(Err)
             }
-            Target::Folder(_) if fate.keep => Some(cull::copy_shot(photo, &outputs)),
+            Target::Folder(_) if fate.keep => Some(outputs::copy_shot(photo, &outputs)),
             Target::Folder(_) => {
-                others += usize::from(cull::has_copy(photo, &outputs));
+                others += usize::from(outputs::has_copy(photo, &outputs));
                 None
             }
         };

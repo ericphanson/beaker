@@ -114,7 +114,7 @@ impl Picture {
                 bird.head.iter().for_each(|head| draw(head.bbox, 1.0, HEAD));
             }
             // The one that the photo is judged by.
-            if let Some(bbox) = seen.look.head {
+            if let Some(bbox) = seen.judged() {
                 draw(bbox, 2.0, HEAD);
             }
         }

@@ -6,11 +6,10 @@ use std::sync::mpsc::{channel, Receiver, SyncSender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use beaker::commands::cull::Place;
-use beaker::commands::left_out;
+use beaker::count;
 use beaker::models::Role;
-use beaker::photo::Source;
-use beaker::report::count;
+use beaker::photo::{left_out, Source};
+use beaker::series::{judgement, Place};
 use egui::{
     text::LayoutJob, Align, Align2, Button, Color32, Event, FontId, Key, Label, Layout, Modifiers,
     Painter, Pos2, Rect, RichText, Stroke, TextFormat, TextureHandle, Vec2,
@@ -349,18 +348,19 @@ impl Photos {
         let name = self.choice.files[i].relative.to_string_lossy();
         add(&name.replace(char::is_control, "?"), TEXT);
         let place = self.choice.place(i).copied();
-        if let Some(place) = place.filter(|_| self.picture.with_findings) {
-            let judged = self.choice.seen(i).and_then(|seen| seen.look.head);
-            let other = judged.zip(self.choice.focus(i));
+        let seen = self.choice.seen(i);
+        if let Some(seen) = seen.filter(|_| self.picture.with_findings) {
+            let other = seen.judged().zip(self.choice.focus(i));
             let is_other = other.is_some_and(|(judged, focus)| !judged.contains(focus));
             let whose = if is_other && self.picture.is_close {
                 ", another bird"
             } else {
                 ""
             };
-            add(&(place.judgement() + whose), QUIET);
+            add(&(judgement(&seen.birds) + whose), QUIET);
         }
-        let is_broken = self.choice.seen(i).is_none() || matches!(self.full.get(&i), Some(Err(_)));
+        let is_judged = seen.is_some_and(|seen| seen.shot.sharpness.is_some());
+        let is_broken = seen.is_none() || matches!(self.full.get(&i), Some(Err(_)));
         if let Some(names) = self.names.as_ref().filter(|_| !is_broken) {
             let name = names.known.get(&i).cloned().flatten();
             add(&name.unwrap_or("Looking up the name…".to_string()), TEXT);
@@ -369,11 +369,11 @@ impl Photos {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if let Some(place) = place {
-                let proposal = match place.sharpness {
+                let proposal = match is_judged {
                     _ if place.keep => "Leave to beaker: keep",
                     _ if place.lacks_detail => "Leave to beaker: too little detail",
-                    Some(_) => "Leave to beaker: not the best",
-                    None => "Leave to beaker: no bird to judge",
+                    true => "Leave to beaker: not the best",
+                    false => "Leave to beaker: no bird to judge",
                 };
                 let decision = self.choice.decision(i);
                 for (text, keep) in [

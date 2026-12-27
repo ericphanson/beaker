@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A box with real-valued corners: `(x1, y1)` is the top left.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct BBox {
     pub x1: f32,
     pub y1: f32,
@@ -12,7 +12,7 @@ pub struct BBox {
 }
 
 /// Whole pixels inside an image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PixelRect {
     pub x: u32,
     pub y: u32,
@@ -73,6 +73,13 @@ impl BBox {
 
     pub fn contains(&self, (x, y): (f32, f32)) -> bool {
         x >= self.x1 && x <= self.x2 && y >= self.y1 && y <= self.y2
+    }
+
+    /// The part of the box that is in an image.
+    pub fn clipped(&self, width: u32, height: u32) -> BBox {
+        let [x1, x2] = [self.x1, self.x2].map(|x| x.clamp(0.0, width as f32));
+        let [y1, y2] = [self.y1, self.y2].map(|y| y.clamp(0.0, height as f32));
+        BBox::new(x1, y1, x2, y2)
     }
 
     /// The box made `times` as wide and high round the same centre.

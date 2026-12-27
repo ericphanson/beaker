@@ -29,6 +29,7 @@ import score  # noqa: E402
 VERSIONS = 8
 LOOKS = ("plain", "close")
 UNSETTLED = 0.58  # confidence
+EDGE = 0.05  # how near a box's overlap with a label may be to the least that counts
 OTHERS = 150  # photos to check that the settled ones are settled
 MEASURES = (
     "birds missed, %",
@@ -68,9 +69,12 @@ def look(program: Path, device: str, way: str, photos: list[Path], out: Path) ->
     return score.answers(out)
 
 
-def is_settled(versions: list[score.Answer]) -> bool:
+def is_settled(versions: list[score.Answer], labels: np.ndarray) -> bool:
     first = versions[0]
     for answer in versions:
+        overlap = score.iou(labels, answer.birds)
+        if ((overlap > score.SAME - EDGE) & (overlap < score.SAME + EDGE)).any():
+            return False
         if len(answer.birds) != len(first.birds):
             return False
         if len(answer.birds) == 0:
@@ -111,14 +115,18 @@ def main() -> None:
     for way in LOOKS:
         for v in range(VERSIONS):
             answers["coreml", way, v] = ask("coreml", way, v, keys, "gpu")
-    unsettled = [
-        key
-        for key in keys
-        if not all(
-            is_settled([answers["coreml", way, v][key[1]] for v in range(VERSIONS)])
-            for way in LOOKS
-        )
-    ]
+    labels = pd.read_parquet(score.HERE / "labels.parquet")
+    judged = pd.read_csv(score.HERE / "judged.csv")
+    truth = score.truths(files, labels, judged)
+    measures = {m.name: m for m in score.MEASURES if m.name in MEASURES}
+
+    def settled(id: str) -> bool:
+        ways = [
+            [answers["coreml", way, v][id] for v in range(VERSIONS)] for way in LOOKS
+        ]
+        return all(is_settled(versions, truth[id].birds) for versions in ways)
+
+    unsettled = [key for key in keys if not settled(key[1])]
     rest = sorted(set(keys) - set(unsettled))
     some = np.random.default_rng(0).choice(len(rest), OTHERS, replace=False)
     others = [rest[i] for i in sorted(some)]
@@ -126,11 +134,6 @@ def main() -> None:
     for way in LOOKS:
         for v in range(VERSIONS):
             answers["cpu", way, v] = ask("cpu", way, v, unsettled, "cpu")
-
-    labels = pd.read_parquet(score.HERE / "labels.parquet")
-    judged = pd.read_csv(score.HERE / "judged.csv")
-    truth = score.truths(files, labels, judged)
-    measures = {m.name: m for m in score.MEASURES if m.name in MEASURES}
 
     wrong = 0
     for way in LOOKS:
@@ -140,7 +143,8 @@ def main() -> None:
                 ours = score.compare(truth[key], answers["coreml", way, v][key])
                 theirs = score.compare(truth[key], found[key])
                 for name, column in (("birds", "missed"), ("said", "right")):
-                    pair = [[r[column] for r in t[name]] for t in (ours, theirs)]
+                    # Sorted, because birds that are equally sure may change places
+                    pair = [sorted(r[column] for r in t[name]) for t in (ours, theirs)]
                     wrong += pair[0] != pair[1]
     print(f"{wrong} answers differ among {OTHERS} settled photos, 2 versions, 2 ways")
 

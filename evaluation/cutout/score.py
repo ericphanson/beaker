@@ -57,7 +57,7 @@ HAZE = (0.02, 0.5)
 HAZY = 0.01
 CUT = 0.01
 TOO_LONG = 0.2
-TRIM_MARGIN = 0.05  # as in commands/cutout.rs
+TRIM_MARGIN = 0.05  # as in cutout.rs
 MARGIN, MODEL = 0.25, 768  # what the model sees round a bird, and at how many pixels
 
 SHRINK = 4
@@ -224,14 +224,24 @@ def opacity_model(opacity: np.ndarray, path: Path):
 
 
 def results_of(command: list, env: dict[str, str]) -> Iterator[dict]:
-    """The JSON objects that beaker prints."""
+    """The JSON objects that beaker prints, those of a beaker before docs/json.md in the form of now."""
     count = 0
     with subprocess.Popen(
         list(map(str, command)), stdout=subprocess.PIPE, env=env, text=True
     ) as beaker:
         for line in beaker.stdout:
             count += 1
-            yield json.loads(line)
+            found = json.loads(line)
+            if "share" in found:
+                found["birds"] = [{}] * found.get("birds", 0)
+                if "cutout" in found:
+                    place = Path(found["folder"])
+                    found["cutout"] = dict(
+                        file=place / found["cutout"], bounds=found["bounds"]
+                    )
+                    if "mask" in found:
+                        found["cutout"]["mask"] = place / found["mask"]
+            yield found
     if not count:
         raise SystemExit("beaker gave no result; see its message above")
 
@@ -258,9 +268,12 @@ def cut_out(
         for found in results_of(command, args.env):
             name = Path(found["photo"]).stem
             row = dict(id=name) | {k: v for k, v in found.items() if k in KEPT}
-            if found.get("mask"):
-                (made / found["mask"]).replace(masks / f"{name}.png")
-                (made / found["cutout"]).unlink()
+            if "birds" in found:
+                row["birds"] = len(found["birds"])
+            if cutout := found.get("cutout"):
+                row["bounds"] = cutout["bounds"]
+                Path(cutout["mask"]).replace(masks / f"{name}.png")
+                Path(cutout["file"]).unlink()
             with lock, listing.open("a") as file:
                 print(json.dumps(row), file=file)
         shutil.rmtree(made, ignore_errors=True)
@@ -276,7 +289,7 @@ def cut_out(
         raise SystemExit(f"no result for {len(missing)} photos; run it again")
 
 
-KEPT = ("error", "width", "height", "birds", "peak", "share", "bounds")
+KEPT = ("error", "width", "height", "peak")
 
 
 def jsonl(path: Path) -> list[dict]:
@@ -288,7 +301,7 @@ def jsonl(path: Path) -> list[dict]:
 
 
 def find_boxes(photos: list[Path], listing: Path, args: argparse.Namespace):
-    """The boxes that `beaker detect` gives. `beaker cutout` uses the same, but does not tell them."""
+    """The boxes that `beaker detect` gives. `beaker cutout` uses the same."""
     listing.parent.mkdir(parents=True, exist_ok=True)
     done = {row["id"] for row in jsonl(listing)}
     todo = [photo for photo in photos if photo.stem not in done]
@@ -381,9 +394,9 @@ def colours(data: Path, args: argparse.Namespace):
         found = next(iter(results_of(command, args.env)))
         if "cutout" not in found:
             sys.exit(f"{photo.stem}: {found}")
-        result = read(made / found["cutout"])
+        result = read(Path(found["cutout"]["file"]))
         rows.append(dict(id=photo.stem, width=width) | colour_error(result, truth))
-        (made / found["cutout"]).unlink()
+        Path(found["cutout"]["file"]).unlink()
     shutil.rmtree(made)
     pl.DataFrame(rows).write_parquet(folder / "colours.parquet")
     print(f"{len(rows)} photos coloured with their true opacity")

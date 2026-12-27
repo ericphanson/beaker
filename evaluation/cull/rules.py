@@ -532,18 +532,19 @@ def check(options):
         answers.ask(options.beaker, "cull", {n: options.eval / n for n in left}, to)
         kept = False  # whether an earlier shot of the series was
         for row in answers.read_lines(to):
-            ours = judged(here[row["photo"]])
-            kept = kept and row["rank"] > 1
-            theirs = (row.get("sharpness") or {}).get("detail", NAN)
+            ours, place = judged(here[row["photo"]]), row["cull"]
+            kept = kept and place["rank"] > 1
+            theirs = [b["sharpness"] for b in row["birds"] if "sharpness" in b]
+            detail = max((s["detail"] for s in theirs if "detail" in s), default=NAN)
             # Of a head without edges this script says a ten-thousandth, the program 0.
             near = {"rtol": 1e-4, "atol": 1e-3, "equal_nan": True}
-            same = np.isclose(ours[RULE], theirs, **near)
-            same &= row["lacks_detail"] == bool(ours[RULE] < LIMIT)
-            keep = "sharpness" in row and not row["lacks_detail"] and not kept
+            same = np.isclose(ours[RULE], detail, **near)
+            same &= place["lacks_detail"] == bool(ours[RULE] < LIMIT)
+            keep = bool(theirs) and not place["lacks_detail"] and not kept
             # A shot without a head does not move up.
-            keep &= ours["kind"] == "head" or row["rank"] == 1
-            wrong += not (same and row["keep"] == keep)
-            kept |= row["keep"]
+            keep &= ours["kind"] == "head" or place["rank"] == 1
+            wrong += not (same and place["keep"] == keep)
+            kept |= place["keep"]
         print(f"{part}: {len(here)} photos compared", flush=True)
     print(f"{wrong} differ")
     return int(wrong > 0)

@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use beaker::commands::cull::{rank, Look, Place, GAP, KEEP};
 use beaker::detector::Bird;
+use beaker::geometry::BBox;
 use beaker::photo::Source;
-use beaker::series::MIN_DETAIL;
+use beaker::series::{rank, sharpest, Place, Shot, GAP, KEEP, MIN_DETAIL};
 
 use crate::work::tell;
 
@@ -14,7 +14,7 @@ const FAR: usize = 8;
 
 /// What beaker found in one photo.
 pub struct Seen {
-    pub look: Look,
+    pub shot: Shot,
     pub birds: Vec<Bird>,
     /// Width and height in pixels.
     pub size: [u32; 2],
@@ -23,11 +23,9 @@ pub struct Seen {
 }
 
 impl Seen {
-    /// The bird that the photo is judged by.
-    fn judged_bird(&self) -> Option<&Bird> {
-        let part = |bird: &Bird| bird.head.unwrap_or(bird.body).bbox;
-        let mut birds = self.birds.iter();
-        birds.find(|bird| Some(part(bird)) == self.look.head)
+    /// The head that the photo is judged by, or the bird if its head was not found.
+    pub fn judged(&self) -> Option<BBox> {
+        sharpest(&self.birds).map(|bird| bird.head.unwrap_or(bird.body).bbox)
     }
 }
 
@@ -90,13 +88,13 @@ impl Choice {
     }
 
     fn sort(&mut self) {
-        let (seen, looks): (Vec<usize>, Vec<&Look>) = self
+        let (seen, shots): (Vec<usize>, Vec<&Shot>) = self
             .answers
             .iter()
             .enumerate()
-            .filter_map(|(i, answer)| Some((i, &answer.as_ref()?.as_ref().ok()?.look)))
+            .filter_map(|(i, answer)| Some((i, &answer.as_ref()?.as_ref().ok()?.shot)))
             .unzip();
-        let ranked = rank(&looks, GAP, KEEP, MIN_DETAIL);
+        let ranked = rank(&shots, GAP, KEEP, MIN_DETAIL);
         let places = ranked.iter().flatten().map(|&(k, place)| (seen[k], place));
         self.places = places.collect();
         let series = |series: &Vec<(usize, Place)>| series.iter().map(|&(k, _)| seen[k]).collect();
@@ -267,7 +265,7 @@ impl Choice {
     pub fn focus(&self, photo: usize) -> Option<(f32, f32)> {
         let row = &self.series[self.row_of(photo)?];
         let (best, seen) = (self.seen(row[0])?, self.seen(photo)?);
-        let model = best.judged_bird()?;
+        let model = sharpest(&best.birds)?;
         let scale = |k: usize| seen.size[k] as f32 / best.size[k] as f32;
         let here = |(x, y): (f32, f32)| (x * scale(0), y * scale(1));
         let (x, y) = here(model.body.bbox.center());
@@ -314,11 +312,12 @@ impl Choice {
         let fate = |(&photo, &place): (&usize, &Place)| {
             // Without a bird beaker has no opinion, but the photographer may have one.
             let own = self.decision(photo).map(|keep| if keep { 5 } else { 1 });
+            let birds = self.seen(photo).map_or(&[][..], |seen| &seen.birds);
             Fate {
                 photo,
                 keep: self.keeps(photo),
                 is_decided: own.is_some(),
-                stars: own.or(place.stars()),
+                stars: own.or(place.stars(birds)),
             }
         };
         self.places.iter().map(fate).collect()
@@ -328,10 +327,7 @@ impl Choice {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use beaker::commands::detect::Judged;
-    use beaker::detector::{Class, Found};
-    use beaker::geometry::BBox;
-    use beaker::series::Shot;
+    use beaker::detector::{Class, Found, Judged};
     use beaker::sharpness::Sharpness;
 
     pub fn source(name: &str) -> Source {
@@ -354,37 +350,38 @@ pub mod tests {
         Bird {
             body: found(x, y, 100.0),
             head: Some(found(x + 20.0, y + 20.0, 40.0)),
-            eyes: Vec::new(),
-            beak: None,
+            ..Bird::default()
         }
     }
 
     /// A photo taken at a second of the day, with a head as blurred as `blur`, or without a bird.
     pub fn seen(second: u32, blur: Option<f32>) -> Seen {
         let day = chrono::NaiveDate::from_ymd_opt(2026, 5, 1).unwrap();
-        let sharpness = blur.map(|blur| Sharpness {
-            blur,
-            resolved: 200.0 - blur,
-            pixels: 200,
-            detail: Some(400.0 - 4.0 * blur),
-        });
-        Seen {
-            look: Look {
-                shot: Shot {
-                    folder: "day".into(),
-                    taken: day.and_hms_opt(6, second / 60, second % 60),
-                    focal_mm: None,
-                },
-                birds: usize::from(blur.is_some()),
-                best: sharpness.map(|sharpness| Judged {
+        let birds = blur.map(|blur| {
+            let sharpness = Sharpness {
+                blur,
+                resolved: 200.0 - blur,
+                pixels: 200,
+                detail: Some(400.0 - 4.0 * blur),
+            };
+            Bird {
+                sharpness: Some(Judged {
                     part: Class::Head,
                     verdict: sharpness.verdict(),
                     sharpness,
                 }),
-                head: blur.map(|_| BBox::new(100.0, 80.0, 140.0, 120.0)),
-                pictures: None,
-            },
-            birds: Vec::from_iter(blur.map(|_| bird(80.0, 60.0))),
+                ..bird(80.0, 60.0)
+            }
+        });
+        let birds = Vec::from_iter(birds);
+        Seen {
+            shot: Shot::new(
+                "day/a.jpg".as_ref(),
+                day.and_hms_opt(6, second / 60, second % 60),
+                None,
+                &birds,
+            ),
+            birds,
             size: [600, 400],
             stars: None,
         }
@@ -520,18 +517,19 @@ pub mod tests {
     #[test]
     fn a_close_look_stays_with_the_bird_of_the_best_shot() {
         let mut choice = day();
+        // The best shot.
+        assert_eq!(choice.focus(2), Some((120.0, 100.0)));
         let mut change = |photo: usize, birds: Vec<Bird>, size| {
             let old = choice.answers[photo].take().unwrap().ok().unwrap();
             choice.answers[photo] = Some(Ok(Seen { birds, size, ..old }));
             choice.focus(photo)
         };
         let same = [600, 400];
-        // 2 is the best shot, with its head at 120, 100. In 0 another bird is the sharper one.
-        assert_eq!(
-            change(2, vec![bird(80.0, 60.0)], same),
-            Some((120.0, 100.0))
-        );
-        let two = vec![bird(300.0, 60.0), bird(90.0, 70.0)];
+        let sharper = Bird {
+            sharpness: seen(0, Some(1.0)).birds[0].sharpness,
+            ..bird(300.0, 60.0)
+        };
+        let two = vec![sharper, bird(90.0, 70.0)];
         assert_eq!(change(0, two, same), Some((130.0, 110.0)));
         let headless = Bird {
             head: None,

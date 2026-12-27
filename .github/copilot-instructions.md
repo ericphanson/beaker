@@ -48,7 +48,7 @@ profile is optimised but links in seconds.
 
 ## Do not commit
 
-Results (`*.beaker.toml`, `*_cutout.png`, `*_crop-*.jpg`, `*_boxes.jpg`), model files, credentials,
+Results (`*_cutout.png`, `*_crop-*.jpg`, `*_boxes.jpg`), model files, credentials,
 or photos that are not free to share. `example*.jpg` and `example-no-bg.png` are used by the README
 and the tests: keep them.
 

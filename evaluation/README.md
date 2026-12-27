@@ -12,6 +12,7 @@ alternatives.
 | `cull/` | which shots are thrown out because the bird is not sharp, and by what a series is ordered: [plan](cull/PLAN.md) |
 | `detector/` | thresholds, tiles, close-ups, joining boxes, which part belongs to which bird: [results](detector/RESULTS.md) |
 | `cutout/` | margins, levels, stray pieces, edge colours, "no bird here": [results](./cutout/RESULTS.md) |
+| `speed/` | how long beaker takes on a Mac, and whether its GPU says the same as the processor: [results](speed/RESULTS.md) |
 
 ## Protocol
 

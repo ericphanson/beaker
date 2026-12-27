@@ -4,13 +4,21 @@
 use std::collections::HashMap;
 
 use anyhow::{ensure, Context, Result};
+use chrono::{Datelike, NaiveDateTime};
 use image::{imageops, Rgb, RgbImage};
 use ndarray::{concatenate, Array2, Axis};
-use serde::Serialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
 
+use crate::count;
+use crate::detector::{certain, or_certain, or_default, Bird};
 use crate::geometry::BBox;
-use crate::photo::Place;
+use crate::photo::{Photo, Place};
 use crate::session::{image_input, numbers, Model};
+
+/// How many of 100 names should be right, unless told otherwise.
+pub const SURE: &str = "98";
 
 /// Birds that the model sees at a time: a flock at once would need gigabytes.
 const BATCH: usize = 8;
@@ -20,7 +28,7 @@ const GUESSES: usize = 5;
 const LARGEST: f64 = 8192.0;
 
 /// How finely a bird is named.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Rank {
     Species,
@@ -30,24 +38,49 @@ pub enum Rank {
     Bird,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Name {
     pub scientific: String,
     /// Some genera have none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub english: Option<String>,
+    /// A name that somebody wrote is certain if nothing else is said.
+    #[serde(default = "certain", deserialize_with = "or_certain")]
     pub probability: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Answer {
     /// The finest rank that is sure enough.
     pub rank: Rank,
     /// `None` for `Rank::Bird`.
-    #[serde(flatten)]
+    #[serde(flatten, deserialize_with = "name_if_any")]
     pub name: Option<Name>,
     /// The most probable species, sure or not.
+    #[serde(default, deserialize_with = "or_default")]
     pub guesses: Vec<Name>,
+}
+
+/// By itself, a flattened `Option` takes a name with a mistake for none.
+fn name_if_any<'de, D: Deserializer<'de>>(input: D) -> Result<Option<Name>, D::Error> {
+    let fields = Map::deserialize(input)?;
+    let is_said = |key| fields.get(key).is_some_and(|value| !value.is_null());
+    if !is_said("scientific") && !is_said("english") {
+        return Ok(None);
+    }
+    let name = Name::deserialize(Value::from(fields));
+    name.map(Some).map_err(D::Error::custom)
+}
+
+/// Where the place comes from by which birds were named. The place itself is nobody's business but the
+/// photographer's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlaceFrom {
+    Photo,
+    /// The user said near what the photo was taken.
+    Near,
+    Unknown,
 }
 
 pub struct Namer {
@@ -68,8 +101,32 @@ impl Namer {
         Ok(Self { model, facts })
     }
 
-    /// Names each of `birds`. `day` is the day of the year; it says nothing without a place.
+    /// Names the birds of a photo, by when it was `taken`, and by where as the photo tells, unless that is
+    /// `anywhere`, or else by what is `near`.
     pub fn name(
+        &self,
+        photo: &Photo,
+        taken: Option<NaiveDateTime>,
+        birds: &mut [Bird],
+        near: Option<Place>,
+        anywhere: bool,
+    ) -> Result<PlaceFrom> {
+        let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
+        let own = photo.place.filter(|_| !anywhere);
+        let day = taken.map(|time| time.ordinal());
+        let answers = self.answers(&photo.pixels, &boxes, own.or(near), day)?;
+        for (bird, answer) in birds.iter_mut().zip(answers) {
+            bird.species = Some(answer);
+        }
+        Ok(match (own, near) {
+            (Some(_), _) => PlaceFrom::Photo,
+            (None, Some(_)) => PlaceFrom::Near,
+            (None, None) => PlaceFrom::Unknown,
+        })
+    }
+
+    /// `day` is the day of the year; it says nothing without a place.
+    fn answers(
         &self,
         pixels: &RgbImage,
         birds: &[BBox],
@@ -108,6 +165,69 @@ impl Namer {
             }
         }
         Ok(answers)
+    }
+}
+
+/// What is known of the birds' species, the surest first, and those without a name last.
+fn by_sureness(birds: &[Bird]) -> Vec<&Answer> {
+    let mut answers = Vec::from_iter(birds.iter().filter_map(|bird| bird.species.as_ref()));
+    let sureness = |answer: &Answer| answer.name.as_ref().map_or(0.0, |name| name.probability);
+    answers.sort_by(|a, b| sureness(b).total_cmp(&sureness(a)));
+    answers
+}
+
+/// The English and scientific names of the species that are sure.
+pub fn keywords(birds: &[Bird]) -> Vec<String> {
+    let mut keywords = Vec::new();
+    for answer in by_sureness(birds) {
+        let name = answer.name.iter().filter(|_| answer.rank == Rank::Species);
+        for word in name.flat_map(|name| name.english.iter().chain([&name.scientific])) {
+            if !keywords.contains(word) {
+                keywords.push(word.clone());
+            }
+        }
+    }
+    keywords
+}
+
+/// `Carrion Crow (Corvus corone) 99%; 2 birds of unsure kind`
+pub fn line(birds: &[Bird]) -> String {
+    if birds.is_empty() {
+        return "no birds".to_string();
+    }
+    let mut kinds: Vec<(&Answer, usize)> = Vec::new();
+    for answer in by_sureness(birds) {
+        let name = |answer: &Answer| answer.name.as_ref().map(|name| name.scientific.clone());
+        match kinds
+            .iter_mut()
+            .find(|(kind, _)| name(kind) == name(answer))
+        {
+            Some((_, number)) => *number += 1,
+            None => kinds.push((answer, 1)),
+        }
+    }
+    let kinds = kinds.into_iter().map(|(kind, number)| match &kind.name {
+        None => format!("{} of unsure kind", count(number, "bird")),
+        Some(name) if number == 1 => describe(kind.rank, name),
+        Some(name) => format!("{number} x {}", describe(kind.rank, name)),
+    });
+    kinds.collect::<Vec<_>>().join("; ")
+}
+
+/// `Eurasian Magpie (Pica pica) 97%`, or `genus Pica (Typical Magpies) 97%, species unsure`.
+fn describe(rank: Rank, name: &Name) -> String {
+    let (scientific, english) = (&name.scientific, name.english.as_deref());
+    let both = match (rank, english) {
+        (_, None) => scientific.clone(),
+        (Rank::Species, Some(english)) => format!("{english} ({scientific})"),
+        (_, Some(english)) => format!("{scientific} ({english})"),
+    };
+    // Nothing is ever quite sure.
+    let percent = (name.probability * 100.0).round().min(99.0);
+    match rank {
+        Rank::Genus => format!("genus {both} {percent}%, species unsure"),
+        Rank::Family => format!("family {both} {percent}%, genus unsure"),
+        _ => format!("{both} {percent}%"),
     }
 }
 
@@ -177,6 +297,7 @@ impl Facts {
 
     /// A square round the middle of the bird, as `crop` in identify/check.py cuts it.
     fn square(&self, pixels: &RgbImage, bird: BBox) -> RgbImage {
+        let bird = bird.clipped(pixels.width(), pixels.height());
         let [x1, y1, x2, y2] = [bird.x1, bird.y1, bird.x2, bird.y2].map(f64::from);
         let side = (x2 - x1).max(y2 - y1) * (1.0 + 2.0 * self.margin);
         if side > LARGEST {
@@ -361,6 +482,9 @@ mod tests {
         for (x, y) in [(0.09, 0.5), (0.91, 0.5), (0.5, 0.49), (0.5, 0.51)] {
             assert_eq!(at(x, y), Rgb(facts.fill), "{x} {y}");
         }
+        // What a box from elsewhere has outside the photo does not count.
+        let endless = BBox::new(-5.0, 0.0, 1e30, 100.0);
+        assert!(facts.square(&photo, endless) == square);
     }
 
     #[test]
@@ -412,7 +536,7 @@ mod tests {
             .collect();
         assert!(birds.len() > 2 * BATCH);
         let namer = namer(&steps);
-        let answers = namer.name(&photo, &birds, None, None).unwrap();
+        let answers = namer.answers(&photo, &birds, None, None).unwrap();
         for (k, answer) in answers.iter().enumerate() {
             let expected = ["Avis ruber", "Avis viridis", "Caela azul"][k % 3];
             assert_eq!(
@@ -422,7 +546,7 @@ mod tests {
             );
         }
         assert_eq!(answers.len(), birds.len());
-        assert!(namer.name(&photo, &[], None, None).unwrap().is_empty());
+        assert!(namer.answers(&photo, &[], None, None).unwrap().is_empty());
     }
 
     #[test]
@@ -431,7 +555,7 @@ mod tests {
         let photo = RgbImage::new(20, 20);
         let chances = |place, day| {
             let birds = [BBox::new(5.0, 5.0, 9.0, 9.0)];
-            let answer = namer.name(&photo, &birds, place, day)?.remove(0);
+            let answer = namer.answers(&photo, &birds, place, day)?.remove(0);
             let guesses = answer.guesses.into_iter();
             anyhow::Ok(
                 guesses
@@ -476,5 +600,67 @@ mod tests {
             let error = format!("{:#}", facts(key, value).err().unwrap());
             assert!(error.contains(hint), "{error}");
         }
+    }
+
+    /// Birds with these ranks, scientific and English names, and probabilities.
+    fn named(birds: &[(Rank, &str, &str, f32)]) -> Vec<Bird> {
+        let bird = |&(rank, scientific, english, probability): &(Rank, &str, &str, f32)| Bird {
+            species: Some(Answer {
+                rank,
+                name: (rank != Rank::Bird).then(|| Name {
+                    scientific: scientific.into(),
+                    english: Some(english.to_string()).filter(|name| !name.is_empty()),
+                    probability,
+                }),
+                guesses: vec![],
+            }),
+            ..Bird::default()
+        };
+        birds.iter().map(bird).collect()
+    }
+
+    const MAGPIE: (Rank, &str, &str, f32) = (Rank::Species, "Pica pica", "Eurasian Magpie", 0.968);
+    const UNKNOWN: (Rank, &str, &str, f32) = (Rank::Bird, "", "", 0.0);
+
+    #[test]
+    fn birds_are_counted_by_name_with_the_surest_first() {
+        assert_eq!(line(&[]), "no birds");
+        assert_eq!(line(&named(&[MAGPIE])), "Eurasian Magpie (Pica pica) 97%");
+        assert_eq!(line(&named(&[UNKNOWN])), "1 bird of unsure kind");
+        let (genus, family) = (Rank::Genus, Rank::Family);
+        let many = named(&[
+            UNKNOWN,
+            (genus, "Larus", "Gulls", 0.96),
+            MAGPIE,
+            UNKNOWN,
+            (Rank::Species, "Corvus corone", "Carrion Crow", 0.9999),
+            (Rank::Species, "Pica pica", "Eurasian Magpie", 0.95),
+        ]);
+        assert_eq!(
+            line(&many),
+            "Carrion Crow (Corvus corone) 99%; 2 x Eurasian Magpie (Pica pica) 97%; \
+             genus Larus (Gulls) 96%, species unsure; 2 birds of unsure kind"
+        );
+        let coarse = named(&[
+            (family, "Laridae", "Gulls", 0.98),
+            (genus, "Aceros", "", 0.96),
+        ]);
+        assert_eq!(
+            line(&coarse),
+            "family Laridae (Gulls) 98%, genus unsure; genus Aceros 96%, species unsure"
+        );
+    }
+
+    #[test]
+    fn only_sure_species_become_keywords_and_each_once() {
+        let birds = named(&[
+            (Rank::Genus, "Larus", "Gulls", 0.99),
+            (Rank::Species, "Pica nuttalli", "", 0.96),
+            MAGPIE,
+            MAGPIE,
+            UNKNOWN,
+        ]);
+        let expected = ["Eurasian Magpie", "Pica pica", "Pica nuttalli"];
+        assert_eq!(keywords(&birds), expected);
     }
 }

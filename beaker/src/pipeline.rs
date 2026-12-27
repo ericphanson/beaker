@@ -20,16 +20,27 @@ pub trait Item: Send + 'static {
     fn memory(&self) -> Result<f64>;
 }
 
+/// How many photos to work on at the same time, with models that run on this many threads. More than 8 only
+/// take more memory: evaluation/speed/RESULTS.md.
+pub fn workers(threads: Option<usize>) -> usize {
+    threads.unwrap_or_else(cores).clamp(2, 8)
+}
+
+pub fn cores() -> usize {
+    thread::available_parallelism().map_or(1, usize::from)
+}
+
 /// Takes every item through `read` and `finish`, on `workers` threads that each see an item through, and
 /// hands each to `done` on the calling thread, in order, with its number and its result. An error or a
 /// panic is the result of that item only.
 ///
 /// `items` has a thread of its own, so results do not wait for an item that is long in coming, as from a
 /// pipe. At most `2 * workers` items are under way at any time, of which `workers` are in memory. None is
-/// begun while the others take `MOST_MEMORY`, so together they take no more than that and one item.
+/// begun while the others take `MOST_MEMORY`, so together they take no more than that and one item. That is
+/// without what `finish` needs besides, such as a mask, for up to `workers` items at once.
 ///
-/// Told to stop, it drops the items that have not got to `finish`, and hands over the others. Nobody waits
-/// for `items`.
+/// Told to stop, it drops the items that have not got to `finish`, and hands over the others: up to
+/// `workers` of them still go through all of `finish`. Nobody waits for `items`.
 pub fn run<I: Item, A, B>(
     items: impl Iterator<Item = I> + Send + 'static,
     workers: usize,
@@ -376,7 +387,7 @@ mod tests {
         );
         assert!(handed_over.is_sorted() && handed_over.contains(&(10, true)));
         assert_eq!(written.load(Ordering::SeqCst), handed_over.len());
-        assert!(handed_over.len() <= 10 + WORKERS, "{handed_over:?}");
+        assert!(handed_over.len() <= 10 + 2 * WORKERS, "{handed_over:?}");
         assert_eq!(alive.load(Ordering::SeqCst), 0);
     }
 

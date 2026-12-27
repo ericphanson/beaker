@@ -13,13 +13,17 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
    (with `--permissive`: only when every photo failed). A run that saves files also goes on when nobody
    reads its output any more, as after `| head`.
-3. **Say what happened, and what is happening.** Each photo gives one line on stdout, or one JSON object
-   with `--json`. Diagnostics go to stderr. Whatever can take a second tells a `Watch` what it does, and
-   ends soon when the `Watch` says stop. The library only tells; the program and the window draw.
+3. **Say what happened, and what is happening.** Each photo gives one line on stdout, or one
+   [JSON object](json.md) with `--json`. Diagnostics go to stderr. Whatever can take a second tells a `Watch`
+   what it does, and ends soon when the `Watch` says stop. The library only tells; the program and the window
+   draw.
 4. **Pixels are upright, and coordinates are pixels.** EXIF orientation is applied when a photo is
    read, and every box refers to the upright photo at full size.
 5. **Decode once.** A photo is read a single time per run, and at most a few are in memory.
-6. **Results do not depend on order, speed or machine load.** Photos are reported in the order given,
+6. **Use what is known.** Every command takes the lines of another in place of photos, finds what is missing,
+   and does its own part anew. So `beaker cull photos/` prints the same as
+   `beaker detect --json photos/ | beaker cull`.
+7. **Results do not depend on order, speed or machine load.** Photos are reported in the order given,
    then by name. Beaker chooses a device for each model once, before the first photo, and chooses the same
    one next time. Another device gives slightly other numbers, as a rule by less than a pixel:
    [how much](../evaluation/speed/RESULTS.md).
@@ -29,28 +33,28 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 | Module | Job | Knows about |
 |---|---|---|
 | `geometry` | `BBox`, `PixelRect` | nothing |
-| `mark` | what a file that beaker made comes from, and whether it was changed | nothing |
-| `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline`, `watch` |
-| `outputs` | names of output files; saving JPEG, PNG and text safely | `photo` types, `mark` |
+| `mark` | what a file that beaker made comes from, and whether it was changed | `photo` paths |
+| `photo` | find photos in arguments; read one (pixels, colour profile, EXIF) | `image`, EXIF, `mark`, `pipeline`, `record`, `watch` |
+| `outputs` | names of output files; saving JPEG, PNG and text safely; copying photos | `photo` types, `mark` |
 | `watch` | what beaker is doing, told as it happens; stopping it; speed and time left | names of steps and models |
 | `pipeline` | take photos as they come, several at once, through a command; order, errors, stopping | `watch`, nothing about birds |
 | `models` | which model file to use; download and check it; `beaker models` | HTTP, cache folder, `watch` |
 | `session` | open a model on a device; what it ran on | ONNX Runtime, `coreml`, `watch` |
 | `coreml` | run beaker's own models on a Mac's GPU | Core ML, plans made by `tools/coreml.py` |
-| `detector` | boxes from pixels | `session` |
 | `sharpness` | how much fine detail a region has; whether a head is sharp, which depends on its size | nothing |
+| `detector` | birds and their parts, and how sharp they are | `session`, `sharpness`, `photo` and `species` types |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
-| `cutout` | mask from pixels and the birds' boxes; cut out without the background's colour | `session` |
-| `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session` |
-| `series` | which photos were taken in quick succession; which of them is sharpest, and which are thrown out whatever the others are like | capture times, `sharpness` types |
-| `collage` | a place on a canvas for each bird, by outline | `cutout`, `geometry`, `watch` |
+| `cutout` | mask from a photo and the birds' boxes; cut out without the background's colour | `session`, `photo` types |
+| `species` | which species a bird is, or genus or family, by its picture, the place and the day | `session`, `photo` and `detector` types |
+| `series` | which photos were taken in quick succession; which of them is sharpest, and which are thrown out whatever the others are like | capture times, `photo` paths, `detector` types |
+| `collage` | cuts birds out of many photos and finds each a place on a canvas, by outline | `cutout`, `photo` and `detector` types, `watch` |
 | `overlay` | draw boxes on a photo | `detector` types |
 | `sidecar` | stars and keywords in XMP files beside photos, and whose the stars are; leaves files of other programs alone | `outputs`, `photo` types |
-| `report` | what is written to TOML and JSON | the types above |
+| `record` | all that is known about a photo, as a line of JSON | the types above |
 | `progress` | the line on the terminal that shows what beaker does | `watch`, indicatif |
 | `cli`, `commands/*` | arguments, and one file per command | everything |
 
-Modules above `report` are a library: no printing, no arguments, no paths they invent themselves.
+Modules above `progress` are a library: no printing, no arguments, no paths they invent themselves.
 
 ## Models on a Mac's GPU
 
@@ -64,6 +68,9 @@ models, which was slower than the processor.
 - The first time, `coreml` puts plan and weights together in the user's cache folder, checks the sum, and
   compares the answers for one picture with those of ONNX Runtime. If they differ, beaker uses the processor
   on this Mac until macOS is updated.
-- Later runs open the model in the background while the first photo is read.
+- Later runs open the model in the background while the first photo is read. They give it the same picture
+  again and compare a checksum of the answers, because Core ML's own cache can be damaged, for example when
+  several programs open a new model at the same time. If the answers are wrong, beaker builds the model again.
+  A lock file lets only one beaker at a time open a model.
 - **A new model needs a new plan.** Without one it still works, on the processor. A test fails if a plan is
   for a model that beaker does not download.

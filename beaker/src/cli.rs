@@ -1,16 +1,18 @@
 //! The command line.
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
-use clap::{Args, Parser, Subcommand};
+use clap::error::{ContextKind, ContextValue, ErrorKind};
+use clap::{Args, CommandFactory, Error, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
-use crate::commands::{cull, identify};
 use crate::detector::Class;
 use crate::models::{Choice, Role};
 use crate::photo::Place;
-use crate::series::MIN_DETAIL;
+use crate::pipeline::cores;
 use crate::session::{Device, Options};
+use crate::{series, species};
 
 #[derive(Parser)]
 #[command(
@@ -25,6 +27,47 @@ pub struct Cli {
 
     #[command(subcommand)]
     pub command: Command,
+}
+
+/// Reads the command line. Without photos, a command takes them from standard input if that `is_fed`.
+pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
+    let error = match Cli::try_parse_from(&line) {
+        Err(error) => error,
+        cli => return cli,
+    };
+    let about = |kind| match error.get(kind) {
+        Some(ContextValue::String(text)) => text.clone(),
+        Some(ContextValue::Strings(texts)) => texts.join(" "),
+        _ => String::new(),
+    };
+    let mut beaker = Cli::command();
+    beaker.build();
+    match error.kind() {
+        ErrorKind::MissingRequiredArgument if about(ContextKind::InvalidArg) == "<PHOTOS>..." => {
+            if is_fed {
+                line.push("-".into());
+                return Cli::try_parse_from(line);
+            }
+            let mut words = line.iter().skip(1).filter_map(|word| word.to_str());
+            let name = words.find(|word| beaker.find_subcommand(word).is_some());
+            let command = name.and_then(|name| beaker.find_subcommand_mut(name));
+            let command = command.expect("a command misses the photos");
+            let name = command.get_name();
+            let text = format!("Which photos? For those in this folder: beaker {name} .");
+            Err(command.error(error.kind(), text))
+        }
+        ErrorKind::InvalidSubcommand
+            if Path::new(&about(ContextKind::InvalidSubcommand)).exists() =>
+        {
+            let photos = about(ContextKind::InvalidSubcommand);
+            let quote = if photos.contains(' ') { "\"" } else { "" };
+            let text = format!(
+                "say what to do with {photos}, such as: beaker detect {quote}{photos}{quote}"
+            );
+            Err(beaker.error(error.kind(), text))
+        }
+        _ => Err(error),
+    }
 }
 
 #[derive(Subcommand)]
@@ -75,10 +118,6 @@ fn threads(text: &str) -> Result<usize, String> {
     }
 }
 
-pub fn cores() -> usize {
-    std::thread::available_parallelism().map_or(1, usize::from)
-}
-
 impl General {
     pub fn session(&self) -> Options {
         Options {
@@ -92,7 +131,8 @@ impl General {
 #[derive(Args, Debug, Clone)]
 #[command(next_help_heading = "Photos and results")]
 pub struct Photos {
-    /// Photos, folders, or patterns such as "*.jpg"
+    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is standard
+    /// input
     #[arg(required = true, value_name = "PHOTOS", help_heading = None)]
     pub photos: Vec<PathBuf>,
 
@@ -103,10 +143,6 @@ pub struct Photos {
     /// Write results here instead of next to each photo; subfolders are kept
     #[arg(short, long, value_name = "FOLDER")]
     pub output_dir: Option<PathBuf>,
-
-    /// Save the results of each photo in PHOTO.beaker.toml
-    #[arg(long)]
-    pub metadata: bool,
 
     /// Print one JSON object per photo instead of text
     #[arg(long)]
@@ -233,18 +269,18 @@ pub struct Cull {
     /// than twice or less than half the focal length. More seconds leave fewer photos to look at,
     /// and put more shots into one series that show different things. At 2, this is so in one of seven
     /// pairs of neighbours
-    #[arg(long, value_name = "SECONDS", default_value_t = cull::GAP)]
+    #[arg(long, value_name = "SECONDS", default_value_t = series::GAP)]
     pub gap: f64,
 
     /// How many photos to keep of each series at most, the sharpest first
-    #[arg(long, value_name = "N", default_value_t = cull::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
+    #[arg(long, value_name = "N", default_value_t = series::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
 
     /// Throw out each shot in which no head has this much detail, even the best of a series. The lines
     /// of `detect` and `cull` give the detail: the size of the head divided by the width of its edges.
     /// Blurred heads have little, and so have small ones: use the camera's files, not smaller copies.
     /// 0 throws out nothing
-    #[arg(long, value_name = "DETAIL", default_value_t = MIN_DETAIL)]
+    #[arg(long, value_name = "DETAIL", default_value_t = series::MIN_DETAIL)]
     pub min_detail: u16,
 
     /// Save a web page that shows the series side by side. Look at it before you delete anything:
@@ -285,7 +321,7 @@ pub struct Identify {
     /// How many of 100 names should be right. With fewer, more birds get the name of a species instead
     /// of a genus or family
     // At 95 a single name can be a guess: where the place is known, a probability of 42% is enough.
-    #[arg(long, value_name = "NUMBER", default_value = identify::SURE, value_parser = ["95", "98"])]
+    #[arg(long, value_name = "NUMBER", default_value = species::SURE, value_parser = ["95", "98"])]
     pub sure: String,
 
     /// Write the English and scientific names of the species to PHOTO.xmp files beside the photos, as
@@ -305,8 +341,8 @@ pub struct Identify {
 
 #[derive(Args, Debug, Clone)]
 pub struct Collage {
-    /// Photos, folders, or patterns such as "*.jpg". Cutouts, which have transparent parts, are used
-    /// as they are
+    /// Photos, folders, patterns such as "*.jpg", or files of what `--json` printed; `-` is standard
+    /// input. Cutouts, which have transparent parts, are used as they are
     #[arg(required = true, value_name = "PHOTOS")]
     pub photos: Vec<PathBuf>,
 
@@ -334,7 +370,7 @@ pub struct Collage {
     #[arg(short, long)]
     pub recursive: bool,
 
-    /// Print one JSON object per photo, and one for the collage, instead of text
+    /// Print one JSON object per photo instead of text
     #[arg(long)]
     pub json: bool,
 
@@ -468,11 +504,40 @@ fn color(text: &str) -> Result<[u8; 3], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
 
     #[test]
     fn the_command_line_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn photos_can_come_from_standard_input() {
+        let parse = |line: &str, is_fed| {
+            let words = Vec::from_iter(line.split(' ').map(OsString::from));
+            super::parse(words, is_fed).map(|cli| match cli.command {
+                Command::Cull(cull) => cull.photos.photos,
+                _ => panic!(),
+            })
+        };
+        for (line, photos) in [
+            ("beaker cull --gap 5", "-"),
+            ("beaker --no-color cull", "-"),
+            ("beaker cull a.jpg", "a.jpg"),
+        ] {
+            assert_eq!(parse(line, true).unwrap(), [Path::new(photos)]);
+        }
+        for (line, hint) in [
+            (
+                "beaker --no-color cull",
+                "beaker cull .\n\nUsage: beaker cull [OPTIONS]",
+            ),
+            ("beaker src", "such as: beaker detect src"),
+            ("beaker cul", "'cull'"),
+        ] {
+            let error = parse(line, false).unwrap_err();
+            assert_eq!(error.exit_code(), 2);
+            assert!(error.to_string().contains(hint), "{error}");
+        }
     }
 
     #[test]

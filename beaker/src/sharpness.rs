@@ -9,7 +9,7 @@
 
 use image::RgbImage;
 use rayon::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::geometry::PixelRect;
 
@@ -52,7 +52,7 @@ const BLURRED: f32 = 1.9;
 /// In a head larger than this, in pixels, edges may be wider.
 const USUAL_HEAD: f32 = 200.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Sharpness {
     /// 0 is sharp, 100 has no fine detail left. It refers to the photo at full size, relative to the
     /// edges that are there, in the direction that is most blurred, and noise does not lower it. In a
@@ -68,7 +68,7 @@ pub struct Sharpness {
 }
 
 /// From the most to the least telling about a photo's birds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Sharp,

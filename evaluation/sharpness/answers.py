@@ -153,8 +153,8 @@ def with_time(photo: bytes) -> bytes:
 
 
 def ask_cull(beaker: Path, folder: Path, part: str, to: Path):
-    """Which photo of each pair `cull` keeps. A row has the pair, and for each photo its rank, whether it
-    is kept, and what is said of its sharpest bird."""
+    """Which photo of each pair `cull` keeps. A row has the pair, and for each photo its rank and whether it
+    is kept."""
     pairs = (
         photos(folder, part, BIRDS)
         .filter(pl.col("pair").is_not_null())
@@ -188,8 +188,9 @@ def ask_cull(beaker: Path, folder: Path, part: str, to: Path):
             for line in answer.stdout.splitlines():
                 row = json.loads(line)
                 pair, path = names[row["photo"]]
+                place = row.get("cull", row)  # as it was before docs/json.md
                 rows[pair]["photos"][path] = {
-                    key: row.get(key) for key in ("rank", "of", "keep", "sharpness")
+                    key: place.get(key) for key in ("rank", "of", "keep")
                 }
             for row in rows.values():
                 if [p["of"] for p in row["photos"].values()] != [2, 2]:

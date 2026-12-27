@@ -10,7 +10,6 @@ pub mod cutout;
 pub mod detector;
 pub mod geometry;
 pub mod mark;
-pub mod mask_encoding;
 pub mod models;
 pub mod outputs;
 pub mod overlay;
@@ -18,10 +17,15 @@ pub mod photo;
 pub mod pipeline;
 pub mod progress;
 pub mod quality;
-pub mod report;
+pub mod record;
 pub mod series;
 pub mod session;
 pub mod sharpness;
 pub mod sidecar;
 pub mod species;
 pub mod watch;
+
+/// `1 bird`, `2 birds`.
+pub fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
