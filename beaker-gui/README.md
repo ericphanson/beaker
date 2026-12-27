@@ -18,6 +18,19 @@ Without a name on the command line, open or drop folders and photos in the windo
 photos of its own stands for the folders inside it. The first start downloads the model that finds
 birds.
 
+The bar at the bottom says what beaker does and how long it will take. You can look at each photo as soon
+as it is read, and decide, before beaker has judged it. "Stop" ends the work at any time: you can go through
+what is judged so far and save it, or let beaker go on. "2 failed…" lists the photos that beaker could not
+judge, and why.
+
+It also opens the lines that `beaker detect --json` and the other commands print, saved in a file. It takes
+the birds and their names from there, and needs no model for them:
+
+```bash
+beaker identify --json photos/ > birds.jsonl
+beaker-gui birds.jsonl
+```
+
 | Key | |
 |---|---|
 | ← → | previous and next shot, the sharpest of a series first |

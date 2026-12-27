@@ -318,7 +318,7 @@ impl Search<'_> {
             ensure!(
                 record::is_lines(&bytes) && !is_unreadable(path),
                 "neither a kind of photo beaker reads (JPEG, PNG, WebP, TIFF, BMP, and camera RAW: {}; \
-                 export others, such as HEIC, as JPEG) nor what it prints with --json",
+                 export others, such as HEIC, as JPEG) nor what it prints as JSON",
                 RAW.join(", ").to_uppercase()
             );
             file.read_to_end(&mut bytes)?;

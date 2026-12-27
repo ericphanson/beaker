@@ -254,15 +254,12 @@ pub fn is_here(known: &Known, folder: &Path) -> bool {
     file.is_ok_and(|file| file.len() == known.bytes)
 }
 
-/// How many bytes of the model for `role` are here, and how many it has, if beaker has to download it
-/// first. The user's own model does not count.
-pub fn missing(role: Role, choice: &Choice) -> Option<(u64, u64)> {
+/// How many bytes the model for `role` has, if beaker has to download it first. The user's own model does
+/// not count.
+pub fn missing(role: Role, choice: &Choice) -> Option<u64> {
     let (known, folder) = (default_model(role), choice.folder().ok()?);
-    if choice.path.is_some() || choice.url.is_some() || is_here(known, &folder) {
-        return None;
-    }
-    let part = beside(&Remote::known(known, &folder).path, "part");
-    Some((fs::metadata(part).map_or(0, |part| part.len()), known.bytes))
+    let is_known = choice.path.is_none() && choice.url.is_none();
+    (is_known && !is_here(known, &folder)).then_some(known.bytes)
 }
 
 /// Expands a leading `~`, which shells leave alone inside quotes.

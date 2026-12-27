@@ -104,7 +104,7 @@ impl App {
             if can_drop() {
                 quiet(ui, "or drop them here");
             }
-            if let Some((_, size)) = missing(Role::Detect) {
+            if let Some(size) = missing(Role::Detect) {
                 let size = megabytes(size);
                 quiet(
                     ui,
@@ -248,7 +248,7 @@ fn can_drop() -> bool {
 mod tests {
     use super::*;
     use crate::choice::tests::{seen, sources};
-    use crate::photos::tests::{judged, judgement, send};
+    use crate::photos::tests::{judge, judged, send};
     use crate::work::{News, Saved};
     use egui_kittest::{kittest::Queryable, Harness};
     use std::fs;
@@ -331,10 +331,12 @@ mod tests {
         goes(&[Key::X], "Only the 2 kept");
         goes(&[Key::U], "Only the 3 kept");
         goes(&[Key::V, Key::ArrowLeft], "Kept photo 2 of 3");
-        goes(
-            &[Key::V, Key::ArrowDown, Key::ArrowDown, Key::ArrowDown],
-            "it is cut short",
-        );
+        click(&mut window, "1 failed…");
+        window.get_by_label_contains("6.jpg: it is cut short");
+        // Behind the list, keys do nothing.
+        press(&mut window, &[Key::ArrowLeft]);
+        click(&mut window, "Close");
+        window.get_by_label_contains("Kept photo 2 of 3");
     }
 
     #[test]
@@ -376,8 +378,8 @@ mod tests {
                 let mut window = window(folder.path());
                 window.run();
                 // A sharper shot of the same series, which takes the place of the one shown.
-                let news = judgement(6, Ok(seen(3, Some(5.0))), &window.ctx);
-                send(window.state().photos.as_ref().unwrap(), news);
+                let photos = window.state().photos.as_ref().unwrap();
+                judge(photos, 6, Ok(seen(3, Some(5.0))));
                 (0..frames).for_each(|_| window.step());
                 window.get_by_label_contains(&format!("{shown}.jpg"));
                 reject(&mut window);
@@ -433,21 +435,23 @@ mod tests {
             send(window.state().photos.as_ref().unwrap(), news);
             window.run();
         };
+        let saving = beaker::watch::Event::Saving { done: 1, all: 2 };
         let saved = |errors: &[&str]| {
             let errors = errors.iter().map(|error| error.to_string()).collect();
             News::Saved(Ok(Saved {
                 text: String::new(),
                 errors,
+                is_stopped: false,
             }))
         };
-        hear(&mut window, News::Saving(0.5));
+        hear(&mut window, News::Saving(saving));
         drop_files(&mut window);
         window.get_by_label("Beaker is still saving");
         // What went wrong is not lost.
         hear(&mut window, saved(&["the disk is full"]));
         window.get_by_label("Your choice is not saved");
         window.get_by_label("the disk is full");
-        hear(&mut window, News::Saving(0.5));
+        hear(&mut window, News::Saving(saving));
         hear(&mut window, saved(&[]));
         wait_for(&mut window, "There are no photos to show");
     }

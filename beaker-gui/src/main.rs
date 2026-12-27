@@ -16,7 +16,7 @@ mod work;
 #[derive(Parser)]
 #[command(version)]
 struct Args {
-    /// Photos and folders to open
+    /// Photos and folders to open, or files with the lines that `beaker --json` prints
     photos: Vec<PathBuf>,
 }
 
