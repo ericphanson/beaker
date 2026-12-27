@@ -62,23 +62,19 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         "{} is also one of the photos; choose another --output",
         args.output.display()
     );
-    let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
-    let mut cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
+    let detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
+    let cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
     let options = args.search.options(0);
 
     let mut failed = 0;
     let mut reports = Vec::new();
     let mut cuts = Vec::new();
     let told = job.each(
-        |photo| {
+        |saver, photo| {
             let birds = detector.find(&photo.pixels, options)?;
             let groups = groups(&birds, photo.alpha.is_some());
-            let cuts = groups
-                .iter()
-                .map(|group| cut_out(photo, group, &mut cutter));
-            cuts.collect::<Result<Vec<_>>>()
-        },
-        |saver, photo, cuts| {
+            let cuts = groups.iter().map(|group| cut_out(photo, group, &cutter));
+            let cuts = cuts.collect::<Result<Vec<_>>>()?;
             let unclear = cuts.iter().filter(|cut| cut.is_none()).count();
             let used = Used {
                 birds: Vec::new(),
@@ -201,7 +197,7 @@ fn groups(birds: &[Bird], all_together: bool) -> Vec<Vec<&Bird>> {
 }
 
 /// Cuts out some birds, or takes all that a ready cutout shows. `None` if they are not clear.
-fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &mut Cutter) -> Result<Option<Cut>> {
+fn cut_out(photo: &Photo, birds: &[&Bird], cutter: &Cutter) -> Result<Option<Cut>> {
     let (width, height) = photo.pixels.dimensions();
     let mut least = 0.0;
     let ready = photo.with_alpha().zip(photo.alpha.clone());

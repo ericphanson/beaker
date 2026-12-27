@@ -44,9 +44,8 @@ pub enum Event {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     Reading,
-    /// A model looks at it.
+    /// Models look at it, and what they say is saved.
     Looking,
-    Saving,
     Done,
     Failed,
 }

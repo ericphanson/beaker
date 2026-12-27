@@ -143,9 +143,16 @@ set, and Lightroom only for raw files.
 
 ### Speed
 
-Beaker runs on the processor, or on an NVIDIA card if built with `--features cuda`. `--device coreml`
-tries a Mac's CoreML; on the one Mac we timed, a virtual M1, only `identify` was a little faster with it.
+On a Mac with Apple's own processor and macOS 15 or later, beaker runs its larger models on the GPU. It
+prepares each of them when you first use it, which takes up to 15 seconds, once, and again after an update of
+macOS. On other computers it runs on the processor, or on an NVIDIA card if built with `--features cuda`.
+
+The same computer gives the same results each time. Another device gives slightly other numbers: boxes move by
+less than a pixel, as a rule, and birds that are equally sure may change places in the list. `--device cpu`
+gives a Mac the numbers of other computers.
+
 `--threads 4` leaves room for other programs. `tools/bench.py` measures a build of beaker on your photos.
+[How the speed was measured](./evaluation/speed/RESULTS.md)
 
 ## Limits
 

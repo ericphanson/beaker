@@ -24,7 +24,7 @@ impl Scorer {
     }
 
     /// The whole photo's score, about 0 (bad) to 100 (good).
-    pub fn score(&mut self, pixels: &RgbImage) -> Result<f32> {
+    pub fn score(&self, pixels: &RgbImage) -> Result<f32> {
         let size = self.model.input_size().unwrap_or(SIZE);
         // The model was trained on values from 0 to 1, without normalisation.
         let input = image_input(pixels, None, size, [0.0; 3], [1.0; 3])?;
@@ -71,7 +71,7 @@ mod tests {
         let watch = Watch::default();
         let file = locate(Role::Quality, &Choice::from_env(Role::Quality), &watch).unwrap();
         let model = Model::open(&file, Default::default(), &watch).unwrap();
-        let mut scorer = Scorer::new(model).unwrap();
+        let scorer = Scorer::new(model).unwrap();
         let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg");
         let score = scorer.score(&image::open(photo).unwrap().to_rgb8());
         // From quality_model/run_onnx.py

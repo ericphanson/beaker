@@ -1,9 +1,11 @@
 //! Opening a model on a device.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -21,6 +23,8 @@ use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use serde::Serialize;
 
+#[cfg(target_os = "macos")]
+use crate::coreml;
 use crate::geometry::PixelRect;
 use crate::models::ModelFile;
 use crate::watch::{Event, Watch};
@@ -62,16 +66,28 @@ pub struct ModelRun {
     pub md5: String,
     /// Never `Auto`.
     pub device: Device,
+    /// How long the run waited for it. A Mac's GPU also gets ready in the background.
     pub load_seconds: f64,
 }
 
 /// A model whose first input is float images, `[batch, 3, height, width]`.
 pub struct Model {
     pub run: ModelRun,
-    session: Session,
+    engine: Engine,
     /// The input's shape. Negative sizes are free.
     shape: [i64; 4],
-    half_input: bool,
+    input_ranks: Vec<usize>,
+    output_ranks: Vec<usize>,
+    metadata: HashMap<String, String>,
+}
+
+enum Engine {
+    Onnx {
+        session: Mutex<Session>,
+        half_input: bool,
+    },
+    #[cfg(target_os = "macos")]
+    CoreMl(coreml::Engine),
 }
 
 impl Model {
@@ -79,44 +95,77 @@ impl Model {
         watch.check()?;
         watch.tell(Event::Opening { role: file.role });
         let start = Instant::now();
-        let (session, device) = match options.device {
+        let mut model = match options.device {
             Device::Auto => open_on_fastest(file, options.threads)?,
-            device => (open_on(file, device, options.threads)?, device),
+            device => open_on(file, device, options.threads)?,
         };
-        let (shape, half_input) = image_shape(&session)
-            .with_context(|| format!("beaker cannot use the model {}", file.path.display()))?;
-        let run = ModelRun {
-            name: file.name.clone(),
-            md5: file.md5.clone(),
+        model.run.load_seconds = start.elapsed().as_secs_f64();
+        let ModelRun {
+            name,
             device,
-            load_seconds: start.elapsed().as_secs_f64(),
-        };
-        log::info!(
-            "Opened {} on {device} in {:.2} s",
-            run.name,
-            run.load_seconds
-        );
+            load_seconds: seconds,
+            ..
+        } = &model.run;
+        log::info!("Opened {name} on {device} in {seconds:.2} s");
         watch.tell(Event::Opened {
             role: file.role,
-            device,
-            seconds: run.load_seconds,
+            device: *device,
+            seconds: *seconds,
         });
+        Ok(model)
+    }
+
+    fn with_onnx(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Self> {
+        let session = open_session(file, device, threads)?;
+        let (shape, half_input) = image_shape(&session)
+            .with_context(|| format!("beaker cannot use the model {}", file.path.display()))?;
+        let metadata = {
+            let metadata = session.metadata()?;
+            let keys = metadata.custom_keys()?.into_iter();
+            keys.filter_map(|key| Some((key.clone(), metadata.custom(&key)?)))
+                .collect()
+        };
         Ok(Self {
-            run,
-            session,
+            run: ModelRun::new(file, device),
             shape,
-            half_input,
+            input_ranks: ranks(session.inputs()),
+            output_ranks: ranks(session.outputs()),
+            metadata,
+            engine: Engine::Onnx {
+                session: Mutex::new(session),
+                half_input,
+            },
+        })
+    }
+
+    /// On this Mac's GPU, without ONNX Runtime.
+    #[cfg(target_os = "macos")]
+    fn with_coreml(file: &ModelFile, plan: coreml::Plan, threads: Option<usize>) -> Result<Self> {
+        let ranks = |values: &[(String, usize)]| values.iter().map(|(_, rank)| *rank).collect();
+        let (input_ranks, output_ranks) = (ranks(&plan.head.inputs), ranks(&plan.head.outputs));
+        let shape = plan.head.shape;
+        let same_file = file.clone();
+        let engine = coreml::Engine::open(file, plan, move |images, facts| {
+            Self::with_onnx(&same_file, Device::Cpu, threads)?.infer(images, facts)
+        })?;
+        Ok(Self {
+            run: ModelRun::new(file, Device::Coreml),
+            engine: Engine::CoreMl(engine),
+            shape,
+            input_ranks,
+            output_ranks,
+            metadata: coreml::metadata(&file.path)?,
         })
     }
 
     /// How many dimensions each output has, which tells a detector from a mask or a score.
     pub fn output_ranks(&self) -> Vec<usize> {
-        ranks(self.session.outputs())
+        self.output_ranks.clone()
     }
 
     /// The same for the inputs: one that names species also wants to know the place.
     pub fn input_ranks(&self) -> Vec<usize> {
-        ranks(self.session.inputs())
+        self.input_ranks.clone()
     }
 
     /// Height and width the model wants, or `None` if it takes any size.
@@ -127,14 +176,18 @@ impl Model {
 
     /// A value stored in the model file, such as `beaker.classes`.
     pub fn metadata(&self, key: &str) -> Option<String> {
-        self.session.metadata().ok()?.custom(key)
+        self.metadata.get(key).cloned()
     }
 
     /// The outputs in the model's order, as 32-bit floats. Whole numbers keep their value: a mask
     /// of bytes comes out as 0 to 255. `facts` are for a model with a second input: a row for each
     /// image.
+    ///
+    /// Several threads may ask at once. They take turns: one prediction already keeps the device busy.
+    /// Models in ONNX Runtime also take turns with each other, so that together they use no more threads
+    /// than `Options` allows.
     pub fn infer(
-        &mut self,
+        &self,
         input: Array4<f32>,
         facts: Option<Array2<f32>>,
     ) -> Result<Vec<ArrayD<f32>>> {
@@ -145,21 +198,62 @@ impl Model {
             self.shape,
             input.shape()
         );
-        let input = if self.half_input {
-            Tensor::from_array(input.mapv(f16::from_f32))?.into_dyn()
-        } else {
-            Tensor::from_array(input)?.into_dyn()
+        let outputs = match &self.engine {
+            Engine::Onnx {
+                session,
+                half_input,
+            } => {
+                static TURN: Mutex<()> = Mutex::new(());
+                let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+                let session = session.lock();
+                run(
+                    &mut session.unwrap_or_else(PoisonError::into_inner),
+                    *half_input,
+                    input,
+                    facts,
+                )
+            }
+            #[cfg(target_os = "macos")]
+            Engine::CoreMl(engine) => engine.infer(input, facts),
         };
-        let mut inputs: Vec<SessionInputValue> = vec![input.into()];
-        if let Some(facts) = facts {
-            inputs.push(Tensor::from_array(facts)?.into());
-        }
-        let outputs = self
-            .session
-            .run(&inputs[..])
-            .with_context(|| format!("{} failed on {}", self.run.name, self.run.device))?;
-        outputs.values().map(|output| floats(&output)).collect()
+        outputs.with_context(|| {
+            let hint = match self.run.device {
+                Device::Cpu => "",
+                _ => "; --device cpu always works",
+            };
+            format!("{} failed on {}{hint}", self.run.name, self.run.device)
+        })
     }
+}
+
+impl ModelRun {
+    fn new(file: &ModelFile, device: Device) -> Self {
+        Self {
+            name: file.name.clone(),
+            md5: file.md5.clone(),
+            device,
+            load_seconds: 0.0,
+        }
+    }
+}
+
+fn run(
+    session: &mut Session,
+    half_input: bool,
+    input: Array4<f32>,
+    facts: Option<Array2<f32>>,
+) -> Result<Vec<ArrayD<f32>>> {
+    let input = if half_input {
+        Tensor::from_array(input.mapv(f16::from_f32))?.into_dyn()
+    } else {
+        Tensor::from_array(input)?.into_dyn()
+    };
+    let mut inputs: Vec<SessionInputValue> = vec![input.into()];
+    if let Some(facts) = facts {
+        inputs.push(Tensor::from_array(facts)?.into());
+    }
+    let outputs = session.run(&inputs[..])?;
+    outputs.values().map(|output| floats(&output)).collect()
 }
 
 /// Numbers in a model's metadata, with commas in between.
@@ -228,19 +322,38 @@ fn resized(
     Ok(small.into_vec())
 }
 
-/// Opens a model on an NVIDIA card if beaker can use one, or else on the CPU. Not on CoreML, which is
-/// slower with most of beaker's models and has to compile each of them first.
-fn open_on_fastest(file: &ModelFile, threads: Option<usize>) -> Result<(Session, Device)> {
+/// Opens a model on an NVIDIA card or a Mac's GPU if beaker can use one for it, or else on the CPU. It
+/// chooses once: a run that changed the device half-way would give other numbers each time.
+fn open_on_fastest(file: &ModelFile, threads: Option<usize>) -> Result<Model> {
     if provider(Device::Cuda, None).is_some() {
         match open_on(file, Device::Cuda, threads) {
-            Ok(session) => return Ok((session, Device::Cuda)),
+            Ok(model) => return Ok(model),
             Err(error) => log::warn!("Using the CPU instead of {}: {error:#}", Device::Cuda),
         }
     }
-    Ok((open_on(file, Device::Cpu, threads)?, Device::Cpu))
+    // Not through ONNX Runtime, whose CoreML is slower than the CPU with most of beaker's models
+    #[cfg(target_os = "macos")]
+    if let Some(plan) = coreml::plan(file) {
+        match Model::with_coreml(file, plan, threads) {
+            Ok(model) => return Ok(model),
+            Err(error) => log::warn!("Using the CPU instead of {}: {error:#}", Device::Coreml),
+        }
+    }
+    open_on(file, Device::Cpu, threads)
 }
 
-fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Session> {
+fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Model> {
+    #[cfg(target_os = "macos")]
+    if let (Device::Coreml, Some(plan)) = (device, coreml::plan(file)) {
+        return Model::with_coreml(file, plan, threads).with_context(|| {
+            let path = file.path.display();
+            format!("cannot open {path} on {device}; --device cpu always works")
+        });
+    }
+    Model::with_onnx(file, device, threads)
+}
+
+fn open_session(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Session> {
     let failed = |why: String| {
         let advice = match device {
             Device::Cuda if cfg!(feature = "cuda") => {
@@ -518,7 +631,7 @@ pub(crate) mod tests {
     #[test]
     fn outputs_of_all_types_become_floats_in_order() {
         let file = onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT16, UINT8, FLOAT]);
-        let mut model = open(&file, Device::Cpu).unwrap();
+        let model = open(&file, Device::Cpu).unwrap();
         let input = input() + 0.5;
         let outputs = model.infer(input.clone(), None).unwrap();
         assert_eq!(outputs[0], input.clone().into_dyn());
@@ -537,13 +650,13 @@ pub(crate) mod tests {
     #[test]
     fn a_model_may_take_16_bit_floats() {
         let file = onnx_file(FLOAT16, TWO_BY_TWO, &[FLOAT]);
-        let mut model = open(&file, Device::Cpu).unwrap();
+        let model = open(&file, Device::Cpu).unwrap();
         assert_eq!(model.infer(input(), None).unwrap(), [input().into_dyn()]);
     }
 
     #[test]
     fn inputs_of_the_wrong_size_are_refused() {
-        let mut model = open(&onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]), Device::Cpu).unwrap();
+        let model = open(&onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]), Device::Cpu).unwrap();
         assert_eq!(model.input_size(), Some((2, 2)));
         let error = model.infer(Array4::zeros((1, 3, 2, 4)), None).unwrap_err();
         assert!(error.to_string().contains("[1, 3, 2, 4]"), "{error}");
@@ -552,7 +665,7 @@ pub(crate) mod tests {
     #[test]
     fn a_model_may_take_any_size() {
         let shape = [None, Some(3), None, None];
-        let mut model = open(&onnx_file(FLOAT, shape, &[FLOAT]), Device::Cpu).unwrap();
+        let model = open(&onnx_file(FLOAT, shape, &[FLOAT]), Device::Cpu).unwrap();
         assert_eq!(model.input_size(), None);
         let outputs = model.infer(Array4::zeros((2, 3, 5, 7)), None).unwrap();
         assert_eq!(outputs[0].shape(), [2, 3, 5, 7]);
