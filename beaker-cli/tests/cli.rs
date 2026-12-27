@@ -1239,6 +1239,25 @@ fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
 }
 
 #[test]
+fn collage_has_layouts_with_names_and_texts() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let told = folder.json(&["collage", "a.jpg", "--layout=plate"]);
+    assert!(told[0]["birds"][0]["species"]["scientific"].is_string());
+    let told = folder.json(&["collage", "a.jpg", "--layout=plate", "--no-names"]);
+    assert_eq!(told[0]["birds"][0]["species"], Value::Null);
+    // With few birds, each appears several times in a text or a pattern.
+    for layout in [&["--layout=text", "--text=7"][..], &["--layout=repeat"]] {
+        let told = folder.json(&[&["collage", "a.jpg"], layout].concat());
+        let places = told[0]["collage"]["places"].as_array().unwrap();
+        assert!(places.len() > 1, "{layout:?}: {places:?}");
+    }
+    for wrong in [&["--layout=text"][..], &["--text=7"], &["--layout=blob"]] {
+        let told = folder.beaker(&[&["collage", "a.jpg"], wrong].concat());
+        assert_eq!(told.status.code(), Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
 fn collage_keeps_the_colors_of_cutouts() {
     let folder = Folder::new();
     // Dark, with a yellow rim that one can see through.

@@ -731,6 +731,12 @@ mod tests {
             let found = arranged(&birds, SIZE, &style(Shape::Text(text.to_string())));
             let paper = found.setting.paper.unwrap();
             assert!(found.places.len() >= 8, "{text}");
+            let largest = found
+                .places
+                .iter()
+                .map(|place| place.size)
+                .fold(0.0, f32::max);
+            assert!(largest > 20.0, "{text}: {largest}");
             let is_on = |place: &&Place| paper.distance(place.at) < 0.2 * place.size;
             let on = found.places.iter().filter(is_on).count();
             assert!(on as f32 > 0.9 * found.places.len() as f32, "{text}: {on}");

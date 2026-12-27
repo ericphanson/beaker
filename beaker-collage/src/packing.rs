@@ -28,6 +28,7 @@ const MOST_CELLS: f32 = 1e6;
 /// The space at the edges of the canvas, as a fraction of its shorter side. It is at least twice the gap
 /// between birds.
 const MARGIN: f32 = 0.02;
+const MOST_MARGIN: f32 = 0.05;
 /// Arrangements to choose from, and how much the sizes differ between them.
 const TRIES: u64 = 4;
 const VARIETY: f32 = 0.1;
@@ -499,7 +500,10 @@ impl<'a> Table<'a> {
     /// The cells under a bird. It gets smaller if it is larger than the canvas.
     fn stamp(&self, k: usize, mut place: Place, gap: f32) -> Stamp {
         let bird = self.task.birds[k];
-        let margin = self.margin.max(2.0 * gap * self.cell);
+        // As much as between birds, but a few large birds should not shrink for it.
+        let short = self.task.canvas.x.min(self.task.canvas.y);
+        let margin = (2.0 * gap * self.cell).min(MOST_MARGIN * short);
+        let margin = margin.max(self.margin);
         place.at = Point::default();
         let bounds = place.bounds(bird);
         let room = self.task.canvas - Point::new(margin, margin) * 2.0;

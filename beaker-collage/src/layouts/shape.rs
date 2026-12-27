@@ -133,7 +133,13 @@ fn enclosed(canvas: Point, edges: &[[Point; 2]]) -> Outline {
     inside.for_each_pixel(|k, part| cover[k] = part);
     Outline::on_canvas(canvas, |p| {
         let (x, y) = ((p.x / cell) as usize, (p.y / cell) as usize);
-        (0.5 - cover[y.min(rows - 1) * columns + x.min(columns - 1)].min(1.0)) * cell
+        let part = cover[y.min(rows - 1) * columns + x.min(columns - 1)];
+        // Only cells on the edge know how far it is.
+        match part {
+            ..0.001 => cell,
+            0.999.. => -cell,
+            _ => (0.5 - part) * cell,
+        }
     })
 }
 
@@ -207,7 +213,7 @@ fn set(canvas: Point, lines: &[String]) -> (f32, Vec<[Point; 2]>, f32) {
     let gap = LEADING * canvas.y;
     let high = (room.y - gap * (lines.len() - 1) as f32) / lines.len() as f32;
     let (mut area, mut edges, mut boldest) = (0.0, Vec::new(), f32::INFINITY);
-    let mut top = (canvas.y - room.y) / 2.0;
+    let mut top = 0.0;
     for line in lines {
         let mut letters: Vec<[Point; 2]> = Vec::new();
         let mut x = 0.0;
@@ -232,12 +238,18 @@ fn set(canvas: Point, lines: &[String]) -> (f32, Vec<[Point; 2]>, f32) {
         let around = Point::new(1.0, 1.0) * (2.0 * BOLDER);
         let size = bounds.size() + around;
         let scale = (high / size.y).min(room.x / size.x);
+        let high = size.y * scale;
         let middle = Point::new(canvas.x / 2.0, top + high / 2.0);
         let moved = |p: Point| middle + (p - bounds.center()) * scale;
         edges.extend(letters.iter().map(|edge| edge.map(moved)));
         area += size.x * size.y * scale * scale;
         boldest = boldest.min(BOLDER * scale);
         top += high + gap;
+    }
+    // Lines that are as wide as the canvas may need less of its height.
+    let down = Point::new(0.0, (canvas.y - (top - gap)) / 2.0);
+    for p in edges.iter_mut().flatten() {
+        *p += down;
     }
     (area, edges, boldest)
 }

@@ -39,7 +39,7 @@ Beaker consists of three packages:
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | Computing a mask from a photo and its bounding boxes, and removing the background color from the edges | `session`, types from `photo` |
 | `series` | Grouping photos into series, ranking them by sharpness, and rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
-| `collage` | Cutting the birds out of many photos for a collage. It re-exports the crate `beaker-collage`, which arranges and draws them | `cutout`, types from `photo` and `detector`, `beaker-collage` |
+| `collage` | Cutting the birds out of many photos for a collage. It re-exports the crate `beaker-collage`, which arranges and draws them ([collage.md](./collage.md)) | `cutout`, types from `photo` and `detector`, `beaker-collage` |
 | `overlay` | Drawing bounding boxes on a photo | types from `detector` |
 | `sidecar` | Reading and writing star ratings and keywords in XMP sidecar files | `outputs`, types from `photo` |
 | `record` | The JSON record of a photo | the types above |
