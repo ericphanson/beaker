@@ -8,6 +8,7 @@ use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
 use beaker::models::{self, Role};
 use beaker::photo::{self, Source};
+use beaker::quality::Scorer;
 use beaker::record::Record;
 use beaker::series::{self, rank, Shot};
 use beaker::session::{self, Device, Model, Options};
@@ -227,6 +228,29 @@ impl Names {
             .name_async(&photo.photo, taken, &mut birds, None, false);
         photo.record.place = Some(place.await.map_err(told)?);
         photo.record.birds = Some(birds);
+        Ok(photo.record.line())
+    }
+}
+
+#[wasm_bindgen]
+pub struct Quality(Scorer);
+
+#[wasm_bindgen]
+impl Quality {
+    /// See `open`.
+    pub async fn open(
+        models: String,
+        runtime: String,
+        device: Option<String>,
+    ) -> Answered<Quality> {
+        let model = open(Role::Quality, models, runtime, device).await;
+        Ok(Self(model.and_then(Scorer::new).map_err(told)?))
+    }
+
+    /// Scores the technical quality of the photo and returns the updated record.
+    pub async fn score(&self, photo: &mut Photo) -> Answered<String> {
+        let score = self.0.score_async(&photo.photo.pixels).await;
+        photo.record.quality = Some(score.map_err(told)?);
         Ok(photo.record.line())
     }
 }

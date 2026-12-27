@@ -1,5 +1,6 @@
-// Runs detect, identify, cull and collage in browsers and with the native program, compares the results, and shows where
-// the time goes. Exits with status 1 if the results differ by more than rounding.
+// Runs detect, identify, quality, cull and collage in browsers and with the native program, compares the results, and shows where
+// the time goes. Each browser visits the page twice, and finds the models from the first visit in its storage the second
+// time. Exits with status 1 if the results differ by more than rounding.
 //
 //   node whole.mjs PKG_DIR MODEL_DIR ORT_DIR PHOTO_DIR NATIVE_BEAKER [HOW_MANY] [DEVICE] [BROWSERS] [nocollage]
 //
@@ -34,14 +35,22 @@ const at = name => join(folder, name);
 const limit = ['--threads', device === 'thread' ? '1' : '4'];
 writeFileSync(at('birds'), timed('detect', () => execFileSync(native, ['detect', '--json', '--device', 'cpu', ...limit, ...paths], options)));
 writeFileSync(at('named'), timed('identify', () => execFileSync(native, ['identify', '--json', '--device', 'cpu', ...limit, at('birds')], options)));
+const scores = records(timed('quality', () => execFileSync(native, ['quality', '--json', '--device', 'cpu', ...limit, ...paths], options)));
 const there = records(execFileSync(native, ['cull', '--json', at('named')], options));
 if (!nocollage) timed('collage', () => execFileSync(native, ['collage', '--device', 'cpu', ...limit, '--size', SIZE.join('x'), '--background', 'transparent', '-o', at('collage.png'), at('birds')], options));
 
 const median = values => [...values].sort((a, b) => a - b)[values.length >> 1];
 const server = await serve({ '/': import.meta.dirname, '/pkg/': pkg, '/models/': models, '/ort/': ort, '/photos/': photos, '/out/': folder }, { isolated: device !== 'thread' });
 for (const browser of browsers.split(',')) {
-  const started = await playwright[browser].launch({ args: process.env.BROWSER_ARGS?.split(' ') });
-  const page = await started.newPage();
+  const context = await playwright[browser].launchPersistentContext(at(browser), { args: process.env.BROWSER_ARGS?.split(' ') });
+  for (const visit of ['first', 'second']) await compare(browser, visit, context);
+  await context.close();
+}
+console.log('results in', folder);
+server.close();
+
+async function compare(browser, visit, context) {
+  const page = await context.newPage();
   page.on('pageerror', error => console.error(browser, String(error)));
   page.on('console', message => console.log(`  ${message.type()}: ${message.text()}`));
   await page.goto(server.url + '/blank.html');
@@ -74,18 +83,19 @@ for (const browser of browsers.split(',')) {
     answer.picture = same;
     return answer;
   }, { names, device: device === 'webgpu' ? 'webgpu' : 'cpu', size: SIZE, collage: !nocollage });
+  await page.close();
   if (result.error) {
-    console.log(`${browser} ${started.version()}: ${result.error}`);
+    console.log(`${browser}, ${visit} visit: ${result.error}`);
     process.exitCode = 1;
-    await started.close();
-    continue;
+    return;
   }
 
   const here = records(result.culled);
   const by = Object.fromEntries(here.map(record => [record.photo.split('/').pop(), record]));
-  const all = { photos: names.length, sameNumberOfBirds: 0, birds: 0, sameName: 0, sameVerdict: 0, sameKeep: 0, boxPixels: 0, confidence: 0 };
-  for (const record of there) {
+  const all = { photos: names.length, sameNumberOfBirds: 0, birds: 0, sameName: 0, sameVerdict: 0, sameKeep: 0, boxPixels: 0, confidence: 0, quality: 0 };
+  for (const [i, record] of there.entries()) {
     const other = by[record.photo.split('/').pop()];
+    all.quality = Math.max(all.quality, Math.abs(scores[i].quality - other.quality));
     all.sameNumberOfBirds += record.birds.length === other.birds.length;
     all.sameKeep += record.cull?.keep === other.cull?.keep;
     record.birds.forEach((bird, i) => {
@@ -98,12 +108,12 @@ for (const browser of browsers.split(',')) {
       all.sameVerdict += bird.sharpness?.verdict === twin.sharpness?.verdict;
     });
   }
-  console.log(`${browser} ${started.version()} on ${result.device}, ${Math.round(result.memory / 1e6)} MB of beaker's memory`);
-  console.log(`  downloaded ${result.missed} bytes; progress: ${result.progress.join(', ')}`);
+  console.log(`${browser} ${context.browser()?.version() ?? ''}, ${visit} visit, on ${result.device}, ${Math.round(result.memory / 1e6)} MB of beaker's memory`);
+  console.log(`  ${result.missed ?? 0} bytes of the detector missing; progress: ${result.progress.join(', ')}`);
   console.log('  compared with native:', JSON.stringify(all));
   const birds = there.reduce((sum, record) => sum + record.birds.length, 0);
   const isSame = all.sameNumberOfBirds === names.length && all.sameKeep === names.length && all.birds === birds
-    && all.sameName === birds && all.sameVerdict === birds && all.boxPixels < 2 && all.confidence < 0.02
+    && all.sameName === birds && all.sameVerdict === birds && all.boxPixels < 2 && all.confidence < 0.02 && all.quality < 1
     && !(result.picture?.far > 0.1);
   if (!isSame) process.exitCode = 1;
   console.log(isSame ? '  the same' : '  DIFFERENT');
@@ -112,9 +122,6 @@ for (const browser of browsers.split(',')) {
   }
   if (result.picture) {
     console.log('  collage', JSON.stringify(result.picture));
-    writeFileSync(at(`${browser}.png`), Buffer.from(result.png.split(',')[1], 'base64'));
+    writeFileSync(at(`${browser}-${visit}.png`), Buffer.from(result.png.split(',')[1], 'base64'));
   }
-  await started.close();
 }
-console.log('results in', folder);
-server.close();
