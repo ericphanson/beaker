@@ -184,6 +184,8 @@ impl Model {
     /// image.
     ///
     /// Several threads may ask at once. They take turns: one prediction already keeps the device busy.
+    /// Models in ONNX Runtime also take turns with each other, so that together they use no more threads
+    /// than `Options` allows.
     pub fn infer(
         &self,
         input: Array4<f32>,
@@ -201,6 +203,8 @@ impl Model {
                 session,
                 half_input,
             } => {
+                static TURN: Mutex<()> = Mutex::new(());
+                let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
                 let session = session.lock();
                 run(
                     &mut session.unwrap_or_else(PoisonError::into_inner),
