@@ -13,6 +13,7 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use crate::watch::{Event, Watch, WAKE};
 
 /// The models that beaker can download. The first one of each role is the default.
+#[cfg(not(target_arch = "wasm32"))]
 const KNOWN: &[Known] = &[
     Known {
         role: Role::Detect,
@@ -41,6 +42,43 @@ const KNOWN: &[Known] = &[
         url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v1.0.0/bird-species-model-v1.0.0.onnx",
         md5: "d21f1df4a77821702f722920355fee03",
         bytes: 29_795_770,
+    },
+];
+
+/// The same models as files for browsers, made by `tools/web_models.py`.
+#[cfg(target_arch = "wasm32")]
+const KNOWN: &[Known] = &[
+    Known {
+        role: Role::Detect,
+        name: "bird-orientation-detector-v2.0.0-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/bird-orientation-detector-v2.0.0-web.onnx",
+        md5: "bdf98aa5a2fbb7b3c8f1b30cb570785f",
+        sha256: "c3962b6e6287e3db195d47f8e43c89659f188659e59522730796562d01f6d28b",
+        bytes: 31_136_045,
+    },
+    Known {
+        role: Role::Cutout,
+        name: "birefnet-lite-768-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/birefnet-lite-768-web.onnx",
+        md5: "67b34e6e13671cdf11c03322d699919e",
+        sha256: "d6625c0bdb61a33177e4e343af0ef7e23d73fad7ba58a84360dd55721607a7de",
+        bytes: 47_571_709,
+    },
+    Known {
+        role: Role::Quality,
+        name: "quality-model-v1-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/quality-model-v1-web.onnx",
+        md5: "49ad080de0821e3b154e07fcaae4fbc0",
+        sha256: "b6c2939525bbeba2f8d33c75eab3783c2d81fd363b7f8bc8faa7d769fc0c5531",
+        bytes: 11_767_016,
+    },
+    Known {
+        role: Role::Identify,
+        name: "bird-species-model-v1.0.0-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/bird-species-model-v1.0.0-web.onnx",
+        md5: "73394697dc0bff568c3b224efe5f562e",
+        sha256: "664aa0174db08646c2add7dd65a94edb8cc286825a29f1c87a9e91f5753c7121",
+        bytes: 29_737_428,
     },
 ];
 
@@ -86,6 +124,9 @@ pub struct Known {
     pub name: &'static str,
     pub url: &'static str,
     pub md5: &'static str,
+    /// Browsers can compute this checksum, but not MD5.
+    #[cfg(target_arch = "wasm32")]
+    pub sha256: &'static str,
     pub bytes: u64,
 }
 

@@ -1,4 +1,4 @@
-//! Starts the window in a browser. Reading files and running the model are left to `web/index.html`.
+//! Starts the window in a browser. `web/index.html` reads the files.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
@@ -19,12 +19,9 @@ extern "C" {
     /// The contents of a chosen file.
     #[wasm_bindgen(catch)]
     pub async fn read(path: &str) -> Result<JsValue, JsValue>;
-    /// The detector's ONNX file.
-    #[wasm_bindgen(catch)]
-    pub async fn detector() -> Result<JsValue, JsValue>;
-    /// The detector's outputs, as `Float32Array`s, for a square input with sides of `side` pixels.
-    #[wasm_bindgen(catch)]
-    pub async fn detect(input: js_sys::Float32Array, side: usize) -> Result<JsValue, JsValue>;
+    /// The URLs of the directories with the models and with ONNX Runtime Web: see `beaker::session::Options`.
+    pub fn models() -> String;
+    pub fn runtime() -> String;
 }
 
 pub fn start() {

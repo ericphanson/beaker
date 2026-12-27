@@ -1,22 +1,28 @@
-//! `session` for browsers. The page runs the models, for example with ONNX Runtime Web, and hands beaker a function
-//! that does so as an `Engine`.
+//! `session` for browsers. `session_web.js` downloads the models, stores them, and runs them with ONNX Runtime Web in web
+//! workers, on the GPU if possible.
 //!
 //! `Failed`, `ModelRun`, `numbers`, `image_input` and most of `Device` are copied from `session.rs`, where they are
-//! mixed with ONNX Runtime. Once ONNX Runtime has a file of its own in `engines`, only `Facts` is needed here.
+//! mixed with ONNX Runtime. Once ONNX Runtime has a file of its own in `engines`, they can be shared.
 
 use std::collections::HashMap;
 use std::fmt;
-use std::future::Future;
-use std::pin::Pin;
+use std::io::Read;
 use std::str::FromStr;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use fast_image_resize::images::{CroppedImage, Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
-use ndarray::{Array2, Array4, ArrayD, Axis};
-use serde::Serialize;
+use half::f16;
+use js_sys::{Array, Float32Array};
+use ndarray::{concatenate, Array2, Array4, ArrayD, Axis};
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
+use web_time::Instant;
 
+use crate::agree::agree;
 use crate::geometry::PixelRect;
+use crate::models::{default_model, Role};
+use crate::watch::{Event, Watch};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -59,40 +65,213 @@ pub struct ModelRun {
     pub load_seconds: f64,
 }
 
+/// How to run a model, and where the site has its files.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    pub device: Device,
+    /// The absolute URL of the directory that contains the models as `<release>/<file>`, with a slash at the end. It has to
+    /// be on the same site, because GitHub does not let other sites download the files of its releases.
+    pub models: String,
+    /// The absolute URL of the directory that contains ONNX Runtime Web, with a slash at the end.
+    pub runtime: String,
+}
+
 /// The outputs of a model, in its order.
 pub type Answer = Vec<ArrayD<f32>>;
 
-/// Runs a model. Inputs and outputs are in the model's order.
-pub trait Engine {
-    fn infer(&self, inputs: Vec<ArrayD<f32>>)
-        -> Pin<Box<dyn Future<Output = Result<Answer>> + '_>>;
+/// Documented in `session_web.js`.
+#[wasm_bindgen(module = "/src/session_web.js")]
+extern "C" {
+    type WebModel;
+    #[wasm_bindgen(constructor)]
+    fn new(
+        role: &str,
+        name: &str,
+        url: &str,
+        bytes: f64,
+        sha256: &str,
+        ways: &str,
+        ort: &str,
+    ) -> WebModel;
+    #[wasm_bindgen(method, getter)]
+    fn way(this: &WebModel) -> String;
+    #[wasm_bindgen(method, catch)]
+    async fn load(this: &WebModel) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch)]
+    async fn open(this: &WebModel) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch)]
+    async fn run(this: &WebModel, inputs: Vec<Float32Array>) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch)]
+    async fn judge(this: &WebModel, is_right: bool) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method)]
+    fn close(this: &WebModel);
+
+    async fn stored(role: &str, name: &str) -> JsValue;
+    #[wasm_bindgen(js_name = hasLittleMemory)]
+    fn has_little_memory() -> bool;
 }
 
-/// A model whose first input is float images, `[batch, 3, height, width]`.
+fn error(error: JsValue) -> anyhow::Error {
+    match error.dyn_ref::<js_sys::Error>() {
+        Some(error) => anyhow!(String::from(error.message())),
+        None => anyhow!("{error:?}"),
+    }
+}
+
+/// Ends the worker.
+struct Engine(WebModel);
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+/// A model whose first input is a float image, `[1, 3, height, width]`.
 pub struct Model {
     pub run: ModelRun,
-    engine: Box<dyn Engine>,
+    engine: Engine,
     file: Facts,
 }
 
-/// Shapes and metadata, read from the ONNX file because ONNX Runtime Web does not expose the metadata.
+#[derive(Default, Deserialize)]
 struct Facts {
-    /// A negative size means any size.
-    inputs: Vec<Vec<i64>>,
-    outputs: Vec<Vec<i64>>,
+    inputs: Vec<Vec<usize>>,
+    outputs: Vec<Vec<usize>>,
     metadata: HashMap<String, String>,
+    trusted: bool,
+}
+
+/// The size in bytes of beaker's model for `role`, if it still has to be downloaded. On a phone, ask before you open such a
+/// model.
+pub async fn missing(role: Role) -> Option<u64> {
+    let known = default_model(role);
+    let stored = stored(role.name(), &file_name(role)).await;
+    (stored.as_f64() != Some(known.bytes as f64)).then_some(known.bytes)
+}
+
+fn file_name(role: Role) -> String {
+    let known = default_model(role);
+    format!("{}-{}.onnx", known.name, known.md5)
 }
 
 impl Model {
-    /// `file` is the ONNX file that `engine` runs.
-    pub fn new(file: &[u8], run: ModelRun, engine: Box<dyn Engine>) -> Result<Self> {
-        let name = &run.name;
-        let file = Facts::read(file).with_context(|| format!("{name} is no whole ONNX file"))?;
-        ensure!(
-            file.inputs.first().is_some_and(|shape| shape.len() == 4),
-            "{name} does not take images"
-        );
-        Ok(Self { run, engine, file })
+    /// Opens beaker's model for `role`, after downloading it if this browser does not have it yet.
+    pub async fn open(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
+        let start = Instant::now();
+        let known = default_model(role);
+        let mut ways = match options.device {
+            Device::Auto => "webgpu threads thread",
+            Device::Cpu => "threads thread",
+            Device::Webgpu => "webgpu",
+        };
+        // On the CPU, this model takes more than 1 GB
+        if role == Role::Cutout && has_little_memory() {
+            ways = "webgpu";
+        }
+        let mut address = known.url.rsplit('/');
+        let (file, release) = (address.next(), address.next());
+        let engine = Engine(WebModel::new(
+            role.name(),
+            &file_name(role),
+            &[
+                &options.models,
+                release.unwrap_or_default(),
+                "/",
+                file.unwrap_or_default(),
+            ]
+            .concat(),
+            known.bytes as f64,
+            known.sha256,
+            ways,
+            &options.runtime,
+        ));
+        let failed = |what| move |e| error(e).context(format!("cannot {what} {}", role.title()));
+
+        while let Some(done) = engine.0.load().await.map_err(failed("download"))?.as_f64() {
+            watch.check()?;
+            watch.tell(Event::Downloading {
+                role,
+                done: done as u64,
+                total: Some(known.bytes),
+            });
+        }
+        let mut model = Self {
+            run: ModelRun {
+                name: known.name.into(),
+                md5: known.md5.into(),
+                device: Device::Cpu,
+                load_seconds: 0.0,
+            },
+            engine,
+            file: Facts::default(),
+        };
+        loop {
+            watch.check()?;
+            watch.tell(Event::Opening { role });
+            let facts = model.engine.0.open().await.map_err(failed("load"))?;
+            model.file = serde_json::from_str(&facts.as_string().unwrap_or_default())?;
+            if model.engine.0.way() != "webgpu" || model.file.trusted {
+                break;
+            }
+            watch.tell(Event::Preparing { role });
+            let is_right = model.is_right(role).await?;
+            let judged = model.engine.0.judge(is_right).await;
+            judged.map_err(failed("load"))?;
+            if is_right {
+                break;
+            }
+        }
+        if model.engine.0.way() == "webgpu" {
+            model.run.device = Device::Webgpu;
+        }
+        let ModelRun {
+            name,
+            device,
+            load_seconds,
+            ..
+        } = &mut model.run;
+        *load_seconds = start.elapsed().as_secs_f64();
+        log::info!("Opened {name} on {device} in {load_seconds:.2} s");
+        watch.tell(Event::Opened {
+            role,
+            device: *device,
+            seconds: *load_seconds,
+        });
+        Ok(model)
+    }
+
+    /// Compares the outputs for two photos with those of the original model in ONNX Runtime on the CPU, which
+    /// `tools/web_models.py` stored in the file.
+    async fn is_right(&self, role: Role) -> Result<bool> {
+        let photos: [(&[u8], _); 2] = [
+            (include_bytes!("engines/check.jpg"), [f32::NAN; 3]),
+            (include_bytes!("engines/check2.jpg"), [-33.87, 151.21, 98.0]),
+        ];
+        let [mean, sd] = match role {
+            Role::Quality => [[0.0; 3], [1.0; 3]],
+            _ => [[0.485, 0.456, 0.406], [0.229, 0.224, 0.225]],
+        };
+        let size = self.input_size().context("its input has no size")?;
+        let expected = self
+            .metadata("beaker.check")
+            .context("it has no outputs to compare with")?;
+        let mut expected = floats(&expected)?.into_iter();
+        for (photo, place) in photos {
+            let photo = image::load_from_memory(photo)?.into_rgb8();
+            let input = image_input(&photo, None, size, mean, sd)?;
+            let place = Array2::from_shape_fn((1, 3), |(_, i)| place[i]);
+            let place = (self.input_ranks().len() == 2).then_some(place);
+            let ours = self.ask(input, place).await?;
+            let theirs = ours.iter().map(|output| {
+                let values = expected.by_ref().take(output.len()).collect();
+                Ok(ArrayD::from_shape_vec(output.raw_dim(), values)?)
+            });
+            if !agree(&ours, &theirs.collect::<Result<_>>()?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub fn output_ranks(&self) -> Vec<usize> {
@@ -104,10 +283,10 @@ impl Model {
     }
 
     pub fn input_size(&self) -> Option<(usize, usize)> {
-        let [_, _, height, width] = self.file.inputs[0][..] else {
-            return None;
-        };
-        Some((height.try_into().ok()?, width.try_into().ok()?))
+        match self.file.inputs[0][..] {
+            [_, _, height, width] => Some((height, width)),
+            _ => None,
+        }
     }
 
     pub fn metadata(&self, key: &str) -> Option<String> {
@@ -115,106 +294,57 @@ impl Model {
     }
 
     /// The outputs in the model's order. `facts` is the second input, if the model has one: a row for each image.
-    pub async fn ask(&self, input: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
-        let facts = facts.map(Array2::into_dyn);
-        let inputs = [input.into_dyn()].into_iter().chain(facts).collect();
-        let answer = self.engine.infer(inputs).await;
-        answer.with_context(|| Failed {
-            what: format!("{} failed", self.run.name),
-            device: self.run.device,
-        })
-    }
-}
-
-impl Facts {
-    fn read(file: &[u8]) -> Result<Self> {
-        let model = Message(file);
-        let graph = model.find(7)?.context("it has no graph")?;
-        let shapes =
-            |field| -> Result<Vec<Vec<i64>>> { graph.all(field)?.into_iter().map(shape).collect() };
-        let mut metadata = HashMap::new();
-        for entry in model.all(14)? {
-            let text = |field| -> Result<String> {
-                let bytes = entry.find(field)?.map_or(&[][..], |text| text.0);
-                Ok(String::from_utf8(bytes.to_vec())?)
-            };
-            metadata.insert(text(1)?, text(2)?);
-        }
-        Ok(Self {
-            inputs: shapes(11)?,
-            outputs: shapes(12)?,
-            metadata,
-        })
-    }
-}
-
-/// The shape of an input or output, with -1 for a dimension of any size.
-fn shape(value: Message) -> Result<Vec<i64>> {
-    let mut place = value;
-    // Type, tensor, shape
-    for field in [2, 1, 2] {
-        place = place.find(field)?.context("an input has no shape")?;
-    }
-    let size = |size: Message| {
-        let fields: Vec<_> = size.fields().collect::<Result<_>>()?;
-        let known = fields.iter().find(|(field, ..)| *field == 1);
-        Ok(known.map_or(-1, |(_, number, _)| *number as i64))
-    };
-    place.all(1)?.into_iter().map(size).collect()
-}
-
-/// A Protocol Buffers message in an ONNX file.
-#[derive(Clone, Copy)]
-struct Message<'a>(&'a [u8]);
-
-impl<'a> Message<'a> {
-    /// Each field's number and its value, which is either an integer or bytes.
-    fn fields(self) -> impl Iterator<Item = Result<(u64, u64, Message<'a>)>> {
-        let mut rest = self.0;
-        std::iter::from_fn(move || (!rest.is_empty()).then(|| Self::field(&mut rest)))
-    }
-
-    fn field(rest: &mut &'a [u8]) -> Result<(u64, u64, Message<'a>)> {
-        let tag = Self::number(rest)?;
-        let size = match tag & 7 {
-            0 => return Ok((tag >> 3, Self::number(rest)?, Message(&[]))),
-            1 => 8,
-            2 => Self::number(rest)? as usize,
-            5 => 4,
-            _ => anyhow::bail!("unknown field"),
-        };
-        let (bytes, after) = rest.split_at_checked(size).context("it ends too early")?;
-        *rest = after;
-        Ok((tag >> 3, 0, Message(bytes)))
-    }
-
-    fn number(rest: &mut &[u8]) -> Result<u64> {
-        let mut value = 0;
-        for shift in (0..64).step_by(7) {
-            let (byte, after) = rest.split_first().context("it ends too early")?;
-            *rest = after;
-            value |= u64::from(byte & 127) << shift;
-            if *byte < 128 {
-                break;
+    pub async fn ask(&self, images: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
+        // These files take one image at a time
+        let mut answers: Vec<Answer> = Vec::new();
+        for (i, image) in images.outer_iter().enumerate() {
+            let mut inputs = vec![floats_of(image.iter())];
+            if let Some(facts) = &facts {
+                // Shaders cannot test for NaN, so these files use another number for an unknown value
+                let facts = facts.row(i);
+                inputs.push(floats_of(
+                    facts.mapv(|x| if x.is_nan() { -9999.0 } else { x }).iter(),
+                ));
             }
+            let outputs = self.engine.0.run(inputs).await.map_err(error);
+            let outputs = outputs.with_context(|| Failed {
+                what: format!("{} failed", self.run.name),
+                device: self.run.device,
+            })?;
+            let outputs = Array::from(&outputs).into_iter().zip(&self.file.outputs);
+            let outputs = outputs.map(|(values, shape)| {
+                Ok(ArrayD::from_shape_vec(
+                    &shape[..],
+                    Float32Array::new(&values).to_vec(),
+                )?)
+            });
+            answers.push(outputs.collect::<Result<_>>()?);
         }
-        Ok(value)
+        let joined = (0..self.file.outputs.len()).map(|output| {
+            let parts: Vec<_> = answers.iter().map(|answer| answer[output].view()).collect();
+            Ok(concatenate(Axis(0), &parts)?)
+        });
+        joined.collect()
     }
+}
 
-    fn all(self, wanted: u64) -> Result<Vec<Message<'a>>> {
-        let mut found = Vec::new();
-        for field in self.fields() {
-            let (field, _, message) = field?;
-            if field == wanted {
-                found.push(message);
-            }
-        }
-        Ok(found)
-    }
+fn floats_of<'a>(values: impl Iterator<Item = &'a f32>) -> Float32Array {
+    Float32Array::from(&Vec::from_iter(values.copied())[..])
+}
 
-    fn find(self, wanted: u64) -> Result<Option<Message<'a>>> {
-        Ok(self.all(wanted)?.first().copied())
-    }
+/// Numbers with 16 bits, compressed with zlib, as hexadecimal digits.
+fn floats(hex: &str) -> Result<Vec<f32>> {
+    let bytes = hex
+        .as_bytes()
+        .chunks(2)
+        .map(|byte| Ok(u8::from_str_radix(std::str::from_utf8(byte)?, 16)?));
+    let bytes = bytes.collect::<Result<Vec<_>>>()?;
+    let mut values = Vec::new();
+    flate2::read::ZlibDecoder::new(&bytes[..]).read_to_end(&mut values)?;
+    let values = values.chunks_exact(2);
+    Ok(values
+        .map(|pair| f16::from_le_bytes([pair[0], pair[1]]).to_f32())
+        .collect())
 }
 
 /// Numbers in a model's metadata, with commas in between.

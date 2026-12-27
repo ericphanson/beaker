@@ -1,9 +1,7 @@
-//! The work in a browser. The page runs the model in a web worker, but decoding and sharpness run on the page's own
+//! The work in a browser. The model runs in a web worker, but decoding and sharpness run on the page's own
 //! thread, which cannot draw meanwhile. A real app should move those to the worker, too.
 
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
@@ -13,10 +11,9 @@ use beaker::detector::{self, Detector};
 use beaker::models::Role;
 use beaker::photo::{self, is_photo, Found, Photo, Source};
 use beaker::series::Shot;
-use beaker::session::{Answer, Device, Engine, Model, ModelRun};
-use beaker::watch::Event;
-use js_sys::{Array, Float32Array, Uint8Array};
-use ndarray::{ArrayD, IxDyn};
+use beaker::session::{Model, Options};
+use beaker::watch::Watch;
+use js_sys::Uint8Array;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::spawn_local;
 
@@ -28,40 +25,17 @@ fn failed(error: JsValue) -> anyhow::Error {
     anyhow!("{error:?}")
 }
 
-struct Page;
-
-impl Engine for Page {
-    fn infer(
-        &self,
-        inputs: Vec<ArrayD<f32>>,
-    ) -> Pin<Box<dyn Future<Output = Result<Answer>> + '_>> {
-        Box::pin(async move {
-            let side = inputs[0].shape()[3];
-            let input = Float32Array::from(inputs[0].as_slice().expect("it is whole"));
-            let outputs = web::detect(input, side).await.map_err(failed)?;
-            let sizes = [4, 4, 2];
-            let outputs = Array::from(&outputs)
-                .into_iter()
-                .zip(sizes)
-                .map(|(output, size)| {
-                    let data = Float32Array::new(&output).to_vec();
-                    let shape = IxDyn(&[1, data.len() / size, size]);
-                    Ok(ArrayD::from_shape_vec(shape, data)?)
-                });
-            outputs.collect()
-        })
-    }
-}
-
-async fn open() -> Result<Detector> {
-    let file = Uint8Array::new(&web::detector().await.map_err(failed)?).to_vec();
-    let run = ModelRun {
-        name: "the bird detector".into(),
-        md5: String::new(),
-        device: Device::Cpu,
-        load_seconds: 0.0,
+async fn open(post: &Post, stop: &Stop) -> Result<Detector> {
+    let options = Options {
+        models: web::models(),
+        runtime: web::runtime(),
+        ..Options::default()
     };
-    Detector::new(Model::new(&file, run, Box::new(Page))?)
+    let watch = Watch {
+        tell: &|event| post.send(News::Doing(event)),
+        stop,
+    };
+    Detector::new(Model::open(Role::Detect, &options, &watch).await?)
 }
 
 async fn photo_at(path: &Path) -> Result<Photo> {
@@ -91,18 +65,11 @@ pub fn judge(found: Arc<Found>, photos: Vec<usize>, post: Post) -> Handle {
     let stop = Stop::default();
     let handle = Handle(stop.clone());
     spawn_local(async move {
-        post.send(News::Doing(Event::Opening { role: Role::Detect }));
-        let detector = match open().await {
+        let detector = match open(&post, &stop).await {
             Ok(detector) => detector,
+            Err(_) if stop.load(Ordering::Relaxed) => return post.send(News::Ended(Ok(()))),
             Err(error) => return post.send(News::Ended(Err(format!("{error:#}")))),
         };
-        let (role, device) = (Role::Detect, Device::Cpu);
-        let opened = Event::Opened {
-            role,
-            device,
-            seconds: 0.0,
-        };
-        post.send(News::Doing(opened));
         for index in photos {
             if stop.load(Ordering::Relaxed) {
                 break;
