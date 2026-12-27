@@ -18,8 +18,8 @@ sharpest shots of a burst, and cuts birds out of their background. Everything ru
 | `beaker models` | lists the models, or downloads them for later use without a network |
 
 Each command does one thing, and they [fit together in pipes](#one-after-another), also with programs of your
-own. [`beaker-gui`](./beaker-gui/) is a window to go through a day of photos and choose for yourself, with
-`cull`'s proposals beside them. Both stand on a [library in Rust](#build-on-it).
+own. [`beaker-gui`](./beaker-gui/) is a GUI: a life list of the birds in your photos, in which you also choose the
+photos to keep, with `cull`'s proposals beside them. Both stand on a [library in Rust](#build-on-it).
 
 ![A magpie with a box round its body and one round its head, and arrows for their directions](./example_bounding-box.jpg)
 
@@ -327,7 +327,7 @@ just ci          # everything, as in CI
 |---|---|
 | [`beaker/`](./beaker/) | the library that does the work; [how it is built](./docs/architecture.md) |
 | [`beaker-cli/`](./beaker-cli/) | the program `beaker` |
-| [`beaker-gui/`](./beaker-gui/) | a window to go through a day of photos and pick the ones to keep |
+| [`beaker-gui/`](./beaker-gui/) | the GUI: a life list of your birds, all photos, and the choice of the ones to keep |
 | [`detector/`](./detector/) | data, training and evaluation of the detector |
 | [`identify/`](./identify/) | data, training and evaluation of the species model |
 | [`detect_rfdetr/`](./detect_rfdetr/) | RF-DETR with directions, which the detector is built on, and the training of the first one |

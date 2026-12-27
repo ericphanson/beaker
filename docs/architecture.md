@@ -5,7 +5,7 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 
 It is three packages. `beaker/` is a library that does the work; it prints nothing, reads no arguments and
 knows no option's name. `beaker-cli/` is the program `beaker`: arguments, words for people, the line of progress,
-and one file per command. `beaker-gui/` is a window on the same library.
+and one file per command. `beaker-gui/` is the GUI on the same library; [window.md](window.md) says how it is built.
 
 ## Rules
 
@@ -15,14 +15,14 @@ and one file per command. `beaker-gui/` is a window on the same library.
    of the rest of the file. Outputs are written to a temporary name and renamed. Beaker creates the folder that the user gives for
    results before the first photo, and later only folders within it: a photo's folder may have another name by
    then, and must not come back. An XMP file has no mark: beaker changes only one that it can have written word
-   for word, and only the window changes stars that the file calls the photographer's.
+   for word, and only the GUI changes stars that the file calls the photographer's.
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
    (with `--permissive`: only when every photo failed). A run that saves files also goes on when nobody
    reads its output any more, as after `| head`.
 3. **Say what happened, and what is happening.** Each photo gives one line on stdout, or one
    [JSON object](json.md) with `--json`, unless `identify --only` leaves it out. Diagnostics go to stderr.
    Whatever can take a second tells a `Watch` what it does, and ends soon when the `Watch` says stop. The
-   library only tells; the program and the window draw. After several photos, `detect`, `identify`, `cull` and the
+   library only tells; the program and the GUI draw. After several photos, `detect`, `identify`, `cull` and the
    commands that save pictures of each photo end by summing them up, on stderr.
 4. **Pixels are upright, and coordinates are pixels.** EXIF orientation is applied when a photo is
    read, and every box refers to the upright photo at full size.

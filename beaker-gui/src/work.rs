@@ -1,69 +1,136 @@
-//! What takes time, on threads of its own. Each tells the window its `News`, and those that go on by
-//! themselves stop when the window drops their `Handle`.
+//! Everything slow, away from the thread that draws. `native` does it on threads and `web` in a browser, behind the
+//! same few functions. Results come back as `News` through one channel, and work that takes long stops when its
+//! `Handle` is dropped.
 
-use std::path::{Path, PathBuf};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{sync_channel, Sender, SyncSender};
-use std::sync::{Arc, OnceLock};
-use std::thread;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::task::Waker;
 
-use anyhow::{anyhow, bail, ensure, Error, Result};
-use beaker::detector::{self, Detector};
-use beaker::models::{self, Choice, Role};
-use beaker::outputs::{self, Outputs};
-use beaker::photo::{self, Found, Photo, Source};
-use beaker::pipeline::{self, workers};
+use anyhow::{ensure, Result};
+use beaker::geometry::PixelRect;
+use beaker::overlay::{resized, shrunk};
+use beaker::photo::{Found, Photo};
 use beaker::record::Record;
-use beaker::series::Shot;
-use beaker::session::{self, Model};
-use beaker::species::{self, Namer};
-use beaker::watch::{Event, Watch};
-use beaker::{count, overlay, sidecar};
+use beaker::session::Device;
+use beaker::species;
+use beaker::watch::Event;
 use egui::{ColorImage, TextureHandle, TextureOptions};
+use image::codecs::jpeg::JpegEncoder;
 use image::RgbImage;
+use serde::{Deserialize, Serialize};
 
-use crate::choice::{Fate, Seen};
+use crate::kept::Kept;
 
-/// Longest sides of the small picture kept of each photo, and at most of the one shown when all of a
-/// photo is in view.
-const THUMBNAIL: u32 = 256;
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::*;
+#[cfg(target_arch = "wasm32")]
+pub use web::{analyze, ask, keep, make_tiles, missing, open, read, save};
+
+/// The longest side of the picture of a whole photo that goes to the graphics card.
 const SCREEN: u32 = 4096;
 
 pub enum News {
-    /// What beaker does before and while it judges the photos.
+    /// What beaker is doing before and while it analyzes photos.
     Doing(Event),
+    /// The photos in what was opened. The next news is `Known`.
     Found(Arc<Found>),
-    /// A photo that was read, and is judged next.
-    Read(usize, Seen, TextureHandle),
-    Judged(usize, Result<Seen, String>),
-    /// Beaker judged all photos or was told to stop, or this is why it cannot go on.
-    Ended(Result<(), String>),
-    Full(usize, Result<Arc<Full>, String>),
-    /// What beaker does before it can name birds.
-    Naming(Event),
-    /// The names of the birds in a photo.
-    Named(usize, String),
-    /// No bird can be named.
+    Known(Known),
+    /// A photo was decoded and is analyzed next. Its record has no birds yet.
+    Read(usize, Record),
+    Analyzed(usize, Result<Record, String>),
+    /// Why birds get no names. They are still found.
     Nameless(String),
-    /// How many photos are saved.
+    /// All photos are analyzed or the work was stopped, or this is why it cannot go on.
+    Ended(Result<(), String>),
+    Tile(Want, Result<ColorImage, String>),
+    Full(usize, Result<Arc<Full>, String>),
+    /// How many files are saved.
     Saving(Event),
     Saved(Result<Saved, String>),
+    /// Something could not be written that the owner did not ask for just now.
+    Trouble(String),
+}
+
+/// What earlier sessions left behind about the photos.
+#[derive(Default)]
+pub struct Known {
+    pub records: Vec<(usize, Record)>,
+    /// The owner's stars in XMP files.
+    pub stars: Vec<(usize, Option<u8>)>,
+    pub diary: HashMap<PathBuf, crate::kept::Entry>,
+}
+
+/// How photos are analyzed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    /// The least confidence for a bird, or `None` for the model's own.
+    pub confidence: Option<f32>,
+    /// Also search each photo in tiles.
+    pub small_birds: bool,
+    /// Look again at this many of the largest birds from close up.
+    pub close_ups: usize,
+    pub names: bool,
+    /// How many of 100 names should be right.
+    pub sure: String,
+    /// Latitude and longitude for photos without a place.
+    pub near: Option<[f64; 2]>,
+    /// Ignore where photos were taken.
+    pub anywhere: bool,
+    /// Score the technical quality of whole photos.
+    pub quality: bool,
+    pub device: Device,
+    pub threads: Option<usize>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            confidence: None,
+            small_birds: false,
+            close_ups: 0,
+            names: true,
+            sure: species::SURE.into(),
+            near: None,
+            anywhere: false,
+            quality: false,
+            device: Device::Auto,
+            threads: None,
+        }
+    }
 }
 
 /// A photo with all its pixels.
 pub struct Full {
     pub photo: Photo,
-    /// The whole photo, small enough for a graphics card.
+    /// The whole photo, small enough for the graphics card.
     pub screen: TextureHandle,
 }
 
 pub struct Saved {
+    /// What was saved, as a sentence.
     pub text: String,
     pub errors: Vec<String>,
-    pub is_stopped: bool,
+    /// The photos whose stars are now in their XMP files.
+    pub written: Vec<usize>,
 }
 
-/// Brings news to the window and wakes it.
+pub enum Target {
+    /// XMP files next to the photos.
+    Stars,
+    /// Copies of the photos in this folder.
+    Folder(PathBuf),
+}
+
+/// Sends news to the window and wakes it up.
 #[derive(Clone)]
 pub struct Post {
     pub news: Sender<News>,
@@ -71,27 +138,29 @@ pub struct Post {
 }
 
 impl Post {
-    fn send(&self, news: News) {
-        // Nobody listens once other photos are open.
+    pub fn send(&self, news: News) {
+        // Nobody listens any more once other photos are open.
         let _ = self.news.send(news);
         self.ctx.request_repaint();
     }
 
-    /// Hands a picture to the graphics card, no larger than the card takes.
+    /// Uploads a picture, made smaller if the graphics card needs that.
     fn picture(&self, pixels: &RgbImage, longest_side: u32) -> TextureHandle {
         let most = self.ctx.input(|input| input.max_texture_side);
-        let small = overlay::shrunk(pixels, longest_side.min(most as u32));
-        let size = [small.width() as usize, small.height() as usize];
-        let image = ColorImage::from_rgb(size, small.as_raw());
+        let small = shrunk(pixels, longest_side.min(most as u32));
         self.ctx
-            .load_texture("photo", image, TextureOptions::LINEAR)
+            .load_texture("photo", color_image(&small), TextureOptions::LINEAR)
     }
 }
 
-/// Tells a thread to stop.
+fn color_image(pixels: &RgbImage) -> ColorImage {
+    let size = [pixels.width() as usize, pixels.height() as usize];
+    ColorImage::from_rgb(size, pixels.as_raw())
+}
+
 pub type Stop = Arc<AtomicBool>;
 
-/// Work that goes on until it is done, or until this is dropped.
+/// Work goes on until it is done or this is dropped.
 pub struct Handle(pub Stop);
 
 impl Drop for Handle {
@@ -100,527 +169,138 @@ impl Drop for Handle {
     }
 }
 
-fn start(work: impl FnOnce(&Stop) + Send + 'static) -> Handle {
-    let stop = Stop::default();
-    let handle = Handle(stop.clone());
-    thread::spawn(move || work(&stop));
-    handle
+/// A picture for a tile: a part of a photo, or all of it, in pixels of the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Want {
+    pub photo: usize,
+    pub part: Option<PixelRect>,
+    pub width: u32,
+    pub height: u32,
 }
 
-fn open(role: Role, watch: &Watch) -> Result<Model> {
-    let file = models::locate(role, &Choice::from_env(role), watch)?;
-    Model::open(&file, session::Options::default(), watch)
+/// The pictures that are wanted now, most urgent last. The window replaces the list in every frame, so what has been
+/// scrolled out of view is forgotten.
+#[derive(Default)]
+pub struct Queue {
+    list: Mutex<List>,
+    more: Condvar,
 }
 
-/// How many bytes beaker has to download before it can use its model.
-pub fn missing(role: Role) -> Option<u64> {
-    models::missing(role, &Choice::from_env(role))
+#[derive(Default)]
+struct List {
+    wants: Vec<(Want, PathBuf)>,
+    /// Those that are being made.
+    in_hand: HashSet<Want>,
+    is_closed: bool,
+    /// In a browser, a task waits here instead of a thread.
+    waiting: Option<Waker>,
 }
 
-/// Finds the photos in `paths` and judges them, as `beaker cull` does.
-pub fn find_and_judge(paths: Vec<PathBuf>, post: Post) -> Handle {
-    judging(post, move |post, watch| {
-        let found = Arc::new(find(&paths, watch)?);
-        post.send(News::Found(found.clone()));
-        judge_all(&found, 0..found.photos.len(), post, watch)
-    })
-}
+impl Queue {
+    fn list(&self) -> std::sync::MutexGuard<'_, List> {
+        self.list.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
-/// Judges some of the photos.
-pub fn judge(found: Arc<Found>, photos: Vec<usize>, post: Post) -> Handle {
-    judging(post, move |post, watch| {
-        judge_all(&found, photos, post, watch)
-    })
-}
+    pub fn replace(&self, wants: Vec<(Want, PathBuf)>) {
+        self.list().wants = wants;
+        self.wake();
+    }
 
-/// Tells what `work` does, and how it ends.
-fn judging(post: Post, work: impl FnOnce(&Post, &Watch) -> Result<()> + Send + 'static) -> Handle {
-    start(move |stop| {
-        let watch = Watch {
-            tell: &|event| {
-                // Of the photos the window hears by other news.
-                if !matches!(event, Event::Photo { .. }) {
-                    post.send(News::Doing(event));
-                }
-            },
-            stop,
-        };
-        let result = work(&post, &watch).map_err(|error| format!("{error:#}"));
-        post.send(News::Ended(result));
-    })
-}
+    pub fn close(&self) {
+        self.list().is_closed = true;
+        self.wake();
+    }
 
-/// The photos in `paths`. Cameras put photos in folders inside a folder, so one without photos of its
-/// own stands for those inside it.
-fn find(paths: &[PathBuf], watch: &Watch) -> Result<Found> {
-    let mut found = photo::find(paths, false, None, None, watch)?;
-    let is_folder = |(path, _): &mut (String, Error)| Path::new(path).is_dir();
-    let empty = found.problems.extract_if(.., is_folder);
-    let empty = Vec::from_iter(empty.map(|(path, _)| PathBuf::from(path)));
-    if !empty.is_empty() {
-        // One search for all, which finds each photo only once.
-        let paths = paths.iter().map(|path| match empty.contains(path) {
-            true => path.join("**"),
-            false => path.clone(),
-        });
-        found = photo::find(&Vec::from_iter(paths), false, None, None, watch)?;
-        // The user knows the folder, not the pattern.
-        for (name, problem) in &mut found.problems {
-            let folder = Path::new(name).parent().unwrap_or(Path::new(""));
-            if name.ends_with("**") && empty.iter().any(|empty| empty == folder) {
-                *name = folder.display().to_string();
-                if problem.downcast_ref() == Some(&photo::NO_MATCH) {
-                    *problem = anyhow!("no photos in this folder, nor in those inside it");
-                }
+    fn wake(&self) {
+        self.more.notify_all();
+        if let Some(waiting) = self.list().waiting.take() {
+            waiting.wake();
+        }
+    }
+
+    /// Takes the next one, or returns `None` if there is none now.
+    fn try_next(list: &mut List) -> Option<(Want, PathBuf)> {
+        while let Some((want, path)) = list.wants.pop() {
+            if list.in_hand.insert(want) {
+                return Some((want, path));
             }
         }
+        None
     }
-    found.keep_shots(None);
-    Ok(found)
-}
 
-/// A photo to judge.
-struct Job {
-    index: usize,
-    source: Source,
-    /// What a line among the opened files says about it.
-    record: Record,
-}
-
-impl pipeline::Item for Job {
-    fn memory(&self) -> Result<f64> {
-        self.source.memory()
+    fn done(&self, want: Want) {
+        self.list().in_hand.remove(&want);
     }
 }
 
-fn judge_all(
-    found: &Found,
-    photos: impl IntoIterator<Item = usize>,
-    post: &Post,
-    watch: &Watch,
-) -> Result<()> {
-    let jobs = photos.into_iter().map(|index| {
-        let source = found.photos[index].clone();
-        let known = found.known.get(&source.path).cloned();
-        Job {
-            index,
-            record: known.unwrap_or_else(|| Record::new(&source)),
-            source,
-        }
-    });
-    let mut jobs = Vec::from_iter(jobs);
-    // Those with known birds need not wait for the detector, which may take minutes to download.
-    jobs.sort_by_key(|job| job.record.birds.is_none());
-    let outputs = Outputs::new(&found.photos, None);
-    let detector = OnceLock::new();
-    let look = |photo: &Photo| {
-        // Meanwhile others are read and shown.
-        let detector = detector.get_or_init(|| {
-            let detector = open(Role::Detect, watch).and_then(Detector::new);
-            if detector.is_err() {
-                watch.stop.store(true, Ordering::Relaxed);
-            }
-            detector
-        });
-        watch.check()?;
-        match detector {
-            Ok(detector) => detector.find(photo, detector::Options::default()),
-            Err(_) => bail!("there is no detector"),
-        }
-    };
-    pipeline::run(
-        jobs.into_iter(),
-        workers(None),
-        watch,
-        |job| {
-            let photo = photo::read(&job.source.path)?;
-            let mut record = job.record.clone();
-            record.check(&photo)?;
-            record.note(&photo);
-            let seen = Seen {
-                shot: Shot::new(&job.source.path, record.taken, record.focal_mm, &[]),
-                birds: None,
-                size: photo.pixels.dimensions().into(),
-                stars: sidecar::decided_stars(&job.source, &outputs),
-            };
-            let thumbnail = post.picture(&photo.pixels, THUMBNAIL);
-            post.send(News::Read(job.index, seen.clone(), thumbnail));
-            Ok((photo, seen, record.birds))
-        },
-        |job, (photo, mut seen, birds)| {
-            let birds = birds.map_or_else(|| look(&photo), Ok)?;
-            let (taken, focal_mm) = (seen.shot.taken, seen.shot.focal_mm);
-            seen.shot = Shot::new(&job.source.path, taken, focal_mm, &birds);
-            seen.birds = Some(birds);
-            Ok(seen)
-        },
-        |_, job, result| {
-            // After a stop, it need not be the photo's fault.
-            if result.is_ok() || !watch.is_stopped() {
-                let result = result.map_err(|error| format!("{error:#}"));
-                post.send(News::Judged(job.index, result));
-            }
-        },
-    );
-    match detector.into_inner() {
-        Some(Err(error)) => Err(error),
-        _ => Ok(()),
+/// Longest sides of the copies that are kept of photos and their parts. A tile is made from the smallest that has
+/// enough pixels.
+const LEVELS: [u32; 4] = [512, 1024, 2048, 4096];
+
+fn copy_name(id: &str, part: Option<PixelRect>, level: u32) -> String {
+    match part {
+        None => format!("{id}-{level}"),
+        Some(PixelRect {
+            x,
+            y,
+            width,
+            height,
+        }) => format!("{id}-{x}-{y}-{width}-{height}-{level}"),
     }
 }
 
-/// Decodes one photo.
-pub fn read(i: usize, path: PathBuf, post: Post) {
-    thread::spawn(move || {
-        let monitor = post.ctx.input(|input| {
-            let points = input.viewport().monitor_size?;
-            Some(points * input.pixels_per_point)
-        });
-        let full = photo::read(&path).map(|photo| {
-            let (width, height) = photo.pixels.dimensions();
-            let size = egui::vec2(width as f32, height as f32);
-            // The graphics card skips pixels of a picture much larger than its place, which feigns
-            // detail. So this one fits the monitor in both directions.
-            let side = monitor.map_or(SCREEN, |monitor| {
-                (size * (monitor / size).min_elem()).max_elem().round() as u32
-            });
-            let screen = post.picture(&photo.pixels, side.min(SCREEN));
-            Arc::new(Full { photo, screen })
-        });
-        post.send(News::Full(i, full.map_err(|error| format!("{error:#}"))));
-    });
+/// Makes a picture from a copy that was kept.
+fn tile_from_copy(want: Want, id: &str, kept: &Kept) -> Option<ColorImage> {
+    let longest = want.width.max(want.height);
+    let levels = LEVELS.into_iter().filter(|&level| level >= longest);
+    let copy = levels
+        .filter_map(|level| kept.copy(&copy_name(id, want.part, level)))
+        .next()?;
+    let copy = image::load_from_memory(&copy).ok()?.into_rgb8();
+    Some(tile(&copy, None, want))
 }
 
-/// A photo whose birds are to be named.
-pub type Unnamed = (usize, Arc<Full>, Seen);
-
-/// Names the birds of each photo it is sent. Only one can wait, because each holds all its pixels.
-pub fn name(post: Post) -> (SyncSender<Unnamed>, Handle) {
-    let (jobs, photos) = sync_channel::<Unnamed>(1);
-    let handle = start(move |stop| {
-        let watch = Watch {
-            tell: &|event| post.send(News::Naming(event)),
-            stop,
-        };
-        let model = open(Role::Identify, &watch);
-        let namer = match model.and_then(|model| Namer::new(model, species::SURE)) {
-            Ok(namer) => namer,
-            Err(_) if stop.load(Ordering::Relaxed) => return,
-            Err(error) => return post.send(News::Nameless(format!("{error:#}"))),
-        };
-        for (i, full, seen) in photos {
-            let mut birds = seen.birds.unwrap_or_default();
-            let names = namer.name(&full.photo, seen.shot.taken, &mut birds, None, false);
-            let text = names.map_or_else(|error| format!("{error:#}"), |_| species::line(&birds));
-            post.send(News::Named(i, text));
-        }
-    });
-    (jobs, handle)
+/// Makes a picture from the photo, and keeps a copy for the next time.
+fn tile_from_photo(want: Want, id: &str, kept: &Kept, photo: &RgbImage) -> Result<ColorImage> {
+    if let Some(part) = want.part {
+        let fits = part.x + part.width <= photo.width() && part.y + part.height <= photo.height();
+        ensure!(fits, "the photo has changed");
+    }
+    let longest = want.width.max(want.height);
+    if let Some(level) = LEVELS.into_iter().find(|&level| level >= longest) {
+        keep_copy(id, want.part, level, kept, photo);
+    }
+    Ok(tile(photo, want.part, want))
 }
 
-/// Where the choice goes.
-pub enum Target {
-    Stars,
-    Folder(PathBuf),
+fn whole(photo: &RgbImage) -> PixelRect {
+    PixelRect {
+        x: 0,
+        y: 0,
+        width: photo.width(),
+        height: photo.height(),
+    }
 }
 
-/// Writes down what `beaker cull --xmp` or `-o` would.
-pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) -> Handle {
-    start(move |stop| {
-        let watch = Watch {
-            tell: &|event| post.send(News::Saving(event)),
-            stop,
-        };
-        let saved = save_all(&photos, fates, &target, &watch);
-        post.send(News::Saved(saved.map_err(|error| format!("{error:#}"))));
-    })
+fn tile(photo: &RgbImage, part: Option<PixelRect>, want: Want) -> ColorImage {
+    let part = part.unwrap_or(whole(photo));
+    color_image(&resized(photo, part, want.width.max(1), want.height.max(1)))
 }
 
-fn save_all(
-    photos: &[Source],
-    mut fates: Vec<Fate>,
-    target: &Target,
-    watch: &Watch,
-) -> Result<Saved> {
-    let outputs = match target {
-        Target::Stars => Outputs::new(photos, None),
-        Target::Folder(folder) => {
-            // If the folder is among what was opened, so are the copies made earlier.
-            let there = photo::take_results(&mut photos.to_vec(), folder);
-            fates.retain(|fate| !there.contains(&photos[fate.photo]));
-            ensure!(
-                !fates.is_empty(),
-                "the photos are in {} already; copy them to another folder",
-                folder.display()
-            );
-            outputs::create_folder(folder)?;
-            outputs::copies(photos, folder)?
-        }
-    };
-    let (mut saved, mut others, mut errors) = (0, 0, Vec::new());
-    let mut is_stopped = false;
-    for (done, fate) in fates.iter().enumerate() {
-        let all = fates.len();
-        watch.tell(Event::Saving { done, all });
-        is_stopped = watch.is_stopped();
-        if is_stopped {
-            break;
-        }
-        let photo = &photos[fate.photo];
-        let rate = || {
-            sidecar::update(photo, &outputs, |sidecar| {
-                sidecar.stars = fate.stars;
-                sidecar.is_decided = fate.is_decided;
-            })
-        };
-        let result = match target {
-            Target::Stars if fate.stars.is_some() => Some(rate()),
-            Target::Stars => {
-                // Takes back stars from an earlier time.
-                let rated = rate();
-                others += usize::from(rated.is_ok());
-                rated.err().map(Err)
-            }
-            Target::Folder(_) if fate.keep => Some(outputs::copy_shot(photo, &outputs)),
-            Target::Folder(_) => {
-                others += usize::from(outputs::has_copy(photo, &outputs));
-                None
-            }
-        };
-        match result {
-            Some(Err(error)) => errors.push(format!("{error:#}")),
-            result => saved += usize::from(result.is_some()),
-        }
+fn keep_copy(id: &str, part: Option<PixelRect>, level: u32, kept: &Kept, photo: &RgbImage) {
+    let name = copy_name(id, part, level);
+    if kept.has_copy(&name) {
+        return;
     }
-    let (saved, others_count) = (count(saved, "photo"), count(others, "photo"));
-    let mut text = match target {
-        Target::Stars if others == 0 => format!("Wrote the stars of {saved}."),
-        Target::Stars => {
-            format!("Wrote the stars of {saved}. {others_count} without a bird got none.")
-        }
-        Target::Folder(to) if others == 0 => format!("{} has {saved} to keep.", to.display()),
-        Target::Folder(to) => {
-            format!(
-                "{} has {saved} to keep, and {others_count} not to keep.",
-                to.display()
-            )
-        }
-    };
-    if is_stopped {
-        text.insert_str(0, "Stopped. ");
-    }
-    Ok(Saved {
-        text,
-        errors,
-        is_stopped,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-    use std::sync::mpsc::channel;
-
-    /// For news that nobody hears.
-    fn post() -> Post {
-        Post {
-            news: channel().0,
-            ctx: egui::Context::default(),
-        }
-    }
-
-    #[test]
-    fn copies_replace_no_file_and_do_not_go_among_the_photos() {
-        let (day, best) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let photos = ["a.jpg", "b.jpg", "c.jpg"].map(|name| {
-            let path = day.path().join(name);
-            fs::write(&path, name).unwrap();
-            Source {
-                path,
-                relative: name.into(),
-            }
-        });
-        fs::write(best.path().join("b.jpg"), "another").unwrap();
-        let fates = [(0, true), (1, true), (2, false)].map(|(photo, keep)| Fate {
-            photo,
-            keep,
-            is_decided: false,
-            stars: None,
-        });
-        let copy = |to: &tempfile::TempDir| {
-            save_all(
-                &photos,
-                fates.to_vec(),
-                &Target::Folder(to.path().into()),
-                &Watch::default(),
-            )
-        };
-        assert_eq!(copy(&best).unwrap().errors.len(), 1);
-        let text = |name: &str| fs::read_to_string(best.path().join(name)).unwrap();
-        assert_eq!(
-            (text("a.jpg"), text("b.jpg")),
-            ("a.jpg".into(), "another".into())
-        );
-        assert_eq!(fs::read_dir(best.path()).unwrap().count(), 2);
-
-        let (stop, empty) = (AtomicBool::new(true), tempfile::tempdir().unwrap());
-        let stopped = Watch {
-            stop: &stop,
-            ..Watch::default()
-        };
-        let to = Target::Folder(empty.path().into());
-        let saved = save_all(&photos, fates.to_vec(), &to, &stopped).unwrap();
-        assert!(saved.is_stopped && saved.text.starts_with("Stopped. "));
-        assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
-
-        let refused = copy(&day).err().unwrap().to_string();
-        assert!(refused.contains("copy them to another folder"), "{refused}");
-        assert_eq!(fs::read_dir(day.path()).unwrap().count(), 3);
-    }
-
-    #[test]
-    fn a_folder_of_photos_that_beaker_cannot_read_is_not_empty() {
-        let folder = tempfile::tempdir().unwrap();
-        let problem = || {
-            let found = find(&[folder.path().into()], &Watch::default()).unwrap();
-            found.problems[0].1.to_string()
-        };
-        assert_eq!(
-            problem(),
-            "no photos in this folder, nor in those inside it"
-        );
-        fs::write(folder.path().join("a.heic"), "").unwrap();
-        assert_eq!(problem(), "no photos here, apart from those left out");
-    }
-
-    #[test]
-    fn each_folder_is_searched_as_if_it_were_opened_alone() {
-        let root = tempfile::tempdir().unwrap();
-        for photo in ["a/100/1.jpg", "b/2.jpg", "b/old/3.jpg", "c/no.txt"] {
-            let photo = root.path().join(photo);
-            fs::create_dir_all(photo.parent().unwrap()).unwrap();
-            fs::write(photo, "").unwrap();
-        }
-        let folders = ["a", "b", "c"].map(|folder| root.path().join(folder));
-        let found = find(&folders, &Watch::default()).unwrap();
-        let names = Vec::from_iter(found.photos.iter().map(|photo| &photo.relative));
-        assert_eq!(names, [Path::new("100/1.jpg"), Path::new("2.jpg")]);
-        let (folder, problem) = &found.problems[0];
-        assert!(folder.ends_with("c"));
-        assert_eq!(
-            problem.to_string(),
-            "no photos in this folder, nor in those inside it"
-        );
-    }
-
-    #[test]
-    fn copies_among_the_photos_are_not_copied_again() {
-        let day = tempfile::tempdir().unwrap();
-        let [card, best] = ["card", "best"].map(|name| day.path().join(name));
-        fs::create_dir(&card).unwrap();
-        fs::write(card.join("a.jpg"), "a").unwrap();
-        let copy = |to: &Path| {
-            let photos = find(&[day.path().into()], &Watch::default());
-            let photos = photos.unwrap().photos;
-            let fates = (0..photos.len()).map(|photo| Fate {
-                photo,
-                keep: true,
-                is_decided: false,
-                stars: None,
-            });
-            save_all(
-                &photos,
-                fates.collect(),
-                &Target::Folder(to.into()),
-                &Watch::default(),
-            )
-        };
-        // There would be nothing to do, and the choice would count as saved.
-        assert!(copy(&card).is_err());
-        for _ in 0..3 {
-            let saved = copy(&best).unwrap();
-            assert!(
-                saved.text.ends_with("has 1 photo to keep."),
-                "{}",
-                saved.text
-            );
-            assert_eq!(fs::read_dir(&best).unwrap().count(), 1);
-        }
-    }
-
-    #[test]
-    fn a_picture_is_no_larger_than_the_graphics_card_takes() {
-        let (post, photo) = (post(), RgbImage::new(5000, 10));
-        for (most, side) in [(2048, 2048), (16384, SCREEN)] {
-            let card = egui::RawInput {
-                max_texture_side: Some(most),
-                ..Default::default()
-            };
-            let _ = post.ctx.run(card, |_| {});
-            assert_eq!(post.picture(&photo, SCREEN).size()[0], side as usize);
-        }
-    }
-
-    #[test]
-    fn a_whole_photo_is_read_no_larger_than_the_monitor_shows_it() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("upright.png");
-        RgbImage::new(400, 600).save(&path).unwrap();
-        let (news, heard) = channel();
-        let post = Post { news, ..post() };
-        let mut input = egui::RawInput::default();
-        let viewport = input.viewports.get_mut(&input.viewport_id).unwrap();
-        viewport.monitor_size = Some(egui::vec2(300.0, 200.0));
-        let _ = post.ctx.run(input, |_| {});
-        read(0, path, post);
-        let Ok(News::Full(_, Ok(full))) = heard.recv() else {
-            panic!("it cannot be read");
-        };
-        assert_eq!(full.screen.size(), [133, 200]);
-    }
-
-    #[test]
-    fn only_decisions_are_read_back_and_none_is_written_without_its_photo() {
-        let folder = tempfile::tempdir().unwrap();
-        let day = folder.path().join("day");
-        fs::create_dir(&day).unwrap();
-        let photos = ["a.jpg", "b.jpg"].map(|name| Source {
-            path: day.join(name),
-            relative: name.into(),
-        });
-        let fates = [(0, 1, true), (1, 5, false)].map(|(photo, stars, is_decided)| Fate {
-            photo,
-            keep: stars == 5,
-            is_decided,
-            stars: Some(stars),
-        });
-        for photo in &photos {
-            fs::write(&photo.path, "").unwrap();
-        }
-        let save = || save_all(&photos, fates.to_vec(), &Target::Stars, &Watch::default()).unwrap();
-        assert!(save().errors.is_empty());
-        let outputs = Outputs::new(&photos, None);
-        let read = |photo| sidecar::decided_stars(photo, &outputs);
-        assert_eq!(photos.each_ref().map(read), [Some(1), None]);
-
-        // Stars that cannot be taken back.
-        fs::remove_file(&photos[1].path).unwrap();
-        let birdless = [Fate {
-            stars: None,
-            ..fates[1]
-        }];
-        let saved = save_all(
-            &photos,
-            birdless.to_vec(),
-            &Target::Stars,
-            &Watch::default(),
-        )
-        .unwrap();
-        assert_eq!(saved.text, "Wrote the stars of 0 photos.");
-        assert_eq!(saved.errors.len(), 1);
-
-        fs::rename(&day, folder.path().join("moved")).unwrap();
-        assert_eq!(save().errors.len(), 2);
-        assert!(!day.exists());
+    let part = part.unwrap_or(whole(photo));
+    let scale = (f64::from(level) / f64::from(part.width.max(part.height))).min(1.0);
+    let side = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
+    let small = resized(photo, part, side(part.width), side(part.height));
+    let mut jpeg = Vec::new();
+    if JpegEncoder::new_with_quality(&mut jpeg, 88)
+        .encode_image(&small)
+        .is_ok()
+    {
+        kept.keep_copy(&name, jpeg);
     }
 }

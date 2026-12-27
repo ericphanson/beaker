@@ -1,51 +1,82 @@
-//! A window that goes through photos of birds, series by series, to pick the ones to keep.
-
-use std::path::PathBuf;
-
-use clap::Parser;
+//! beaker's GUI: a life list of the birds in a folder of photos, and everything else that beaker does with them. See
+//! docs/window.md for how it is built.
 
 mod app;
-mod choice;
-mod photos;
+mod collection;
+mod full;
+// Browsers have no files, so nothing is kept there yet.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+mod kept;
+mod nav;
 mod picture;
 mod recent;
+mod settings;
+mod status;
 mod style;
+mod tiles;
+mod view;
+mod widgets;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod work;
 
-/// Goes through photos of birds, series by series, to pick the ones to keep
-#[derive(Parser)]
-#[command(version)]
-struct Args {
-    /// Photos and folders to open, or files with the lines that `beaker --json` prints
-    photos: Vec<PathBuf>,
+#[cfg(target_arch = "wasm32")]
+mod web;
+
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    web::start();
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
-    let args = Args::parse();
-    let recent = dirs::config_dir()
-        .unwrap_or_default()
-        .join("beaker-gui/recent.json");
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([700.0, 400.0]),
-        ..Default::default()
-    };
-    // The menu that a Mac gets otherwise would quit without a word about decisions not yet saved.
-    #[cfg(target_os = "macos")]
-    let options = eframe::NativeOptions {
-        event_loop_builder: Some(Box::new(|builder| {
-            use winit::platform::macos::EventLoopBuilderExtMacOS;
-            builder.with_default_menu(false);
-        })),
-        ..options
-    };
-    eframe::run_native(
-        "Beaker",
-        options,
-        Box::new(|cc| {
-            let recent = recent::Recent::load(recent);
-            Ok(Box::new(app::App::new(&cc.egui_ctx, args.photos, recent)))
-        }),
-    )
+    native::main()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use std::path::PathBuf;
+
+    use clap::Parser;
+
+    use crate::app::{App, Folders};
+
+    /// Shows the birds in your photos as a life list, and helps to choose, name and use the photos
+    #[derive(Parser)]
+    #[command(version)]
+    struct Args {
+        /// Photos and folders to open, or files with the output of `beaker --json`
+        photos: Vec<PathBuf>,
+    }
+
+    pub fn main() -> eframe::Result {
+        let args = Args::parse();
+        let folder = |folder: Option<PathBuf>| Some(folder?.join("beaker-gui"));
+        let folders = Folders {
+            config: folder(dirs::config_dir()),
+            cache: folder(dirs::cache_dir()),
+            data: folder(dirs::data_dir()),
+        };
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_inner_size([1280.0, 800.0])
+                .with_min_inner_size([360.0, 480.0]),
+            ..Default::default()
+        };
+        // The menu that a Mac gets otherwise would quit while beaker is saving.
+        #[cfg(target_os = "macos")]
+        let options = eframe::NativeOptions {
+            event_loop_builder: Some(Box::new(|builder| {
+                use winit::platform::macos::EventLoopBuilderExtMacOS;
+                builder.with_default_menu(false);
+            })),
+            ..options
+        };
+        let app = |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, _> {
+            // X11 ignores this among the options.
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            Ok(Box::new(App::new(&cc.egui_ctx, args.photos, folders)))
+        };
+        eframe::run_native("Beaker", options, Box::new(app))
+    }
 }

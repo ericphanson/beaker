@@ -1,24 +1,27 @@
-//! The large photo: all of it, or its pixels one to one with those of the screen.
+//! One photo, large: all of it, or its pixels one to one with those of the screen.
 
 use beaker::geometry::BBox;
 use beaker::overlay::{BIRD, HEAD};
 use egui::{
-    pos2, vec2, Color32, ColorImage, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Vec2,
+    pos2, vec2, Color32, ColorImage, Pos2, Rect, Role, Stroke, StrokeKind, TextureHandle,
+    TextureId, TextureOptions, Vec2, WidgetInfo,
 };
 use image::{Rgb, RgbImage};
 
-use crate::choice::Seen;
+use crate::collection::Photo;
+use crate::tiles;
 use crate::work::Full;
 
 /// All of a texture.
 pub const EVERYTHING: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
 
 /// How the photo is looked at.
+#[derive(Default)]
 pub struct Picture {
-    /// Every pixel, not all of the photo.
+    /// At 100%, not as a whole.
     pub is_close: bool,
-    /// With boxes round the birds. The window tells the sharpness only with them.
-    pub with_findings: bool,
+    /// With boxes around the birds and their heads.
+    pub with_boxes: bool,
     /// How far the bird's head is from the middle, in pixels.
     pub moved: Vec2,
     /// The pixels in view, of which photo they are, and which.
@@ -42,31 +45,23 @@ fn place(view: Rect, size: Vec2, close: Option<(Pos2, Vec2)>) -> Rect {
 }
 
 impl Picture {
-    pub fn new() -> Self {
-        Self {
-            is_close: false,
-            with_findings: true,
-            moved: Vec2::ZERO,
-            pixels: None,
-        }
-    }
-
-    /// Switches between the whole photo and its pixels.
+    /// Switches between the whole photo and 100%.
     pub fn switch(&mut self) {
         self.is_close = !self.is_close;
         self.moved = Vec2::ZERO;
     }
 
-    /// Shows photo `i`, all of it or the place round `focus`; the thumbnail stands in until the photo is read.
+    /// Shows a photo in the rest of `ui`, as a whole or the area around `focus`. The tile stands in until the photo has
+    /// been read. Returns the place of the whole photo on the screen.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         i: usize,
-        seen: &Seen,
+        one: &Photo,
         focus: Option<(f32, f32)>,
-        thumbnail: &TextureHandle,
+        tile: Option<tiles::Picture>,
         full: Option<&Full>,
-    ) {
+    ) -> Rect {
         let view = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(view, egui::Sense::click_and_drag());
         if response.clicked() {
@@ -77,47 +72,64 @@ impl Picture {
             self.moved += response.drag_delta() / points;
         }
 
-        let size = vec2(seen.size[0] as f32, seen.size[1] as f32);
+        let name = format!(
+            "{}. Click to switch between the whole photo and 100%",
+            one.file_name()
+        );
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+
+        let [width, height] = full.map_or(one.size().unwrap_or([3, 2]), |full| {
+            full.photo.pixels.dimensions().into()
+        });
+        let size = vec2(width as f32, height as f32);
         let focus = focus.map_or((size / 2.0).to_pos2(), Pos2::from);
         let close = self.is_close.then_some((focus, self.moved));
         let screen = Rect::from_min_max((view.min / points).round(), (view.max / points).round());
         let photo = place(screen, size, close);
         let painter = ui.painter().with_clip_rect(view);
-        let paint = |texture: &TextureHandle, place: Rect| {
-            painter.image(texture.id(), place * points, EVERYTHING, Color32::WHITE);
+        let paint = |texture: TextureId, uv: Rect, place: Rect| {
+            painter.image(texture, place * points, uv, Color32::WHITE);
         };
         let part = photo.intersect(screen);
         match full {
-            Some(full) if !self.is_close => paint(&full.screen, photo),
+            Some(full) if !self.is_close => paint(full.screen.id(), EVERYTHING, photo),
             Some(full) if part.is_positive() => {
-                paint(
-                    self.pixels(ui.ctx(), i, &full.photo.pixels, photo, part),
-                    part,
-                );
+                let pixels = self.pixels(ui.ctx(), i, &full.photo.pixels, photo, part);
+                paint(pixels.id(), EVERYTHING, part);
             }
             Some(_) => {}
-            None => paint(thumbnail, photo),
+            None => {
+                if let Some(tile) = tile {
+                    paint(tile.texture, tile.uv, photo);
+                }
+            }
         }
 
-        if self.with_findings {
+        if self.with_boxes {
             let scale = photo.width() / size.x * points;
             let corner = photo.min * points;
             let draw = |bbox: BBox, width: f32, Rgb([r, g, b]): Rgb<u8>| {
                 let at = |x, y| corner + vec2(x, y) * scale;
                 let rect = Rect::from_min_max(at(bbox.x1, bbox.y1), at(bbox.x2, bbox.y2));
                 let edge = Stroke::new(width + 2.0, Color32::from_black_alpha(90));
-                painter.rect_stroke(rect, 0.0, edge);
-                painter.rect_stroke(rect, 0.0, Stroke::new(width, Color32::from_rgb(r, g, b)));
+                painter.rect_stroke(rect, 0.0, edge, StrokeKind::Middle);
+                painter.rect_stroke(
+                    rect,
+                    0.0,
+                    Stroke::new(width, Color32::from_rgb(r, g, b)),
+                    StrokeKind::Middle,
+                );
             };
-            for bird in seen.birds() {
+            for bird in one.birds() {
                 draw(bird.body.bbox, 1.0, BIRD);
                 bird.head.iter().for_each(|head| draw(head.bbox, 1.0, HEAD));
             }
-            // The one that the photo is judged by.
-            if let Some(bbox) = seen.judged() {
-                draw(bbox, 2.0, HEAD);
+            // The one whose sharpness counts for the photo.
+            if let Some(bird) = one.sharpest().map(|k| &one.birds()[k]) {
+                draw(bird.head.unwrap_or(bird.body).bbox, 2.0, HEAD);
             }
         }
+        photo * points
     }
 
     /// The `part` of a photo in view. Only this goes to the graphics card, which could not hold many
@@ -145,13 +157,9 @@ impl Picture {
 fn crop(pixels: &RgbImage, [x, y, width, height]: [usize; 4]) -> ColorImage {
     let row = pixels.width() as usize * 3;
     let rows = pixels.chunks_exact(row).skip(y).take(height);
-    let colours = rows.flat_map(|row| row[x * 3..][..width * 3].as_chunks().0);
-    ColorImage {
-        size: [width, height],
-        pixels: colours
-            .map(|&[r, g, b]| Color32::from_rgb(r, g, b))
-            .collect(),
-    }
+    let colors = rows.flat_map(|row| row[x * 3..][..width * 3].as_chunks().0);
+    let colors = colors.map(|&[r, g, b]| Color32::from_rgb(r, g, b));
+    ColorImage::new([width, height], colors.collect())
 }
 
 #[cfg(test)]
@@ -192,8 +200,8 @@ mod tests {
     fn a_crop_has_the_pixels_of_its_place() {
         let pixels = RgbImage::from_fn(5, 4, |x, y| Rgb([x as u8, y as u8, 7]));
         let image = crop(&pixels, [1, 2, 3, 2]);
-        assert_eq!(image.size, [3, 2]);
-        assert_eq!(image.pixels[0], Color32::from_rgb(1, 2, 7));
-        assert_eq!(image.pixels[5], Color32::from_rgb(3, 3, 7));
+        assert_eq!(image.resolution(), [3, 2]);
+        assert_eq!(image.pixels()[0], Color32::from_rgb(1, 2, 7));
+        assert_eq!(image.pixels()[5], Color32::from_rgb(3, 3, 7));
     }
 }

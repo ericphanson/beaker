@@ -1,0 +1,690 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::net::TcpListener;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use beaker::models::Role;
+use beaker::record::Record;
+use beaker::watch::Event as Doing;
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::Harness;
+
+use super::*;
+use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
+use crate::collection::Item;
+
+type Gui<'a> = Harness<'a, App>;
+
+fn gui(size: [f32; 2], paths: Vec<PathBuf>, folders: Folders) -> Gui<'static> {
+    let builder = Harness::builder().with_size(size).with_max_steps(20);
+    // Names of folders for tests can have letters that the fonts of beaker lack.
+    let mut gui = builder
+        .allow_missing_glyphs()
+        .build_eframe(|cc| App::new(&cc.egui_ctx, paths, folders));
+    step(&mut gui);
+    gui
+}
+
+/// A few frames. The work in the background asks for frames all the time, so there is no end to wait for.
+fn step(gui: &mut Gui) {
+    gui.run_steps(3);
+}
+
+fn send(gui: &mut Gui, news: impl IntoIterator<Item = News>) {
+    for news in news {
+        gui.state().post.send(news);
+    }
+    step(gui);
+}
+
+/// What beaker finds in the photos of `sources`: three egrets in 2023, two magpies in 2023 and 2026, no bird, and a
+/// photo that cannot be read.
+fn answers() -> Vec<Result<Record, String>> {
+    let sources = sources();
+    let day = (2023, 5, 1);
+    let photos = [
+        (day, 0, vec![bird(Some(EGRET), 40.0, 0.0)]),
+        (day, 1, vec![bird(Some(EGRET), 60.0, 180.0)]),
+        (day, 2, vec![bird(Some(EGRET), 5.0, 180.0)]),
+        (day, 60, vec![bird(Some(MAGPIE), 50.0, 10.0)]),
+        ((2026, 7, 9), 0, vec![bird(Some(MAGPIE), 30.0, 350.0)]),
+        ((2026, 7, 9), 90, vec![]),
+    ];
+    let good = photos
+        .into_iter()
+        .zip(&sources)
+        .map(|((day, second, birds), source)| Ok(record(source, day, second, birds)));
+    good.chain([Err("it is cut short".into())]).collect()
+}
+
+/// The GUI with the photos of `sources`, before anything is known about them.
+fn opened(size: [f32; 2]) -> Gui<'static> {
+    let mut gui = gui(size, Vec::new(), Folders::default());
+    let app = gui.state_mut();
+    app.paths = vec!["/birds/marsh".into()];
+    app.status.begin();
+    let found = Found {
+        photos: sources(),
+        ..Found::default()
+    };
+    send(&mut gui, [News::Found(Arc::new(found))]);
+    gui
+}
+
+/// The GUI after the photos of `sources` are analyzed.
+fn analyzed() -> Gui<'static> {
+    let mut gui = opened([1280.0, 800.0]);
+    let answers = answers().into_iter().enumerate();
+    let news = answers.map(|(photo, answer)| News::Analyzed(photo, answer));
+    send(&mut gui, news.chain([News::Ended(Ok(()))]));
+    gui
+}
+
+fn click(gui: &mut Gui, label: &str) {
+    gui.get_by_label(label).click();
+    step(gui);
+}
+
+/// Clicks the first of several nodes with this in their label.
+fn click_first(gui: &mut Gui, label: &str) {
+    let node = gui.get_all_by_label_contains(label).next();
+    node.unwrap_or_else(|| panic!("nothing has the label {label}"))
+        .click();
+    step(gui);
+}
+
+fn press(gui: &mut Gui, key: Key) {
+    gui.key_press(key);
+    step(gui);
+}
+
+fn command(gui: &mut Gui, key: Key) {
+    gui.key_press_modifiers(Modifiers::COMMAND, key);
+    step(gui);
+}
+
+fn type_text(gui: &mut Gui, text: &str) {
+    gui.event(Event::Text(text.into()));
+    step(gui);
+}
+
+fn sees(gui: &Gui, label: &str) -> bool {
+    gui.query_all_by_label_contains(label).next().is_some()
+}
+
+#[track_caller]
+fn assert_sees(gui: &Gui, labels: &[&str]) {
+    for label in labels {
+        assert!(sees(gui, label), "{label:?} is not there: {}", all(gui));
+    }
+}
+
+fn all(gui: &Gui) -> String {
+    let nodes = gui.root().children_recursive();
+    let labels = nodes.filter_map(|node| node.accesskit_node().label());
+    Vec::from_iter(labels).join(" | ")
+}
+
+fn wait_until(gui: &mut Gui, is_there: impl Fn(&Gui) -> bool) {
+    let start = Instant::now();
+    while !is_there(gui) {
+        assert!(start.elapsed() < Duration::from_secs(60), "{}", all(gui));
+        std::thread::sleep(Duration::from_millis(10));
+        step(gui);
+    }
+}
+
+fn wait_for(gui: &mut Gui, label: &str) {
+    wait_until(gui, |gui| sees(gui, label));
+}
+
+fn wait_for_end(gui: &mut Gui) {
+    wait_until(gui, |gui| {
+        gui.state().work.is_none() && gui.state().saving.is_none()
+    });
+    step(gui);
+}
+
+#[test]
+fn a_species_is_opened_and_left_again() {
+    let mut gui = analyzed();
+    assert_sees(&gui, &["2 species in 7 photos", "Herons", "Crows"]);
+    click_first(&mut gui, "Great Egret");
+    assert_sees(&gui, &["Ardea alba", "3 photos", "your best photo"]);
+    assert_eq!(gui.state().shown.photos.len(), 3);
+    // The next species on the list, and the one before it.
+    press(&mut gui, Key::CloseBracket);
+    assert_sees(&gui, &["Pica pica"]);
+    press(&mut gui, Key::OpenBracket);
+    assert_sees(&gui, &["Ardea alba"]);
+    // The path leads back over the family.
+    click(&mut gui, "Herons");
+    assert_eq!(gui.state().shown.kinds.len(), 1);
+    press(&mut gui, Key::Escape);
+    assert_eq!(gui.state().shown.kinds.len(), 2);
+}
+
+#[test]
+fn everything_can_be_done_with_the_keyboard() {
+    let mut gui = analyzed();
+    press(&mut gui, Key::ArrowRight);
+    press(&mut gui, Key::ArrowRight);
+    press(&mut gui, Key::Space);
+    assert_sees(&gui, &["1 selected"]);
+    press(&mut gui, Key::Enter);
+    assert_sees(&gui, &["Pica pica"]);
+    press(&mut gui, Key::Escape);
+    // The search has the keyboard after a slash, and does not get the slash.
+    gui.key_press(Key::Slash);
+    gui.event(Event::Text("/".into()));
+    step(&mut gui);
+    type_text(&mut gui, "egr");
+    assert_eq!(gui.state().filter.text, "egr");
+    assert_eq!(gui.state().shown.kinds.len(), 1);
+    // Escape leaves the field first.
+    press(&mut gui, Key::Escape);
+    command(&mut gui, Key::Num2);
+    assert_eq!(gui.state().nav.place, Place::Photos);
+    assert_sees(&gui, &["3 photos"]);
+}
+
+#[test]
+fn filters_are_words_that_can_be_taken_away() {
+    let mut gui = analyzed();
+    press(&mut gui, Key::F);
+    assert_sees(&gui, &["Filters"]);
+    let filter = Filter {
+        text: "magpie".into(),
+        blur: Some(40.0),
+        ..Filter::default()
+    };
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Filter(filter), &ctx);
+    step(&mut gui);
+    assert_eq!(gui.state().shown.photos, [4]);
+    click(&mut gui, "Remove all filters");
+    assert!(gui.state().filter.is_empty());
+    assert_eq!(gui.state().shown.photos.len(), 7);
+}
+
+#[test]
+fn ratings_are_undone_and_redone() {
+    let mut gui = analyzed();
+    click_first(&mut gui, "Great Egret");
+    press(&mut gui, Key::ArrowRight);
+    press(&mut gui, Key::K);
+    let stars = |gui: &Gui| Vec::from_iter(gui.state().collection.own().stars.clone());
+    let rated = stars(&gui);
+    assert!(matches!(rated[..], [(0..3, Some(5))]), "{rated:?}");
+    command(&mut gui, Key::Z);
+    assert_eq!(stars(&gui), []);
+    gui.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    step(&mut gui);
+    assert_eq!(stars(&gui), rated);
+}
+
+#[test]
+fn nothing_moves_under_a_click() {
+    let mut gui = opened([1280.0, 800.0]);
+    let first = answers().remove(0);
+    let before = gui.state().collection.version();
+    gui.state().post.send(News::Analyzed(0, first));
+    gui.key_down(Key::ArrowDown);
+    gui.step();
+    assert_eq!(gui.state().collection.version(), before);
+    gui.key_up(Key::ArrowDown);
+    step(&mut gui);
+    assert_ne!(gui.state().collection.version(), before);
+}
+
+#[test]
+fn a_photo_that_failed_can_be_read_again() {
+    let mut gui = analyzed();
+    click(&mut gui, "1 failed");
+    assert_sees(&gui, &["Finished 7 photos", "6.jpg", "it is cut short"]);
+    click(&mut gui, "Read the failed photos again");
+    // There is no such file.
+    wait_for_end(&mut gui);
+    assert_sees(&gui, &["1 photo failed"]);
+    assert!(!sees(&gui, "it is cut short"));
+}
+
+#[test]
+fn each_stage_of_the_work_has_its_name_and_can_be_stopped() {
+    let mut gui = opened([1280.0, 800.0]);
+    let run = work::Stop::default();
+    gui.state_mut().work = Some(Handle(run.clone()));
+    let role = Role::Detect;
+    let (done, total) = (12_000_000, Some(31_360_052));
+    send(
+        &mut gui,
+        [News::Doing(Doing::Downloading { role, done, total })],
+    );
+    let told = "Downloading the bird detector: 12 of 31 MB";
+    click(&mut gui, told);
+    assert_sees(&gui, &["Reading 7 photos", "0 of 7"]);
+    let answer = answers().remove(0);
+    send(&mut gui, [News::Analyzed(0, answer)]);
+    assert_sees(&gui, &["1 of 7", "1 species so far"]);
+    click(&mut gui, "Stop");
+    assert!(run.load(std::sync::atomic::Ordering::Relaxed));
+    assert_sees(&gui, &["It finishes the photos that it has begun"]);
+    send(&mut gui, [News::Ended(Ok(()))]);
+    assert_sees(&gui, &["Stopped at 1 of 7", "6 photos are not read yet"]);
+    click(&mut gui, "Go on");
+    // There are no such files.
+    wait_for_end(&mut gui);
+    assert_sees(&gui, &["6 photos failed"]);
+}
+
+/// Six photos of two species in a folder, and the lines that say so. No model is needed to open them.
+fn photos_with_lines(folder: &Path) -> Vec<PathBuf> {
+    let day = folder.join("day");
+    fs::create_dir(&day).unwrap();
+    let mut lines = String::new();
+    for (i, answer) in answers().into_iter().flatten().enumerate() {
+        let name = format!("{i}.png");
+        let gray = image::Rgb([40 * i as u8; 3]);
+        let photo = image::RgbImage::from_pixel(600, 400, gray);
+        photo.save(day.join(&name)).unwrap();
+        let answer = Record {
+            photo: name,
+            ..answer
+        };
+        lines += &(serde_json::to_string(&answer).unwrap() + "\n");
+    }
+    fs::write(day.join("birds.jsonl"), lines).unwrap();
+    vec![day.clone(), day.join("birds.jsonl")]
+}
+
+fn folders(folder: &Path) -> Folders {
+    let folder = |name: &str| Some(folder.join(name));
+    Folders {
+        config: folder("config"),
+        cache: folder("cache"),
+        data: folder("data"),
+    }
+}
+
+#[test]
+fn ratings_are_saved_and_known_when_the_photos_are_opened_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths = photos_with_lines(folder.path());
+    let day = paths[0].clone();
+    let mut first = gui([1280.0, 800.0], paths.clone(), folders(folder.path()));
+    wait_for(&mut first, "2 species in 6 photos");
+    wait_for_end(&mut first);
+    let ctx = first.ctx.clone();
+    let app = first.state_mut();
+    app.apply(Action::Rate(vec![0, 3], Some(4)), &ctx);
+    app.apply(Action::Rate(vec![1], Some(2)), &ctx);
+    app.apply(Action::SaveStars, &ctx);
+    // While files are written, the GUI stays open.
+    assert!(app.saving.is_some());
+    wait_for_end(&mut first);
+    assert_sees(&first, &["Saved files", "3 photos"]);
+    assert_eq!(first.state().collection.unsaved_stars(), 0);
+    let xmp = fs::read_to_string(day.join("0.xmp")).unwrap();
+    assert!(xmp.contains("Rating"), "{xmp}");
+    let ctx = first.ctx.clone();
+    let app = first.state_mut();
+    app.apply(Action::Rate(vec![2], Some(1)), &ctx);
+    app.diary.write().unwrap();
+
+    let mut second = gui([1280.0, 800.0], paths, folders(folder.path()));
+    wait_for(&mut second, "2 species in 6 photos");
+    wait_for_end(&mut second);
+    let app = second.state();
+    let stars = Vec::from_iter((0..6).map(|photo| app.collection.stars(photo)));
+    assert_eq!(stars[..4], [Some(4), Some(2), Some(1), Some(4)]);
+    assert_eq!(app.collection.unsaved_stars(), 1);
+    assert_eq!(app.recent.items().len(), 1);
+}
+
+#[test]
+fn a_closed_gui_ends_only_after_everything_is_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths = photos_with_lines(folder.path());
+    let mut gui = gui([1280.0, 800.0], paths, Folders::default());
+    wait_for(&mut gui, "2 species in 6 photos");
+    wait_for_end(&mut gui);
+    let stop = work::Stop::default();
+    gui.state_mut().saving = Some(Handle(stop));
+    let id = gui.input().viewport_id;
+    let close = |gui: &mut Gui| {
+        let viewport = gui.input_mut().viewports.get_mut(&id).unwrap();
+        viewport.events.push(egui::ViewportEvent::Close);
+        gui.step();
+        let commands = &gui.output().viewport_output[&id].commands;
+        commands.contains(&ViewportCommand::CancelClose)
+    };
+    assert!(close(&mut gui));
+    gui.input_mut().viewports.get_mut(&id).unwrap().events = Vec::new();
+    step(&mut gui);
+    assert_sees(&gui, &["beaker is still saving"]);
+    let problem = News::Saved(Err("the disk is full".into()));
+    send(&mut gui, [problem]);
+    // The reason can be read before the end.
+    assert_sees(&gui, &["the disk is full"]);
+    assert!(!sees(&gui, "beaker is still saving"));
+    assert!(!close(&mut gui));
+}
+
+/// Runs a test alone in a process of its own, because it changes the environment.
+fn is_alone(test: &str) -> bool {
+    let is_alone = std::env::var_os("BEAKER_TEST").is_some();
+    if !is_alone {
+        let mut alone = std::process::Command::new(std::env::current_exe().unwrap());
+        alone.args(["--exact", test]).env("BEAKER_TEST", test);
+        assert!(alone.status().unwrap().success());
+    }
+    is_alone
+}
+
+#[test]
+fn photos_can_be_seen_while_a_server_is_silent() {
+    if !is_alone("app::tests::photos_can_be_seen_while_a_server_is_silent") {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    std::env::set_var("ONNX_MODEL_CACHE_DIR", folder.path().join("models"));
+    std::env::set_var("BEAKER_DETECT_MODEL_URL", url.clone() + "detector.onnx");
+    std::env::set_var("BEAKER_IDENTIFY_MODEL_URL", url + "names.onnx");
+    let paths = photos_with_lines(folder.path());
+    for i in 6..12 {
+        let photo = image::RgbImage::new(60, 40);
+        photo.save(paths[0].join(format!("{i}.png"))).unwrap();
+    }
+    let mut gui = gui([1280.0, 800.0], paths, Folders::default());
+    wait_for(&mut gui, "Downloading the bird detector");
+    assert_sees(&gui, &["2 species so far in 12 photos"]);
+    click_first(&mut gui, "Downloading the bird detector");
+    click(&mut gui, "Stop");
+    wait_for(&mut gui, "Stopped at 6 of 12");
+    click(&mut gui, "Go on");
+    wait_for(&mut gui, "Downloading the bird detector");
+    drop(server);
+    wait_for(&mut gui, "beaker cannot go on");
+    assert_sees(&gui, &["cannot download the bird detector"]);
+    assert_eq!(gui.state().status.failed, 0);
+}
+
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
+
+#[test]
+fn what_is_dropped_is_opened_and_can_be_opened_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths = photos_with_lines(folder.path());
+    let mut gui = gui([1280.0, 800.0], Vec::new(), folders(folder.path()));
+    assert_sees(&gui, &["Start your life list", "Open a folder"]);
+    let ctx = gui.ctx.clone();
+    for path in paths {
+        gui.input_mut().dropped_files.push(Arc::new(Dropped(path)));
+    }
+    gui.step();
+    wait_for(&mut gui, "2 species in 6 photos");
+    let empty = folder.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    gui.state_mut().apply(Action::Open(vec![empty]), &ctx);
+    wait_for(&mut gui, "There are no photos here");
+    click_first(&mut gui, "Open something else");
+    click_first(&mut gui, "day and 1 more");
+    wait_for(&mut gui, "2 species in 6 photos");
+}
+
+#[test]
+fn another_setting_reads_the_photos_again_and_stays() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut gui = gui(
+        [1280.0, 800.0],
+        photos_with_lines(folder.path()),
+        folders(folder.path()),
+    );
+    wait_for(&mut gui, "2 species in 6 photos");
+    wait_for_end(&mut gui);
+    click(&mut gui, "Settings");
+    let mut settings = gui.state().settings.clone();
+    settings.rules.keep += 1;
+    let ctx = gui.ctx.clone();
+    gui.state_mut()
+        .apply(Action::Set(Box::new(settings.clone())), &ctx);
+    assert!(gui.state().work.is_none(), "this needs no photo");
+    let kept = Settings::load(Some(folder.path().join("config/settings.json")));
+    assert_eq!(kept.rules, settings.rules);
+    press(&mut gui, Key::Escape);
+    assert_sees(&gui, &["2 species in 6 photos"]);
+}
+
+/// Every size from a phone to a large monitor, with everything open that can be open.
+#[test]
+fn every_view_fits_every_size() {
+    for size in [
+        [360.0, 780.0],
+        [390.0, 844.0],
+        [820.0, 1180.0],
+        [1280.0, 800.0],
+        [2560.0, 1440.0],
+    ] {
+        let mut gui = opened(size);
+        let answers = answers().into_iter().enumerate();
+        send(
+            &mut gui,
+            answers.map(|(photo, answer)| News::Analyzed(photo, answer)),
+        );
+        let ctx = gui.ctx.clone();
+        let steps = [
+            Vec::new(),
+            vec![Action::Enter(Step::Kind("Ardea alba".into()))],
+            vec![Action::Enter(Step::Photo(Item {
+                photo: 2,
+                bird: Some(0),
+            }))],
+            vec![Action::Go(Place::Photos)],
+            vec![Action::Go(Place::Series)],
+            vec![Action::Go(Place::Collages)],
+            vec![Action::Go(Place::LifeList), Action::Column],
+            vec![Action::Panel],
+            vec![Action::Settings],
+        ];
+        for (k, actions) in steps.into_iter().enumerate() {
+            for action in actions {
+                gui.state_mut().apply(action, &ctx);
+            }
+            step(&mut gui);
+            for node in gui.root().children_recursive() {
+                let node = node.accesskit_node();
+                let role = node.role();
+                let is_button = matches!(role, egui::Role::Button | egui::Role::Tab);
+                if !is_button || node.is_hidden() {
+                    continue;
+                }
+                let name = node.label().unwrap_or_default();
+                assert!(!name.is_empty(), "a button without a name in step {k}");
+                let rect = node.bounding_box().unwrap();
+                let bottom = f64::from(size[1] - BOTTOM - TOP);
+                // This band and the shots of a series can be pushed to the side.
+                if size[0] < 1000.0 && rect.y0 > bottom || name.contains(".jpg") {
+                    continue;
+                }
+                let is_inside = rect.x0 >= -1.0 && rect.x1 <= f64::from(size[0]) + 1.0;
+                assert!(is_inside, "{name:?} in step {k} is outside {size:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_name_that_changes_moves_the_bird() {
+    let mut gui = analyzed();
+    let item = Item {
+        photo: 0,
+        bird: Some(0),
+    };
+    let heron = crate::collection::tests::name(HERON, 1.0);
+    let edit = Edit {
+        names: vec![(item, Some(heron))],
+        ..Edit::default()
+    };
+    assert!(gui.state_mut().collection.edit(edit));
+    step(&mut gui);
+    assert_sees(&gui, &["3 species in 7 photos", "Gray Heron"]);
+    command(&mut gui, Key::Z);
+    assert_sees(&gui, &["2 species in 7 photos"]);
+}
+
+/// The JPEG with an EXIF block that says at which minute it was taken.
+fn with_minute(jpeg: &[u8], minute: u8) -> Vec<u8> {
+    let mut exif = b"Exif\0\0II*\0\x08\0\0\0".to_vec();
+    // One entry that leads to the EXIF directory, and one there: DateTimeOriginal, 20 letters.
+    exif.extend([1, 0, 0x69, 0x87, 4, 0, 1, 0, 0, 0, 26, 0, 0, 0, 0, 0, 0, 0]);
+    exif.extend([1, 0, 0x03, 0x90, 2, 0, 20, 0, 0, 0, 44, 0, 0, 0, 0, 0, 0, 0]);
+    exif.extend(format!("2026:05:01 06:{minute:02}:00\0").as_bytes());
+    let length = (exif.len() as u16 + 2).to_be_bytes();
+    [&jpeg[..2], b"\xff\xe1", &length, &exif, &jpeg[2..]].concat()
+}
+
+#[test]
+#[ignore = "needs the model that finds birds"]
+fn the_gui_saves_what_cull_does() {
+    use clap::Parser;
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    let bird = image::open("../example-2-birds.jpg").unwrap();
+    for (i, (blur, minute)) in [(4.0, 0), (0.0, 0), (2.0, 0), (1.0, 9)].iter().enumerate() {
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        let shot = if *blur > 0.0 {
+            bird.blur(*blur)
+        } else {
+            bird.clone()
+        };
+        shot.write_to(&mut jpeg, image::ImageFormat::Jpeg).unwrap();
+        for day in ["cull", "gui"] {
+            fs::create_dir_all(at(day)).unwrap();
+            let photo = with_minute(jpeg.get_ref(), *minute);
+            fs::write(at(day).join(format!("{i}.jpg")), photo).unwrap();
+        }
+    }
+    let best = at("best of cull");
+    let day = at("cull");
+    let [best, day] = [&best, &day].map(|path| path.to_str().unwrap());
+    let arguments = ["beaker", "cull", "--xmp", "-o", best, day];
+    let cull = beaker_cli::cli::Cli::parse_from(arguments);
+    let _ = beaker_cli::commands::run(&cull).unwrap();
+
+    let options = work::Options {
+        names: false,
+        ..work::Options::default()
+    };
+    let mut gui = gui([1280.0, 800.0], Vec::new(), Folders::default());
+    gui.state_mut().settings.options = options;
+    gui.state_mut().open(vec![at("gui")]);
+    wait_for_end(&mut gui);
+    for target in [Target::Stars, Target::Folder(at("best of gui"))] {
+        let collection = &gui.state().collection;
+        let fates = (0..4).filter_map(|photo| collection.fate(photo)).collect();
+        gui.state_mut().save(fates, target);
+        wait_for_end(&mut gui);
+    }
+    let files = |folder: &str| {
+        let files = fs::read_dir(at(folder)).unwrap().flatten();
+        let files = files.map(|file| (file.file_name(), fs::read(file.path()).unwrap()));
+        BTreeMap::from_iter(files)
+    };
+    assert_eq!(files("gui").len(), 8);
+    // The last shot is alone, but blurred.
+    assert_eq!(files("best of gui").len(), 1);
+    assert!(files("gui") == files("cull"));
+    assert!(files("best of gui") == files("best of cull"));
+}
+
+#[test]
+#[ignore = "needs the model that finds birds"]
+fn photos_that_were_analyzed_are_not_read_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let day = folder.path().join("day");
+    fs::create_dir(&day).unwrap();
+    let photo = day.join("a.jpg");
+    fs::copy("../example-2-birds.jpg", &photo).unwrap();
+    let open = || {
+        let mut gui = gui([1280.0, 800.0], Vec::new(), folders(folder.path()));
+        gui.state_mut().settings.options.names = false;
+        gui.state_mut().open(vec![day.clone()]);
+        wait_for_end(&mut gui);
+        let photo = &gui.state().collection.photos[0];
+        assert_eq!(photo.problem, None);
+        photo.birds().len()
+    };
+    assert_eq!(open(), 2);
+    // A file of the same size and date that beaker cannot read any more.
+    let info = fs::metadata(&photo).unwrap();
+    fs::write(&photo, vec![0; info.len() as usize]).unwrap();
+    let file = fs::File::options().write(true).open(&photo).unwrap();
+    file.set_modified(info.modified().unwrap()).unwrap();
+    assert_eq!(open(), 2);
+}
+
+/// Prints how long beaker needs for a frame while thousands of photos are scrolled, without the graphics card.
+#[test]
+fn thousands_of_photos_are_scrolled_smoothly() {
+    let mut gui = opened([1440.0, 900.0]);
+    let app = gui.state_mut();
+    app.collection = crate::collection::tests::many(3000);
+    app.status.state = State::Idle;
+    step(&mut gui);
+    for place in [Place::LifeList, Place::Photos] {
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Go(place), &ctx);
+        step(&mut gui);
+        gui.hover_at(egui::pos2(600.0, 500.0));
+        let start = Instant::now();
+        for _ in 0..60 {
+            gui.event(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                source: egui::MouseWheelSource::Wheel,
+                delta: vec2(0.0, -120.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            });
+            gui.step();
+        }
+        let frame = start.elapsed() / 60;
+        println!("{}: {frame:?} per frame", place.title());
+        // Tests are not optimized, and the machine is busy with others.
+        assert!(frame < Duration::from_millis(60), "{frame:?}");
+    }
+}
+
+#[test]
+fn series_can_show_only_the_photos_to_keep() {
+    let mut gui = analyzed();
+    command(&mut gui, Key::Num3);
+    assert_sees(&gui, &["Series 1 of 4", "3 photos, 1 to keep"]);
+    press(&mut gui, Key::V);
+    assert_sees(&gui, &["1 photo, 1 to keep"]);
+    // Rejecting the last one of a series takes the series away.
+    let count = |gui: &Gui| {
+        all(gui)
+            .split("Series 1 of ")
+            .nth(1)
+            .map(|rest| rest[..1].to_string())
+    };
+    let before = count(&gui);
+    press(&mut gui, Key::X);
+    assert_ne!(count(&gui), before);
+    press(&mut gui, Key::V);
+    assert_sees(&gui, &["Series 1 of 4"]);
+}

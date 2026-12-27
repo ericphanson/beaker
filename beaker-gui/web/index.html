@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beaker</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1a1a1a; overflow: hidden }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none }
+</style>
+<canvas id="beaker"></canvas>
+<script type="module">
+  const files = new Map();
+  const keep = chosen => {
+    const paths = [...chosen].map(file => [file.webkitRelativePath || file.name, file]);
+    paths.forEach(([path, file]) => files.set(path, file));
+    return paths.map(([path]) => path).sort();
+  };
+  const FILE = '/models/detector.onnx';
+  let ort, session;
+  window.beaker = {
+    files, keep,
+    pick: folder => new Promise(resolve => {
+      const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, webkitdirectory: folder });
+      input.onchange = () => resolve(keep(input.files));
+      input.oncancel = () => resolve([]);
+      window.beaker.input = input; // Safari drops the dialog if nothing holds the element
+      input.click();
+    }),
+    read: async path => new Uint8Array(await files.get(path).arrayBuffer()),
+    detector: async () => {
+      const bytes = new Uint8Array(await (await fetch(FILE)).arrayBuffer());
+      ort = await import('/ort/ort.wasm.min.mjs');
+      ort.env.wasm.wasmPaths = '/ort/';
+      ort.env.wasm.proxy = true; // Run the model in a worker
+      session = ort.InferenceSession.create(bytes.slice(), { executionProviders: ['wasm'] });
+      return bytes;
+    },
+    detect: async (input, side) => {
+      const outputs = await (await session).run({ photo: new ort.Tensor('float32', input, [1, 3, side, side]) });
+      return ['boxes', 'logits', 'directions'].map(name => outputs[name].data);
+    },
+  };
+  const { default: init } = await import('./pkg/beaker-gui.js');
+  const start = performance.now();
+  await init();
+  window.started = performance.now() - start;
+</script>
+</html>

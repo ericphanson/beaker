@@ -1,0 +1,500 @@
+//! What a view shows: a function of the collection, the filter, the level and the sorting.
+
+use std::cmp::{Ordering, Reverse};
+use std::collections::{BTreeMap, HashMap};
+
+use beaker::species::{Family, Name, Rank};
+use chrono::{Datelike, NaiveDateTime};
+use serde::{Deserialize, Serialize};
+
+use super::filter::{Clause, Filter, Sieve};
+use super::{merit, Collection, Item};
+
+/// How far down one has gone from everything to one kind of bird.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Within {
+    #[default]
+    Everything,
+    /// By the scientific name.
+    Family(String),
+    /// By the scientific name. Birds without a name are the kind "".
+    Kind(String),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KindOrder {
+    #[default]
+    Family,
+    Name,
+    Newest,
+    Most,
+}
+
+impl KindOrder {
+    pub const ALL: [KindOrder; 4] = [
+        KindOrder::Family,
+        KindOrder::Name,
+        KindOrder::Newest,
+        KindOrder::Most,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            KindOrder::Family => "family",
+            KindOrder::Name => "name",
+            KindOrder::Newest => "newest first",
+            KindOrder::Most => "most photos",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PhotoOrder {
+    #[default]
+    Date,
+    Oldest,
+    Sharpness,
+    Quality,
+    File,
+}
+
+impl PhotoOrder {
+    pub const ALL: [PhotoOrder; 5] = [
+        PhotoOrder::Date,
+        PhotoOrder::Oldest,
+        PhotoOrder::Sharpness,
+        PhotoOrder::Quality,
+        PhotoOrder::File,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            PhotoOrder::Date => "date",
+            PhotoOrder::Oldest => "oldest first",
+            PhotoOrder::Sharpness => "sharpness",
+            PhotoOrder::Quality => "quality, best first",
+            PhotoOrder::File => "file name",
+        }
+    }
+}
+
+/// What to show.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Query {
+    pub filter: Filter,
+    pub within: Within,
+    pub kinds: KindOrder,
+    pub photos: PhotoOrder,
+}
+
+/// All birds with the same name: a species, or a genus or family if beaker is not sure of the species, or the birds
+/// without a name.
+#[derive(Debug, Clone)]
+pub struct Kind {
+    /// Stays the same as long as the collection is open.
+    pub id: usize,
+    pub rank: Rank,
+    pub name: Option<Name>,
+    /// The birds that pass the filter.
+    pub items: Vec<Item>,
+    /// The one to show on the life list.
+    pub best: Item,
+    /// How many photos pass the filter, and how many there are.
+    pub photos: usize,
+    pub all_photos: usize,
+    /// Of all photos.
+    pub first: Option<NaiveDateTime>,
+    pub last: Option<NaiveDateTime>,
+}
+
+impl Kind {
+    /// The scientific name, which is also what `Within::Kind` takes.
+    pub fn key(&self) -> &str {
+        self.name.as_ref().map_or("", |name| &name.scientific)
+    }
+
+    pub fn title(&self) -> &str {
+        match (&self.name, self.rank) {
+            (None, _) => "No name",
+            (Some(name), Rank::Species) => name.english.as_ref().unwrap_or(&name.scientific),
+            (Some(name), _) => &name.scientific,
+        }
+    }
+
+    pub fn is_species(&self) -> bool {
+        self.rank == Rank::Species
+    }
+
+    pub fn family(&self) -> Option<&'static Family> {
+        self.name.as_ref().and_then(Name::family)
+    }
+}
+
+/// Neighbors in a list that belong together, such as the species of a family. The index at the right edge and the
+/// headings in the list are made from these.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub title: String,
+    /// Shorter, for the index.
+    pub short: String,
+    /// Groups with the same `parent` are the first to be merged when the index has too little room. Families have
+    /// their order here.
+    pub parent: String,
+    pub start: usize,
+    pub len: usize,
+}
+
+/// How many birds are left for each choice in the filter column. Each part counts the birds that pass all other parts
+/// of the filter.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Facets {
+    /// In the order of `NameClass::ALL`.
+    pub names: [usize; 4],
+    /// Heads by their blur, in steps of `100 / BLUR_STEPS`.
+    pub blur: [usize; BLUR_STEPS],
+    /// Birds by the direction in which they look. The first step is centered on 0 degrees, and so on clockwise.
+    pub looks: [usize; LOOKS_STEPS],
+    /// Birds by year and month.
+    pub when: BTreeMap<i32, [usize; 12]>,
+}
+
+pub const BLUR_STEPS: usize = 20;
+pub const LOOKS_STEPS: usize = 20;
+
+#[derive(Debug, Clone, Default)]
+pub struct Shown {
+    /// Species first, then genera and families, then birds without a name.
+    pub kinds: Vec<Kind>,
+    /// How many of `kinds` are species.
+    pub species: usize,
+    pub kind_groups: Vec<Group>,
+    pub photos: Vec<usize>,
+    pub photo_groups: Vec<Group>,
+    /// How many birds are in `photos` and pass the filter.
+    pub birds: usize,
+    pub facets: Facets,
+}
+
+impl Collection {
+    /// Works out what to show. For thousands of photos this takes a few milliseconds, so `App` keeps the result until
+    /// the collection or the query changes.
+    pub fn shown(&self, query: &Query) -> Shown {
+        let sieve = Sieve::new(&query.filter);
+        let mut kinds: HashMap<usize, Kind> = HashMap::new();
+        let (mut photos, mut birds, mut facets) = (Vec::new(), 0, Facets::default());
+        let is_within = |kind: usize| match &query.within {
+            Within::Everything => true,
+            Within::Family(family) => {
+                let name = self.kinds[kind].name.as_ref();
+                name.and_then(Name::family)
+                    .is_some_and(|own| own.scientific == family)
+            }
+            Within::Kind(key) => self.key(kind) == key,
+        };
+        let is_within = Vec::from_iter((0..self.kinds.len()).map(is_within));
+        for (item, mark, fails) in self.sift(&sieve) {
+            let photo = &self.photos[item.photo];
+            let Some((mark, bird)) = mark.zip(item.bird) else {
+                if fails == 0 && query.within == Within::Everything {
+                    photos.push(item.photo);
+                }
+                continue;
+            };
+            if !is_within[mark.kind] {
+                continue;
+            }
+            facets.count(fails, mark, photo.record.taken);
+            let bird = &photo.birds()[bird];
+            let info = &self.kinds[mark.kind];
+            let kind = kinds.entry(mark.kind).or_insert_with(|| Kind {
+                id: mark.kind,
+                rank: info.rank,
+                name: info.name.clone(),
+                items: Vec::new(),
+                best: item,
+                photos: 0,
+                all_photos: 0,
+                first: None,
+                last: None,
+            });
+            // Birds of one kind in the same photo follow each other, but birds of other kinds can be in between.
+            let taken = photo.record.taken;
+            kind.all_photos += usize::from(!photo.has_earlier(item, mark.kind));
+            kind.first = [kind.first, taken].into_iter().flatten().min();
+            kind.last = [kind.last, taken].into_iter().flatten().max();
+            if fails != 0 {
+                continue;
+            }
+            let is_new = kind
+                .items
+                .last()
+                .is_none_or(|last| last.photo != item.photo);
+            kind.photos += usize::from(is_new);
+            let merit = |item: Item, bird| merit(self.stars(item.photo), bird);
+            let old = &self.photos[kind.best.photo].birds()[kind.best.bird.unwrap_or(0)];
+            let order = merit(item, bird).partial_cmp(&merit(kind.best, old));
+            if kind.items.is_empty() || order == Some(Ordering::Greater) {
+                kind.best = item;
+            }
+            kind.items.push(item);
+            birds += 1;
+            if photos.last() != Some(&item.photo) {
+                photos.push(item.photo);
+            }
+        }
+        let mut kinds = Vec::from_iter(kinds.into_values().filter(|kind| !kind.items.is_empty()));
+        sort_kinds(&mut kinds, query.kinds);
+        self.sort_photos(&mut photos, query.photos);
+        Shown {
+            species: kinds.iter().filter(|kind| kind.is_species()).count(),
+            kind_groups: group(&kinds, |kind| kind_group(kind, query.kinds)),
+            photo_groups: group(&photos, |&photo| self.photo_group(photo, query.photos)),
+            kinds,
+            photos,
+            birds,
+            facets,
+        }
+    }
+
+    fn key(&self, kind: usize) -> &str {
+        self.kinds[kind]
+            .name
+            .as_ref()
+            .map_or("", |name| &name.scientific)
+    }
+
+    /// The position of a species on the life list by the day on which it was first photographed, from 1.
+    pub fn number_on_list(&self, key: &str) -> Option<usize> {
+        let mut first: HashMap<usize, NaiveDateTime> = HashMap::new();
+        for photo in &self.photos {
+            for mark in photo
+                .marks
+                .iter()
+                .filter(|mark| self.kinds[mark.kind].rank == Rank::Species)
+            {
+                if let Some(taken) = photo.record.taken {
+                    let first = first.entry(mark.kind).or_insert(taken);
+                    *first = taken.min(*first);
+                }
+            }
+        }
+        let own = first.get(self.kind_by_name.get(key)?)?;
+        Some(1 + first.values().filter(|other| *other < own).count())
+    }
+
+    fn sort_photos(&self, photos: &mut [usize], order: PhotoOrder) {
+        let taken = |photo: usize| self.photos[photo].record.taken;
+        let blur = |photo: usize| {
+            let photo = &self.photos[photo];
+            let best = photo.sharpest().map(|k| &photo.birds()[k]);
+            best.map_or(f32::INFINITY, |bird| match (bird.sharpness, bird.head) {
+                (Some(judged), Some(_)) => judged.sharpness.blur,
+                _ => 200.0,
+            })
+        };
+        match order {
+            // Photos without a date come last either way.
+            PhotoOrder::Date => photos.sort_by_key(|&photo| Reverse(taken(photo))),
+            PhotoOrder::Oldest => {
+                photos.sort_by_key(|&photo| (taken(photo).is_none(), taken(photo)))
+            }
+            PhotoOrder::Sharpness => photos.sort_by(|&a, &b| blur(a).total_cmp(&blur(b))),
+            PhotoOrder::Quality => {
+                let quality = |photo: usize| self.photos[photo].record.quality.unwrap_or(-1.0);
+                photos.sort_by(|&a, &b| quality(b).total_cmp(&quality(a)));
+            }
+            PhotoOrder::File => photos.sort_by_cached_key(|&photo| self.photos[photo].file_name()),
+        }
+    }
+
+    fn photo_group(&self, photo: usize, order: PhotoOrder) -> [String; 3] {
+        let one = &self.photos[photo];
+        let same = |title: String| [title.clone(), title, String::new()];
+        match order {
+            PhotoOrder::Date | PhotoOrder::Oldest => same(match one.record.taken {
+                Some(taken) => taken.year().to_string(),
+                None => "No date".into(),
+            }),
+            PhotoOrder::Sharpness => {
+                let mut verdict = one.verdict();
+                if let Some(first) = verdict.get_mut(..1) {
+                    first.make_ascii_uppercase();
+                }
+                same(verdict)
+            }
+            PhotoOrder::Quality => same(match one.record.quality {
+                Some(quality) => {
+                    format!("{} and up", (quality / 10.0).floor().clamp(0.0, 9.0) * 10.0)
+                }
+                None => "No score".into(),
+            }),
+            PhotoOrder::File => same(first_letter(&one.file_name())),
+        }
+    }
+}
+
+impl super::Photo {
+    /// Whether an earlier bird of this photo is of the same kind.
+    fn has_earlier(&self, item: Item, kind: usize) -> bool {
+        let before = &self.marks[..item.bird.unwrap_or(0)];
+        before.iter().any(|mark| mark.kind == kind)
+    }
+}
+
+impl Facets {
+    fn count(&mut self, fails: u8, mark: &super::Mark, taken: Option<NaiveDateTime>) {
+        let passes_but_for = |clause: Clause| fails & !clause.bit() == 0;
+        if passes_but_for(Clause::Names) {
+            self.names[mark.class as usize] += 1;
+        }
+        if let Some(blur) = mark.blur.filter(|_| passes_but_for(Clause::Blur)) {
+            let step = (blur / 100.0 * BLUR_STEPS as f32) as usize;
+            self.blur[step.min(BLUR_STEPS - 1)] += 1;
+        }
+        if let Some(angle) = mark.looks.filter(|_| passes_but_for(Clause::Looks)) {
+            let step = (angle.rem_euclid(360.0) / 360.0 * LOOKS_STEPS as f32).round() as usize;
+            self.looks[step % LOOKS_STEPS] += 1;
+        }
+        if let Some(taken) = taken.filter(|_| passes_but_for(Clause::When)) {
+            self.when.entry(taken.year()).or_default()[taken.month0() as usize] += 1;
+        }
+    }
+}
+
+fn sort_kinds(kinds: &mut [Kind], order: KindOrder) {
+    let position = |kind: &Kind| kind.name.as_ref().map_or(usize::MAX, Name::position);
+    let rank = |kind: &Kind| match kind.rank {
+        Rank::Species => 0,
+        Rank::Genus | Rank::Family => 1,
+        Rank::Bird => 2,
+    };
+    kinds.sort_by(|a, b| {
+        let by_order = match order {
+            KindOrder::Family => position(a).cmp(&position(b)),
+            KindOrder::Name => Ordering::Equal,
+            KindOrder::Newest => b.last.cmp(&a.last),
+            KindOrder::Most => b.photos.cmp(&a.photos),
+        };
+        let by_name = || a.title().cmp(b.title());
+        rank(a).cmp(&rank(b)).then(by_order).then_with(by_name)
+    });
+}
+
+fn first_letter(text: &str) -> String {
+    capitalized(text).chars().take(1).collect()
+}
+
+/// Title, short title and parent of the group in which a kind is.
+fn kind_group(kind: &Kind, order: KindOrder) -> [String; 3] {
+    let same = |title: String| [title.clone(), title, String::new()];
+    if !kind.is_species() {
+        return ["Not sure of the species", "Not sure", "~"].map(String::from);
+    }
+    match order {
+        KindOrder::Family => match kind.family() {
+            Some(family) => {
+                let title = family_title(family);
+                [title.clone(), short(&title), family.order.into()]
+            }
+            None => ["Other birds", "Others", ""].map(String::from),
+        },
+        KindOrder::Name => same(first_letter(kind.title())),
+        KindOrder::Newest => same(match kind.last {
+            Some(last) => last.year().to_string(),
+            None => "No date".into(),
+        }),
+        KindOrder::Most => same(match kind.photos {
+            100.. => "100 and more".into(),
+            30.. => "30 to 99".into(),
+            10.. => "10 to 29".into(),
+            3.. => "3 to 9".into(),
+            photos => beaker::count(photos, "photo"),
+        }),
+    }
+}
+
+/// The English name of a family in sentence case: `Tits, chickadees, and titmice`, but `Old World flycatchers`.
+pub fn family_title(family: &Family) -> String {
+    const PROPER: [&str; 8] = [
+        "New", "Old", "World", "Zealand", "African", "Grauer's", "Rican", "Papuan",
+    ];
+    let words = family
+        .english
+        .split(' ')
+        .map(|word| match PROPER.contains(&word) {
+            true => word.to_string(),
+            false => word.to_lowercase(),
+        });
+    capitalized(&Vec::from_iter(words).join(" "))
+}
+
+/// A short name for the index: the first bird in the name of the family, without what comes before it if that is long.
+/// `Tits` for `Long-tailed tits and bushtits`
+pub fn short(title: &str) -> String {
+    const LONGEST: usize = 13;
+    let first = title.split(',').next().unwrap_or(title);
+    let first = first.split(" and ").next().unwrap_or(first);
+    // `New World and African parrots` starts with a region.
+    let mut first = match first.ends_with(['s', 'h', 'l']) || !title.contains(" and ") {
+        true => first,
+        false => title.rsplit(' ').next().unwrap_or(title),
+    };
+    if first.len() > LONGEST {
+        let regions = ["New World ", "Old World ", "New Zealand "];
+        let bare = regions.iter().find_map(|region| first.strip_prefix(region));
+        first = bare.unwrap_or(first);
+    }
+    while let Some((_, rest)) = first.split_once(' ').filter(|_| first.len() > LONGEST) {
+        first = rest;
+    }
+    capitalized(first)
+}
+
+fn capitalized(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
+}
+
+fn group<T>(list: &[T], group: impl Fn(&T) -> [String; 3]) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::new();
+    for (start, one) in list.iter().enumerate() {
+        let [title, short, parent] = group(one);
+        match groups.last_mut() {
+            Some(last) if last.title == title => last.len += 1,
+            _ => groups.push(Group {
+                title,
+                short,
+                parent,
+                start,
+                len: 1,
+            }),
+        }
+    }
+    groups
+}
+
+/// Merges neighbors until at most `most` groups are left: always the two that are smallest together, and those with
+/// the same parent first. A merged group is called after its largest part.
+pub fn merged(groups: &[Group], most: usize) -> Vec<Group> {
+    // The size of the part that gave each group its name goes with it.
+    let mut groups = Vec::from_iter(groups.iter().map(|group| (group.clone(), group.len)));
+    while groups.len() > most.max(1) {
+        let cost = |pair: &[(Group, usize)]| {
+            let (a, b) = (&pair[0].0, &pair[1].0);
+            (a.parent != b.parent, a.len + b.len)
+        };
+        let costs = groups.windows(2).map(cost).enumerate();
+        let Some((k, _)) = costs.min_by_key(|&(_, cost)| cost) else {
+            break;
+        };
+        let (next, next_part) = groups.remove(k + 1);
+        let (group, part) = &mut groups[k];
+        group.len += next.len;
+        if next_part > *part {
+            (group.title, group.short) = (next.title, next.short);
+            (group.parent, *part) = (next.parent, next_part);
+        }
+    }
+    groups.into_iter().map(|(group, _)| group).collect()
+}

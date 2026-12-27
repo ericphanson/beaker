@@ -1,67 +1,73 @@
 # Beaker GUI
 
-A window to go through a day of bird photos and pick the ones to keep. It shows them series by series
-with the proposal of `beaker cull`, whose code it uses, and lets you compare shots at 100%: the head of
-the same bird stays at the same place of the screen from shot to shot.
+A life list of the birds in your photos. Open a folder, and beaker finds the birds, names them, checks whether they are
+sharp, and lists your best photo of each species, sorted by family as in a field guide.
 
-![A jacana at 100%, above the strip with the shots of its series](docs/window.jpg)
+![The life list: the best photo of each species under the names of the families, with all eyes on one line](docs/life-list.jpg)
 
-(The series is made from one public-domain
-[photo of a Madagascar jacana](https://www.inaturalist.org/photos/452184974), shifted and blurred.
-"keep?" is beaker's proposal; "keep" and "reject" are the photographer's decisions.)
+(The photos are in the public domain, from [iNaturalist](https://www.inaturalist.org/).)
 
 ```bash
 cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 ```
 
-Without a name on the command line, open or drop folders and photos in the window. A folder without
-photos of its own stands for the folders inside it. The first start downloads the model that finds
-birds.
+Without a name on the command line, open or drop folders and photos in the GUI. It also reads the folders inside a folder.
+The first start downloads the models that find and name birds. You can look at everything that is done while beaker goes
+on, and stop it at any time. When you open the same photos again, they are there at once.
 
-The bar at the bottom says what beaker does and how long it will take. You can look at each photo as soon
-as it is read, and decide, before beaker has judged it. "Stop" ends the work at any time: you can go through
-what is judged so far and save it, or let beaker go on. "2 failed…" lists the photos that beaker could not
-judge, and why, and lets it try again.
+There are four places:
 
-It also opens the lines that `beaker detect --json` and the other commands print, saved in a file. It takes
-the birds and their names from there, and needs no model for them:
+- **Life list**: the species, by family, name, date or number of photos. A click opens the page of a species with all
+  its photos, where they look, and when you saw them.
+- **Photos**: all photos.
+- **Series**: shots taken in quick succession, with the proposal of `beaker cull` for which to keep. At 100%, the head of
+  the same bird stays at the same place of the screen from shot to shot, so that you can compare them.
+- **Collages** cannot be made here yet; `beaker collage` makes them.
+
+The search takes names of species and families, scientific ones too, and names of folders and files. "Add a filter" opens
+filters for how sure the name is, the direction in which a bird looks, the date, and the sharpness.
+
+| Key | |
+|---|---|
+| Arrows, Enter, Esc | go from picture to picture, open one, go back |
+| Space | select a picture; at a single photo, switch between the whole photo and 100% |
+| / | search |
+| F | show or hide the filters |
+| [ ] | previous and next species |
+| K, X, U | keep, reject, leave it to beaker |
+| 1 to 5 | give stars |
+| B | show or hide the boxes and the sharpness |
+| V | in the series, show only the photos to keep |
+| Ctrl+1 to Ctrl+4 | the four places |
+| Ctrl+Z, Ctrl+Shift+Z | undo and redo |
+| Ctrl+S | save your ratings |
+| Ctrl+O, Ctrl+Q | open a folder, quit |
+
+On a Mac, press Cmd instead of Ctrl.
+
+## Your ratings
+
+A photo that you keep has 5 stars, and one that you reject has 1. beaker remembers your ratings by itself. For other
+programs, "Export" writes them to XMP files beside the photos, and "Save" in the series writes what `beaker cull --xmp`
+and `-o` write, with your decisions in place of beaker's. The files say which stars are your decisions: they are read
+back, and `beaker cull --xmp` leaves them as they are. The photos themselves are never changed.
+
+If beaker proposes no photo of a series, no head in it has enough detail: the button "Leave to beaker" says so, and
+[`cull`](../README.md#what-the-results-mean) goes by the same limit.
+
+## Results of the command line
+
+The GUI also opens the lines that `beaker detect --json` and the other commands print, saved in a file. It takes the
+birds and their names from there, and needs no model for them:
 
 ```bash
 beaker identify --json photos/ > birds.jsonl
 beaker-gui birds.jsonl
 ```
 
-| Key | |
-|---|---|
-| ← → | previous and next shot, the sharpest of a series first |
-| ↑ ↓ | previous and next series |
-| Space, or a click on the photo | the whole photo, or 100% at the bird's head; drag to move it |
-| K, X, U | keep, reject, leave it to beaker |
-| B | show or hide the boxes and the sharpness |
-| V | show only the photos to keep |
-| S | save |
-| Ctrl+O, Ctrl+Q (Cmd on a Mac) | open a folder, quit |
+## Systems
 
-"Names of the birds" adds the species, and downloads another model the first time. "Save…" writes what
-`beaker cull --xmp` and `-o` write, with your decisions in place of beaker's. A photo that you
-keep has 5 stars, one that you reject 1. Nothing is written before that, and the photos themselves are
-never changed. The files with the stars say which of them are your decisions. If you open the photos
-again, these are read back, and `beaker cull --xmp` leaves them as they are.
+It needs OpenGL. On Linux the dialogs for files need a desktop portal or `zenity`, and Wayland takes no dropped files.
 
-If no photo of a series is proposed, no head in it has enough detail: the button "Leave to beaker" says so,
-and [`cull`](../README.md#what-the-results-mean) goes by the same limit.
-
-It needs OpenGL. On Linux the dialogs for files need a desktop portal or `zenity`, and Wayland takes no
-dropped files.
-
-| File | What it does |
-|---|---|
-| `src/choice.rs` | series, order and decisions, without a window |
-| `src/work.rs` | what takes time, on threads: judging, reading, naming, saving |
-| `src/app.rs` | the window, the first screen, opening files |
-| `src/photos.rs` | the open photos: bars, strip, keys, saving |
-| `src/picture.rs` | the large photo |
-| `src/recent.rs`, `src/style.rs` | what was opened last; colours and font |
-
-`just gui-ci` checks the format and runs clippy, the build and the tests. One test needs the model that
-finds birds; none needs a screen.
+[docs/window.md](../docs/window.md) says how the GUI is built. `just gui-ci` checks the format and runs clippy, the build
+and the tests. Two tests need the model that finds birds; none needs a screen.

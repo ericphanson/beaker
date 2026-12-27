@@ -12,13 +12,14 @@ const MOST: usize = 10;
 pub struct Recent {
     items: Vec<Vec<PathBuf>>,
     #[serde(skip)]
-    file: PathBuf,
+    file: Option<PathBuf>,
 }
 
 impl Recent {
-    /// An empty list if there is no file, or one that makes no sense.
-    pub fn load(file: PathBuf) -> Self {
-        let text = fs::read_to_string(&file).unwrap_or_default();
+    /// An empty list if there is no file, or if it cannot be understood.
+    pub fn load(file: Option<PathBuf>) -> Self {
+        let text = file.as_ref().and_then(|file| fs::read_to_string(file).ok());
+        let text = text.unwrap_or_default();
         let known: Self = serde_json::from_str(&text).unwrap_or_default();
         Self { file, ..known }
     }
@@ -32,8 +33,11 @@ impl Recent {
         self.items.retain(|known| *known != paths);
         self.items.insert(0, paths);
         self.items.truncate(MOST);
-        fs::create_dir_all(self.file.parent().unwrap_or(Path::new("")))?;
-        fs::write(&self.file, serde_json::to_string_pretty(self)?)
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        fs::create_dir_all(file.parent().unwrap_or(Path::new("")))?;
+        fs::write(file, serde_json::to_string_pretty(self)?)
     }
 }
 
@@ -55,17 +59,17 @@ mod tests {
     fn the_last_ten_are_known_the_next_time() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("beaker/recent.json");
-        let mut recent = Recent::load(file.clone());
+        let mut recent = Recent::load(Some(file.clone()));
         for name in 0..12 {
             recent.add(vec![format!("/{name}").into()]).unwrap();
         }
         recent.add(vec!["/5".into()]).unwrap();
-        let recent = Recent::load(file.clone());
+        let recent = Recent::load(Some(file.clone()));
         let titles: Vec<String> = recent.items().iter().map(|item| title(item)).collect();
         assert_eq!(titles[..3], ["/5", "/11", "/10"]);
         assert_eq!(titles.len(), MOST);
         fs::write(&file, r#"{"items": [{"path": "/old"}]}"#).unwrap();
-        assert!(Recent::load(file).items().is_empty());
+        assert!(Recent::load(Some(file)).items().is_empty());
     }
 
     #[test]
