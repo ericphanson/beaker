@@ -88,3 +88,25 @@ def test_time_alone_at_a_length_between_two_pauses():
 
 def test_directions_turn_the_short_way_round():
     assert np.isclose(grouping.turned(np.radians(350), np.radians(10)), np.radians(20))
+
+
+def test_a_sequence_without_any_bird(tmp_path):
+    (tmp_path / "pose").mkdir()
+    (tmp_path / "pose/readings.jsonl").write_text("")
+    empty, count = sequence([]), 2
+    look = {
+        "uuid": np.array(["a", "b"]),
+        "seen": {},
+        "whole_thumbnail": np.ones((count, 32, 32)),
+    }
+    fit = {"scales": np.ones(4)}
+    for which in ("whole", "close"):
+        look |= {f"{which}_{k}": np.ones((count, 4)) for k in ("box", "head")}
+        look |= {f"{which}_{k}": np.ones(count) for k in ("angle", "head_angle")}
+        look |= {
+            f"{which}_{k}": np.ones((count, 256)) for k in ("vector", "head_vector")
+        }
+        fit |= {f"{which}_{k}": np.ones(256) for k in ("vector", "head_vector")}
+    grouping.measure_all([empty], look, tmp_path, fit)
+    for name, setting in grouping.frozen().items():
+        assert setting.counts([empty]).tolist() == [[0, 0]], name

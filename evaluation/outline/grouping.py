@@ -238,7 +238,7 @@ def measure_all(sequences: list[Sequence], look: dict, private: Path, fit: dict)
                 s.similar[f"embedding, head, {how}{suffix}"] = head
                 either = np.where(np.isnan(head), bird, (bird + head) / 2)
                 s.similar[f"embedding, both, {how}{suffix}"] = either
-        small = look["whole_thumbnail"][at].reshape(len(at), -1)
+        small = look["whole_thumbnail"].reshape(len(look["uuid"]), -1)[at]
         s.similar["thumbnail"] = cosines(small - small.mean(1, keepdims=True))
         for name in s.names:
             ours[name] = own_outline(private / f"masks-a/{name}.npz")
