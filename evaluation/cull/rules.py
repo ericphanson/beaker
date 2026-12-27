@@ -18,6 +18,8 @@
     rules report EVAL --part test --open             the frozen limit on the test
     rules left EVAL --beaker FILE --before FILE      what `cull` leaves of whole shoots, now and with the program
                                                      from before the test, and what the judges say about it
+    rules scaled EVAL --beaker FILE                  what the limit does with copies of 1,024 px of the photos that
+                                                     the judges saw; made after the test, decides nothing
 
 Since the test the program orders by s/e and rejects nothing unless asked, so `check` and `left` pass the limit.
 
@@ -34,6 +36,7 @@ from collections import defaultdict
 from itertools import combinations, permutations
 from pathlib import Path
 
+import cv2
 import numpy as np
 import polars as pl
 
@@ -66,6 +69,9 @@ LEAST_CAUGHT = 0.25  # of the shots that both delete, by the estimate; and by th
 SURELY_CAUGHT = 0.10
 STEPS = {"1/e": 0.05, "s/e": 10, "√s/e": 0.5}  # limits are round numbers
 LARGE = 200  # px, from which a head is large
+SMALL = (
+    1024  # px, the longer side of the copies that `scaled` makes, as those of Flickr
+)
 # What dev gave. For s/e the plan gave 160, but 150 is easier to remember, loses no more good shots and catches
 # one dud in a hundred less.
 FROM_DEV = {"1/e": 0.65, "s/e": 150, "√s/e": 11.5}
@@ -781,9 +787,55 @@ def left(options):
     out.save(HERE / "results/left.csv")
 
 
+def scaled(options):
+    """What the limit throws out of the photos of dev and the test that the judges saw, and of copies of them
+    whose longer side has 1,024 px. The judges saw only the photos themselves."""
+    to = options.eval / "cull/scaled"
+    to.mkdir(parents=True, exist_ok=True)
+    out = Report()
+    for part in ("dev", "test"):
+        asked = argparse.Namespace(eval=options.eval, part=part, open=True)
+        table, files = with_bird(labelled(asked)[1]), {}
+        for photo in table["photo"]:
+            copy = to / f"{photo.replace('/', '_')}.jpg"
+            if not copy.exists():
+                pixels = cv2.imread(str(options.eval / photo))
+                by = SMALL / max(pixels.shape[:2])
+                if by >= 1:
+                    continue
+                pixels = cv2.resize(pixels, None, None, by, by, cv2.INTER_AREA)
+                cv2.imwrite(str(copy), pixels, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            files[str(photo)] = copy
+        lines = to / f"{part}.jsonl"
+        left = answers.todo(files, lines)
+        answers.ask(
+            options.beaker, "detect", {name: files[name] for name in left}, lines
+        )
+        rows = read(lines)
+        larger = np.array([str(photo) in rows for photo in table["photo"]])
+        table = pick(table, larger)
+        small = [judged(rows[str(photo)])[RULE] for photo in table["photo"]]
+        table |= {"detail of the copy": np.array(small)}
+        table["as it is"] = thrown(table, RULE, LIMIT)
+        with np.errstate(invalid="ignore"):
+            table[f"at {SMALL} px"] = table["detail of the copy"] < LIMIT
+        for word, what in (("kept", "kept by both"), ("dud", "deleted by both")):
+            some = pick(table, table[word])
+            shares = {way: Weighted(way) for way in ("as it is", f"at {SMALL} px")}
+            out.add(part, f"{what}, below {LIMIT}", some, shares)
+            medians = [np.nanmedian(some[x]) for x in (RULE, "detail of the copy")]
+            print(
+                f"{part}, {what}: {len(some['photo'])} photos, median detail"
+                f" {medians[0]:.1f}, of the copies {medians[1]:.1f}; below {LIMIT}"
+                f" {some['as it is'].sum()} and {some[f'at {SMALL} px'].sum()}"
+            )
+    out.print()
+    out.save(HERE / "results/scaled.csv")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = (run, known, opinion, report, limits, own, check, left)
+    steps = (run, known, opinion, report, limits, own, check, left, scaled)
     steps = {f.__name__: f for f in steps}
     parser.add_argument("step", choices=steps)
     parser.add_argument("eval", type=Path)

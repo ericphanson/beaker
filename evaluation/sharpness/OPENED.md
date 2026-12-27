@@ -1,7 +1,7 @@
 # Openings of the sealed parts
 
 A part is opened once. Failures are listed too, and [RESULTS.md](RESULTS.md) says what followed from them.
-The results are those of the first program in brackets. Before the opening, a command that showed the format
+The results are those of the first program in brackets. Test3 was opened for [`cull/`](../cull/OPENED.md) alone, whose judges saw a part of its photos. Before the opening of test1, a command that showed the format
 of the judges' answers printed four of test1's 996 lines, without photo or key.
 
 Test2 was opened by `second.py`, with all questions of the second round at once; the last line is about its squares.
@@ -29,3 +29,4 @@ to check that it does so (`second.py check`).
 | 2026-12-26 | test2 | 4, unseen photos | bfb8466 (now, by size, by size in large heads, size / width) | no limit; see results/ |
 | 2026-12-26 | test2 | 4, with dev and test1 | bfb8466 (now, by size, by size in large heads, size / width) | no limit; see results/ |
 | 2026-12-26 | test2 | 1 | bfb8466 (now, by size, by size in large heads, size / width) | passes: squares in the right order, 2 px and up 0.995 (0.988 to 1.000, limit ≥ 0.95); passes: squares in the right order, 1 to 2 px 0.950 (0.889 to 1.000, limit ≥ 0.8) |
+| 2026-12-27 | test3 | [`cull/`](../cull/PLAN.md), 1: a shot is thrown out if √s/e is below 11.5, with `shoots-test` | 9326b41 | fails: good shots lost 0.079 (0.034 to 0.148, limit ≤ 0.05); see [its record](../cull/OPENED.md) |

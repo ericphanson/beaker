@@ -387,7 +387,8 @@ pub struct Cull {
 
     /// Reject shots in which no head has at least this much detail, even if nothing is left of the series.
     /// `beaker detect` prints the detail. There is no limit by default: in our test, a limit of 11.5 rejected 78% of
-    /// the blurry shots (95% confidence interval: 63 to 89%), but also 8% of the good ones (3 to 15%)
+    /// the blurry shots (95% confidence interval: 63 to 89%), but also 8% of the good ones (3 to 15%). It
+    /// rejects many more good shots if the photos were scaled down.
     #[arg(long, value_name = "DETAIL")]
     pub min_detail: Option<f32>,
 

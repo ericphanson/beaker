@@ -15,7 +15,7 @@ The models run locally, so your photos never leave your computer. Note that the 
 | `beaker crop` | Save crops of the birds, or of their heads, eyes or beaks |
 | `beaker boxes` | Save copies of the photos with bounding boxes drawn on them |
 | `beaker cutout` | Remove the background |
-| `beaker cull` | Group similar shots into series and pick the sharpest shot of each |
+| `beaker cull` | Group similar shots into series and pick the best shot of each |
 | `beaker collage` | Arrange the birds from many photos in one picture |
 | `beaker quality` | Score the technical quality of whole photos |
 | `beaker models` | List the models, or download them for offline use |
@@ -50,7 +50,7 @@ beaker detect photos/                      # list the birds in each photo and ho
 beaker identify photos/                    # identify the species
 beaker crop --part head photos/            # save a square crop of each head
 beaker cutout photo.jpg                    # remove the background and save a transparent PNG
-beaker cull --sheet choice.html photos/    # pick the sharpest shots, and show them on an HTML page
+beaker cull --sheet choice.html photos/    # pick the best shots, and show them on an HTML page
 beaker collage photos/ -o collage.png      # arrange all the birds in one picture
 ```
 
@@ -138,7 +138,7 @@ By default, `cull` keeps the best shot of every series, even if all of them are 
 | Good shots, which both would keep | 8% | 3 to 15% |
 | Good shots with a head smaller than 200 pixels (only 16 shots) | 38% | 13 to 65% |
 
-If your birds are usually far away, use a lower limit. The limit is meant for full-size files from the camera. Smaller copies have less detail: `example.jpg`, which was scaled down, only has 8.2.
+If your birds are usually far away, use a lower limit. Don't use 11.5 for photos that were scaled down, because they have less detail: after we scaled the same photos to 1,024 pixels, it rejected 45% of the good shots.
 
 Look at the `--sheet` before you delete anything, because the choices are far from perfect. In our [evaluation](./evaluation/series/RESULTS.md), we compared them with the choices of photographers and of two AI judges:
 

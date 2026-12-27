@@ -1,6 +1,6 @@
 # Culling: plan
 
-Written before any judge saw a sheet and before a rule was compared with their answers. What dev said, the
+**The results are in [RESULTS.md](RESULTS.md).** Written before any judge saw a sheet and before a rule was compared with their answers. What dev said, the
 first rule and the sample of the test were added on 2026-12-27, before beaker ran on a sealed part. The author's own
 shots then [chose another rule](#before-the-opening-large-heads), before anybody had seen what the test says. The
 [protocol](../README.md) applies. Culling is to remove the shots that are blurred or out of focus. Today `cull`

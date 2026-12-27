@@ -4,7 +4,7 @@ A part is opened once, for all questions of [PLAN.md](PLAN.md) together. Failure
 
 | Date | Part | Commit of beaker | Commit of the plan | Rule | Result |
 |---|---|---|---|---|---|
-| 2026-12-27 | `../sharpness` test3 and `shoots-test` | 9326b41 | 3fb3079 | 1: a shot is thrown out if √s/e is below 11.5 for every head in it | **fails**: it loses 7.9% (3.4 to 14.8) of the good shots over photos and 7.8% (3.4 to 14.2) over photographers, where 5% were allowed. It catches 78% (63 to 89) and 75% (65 to 84) of the duds. Heads under 200 px fail by themselves, with 38% (13 to 65) lost; without them it catches 10% (3 to 22) and 14% (8 to 23), too few. `cull` throws nothing out. [Numbers](results/test.csv) |
+| 2026-12-27 | `../sharpness` test3 and `shoots-test` | 9326b41 | 3fb3079 | 1: a shot is thrown out if √s/e is below 11.5 for every head in it | **fails**: it loses 7.9% (3.4 to 14.8) of the good shots over photos and 7.8% (3.4 to 14.2) over photographers, where 5% were allowed. It catches 78% (63 to 89) and 75% (65 to 84) of the duds. Heads under 200 px fail by themselves, with 38% (13 to 65) lost; without them it catches 10% (3 to 22) and 14% (8 to 23), too few. `cull` throws nothing out unless asked, [other than planned](#deviation-from-the-plan). [Numbers](results/test.csv) |
 | 2026-12-27 | `../series` test-3 | 825f66a, whose order is that of 9326b41 | 3fb3079 | 2: W, by s/e, in place of A, by 1/e | **W replaces A**: judges keep the shot of A in 35.5% (27 to 45) of 90 series; it is not spoilt less often, +2 points (−5 to 7); marked shots do not stand clearly lower with W without doubles, −1 point (−10 to 8) here and 2 (−3 to 7) in all four parts. [Numbers](results/order.csv) |
 
 Both were opened at 14:21 UTC, after the judges' answers had been read in and committed as 9cdf703. Both judges count by the
@@ -60,5 +60,20 @@ sheet, a key, an answer or a result of the test, apart from what is listed here 
 - On dev the program was asked with 707 more photos, 100 of them from each of the other three parts. Of all 1,307 it
   says the same as from stored lines.
 
-If W wins question 2, `cull` has to order by s/e and not by its `detail`: on the open parts these two put another shot
+Since W won question 2, `cull` has to order by s/e and not by its `detail`: on the open parts these two put another shot
 first in 127 of 874 series (`order.py cases`), and nobody was asked about that.
+
+## Deviation from the plan
+
+The plan says of a failed rule that `--min-detail` goes. **It stays, as an option that is off unless given.** This was
+decided on 2026-12-27, after the opening. The reason: beaker's author had asked for exactly this ability, to remove
+blurry shots. The help and [RESULTS.md](RESULTS.md) say what the test measured for 11.5, and the JSON marks each shot that
+the option rejects. The limit was not moved, and the failure stands as listed above. The plan allows an option only if the
+result is open, or for a rule that leaves small heads alone; this one applies to all heads.
+
+Everything else follows the plan. Commit 64fdc7a orders by s/e and has no limit of its own. With it, `rules.py check
+--lines` finds the same choices, order and rejected shots as the scripts on 4,153 photos of dev and 1,464 of the test, and
+`../series/score.py check` on 2,166 photos of its dev and on its test-3.
+
+`order.py now`, `rules.py left`, `rules.py scaled` and `rules.py limits --part test` were run after the opening. They describe the results and
+decide nothing.

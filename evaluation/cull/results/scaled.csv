@@ -1,0 +1,13 @@
+question,what,subgroup,variant,value,low,high,rows,groups,limit,outcome
+dev,"kept by both, below 11.5",all,as it is,0.0205,0.0000,0.0808,82,78,,
+dev,"kept by both, below 11.5",all,at 1024 px,0.4316,0.3210,0.5475,82,78,,
+dev,"kept by both, below 11.5",all,as it is − at 1024 px,-0.4111,-0.5110,-0.3056,82,78,,
+dev,"deleted by both, below 11.5",all,as it is,0.8020,0.6644,0.9025,80,75,,
+dev,"deleted by both, below 11.5",all,at 1024 px,0.8079,0.6711,0.9167,80,75,,
+dev,"deleted by both, below 11.5",all,as it is − at 1024 px,-0.0059,-0.0408,0.0417,80,75,,
+test,"kept by both, below 11.5",all,as it is,0.0703,0.0273,0.1371,130,100,,
+test,"kept by both, below 11.5",all,at 1024 px,0.4460,0.3490,0.5462,130,100,,
+test,"kept by both, below 11.5",all,as it is − at 1024 px,-0.3758,-0.4688,-0.2845,130,100,,
+test,"deleted by both, below 11.5",all,as it is,0.7688,0.6076,0.8894,76,66,,
+test,"deleted by both, below 11.5",all,at 1024 px,0.7210,0.5558,0.8515,76,66,,
+test,"deleted by both, below 11.5",all,as it is − at 1024 px,0.0479,-0.0129,0.1348,76,66,,
