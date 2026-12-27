@@ -119,20 +119,19 @@ pub fn plan(file: &ModelFile) -> Option<Plan> {
     if !NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(MACOS) {
         return None;
     }
-    // Every Mac with Apple's own processor; not the made-up GPU of a virtual machine
-    let is_known = |gpu: &ProtocolObject<dyn MTLDevice>| gpu.supportsFamily(MTLGPUFamily::Apple7);
-    let gpu = MTLCreateSystemDefaultDevice()
-        .filter(|gpu| is_known(gpu))?
-        .name();
-    PLANS.into_iter().find_map(|bytes| {
+    let (head, rest, bytes) = PLANS.into_iter().find_map(|bytes| {
         let end = bytes.iter().position(|&byte| byte == b'\n')?;
         let head: Head = serde_json::from_slice(&bytes[..end]).ok()?;
-        (head.md5 == file.md5).then(|| Plan {
-            head,
-            rest: &bytes[end + 1..],
-            key: format!("{}-{:x}", file.name, md5::compute(bytes)),
-            gpu: gpu.to_string(),
-        })
+        (head.md5 == file.md5).then_some((head, &bytes[end + 1..], bytes))
+    })?;
+    // Every Mac with Apple's own processor; not the made-up GPU of a virtual machine. This comes last,
+    // because reaching the GPU takes 25 ms.
+    let gpu = MTLCreateSystemDefaultDevice()?;
+    gpu.supportsFamily(MTLGPUFamily::Apple7).then(|| Plan {
+        head,
+        rest,
+        key: format!("{}-{:x}", file.name, md5::compute(bytes)),
+        gpu: gpu.name().to_string(),
     })
 }
 

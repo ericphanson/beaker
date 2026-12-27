@@ -66,6 +66,9 @@ cannot tell whether the GPU is worse, or whether such birds fall to either side 
   version: a bird more or less, a confidence below 0.58, or a box that overlaps that of the first version by
   less than 0.9. For the other photos the GPU's answer counts for both. To check that, the processor also looks
   at 150 of the others, drawn at random, in 2 versions.
+- Added after a first look: an answer is also unsettled if a box's overlap with a label is within 0.05 of the 0.5
+  that counts as found. Without this, 1 of the 2,693 photos called settled scored differently on the two
+  devices in the complete runs on the original photos.
 - The original photos do not count here, because they raised the question.
 
 The rule stays as it is: the GPU fails if a score is worse by more than 0.2 percentage points, or if the 95% interval of
