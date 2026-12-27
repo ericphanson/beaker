@@ -109,7 +109,7 @@ impl Picture {
                 painter.rect_stroke(rect, 0.0, edge);
                 painter.rect_stroke(rect, 0.0, Stroke::new(width, Color32::from_rgb(r, g, b)));
             };
-            for bird in &seen.birds {
+            for bird in seen.birds() {
                 draw(bird.body.bbox, 1.0, BIRD);
                 bird.head.iter().for_each(|head| draw(head.bbox, 1.0, HEAD));
             }

@@ -25,7 +25,8 @@ pub mod sidecar;
 pub mod species;
 pub mod watch;
 
-/// `1 bird`, `2 birds`.
+/// `1 bird`, `1,240 birds`.
 pub fn count(n: usize, noun: &str) -> String {
-    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+    let number = watch::grouped(n as u64);
+    format!("{number} {noun}{}", if n == 1 { "" } else { "s" })
 }

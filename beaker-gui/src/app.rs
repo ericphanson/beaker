@@ -4,9 +4,11 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
 use beaker::models::Role;
+use beaker::watch::megabytes;
 use egui::{Event, Key, Modifiers, RichText, ViewportCommand};
 
-use crate::photos::{answer, ask, megabytes, quiet, Photos};
+use crate::choice::Choice;
+use crate::photos::{answer, ask, quiet, Photos};
 use crate::recent::{title, Recent};
 use crate::style::{GROUND, PANEL, TEXT};
 use crate::work::missing;
@@ -52,9 +54,13 @@ impl App {
         self.photos.as_ref().is_some_and(Photos::is_saving)
     }
 
-    fn is_unsaved(&self) -> bool {
+    /// Whether something would be lost. Who closes the window without a decision has only looked. But
+    /// something else can be dropped on it by mistake, when beaker has judged photos for an hour.
+    fn loses(&self, leaving: &Leaving) -> bool {
+        let is_closed = matches!(leaving, Leaving::Close);
+        let is_lost = |choice: &Choice| choice.is_unsaved() && (choice.has_decided() || !is_closed);
         let photos = self.photos.as_ref();
-        photos.is_some_and(|photos| photos.choice.is_unsaved) || self.is_saving()
+        self.is_saving() || photos.is_some_and(|photos| is_lost(&photos.choice))
     }
 
     /// The ways to open something, as buttons.
@@ -104,11 +110,11 @@ impl App {
             if can_drop() {
                 quiet(ui, "or drop them here");
             }
-            if let Some((_, size)) = missing(Role::Detect) {
+            if let Some(size) = missing(Role::Detect) {
                 let size = megabytes(size);
                 quiet(
                     ui,
-                    format!("Beaker will first download a model of {size} that finds birds."),
+                    format!("Beaker will first download a model of {size} MB that finds birds."),
                 );
             }
             if !self.recent.items().is_empty() {
@@ -156,7 +162,7 @@ impl App {
         if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Q)) {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
-        if ctx.input(|input| input.viewport().close_requested()) && self.is_unsaved() {
+        if ctx.input(|input| input.viewport().close_requested()) && self.loses(&Leaving::Close) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.leaving = Some(Leaving::Close);
         }
@@ -183,7 +189,7 @@ impl App {
         let Some(leaving) = &self.leaving else {
             return;
         };
-        let mut goes = (!self.is_unsaved()).then_some(true);
+        let mut goes = (!self.loses(leaving)).then_some(true);
         if goes.is_none() {
             let (title, text) = if self.is_saving() {
                 (
@@ -192,7 +198,7 @@ impl App {
                 )
             } else {
                 let ways = "Save writes it as stars, or copies the photos to keep.";
-                ("Your choice is not saved", ways)
+                ("The choice is not saved", ways)
             };
             let window = egui::Modal::new("leave".into()).show(ctx, |ui| {
                 ui.set_width(420.0);
@@ -248,7 +254,7 @@ fn can_drop() -> bool {
 mod tests {
     use super::*;
     use crate::choice::tests::{seen, sources};
-    use crate::photos::tests::{judged, judgement, send};
+    use crate::photos::tests::{judge, judged, send};
     use crate::work::{News, Saved};
     use egui_kittest::{kittest::Queryable, Harness};
     use std::fs;
@@ -331,10 +337,12 @@ mod tests {
         goes(&[Key::X], "Only the 2 kept");
         goes(&[Key::U], "Only the 3 kept");
         goes(&[Key::V, Key::ArrowLeft], "Kept photo 2 of 3");
-        goes(
-            &[Key::V, Key::ArrowDown, Key::ArrowDown, Key::ArrowDown],
-            "it is cut short",
-        );
+        click(&mut window, "1 failed…");
+        window.get_by_label_contains("6.jpg: it is cut short");
+        // Behind the list, keys do nothing.
+        press(&mut window, &[Key::ArrowLeft]);
+        click(&mut window, "Close");
+        window.get_by_label_contains("Kept photo 2 of 3");
     }
 
     #[test]
@@ -376,8 +384,8 @@ mod tests {
                 let mut window = window(folder.path());
                 window.run();
                 // A sharper shot of the same series, which takes the place of the one shown.
-                let news = judgement(6, Ok(seen(3, Some(5.0))), &window.ctx);
-                send(window.state().photos.as_ref().unwrap(), news);
+                let photos = window.state().photos.as_ref().unwrap();
+                judge(photos, 6, Ok(seen(3, Some(5.0))));
                 (0..frames).for_each(|_| window.step());
                 window.get_by_label_contains(&format!("{shown}.jpg"));
                 reject(&mut window);
@@ -408,16 +416,21 @@ mod tests {
             assert!(text(&format!("{photo}.xmp")).contains(&format!("\"{stars}\"")));
             assert_eq!(text(&format!("{photo}.jpg")), format!("{photo}.jpg"));
         }
-        assert!(!window.state().is_unsaved());
+        let choice = &window.state().photos.as_ref().unwrap().choice;
+        assert!(choice.has_decided() && !choice.is_unsaved());
     }
 
     #[test]
     fn decisions_are_not_lost_by_opening_something_else() {
         let folder = tempfile::tempdir().unwrap();
         let mut window = window(folder.path());
-        press(&mut window, &[Key::X]);
+        window.run();
+        // Those of beaker count too: it may have worked on them for an hour.
         drop_files(&mut window);
         click(&mut window, "Go back");
+        assert!(!window.state().loses(&Leaving::Close));
+        press(&mut window, &[Key::X]);
+        assert!(window.state().loses(&Leaving::Close));
         window.get_by_label_contains("Series 1 of 3, shot 1 of 3");
         drop_files(&mut window);
         click(&mut window, "Open the others without saving");
@@ -433,21 +446,23 @@ mod tests {
             send(window.state().photos.as_ref().unwrap(), news);
             window.run();
         };
+        let saving = beaker::watch::Event::Saving { done: 1, all: 2 };
         let saved = |errors: &[&str]| {
             let errors = errors.iter().map(|error| error.to_string()).collect();
             News::Saved(Ok(Saved {
                 text: String::new(),
                 errors,
+                is_stopped: false,
             }))
         };
-        hear(&mut window, News::Saving(0.5));
+        hear(&mut window, News::Saving(saving));
         drop_files(&mut window);
         window.get_by_label("Beaker is still saving");
         // What went wrong is not lost.
         hear(&mut window, saved(&["the disk is full"]));
-        window.get_by_label("Your choice is not saved");
+        window.get_by_label("The choice is not saved");
         window.get_by_label("the disk is full");
-        hear(&mut window, News::Saving(0.5));
+        hear(&mut window, News::Saving(saving));
         hear(&mut window, saved(&[]));
         wait_for(&mut window, "There are no photos to show");
     }

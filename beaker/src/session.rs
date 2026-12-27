@@ -97,8 +97,8 @@ impl Model {
         watch.tell(Event::Opening { role: file.role });
         let start = Instant::now();
         let mut model = match options.device {
-            Device::Auto => open_on_fastest(file, options.threads)?,
-            device => open_on(file, device, options.threads)?,
+            Device::Auto => open_on_fastest(file, options.threads, watch)?,
+            device => open_on(file, device, options.threads, watch)?,
         };
         model.run.load_seconds = start.elapsed().as_secs_f64();
         let ModelRun {
@@ -141,12 +141,17 @@ impl Model {
 
     /// On this Mac's GPU, without ONNX Runtime.
     #[cfg(target_os = "macos")]
-    fn with_coreml(file: &ModelFile, plan: coreml::Plan, threads: Option<usize>) -> Result<Self> {
+    fn with_coreml(
+        file: &ModelFile,
+        plan: coreml::Plan,
+        threads: Option<usize>,
+        watch: &Watch,
+    ) -> Result<Self> {
         let ranks = |values: &[(String, usize)]| values.iter().map(|(_, rank)| *rank).collect();
         let (input_ranks, output_ranks) = (ranks(&plan.head.inputs), ranks(&plan.head.outputs));
         let shape = plan.head.shape;
         let same_file = file.clone();
-        let engine = coreml::Engine::open(file, plan, move |images, facts| {
+        let engine = coreml::Engine::open(file, plan, watch, move |images, facts| {
             Self::with_onnx(&same_file, Device::Cpu, threads)?.infer(images, facts)
         })?;
         Ok(Self {
@@ -341,9 +346,9 @@ thread_local! {
 
 /// Opens a model on an NVIDIA card or a Mac's GPU if beaker can use one for it, or else on the CPU. It
 /// chooses once: a run that changed the device half-way would give other numbers each time.
-fn open_on_fastest(file: &ModelFile, threads: Option<usize>) -> Result<Model> {
+fn open_on_fastest(file: &ModelFile, threads: Option<usize>, watch: &Watch) -> Result<Model> {
     if provider(Device::Cuda, None).is_some() {
-        match open_on(file, Device::Cuda, threads) {
+        match open_on(file, Device::Cuda, threads, watch) {
             Ok(model) => return Ok(model),
             Err(error) => log::warn!("Using the CPU instead of {}: {error:#}", Device::Cuda),
         }
@@ -351,18 +356,23 @@ fn open_on_fastest(file: &ModelFile, threads: Option<usize>) -> Result<Model> {
     // Not through ONNX Runtime, whose CoreML is slower than the CPU with most of beaker's models
     #[cfg(target_os = "macos")]
     if let Some(plan) = coreml::plan(file) {
-        match Model::with_coreml(file, plan, threads) {
+        match Model::with_coreml(file, plan, threads, watch) {
             Ok(model) => return Ok(model),
             Err(error) => log::warn!("Using the CPU instead of {}: {error:#}", Device::Coreml),
         }
     }
-    open_on(file, Device::Cpu, threads)
+    open_on(file, Device::Cpu, threads, watch)
 }
 
-fn open_on(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Model> {
+fn open_on(
+    file: &ModelFile,
+    device: Device,
+    threads: Option<usize>,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] watch: &Watch,
+) -> Result<Model> {
     #[cfg(target_os = "macos")]
     if let (Device::Coreml, Some(plan)) = (device, coreml::plan(file)) {
-        return Model::with_coreml(file, plan, threads).with_context(|| {
+        return Model::with_coreml(file, plan, threads, watch).with_context(|| {
             let path = file.path.display();
             format!("cannot open {path} on {device}; --device cpu always works")
         });

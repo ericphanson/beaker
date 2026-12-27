@@ -1,22 +1,23 @@
 //! What takes time, on threads of its own. Each tells the window its `News`, and those that go on by
-//! themselves stop when the window no longer listens.
+//! themselves stop when the window drops their `Handle`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Sender, SyncSender};
-use std::sync::Arc;
-use std::{slice, thread};
+use std::sync::{Arc, OnceLock};
+use std::thread;
 
-use anyhow::{ensure, Error, Result};
-use beaker::detector::{self, Bird, Detector};
+use anyhow::{bail, ensure, Error, Result};
+use beaker::detector::{self, Detector};
 use beaker::models::{self, Choice, Role};
 use beaker::outputs::{self, Outputs};
 use beaker::photo::{self, Found, Photo, Source};
 use beaker::pipeline::{self, workers};
-use beaker::series::Shot;
+use beaker::record::Record;
+use beaker::series::{sharpest, Shot};
 use beaker::session::{self, Model};
 use beaker::species::{self, Namer};
-use beaker::watch::Watch;
+use beaker::watch::{Event, Watch};
 use beaker::{count, overlay, sidecar};
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use image::RgbImage;
@@ -29,19 +30,23 @@ const THUMBNAIL: u32 = 256;
 const SCREEN: u32 = 4096;
 
 pub enum News {
-    Found(Found),
-    Judged(usize, Result<(Seen, TextureHandle), String>),
-    /// All photos are judged.
-    Done,
-    /// No photo can be judged.
-    Stopped(String),
-    Read(usize, Result<Arc<Full>, String>),
+    /// What beaker does before and while it judges the photos.
+    Doing(Event),
+    Found(Arc<Found>),
+    /// A photo that was read, and is judged next.
+    Read(usize, Seen, TextureHandle),
+    Judged(usize, Result<Seen, String>),
+    /// Beaker judged all photos or was told to stop, or this is why it cannot go on.
+    Ended(Result<(), String>),
+    Full(usize, Result<Arc<Full>, String>),
+    /// What beaker does before it can name birds.
+    Naming(Event),
     /// The names of the birds in a photo.
     Named(usize, String),
     /// No bird can be named.
     Nameless(String),
-    /// The share of the photos that is saved.
-    Saving(f32),
+    /// How many photos are saved.
+    Saving(Event),
     Saved(Result<Saved, String>),
 }
 
@@ -55,6 +60,7 @@ pub struct Full {
 pub struct Saved {
     pub text: String,
     pub errors: Vec<String>,
+    pub is_stopped: bool,
 }
 
 /// Brings news to the window and wakes it.
@@ -65,11 +71,10 @@ pub struct Post {
 }
 
 impl Post {
-    /// `false` when nobody listens any more.
-    fn send(&self, news: News) -> bool {
-        let is_heard = self.news.send(news).is_ok();
+    fn send(&self, news: News) {
+        // Nobody listens once other photos are open.
+        let _ = self.news.send(news);
         self.ctx.request_repaint();
-        is_heard
     }
 
     /// Hands a picture to the graphics card, no larger than the card takes.
@@ -93,87 +98,185 @@ pub fn tell(error: &Error) -> String {
     parts.trim_end_matches([';', '\n']).to_string()
 }
 
-fn open(role: Role) -> Result<Model> {
-    let watch = Watch::default();
-    let file = models::locate(role, &Choice::from_env(role), &watch)?;
-    Model::open(&file, session::Options::default(), &watch)
+/// Tells a thread to stop.
+pub type Stop = Arc<AtomicBool>;
+
+/// Work that goes on until it is done, or until this is dropped.
+pub struct Handle(pub Stop);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
-/// How many bytes of a model are here, and how many it has, if it is not here yet.
-pub fn missing(role: Role) -> Option<(u64, u64)> {
+fn start(work: impl FnOnce(&Stop) + Send + 'static) -> Handle {
+    let stop = Stop::default();
+    let handle = Handle(stop.clone());
+    thread::spawn(move || work(&stop));
+    handle
+}
+
+fn open(role: Role, watch: &Watch) -> Result<Model> {
+    let file = models::locate(role, &Choice::from_env(role), watch)?;
+    Model::open(&file, session::Options::default(), watch)
+}
+
+/// How many bytes beaker has to download before it can use its model.
+pub fn missing(role: Role) -> Option<u64> {
     models::missing(role, &Choice::from_env(role))
 }
 
 /// Finds the photos in `paths` and judges them, as `beaker cull` does.
-pub fn judge(paths: Vec<PathBuf>, post: Post) {
-    thread::spawn(move || {
-        if let Err(error) = judge_all(&paths, &post) {
-            post.send(News::Stopped(tell(&error)));
-        }
-    });
+pub fn find_and_judge(paths: Vec<PathBuf>, post: Post) -> Handle {
+    judging(post, move |post, watch| {
+        let found = Arc::new(find(&paths, watch)?);
+        post.send(News::Found(found.clone()));
+        judge_all(&found, 0..found.photos.len(), post, watch)
+    })
+}
+
+/// Judges some of the photos.
+pub fn judge(found: Arc<Found>, photos: Vec<usize>, post: Post) -> Handle {
+    judging(post, move |post, watch| {
+        judge_all(&found, photos, post, watch)
+    })
+}
+
+/// Tells what `work` does, and how it ends.
+fn judging(post: Post, work: impl FnOnce(&Post, &Watch) -> Result<()> + Send + 'static) -> Handle {
+    start(move |stop| {
+        let watch = Watch {
+            tell: &|event| {
+                // Of the photos the window hears by other news.
+                if !matches!(event, Event::Photo { .. }) {
+                    post.send(News::Doing(event));
+                }
+            },
+            stop,
+        };
+        let result = work(&post, &watch).map_err(|error| tell(&error));
+        post.send(News::Ended(result));
+    })
 }
 
 /// The photos in `paths`. Cameras put photos in folders inside a folder, so one without photos of its
 /// own stands for those inside it.
-fn find(paths: &[PathBuf]) -> Result<Found> {
-    let watch = Watch::default();
-    let mut found = photo::find(paths, false, None, None, &watch)?;
-    if !found.problems.is_empty() {
-        let leads_nowhere = |path: &PathBuf, recursive| {
-            let found = photo::find(slice::from_ref(path), recursive, None, None, &watch);
-            found.is_ok_and(|found| found.photos.is_empty())
-        };
+fn find(paths: &[PathBuf], watch: &Watch) -> Result<Found> {
+    let mut found = photo::find(paths, false, None, None, watch)?;
+    let is_folder = |(path, _): &mut (String, Error)| Path::new(path).is_dir();
+    let empty = Vec::from_iter(found.problems.extract_if(.., is_folder));
+    if !empty.is_empty() {
+        let inside = |path: &Path| path.join("**");
+        let is_empty = |path: &Path| empty.iter().any(|(empty, _)| Path::new(empty) == path);
         // One search for all, which finds each photo only once.
-        let paths = paths.iter().map(|path| {
-            if leads_nowhere(path, false) && !leads_nowhere(path, true) {
-                path.join("**")
-            } else {
-                path.clone()
-            }
+        let paths = paths.iter().map(|path| match is_empty(path) {
+            true => inside(path),
+            false => path.clone(),
         });
-        found = photo::find(&Vec::from_iter(paths), false, None, None, &watch)?;
+        found = photo::find(&Vec::from_iter(paths), false, None, None, watch)?;
+        // The user knows the folder, not the pattern.
+        for (path, problem) in empty {
+            let inside = inside(Path::new(&path));
+            let known = found
+                .problems
+                .iter_mut()
+                .find(|(path, _)| Path::new(path) == inside);
+            if let Some(known) = known {
+                *known = (path, problem);
+            }
+        }
     }
     found.keep_shots(None);
     Ok(found)
 }
 
-fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
-    let found = find(paths)?;
-    let photos = found.photos.clone();
-    if !post.send(News::Found(found)) || photos.is_empty() {
-        return Ok(());
+/// A photo to judge.
+struct Job {
+    index: usize,
+    source: Source,
+    /// What a line among the opened files says about it.
+    record: Record,
+}
+
+impl pipeline::Item for Job {
+    fn memory(&self) -> Result<f64> {
+        self.source.memory()
     }
-    let detector = Detector::new(open(Role::Detect)?)?;
-    let outputs = Outputs::new(&photos, None);
-    let stop = AtomicBool::new(false);
-    let watch = Watch {
-        stop: &stop,
-        ..Watch::default()
+}
+
+fn judge_all(
+    found: &Found,
+    photos: impl IntoIterator<Item = usize>,
+    post: &Post,
+    watch: &Watch,
+) -> Result<()> {
+    let jobs = photos.into_iter().map(|index| {
+        let source = found.photos[index].clone();
+        let known = found.known.get(&source.path).cloned();
+        Job {
+            index,
+            record: known.unwrap_or_else(|| Record::new(&source)),
+            source,
+        }
+    });
+    let mut jobs = Vec::from_iter(jobs);
+    // Those with known birds need not wait for the detector, which may take minutes to download.
+    jobs.sort_by_key(|job| job.record.birds.is_none());
+    let outputs = Outputs::new(&found.photos, None);
+    let detector = OnceLock::new();
+    let look = |photo: &Photo| {
+        // Meanwhile others are read and shown.
+        let detector = detector.get_or_init(|| {
+            let detector = open(Role::Detect, watch).and_then(Detector::new);
+            if detector.is_err() {
+                watch.stop.store(true, Ordering::Relaxed);
+            }
+            detector
+        });
+        watch.check()?;
+        match detector {
+            Ok(detector) => detector.find(photo, detector::Options::default()),
+            Err(_) => bail!("there is no detector"),
+        }
     };
     pipeline::run(
-        photos.into_iter(),
+        jobs.into_iter(),
         workers(None),
-        &watch,
-        |source| photo::read(&source.path),
-        |source, photo| {
-            let birds = detector.find(&photo, detector::Options::default())?;
+        watch,
+        |job| {
+            let photo = photo::read(&job.source.path)?;
+            let mut record = job.record.clone();
+            record.check(&photo)?;
+            record.note(&photo);
             let seen = Seen {
-                shot: Shot::new(&source.path, photo.taken, photo.focal_mm, &birds),
-                birds,
+                shot: Shot::new(&job.source.path, record.taken, record.focal_mm, &[]),
+                birds: None,
                 size: photo.pixels.dimensions().into(),
-                stars: sidecar::decided_stars(source, &outputs),
+                stars: sidecar::decided_stars(&job.source, &outputs),
             };
-            Ok((seen, post.picture(&photo.pixels, THUMBNAIL)))
+            let thumbnail = post.picture(&photo.pixels, THUMBNAIL);
+            post.send(News::Read(job.index, seen.clone(), thumbnail));
+            Ok((photo, seen, record.birds))
         },
-        |i, _, result| {
-            let news = News::Judged(i, result.map_err(|error| tell(&error)));
-            if !post.send(news) {
-                stop.store(true, Ordering::Relaxed);
+        |_, (photo, mut seen, birds)| {
+            let birds = birds.map_or_else(|| look(&photo), Ok)?;
+            seen.shot.sharpness = sharpest(&birds).and_then(|bird| bird.sharpness);
+            seen.birds = Some(birds);
+            Ok(seen)
+        },
+        |_, job, result| {
+            // After a stop, it need not be the photo's fault.
+            if result.is_ok() || !watch.is_stopped() {
+                let result = result.map_err(|error| tell(&error));
+                post.send(News::Judged(job.index, result));
             }
         },
     );
-    post.send(News::Done);
-    Ok(())
+    match detector.into_inner() {
+        Some(Err(error)) => Err(error),
+        _ => Ok(()),
+    }
 }
 
 /// Decodes one photo.
@@ -194,32 +297,35 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
             let screen = post.picture(&photo.pixels, side.min(SCREEN));
             Arc::new(Full { photo, screen })
         });
-        post.send(News::Read(i, full.map_err(|error| tell(&error))));
+        post.send(News::Full(i, full.map_err(|error| tell(&error))));
     });
 }
 
 /// A photo whose birds are to be named.
-pub type Unnamed = (usize, Arc<Full>, Vec<Bird>);
+pub type Unnamed = (usize, Arc<Full>, Seen);
 
 /// Names the birds of each photo it is sent. Only one can wait, because each holds all its pixels.
-pub fn name(post: Post) -> SyncSender<Unnamed> {
+pub fn name(post: Post) -> (SyncSender<Unnamed>, Handle) {
     let (jobs, photos) = sync_channel::<Unnamed>(1);
-    thread::spawn(move || {
-        let namer = open(Role::Identify).and_then(|model| Namer::new(model, species::SURE));
-        let namer = match namer {
-            Ok(namer) => namer,
-            Err(error) => {
-                post.send(News::Nameless(tell(&error)));
-                return;
-            }
+    let handle = start(move |stop| {
+        let watch = Watch {
+            tell: &|event| post.send(News::Naming(event)),
+            stop,
         };
-        for (i, full, mut birds) in photos {
-            let names = namer.name(&full.photo, full.photo.taken, &mut birds, None, false);
+        let model = open(Role::Identify, &watch);
+        let namer = match model.and_then(|model| Namer::new(model, species::SURE)) {
+            Ok(namer) => namer,
+            Err(_) if stop.load(Ordering::Relaxed) => return,
+            Err(error) => return post.send(News::Nameless(tell(&error))),
+        };
+        for (i, full, seen) in photos {
+            let mut birds = seen.birds.unwrap_or_default();
+            let names = namer.name(&full.photo, seen.shot.taken, &mut birds, None, false);
             let text = names.map_or_else(|error| tell(&error), |_| species::line(&birds));
             post.send(News::Named(i, text));
         }
     });
-    jobs
+    (jobs, handle)
 }
 
 /// Where the choice goes.
@@ -229,18 +335,22 @@ pub enum Target {
 }
 
 /// Writes down what `beaker cull --xmp` or `-o` would.
-pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) {
-    thread::spawn(move || {
-        let saved = save_all(&photos, fates, &target, &post);
+pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) -> Handle {
+    start(move |stop| {
+        let watch = Watch {
+            tell: &|event| post.send(News::Saving(event)),
+            stop,
+        };
+        let saved = save_all(&photos, fates, &target, &watch);
         post.send(News::Saved(saved.map_err(|error| tell(&error))));
-    });
+    })
 }
 
 fn save_all(
     photos: &[Source],
     mut fates: Vec<Fate>,
     target: &Target,
-    post: &Post,
+    watch: &Watch,
 ) -> Result<Saved> {
     let outputs = match target {
         Target::Stars => Outputs::new(photos, None),
@@ -258,7 +368,14 @@ fn save_all(
         }
     };
     let (mut saved, mut others, mut errors) = (0, 0, Vec::new());
-    for (k, fate) in fates.iter().enumerate() {
+    let mut is_stopped = false;
+    for (done, fate) in fates.iter().enumerate() {
+        let all = fates.len();
+        watch.tell(Event::Saving { done, all });
+        is_stopped = watch.is_stopped();
+        if is_stopped {
+            break;
+        }
         let photo = &photos[fate.photo];
         let rate = || {
             sidecar::update(photo, &outputs, |sidecar| {
@@ -284,10 +401,9 @@ fn save_all(
             Some(Err(error)) => errors.push(tell(&error)),
             result => saved += usize::from(result.is_some()),
         }
-        post.send(News::Saving((k + 1) as f32 / fates.len() as f32));
     }
     let (saved, others_count) = (count(saved, "photo"), count(others, "photo"));
-    let text = match target {
+    let mut text = match target {
         Target::Stars if others == 0 => format!("Wrote the stars of {saved}."),
         Target::Stars => {
             format!("Wrote the stars of {saved}. {others_count} without a bird got none.")
@@ -300,14 +416,20 @@ fn save_all(
             )
         }
     };
-    Ok(Saved { text, errors })
+    if is_stopped {
+        text.insert_str(0, "Stopped. ");
+    }
+    Ok(Saved {
+        text,
+        errors,
+        is_stopped,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
-    use std::path::Path;
     use std::sync::mpsc::channel;
 
     /// For news that nobody hears.
@@ -353,7 +475,7 @@ mod tests {
                 &photos,
                 fates.to_vec(),
                 &Target::Folder(to.path().into()),
-                &post(),
+                &Watch::default(),
             )
         };
         assert_eq!(copy(&best).unwrap().errors.len(), 1);
@@ -363,6 +485,16 @@ mod tests {
             ("a.jpg".into(), "another".into())
         );
         assert_eq!(fs::read_dir(best.path()).unwrap().count(), 2);
+
+        let (stop, empty) = (AtomicBool::new(true), tempfile::tempdir().unwrap());
+        let stopped = Watch {
+            stop: &stop,
+            ..Watch::default()
+        };
+        let to = Target::Folder(empty.path().into());
+        let saved = save_all(&photos, fates.to_vec(), &to, &stopped).unwrap();
+        assert!(saved.is_stopped && saved.text.starts_with("Stopped. "));
+        assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
 
         let refused = copy(&day).err().unwrap().to_string();
         assert!(refused.contains("copy them to another folder"), "{refused}");
@@ -377,7 +509,8 @@ mod tests {
             fs::create_dir_all(photo.parent().unwrap()).unwrap();
             fs::write(photo, "").unwrap();
         }
-        let found = find(&["a", "b", "c"].map(|folder| root.path().join(folder))).unwrap();
+        let folders = ["a", "b", "c"].map(|folder| root.path().join(folder));
+        let found = find(&folders, &Watch::default()).unwrap();
         let names = Vec::from_iter(found.photos.iter().map(|photo| &photo.relative));
         assert_eq!(names, [Path::new("100/1.jpg"), Path::new("2.jpg")]);
         let (folder, problem) = &found.problems[0];
@@ -392,7 +525,8 @@ mod tests {
         fs::create_dir(&card).unwrap();
         fs::write(card.join("a.jpg"), "a").unwrap();
         let copy = |to: &Path| {
-            let photos = find(&[day.path().into()]).unwrap().photos;
+            let photos = find(&[day.path().into()], &Watch::default());
+            let photos = photos.unwrap().photos;
             let fates = (0..photos.len()).map(|photo| Fate {
                 photo,
                 keep: true,
@@ -403,7 +537,7 @@ mod tests {
                 &photos,
                 fates.collect(),
                 &Target::Folder(to.into()),
-                &post(),
+                &Watch::default(),
             )
         };
         // There would be nothing to do, and the choice would count as saved.
@@ -444,7 +578,7 @@ mod tests {
         viewport.monitor_size = Some(egui::vec2(300.0, 200.0));
         let _ = post.ctx.run(input, |_| {});
         read(0, path, post);
-        let Ok(News::Read(_, Ok(full))) = heard.recv() else {
+        let Ok(News::Full(_, Ok(full))) = heard.recv() else {
             panic!("it cannot be read");
         };
         assert_eq!(full.screen.size(), [133, 200]);
@@ -468,7 +602,7 @@ mod tests {
         for photo in &photos {
             fs::write(&photo.path, "").unwrap();
         }
-        let save = || save_all(&photos, fates.to_vec(), &Target::Stars, &post()).unwrap();
+        let save = || save_all(&photos, fates.to_vec(), &Target::Stars, &Watch::default()).unwrap();
         assert!(save().errors.is_empty());
         let outputs = Outputs::new(&photos, None);
         let read = |photo| sidecar::decided_stars(photo, &outputs);
@@ -480,7 +614,13 @@ mod tests {
             stars: None,
             ..fates[1]
         }];
-        let saved = save_all(&photos, birdless.to_vec(), &Target::Stars, &post()).unwrap();
+        let saved = save_all(
+            &photos,
+            birdless.to_vec(),
+            &Target::Stars,
+            &Watch::default(),
+        )
+        .unwrap();
         assert_eq!(saved.text, "Wrote the stars of 0 photos.");
         assert_eq!(saved.errors.len(), 1);
 

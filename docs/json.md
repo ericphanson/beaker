@@ -62,8 +62,9 @@ and fails; the line with the `error` shows such bytes as `\xf6`.
 
 Name a file of lines, or pipe them in. `-` stands for standard input beside other arguments.
 
-- Paths count from the folder in which beaker runs, so run it where you made the lines. The photo `-` cannot
-  be read again, so save it first and give it a name.
+- Paths count from the folder of the file. If none of the photos is there, or the lines come through a pipe,
+  they count from the folder in which beaker runs, so run it where you made the lines.
+- The photo `-` cannot be read again, so save it first and give it a name.
 - A photo named twice counts once, as the last line about it says. A line wins over the photo in a folder,
   so `beaker identify birds.jsonl photos/` looks for birds only in the photos that came since.
 - `detect` looks for the birds anew. All others take the birds in a line as they are, and `"birds":[]` as none.

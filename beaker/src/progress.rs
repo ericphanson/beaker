@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 
-use crate::watch::{grouped, Event, Pace, Step, Watch, WAKE};
+use crate::watch::{grouped, Event, Pace, Stage, Step, Watch, WAKE};
 
 /// How long the next program of a pipe has to print what beaker gave it, before the line is back.
 const MOMENT: Duration = Duration::from_millis(25);
 /// Characters of the bar.
-const WIDTH: u64 = 20;
+const WIDTH: usize = 20;
 
 /// It draws on standard error, if that is a terminal.
 static BARS: LazyLock<MultiProgress> = LazyLock::new(MultiProgress::new);
@@ -109,14 +109,15 @@ struct Line {
     next: Option<Instant>,
     /// Of the spinner.
     turns: usize,
-    /// What beaker does, except for steps of photos that are counted.
-    stage: Option<Event>,
-    /// Of what is counted: photos, or bytes.
-    pace: Pace,
-    /// How many there are, if that is known.
+    /// What beaker does beside the photos.
+    stage: Stage,
+    /// What happens to the photo, if there is only one.
+    step: Option<Step>,
+    /// How many photos there are, if that is known.
     photos: usize,
     done: usize,
     failed: usize,
+    pace: Pace,
 }
 
 impl Line {
@@ -129,72 +130,35 @@ impl Line {
     }
 
     fn hear(&mut self, event: Event) {
-        match event {
-            Event::Opened { .. } => return,
-            // Told once before the server answers.
-            Event::Downloading { total: None, .. } => self.pace = Pace::default(),
-            Event::Downloading { done, .. } => self.pace.note(done),
-            Event::Saving { done, .. } => self.pace.note(done as u64),
-            Event::Photo { step, .. } if self.photos > 1 => {
-                if !matches!(step, Step::Done | Step::Failed) {
-                    return;
-                }
+        self.stage.hear(event);
+        if let Event::Photo { step, .. } = event {
+            self.step = Some(step);
+            if let Step::Done | Step::Failed = step {
                 self.done += 1;
                 self.failed += usize::from(step == Step::Failed);
                 self.pace.note(self.done as u64);
             }
-            _ => {}
         }
-        self.stage = Some(event);
     }
 
-    /// What to say now, and how many of how many are done.
-    fn text(&self) -> Option<(String, Option<(u64, u64)>)> {
-        let photos = self.photos as u64;
-        let text = match self.stage {
-            None | Some(Event::Photo { .. }) if photos > 1 => {
-                let mut text = self.pace.line(photos);
+    /// What to say now, and which share of it is done.
+    fn text(&self) -> Option<(String, Option<f32>)> {
+        if let Some(stage) = self.stage.text() {
+            return Some(stage);
+        }
+        match (self.photos, self.step) {
+            // The command before this one in a pipe may know their number, and counts them on this line.
+            (0, _) | (1, None | Some(Step::Done | Step::Failed)) => None,
+            (1, Some(Step::Reading)) => Some(("Reading the photo".into(), None)),
+            (1, Some(Step::Looking)) => Some(("Looking at the photo".into(), None)),
+            (photos, _) => {
+                let mut text = self.pace.line(photos as u64);
                 if self.failed > 0 {
                     text += &format!(", {} failed", grouped(self.failed as u64));
                 }
-                return Some((text, Some((self.done as u64, photos))));
+                Some((text, Some(self.done as f32 / photos as f32)))
             }
-            Some(Event::Photo { step, .. }) if photos == 1 => match step {
-                Step::Reading => "Reading the photo".into(),
-                Step::Looking => "Looking at the photo".into(),
-                Step::Done | Step::Failed => return None,
-            },
-            // The command before this one in a pipe may know their number, and counts them on this line.
-            None | Some(Event::Photo { .. } | Event::Opened { .. }) => return None,
-            Some(Event::Searching { photos: 0 }) => "Looking for photos".into(),
-            Some(Event::Searching { photos }) => {
-                format!("Looking for photos: {} so far", grouped(photos as u64))
-            }
-            Some(Event::Waiting { role }) => {
-                format!("Waiting for another beaker to download {}", role.title())
-            }
-            Some(Event::Downloading { role, done, total }) => {
-                let megabytes = |bytes: u64| (bytes as f64 / 1e6).round();
-                let mut text = format!("Downloading {}", role.title());
-                if let Some(total) = total {
-                    text += &format!(": {} of {} MB", megabytes(done), megabytes(total));
-                    if let Some(left) = self.pace.left(total) {
-                        text += &format!(", {left}");
-                    }
-                } else if done > 0 {
-                    text += &format!(": {} MB", megabytes(done));
-                }
-                return Some((text, total.map(|total| (done, total))));
-            }
-            Some(Event::Opening { role }) => format!("Opening {}", role.title()),
-            Some(Event::Arranging) => "Arranging the birds".into(),
-            Some(Event::Saving { done, all }) => {
-                let (done, all) = (done as u64, all as u64);
-                let text = format!("Saving: {}", self.pace.line(all));
-                return Some((text, Some((done, all))));
-            }
-        };
-        Some((text, None))
+        }
     }
 
     fn clear(&mut self) {
@@ -212,10 +176,9 @@ impl Line {
         if is_early || BARS.is_hidden() || is_in_background() {
             return;
         }
-        if let Some((done, all)) = share {
-            let full = (WIDTH * done / all.max(1)).min(WIDTH) as usize;
-            let rest = WIDTH as usize - full;
-            text = format!("{}{} {text}", "█".repeat(full), "░".repeat(rest));
+        if let Some(share) = share {
+            let full = ((WIDTH as f32 * share) as usize).min(WIDTH);
+            text = format!("{}{} {text}", "█".repeat(full), "░".repeat(WIDTH - full));
         }
         // Of the commands of a pipe, only the first moves, and so draws its line again when another has
         // wiped it. Two that did would flicker.
@@ -257,41 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn a_line_says_what_takes_time() {
-        let role = Role::Detect;
-        for (event, told) in [
-            (Event::Searching { photos: 0 }, "Looking for photos"),
-            (
-                Event::Searching { photos: 1240 },
-                "Looking for photos: 1,240 so far",
-            ),
-            (Event::Opening { role }, "Opening the bird detector"),
-            (
-                Event::Waiting { role },
-                "Waiting for another beaker to download the bird detector",
-            ),
-            (
-                Event::Downloading {
-                    role,
-                    done: 12_000_000,
-                    total: Some(31_360_052),
-                },
-                "Downloading the bird detector: 12 of 31 MB",
-            ),
-            (
-                Event::Downloading {
-                    role,
-                    done: 12_000_000,
-                    total: None,
-                },
-                "Downloading the bird detector: 12 MB",
-            ),
-        ] {
-            assert_eq!(text(0, &[event]), told);
-        }
-    }
-
-    #[test]
     fn photos_are_counted_when_their_number_is_known() {
         let opening = Event::Opening { role: Role::Detect };
         assert_eq!(text(3, &[opening]), "Opening the bird detector");
@@ -299,6 +227,6 @@ mod tests {
         let steps = [Step::Reading, Step::Done, Step::Looking, Step::Failed];
         assert_eq!(text(3, &steps.map(photo)), "2 of 3, 1 failed");
         assert_eq!(text(1, &[photo(Step::Looking)]), "Looking at the photo");
-        assert_eq!(text(0, &[opening, photo(Step::Reading)]), "");
+        assert_eq!(text(0, &[photo(Step::Reading)]), "");
     }
 }

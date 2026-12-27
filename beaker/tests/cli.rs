@@ -1636,7 +1636,7 @@ fn lines_that_cannot_be_used_are_explained() {
             1,
             "the box of bird 1 is not in the photo, which has 1280 x 960 pixels",
         ),
-        (&["cull", "notes.txt"], 1, "nor what it prints with --json"),
+        (&["cull", "notes.txt"], 1, "nor what it prints as JSON"),
         (
             &["identify", "input.jsonl"],
             1,
