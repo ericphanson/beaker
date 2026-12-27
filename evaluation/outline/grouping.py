@@ -1,0 +1,480 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy>=2", "opencv-python-headless"]
+# ///
+"""Question A of PLAN.md: which way to split a series hides the fewest poses for the length of the list?
+
+    alias grouping="uv run --with-requirements grouping.py python -I grouping.py"
+    grouping birds PRIVATE --part dev --out LIST     the birds that need a mask, for masks.py
+    grouping dev PRIVATE                             every rule and setting on the dev sequences, and the choice
+    grouping test PRIVATE --open                     the settings frozen in FROZEN on the test sequences, once
+
+PRIVATE holds `user-pose-sequences/v1` in pose/, its poses split into poses-dev.json and poses-test.json, what look.py found in
+look-<part>.npz, and the masks in masks-a/. Only counts and rates are printed and saved, in results/.
+"""
+
+import argparse
+import base64
+import csv
+import json
+from collections import defaultdict
+from datetime import datetime
+from itertools import combinations
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+TODAY = 2.0  # seconds, `series::GAP`
+OTHER_VIEW = 2.0
+PAUSES = (
+    0,
+    0.5,
+    1,
+    2,
+    3,
+    5,
+    10,
+    20,
+    30,
+    60,
+    120,
+)  # for time alone; the first makes no series
+POSE_PAUSES = 2, 5, 10, 30, 60  # for the rules that look at the pose
+STEPS = 100  # thresholds tried for each rule
+SIDE = 96  # of an outline
+DRAWS = 10_000
+KEEPS = 2, 3
+FREE = "geometry", "embedding", "thumbnail"
+OUTLINES = "outline, macOS", "outline, BiRefNet"
+# rule: (the measure, pause, threshold), from dev. Filled in before the test sequences are scored.
+FROZEN: dict[str, tuple[str, float, float]] = {}
+CANDIDATE = ""
+
+
+# ── What is known of each shot ───────────────────────────────
+
+
+class Sequence:
+    """The judged shots of a sequence in which beaker finds a bird, by time"""
+
+    def __init__(self, unit: str, entry: dict, rows: list[dict], seen: dict):
+        def time(row):
+            return datetime.fromisoformat(row["capture_time"]).timestamp()
+
+        everything = sorted(rows, key=lambda r: (time(r), r["original_filename"]))
+        judged = [r for r in everything if r["uuid"] in entry["poses"]]
+        self.unit, self.missed = unit, sum(r["uuid"] not in seen for r in judged)
+        mine = [r for r in judged if r["uuid"] in seen]
+        self.names = [r["uuid"] for r in mine]
+        self.pose = [entry["poses"][name] for name in self.names]
+        self.alike = [set(group) for group in entry["alike"]]
+        self.rank = [seen[n]["rank"] + (i,) for i, n in enumerate(self.names)]
+        self.everything = [
+            (r["uuid"], time(r), float(r["focal_mm"])) for r in everything
+        ]
+        # For each measure, how similar every two shots are; NaN if it is not known
+        self.similar: dict[str, np.ndarray] = {}
+
+    def series(self, pause: float) -> list[list[int]]:
+        """As `group` in series.rs, over all photos of the sequence. Gives places in `names`."""
+        found, last = [], None
+        where = {name: i for i, name in enumerate(self.names)}
+        for name, time, focal in self.everything:
+            goes_on = last and pause and time - last[0] <= pause
+            if not (
+                goes_on and max(focal, last[1]) <= OTHER_VIEW * min(focal, last[1])
+            ):
+                found.append([])
+            last = time, focal
+            if name in where:
+                found[-1].append(where[name])
+        return [series for series in found if series]
+
+    def groups(
+        self, pause: float, measure: str = "", least: float = 0
+    ) -> list[list[int]]:
+        if not measure:
+            return self.series(pause)
+        return [
+            [series[i] for i in group]
+            for series in self.series(pause)
+            for group in linked(self.similar[measure][np.ix_(series, series)], least)
+        ]
+
+    def score(self, groups: list[list[int]], keep: int = 1) -> tuple[int, int]:
+        """(poses hidden, places). Each group shows the shot or shots that `cull` ranks first."""
+        shown = [
+            i for g in groups for i in sorted(g, key=lambda i: self.rank[i])[:keep]
+        ]
+        poses = {self.pose[i] for i in shown}
+        for group in self.alike:
+            if any(self.names[i] in group for i in shown):
+                poses |= {p for p, name in zip(self.pose, self.names) if name in group}
+        return len(set(self.pose) - poses), len(shown)
+
+
+def linked(similar: np.ndarray, least: float) -> list[list[int]]:
+    """Groups in which every two are similar enough, or it is not known; the most similar are joined first"""
+    count = len(similar)
+    unknown = np.isnan(similar)
+    worst = np.where(unknown, np.inf, similar)  # least similar pair between two groups
+    worst[~unknown & (similar < least)] = -np.inf
+    np.fill_diagonal(worst, -np.inf)
+    members = [[i] for i in range(count)]
+    while count > 1:
+        # What nobody knows anything about is joined last.
+        order = np.where(np.isposinf(worst), -1e9, worst)
+        i, j = sorted(np.unravel_index(np.argmax(order), order.shape))
+        if not order[i, j] > -np.inf:
+            break
+        members[i] += members[j]
+        members[j] = []
+        worst[i] = worst[:, i] = np.minimum(worst[i], worst[j])
+        worst[j] = worst[:, j] = -np.inf
+        worst[i, i] = -np.inf
+    return [sorted(m) for m in members if m]
+
+
+def load(private: Path, part: str) -> tuple[list[Sequence], dict]:
+    with (private / "pose/MANIFEST.csv").open() as f:
+        units = defaultdict(list)
+        for row in csv.DictReader(f):
+            units[row["unit"]].append(row)
+    poses = json.loads((private / f"poses-{part}.json").read_text())
+    look = dict(np.load(private / f"look-{part}.npz"))
+    found = np.flatnonzero(look["whole_found"])
+    seen = {
+        str(look["uuid"][i]): {
+            "at": i,
+            "rank": (bool(look["whole_headless"][i]), float(look["whole_edge"][i])),
+        }
+        for i in found
+    }
+    return [Sequence(u, e, units[u], seen) for u, e in poses.items()], (
+        look | {"seen": seen}
+    )
+
+
+# ── How similar two shots are ────────────────────────────────
+
+
+def turned(a, b):
+    """Radians between two directions"""
+    return np.abs((a - b + np.pi) % (2 * np.pi) - np.pi)
+
+
+def geometry(look: dict, a: str, i, b: str, j) -> np.ndarray:
+    """The four differences between look `a` of shots `i` and look `b` of shots `j`, one per column"""
+
+    def facts(which, k):
+        box, head = look[f"{which}_box"][k], look[f"{which}_head"][k]
+        size = box[..., 2:] - box[..., :2]
+        place = ((head[..., :2] + head[..., 2:]) / 2 - box[..., :2]) / size
+        angles = look[f"{which}_angle"][k], look[f"{which}_head_angle"][k]
+        return place, *angles, np.log(size[..., 0] / size[..., 1])
+
+    one, other = facts(a, i), facts(b, j)
+    return np.stack(
+        [
+            np.linalg.norm(one[0] - other[0], axis=-1),
+            turned(one[1], other[1]),
+            turned(one[2], other[2]),
+            np.abs(one[3] - other[3]),
+        ],
+        -1,
+    )
+
+
+def scales(look: dict) -> np.ndarray:
+    """How much each number of the geometry differs, as a median, between two looks at the same photo"""
+    both = np.flatnonzero(look["whole_found"] & look["close_found"])
+    return np.nanmedian(geometry(look, "whole", both, "close", both), 0)
+
+
+def cosines(vectors: np.ndarray) -> np.ndarray:
+    unit = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+    return unit @ unit.T
+
+
+def fitted(look: dict) -> dict:
+    """What the measures take from the dev photos, none of it from labels"""
+    found = {"scales": scales(look)}
+    for which in ("whole", "close"):
+        for name in ("vector", "head_vector"):
+            found[f"{which}_{name}"] = np.nanmean(look[f"{which}_{name}"], 0)
+    return found
+
+
+def measure_all(sequences: list[Sequence], look: dict, private: Path, fit: dict):
+    mac, ours = mac_outlines(private), {}
+    for s in sequences:
+        at = np.array([look["seen"][name]["at"] for name in s.names], int)
+        for which, suffix in (("whole", ""), ("close", ", close-up")):
+            apart = geometry(look, which, at[:, None], which, at[None]) / fit["scales"]
+            with np.errstate(invalid="ignore"):
+                s.similar["geometry" + suffix] = -np.sqrt(np.nanmean(apart**2, -1))
+            made = {}
+            for name in ("vector", "head_vector"):
+                vectors = look[f"{which}_{name}"][at]
+                made[name, "as it is"] = cosines(vectors)
+                made[name, "less the mean"] = cosines(vectors - fit[f"{which}_{name}"])
+            for how in ("as it is", "less the mean"):
+                bird, head = made["vector", how], made["head_vector", how]
+                s.similar[f"embedding, bird, {how}{suffix}"] = bird
+                s.similar[f"embedding, head, {how}{suffix}"] = head
+                either = np.where(np.isnan(head), bird, (bird + head) / 2)
+                s.similar[f"embedding, both, {how}{suffix}"] = either
+        small = look["whole_thumbnail"][at].reshape(len(at), -1)
+        s.similar["thumbnail"] = cosines(small - small.mean(1, keepdims=True))
+        for name in s.names:
+            ours[name] = own_outline(private / f"masks-a/{name}.npz")
+        s.similar["outline, macOS"] = overlaps([mac.get(name) for name in s.names])
+        s.similar["outline, BiRefNet"] = overlaps([ours[name] for name in s.names])
+
+
+def overlaps(outlines: list) -> np.ndarray:
+    out = np.full((len(outlines),) * 2, np.nan)
+    for i, j in combinations(range(len(outlines)), 2):
+        a, b = outlines[i], outlines[j]
+        if a is not None and b is not None:
+            out[i, j] = out[j, i] = (a & b).sum() / max((a | b).sum(), 1)
+    return out
+
+
+def mac_outlines(private: Path) -> dict:
+    """The outlines that `whosthat` proposes to use: from the first of three crops in which macOS finds a subject"""
+    found = {}
+    for line in (private / "pose/readings.jsonl").open():
+        row = json.loads(line)
+        if not row.get("size") or row.get("error"):
+            continue
+        floor = 1024 * (max(row["size"]) / 5184) ** 2
+        for way in ("pad2", "pad1.25", "whole"):
+            one = row["whole"] if way == "whole" else row["crops"].get(way, {})
+            enough = (one.get("pixelsPhotoRim") or 0) >= floor
+            if one.get("blurRatioPhotoRim") is not None and enough:
+                bits = np.frombuffer(base64.b64decode(one["outline"]), np.uint8)
+                outline = np.unpackbits(bits).reshape(SIDE, SIDE).astype(bool)
+                found[row["uuid"]] = outline
+                break
+    return found
+
+
+def own_outline(path: Path) -> np.ndarray | None:
+    """The mask, cut to its bounds and scaled into the middle of a square of 96 x 96 without changing its shape"""
+    if not path.exists():
+        return None
+    made = np.load(path)
+    _, _, w, h = made["view"]
+    inside = (made["opacity"] >= 128).astype(np.float32)
+    if not inside.any():
+        return None
+    rows, columns = np.flatnonzero(inside.any(1)), np.flatnonzero(inside.any(0))
+    cut = inside[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+    # The model sees the view as a square.
+    height, width = cut.shape[0] * h, cut.shape[1] * w
+    size = np.maximum(np.rint(np.array([width, height]) / max(width, height) * SIDE), 1)
+    size = tuple(size.astype(int).tolist())
+    small = cv2.resize(cut, size, interpolation=cv2.INTER_AREA) >= 0.5
+    out = np.zeros((SIDE, SIDE), bool)
+    y, x = (SIDE - size[1]) // 2, (SIDE - size[0]) // 2
+    out[y : y + size[1], x : x + size[0]] = small
+    return out
+
+
+# ── Settings, and what they do ───────────────────────────────
+
+
+class Setting:
+    def __init__(self, rule: str, measure: str, pause: float, least: float = 0, keep=1):
+        self.rule, self.measure, self.pause = rule, measure, pause
+        self.least, self.keep = least, keep
+
+    def counts(self, sequences) -> np.ndarray:
+        """(poses hidden, places) of each sequence"""
+        return np.array(
+            [
+                s.score(s.groups(self.pause, self.measure, self.least), self.keep)
+                for s in sequences
+            ]
+        )
+
+    def __str__(self):
+        name = self.measure or f"best {self.keep} of each series"
+        limit = f" ≥ {self.least:.3g}" if self.measure else ""
+        return f"{name}{limit}, pause {self.pause:g} s"
+
+
+def time_line(sequences) -> np.ndarray:
+    """Time alone at each pause: pauses x sequences x (hidden, places)"""
+    return np.array([Setting("time", "", p).counts(sequences) for p in PAUSES])
+
+
+def at_length(line: np.ndarray, places: float) -> float:
+    """Poses that time alone hides in a list of this length. `line`: pauses x (hidden, places)"""
+    order = np.argsort(line[:, 1], kind="stable")
+    return float(np.interp(places, line[order, 1], line[order, 0]))
+
+
+def thresholds(sequences, measure: str) -> np.ndarray:
+    """Values between which the groups change, spread evenly over the pairs"""
+    values = np.concatenate(
+        [s.similar[measure][np.triu_indices(len(s.names), 1)] for s in sequences]
+    )
+    values = values[np.isfinite(values)]
+    return np.unique(np.quantile(values, np.linspace(0, 1, STEPS + 1)))
+
+
+def rule_of(measure: str) -> str:
+    kind = measure.split(",")[0]
+    base = measure if kind == "outline" else kind
+    return base + (", close-up" if measure.endswith("close-up") else "")
+
+
+def settings(sequences) -> list[Setting]:
+    out = [Setting("time", "", p) for p in PAUSES]
+    out += [Setting("keep", "", p, keep=k) for p in PAUSES[1:] for k in KEEPS]
+    for measure in sequences[0].similar:
+        found = thresholds(sequences, measure)
+        if rule_of(measure) in OUTLINES:
+            found = np.union1d(np.round(np.arange(0.3, 0.96, 0.01), 2), found[:0])
+        out += [
+            Setting(rule_of(measure), measure, pause, float(least))
+            for pause in POSE_PAUSES
+            for least in found
+        ]
+    return out
+
+
+def choose(scored: list, length: float) -> dict:
+    """For each rule its best setting by the plan"""
+    best = {}
+    for setting, counts in scored:
+        hidden, places = counts.sum(0)
+        if places > length or setting.rule == "time":
+            continue
+        key = hidden, places, setting.pause
+        if setting.rule not in best or key < best[setting.rule][0]:
+            best[setting.rule] = key, setting, counts
+    return {rule: value[1:] for rule, value in best.items()}
+
+
+def interval(values: np.ndarray) -> tuple[float, float]:
+    low, high = np.percentile(values, [2.5, 97.5])
+    return float(low), float(high)
+
+
+def compared(line: np.ndarray, counts: np.ndarray) -> dict:
+    """A rule beside time alone at the same length, with intervals over sequences"""
+    rng = np.random.default_rng(0)
+    n = counts.shape[0]
+    hidden, places = counts.sum(0)
+    time = at_length(line.sum(1), places)
+    drawn = np.empty((DRAWS, 4))
+    for k in range(DRAWS):
+        some = rng.integers(n, size=n)
+        mine = counts[some].sum(0)
+        other = at_length(line[:, some].sum(1), mine[1])
+        drawn[k] = *mine, other, other - mine[0]
+    return {
+        "hidden": int(hidden), "hidden_95": interval(drawn[:, 0]),
+        "places": int(places), "places_95": interval(drawn[:, 1]),
+        "time_hides": time, "time_hides_95": interval(drawn[:, 2]),
+        "fewer": time - hidden, "fewer_95": interval(drawn[:, 3]),
+        "share": hidden / time if time else np.nan,
+    }  # fmt: skip
+
+
+def print_table(rows: list[tuple[str, dict]]):
+    print(
+        "| Rule | Poses hidden | Places | Time alone at this length hides | Fewer | Fewer, share |"
+    )
+    print("|---|---|---|---|---|---|")
+    for name, r in rows:
+
+        def span(key, digits=0):
+            low, high = r[f"{key}_95"]
+            return f"{r[key]:.{digits}f} ({low:.{digits}f} to {high:.{digits}f})"
+
+        less = f"{1 - r['share']:.0%}" if np.isfinite(r["share"]) else "–"
+        print(
+            f"| {name} | {span('hidden')} | {span('places')} | {span('time_hides', 1)} | {span('fewer', 1)} | {less} |"
+        )
+
+
+def about(sequences):
+    shots = sum(len(s.names) for s in sequences)
+    poses = sum(len(set(s.pose)) for s in sequences)
+    print(f"{len(sequences)} sequences, {shots} judged shots with a bird, {poses} poses; "
+          f"{sum(s.missed for s in sequences)} judged shots without a bird left out")  # fmt: skip
+
+
+def save(path: Path, scored: list):
+    path.parent.mkdir(exist_ok=True)
+    with path.open("w", newline="") as f:
+        out = csv.writer(f, lineterminator="\n")
+        out.writerow("rule measure pause threshold keep hidden places".split())
+        for s, counts in scored:
+            limit = f"{s.least:.4g}" if s.measure else ""
+            row = s.rule, s.measure, f"{s.pause:g}", limit, s.keep
+            out.writerow([*row, *counts.sum(0)])
+
+
+def dev(options):
+    sequences, look = load(options.private, "dev")
+    about(sequences)
+    fit = fitted(look)
+    print(
+        "scales of the geometry (place, body, head, log aspect):",
+        fit["scales"].round(4).tolist(),
+    )
+    measure_all(sequences, look, options.private, fit)
+    np.savez(options.private / "fit.npz", **fit)
+    scored = [(s, s.counts(sequences)) for s in settings(sequences)]
+    save(HERE / "results/grouping-dev.csv", scored)
+    line = time_line(sequences)
+    print("\nTime alone:")
+    for pause, counts in zip(PAUSES, line):
+        print(
+            f"  {pause:g} s: {counts[:, 0].sum()} hidden, {counts[:, 1].sum()} places"
+        )
+    today = line[PAUSES.index(TODAY)]
+    length = today[:, 1].sum()
+    best = choose(scored, length)
+    rows = [("today", compared(line, today))]
+    rows += [(f"{rule}: {s}", compared(line, c)) for rule, (s, c) in best.items()]
+    print(f"\nThe best of each rule in a list of at most {length} places:\n")
+    print_table(rows)
+    print("\nFor FROZEN:")
+    for rule, (s, _) in best.items():
+        print(f"    {rule!r}: ({s.measure!r}, {s.pause:g}, {s.least!r}),")
+
+
+def birds(options):
+    """What needs a mask"""
+    with (options.private / "pose/MANIFEST.csv").open() as f:
+        path = {r["uuid"]: r["relative_path"] for r in csv.DictReader(f)}
+    look = np.load(options.private / f"look-{options.part}.npz")
+    with options.out.open("w") as out:
+        for i in np.flatnonzero(look["whole_found"]):
+            name = str(look["uuid"][i])
+            photo = str(options.private / "pose" / path[name])
+            row = {"id": name, "photo": photo, "box": look["whole_box"][i].tolist()}
+            out.write(json.dumps(row) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    steps = {f.__name__: f for f in (birds, dev)}
+    parser.add_argument("step", choices=steps)
+    parser.add_argument("private", type=Path)
+    parser.add_argument("--part", choices=["dev", "test"], default="dev")
+    parser.add_argument("--out", type=Path)
+    options = parser.parse_args()
+    steps[options.step](options)
+
+
+if __name__ == "__main__":
+    main()
