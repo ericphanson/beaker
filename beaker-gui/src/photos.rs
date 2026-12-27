@@ -1089,7 +1089,8 @@ pub mod tests {
         click(&mut window, "Go on");
         wait_until(&mut window, |window| {
             assert!(window.query_by_label_contains("Waiting").is_none());
-            window.query_by_label_contains("Downloading").is_some()
+            let detector = window.query_by_label_contains("Downloading the bird detector");
+            detector.is_some()
         });
         drop(server);
         wait_for(&mut window, "cannot download the bird detector");
