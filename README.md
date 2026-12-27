@@ -41,8 +41,8 @@ Or build it with [Rust](https://rustup.rs):
 cargo install --git https://github.com/ericphanson/beaker beaker
 ```
 
-The models are downloaded when a command first needs them: 31 MB for `detect` and `cull`, 30 MB more for
-`identify`, 46 MB more for `cutout` and `collage`, 12 MB for `quality`.
+The models are downloaded when a command first needs them: 31 MB for all that look for birds, 30 MB more for
+`identify`, 46 MB more for `cutout` and `collage`. `quality` needs only its own, of 12 MB.
 
 ## Use
 
@@ -251,7 +251,7 @@ The code is under the [Apache License 2.0](./LICENSE). The models have terms of 
 
 | Model | For | Terms |
 |---|---|---|
-| [RF-DETR Medium, trained here](./detector/README.md) on CUB-200-2011, iNaturalist, Open Images and COCO | `detect`, `cull`, `identify`, `cutout`, `collage` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
+| [RF-DETR Medium, trained here](./detector/README.md) on CUB-200-2011, iNaturalist, Open Images and COCO | `detect`, `identify`, `cull`, `crop`, `boxes`, `cutout`, `collage` | **Non-commercial research and education only**, because the terms of the photos say so. Commercial use would need separate rights to the photos. |
 | [Species model, trained here](./identify/README.md) on iNaturalist, starting from [DINOv2](https://github.com/facebookresearch/dinov2) | `identify` | The same |
 | [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet) | `cutout`, `collage` | MIT |
 | [PaQ-2-PiQ](https://github.com/baidut/paq2piq) | `quality` | MIT |

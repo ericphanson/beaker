@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use image::imageops::crop_imm;
 
 use super::{Finder, Job};
-use crate::cli::{Crop, General, ModelArgs, Parts};
+use crate::cli::{Crop, General, ModelArgs, Parts, Target};
 use crate::count;
 use crate::detector::{line, Bird, Class};
 
@@ -26,6 +26,7 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
         [Parts::One(class)] => class.name(),
         _ => "crop",
     };
+    let is_png = args.to.output.as_ref().is_some_and(Target::is_png);
     let [all, eyeless] = [0, 0].map(AtomicUsize::new);
     let done = job.run(
         |source, photo, record| {
@@ -49,9 +50,15 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
                         let letter = (parts.len() > 1).then(|| char::from(b'a' + k as u8 % 26));
                         let letter = letter.map(String::from).unwrap_or_default();
                         let suffix = format!("_crop-{}{number}{letter}", class.name());
-                        let crop = crop_imm(&photo.pixels, rect.x, rect.y, rect.width, rect.height);
-                        let file =
-                            job.save(source, photo, &suffix, "jpg", &crop.to_image().into())?;
+                        let (x, y, width, height) = (rect.x, rect.y, rect.width, rect.height);
+                        let clear = is_png.then(|| photo.with_alpha()).flatten();
+                        let crop = match clear {
+                            Some(clear) => crop_imm(&clear, x, y, width, height).to_image().into(),
+                            None => crop_imm(&photo.pixels, x, y, width, height)
+                                .to_image()
+                                .into(),
+                        };
+                        let file = job.save(source, photo, &suffix, "jpg", &crop)?;
                         bird.crops.push(file);
                     }
                 }
@@ -63,16 +70,25 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
             if birds.is_empty() {
                 return line(birds);
             }
-            let crops = birds.iter().map(|bird| bird.crops.len()).sum();
-            format!("{}, saved {}", line(birds), count(crops, "crop"))
+            let told = match birds.iter().map(|bird| bird.crops.len()).sum() {
+                0 => format!(
+                    "no {} found",
+                    Vec::from_iter(wanted().map(Class::name)).join(" or ")
+                ),
+                crops => format!("saved {}", count(crops, "crop")),
+            };
+            format!("{}, {told}", line(birds))
         },
     );
     let (all, eyeless) = (all.into_inner(), eyeless.into_inner());
-    if is_wanted(Class::Eye) && eyeless > 0 && !args.search.close_ups {
-        log::warn!(
-            "No eye found on {eyeless} of {}; --close-ups looks again from nearer",
-            count(all, "bird")
-        );
+    if is_wanted(Class::Eye) && eyeless > 0 {
+        // The birds in lines can come from close-ups already.
+        let hint = if args.search.close_ups || job.knows_birds() {
+            ""
+        } else {
+            "; --close-ups looks again from nearer"
+        };
+        log::warn!("No eye found on {eyeless} of {}{hint}", count(all, "bird"));
     }
     done
 }
@@ -85,10 +101,9 @@ fn numbers(birds: &[Bird]) -> Vec<String> {
     if birds.len() > 1 && known.len() < birds.len() {
         numbers = (1..=birds.len()).map(Some).collect();
     }
-    let largest = numbers.iter().flatten().max();
-    let digits = largest.map_or(0, |number| number.to_string().len()); // so that the names sort
     let text = |number: Option<usize>| match number {
-        Some(number) => format!("-{number:0digits$}"),
+        // Two digits, so that the names sort, whichever birds are left out.
+        Some(number) => format!("-{number:02}"),
         None => String::new(),
     };
     numbers.into_iter().map(text).collect()
@@ -108,10 +123,9 @@ mod tests {
             super::numbers(&Vec::from_iter(birds))
         };
         assert_eq!(numbered(&[None]), [""]);
-        assert_eq!(numbered(&[Some(2), Some(1)]), ["-2", "-1"]);
-        assert_eq!(numbered(&[Some(12)]), ["-12"], "the others were left out");
         assert_eq!(numbered(&[Some(3), Some(12)]), ["-03", "-12"]);
-        assert_eq!(numbered(&[None, None]), ["-1", "-2"]);
-        assert_eq!(numbered(&[Some(1), Some(1)]), ["-1", "-2"]);
+        assert_eq!(numbered(&[Some(3)]), ["-03"], "the other was left out");
+        assert_eq!(numbered(&[None, None]), ["-01", "-02"]);
+        assert_eq!(numbered(&[Some(1), Some(1)]), ["-01", "-02"]);
     }
 }

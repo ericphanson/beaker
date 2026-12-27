@@ -1,7 +1,8 @@
 # What `--json` prints, and what every command takes
 
-One object per photo, on a line of its own: all that is known about the photo. A command that gets such lines
-in place of photos uses what they say, finds out what is missing, and does its own part anew.
+One object per photo, on a line of its own: all that is known about the photo. `identify --only` prints none for
+a photo that it leaves out. A command that gets such lines in place of photos uses what they say, finds out what
+is missing, and does its own part anew.
 
 ```json
 {"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,

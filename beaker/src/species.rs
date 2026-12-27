@@ -174,13 +174,30 @@ impl Namer {
     }
 }
 
-/// The words of a bird's name, in small letters. American English has "gray" where British has "grey", and
-/// the model knows some birds by the one and some by the other.
+/// The words of a bird's name, in small letters, as people type it who have no key for its accents. American
+/// English has "gray" where British has "grey", and the model knows some birds by the one and some by the
+/// other. Hawaiian names are written with an ʻokina, an apostrophe, or neither.
 pub fn words(name: &str) -> Vec<String> {
     let name = name.to_lowercase().replace("gray", "grey");
+    let name = name.replace(['ʻ', '’'], "'").replace("'s", " s");
+    let name = String::from_iter(name.chars().filter(|&letter| letter != '\'').map(plain));
     let words = name.split(|letter: char| !letter.is_alphanumeric());
     let words = words.filter(|word| !word.is_empty());
     words.map(String::from).collect()
+}
+
+/// A small letter without its accent.
+fn plain(letter: char) -> char {
+    match letter {
+        'à'..='å' | 'ā'..='ą' => 'a',
+        'ç' | 'ć'..='č' => 'c',
+        'è'..='ë' | 'ē'..='ě' => 'e',
+        'ì'..='ï' | 'ĩ'..='į' => 'i',
+        'ñ' | 'ń'..='ň' => 'n',
+        'ò'..='ö' | 'ø' | 'ō'..='ő' => 'o',
+        'ù'..='ü' | 'ũ'..='ų' => 'u',
+        letter => letter,
+    }
 }
 
 /// `Eurasian Magpie`, or `genus Pica`. `None` if not even the family is sure.
@@ -599,6 +616,13 @@ mod tests {
             words("Ross's Gray-headed  Gull"),
             ["ross", "s", "grey", "headed", "gull"]
         );
+        for (name, typed) in [
+            ("Hawaiʻi ʻAmakihi", "hawai'i 'amakihi"),
+            ("Hawai'i 'Elepaio", "hawaii elepaio"),
+            ("Rüppell's Kōkako-Araçari", "ruppell’s kokako aracari"),
+        ] {
+            assert_eq!(words(name), words(typed));
+        }
     }
 
     #[test]

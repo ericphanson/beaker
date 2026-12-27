@@ -8,16 +8,17 @@ how sharp they are, which shot of a burst to keep, and what the bird looks like 
 1. **Never harm a photo.** No output path may equal an input path of the run, and a file is replaced
    only if beaker made it and nobody changed it since. It must also be from the same photo, unless the user
    named the file. What beaker makes carries a mark with the photo's name and a checksum of the rest of the
-   file. Outputs are written to a temporary name and renamed. Beaker creates folders only where the user says
-   that results go: a photo's folder may have another name by now, and must not come back. An XMP file has no mark: beaker changes only one that it can have written word for
-   word, and only the window changes stars that the file calls the photographer's.
+   file. Outputs are written to a temporary name and renamed. Beaker creates the folder that the user gives for
+   results before the first photo, and later only folders within it: a photo's folder may have another name by
+   then, and must not come back. An XMP file has no mark: beaker changes only one that it can have written word
+   for word, and only the window changes stars that the file calls the photographer's.
 2. **One photo's failure is one photo's failure.** The run goes on, reports it, and exits 1 at the end
    (with `--permissive`: only when every photo failed). A run that saves files also goes on when nobody
    reads its output any more, as after `| head`.
 3. **Say what happened, and what is happening.** Each photo gives one line on stdout, or one
-   [JSON object](json.md) with `--json`. Diagnostics go to stderr. Whatever can take a second tells a `Watch`
-   what it does, and ends soon when the `Watch` says stop. The library only tells; the program and the window
-   draw.
+   [JSON object](json.md) with `--json`, unless `identify --only` leaves it out. Diagnostics go to stderr.
+   Whatever can take a second tells a `Watch` what it does, and ends soon when the `Watch` says stop. The
+   library only tells; the program and the window draw.
 4. **Pixels are upright, and coordinates are pixels.** EXIF orientation is applied when a photo is
    read, and every box refers to the upright photo at full size.
 5. **Decode once.** A photo is read a single time per run, and at most a few are in memory.

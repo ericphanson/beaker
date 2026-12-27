@@ -87,6 +87,10 @@ fn errors(output: &Output) -> String {
 
 const ONE: &str = "example.jpg";
 
+/// Where somebody drew a box round the bird of the photo.
+const EYELESS: &str =
+    r#"{"photo":"a.jpg","birds":[{"bbox":{"x1":358,"y1":379,"x2":1010,"y2":777}}]}"#;
+
 /// Saves the photo of one bird twice in one picture.
 fn save_two_birds(to: &Path) {
     let one = image::open(Path::new("..").join(ONE)).unwrap().to_rgb8();
@@ -137,11 +141,11 @@ fn crops_are_square_and_each_bird_has_its_own() {
         [
             "two.jpg",
             "two_boxes.jpg",
-            "two_crop-head-1.jpg",
-            "two_crop-head-2.jpg"
+            "two_crop-head-01.jpg",
+            "two_crop-head-02.jpg"
         ]
     );
-    let (width, height) = image::open(folder.path("two_crop-head-1.jpg"))
+    let (width, height) = image::open(folder.path("two_crop-head-01.jpg"))
         .unwrap()
         .dimensions();
     assert_eq!(width, height);
@@ -176,7 +180,7 @@ fn a_second_run_does_not_use_the_results_of_the_first() {
     };
     let first = run();
     assert!(
-        first.contains(&"sub/a_crop-bird-1.jpg".to_string()),
+        first.contains(&"sub/a_crop-bird-01.jpg".to_string()),
         "{first:?}"
     );
     assert_eq!(run(), first);
@@ -952,14 +956,23 @@ fn identify_can_leave_out_all_other_birds() {
 #[test]
 fn crop_says_when_eyes_are_missing() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
-    let line = r#"{"photo":"a.jpg","birds":[{"bbox":{"x1":358,"y1":379,"x2":1010,"y2":777}}]}"#;
-    let output = fed(&folder, &["crop", "--part=eye,beak"], line.as_bytes());
+    let output = fed(&folder, &["crop", "--part=eye,beak"], EYELESS.as_bytes());
     assert!(output.status.success(), "{}", errors(&output));
+    let line = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(line, "a.jpg: 1 bird, no eye or beak found\n");
+    // Perhaps with close-ups already.
+    assert!(errors(&output).contains("No eye found on 1 of 1 bird\n"));
+    let small = image::open(folder.path("a.jpg")).unwrap().thumbnail(80, 80);
+    small.save(folder.path("small.png")).unwrap();
+    let output = folder.beaker(&["crop", "--part=eye", "small.png"]);
     let hint = "No eye found on 1 of 1 bird; --close-ups looks again from nearer";
     assert!(errors(&output).contains(hint), "{}", errors(&output));
     let output = folder.beaker(&["crop", "--part=eye", "--close-ups", "a.jpg"]);
     assert!(!errors(&output).contains("--close-ups"));
-    assert_eq!(folder.files(), [".input", "a.jpg", "a_crop-eye.jpg"]);
+    assert_eq!(
+        folder.files(),
+        [".input", "a.jpg", "a_crop-eye.jpg", "small.png"]
+    );
 }
 
 #[test]
@@ -1142,9 +1155,9 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
     let before = fs::read(folder.path("b.jpg")).unwrap();
     // What the shell makes of `-o *.jpg`.
     for (output, code, hint) in [
-        ("b.jpg", 1, "is not as beaker made it"),
-        ("c.gif", 2, ".png or .jpg"),
-        ("folder", 2, ".png or .jpg"),
+        ("b.jpg", 1, "not as beaker made it"),
+        ("c.gif", 2, "name the picture to make"),
+        ("folder", 2, "name the picture to make"),
     ] {
         let told = folder.beaker(&["collage", "a.jpg", "-o", output]);
         assert_eq!(told.status.code(), Some(code));
@@ -1345,6 +1358,10 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
     let line = String::from_utf8(cutout(&["-o", "new/bird.png", "a.jpg"]).stdout).unwrap();
     assert_eq!(line, "a.jpg: 1 bird cut out, saved new/bird.png\n");
     let bird = fs::read(folder.path("new/bird.png")).unwrap();
+    // What is transparent stays so.
+    folder.json(&["crop", "-o", "new/crop.png", "new/bird.png"]);
+    let crop = image::open(folder.path("new/crop.png")).unwrap();
+    assert_eq!(crop.get_pixel(0, 0).0[3], 0);
     // The file is beaker's own, so another picture may replace it.
     cutout(&["-o", "new/bird.png", "b.jpg"]);
     assert_ne!(fs::read(folder.path("new/bird.png")).unwrap(), bird);
@@ -1362,6 +1379,7 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
     assert!(output.stdout.starts_with(b"\x89PNG"));
 
     fs::write(folder.path("mine.png"), "mine").unwrap();
+    fs::write(folder.path("eyeless.jsonl"), EYELESS).unwrap();
     let files = folder.files();
     for (arguments, code, hint) in [
         (
@@ -1385,7 +1403,7 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
             "add --background white",
         ),
         (
-            &["cutout", "-o", "a.webp", "a.jpg"],
+            &["cutout", "-o", "a.avif", "a.jpg"],
             2,
             "ends in .png or .jpg",
         ),
@@ -1395,14 +1413,14 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
             "both need standard output",
         ),
         (
-            &["cull", "-o", "a.png", "a.jpg"],
+            &["cull", "-o", "a.webp", "a.jpg"],
             2,
             "name a folder for the copies",
         ),
         (
             &["cutout", "-o", "mine.png", "a.jpg"],
             1,
-            "is not as beaker made it",
+            "not as beaker made it",
         ),
         (&["crop", "-o", "a.jpg", "a.jpg"], 1, "one of the photos"),
         (
@@ -1419,6 +1437,16 @@ fn one_picture_can_go_to_a_file_or_to_standard_output() {
             &["cutout", "-o", "sky.png", "--json", "sky.bmp"],
             1,
             "sky.bmp: no birds",
+        ),
+        (
+            &["crop", "-o", "eye.jpg", "--part=eye", "eyeless.jsonl"],
+            1,
+            "a.jpg: 1 bird, no eye found",
+        ),
+        (
+            &["cull", "--model-path=none", "-o", "mine.png/x", "a.jpg"],
+            1,
+            "error: cannot write in mine.png/x: ",
         ),
     ] {
         let sky = image::RgbImage::from_pixel(400, 300, image::Rgb([90, 120, 160]));
@@ -1475,6 +1503,12 @@ fn a_photo_can_come_from_standard_input() {
         ),
         (
             &["cull", "-o", "best"],
+            &photo,
+            2,
+            "has no file: save it first",
+        ),
+        (
+            &["cull", "--sheet=sheet.html"],
             &photo,
             2,
             "has no file: save it first",

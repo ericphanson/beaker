@@ -10,7 +10,7 @@ use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 use crate::detector::Class;
 use crate::models::{Choice, Role};
-use crate::photo::{has_extension, is_photo, Place, INPUT};
+use crate::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
 use crate::pipeline::cores;
 use crate::session::{Device, Options};
 use crate::{series, species};
@@ -80,10 +80,13 @@ pub enum Command {
     /// Say which species the birds are
     Identify(Identify),
     /// Save crops of the birds, or of their heads, eyes or beaks
+    ///
+    /// They are JPEGs, in which transparent parts turn grey. A crop that -o saves as .png keeps them.
     Crop(Crop),
     /// Save copies of the photos with boxes drawn round the birds
     ///
-    /// The birds' names are drawn too, if they are known: beaker identify --json photos/ | beaker boxes
+    /// The birds' names are drawn too, if they are known: beaker identify --json photos/ | beaker boxes.
+    /// Transparent parts turn grey.
     Boxes(Boxes),
     /// Remove the background: keeps what stands out within the box of each bird
     Cutout(Cutout),
@@ -182,8 +185,12 @@ impl Target {
         !matches!(self, Target::Folder(_))
     }
 
+    pub fn is_png(&self) -> bool {
+        matches!(self, Target::File(path) if has_extension(path, &["png"]))
+    }
+
     pub fn is_jpeg(&self) -> bool {
-        matches!(self, Target::File(path) if !has_extension(path, &["png"]))
+        matches!(self, Target::File(_)) && !self.is_png()
     }
 }
 
@@ -453,7 +460,7 @@ fn target(path: PathBuf) -> Result<Target, &'static str> {
         Ok(Target::Folder(path))
     } else if has_extension(&path, &["png", "jpg", "jpeg"]) {
         Ok(Target::File(path))
-    } else if is_photo(&path) || path.exists() {
+    } else if is_photo(&path) || is_unreadable(&path) || path.exists() {
         Err("name a folder, or a picture that ends in .png or .jpg")
     } else {
         Ok(Target::Folder(path))
@@ -461,16 +468,16 @@ fn target(path: PathBuf) -> Result<Target, &'static str> {
 }
 
 fn folder(path: PathBuf) -> Result<PathBuf, &'static str> {
-    match target(path)? {
-        Target::Folder(path) => Ok(path),
+    match target(path) {
+        Ok(Target::Folder(path)) => Ok(path),
         _ => Err("name a folder for the copies of the photos"),
     }
 }
 
 fn picture(path: PathBuf) -> Result<Target, &'static str> {
-    match target(path)? {
-        Target::Folder(_) => Err("name the picture to make: end it in .png or .jpg"),
-        picture => Ok(picture),
+    match target(path) {
+        Ok(Target::Folder(_)) | Err(_) => Err("name the picture to make: end it in .png or .jpg"),
+        picture => picture,
     }
 }
 

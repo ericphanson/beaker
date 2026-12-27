@@ -16,7 +16,7 @@ use crate::detector::{self, Detector};
 use crate::mark::{may_replace, Origin};
 use crate::models::{self, Role};
 use crate::outputs::{self, create_folder, encode, Outputs};
-use crate::photo::{self, left_out, name_of, real, Found, Photo, Source, INPUT};
+use crate::photo::{self, left_out, name_of, parent, real, Found, Photo, Source, INPUT};
 use crate::pipeline::{self, workers};
 use crate::progress;
 use crate::record::Record;
@@ -171,7 +171,17 @@ impl<'a> Job<'a> {
             };
         }
         ensure!(!job.items.is_empty(), "there is no photo to handle");
+        match output {
+            Some(Target::Folder(folder)) => create_folder(folder)?,
+            Some(Target::File(file)) => create_folder(parent(file))?,
+            _ => {}
+        }
         Ok(job)
+    }
+
+    /// Whether lines say where birds are.
+    fn knows_birds(&self) -> bool {
+        self.items.iter().any(|item| item.record.birds.is_some())
     }
 
     /// Finds the photos for a command that makes pictures of each.
@@ -237,9 +247,7 @@ impl<'a> Job<'a> {
         }
         let path = self.outputs.path(source, photo.taken, suffix, extension);
         let origin = Origin::new(Some(&path), &source.path, photo.taken);
-        if self.output.is_some() {
-            create_folder(&path)?;
-        }
+        self.outputs.create_subfolder(source)?;
         let saved = outputs::save(&path, picture, Some(photo), |path| origin.may_write(path));
         saved.map_err(|error| {
             use io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
@@ -383,8 +391,7 @@ pub struct Finder {
 
 impl Finder {
     pub fn new(job: &Job, model: &ModelArgs, search: &Search) -> Result<Self> {
-        let is_known = |item: &Item| item.record.birds.is_some();
-        if job.items.iter().any(is_known) {
+        if job.knows_birds() {
             let options = [
                 search.small_birds.then(|| "--small-birds".to_string()),
                 search.close_ups.then(|| "--close-ups".to_string()),
@@ -405,7 +412,8 @@ impl Finder {
             );
             check_usage(option.is_none(), &text)?;
         }
-        let is_needed = job.items.iter().any(|item| item.opens && !is_known(item));
+        let is_needed = |item: &Item| item.opens && item.record.birds.is_none();
+        let is_needed = job.items.iter().any(is_needed);
         let detector = is_needed.then(|| Detector::new(open(Role::Detect, model, job.general)?));
         Ok(Self {
             detector: detector.transpose()?,
@@ -482,7 +490,7 @@ fn check_output(output: &Target, found: &Found, json: bool) -> Result<()> {
         );
         ensure!(
             may_replace(path),
-            "{name} exists and is not as beaker made it; choose another name with -o"
+            "{name} exists and is read-only or not as beaker made it; choose another name with -o"
         );
     }
     Ok(())
@@ -497,7 +505,6 @@ fn save_as(
     photo: Option<&Photo>,
 ) -> Result<String> {
     if let Target::File(path) = output {
-        create_folder(path)?;
         outputs::save(path, picture, photo, may_replace)?;
         return Ok(name_of(path));
     }

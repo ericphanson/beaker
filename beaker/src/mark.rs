@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use chrono::NaiveDateTime;
 use flate2::Crc;
 
-use crate::photo::{parent, real, text, INPUT};
+use crate::photo::{is_raw, parent, real, text, INPUT};
 
 const MARK: &str = "beaker: made from ";
 /// What stands for the photos of a collage.
@@ -127,17 +127,22 @@ fn line(start: &[u8]) -> Option<std::ops::Range<usize>> {
 }
 
 /// What beaker made a file from, also if it was changed since: the `id` of a photo in lower case, or
-/// `MANY`. `None` if beaker did not make it.
+/// `MANY`. `None` if beaker did not make it, or if it took the place of that photo.
 pub(crate) fn made_from(file: &Path) -> Option<String> {
+    if is_raw(file) {
+        return None; // Beaker makes none, so there is no need to open them.
+    }
     let mut start = Vec::with_capacity(START);
     let opened = File::open(file).ok()?;
     opened.take(START as u64).read_to_end(&mut start).ok()?;
     let line = String::from_utf8_lossy(&start[line(&start)?]).into_owned();
     let from = line[MARK.len()..].rsplit_once(" #")?.0;
-    if from == MANY || from.contains('/') {
-        return Some(from.to_lowercase());
-    }
-    Some(id(&file.with_file_name(from)).to_lowercase())
+    let from = match from {
+        MANY => from.to_string(),
+        from if from.contains('/') => from.to_lowercase(),
+        name => id(&file.with_file_name(name)).to_lowercase(),
+    };
+    Some(from).filter(|from| *from != id(file).to_lowercase())
 }
 
 /// The photo's name after that of its folder.

@@ -198,7 +198,7 @@ pub fn find(
     let ids: HashSet<String> = photos.iter().map(id).collect();
     let origin = |photo: &Source| {
         watch.check()?;
-        Ok(made_from(&photo.path).filter(|from| *from != id(photo)))
+        Ok(made_from(&photo.path))
     };
     let origins: Vec<_> = photos.par_iter().map(origin).collect::<Result<_>>()?;
     let each = photos.iter().zip(&origins);
@@ -272,13 +272,18 @@ fn take_copies(photos: &mut Vec<Source>, folder: &Path) -> Vec<Source> {
 }
 
 /// Takes out RAW files, and others that beaker cannot read as they are, whose shot is among the
-/// photos as a JPEG too.
+/// photos as a JPEG too. A picture that beaker made, such as a cutout, does not stand for the shot.
 fn take_twins(photos: &mut Vec<Source>) -> Vec<Source> {
     let shot = |photo: &Source| real_or_same(&photo.path).with_extension("");
-    let is_plain = |photo: &Source| has_extension(&photo.path, &PHOTO);
-    let plain: HashSet<PathBuf> = photos.iter().filter(|p| is_plain(p)).map(shot).collect();
+    let is_raw = |photo: &Source| is_raw(&photo.path) || is_unreadable(&photo.path);
+    let raw: HashSet<PathBuf> = photos.iter().filter(|p| is_raw(p)).map(shot).collect();
+    let is_twin = |photo: &&Source| {
+        let is_plain = has_extension(&photo.path, &PHOTO);
+        is_plain && raw.contains(&shot(photo)) && made_from(&photo.path).is_none()
+    };
+    let plain: HashSet<PathBuf> = photos.par_iter().filter(is_twin).map(shot).collect();
     photos
-        .extract_if(.., |photo| !is_plain(photo) && plain.contains(&shot(photo)))
+        .extract_if(.., |photo| is_raw(photo) && plain.contains(&shot(photo)))
         .collect()
 }
 
@@ -732,13 +737,26 @@ pub fn decode(bytes: &[u8], path: &Path) -> Result<Photo> {
     } else if is_photo(path) || is_plain() {
         ordinary()
     } else {
-        decode_raw(bytes).or_else(|_| ordinary())
+        match decode_raw(bytes) {
+            Err(_) if is_ordinary_tiff(bytes) => ordinary(),
+            photo => photo,
+        }
     };
     let photo = photo.map_err(|error| cannot_read(path, &error))?;
     Ok(Photo {
         path: path.into(),
         ..photo
     })
+}
+
+/// Whether a file that looks like TIFF is a photo in that format. Of a RAW file, the decoder would show a
+/// thumbnail.
+fn is_ordinary_tiff(bytes: &[u8]) -> bool {
+    let blocks = exif_of(bytes);
+    let number = |n| tag(&blocks, Tag(exif::Context::Tiff, n))?.get_uint(0);
+    let [width, kind, dng_version] = [0x0100, 0x00fe, 0xc612].map(number);
+    // The kind is 1 if the first image is a small copy of another one.
+    width.is_some() && kind != Some(1) && dng_version.is_none()
 }
 
 fn cannot_read(path: &Path, error: &anyhow::Error) -> anyhow::Error {
@@ -1495,6 +1513,30 @@ mod tests {
         assert_eq!(relative(&found), ["a.CR2", "b.CR2"]);
         let found = find_in(&folder, &["a.CR2", "a.JPG"], false);
         assert_eq!(relative(&found), ["a.JPG"], "also when both are named");
+        fs::write(folder.path().join("a"), b"\xff\xd8\xff").unwrap();
+        let found = find_in(&folder, &["a", "a.JPG"], false);
+        assert_eq!(relative(&found), ["a", "a.JPG"], "this is no RAW file");
+    }
+
+    #[test]
+    fn a_raw_file_does_not_give_way_to_what_beaker_made() {
+        let folder = folder(&["a.CR2", "b.CR2"]);
+        let path = |name: &str| folder.path().join(name);
+        // The last one comes from another folder.
+        for (file, photo) in [
+            ("a.png", "a.CR2"),
+            ("a.jpg", "a.CR2"),
+            ("b.png", "card/b.CR2"),
+        ] {
+            let origin = Origin::new(Some(&path(file)), &path(photo), None);
+            fs::write(path(file), origin.mark(b"")).unwrap();
+        }
+        for arguments in [&[""][..], &["*.CR2", "*.jpg", "*.png"]] {
+            let mut found = find_in(&folder, arguments, false);
+            found.keep_shots(None);
+            assert_eq!(relative(&found), ["a.CR2", "b.CR2"]);
+            assert_eq!(left_out(&found, Why::Made), ["a.jpg", "a.png", "b.png"]);
+        }
     }
 
     #[test]
@@ -1975,11 +2017,24 @@ mod tests {
         assert_eq!(ordinary.pixels, picture);
 
         let small = [&exif_block(&[when], false), &thumbnail[..]].concat();
-        let error = read_bytes("a.nef", &small).unwrap_err().to_string();
-        assert!(
-            error.contains("only a small preview (160 x 120)"),
-            "{error}"
-        );
+        for name in ["a.nef", "a"] {
+            let error = read_bytes(name, &small).unwrap_err().to_string();
+            assert!(
+                error.contains("only a small preview (160 x 120)"),
+                "{error}"
+            );
+        }
+        // The first image of these is a thumbnail.
+        for sign in [0x00fe, 0xc612] {
+            let number = |tag, value| Field {
+                tag: Tag(exif::Context::Tiff, tag),
+                ifd_num: In::PRIMARY,
+                value: Value::Long(vec![value]),
+            };
+            let raw = exif_block(&[number(sign, 1), number(0x0100, 160)], true);
+            let error = read_bytes("a", &raw).unwrap_err().to_string();
+            assert!(error.contains("no JPEG preview"), "{error}");
+        }
         let error = read_bytes("a.dng", sensor).unwrap_err().to_string();
         assert!(error.contains("no JPEG preview"), "{error}");
     }

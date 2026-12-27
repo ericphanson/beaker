@@ -37,23 +37,24 @@ type Pictures = (Vec<u8>, Option<Vec<u8>>);
 
 pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     check_usage(args.gap >= 0.0, "--gap is a number of seconds from 0")?;
+    let output = args.output.as_deref();
     if let Some(sheet) = &args.sheet {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");
         check_usage(is_html, "--sheet makes a web page: end its name in .html")?;
         ensure!(
             may_replace(sheet),
-            "{} exists and is not a sheet as beaker made it; choose another name",
+            "{} exists and is read-only or not a sheet as beaker made it; choose another name",
             sheet.display()
         );
+        let is_in_output = output.is_some_and(|to| real(sheet).starts_with(real(to)));
         ensure!(
-            parent(sheet).is_dir() || is_in_output(args, sheet),
+            parent(sheet).is_dir() || is_in_output,
             "there is no folder {}, where the --sheet is to go",
             parent(sheet).display()
         );
     }
     let mut found = find(&args.photos, None)?;
-    check_input(args.xmp || args.output.is_some(), &found)?;
-    let output = args.output.as_deref();
+    check_input(args.xmp || output.is_some() || args.sheet.is_some(), &found)?;
     found.keep_shots(output);
     let copies = output.map(|to| copies(&found.photos, to)).transpose()?;
     let mut job = Job::new(found, &args.photos, general, None, |record| {
@@ -61,6 +62,9 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         record.birds.is_none() || record.width.is_none() || args.sheet.is_some()
     })?;
     job.saves = args.xmp || copies.is_some() || args.sheet.is_some();
+    for folder in output.into_iter().chain(args.sheet.as_deref().map(parent)) {
+        create_folder(folder)?;
+    }
     let finder = Finder::new(&job, &args.model, &args.search)?;
 
     let mut seen = Vec::new();
@@ -153,18 +157,9 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
         );
     }
     if let Some(path) = &args.sheet {
-        if is_in_output(args, path) {
-            create_folder(path)?;
-        }
         save_sheet(path, &sheet)?;
     }
     job.finish(told)
-}
-
-/// Whether the folder of the `sheet` is one that beaker may create.
-fn is_in_output(args: &Cull, sheet: &Path) -> bool {
-    let output = args.output.as_ref();
-    output.is_some_and(|output| real(sheet).starts_with(real(output)))
 }
 
 fn save_sheet(path: &Path, series: &str) -> Result<()> {

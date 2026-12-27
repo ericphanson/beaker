@@ -253,6 +253,7 @@ fn save_all(
                 "the photos are in {} already; copy them to another folder",
                 folder.display()
             );
+            outputs::create_folder(folder)?;
             outputs::copies(photos, folder)?
         }
     };
