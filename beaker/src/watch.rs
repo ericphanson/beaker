@@ -1,7 +1,10 @@
 //! What beaker is doing, told as it happens, and a way to stop it.
 
 use std::collections::VecDeque;
+use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Result};
@@ -17,6 +20,9 @@ pub const WAKE: Duration = Duration::from_millis(100);
 pub enum Event {
     /// Photos found so far, told now and then.
     Searching { photos: usize },
+    /// Which of the photos found beaker made itself. To see that it opens each, which a slow drive takes
+    /// minutes for.
+    Checking { done: usize, all: usize },
     /// Another beaker is downloading the model.
     Waiting { role: Role },
     /// Bytes. Not all servers say how many there are.
@@ -91,6 +97,28 @@ impl Watch<'_> {
         ensure!(!self.is_stopped(), "stopped");
         Ok(())
     }
+
+    /// Runs `work` on a thread of its own, because nothing else can interrupt the wait for a server or a pipe
+    /// that is silent. Fails once beaker is to stop, and then nobody waits for `work`.
+    pub(crate) fn wait<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T> {
+        let (sender, result) = channel();
+        let thread = thread::spawn(move || sender.send(work()));
+        loop {
+            self.check()?;
+            match result.recv_timeout(WAKE) {
+                Ok(result) => return Ok(result),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => resume_unwind(
+                    thread
+                        .join()
+                        .expect_err("only a panic keeps it from sending"),
+                ),
+            }
+        }
+    }
 }
 
 /// In words, what beaker does beside going through the photos, which only the caller can count. The program
@@ -108,7 +136,9 @@ impl Stage {
             // Told once before the server answers.
             Event::Downloading { total: None, .. } => self.pace = Pace::default(),
             Event::Downloading { done, .. } => self.pace.note(done),
-            Event::Saving { done, .. } => self.pace.note(done as u64),
+            Event::Checking { done, .. } | Event::Saving { done, .. } => {
+                self.pace.note(done as u64)
+            }
             _ => {}
         }
         self.event = Some(event);
@@ -116,12 +146,16 @@ impl Stage {
 
     /// What to say, and which share of it is done, if that is known. Nothing once a model is open.
     pub fn text(&self) -> Option<(String, Option<f32>)> {
-        let megabytes = |bytes: u64| (bytes as f64 / 1e6).round();
         let text = match self.event? {
             Event::Opened { .. } | Event::Photo { .. } => return None,
             Event::Searching { photos: 0 } => "Looking for photos".into(),
             Event::Searching { photos } => {
                 format!("Looking for photos: {} so far", grouped(photos as u64))
+            }
+            Event::Checking { done, all } => {
+                let line = self.pace.line(all as u64);
+                let text = format!("Looking through the photos: {line}");
+                return Some((text, Some(done as f32 / all as f32)));
             }
             Event::Waiting { role } => {
                 format!("Waiting for another beaker to download {}", role.title())
@@ -232,6 +266,10 @@ impl Pace {
     }
 }
 
+pub fn megabytes(bytes: u64) -> u64 {
+    (bytes as f64 / 1e6).round() as u64
+}
+
 /// `1,240`
 pub fn grouped(n: u64) -> String {
     if n < 1000 {
@@ -307,6 +345,10 @@ mod tests {
             (
                 Event::Searching { photos: 1240 },
                 "Looking for photos: 1,240 so far",
+            ),
+            (
+                Event::Checking { done: 1, all: 1240 },
+                "Looking through the photos: 1 of 1,240",
             ),
             (Event::Opening { role }, "Opening the bird detector"),
             (

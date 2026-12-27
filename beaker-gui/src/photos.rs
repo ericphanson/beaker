@@ -9,7 +9,7 @@ use std::time::Duration;
 use beaker::models::Role;
 use beaker::photo::{left_out, Found, Source};
 use beaker::series::{judgement, Place};
-use beaker::watch::{grouped, Event as Watched, Pace, Stage};
+use beaker::watch::{grouped, megabytes, Event as Watched, Pace, Stage};
 use beaker::{count, species};
 use egui::{
     text::LayoutJob, Align, Button, Color32, Event, FontId, Key, Label, Layout, Modifiers, Painter,
@@ -50,6 +50,8 @@ pub struct Photos {
     picture: Picture,
     /// The photo that `picture` showed last.
     shown: Option<usize>,
+    /// What the bars left for it in the last frame.
+    view: Rect,
     /// Where the strip was last scrolled to: the place there, and the photo.
     scrolled_to: Option<(usize, usize)>,
     names: Option<Names>,
@@ -60,8 +62,9 @@ pub struct Photos {
 
 enum State {
     /// Looking for photos, or judging them.
-    Working(Handle),
-    /// By the photographer.
+    Working(#[expect(dead_code, reason = "it is there to be dropped")] Handle),
+    /// Told to stop, beaker ends what it has begun.
+    Stopping,
     Stopped,
     Failed(String),
     Done,
@@ -119,6 +122,7 @@ impl Photos {
             full: HashMap::new(),
             picture: Picture::new(),
             shown: None,
+            view: Rect::NOTHING,
             scrolled_to: None,
             names: None,
             nameless: None,
@@ -139,9 +143,8 @@ impl Photos {
     }
 
     fn hear(&mut self) {
-        let mut is_sorted = true;
+        let (mut is_read, mut is_judged) = (false, false);
         while let Ok(news) = self.news.try_recv() {
-            is_sorted &= !matches!(news, News::Read(..) | News::Judged(..));
             match news {
                 News::Doing(event) => self.stage.hear(event),
                 News::Found(found) => {
@@ -151,21 +154,20 @@ impl Photos {
                 }
                 News::Read(i, seen, thumbnail) => {
                     self.thumbnails.insert(i, thumbnail);
-                    // One that was begun before a stop is judged also when beaker goes on.
-                    if !self.choice.is_judged(i) {
-                        self.choice.note(i, Ok(seen));
-                    }
+                    self.choice.note(i, Ok(seen));
+                    is_read = true;
                 }
                 News::Judged(i, answer) => {
                     self.choice.note(i, answer);
-                    self.pace.note(self.judged() as u64);
+                    is_judged = true;
                 }
-                News::Ended(run, result) => {
-                    // A run that was stopped can end after the next one began.
-                    if matches!(&self.state, State::Working(Handle(stop)) if Arc::ptr_eq(stop, &run))
-                    {
-                        self.state = result.map_or_else(State::Failed, |()| State::Done);
-                    }
+                News::Ended(result) => {
+                    let is_all = self.judged() > 0 && self.choice.unjudged().is_empty();
+                    self.state = match (&self.state, result) {
+                        (State::Stopping, _) if !is_all => State::Stopped,
+                        (_, Err(problem)) => State::Failed(problem),
+                        (_, Ok(())) => State::Done,
+                    };
                 }
                 News::Full(i, full) => {
                     self.reading.remove(&i);
@@ -198,7 +200,7 @@ impl Photos {
                 }
                 News::Saved(result) => {
                     let is_whole = |saved: &Saved| saved.errors.is_empty() && !saved.is_stopped;
-                    self.choice.is_unsaved = !result.as_ref().is_ok_and(is_whole);
+                    self.choice.note_saved(result.as_ref().is_ok_and(is_whole));
                     self.saving = Some(Saving {
                         result: Some(result),
                         ..Saving::default()
@@ -206,7 +208,10 @@ impl Photos {
                 }
             }
         }
-        if !is_sorted {
+        if is_judged {
+            self.pace.note(self.judged() as u64);
+        }
+        if is_judged || is_read {
             self.choice.sort();
         }
     }
@@ -309,9 +314,14 @@ impl Photos {
         if let Some(i) = self.choice.current() {
             egui::TopBottomPanel::bottom("strip").show(ctx, |ui| {
                 ui.add_space(4.0);
-                ui.horizontal(|ui| self.about(ui, i));
+                self.about(ui, i);
                 self.strip(ui, i);
             });
+        }
+        // Egui cuts a bar that is higher than in the last frame.
+        if self.view != ctx.available_rect() {
+            self.view = ctx.available_rect();
+            ctx.request_repaint();
         }
         let ground = egui::Frame::none().fill(GROUND);
         let ground = egui::CentralPanel::default().frame(ground);
@@ -359,37 +369,56 @@ impl Photos {
         }
     }
 
+    /// Unless lines gave all names.
     fn names_button(&mut self, ui: &mut egui::Ui) {
+        let mut seen = (0..self.choice.photos.len()).filter_map(|i| self.choice.seen(i));
+        if self.choice.unjudged().is_empty() && !seen.any(can_be_named) {
+            return;
+        }
         let is_on = self.names.is_some();
         let text = match missing(Role::Identify).filter(|_| !is_on) {
-            Some(size) => format!("Names of the birds (download {})", megabytes(size)),
+            Some(size) => format!("Names of the birds (download {} MB)", megabytes(size)),
             None => "Names of the birds".to_string(),
         };
         if switch(ui, text, is_on) {
-            self.nameless = None;
-            self.names = (!is_on).then(|| {
-                let (jobs, handle) = work::name(self.post.clone());
-                Names::new(jobs, handle)
-            });
+            match is_on {
+                true => self.names = None,
+                false => self.ask_names(),
+            }
         }
+    }
+
+    fn ask_names(&mut self) {
+        self.nameless = None;
+        let (jobs, handle) = work::name(self.post.clone());
+        self.names = Some(Names::new(jobs, handle));
     }
 
     /// What is known about the photo shown, and what to do with it.
     fn about(&mut self, ui: &mut egui::Ui, i: usize) {
         let mut line = LayoutJob::default();
         let mut add = |text: &str, colour| {
-            let gap = if line.is_empty() { 0.0 } else { 16.0 };
+            // Not a gap, because what does not fit is shown on hover as plain text.
+            let gap = if line.is_empty() { "" } else { "    " };
             let format = TextFormat::simple(FontId::proportional(14.0), colour);
-            line.append(text, gap, format);
+            line.append(&(gap.to_string() + text), 0.0, format);
         };
         add(&self.where_in_all(i), TEXT);
-        // A name can have a line break.
-        let name = self.choice.photos[i].relative.to_string_lossy();
-        add(&name.replace(char::is_control, "?"), TEXT);
         let place = self.choice.place(i).copied();
         let seen = self.choice.seen(i);
         let birds = seen.and_then(|seen| seen.birds.as_deref());
         let is_judged = birds.is_some();
+        let can_be_named = seen.is_some_and(can_be_named);
+        let is_broken = matches!(self.full.get(&i), Some(Err(_)));
+        if birds.is_some_and(|birds| birds.iter().any(|bird| bird.species.is_some())) {
+            add(&species::line(birds.unwrap_or_default()), TEXT);
+        } else if let Some(names) = self.names.as_ref().filter(|_| can_be_named && !is_broken) {
+            let name = names.known.get(&i).cloned().flatten();
+            add(&name.unwrap_or("Looking up the name…".to_string()), TEXT);
+        }
+        // A name can have a line break.
+        let file = self.choice.photos[i].relative.to_string_lossy();
+        add(&file.replace(char::is_control, "?"), TEXT);
         if let Some(seen) = seen.filter(|_| is_judged && self.picture.with_findings) {
             let other = seen.judged().zip(self.choice.focus(i));
             let is_other = other.is_some_and(|(judged, focus)| !judged.contains(focus));
@@ -400,18 +429,13 @@ impl Photos {
             };
             add(&(judgement(seen.birds()) + whose), QUIET);
         }
-        let can_be_named = seen.is_some_and(can_be_named);
-        let is_broken = matches!(self.full.get(&i), Some(Err(_)));
-        if birds.is_some_and(|birds| birds.iter().any(|bird| bird.species.is_some())) {
-            add(&species::line(birds.unwrap_or_default()), TEXT);
-        } else if let Some(names) = self.names.as_ref().filter(|_| can_be_named && !is_broken) {
-            let name = names.known.get(&i).cloned().flatten();
-            add(&name.unwrap_or("Looking up the name…".to_string()), TEXT);
-        } else if let Some(problem) = &self.nameless {
-            add(problem, RED);
-        }
         let has_verdict = seen.is_some_and(|seen| seen.shot.sharpness.is_some());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let mut line = Some(Label::new(line).truncate());
+        if ui.available_width() < 1000.0 {
+            // The buttons would leave little of it.
+            line.take().map(|line| ui.add(line));
+        }
+        let buttons = |ui: &mut egui::Ui| {
             if let Some(place) = place {
                 let proposal = match has_verdict {
                     _ if place.keep => "Leave to beaker: keep",
@@ -431,9 +455,10 @@ impl Photos {
                 }
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(Label::new(line).truncate())
+                line.map(|line| ui.add(line))
             });
-        });
+        };
+        ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), buttons));
     }
 
     fn strip(&mut self, ui: &mut egui::Ui, current: usize) {
@@ -482,6 +507,7 @@ impl Photos {
             Some(false) => ("reject", GROUND, RED),
             None if keeps => ("keep?", TEXT, GROUND),
             None if is_judged => return response,
+            None if self.choice.problems.contains_key(&i) => ("failed", RED, GROUND),
             None if self.is_judging() => ("judging…", QUIET, GROUND),
             None => ("not judged", QUIET, GROUND),
         };
@@ -523,8 +549,15 @@ impl Photos {
             return say(ui, "No photo is kept", "Press V to see all photos again.");
         }
         if let State::Done = self.state {
-            let text = self.problems().join("\n") + "\n\nOpen another folder, or other photos.";
-            return say(ui, "There are no photos to show", &text);
+            let mut text = "Open another folder, or other photos.".to_string();
+            if self.failed() == 1 {
+                text = self.problems().concat() + "\n\n" + &text;
+            }
+            say(ui, "There are no photos to show", &text);
+            if self.failed() > 1 {
+                ui.vertical_centered(|ui| self.failures(ui));
+            }
+            return;
         }
         ui.add_space(ui.available_height() * 0.4);
         ui.vertical_centered(|ui| {
@@ -533,10 +566,20 @@ impl Photos {
             let is_failure = matches!(self.state, State::Failed(_));
             ui.label(text.size(if is_failure { 14.0 } else { 20.0 }));
             self.bar(ui, share);
-            if ui.button(button).clicked() {
+            if !button.is_empty() && ui.button(button).clicked() {
                 self.stop_or_go_on();
             }
         });
+    }
+
+    fn failed(&self) -> usize {
+        self.found.problems.len() + self.choice.problems.len()
+    }
+
+    /// Leads to the list of what failed.
+    fn failures(&mut self, ui: &mut egui::Ui) {
+        let text = format!("{} failed…", grouped(self.failed() as u64));
+        self.with_problems |= ui.button(RichText::new(text).color(RED)).clicked();
     }
 
     /// What failed, and why.
@@ -552,14 +595,20 @@ impl Photos {
         };
         let nowhere = self.found.problems.iter();
         let nowhere = nowhere.map(|(name, problem)| line(name, &tell(problem)));
-        let failed = self.choice.failed();
-        let failed = failed.map(|(photo, problem)| line(&photo.path.to_string_lossy(), problem));
+        let failed = self.choice.problems.iter();
+        let failed = failed
+            .map(|(&i, problem)| line(&self.choice.photos[i].path.to_string_lossy(), problem));
         nowhere.chain(failed).collect()
     }
 
-    /// How many photos are judged.
+    /// How many photos are judged, or failed.
     fn judged(&self) -> usize {
         self.choice.photos.len() - self.choice.unjudged().len()
+    }
+
+    /// Also while it stops.
+    fn is_working(&self) -> bool {
+        matches!(self.state, State::Working(_) | State::Stopping)
     }
 
     /// Whether beaker judges photos now, and does nothing else before.
@@ -582,13 +631,14 @@ impl Photos {
                 let (text, share) = self.stage.text().unwrap_or_else(judging);
                 (text, share, "Stop")
             }
+            State::Stopping => ("Stopping…".into(), None, ""),
             State::Stopped if all == 0 => ("Stopped looking for photos".into(), None, "Go on"),
             State::Stopped => (format!("Stopped: {numbers} judged"), None, "Go on"),
             State::Failed(problem) => {
                 return (RichText::new(problem).color(RED), None, "Try again");
             }
             State::Done => {
-                let judged = done - self.choice.failed().count();
+                let judged = done - self.choice.problems.len();
                 (format!("Judged {}", count(judged, "photo")), None, "")
             }
         };
@@ -597,14 +647,14 @@ impl Photos {
 
     fn stop_or_go_on(&mut self) {
         match self.state {
-            State::Working(_) => self.state = State::Stopped,
+            State::Working(_) => self.state = State::Stopping,
             _ => self.go_on(),
         }
     }
 
     /// Shows that beaker is at work.
     fn bar(&self, ui: &mut egui::Ui, share: Option<f32>) {
-        if let State::Working(_) = self.state {
+        if self.is_working() {
             bar(ui, share);
             // The time left changes also while nothing is heard.
             ui.ctx().request_repaint_after(Duration::from_secs(1));
@@ -613,28 +663,41 @@ impl Photos {
 
     fn status(&mut self, ui: &mut egui::Ui) {
         if self.choice.series_count() > 0 {
-            ui.horizontal_wrapped(|ui| {
-                let (text, share, button) = self.doing();
-                let is_clicked = !button.is_empty() && ui.button(button).clicked();
-                self.bar(ui, share);
-                ui.label(text);
-                if is_clicked {
-                    self.stop_or_go_on();
-                }
-                let stage = self.names.as_ref().and_then(|names| names.stage.text());
-                if let Some((text, share)) = stage {
-                    ui.add_space(12.0);
-                    bar(ui, share);
-                    ui.label(text);
-                }
-                let failed = self.problems().len();
-                if failed > 0 {
-                    let text = RichText::new(format!("{failed} failed…")).color(RED);
-                    if ui.button(text).clicked() {
-                        self.with_problems = true;
+            let problem = match &self.state {
+                State::Failed(problem) => Some(problem),
+                _ => None,
+            };
+            let is_failure = problem.is_some();
+            if problem.is_some_and(|problem| failure(ui, problem)) {
+                self.go_on();
+            }
+            let problem = self.nameless.as_ref();
+            if problem.is_some_and(|problem| failure(ui, problem)) {
+                self.ask_names();
+            }
+            let naming = self.names.as_ref().and_then(|names| names.stage.text());
+            // Without anything in it, a row still has its height.
+            if !is_failure || naming.is_some() || self.failed() > 0 {
+                ui.horizontal_wrapped(|ui| {
+                    if !is_failure {
+                        let (text, share, button) = self.doing();
+                        let is_clicked = !button.is_empty() && ui.button(button).clicked();
+                        self.bar(ui, share);
+                        ui.label(text);
+                        if is_clicked {
+                            self.stop_or_go_on();
+                        }
                     }
-                }
-            });
+                    if let Some((text, share)) = naming {
+                        ui.add_space(12.0);
+                        bar(ui, share);
+                        ui.label(text);
+                    }
+                    if self.failed() > 0 {
+                        self.failures(ui);
+                    }
+                });
+            }
         }
         ui.style_mut().override_font_id = Some(FontId::proportional(12.5));
         ui.horizontal_wrapped(|ui| {
@@ -649,10 +712,13 @@ impl Photos {
 
     /// The list of what failed.
     fn problem_list(&mut self, ctx: &egui::Context) {
+        let can_try = !self.is_working() && !self.choice.problems.is_empty();
+        let mut is_again = false;
         let window = egui::Modal::new("problems".into()).show(ctx, |ui| {
             ui.set_width(520.0);
             let problems = self.problems();
-            ui.label(RichText::new(format!("{} failed", problems.len())).size(20.0));
+            let title = format!("{} failed", grouped(problems.len() as u64));
+            ui.label(RichText::new(title).size(20.0));
             egui::ScrollArea::vertical()
                 .max_height(300.0)
                 .show(ui, |ui| {
@@ -660,35 +726,48 @@ impl Photos {
                         ui.label(problem);
                     }
                 });
-            ui.button("Close").clicked()
+            ui.horizontal(|ui| {
+                is_again = can_try && ui.button("Try again").clicked();
+                ui.button("Close").clicked()
+            })
+            .inner
         });
-        self.with_problems = !(window.inner || window.should_close());
+        self.with_problems = !(window.inner || is_again || window.should_close());
+        if is_again {
+            self.choice.problems.clear();
+            self.full.retain(|_, full| full.is_ok());
+            self.go_on();
+        }
     }
 
     /// The dialog with the ways to save.
     fn save(&mut self, ctx: &egui::Context) {
+        let is_working = self.is_working();
         let Some(saving) = &mut self.saving else {
             return;
         };
         let folder = answer(&mut saving.folder).and_then(|folders| folders.into_iter().next());
         let mut target = folder.map(Target::Folder);
         let is_busy = saving.stage.is_some() || saving.folder.is_some();
-        let is_working = matches!(self.state, State::Working(_));
         let mut is_over = false;
         let window = egui::Modal::new("save".into()).show(ctx, |ui| {
             ui.set_width(520.0);
             let (kept, all) = (self.choice.kept(), self.choice.fates().len());
-            let title = format!("{kept} of {} to keep", count(all, "photo"));
+            let title = match all {
+                _ if is_working => "Beaker is not done yet".to_string(),
+                0 => "There is nothing to save yet".to_string(),
+                _ => format!("{} of {} to keep", grouped(kept as u64), count(all, "photo")),
+            };
             ui.label(RichText::new(title).size(20.0));
-            let others = self.choice.photos.len() - self.choice.failed().count() - all;
+            let others = self.choice.photos.len() - all;
             if is_working {
-                ui.label("Beaker is still judging. You can save when it is done, or stop it.");
-                if ui.button("Stop judging").clicked() {
-                    self.state = State::Stopped;
-                }
+                ui.label(match self.state {
+                    State::Stopping => "It ends what it has begun, and then you can save.",
+                    _ => "You can save when it is, or when you have stopped it.",
+                });
             } else if others > 0 {
                 let others = count(others, "photo");
-                ui.label(format!("{others} not judged yet: nothing is saved for them."));
+                ui.label(format!("Nothing is saved for {others} that beaker has not judged."));
             }
             ui.add_enabled_ui(all > 0 && !is_working && !is_busy, |ui| {
                 if ui.button("Write stars").clicked() {
@@ -731,11 +810,19 @@ impl Photos {
                     ui.label(RichText::new(error).color(RED));
                 }
             });
-            if saving.stage.is_none() {
-                is_over = ui.button("Close").clicked();
-            } else if ui.button("Stop").clicked() {
-                saving.run = None;
-            }
+            ui.horizontal(|ui| {
+                if saving.stage.is_none() {
+                    is_over = ui.button("Close").clicked();
+                } else if ui.button("Stop").clicked() {
+                    saving.run = None;
+                }
+                // No button that saves comes to its place, for the second click of a double one.
+                if let State::Working(_) = self.state {
+                    if ui.button("Stop judging").clicked() {
+                        self.state = State::Stopping;
+                    }
+                }
+            });
         });
         if let Some(target) = target {
             self.start(target);
@@ -815,6 +902,17 @@ pub fn quiet(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(RichText::new(text).color(QUIET));
 }
 
+/// What went wrong, the first line of it, with a button to try again. Tells whether that was clicked.
+fn failure(ui: &mut egui::Ui, problem: &str) -> bool {
+    let what = RichText::new(problem.lines().next().unwrap_or_default()).color(RED);
+    ui.horizontal_top(|ui| {
+        let button = ui.button("Try again");
+        ui.vertical(|ui| ui.label(what).on_hover_text(problem));
+        button.clicked()
+    })
+    .inner
+}
+
 /// How much is done, or that something goes on if that is not known.
 fn bar(ui: &mut egui::Ui, share: Option<f32>) {
     match share {
@@ -844,10 +942,6 @@ fn say(ui: &mut egui::Ui, title: &str, text: &str) {
     });
 }
 
-pub fn megabytes(bytes: u64) -> String {
-    format!("{} MB", (bytes as f64 / 1e6).round())
-}
-
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -855,7 +949,9 @@ pub mod tests {
     use crate::work::Stop;
     use beaker::series::Shot;
     use egui_kittest::{kittest::Queryable, Harness};
+    use std::net::TcpListener;
     use std::sync::mpsc::sync_channel;
+    use std::time::Instant;
 
     /// The photos of `choice::tests`, judged, without a thread that looks for more.
     pub fn judged(photos: Vec<Source>, ctx: &egui::Context) -> Photos {
@@ -908,7 +1004,10 @@ pub mod tests {
     }
 
     fn window(open: Photos) -> Harness<'static, Photos> {
-        let show = |ctx: &egui::Context, open: &mut Photos| open.show(ctx, false);
+        let show = |ctx: &egui::Context, open: &mut Photos| {
+            egui::TopBottomPanel::top("menu").show(ctx, |ui| open.menu(ui));
+            open.show(ctx, false);
+        };
         let mut window = Harness::new_state(show, open);
         window.run();
         window
@@ -923,9 +1022,84 @@ pub mod tests {
         }
     }
 
+    fn click(window: &mut Harness<Photos>, label: &str) {
+        window.get_by_label(label).click();
+        window.run();
+    }
+
+    fn wait_until(window: &mut Harness<Photos>, is_so: impl Fn(&Harness<Photos>) -> bool) {
+        let start = Instant::now();
+        while !is_so(window) {
+            assert!(start.elapsed().as_secs() < 20, "it takes too long");
+            std::thread::sleep(Duration::from_millis(5));
+            window.run();
+        }
+    }
+
+    fn wait_for(window: &mut Harness<Photos>, label: &str) {
+        wait_until(window, |window| {
+            window.query_by_label_contains(label).is_some()
+        });
+    }
+
+    /// Whether this process runs only this test, which may then change its environment. If not, it starts one
+    /// that does.
+    fn is_alone(test: &str) -> bool {
+        let is_alone = std::env::var_os("BEAKER_TEST").is_some();
+        if !is_alone {
+            let this = std::env::current_exe().unwrap();
+            let mut alone = std::process::Command::new(this);
+            alone.args(["--exact", test]).env("BEAKER_TEST", test);
+            assert!(alone.status().unwrap().success());
+        }
+        is_alone
+    }
+
+    #[test]
+    fn photos_can_be_seen_while_a_server_is_silent() {
+        if !is_alone("photos::tests::photos_can_be_seen_while_a_server_is_silent") {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", server.local_addr().unwrap());
+        std::env::set_var("ONNX_MODEL_CACHE_DIR", at("models"));
+        std::env::set_var("BEAKER_DETECT_MODEL_URL", url.clone() + "detector.onnx");
+        std::env::set_var("BEAKER_IDENTIFY_MODEL_URL", url + "names.onnx");
+        // The birds of the last are known, and before it come more than are judged at a time.
+        for i in 0..10 {
+            let photo = image::RgbImage::new(60, 40);
+            photo.save(at(&format!("{i}.png"))).unwrap();
+        }
+        let line = r#"{"photo":"9.png","birds":[{"bbox":{"x1":10,"y1":5,"x2":50,"y2":35}}]}"#;
+        std::fs::write(at("birds.jsonl"), line).unwrap();
+        let paths = vec![folder.path().into(), at("birds.jsonl")];
+        let mut window = window(Photos::open(paths, &egui::Context::default()));
+
+        wait_for(&mut window, "Downloading the bird detector");
+        wait_for(&mut window, "Leave to beaker: not judged yet");
+        wait_until(&mut window, |window| window.state().choice.is_judged(9));
+        click(&mut window, "Names of the birds");
+        wait_for(&mut window, "Downloading the species model");
+        click(&mut window, "Stop");
+        wait_for(&mut window, "Stopped: 1 of 10 judged");
+        // Nobody else downloads it, though the server has not answered yet.
+        click(&mut window, "Go on");
+        wait_until(&mut window, |window| {
+            assert!(window.query_by_label_contains("Waiting").is_none());
+            window.query_by_label_contains("Downloading").is_some()
+        });
+        drop(server);
+        wait_for(&mut window, "cannot download the bird detector");
+        wait_for(&mut window, "cannot download the species model");
+        assert!(window.state().choice.problems.is_empty());
+    }
+
     #[test]
     fn each_stage_has_its_name_and_can_be_stopped() {
         let run = Stop::default();
+        let mut seen = answers().map_while(Result::ok);
         let mut open = Photos::new(Vec::new(), &egui::Context::default());
         open.state = State::Working(Handle(run.clone()));
         let mut window = window(open);
@@ -947,8 +1121,8 @@ pub mod tests {
         hears(&mut window, found, "Judging the photos: 0 of 7");
 
         // The photos that are read are on the screen during all that comes before the first is judged.
-        let seen = answers().next().unwrap().unwrap();
-        read(window.state(), 0, &seen);
+        let first = seen.next().unwrap();
+        read(window.state(), 0, &first);
         let (done, total) = (12_000_000, Some(31_360_052));
         let downloading = doing(Watched::Downloading { role, done, total });
         let told = "Downloading the bird detector: 12 of 31 MB";
@@ -968,56 +1142,84 @@ pub mod tests {
         });
         hears(&mut window, opened, "Judging the photos: 0 of 7");
         assert!(window.state().is_judging());
-        let judged = News::Judged(0, Ok(seen));
+        let judged = News::Judged(0, Ok(first));
         hears(&mut window, judged, "Judging the photos: 1 of 7");
 
-        window.get_by_label("Stop").click();
-        window.run();
-        window.get_by_label("Stopped: 1 of 7 judged");
+        click(&mut window, "Stop");
+        window.get_by_label("Stopping…");
         assert!(run.load(std::sync::atomic::Ordering::Relaxed));
-        window.get_by_label("Go on").click();
+        // What is begun still changes the choice, so nothing is saved before its end.
+        window.press_key(Key::S);
         window.run();
-        // The end of the first run is not that of the second.
-        let late = News::Ended(run, Err("too late".into()));
-        send(window.state(), late);
+        assert!(window.get_by_label("Write stars").is_disabled());
+        judge(window.state(), 1, Ok(seen.next().unwrap()));
+        send(window.state(), News::Ended(Ok(())));
+        window.run();
+        assert!(!window.get_by_label("Write stars").is_disabled());
+        click(&mut window, "Close");
+        window.get_by_label("Stopped: 2 of 7 judged");
+        click(&mut window, "Go on");
         // There are no such files.
         wait(window.state_mut());
         window.run();
-        window.get_by_label("Judged 1 photo");
-        window.get_by_label("6 failed…");
+        window.get_by_label("Judged 2 photos");
+        window.get_by_label("5 failed…");
+    }
+
+    #[test]
+    fn a_stop_during_the_last_photo_leaves_nothing_to_go_on_with() {
+        let mut open = judged(sources(), &egui::Context::default());
+        open.state = State::Stopping;
+        send(&open, News::Ended(Ok(())));
+        open.hear();
+        assert!(matches!(open.state, State::Done));
     }
 
     #[test]
     fn a_search_can_be_stopped_and_begun_again() {
         let folder = tempfile::tempdir().unwrap();
-        let open = Photos::new(vec![folder.path().into()], &egui::Context::default());
+        let mut open = Photos::open(vec![folder.path().into()], &egui::Context::default());
+        open.stop_or_go_on();
         let mut window = window(open);
-        window.get_by_label("Stopped looking for photos");
-        window.get_by_label("Go on").click();
-        window.run();
-        wait(window.state_mut());
-        window.run();
-        window.get_by_label("There are no photos to show");
+        wait_for(&mut window, "Stopped looking for photos");
+        click(&mut window, "Go on");
+        wait_for(&mut window, "There are no photos to show");
         window.get_by_label_contains("no photos in this folder");
     }
 
     #[test]
     fn birds_and_names_come_from_lines() {
         let folder = tempfile::tempdir().unwrap();
-        let photo = folder.path().join("a.png");
-        image::RgbImage::new(60, 40).save(&photo).unwrap();
+        let save = |photo: &str, width| {
+            let pixels = image::RgbImage::new(width, 40);
+            pixels.save(folder.path().join(photo)).unwrap();
+        };
+        save("a.png", 60);
+        save("b.png", 30);
         let bird = r#"{"bbox":{"x1":10,"y1":5,"x2":50,"y2":35},"confidence":0.9,"species":{
             "rank":"species","scientific":"Pica pica","english":"Eurasian Magpie",
             "probability":0.97,"guesses":[]}}"#;
-        let line = format!(r#"{{"photo":"a.png","width":60,"height":40,"birds":[{bird}]}}"#);
+        let line = |photo: &str| {
+            format!(r#"{{"photo":"{photo}","width":60,"height":40,"birds":[{bird}]}}"#)
+        };
         let lines = folder.path().join("birds.jsonl");
-        std::fs::write(&lines, line).unwrap();
+        std::fs::write(&lines, line("a.png") + &line("b.png")).unwrap();
         let ctx = egui::Context::default();
         let mut open = Photos::open(vec![lines], &ctx);
         wait(&mut open);
-        let window = window(open);
+        let mut window = window(open);
         window.get_by_label("Judged 1 photo");
         window.get_by_label_contains("Eurasian Magpie (Pica pica) 97%");
+        let button = window.query_by_label_contains("Names of the birds");
+        assert!(button.is_none(), "no bird is left to name");
+
+        // A photo that failed can be tried again.
+        click(&mut window, "1 failed…");
+        window.get_by_label_contains("it is 30 x 40 pixels now, not 60 x 40");
+        save("b.png", 60);
+        click(&mut window, "Try again");
+        wait_for(&mut window, "Judged 2 photos");
+        assert!(window.query_by_label_contains("failed").is_none());
     }
 
     #[test]
@@ -1079,7 +1281,9 @@ pub mod tests {
     #[test]
     fn a_name_is_awaited_only_where_one_can_come() {
         let folder = tempfile::tempdir().unwrap();
-        let (open, _waiting) = with_names(folder.path());
+        let (mut open, _waiting) = with_names(folder.path());
+        // No thread reads a photo and replaces what is put in its place below.
+        open.reading.extend((100..).take(READERS));
         let mut window = window(open);
         for (photo, is_awaited) in [(2, true), (5, false), (0, false)] {
             let open = window.state_mut();

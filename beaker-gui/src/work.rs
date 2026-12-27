@@ -14,7 +14,7 @@ use beaker::outputs::{self, Outputs};
 use beaker::photo::{self, Found, Photo, Source};
 use beaker::pipeline::{self, workers};
 use beaker::record::Record;
-use beaker::series::Shot;
+use beaker::series::{sharpest, Shot};
 use beaker::session::{self, Model};
 use beaker::species::{self, Namer};
 use beaker::watch::{Event, Watch};
@@ -36,8 +36,8 @@ pub enum News {
     /// A photo that was read, and is judged next.
     Read(usize, Seen, TextureHandle),
     Judged(usize, Result<Seen, String>),
-    /// This run judged all its photos, or this is why it cannot go on.
-    Ended(Stop, Result<(), String>),
+    /// Beaker judged all photos or was told to stop, or this is why it cannot go on.
+    Ended(Result<(), String>),
     Full(usize, Result<Arc<Full>, String>),
     /// What beaker does before it can name birds.
     Naming(Event),
@@ -147,16 +147,16 @@ pub fn judge(found: Arc<Found>, photos: Vec<usize>, post: Post) -> Handle {
 fn judging(post: Post, work: impl FnOnce(&Post, &Watch) -> Result<()> + Send + 'static) -> Handle {
     start(move |stop| {
         let watch = Watch {
-            // Opening a model goes on for a while after the stop, when the next run may have begun.
             tell: &|event| {
-                if !stop.load(Ordering::Relaxed) {
+                // Of the photos the window hears by other news.
+                if !matches!(event, Event::Photo { .. }) {
                     post.send(News::Doing(event));
                 }
             },
             stop,
         };
         let result = work(&post, &watch).map_err(|error| tell(&error));
-        post.send(News::Ended(stop.clone(), result));
+        post.send(News::Ended(result));
     })
 }
 
@@ -234,6 +234,7 @@ fn judge_all(
             }
             detector
         });
+        watch.check()?;
         match detector {
             Ok(detector) => detector.find(photo, detector::Options::default()),
             Err(_) => bail!("there is no detector"),
@@ -258,16 +259,11 @@ fn judge_all(
             post.send(News::Read(job.index, seen.clone(), thumbnail));
             Ok((photo, seen, record.birds))
         },
-        |job, (photo, seen, birds)| {
+        |_, (photo, mut seen, birds)| {
             let birds = birds.map_or_else(|| look(&photo), Ok)?;
-            let Shot {
-                taken, focal_mm, ..
-            } = seen.shot;
-            Ok(Seen {
-                shot: Shot::new(&job.source.path, taken, focal_mm, &birds),
-                birds: Some(birds),
-                ..seen
-            })
+            seen.shot.sharpness = sharpest(&birds).and_then(|bird| bird.sharpness);
+            seen.birds = Some(birds);
+            Ok(seen)
         },
         |_, job, result| {
             // After a stop, it need not be the photo's fault.

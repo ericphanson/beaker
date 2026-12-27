@@ -2,10 +2,7 @@
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
-use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -281,7 +278,6 @@ fn variable_name(role: Role, what: &str) -> String {
 }
 
 /// A model on the web, and its place in the cache.
-#[derive(Clone)]
 struct Remote {
     role: Role,
     name: String,
@@ -319,45 +315,19 @@ impl Remote {
         if let Some(file) = self.cached()? {
             return Ok(file);
         }
-        let file = self.download_until_stopped(watch);
+        let file = self.download(watch);
         watch.check()?;
         file.map_err(|error| {
             anyhow!(
-                "cannot download {} from {}: {error:#}\n\
-                 To go on without the download, put a copy of the file at {}, \
+                "cannot download {}: {error:#}\n\
+                 To go on without the download, put a copy of {} at {}, \
                  or name a copy with {}.",
-                self.name,
+                self.role.title(),
                 self.url,
                 self.path.display(),
                 variable_name(self.role, "PATH"),
             )
         })
-    }
-
-    /// Downloads on a thread of its own, because nothing else can interrupt the wait for a server that is
-    /// silent. When stopped, the thread goes on until its next piece of news, and keeps others from
-    /// the file until then.
-    fn download_until_stopped(&self, watch: &Watch) -> Result<ModelFile> {
-        let (events, news) = channel();
-        let remote = self.clone();
-        let download = thread::spawn(move || {
-            let stop = AtomicBool::new(false);
-            let tell = |event| stop.store(events.send(event).is_err(), Ordering::Relaxed);
-            remote.download(&Watch {
-                tell: &tell,
-                stop: &stop,
-            })
-        });
-        loop {
-            watch.check()?;
-            match news.recv_timeout(WAKE) {
-                Ok(event) => watch.tell(event),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    return download.join().unwrap_or_else(|panic| resume_unwind(panic))
-                }
-            }
-        }
     }
 
     /// The file in the cache, if there is one and it is the right one.
@@ -451,7 +421,7 @@ impl Remote {
                 return Err(error);
             };
             log::warn!("{error:#}; trying again");
-            thread::sleep(Duration::from_secs(pause));
+            watch.wait(move || thread::sleep(Duration::from_secs(pause)))?;
         }
     }
 
@@ -474,16 +444,15 @@ impl Remote {
         let tell = |done, total| {
             let role = self.role;
             watch.tell(Event::Downloading { role, done, total });
-            watch.check()
         };
         // It may take the server a while to answer.
-        tell(have, None)?;
+        tell(have, None);
 
         let mut request = agent().get(&self.url);
         if have > 0 {
             request = request.header("Range", format!("bytes={have}-"));
         }
-        let response = match request.call() {
+        let response = match watch.wait(move || request.call())? {
             Err(ureq::Error::StatusCode(416)) => {
                 empty(&mut file).with_context(writing)?;
                 let error = anyhow!("the server does not know the part that is here");
@@ -503,17 +472,23 @@ impl Remote {
 
         let total = body.content_length().map(|rest| have + rest);
         let mut body = body.into_reader();
-        let mut buffer = vec![0; 1 << 16];
         loop {
-            tell(have, total)?;
-            let count = body
-                .read(&mut buffer)
+            tell(have, total);
+            let read = move || {
+                let mut bytes = vec![0; 1 << 16];
+                let count = body.read(&mut bytes)?;
+                bytes.truncate(count);
+                io::Result::Ok((bytes, body))
+            };
+            let (bytes, rest) = watch
+                .wait(read)?
                 .map_err(|error| Stop::Broken(anyhow!("the connection broke ({error})")))?;
-            if count == 0 {
+            if bytes.is_empty() {
                 break;
             }
-            file.write_all(&buffer[..count]).with_context(writing)?;
-            have += count as u64;
+            file.write_all(&bytes).with_context(writing)?;
+            have += bytes.len() as u64;
+            body = rest;
         }
         Ok(file.sync_all().with_context(writing)?)
     }
@@ -628,6 +603,7 @@ fn remembered_md5(path: &Path) -> io::Result<String> {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
     use std::thread::JoinHandle;
     use std::time::Instant;
@@ -857,8 +833,13 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(10));
             is_waiting.into_inner()
         };
-        assert!(!stopped(), "nobody else is downloading");
-        assert!(stopped(), "the first one still has the lock");
+        for _ in 0..2 {
+            assert!(!stopped(), "nobody else is downloading");
+        }
+        let lock = beside(&place(&url, None, cache.path()), "lock");
+        let lock = File::open(lock).unwrap();
+        lock.try_lock().unwrap();
+        assert!(stopped());
     }
 
     #[test]

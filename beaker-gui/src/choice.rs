@@ -49,13 +49,16 @@ pub struct Fate {
 pub struct Choice {
     pub photos: Vec<Source>,
     /// `None` until beaker has read the photo.
-    answers: Vec<Option<Result<Seen, String>>>,
+    seen: Vec<Option<Seen>>,
+    /// Why photos could not be read or judged.
+    pub problems: BTreeMap<usize, String>,
     /// As `beaker cull` forms and sorts them, but also with photos that are not judged yet.
     series: Vec<Vec<usize>>,
     places: BTreeMap<usize, Place>,
     /// What the photographer decided: whether to keep a photo, or `None` to leave it to beaker.
     decisions: BTreeMap<usize, Option<bool>>,
-    pub is_unsaved: bool,
+    /// What was saved last, and nothing if that went wrong.
+    saved: Option<Vec<Fate>>,
     /// `None` until there is a photo to show.
     current: Option<usize>,
     /// Whether the photographer has chosen a photo. Until then the best of the first series is shown.
@@ -66,24 +69,28 @@ pub struct Choice {
 impl Choice {
     pub fn new(photos: Vec<Source>) -> Self {
         Self {
-            answers: photos.iter().map(|_| None).collect(),
+            seen: photos.iter().map(|_| None).collect(),
             photos,
             ..Self::default()
         }
     }
 
-    /// Notes what beaker knows about a photo, or why it knows nothing. To be followed by `sort`.
+    /// Notes what beaker knows about a photo, or why it knows no more. To be followed by `sort`.
     pub fn note(&mut self, photo: usize, answer: Result<Seen, String>) {
-        self.answers[photo] = Some(answer);
+        self.problems.remove(&photo);
+        match answer {
+            Ok(seen) => self.seen[photo] = Some(seen),
+            Err(problem) => drop(self.problems.insert(photo, problem)),
+        }
     }
 
     /// Forms the series anew, which takes milliseconds if there are thousands of photos.
     pub fn sort(&mut self) {
         let (seen, shots): (Vec<usize>, Vec<&Shot>) = self
-            .answers
+            .seen
             .iter()
             .enumerate()
-            .filter_map(|(i, answer)| Some((i, &answer.as_ref()?.as_ref().ok()?.shot)))
+            .filter_map(|(i, seen)| Some((i, &seen.as_ref()?.shot)))
             .unzip();
         let ranked = rank(&shots, GAP, KEEP);
         let places = ranked.iter().flatten().map(|&(k, place)| (seen[k], place));
@@ -108,7 +115,7 @@ impl Choice {
     }
 
     pub fn seen(&self, photo: usize) -> Option<&Seen> {
-        self.answers[photo].as_ref()?.as_ref().ok()
+        self.seen[photo].as_ref()
     }
 
     pub fn is_judged(&self, photo: usize) -> bool {
@@ -147,7 +154,6 @@ impl Choice {
         }
         self.decisions.insert(photo, keep);
         self.has_begun = true;
-        self.is_unsaved = true;
         self.settle();
     }
 
@@ -173,9 +179,7 @@ impl Choice {
             let same = next.filter(|_| series(next) == row);
             let first = || self.first_shown(&self.series[row?]);
             let next = same.or_else(first).or(next).or(self.shot_beside(false));
-            // If the one shown turned out to be broken, it is in no series.
-            let any = || self.series.iter().find_map(|row| self.first_shown(row));
-            self.current = next.or_else(any).or(self.current);
+            self.current = next.or(self.current);
         }
     }
 
@@ -280,22 +284,10 @@ impl Choice {
         self.series.len()
     }
 
-    /// Photos that could not be judged, and why.
-    pub fn failed(&self) -> impl Iterator<Item = (&Source, &str)> {
-        let answers = self.photos.iter().zip(&self.answers);
-        answers
-            .filter_map(|(photo, answer)| Some((photo, answer.as_ref()?.as_ref().err()?.as_str())))
-    }
-
-    /// The photos that beaker has not judged yet.
+    /// The photos that beaker has not judged yet, nor failed at.
     pub fn unjudged(&self) -> Vec<usize> {
-        let is_open = |answer: &Option<Result<Seen, String>>| match answer {
-            Some(Ok(seen)) => seen.birds.is_none(),
-            answer => answer.is_none(),
-        };
-        (0..self.photos.len())
-            .filter(|&i| is_open(&self.answers[i]))
-            .collect()
+        let is_open = |i: &usize| !self.is_judged(*i) && !self.problems.contains_key(i);
+        (0..self.photos.len()).filter(is_open).collect()
     }
 
     pub fn kept(&self) -> usize {
@@ -317,6 +309,21 @@ impl Choice {
         };
         self.places.iter().filter_map(fate).collect()
     }
+
+    /// Notes that the photos were saved as they are now, or that something went wrong.
+    pub fn note_saved(&mut self, is_whole: bool) {
+        self.saved = Some(if is_whole { self.fates() } else { Vec::new() });
+    }
+
+    /// Whether more or something else is chosen than was saved.
+    pub fn is_unsaved(&self) -> bool {
+        self.fates() != self.saved.as_deref().unwrap_or_default()
+    }
+
+    /// Whether the photographer decided something here, or saved what beaker proposes.
+    pub fn has_decided(&self) -> bool {
+        self.saved.is_some() || !self.decisions.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -324,7 +331,6 @@ pub mod tests {
     use super::*;
     use beaker::detector::{Class, Found, Judged};
     use beaker::sharpness::Sharpness;
-    use std::path::Path;
 
     pub fn source(name: &str) -> Source {
         Source {
@@ -441,8 +447,7 @@ pub mod tests {
         assert_eq!(back, [5, 4, 2]);
         assert_eq!(choice.strip(), [2, 0, 1]);
         assert_eq!(choice.series_count(), 3);
-        let failed = Vec::from_iter(choice.failed().map(|(photo, why)| (&*photo.relative, why)));
-        assert_eq!(failed, [(Path::new("6.jpg"), "it is cut short")]);
+        assert_eq!(choice.problems[&6], "it is cut short");
     }
 
     #[test]
@@ -455,7 +460,7 @@ pub mod tests {
             choice.decide(Some(keep));
         }
         assert_eq!(keeps(&choice), [1, 4, 5]);
-        assert!(choice.is_unsaved && choice.decision(4).is_none());
+        assert!(choice.decision(4).is_none());
         // More photos change the proposal, not the decision.
         answer(&mut choice, 6, Ok(seen(3, Some(5.0))));
         assert_eq!(keeps(&choice), [1, 4, 5, 6]);
@@ -485,10 +490,10 @@ pub mod tests {
             assert_eq!(fate.is_decided, earlier[fate.photo].is_some());
             assert!(!fate.is_decided || fate.stars == earlier[fate.photo]);
         }
-        assert!(!choice.is_unsaved);
+        assert!(!choice.has_decided());
         choice.go_to(2);
         choice.decide(None);
-        assert!(choice.keeps(2) && choice.is_unsaved);
+        assert!(choice.keeps(2) && choice.has_decided());
         assert_eq!(choice.earlier_decisions(), 3);
     }
 
@@ -498,9 +503,9 @@ pub mod tests {
         // The best shot.
         assert_eq!(choice.focus(2), Some((120.0, 100.0)));
         let mut change = |photo: usize, birds: Vec<Bird>, size| {
-            let old = choice.answers[photo].take().unwrap().ok().unwrap();
+            let old = choice.seen[photo].take().unwrap();
             let birds = Some(birds);
-            choice.answers[photo] = Some(Ok(Seen { birds, size, ..old }));
+            choice.seen[photo] = Some(Seen { birds, size, ..old });
             choice.focus(photo)
         };
         let same = [600, 400];
@@ -619,15 +624,33 @@ pub mod tests {
     }
 
     #[test]
-    fn a_photo_that_cannot_be_judged_gives_way() {
+    fn a_photo_that_cannot_be_judged_stays_with_its_decision() {
         let mut choice = Choice::new(sources());
         for i in [0, 3] {
             answer(&mut choice, i, Ok(unjudged(seen(i as u32 * 60, None))));
         }
         choice.go_to(3);
-        answer(&mut choice, 3, Err("the model failed".into()));
-        assert_eq!((choice.current(), choice.failed().count()), (Some(0), 1));
-        answer(&mut choice, 0, Err("the model failed".into()));
-        assert_eq!((choice.current(), choice.series_count()), (None, 0));
+        choice.decide(Some(true));
+        for i in [0, 3] {
+            answer(&mut choice, i, Err("the model failed".into()));
+        }
+        assert_eq!((choice.current(), choice.series_count()), (Some(3), 2));
+        assert_eq!((choice.problems.len(), choice.unjudged().len()), (2, 5));
+        let fates = Vec::from_iter(choice.fates().iter().map(|fate| (fate.photo, fate.stars)));
+        assert_eq!(fates, [(3, Some(5))]);
+    }
+
+    #[test]
+    fn what_was_saved_is_unsaved_again_once_beaker_chooses_another_shot() {
+        let mut choice = Choice::new(sources());
+        assert!(!choice.is_unsaved());
+        answer(&mut choice, 0, Ok(seen(0, Some(40.0))));
+        assert!(choice.is_unsaved() && !choice.has_decided());
+        choice.note_saved(true);
+        assert!(!choice.is_unsaved() && choice.has_decided());
+        answer(&mut choice, 2, Ok(seen(2, Some(20.0))));
+        assert!(choice.is_unsaved());
+        choice.note_saved(false);
+        assert!(choice.is_unsaved());
     }
 }

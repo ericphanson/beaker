@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{Cursor, Read as _};
 use std::path::{Component, Path, PathBuf};
-use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
-use std::{fs, io, mem, thread};
+use std::{fs, io, mem};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use chrono::{NaiveDate, NaiveDateTime};
@@ -178,13 +178,17 @@ pub fn find(
     let twins = take_twins(&mut photos);
     found.leave_out(twins, Why::Twin);
     // Opening each to see where it comes from takes longer than finding them.
-    let number = photos.len();
-    watch.tell(Event::Searching { photos: number });
+    let (all, done) = (photos.len(), Mutex::new(0));
     let id = |photo: &Source| id(&photo.path).to_lowercase();
     let ids: HashSet<String> = photos.iter().map(id).collect();
     let origin = |photo: &Source| {
+        let from = made_from(&photo.path).filter(|from| *from != id(photo));
+        // Locked until it is told, so that the count only goes up.
+        let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+        *done += 1;
+        watch.tell(Event::Checking { done: *done, all });
         watch.check()?;
-        Ok(made_from(&photo.path).filter(|from| *from != id(photo)))
+        Ok(from)
     };
     let origins: Vec<_> = photos.par_iter().map(origin).collect::<Result<_>>()?;
     let each = photos.iter().zip(&origins);
@@ -271,23 +275,6 @@ fn take_twins(photos: &mut Vec<Source>) -> Vec<Source> {
 /// What `-` stands for among the arguments.
 pub type Input = Box<dyn io::Read + Send>;
 
-/// Reads on a thread that nobody waits for once beaker is to stop, as `input` can be silent for long.
-fn read_all(mut input: Input, watch: &Watch) -> Result<Vec<u8>> {
-    let (sender, all) = channel();
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let read = input.read_to_end(&mut bytes);
-        sender.send(read.map(|_| bytes))
-    });
-    loop {
-        watch.check()?;
-        match all.recv_timeout(WAKE) {
-            Err(RecvTimeoutError::Timeout) => {}
-            read => return Ok(read??),
-        }
-    }
-}
-
 struct Search<'a> {
     recursive: bool,
     output_dir: Option<&'a Path>,
@@ -305,8 +292,10 @@ impl Search<'_> {
     fn argument(&mut self, path: &Path) -> Result<(Vec<Source>, Vec<Record>)> {
         let input = self.input.as_mut().filter(|_| path == Path::new("-"));
         if let Some(input) = input {
-            let input = mem::replace(input, Box::new(io::empty()));
-            let bytes = read_all(input, self.watch)?;
+            let mut input = mem::replace(input, Box::new(io::empty()));
+            let mut bytes = Vec::new();
+            let read = move || input.read_to_end(&mut bytes).map(|_| bytes);
+            let bytes = self.watch.wait(read)??;
             ensure!(record::is_lines(&bytes), OTHER);
             return self.lines(path, &bytes);
         }
@@ -341,9 +330,10 @@ impl Search<'_> {
         let wanted = records.iter().filter(|record| record.error.is_none());
         let wanted = Vec::from_iter(wanted.map(|record| Path::new(&record.photo)));
         let has_some = |folder: &Path| wanted.iter().any(|photo| folder.join(photo).exists());
-        // The window runs in no folder that the user knows.
-        let folder = path.parent().unwrap_or(Path::new(""));
-        let is_beside = !has_some(Path::new("")) && has_some(folder);
+        // Cameras give the same names again, so the folder in which beaker runs can hold other photos of
+        // these names. And that of the window is none that its user knows.
+        let folder = parent(path);
+        let is_beside = has_some(folder) && real(folder) != real(Path::new("."));
         ensure!(
             wanted.len() < 2 || is_beside || has_some(Path::new("")),
             "none of the {} photos in it is here or beside it; run beaker in the folder where it was made",
@@ -1091,6 +1081,7 @@ mod tests {
     use image::codecs::jpeg::JpegEncoder;
     use image::{ImageEncoder, Luma, Rgb};
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
     use tempfile::{tempdir, TempDir};
 
     // --- find ---
@@ -1156,11 +1147,12 @@ mod tests {
     #[test]
     fn a_search_that_is_stopped_fails() {
         let folder = folder(&["a.jpg", "b.jpg"]);
-        for photos in [0, 2] {
+        let checking = Event::Checking { done: 1, all: 2 };
+        for last in [Event::Searching { photos: 0 }, checking] {
             let stop = AtomicBool::new(false);
             let watch = Watch {
                 tell: &|event| {
-                    stop.fetch_or(event == Event::Searching { photos }, Ordering::Relaxed);
+                    stop.fetch_or(event == last, Ordering::Relaxed);
                 },
                 stop: &stop,
             };
@@ -1433,6 +1425,14 @@ mod tests {
         assert_eq!(found.photos[0].relative, Path::new("b/a.jpg"));
         assert_eq!(found.known[&photo].width, Some(600));
         assert_eq!(found.problems.len(), 1);
+
+        // This one is also where the tests run.
+        let folder = self::folder(&["example.jpg", "day/birds.jsonl"]);
+        let lines = folder.path().join("day/birds.jsonl");
+        fs::write(lines, r#"{"photo":"../example.jpg"}"#).unwrap();
+        let found = find_in(&folder, &["day/birds.jsonl"], false);
+        assert!(Path::new("../example.jpg").exists());
+        assert!(found.photos[0].path.starts_with(folder.path()));
     }
 
     #[test]
