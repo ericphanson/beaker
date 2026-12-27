@@ -5,18 +5,20 @@
 """Question 1 of PLAN.md: which shots does `cull` throw out because the bird is not sharp?
 
     alias rules="uv run --with-requirements rules.py python -I rules.py"
-    rules run EVAL --part shoots-dev --beaker FILE   keeps the program's answers about the shoots
+    rules run EVAL --part shoots-dev --beaker FILE   keeps the program's answers about the shoots; of the
+                                                     test also `--part shoots-test` and `--part test3`
     rules known EVAL                                 how the measures order the author's photos
     rules opinion EVAL                               the measures beside the words of ../sharpness
     rules report EVAL                                the rules on dev, and what follows by the plan
-    rules report EVAL --part test                    the frozen limits on the test
+    rules limits EVAL                                what each round limit of the chosen rule does on dev
+    rules check EVAL --beaker FILE                   that `cull` throws out on dev what this script does
+    rules report EVAL --part test --open             the frozen limit on the test
 
 EVAL is the folder that holds sharpness/ and cull/, each with its photos and runs. The answers about the
 photos of ../sharpness are those of its second round, `runs/merged` there.
 """
 
 import argparse
-import json
 import sys
 from itertools import combinations, permutations
 from pathlib import Path
@@ -53,8 +55,9 @@ LEAST_CAUGHT = 0.25  # of the shots that both delete, by the estimate; and by th
 SURELY_CAUGHT = 0.10
 STEPS = {"1/e": 0.05, "s/e": 10, "√s/e": 0.5}  # limits are round numbers
 LARGE = 200  # px, from which a head is large
-# The limits that the test is asked about, set from dev and committed before it is opened
-FROZEN = {}
+# What the test is asked about, set from dev and committed before it is opened. By the plan the limit is 160;
+# 150 is easier to remember, loses no more good shots and catches one dud in a hundred less.
+RULE, LIMIT = "s/e", 150
 
 
 # ── Photos and what beaker says about them ───────────────────
@@ -129,9 +132,14 @@ def judged(row: dict) -> dict:
 
 
 def run(options):
-    top, part = options.eval, options.part
-    files = {p: top / "cull" / p for p in listed(part)["path"]}
-    to = top / "cull/runs" / PROGRAM / part / "detect.jsonl"
+    part, top = options.part, options.eval / "cull"
+    if part.startswith("shoots"):
+        paths = listed(part)["path"]
+    else:
+        top = options.eval / "sharpness"
+        paths = answers.photos(top, part, answers.BIRDS)["path"]
+    files = {p: top / p for p in paths}
+    to = top / "runs" / PROGRAM / part / "detect.jsonl"
     to.parent.mkdir(parents=True, exist_ok=True)
     left = {name: files[name] for name in answers.todo(files, to)}
     answers.ask(options.beaker, "detect", left, to)
@@ -222,7 +230,11 @@ GROUPS = {
 }
 
 
-def of_rules(report: Report, table: dict, limits: dict[str, float]):
+def named(rule: str, limit: float | None) -> str:
+    return f"{rule} < {limit:g}" if limit else rule
+
+
+def of_rules(report: Report, table: dict, limits: list[tuple[str, float | None]]):
     """What each rule throws out with its limit, for each group"""
     for what, among, bound in (
         ("kept by both judges, thrown out", "kept", ("most", 2 * MOST_LOST)),
@@ -233,13 +245,10 @@ def of_rules(report: Report, table: dict, limits: dict[str, float]):
             if how == "photographers" and among == "between":
                 continue
             rows = rows | {"between": ~(rows["kept"] | rows["dud"])}
-            rows |= {f"out@{r}": thrown(rows, r, limit) for r, limit in limits.items()}
+            rows |= {named(*rule): thrown(rows, *rule) for rule in limits}
             for name, group in GROUPS.items():
                 some = pick(rows, group(rows) & rows[among])
-                shares = {
-                    f"{r} < {limit:g}" if limit else r: Weighted(f"out@{r}")
-                    for r, limit in limits.items()
-                }
+                shares = {named(*rule): Weighted(named(*rule)) for rule in limits}
                 report.add(f"1, over {how}", what, some, shares, bound, name)
 
 
@@ -308,17 +317,46 @@ def outcome(lost, caught) -> str:
     return "passes" if sure else "not shown"
 
 
-def outcome_of(report: Report, variant: str) -> str:
-    def found(what):
-        return [
-            (row["value"], row["low"], row["high"])
-            for row in report.rows
-            if row["what"].startswith(what)
-            and row["subgroup"] == "all"
-            and row.get("variant") == variant
-        ]
+def found_of(report: Report, variant: str, what: str, group: str = "all") -> list:
+    """(estimate, low, high) over photos and over photographers; nothing if there are too few"""
+    return [
+        (row["value"], row["low"], row["high"])
+        for row in report.rows
+        if row["what"].startswith(what)
+        and row["subgroup"] == group
+        and row.get("variant") == variant
+    ]
 
-    return outcome(found("kept by both"), found("deleted by both"))
+
+def outcome_of(report: Report, variant: str) -> str:
+    kinds = "kept by both", "deleted by both"
+    return outcome(*(found_of(report, variant, what) for what in kinds))
+
+
+SIZES = list(GROUPS)[1:3]  # what beaker can see of a photo before it judges it
+
+
+def verdict(report: Report, table: dict) -> str:
+    """What follows on the test for the frozen rule: its outcome, and that of the subgroups. Heads of a size
+    that fails are left alone, and the rule has to pass without them."""
+    rule = named(RULE, LIMIT)
+    says, failed = outcome_of(report, rule), []
+    for group in list(GROUPS)[1:]:
+        lost = found_of(report, rule, "kept by both", group)
+        if any(low > 2 * MOST_LOST for _, low, _ in lost):
+            failed.append(group)
+    if alone := [group for group in failed if group in SIZES]:
+        value = table[RULE]
+        for group in alone:
+            value = np.where(GROUPS[group](table), np.inf, value)
+        rest = Report()
+        of_rules(rest, table | {RULE: value}, [(RULE, LIMIT)])
+        without = outcome_of(rest, rule)
+        if says == "passes":
+            says = without if without == "passes" else "not shown"
+        says += f"; {' and '.join(alone)} have to be left alone, and then: {without}"
+    others = [group for group in failed if group not in SIZES]
+    return says + (f"; the documents name {', '.join(others)}" if others else "")
 
 
 def without_head(report: Report, table: dict):
@@ -402,22 +440,33 @@ def opinion(options):
     out.print()
 
 
-def report(options):
+def labelled(options) -> tuple[list[dict], dict]:
+    """The answers of the judges, and a row for each photo that stands for others: without the author's
+    photos, which were drawn in another way"""
     test = options.part == "test"
-    if test and not FROZEN:
-        raise SystemExit("no limits are frozen, so the test stays closed")
+    if test and not options.open:
+        raise SystemExit("the test is sealed. --open shows it, once")
     labels = sharpness.read_labels("test" if test else "dev", HERE / "labels")
     if not labels:
         raise SystemExit("no labels")
-    parts = TEST if test else DEV
-    table = table_of(labels, {p["photo"]: p for p in photos(options.eval, parts)})
+    found = photos(options.eval, TEST if test else DEV)
+    table = table_of(labels, {p["photo"]: p for p in found})
+    return labels, pick(table, table["weight"] > 0)
+
+
+def with_bird(table: dict) -> dict:
+    """The rules are not about photos in which beaker finds no bird, which `cull` never keeps"""
+    return pick(table, table["kind"] != "none")
+
+
+def report(options):
+    test = options.part == "test"
+    labels, everything = labelled(options)
     judges(labels)
-    # Without the author's photos, which were drawn in another way; and the rules are not about photos
-    # in which beaker finds no bird, which `cull` never keeps.
-    everything = pick(table, table["weight"] > 0)
-    asked = pick(everything, everything["kind"] != "none")
-    out, limits = Report(), FROZEN or {rule: limit_on(asked, rule) for rule in MEASURES}
-    of_rules(out, asked, {WORD: None} | limits)
+    asked = with_bird(everything)
+    by_plan = {rule: limit_on(asked, rule) for rule in MEASURES} if not test else {}
+    out, rules = Report(), [(WORD, None), *by_plan.items(), (RULE, LIMIT)]
+    of_rules(out, asked, rules)
     compare(out, asked)
     without_head(out, everything)
     out.print()
@@ -428,26 +477,86 @@ def report(options):
     for first, other, found in pairs:
         gain, low, high = (100 * value for value in found)
         print(f"| {first} | {other} | {gain:+.1f} | {low:.1f} to {high:.1f} |")
-    print(f"\nLimits: {json.dumps(limits, ensure_ascii=False)}")
-    if not test:
-        print(f"By the plan: {choice(asked)}")
+    if test:
+        print(f"\n{named(RULE, LIMIT)}: {verdict(out, asked)}")
         return
-    for rule, limit in limits.items():
-        name = f"{rule} < {limit:g}" if limit else rule
-        print(f"{name}: {outcome_of(out, name)}")
+    print(f"\nBy the plan: {choice(asked)}, limits {by_plan}")
+
+
+def limits(options):
+    """What each round limit of the chosen rule does on dev, and what it would without small heads"""
+    asked = with_bird(labelled(options)[1])
+    rules = [(RULE, limit) for limit in range(100, 201, STEPS[RULE])]
+    out = Report()
+    of_rules(out, asked, rules)
+    print(
+        "| Limit | Good shots lost | by photographers | Duds caught | by photographers |"
+    )
+    print("|---" * 5 + "|")
+    for rule in rules:
+        kinds = "kept by both", "deleted by both"
+        cells = [c for what in kinds for c in found_of(out, named(*rule), what)]
+        cells = [f"{v:.1%} ({low:.0%} to {high:.0%})" for v, low, high in cells]
+        print(f"| {rule[1]} | " + " | ".join(cells) + " |")
+    large = asked | {"out": thrown(asked, RULE, LIMIT) & (asked["size"] >= LARGE)}
+    for what in ("kept", "dud"):
+        shares = [
+            share(t["out"], t[what], t["weight"]) for t in (large, by_person(large))
+        ]
+        print(
+            f"{LIMIT}, only heads from {LARGE} px, {what}:",
+            *map("{:.0%}".format, shares),
+        )
+    row = {p["photo"]: p["row"] for p in photos(options.eval, DEV[:1])}
+    said = pl.read_csv(HERE / "labels/author.csv").rows()
+    for verdict in SAID:
+        his = [
+            judged(row[photo])[RULE] < LIMIT for photo, word in said if word == verdict
+        ]
+        print(f"the author's photos, {verdict}: {sum(his)} of {len(his)} thrown out")
+    whole = [judged(p["row"]) for p in photos(options.eval, DEV[3:])]
+    out = [p["kind"] == "head" and p[RULE] < LIMIT for p in whole]
+    print(
+        f"{sum(out)} of the {len(whole)} photos of whole shoots have less than {LIMIT}"
+    )
+
+
+def check(options):
+    """Asks `cull` about all photos of dev, and compares what it throws out and keeps with this script"""
+    wrong = 0
+    for part in DEV:
+        here = {p["photo"]: p["row"] for p in photos(options.eval, [part])}
+        to = options.eval / "cull/runs/check" / f"{part}.jsonl"
+        to.parent.mkdir(parents=True, exist_ok=True)
+        left = answers.todo(here, to)
+        answers.ask(options.beaker, "cull", {n: options.eval / n for n in left}, to)
+        kept = False  # whether an earlier shot of the series was
+        for row in answers.read_lines(to):
+            ours = judged(here[row["photo"]])
+            kept = kept and row["rank"] > 1
+            theirs = (row.get("sharpness") or {}).get("detail", NAN)
+            same = np.isclose(ours[RULE], theirs, rtol=1e-4, equal_nan=True)
+            same &= row["lacks_detail"] == bool(ours[RULE] < LIMIT)
+            keep = "sharpness" in row and not row["lacks_detail"] and not kept
+            wrong += not (same and row["keep"] == keep)
+            kept |= row["keep"]
+        print(f"{part}: {len(here)} photos compared", flush=True)
+    print(f"{wrong} differ")
+    return int(wrong > 0)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("step", choices=["run", "known", "opinion", "report"])
+    steps = {f.__name__: f for f in (run, known, opinion, report, limits, check)}
+    parser.add_argument("step", choices=steps)
     parser.add_argument("eval", type=Path)
-    parts = ["shoots-dev", "shoots-test", "test"]
+    parts = ["shoots-dev", "shoots-test", "test3", "test"]
     parser.add_argument("--part", choices=parts, default=parts[0])
     parser.add_argument("--beaker", type=Path)
+    parser.add_argument("--open", action="store_true", help="show the sealed part")
     options = parser.parse_args()
-    steps = {f.__name__: f for f in (run, known, opinion, report)}
-    steps[options.step](options)
+    return steps[options.step](options)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

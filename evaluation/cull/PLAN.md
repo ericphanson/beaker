@@ -1,6 +1,7 @@
 # Culling: plan
 
-Written before any judge saw a sheet and before a rule was compared with their answers. The
+Written before any judge saw a sheet and before a rule was compared with their answers. What dev said, the
+rule and the sample of the test were added on 2026-12-27, before beaker ran on a sealed part. The
 [protocol](../README.md) applies. Culling is to remove the shots that are blurred or out of focus. Today `cull`
 keeps the best shot of each series, even if every shot of it is blurred, and a single blurred shot gets five stars.
 
@@ -12,6 +13,8 @@ keeps the best shot of each series, even if every shot of it is blurred, and a s
 | `fetch.py`, `shoots.parquet` | whole shoots from Flickr: chooses, splits, downloads; the list has checksums |
 | `rules.py`, `test_rules.py` | runs the program, applies the rules, makes every number; tests on made-up answers |
 | `sheets.py`, [INSTRUCTIONS.md](INSTRUCTIONS.md) | makes the sheets for the judges, reads what they answer |
+| `order.py`, `test_order.py` | the same for question 2, with the scripts of [`series/`](../series/PLAN.md) |
+| `results/` | the numbers |
 | `labels/` | the author's answers, the judges' answers, photos left out and why |
 
 ## What was known before
@@ -102,6 +105,13 @@ untouched ones, and answers alike when asked twice in at least 70%. If a judge f
 agreement with each other and with the author's 20 answers is reported as weighted kappa. If one of them keeps more
 than a quarter of what he deletes, he is stricter than the judges, and the documents say so beside every number.
 
+**On dev both count.** They deleted 6 of 6 and 6 of 6 of the strongly blurred controls, kept 12 and 12 of the 12
+untouched ones, and answered alike in 32 and 31 of 33 photos asked twice. Their kappa with each other is 0.89, with
+the author's 20 answers 0.77 and 0.55. Neither is clearly stricter or laxer than he is: of the 13 that he deletes,
+they keep none. Where they differ from him, one is laxer once; the other is laxer three times and stricter three
+times, each time by one step. So their answers are used as they are. Both had seen a list of the author's 30 photos by
+their numbers, but no sheet has such a number.
+
 **A second opinion:** the judges of `sharpness/` said of heads in the same parts whether they are sharp, soft
 or blurred, but were asked to allow for few pixels. How c, d and e tell their "sharp" from the rest is reported
 (`rules.py opinion`) and decides nothing.
@@ -139,6 +149,33 @@ Photos in which beaker finds no bird are not counted, since `cull` never keeps t
 4. The rule stays only if it catches clearly more than b does at the same loss. Otherwise b is taken.
 5. The limit must not throw out any of the three photos that the author keeps. If it does, it is lowered.
 
+**What dev said** ([numbers](results/dev.csv)): 298 photos with a bird by 263 people, of them 89 good shots and 126
+duds. In brackets the 95% interval.
+
+| Rule | Lost, of photos | of photographers | Caught, of photos | of photographers |
+|---|---|---|---|---|
+| the word "blurred" | 0% (0 to 4) | 0% (0 to 4) | 16% (7 to 29) | 9% (4 to 15) |
+| 1/e below 0.65 | 2% (0 to 8) | 2% (0 to 8) | 43% (29 to 57) | 23% (15 to 31) |
+| √s/e below 11.5 | 3% (0 to 9) | 5% (1 to 12) | 81% (69 to 90) | 71% (62 to 79) |
+| s/e below 160 | 3% (0 to 9) | 5% (1 to 12) | 84% (72 to 93) | 82% (74 to 89) |
+| **s/e below 150** | 2% (0 to 8) | 4% (0 to 10) | 83% (71 to 92) | 81% (73 to 88) |
+
+At the same loss, s/e catches 34 points more than 1/e (21 to 47), as many as √s/e (−1 to 3), and 53 more than the
+word (40 to 74). So by the plan the rule is s/e, with a limit of 160.
+
+**The rule: a shot is thrown out if no head in it has a detail of 150**, that is if s/e is below 150 for all of them.
+150 is easier to remember than 160, loses no more and catches 1 point less. A limit of 100 or 120 would be easier still,
+but catches 11 or 4 points less. `cull` has it as `--min-detail 150`, and `detect` prints each head's detail. `0` throws
+nothing out. Of the author's 30 photos it throws out all 19 that he deletes, 5 of 8 of which he is unsure, and none of
+the 3 that he keeps.
+
+**Two weak spots**, known beforehand:
+
+- *Heads under 200 px*: 3 of their 10 good shots are lost, of the 79 of larger heads none. Such heads are most of the
+  duds, too: if they were left alone, only 9% would be caught.
+- *Small copies*: in the shoots, copies of 1,024 px, 505 of 677 photos are thrown out. Of the 64 with a bird
+  that the judges were asked about, both delete 40 and keep 7; the rule throws out 27 and 1 of these.
+
 **On the test**, once, with the rule and limit frozen in `rules.py`:
 
 | | Result |
@@ -147,11 +184,44 @@ Photos in which beaker finds no bird are not counted, since `cull` never keeps t
 | *lost* above 5% by the estimate, or *caught* below 25% | **fails**: `cull` throws nothing out, shows each shot's detail, and the documents say that beaker cannot tell |
 | anything else | **not shown**: the rule is there as an option, off unless asked for |
 
-The limit is not changed on the test.
+The limit is not changed on the test. Shares are compared as they are, not rounded.
+
+What is done then:
+
+| | `cull` and the window | Documents |
+|---|---|---|
+| passes | stay as they are now | the numbers of the test replace those of dev |
+| fails | throw nothing out; `--min-detail` goes, the detail is still shown | beaker cannot tell a dud from a good shot |
+| not shown | `--min-detail` stays, with 0 as its default | what the option did on the test, and that it is not proven |
+
+**Sample of the test** (`sheets.py expect EVAL --part test`): one round of at most 130 sheets. The strata are now those
+of the frozen rule, below and above 150 and "far" from half and from twice that. Nearly all photos above it are
+asked about, most of those down to 75, and few of the rest, where dev had no good shot. If test3 is like dev:
+
+| Stratum | Commons | iNaturalist | Flickr |
+|---|---|---|---|
+| far above | 79 of 92 | 13 | 2 |
+| above | 25 | 51 | 3 |
+| below | 8 | 79 of 110 | 7 |
+| far below | 2 | 20 of 217 | 15 |
+| no head | – | 8 of 51 | 7 |
+| no bird | 5 | 6 of 31 | 3 |
+
+With a tenth asked twice and 24 new controls that makes 390 items. About 119 of them will be good shots, and 106 duds,
+worth 46 because of their weights. If all good shots weighed the same, the rule would pass with up to 5 lost, and fail
+from 6 on. If it is as good as on dev, it passes in about three of four cases, and if 4% are really lost, in two of three.
+If 80% of the duds are caught, the interval is 66 to 90%.
 
 **Subgroups:** heads below and from 200 px, the three sources, photos that their photographers call blurry. A subgroup
 fails if its whole interval of *lost* is above 10%; the rule then leaves such photos alone, or if beaker cannot know
-that a photo belongs to it, the documents name it.
+that a photo belongs to it, the documents name it. If a size of head is left alone, the rest has to pass by the
+table above, or the rule is only an option ("not shown"). For small heads that may well happen. If the truth is 3 in 10,
+as on dev, one of three such tests loses 4 of 10, and then they are left alone. But most duds have small heads, so the
+rest would catch too little, and the rule would be off by default.
+
+**The author** answers about 30 photos of iNaturalist that are also on the sheets, one per photographer, two thirds of them
+with a detail between 100 and 225 (`sheets.py page`). His answers are reported beside the rule and the judges, by the
+measures above, and decide nothing, because they are few.
 
 **Fixed whatever the rule:**
 
@@ -188,15 +258,27 @@ for each. Test-3 decides alone, because the other parts are known.
 "Clearly" is with the whole 95% interval. If dev repeats itself, with 35% for A in about 100 cases, the interval is
 25 to 45%.
 
+**W orders by s/e**, so it is G. Dev, test-1 and test-2 have 84, 108 and 95 such cases without doubles (`order.py
+cases`), 28 and 21 of the last two in `archive`, which one person took. Whole people are drawn for the intervals, so he
+counts as one; the share without him is reported. All series of Commons are asked about too, 51 people's, because
+the marks need to know which shots are one series. If W replaces A, a series still keeps only shots with enough detail,
+and `detect` still shows both numbers. If A stays, nothing changes. `order.py`, tried on test-2, gives the numbers that
+the second round published.
+
 Question 2 is asked whatever question 1 brings on the test, and the reverse. If one fails, the other stands.
 
 ## Opening
 
 `sharpness/` test3, `shoots-test` and `series/` test-3 are opened together, once. Before that, the limit goes into
-`FROZEN` in `rules.py`, and it is committed with this plan. Then the program runs on the test, and `sheets.py` with
-`--part test` draws the sample by the same rules: `look`, to leave out photos in which people can be recognised, then
-`draw`. Two new judges answer, and `rules.py report EVAL --part test` reckons. Every opening is in
-[OPENED.md](OPENED.md).
+`rules.py`, and it is committed with this plan. Then the program runs on the test, and the sheets are drawn, unseen:
+`sheets.py draw EVAL --part test` and `order.py sheets EVAL`. What they print goes to a file that is read with the
+results. Two new judges answer, `rules.py report EVAL --part test --open` and `order.py report EVAL --open` reckon.
+Every opening is in [OPENED.md](OPENED.md).
+
+- **People in photos.** Whoever draws the sheets may not look at them, so photos in which somebody can be recognised are
+  not left out, as they were on dev. Sheets are not passed on. Whoever shows a photo of the test looks for people first.
+- **Commons is slow**, so of each photographer in test3 only the first two photos by the pool's hash were downloaded.
+  More are never drawn, but where one of the two is unfit, no third takes its place.
 
 ## Limits known beforehand
 

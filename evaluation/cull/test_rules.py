@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 import rules
+import sheets
 
 
 def table(**columns):
@@ -160,6 +161,50 @@ def test_outcomes_of_the_plan(lost, caught, expected):
     # Over photos and over photographers, both have to be good.
     assert rules.outcome([lost, fine[0]], [caught, fine[1]]).startswith(expected)
     assert rules.outcome([fine[0], lost], [fine[1], caught]).startswith(expected)
+
+
+def on_the_test(lost_small, lost_large, small_duds):
+    """100 good shots each of small and large heads, of which so many are thrown out, and 100 duds, all
+    thrown out, of which so many have small heads"""
+    under = rules.LIMIT / 2
+    value = np.full(300, 2.0 * rules.LIMIT)
+    value[:lost_small] = value[100 : 100 + lost_large] = value[200:] = under
+    size = np.repeat([50.0, 500.0, 500.0], 100)
+    size[200 : 200 + small_duds] = 50
+    is_kept = np.arange(300) < 200
+    rows = table(**{rules.RULE: value, "size": size, "kept": is_kept, "dud": ~is_kept})
+    rows |= {"source": np.full(300, "inat"), "truth": np.full(300, "")}
+    out = rules.Report()
+    rules.of_rules(out, rows, [(rules.RULE, rules.LIMIT)])
+    return rules.verdict(out, rows)
+
+
+def test_a_size_of_head_that_fails_is_left_alone():
+    assert on_the_test(2, 2, 90) == "passes"
+    # 18 of 100 small heads are lost, 9% in all. Without them the rule loses 1% and catches half the duds.
+    says = on_the_test(18, 1, 50)
+    assert says.startswith("fails") and says.endswith("and then: passes")
+    # Then it catches nothing.
+    assert "and then: fails: it finds too few duds" in on_the_test(18, 0, 100)
+
+
+def test_the_test_is_asked_most_about_what_may_be_lost():
+    pool = sheets.Pool.__new__(sheets.Pool)
+    pool.part = "test"
+    values = (0.4, 0.6, 1.0, 2.0)
+    photos = [{"kind": "head", rules.RULE: v * rules.LIMIT} for v in values]
+    names = [pool.stratum(photo) for photo in [*photos, {"kind": "bird"}]]
+    assert names == ["far below", "below", "above", "far above", "no head"]
+
+
+def test_the_sheets_of_the_test_are_never_too_many():
+    there = {kind: 500 for kind in sheets.OF_TEST} | {("flickr", "above"): 170}
+    quotas = sheets.quotas_of_test(there)
+    asked = 170 + sum(quotas.values())
+    most = sheets.SHEETS * sheets.ROWS
+    assert most - 3 <= asked + round(asked / 10) + 24 <= most
+    few = {kind: 5 for kind in sheets.OF_TEST}
+    assert sheets.quotas_of_test(few) == sheets.OF_TEST
 
 
 def test_the_judges_are_checked():

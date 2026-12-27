@@ -126,7 +126,9 @@ def series_of(folder):
 
 def shot(folder, facts, name):
     photo, row = facts.photos[name], facts.found[name]
-    where = folder / f"photos/{photo['part']}/commons/{photo['set']}/{name}.jpg"
+    where = (
+        folder / f"photos/{photo['part']}/{photo['source']}/{photo['set']}/{name}.jpg"
+    )
     size, bird = np.array([row["width"], row["height"]] * 2), None
     if birds := row.get("birds"):
         largest = max(birds, key=second.box_area)

@@ -7,7 +7,9 @@
     alias sheets="uv run --with-requirements sheets.py python -I sheets.py"
     sheets draw EVAL              the sheets, the examples and the key; all steps take --part test
     sheets look EVAL OUT          all photos that were drawn, small, to find those that must be left out
-    sheets expect EVAL            how wide the intervals will be, from the key and numbers only
+    sheets expect EVAL            how wide the intervals will be, from the key and numbers only; those of
+                                  the test from the answers about dev and the list of its photos
+    sheets page EVAL OUT          of the test, 30 photos for the author, as a JSON file
     sheets read EVAL JUDGE JUDGE  the answers of two judges, a CSV file or a folder each
 
 `draw` writes EVAL/cull/labels/sheets/<a neutral name>/*.png, the examples and INSTRUCTIONS.md beside
@@ -18,6 +20,7 @@ labels/labels-<part>.csv.
 import argparse
 import collections
 import csv
+import json
 import shutil
 import string
 import sys
@@ -29,7 +32,16 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import rules  # noqa: E402  (which finds ../sharpness)
-from rules import MEASURES, SAID, WORD, answers, judged, photos, sharpness  # noqa: E402
+from rules import (  # noqa: E402
+    LIMIT,
+    MEASURES,
+    RULE,
+    SAID,
+    answers,
+    judged,
+    photos,
+    sharpness,
+)
 from label import answers_of, as_saved, number, prepared  # noqa: E402
 
 PARTS = {"dev": rules.DEV, "test": rules.TEST}
@@ -77,6 +89,27 @@ QUOTAS = {
     ("inat", "below"): 10,
     ("inat", "no head"): 8,
     ("inat", "no bird"): 6,
+}
+# On the test only the frozen limit counts. Nearly all photos above it are asked about, because the share of
+# good shots that are lost hangs on their number, and most of those from half of it on, where a good shot may
+# be thrown out. Of these at most so many; if the sheets are too many, fewer of the largest.
+OF_TEST = {
+    ("commons", "far above"): 110,
+    ("inat", "below"): 110,
+    ("inat", "far below"): 20,
+    ("inat", "no head"): 8,
+    ("inat", "no bird"): 6,
+}
+# For the author: how many photos of which detail, two thirds of them near the limit
+PAGE = {
+    (0, 50): 2,
+    (50, 100): 3,
+    (100, 125): 5,
+    (125, 150): 5,
+    (150, 175): 5,
+    (175, 225): 5,
+    (225, 300): 3,
+    (300, 1e9): 2,
 }
 # The sigma of a control's blur in sizes of the head, and how many there are of each, and as many
 # of the same photos untouched
@@ -152,6 +185,10 @@ class Pool:
         share between those at the ends of PLAUSIBLE; and on which side of HALFWAY it lies"""
         if photo["kind"] != "head":
             return {"bird": "no head", "none": "no bird"}[photo["kind"]]
+        if self.part == "test":
+            value = photo[RULE] / LIMIT
+            far = "far " if value < 0.5 or value >= 2 else ""
+            return far + ("below" if value < 1 else "above")
         low, high = self.ends
         places = [self.place(rule, photo[rule]) for rule in MEASURES]
         if max(places) < low:
@@ -174,10 +211,22 @@ def item(photo: dict, **more) -> dict:
     return about | {"about": photo, "pictures": None} | more
 
 
+def quotas_of_test(there: dict[tuple, float]) -> dict:
+    """OF_TEST, or less if so many photos of each stratum do not fit on the sheets"""
+    quotas = dict(OF_TEST)
+    while True:
+        asked = sum(min(n, quotas.get(kind, n)) for kind, n in there.items())
+        if asked * 1.1 + 2 * len(BLURS) * CONTROLS + 1 <= SHEETS * ROWS:
+            return quotas
+        quotas[max(quotas, key=quotas.get)] -= 1
+
+
 def drawn(pool: Pool) -> list[dict]:
-    items = []
-    for (source, kind), some in pool.strata().items():
-        quota = QUOTAS.get((source, kind), len(some))
+    items, strata, quotas = [], pool.strata(), QUOTAS
+    if pool.part == "test":
+        quotas = quotas_of_test({kind: len(some) for kind, some in strata.items()})
+    for (source, kind), some in strata.items():
+        quota = quotas.get((source, kind), len(some))
         weight = len(some) / max(min(quota, len(some)), 1)
         print(f"  {source}, {kind}: {min(quota, len(some))} of {len(some)}")
         for photo in some[:quota]:
@@ -193,8 +242,11 @@ def drawn(pool: Pool) -> list[dict]:
 
 
 def controls(pool: Pool, items: list[dict]) -> list[dict]:
-    """Heads that both judges of ../sharpness called sharp, as they are and blurred by a known amount"""
+    """Heads that both judges of ../sharpness called sharp, as they are and blurred by a known amount; for
+    the test others than for dev"""
     asked = {i["group"] for i in items}
+    if pool.part == "test":
+        asked |= {r["group"] for r in table("labels-dev.csv") if r["control"]}
     sharp = []
     for part in rules.DEV[:3]:
         for row in sharpness.asked(sharpness.read_labels(part), "one"):
@@ -410,6 +462,34 @@ def look(options):
     print(f"{len(items)} photos in {options.out}")
 
 
+def page(options):
+    """30 photos of iNaturalist from the sheets for the author, one of each photographer"""
+    pool = Pool(options.eval, "test")
+    shown = {
+        row["photo"] for row in key_of(options) if row["stratum"].startswith("inat")
+    }
+    some = [p for p in pool.photos if p["photo"] in shown and p["kind"] == "head"]
+    some.sort(key=lambda p: number("page", p["photo"]))
+    files = rules.pl.read_parquet(HERE.parent / "sharpness/files.parquet")
+    licence = {f"sharpness/{f['path']}": f["license"] for f in files.to_dicts()}
+    chosen = {}
+    for (low, high), count in PAGE.items():
+        found = [p for p in some if low <= p[RULE] < high and p["group"] not in chosen]
+        found = list({p["group"]: p for p in reversed(found)}.values())
+        found.sort(key=lambda p: number("page", p["photo"]))
+        if len(found) < count:
+            raise SystemExit(f"fewer than {count} from {low} to {high}")
+        chosen |= {p["group"]: p for p in found[:count]}
+    rows = [
+        {"id": Path(p["photo"]).stem, "photo": str(options.eval / p["photo"])}
+        | {"head": p["at"]["head"]["bbox"], "detail": p[RULE]}
+        | {"thrown_out": bool(p[RULE] < LIMIT), "licence": licence[p["photo"]]}
+        for p in sorted(chosen.values(), key=lambda p: number("page order", p["photo"]))
+    ]
+    options.out.write_text(json.dumps(rows, indent=1) + "\n")
+    print(f"{len(rows)} photos in {options.out}")
+
+
 # ── Answers ──────────────────────────────────────────────────
 
 
@@ -444,9 +524,66 @@ def read(options):
         out.writerows(sorted(rows, key=lambda r: r["name"]))
 
 
+def expect_of_test(options):
+    """The same for the test, before beaker has run on it: its photographers give as many photos as the lists
+    say, and of these as many are of each stratum, and good or duds, as on dev"""
+    kept, dud, pool = [], [], Pool(options.eval, "dev")
+    pool.part = "test"  # for its strata
+    strata = pool.strata()
+    said = {r["photo"]: r for r in table("labels-dev.csv") if r["repeat"] == "0"}
+    files = rules.pl.read_parquet(HERE.parent / "sharpness/files.parquet")
+    files = files.filter(rules.pl.col("source").is_in(answers.BIRDS))
+    here = rules.pl.Series(
+        [(options.eval / "sharpness" / p).exists() for p in files["path"]]
+    )
+
+    def most(some):
+        return some.group_by("group").len()["len"].clip(upper_bound=MOST_EACH).sum()
+
+    shoots = rules.pl.read_parquet(rules.SHOOTS)
+    people = [
+        shoots.filter(part=p)["who"].n_unique() for p in ("shoots-test", "shoots-dev")
+    ]
+    times = {"flickr": people[0] / people[1]}
+    for source in answers.BIRDS:
+        dev = files.filter(
+            here & (files["source"] == source) & (files["split"] != "test3")
+        )
+        times[source] = most(files.filter(source=source, split="test3")) / most(dev)
+    there_are = {kind: len(some) * times[kind[0]] for kind, some in strata.items()}
+    quotas = quotas_of_test(there_are)
+    for (source, kind), some in strata.items():
+        there = there_are[source, kind]
+        asked = min(there, quotas.get((source, kind), there))
+        known = [said[p["photo"]] for p in some if p["photo"] in said]
+        both = [
+            sharpness.both(row, "verdict") for row in known if row["weight"] != "0.0000"
+        ]
+        shares = [both.count(word) / max(len(both), 1) for word in ("keep", "delete")]
+        print(
+            f"  {source}, {kind}: {asked:.0f} of {there:.0f}; good {shares[0]:.0%}, duds {shares[1]:.0%}"
+        )
+        if kind != "no bird":
+            kept.append((asked * shares[0], there / asked))
+            dud.append((asked * shares[1], there / asked))
+    for name, some, shares in (
+        ("good", kept, (0.02, 0.03, 0.04)),
+        ("duds", dud, (0.8,)),
+    ):
+        count, weight = np.array(some).T
+        many = (count @ weight) ** 2 / (count @ weight**2)
+        print(f"{name}: {count.sum():.0f}, as good as {many:.0f}", end="")
+        for share in shares:
+            low, high = sharpness.exact_95(share, many)
+            print(f"; {share:.0%} gets {low:.0%} to {high:.0%}", end="")
+        print()
+
+
 def expect(options):
     """What the intervals will be if the judges draw the line where the author does: kept from √s/e of
     13, deleted under 8.6, and one in ten otherwise"""
+    if options.part == "test":
+        return expect_of_test(options)
     here = photos(options.eval, PARTS[options.part])
     about = {p["photo"]: judged(p["row"]) for p in here}
     asked = [r for r in key_of(options) if r["repeat"] == "0"]
@@ -469,14 +606,14 @@ def expect(options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (draw, look, expect, read)}
+    steps = {f.__name__: f for f in (draw, look, expect, page, read)}
     parser.add_argument("step", choices=steps)
     parser.add_argument("eval", type=Path)
     parser.add_argument("judges", type=Path, nargs="*")
     parser.add_argument("--part", choices=PARTS, default="dev")
     parser.add_argument("--incomplete", action="store_true")
     options = parser.parse_args()
-    if options.step == "look":
+    if options.step in ("look", "page"):
         (options.out,) = options.judges
     steps[options.step](options)
 

@@ -9,7 +9,7 @@ sharpest shots of a burst, and cuts birds out of their background. Everything ru
 |---|---|
 | `beaker detect` | finds birds and their heads, eyes and beaks, says how sharp they are, and crops them |
 | `beaker identify` | says which species the birds are |
-| `beaker cull` | sorts photos into series and picks the sharpest of each |
+| `beaker cull` | sorts photos into series, picks the sharpest of each, and throws out blurred ones |
 | `beaker cutout` | removes the background |
 | `beaker collage` | puts the birds of many photos in one picture |
 | `beaker quality` | scores whole photos for technical quality |
@@ -57,6 +57,7 @@ beaker identify --near 52.37,4.9 photos/     # surer, for photos that do not say
 beaker identify --xmp photos/                # names as keywords for photo programs
 
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
+beaker cull --min-detail 100 burst/          # keep more; 0 keeps the best of each series, even if blurred
 beaker cull --copy-to best/ burst/           # copy the photos to keep
 beaker cull --xmp burst/                     # star ratings for photo programs
                                              # these two save beaker's choice; for your own, use beaker-gui
@@ -70,7 +71,7 @@ beaker quality --json photos/ > scores.jsonl # one JSON object per photo
 Each photo gives one line:
 
 ```
-in/example.jpg: 1 bird, head soft (blur 44), saved 2 crops
+in/example.jpg: 1 bird, head soft (blur 44, detail 83), saved 2 crops
 ```
 
 Results go next to the photo, or into the folder that `--output-dir` names: `example_crop-head.jpg`,
@@ -115,6 +116,11 @@ another.
   is given as if it had 200. [How it works](./docs/blur-score/README.md)
 - **Sharp** is a head with a blur up to 43, **blurred** one from 63, **soft** one between them. Heads under
   some 55 pixels and birds without a visible head get no such word.
+- **Detail** is the size of a head divided by the width of its edges, both in pixels: the root of its box's
+  area over `pixels / resolved` in the JSON. Blurred heads have little, and so have small ones. If no head in a
+  shot has a detail of 150 (`--min-detail`), `cull` does not keep it, even if it is the best of its series. So
+  give it the camera's files: `example.jpg`, a copy made smaller, has 83. A bird without a visible head has no
+  detail, and is not thrown out for it.
 - **Species** come from the bird's looks and, if the photo has them, the place and the day. Beaker
   gives a species name only if 98 of 100 such names are right (`--sure`), and otherwise the genus, the
   family, or neither; `--json` has the five best guesses. The place is not sent anywhere.
@@ -191,6 +197,10 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
 
 **Choosing shots** ([results](./evaluation/series/RESULTS.md))
 
+- `cull` throws out shots by their `detail`, which is [not tested yet](./evaluation/cull/PLAN.md). On the photos
+  that chose the limit, it threw out 5 in 6 of the shots that both AI judges would delete for their blur, and
+  1 in 40 of those that both would keep. But of the few good shots of small heads, under 200 pixels, it threw
+  out 3 in 10. If your birds are far away, lower `--min-detail`.
 - `cull` goes by time and zoom, not by what the photos show. In one of seven pairs of neighbours in a
   series, each shot shows something that you would miss without it, and `--gap 1` is no better. Of the
   neighbours that belong together it joins only one pair in four. Look at the `--sheet` before you delete
