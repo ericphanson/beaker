@@ -658,20 +658,15 @@ version = "0.7.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
- "base64 0.22.1",
  "chrono",
  "clap",
- "clap-verbosity-flag",
  "dirs",
- "env_logger",
  "fast_image_resize",
  "flate2",
  "glob",
  "half",
  "image",
  "imageproc",
- "indicatif",
- "indicatif-log-bridge",
  "kamadak-exif",
  "log",
  "lzma-rust2",
@@ -685,10 +680,27 @@ dependencies = [
  "once_cell",
  "ort",
  "rayon",
- "rustix 1.1.2",
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "beaker-cli"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "beaker",
+ "clap",
+ "clap-verbosity-flag",
+ "env_logger",
+ "image",
+ "indicatif",
+ "indicatif-log-bridge",
+ "log",
+ "rayon",
+ "rustix 1.1.2",
 ]
 
 [[package]]
@@ -697,6 +709,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "beaker",
+ "beaker-cli",
  "chrono",
  "clap",
  "dirs",

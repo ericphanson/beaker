@@ -38,7 +38,7 @@ On Windows, download `beaker-x86_64-pc-windows-msvc.tar.gz` from the release and
 Or build it with [Rust](https://rustup.rs):
 
 ```bash
-cargo install --git https://github.com/ericphanson/beaker beaker
+cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
 The models are downloaded when a command first needs them: 31 MB for all that look for birds, 30 MB more for
@@ -305,7 +305,8 @@ just ci          # everything, as in CI
 
 | Folder | What is in it |
 |---|---|
-| [`beaker/`](./beaker/) | the program; [how it is built](./docs/architecture.md) |
+| [`beaker/`](./beaker/) | the library that does the work; [how it is built](./docs/architecture.md) |
+| [`beaker-cli/`](./beaker-cli/) | the program `beaker` |
 | [`beaker-gui/`](./beaker-gui/) | a window to go through a day of photos and pick the ones to keep |
 | [`detector/`](./detector/) | data, training and evaluation of the detector |
 | [`identify/`](./identify/) | data, training and evaluation of the species model |

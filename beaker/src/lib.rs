@@ -1,9 +1,7 @@
 //! Finds birds in photos, names them, judges how sharp they are, picks the best shot of a series and
 //! cuts birds out. `docs/architecture.md` says how the parts fit together.
 
-pub mod cli;
 pub mod collage;
-pub mod commands;
 #[cfg(target_os = "macos")]
 mod coreml;
 pub mod cutout;
@@ -15,7 +13,6 @@ pub mod outputs;
 pub mod overlay;
 pub mod photo;
 pub mod pipeline;
-pub mod progress;
 pub mod quality;
 pub mod record;
 pub mod series;

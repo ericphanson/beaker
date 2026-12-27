@@ -6,6 +6,7 @@ on:
     tags: [ 'beaker-v*' ]
     paths: &paths
       - 'beaker/**'
+      - 'beaker-cli/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'justfile'
@@ -143,7 +144,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check that the tag is the version of the program
-        run: grep -qx "version *= *\"${TAG#beaker-v}\"" beaker/Cargo.toml
+        run: grep -qx "version *= *\"${TAG#beaker-v}\"" Cargo.toml
       - uses: actions/download-artifact@v8
         with:
           pattern: beaker-*

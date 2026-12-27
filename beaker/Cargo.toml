@@ -1,17 +1,12 @@
 [package]
 name         = "beaker"
-version      = "0.7.0"
-edition      = "2021"
-rust-version = "1.93"
-description  = "Finds birds in photos, picks the sharpest shots, and cuts birds out"
-readme       = "../README.md"
-license      = "Apache-2.0"
-repository   = "https://github.com/ericphanson/beaker"
-authors      = ["Eric Hanson"]
-
-[[bin]]
-name = "beaker"
-path = "src/main.rs"
+description  = "Finds birds in photos, names them, judges how sharp they are, and cuts them out"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+authors.workspace      = true
 
 [features]
 # Run models on an NVIDIA GPU with `--device cuda`. Needs the CUDA and cuDNN libraries at run time, and
@@ -20,9 +15,7 @@ cuda = ["ort/cuda", "ort/copy-dylibs"]
 
 [dependencies]                  # (shared by every target)
 clap   = { version = "4.5", features = ["derive"] }
-clap-verbosity-flag = "3.0"
 log = "0.4"
-env_logger = "0.11"
 ort    = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "half", "download-binaries", "tls-rustls", "api-24"] }
 image  = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff", "rayon"] }
 moxcms = "0.8"
@@ -35,20 +28,14 @@ glob    = "0.3"
 dirs    = "6.0"
 md5     = "0.8"
 ureq    = { version = "3.6", default-features = false, features = ["rustls"] }
-base64  = "0.22"
 flate2  = "1.1"
-indicatif = "0.18"
 once_cell = "1.21"
-indicatif-log-bridge = "0.2.3"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 imageproc = "0.25.0"
 ab_glyph = "0.2.31"
 fast_image_resize = { version = "5", features = ["rayon"] }
 kamadak-exif = "0.6"
 rayon = "1.10"
-
-[target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["process", "termios"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Add Core ML only where the pre-built binary exists

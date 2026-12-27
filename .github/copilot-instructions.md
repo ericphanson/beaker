@@ -31,8 +31,9 @@ profile is optimised but links in seconds.
 
 | Path | What |
 |---|---|
-| `beaker/src/` | library modules, and `commands/` with one file per command |
-| `beaker/tests/cli.rs` | end-to-end tests: the real program with the real models |
+| `beaker/src/` | the library |
+| `beaker-cli/src/` | the program: arguments, progress, and `commands/` with one file per command |
+| `beaker-cli/tests/cli.rs` | end-to-end tests: the real program with the real models |
 | `beaker-gui/` | desktop app on the same library |
 | `detector/`, `identify/` | data, training, evaluation and export of the detector and the species model |
 | `tools/` | renting GPUs, storing datasets, benchmarks, shrinking and releasing models |
@@ -41,7 +42,7 @@ profile is optimised but links in seconds.
 ## Tests
 
 - Unit tests sit in the module they test. They use no network and no model.
-- `beaker/tests/cli.rs` runs the program in a temporary folder. Settings from the environment are
+- `beaker-cli/tests/cli.rs` runs the program in a temporary folder. Settings from the environment are
   given to that process only.
 - A test that needs a downloaded model outside `cli.rs` is `#[ignore]`d; `just test` and
   `just gui-test` run it.

@@ -602,7 +602,7 @@ fn real_or_same(path: &Path) -> PathBuf {
 }
 
 /// The path without symlinks and `..`. Its last parts need not exist.
-pub(crate) fn real(path: &Path) -> PathBuf {
+pub fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| {
         let mut real = PathBuf::new();
         let path = std::path::absolute(path).unwrap_or_else(|_| path.into());
@@ -618,7 +618,7 @@ pub(crate) fn real(path: &Path) -> PathBuf {
     })
 }
 
-pub(crate) fn parent(path: &Path) -> &Path {
+pub fn parent(path: &Path) -> &Path {
     or_here(path.parent().unwrap_or(path))
 }
 
@@ -628,7 +628,7 @@ pub(crate) fn text(name: &OsStr) -> String {
 
 /// A path as beaker prints it. Bytes that are not Unicode become `\xf6`, so that no two paths look the
 /// same.
-pub(crate) fn name_of(path: &Path) -> String {
+pub fn name_of(path: &Path) -> String {
     let mut name = String::new();
     for part in path.as_os_str().as_encoded_bytes().utf8_chunks() {
         name += part.valid();
@@ -646,7 +646,7 @@ pub(crate) fn or_here(folder: &Path) -> &Path {
     }
 }
 
-pub(crate) fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+pub fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
         .is_some_and(|extension| extensions.contains(&extension.to_lowercase().as_str()))
@@ -656,11 +656,11 @@ pub fn is_raw(path: &Path) -> bool {
     has_extension(path, &RAW)
 }
 
-pub(crate) fn is_photo(path: &Path) -> bool {
+pub fn is_photo(path: &Path) -> bool {
     has_extension(path, &PHOTO) || is_raw(path)
 }
 
-pub(crate) fn is_unreadable(path: &Path) -> bool {
+pub fn is_unreadable(path: &Path) -> bool {
     has_extension(path, &UNREADABLE)
 }
 

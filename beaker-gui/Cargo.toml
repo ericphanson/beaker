@@ -22,6 +22,7 @@ libc = "0.2"
 winit = "0.30"
 
 [dev-dependencies]
+beaker-cli = { path = "../beaker-cli" }
 chrono = "0.4"
 egui_kittest = "0.30"
 tempfile = "3.8"

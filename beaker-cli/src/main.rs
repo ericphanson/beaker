@@ -2,9 +2,8 @@ use std::io::Write;
 use std::process::ExitCode;
 use std::{env, io};
 
-use beaker::cli::{self, Cli};
-use beaker::commands;
-use beaker::progress;
+use beaker_cli::cli::{self, Cli};
+use beaker_cli::{commands, progress};
 use env_logger::WriteStyle;
 use log::{Level, LevelFilter};
 

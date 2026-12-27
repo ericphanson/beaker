@@ -26,7 +26,7 @@ All development workflows use `just` commands, and tests require `cargo-nextest`
 
 ## Focus Areas
 
-- **Rust CLI (`beaker/`)**: Focus on the `beaker/` subdirectory for CLI app changes. Check `beaker-ci.yml` workflow.
+- **Rust (`beaker/`, `beaker-cli/`)**: `beaker/` is the library, `beaker-cli/` the program. Check `beaker-ci.yml` workflow.
 - **Python/Training**: Separate top-level environments. New models test against CLI requiring both directories.
 
 ## Proposal Planning & Technical Decision Making

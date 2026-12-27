@@ -50,7 +50,10 @@ build)
     pod ssh "$name" 'mkdir -p /root/data /root/bin/models; mv /root/score.py /root/files.parquet /root/data/
         command -v ~/.cargo/bin/cargo >/dev/null || curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal'
     pod ssh "$name" "rm -rf /root/code && mkdir /root/code"
-    git -C "$here/../.." archive "$commit" beaker Cargo.toml Cargo.lock README.md |
+    # Earlier commits have all of beaker in one folder.
+    code=$(cd "$here/../.." && git ls-tree --name-only "$commit" beaker beaker-cli)
+    # shellcheck disable=SC2086 # one or two folders
+    git -C "$here/../.." archive "$commit" $code Cargo.toml Cargo.lock README.md |
         pod ssh "$name" 'tar -xm -C /root/code'
     pod ssh "$name" "cd /root/code && CARGO_TARGET_DIR=/root/target ~/.cargo/bin/cargo build -q --release --locked \
         --features cuda && cp -L /root/target/release/beaker /root/bin/beaker-$commit && \

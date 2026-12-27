@@ -9,7 +9,7 @@ runtime=$(cargo metadata --format-version 1 --locked |
 version=$(grep -om1 'ms@[0-9.]*' "$(dirname "$runtime")/build/download/dist.tsv")
 heading() { printf '\n%s\n%s\n%s\n\n' "$(printf '=%.0s' {1..80})" "$1" "$(printf '=%.0s' {1..80})"; }
 
-cargo about generate --locked --fail --config scripts/licences/about.toml --manifest-path beaker/Cargo.toml \
+cargo about generate --locked --fail --config scripts/licences/about.toml --manifest-path beaker-cli/Cargo.toml \
     scripts/licences/about.hbs
 heading "The font Noto Sans"
 cat beaker/fonts/OFL.txt

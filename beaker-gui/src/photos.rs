@@ -1351,8 +1351,8 @@ pub mod tests {
         let best = best.to_str().unwrap();
         let day = at("cull");
         let arguments = ["beaker", "cull", "--xmp", "-o", best, day.to_str().unwrap()];
-        let cull = beaker::cli::Cli::parse_from(arguments);
-        let _ = beaker::commands::run(&cull).unwrap();
+        let cull = beaker_cli::cli::Cli::parse_from(arguments);
+        let _ = beaker_cli::commands::run(&cull).unwrap();
 
         let ctx = egui::Context::default();
         let mut open = Photos::open(vec![at("window")], &ctx);

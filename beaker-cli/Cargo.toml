@@ -1,0 +1,37 @@
+[package]
+name         = "beaker-cli"
+description  = "Finds birds in photos, picks the sharpest shots, and cuts birds out"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+authors.workspace      = true
+
+[[bin]]
+name = "beaker"
+path = "src/main.rs"
+doc  = false # the library has this name too
+
+[features]
+cuda = ["beaker/cuda"]
+
+[dependencies]
+beaker = { path = "../beaker" }
+anyhow  = "1.0"
+base64  = "0.22"
+clap   = { version = "4.5", features = ["derive"] }
+clap-verbosity-flag = "3.0"
+env_logger = "0.11"
+image  = { version = "0.25.10", default-features = false }
+indicatif = "0.18"
+indicatif-log-bridge = "0.2.3"
+log = "0.4"
+rayon = "1.10"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process", "termios"] }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3.8"
