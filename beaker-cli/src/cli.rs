@@ -14,11 +14,23 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Args, CommandFactory, Error, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
+/// Shown at the end of `beaker --help`.
+const EXAMPLES: &str = "\
+Examples:
+  beaker detect photos/             List the birds in each photo
+  beaker identify photos/           Identify the species
+  beaker crop --part head photos/   Save a crop of each head
+  beaker cutout photo.jpg           Remove the background
+
+Run 'beaker help <command>' to see the options of a command. For more documentation, see
+https://github.com/ericphanson/beaker";
+
 #[derive(Parser)]
 #[command(
     name = "beaker",
     version,
     about = "Detect, identify, crop and cut out birds in photos, and pick the sharpest shots",
+    after_help = EXAMPLES,
     arg_required_else_help = true
 )]
 pub struct Cli {
@@ -75,6 +87,10 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
 #[derive(Subcommand)]
 pub enum Command {
     /// Detect birds, heads, eyes and beaks, and measure how sharp each head is
+    ///
+    /// For each photo, this prints the number of birds and how sharp the sharpest head is: a label (sharp, soft or
+    /// blurred), the blur score from 0 (sharp) to 100 (very blurry), and the detail, which is the size of the head
+    /// divided by the width of its edges.
     Detect(Detect),
     /// Sort shots taken in quick succession into series, and each series by how sharp the bird is
     Cull(Cull),
@@ -82,14 +98,15 @@ pub enum Command {
     Identify(Identify),
     /// Save crops of the birds, or of their heads, eyes or beaks
     ///
-    /// Crops are square, unless the photo is too small, and are saved as JPEGs. Transparent areas are filled with
-    /// gray; to keep the transparency, write a single crop to a PNG file, as in -o bird.png.
+    /// Crops are saved as square JPEGs. If the photo is too small for a square, the crop is a rectangle. If the input
+    /// is an image with a transparent background, the background is filled with gray. To keep it transparent, save a
+    /// single crop as a PNG, for example with -o bird.png.
     Crop(Crop),
     /// Save copies of the photos with bounding boxes drawn on them
     ///
     /// To label the boxes with species names, identify the birds first: beaker identify --json photos/ | beaker
-    /// boxes. The copies are JPEGs, scaled down to at most 2048 pixels on the longer side. Transparent areas are
-    /// filled with gray.
+    /// boxes. The copies are saved as JPEGs, scaled down to at most 2048 pixels on the longer side. Transparent
+    /// areas are filled with gray.
     Boxes(Boxes),
     /// Remove the background, keeping only the birds
     Cutout(Cutout),
@@ -171,7 +188,7 @@ pub struct Photos {
     #[arg(long)]
     pub json: bool,
 
-    /// Exit with status 0 even if some photos fail, unless all of them do
+    /// Only exit with status 1 if all photos fail (default: if any of them fails)
     #[arg(long)]
     pub permissive: bool,
 }
@@ -180,8 +197,8 @@ pub struct Photos {
 #[derive(Args, Debug, Clone)]
 #[command(next_help_heading = "Input and output")]
 pub struct Output {
-    /// Output directory (default: next to each photo). Subdirectories of the input are kept. If there is only
-    /// one image to save, this can also be a .png or .jpg file, or - for stdout
+    /// Output directory (default: next to each photo). With --recursive, the subdirectory structure is preserved.
+    /// If there is only one image to save, this can also be a .png or .jpg file, or - for stdout
     #[arg(short, long, value_name = "PATH", value_parser = PathBufValueParser::new().try_map(target))]
     pub output: Option<Target>,
 }
@@ -252,13 +269,13 @@ impl ModelArgs {
 /// Options for the bird detector.
 #[derive(Args, Debug, Clone, Copy)]
 pub struct Search {
-    /// Minimum confidence for birds, from 0 to 1 [default: 0.5]. Birds below 0.7 are marked as doubtful
+    /// Minimum confidence for birds, from 0 to 1. Birds below 0.7 are marked as doubtful [default: 0.5]
     #[arg(long, value_name = "FRACTION", value_parser = fraction)]
     pub confidence: Option<f32>,
 
     /// Also run the detector on overlapping tiles of the photo, to find birds that are small in the frame. This
-    /// is slower and gives more false positives. It has no effect on photos of up to 1035 pixels on the longer
-    /// side
+    /// is slower and gives more false positives. It has no effect if the longer side of the photo is 1035 pixels
+    /// or less
     #[arg(long)]
     pub small_birds: bool,
 
@@ -328,7 +345,7 @@ pub struct Cutout {
     #[arg(long, value_name = "COLOR", alias = "background-color", value_parser = color)]
     pub background: Option<[u8; 3]>,
 
-    /// Trim the empty space around the birds
+    /// Crop the result to the birds, leaving a margin of 5%
     #[arg(long)]
     pub trim: bool,
 
@@ -408,8 +425,8 @@ pub struct Identify {
     #[arg(long, conflicts_with = "near")]
     pub anywhere: bool,
 
-    /// Target accuracy of the names, in percent. At 95, more birds are identified to species; at 98, more of
-    /// them get only a genus or family
+    /// Target accuracy of the reported names, in percent. With 95, beaker reports more species, but also more
+    /// wrong ones. With 98, it falls back to the genus or family more often
     // Even at 95, a single name can be a guess: if the location is known, a probability of 42% is enough.
     #[arg(long, value_name = "PERCENT", default_value = species::SURE, value_parser = ["95", "98"])]
     pub sure: String,

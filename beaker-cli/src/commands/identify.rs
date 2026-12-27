@@ -36,8 +36,9 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         Job::new(&args.photos, general, None, |_| Ok(()), plan)?
     };
     job.saves = args.xmp;
-    let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
+    let finder = Finder::unopened(&job, &ModelArgs::default(), &args.search)?;
     let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
+    finder.open()?;
     let only = (!args.only.is_empty()).then(|| namer.only(&args.only));
     let only = only.transpose().map_err(|error| {
         let hint =
@@ -130,10 +131,13 @@ impl Seen {
         }
     }
 
-    /// Such as `7 species: Osprey (41 photos), Eurasian Magpie (12) and 5 more; 3 birds of uncertain species`. `None`
-    /// if there were no photos.
+    /// Such as `7 species: Osprey (41 photos), Eurasian Magpie (12) and 5 more; 3 birds not identified to species`.
+    /// `None` if there were no photos.
     fn line(&self) -> Option<String> {
-        let uncertain = format!("{} of uncertain species", count(self.uncertain, "bird"));
+        let uncertain = format!(
+            "{} not identified to species",
+            count(self.uncertain, "bird")
+        );
         let mut species = Vec::from_iter(&self.species);
         species.sort_by_key(|(_, photos)| Reverse(**photos));
         let named = species
@@ -177,7 +181,7 @@ mod tests {
         let mut genus = Seen::default();
         let line = format!(r#"{{"photo":"a.jpg","birds":[{}]}}"#, bird("genus", "c"));
         genus.add(&serde_json::from_str(&line).unwrap());
-        assert_eq!(genus.line().unwrap(), "1 bird of uncertain species");
+        assert_eq!(genus.line().unwrap(), "1 bird not identified to species");
         for birds in [
             vec![
                 bird("species", "a"),
@@ -192,7 +196,7 @@ mod tests {
         }
         assert_eq!(
             seen.line().unwrap(),
-            "6 species: b (2 photos), a (1), d (1), e (1), f (1) and 1 more; 1 bird of uncertain species"
+            "6 species: b (2 photos), a (1), d (1), e (1), f (1) and 1 more; 1 bird not identified to species"
         );
     }
 }

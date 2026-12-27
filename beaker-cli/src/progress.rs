@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn photos_are_counted_when_their_number_is_known() {
         let opening = Event::Opening { role: Role::Detect };
-        assert_eq!(text(3, &[opening]), "Opening the bird detector");
+        assert_eq!(text(3, &[opening]), "Loading the bird detector");
         assert_eq!(text(3, &[]), "0 of 3");
         let steps = [Step::Reading, Step::Done, Step::Looking, Step::Failed];
         assert_eq!(text(3, &steps.map(photo)), "2 of 3, 1 failed");

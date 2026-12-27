@@ -33,7 +33,7 @@ pub enum Event {
     },
     /// Loading a model, which takes up to a second.
     Opening { role: Role },
-    /// Core ML is compiling the model for the GPU of this Mac. This is only done once, and takes up to 15 seconds.
+    /// The model is being compiled for the GPU of this Mac. This is only done once, and takes up to 15 seconds.
     Preparing { role: Role },
     Opened {
         role: Role,
@@ -92,14 +92,14 @@ impl Watch<'_> {
         self.stop.load(Ordering::Relaxed)
     }
 
-    /// Returns an error if the operation has been cancelled.
+    /// Returns an error if the operation has been canceled.
     pub fn check(&self) -> Result<()> {
         ensure!(!self.is_stopped(), "stopped");
         Ok(())
     }
 
     /// Runs `work` on a separate thread, because there is no other way to interrupt a read from a server or pipe that
-    /// does not send anything. If the operation is cancelled, this returns an error without waiting for `work`.
+    /// does not send anything. If the operation is canceled, this returns an error without waiting for `work`.
     pub(crate) fn wait<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
@@ -179,9 +179,9 @@ impl Stage {
             Event::Downloading { role, done, .. } => {
                 format!("Downloading {}: {} MB", role.title(), megabytes(done))
             }
-            Event::Opening { role } => format!("Opening {}", role.title()),
+            Event::Opening { role } => format!("Loading {}", role.title()),
             Event::Preparing { role } => format!(
-                "Preparing {} for this Mac's GPU, only this once: up to 15 s",
+                "Preparing {} for the GPU. This is only needed once and takes up to 15 s",
                 role.title()
             ),
             Event::Arranging => "Arranging the birds".into(),
@@ -353,7 +353,7 @@ mod tests {
                 Event::Checking { done: 1, all: 1240 },
                 "Checking the photos: 1 of 1,240",
             ),
-            (Event::Opening { role }, "Opening the bird detector"),
+            (Event::Opening { role }, "Loading the bird detector"),
             (
                 Event::Waiting { role },
                 "Waiting for another beaker process to download the bird detector",

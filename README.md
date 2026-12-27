@@ -4,7 +4,7 @@
 
 Beaker is a command-line tool for bird photos. It detects birds along with their heads, eyes and beaks, identifies the species, and measures how sharp each head is. It can also crop the birds, remove the background, and pick the sharpest shots from a burst.
 
-All models run on your own computer, and your photos are never uploaded.
+The models run locally, so your photos never leave your computer. Note that the detector and the species model may only be used for non-commercial research and education, see [License](#license).
 
 ![A magpie with bounding boxes around its body and its head, and arrows showing which way each of them is facing](./example_bounding-box.jpg)
 
@@ -24,14 +24,14 @@ There is also a [desktop app](#desktop-app) for going through a day's worth of p
 
 ## Installation
 
-Beaker runs on Linux, Windows, and Macs with Apple silicon. Starting with version 0.7.0, each [release](https://github.com/ericphanson/beaker/releases/latest) includes prebuilt binaries. On Linux (x86-64, with glibc 2.38 or newer, such as Ubuntu 24.04):
+Beaker runs on Linux, Windows, and Macs with Apple silicon. Starting with version 0.7.0, each [release](https://github.com/ericphanson/beaker/releases/latest) includes prebuilt binaries. The Linux binary is for x86-64 and needs glibc 2.38 or newer, which Ubuntu 24.04 has, for example. To install it, run:
 
 ```bash
 curl -L https://github.com/ericphanson/beaker/releases/latest/download/beaker-x86_64-unknown-linux-gnu.tar.gz | tar xz ./beaker
 sudo mv beaker /usr/local/bin/
 ```
 
-On a Mac, run the same commands with `beaker-aarch64-apple-darwin.tar.gz`. The binary is not notarized by Apple, so macOS may refuse to open it if you download it with a browser instead of `curl`. On Windows, download `beaker-x86_64-pc-windows-msvc.tar.gz` and extract `beaker.exe`.
+On a Mac, run the same commands with `beaker-aarch64-apple-darwin.tar.gz`. The binary is not notarized by Apple, so macOS may refuse to open it if you download it with a browser instead of `curl`. In that case, run `xattr -d com.apple.quarantine beaker`. On Windows, download `beaker-x86_64-pc-windows-msvc.tar.gz` and extract `beaker.exe`.
 
 You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 
@@ -40,6 +40,8 @@ cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
 Beaker downloads each model the first time a command needs it. The detector (31 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 46 MB, and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
+
+If you are upgrading from version 0.6, note that many options have changed. [Upgrading from 0.6](./docs/reference.md#upgrading-from-06) lists the new ones.
 
 ## Quick start
 
@@ -60,10 +62,12 @@ This repository has two example photos, one of a magpie and one of two parakeets
 $ beaker detect example.jpg example-2-birds.jpg
 example.jpg: 1 bird, head soft (blur 44, detail 83)
 example-2-birds.jpg: 2 birds, sharpest head soft (blur 44, detail 144)
-3 birds in 2 of 2 photos
+Found 3 birds in 2 of 2 photos
 ```
 
-These commands save the pictures below as `example_crop-head.jpg` and `example_cutout.png`, and `beaker boxes example.jpg` saves the one at the top of this page as `example_boxes.jpg`:
+After the number of birds, each line shows how sharp the sharpest head in the photo is. [What the results mean](#what-the-results-mean) explains the label ("soft"), the blur score and the detail.
+
+The next two commands create the pictures below. The one at the top of this page was made with `beaker boxes example.jpg`.
 
 ```console
 $ beaker crop --part head example.jpg
@@ -87,7 +91,9 @@ beaker identify --only osprey,larus photos/    # only list photos of ospreys, or
 beaker identify --xmp photos/                  # save the names as keywords in XMP sidecar files
 ```
 
-The species model looks at the bird, and also takes the location and date into account if the photo's metadata contains them. In our tests, that increased the accuracy from 87% to 94%, so it is worth adding `--near` if your camera doesn't record the location. By default, beaker only reports a species if it is confident enough that 98% of such answers are correct. Otherwise, it falls back to the genus or the family:
+If the photo's metadata contains the location and date, beaker uses them to narrow down the species. In our tests, this increased the accuracy from 87% to 94%, so it is worth adding `--near` if your camera doesn't record the location.
+
+By default, beaker is cautious: its confidence threshold is chosen so that about 98% of the species it reports are correct. If it is less certain than that, it only reports the genus or the family, or leaves the bird unidentified if even the family is uncertain:
 
 ```console
 $ beaker identify example.jpg
@@ -121,23 +127,23 @@ beaker cull --xmp photos/                  # save star ratings in XMP sidecar fi
 
 `beaker cull` groups photos into series of similar shots, ranks each series by how sharp the bird's head is, and suggests which shot to keep. It never moves or deletes your photos.
 
-Two consecutive shots belong to the same series if they were taken at most 2 seconds apart (`--gap`) and the focal length changed by less than a factor of 2. In each series, the shot whose head has the narrowest edges, measured in pixels, comes first, and shots without a visible head come last. A photo without a capture time is a series of its own.
+Two consecutive shots in the same directory belong to the same series if they were taken at most 2 seconds apart (`--gap`) and the focal length changed by at most a factor of 2. A photo without a capture time forms its own series. Within a series, shots are ranked by the width of the edges in the bird's head, in pixels: the narrower the edges, the sharper the shot. Shots without a visible head come last.
 
-The best shot of a series can still be blurry, so `cull` also rejects every shot in which no head has a [detail](#what-the-results-mean) of at least 150, even if that leaves nothing of the series. Use `--min-detail` to change this limit, or `--min-detail 0` to always keep the best shot. The limit is meant for full-size files from the camera: `example.jpg` was scaled down and only has a detail of 83. A shot without a visible head has no detail value and is not rejected for that reason.
+The sharpest shot of a series can still be blurry. `cull` therefore also rejects every shot in which no head has a [detail](#what-the-results-mean) of at least 150, even if there is nothing left of the series then. Use `--min-detail` to change this limit, or `--min-detail 0` to always keep the sharpest shot. Shots without a visible head have no detail score, so the limit doesn't apply to them. The limit is meant for full-size files from the camera. Smaller copies have less detail: `example.jpg`, which was scaled down, only has 83.
 
-Look at the `--sheet` before you delete anything, because the choices are far from perfect ([evaluation](./evaluation/series/RESULTS.md)):
+Look at the `--sheet` before you delete anything, because the choices are far from perfect. In our [evaluation](./evaluation/series/RESULTS.md), we compared them with the choices of photographers and of two AI judges:
 
-- **The detail limit is [not tested yet](./evaluation/cull/PLAN.md).** On the photos that we used to choose it, it rejected 5 in 6 of the shots that two AI judges would both delete because of blur, and 1 in 40 of the shots that both would keep. However, there were only a few good shots with heads smaller than 200 pixels, and it rejected 3 in 10 of those. If your birds are usually far away, use a lower limit.
-- **Series are based on time and focal length, not on what the photos show.** In about 1 in 7 pairs of neighboring shots in a series, each shot shows something that is missing from the other, and `--gap 1` does not improve this. Conversely, only 1 in 4 pairs of neighboring shots that do belong together end up in the same series.
-- **The ranking is better than chance, but it does not replace your own judgment.** A shot that the photographer had developed into a finished photo ranked above another shot of the same series in 65% of the cases, and a shot that people had marked as one of the best on Wikimedia Commons did so in 60%. In 72 bursts by one photographer, the finished shot came first in only 15.
-- **A small head can rank above a larger one that shows more detail**, because `cull` compares edge widths in pixels. In series where this makes a difference, the AI judges preferred the shot with more detail 65% of the time. The few shots that people had marked suggest the opposite, although not conclusively, so we have not changed this yet.
-- **Bad poses and hidden heads are not recognized.** In series where one shot was spoiled and another was not, `cull` kept the spoiled one in 24% of the cases (9 to 43%, from only a few examples).
+- **The detail limit has [not been tested](./evaluation/cull/PLAN.md) on new photos yet.** On the photos that we used to choose it, it rejected 83% of the shots that both judges would delete because of blur, and about 2% of the shots that both would keep. It is too strict for small heads: of the 10 good shots with heads smaller than 200 pixels, it rejected 3. If your birds are usually far away, use a lower limit.
+- **Shots in the same series can show different things**, because beaker groups them by time and focal length and not by content. In about 15% of the pairs of consecutive shots in a series, each shot shows something that the other one doesn't. A shorter `--gap` of 1 second does not improve this. On the other hand, beaker only groups about a quarter of the consecutive shots that do belong together.
+- **The ranking is better than chance, but far from perfect.** Given two shots of the same series, beaker preferred the one that the photographer had chosen to edit in 65% of the cases, and the one that had been marked as one of the best on Wikimedia Commons in 60%. For 72 bursts by one photographer, its first choice was the photographer's own choice 15 times, compared to 9 times by chance.
+- **Small heads can rank above larger ones that show more detail**, because the ranking uses the width of the edges in pixels. Where this makes a difference, the AI judges preferred the shot with more detail in 65% of the series. The few shots marked on Wikimedia Commons suggest the opposite, although not conclusively, so we have not changed this yet.
+- **Bad poses and hidden heads are not detected.** In series that contain good shots as well as shots ruined by such a problem, beaker kept a ruined one in 24% of the cases (95% confidence interval: 9 to 43%).
 
 ### Collages
 
 ![28 colorful birds, cut out of their photos and arranged side by side without touching](./example_collage.jpg)
 
-`beaker collage photos/ -o collage.png` cuts the birds out of all photos and arranges them in one picture by their outlines, without overlaps. Use `--size` and `--background` to choose the size and color of the picture, and `--seed` to get a different arrangement.
+`beaker collage photos/ -o collage.png` cuts the birds out of all photos and arranges them in one picture by their outlines, without overlaps. Use `--size` and `--background` to choose the size and color of the picture. Birds are never enlarged, so the picture is smaller than `--size` if the photos don't have enough pixels. The same photos and options always give the same collage. To get a different arrangement, use `--seed`. You can also pass cutouts with a transparent background, which are used as they are.
 
 <details><summary>Photo credits (all from iNaturalist, CC0)</summary>
 
@@ -151,13 +157,13 @@ By default, beaker saves images next to the original photo, for example as `phot
 
 Beaker never overwrites your photos. It will replace its own earlier output for the same photo, unless you have edited the file or made it read-only since. If any other file already has the name, beaker picks another one. Images created by beaker are skipped when you process a directory that also contains the original photos.
 
-Crops, cutouts and copies with bounding boxes keep the EXIF metadata of the photo, including the location if it has one, so keep that in mind before you share them.
+Crops, cutouts and copies with bounding boxes retain the EXIF metadata of the photo, including the GPS location, so you may want to remove it before you share them.
 
 [docs/reference.md](./docs/reference.md) has the details, along with the supported file formats and which photo editors read the XMP files.
 
 ## JSON output and pipes
 
-With `--json`, every command prints one JSON object per photo, on a line of its own ([JSON Lines](https://jsonlines.org)). Every command also accepts this format as input, from a file or a pipe. It reuses the results that are already there and only runs the models that are still needed. This way you can run detection once and then try different settings:
+With `--json`, every command prints its results as [JSON Lines](https://jsonlines.org), with one object per photo. Every command also accepts this output as input, from a file or a pipe. All commands except `detect` then reuse the birds in it instead of running the detector again. For example, you can run detection once and then try different settings:
 
 ```bash
 beaker detect --json photos/ > birds.jsonl
@@ -183,11 +189,11 @@ beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .sharpness.verdict =
 ## What the results mean
 
 - **Confidence** goes from 0 to 1. Birds below 0.5 are not reported, and birds below 0.7 are marked as "doubtful". In photos with birds, about a third of the doubtful birds are false positives, compared to 2% of the others. Use `--confidence 0.7` to leave out the doubtful ones, but note that most of them are real birds.
-- **Blur** goes from 0 (sharp) to 100 (very blurry). It is measured at full resolution on the center of the head, and is fairly insensitive to contrast and noise. A blur of up to 43 is labeled "sharp", 63 or more "blurred", and anything in between "soft". Heads smaller than about 55 pixels are too small to judge. Since the same blur is less noticeable on a large head, heads over 200 pixels are scored as if they were scaled down to 200 pixels. [How it works](./docs/blur-score/README.md)
+- **Blur** goes from 0 (sharp) to 100 (very blurry). It is measured at full resolution on the center of the head, and is fairly insensitive to contrast and noise. A blur of up to 43 is labeled "sharp", 63 or more "blurred", and anything in between "soft". Heads smaller than about 55 pixels get no label, and neither do birds whose head is not visible. Since the same blur is less noticeable on a large head, heads over 200 pixels are scored as if they were scaled down to 200 pixels. [How it works](./docs/blur-score/README.md)
 - **Detail** is the size of the head divided by the width of its edges, both in pixels. It is low if the head is blurry, but also if it is small. `cull` rejects shots with a detail below 150.
 - **Quality** goes from 0 to 100, where higher is better. It is a model's estimate of how people would rate the technical quality of the photo as a whole, and has nothing to do with birds.
 
-All coordinates are in pixels of the upright photo, after applying the EXIF orientation.
+All coordinates are in pixels, after applying the EXIF orientation.
 
 ## Desktop app
 
@@ -210,42 +216,46 @@ The [crate documentation](./beaker/src/lib.rs) starts with an example, and [`nam
 
 ## Performance
 
-On Macs with macOS 15 or newer, beaker runs its larger models on the GPU. Here is how long it takes on a MacBook Pro with an M5 Max, for photos of 11 to 22 megapixels:
+On Macs with Apple silicon and macOS 15 or newer, beaker runs its larger models on the GPU. Here is how long it takes on a MacBook Pro with an M5 Max, for photos of 11 to 22 megapixels:
 
 | | 1 photo | 24 photos | 192 photos |
 |---|---|---|---|
-| `detect`, `cull` | 0.2 s | 0.4 s | 2 s |
-| `identify` | 0.2 s | 0.5 s | 4 s |
-| `cutout` | 0.4 s | 1.5 s | 20 s |
+| `detect`, `cull` | 0.1 s | 0.2 s | 1.2 s |
+| `identify` | 0.2 s | 0.4 s | 2.2 s |
+| `cutout` | 0.4 s | 1.5 s | 18 s |
 
-On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. For 24 photos, the CPU of the same MacBook took 5 to 14 times as long as its GPU. [More on speed and devices](./docs/reference.md#speed-and-devices)
+<!-- metal_detect: this paragraph, and the table -->
+These times include a faster implementation of the detector for Macs with an M5 or newer and macOS 26 or newer. Other Macs use Core ML instead, which takes 0.2, 0.4 and 1.6 seconds for `detect` on the same MacBook. We have only measured an M5 Max with 40 GPU cores.
+
+On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about 10 times as long as its GPU. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect`, 2.3 seconds with `identify` and 10 seconds with `cutout`. [More on speed and devices](./docs/reference.md#speed-and-devices)
 
 ## Limitations
 
-We test beaker's models, and also the hand-written rules around them, on photos that were not used to develop them. Where the photos had no suitable labels, two AI models labeled them, so those numbers are provisional. [`evaluation/`](./evaluation/README.md) describes the method and has all results.
+We evaluate beaker's models, and the hand-written rules around them, on photos that were not used for development. Where no suitable labels existed, two AI judges labeled the photos independently. Both are instances of the same model and may make the same mistakes, so treat those results as provisional. [`evaluation/`](./evaluation/README.md) describes the method and has all results.
 
 **Detection** ([evaluation](./evaluation/detector/RESULTS.md))
 
-- Small birds are often missed. Of the birds that are smaller than about 5% of the photo's width, beaker finds about 70% in photos of flocks, but only about 40% in everyday scenes and camera-trap photos.
-- `--small-birds` increases this to about 60% for camera-trap photos, but it also adds 1 or 2 false positives per 10 photos, most of which are marked as doubtful. In camera-trap photos without birds, it increases the percentage of photos with a false positive from 4% to 18%. It has no effect on photos of up to 1035 pixels.
-- In ordinary photos without a bird, false positives are rare: they occur in fewer than 1% of everyday scenes and in 2% of photos of other animals. But if something in the photo looks like a bird, beaker can be fooled. In photos that another model had mistaken for bird photos, beaker reports a bird in 20%, and a confident one in 10%.
+- Small birds are often missed. Of the birds that are smaller than about 5% of the photo's width, beaker finds about 70% in photos of flocks, but only 35% in everyday scenes and 30% in photos from camera traps.
+- `--small-birds` increases this to about 40% for camera traps, at the cost of 1 or 2 additional false positives per 10 photos. Most of these are marked as doubtful. For camera-trap photos without any birds, the percentage of photos with a false positive goes up from 4% to 18%. The option has no effect if the longer side of the photo is 1035 pixels or less.
+- False positives are rare in ordinary photos without birds: they occur in fewer than 1% of everyday scenes and in 2% of photos of other animals. They are more common if something in the photo resembles a bird. We tested this on photos without birds in which another classifier had wrongly detected one. Beaker reports a bird in 20% of them, and in about half of these cases it is not marked as doubtful.
 - If a head is inside the bounding boxes of two birds, it is assigned to the wrong one in about 9% of the cases.
 - Photos taken at night, with a phone or with a long lens are not covered by our tests.
 
-**Species**
+**Species** ([evaluation](./identify/README.md#results))
 
-- The model knows 7,306 species, which is about two thirds of all bird species. It has seen hardly any pets or poultry. About 10% of birds of unknown species get the name of a wrong species.
+- The model covers 7,306 species, about two thirds of all bird species. Its training data contains hardly any pets or poultry. If a bird belongs to a species that is not covered, beaker reports a wrong species in about 10% of the cases. Otherwise, it falls back to a genus or a family, or leaves the bird unidentified.
 - A wrong location is worse than no location, so use `--anywhere` if the bird is not in the wild.
 
 **Sharpness** ([evaluation](./evaluation/sharpness/RESULTS.md))
 
-- The labels are only a rough guide, and tend to be too strict. Of 186 heads that two AI judges both called sharp, beaker labeled 37 as soft, mostly heads smaller than 200 pixels, and 1 as blurred. It labeled about 1 in 30 blurred heads as sharp. These numbers may be somewhat optimistic, because we chose the rule for large heads using the same photos.
-- When both judges agreed on which of two photos is sharper, beaker agreed with them in 78% of 101 pairs (95% confidence interval: 68 to 86%). If the blur scores differ by less than 5, the order is hardly better than a coin toss: it was correct in 35 of 58 pairs.
+- The labels are only a rough guide, and they tend to be too strict. Of 186 heads that both AI judges considered sharp, beaker labeled 37 as soft (20%) and one as blurred. This mostly affects small heads: beaker labeled 34% of the heads smaller than 200 pixels as soft, but only 9% of the larger ones. In the other direction, it labeled about 4% of the blurred heads as sharp. The numbers for large heads may be somewhat optimistic, because we chose the rule for them using the same photos.
+- Keep in mind that some birds get no label, because their head is hidden or too small. This is more common for blurry birds: it affects 7% of the birds that the judges considered sharp, 33% of the soft ones and 39% of the blurred ones.
+- When both judges agreed on which of two photos is sharper, beaker agreed with them in 78% of the cases (95% confidence interval: 68 to 86%, from 101 pairs). Ignore small differences in the blur score. In the whole evaluation, there were 58 pairs whose scores differed by less than 5, and only 35 of them were in the correct order.
 
 **Cutouts** ([evaluation](./evaluation/cutout/RESULTS.md))
 
-- About 1 in 5 cutouts has a serious error, meaning that more than a tenth of the bird is missing, a similar amount of something else is left, or one of several birds is missing. This depends on the photo: it is 1 in 9 if the bird fills most of the frame, more than 1 in 3 if there are several birds or something in front of the bird, and 1 in 2 if all birds are shorter than a tenth of the photo's longer side. Beaker cannot tell which cutouts are affected.
-- Most missing birds were already missed by the detector. Occasionally, this happens to a large bird whose confidence is just below 0.5.
+- About 1 in 5 cutouts has a serious error: more than 10% of the bird is missing, a similar amount of background is left, or one of several birds is missing. The error rate depends on the photo. It is 11% if the bird fills most of the frame, about 36% if there are several birds or something is in front of the bird, and 50% if all birds are shorter than a tenth of the photo's longer side. Beaker can't tell which cutouts are affected, so check them yourself.
+- If a bird is missing from a cutout, it is usually because the detector didn't find it. Occasionally, this happens to a large bird with a confidence just below 0.5. In that case, try again with a lower `--confidence`.
 - Everything outside the detected bounding box is removed, so toes, a tail or a wing that stick out of the box are cut off. Things that touch the bird inside the box, such as a branch, may remain.
 
 See [Culling](#culling) for the limitations of `beaker cull`.
@@ -254,7 +264,7 @@ See [Culling](#culling) for the limitations of `beaker cull`.
 
 ### Detector
 
-Used by all commands except `quality`. It was trained for beaker, see [`detector/`](./detector/README.md) for the details.
+All commands except `quality` use this model. We trained it specifically for beaker. [`detector/`](./detector/README.md) contains the training code and more details.
 
 - **Architecture:** RF-DETR Medium, about 30M parameters, with an additional output for the orientation of birds and heads
 - **Training data:** 117,000 photos from CUB-200-2011, iNaturalist, Open Images and COCO, 42,000 of them without a bird. Only CUB-200-2011 has labels for heads, eyes and beaks. In the other photos, those were labeled by a model trained on CUB-200-2011.
@@ -262,7 +272,7 @@ Used by all commands except `quality`. It was trained for beaker, see [`detector
 - **Input size:** 576x576 pixels
 - **File size:** 31 MB, with weights quantized to 8 bits
 
-These are the results of `beaker detect` with its default settings on the held-out test set of [`evaluation/detector`](./evaluation/detector/RESULTS.md), which has 1,401 birds in photos that were not used for training. Parentheses contain 95% confidence intervals.
+These are the results of `beaker detect` with its default settings on the held-out test set of [`evaluation/detector`](./evaluation/detector/RESULTS.md), which has 1,401 birds in photos that were not used for training. The numbers in parentheses are 95% confidence intervals.
 
 | Class | Precision | Recall |
 |---|---|---|
@@ -272,13 +282,13 @@ These are the results of `beaker detect` with its default settings on the held-o
 | eye | 94.0% (91.6 to 96.3) | 91.6% (88.5 to 94.3) |
 | beak | 96.1% (93.8 to 98.0) | 89.7% (86.2 to 92.7) |
 
-The precision for birds only counts photos with birds. The median error of the orientation is 2.2° for birds and 2.9° for heads, measured on CUB-200-2011. The orientation of a bird is the direction from its tail to its head, and that of a head is the direction from the eye to the beak.
+The precision for birds was measured only on photos that contain birds. The model also predicts an orientation: from the tail to the head for a bird, and from the eye to the beak for a head. The median error is 2.2° for birds and 2.9° for heads, measured on CUB-200-2011.
 
-The detector of beaker 0.6 was only trained on CUB-200-2011, which has mostly large birds and no photos without birds. The new one finds 92% instead of 62% of the birds in field photos and 76% instead of 23% in flocks. In photos of other animals, it reports a bird in 1.8% instead of 87% of the photos. [`detector/README.md`](./detector/README.md#results) has the full comparison, including the average precision.
+The detector of beaker 0.6 was only trained on CUB-200-2011, which has mostly large birds and no photos without birds. The new one finds 92% of the birds in field photos (up from 62%), 76% in photos of flocks (up from 23%), and 63% in everyday scenes (up from 29%). It also has far fewer false positives: it reports a bird in 1.8% of the photos of other animals, down from 87%. [`detector/README.md`](./detector/README.md#results) has the full comparison, including the average precision.
 
 ### Species model
 
-Used by `identify`. It was also trained for beaker, see [`identify/`](./identify/README.md).
+`identify` uses this model, which we also trained for beaker. [`identify/`](./identify/README.md) contains the training code and more details.
 
 - **Architecture:** a [DINOv2](https://github.com/facebookresearch/dinov2) ViT-S/14 for the image (about 25M parameters), and a small network that predicts how common each species is at a given location and time of year (about 4M parameters)
 - **Training data:** iNaturalist photos with confirmed identifications, 30 to 130 per species, and 29 million observations for the location network
@@ -293,13 +303,13 @@ The test photos are a random sample of 19,344 iNaturalist photos, by people whos
 | Without location and date | 87.3% | 95.8% | 93.4% | 96.4% |
 | With location and date | 93.6% | 97.7% | 95.4% | 97.4% |
 
-With the default setting of `--sure 98`, beaker gives a species name for 70% of these photos without location, and for 85% with it.
+With the default setting of `--sure 98`, beaker reports a species for 85% of these photos, a genus or a family for 6%, and leaves 8% unidentified. Without a location and date, it reports a species for 70%, a genus or a family for 18%, and leaves 12% unidentified.
 
 ### Cutout model
 
 `cutout` and `collage` use [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet), an off-the-shelf model with about 45M parameters. It has not been finetuned, only converted to 8-bit weights (46 MB). Its input is 768x768 pixels, cropped around the birds.
 
-On 1,347 test photos, 21.8% of the cutouts have a serious error (19.4 to 24.3%), as defined under [Limitations](#limitations). With ISNet, which beaker 0.6 used, the failure rate is 16.1 points higher. In photos without birds, beaker produces a cutout in 1.6% of the cases (0.9 to 2.4%).
+On 1,347 test photos, 21.8% of the cutouts have a serious error (19.4 to 24.3%), as defined under [Limitations](#limitations). With ISNet, the model that beaker 0.6 used, the error rate is 16.1 percentage points higher. In photos without birds, beaker produces a cutout in 1.6% of the cases (0.9 to 2.4%).
 
 ### Quality model
 

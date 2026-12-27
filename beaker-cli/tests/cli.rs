@@ -504,7 +504,7 @@ fn only_images_that_were_saved_are_counted() {
     let folder = Folder::with(&[(ONE, "in/a.jpg"), (ONE, "in/day/b.jpg"), (ONE, "out/day")]);
     // "out/day" cannot be created as a directory, because there is a file with this name.
     let told = errors(&folder.beaker(&["crop", "-r", "in", "-o", "out"]));
-    assert!(told.contains("saved 1 image to out\n"), "{told}");
+    assert!(told.contains("Saved 1 image to out\n"), "{told}");
 }
 
 #[test]
@@ -634,7 +634,7 @@ fn a_terminal_shows_progress_unless_quiet_is_set() {
     };
     for arguments in ["detect .", "detect . | cat"] {
         let all = shown(arguments);
-        let steps = ["Looking for photos", "Opening the bird detector", "0 of 2"];
+        let steps = ["Looking for photos", "Loading the bird detector", "0 of 2"];
         for text in [&steps[..], &["b.jpg: 1 bird, head"]].concat() {
             assert!(all.contains(text), "no {text} in {all}");
         }
@@ -653,7 +653,7 @@ fn a_terminal_shows_progress_unless_quiet_is_set() {
         "{picture}"
     );
     let background = shown("detect . > found.txt & wait");
-    assert!(!background.contains("Opening"), "{background}");
+    assert!(!background.contains("Loading"), "{background}");
     let quiet = shown("detect --quiet .");
     assert_eq!(quiet.lines().count(), 2, "{quiet}");
     assert!(quiet.starts_with("./a.jpg: "), "{quiet}");
@@ -861,10 +861,10 @@ fn cull_copies_from_wherever_the_photos_are() {
         assert_eq!(output.status.code(), Some(1), "{arguments:?}");
         assert!(errors(&output).contains(hint), "{}", errors(&output));
     };
-    refuse(&["100", "--output=100"], "copy them to another folder");
+    refuse(&["100", "--output=100"], "choose another output directory");
     refuse(
         &["100/i.jpg", "--output=100"],
-        "copy them to another folder",
+        "choose another output directory",
     );
     refuse(
         &["-r", "trip", "--output=trip/raw"],
@@ -1076,11 +1076,11 @@ fn crop_says_when_eyes_are_missing() {
     let line = String::from_utf8_lossy(&output.stdout).into_owned();
     assert_eq!(line, "a.jpg: 1 bird, no eye or beak found\n");
     // The boxes come from JSON, so --close-ups might have been used already.
-    assert!(errors(&output).contains("Found no eye on 1 of 1 bird\n"));
+    assert!(errors(&output).contains("No eyes were found for 1 of 1 bird\n"));
     let small = image::open(folder.path("a.jpg")).unwrap().thumbnail(80, 80);
     small.save(folder.path("small.png")).unwrap();
     let output = folder.beaker(&["crop", "--part=eye", "small.png"]);
-    let hint = "Found no eye on 1 of 1 bird; --close-ups may find more";
+    let hint = "No eyes were found for 1 of 1 bird; try --close-ups to find more";
     assert!(errors(&output).contains(hint), "{}", errors(&output));
     let output = folder.beaker(&["crop", "--part=eye", "--close-ups", "a.jpg"]);
     assert!(!errors(&output).contains("--close-ups"));
@@ -1774,7 +1774,7 @@ fn each_record_is_answered_before_the_next_one_arrives() {
     let output = run.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     let told = errors(&output);
-    assert!(told.contains("saved 3 images to out\n"), "{told}");
+    assert!(told.contains("Saved 3 images to out\n"), "{told}");
     assert!(told.contains("2 of 5 photos failed"), "{told}");
 }
 
@@ -1811,6 +1811,23 @@ fn a_model_that_cannot_be_opened_ends_the_run_once() {
     let told = errors(&output);
     assert_eq!(told.matches("error: ").count(), 1, "{told}");
     assert!(told.starts_with("error: cannot open not.onnx"), "{told}");
+}
+
+#[test]
+fn options_are_checked_before_a_model_is_downloaded() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let line = line_of("a.jpg", "2026-05-01T06:00:00", 1.5);
+    fs::write(folder.path("birds.jsonl"), line).unwrap();
+    for command in ["identify", "cutout"] {
+        let mut run = folder.command(&[command, "--small-birds", "birds.jsonl"]);
+        let output = run.env("ONNX_MODEL_CACHE_DIR", "a.jpg/x").output().unwrap();
+        let told = errors(&output);
+        assert_eq!(output.status.code(), Some(2), "{told}");
+        assert!(
+            told.contains("--small-birds cannot be used with JSON input"),
+            "{told}"
+        );
+    }
 }
 
 #[test]

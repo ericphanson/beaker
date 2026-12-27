@@ -81,7 +81,7 @@ const AHEAD: usize = 1000;
 pub fn explain(error: &Error) -> String {
     let device = error.downcast_ref().map(|failed: &Failed| failed.device);
     let advice = match (device, error.downcast_ref()) {
-        (Some(Device::Coreml | Device::Cuda), _) => "; try --device cpu",
+        (Some(device), _) if device != Device::Cpu => "; try --device cpu",
         (_, Some(&ONLY_FOLDERS)) => "; use --recursive to include its subdirectories",
         (_, Some(&CHANGED)) => "; run beaker detect again",
         _ => "",
@@ -381,7 +381,7 @@ impl<'a> Job<'a> {
         });
         let saved = count(self.saved.load(Ordering::Relaxed), "image");
         let place = folder_of(self.output).map(|folder| format!(" to {}", folder.display()));
-        let end = format!("saved {saved}{}", place.unwrap_or_default());
+        let end = format!("Saved {saved}{}", place.unwrap_or_default());
         self.finish(told, self.saves.then_some(end))
     }
 
@@ -602,6 +602,7 @@ fn named(name: String) -> Record {
 pub struct Finder<'a> {
     /// Opened for the first photo that needs it.
     detector: OnceLock<Result<Detector, NoDetector>>,
+    is_needed: bool,
     model: ModelArgs,
     general: &'a General,
     options: detector::Options,
@@ -619,6 +620,14 @@ impl Display for NoDetector {
 
 impl<'a> Finder<'a> {
     pub fn new(job: &Job<'a>, model: &ModelArgs, search: &Search) -> Result<Self> {
+        let finder = Self::unopened(job, model, search)?;
+        finder.open()?;
+        Ok(finder)
+    }
+
+    /// Checks the options, but does not load the detector yet. Commands that use another model should load that one
+    /// before they call `open`: it takes longer, but part of the loading can happen in the background.
+    pub fn unopened(job: &Job<'a>, model: &ModelArgs, search: &Search) -> Result<Self> {
         if job.has_lines {
             let options = [
                 search.small_birds.then(|| "--small-birds".to_string()),
@@ -640,16 +649,21 @@ impl<'a> Finder<'a> {
             );
             check_usage(option.is_none(), &text)?;
         }
-        let finder = Self {
+        Ok(Self {
             detector: OnceLock::new(),
+            is_needed: job.needs_detector,
             model: model.clone(),
             general: job.general,
             options: search.options(),
-        };
-        if job.needs_detector {
-            finder.detector()?;
+        })
+    }
+
+    /// Loads the detector if any of the photos needs it.
+    pub fn open(&self) -> Result<()> {
+        if self.is_needed {
+            self.detector()?;
         }
-        Ok(finder)
+        Ok(())
     }
 
     fn detector(&self) -> Result<&Detector> {

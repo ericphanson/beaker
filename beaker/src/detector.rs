@@ -83,7 +83,7 @@ pub struct Found {
     #[serde(default = "certain", deserialize_with = "or_certain")]
     pub confidence: f32,
     /// The direction in the photo after applying the EXIF orientation: 0 is right, 90 is down, 180 is left, 270 is up.
-    /// Only birds (from tail to head) and heads (from the back of the head to the beak) have a direction.
+    /// Only birds (from tail to head) and heads (from the eye to the beak) have a direction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angle_degrees: Option<f32>,
 }

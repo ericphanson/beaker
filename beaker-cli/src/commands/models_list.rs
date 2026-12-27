@@ -36,7 +36,7 @@ pub fn run(args: &Models) -> Result<ExitCode> {
         let megabytes = bytes as f64 / 1e6;
         write!(
             text,
-            "\nother    {name}, {megabytes:.0} MB, from an older version of beaker or --model-url"
+            "\nunused   {name}, {megabytes:.0} MB (from an older version of beaker or --model-url, can be deleted)"
         )?;
     }
     print_all(&text)

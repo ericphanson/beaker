@@ -79,9 +79,12 @@ pub fn run(args: &Crop, general: &General) -> Result<ExitCode> {
         let hint = if args.search.close_ups || job.has_lines {
             ""
         } else {
-            "; --close-ups may find more"
+            "; try --close-ups to find more"
         };
-        log::warn!("Found no eye on {eyeless} of {}{hint}", count(all, "bird"));
+        log::warn!(
+            "No eyes were found for {eyeless} of {}{hint}",
+            count(all, "bird")
+        );
     }
     done
 }

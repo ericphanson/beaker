@@ -38,12 +38,15 @@
 //!   overwrite other files.
 //! - **Many photos:** [`pipeline::run`] processes several photos in parallel. It returns the results in order, limits
 //!   the memory use, and turns errors and panics into the result of the affected photo.
-//! - **Threads:** you can use a model from several threads, but the calls take turns. Loading a model twice does not
-//!   make it faster, so load each one only once, and set the number of threads with [`session::Options::threads`].
-//!   Decoding and resizing photos uses the global thread pool of rayon, which you can configure yourself.
+//! - **Threads:** you can use a model from several threads. ONNX Runtime only runs one model at a time, so the calls
+//!   take turns, even if they use different models, and loading a model twice does not make it faster. Load each model
+//!   only once, and set the number of threads with [`session::Options::threads`]. On the GPU of a Mac, different models
+//!   can run at the same time. Decoding and resizing photos uses the global thread pool of rayon, which you can
+//!   configure yourself.
 //! - **Environment variables:** beaker's own environment variables are only read by [`models::Choice::from_env`]. Use it
 //!   if your program should use the same models as the `beaker` command. Models are stored in the user's cache directory,
-//!   unless you set [`models::Choice::cache`].
+//!   unless you set [`models::Choice::cache`]. Downloads always use the proxy settings from the environment, such as
+//!   `HTTPS_PROXY`.
 //! - **Exiting:** if a thread is still loading a model, wait for it before you return from `main`. Otherwise ONNX
 //!   Runtime can crash.
 //! - **ONNX Runtime:** beaker depends on an exact version of the `ort` crate, because it is a release candidate. If you
@@ -57,10 +60,9 @@
 //! described in `docs/json.md`. The structure of the code is described in `docs/architecture.md`.
 
 pub mod collage;
-#[cfg(target_os = "macos")]
-mod coreml;
 pub mod cutout;
 pub mod detector;
+mod engines;
 pub mod geometry;
 pub mod mark;
 pub mod models;

@@ -548,7 +548,7 @@ pub fn copies(sources: &[Source], folder: &Path) -> Result<Outputs> {
     let mut sources = sources.iter();
     ensure!(
         !sources.any(|source| real(&copy_of(source, &copies)) == real(&source.path)),
-        "the photos are in {} already; copy them to another folder",
+        "the photos are already in {}; choose another output directory",
         folder.display()
     );
     Ok(copies)

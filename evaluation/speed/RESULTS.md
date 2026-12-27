@@ -5,11 +5,11 @@ same results as the CPU. The [plan](PLAN.md) was written before the final measur
 
 ## Summary
 
-Total time in seconds for a run on photos of 11 to 22 megapixels, from start to exit. "Before", every model runs on the
-CPU and beaker processes one photo at a time. "After", the models run on the GPU through Core ML, and beaker processes
-up to 8 photos in parallel.
+The table shows the total time in seconds for a run on photos of 11 to 22 megapixels, from start to exit. In the "before"
+version, all models run on the CPU and beaker processes one photo at a time. In the "after" version, the models run on
+the GPU through Core ML, and beaker processes up to 8 photos in parallel.
 
-| Command | 1 photo: before | after | 24 photos: before | after | 192 photos: before | after |
+| Command | 1 photo, before | 1 photo, after | 24 photos, before | 24 photos, after | 192 photos, before | 192 photos, after |
 |---|---|---|---|---|---|---|
 | `detect` | 0.25 | 0.22 | 1.97 | 0.39 | 20.0 | 2.0 |
 | `cull` | 0.25 | 0.22 | 1.99 | 0.39 | 19.3 | 1.9 |
@@ -19,6 +19,8 @@ up to 8 photos in parallel.
 
 - **For 24 photos, beaker is 5 to 14 times faster**, depending on the command. For a single photo, the difference is
   much smaller, and `quality` does not use the GPU at all.
+- **On an M5, the detector is faster still.** After these measurements, we added
+  [an engine for this GPU](#the-detectors-own-engine-on-an-m5), which reduced the time of `detect` by another 32 to 56%.
 - **The first run of each model takes longer**, because Core ML has to prepare it. A first run on one photo takes 0.8 to
   2.4 seconds, depending on the command, but we have seen up to 15.
 - **The GPU finds the same birds as the CPU, apart from a few borderline cases.** The accuracy of `detect` and `cutout`
@@ -53,8 +55,8 @@ Speedup from before to after, with 95% confidence intervals:
 | `quality` | 0.94 | 1.2 | |
 
 - `quality` runs on the CPU in both versions. For one photo, it is 4 ms slower than before.
-- `cutout` slows down in long runs, from 63 ms per photo with 24 photos to 102 ms with 192, because the GPU reduces its
-  clock speed as it warms up. We did not measure the old version on 192 photos, since each run would have taken several
+- `cutout` slows down in long runs, from 63 ms per photo with 24 photos to 102 ms with 192, because of thermal
+  throttling: the GPU reduces its clock speed as it heats up. We did not measure the old version on 192 photos, since each run would have taken several
   minutes.
 - `detect` gains more on 192 photos than on 24. The old version took a quarter longer per photo in the long run,
   probably because the CPU warms up as well. The new one took a third less, because the startup time is spread over more
@@ -62,7 +64,7 @@ Speedup from before to after, with 95% confidence intervals:
 
 CPU time and memory also went down. For the runs on 24 photos:
 
-| Command | CPU time per photo: before | after | Peak memory: before | after |
+| Command | CPU time per photo, before | CPU time per photo, after | Peak memory, before | Peak memory, after |
 |---|---|---|---|---|
 | `detect` | 0.51 s | 0.07 s | 1.15 GB | 0.77 GB |
 | `identify` | 0.85 s | 0.11 s | 1.39 GB | 1.18 GB |
@@ -89,11 +91,12 @@ while the 8 threads spent about 73% of their time waiting for it.
 
 ### Resizing small photos on one thread
 
-Every photo has to be resized for the models. The library that does this splits up even a small photo among all threads,
-and these then keep looking for more work, which wastes CPU time. Beaker now uses a single thread for photos under
-8 megapixels. The output is byte-for-byte the same. Medians per photo for `detect` on the GPU:
+Every photo has to be resized before it is passed to a model. The resizing library uses all threads even for small photos.
+When the threads run out of work, they keep spinning for a while, which wastes CPU time. Beaker therefore uses a single
+thread for photos under 8 megapixels now. The output is byte-for-byte the same. The table shows the medians per photo for
+`detect` on the GPU:
 
-| Photos | Time: all threads | one thread | CPU cycles: all threads | one thread |
+| Photos | Time, all threads | Time, one thread | CPU cycles, all threads | CPU cycles, one thread |
 |---|---|---|---|---|
 | 600 small ones | 0.0065 s | 0.0066 s | 0.094 billion | 0.059 billion |
 | 24 of 2 megapixels | 0.014 s | 0.014 s | 0.106 billion | 0.079 billion |
@@ -103,9 +106,10 @@ and these then keep looking for more work, which wastes CPU time. Beaker now use
 When we alternated between the two versions, the one with this change was 1.4% faster on 150 small photos (0.9 to 2.1%)
 and 3.6% faster on 600 (3.0 to 4.1%).
 
-Larger photos would also need a third fewer CPU cycles. However, a single large photo would then take longer with
-`--device cpu`: 3.7 ms of 267 for 12 megapixels, 4.9 ms of 294 for 20, and 10.6 ms of 311 for 45. For 6 megapixels, it
-is 2.4 ms of 263. There is no such difference on the GPU, because the model is still loading in the meantime.
+We still use all threads for larger photos. A single thread would need about a third fewer CPU cycles there as well, but
+it would make a run on a single photo slightly slower with `--device cpu`: by 4 ms for 12 megapixels, 5 ms for 20 and
+11 ms for 45, out of a total of 270 to 310 ms. Below the limit, the difference is smaller (2.4 ms for 6 megapixels). On
+the GPU there is no difference, because the photo is resized while the model is still loading.
 
 ## Accuracy on the GPU compared to the CPU
 
@@ -132,7 +136,7 @@ With one run on each device, four metrics **fail the criterion**:
 | Photos without birds for which `cutout` produces a cutout | 11 of 406 | 12 of 406 | +0.2 (0.0 to +0.7) |
 | F1, birds | 81.8 | 81.7 | -0.1 (-0.2 to -0.0) |
 | F1, birds, with `--close-ups` | 81.8 | 81.5 | -0.3 (-0.5 to -0.1) |
-| False birds per 100 photos, with `--close-ups` | 22.0 | 22.4 | +0.4 (+0.1 to +0.7) |
+| False positives per 100 photos, with `--close-ups` | 22.0 | 22.4 | +0.4 (+0.1 to +0.7) |
 
 ### Average over 8 modified versions: passed
 
@@ -145,14 +149,14 @@ not visible. The metrics are averages over these versions:
 
 | Metric | CPU | GPU | Difference, 95% CI | Range over the versions |
 |---|---|---|---|---|
-| Birds missed, % | 11.30 | 11.30 | +0.01 (-0.02 to +0.03) | -0.04 to +0.11 |
-| False birds per 100 photos | 22.06 | 21.98 | -0.08 (-0.17 to -0.02) | -0.46 to +0.05 |
+| Birds missed (%) | 11.30 | 11.30 | +0.01 (-0.02 to +0.03) | -0.04 to +0.11 |
+| False positives per 100 photos | 22.06 | 21.98 | -0.08 (-0.17 to -0.02) | -0.46 to +0.05 |
 | F1, birds | 81.71 | 81.74 | +0.03 (0.00 to +0.07) | -0.06 to +0.22 |
-| Photos without birds that get a false bird, % | 21.15 | 21.00 | -0.15 (-0.32 to -0.02) | -0.50 to 0.00 |
-| Birds missed, %, with `--close-ups` | 11.40 | 11.40 | +0.01 (-0.02 to +0.05) | -0.04 to +0.11 |
-| False birds per 100 photos, with `--close-ups` | 22.17 | 22.09 | -0.08 (-0.16 to 0.00) | -0.46 to +0.10 |
+| Photos without birds that have a false positive (%) | 21.15 | 21.00 | -0.15 (-0.32 to -0.02) | -0.50 to 0.00 |
+| Birds missed (%), with `--close-ups` | 11.40 | 11.40 | +0.01 (-0.02 to +0.05) | -0.04 to +0.11 |
+| False positives per 100 photos, with `--close-ups` | 22.17 | 22.09 | -0.08 (-0.16 to 0.00) | -0.46 to +0.10 |
 | F1, birds, with `--close-ups` | 81.64 | 81.66 | +0.03 (-0.02 to +0.07) | -0.07 to +0.22 |
-| Photos without birds that get a false bird, %, with `--close-ups` | 21.15 | 21.00 | -0.15 (-0.32 to -0.02) | -0.50 to 0.00 |
+| Photos without birds that have a false positive (%), with `--close-ups` | 21.15 | 21.00 | -0.15 (-0.32 to -0.02) | -0.50 to 0.00 |
 
 The GPU meets the criterion for all of these. We do not conclude that it is better than the CPU, although some of the
 differences are in its favor. They mostly come from a single version, and the random changes have a larger effect than
@@ -191,14 +195,120 @@ changes its size by one pixel. We checked this for the 17 birds in 10 of the pho
 | GPU and CPU on the same crop | 17 | 0.004 |
 | CPU on both crops, where they are not the same | 9 | 0.42 |
 
-So for some birds that it is not sure about, the species model is sensitive to a shift of one pixel. The same happens if
-you crop a photo slightly differently.
+So if the species is uncertain, a shift of one pixel can change the probabilities noticeably. The same happens if you
+crop a photo slightly differently.
+
+## The detector's own engine on an M5
+
+On Macs with an M5 or newer and macOS 26 or newer, the detector now runs in `beaker/src/engines/metal_detect` instead of
+Core ML. This engine is written for this one model and for the GPU of the M5. We measured it on 27 December 2026 on the
+same Mac, following a [separate plan](METAL-PLAN.md). "Before" is commit ccaeb7e of `eph/ultra`, which runs the detector
+in Core ML, and "after" is the version with the new engine.
+
+As above, the versions ran in random order. There were 25 rounds for `detect` on one photo, 11 to 15 for the other
+commands on one photo, 5 to 9 for 24 and 192 photos, 7 for 600, and 3 for `cutout` on 192. The computer was in use at the
+time, so we had to be less strict about other programs: we repeated a run if they used more than 25% of the GPU or
+3 CPU cores (4 for `identify` on 1 and 192 photos). The default limits of `tools/bench.py` are 10% and 2 cores.
+
+### Speed of the engine
+
+Total time in seconds for a run:
+
+| Command | Photos | Before | After | Ratio, 95% CI |
+|---|---|---|---|---|
+| `detect` | 1 large | 0.228 | 0.100 | 0.44 (0.43 to 0.45) |
+| `detect` | 24 large | 0.40 | 0.22 | 0.55 (0.54 to 0.57) |
+| `detect` | 192 large | 1.64 | 1.16 | 0.68 (0.65 to 0.74) |
+| `detect` | 600 small | 5.30 | 2.43 | 0.47 (0.44 to 0.48) |
+| `cull` | 1 large | 0.207 | 0.091 | 0.44 (0.42 to 0.45) |
+| `cull` | 24 large | 0.40 | 0.22 | 0.57 (0.47 to 0.61) |
+| `cull` | 192 large | 1.88 | 1.23 | 0.70 (0.60 to 0.73) |
+| `identify` | 1 large | 0.230 | 0.162 | 0.70 (0.69 to 0.71) |
+| `identify` | 24 large | 0.49 | 0.38 | 0.80 (0.77 to 0.81) |
+| `identify` | 192 large | 2.50 | 2.20 | 0.86 (0.84 to 0.89) |
+| `cutout` | 1 large | 0.387 | 0.374 | 0.97 (0.96 to 0.98) |
+| `cutout` | 24 large | 1.52 | 1.49 | 0.99 (0.97 to 1.01) |
+| `cutout` | 192 large | 18.3 | 17.7 | 0.96 (0.94 to 1.02) |
+
+Large photos have 11 to 22 megapixels, and small ones have a median of 1.6. With large photos, most of the time is now
+spent on reading them.
+
+- **A single photo gains the most**, because the engine loads the model in 0.05 s, while Core ML takes longer.
+- **`cutout` and `identify` now load their own model before the detector.** At first, `cutout` on one photo took 8%
+  longer than before. Loading the detector in the new engine blocks everything else, so the slower model had to wait.
+- **Measurement error:** the same program under a second name was within 2% of the first, for `detect`, `cull` and
+  `identify` on one photo and for `identify` on 192.
+- **The first run** takes 0.9 s, as before. During this run, macOS compiles the shaders, and beaker compares the output
+  with that of ONNX Runtime.
+- **Peak memory** is up to 80 MB higher. For the 600 small photos, it went up from 680 to 757 MB.
+- **The engine meets the criteria in the plan**, which were at least 25% less time for 600 small photos and no slowdown
+  for a single photo.
+- **Beaker runs three photos on the GPU at once.** With two, it took 5% longer, and four were no faster.
+- **We only tested an M5 Max with 40 GPU cores.** The gain may be different on an M5 with fewer cores. Older Macs never
+  use the engine, and newer ones use it if its output passes the check.
+
+### Accuracy of the engine
+
+Compared with the CPU (`--device cpu`), the engine meets the criterion over the 8 modified versions of the 2,925 photos.
+No confidence interval excludes zero, and no difference is above 0.07 points, where 0.2 are allowed:
+
+| Metric | CPU | Engine | Difference, 95% CI |
+|---|---|---|---|
+| Birds missed (%) | 11.30 | 11.31 | +0.02 (-0.01 to +0.06) |
+| False positives per 100 photos | 22.06 | 22.01 | -0.05 (-0.13 to +0.03) |
+| F1, birds | 81.71 | 81.71 | 0.00 (-0.04 to +0.04) |
+| Photos without birds that have a false positive (%) | 21.15 | 21.08 | -0.06 (-0.19 to +0.02) |
+| Birds missed (%), with `--close-ups` | 11.30 | 11.30 | +0.01 (-0.03 to +0.04) |
+| False positives per 100 photos, with `--close-ups` | 22.01 | 21.94 | -0.06 (-0.15 to +0.01) |
+| F1, birds, with `--close-ups` | 81.79 | 81.81 | +0.02 (-0.02 to +0.06) |
+| Photos without birds that have a false positive (%), with `--close-ups` | 21.15 | 21.08 | -0.06 (-0.19 to +0.02) |
+
+We also ran the original photos once on each device, with and without close-ups. The same 11.3% of birds are missed, and
+one more photo without birds has a false positive. There are 22.2 false positives per 100 photos on the GPU and 22.0 on
+the CPU, and F1 is 81.7 compared to 81.8 (-0.2 to 0.0). As with Core ML, this is due to chance, since the differences
+disappear over the 8 versions.
+
+### Reliability of the engine
+
+- **Repeated runs:** we ran `detect` on the 2,925 photos four times, two of them at the same time and one with
+  `--threads 1`. The output is byte-for-byte the same. So is the output of 18 programs that start at the same time on a
+  Mac that has never run the engine.
+- **Same as the original experiment:** we first developed the engine as an experiment with a host program in C++. All 106
+  passes and their 561 memory ranges are identical in beaker. So are the results for 238 photos, bit for bit, even with 8
+  threads running predictions at once.
+- **Fallback:** we tried shaders that don't compile, a different order of the registers, and boxes that are 10% too
+  large. In each case, beaker prints one warning and returns exactly the results of Core ML. Later runs don't print a
+  warning.
+- **Long runs:** over 10,000 predictions from 8 threads, memory stays at 214 MB, with 8 open files.
+- **Other devices:** with `--device cpu` and `--device coreml`, the output of all eight commands that process photos is
+  byte-for-byte the same as before.
+- **Removal:** the engine can be removed by following the instructions in its directory. This changes three lines
+  elsewhere, and all remaining tests pass.
+
+## CPU and memory arena on the same Mac
+
+We measured `--device cpu` on 27 December 2026, on 24 large photos in 4 rounds, with the memory arena of ONNX Runtime
+turned on and off ([explanation](LINUX.md#the-memory-arena-of-onnx-runtime)). The table shows the total time in seconds
+and the peak memory:
+
+| Command | GPU | CPU, arena on | CPU, arena off | Memory, arena on | Memory, arena off |
+|---|---|---|---|---|---|
+| `detect` | 0.21 | 2.08 | 2.04 | 1.47 GB | 1.40 GB |
+| `cull` | 0.21 | 2.08 | 2.09 | 1.47 GB | 1.39 GB |
+| `identify` | 0.36 | 3.58 | 3.52 | 1.94 GB | 1.72 GB |
+| `cutout` | 2.56 | 25.8 | 25.9 | 9.3 GB | 8.9 GB |
+
+- **The arena doesn't change the time on this Mac**, and uses 4 to 13% more memory. On Linux, it makes `cutout` 18%
+  faster.
+- **The CPU takes about 10 times as long as the GPU.** `cutout` took longer here on both devices than in the tables
+  above, probably because the runs on the CPU heat up the computer.
 
 ## Limitations
 
-- **We only measured one computer**, a high-end laptop, and only photos of 11 to 22 megapixels for the main results.
-- **The test over 8 versions was added after the first one had failed.** The criterion did not change, but the original
-  photos no longer count in it.
+- **We only measured one Mac**, a high-end laptop, and only photos of 11 to 22 megapixels for the main results.
+  [LINUX.md](LINUX.md) has some measurements without a GPU.
+- **We added the test with 8 modified versions after the first test had failed.** We did not change the criterion, but we
+  now apply it to the average over the modified versions instead of the original photos, on which Core ML still fails.
 - **We did not repeat the cutouts with modified photos.** The one additional photo that failed there also comes from the
   detector.
 - **The CPU did not process all modified photos**, because that would have taken hours. It only processed the 281 photos
@@ -219,7 +329,8 @@ tools/bench.py --photos FOLDER AFTER=target/release/beaker BEFORE=/path/to/other
 tools/bench.py --photos FOLDER GPU=target/release/beaker "CPU=target/release/beaker --device cpu"
 
 # Compare the accuracy on both devices over 8 modified versions of each photo.
-# DIR is the output directory of evaluation/detector/fetch.py
+# DIR is the output directory of evaluation/detector/fetch.py. Use a new FOLDER for each build of beaker.
+# This tests Core ML. On an M5, add --device auto to test the detector's own engine
 uv run evaluation/speed/chance.py --data DIR --program BEAKER --work FOLDER
 ```
 

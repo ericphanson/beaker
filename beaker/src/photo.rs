@@ -697,7 +697,7 @@ impl Search<'_> {
         }
         if photos.iter().all(|photo| is_unreadable(&photo.path)) {
             self.found.leave_out(photos, Why::Unreadable);
-            bail!("no photos here, apart from those left out");
+            bail!("no photos to process, because beaker skipped all the files it found");
         }
         Ok(photos)
     }
