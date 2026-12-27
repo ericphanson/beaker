@@ -1,8 +1,19 @@
-# What `--json` prints, and what every command takes
+# JSON output
 
-One object per photo, on a line of its own: all that is known about the photo. `identify --only` prints none for
-a photo that it leaves out. A command that gets such lines in place of photos uses what they say, finds out what
-is missing, and does its own part anew.
+With `--json`, every command prints its results as [JSON Lines](https://jsonlines.org): one JSON object, or *record*, per photo, each on a line of its own.
+
+```bash
+beaker detect --json photos/ > birds.jsonl
+```
+
+Every command also accepts these records as input instead of photos, from a file or a pipe. It reuses the results they contain, so you can run detection once and pass the output on to other commands:
+
+```bash
+beaker identify birds.jsonl
+beaker detect --json photos/ | beaker identify --json | beaker cull
+```
+
+Here is a record from `beaker detect`. It is shown on several lines, with rounded numbers and without the eyes and the beak, to make it easier to read:
 
 ```json
 {"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,
@@ -11,122 +22,148 @@ is missing, and does its own part anew.
            "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50,"detail":83.1}}]}
 ```
 
-(Here on several lines, with shorter numbers and without the eye and the beak, so that you can read it.)
+## Fields
 
-A field is missing if beaker has not looked, or found nothing: where there is a `width`, a missing `taken`
-means that the photo does not say. `"birds":[]` means that there are none.
+The last column shows which command adds the field. Since commands keep the fields of their input, a record that went through several commands contains the results of all of them.
 
-| Field | What it says | From |
+| Field | Description | Added by |
 |---|---|---|
-| `photo` | The path, from the folder in which beaker ran. `-` came from standard input | all |
-| `relative` | The path below the folder that you named, unless that is just the file's name | all |
-| `width`, `height` | Of the upright photo, in pixels. All boxes are in these pixels | all |
-| `taken` | When, by the camera's clock | all |
-| `focal_mm` | Focal length | all |
-| `birds` | The birds, the most certain first | all but `quality` |
-| `birds[].number` | From 1, if there are several | |
-| `birds[].bbox` | Its box: `x1`, `y1` is the top left corner, `x2`, `y2` the bottom right one | |
-| `birds[].confidence` | From 0 to 1. Below 0.7 the bird is doubtful | |
-| `birds[].angle_degrees` | From tail to head: 0 is to the right, 90 to the bottom | |
-| `birds[].head`, `birds[].eyes[]`, `birds[].beak` | Each with `bbox` and `confidence`; a head also with `angle_degrees`, from the eye to the bill | |
-| `birds[].sharpness.part` | What was measured: the middle of the `head`, or the `bird` if no head was found | |
-| `birds[].sharpness.verdict` | `sharp`, `soft`, `blurred`, `too_small` to say, or `no_head` | |
-| `birds[].sharpness.blur` | From 0, sharp, to 100. For a head of over 200 pixels, as if it had 200 | |
-| `birds[].sharpness.resolved` | How much of the detail is left when the photo is shrunk: the number of blur widths across what was measured. `pixels / resolved` is the width of the edges, by which `cull` goes | |
-| `birds[].sharpness.pixels` | The shorter side of what was measured | |
-| `birds[].sharpness.detail` | Of a head: its size, the root of its box's area, divided by the width of its edges. `cull` throws out a photo in which no head has 150 | |
-| `birds[].species.rank` | `species`, `genus` or `family`: how finely it is named. `bird` if not even the family is sure | `identify` |
-| `birds[].species.scientific`, `birds[].species.english` | The name. Some genera have no English one | |
-| `birds[].species.probability` | From 0 to 1 | |
-| `birds[].species.guesses[]` | The five most probable species, sure or not, each with `scientific`, `english` and `probability` | |
-| `place` | By which place the birds were named: that in the `photo`, the one you said is `near`, or `unknown`. Never the place itself | `identify` |
-| `birds[].crops[]` | The files with crops | `crop` |
-| `boxes` | The file with boxes drawn on it | `boxes` |
-| `cull.series` | The number of the series | `cull` |
-| `cull.rank`, `cull.of` | The photo's place in the series, 1 being the sharpest, and how many there are | |
-| `cull.keep` | Whether to keep it: `true` or `false` | |
-| `cull.lacks_detail` | Whether it is thrown out for that, whatever its rank | |
-| `cutout.file` | The file with the cutout | `cutout` |
-| `cutout.mask` | The file with the mask | `cutout --mask` |
-| `cutout.share` | The subject's share of the photo, from 0 to 1 | |
-| `cutout.bounds` | The subject's place in the photo: `x`, `y`, `width`, `height` | |
-| `collage.file` | The collage, once it is saved | `collage` |
-| `collage.places[]` | Where the photo's birds are in it: `x`, `y`, `width`, `height`. Birds that overlap share one place | |
-| `collage.left_out[]` | Why other birds are not in it | |
-| `quality` | From 0 to 100, higher is better | `quality` |
-| `sharpness` | `blur`, `resolved` and `pixels` of the whole photo | `quality` |
-| `error` | Why the photo could not be handled. Then nothing else is said of it | all |
+| `photo` | Path of the photo, relative to the current directory unless you passed an absolute path. It is `-` if the photo was read from stdin | all |
+| `relative` | Path of the photo relative to the directory you passed. Omitted if this is just the file name | all |
+| `width`, `height` | Size in pixels, after applying the EXIF orientation. All coordinates refer to the photo in this orientation | all |
+| `taken` | Capture time according to the camera's clock, without a time zone | all |
+| `focal_mm` | Focal length in millimeters | all |
+| `birds` | The detected birds, sorted by confidence. An empty list means that there are none | all but `quality` |
+| `birds[].number` | Number of the bird, starting at 1. Only present if there are several | |
+| `birds[].bbox` | Bounding box, from the top left corner (`x1`, `y1`) to the bottom right corner (`x2`, `y2`) | |
+| `birds[].confidence` | Confidence from 0 to 1. Birds below 0.7 are considered doubtful | |
+| `birds[].angle_degrees` | Direction from tail to head. 0 points to the right and 90 down | |
+| `birds[].head`, `birds[].eyes[]`, `birds[].beak` | The detected parts, each with a `bbox` and a `confidence`. The head also has `angle_degrees`, the direction from the eye to the beak | |
+| `birds[].sharpness.part` | What the sharpness was measured on: the center of the `head`, or the whole `bird` if no head was detected | |
+| `birds[].sharpness.verdict` | `sharp`, `soft` or `blurred`. If the bird cannot be judged, `too_small` or `no_head` | |
+| `birds[].sharpness.blur` | Blur score from 0 (sharp) to 100. Heads over 200 pixels are scored as if they were scaled down to 200 pixels | |
+| `birds[].sharpness.resolved` | Number of edge widths that fit across the measured region. The edge width in pixels, which `cull` uses to rank shots, is `pixels / resolved` | |
+| `birds[].sharpness.pixels` | Length of the shorter side of the measured region | |
+| `birds[].sharpness.detail` | Size of the head divided by the edge width, where the size is the square root of the area of its bounding box. By default, `cull` rejects photos in which no head reaches 150 | |
+| `birds[].species.rank` | `species`, `genus` or `family`, depending on how certain the identification is. `bird` if not even the family is certain | `identify` |
+| `birds[].species.scientific`, `birds[].species.english` | The name at that rank. Some genera have no English name | |
+| `birds[].species.probability` | Probability of that name, from 0 to 1 | |
+| `birds[].species.guesses[]` | The five most likely species, regardless of how certain they are, each with `scientific`, `english` and `probability` | |
+| `place` | Which location was used for the identification: the one in the `photo`, the one passed with `--near` (`near`), or none (`unknown`). For privacy, the location itself is not included | `identify` |
+| `birds[].crops[]` | Paths of the crops | `crop` |
+| `boxes` | Path of the copy with bounding boxes | `boxes` |
+| `cull.series` | Number of the series that the photo belongs to | `cull` |
+| `cull.rank`, `cull.of` | Rank of the photo in its series, where 1 is the sharpest, and the number of photos in the series | |
+| `cull.keep` | Whether `cull` suggests keeping the photo | |
+| `cull.lacks_detail` | Whether the photo was rejected because no head has enough detail | |
+| `cutout.file` | Path of the cutout | `cutout` |
+| `cutout.mask` | Path of the mask | `cutout --mask` |
+| `cutout.share` | Fraction of the photo that the birds cover, from 0 to 1 | |
+| `cutout.bounds` | Bounding box of the birds in the photo, as `x`, `y`, `width` and `height` | |
+| `collage.file` | Path of the collage | `collage` |
+| `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry | |
+| `collage.left_out[]` | Why other birds from this photo are not in the collage | |
+| `quality` | Quality score from 0 to 100, where higher is better | `quality` |
+| `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
+| `error` | Why the photo could not be processed. Such a record has no other results | all |
 
-Lines are plain ASCII: `ö` is written `\u00f6`. A photo whose name is not Unicode cannot be named in one,
-and fails; the line with the `error` shows such bytes as `\xf6`.
+A field is omitted if the command did not compute it, or if there is nothing to report. For example, if a record has a `width` but no `taken`, the photo has no capture time.
 
-## Lines in place of photos
+The output only contains ASCII characters, so `ö` is written as `\u00f6`. JSON can't represent file names that are not valid Unicode. Beaker reports an error for these photos, and writes the invalid bytes as `\xf6`, for example, in the `photo` field.
 
-Name a file of lines, or pipe them in. `-` stands for standard input beside other arguments.
+## Records as input
 
-- **One line comes out for each line that goes in, in the same order**, also for a photo that is missing or broken:
-  that one has an `error`. Each comes as soon as it is done, whatever is still to come, so commands in a pipe work at
-  the same time, and [another program can keep one running](#from-another-program). Only `identify --only` leaves
-  lines out.
-- `cull` and `collage` compare photos, so they wait for the last line, and so do `identify --xmp` and everything for
-  one picture (`-o bird.png`, `-o -`) and for lines beside photos or folders. Then a photo that is named twice counts
-  once, as the last line about it says, and a line wins over the photo in a folder:
-  `beaker identify birds.jsonl photos/` looks for birds only in the photos that came since. Missing photos are told
-  first.
-- Lines name exactly what to handle. Pictures that beaker made, and RAW files beside their JPEG, are left out where
-  photos are found, as by `detect photos/`, and by `cull` and `identify --xmp`.
-- A file counts as it is at the start, so a command can add its answers to the file that it reads.
-- Paths count from the folder of the file. If none of the photos is there, or the lines come through a pipe,
-  they count from the folder in which beaker runs, so run it where you made the lines.
-- The photo `-` cannot be read again, so save it first and give it a name.
-- `detect` looks for the birds anew. All others take the birds in a line as they are, and `"birds":[]` as none.
-  They look only where a line has no `birds`, and take no options for that, such as `--small-birds`, beside lines.
-- `detect` keeps the line's `taken` and `focal_mm`, so that a camera clock you corrected stays right. To read
-  them from the photos again, name the photos, or remove both with `jq -c 'del(.taken, .focal_mm)'`.
-- A line with an `error` is passed on as it is, and the run exits 1 as if the photo had failed there. `detect`
-  tries the photo again.
-- Where a line is no valid JSON, nothing from there on counts. The last line that comes out says so.
-- With `-o results/`, a photo that has the name of an earlier one from another folder keeps the name of its folder:
-  `results/a_crop-bird.jpg` and `results/day2/a_crop-bird.jpg`.
-- A command that opens a photo compares it with the line. If its size is another, or a bird's box is not in
-  it, the photo fails. `cull` opens no photo whose birds it knows, unless for `--sheet`: after you changed some,
-  run `detect` again.
-- Of the fields, only `photo` is needed, and of a bird only `bbox`. So you can bring your own boxes:
-  `{"photo":"a.jpg","birds":[{"bbox":{"x1":10,"y1":20,"x2":300,"y2":400}}]}`. Without `sharpness`, though,
-  `cull` has nothing to judge them by, and without its `detail` it throws no photo out. To correct a name, give `rank` and `scientific`, and `english` if you like.
-- Fields that beaker does not know, in the line or in a bird, pass through untouched, except that whole numbers
-  of 20 digits or more can lose some. Inside other fields, such as `head`, they are dropped.
+You can pass one or more files with records, or pipe them to stdin. If you combine piped records with other arguments, use `-` for stdin.
+
+### What is reused
+
+All commands except `detect` reuse the `birds` in a record, and only run the detector on photos whose record has no `birds`. Detection options such as `--small-birds` are therefore not allowed along with records; pass them to `beaker detect` instead. `detect` always runs detection again.
+
+Each command replaces its own results from an earlier run. Everything else is passed through, including fields that beaker doesn't know, either at the top level or in a bird. Unknown fields in nested objects such as `head` are dropped, and integers with 20 or more digits can lose precision.
+
+`taken` and `focal_mm` are also kept, even by `detect`, so you can correct them if the camera's clock was wrong. To read them from the photos again, remove them with `jq -c 'del(.taken, .focal_mm)'`.
+
+If a command has to open a photo, it checks that the size matches the record and that the bounding boxes are inside the photo. If not, the photo was probably edited after detection, and beaker reports an error. `cull` doesn't need to open the photos if the records contain `birds` (except with `--sheet`), so it won't notice such changes.
+
+### Order and streaming
+
+A command prints exactly one record for each record it reads, in the same order. The only exception is `identify --only`, which skips photos without a matching bird. Each record is printed as soon as it is done, so the commands in a pipe run at the same time.
+
+In some cases, a command has to read all its input first:
+
+- `cull` and `collage`, because they compare photos with each other,
+- `identify --xmp`,
+- commands with a single output file, as in `-o bird.png` or `-o -`,
+- if you pass records together with photos or directories.
+
+A photo that appears more than once is then only processed once, using its last record. This makes it easy to process only the photos that you added since the last run: `beaker identify birds.jsonl photos/` only runs the detector on photos that are not in `birds.jsonl`.
+
+You can append the output to the file you are reading from, since beaker only reads up to where the file ended at the start.
+
+### Paths
+
+If the records come from a file, relative paths are relative to the directory of that file. If none of the photos exist there, or if the records are piped, they are relative to the current directory. In that case, run the command in the directory where the records were created.
+
+With `-o DIR`, photos with the same name from different directories don't overwrite each other's results. The second one gets a subdirectory, for example `results/a_crop-bird.jpg` and `results/day2/a_crop-bird.jpg`.
+
+Images created by beaker and RAW files that also exist as JPEG are not skipped if they are listed in a record, except by `cull` and `identify --xmp`.
+
+A photo that was read from stdin (`"photo":"-"`) can't be opened again by the next command. Save it to a file first if you want to use several commands.
+
+### Errors
+
+If a photo fails, its record has an `error`. Later commands pass the record on unchanged and also exit with status 1, except for `detect`, which tries the photo again.
+
+If a line is not valid JSON, beaker ignores the rest of the input. The last record it prints then has an `error` with the line number.
+
+### Creating your own records
+
+The only required fields are `photo` and, for each bird, `bbox`. For example, you can use bounding boxes from another program or drawn by hand:
+
+```json
+{"photo":"a.jpg","birds":[{"bbox":{"x1":10,"y1":20,"x2":300,"y2":400}}]}
+```
+
+Without `sharpness`, `cull` can't rank the photos or reject them for a lack of detail. To correct the name of a bird, set `rank` and `scientific` in its `species`, and optionally `english`.
 
 ## Recipes
 
-With [jq](https://jqlang.org):
+These examples use [jq](https://jqlang.org):
 
 ```bash
 beaker detect --json photos/ > birds.jsonl
-jq -r 'select(.birds[0]) | .photo' birds.jsonl                         # photos with birds
+
+# List photos with birds
+jq -r 'select(.birds[0]) | .photo' birds.jsonl
+
+# List photos with a sharp bird
 jq -r 'select(any(.birds[]?; .sharpness.verdict == "sharp")) | .photo' birds.jsonl
 
-beaker identify --json photos/ > names.jsonl
+# Leave out doubtful birds (records with errors stay as they are)
+jq -c '(.birds | values) |= map(select(.confidence >= 0.7))' birds.jsonl | beaker collage -o confident.png
+
+beaker identify --json birds.jsonl > names.jsonl
+
+# Count the birds of each species
 jq -r '.birds[]?.species | select(.rank == "species") | .english' names.jsonl | sort | uniq -c | sort -n
 
-# The shots of owls alone, compared with each other
+# Only cull photos of owls
 jq -c 'select(any(.birds[]?; .species.english // "" | test("Owl")))' names.jsonl | beaker cull
 
-# Without the doubtful birds; the lines of photos that failed stay as they are
-jq -c '(.birds | values) |= map(select(.confidence >= 0.7))' birds.jsonl | beaker collage -o sure.png
-
-# Try again what failed, with any command
+# Try photos that failed again
 jq -c 'select(.error) | {photo}' names.jsonl | beaker identify --json
+```
 
-# Share the work between two computers that see the same folder
-split -n l/2 birds.jsonl part-                                         # part-aa and part-ab
-beaker identify --json part-aa > names-aa.jsonl                        # and part-ab on the other
+To split the work between two computers that have access to the same directory, split the records. Run the last command with `part-ab` on the second computer:
+
+```bash
+split -n l/2 birds.jsonl part-      # creates part-aa and part-ab
+beaker identify --json part-aa > names-aa.jsonl
 ```
 
 ## From another program
 
-Opening a model takes longer than most photos, so keep one `beaker` running and ask it about photo after photo. In
-Python:
+Loading a model takes longer than processing a photo. If your program processes photos one at a time, start beaker once and keep it running. For example, in Python:
 
 ```python
 import json, subprocess
@@ -140,8 +177,9 @@ def birds(photo):
     return answer.get("birds"), answer.get("error")
 
 print(birds("example.jpg"))
-beaker.stdin.close()  # ends it
+beaker.stdin.close()  # beaker exits when its input ends
 ```
 
-Errors also go to standard error, which `stderr=subprocess.DEVNULL` hides. To have several photos done at once, write
-from one thread and read in another. A program in Rust can use [the library](../beaker/src/lib.rs).
+Beaker also prints errors to stderr. Pass `stderr=subprocess.DEVNULL` if you don't want to see them. This example waits for each result before it sends the next photo. To let beaker process several photos in parallel, write to its input in one thread and read the results in another.
+
+In Rust, you can use the [library](../beaker/src/lib.rs) directly.

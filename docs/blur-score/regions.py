@@ -4,10 +4,10 @@
 # ///
 """Python reference for beaker/src/sharpness.rs, and the tests behind its choices.
 
-It blurs photos of CUB-200-2011 on purpose, measures the heads and the birds, and prints the tables
-of the section "Sharpness of a bird" in README.md.
+It adds synthetic blur to photos from CUB-200-2011, measures the heads and the birds, and prints the
+tables of the section "Evidence" in README.md.
 
-usage: uv run regions.py <CUB_200_2011> [--n 100] [--jobs 3]      with segmentations/ beside it
+usage: uv run regions.py <CUB_200_2011> [--n 100] [--jobs 3]      also needs segmentations/ next to CUB_200_2011
        uv run regions.py --photo PATH [--box X Y WIDTH HEIGHT]
 """
 
