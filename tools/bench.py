@@ -1,50 +1,171 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["numpy", "psutil"]
 # ///
 """Time whole beaker runs on your own photos, for one or more builds.
 
-    tools/bench.py --photos FOLDER [--runs 3] NEW=target/release/beaker OLD=/path/to/other/beaker
+    tools/bench.py --photos FOLDER NEW=target/release/beaker OLD=/path/to/other/beaker
+    tools/bench.py ... GPU=target/release/beaker "CPU=target/release/beaker --device cpu"
 
-Prints seconds per photo (best and median run) and the most memory used. The photos are copied to a
-temporary folder first, so nothing is written next to them. Run it on an idle machine.
+Prints the seconds of a run on each number of photos (--counts), the median of all rounds, and the ratio to
+the first build with its 95% interval. The builds take turns. The photos are copied to a temporary folder
+first, so nothing is written next to them.
+
+Other programs disturb the measurement. A run is repeated if they used too much of the GPU (only Macs tell)
+or of the processor meanwhile. evaluation/speed/PLAN.md says why it is done this way.
 """
 
 import argparse
+import json
 import os
+import random
+import re
+import shlex
 import shutil
-import statistics
 import subprocess
+import sys
 import tempfile
 import time
+from collections import Counter, defaultdict
 from pathlib import Path
+
+import numpy as np
+import psutil
 
 COMMANDS = {
     "detect": ["detect"],
     "detect, heads cropped": ["detect", "--crop=head"],
     "detect, all results": ["detect", "--crop=all", "--metadata"],
+    "identify": ["identify"],
     "cutout": ["cutout"],
     "quality": ["quality", "--metadata"],
     "cull": ["cull"],
 }
+DRAWS = 5000
+
+
+def gpu_seconds() -> Counter:
+    """What each process has used of a Mac's GPU so far."""
+    used = Counter()
+    if sys.platform != "darwin":
+        return used
+    command = ["ioreg", "-r", "-w0", "-d1", "-c", "IOGPUDeviceUserClient"]
+    text = subprocess.run(command, capture_output=True, check=True).stdout
+    for client in text.decode(errors="replace").split("+-o "):
+        if creator := re.search(r'"IOUserClientCreator" = "pid (\d+)', client):
+            times = re.findall(r'"accumulatedGPUTime"=(\d+)', client)
+            used[int(creator[1])] += sum(map(int, times)) / 1e9
+    return used
+
+
+def processor_seconds() -> float:
+    """What all programs have used of the processor so far, but for this one."""
+    all_cores, own = psutil.cpu_times(), os.times()
+    return all_cores.user + all_cores.nice + all_cores.system - own.user - own.system
+
+
+def first_run(program: list[str], command: list[str], photos: Path) -> dict | None:
+    """What a run takes that finds nothing in the caches except the downloaded models. macOS keeps what it
+    prepares for a program under the program's name."""
+    models = os.environ.get("ONNX_MODEL_CACHE_DIR")
+    models = models or str(Path.home() / "Library/Caches/onnx-models")
+    with tempfile.TemporaryDirectory() as home:
+        copy = Path(home) / f"beaker-{Path(home).name}"
+        shutil.copy(program[0], copy)
+        environment = {"HOME": home, "ONNX_MODEL_CACHE_DIR": models}
+        # macOS looks at each new program once, which is not beaker's time
+        subprocess.run([copy, "--version"], capture_output=True, check=True)
+        found = run([str(copy), *program[1:]], command, photos, environment)
+        shutil.rmtree(Path.home() / "Library/Caches" / copy.name, ignore_errors=True)
+    return found
 
 
 def run(
-    program: str, command: list[str], photos: list[Path]
-) -> tuple[float, float] | None:
-    """Seconds and peak megabytes, or None if this build cannot do that."""
-    with tempfile.TemporaryDirectory() as folder:
-        for photo in photos:
-            shutil.copy(photo, folder)
+    program: list[str], command: list[str], photos: Path, environment: dict = {}
+) -> dict | None:
+    """What a run took, or None if this build cannot do that."""
+    own = os.getpid()
+    with tempfile.TemporaryDirectory() as results:
+        before = gpu_seconds(), processor_seconds()
         start = time.perf_counter()
         process = subprocess.Popen(
-            [program, *command, folder],
+            [*program, *command, "--output-dir", results, str(photos)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            env=os.environ | environment,
         )
         _, status, used = os.wait4(process.pid, 0)
         seconds = time.perf_counter() - start
-    return (seconds, used.ru_maxrss / 1024) if status == 0 else None
+        after = gpu_seconds(), processor_seconds()
+        # Including the time that the counting itself takes
+        watched = time.perf_counter() - start
+    if status != 0:
+        return None
+
+    # What a process used that ended meanwhile is not known.
+    gpu = after[0] - before[0]
+    others_gpu = sum(gpu[p] for p in gpu if p not in (own, process.pid))
+    processor = used.ru_utime + used.ru_stime
+    # Linux counts in kilobytes
+    unit = 1 if sys.platform == "darwin" else 1024
+    return {
+        "seconds": seconds,
+        "processor": processor,
+        "megabytes": used.ru_maxrss * unit / 2**20,
+        "others_gpu": others_gpu / watched,
+        "others_processor": max(after[1] - before[1] - processor, 0) / watched,
+    }
+
+
+def quiet_run(args, program: list[str], command: list[str], photos: Path):
+    """Repeats a run until no other program disturbs it. Returns it, and how many were thrown away."""
+    for thrown in range(args.patience + 1):
+        time.sleep(args.pause)
+        found = (first_run if args.first else run)(program, command, photos)
+        if found is None:
+            return None, thrown
+        if (
+            found["others_gpu"] <= args.others_gpu
+            and found["others_processor"] <= args.others_processor
+        ):
+            return found, thrown
+        time.sleep(2)
+    sys.exit(f"other programs are too busy: {found}")
+
+
+def interval(ratios: np.ndarray) -> tuple[float, float]:
+    """95% of the medians when whole rounds are drawn again."""
+    draws = np.random.default_rng(0).choice(ratios, (DRAWS, len(ratios)))
+    return tuple(np.quantile(np.median(draws, axis=1), [0.025, 0.975]))
+
+
+def show(rows: list[dict], first: str) -> None:
+    runs = defaultdict(dict)
+    for row in rows:
+        runs[row["command"], row["count"], row["build"]][row["round"]] = row
+    print(
+        f"{'command':22s}{'photos':>7s} {'build':10s}{'seconds':>9s}{'per photo':>10s}"
+        f"{'ratio':>7s}  {'95% interval':16s}{'processor':>10s}{'MB':>7s}"
+    )
+    for (command, count, build), found in runs.items():
+        median = {
+            key: np.median([row[key] for row in found.values()])
+            for key in ("seconds", "processor", "megabytes")
+        }
+        base = runs.get((command, count, first), {})
+        both = sorted(set(found) & set(base))
+        ratios = [found[k]["seconds"] / base[k]["seconds"] for k in both]
+        ratio = ""  # if the first build cannot do it
+        if ratios:
+            low, high = interval(np.array(ratios))
+            ratio = f"{np.median(ratios):.3f}  {low:.3f} to {high:.3f}"
+        print(
+            f"{command:22s}{count:7d} {build:10s}{median['seconds']:9.3f}"
+            f"{median['seconds'] / count:10.4f}"
+            f"  {ratio:23s}{median['processor'] / count:10.3f}"
+            f"{median['megabytes']:7.0f}"
+        )
 
 
 def main() -> None:
@@ -52,35 +173,76 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--photos", type=Path, required=True)
+    parser.add_argument("--counts", type=int, nargs="+", default=[1, 24])
     parser.add_argument(
-        "--count", type=int, default=12, help="how many of the photos to use"
+        "--first", action="store_true", help="time the first run on a Mac"
     )
-    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--only", nargs="+", choices=COMMANDS, default=list(COMMANDS))
+    parser.add_argument("--pause", type=float, default=1, help="seconds before a run")
+    parser.add_argument("--save", type=Path, help="add each run to this JSONL file")
+    parser.add_argument(
+        "--others-gpu", type=float, default=0.1, help="the share they may use"
+    )
+    parser.add_argument(
+        "--others-processor", type=float, default=2, help="the cores they may use"
+    )
+    parser.add_argument(
+        "--patience", type=int, default=20, help="how often to repeat a disturbed run"
+    )
     parser.add_argument("builds", nargs="+", metavar="NAME=PROGRAM")
     args = parser.parse_args()
+    builds = {}
+    for build in args.builds:
+        name, program = build.split("=", 1)
+        builds[name] = shlex.split(program)
     photos = sorted(
         p for p in args.photos.rglob("*") if p.suffix.lower() in (".jpg", ".jpeg")
     )
-    photos = photos[: args.count]
+    if not photos:
+        sys.exit(f"there are no photos in {args.photos}")
+
+    rows, thrown, cannot = [], 0, set()
+    with tempfile.TemporaryDirectory() as folder:
+        for count in args.counts:
+            copies = Path(folder) / str(count)
+            copies.mkdir()
+            for k in range(count):
+                shutil.copy(photos[k % len(photos)], copies / f"{k:05d}.jpg")
+        # Once, so that the caches are full
+        for name, program in builds.items():
+            for command in args.only:
+                photo = Path(folder) / str(min(args.counts))
+                if run(program, COMMANDS[command], photo) is None:
+                    cannot.add((name, command))
+                    print(f"{name} cannot do: {command}")
+        turns = [
+            (command, count, name)
+            for command in args.only
+            for count in args.counts
+            for name in builds
+            if (name, command) not in cannot
+        ]
+        for number in range(args.rounds):
+            random.Random(number).shuffle(turns)
+            for command, count, name in turns:
+                copies = Path(folder) / str(count)
+                found, again = quiet_run(args, builds[name], COMMANDS[command], copies)
+                thrown += again
+                if found is None:
+                    sys.exit(f"{name} failed at {command}")
+                about = {"command": command, "count": count, "build": name}
+                rows.append(about | {"round": number} | found)
+                if args.save:
+                    with args.save.open("a") as file:
+                        print(json.dumps(rows[-1]), file=file)
+    order = {name: k for k, name in enumerate(builds)}
+    commands = {name: k for k, name in enumerate(COMMANDS)}
+    rows.sort(key=lambda r: (commands[r["command"]], r["count"], order[r["build"]]))
     print(
-        f"{len(photos)} photos, {args.runs} runs, load {os.getloadavg()[0]:.1f} on {os.cpu_count()} cores"
+        f"{args.rounds} rounds on {os.cpu_count()} cores; {thrown} disturbed runs repeated"
     )
-    print(
-        f"{'command':24s}{'build':10s}{'best s/photo':>14s}{'median':>8s}{'peak MB':>9s}"
-    )
-    for name in args.only:
-        for build in args.builds:
-            label, program = build.split("=", 1)
-            runs = [run(program, COMMANDS[name], photos) for _ in range(args.runs)]
-            if None in runs:
-                print(f"{name:24s}{label:10s}{'cannot':>14s}")
-                continue
-            times = [seconds / len(photos) for seconds, _ in runs]
-            memory = max(megabytes for _, megabytes in runs)
-            print(
-                f"{name:24s}{label:10s}{min(times):14.2f}{statistics.median(times):8.2f}{memory:9.0f}"
-            )
+    show(rows, next(iter(builds)))
 
 
 if __name__ == "__main__":

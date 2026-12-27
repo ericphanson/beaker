@@ -113,7 +113,7 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
     if !post.send(News::Found(found)) || photos.is_empty() {
         return Ok(());
     }
-    let mut detector = Detector::new(open(Role::Detect)?)?;
+    let detector = Detector::new(open(Role::Detect)?)?;
     let outputs = Outputs::new(&photos, None);
     let cancel = AtomicBool::new(false);
     pipeline::run(
@@ -121,11 +121,8 @@ fn judge_all(paths: &[PathBuf], post: &Post) -> Result<()> {
         workers(None),
         &cancel,
         |source| photo::read(&source.path),
-        |_, photo| {
+        |source, photo| {
             let birds = detector.find(&photo.pixels, detector::Options::default())?;
-            Ok((photo, birds))
-        },
-        |source, (photo, birds)| {
             let seen = Seen {
                 look: cull::look(&photo, source, &birds, false)?,
                 birds,
@@ -161,7 +158,7 @@ pub fn name(post: Post) -> Sender<(usize, Arc<Full>, Vec<Bird>)> {
     let (jobs, photos) = channel::<(usize, Arc<Full>, Vec<Bird>)>();
     thread::spawn(move || {
         let namer = open(Role::Identify).and_then(|model| Namer::new(model, identify::SURE));
-        let mut namer = match namer {
+        let namer = match namer {
             Ok(namer) => namer,
             Err(error) => {
                 post.send(News::Nameless(tell(&error)));
@@ -169,7 +166,7 @@ pub fn name(post: Post) -> Sender<(usize, Arc<Full>, Vec<Bird>)> {
             }
         };
         for (i, full, birds) in photos {
-            let names = identify::name(&mut namer, &full.photo, birds, None, false);
+            let names = identify::name(&namer, &full.photo, birds, None, false);
             let text = names.map_or_else(|error| tell(&error), |names| names.line());
             post.send(News::Named(i, text));
         }

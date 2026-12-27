@@ -1,6 +1,7 @@
 //! `beaker identify`
 
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 use chrono::Datelike;
@@ -49,28 +50,25 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
         found.keep_shots(None);
     }
     let job = Job::with(found, "identify", &args.photos, general)?;
-    let mut namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
-    let mut detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
+    let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
+    let detector = Detector::new(open(Role::Detect, &ModelArgs::default(), general)?)?;
     let models = vec![detector.model.run.clone(), namer.model.run.clone()];
     let options = args.search.options(0);
-    let mut unplaced = 0;
-    let done = job.run(
-        models,
-        |photo| {
-            let birds = detector.find(&photo.pixels, options)?;
-            let names = name(&mut namer, photo, birds, args.near, args.anywhere)?;
-            unplaced += usize::from(matches!(names.place, Origin::Unknown));
-            Ok(names)
-        },
-        |saver, _, names| {
-            if args.xmp {
-                sidecar::update(&saver.outputs.sidecar(saver.source), |sidecar| {
-                    sidecar.keywords = names.keywords();
-                })?;
-            }
-            Ok(names)
-        },
-    );
+    let unplaced = AtomicUsize::new(0);
+    let done = job.run(models, |saver, photo| {
+        let birds = detector.find(&photo.pixels, options)?;
+        let names = name(&namer, photo, birds, args.near, args.anywhere)?;
+        if let Origin::Unknown = names.place {
+            unplaced.fetch_add(1, Ordering::Relaxed);
+        }
+        if args.xmp {
+            sidecar::update(&saver.outputs.sidecar(saver.source), |sidecar| {
+                sidecar.keywords = names.keywords();
+            })?;
+        }
+        Ok(names)
+    });
+    let unplaced = unplaced.into_inner();
     if unplaced > 0 && !args.anywhere {
         log::info!(
             "{} without a place; tell it with --near LAT,LON for surer names",
@@ -83,7 +81,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
 /// Names the birds that were found in a photo, by where `photo` says it was taken, unless that is
 /// `anywhere`, or else by what is `near`.
 pub fn name(
-    namer: &mut Namer,
+    namer: &Namer,
     photo: &Photo,
     birds: Vec<Bird>,
     near: Option<Place>,

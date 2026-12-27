@@ -87,15 +87,15 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     let copies = copies
         .map(|to| self::copies(&job.sources, to))
         .transpose()?;
-    let mut detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
+    let detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
     let run = Run::new(vec![detector.model.run.clone()]);
 
     let mut failed = 0;
     let mut looks = Vec::new();
     let options = args.search.options(0);
     let told = job.each(
-        |photo| detector.find(&photo.pixels, options),
-        |saver, photo, birds| {
+        |saver, photo| {
+            let birds = detector.find(&photo.pixels, options)?;
             let look = look(photo, saver.source, &birds, args.sheet.is_some())?;
             Ok(saver.report(photo, look))
         },

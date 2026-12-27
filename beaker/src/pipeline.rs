@@ -1,4 +1,4 @@
-//! Runs photos through read, infer and write steps at the same time, in order.
+//! Takes photos through a command, several at the same time, and hands over the results in order.
 
 use std::any::Any;
 use std::collections::VecDeque;
@@ -10,132 +10,68 @@ use std::thread;
 
 use anyhow::{anyhow, Result};
 
-/// How much to do at once.
-#[derive(Debug, Clone, Copy)]
-pub struct Workers {
-    pub readers: usize,
-    pub writers: usize,
-}
-
-/// Takes every item through `read` (several at a time), `infer` (one at a time, in order, on the
-/// calling thread) and `write` (several at a time), and hands each result to `done` on the calling
-/// thread, in the order of `items`. An error or a panic in one step skips the later steps of that
-/// item only. At most `readers + writers + 2` items are under way at any time, so memory does not
-/// grow with the number of items. Setting `cancel` stops it before the next `infer`: items already
-/// inferred are written and handed over, items only read are dropped.
-pub fn run<I, A, B, C>(
+/// Takes every item through `read` and `finish`, on `workers` threads that each see an item through, and
+/// hands each result to `done` on the calling thread, in the order of `items`. An error or a panic is the
+/// result of that item only. At most `workers` items are in memory between the two steps, and at most
+/// twice as many results wait for that of an earlier item. Setting `cancel` drops the items that have not
+/// got to `finish`; `done` still gets the others.
+pub fn run<I, A, B>(
     items: &[I],
-    workers: Workers,
+    workers: usize,
     cancel: &AtomicBool,
     read: impl Fn(&I) -> Result<A> + Sync,
-    mut infer: impl FnMut(&I, A) -> Result<B>,
-    write: impl Fn(&I, B) -> Result<C> + Sync,
-    mut done: impl FnMut(usize, &I, Result<C>),
+    finish: impl Fn(&I, A) -> Result<B> + Sync,
+    mut done: impl FnMut(usize, &I, Result<B>),
 ) where
     I: Sync,
-    A: Send,
     B: Send,
-    C: Send,
 {
-    let readers = workers.readers.max(1);
-    let writers = workers.writers.max(1);
-    // Enough to keep every thread busy, with one item more waiting for `infer`. This also bounds
-    // the channels.
-    let most_open = readers + writers + 2;
-
-    // The threads answer every job with exactly one event, so the loop below never waits in vain.
-    let (read_jobs, to_read) = channel::<usize>();
-    let (write_jobs, to_write) = channel::<(usize, B)>();
-    let (events, news) = channel::<(usize, Stage<A, C>)>();
-    let (to_read, to_write) = (Mutex::new(to_read), Mutex::new(to_write));
+    let workers = workers.max(1);
+    let most_open = 2 * workers;
+    let handle = |item| {
+        let is_cancelled = || cancel.load(Ordering::Relaxed);
+        if is_cancelled() {
+            return None;
+        }
+        let input = attempt(|| read(item));
+        (!is_cancelled()).then(|| input.and_then(|input| attempt(|| finish(item, input))))
+    };
+    // Every job is answered with exactly one event, so the loop below never waits in vain.
+    let (jobs, to_do) = channel::<usize>();
+    let (events, news) = channel();
+    let to_do = Mutex::new(to_do);
 
     thread::scope(|scope| {
-        for _ in 0..readers.min(items.len()) {
+        for _ in 0..workers.min(items.len()) {
             let events = events.clone();
             scope.spawn(|| {
                 let events = events;
-                while let Some(index) = next_job(&to_read) {
-                    let input = if cancel.load(Ordering::Relaxed) {
-                        Err(anyhow!("cancelled"))
-                    } else {
-                        attempt(|| read(&items[index]))
-                    };
-                    let _ = events.send((index, Stage::Read(input)));
-                }
-            });
-        }
-        for _ in 0..writers.min(items.len()) {
-            let events = events.clone();
-            scope.spawn(|| {
-                let events = events;
-                while let Some((index, output)) = next_job(&to_write) {
-                    let result = attempt(|| write(&items[index], output));
-                    let _ = events.send((index, Stage::Finished(result)));
+                while let Some(index) = next_job(&to_do) {
+                    let _ = events.send((index, handle(&items[index])));
                 }
             });
         }
         drop(events);
-        // Moved here so that they close, and the threads end, even when `done` panics.
-        let (read_jobs, write_jobs) = (read_jobs, write_jobs);
+        // Moved here so that it closes, and the threads end, even when `done` panics.
+        let jobs = jobs;
 
-        let mut open = VecDeque::new(); // items under way, in order
+        let mut open = VecDeque::new(); // items under way, in order, with what came of them
         let mut first = 0; // index in `items` of the front of `open`
-        let mut turn = 0; // index of the next item for `infer`
-        let mut end = items.len();
-        let mut woken_by = None;
-        while first < end {
-            for (index, stage) in woken_by.take().into_iter().chain(news.try_iter()) {
-                // An item that `cancel` dropped is no longer open.
-                if let Some(open) = open.get_mut(index - first) {
-                    *open = stage;
-                }
+        while first < items.len() {
+            while open.len() < most_open.min(items.len() - first) {
+                let _ = jobs.send(first + open.len());
+                open.push_back(None);
             }
-            while let Some(Stage::Finished(result)) =
-                open.pop_front_if(|stage| matches!(stage, Stage::Finished(_)))
-            {
-                done(first, &items[first], result);
+            let (index, result) = news.recv().expect("every job is answered");
+            open[index - first] = Some(result);
+            while let Some(result) = open.pop_front_if(|result| result.is_some()).flatten() {
+                if let Some(result) = result {
+                    done(first, &items[first], result);
+                }
                 first += 1;
-            }
-            if cancel.load(Ordering::Relaxed) {
-                end = turn;
-                open.truncate(end - first);
-            }
-            while open.len() < most_open.min(end - first) {
-                let _ = read_jobs.send(first + open.len());
-                open.push_back(Stage::Reading);
-            }
-            if let Some(input) = open.get_mut(turn - first).and_then(Stage::start_writing) {
-                match input.and_then(|input| attempt(|| infer(&items[turn], input))) {
-                    Ok(output) => drop(write_jobs.send((turn, output))),
-                    Err(error) => open[turn - first] = Stage::Finished(Err(error)),
-                }
-                turn += 1;
-            } else if first < end {
-                woken_by = Some(news.recv().expect("every job is answered"));
             }
         }
     });
-}
-
-/// How far an item is.
-enum Stage<A, C> {
-    Reading,
-    Read(Result<A>),
-    Writing,
-    Finished(Result<C>),
-}
-
-impl<A, C> Stage<A, C> {
-    /// Hands out what was read, once.
-    fn start_writing(&mut self) -> Option<Result<A>> {
-        match std::mem::replace(self, Stage::Writing) {
-            Stage::Read(input) => Some(input),
-            other => {
-                *self = other;
-                None
-            }
-        }
-    }
 }
 
 /// `None` when there will be no more.
@@ -161,18 +97,14 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::time::{Duration, Instant};
 
-    const WORKERS: Workers = Workers {
-        readers: 3,
-        writers: 2,
-    };
+    const WORKERS: usize = 4;
 
     /// Runs 0..`count` and returns what `done` saw, with errors as text.
-    fn collect<A: Send, B: Send>(
+    fn collect<A>(
         count: usize,
-        workers: Workers,
+        workers: usize,
         read: impl Fn(&usize) -> Result<A> + Sync,
-        infer: impl FnMut(&usize, A) -> Result<B>,
-        write: impl Fn(&usize, B) -> Result<usize> + Sync,
+        finish: impl Fn(&usize, A) -> Result<usize> + Sync,
     ) -> Vec<Result<usize, String>> {
         let items: Vec<usize> = (0..count).collect();
         let mut seen = Vec::new();
@@ -181,8 +113,7 @@ mod tests {
             workers,
             &AtomicBool::new(false),
             read,
-            infer,
-            write,
+            finish,
             |index, item, result| {
                 assert_eq!((index, index), (*item, seen.len()));
                 seen.push(result.map_err(|error| error.to_string()));
@@ -198,29 +129,20 @@ mod tests {
 
     #[test]
     fn results_come_in_order_whatever_the_speed() {
-        for (readers, writers) in [(3, 2), (1, 1), (0, 0), (8, 8)] {
-            let mut inferred = Vec::new();
+        for workers in [0, 1, 3, 8] {
             let seen = collect(
                 40,
-                Workers { readers, writers },
+                workers,
                 |&i| nap(i * 7 % 5).map(|()| i),
-                |_, i| {
-                    inferred.push(i);
-                    Ok(i * 10)
-                },
-                |&i, value| {
-                    nap(i * 3 % 4)?;
-                    Ok(value)
-                },
+                |&i, value| nap(i * 3 % 4).map(|()| value * 10),
             );
-            assert_eq!(inferred, (0..40).collect::<Vec<_>>());
             assert_eq!(seen, (0..40).map(|i| Ok(i * 10)).collect::<Vec<_>>());
         }
     }
 
     #[test]
     fn nothing_to_do() {
-        assert!(collect(0, WORKERS, |_| Ok(()), |_, _| Ok(()), |_, _| Ok(0)).is_empty());
+        assert!(collect(0, WORKERS, |_| Ok(()), |_, ()| Ok(0)).is_empty());
     }
 
     #[test]
@@ -234,13 +156,8 @@ mod tests {
                 _ => Ok(i),
             },
             |_, i| match i {
-                5 => Err(anyhow!("infer {i}")),
-                6 => panic!("infer {i}"),
-                _ => Ok(i),
-            },
-            |_, i| match i {
-                8 => Err(anyhow!("write {i}")),
-                9 => panic!("write"),
+                8 => Err(anyhow!("finish {i}")),
+                9 => panic!("finish"),
                 _ => Ok(i),
             },
         );
@@ -248,10 +165,8 @@ mod tests {
             let expected = match i {
                 2 => Err("read 2"),
                 3 => Err("internal error: read 3"),
-                5 => Err("infer 5"),
-                6 => Err("internal error: infer 6"),
-                8 => Err("write 8"),
-                9 => Err("internal error: write"),
+                8 => Err("finish 8"),
+                9 => Err("internal error: finish"),
                 _ => Ok(i),
             };
             assert_eq!(result.clone(), expected.map_err(String::from));
@@ -278,38 +193,36 @@ mod tests {
 
     #[test]
     fn few_items_are_in_memory_whichever_step_is_slow() {
-        for slow in ["first read", "infer", "write"] {
+        for slow in ["first read", "finish"] {
             let (alive, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            let started = AtomicUsize::new(0);
             let seen = collect(
                 60,
                 WORKERS,
                 |&i| {
-                    nap(if slow == "first read" && i == 0 {
-                        60
-                    } else {
-                        0
-                    })?;
+                    started.fetch_add(1, Ordering::SeqCst);
+                    if slow == "first read" && i == 0 {
+                        nap(60)?;
+                        // The results of the others wait for this one
+                        assert!(started.load(Ordering::SeqCst) <= 2 * WORKERS);
+                    }
                     Ok(Counted::new(&alive, &most))
                 },
-                |_, input| {
-                    nap(if slow == "infer" { 1 } else { 0 })?;
-                    Ok(input)
-                },
                 |&i, input| {
-                    nap(if slow == "write" { 2 } else { 0 })?;
+                    nap(if slow == "finish" { 2 } else { 0 })?;
                     drop(input);
                     Ok(i)
                 },
             );
-            assert_eq!(seen.len(), 60);
-            assert_eq!(alive.load(Ordering::SeqCst), 0);
+            assert!(seen.iter().all(Result::is_ok), "{seen:?}");
+            assert_eq!((seen.len(), alive.load(Ordering::SeqCst)), (60, 0));
             let most = most.load(Ordering::SeqCst);
-            assert!(most <= 7, "{most} items alive with a slow {slow}");
+            assert!(most <= WORKERS, "{most} items alive with a slow {slow}");
         }
     }
 
     #[test]
-    fn cancelling_finishes_what_was_inferred_and_drops_the_rest() {
+    fn cancelling_hands_over_what_was_begun_and_drops_the_rest() {
         let items: Vec<usize> = (0..1000).collect();
         let cancel = AtomicBool::new(false);
         let (alive, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -320,19 +233,19 @@ mod tests {
             WORKERS,
             &cancel,
             |_| Ok(Counted::new(&alive, &most)),
-            |&i, input| {
-                cancel.store(i == 10, Ordering::Relaxed);
-                Ok(input)
-            },
-            |_, _| {
+            |&i, _| {
+                if i == 10 {
+                    cancel.store(true, Ordering::Relaxed);
+                }
                 nap(1)?;
                 written.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             },
             |index, _, result| handed_over.push((index, result.is_ok())),
         );
-        assert_eq!(handed_over, (0..=10).map(|i| (i, true)).collect::<Vec<_>>());
-        assert_eq!(written.load(Ordering::SeqCst), 11);
+        assert!(handed_over.is_sorted() && handed_over.contains(&(10, true)));
+        assert_eq!(written.load(Ordering::SeqCst), handed_over.len());
+        assert!(handed_over.len() <= 10 + WORKERS, "{handed_over:?}");
         assert_eq!(alive.load(Ordering::SeqCst), 0);
     }
 
@@ -353,7 +266,6 @@ mod tests {
                 &cancel,
                 read,
                 |_, ()| Ok(()),
-                |_, ()| Ok(()),
                 |_, _, _| finished += 1,
             );
         });
@@ -361,11 +273,11 @@ mod tests {
     }
 
     #[test]
-    fn steps_overlap() {
-        let (read, inferred) = (AtomicUsize::new(0), AtomicUsize::new(0));
-        let add = |count: &AtomicUsize| count.fetch_add(1, Ordering::SeqCst);
-        // Each step waits until the step before it is at work on the next item.
+    fn items_overlap() {
+        let (read, finished) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        // Each step waits until the other item is there too.
         let wait_for_two = |count: &AtomicUsize| {
+            count.fetch_add(1, Ordering::SeqCst);
             let start = Instant::now();
             while count.load(Ordering::SeqCst) < 2 {
                 anyhow::ensure!(start.elapsed() < Duration::from_secs(10), "no overlap");
@@ -376,42 +288,33 @@ mod tests {
         let seen = collect(
             2,
             WORKERS,
-            |_| {
-                add(&read);
-                Ok(())
-            },
-            |_, ()| {
-                add(&inferred);
-                wait_for_two(&read)
-            },
-            |&i, ()| wait_for_two(&inferred).map(|()| i),
+            |_| wait_for_two(&read),
+            |&i, ()| wait_for_two(&finished).map(|()| i),
         );
         assert_eq!(seen, [Ok(0), Ok(1)]);
     }
 
     #[test]
-    fn results_are_handed_over_while_infer_is_busy() {
-        let inferred = AtomicUsize::new(0);
+    fn results_are_handed_over_while_others_are_under_way() {
+        let read = AtomicUsize::new(0);
         let mut first_seen_after = None;
         run(
-            &[(); 10],
+            &[(); 100],
             WORKERS,
             &AtomicBool::new(false),
-            |()| Ok(()),
-            |(), ()| {
-                nap(10)?;
-                inferred.fetch_add(1, Ordering::SeqCst);
-                Ok(())
+            |()| {
+                read.fetch_add(1, Ordering::SeqCst);
+                nap(5)
             },
             |(), ()| Ok(()),
             |index, (), _| {
                 if index == 0 {
-                    first_seen_after = Some(inferred.load(Ordering::SeqCst));
+                    first_seen_after = Some(read.load(Ordering::SeqCst));
                 }
             },
         );
         let after = first_seen_after.unwrap();
-        assert!(after <= 5, "after {after} items");
+        assert!(after <= 2 * WORKERS, "after {after} items");
     }
 
     #[test]
@@ -423,7 +326,6 @@ mod tests {
                 WORKERS,
                 &AtomicBool::new(false),
                 |_| Ok(()),
-                |_, ()| Ok(()),
                 |_, ()| Ok(()),
                 |index, _, _| assert!(index < 5, "stop"),
             )

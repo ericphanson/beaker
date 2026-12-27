@@ -43,6 +43,11 @@ const KNOWN: &[Known] = &[
     },
 ];
 
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn is_known(md5: &str) -> bool {
+    KNOWN.iter().any(|known| known.md5 == md5)
+}
+
 /// What a model is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {

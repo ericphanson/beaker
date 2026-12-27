@@ -24,18 +24,14 @@ pub struct Scores {
 
 pub fn run(args: &Quality, general: &General) -> Result<ExitCode> {
     let job = Job::new("quality", &args.photos, general)?;
-    let mut scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
+    let scorer = Scorer::new(open(Role::Quality, &args.model, general)?)?;
     let model = scorer.model.run.clone();
-    job.run(
-        vec![model],
-        |photo| scorer.score(&photo.pixels),
-        |_, photo, quality| {
-            Ok(Scores {
-                quality,
-                sharpness: measure(&photo.pixels, None, None),
-            })
-        },
-    )
+    job.run(vec![model], |_, photo| {
+        Ok(Scores {
+            quality: scorer.score(&photo.pixels)?,
+            sharpness: measure(&photo.pixels, None, None),
+        })
+    })
 }
 
 impl Findings for Scores {
