@@ -28,6 +28,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scipy.stats import binom
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -90,9 +91,12 @@ QUOTAS = {
     ("inat", "no head"): 8,
     ("inat", "no bird"): 6,
 }
-# On the test only the frozen limit counts. Nearly all photos above it are asked about, because the share of
-# good shots that are lost hangs on their number, and most of those from half of it on, where a good shot may
-# be thrown out. Of these at most so many; if the sheets are too many, fewer of the largest.
+# The sample of the test and the author's page were drawn by the rule that was frozen then. The weights make the
+# sample stand for the pool whatever the rule.
+DRAWN_BY = "s/e", 150
+# Nearly all photos above that limit are asked about, because the share of good shots that are lost hangs on
+# their number, and most of those from half of it on, where a good shot may be thrown out. Of these at most so
+# many; if the sheets are too many, fewer of the largest.
 OF_TEST = {
     ("commons", "far above"): 110,
     ("inat", "below"): 110,
@@ -100,7 +104,7 @@ OF_TEST = {
     ("inat", "no head"): 8,
     ("inat", "no bird"): 6,
 }
-# For the author: how many photos of which detail, two thirds of them near the limit
+# For the author: how many photos of which s/e, two thirds of them near that limit
 PAGE = {
     (0, 50): 2,
     (50, 100): 3,
@@ -186,7 +190,8 @@ class Pool:
         if photo["kind"] != "head":
             return {"bird": "no head", "none": "no bird"}[photo["kind"]]
         if self.part == "test":
-            value = photo[RULE] / LIMIT
+            rule, limit = DRAWN_BY
+            value = photo[rule] / limit
             far = "far " if value < 0.5 or value >= 2 else ""
             return far + ("below" if value < 1 else "above")
         low, high = self.ends
@@ -475,7 +480,8 @@ def page(options):
     licence = {f"sharpness/{f['path']}": f["license"] for f in files.to_dicts()}
     chosen = {}
     for (low, high), count in PAGE.items():
-        found = [p for p in some if low <= p[RULE] < high and p["group"] not in chosen]
+        found = [p for p in some if low <= p[DRAWN_BY[0]] < high]
+        found = [p for p in found if p["group"] not in chosen]
         found = list({p["group"]: p for p in reversed(found)}.values())
         found.sort(key=lambda p: number("page", p["photo"]))
         if len(found) < count:
@@ -568,7 +574,7 @@ def expect_of_test(options):
             kept.append((asked * shares[0], there / asked))
             dud.append((asked * shares[1], there / asked))
     for name, some, shares in (
-        ("good", kept, (0.02, 0.03, 0.04)),
+        ("good", kept, (0.02, 0.03, 0.036, 0.04, 0.048)),
         ("duds", dud, (0.8,)),
     ):
         count, weight = np.array(some).T
@@ -576,7 +582,12 @@ def expect_of_test(options):
         print(f"{name}: {count.sum():.0f}, as good as {many:.0f}", end="")
         for share in shares:
             low, high = sharpness.exact_95(share, many)
-            print(f"; {share:.0%} gets {low:.0%} to {high:.0%}", end="")
+            print(f"; {100 * share:g}% gets {low:.0%} to {high:.0%}", end="")
+            if name == "good":
+                # As if all weighed the same
+                most = int(rules.MOST_LOST * count.sum())
+                passes = binom.cdf(most, round(count.sum()), share)
+                print(f" and passes in {passes:.0%}", end="")
         print()
 
 

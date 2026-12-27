@@ -2,9 +2,9 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2", "opencv-python-headless", "pillow", "polars", "scipy"]
 # ///
-"""Question 2 of PLAN.md: does the shot with the narrowest edges come first, A, or that with the most detail
-across the head, W? The questions, the sheets and the numbers are those of the second round of ../series,
-where W is called G.
+"""Question 2 of PLAN.md: does the shot with the narrowest edges come first, A, or that with the most of them
+side by side across the head, W, which is s/e and not the `detail` of the program? The questions, the sheets
+and the numbers are those of the second round of ../series, where W is called G.
 
     alias order="uv run --with-requirements order.py python -I order.py"
     order cases EVAL              how many cases the open parts have, and what intervals to expect

@@ -11,11 +11,13 @@
     rules opinion EVAL                               the measures beside the words of ../sharpness
     rules report EVAL                                the rules on dev, and what follows by the plan
     rules limits EVAL                                what each round limit of the chosen rule does on dev
+    rules own EVAL --own FOLDER                      which rule the author's own shots choose
     rules check EVAL --beaker FILE                   that `cull` throws out on dev what this script does
     rules report EVAL --part test --open             the frozen limit on the test
 
 EVAL is the folder that holds sharpness/ and cull/, each with its photos and runs. The answers about the
-photos of ../sharpness are those of its second round, `runs/merged` there.
+photos of ../sharpness are those of its second round, `runs/merged` there. FOLDER is not published: it holds
+own-answers.txt, a line `<photo> keep|unsure|delete` for each shot, and detect.jsonl, the program's answers.
 """
 
 import argparse
@@ -55,9 +57,15 @@ LEAST_CAUGHT = 0.25  # of the shots that both delete, by the estimate; and by th
 SURELY_CAUGHT = 0.10
 STEPS = {"1/e": 0.05, "s/e": 10, "√s/e": 0.5}  # limits are round numbers
 LARGE = 200  # px, from which a head is large
-# What the test is asked about, set from dev and committed before it is opened. By the plan the limit is 160;
-# 150 is easier to remember, loses no more good shots and catches one dud in a hundred less.
-RULE, LIMIT = "s/e", 150
+# What dev gave. For s/e the plan gave 160, but 150 is easier to remember, loses no more good shots and catches
+# one dud in a hundred less.
+FROM_DEV = {"1/e": 0.65, "s/e": 150, "√s/e": 11.5}
+MOST_KEPT_LOST = 1  # shots that the author keeps, and a rule may still throw out
+AHEAD = 0.05  # by so much another rule has to be better than s/e to take its place
+# What the test decides about, committed before it is opened. Dev alone chose s/e, the author's own shots
+# chose √s/e: see `own`.
+RULE = "√s/e"
+LIMIT = FROM_DEV[RULE]
 
 
 # ── Photos and what beaker says about them ───────────────────
@@ -465,7 +473,8 @@ def report(options):
     judges(labels)
     asked = with_bird(everything)
     by_plan = {rule: limit_on(asked, rule) for rule in MEASURES} if not test else {}
-    out, rules = Report(), [(WORD, None), *by_plan.items(), (RULE, LIMIT)]
+    out = Report()
+    rules = list(dict.fromkeys([(WORD, None), *by_plan.items(), *FROM_DEV.items()]))
     of_rules(out, asked, rules)
     compare(out, asked)
     without_head(out, everything)
@@ -486,7 +495,7 @@ def report(options):
 def limits(options):
     """What each round limit of the chosen rule does on dev, and what it would without small heads"""
     asked = with_bird(labelled(options)[1])
-    rules = [(RULE, limit) for limit in range(100, 201, STEPS[RULE])]
+    rules = [(RULE, LIMIT + k * STEPS[RULE]) for k in range(-7, 8)]
     out = Report()
     of_rules(out, asked, rules)
     print(
@@ -521,6 +530,48 @@ def limits(options):
     )
 
 
+def by_own(kept_lost: dict[str, int], caught: dict[str, list[float]]) -> str | None:
+    """The rule by the three steps of the plan: `kept_lost` counts the shots that the author keeps and a
+    rule throws out, `caught` has the shares of duds that it finds"""
+    fine = [rule for rule in kept_lost if kept_lost[rule] <= MOST_KEPT_LOST]
+    if not fine:
+        return None
+    mean = {rule: np.mean(caught[rule]) for rule in fine}
+    best = max(fine, key=mean.get)
+    if "s/e" in fine and mean[best] - mean["s/e"] < AHEAD:
+        return "s/e"
+    return best
+
+
+def own(options):
+    """The choice between the rules by the author's own shots. Prints counts and nothing about a single one."""
+    said = [line.split() for line in open(options.own / "own-answers.txt")]
+    row = {Path(n).stem: r for n, r in read(options.own / "detect.jsonl").items()}
+    found = [(verdict, judged(row[photo])) for photo, verdict in said]
+    heads = [(verdict, about) for verdict, about in found if about["kind"] == "head"]
+    print(f"{len(said)} shots, {len(heads)} with a head")
+    asked = with_bird(labelled(options)[1])
+    kept_lost, caught, rows = {}, {}, []
+    for rule, limit in FROM_DEV.items():
+        name, out = named(rule, limit), thrown(asked, rule, limit)
+        cells = {"rule": name}
+        for verdict in reversed(SAID):
+            own_ = [about[rule] < limit for v, about in heads if v == verdict]
+            cells |= {f"{verdict}, thrown out": sum(own_), f"{verdict}, all": len(own_)}
+        duds = [
+            share(out, asked["dud"] & group(asked), asked["weight"])
+            for group in (GROUPS[size] for size in SIZES)
+        ]
+        kept_lost[rule] = cells["keep, thrown out"]
+        caught[rule] = [*duds, cells["delete, thrown out"] / cells["delete, all"]]
+        names = "dev, small heads", "dev, large heads", "the author's shots", "mean"
+        shares = [*caught[rule], np.mean(caught[rule])]
+        rows.append(cells | {n: round(float(v), 4) for n, v in zip(names, shares)})
+    text = pl.DataFrame(rows).write_csv()
+    (HERE / "results/own.csv").write_text(text)
+    print(f"{text}By the plan: {by_own(kept_lost, caught)}")
+
+
 def check(options):
     """Asks `cull` about all photos of dev, and compares what it throws out and keeps with this script"""
     wrong = 0
@@ -552,12 +603,13 @@ def check(options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (run, known, opinion, report, limits, check)}
+    steps = {f.__name__: f for f in (run, known, opinion, report, limits, own, check)}
     parser.add_argument("step", choices=steps)
     parser.add_argument("eval", type=Path)
     parts = ["shoots-dev", "shoots-test", "test3", "test"]
     parser.add_argument("--part", choices=parts, default=parts[0])
     parser.add_argument("--beaker", type=Path)
+    parser.add_argument("--own", type=Path, help="the folder of the author's own shots")
     parser.add_argument("--open", action="store_true", help="show the sealed part")
     options = parser.parse_args()
     return steps[options.step](options)

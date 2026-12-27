@@ -8,7 +8,7 @@ is missing, and does its own part anew.
 {"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,
  "birds":[{"bbox":{"x1":358.3,"y1":379.3,"x2":1010.9,"y2":777.7},"confidence":0.95,"angle_degrees":323.7,
            "head":{"bbox":{"x1":811.4,"y1":378.4,"x2":939.2,"y2":459.5},"confidence":0.89,"angle_degrees":12.9},
-           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50,"detail":83.1}}]}
+           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50,"detail":8.2}}]}
 ```
 
 (Here on several lines, with shorter numbers and without the eye and the beak, so that you can read it.)
@@ -34,7 +34,7 @@ means that the photo does not say. `"birds":[]` means that there are none.
 | `birds[].sharpness.blur` | From 0, sharp, to 100. For a head of over 200 pixels, as if it had 200 | |
 | `birds[].sharpness.resolved` | How much of the detail is left when the photo is shrunk: the number of blur widths across what was measured. `pixels / resolved` is the width of the edges, by which `cull` goes | |
 | `birds[].sharpness.pixels` | The shorter side of what was measured | |
-| `birds[].sharpness.detail` | Of a head: its size, the root of its box's area, divided by the width of its edges. `cull` throws out a photo in which no head has 150 | |
+| `birds[].sharpness.detail` | How fine a head's edges are for its size: √size divided by their width, where the size is the root of its box's area. `cull` throws out a photo in which no head has 11.5 | |
 | `birds[].species.rank` | `species`, `genus` or `family`: how finely it is named. `bird` if not even the family is sure | `identify` |
 | `birds[].species.scientific`, `birds[].species.english` | The name. Some genera have no English one | |
 | `birds[].species.probability` | From 0 to 1 | |

@@ -36,6 +36,7 @@ type Pictures = (Vec<u8>, Option<Vec<u8>>);
 
 pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
     check_usage(args.gap >= 0.0, "--gap is a number of seconds from 0")?;
+    check_usage(args.min_detail >= 0.0, "--min-detail is a number from 0")?;
     let output = args.output.as_deref();
     if let Some(sheet) = &args.sheet {
         let is_html = sheet.extension().is_some_and(|e| e == "html" || e == "htm");

@@ -157,7 +157,7 @@ impl fmt::Display for Judged {
         write!(f, "{} (blur {:.0}", self.verdict, self.sharpness.blur)?;
         if let Some(detail) = self.sharpness.detail {
             // Rounded down, so that what is under a limit also looks so.
-            write!(f, ", detail {}", detail.floor())?;
+            write!(f, ", detail {:.1}", (detail * 10.0).floor() / 10.0)?;
         }
         f.write_str(")")
     }
@@ -1260,7 +1260,7 @@ mod tests {
         assert!((small.blur - usual.blur).abs() < 3.0);
         assert!(large.blur < small.blur - 3.0);
         let times = large.detail.unwrap() / usual.detail.unwrap();
-        assert!((times - 1.8).abs() < 0.1, "{usual:?} {large:?}");
+        assert!((times - 1.8f32.sqrt()).abs() < 0.05, "{usual:?} {large:?}");
         let words = heads.map(|head| head.verdict);
         assert_eq!(words, [Verdict::Soft, Verdict::Soft, Verdict::Sharp]);
     }

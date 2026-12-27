@@ -62,7 +62,7 @@ pub struct Sharpness {
     pub resolved: f32,
     /// Short side of the region in pixels.
     pub pixels: u32,
-    /// Of a head: how many of its edges have room side by side across it. See `in_head`.
+    /// Of a head: how fine its edges are for its size. See `in_head`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<f32>,
 }
@@ -113,12 +113,13 @@ impl Sharpness {
     /// The same edges in a head of `size` pixels, the root of its box's area. In a head larger than 200
     /// pixels an edge may be a little wider before it looks soft, 1.19 times in one twice as
     /// large. So `blur` becomes that of a head of 200 pixels. For smaller heads the test did not show
-    /// that the size counts. `detail` is the size divided by the width of the edges.
+    /// that the size counts. `detail` is the root of the size divided by the width of the edges: in a head
+    /// four times as large they may be twice as wide.
     pub fn in_head(self, size: f32) -> Self {
         let wider = (size / USUAL_HEAD).max(1.0).powf(0.25);
         Self {
             blur: blur_of(self.edge() / wider),
-            detail: Some(size / self.edge()),
+            detail: Some(size.sqrt() / self.edge()),
             ..self
         }
     }

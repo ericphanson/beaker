@@ -17,8 +17,8 @@ pub const GAP: f64 = 2.0;
 pub const KEEP: u16 = 1;
 
 /// How much detail a head needs, unless told otherwise. Fitted to the photos in evaluation/cull: it throws out
-/// five in six of those that two judges would delete, and one in 40 of those that they would keep.
-pub const MIN_DETAIL: u16 = 150;
+/// four in five of those that two judges would delete, and one in 35 of those that they would keep.
+pub const MIN_DETAIL: f32 = 11.5;
 
 /// A focal length more than this many times longer or shorter gives another view.
 const OTHER_VIEW: f32 = 2.0;
@@ -128,8 +128,8 @@ fn most_detail(birds: &[Bird]) -> Option<f32> {
 
 /// Whether a shot is thrown out, even if it is the best of its series: no head in it has enough detail,
 /// because it is blurred or small. `None` is a shot without a head. About that nothing is known, so it stays.
-fn lacks_detail(most: Option<f32>, min_detail: u16) -> bool {
-    most.is_some_and(|detail| detail < f32::from(min_detail))
+fn lacks_detail(most: Option<f32>, min_detail: f32) -> bool {
+    most.is_some_and(|detail| detail < min_detail)
 }
 
 /// How sharp the bird is that a photo is judged by, but with the detail of the head that has most.
@@ -146,7 +146,7 @@ pub fn judgement(birds: &[Bird]) -> String {
 
 /// The shots by series, each with its index in `shots`: the sharpest of a series first, and the series
 /// in the order of the shots. Of each at most `keep` are kept, and none without `min_detail`.
-pub fn rank(shots: &[&Shot], gap: f64, keep: u16, min_detail: u16) -> Vec<Vec<(usize, Place)>> {
+pub fn rank(shots: &[&Shot], gap: f64, keep: u16, min_detail: f32) -> Vec<Vec<(usize, Place)>> {
     let mut ranked = Vec::new();
     for mut series in group(shots, gap) {
         // Stable, so among equals the earlier shot wins.
@@ -191,7 +191,7 @@ impl Place {
         format!("{reason}{}", judgement(birds))
     }
 
-    /// `series 3, 1 of 5, keep, head sharp (blur 12, detail 400)`
+    /// `series 3, 1 of 5, keep, head sharp (blur 12, detail 24.3)`
     pub fn line(&self, birds: &[Bird]) -> String {
         format!(
             "series {}, {} of {}{}, {}",
@@ -309,7 +309,7 @@ mod tests {
     }
 
     /// The places of photos, each with its minute and its birds, by series and rank
-    fn places(photos: &[(u32, &[Bird])], keep: u16, min_detail: u16) -> Vec<Place> {
+    fn places(photos: &[(u32, &[Bird])], keep: u16, min_detail: f32) -> Vec<Place> {
         let day = NaiveDate::from_ymd_opt(2026, 5, 1).unwrap();
         let shot = |&(minute, birds): &(u32, &[Bird])| {
             Shot::new(
@@ -328,43 +328,43 @@ mod tests {
             .collect()
     }
 
-    fn keeps(photos: &[(u32, &[Bird])], keep: u16, min_detail: u16) -> Vec<bool> {
+    fn keeps(photos: &[(u32, &[Bird])], keep: u16, min_detail: f32) -> Vec<bool> {
         let places = places(photos, keep, min_detail);
         places.iter().map(|place| place.keep).collect()
     }
 
     #[test]
     fn a_shot_with_too_little_detail_is_never_kept() {
-        let birds = [140.0, 160.0, 150.0, 149.9, 0.0].map(|detail| [bird(Some(detail))]);
+        let birds = [11.0, 12.5, 11.5, 11.49, 0.0].map(|detail| [bird(Some(detail))]);
         let [a, b, c, d, e] = &birds;
         // Two series: the best shot of the first has too little, and both shots of the second.
         let day: [(u32, &[Bird]); 5] = [(0, a), (0, b), (0, c), (9, d), (9, e)];
-        assert_eq!(keeps(&day, 1, 150), [false, true, false, false, false]);
-        assert_eq!(keeps(&day, 9, 150), [false, true, true, false, false]);
-        assert_eq!(keeps(&day, 1, 0), [true, false, false, true, false]);
+        assert_eq!(keeps(&day, 1, 11.5), [false, true, false, false, false]);
+        assert_eq!(keeps(&day, 9, 11.5), [false, true, true, false, false]);
+        assert_eq!(keeps(&day, 1, 0.0), [true, false, false, true, false]);
     }
 
     #[test]
     fn one_head_with_enough_detail_will_do() {
-        let mut birds = [bird(Some(144.0)), bird(Some(156.0))];
+        let mut birds = [bird(Some(11.0)), bird(Some(12.5))];
         birds[1].sharpness.as_mut().unwrap().sharpness.resolved = 1.0;
-        let place = places(&[(0, &birds)], 1, 150)[0];
+        let place = places(&[(0, &birds)], 1, 11.5)[0];
         assert!(place.keep && !place.lacks_detail);
         assert_eq!(
             place.judgement(&birds),
-            "head blurred (blur 90, detail 156)"
+            "head blurred (blur 90, detail 12.5)"
         );
     }
 
     #[test]
     fn a_single_blurred_shot_gets_one_star_and_the_reason() {
-        let blurred = [bird(Some(90.4))];
-        let [thrown_out, kept] = [150, 0].map(|limit| places(&[(0, &blurred)], 1, limit)[0]);
+        let blurred = [bird(Some(11.499))];
+        let [thrown_out, kept] = [11.5, 0.0].map(|limit| places(&[(0, &blurred)], 1, limit)[0]);
         assert_eq!(thrown_out.stars(&blurred), Some(1));
         assert_eq!(kept.stars(&blurred), Some(5));
-        let reason = "series 1, 1 of 1, too little detail, head blurred (blur 90, detail 90)";
+        let reason = "series 1, 1 of 1, too little detail, head blurred (blur 90, detail 11.4)";
         assert_eq!(thrown_out.line(&blurred), reason);
-        let line = "series 1, 1 of 1, keep, head blurred (blur 90, detail 90)";
+        let line = "series 1, 1 of 1, keep, head blurred (blur 90, detail 11.4)";
         assert_eq!(kept.line(&blurred), line);
     }
 
@@ -374,7 +374,7 @@ mod tests {
         let places = places(
             &[(0, &headless), (9, &[]), (10, &[Bird::default()])],
             1,
-            150,
+            11.5,
         );
         assert!(!places.iter().any(|place| place.lacks_detail));
         assert_eq!(places[0].stars(&headless), Some(5));
@@ -384,12 +384,12 @@ mod tests {
 
     #[test]
     fn a_shot_without_a_head_does_not_take_the_place_of_a_blurred_one() {
-        let [blurred, good, headless] = [Some(90.0), Some(200.0), None].map(|d| [bird(d)]);
-        assert_eq!(keeps(&[(0, &blurred), (0, &headless)], 1, 150), [false; 2]);
+        let [blurred, good, headless] = [Some(9.0), Some(20.0), None].map(|d| [bird(d)]);
+        assert_eq!(keeps(&[(0, &blurred), (0, &headless)], 1, 11.5), [false; 2]);
         assert_eq!(
-            keeps(&[(0, &blurred), (0, &headless)], 2, 150),
+            keeps(&[(0, &blurred), (0, &headless)], 2, 11.5),
             [false, true]
         );
-        assert_eq!(keeps(&[(0, &good), (0, &headless)], 2, 150), [true; 2]);
+        assert_eq!(keeps(&[(0, &good), (0, &headless)], 2, 11.5), [true; 2]);
     }
 }

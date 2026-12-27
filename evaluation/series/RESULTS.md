@@ -64,7 +64,8 @@ The shot that a judge likes best of a whole series is another matter: on test-1 
 ### Width or detail?
 
 Beaker compares the width of edges in pixels. The other way divides the size of the head by that width, which asks
-how much of the eye and the feathers one would see.
+how much of the eye and the feathers one would see. That is not the `detail` of the JSON, which divides the root
+of the size.
 
 - **For detail:** both judges prefer its shots, by the same 65%, on dev as on test-2, and by 62 to 67% in each
   source; also where both ways judge the largest bird, which the sheets show closely: 68% (60 to 75).

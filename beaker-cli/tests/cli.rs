@@ -756,8 +756,9 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
 #[test]
 fn cull_keeps_no_shot_with_too_little_detail() {
     let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
-    let results = ["cull", ".", "--xmp", "--output=best", "--sheet=sheet.html"];
-    let output = folder.beaker(&results);
+    // Both photos are small copies, with details of 8.2 and 10.8.
+    let results = "cull . --min-detail=10 --xmp --output=best --sheet=sheet.html";
+    let output = folder.beaker(&Vec::from_iter(results.split(' ')));
     let (told, warned) = (
         String::from_utf8(output.stdout.clone()).unwrap(),
         errors(&output),
@@ -1637,9 +1638,9 @@ fn a_photo_can_come_from_standard_input() {
     }
 }
 
-/// A line about a photo of one bird, whose edges are so many pixels wide.
+/// A line about a photo of one bird with a head of 900 pixels, whose edges are so many pixels wide.
 fn line_of(photo: &str, taken: &str, edge: f32) -> String {
-    let (resolved, detail) = (900.0 / edge, 1500.0 / edge);
+    let (resolved, detail) = (900.0 / edge, 30.0 / edge);
     format!(
         r#"{{"photo":"{photo}","width":600,"height":400,"taken":"{taken}","birds":[{{"bbox":{{"x1":10.0,"y1":10.0,"x2":300.0,"y2":300.0}},"confidence":0.9,"sharpness":{{"part":"head","verdict":"sharp","blur":40.0,"resolved":{resolved:?},"pixels":900,"detail":{detail:?}}},"ring":"K7"}}],"card":2}}
 "#
@@ -1678,11 +1679,11 @@ fn cull_needs_only_lines() {
     let again = fed(&folder, &["cull", "--json", "--gap=60"], again.as_bytes());
     assert_eq!(of(&lines(&again)), expected([3, 3, 3]));
 
-    // Details of 1000, 1500 and 750, and lines from elsewhere without any
+    // Details of 20, 30 and 15, and lines from elsewhere without any
     let kept = |all: &str| {
         let told = fed(
             &folder,
-            &["cull", "--json", "--min-detail=1001"],
+            &["cull", "--json", "--min-detail=20.5"],
             all.as_bytes(),
         );
         let told = lines(&told);

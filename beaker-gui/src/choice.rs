@@ -364,7 +364,7 @@ pub mod tests {
                 blur,
                 resolved: 200.0 - blur,
                 pixels: 200,
-                detail: Some(400.0 - 4.0 * blur),
+                detail: Some(30.0 - 0.3 * blur),
             };
             Bird {
                 sharpness: Some(Judged {
@@ -473,7 +473,7 @@ pub mod tests {
     #[test]
     fn a_series_without_a_sharp_shot_keeps_none_unless_the_photographer_does() {
         let mut choice = Choice::new(vec![source("0.jpg"), source("1.jpg")]);
-        // Details of 120 and 100
+        // Details of 9 and 7.5
         for (i, blur) in [70.0, 75.0].into_iter().enumerate() {
             answer(&mut choice, i, Ok(seen(i as u32, Some(blur))));
         }

@@ -146,6 +146,19 @@ def test_the_word_stays_if_no_limit_does_better():
     assert rules.choice(rows) == rules.WORD
 
 
+def test_the_authors_own_shots_choose():
+    lost = {"1/e": 0, "s/e": 1, "√s/e": 0}
+    caught = {"1/e": [0.5, 0.5, 0.5], "s/e": [1, 1, 0], "√s/e": [0.8, 0.8, 0.5]}
+    # 70% are more than 67%, but not by 5 points.
+    assert rules.by_own(lost, caught) == "s/e"
+    caught["√s/e"] = [0.8, 0.8, 0.6]
+    assert rules.by_own(lost, caught) == "√s/e"
+    # Whatever it catches, a rule may throw out one of the kept shots and no more.
+    assert rules.by_own(lost | {"√s/e": 2}, caught) == "s/e"
+    assert rules.by_own(lost | {"√s/e": 2, "s/e": 2}, caught) == "1/e"
+    assert rules.by_own(dict.fromkeys(lost, 2), caught) is None
+
+
 @pytest.mark.parametrize(
     "lost, caught, expected",
     [
@@ -191,8 +204,8 @@ def test_a_size_of_head_that_fails_is_left_alone():
 def test_the_test_is_asked_most_about_what_may_be_lost():
     pool = sheets.Pool.__new__(sheets.Pool)
     pool.part = "test"
-    values = (0.4, 0.6, 1.0, 2.0)
-    photos = [{"kind": "head", rules.RULE: v * rules.LIMIT} for v in values]
+    (rule, limit), values = sheets.DRAWN_BY, (0.4, 0.6, 1.0, 2.0)
+    photos = [{"kind": "head", rule: v * limit} for v in values]
     names = [pool.stratum(photo) for photo in [*photos, {"kind": "bird"}]]
     assert names == ["far below", "below", "above", "far above", "no head"]
 

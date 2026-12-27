@@ -62,7 +62,7 @@ beaker crop photos/                          # square crops of the birds
 beaker crop --part head,eye photos/          # of heads and eyes; --close-ups finds more eyes, but is slower
 
 beaker cull --sheet choice.html burst/       # look at the choice before you trust it
-beaker cull --min-detail 100 burst/          # keep more; 0 keeps the best of each series, even if blurred
+beaker cull --min-detail 9 burst/            # keep more; 0 keeps the best of each series, even if blurred
 beaker cull -o best/ burst/                  # copy the photos to keep
 beaker cull --xmp burst/                     # star ratings for photo programs
                                              # these two save beaker's choice; for your own, use beaker-gui
@@ -77,7 +77,7 @@ beaker quality photos/                       # how would people rate them?
 Each photo gives one line:
 
 ```
-in/example.jpg: 1 bird, head soft (blur 44, detail 83), saved 1 crop
+in/example.jpg: 1 bird, head soft (blur 44, detail 8.2), saved 1 crop
 ```
 
 Pictures go next to the photo: `example_crop-head.jpg`, `example_boxes.jpg`, `example_cutout.png`. `-o` names
@@ -151,11 +151,13 @@ another.
   is given as if it had 200. [How it works](./docs/blur-score/README.md)
 - **Sharp** is a head with a blur up to 43, **blurred** one from 63, **soft** one between them. Heads under
   some 55 pixels and birds without a visible head get no such word.
-- **Detail** is the size of a head divided by the width of its edges, both in pixels: the root of its box's
-  area over `pixels / resolved` in the JSON. Blurred heads have little, and so have small ones. If no head in a
-  shot has a detail of 150 (`--min-detail`), `cull` does not keep it, even if it is the best of its series. So
-  give it the camera's files: `example.jpg`, a copy made smaller, has 83. A bird without a visible head has no
-  detail, and is not thrown out for it.
+- **Detail** says how fine a head's edges are for its size: the root of its size, divided by the width of its
+  edges, both in pixels. So a head four times as large may have edges twice as wide. (In the JSON the width is
+  `pixels / resolved`, and the size is the root of the area of the head's box.) Blurred heads have little, and so
+  have small ones. If no head in a shot has a detail of 11.5 (`--min-detail`), `cull` does not keep it, even if it
+  is the best of its series. That allows edges of 0.9 pixels in a head of 100, and of 1.7 in one of 400. So give
+  it the camera's files: `example.jpg`, a copy made smaller, has 8.2. A bird without a visible head has no detail,
+  and is not thrown out for it.
 - **Species** come from the bird's looks and, if the photo has them, the place and the day. Beaker
   gives a species name only if 98 of 100 such names are right (`--sure`), and otherwise the genus, the
   family, or neither; `--json` has the five best guesses. The place is not sent anywhere.
@@ -244,9 +246,11 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
 **Choosing shots** ([results](./evaluation/series/RESULTS.md))
 
 - `cull` throws out shots by their `detail`, which is [not tested yet](./evaluation/cull/PLAN.md). On the photos
-  that chose the limit, it threw out 5 in 6 of the shots that both AI judges would delete for their blur, and
-  1 in 40 of those that both would keep. But of the few good shots of small heads, under 200 pixels, it threw
-  out 3 in 10. If your birds are far away, lower `--min-detail`.
+  that chose the limit, it threw out 4 in 5 of the shots that both AI judges would delete for their blur, and
+  1 in 35 of those that both would keep. But of the few good shots of small heads, under 200 pixels, it threw
+  out 4 in 10. If your birds are far away, lower `--min-detail`.
+- With a long lens it misses more. Beaker's author judged 34 shots of their own with large heads. Of the 13 that
+  they would delete it threw out 5, of the 21 others none.
 - `cull` goes by time and zoom, not by what the photos show. In one of seven pairs of neighbours in a
   series, each shot shows something that you would miss without it, and `--gap 1` is no better. Of the
   neighbours that belong together it joins only one pair in four. Look at the `--sheet` before you delete
@@ -255,8 +259,8 @@ not labelled, two AI models judged, so those numbers are provisional. [How it is
   another of its series in 65% of cases, one that people marked in 60%. But it came first in only 15 of one
   photographer's 72 bursts.
 - It goes by the width of edges in pixels, so a small head can come before a large one that shows more. The
-  two AI judges would rather keep the shot with more detail across the head, in 65% of the series where that
-  is another one. The few shots that people marked speak against it, but not firmly. So this is open.
+  two AI judges would rather keep the shot whose head is larger beside the width of its edges, in 65% of the
+  series where that is another one. The few shots that people marked speak against it, but not firmly. So this is open.
 - It does not see a bad pose or a hidden head. Where one shot was spoilt and another was not, it kept the
   spoilt one in 24% (9 to 43%: few examples).
 

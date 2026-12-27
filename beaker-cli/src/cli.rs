@@ -361,11 +361,11 @@ pub struct Cull {
     pub keep: u16,
 
     /// Throw out each shot in which no head has this much detail, even the best of a series. The lines
-    /// of `detect` and `cull` give the detail: the size of the head divided by the width of its edges.
-    /// Blurred heads have little, and so have small ones: use the camera's files, not smaller copies.
-    /// 0 throws out nothing
+    /// of `detect` and `cull` give the detail: the root of the head's size divided by the width of its
+    /// edges, in pixels, so a head four times as large may have edges twice as wide. Blurred heads have
+    /// little, and so have small ones: use the camera's files, not smaller copies. 0 throws out nothing
     #[arg(long, value_name = "DETAIL", default_value_t = series::MIN_DETAIL)]
-    pub min_detail: u16,
+    pub min_detail: f32,
 
     /// Save a web page that shows the series side by side. Look at it before you delete anything:
     /// beaker sees how sharp a bird is, not whether its pose is good or its head hidden
