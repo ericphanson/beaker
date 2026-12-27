@@ -73,7 +73,8 @@ Name a file of lines, or pipe them in. `-` stands for standard input beside othe
   the last line about it says, and a line wins over the photo in a folder: `beaker identify birds.jsonl photos/`
   looks for birds only in the photos that came since. Missing photos are told first.
 - Lines name exactly what to handle. Pictures that beaker made, and RAW files beside their JPEG, are left out where
-  photos are found, as by `detect photos/`, and by `cull`.
+  photos are found, as by `detect photos/`, and by `cull` and `identify --xmp`.
+- A file counts as it is at the start, so a command can add its answers to the file that it reads.
 - Paths count from the folder of the file. If none of the photos is there, or the lines come through a pipe,
   they count from the folder in which beaker runs, so run it where you made the lines.
 - The photo `-` cannot be read again, so save it first and give it a name.

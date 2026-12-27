@@ -1,7 +1,7 @@
 //! One file per command, and the loop they share.
 
 use std::fmt::{self, Display, Formatter};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -635,8 +635,26 @@ fn usage_error(text: &str) -> Error {
     clap::Error::raw(ErrorKind::ArgumentConflict, format!("{text}\n")).into()
 }
 
+/// Of a file, only what it holds now: the run may add its answers to it.
 pub fn standard_input() -> Option<Input> {
-    Some(Box::new(io::stdin()))
+    let size = rest_of_input().unwrap_or(u64::MAX);
+    Some(Box::new(io::stdin().take(size)))
+}
+
+/// How much is left to read of a file in standard input.
+#[cfg(unix)]
+fn rest_of_input() -> Option<u64> {
+    use std::io::Seek as _;
+    use std::os::fd::AsFd as _;
+    let mut file = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned().ok()?);
+    let size = file.metadata().ok().filter(|file| file.is_file())?.len();
+    size.checked_sub(file.stream_position().ok()?)
+}
+
+/// Elsewhere a pipe may pass for an empty file.
+#[cfg(not(unix))]
+fn rest_of_input() -> Option<u64> {
+    None
 }
 
 /// Finds the photos. What is in `folder` for results is left out.

@@ -1728,6 +1728,24 @@ fn each_line_is_answered_before_the_next_one_comes() {
     assert!(told.contains("2 of 5 photos failed"), "{told}");
 }
 
+/// A run that reads its own answers never ends, but for the limit on the size of files.
+#[cfg(unix)]
+#[test]
+fn answers_may_be_added_to_the_file_of_the_lines() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let lines = "{\"photo\":\"a.jpg\",\"birds\":[]}\n".repeat(100);
+    for input in ["lines.jsonl", "< lines.jsonl"] {
+        fs::write(folder.path("lines.jsonl"), &lines).unwrap();
+        let beaker = env!("CARGO_BIN_EXE_beaker");
+        let command = format!("ulimit -f 100; {beaker} boxes --json {input} >> lines.jsonl");
+        let mut run = Command::new("sh");
+        let status = run.args(["-c", &command]).current_dir(&folder.0).status();
+        assert!(status.unwrap().success(), "{input}");
+        let all = fs::read_to_string(folder.path("lines.jsonl")).unwrap();
+        assert_eq!(all.lines().count(), 200, "{input}");
+    }
+}
+
 #[test]
 fn a_model_that_cannot_be_opened_ends_the_run_once() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);

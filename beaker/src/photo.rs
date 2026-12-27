@@ -383,7 +383,12 @@ pub fn lines(
             }
         }
         count = count.zip(number).map(|(count, number)| count + number);
-        streams.push(Stream { name, folder, open });
+        streams.push(Stream {
+            name,
+            folder,
+            number: number.unwrap_or(usize::MAX),
+            open,
+        });
     }
     Ok(Some(Lines {
         count,
@@ -396,6 +401,8 @@ struct Stream {
     name: String,
     /// Paths count from here.
     folder: PathBuf,
+    /// No more than this many: the run may add its answers to the file that it reads.
+    number: usize,
     open: Box<dyn FnOnce() -> Result<record::Lines> + Send>,
 }
 
@@ -406,7 +413,7 @@ impl Stream {
             Err(problem) => (None, Some(Err(problem))),
         };
         let records = lines.into_iter().flatten().chain(problem);
-        records.map(move |record| match record {
+        records.take(self.number).map(move |record| match record {
             Ok(record) => Ok(record.below(&self.folder)),
             Err(problem) => Err((self.name.clone(), problem)),
         })
