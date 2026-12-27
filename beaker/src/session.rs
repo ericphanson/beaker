@@ -135,8 +135,9 @@ impl Model {
         let ranks = |values: &[(String, usize)]| values.iter().map(|(_, rank)| *rank).collect();
         let (input_ranks, output_ranks) = (ranks(&plan.head.inputs), ranks(&plan.head.outputs));
         let shape = plan.head.shape;
-        let engine = coreml::Engine::open(file, plan, |images, facts| {
-            Self::with_onnx(file, Device::Cpu, threads)?.infer(images, facts)
+        let same_file = file.clone();
+        let engine = coreml::Engine::open(file, plan, move |images, facts| {
+            Self::with_onnx(&same_file, Device::Cpu, threads)?.infer(images, facts)
         })?;
         Ok(Self {
             run: ModelRun::new(file, Device::Coreml),

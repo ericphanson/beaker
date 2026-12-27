@@ -8,8 +8,9 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::iter;
 use std::mem;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -160,77 +161,45 @@ impl Engine {
     /// Opens a model. Usually this goes on in the background while the caller reads its first photo.
     ///
     /// The first time on this Mac, and after each update of macOS, Core ML prepares the model for the GPU,
-    /// which takes seconds. Then the answer is also compared with that of `other`.
+    /// which takes seconds. Then the answers for one picture are also compared with those of `other`. Each
+    /// later time they have to be the same as then, to the bit, or they are compared again.
     pub fn open(
         file: &ModelFile,
         plan: Plan,
-        other: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer>,
+        other: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer> + Send + 'static,
     ) -> Result<Self> {
         let folder = dirs::cache_dir().context("this user has no cache folder")?;
         let folder = folder.join("beaker/coreml");
-        let path = folder.join(format!("{}.mlmodelc", plan.key));
-        if !is_whole(&path, plan.head.bytes) {
-            build(&plan, &file.path, &path)?;
-            forget_others(&folder, &file.name, &plan.key);
-        }
-
+        fs::create_dir_all(&folder)?;
         let system = NSProcessInfo::processInfo().operatingSystemVersionString();
-        let here = format!("{system}, {}", plan.gpu);
-        let checked = folder.join(format!("{}.checked", plan.key));
-        let earlier = fs::read_to_string(&checked).unwrap_or_default();
-        let earlier = earlier.strip_prefix(&format!("{here}: "));
-        ensure!(earlier != Some(DIFFERENT), WRONG);
+        let files = Files {
+            model: folder.join(format!("{}.mlmodelc", plan.key)),
+            lock: folder.join(format!("{}.lock", plan.key)),
+            note: folder.join(format!("{}.checked", plan.key)),
+            here: format!("{system}, {}: ", plan.gpu),
+        };
+        let earlier = files.note();
+        ensure!(earlier.as_deref() != Some(DIFFERENT), WRONG);
 
         let plan = Arc::new(plan);
-        let opening = thread::spawn({
-            let plan = plan.clone();
-            move || {
-                let model = load(&path)?;
-                // The first run is slow, because it sets up the GPU.
-                let size = plan.head.shape.map(|size| size.max(1) as usize);
-                let image = Array4::zeros(size).into_dyn();
-                let facts = Array2::from_elem((1, 3), f32::NAN).into_dyn();
-                let inputs = [image.view(), facts.view()];
-                predict(&model, &plan.head, &inputs[..plan.head.inputs.len()])?;
-                Ok(model)
-            }
-        });
-        let engine = Self {
-            plan,
-            state: Mutex::new(State::Opening(opening)),
-        };
-        if earlier != Some(SAME) {
+        let is_ready = earlier.is_some() && is_whole(&files.model, plan.head.bytes);
+        let state = if is_ready {
+            let (onnx, plan) = (file.path.clone(), plan.clone());
+            State::Opening(thread::spawn(move || {
+                let _alone = alone(&files.lock, false)?;
+                files.open(&plan, &onnx, other)
+            }))
+        } else {
             log::info!(
                 "Preparing {} for this Mac's GPU, once: up to 15 seconds",
                 file.name
             );
-            let same = engine.agrees_with(other)?;
-            let note = if same { SAME } else { DIFFERENT };
-            fs::write(&checked, format!("{here}: {note}"))?;
-            ensure!(same, WRONG);
-        }
-        Ok(engine)
-    }
-
-    /// Compares its answers for one picture with those of `other`.
-    fn agrees_with(
-        &self,
-        other: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer>,
-    ) -> Result<bool> {
-        let image = check_image(&self.plan.head)?;
-        let facts = match self.plan.head.inputs.len() {
-            1 => vec![None],
-            // With and without a place and a day, which 16 bits cannot hold
-            _ => vec![Some(UNKNOWN), Some([-33.87, 151.21, 98.0])],
+            let _alone = alone(&files.lock, true)?;
+            forget_others(&folder, &file.name, &plan.key);
+            State::Open(files.open(&plan, &file.path, other)?)
         };
-        for facts in facts {
-            let facts = facts.map(|facts| Array2::from_shape_fn((1, 3), |(_, k)| facts[k]));
-            let ours = self.infer(image.clone(), facts.clone())?;
-            if !agree(&ours, &other(image.clone(), facts)?) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        let state = Mutex::new(state);
+        Ok(Self { plan, state })
     }
 
     pub fn infer(&self, images: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
@@ -272,12 +241,128 @@ impl State {
 }
 
 /// The notes about a model on this Mac.
-const SAME: &str = "same";
 const DIFFERENT: &str = "different";
 
 const WRONG: &str = "its answers on this Mac's GPU are not right";
-/// What the species model gets for a place and a day that nobody knows.
-const UNKNOWN: [f32; 3] = [f32::NAN; 3];
+/// Keeps other beakers from opening this model until the file is dropped, or the program ends.
+///
+/// When several programs open a model that is not in Core ML's own cache, they can find it half written
+/// there. Then some crash, and others get wrong answers. macOS may empty that cache at any time, so this is
+/// needed each time.
+fn alone(lock: &Path, is_first: bool) -> Result<File> {
+    let file = File::create(lock)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            if is_first {
+                log::warn!("Another beaker is preparing this model: waiting");
+            }
+            file.lock()?;
+        }
+        // Some network drives have no locks
+        Err(TryLockError::Error(error)) => log::debug!("Opening without a lock: {error}"),
+    }
+    Ok(file)
+}
+
+/// What beaker keeps of a model in the user's cache folder.
+struct Files {
+    model: PathBuf,
+    lock: PathBuf,
+    /// Says whether the answers on this Mac were right, and what they were.
+    note: PathBuf,
+    /// How the note begins if it is about this version of macOS and this GPU.
+    here: String,
+}
+
+impl Files {
+    fn note(&self) -> Option<String> {
+        let text = fs::read_to_string(&self.note).ok()?;
+        Some(text.strip_prefix(&self.here)?.to_owned())
+    }
+
+    /// Opens a model whose answers are right. If something in the cache is broken, it is made again.
+    fn open(
+        &self,
+        plan: &Plan,
+        onnx: &Path,
+        other: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer>,
+    ) -> Result<Loaded> {
+        if is_whole(&self.model, plan.head.bytes) {
+            match self.try_open(plan, &other) {
+                Ok(Some(model)) => return Ok(model),
+                Ok(None) => log::debug!("{} answers wrongly", self.model.display()),
+                Err(error) => log::debug!("{error:#}"),
+            }
+            fs::remove_dir_all(&self.model)?;
+        }
+        build(plan, onnx, &self.model)?;
+        let model = self.try_open(plan, &other)?;
+        if model.is_none() {
+            fs::write(&self.note, self.here.clone() + DIFFERENT)?;
+        }
+        model.context(WRONG)
+    }
+
+    /// `None` if its answers are wrong. This also sets up the GPU, so that the first photo need not wait.
+    fn try_open(
+        &self,
+        plan: &Plan,
+        other: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer>,
+    ) -> Result<Option<Loaded>> {
+        let model = load(&self.model)?;
+        let ours = check(&plan.head, |image, facts| {
+            predict_one(&model, &plan.head, image, facts)
+        })?;
+        let sum = checksum(&ours);
+        if self.note().as_ref() != Some(&sum) {
+            let theirs = check(&plan.head, other)?;
+            if !ours.iter().zip(&theirs).all(|(a, b)| agree(a, b)) {
+                return Ok(None);
+            }
+            fs::write(&self.note, self.here.clone() + &sum)?;
+        }
+        Ok(Some(model))
+    }
+}
+
+/// The answers of `infer` for one picture of a bird: with and without a place and a day, if it takes them.
+fn check(
+    head: &Head,
+    infer: impl Fn(Array4<f32>, Option<Array2<f32>>) -> Result<Answer>,
+) -> Result<Vec<Answer>> {
+    let image = check_image(head)?;
+    let facts = match head.inputs.len() {
+        1 => vec![None],
+        // The second has numbers that 16 bits cannot hold
+        _ => vec![Some([f32::NAN; 3]), Some([-33.87, 151.21, 98.0])],
+    };
+    let answers = facts.into_iter().map(|facts| {
+        let facts = facts.map(|facts| Array2::from_shape_fn((1, 3), |(_, k)| facts[k]));
+        infer(image.clone(), facts)
+    });
+    answers.collect()
+}
+
+fn predict_one(
+    model: &Loaded,
+    head: &Head,
+    image: Array4<f32>,
+    facts: Option<Array2<f32>>,
+) -> Result<Answer> {
+    let facts = facts.map(Array2::into_dyn);
+    let image = image.into_dyn();
+    let inputs = iter::once(image.view()).chain(facts.as_ref().map(|facts| facts.view()));
+    predict(model, head, &inputs.collect::<Vec<_>>())
+}
+
+fn checksum(answers: &[Answer]) -> String {
+    let mut sum = md5::Context::new();
+    for value in answers.iter().flatten().flatten() {
+        sum.consume(value.to_le_bytes());
+    }
+    format!("{:x}", sum.finalize())
+}
 
 /// Whether two answers are the same but for rounding.
 fn agree(ours: &Answer, theirs: &Answer) -> bool {
@@ -346,21 +431,6 @@ fn build(plan: &Plan, onnx: &Path, to: &Path) -> Result<()> {
 
 fn try_build(plan: &Plan, onnx: &Path, to: &Path) -> Result<()> {
     let folder = to.parent().context("no folder")?;
-    fs::create_dir_all(folder)?;
-    // Another beaker may be at the same. The lock ends with this function, or with the program.
-    let lock = File::create(folder.join("lock"))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
-            log::warn!("Another beaker is preparing a model for the GPU: waiting");
-            lock.lock()?;
-        }
-        // Some network drives have no locks
-        Err(TryLockError::Error(error)) => log::debug!("Preparing without a lock: {error}"),
-    }
-    if is_whole(to, plan.head.bytes) {
-        return Ok(());
-    }
     let part = folder.join(format!("unfinished-{}", process::id()));
     for left in [to, &part] {
         if left.exists() {
@@ -676,6 +746,7 @@ mod tests {
     use crate::models::is_known;
     use crate::session::tests::{node, onnx, tensor, FLOAT};
     use ndarray::{arr1, Array3};
+    use std::time::Duration;
 
     fn part(json: &str) -> Part {
         let rest = r#""at": 0, "from": 1, "columns": 2, "depth": 1"#;
@@ -734,6 +805,25 @@ mod tests {
         assert!(weights(&content, b"abcdX", &[0, 1, 2]).is_err());
         content.parts[0].at = 6;
         assert!(weights(&content, b"abcde", &[0, 1, 2]).is_err());
+    }
+
+    #[test]
+    fn a_model_is_opened_by_one_at_a_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let lock = folder.path().join("a.lock");
+        let first = alone(&lock, true).unwrap();
+        let second = thread::spawn(move || alone(&lock, false).unwrap());
+        thread::sleep(Duration::from_millis(50));
+        assert!(!second.is_finished());
+        drop(first);
+        second.join().unwrap();
+    }
+
+    #[test]
+    fn the_checksum_tells_answers_apart() {
+        let sum = |values: &[f32]| checksum(&[vec![arr1(values).into_dyn()]]);
+        assert_eq!(sum(&[0.5, 1.0]), sum(&[0.5, 1.0]));
+        assert_ne!(sum(&[0.5, 1.0]), sum(&[0.5, 1.000_000_1]));
     }
 
     #[test]
@@ -838,7 +928,7 @@ mod tests {
         }
     }
 
-    /// Builds each model from its plan, twice at once, and compares it with ONNX Runtime.
+    /// Builds each model from its plan, and compares it with ONNX Runtime.
     #[test]
     #[ignore = "needs the models and a GPU"]
     fn the_gpu_says_the_same_as_the_processor() {
@@ -850,16 +940,8 @@ mod tests {
             let folder = tempfile::tempdir().unwrap();
             let plan = plan(&file).unwrap();
             let path = folder.path().join("a.mlmodelc");
-            thread::scope(|scope| {
-                let build = || build(&plan, &file.path, &path).unwrap();
-                scope.spawn(build);
-                scope.spawn(build);
-            });
-            let model = load(&path).unwrap();
-            let engine = Engine {
-                plan: Arc::new(plan),
-                state: Mutex::new(State::Open(model)),
-            };
+            build(&plan, &file.path, &path).unwrap();
+            let engine = load(&path).unwrap();
             let options = Options {
                 device: Device::Cpu,
                 threads: None,
@@ -869,8 +951,13 @@ mod tests {
                 let ours = metadata(&file.path).unwrap().remove(key);
                 assert_eq!(ours, model.metadata(key));
             }
-            let other = |image, facts| model.infer(image, facts);
-            assert!(engine.agrees_with(other).unwrap(), "{}", file.name);
+            let ours = check(&plan.head, |image, facts| {
+                predict_one(&engine, &plan.head, image, facts)
+            })
+            .unwrap();
+            let theirs = check(&plan.head, |image, facts| model.infer(image, facts)).unwrap();
+            let mut pairs = ours.iter().zip(&theirs);
+            assert!(pairs.all(|(a, b)| agree(a, b)), "{}", file.name);
         }
     }
 }
