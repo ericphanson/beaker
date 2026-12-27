@@ -1,0 +1,23 @@
+question,what,group,variant,value,low,high,rows,people,verdict
+"test-3: a shot that people chose stands above another, A − W",commons,all,as counted,0.0619,-0.0525,0.1819,,,
+"test-3: a shot that people chose stands above another, A − W",commons,all,without doubles,-0.0095,-0.0992,0.0775,,,
+"test-3: a shot that people chose stands above another, A − W",archive,all,,-0.0307,-0.0883,0.0296,,,
+"dev+test-1+test-2+test-3: a shot that people chose stands above another, A − W",commons,all,as counted,0.0536,0.0048,0.1026,,,
+"dev+test-1+test-2+test-3: a shot that people chose stands above another, A − W",commons,all,without doubles,0.0208,-0.0314,0.0713,,,
+"dev+test-1+test-2+test-3: a shot that people chose stands above another, A − W",archive,all,,-0.0360,-0.0890,0.0178,,,
+test-3: the judges,the shot of A is kept,all,,0.3554,0.2687,0.4536,166,66,
+test-3: the judges,"spoilt, A − W",all,,0.0181,-0.0455,0.0691,,,
+test-3: the judges,the shot of A is kept,flickr,,0.3594,0.1547,0.6252,32,13,few people
+test-3: the judges,"spoilt, A − W",flickr,,-0.0625,-0.2143,0.0000,,,
+test-3: the judges,the shot of A is kept,pairs,,0.4205,0.2841,0.5568,88,44,
+test-3: the judges,"spoilt, A − W",pairs,,-0.0114,-0.0682,0.0341,,,
+test-3: the judges,the shot of A is kept,commons,,0.0625,0.0000,0.1500,16,8,few people
+test-3: the judges,"spoilt, A − W",commons,,0.1250,0.0000,0.4000,,,
+test-3: the judges,the shot of A is kept,archive,,0.3167,0.3167,0.3167,30,1,few people
+test-3: the judges,"spoilt, A − W",archive,,0.1333,0.1333,0.1333,,,
+test-3: the judges,the shot of A is kept,without archive,,0.3640,0.2592,0.4762,136,65,
+test-3: the judges,"spoilt, A − W",without archive,,-0.0074,-0.0602,0.0448,,,
+test-3: the judges,the shot of A is kept,judge 1,,0.4024,0.3067,0.5125,82,64,
+test-3: the judges,"spoilt, A − W",judge 1,,0.0244,-0.0571,0.0894,,,
+test-3: the judges,the shot of A is kept,judge 2,,0.3095,0.2195,0.4091,84,66,
+test-3: the judges,"spoilt, A − W",judge 2,,0.0119,-0.0435,0.0597,,,

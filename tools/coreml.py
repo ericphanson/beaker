@@ -53,10 +53,12 @@ TARGET = ct.target.macOS15  # the first version with `scaled_dot_product_attenti
 # by the name of their first output.
 MODELS = {
     "detect": (
-        "bird-orientation-detector-v2.0.0-2584a6a18bbea49020e3568943784044.onnx",
+        "bird-orientation-detector-v2.1.0-1320f5f27b3682a1837531ac303c54ea.onnx",
         None,
         r"^/transformer/[A-Z]|^/[A-Z]\w*$|^boxes$|/embeddings/"
-        r"|cross_attn/(Add|Mul|Sub|Div|Slice|Unsq|Gather|Transpose_1_|Reshape_4_)",
+        r"|cross_attn/(Add|Mul|Sub|Div|Slice|Unsq|Gather|Transpose_1_|Reshape_4_)"
+        # The pose and the habitat, which are averages over 1296 patches
+        r"|^heads/",
     ),
     "cutout": (
         "birefnet-lite-768-8-bit-466128ea8a8ad1c282b6338b65ef0d05.onnx",
@@ -180,6 +182,8 @@ class Converter:
     Sub = _two(mb.sub, np.subtract)
     Mul = _two(mb.mul, np.multiply)
     Div = _two(mb.real_div, lambda x, y: np.divide(x, y).astype(x.dtype))
+    Min = _two(mb.minimum, np.minimum)
+    Max = _two(mb.maximum, np.maximum)
     And = _two(mb.logical_and, np.logical_and)
     Greater = _two(mb.greater, np.greater)
     Not = _one(mb.logical_not, np.logical_not)
@@ -195,6 +199,11 @@ class Converter:
         if is_known(x, y):
             return np.asarray(np.power(x, y).astype(x.dtype))
         return mb.square(x=x) if float(y) == 2 else mb.pow(x=x, y=constant(y))
+
+    def Clip(self, x, low, high):
+        if is_known(x, low, high):
+            return np.clip(x, low, high)
+        return mb.clip(x=x, alpha=float(low), beta=float(high))
 
     def Log(self, x):
         return mb.log(x=x, epsilon=0.0)

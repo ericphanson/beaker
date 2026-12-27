@@ -98,3 +98,43 @@ python export.py --checkpoint long/final.pth --out onnx --name NAME --thresholds
 **Thresholds.** The ONNX file of v2 contains thresholds that were chosen on photos similar to the training data. On other photos, thresholds of 0.5, 0.42, 0.36 and 0.25 [work better](../evaluation/detector/RESULTS.md), so beaker uses these instead. Pass them to `export.py` when you export a new model. To evaluate a model with the thresholds that beaker uses, pass them to `evaluate.py --thresholds`.
 
 **Quantization.** Storing the weights in 8 bits reduces the file to a quarter of its size. The model is as fast as before, and its AP stays within .002 on every source. Doing the calculations in 8 bits as well would save 30% of the time on a CPU, but lower the AP by up to .004 and increase the error of the body orientation by 0.35°.
+
+## Pose and habitat
+
+Version 2.1.0 of the model has two more outputs. Both are probabilities, and they are computed from features that the network already had:
+
+| Output | Shape | Classes |
+|---|---|---|
+| `pose` | [1, 300, 6], one row per query, like `boxes` | `flying`, `in_water`, `on_ground`, `in_vegetation`, `on_structure` (wire, post, roof, feeder and so on), `in_hand` |
+| `habitat` | [1, 10], for the whole photo | `open_water`, `wetland`, `shore`, `forest`, `open_land`, `rock_or_snow`, `town_or_garden`, `sky`, `captive`, `no_scene` |
+
+The metadata of the ONNX file lists the classes in this order (`beaker.pose`, `beaker.habitat`), the classes that should never be shown (`beaker.pose_hidden`, `beaker.habitat_hidden`), and the thresholds: 0.589 for a pose, 0.61 for `flying`, and 0.464 for a habitat. If the most likely class is hidden or its probability is below the threshold, don't show an answer. The labels use older names for some of the classes, which `heads.py` translates.
+
+On the test photos, 90% of the birds get a pose and 94% of those are right. 75% of the photos get a habitat and 88% of those are right. The model is less reliable on photos from sites other than iNaturalist, where 84% of the poses shown are right. [`evaluation/pose`](../evaluation/pose/RESULTS.md) has the details.
+
+The detector itself wasn't trained again. Its existing nodes and weights are the same as in version 2.0.0, so `boxes`, `logits` and `directions` are bit-identical, and it takes about 0.5% longer to run. Beaker accepts files with and without the two new outputs, but builds from before they were added reject this one.
+
+| File | Purpose |
+|---|---|
+| `features.py` | Run the detector on photos and store averages of its features over regions around the birds and over the photo |
+| `pose_teacher.py` | Compute BioCLIP 2 features, which are used to add poses to unlabeled photos |
+| `heads.json` | The features, the size and the thresholds of both heads |
+| `heads.py`, `train_heads.py` | Train the heads, which takes a few minutes on a GPU |
+| `add_heads.py` | Add the heads to an ONNX file that has already been quantized |
+| `test_heads.py` | Check that the ONNX file and the training code compute the same probabilities |
+
+```sh
+# Compute the features. DATA is described in train_heads.py
+python -I features.py --model bird-orientation-detector-v2.0.0.onnx --photos PHOTOS --out DATA/features/whole.npz
+
+# Train the heads and add them to the detector
+python train_heads.py DATA --out heads.npz
+python add_heads.py --model bird-orientation-detector-v2.0.0.onnx --heads heads.npz \
+    --name bird-orientation-detector-v2.1.0 --thresholds 0.5 0.42 0.36 0.25 --out DIR
+
+# Compare the existing outputs and the run time of both files
+python -I ../evaluation/pose/same.py --old bird-orientation-detector-v2.0.0.onnx \
+    --new DIR/bird-orientation-detector-v2.1.0.onnx --photos PHOTOS
+```
+
+If you train a new detector, compute the features and train the heads again, because they only fit the weights that they were trained with.

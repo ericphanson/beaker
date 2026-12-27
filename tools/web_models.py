@@ -12,7 +12,8 @@ rewritten because ONNX Runtime Web has no WebGPU shader for them: it would run t
 and forth, which made a cutout take 3.4 s instead of 0.2 s. A graph that stays on the GPU can also be recorded once and
 replayed ("graph capture"), which is the fastest way to run it.
 
-- detect: `Gather` instead of `Tile` and `GatherElements` of 64-bit integers.
+- detect: `Gather` instead of `Tile` and `GatherElements` of 64-bit integers. No `Reshape` at the end, because ONNX Runtime
+  Web does not record one there, and every later photo would get the output of the first.
 - identify: one bird at a time. Unknown values of the place are -9999 instead of NaN, which shaders cannot test for.
 - cutout: `GridSample` and 1x1 convolutions instead of `DeformConv`, as in tools/coreml.py. The largest one is computed in
   parts, which needs less memory.
@@ -169,8 +170,19 @@ def fold(model: ModelProto, shapes: dict[str, list[int]]) -> ModelProto:
 def detect(model: ModelProto) -> ModelProto:
     best, boxes = (f"/transformer/{x}_output_0" for x in ("GatherElements", "Concat_8"))
     count = add_constant(model, "count", np.int64([300]))
+    maker = {output: n for n in model.graph.node for output in n.output}
+    last = []
+    for output in ("pose", "habitat"):
+        reshape = maker[output]
+        softmax = maker[reshape.input[0]]
+        inputs = [softmax.input[0], reshape.input[1]]
+        last += [
+            node("Reshape", inputs, [f"{output}.scores"]),
+            node("Softmax", [f"{output}.scores"], [output], axis=-1),
+        ]
     return replace(
         model,
+        *last,
         node("Cast", ["/transformer/TopK_output_1"], ["best.32"], to=TensorProto.INT32),
         node("Reshape", ["best.32", count], ["best"]),
         node("Gather", [boxes, "best"], [best], axis=1),
@@ -359,8 +371,7 @@ def quality(model: ModelProto) -> ModelProto:
             pool = {"kernel_shape": [4, 4], "strides": [4, 4], "pads": [0, 0, 1, 1]}
             new.append(node("MaxPool", [n.input[0]], n.output, **pool))
     model = replace(model, *new)
-    # The last step is a Reshape. ONNX Runtime Web does not record one in this place, so every later photo would get the
-    # score of the first. The shape is right without it.
+    # The last step is a Reshape, as in the detector. The shape is right without it.
     score = maker["output"].input[0]
     set_nodes(model, [n for n in model.graph.node if n.output[0] != "output"])
     for n in model.graph.node:
@@ -414,17 +425,22 @@ def packed(photos: list[list[np.ndarray]], decimals: int) -> str:
 
 def is_same(ours: list[np.ndarray], theirs: list[np.ndarray]) -> bool:
     """`agree` in `beaker/src/agree.rs`, but the detector's boxes have to be in the same order."""
-    if len(ours) == 3:
+    if len(ours) == 5:
+        *ours, our_habitat = ours
+        *theirs, their_habitat = theirs
         sure = (ours[1] > -1.2).any(2) | (theirs[1] > -1.2).any(2)
-        gaps = (abs(a[sure] - b[sure]).max() for a, b in zip(ours, theirs))
-        return bool(sure.any() and all(g <= m for g, m in zip(gaps, (0.01, 0.5, 0.1))))
+        gaps = [abs(a[sure] - b[sure]).max() for a, b in zip(ours, theirs)]
+        gaps.append(abs(our_habitat - their_habitat).max())
+        return bool(
+            sure.any() and np.all(np.less_equal(gaps, [0.01, 0.5, 0.1, 0.2, 0.05]))
+        )
     return all(abs(a - b).sum() <= 0.05 * abs(b).sum() for a, b in zip(ours, theirs))
 
 
 MODELS = {
     "detect": Model(
-        "bird-orientation-detector-v2.0.0-2584a6a18bbea49020e3568943784044",
-        "bird-orientation-detector-v2.0.0-web",
+        "bird-orientation-detector-v2.1.0-1320f5f27b3682a1837531ac303c54ea",
+        "bird-orientation-detector-v2.1.0-web",
         detect,
         576,
     ),

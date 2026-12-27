@@ -285,6 +285,33 @@ disappear over the 8 versions.
 - **Removal:** the engine can be removed by following the instructions in its directory. This changes three lines
   elsewhere, and all remaining tests pass.
 
+### Pose and habitat
+
+Version 2.1.0 of the detector also predicts the pose of each bird and the habitat. The engine computes them in three
+additional passes, and there is a new Core ML plan. We compared both with the old version and with the CPU:
+
+- **Everything else is unchanged.** On 238 photos, the boxes, logits and directions of the engine are byte-for-byte the
+  same as with version 2.0.0. The same is true for Core ML, so the results above still apply.
+- **The time is unchanged, too.** Compared to the engine for version 2.0.0, the ratio is 1.00 (0.99 to 1.03) for
+  one large photo and 1.01 (0.94 to 1.05) for 600 photos.
+- **The probabilities are close to those of the CPU.** The table shows the largest difference in any class, for the 512
+  birds with a confidence above 0.25 in the 238 photos, and for the habitat of each photo. The pose differs by 0.025 for
+  one bird at the lower edge of its photo. There is almost no space below it, so a tiny change of the box matters.
+
+  | Difference from the CPU | Median | 99th percentile | Maximum |
+  |---|---|---|---|
+  | Pose, engine | 0.0001 | 0.005 | 0.025 |
+  | Pose, Core ML | 0.0002 | 0.004 | 0.007 |
+  | Habitat, engine | 0.0002 | 0.002 | 0.003 |
+  | Habitat, Core ML | 0.0004 | 0.002 | 0.004 |
+
+- **The reported labels are the same.** On 975 photos, beaker reports 997 poses and 494 habitats on the CPU. None of them
+  is different on the GPU, neither with the engine nor with Core ML.
+- **The output is reproducible.** Four runs of `detect` on 975 photos gave byte-for-byte the same output, two of them at
+  the same time and one with `--threads 1`.
+- **Wrong poses are detected.** We built a version with the patches in the wrong order, which only affects the pose.
+  Beaker printed one warning and used Core ML.
+
 ## CPU and memory arena on the same Mac
 
 We measured `--device cpu` on 27 December 2026, on 24 large photos in 4 rounds, with the memory arena of ONNX Runtime

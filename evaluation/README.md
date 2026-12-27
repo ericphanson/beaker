@@ -8,10 +8,12 @@ comparison with simpler alternatives.
 | Directory | What is evaluated | Report |
 |---|---|---|
 | `detector/` | confidence thresholds, duplicate removal, tiling, close-ups, and how heads, eyes and beaks are assigned to birds | [results](detector/RESULTS.md) |
+| `pose/` | the pose of each bird and the habitat of the photo, which small classifiers predict from the detector's features | [results](pose/RESULTS.md) |
 | `cutout/` | the choice of segmentation model, the margin around each bird, what to remove from a mask, opacity, edge colors | [results](./cutout/RESULTS.md) |
 | `sharpness/` | the blur score and the labels "sharp", "soft" and "blurred" | [results](sharpness/RESULTS.md) |
 | `series/` | which photos are grouped into a series, and which shot is kept | [results](series/RESULTS.md) |
-| `cull/` | which shots are rejected because the bird is not sharp, and how the shots in a series are ranked | [plan](cull/PLAN.md) |
+| `cull/` | whether blurry shots can be rejected automatically, and how the shots in a series are ranked | [results](cull/RESULTS.md) |
+| `outline/` | whether the outlines of birds help to tell poses apart, measure blur or find birds that are cut off | [results](outline/RESULTS.md) |
 | `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
 | `web/` | whether beaker gives the same results in a browser as natively, and how long it takes | [report](../docs/web.md) |
 
@@ -66,7 +68,9 @@ decides whether we adopt them.
 | Measure sharpness only in the inner 60% of the head box | Twigs in the corners of the box made a blurred head look sharp in 2 of 18 synthetic photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
 | Never label a bird "sharp" if its head is not visible | Branches in the box were in focus in 2 of 3 synthetic photos | `sharpness/`: [adopted](sharpness/RESULTS.md#rule-by-rule) |
 | Measure the eye instead of the head, if one is detected | The eye gave the correct order in 14 of 14 pairs, compared to 18 of 19 for the head | `sharpness/`: [not adopted](sharpness/RESULTS.md#candidates). `series/`: not adopted |
-| Rank shots by the amount of detail across the head instead of the edge width in pixels | In a burst by beaker's author, the closer of two shots was ranked second, although it shows more detail | `series/`: not adopted, but [still open](series/RESULTS.md#width-or-detail). Two AI judges preferred the shot with more detail in 65% of the cases. The shots that people had marked as good suggested the opposite, but some of those pairs turned out to be [two versions of the same photo](series/RESULTS.md#one-photo-in-two-versions). [`cull/`](cull/PLAN.md) will test it again |
+| Rank shots by the amount of detail across the head instead of the edge width in pixels | In a burst by beaker's author, the closer of two shots was ranked second, although it shows more detail | `series/`: not adopted at first, because the shots that people had marked as good [suggested the opposite](series/RESULTS.md#width-or-detail). Some of those pairs turned out to be [two versions of the same photo](series/RESULTS.md#one-photo-in-two-versions). `cull/`: [adopted](cull/RESULTS.md#ranking-the-shots-of-a-series) after another test, in which two AI judges preferred the shot with more detail in 64% of the cases |
+| Reject shots if no head has enough detail, even the best shot of a series | The best shot of a series can still be blurry, and beaker's author wants to remove such shots | `cull/`: [failed](cull/RESULTS.md#rejecting-blurry-shots), since it also rejects 8% of the good shots. Available as `--min-detail`, but off by default |
+| Split a series by pose, using the position of the head and the directions | Different poses of the same bird are hidden behind the best shot | `outline/`: [works for the author's sequences](outline/RESULTS.md), but separates too many shots of other people. It will be an option |
 | Allow wider edges in large heads | The limits did not depend on the size of the head, and a burst by beaker's author raised the question whether they should | `sharpness/`: [adopted for heads from 200 pixels, based on limited evidence](sharpness/RESULTS.md#how-firm-that-is). Not adopted for smaller heads |
 | Accept a bird just below the threshold if its head was detected with high confidence | A large toucan was reported as "no birds", although its head had a confidence of 0.73 | `detector/`: [rejected](detector/RESULTS.md#a-rule-we-rejected), since it adds more than twice as many false positives as real birds |
 | Use a larger input for the cutout model, or check the mask against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence in 1 of 24 photos | `cutout/`: [both rejected](./cutout/RESULTS.md#alternatives-we-rejected). The larger input was no better, and the check gave too many false alarms |

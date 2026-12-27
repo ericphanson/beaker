@@ -87,8 +87,6 @@ fn errors(output: &Output) -> String {
 }
 
 const ONE: &str = "example.jpg";
-/// The head in `ONE` has too little detail for `cull`. This turns the check off for tests where it does not matter.
-const ANY: &str = "--min-detail=0";
 
 /// A record with a box around the bird that was drawn by hand.
 const EYELESS: &str =
@@ -203,7 +201,7 @@ fn all_photos_are_processed_even_if_stdout_is_closed() {
         run.wait().unwrap().code()
     };
     let keep = ["--keep=3", "--xmp", "--output=best", "--sheet=sheet.html"];
-    assert_eq!(unread(&[&["cull", ".", ANY], &keep[..]].concat()), Some(0));
+    assert_eq!(unread(&[&["cull", "."], &keep[..]].concat()), Some(0));
     let sheet = fs::read_to_string(folder.path("sheet.html")).unwrap();
     assert_eq!(sheet.matches("<figure>").count(), 3);
     let crop = ["crop", "--part=head", "a.jpg", "b.jpg", "c.jpg", "no.jpg"];
@@ -441,7 +439,10 @@ fn a_name_with_a_line_break_gives_one_line() {
     let folder = Folder::with(&[(ONE, "a\nb.jpg")]);
     let output = folder.beaker(&["detect", "."]);
     let told = String::from_utf8(output.stdout).unwrap();
-    assert!(told.starts_with("./a?b.jpg: 1 bird, head"), "{told}");
+    assert!(
+        told.starts_with("./a?b.jpg: 1 bird on the ground, head"),
+        "{told}"
+    );
     assert_eq!(told.lines().count(), 1);
 }
 
@@ -635,7 +636,7 @@ fn a_terminal_shows_progress_unless_quiet_is_set() {
     for arguments in ["detect .", "detect . | cat"] {
         let all = shown(arguments);
         let steps = ["Looking for photos", "Loading the bird detector", "0 of 2"];
-        for text in [&steps[..], &["b.jpg: 1 bird, head"]].concat() {
+        for text in [&steps[..], &["b.jpg: 1 bird on the ground, head"]].concat() {
             assert!(all.contains(text), "no {text} in {all}");
         }
         let (before, _) = all.split_once("./b.jpg: ").unwrap();
@@ -673,7 +674,7 @@ fn models_and_version_need_no_photo() {
 }
 
 #[test]
-fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
+fn cull_keeps_the_best_shot_and_leaves_the_photos_alone() {
     let folder = Folder::new();
     let photo = fs::read(Path::new("..").join(ONE)).unwrap();
     let pixels = image::load_from_memory(&photo).unwrap();
@@ -699,7 +700,7 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
     let before = fs::read(folder.path("1.jpg")).unwrap();
 
     let results = ["--xmp", "--output=best", "--sheet=sheet.html"];
-    let arguments = [&["cull", ".", ANY], &results[..]].concat();
+    let arguments = [&["cull", "."], &results[..]].concat();
     let found = folder.json(&arguments);
     let summary: Vec<(String, u64, u64, bool)> = found
         .iter()
@@ -755,10 +756,11 @@ fn cull_keeps_the_sharpest_shot_and_leaves_the_photos_alone() {
 }
 
 #[test]
-fn cull_keeps_no_shot_with_too_little_detail() {
+fn cull_can_ask_for_a_minimum_of_detail() {
     let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
-    let results = ["cull", ".", "--xmp", "--output=best", "--sheet=sheet.html"];
-    let output = folder.beaker(&results);
+    // The heads have details of 8.2 and 10.8.
+    let results = "cull . --min-detail=10 --xmp --output=best --sheet=sheet.html";
+    let output = folder.beaker(&Vec::from_iter(results.split(' ')));
     let (told, warned) = (
         String::from_utf8(output.stdout.clone()).unwrap(),
         errors(&output),
@@ -775,7 +777,8 @@ fn cull_keeps_no_shot_with_too_little_detail() {
         warned.contains("1 of 2 photos to keep, from 2 series"),
         "{warned}"
     );
-    let hint = "In 1 of 2 series (1 photo) no head has enough detail: see --min-detail";
+    let hint =
+        "Kept nothing from 1 of 2 series (1 photo), because no head in them reaches --min-detail";
     assert!(warned.contains(hint), "{warned}");
     let files = [
         "a.jpg",
@@ -832,7 +835,7 @@ fn cull_copies_from_wherever_the_photos_are() {
     let photos = folder.files();
     let copies = |arguments: &[&str]| -> Vec<String> {
         for run in 0..2 {
-            let told = folder.json(&[&["cull", "--keep=9", ANY], arguments].concat());
+            let told = folder.json(&[&["cull", "--keep=9"], arguments].concat());
             assert!(!told.is_empty(), "run {run} of {arguments:?}");
         }
         let mut files = folder.files();
@@ -899,7 +902,7 @@ fn cull_leaves_out_what_beaker_made_also_without_its_photo() {
 fn cull_never_copies_a_copy_and_tells_what_it_leaves_out() {
     let folder = Folder::with(&[(ONE, "day/1.jpg"), ("example-2-birds.jpg", "best/mine.jpg")]);
     let copy = |photos: &[&str]| {
-        let output = folder.beaker(&[&["cull", "--json", "--output=best", ANY], photos].concat());
+        let output = folder.beaker(&[&["cull", "--json", "--output=best"], photos].concat());
         assert_eq!(lines(&output).len(), 1, "{photos:?}");
         errors(&output)
     };
@@ -924,7 +927,7 @@ fn cull_never_copies_a_copy_and_tells_what_it_leaves_out() {
 fn stars_that_cannot_be_saved_do_not_stop_the_copy() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     fs::write(folder.path("a.xmp"), "<x:xmpmeta x:xmptk=\"darktable\"/>").unwrap();
-    let output = folder.beaker(&["cull", "--xmp", "--output=best", ANY, "a.jpg"]);
+    let output = folder.beaker(&["cull", "--xmp", "--output=best", "a.jpg"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(errors(&output).contains("a.xmp"), "{}", errors(&output));
     assert_eq!(folder.files(), ["a.jpg", "a.xmp", "best/a.jpg"]);
@@ -941,7 +944,6 @@ fn cull_takes_a_raw_file_and_its_jpeg_for_one_shot() {
     fs::write(folder.path("a.DNG"), raw).unwrap();
     let arguments = [
         "cull",
-        ANY,
         "--keep=2",
         "--xmp",
         "--output=best",
@@ -967,13 +969,13 @@ fn cull_tells_about_copies_that_it_would_not_make_now() {
         let photo = with_time(&photo, &format!("2026:05:01 06:00:0{k}"));
         fs::write(folder.path(name), photo).unwrap();
     }
-    folder.json(&["cull", ".", "--keep=3", "--output=best", ANY]);
+    folder.json(&["cull", ".", "--keep=3", "--output=best"]);
     let files = folder.files();
-    let output = folder.beaker(&["cull", ".", "--output=best", ANY]);
+    let output = folder.beaker(&["cull", ".", "--output=best"]);
     assert!(output.status.success());
     let told = errors(&output);
     assert!(
-        told.contains("best also holds 2 photos of an earlier run"),
+        told.contains("best still contains 2 photos from an earlier run"),
         "{told}"
     );
     assert_eq!(folder.files(), files, "nothing is deleted");
@@ -986,7 +988,7 @@ fn a_sheet_replaces_only_a_sheet() {
     let output = folder.beaker(&["cull", "a.jpg", "--sheet=index.html"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(
-        errors(&output).contains("not a sheet"),
+        errors(&output).contains("was not created by beaker"),
         "{}",
         errors(&output)
     );
@@ -997,7 +999,7 @@ fn a_sheet_replaces_only_a_sheet() {
     // A folder is made only for the copies.
     let output = folder.beaker(&["cull", "a.jpg", "--sheet=new/sheet.html"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(errors(&output).contains("there is no folder new"));
+    assert!(errors(&output).contains("the directory new does not exist"));
     folder.json(&["cull", "a.jpg", "-o", "new", "--sheet=new/x/sheet.html"]);
     assert!(folder.path("new/x/sheet.html").exists());
 }
@@ -1115,7 +1117,7 @@ fn stars_and_names_share_a_sidecar_in_either_order() {
 fn stars_go_with_the_bird_but_those_of_the_photographer_stay() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let read = || fs::read_to_string(folder.path("a.xmp")).unwrap();
-    folder.json(&["cull", "--xmp", "a.jpg", ANY]);
+    folder.json(&["cull", "--xmp", "a.jpg"]);
     assert!(read().contains("xmp:Rating=\"5\""), "{}", read());
     folder.json(&["cull", "--xmp", "--confidence=0.99", "a.jpg"]);
     assert!(!read().contains("xmp:Rating"), "{}", read());
@@ -1133,7 +1135,10 @@ fn stars_go_with_the_bird_but_those_of_the_photographer_stay() {
     let decided = read();
     let output = folder.beaker(&["cull", "--xmp", "a.jpg"]);
     let told = errors(&output);
-    assert!(told.contains("Left the stars of 1 photo"), "{told}");
+    assert!(
+        told.contains("ratings that you set in beaker-gui (1 photo)"),
+        "{told}"
+    );
     assert_eq!(read(), decided);
 }
 
@@ -1189,7 +1194,10 @@ fn a_photo_without_a_bird_is_a_result_not_a_failure() {
     // Two of them cannot be compared without their times.
     fs::copy(folder.path("sky.png"), folder.path("sky2.png")).unwrap();
     let told = errors(&folder.beaker(&["cull", "."]));
-    assert!(told.contains("no capture time in 2 photos"), "{told}");
+    assert!(
+        told.contains("without a capture time form their own series (2 photos)"),
+        "{told}"
+    );
 }
 
 #[test]
@@ -1534,7 +1542,7 @@ fn a_single_image_can_be_saved_to_a_file_or_stdout() {
         (
             &["cull", "-o", "a.webp", "a.jpg"],
             2,
-            "name a folder for the copies",
+            "expected a directory, because this can be several photos",
         ),
         (
             &["cutout", "-o", "mine.png", "a.jpg"],
@@ -1651,11 +1659,12 @@ fn a_photo_can_come_from_stdin() {
     }
 }
 
-/// A JSON record of a photo with one bird. `edge` is the width of its edges in pixels.
-fn line_of(photo: &str, taken: &str, edge: f32) -> String {
-    let (resolved, detail) = (900.0 / edge, 1500.0 / edge);
+/// A JSON record of a photo with one bird. Its head is `side` pixels wide and high, with edges `edge` pixels
+/// wide. It has no `detail`, like a record that another program made.
+fn line_of(photo: &str, taken: &str, side: f32, edge: f32) -> String {
+    let (end, resolved) = (10.0 + side, 60.0 / edge);
     format!(
-        r#"{{"photo":"{photo}","width":600,"height":400,"taken":"{taken}","birds":[{{"bbox":{{"x1":10.0,"y1":10.0,"x2":300.0,"y2":300.0}},"confidence":0.9,"sharpness":{{"part":"head","verdict":"sharp","blur":40.0,"resolved":{resolved:?},"pixels":900,"detail":{detail:?}}},"ring":"K7"}}],"card":2}}
+        r#"{{"photo":"{photo}","width":600,"height":400,"taken":"{taken}","birds":[{{"bbox":{{"x1":10.0,"y1":10.0,"x2":390.0,"y2":390.0}},"confidence":0.9,"head":{{"bbox":{{"x1":10.0,"y1":10.0,"x2":{end:?},"y2":{end:?}}},"confidence":0.9}},"sharpness":{{"part":"head","verdict":"sharp","blur":40.0,"resolved":{resolved:?},"pixels":60}},"ring":"K7"}}],"card":2}}
 "#
     )
 }
@@ -1669,9 +1678,10 @@ fn cull_only_needs_json_records() {
         fs::write(folder.path(&format!("day/{name}.jpg")), name).unwrap();
     }
     let all = [
-        line_of("day/a.jpg", "2026-05-01T06:00:00", 1.5),
-        line_of("day/b.jpg", "2026-05-01T06:00:01", 1.0),
-        line_of("day/c.jpg", "2026-05-01T06:00:09", 2.0),
+        line_of("day/a.jpg", "2026-05-01T06:00:00", 100.0, 1.0),
+        // Wider edges, but in a head three times as large
+        line_of("day/b.jpg", "2026-05-01T06:00:01", 300.0, 1.5),
+        line_of("day/c.jpg", "2026-05-01T06:00:09", 100.0, 2.0),
     ]
     .concat();
     let told = fed(&folder, &["cull", "--json"], all.as_bytes());
@@ -1681,9 +1691,9 @@ fn cull_only_needs_json_records() {
         let of = |shot: &Value| (shot["photo"].clone(), shot["cull"]["of"].clone());
         Vec::from_iter(told.iter().map(of))
     };
-    let sharpest_first = ["day/b.jpg", "day/a.jpg", "day/c.jpg"].map(Value::from);
+    let best_first = ["day/b.jpg", "day/a.jpg", "day/c.jpg"].map(Value::from);
     let expected =
-        |of: [u8; 3]| Vec::from_iter(sharpest_first.clone().into_iter().zip(of.map(Value::from)));
+        |of: [u8; 3]| Vec::from_iter(best_first.clone().into_iter().zip(of.map(Value::from)));
     assert_eq!(of(&told), expected([2, 2, 1]));
     assert_eq!(told[0]["card"], 2, "unknown fields are kept");
     assert_eq!(told[0]["birds"][0]["ring"], "K7");
@@ -1692,29 +1702,32 @@ fn cull_only_needs_json_records() {
     let again = fed(&folder, &["cull", "--json", "--gap=60"], again.as_bytes());
     assert_eq!(of(&lines(&again)), expected([3, 3, 3]));
 
-    // Details of 1000, 1500 and 750, and lines from elsewhere without any
+    // Lines from elsewhere need not have a `detail`, and then the limit does not apply.
     let kept = |all: &str| {
         let told = fed(
             &folder,
-            &["cull", "--json", "--min-detail=1001"],
+            &["cull", "--json", "--min-detail=9"],
             all.as_bytes(),
         );
-        let told = lines(&told);
         let of = |shot: &Value| {
             (
                 shot["cull"]["keep"] == true,
                 shot["cull"]["lacks_detail"] == true,
             )
         };
-        Vec::from_iter(told.iter().map(of))
+        Vec::from_iter(lines(&told).iter().map(of))
     };
-    let expected = [(true, false), (false, true), (false, true)];
-    assert_eq!(kept(&all), expected);
-    let without = all.replace("\"detail\"", "\"other\"");
-    assert_eq!(
-        kept(&without),
-        [(true, false), (false, false), (true, false)]
-    );
+    assert_eq!(kept(&all), [(true, false), (false, false), (true, false)]);
+    let mut details = [10.0, 11.5, 5.0].iter();
+    let with = |line: &str| {
+        let detail = details.next().unwrap();
+        line.replace(
+            "\"pixels\":60",
+            &format!("\"pixels\":60,\"detail\":{detail:?}"),
+        ) + "\n"
+    };
+    let with = String::from_iter(all.lines().map(with));
+    assert_eq!(kept(&with), [(true, false), (false, false), (false, true)]);
 
     // Errors in some records do not affect the others.
     let [a, b, _] = [0, 1, 2].map(|k| all.lines().nth(k).unwrap());
@@ -1816,7 +1829,7 @@ fn a_model_that_cannot_be_opened_ends_the_run_once() {
 #[test]
 fn options_are_checked_before_a_model_is_downloaded() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
-    let line = line_of("a.jpg", "2026-05-01T06:00:00", 1.5);
+    let line = line_of("a.jpg", "2026-05-01T06:00:00", 100.0, 1.5);
     fs::write(folder.path("birds.jsonl"), line).unwrap();
     for command in ["identify", "cutout"] {
         let mut run = folder.command(&[command, "--small-birds", "birds.jsonl"]);
@@ -1833,7 +1846,7 @@ fn options_are_checked_before_a_model_is_downloaded() {
 #[test]
 fn errors_in_the_input_are_explained() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
-    let line = line_of("a.jpg", "2026-05-01T06:00:00", 1.5);
+    let line = line_of("a.jpg", "2026-05-01T06:00:00", 100.0, 1.5);
     fs::write(folder.path("birds.jsonl"), &line).unwrap();
     fs::write(folder.path("notes.txt"), "Dear diary").unwrap();
     fs::write(folder.path("a.jpg.json"), "{\n\"title\": \"a.jpg\"\n}").unwrap();

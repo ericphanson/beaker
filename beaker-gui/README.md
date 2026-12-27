@@ -33,7 +33,7 @@ beaker-gui birds.jsonl
 
 | Key | |
 |---|---|
-| ← → | previous and next shot, the sharpest of a series first |
+| ← → | previous and next shot, the best of a series first |
 | ↑ ↓ | previous and next series |
 | Space, or a click on the photo | the whole photo, or 100% at the bird's head; drag to move it |
 | K, X, U | keep, reject, leave it to beaker |
@@ -48,8 +48,8 @@ keep has 5 stars, one that you reject 1. Nothing is written before that, and the
 never changed. The files with the stars say which of them are your decisions. If you open the photos
 again, these are read back, and `beaker cull --xmp` leaves them as they are.
 
-If no photo of a series is proposed, no head in it has enough detail: the button "Leave to beaker" says so,
-and [`cull`](../README.md#what-the-results-mean) goes by the same limit.
+Beaker always suggests keeping the best shot of a series, even if it is blurry. Unlike [`beaker cull`](../README.md#culling),
+the app has no option to reject shots with too little detail yet.
 
 It needs OpenGL. On Linux the dialogs for files need a desktop portal or `zenity`, and Wayland takes no
 dropped files.

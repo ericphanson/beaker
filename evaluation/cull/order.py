@@ -2,14 +2,17 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2", "opencv-python-headless", "pillow", "polars", "scipy"]
 # ///
-"""Question 2 of PLAN.md: does the shot with the narrowest edges come first, A, or that with the most detail
-across the head, W? The questions, the sheets and the numbers are those of the second round of ../series,
-where W is called G.
+"""Question 2 of PLAN.md: does the shot with the narrowest edges come first, A, or that with the most of them
+side by side across the head, W, which is s/e and not the `detail` of the program? The questions, the sheets
+and the numbers are those of the second round of ../series, where W is called G.
 
     alias order="uv run --with-requirements order.py python -I order.py"
-    order cases EVAL              how many cases the open parts have, and what intervals to expect
+    order cases EVAL              how many cases the open parts have, what intervals to expect, and how often
+                                  the program's `detail` would put another shot first than W
     order sheets EVAL             the sheets for the sealed part, and the key
     order report EVAL --open      every number, and what follows by the plan
+    order now EVAL                how often the shots that people chose rank above others, with W and with A,
+                                  on all three test parts; made after the opening, decides nothing
 
 EVAL/series holds the photos and runs of ../series. Before `sheets`, there, with the frozen program:
 
@@ -36,7 +39,7 @@ sys.path.insert(0, str(HERE.parent / "series"))
 import doubles  # noqa: E402
 import label  # noqa: E402
 import second  # noqa: E402
-from score import Report, agreement, read_labels  # noqa: E402
+from score import Report, agreement, box_area, detail_of, read_labels  # noqa: E402
 from second import OWN, Choices, Second  # noqa: E402
 
 SEALED, NAME = "test-3", "order"  # the part, and what its key and answers are called
@@ -134,6 +137,30 @@ def cases(options):
         cells = [part, len(some), len(people), *(by[s] for s in SOURCES)]
         cells.append(f"±{second.expected(people, share=0.35):.0f}")
         print("| " + " | ".join(map(str, cells)) + " |")
+    by_detail(choices)
+
+
+def by_detail(choices):
+    """How often the `detail` of the program, the root of a head's size by the width of its edges, would put
+    another shot first than W, which divides the size itself"""
+
+    def most(name, root):
+        found = [-1.0]
+        for bird in choices.facts.found[name].get("birds", []):
+            about = bird.get("sharpness")
+            if about and about["part"] == "head":
+                measure = detail_of(bird, about)
+                root_of_size = box_area(bird["head"]) ** 0.25
+                found.append(measure / root_of_size if root else measure)
+        return max(found)
+
+    series = [names for source in SOURCES for names in choices.series(source)]
+    series = [s for s in series if max(most(name, False) for name in s) >= 0]
+    other = sum(
+        max(s, key=lambda n: most(n, False)) != max(s, key=lambda n: most(n, True))
+        for s in series
+    )
+    print(f"`detail` puts another shot first than W in {other} of {len(series)} series")
 
 
 def sheets(options):
@@ -191,9 +218,40 @@ def report(options):
     print(f"\nQuestion 2: {says}")
 
 
+def now(options):
+    parts = "test-1+test-2+test-3"
+    same = same_in(list_of(options.dir)) | same_in(doubles.LIST)
+    choices = Order(options.dir, parts, same)
+    labels = read_labels("test-1+test-2") + read_labels(NAME, HERE / "labels")
+    out = Report()
+    out.head(f"{parts}: shots that people chose")
+    for letter in ("A", W):
+        order = choices.orders[letter][1]
+        name = {"A": "A", W: "W"}[letter]
+        marked = doubles.marked_first(labels, choices, letter, same)
+        out.add("marked on Commons: ranked above another shot", name, marked)
+        finished = second.rank_of_marked(labels, choices, "archive", letter)
+        out.add("edited by the photographer: ranked above another shot", name, finished)
+        rows = second.marked_series("archive", labels, choices.facts)
+        own = choices.program.own
+        first = second.kept_share(
+            rows,
+            own,
+            choices.facts,
+            lambda k, o, order=order: second.leader(k + o, order, choices.facts) in k,
+        )
+        out.add("edited by the photographer: ranked first", name, first)
+    chance = second.kept_share(
+        rows, own, choices.facts, lambda k, o: len(k) / len(k + o)
+    )
+    out.add("edited by the photographer: ranked first", "a random shot", chance)
+    out.print()
+    out.save(HERE / "results/order-now.csv")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {f.__name__: f for f in (cases, sheets, report)}
+    steps = {f.__name__: f for f in (cases, sheets, report, now)}
     parser.add_argument("step", choices=steps)
     parser.add_argument("eval", type=Path)
     parser.add_argument("--open", action="store_true", help="show the sealed part")

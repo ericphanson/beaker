@@ -91,8 +91,8 @@ def ask(beaker: Path, command: str, files: dict[str, Path], to: Path):
     for i in range(0, len(paths), 100):
         with to.with_name("log.txt").open("a") as log:
             answer = subprocess.run(
-                ["nice", "-n", "15", beaker, "--threads", str(THREADS), command]
-                + ["--json", "--permissive", *paths[i : i + 100]],
+                ["nice", "-n", "15", beaker, "--threads", str(THREADS)]
+                + [*command.split(), "--json", "--permissive", *paths[i : i + 100]],
                 stdout=subprocess.PIPE,
                 stderr=log,
                 text=True,

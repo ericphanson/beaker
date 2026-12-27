@@ -12,9 +12,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::ser::{Formatter, Serializer};
 use serde_json::{Map, Value};
 
-use crate::detector::{or_default, Bird};
+use crate::detector::{or_default, Bird, Detections};
 use crate::geometry::PixelRect;
 use crate::photo::{is_photo, name_of, Input, Photo, Source, INPUT};
+use crate::scene::{Habitat, Label};
 use crate::series::Place;
 use crate::sharpness::Sharpness;
 use crate::species::PlaceFrom;
@@ -54,6 +55,9 @@ pub struct Record {
     pub focal_mm: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub birds: Option<Vec<Bird>>,
+    /// `None` even if the detector has been run, if the habitat is uncertain or there are no birds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub habitat: Option<Label<Habitat>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceFrom>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -196,12 +200,18 @@ impl Record {
         }
     }
 
+    /// Adds the results of the detector.
+    pub fn set_detections(&mut self, found: Detections) {
+        (self.birds, self.habitat) = (Some(found.birds), found.habitat);
+    }
+
     /// Removes the results of `beaker detect`, and all results that depend on them.
     pub fn forget_birds(&mut self) {
         *self = Self {
             width: None,
             height: None,
             birds: None,
+            habitat: None,
             place: None,
             cull: None,
             boxes: None,
@@ -379,7 +389,7 @@ mod tests {
     use super::*;
     use std::io::Write as _;
 
-    const FULL: &str = r#"{"photo":"day/M\u00f6we \ud83d\udc26.jpg","relative":"b/a.jpg","width":6000,"height":4000,"taken":"2026-05-01T06:00:00.120","focal_mm":600.1,"birds":[{"number":1,"bbox":{"x1":0.1,"y1":2.0,"x2":1234.5677,"y2":3999.9},"confidence":0.95,"angle_degrees":323.7,"head":{"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.7},"sharpness":{"part":"head","verdict":"too_small","blur":43.8,"resolved":40.8,"pixels":50,"detail":83.6},"species":{"rank":"species","scientific":"Pica pica","english":"Eurasian Magpie","probability":0.99,"guesses":[{"scientific":"Pica pica","probability":0.99}]},"crops":["day/a_crop-head.jpg"],"ring":"K7"},{"number":2,"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.5,"species":{"rank":"bird","guesses":[]}}],"place":"photo","cull":{"series":3,"rank":1,"of":5,"keep":true,"lacks_detail":false},"boxes":"day/a_boxes.jpg","cutout":{"file":"day/a_cutout.png","share":0.21,"bounds":{"x":1,"y":2,"width":3,"height":4}},"collage":{"file":"c.png","places":[{"x":1,"y":2,"width":3,"height":4}],"left_out":["too small"]},"quality":71.2,"sharpness":{"blur":43.8,"resolved":40.8,"pixels":4000},"zoo":null,"id":12345678901234567,"note":{"b":[1.0,2],"a":0.1}}"#;
+    const FULL: &str = r#"{"photo":"day/M\u00f6we \ud83d\udc26.jpg","relative":"b/a.jpg","width":6000,"height":4000,"taken":"2026-05-01T06:00:00.120","focal_mm":600.1,"birds":[{"number":1,"bbox":{"x1":0.1,"y1":2.0,"x2":1234.5677,"y2":3999.9},"confidence":0.95,"angle_degrees":323.7,"pose":{"name":"in_vegetation","confidence":0.93},"head":{"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.7},"sharpness":{"part":"head","verdict":"too_small","blur":43.8,"resolved":40.8,"pixels":50,"detail":8.25},"species":{"rank":"species","scientific":"Pica pica","english":"Eurasian Magpie","probability":0.99,"guesses":[{"scientific":"Pica pica","probability":0.99}]},"crops":["day/a_crop-head.jpg"],"ring":"K7"},{"number":2,"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.5,"species":{"rank":"bird","guesses":[]}}],"habitat":{"name":"open_water","confidence":0.8},"place":"photo","cull":{"series":3,"rank":1,"of":5,"keep":true,"lacks_detail":false},"boxes":"day/a_boxes.jpg","cutout":{"file":"day/a_cutout.png","share":0.21,"bounds":{"x":1,"y":2,"width":3,"height":4}},"collage":{"file":"c.png","places":[{"x":1,"y":2,"width":3,"height":4}],"left_out":["too small"]},"quality":71.2,"sharpness":{"blur":43.8,"resolved":40.8,"pixels":4000},"zoo":null,"id":12345678901234567,"note":{"b":[1.0,2],"a":0.1}}"#;
 
     fn open(bytes: &[u8]) -> Option<Lines> {
         let input = Box::new(Cursor::new(bytes.to_vec()));

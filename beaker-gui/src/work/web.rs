@@ -86,7 +86,7 @@ pub fn judge(found: Arc<Found>, photos: Vec<usize>, post: Post) -> Handle {
                 let thumbnail = post.picture(&photo.pixels, THUMBNAIL);
                 post.send(News::Read(index, seen.clone(), thumbnail));
                 let options = detector::Options::default();
-                let birds = detector.find_async(&photo, options).await?;
+                let birds = detector.find_async(&photo, options).await?.birds;
                 seen.shot = Shot::new(path, photo.taken, photo.focal_mm, &birds);
                 seen.birds = Some(birds);
                 anyhow::Ok(seen)

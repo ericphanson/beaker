@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use beaker::detector::Bird;
+use beaker::detector::{best, Bird};
 use beaker::geometry::BBox;
 use beaker::photo::Source;
-use beaker::series::{rank, sharpest, Place, Shot, GAP, KEEP, MIN_DETAIL};
+use beaker::series::{rank, Place, Shot, GAP, KEEP};
 
 /// No photo further than this from the one shown is read ahead.
 const FAR: usize = 8;
@@ -29,7 +29,7 @@ impl Seen {
 
     /// The head that the photo is judged by, or the bird if its head was not found.
     pub fn judged(&self) -> Option<BBox> {
-        sharpest(self.birds()).map(|bird| bird.head.unwrap_or(bird.body).bbox)
+        best(self.birds()).map(|bird| bird.head.unwrap_or(bird.body).bbox)
     }
 }
 
@@ -92,7 +92,7 @@ impl Choice {
             .enumerate()
             .filter_map(|(i, seen)| Some((i, &seen.as_ref()?.shot)))
             .unzip();
-        let ranked = rank(&shots, GAP, KEEP, MIN_DETAIL);
+        let ranked = rank(&shots, GAP, KEEP, None);
         let places = ranked.iter().flatten().map(|&(k, place)| (seen[k], place));
         self.places = places.collect();
         let series = |series: &Vec<(usize, Place)>| series.iter().map(|&(k, _)| seen[k]).collect();
@@ -254,9 +254,9 @@ impl Choice {
     /// 200 pixels off. With the head that each shot itself is judged by, it was 37. Not tried on real ones.
     pub fn focus(&self, photo: usize) -> Option<(f32, f32)> {
         let row = &self.series[self.row_of(photo)?];
-        let (best, seen) = (self.seen(row[0])?, self.seen(photo)?);
-        let model = sharpest(best.birds())?;
-        let scale = |k: usize| seen.size[k] as f32 / best.size[k] as f32;
+        let (first, seen) = (self.seen(row[0])?, self.seen(photo)?);
+        let model = best(first.birds())?;
+        let scale = |k: usize| seen.size[k] as f32 / first.size[k] as f32;
         let here = |(x, y): (f32, f32)| (x * scale(0), y * scale(1));
         let (x, y) = here(model.body.bbox.center());
         let area = model.body.bbox.area() * scale(0) * scale(1);
@@ -343,7 +343,7 @@ pub mod tests {
         Found {
             bbox: BBox::new(x, y, x + side, y + side),
             confidence: 0.9,
-            angle_degrees: None,
+            ..Found::default()
         }
     }
 
@@ -364,7 +364,7 @@ pub mod tests {
                 blur,
                 resolved: 200.0 - blur,
                 pixels: 200,
-                detail: Some(400.0 - 4.0 * blur),
+                detail: None,
             };
             Bird {
                 sharpness: Some(Judged {
@@ -471,22 +471,6 @@ pub mod tests {
     }
 
     #[test]
-    fn a_series_without_a_sharp_shot_keeps_none_unless_the_photographer_does() {
-        let mut choice = Choice::new(vec![source("0.jpg"), source("1.jpg")]);
-        // Details of 120 and 100
-        for (i, blur) in [70.0, 75.0].into_iter().enumerate() {
-            answer(&mut choice, i, Ok(seen(i as u32, Some(blur))));
-        }
-        let place = choice.place(0).unwrap();
-        assert!(place.rank == 1 && place.lacks_detail);
-        let fates = |choice: &Choice| Vec::from_iter(choice.fates().iter().map(|f| f.stars));
-        assert_eq!((choice.kept(), fates(&choice)), (0, vec![Some(1); 2]));
-        choice.go_to(0);
-        choice.decide(Some(true));
-        assert_eq!((choice.kept(), fates(&choice)), (1, vec![Some(5), Some(1)]));
-    }
-
-    #[test]
     fn decisions_of_an_earlier_time_are_in_the_stars() {
         // Beaker proposes 2 and 4; earlier, 2 gave way to 0, 4 was kept, and 5, without a bird, was
         // rejected.
@@ -526,11 +510,11 @@ pub mod tests {
             choice.focus(photo)
         };
         let same = [600, 400];
-        let sharper = Bird {
+        let better = Bird {
             sharpness: seen(0, Some(1.0)).birds()[0].sharpness,
             ..bird(300.0, 60.0)
         };
-        let two = vec![sharper, bird(90.0, 70.0)];
+        let two = vec![better, bird(90.0, 70.0)];
         assert_eq!(change(0, two, same), Some((130.0, 110.0)));
         let headless = Bird {
             head: None,
@@ -595,7 +579,7 @@ pub mod tests {
     /// The same photo before it is judged.
     fn unjudged(seen: Seen) -> Seen {
         let mut shot = seen.shot.clone();
-        shot.sharpness = None;
+        shot.worth = None;
         Seen {
             shot,
             birds: None,

@@ -92,12 +92,13 @@ async function compare(browser, visit, context) {
 
   const here = records(result.culled);
   const by = Object.fromEntries(here.map(record => [record.photo.split('/').pop(), record]));
-  const all = { photos: names.length, sameNumberOfBirds: 0, birds: 0, sameName: 0, sameVerdict: 0, sameKeep: 0, boxPixels: 0, confidence: 0, quality: 0 };
+  const all = { photos: names.length, sameNumberOfBirds: 0, sameHabitat: 0, birds: 0, sameName: 0, samePose: 0, sameVerdict: 0, sameKeep: 0, boxPixels: 0, confidence: 0, quality: 0 };
   for (const [i, record] of there.entries()) {
     const other = by[record.photo.split('/').pop()];
     all.quality = Math.max(all.quality, Math.abs(scores[i].quality - other.quality));
     all.sameNumberOfBirds += record.birds.length === other.birds.length;
     all.sameKeep += record.cull?.keep === other.cull?.keep;
+    all.sameHabitat += record.habitat?.name === other.habitat?.name;
     record.birds.forEach((bird, i) => {
       const twin = other.birds[i];
       if (!twin) return;
@@ -106,14 +107,15 @@ async function compare(browser, visit, context) {
       all.confidence = Math.max(all.confidence, Math.abs(bird.confidence - twin.confidence));
       all.sameName += bird.species.scientific === twin.species.scientific;
       all.sameVerdict += bird.sharpness?.verdict === twin.sharpness?.verdict;
+      all.samePose += bird.pose?.name === twin.pose?.name;
     });
   }
   console.log(`${browser} ${context.browser()?.version() ?? ''}, ${visit} visit, on ${result.device}, ${Math.round(result.memory / 1e6)} MB of beaker's memory`);
   console.log(`  ${result.missed ?? 0} bytes of the detector missing; progress: ${result.progress.join(', ')}`);
   console.log('  compared with native:', JSON.stringify(all));
   const birds = there.reduce((sum, record) => sum + record.birds.length, 0);
-  const isSame = all.sameNumberOfBirds === names.length && all.sameKeep === names.length && all.birds === birds
-    && all.sameName === birds && all.sameVerdict === birds && all.boxPixels < 2 && all.confidence < 0.02 && all.quality < 1
+  const isSame = all.sameNumberOfBirds === names.length && all.sameKeep === names.length && all.sameHabitat === names.length && all.birds === birds
+    && all.sameName === birds && all.sameVerdict === birds && all.samePose === birds && all.boxPixels < 2 && all.confidence < 0.02 && all.quality < 1
     && !(result.picture?.far > 0.1);
   if (!isSame) process.exitCode = 1;
   console.log(isSame ? '  the same' : '  DIFFERENT');

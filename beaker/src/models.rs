@@ -17,10 +17,10 @@ use crate::watch::{Event, Watch, WAKE};
 const KNOWN: &[Known] = &[
     Known {
         role: Role::Detect,
-        name: "bird-orientation-detector-v2.0.0",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v2.0.0/bird-orientation-detector-v2.0.0.onnx",
-        md5: "2584a6a18bbea49020e3568943784044",
-        bytes: 31_360_052,
+        name: "bird-orientation-detector-v2.1.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v2.1.0/bird-orientation-detector-v2.1.0.onnx",
+        md5: "1320f5f27b3682a1837531ac303c54ea",
+        bytes: 31_600_161,
     },
     Known {
         role: Role::Cutout,
@@ -50,11 +50,11 @@ const KNOWN: &[Known] = &[
 const KNOWN: &[Known] = &[
     Known {
         role: Role::Detect,
-        name: "bird-orientation-detector-v2.0.0-web",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/bird-orientation-detector-v2.0.0-web.onnx",
-        md5: "812147b497b570067c20f74c7d5026bf",
-        sha256: "8ef66a599b792006b0e500ce8d66033b4e9d7784e70571a66473dd372897886a",
-        bytes: 31_135_881,
+        name: "bird-orientation-detector-v2.1.0-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/bird-orientation-detector-v2.1.0-web.onnx",
+        md5: "64d4e72d30937e741ff586f33c33ce9b",
+        sha256: "05ddb97e757e244bb2f70eb05044a3424cb77f52290f9f7020ac34e219f61d4a",
+        bytes: 31_388_382,
     },
     Known {
         role: Role::Cutout,

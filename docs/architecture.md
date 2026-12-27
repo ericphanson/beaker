@@ -34,11 +34,12 @@ Beaker consists of three packages:
 | `session` | Running a model on a device, with ONNX Runtime or one of the `engines`; [in a browser](web.md), the page runs it instead (`session_web.rs`) | `engines`, `watch` |
 | `engines` | Faster ways to run beaker's own models on Macs, and checking that their output is correct | plans created by `tools/coreml.py`, `watch` |
 | `sharpness` | Measuring the sharpness of a region, and deciding whether a head is sharp | |
-| `detector` | Detecting birds and their parts, and measuring their sharpness | `session`, `sharpness`, types from `photo` and `species` |
+| `detector` | Detecting birds and their parts, and measuring their sharpness | `session`, `scene`, `sharpness`, types from `photo` and `species` |
+| `scene` | The poses and habitats, and choosing the one to report from the output of the detector | |
 | `species` | Identifying the species, genus or family of a bird from the image, location and date | `session`, types from `photo` and `detector` |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | Computing a mask from a photo and its bounding boxes, and removing the background color from the edges | `session`, types from `photo` |
-| `series` | Grouping photos into series, ranking them by sharpness, and rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
+| `series` | Grouping photos into series, ranking them by how much the bird's head shows, and optionally rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
 | `collage` | Arranging the birds from many photos on a canvas by their outlines | `cutout`, `watch`, types from `photo` and `detector` |
 | `overlay` | Drawing bounding boxes on a photo | types from `detector` |
 | `sidecar` | Reading and writing star ratings and keywords in XMP sidecar files | `outputs`, types from `photo` |

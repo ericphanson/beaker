@@ -39,7 +39,7 @@ fn main() -> anyhow::Result<()> {
                 continue;
             }
         };
-        let mut birds = detector.find(&photo, Default::default())?;
+        let mut birds = detector.find(&photo, Default::default())?.birds;
         namer.name(&photo, photo.taken, &mut birds, None, false)?;
         println!("{}: {}", photo.path.display(), line(&birds));
     }

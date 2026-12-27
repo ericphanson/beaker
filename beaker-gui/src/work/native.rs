@@ -146,7 +146,10 @@ fn judge_all(
         });
         watch.check()?;
         match detector {
-            Ok(detector) => detector.find(photo, detector::Options::default()),
+            Ok(detector) => {
+                let found = detector.find(photo, detector::Options::default())?;
+                Ok(found.birds)
+            }
             Err(_) => bail!("there is no detector"),
         }
     };

@@ -86,13 +86,18 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Detect birds, heads, eyes and beaks, and measure how sharp each head is
+    /// Detect birds, heads, eyes and beaks, measure how sharp each head is, and predict poses and the habitat
     ///
-    /// For each photo, this prints the number of birds and how sharp the sharpest head is: a label (sharp, soft or
-    /// blurred), the blur score from 0 (sharp) to 100 (very blurry), and the detail, which is the size of the head
-    /// divided by the width of its edges.
+    /// For each photo, this prints the number of birds and how sharp the head is that shows the most: a label (sharp,
+    /// soft or blurred), the blur score from 0 (sharp) to 100 (very blurry), and the detail, which is low for blurry
+    /// heads as well as for small ones. It also prints whether the birds are flying, in water, on the ground, in
+    /// vegetation or on a structure, and the habitat, unless they are uncertain.
     Detect(Detect),
-    /// Sort shots taken in quick succession into series, and each series by how sharp the bird is
+    /// Group shots taken in quick succession into series, and pick the best shot of each
+    ///
+    /// Shots are ranked by how much detail the bird's head shows, which depends on both its sharpness and its size.
+    /// Shots without a visible head come last, and photos without a bird are never kept. Without --output, --xmp or
+    /// --sheet, this only prints the results. It never moves or deletes your photos.
     Cull(Cull),
     /// Identify the species of each bird
     Identify(Identify),
@@ -372,36 +377,34 @@ pub struct Cutout {
 
 #[derive(Args, Debug, Clone)]
 pub struct Cull {
-    /// A longer pause than this between two photos starts a new series, and so does zooming to more
-    /// than twice or less than half the focal length. More seconds leave fewer photos to look at,
-    /// and put more shots into one series that show different things. At 2, this is so in one of seven
-    /// pairs of neighbours
+    /// Maximum time between two consecutive shots of a series. A change in focal length by more than a factor of 2
+    /// also starts a new series
     #[arg(long, value_name = "SECONDS", default_value_t = series::GAP)]
     pub gap: f64,
 
-    /// How many photos to keep of each series at most, the sharpest first
+    /// Number of shots to keep from each series, best first
     #[arg(long, value_name = "N", default_value_t = series::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,
 
-    /// Throw out each shot in which no head has this much detail, even the best of a series. The lines
-    /// of `detect` and `cull` give the detail: the size of the head divided by the width of its edges.
-    /// Blurred heads have little, and so have small ones: use the camera's files, not smaller copies.
-    /// 0 throws out nothing
-    #[arg(long, value_name = "DETAIL", default_value_t = series::MIN_DETAIL)]
-    pub min_detail: u16,
+    /// Reject shots in which no head has at least this much detail, even if nothing is left of the series.
+    /// `beaker detect` prints the detail. There is no limit by default: in our test, a limit of 11.5 rejected 78% of
+    /// the blurry shots (95% confidence interval: 63 to 89%), but also 8% of the good ones (3 to 15%). It
+    /// rejects many more good shots if the photos were scaled down.
+    #[arg(long, value_name = "DETAIL")]
+    pub min_detail: Option<f32>,
 
-    /// Save a web page that shows the series side by side. Look at it before you delete anything:
-    /// beaker sees how sharp a bird is, not whether its pose is good or its head hidden
+    /// Save an HTML page that shows the shots of each series side by side. Look at it before you delete anything,
+    /// because beaker does not notice bad poses or hidden heads
     #[arg(long, value_name = "FILE")]
     pub sheet: Option<PathBuf>,
 
-    /// Write star ratings to PHOTO.xmp files beside the photos: 5 for a photo to keep, 1 for the others,
-    /// none without a bird. What you decided in beaker-gui stays
+    /// Save star ratings to an XMP sidecar file (PHOTO.xmp) next to each photo: 5 for the photos to keep, 1 for the
+    /// others, and none if there is no bird. Ratings that you set in beaker-gui are not changed
     #[arg(long)]
     pub xmp: bool,
 
-    /// Copy the photos to keep to this folder, with the RAW files beside them; subfolders are kept
-    #[arg(short, long, value_name = "FOLDER", value_parser = PathBufValueParser::new().try_map(folder))]
+    /// Copy the photos to keep to this directory, along with their raw files. The subdirectory structure is preserved
+    #[arg(short, long, value_name = "DIR", value_parser = PathBufValueParser::new().try_map(folder))]
     pub output: Option<PathBuf>,
 
     #[command(flatten)]
@@ -516,7 +519,7 @@ fn target(path: PathBuf) -> Result<Target, &'static str> {
 fn folder(path: PathBuf) -> Result<PathBuf, &'static str> {
     match target(path) {
         Ok(Target::Folder(path)) => Ok(path),
-        _ => Err("name a folder for the copies of the photos"),
+        _ => Err("expected a directory, because this can be several photos"),
     }
 }
 

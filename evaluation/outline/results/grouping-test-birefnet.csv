@@ -1,0 +1,49 @@
+part,rule,hidden,places,time_hides,fewer,hidden_low,hidden_high,places_low,places_high,fewer_low,fewer_high,fewer_wide_low,fewer_wide_high
+dev,"outline, BiRefNet, 0.50, 5 s",15,174,31.35,16.35,6.00,26.00,143.00,209.00,4.65,27.78,2.88,29.59
+dev,"outline, BiRefNet, 0.60, 2 s",4,247,19.85,15.85,1.00,8.00,209.00,287.00,7.97,23.73,7.00,25.06
+dev,"outline, BiRefNet, 0.75, 2 s",2,297,12.63,10.63,0.00,5.00,249.00,347.00,3.21,18.60,2.46,19.86
+dev,"outline, BiRefNet, 0.60, 60 s",18,176,30.90,12.90,5.00,37.00,143.00,211.00,-5.00,27.58,-8.42,29.23
+dev,"outline, BiRefNet, 0.75, 60 s",7,245,20.15,13.15,1.00,16.00,198.98,295.00,2.00,22.93,0.41,24.56
+dev,"time alone, 0 s",0,432
+dev,"time alone, 0.5 s",0,393
+dev,"time alone, 1 s",15,279
+dev,"time alone, 2 s",30,180
+dev,"time alone, 3 s",37,149
+dev,"time alone, 5 s",50,121
+dev,"time alone, 10 s",70,90
+dev,"time alone, 20 s",92,62
+dev,"time alone, 30 s",100,54
+dev,"time alone, 60 s",103,50
+dev,"time alone, 120 s",109,45
+test,"outline, BiRefNet, 0.50, 5 s",13,108,19.44,6.44,5.00,22.00,70.00,151.00,1.80,11.55,1.25,12.38
+test,"outline, BiRefNet, 0.60, 2 s",7,145,9.94,2.94,2.00,13.00,94.00,202.00,-1.30,8.00,-1.81,8.78
+test,"outline, BiRefNet, 0.75, 2 s",4,163,6.19,2.19,0.00,9.00,109.00,224.00,-1.88,6.23,-2.36,6.88
+test,"outline, BiRefNet, 0.60, 60 s",9,107,19.83,10.83,3.00,16.00,73.00,145.00,3.65,20.69,2.85,22.44
+test,"outline, BiRefNet, 0.75, 60 s",4,147,9.59,5.59,0.00,9.00,100.98,199.00,0.76,11.16,0.25,12.21
+test,"time alone, 0 s",0,193
+test,"time alone, 0.5 s",1,183
+test,"time alone, 1 s",8,156
+test,"time alone, 2 s",14,122
+test,"time alone, 3 s",21,104
+test,"time alone, 5 s",27,87
+test,"time alone, 10 s",35,68
+test,"time alone, 20 s",41,53
+test,"time alone, 30 s",45,49
+test,"time alone, 60 s",52,44
+test,"time alone, 120 s",58,39
+both,"outline, BiRefNet, 0.50, 5 s",28,282,49.71,21.71,16.00,41.00,232.00,336.00,9.82,33.58,8.27,35.29
+both,"outline, BiRefNet, 0.60, 2 s",11,392,29.79,18.79,5.00,18.00,327.00,460.00,9.31,28.11,8.37,29.76
+both,"outline, BiRefNet, 0.75, 2 s",6,460,19.10,13.10,1.00,12.00,384.00,538.00,3.98,22.69,2.92,24.75
+both,"outline, BiRefNet, 0.60, 60 s",27,283,49.43,22.43,11.00,48.00,234.00,334.00,4.16,38.78,0.89,41.05
+both,"outline, BiRefNet, 0.75, 60 s",11,392,29.79,18.79,3.00,22.00,324.00,463.00,6.54,30.01,4.97,31.81
+both,"time alone, 0 s",0,625
+both,"time alone, 0.5 s",1,576
+both,"time alone, 1 s",23,435
+both,"time alone, 2 s",44,302
+both,"time alone, 3 s",58,253
+both,"time alone, 5 s",77,208
+both,"time alone, 10 s",105,158
+both,"time alone, 20 s",133,115
+both,"time alone, 30 s",145,103
+both,"time alone, 60 s",155,94
+both,"time alone, 120 s",167,84

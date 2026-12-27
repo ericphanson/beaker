@@ -104,7 +104,7 @@ impl App {
             ui.set_max_width(700.0);
             ui.add_space(ui.available_height() * 0.15);
             ui.label(RichText::new("Pick the best of your bird photos").size(26.0));
-            ui.label("Beaker proposes the sharpest shot of each series. You decide.");
+            ui.label("Beaker proposes the shot of each series that shows most of the bird's head. You decide.");
             ui.add_space(16.0);
             self.ways_to_open(ui);
             if can_drop() {
@@ -325,15 +325,15 @@ mod tests {
             press(&mut window, keys);
             window.get_by_label_contains(place);
         };
-        goes(&[], "Series 1 of 3, shot 1 of 3, sharpest first");
+        goes(&[], "Series 1 of 3, shot 1 of 3, most detail first");
         goes(
             &[Key::ArrowRight],
-            "Series 1 of 3, shot 2 of 3, sharpest first",
+            "Series 1 of 3, shot 2 of 3, most detail first",
         );
         goes(&[Key::K], "Only the 3 kept");
         goes(
             &[Key::ArrowDown],
-            "Series 2 of 3, shot 1 of 2, sharpest first",
+            "Series 2 of 3, shot 1 of 2, most detail first",
         );
         goes(&[Key::X], "Only the 2 kept");
         goes(&[Key::U], "Only the 3 kept");
@@ -384,7 +384,7 @@ mod tests {
             for (frames, shown, other) in [(0, 2, 6), (1, 6, 2)] {
                 let mut window = window(folder.path());
                 window.run();
-                // A sharper shot of the same series, which takes the place of the one shown.
+                // A better shot of the same series, which takes the place of the one shown.
                 let photos = window.state().photos.as_ref().unwrap();
                 judge(photos, 6, Ok(seen(3, Some(5.0))));
                 (0..frames).for_each(|_| window.step());

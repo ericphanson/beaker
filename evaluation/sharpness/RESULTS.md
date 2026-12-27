@@ -2,7 +2,8 @@
 
 26 December 2026. [PLAN.md](PLAN.md) says what was asked, on which photos, and what counts as passing. The rules were
 examined and repaired on dev, then test1 was opened, once; what that left open was asked of test2, also once, with
-the rules of the detector, of sharpness and of series in one program ([record](OPENED.md)). Test3 is closed.
+the rules of the detector, of sharpness and of series in one program ([record](OPENED.md)). Test3 was
+used a day later by the [evaluation of culling](../cull/RESULTS.md), which also changed the order in `cull`.
 
 Brackets hold 95% intervals, `n` counts heads, birds, pairs or squares. The sheets for test2 had more of what is rare,
 and its shares are weighted accordingly. As planned, "test2" also has photos of test1 that no judge had seen: 34 single
@@ -22,10 +23,9 @@ Two sources bring words of people with them, which say less ([below](#words-of-p
 - **New: in a large head an edge may be wider.** This met the plan's condition, but [only just](#how-firm-that-is). Of
   the sharp heads from 200 pixels, 1 in 10 is now "soft", instead of 1 in 5. For smaller heads the same rule is not
   shown to be better. They keep their limits, and there 1 in 3 is "soft".
-- **`beaker cull` puts the sharper of two photos first in 78% of pairs**, under the limit of 85%, and the one that the
-  judges would keep in 61%. With the detail across the head, size / width of the edges, that would be 73%. The
-  [evaluation of series](../series/RESULTS.md#width-or-detail) left the order as it is, and the question open: the shots
-  that people marked speak against detail, but not firmly.
+- **The width of the edges puts the sharper of two photos first in 78% of pairs**, under the limit of 85%, and the one
+  that the judges would keep in 61%. With the detail across the head, size / width of the edges, that is 73%. `beaker
+  cull` went by the width until 27 December, and [now goes by size / width](../cull/RESULTS.md#ranking-the-shots-of-a-series).
 
 ## What beaker does now
 
@@ -38,7 +38,7 @@ Two sources bring words of people with them, which say less ([below](#words-of-p
 | `blur` of such a head | goes by the width in pixels | is what the edges would have in a head of 200 px, so that 43 and 63 hold for every head. `pixels` / `resolved` in the JSON is the plain width |
 | Head under 32 px in the middle, 54 px in all | under 32 px in all | "too small to judge", with its blur |
 | A bird without a visible head | judged by its whole box | "no head to judge", with its blur |
-| Order in `cull` | by blur | heads before birds without one, then the narrower edges in pixels, whatever the size |
+| Order in `cull` | by blur | heads before birds without one, then the narrower edges in pixels, whatever the size; since 27 December [by size / width](../cull/RESULTS.md#ranking-the-shots-of-a-series) |
 | `beaker quality` | prints blur beside the score | prints the score; blur stays in the JSON |
 | Regions as even as noise but stronger, such as grass in focus | texture (`STRONGEST_NOISE`) | taken for noise: a blur of 100 |
 
@@ -148,7 +148,7 @@ most of the latter. On test1 neither was shown.
 On test2, pairs in which both judges give the same answer. "Sharper" asks which head is sharper, "keep" which photo
 they would keep.
 
-| In the right order | n | by width, as now | size / width | difference |
+| In the right order | n | by width, as then | size / width, as now | difference |
 |---|---|---|---|---|
 | Sharper, all pairs; limit 85% | 101 | 77.9% (68.2–86.3), **failed** | | |
 | Sharper, both with a head | 93 | 78.5% (68.8–86.5) | 81.7% (72.4–89.0) | +3.2 points (−6.7 to 13.4) |
@@ -157,9 +157,9 @@ they would keep.
 | … heads of about the same size | 127 | 64.6% (55.6–73.8) | 65.4% (56.4–73.6) | +0.8 (−5.5 to 6.4) |
 
 **The evidence is for size / width.** It agrees more often with what the judges would keep, and nothing shows that it
-agrees less with what they call sharper. The gain is all in pairs in which one head is larger. `cull` still goes by
-the width, by the plan of the [evaluation of series](../series/RESULTS.md#width-or-detail). Limits that grow with the head are no better order than the width (78.5%
-and 62.4%).
+agrees less with what they call sharper. The gain is all in pairs in which one head is larger. The [evaluation of
+series](../series/RESULTS.md#width-or-detail) kept the width at first; that of [culling](../cull/RESULTS.md#ranking-the-shots-of-a-series)
+replaced it with size / width. Limits that grow with the head are no better order than the width (78.5% and 62.4%).
 
 Of the 73 pairs from test1, 65 are by photographers whose other photos the judges saw in the first round. Without them
 the result is the same: the width puts the sharper one first in 78.1% (66.9–88.1) of 80 pairs, and size / width agrees
@@ -335,8 +335,7 @@ Two limits for PaQ-2-PiQ, fitted on dev, make three words too. Their kappa is 0.
 - **A bird with a visible head always comes before one without** in `cull`. In 3 of 17 pairs in test1, and 6 of 13 on
   dev, the judges would have kept the other one.
 - **The order goes by another number than the words.** Of a photo with several heads, and of a series, the one with
-  the narrowest edges counts as the sharpest, though a larger head may have a lower `blur`. In 401 photos with several
-  heads that was so 6 times, never with another word.
+  the most edge widths across the head comes first, though another may have a lower `blur`.
 - **What people see is not only blur.** A dark, smooth head has few edges to measure, and a photo of a screen has too
   many.
 
@@ -355,7 +354,7 @@ After test1 was open, its numbers were recomputed with separate code. No limit w
 After test2 was open, `second.py after` was written for the tables above. It decided nothing. `second.py check`
 compares the program as it became with the one that was tested: it measures the same width on all
 1,759 birds of test2, gives each the word of the plan's rule, another one than before to 27, and `cull` keeps the same
-photo in all 268 pairs.
+photo in all 268 pairs. That was before `cull` went by size / width.
 
 The second round was recomputed with separate code too, from the judges' own files, and every number held. The check
 found the photographers who occur in both rounds, and added to `second.py after` what is left without them. It changed
@@ -364,5 +363,5 @@ no rule.
 ## What is still open
 
 - A person's labels for 150 dev crops and 100 pairs, to know whether the judges see what people see.
-- By what `cull` should order shots. The [evaluation of series](../series/RESULTS.md#width-or-detail) could not settle it.
-- Whether anything serves smaller heads better. Test3 is closed; nothing in it has been looked at.
+- Whether anything serves smaller heads better. Test3 has been opened for [culling](../cull/RESULTS.md), so this needs
+  new photos.
