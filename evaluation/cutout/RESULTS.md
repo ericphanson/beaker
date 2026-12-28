@@ -35,6 +35,7 @@ The numbers in parentheses are 95% confidence intervals.
   the photo's longer side, and more than a third if there are several birds. Most missing birds were already missed by
   the detector.
 - **BiRefNet_lite is much better than ISNet.** With ISNet, the failure rate on the test set is 16.1 points higher.
+  [MODELS.md](./MODELS.md) compares about 30 other models on the validation set, and finds much smaller and faster ones.
 - **The color correction at soft edges failed its original criterion**, which was for very narrow edges. It is still
   better than both alternatives there.
 
