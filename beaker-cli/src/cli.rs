@@ -388,6 +388,12 @@ pub struct Cull {
     #[arg(long, value_name = "SECONDS", default_value_t = series::GAP)]
     pub gap: f64,
 
+    /// Split each series by how the bird holds itself, and keep the best shot of each pose. Shots in which it faces
+    /// another way, or its head is somewhere else, become separate series. This keeps more photos (a third more in our
+    /// test), and works best with one bird per photo. If you photograph one bird at a time, try it with --gap 30
+    #[arg(long)]
+    pub by_pose: bool,
+
     /// Number of shots to keep from each series, best first
     #[arg(long, value_name = "N", default_value_t = series::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
     pub keep: u16,

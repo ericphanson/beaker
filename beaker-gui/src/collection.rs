@@ -11,7 +11,8 @@ use beaker::detector::{best, Bird, Class, Worth};
 use beaker::geometry::{BBox, PixelRect};
 use beaker::photo::{Glance, Source};
 use beaker::record::Record;
-use beaker::series::{rank, Place, Shot, GAP, KEEP};
+pub use beaker::series::Rules;
+use beaker::series::{rank, Place, Shot};
 use beaker::species::{words, Family, Name, Rank};
 
 pub use filter::{direction, Clause, Doing, Filter, NameClass, When, Yours, HABITATS, MONTHS};
@@ -119,28 +120,6 @@ pub struct Fate {
     pub stars: Option<u8>,
     /// Whether the owner gave them, not beaker.
     pub is_decided: bool,
-}
-
-/// How shots are grouped into series, and which of them beaker proposes to keep.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct Rules {
-    /// Seconds between two shots after which a new series begins.
-    pub gap: f64,
-    /// How many shots to keep of each series.
-    pub keep: u16,
-    /// The least detail of a head that is kept.
-    pub detail: Option<f32>,
-}
-
-impl Default for Rules {
-    fn default() -> Self {
-        Self {
-            gap: GAP,
-            keep: KEEP,
-            detail: None,
-        }
-    }
 }
 
 /// What the owner decided and no XMP file says yet. It is written to the diary after every change; see `kept::Diary`.
@@ -438,8 +417,7 @@ impl Collection {
             .filter(read)
             .map(|(i, photo)| (i, &photo.shot))
             .unzip();
-        let Rules { gap, keep, detail } = self.rules;
-        let ranked = rank(&shots, gap, keep, detail);
+        let ranked = rank(&shots, &self.rules);
         let places = ranked.iter().flatten();
         self.places = places.map(|&(k, place)| (read[k], place)).collect();
         let series = ranked

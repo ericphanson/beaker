@@ -164,11 +164,13 @@ impl View for OneSeries {
         let rows = rows(cx);
         let Some((k, shot)) = here(cx, &rows) else {
             // Other rules have taken it apart, or the filters hide it.
-            super::empty(
-                ui,
-                "This photo is in no series",
-                "Other photos were taken too long before and after it.",
-            );
+            let why = match cx.settings.rules.by_pose {
+                true => {
+                    "Other photos show another pose, or were taken too long before and after it."
+                }
+                false => "Other photos were taken too long before and after it.",
+            };
+            super::empty(ui, "This photo is in no series", why);
             return;
         };
         let row = &rows[k];

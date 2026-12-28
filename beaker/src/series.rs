@@ -1,7 +1,7 @@
 //! Grouping shots into series, ranking the shots of a series, and rejecting those with too little detail.
 //!
-//! See evaluation/series/RESULTS.md for how well the series and the ranking match the choices of people, and
-//! evaluation/cull/RESULTS.md for the limit on the detail.
+//! See evaluation/series/RESULTS.md for how well the series and the ranking match the choices of people,
+//! evaluation/outline/RESULTS.md for splitting them by pose, and evaluation/cull/RESULTS.md for the limit on the detail.
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +19,39 @@ pub const KEEP: u16 = 1;
 /// A focal length more than this many times longer or shorter gives another view.
 const OTHER_VIEW: f32 = 2.0;
 
+/// Differences between two shots that weigh the same: between the places of the head in the bird's box, between the
+/// directions of the bird and of its head in degrees, and by how much one box is wider for its height than the other.
+const HEAD_MOVED: f32 = 0.2;
+const BIRD_TURNED: f32 = 28.0;
+const HEAD_TURNED: f32 = 38.0;
+const WIDER: f32 = 1.38;
+
+/// How shots are grouped into series, and which of them to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rules {
+    /// The most seconds between two consecutive shots of a series.
+    pub gap: f64,
+    /// Whether to split the series by the pose of the bird. Each pose is then a series of its own.
+    pub by_pose: bool,
+    /// How many shots to keep of each series.
+    pub keep: u16,
+    /// A shot is not kept if it shows heads but none of them has this much detail. A shot in which no head was found has
+    /// no detail to compare, so the limit does not apply to it.
+    pub detail: Option<f32>,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            gap: GAP,
+            by_pose: false,
+            keep: KEEP,
+            detail: None,
+        }
+    }
+}
+
 /// What decides which series a shot belongs to, its rank there, and whether it has enough detail.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shot {
@@ -29,6 +62,20 @@ pub struct Shot {
     pub worth: Option<Worth>,
     /// The highest `detail` of any head in the photo.
     pub detail: Option<f32>,
+    /// That of the best bird, by which `Rules::by_pose` splits a series.
+    pub posture: Option<Posture>,
+}
+
+/// How a bird holds itself, as far as the detector tells. `scene::Pose` is something else: what the bird is doing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Posture {
+    /// The center of the head, as fractions of the width and height of the bird's box.
+    head: Option<(f32, f32)>,
+    /// Directions of the bird and of its head, in degrees.
+    bird_angle: Option<f32>,
+    head_angle: Option<f32>,
+    /// Width of the bird's box, divided by its height.
+    aspect: f32,
 }
 
 /// A photo's place among the shots like it.
@@ -52,12 +99,14 @@ impl Shot {
         focal_mm: Option<f32>,
         birds: &[Bird],
     ) -> Self {
+        let best = best(birds);
         Self {
             folder: real(parent(photo)),
             taken,
             focal_mm,
-            worth: best(birds).and_then(Bird::worth),
+            worth: best.and_then(Bird::worth),
             detail: most_detail(birds),
+            posture: best.and_then(Posture::of),
         }
     }
 
@@ -72,6 +121,39 @@ impl Shot {
             _ => true,
         };
         self.folder == before.folder && same_zoom && seconds <= gap
+    }
+}
+
+impl Posture {
+    /// `None` if the bird's box is empty, which only happens in an odd JSON record.
+    fn of(bird: &Bird) -> Option<Self> {
+        let body = bird.body.bbox;
+        let (width, height) = (body.width(), body.height());
+        let place = |(x, y): (f32, f32)| ((x - body.x1) / width, (y - body.y1) / height);
+        (width > 0.0 && height > 0.0).then(|| Self {
+            head: bird.head.map(|head| place(head.bbox.center())),
+            bird_angle: bird.body.angle_degrees,
+            head_angle: bird.head.and_then(|head| head.angle_degrees),
+            aspect: width / height,
+        })
+    }
+
+    /// How differently the bird holds itself in two shots. Up to 1, they show the same pose. What is unknown in one of
+    /// them is left out.
+    fn apart(&self, other: &Self) -> f32 {
+        let moved = |(a, b): ((f32, f32), (f32, f32))| (a.0 - b.0).hypot(a.1 - b.1) / HEAD_MOVED;
+        let turned = |(a, b): (f32, f32)| {
+            let around = (a - b).rem_euclid(360.0);
+            around.min(360.0 - around)
+        };
+        let differences = [
+            self.head.zip(other.head).map(moved),
+            (self.bird_angle.zip(other.bird_angle)).map(|two| turned(two) / BIRD_TURNED),
+            (self.head_angle.zip(other.head_angle)).map(|two| turned(two) / HEAD_TURNED),
+            Some((self.aspect.ln() - other.aspect.ln()) / WIDER.ln()),
+        ];
+        let known = Vec::from_iter(differences.into_iter().flatten());
+        4.0 * known.iter().map(|one| one * one).sum::<f32>() / known.len() as f32
     }
 }
 
@@ -95,6 +177,60 @@ fn group(shots: &[&Shot], gap: f64) -> Vec<Vec<usize>> {
     series
 }
 
+/// The poses in a series, in the order in which they first appear. The shots of a pose need not follow each other. Those
+/// without a bird go to the first pose.
+fn poses(shots: &[&Shot], series: &[usize]) -> Vec<Vec<usize>> {
+    let posture = |&i: &usize| Some((i, shots[i].posture?));
+    let seen = Vec::from_iter(series.iter().filter_map(posture));
+    let blank = series.iter().filter(|&&i| shots[i].posture.is_none());
+    let groups = linked(seen.len(), |a, b| seen[a].1.apart(&seen[b].1));
+    let mut poses = Vec::from_iter(
+        (groups.iter()).map(|group| Vec::from_iter(group.iter().map(|&k| seen[k].0))),
+    );
+    if poses.is_empty() {
+        poses.push(Vec::new());
+    }
+    poses[0].extend(blank);
+    let place = |i: &usize| (shots[*i].taken, *i);
+    poses.iter_mut().for_each(|pose| pose.sort_by_key(place));
+    poses
+}
+
+/// Groups of the numbers below `count` in which no two are more than 1 `apart`, by complete linkage: joins the two
+/// groups with the smallest largest distance, again and again. Of equal ones, it joins the first ones first.
+fn linked(count: usize, apart: impl Fn(usize, usize) -> f32) -> Vec<Vec<usize>> {
+    let mut groups = Vec::from_iter((0..count).map(|k| vec![k]));
+    // The largest distance between two members of the groups i < j is `far[i][j]`, and `near[i]` is the nearest j.
+    let distance = |i: usize, j: usize| if i < j { apart(i, j) } else { f32::INFINITY };
+    let mut far =
+        Vec::from_iter((0..count).map(|i| Vec::from_iter((0..count).map(|j| distance(i, j)))));
+    let nearest = |row: &Vec<f32>| {
+        let least = (0..count).min_by(|&a, &b| row[a].total_cmp(&row[b]));
+        least.unwrap_or_default()
+    };
+    let mut near = Vec::from_iter(far.iter().map(nearest));
+    while let Some(i) = (0..count).min_by(|&a, &b| far[a][near[a]].total_cmp(&far[b][near[b]])) {
+        let j = near[i];
+        if far[i][j] > 1.0 {
+            break;
+        }
+        let joined = std::mem::take(&mut groups[j]);
+        groups[i].extend(joined);
+        for k in 0..count {
+            let gone = std::mem::replace(&mut far[k.min(j)][k.max(j)], f32::INFINITY);
+            let own = &mut far[k.min(i)][k.max(i)];
+            *own = own.max(gone);
+        }
+        for k in 0..count {
+            if k == i || near[k] == i || near[k] == j {
+                near[k] = nearest(&far[k]);
+            }
+        }
+    }
+    groups.retain(|group| !group.is_empty());
+    groups
+}
+
 fn most_detail(birds: &[Bird]) -> Option<f32> {
     let judged = birds.iter().filter_map(|bird| bird.sharpness);
     judged
@@ -115,25 +251,24 @@ pub fn judgement(birds: &[Bird]) -> String {
 }
 
 /// The shots by series, each with its index in `shots`: the best of a series first, and the series in the
-/// order of the shots. At most `keep` of each series are kept, and never one without a bird. With
-/// `min_detail`, a shot is not kept either if it shows heads but none of them has that much detail. A shot
-/// in which no head was found has no detail to compare, so the limit does not apply to it.
-pub fn rank(
-    shots: &[&Shot],
-    gap: f64,
-    keep: u16,
-    min_detail: Option<f32>,
-) -> Vec<Vec<(usize, Place)>> {
+/// order of the shots. A shot without a bird is never kept.
+pub fn rank(shots: &[&Shot], rules: &Rules) -> Vec<Vec<(usize, Place)>> {
+    let mut all = group(shots, rules.gap);
+    if rules.by_pose {
+        all = (all.iter())
+            .flat_map(|series| poses(shots, series))
+            .collect();
+    }
     let mut ranked = Vec::new();
-    for mut series in group(shots, gap) {
+    for mut series in all {
         // Stable, so among equals the earlier shot wins.
         series.sort_by(|&a, &b| best_first(shots[a].worth, shots[b].worth));
-        let mut left = keep;
+        let mut left = rules.keep;
         let place = |(k, &i): (usize, &usize)| {
             let detail = shots[i].detail;
-            let lacks_detail = detail.is_some_and(|d| min_detail.is_some_and(|min| d < min));
+            let lacks_detail = detail.is_some_and(|d| rules.detail.is_some_and(|min| d < min));
             // A shot without a head does not move up when shots with a head lack detail.
-            let is_next = left > 0 && (detail.is_some() || k < keep.into());
+            let is_next = left > 0 && (detail.is_some() || k < rules.keep.into());
             let keep = is_next && !lacks_detail && shots[i].worth.is_some();
             left -= u16::from(keep);
             let place = Place {
@@ -196,6 +331,7 @@ mod tests {
             focal_mm: Some(focal_mm),
             worth: None,
             detail: None,
+            posture: None,
         }
     }
 
@@ -284,8 +420,141 @@ mod tests {
             Shot::new(Path::new("a.jpg"), taken, None, birds)
         };
         let shots = Vec::from_iter(photos.iter().map(shot));
-        let ranked = rank(&Vec::from_iter(&shots), GAP, keep, min_detail);
+        let rules = Rules {
+            keep,
+            detail: min_detail,
+            ..Rules::default()
+        };
+        let ranked = rank(&Vec::from_iter(&shots), &rules);
         ranked.into_iter().flatten().collect()
+    }
+
+    /// The birds of the table in evaluation/outline/RESULTS.md: box, box of the head, directions of the bird and the head
+    fn poses_of_the_evaluation() -> [Bird; 5] {
+        [
+            (
+                [100.0, 100.0, 500.0, 400.0],
+                0.0,
+                Some(([400.0, 100.0, 500.0, 180.0], 0.0)),
+            ),
+            (
+                [300.0, 120.0, 710.0, 420.0],
+                10.0,
+                Some(([590.0, 120.0, 690.0, 200.0], 340.0)),
+            ),
+            (
+                [100.0, 100.0, 500.0, 400.0],
+                180.0,
+                Some(([150.0, 100.0, 250.0, 180.0], 180.0)),
+            ),
+            ([100.0, 100.0, 500.0, 400.0], 350.0, None),
+            ([100.0, 100.0, 400.0, 400.0], 0.0, None),
+        ]
+        .map(|(body, angle, head)| {
+            let found = |[x1, y1, x2, y2]: [f32; 4], angle| Found {
+                bbox: BBox::new(x1, y1, x2, y2),
+                angle_degrees: Some(angle),
+                ..Found::default()
+            };
+            Bird {
+                body: found(body, angle),
+                head: head.map(|(head, angle)| found(head, angle)),
+                ..bird(head.map(|_| 100.0), 1.0)
+            }
+        })
+    }
+
+    /// Shots of these birds within the same second. `None` is a photo without a bird.
+    fn at_once(birds: &[Option<Bird>]) -> Vec<Shot> {
+        let shot = |bird: &Option<Bird>| Shot {
+            worth: bird.as_ref().and_then(Bird::worth),
+            posture: bird.as_ref().and_then(Posture::of),
+            ..shot(0.0, 400.0)
+        };
+        birds.iter().map(shot).collect()
+    }
+
+    const BY_POSE: Rules = Rules {
+        gap: GAP,
+        by_pose: true,
+        keep: KEEP,
+        detail: None,
+    };
+
+    #[test]
+    fn poses_are_as_far_apart_as_in_the_evaluation() {
+        let birds = poses_of_the_evaluation();
+        let table: [&[f32]; 5] = [
+            &[],
+            &[0.463],
+            &[73.53, 62.99],
+            &[0.255, 1.032, 73.72],
+            &[1.596, 2.136, 84.25, 1.851],
+        ];
+        let posture = |k: usize| Posture::of(&birds[k]).unwrap();
+        for (a, row) in table.iter().enumerate() {
+            for (b, expected) in row.iter().enumerate() {
+                let found = posture(a).apart(&posture(b));
+                assert!((found / expected - 1.0).abs() < 2e-3, "{a} {b}: {found}");
+            }
+        }
+        let shots = at_once(&birds.map(Some));
+        let split = poses(&Vec::from_iter(&shots), &[0, 1, 2, 3, 4]);
+        assert_eq!(split, [vec![0, 3], vec![1], vec![2], vec![4]]);
+    }
+
+    #[test]
+    fn each_pose_is_a_series_of_its_own() {
+        // It looks back, looks forward twice, and looks back again. The last shot has no bird.
+        let [forward, _, back, ..] = poses_of_the_evaluation();
+        let [back, forward] = [Some(back), Some(forward)];
+        let mut shots = at_once(&[back.clone(), forward.clone(), forward, back, None]);
+        shots.push(shot(10.0, 400.0));
+        let ranked = rank(&Vec::from_iter(&shots), &BY_POSE);
+        let summary =
+            |(i, place): &(usize, Place)| (*i, place.series, [place.rank, place.of], place.keep);
+        let summary = Vec::from_iter(ranked.iter().flatten().map(summary));
+        let expected = [
+            (0, 1, [1, 3], true),
+            (3, 1, [2, 3], false),
+            (4, 1, [3, 3], false),
+            (1, 2, [1, 2], true),
+            (2, 2, [2, 2], false),
+            (5, 3, [1, 1], false),
+        ];
+        assert_eq!(summary, expected);
+    }
+
+    #[test]
+    fn the_pose_does_not_matter_by_default() {
+        let shots = at_once(&poses_of_the_evaluation().map(Some));
+        let mut without = shots.clone();
+        without.iter_mut().for_each(|shot| shot.posture = None);
+        let rank = |shots: &[Shot], rules: &Rules| rank(&Vec::from_iter(shots), rules);
+        let ranked = rank(&shots, &Rules::default());
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(ranked, rank(&without, &Rules::default()));
+        assert_ne!(ranked, rank(&shots, &BY_POSE));
+        // Neither does it for the settings that an earlier version has saved.
+        let old = r#"{"gap":2.0,"keep":1,"detail":null}"#;
+        assert_eq!(
+            serde_json::from_str::<Rules>(old).unwrap(),
+            Rules::default()
+        );
+    }
+
+    #[test]
+    fn groups_are_joined_from_the_closest_on_and_every_two_members_are_close() {
+        let linked = |all: &[f32]| linked(all.len(), |a, b| (all[a] - all[b]).abs());
+        assert_eq!(linked(&[0.0, 0.9, 1.7]), [vec![0], vec![1, 2]]);
+        assert_eq!(linked(&[0.0, 0.8, 1.7]), [vec![0, 1], vec![2]]);
+        assert_eq!(linked(&[1.0, 0.0, 2.0]), [vec![0, 1], vec![2]]);
+        assert_eq!(
+            linked(&[0.0, 5.0, 0.4, 5.5, 1.0]),
+            [vec![0, 2, 4], vec![1, 3]]
+        );
+        assert_eq!(linked(&[1.0]), [vec![0]]);
+        assert!(linked(&[]).is_empty());
     }
 
     /// The photos that are kept

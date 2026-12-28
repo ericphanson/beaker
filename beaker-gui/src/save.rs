@@ -450,18 +450,7 @@ impl Plan {
         match self.what {
             // The command copies nothing but the best shots, and does not name copies after birds.
             What::Photos if !self.is_best || self.called != Called::AsBefore => return None,
-            What::Photos => {
-                say("beaker cull -o best");
-                if rules.gap != GAP {
-                    say(&format!("--gap {}", rules.gap));
-                }
-                if rules.keep != KEEP {
-                    say(&format!("--keep {}", rules.keep));
-                }
-                if let Some(least) = rules.detail {
-                    say(&format!("--min-detail {least}"));
-                }
-            }
+            What::Photos => say(&format!("beaker cull -o best{}", said(rules))),
             What::Birds | What::Heads => {
                 let part = [Class::Bird, Class::Head][usize::from(self.what == What::Heads)];
                 say(&format!("beaker crop --part {} -o {to}", part.name()));
@@ -493,7 +482,7 @@ impl Plan {
             What::Ratings if self.keywords && !self.stars => {
                 (names, _) = (true, say("beaker identify --xmp"));
             }
-            What::Ratings => say("beaker cull --xmp"),
+            What::Ratings => say(&format!("beaker cull --xmp{}", said(rules))),
         }
         if names {
             if options.anywhere {
@@ -520,6 +509,24 @@ impl Plan {
         }
         Some(words.join(" "))
     }
+}
+
+/// The options of `beaker cull` for these rules, each after a space.
+fn said(rules: &Rules) -> String {
+    let mut text = String::new();
+    if rules.gap != GAP {
+        text += &format!(" --gap {}", rules.gap);
+    }
+    if rules.by_pose {
+        text += " --by-pose";
+    }
+    if rules.keep != KEEP {
+        text += &format!(" --keep {}", rules.keep);
+    }
+    if let Some(least) = rules.detail {
+        text += &format!(" --min-detail {least}");
+    }
+    text
 }
 
 /// A word for a shell.
@@ -762,9 +769,31 @@ mod tests {
             ..Plan::default()
         };
         assert_eq!(
-            command(best, &["a"]).unwrap(),
+            command(best.clone(), &["a"]).unwrap(),
             "beaker cull -o best --small-birds a"
         );
         assert_eq!(command(Plan::default(), &["a.jpg"]), None);
+        let rules = Rules {
+            gap: 30.0,
+            by_pose: true,
+            keep: 2,
+            detail: Some(11.5),
+        };
+        let best = best.command(&["a".into()], &Options::default(), &rules);
+        assert_eq!(
+            best.unwrap(),
+            "beaker cull -o best --gap 30 --by-pose --keep 2 --min-detail 11.5 a"
+        );
+        let ratings = Plan {
+            what: What::Ratings,
+            stars: true,
+            ..Plan::default()
+        };
+        let rules = Rules {
+            by_pose: true,
+            ..Rules::default()
+        };
+        let ratings = ratings.command(&["a".into()], &Options::default(), &rules);
+        assert_eq!(ratings.unwrap(), "beaker cull --xmp --by-pose a");
     }
 }

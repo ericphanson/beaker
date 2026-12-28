@@ -10,7 +10,7 @@ use beaker::models::{self, Role};
 use beaker::photo::{self, Source};
 use beaker::quality::Scorer;
 use beaker::record::Record;
-use beaker::series::{self, rank, Shot};
+use beaker::series::{self, rank, Rules, Shot};
 use beaker::session::{self, Device, Model, Options};
 use beaker::species::{self, Namer};
 use beaker::watch::{Event, Stage, Watch};
@@ -309,9 +309,14 @@ pub fn cull(
     gap: Option<f64>,
     keep: Option<u16>,
     min_detail: Option<f32>,
+    by_pose: Option<bool>,
 ) -> Answered<String> {
-    let gap = gap.unwrap_or(series::GAP);
-    let keep = keep.unwrap_or(series::KEEP);
+    let rules = Rules {
+        gap: gap.unwrap_or(series::GAP),
+        by_pose: by_pose.unwrap_or_default(),
+        keep: keep.unwrap_or(series::KEEP),
+        detail: min_detail,
+    };
     let records: Result<Vec<Record>, _> = records.lines().map(serde_json::from_str).collect();
     let mut records = records?;
     let shot = |record: &Record| {
@@ -319,7 +324,7 @@ pub fn cull(
         Shot::new(path, record.taken, record.focal_mm, record.birds())
     };
     let shots = Vec::from_iter(records.iter().map(shot));
-    let ranked = rank(&Vec::from_iter(&shots), gap, keep, min_detail);
+    let ranked = rank(&Vec::from_iter(&shots), &rules);
     let mut lines = String::new();
     for (i, place) in ranked.into_iter().flatten() {
         records[i].cull = Some(place);

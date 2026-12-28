@@ -124,6 +124,7 @@ beaker cull --sheet choice.html photos/    # show which shots would be kept, on 
 beaker cull -o best/ photos/               # copy the photos to keep to another directory
 beaker cull --xmp photos/                  # save star ratings in XMP sidecar files
 beaker cull --min-detail 11.5 photos/      # also reject the best shot of a series if it is blurry
+beaker cull --by-pose photos/              # keep the best shot of each pose in a series
 ```
 
 `beaker cull` groups photos into series of similar shots, ranks the shots of each series by how much you can see of the bird's head, and suggests which shot to keep. It never moves or deletes your photos.
@@ -139,6 +140,10 @@ By default, `cull` keeps the best shot of every series, even if all of them are 
 | Good shots with a head smaller than 200 pixels (only 16 shots) | 38% | 13 to 65% |
 
 If your birds are usually far away, use a lower limit. Don't use 11.5 for photos that were scaled down, because they have less detail: after we scaled the same photos to 1,024 pixels, it rejected 45% of the good shots.
+
+If you want to keep every pose of a bird, and not only the best shot, use `--by-pose`. It compares where the head is and which way the bird and its head face, and splits each series so that every pose becomes a series of its own. This is not the [pose](#what-the-results-mean) that `detect` prints. In our [test](./evaluation/outline/RESULTS.md) on 61 sequences by one photographer, `cull` missed 7 poses with this option instead of 44, but kept a third more photos (401 instead of 302). It works best with one bird per photo, because beaker judges each photo by its best bird, which can be a different one in the next shot.
+
+If you photograph one bird at a time, try `--by-pose --gap 30`, which missed 15 poses and kept 280 photos. This only worked for that photographer. For other people's photos, 31% of the pairs of shots that these settings put into the same series showed different things, compared to 14% with the default settings.
 
 Look at the `--sheet` before you delete anything, because the choices are far from perfect. In our [evaluation](./evaluation/series/RESULTS.md), we compared them with the choices of photographers and of two AI judges:
 

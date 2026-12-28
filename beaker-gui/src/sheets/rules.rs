@@ -3,7 +3,7 @@
 use beaker::series::KEEP;
 use egui::{RichText, Ui};
 
-use super::{choice, quiet, Sheet};
+use super::{choice, line, quiet, End, Sheet};
 use crate::collection::Rules;
 use crate::style::{bold, pencil, SMALL};
 use crate::view::{Action, Cx};
@@ -53,6 +53,13 @@ impl Sheet for Choosing {
         ) {
             let gap = GAPS[k].0;
             set(cx, Rules { gap, ..rules });
+        }
+        let note =
+            "Each pose of the bird becomes its own series. Works best with one bird per photo.";
+        ui.add_space(6.0);
+        if line(ui, "Split series by pose", note, End::Check(rules.by_pose)) {
+            let by_pose = !rules.by_pose;
+            set(cx, Rules { by_pose, ..rules });
         }
         let own = KEEPS.iter().position(|(keep, _)| *keep == rules.keep);
         let title = "Of each series beaker keeps at most";

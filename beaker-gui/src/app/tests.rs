@@ -1043,6 +1043,28 @@ fn a_limit_for_the_detail_leaves_out_a_series() {
 }
 
 #[test]
+fn a_series_is_split_by_pose() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    command(&mut gui, Key::Num3);
+    assert_sees(&gui, &["1 series", "3 shots", "4 other photos"]);
+    gui.state_mut().apply(Action::Show(Over::Rules), &ctx);
+    step(&mut gui);
+    click(&mut gui, "Split series by pose");
+    assert!(gui.state().settings.rules.by_pose);
+    press(&mut gui, Key::Escape);
+    // In the first shot, the egret looks the other way.
+    assert_sees(&gui, &["1 series", "2 shots", "5 other photos"]);
+    let collection = &gui.state().collection;
+    assert_eq!(collection.series()[..2], [vec![0], vec![2, 1]]);
+    assert!([0, 2].iter().all(|&photo| collection.keeps(photo)));
+    let go = Action::Visit(Place::Series, Step::Series(0, 0));
+    gui.state_mut().apply(go, &ctx);
+    step(&mut gui);
+    assert_sees(&gui, &["This photo is in no series", "show another pose"]);
+}
+
+#[test]
 fn a_name_is_corrected_with_any_species() {
     let mut gui = analyzed();
     let ctx = gui.ctx.clone();
