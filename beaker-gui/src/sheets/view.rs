@@ -48,7 +48,12 @@ impl Sheet for Arrange {
         }
         ui.add_space(8.0);
         let what = marks(cx, false);
-        if line(ui, "Boxes around birds and heads", "", End::Check(what.body)) {
+        if line(
+            ui,
+            "Boxes around birds and heads",
+            "",
+            End::Check(what.body),
+        ) {
             cx.act(toggle_boxes(cx, false));
         }
         if line(ui, "Direction of head and body", "", End::Check(what.looks)) {

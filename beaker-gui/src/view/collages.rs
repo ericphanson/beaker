@@ -728,7 +728,8 @@ impl Collages {
             let is_moving = ui.input(|input| input.pointer.is_moving());
             self.flown += ui.input(|input| input.stable_dt) * f32::from(is_moving);
         }
-        let has_seen = response.clicked() || response.drag_stopped() || self.flown > 2.0;
+        let has_seen =
+            response.clicked() || response.drag_stopped() || self.has_moved || self.flown > 2.0;
         if has_seen && !cx.settings.knows_collages {
             // The hint is not needed any more.
             let mut settings = cx.settings.clone();
