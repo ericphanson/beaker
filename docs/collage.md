@@ -5,6 +5,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | Module | Task |
 |---|---|
 | `bird`, `place`, `geometry`, `distance` | A bird with its outline as a distance field, where it is on the canvas, and the gap between two birds |
+| `flaw` | Which birds are left out, and why |
 | `aim`, `seats` | Mirroring and turning a bird so that it looks somewhere, and who goes where (Hungarian algorithm), with birds of the same color apart |
 | `packing` | Growing birds on a grid of cells until there is no more room: on the canvas, in a shape, or on a tile without edges |
 | `layouts` | One module for each layout. `spread` finds the first places in a shape, and `crowd` knows what is hidden behind others |
@@ -14,6 +15,8 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `motion` | Birds that follow the pointer and glide to a new arrangement |
 
 `Design` is a layout or a pattern, and `Design::of` is the default for a number of birds. `arrange` leaves out bad birds, calls the layout, brings covered faces to the front, and shrinks the canvas until no bird is enlarged. Only if the longer side would be less than 2,000 pixels, birds are enlarged up to twice, because a collage of a few small birds would otherwise be a stamp. `Style::covered` estimates how large the birds of a layout will be, so that birds with few pixels are left out or get smaller beforehand. If a new layout often shrinks the canvas, check that number first.
+
+Birds that the detector reports as flying have `About::is_flying`. They may be turned twice as far as others, `Plate` puts them above the line on which the others stand, and `Pairs` avoids putting them next to a bird that isn't flying.
 
 ## Patterns and prints
 
@@ -65,7 +68,7 @@ What is missing:
 
 ## Open
 
-- The limits for blurred, small and torn birds were set by eye on about 160 birds. On 120 other photos from iNaturalist (133 cutouts), they looked right, but nobody has labeled them. What remains are cutouts with a piece of a branch or a leaf, and birds behind a wire.
+- The limits for cut off, torn, blurred and small birds (`flaw.rs`) were set by eye, and [tested later](../evaluation/collage/RESULTS.md). In ordinary photos, they leave out 7% of the birds that two AI judges want, and keep 31% of those that the judges don't want, mostly blurry birds and birds behind branches or leaves. Other limits looked better, but the test did not confirm it. There is no rule for bad cutouts.
 - The classifier does not say in which order species are in a field guide, so `Plate` sorts by size unless `About::order` is set.
 - With 300 birds on four slow cores, `Group` needs 5.5 seconds and `Pairs` 10.
 - Inks are chosen for all birds together. In a collage of many species, three or four inks cannot show every color. The inks and papers were judged by eye on 20 birds that were not used to choose the rules, not measured.

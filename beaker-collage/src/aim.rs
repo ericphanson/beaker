@@ -223,6 +223,19 @@ mod tests {
     }
 
     #[test]
+    fn birds_in_flight_may_turn_farther() {
+        let mut bird = made_up::birds(1).remove(0);
+        let place = Place::new(0, Point::default(), 100.0);
+        let up = |bird: &Bird| aiming(10.0).aim(bird, place, Look::Toward(-90.0), 0.0);
+        let standing = up(&bird);
+        bird.about.is_flying = Some(true);
+        let flying = up(&bird);
+        assert!((standing.place.turn.abs() - 10.0).abs() < 0.01);
+        assert!((flying.place.turn.abs() - 20.0).abs() < 0.01);
+        assert!(flying.miss < standing.miss);
+    }
+
+    #[test]
     fn mirroring_alone_reaches_the_other_side() {
         let bird = &made_up::birds(1)[0];
         let place = Place::new(0, Point::default(), 100.0);

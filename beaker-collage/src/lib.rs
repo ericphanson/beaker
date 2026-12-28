@@ -78,6 +78,7 @@ pub mod bird;
 mod distance;
 pub mod draw;
 pub mod faces;
+mod flaw;
 pub mod geometry;
 pub mod ground;
 mod layouts;
@@ -99,6 +100,7 @@ use serde::{Deserialize, Serialize};
 pub use aim::{Aiming, Gaze, Look};
 pub use bird::{About, Bird, Names, Part};
 pub use draw::{draw, Finish};
+pub use flaw::Flaw;
 pub use geometry::{Point, Rect};
 pub use pattern::Pattern;
 pub use place::Place;
@@ -110,12 +112,8 @@ use faces::uncover;
 use geometry::median;
 use layouts::{class, flock, group, packed, pairs, plate, repeat, ring, shape, stare, wires, Task};
 
-/// A bird that would have to be shown at less than this fraction of the usual size is left out.
-const SMALLEST: f32 = 0.4;
 /// The longer side of the canvas in pixels, below which birds may be enlarged to twice their size.
 const LEAST: f32 = 2000.0;
-/// Birds with a flaw are shown anyway if fewer than this many, or than half of all, would remain.
-const FEW: usize = 6;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -291,30 +289,6 @@ impl Style {
     }
 }
 
-/// Why a bird would spoil a picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Flaw {
-    Torn,
-    /// The detector found no head, although it found those of most others.
-    Headless,
-    Blurred,
-    TooSmall,
-    CutOff,
-}
-
-impl std::fmt::Display for Flaw {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str(match self {
-            Flaw::Torn => "partly hidden in the photo",
-            Flaw::Headless => "its head cannot be seen",
-            Flaw::Blurred => "too blurred",
-            Flaw::TooSmall => "too small",
-            Flaw::CutOff => "cut off by the edge of the photo",
-        })
-    }
-}
-
 /// Where each bird is on the canvas, and what is drawn besides them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Arrangement {
@@ -377,7 +351,7 @@ pub fn arrange_with(
     // Ready cutouts may have been made without the detector.
     let heads = birds.iter().filter(|bird| bird.head.is_some()).count();
     let has_heads = 2 * heads > birds.len();
-    let flaw = |bird| flaw(bird, usual, crisp, has_heads);
+    let flaw = |bird| flaw::of(bird, usual, crisp, has_heads);
     let mut flaws = Vec::from_iter(birds.iter().map(flaw));
     let sides = match style.layout {
         // A bird that is cut off on one side stands at that side of the canvas.
@@ -400,7 +374,7 @@ pub fn arrange_with(
     }
     let judged = flaws.iter().enumerate();
     let judged = judged.map(|(k, flaw)| flaw.filter(|_| !wanted.contains(&k)));
-    let (chosen, left_out) = choose(&Vec::from_iter(judged));
+    let (chosen, left_out) = flaw::choose(&Vec::from_iter(judged));
     if let Layout::Stare(Some(special)) | Layout::Shape(Shape::Bird(Some(special))) = &mut layout {
         *special = chosen.binary_search(special).unwrap_or(0);
     }
@@ -417,7 +391,7 @@ pub fn arrange_with(
     // Birds with more detail can be a little larger. Those with few pixels have to be smaller.
     let weight = |&k: &usize| {
         let detailed = libm::powf(birds[k].crisp() / crisp, 0.35).clamp(0.72, 1.12);
-        detailed.min(birds[k].unit / usual).max(SMALLEST)
+        detailed.min(birds[k].unit / usual).max(flaw::SMALLEST)
     };
     let enlarged = room / usual;
     let task = Task {
@@ -485,36 +459,6 @@ fn one_way(gaze: Gaze, birds: &[&Bird]) -> Gaze {
         Gaze::OneWay => Gaze::Right,
         _ => gaze,
     }
-}
-
-/// What is wrong with a bird, if most others are shown at `usual` and look crisp at `crisp`, and maybe have a head.
-fn flaw(bird: &Bird, usual: f32, crisp: f32, has_heads: bool) -> Option<Flaw> {
-    // Several birds in one cutout have no common head.
-    let is_headless = has_heads && bird.head.is_none() && bird.about.others == 0;
-    let flaws = [
-        (Flaw::TooSmall, bird.unit < SMALLEST * usual),
-        (Flaw::Blurred, bird.crisp() < SMALLEST * crisp),
-        (Flaw::Torn, bird.is_torn()),
-        (Flaw::Headless, is_headless),
-    ];
-    flaws
-        .into_iter()
-        .find_map(|(flaw, has)| has.then_some(flaw))
-}
-
-/// The birds to show, and those to leave out. Of the birds with a flaw, the best are kept if there
-/// would be too few without them.
-fn choose(flaws: &[Option<Flaw>]) -> (Vec<usize>, Vec<(usize, Flaw)>) {
-    let count = flaws.len();
-    let flawed = flaws.iter().enumerate();
-    let mut flawed = Vec::from_iter(flawed.filter_map(|(k, flaw)| Some((k, (*flaw)?))));
-    let enough = FEW.max(count.div_ceil(2)).min(count);
-    let sound = count - flawed.len();
-    flawed.sort_by_key(|(k, flaw)| (*flaw, *k));
-    let mut left_out = flawed.split_off(enough.saturating_sub(sound).min(flawed.len()));
-    left_out.sort_by_key(|(k, _)| *k);
-    let is_chosen = |k: &usize| left_out.iter().all(|(other, _)| other != k);
-    ((0..count).filter(is_chosen).collect(), left_out)
 }
 
 impl Arrangement {
@@ -759,6 +703,28 @@ mod tests {
         assert_eq!(few.places.len(), 4);
         assert!(few.left_out.is_empty());
         assert_eq!(few.flawed, [(0, Flaw::TooSmall), (3, Flaw::CutOff)]);
+    }
+
+    #[test]
+    fn birds_in_flight_are_above_the_line_on_a_plate() {
+        let mut birds = made_up::birds(8);
+        // If they are not turned, they are as high as before.
+        let style = Style {
+            gaze: Gaze::AsPhotographed,
+            ..Style::of(Layout::Plate)
+        };
+        let standing = arranged(&birds, SIZE, &style);
+        for bird in &mut birds {
+            bird.about.is_flying = Some(true);
+        }
+        let flying = arranged(&birds, SIZE, &style);
+        let pairs = Vec::from_iter(standing.places.iter().map(|old| {
+            let new = flying.places.iter().find(|new| new.bird == old.bird);
+            (old.at.y, new.unwrap().at.y)
+        }));
+        // The highest of each row has no room above it.
+        assert!(pairs.iter().all(|(old, new)| new <= old));
+        assert!(pairs.iter().any(|(old, new)| *new < old - 10.0));
     }
 
     #[test]
