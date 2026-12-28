@@ -15,6 +15,7 @@ use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
 use crate::distance::{signed_distances, smoothed};
+use crate::flaw;
 use crate::geometry::{elevation, Point, Rect};
 use crate::place::Place;
 
@@ -49,16 +50,8 @@ const CENTRAL_BILL: f32 = 0.25;
 /// much more than its gaze, in degrees.
 const LEVEL: f32 = 10.0;
 
-/// The largest piece of an intact cutout has at least this fraction of its area. In others, a branch
-/// or a leaf in front of the bird is missing.
-const WHOLE: f32 = 0.8;
 /// Smaller specks than the rest of this fraction do not count as pieces.
 pub(crate) const IN_ONE_PIECE: f32 = 0.98;
-/// At the edge of the photo, a bird is cut off if it touches the edge over more than this fraction of
-/// its length.
-const CUT_AT_EDGE: f32 = 0.05;
-/// Elsewhere, a straight side of this fraction is needed: the cutout model did not see the rest.
-const CUT_ELSEWHERE: f32 = 0.35;
 
 /// What is known about a bird, in pixels of its picture. All of it is optional, but without a head and
 /// its angle, the bird is never turned.
@@ -249,7 +242,7 @@ impl Bird {
 
     /// Whether something in front of the bird tore the cutout into pieces.
     pub fn is_torn(&self) -> bool {
-        self.whole < WHOLE && self.about.others == 0
+        self.whole < flaw::WHOLE && self.about.others == 0
     }
 
     /// Whether a point, in units, is on the face or less than `reach` away from it.
@@ -384,12 +377,7 @@ fn cut_sides(pixels: &RgbaImage, at_edge: [bool; 4]) -> [bool; 4] {
         let (x, y, width, height) = lines[side];
         let line = crop_imm(pixels, x, y, width, height).to_image();
         let solid = line.pixels().filter(|p| p.0[3] >= 128).count() as f32;
-        let least = if at_edge[side] {
-            CUT_AT_EDGE
-        } else {
-            CUT_ELSEWHERE
-        };
-        solid > longest * least
+        at_edge[side] && solid > longest * flaw::CUT
     })
 }
 

@@ -92,6 +92,30 @@ twice its limit. `SMALLEST` is split into one limit for size and one for blur. F
 - A limit is changed only if that reduces the corrections, and if the limits next to it do so as well.
 - If a flaw that matters to the judges has no rule, such as a bad cutout, that is reported but not solved here.
 
+## Chosen on dev
+
+Added after comparing the labels of dev with beaker, and before opening the test.
+
+| Rule | Today | Chosen | Why |
+|---|---|---|---|
+| Too small | 0.4 of the usual size | 0.25 | the judges want most small birds if they are sharp |
+| Blurred | 0.4 of the usual size | 0.5 | leaves out more of the blurry birds, and hardly any that the judges want |
+| Torn | 80% in one piece | 85% | leaves out more of the hidden birds, and none that the judges want |
+| No head | | unchanged | more corrections without it |
+| Cut off, at the edge of the photo | 5% of the length | 15% | the judges don't mind if only the end of the tail is missing |
+| Cut off, elsewhere | 35% of the length | dropped | mostly finds swimming birds, whose lower side is straight |
+
+[results/dev.md](results/dev.md) has the numbers. In ordinary photos, there would be 10.5 corrections per 100 birds instead of 15.4.
+
+We also changed the form of one rule. The limit for blur is now higher than the one for size, so in a collection of very sharp photos,
+small birds would have been left out as blurred, however sharp they are. Therefore, the limit now refers to the bird's own size if
+that is less than the size at which most birds look sharp. On dev, this changes no verdict.
+
+Two details that the plan left open:
+
+- If a bird came up twice, the answer with the lower number counts.
+- For question 3, disputed birds count among the birds that a rule leaves out, which makes it harder to pass.
+
 ## The test
 
 The judges see dev and test birds mixed, so that they apply the same standard to both. The answers about the test birds are stored

@@ -10,6 +10,7 @@
     material one DIR              choose one of the birds that `beaker detect` found in each photo
     material draw DIR CUTOUT      draw the birds for the judges from the pool
     material verdicts DIR BEAKER  let the program BEAKER make collages of them, and write birds.csv
+    material after DIR BEAKER     the same with other rules: write only the verdicts, to after.csv
 
 Between `photos` and `verdicts`, beaker runs in DIR, built with `facts.patch`:
 
@@ -29,6 +30,7 @@ import json
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -291,7 +293,7 @@ def draw(folder: Path, cutout: Path) -> None:
     )
 
 
-def verdicts(folder: Path, beaker: Path) -> None:
+def verdicts(folder: Path, beaker: Path, is_after: bool = False) -> None:
     chosen = pl.read_parquet(folder / "drawn.parquet")
     lines = {}
     for line in (folder / "one.jsonl").open():
@@ -361,6 +363,10 @@ def verdicts(folder: Path, beaker: Path) -> None:
             pl.col("left_out").alias(f"left_out_{layout}"),
         )
         chosen = chosen.join(one, on="id", how="left", validate="1:1")
+    if is_after:
+        columns = [f"{name}_{layout}" for layout in LAYOUTS for name in ("flaw", "left_out")]
+        chosen.select("id", "part", *columns).sort("part", "id").write_csv(HERE / "after.csv")
+        return
     chosen = chosen.with_columns(
         [pl.col(name).list.eval(pl.element().cast(pl.String)).list.join(" ") for name in ("box", "solid", "at_edge", "corner")]
     )
@@ -430,6 +436,7 @@ def main() -> None:
         ("one", one_bird, ["folder"]),
         ("draw", draw, ["folder", "cutout"]),
         ("verdicts", verdicts, ["folder", "beaker"]),
+        ("after", partial(verdicts, is_after=True), ["folder", "beaker"]),
     ]:
         command = steps.add_parser(name)
         for path in paths:
