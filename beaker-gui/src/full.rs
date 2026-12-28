@@ -6,10 +6,15 @@ use std::sync::Arc;
 use crate::collection::Collection;
 use crate::work::{self, Full, Post};
 
-/// Pixels to keep in memory, beside the photo that is shown: 13 photos of 15 megapixels, or 4 of 45.
-const MOST_PIXELS: u64 = 200_000_000;
+/// Pixels to keep in memory, beside the photo that is shown: 13 photos of 15 megapixels, or 4 of 45. In a browser, only
+/// the textures are kept, but phones have less memory.
+const MOST_PIXELS: u64 = if cfg!(target_arch = "wasm32") {
+    50_000_000
+} else {
+    200_000_000
+};
 /// How many photos are decoded at the same time.
-const READERS: usize = 2;
+const READERS: usize = if cfg!(target_arch = "wasm32") { 1 } else { 2 };
 
 pub struct FullPhotos {
     known: HashMap<usize, Result<Arc<Full>, String>>,

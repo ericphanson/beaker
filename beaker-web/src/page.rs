@@ -1,23 +1,23 @@
-//! The JavaScript interface. Pixels stay in wasm memory. Results are JSON records, the same as those of `beaker --json`.
+//! The JavaScript interface. Pixels stay in wasm memory, and the models run in web workers of their own. Results are JSON records, the same as those of `beaker --json`.
 
-use std::future::Future;
-use std::pin::Pin;
+use std::cell::RefCell;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{bail, Context, Result};
 use beaker::collage::{arrange, cut_out_async, save_memory, Bird, Finish, Layout, Style};
 use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
+use beaker::models::{self, Role};
 use beaker::photo::{self, Source};
+use beaker::quality::Scorer;
 use beaker::record::Record;
 use beaker::series::{self, rank, Shot};
-use beaker::session::{Answer, Device, Engine, Model, ModelRun};
+use beaker::session::{self, Device, Model, Options};
 use beaker::species::{self, Namer};
+use beaker::watch::{Event, Stage, Watch};
 use beaker::{outputs, overlay};
 use image::DynamicImage;
-use js_sys::{Array, Date, Float32Array, Function, Object, Promise, Reflect};
-use ndarray::{ArrayD, IxDyn};
+use js_sys::{Date, Function, Reflect};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::JsFuture;
 
 type Answered<T> = std::result::Result<T, JsError>;
 
@@ -116,74 +116,82 @@ impl Photo {
     }
 }
 
-/// A JavaScript function that runs a model. It takes an array of `{ data: Float32Array, dims: number[] }` and returns a
-/// promise of another such array.
-struct Page(Function);
-
-impl Engine for Page {
-    fn infer(
-        &self,
-        inputs: Vec<ArrayD<f32>>,
-    ) -> Pin<Box<dyn Future<Output = Result<Answer>> + '_>> {
-        Box::pin(async move {
-            let answer = async {
-                let inputs: Array = inputs.iter().map(to_page).collect::<Result<_, _>>()?;
-                let promise: Promise = self.0.call1(&JsValue::NULL, &inputs)?.dyn_into()?;
-                Ok(Array::from(&JsFuture::from(promise).await?))
-            };
-            let answer = answer.await.map_err(|error: JsValue| {
-                let message = Reflect::get(&error, &"message".into());
-                let message = message.ok().and_then(|message| message.as_string());
-                anyhow!(message.unwrap_or_else(|| format!("{error:?}")))
-            })?;
-            answer.iter().map(|output| from_page(&output)).collect()
-        })
-    }
+thread_local! {
+    static TELL: RefCell<Option<(Function, Stage)>> = const { RefCell::new(None) };
 }
 
-fn to_page(input: &ArrayD<f32>) -> Result<JsValue, JsValue> {
-    let data = input.as_slice().expect("beaker's inputs lie row by row");
-    let dims: Array = input.shape().iter().map(|&n| JsValue::from(n)).collect();
-    let tensor = Object::new();
-    Reflect::set(&tensor, &"data".into(), &Float32Array::from(data))?;
-    Reflect::set(&tensor, &"dims".into(), &dims)?;
-    Ok(tensor.into())
+/// Calls `tell(text, fraction)` while a model is being downloaded and opened. The fraction is undefined if it is not known,
+/// and so are both once the model is open.
+#[wasm_bindgen(js_name = onProgress)]
+pub fn on_progress(tell: Function) {
+    TELL.set(Some((tell, Stage::default())));
 }
 
-fn from_page(output: &JsValue) -> Result<ArrayD<f32>> {
-    let get = |name: &str| {
-        let value = Reflect::get(output, &name.into()).ok();
-        value.with_context(|| format!("the page gave an output without {name}"))
+fn tell(event: Event) {
+    TELL.with_borrow_mut(|told| {
+        let Some((tell, stage)) = told else { return };
+        stage.hear(event);
+        let (text, fraction) = stage.text().unzip();
+        let _ = tell.call2(&JsValue::NULL, &text.into(), &fraction.flatten().into());
+    });
+}
+
+/// `models` and `runtime` are absolute URLs of directories: see `session::Options`. `device` is `cpu` or `webgpu`; by
+/// default, beaker uses the fastest one that works.
+async fn open(
+    role: Role,
+    models: String,
+    runtime: String,
+    device: Option<String>,
+) -> Result<Model> {
+    let device = match device.as_deref() {
+        None => Device::Auto,
+        Some("cpu") => Device::Cpu,
+        Some("webgpu") => Device::Webgpu,
+        Some(other) => bail!("{other} is not a device"),
     };
-    let data = Float32Array::new(&get("data")?).to_vec();
-    let dims = Array::from(&get("dims")?);
-    let dims: Vec<usize> = dims
+    let options = Options {
+        device,
+        models,
+        runtime,
+    };
+    let watch = Watch {
+        tell: &tell,
+        ..Watch::default()
+    };
+    Model::open(role, &options, &watch).await
+}
+
+/// The size in bytes of a model (`detect`, `identify`, `cutout` or `quality`) that still has to be downloaded.
+#[wasm_bindgen]
+pub async fn missing(role: String) -> Option<f64> {
+    let known = models::known()
         .iter()
-        .filter_map(|size| Some(size.as_f64()? as usize))
-        .collect();
-    Ok(ArrayD::from_shape_vec(IxDyn(&dims), data)?)
-}
-
-fn model(file: &[u8], name: &str, run: Function) -> Result<Model> {
-    let run_by = ModelRun {
-        name: name.into(),
-        md5: String::new(),
-        device: Device::Auto,
-        load_seconds: 0.0,
-    };
-    Model::new(file, run_by, Box::new(Page(run)))
+        .find(|known| known.role.name() == role)?;
+    session::missing(known.role).await.map(|bytes| bytes as f64)
 }
 
 #[wasm_bindgen]
-pub struct Finder(Detector);
+pub struct Finder {
+    detector: Detector,
+    device: Device,
+}
 
 #[wasm_bindgen]
 impl Finder {
-    /// `run` runs the model in the ONNX file `file`: see `Page`.
-    #[wasm_bindgen(constructor)]
-    pub fn new(file: &[u8], run: Function) -> Answered<Finder> {
-        let detector = model(file, "the bird detector", run).and_then(Detector::new);
-        Ok(Self(detector.map_err(told)?))
+    /// See `open`.
+    pub async fn open(models: String, runtime: String, device: Option<String>) -> Answered<Finder> {
+        let model = open(Role::Detect, models, runtime, device).await;
+        let model = model.map_err(told)?;
+        Ok(Self {
+            device: model.run.device,
+            detector: Detector::new(model).map_err(told)?,
+        })
+    }
+
+    /// Where the model runs, such as `WebGPU`.
+    pub fn device(&self) -> String {
+        self.device.to_string()
     }
 
     /// Detects the birds and returns the updated record.
@@ -193,7 +201,7 @@ impl Finder {
             close_ups,
             ..Default::default()
         };
-        let found = self.0.find_async(&photo.photo, options).await;
+        let found = self.detector.find_async(&photo.photo, options).await;
         photo.record.set_detections(found.map_err(told)?);
         Ok(photo.record.line())
     }
@@ -204,10 +212,10 @@ pub struct Names(Namer);
 
 #[wasm_bindgen]
 impl Names {
-    #[wasm_bindgen(constructor)]
-    pub fn new(file: &[u8], run: Function) -> Answered<Names> {
-        let namer = model(file, "the species model", run)
-            .and_then(|model| Namer::new(model, species::SURE));
+    /// See `open`.
+    pub async fn open(models: String, runtime: String, device: Option<String>) -> Answered<Names> {
+        let model = open(Role::Identify, models, runtime, device).await;
+        let namer = model.and_then(|model| Namer::new(model, species::SURE));
         Ok(Self(namer.map_err(told)?))
     }
 
@@ -224,6 +232,29 @@ impl Names {
     }
 }
 
+#[wasm_bindgen]
+pub struct Quality(Scorer);
+
+#[wasm_bindgen]
+impl Quality {
+    /// See `open`.
+    pub async fn open(
+        models: String,
+        runtime: String,
+        device: Option<String>,
+    ) -> Answered<Quality> {
+        let model = open(Role::Quality, models, runtime, device).await;
+        Ok(Self(model.and_then(Scorer::new).map_err(told)?))
+    }
+
+    /// Scores the technical quality of the photo and returns the updated record.
+    pub async fn score(&self, photo: &mut Photo) -> Answered<String> {
+        let score = self.0.score_async(&photo.photo.pixels).await;
+        photo.record.quality = Some(score.map_err(told)?);
+        Ok(photo.record.line())
+    }
+}
+
 /// The birds for a collage.
 #[wasm_bindgen]
 pub struct Collage {
@@ -233,9 +264,14 @@ pub struct Collage {
 
 #[wasm_bindgen]
 impl Collage {
-    #[wasm_bindgen(constructor)]
-    pub fn new(file: &[u8], run: Function) -> Answered<Collage> {
-        let cutter = model(file, "the cutout model", run).and_then(Cutter::new);
+    /// See `open`.
+    pub async fn open(
+        models: String,
+        runtime: String,
+        device: Option<String>,
+    ) -> Answered<Collage> {
+        let model = open(Role::Cutout, models, runtime, device).await;
+        let cutter = model.and_then(Cutter::new);
         Ok(Self {
             cutter: Some(cutter.map_err(told)?),
             birds: Vec::new(),

@@ -47,7 +47,7 @@ impl Sheet for Work {
 
     fn foot(&self, cx: &Cx) -> Vec<Verb> {
         let look = main("Look at the birds", Action::Close);
-        let has_rest = cx.status.done < cx.status.all;
+        let has_rest = cx.status.has_rest();
         match &cx.status.state {
             State::Working => vec![Verb::new("Stop", Action::Stop), look],
             State::Failed(_) => vec![main("Try again", Action::GoOn)],
@@ -77,7 +77,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
             let left = status.left().map(|left| format!("About {left}. "));
             let mut text = left.unwrap_or_default() + "You can look at everything that is done.";
             if cfg!(target_arch = "wasm32") {
-                text += " Keep this page open, because the browser stops the work otherwise.";
+                text += " The work stops when you leave this page, and goes on when you come back.";
             }
             say(ui, &text);
         }
@@ -98,18 +98,26 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
     }
     if status.all > 0 && status.done < status.all {
         let numbers = status.numbers();
-        let title = if crate::work::ROLES.contains(&Role::Identify) {
-            "Finding and naming birds"
-        } else {
+        // In a browser, names come later.
+        let title = if cfg!(target_arch = "wasm32") || !cx.settings.options.names {
             "Finding birds"
+        } else {
+            "Finding and naming birds"
         };
         bar(ui, title, &numbers, status.share());
+    }
+    if status.is_working() && status.done == status.all && status.unnamed > 0 {
+        let named = status.all - status.unnamed;
+        let of = [named, status.all]
+            .map(|count| grouped(count as u64))
+            .join(" of ");
+        bar(ui, "Naming birds", &of, named as f32 / status.all as f32);
     }
     if let Some(problem) = &status.nameless {
         ui.add_space(10.0);
         failed(ui, "Species are not named");
         quiet(ui, problem, pencil());
-        let can_retry = !status.is_working() && !cfg!(target_arch = "wasm32");
+        let can_retry = !status.is_working();
         if can_retry && small_button(ui, "Try again", "Try to name them again") {
             cx.act(Action::GoOn);
         }

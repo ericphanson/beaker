@@ -1,16 +1,18 @@
 //! The work on threads.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread;
 
 use anyhow::{anyhow, bail, ensure, Result};
 use beaker::detector::{self, Detector};
+use beaker::geometry::PixelRect;
 use beaker::models::{self, Choice, Role};
 use beaker::outputs::{self, Outputs};
+use beaker::overlay::shrunk;
 use beaker::photo::{self, Found, Photo, Place, Source};
 use beaker::pipeline::{self, workers};
 use beaker::quality::Scorer;
@@ -19,11 +21,12 @@ use beaker::session::{self, Model};
 use beaker::species::Namer;
 use beaker::watch::{Event, Watch};
 use beaker::{count, sidecar};
-use egui::ColorImage;
+use egui::{ColorImage, Rect, TextureHandle, TextureOptions};
+use image::RgbImage;
 
 use super::{
-    keep_copy, tile_from_copy, tile_from_photo, Full, Handle, Known, News, Options, Post, Queue,
-    Saved, Stop, Target, Want, LEVELS, SCREEN,
+    check_part, color_image, copy, copy_name, crop, made_by, tile, tile_from_copy, Known, News,
+    Options, Post, Saved, Target, Want, LEVELS,
 };
 use crate::collection::{merit, portrait, Fate};
 use crate::kept::{id, Diary, Entry, Kept, Line, MOST_BYTES};
@@ -32,6 +35,87 @@ use crate::view::Pick;
 /// Pictures for tiles that are made at the same time, beside the photos that are being analyzed.
 const TILE_MAKERS: usize = 4;
 
+/// The longest side of the picture of a whole photo that goes to the graphics card.
+const SCREEN: u32 = 4096;
+
+pub type Stop = Arc<AtomicBool>;
+
+/// Work goes on until it is done or this is dropped.
+pub struct Handle(pub Stop);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The pictures that are wanted now, most urgent last. The window replaces the list in every frame, so what has been
+/// scrolled out of view is forgotten.
+#[derive(Default)]
+pub struct Queue {
+    list: Mutex<List>,
+    more: Condvar,
+}
+
+#[derive(Default)]
+struct List {
+    wants: Vec<(Want, PathBuf)>,
+    /// Those that are being made.
+    in_hand: HashSet<Want>,
+    is_closed: bool,
+}
+
+impl Queue {
+    fn list(&self) -> std::sync::MutexGuard<'_, List> {
+        self.list.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The photos on the screen are only of interest in a browser.
+    pub fn replace(&self, wants: Vec<(Want, PathBuf)>, _: &[usize]) {
+        self.list().wants = wants;
+        self.more.notify_all();
+    }
+
+    pub fn close(&self) {
+        self.list().is_closed = true;
+        self.more.notify_all();
+    }
+
+    fn done(&self, want: Want) {
+        self.list().in_hand.remove(&want);
+    }
+}
+
+/// A photo with all its pixels.
+pub struct Full {
+    /// Width and height.
+    pub size: [u32; 2],
+    /// The whole photo, small enough for the graphics card.
+    pub screen: TextureHandle,
+    pixels: RgbImage,
+    /// The pixels that were in view last, and which they are.
+    close: Mutex<Option<([usize; 4], TextureHandle)>>,
+}
+
+impl Full {
+    /// Textures for a part of the photo at 100%, and their places in it. Only this part goes to the graphics card, which
+    /// could not hold many photos, nor a very large one.
+    pub fn close(&self, ctx: &egui::Context, part: Rect) -> Vec<(TextureHandle, Rect)> {
+        let numbers = [part.min.x, part.min.y, part.width(), part.height()];
+        let place = numbers.map(|n| n.round() as usize);
+        let mut close = self.close.lock().unwrap_or_else(PoisonError::into_inner);
+        let texture = match close.take() {
+            Some((known, texture)) if known == place => texture,
+            _ => {
+                let image = crop(&self.pixels, place);
+                ctx.load_texture("pixels", image, TextureOptions::NEAREST)
+            }
+        };
+        *close = Some((place, texture.clone()));
+        vec![(texture, part)]
+    }
+}
+
 fn start(work: impl FnOnce(&Stop) + Send + 'static) -> Handle {
     let stop = Stop::default();
     let handle = Handle(stop.clone());
@@ -39,9 +123,6 @@ fn start(work: impl FnOnce(&Stop) + Send + 'static) -> Handle {
     handle
 }
 
-/// How many bytes have to be downloaded before a model can be used.
-/// The models that this can run.
-pub const ROLES: [Role; 2] = [Role::Detect, Role::Identify];
 /// Models are downloaded without asking, because the first screen says so.
 pub const ASKS: bool = false;
 pub const HAS_EXAMPLES: bool = false;
@@ -52,38 +133,24 @@ pub fn can_pick_folders() -> bool {
     true
 }
 
+/// Why a model cannot be used on this device, as a sentence.
+pub fn unavailable(_: Role) -> Option<&'static str> {
+    None
+}
+
+/// How many bytes have to be downloaded before a model can be used.
 pub fn missing(role: Role) -> Option<u64> {
     models::missing(role, &Choice::from_env(role))
 }
 
 /// Describes the model that would be used, for `Line`.
-fn model_name(role: Role) -> String {
+pub fn model_name(role: Role) -> String {
     let choice = Choice::from_env(role);
     match (choice.path, choice.url) {
         (Some(path), _) => id(&path),
         (None, Some(url)) => format!("{url} {:?}", choice.md5),
         (None, None) => models::default_model(role).md5.into(),
     }
-}
-
-/// `found_by`, `named_by` and `scored_by` for the present options. The number in front changes when beaker itself
-/// computes something else from the same model.
-pub fn made_by(options: &Options) -> [String; 3] {
-    let Options {
-        confidence,
-        small_birds,
-        close_ups,
-        sure,
-        near,
-        anywhere,
-        ..
-    } = options;
-    let [detect, identify, quality] = [Role::Detect, Role::Identify, Role::Quality].map(model_name);
-    [
-        format!("2 {detect} {confidence:?} {small_birds} {close_ups}"),
-        format!("1 {identify} {sure} {near:?} {anywhere}"),
-        format!("1 {quality}"),
-    ]
 }
 
 /// Finds the photos in `paths`, tells what is known about them from before, and analyzes the others.
@@ -165,57 +232,24 @@ fn working(post: Post, work: impl FnOnce(&Post, &Watch) -> Result<()> + Send + '
 /// What is known about each photo: from the records that were opened, or else from the cache.
 fn lines(found: &Found, options: &Options, kept: &Kept) -> Vec<Line> {
     let mut cache = kept.records(&found.photos);
-    let [found_by, named_by, scored_by] = made_by(options);
+    let made_by = made_by(options);
     let line = |photo: &Source| {
         let id = id(&photo.path);
-        let new = Record::new(photo);
-        if let Some(record) = found.known.get(&photo.path) {
-            // What somebody opened counts, however it was made.
-            let is_named = record.birds().iter().any(|bird| bird.species.is_some());
-            return Line {
-                id,
-                found_by: found_by.clone(),
-                named_by: if is_named {
-                    named_by.clone()
-                } else {
-                    String::new()
-                },
-                scored_by: scored_by.clone(),
-                record: record.clone(),
-            };
-        }
-        let mut line = cache.remove(&id).unwrap_or(Line {
+        let Some(record) = found.known.get(&photo.path) else {
+            return Line::from_cache(id, photo, &made_by, &mut cache);
+        };
+        // What somebody opened counts, however it was made.
+        let is_named = record.birds().iter().any(|bird| bird.species.is_some());
+        let [found_by, named_by, scored_by] = made_by.clone();
+        Line {
             id,
-            record: new.clone(),
-            ..Line::default()
-        });
-        (line.record.photo, line.record.relative) = (new.photo, new.relative);
-        if line.found_by != found_by {
-            line.record.forget_birds();
-            line.found_by = found_by.clone();
-            line.named_by.clear();
+            found_by,
+            named_by: if is_named { named_by } else { String::new() },
+            scored_by,
+            record: record.clone(),
         }
-        if line.named_by != named_by {
-            line.named_by.clear();
-        }
-        if line.scored_by != scored_by {
-            line.record.quality = None;
-            line.scored_by = scored_by.clone();
-        }
-        line
     };
     found.photos.iter().map(line).collect()
-}
-
-impl Line {
-    fn needs_names(&self, options: &Options) -> bool {
-        options.names && self.named_by.is_empty() && self.record.may_have_birds()
-    }
-
-    fn is_complete(&self, options: &Options) -> bool {
-        let is_scored = self.record.quality.is_some() || !options.quality;
-        self.record.birds.is_some() && !self.needs_names(options) && is_scored
-    }
 }
 
 /// A photo to analyze.
@@ -388,7 +422,7 @@ pub fn make_tiles(queue: Arc<Queue>, kept: Arc<Kept>, post: Post) {
         let (queue, kept, post) = (queue.clone(), kept.clone(), post.clone());
         thread::spawn(move || {
             while let Some((want, path)) = next(&queue) {
-                let tile = tile(want, &path, &kept).map_err(|error| format!("{error:#}"));
+                let tile = make_tile(want, &path, &kept).map_err(|error| format!("{error:#}"));
                 post.send(News::Tile(want, tile));
                 queue.done(want);
             }
@@ -405,8 +439,10 @@ fn next(queue: &Queue) -> Option<(Want, PathBuf)> {
         if list.is_closed {
             return None;
         }
-        if let Some(next) = Queue::try_next(&mut list) {
-            return Some(next);
+        while let Some((want, path)) = list.wants.pop() {
+            if list.in_hand.insert(want) {
+                return Some((want, path));
+            }
         }
         list = queue
             .more
@@ -415,13 +451,32 @@ fn next(queue: &Queue) -> Option<(Want, PathBuf)> {
     }
 }
 
-fn tile(want: Want, path: &Path, kept: &Kept) -> Result<ColorImage> {
+fn make_tile(want: Want, path: &Path, kept: &Kept) -> Result<ColorImage> {
     let id = id(path);
-    if let Some(tile) = tile_from_copy(want, &id, kept) {
+    let longest = want.width.max(want.height);
+    let level = LEVELS.into_iter().find(|&level| level >= longest);
+    let levels = LEVELS.into_iter().filter(|&level| level >= longest);
+    let kept_copy = levels
+        .filter_map(|level| kept.copy(&copy_name(&id, want.part, level)))
+        .next();
+    if let Some(tile) = kept_copy.and_then(|copy| tile_from_copy(want, &copy)) {
         return Ok(tile);
     }
     let photo = photo::read(path)?;
-    tile_from_photo(want, &id, kept, &photo.pixels)
+    check_part(&photo.pixels, want.part)?;
+    if let Some(level) = level {
+        keep_copy(&id, want.part, level, kept, &photo.pixels);
+    }
+    Ok(tile(&photo.pixels, want.part, want))
+}
+
+fn keep_copy(id: &str, part: Option<PixelRect>, level: u32, kept: &Kept, photo: &RgbImage) {
+    let name = copy_name(id, part, level);
+    if !kept.has_copy(&name) {
+        if let Some(jpeg) = copy(photo, part, level) {
+            kept.keep_copy(&name, jpeg);
+        }
+    }
 }
 
 /// Opens the system's dialog for files on another thread, because it blocks.
@@ -444,6 +499,13 @@ pub fn ask(ctx: &egui::Context, pick: Pick, start: Option<PathBuf>) -> Receiver<
     dialog
 }
 
+/// Uploads a picture of a whole photo, made smaller if the graphics card needs that.
+fn picture(ctx: &egui::Context, pixels: &RgbImage, longest_side: u32) -> TextureHandle {
+    let most = ctx.input(|input| input.max_texture_side) as u32;
+    let small = color_image(&shrunk(pixels, longest_side.min(most)));
+    ctx.load_texture("photo", small, TextureOptions::LINEAR)
+}
+
 /// Decodes one photo.
 pub fn read(i: usize, path: PathBuf, post: Post) {
     thread::spawn(move || {
@@ -459,8 +521,13 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
             let side = monitor.map_or(SCREEN, |monitor| {
                 (size * (monitor / size).min_elem()).max_elem().round() as u32
             });
-            let screen = post.picture(&photo.pixels, side.min(SCREEN));
-            Arc::new(Full { photo, screen })
+            let screen = picture(&post.ctx, &photo.pixels, side.min(SCREEN));
+            Arc::new(Full {
+                size: [width, height],
+                screen,
+                pixels: photo.pixels,
+                close: Mutex::default(),
+            })
         });
         post.send(News::Full(i, full.map_err(|error| format!("{error:#}"))));
     });
@@ -715,7 +782,8 @@ mod tests {
                 ..Default::default()
             };
             post.ctx.run_ui(card, |_| {}).textures_delta.clear();
-            assert_eq!(post.picture(&photo, SCREEN).resolution()[0], side as usize);
+            let picture = picture(&post.ctx, &photo, SCREEN);
+            assert_eq!(picture.resolution()[0], side as usize);
         }
     }
 
@@ -780,5 +848,14 @@ mod tests {
         fs::rename(&day, folder.path().join("moved")).unwrap();
         assert_eq!(save().errors.len(), 2);
         assert!(!day.exists());
+    }
+
+    #[test]
+    fn a_crop_has_the_pixels_of_its_place() {
+        let pixels = RgbImage::from_fn(5, 4, |x, y| image::Rgb([x as u8, y as u8, 7]));
+        let image = crop(&pixels, [1, 2, 3, 2]);
+        assert_eq!(image.resolution(), [3, 2]);
+        assert_eq!(image.pixels()[0], egui::Color32::from_rgb(1, 2, 7));
+        assert_eq!(image.pixels()[5], egui::Color32::from_rgb(3, 3, 7));
     }
 }

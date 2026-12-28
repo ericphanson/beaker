@@ -1,4 +1,4 @@
-//! JavaScript bindings for beaker. The page reads the files and runs the models; everything else happens here.
+//! JavaScript bindings for beaker. The page reads the files; everything else happens here.
 
 #[cfg(target_arch = "wasm32")]
 mod page;

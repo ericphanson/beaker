@@ -10,7 +10,7 @@ mod flight;
 mod flock;
 mod frame;
 mod full;
-// Browsers have no files, so nothing is kept there yet.
+// Browsers keep the same lines, but `work/web` stores them, so the part for files is not used there.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod kept;
 mod nav;

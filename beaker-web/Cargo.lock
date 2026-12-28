@@ -181,6 +181,7 @@ version = "0.7.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "beaker-collage",
  "chrono",
  "dirs",
  "fast_image_resize",
@@ -189,6 +190,7 @@ dependencies = [
  "half",
  "image",
  "imageproc",
+ "js-sys",
  "kamadak-exif",
  "log",
  "lzma-rust2",
@@ -205,7 +207,23 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-time",
+]
+
+[[package]]
+name = "beaker-collage"
+version = "0.7.0"
+dependencies = [
+ "ab_glyph",
+ "ab_glyph_rasterizer",
+ "anyhow",
+ "fast_image_resize",
+ "image",
+ "libm",
+ "rayon",
+ "serde",
 ]
 
 [[package]]
@@ -217,7 +235,6 @@ dependencies = [
  "console_error_panic_hook",
  "image",
  "js-sys",
- "ndarray",
  "serde",
  "serde_json",
  "wasm-bindgen",

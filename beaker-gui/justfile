@@ -61,12 +61,14 @@ web-build:
     runtime=beaker-gui/web/node_modules/onnxruntime-web
     ort=ort-$(node -p "JSON.parse(fs.readFileSync('$runtime/package.json')).version")
     mkdir "$site/$ort"
-    cp "$runtime"/dist/{ort.wasm.min.mjs,ort-wasm-simd-threaded.mjs,ort-wasm-simd-threaded.wasm} "$site/$ort"
+    # Three builds: for the CPU, and for WebGPU in browsers with and without JSPI. A visitor downloads one of them
+    cp "$runtime"/dist/{ort.{wasm,jspi,webgpu}.min.mjs,ort-wasm-simd-threaded{,.jspi,.asyncify}.{mjs,wasm}} "$site/$ort"
     mkdir "$site/examples"
     cp beaker-gui/examples/*.webp "$site/examples"
     examples=examples-$(version "$site/examples")
     mv "$site/examples" "$site/$examples"
     sed "s|\./ort/|./$ort/|g; s|\./examples|./$examples|g" beaker-gui/web/page.js > "$site/app/page.js"
+    cp beaker-gui/web/worker.js "$site/app"
     app=app-$(version "$site/app")
     mv "$site/app" "$site/$app"
     # sw.js drops the directories that the page does not name

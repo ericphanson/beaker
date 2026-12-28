@@ -3,7 +3,7 @@
 use beaker::models::Role;
 use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
 
-use crate::collection::Collection;
+use crate::collection::{Collection, Photo};
 use crate::work::Saved;
 
 #[derive(Debug, Default, PartialEq)]
@@ -55,6 +55,8 @@ pub struct Status {
     pub all: usize,
     pub done: usize,
     pub failed: usize,
+    /// How many of those that are analyzed have birds that nobody has tried to name. In a browser, names come later.
+    pub unnamed: usize,
     /// Why birds get no names.
     pub nameless: Option<String>,
     pub saving: Option<Stage>,
@@ -132,8 +134,14 @@ impl Status {
     }
 
     /// Counts the photos after a change.
-    pub fn count(&mut self, collection: &Collection) {
+    pub fn count(&mut self, collection: &Collection, with_names: bool) {
         self.all = collection.photos.len();
+        let is_unnamed = |photo: &&Photo| {
+            let mut birds = photo.birds().iter();
+            birds.any(|bird| bird.species.is_none())
+        };
+        let unnamed = collection.photos.iter().filter(is_unnamed);
+        self.unnamed = if with_names { unnamed.count() } else { 0 };
         self.failed = collection.failed().count();
         let done = self.all - collection.unanalyzed().len();
         if self.is_working() && done != self.done {
@@ -156,6 +164,24 @@ impl Status {
         self.done as f32 / self.all.max(1) as f32
     }
 
+    /// `Birds in 412 of 1,204`, and once these are found, `Names in 30 of 1,204`
+    pub fn short_numbers(&self) -> String {
+        if self.done < self.all || self.unnamed == 0 {
+            return format!("Birds in {}", self.numbers());
+        }
+        let (done, all) = (self.all - self.unnamed, self.all);
+        format!(
+            "Names in {} of {}",
+            grouped(done as u64),
+            grouped(all as u64)
+        )
+    }
+
+    /// Whether there is anything left to do for the photos.
+    pub fn has_rest(&self) -> bool {
+        self.done < self.all || self.unnamed > 0
+    }
+
     /// `412 of 1,204`
     pub fn numbers(&self) -> String {
         format!(
@@ -169,7 +195,7 @@ impl Status {
     pub fn left(&self) -> Option<String> {
         self.pace
             .left(self.all as u64)
-            .filter(|_| self.state == State::Working)
+            .filter(|_| self.state == State::Working && self.done < self.all)
     }
 
     /// Whether there are photos that nobody has asked beaker to look at yet, or not anymore.

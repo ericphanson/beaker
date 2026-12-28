@@ -109,25 +109,21 @@ fn analysis(ui: &mut Ui, cx: &mut Cx) {
             |options, on| options.close_ups = if on { 8 } else { 0 },
         ),
     ];
-    if crate::work::ROLES.contains(&beaker::models::Role::Identify) {
-        switches.insert(
-            0,
-            (
-                "Name the species",
-                "Uses the place and the date of the photo, if it has them.",
-                options.names,
-                |options, on| options.names = on,
-            ),
-        );
-    }
-    if !cfg!(target_arch = "wasm32") {
-        switches.push((
-            "Technical quality",
-            "Scores the whole photo from 0 to 100, not the bird.",
-            options.quality,
-            |options, on| options.quality = on,
-        ));
-    }
+    switches.insert(
+        0,
+        (
+            "Name the species",
+            "Uses the place and the date of the photo, if it has them.",
+            options.names,
+            |options, on| options.names = on,
+        ),
+    );
+    switches.push((
+        "Technical quality",
+        "Scores the whole photo from 0 to 100, not the bird.",
+        options.quality,
+        |options, on| options.quality = on,
+    ));
     for (title, note, is_on, set) in switches {
         if line(ui, title, note, End::Check(is_on)) {
             change(cx, |settings| set(&mut settings.options, !is_on));
@@ -137,6 +133,11 @@ fn analysis(ui: &mut Ui, cx: &mut Cx) {
 
 impl Page {
     fn files(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        if let Some(reason) = crate::work::unavailable(beaker::models::Role::Cutout) {
+            section(ui, "This device");
+            ui.add_space(8.0);
+            quiet(ui, reason, crate::style::pencil());
+        }
         let Some(folder) = cx.kept.folder() else {
             return;
         };

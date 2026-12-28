@@ -134,7 +134,7 @@ pub fn stage(ui: &mut Ui, cx: &mut Cx, picture: &mut Picture, photo: usize) {
         }
         full => {
             let full = full.and_then(|full| full.as_deref().ok());
-            let place = picture.show(ui, photo, one, focus, tile, full);
+            let place = picture.show(ui, one, focus, tile, full);
             if let Some(tile) = tile.filter(|_| !picture.is_close) {
                 cx.note(photo, place, None, Some(tile));
             }
