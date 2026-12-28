@@ -1017,6 +1017,14 @@ impl Collages {
         self.design(kind);
     }
 
+    pub fn middle_on_screen(&self) -> [f32; 2] {
+        self.stage
+            .canvas
+            .expect("there is a canvas")
+            .center()
+            .into()
+    }
+
     /// Where a bird is that no other one covers.
     pub fn a_bird(&self) -> [f32; 2] {
         self.a_bird_but(None)
@@ -1056,6 +1064,10 @@ impl Collages {
     pub fn birds(&self) -> usize {
         let arranged = self.stage.arranged.as_ref();
         arranged.map_or(0, |arranged| arranged.places.len())
+    }
+
+    pub fn keep_cutouts(&mut self) {
+        self.cast.keep_cutouts();
     }
 
     /// As after the model has cut out birds that were round before.

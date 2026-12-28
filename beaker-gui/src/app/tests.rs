@@ -511,6 +511,14 @@ fn collages(size: [f32; 2]) -> Gui<'static> {
 }
 
 fn collages_at(frames: f32, size: [f32; 2]) -> Gui<'static> {
+    let mut gui = cutting_at(frames, size);
+    gui.state_mut().views.collages.keep_cutouts();
+    settle(&mut gui);
+    gui
+}
+
+/// The same, but the birds are still being cut out, so that better cutouts can come at any time.
+fn cutting_at(frames: f32, size: [f32; 2]) -> Gui<'static> {
     let mut gui = gui_at(frames, size, Vec::new(), Folders::default());
     let ctx = gui.ctx.clone();
     gui.state_mut().show_examples();
@@ -675,6 +683,12 @@ fn drag(gui: &mut Gui, at: [f32; 2], by: [f32; 2], is_held: bool) {
     }
 }
 
+/// So far towards the middle of the collage, at whose edge a bird stops.
+fn inward(gui: &Gui, at: [f32; 2], by: [f32; 2]) -> [f32; 2] {
+    let middle = gui.state().views.collages.middle_on_screen();
+    [0, 1].map(|k| by[k].copysign(middle[k] - at[k]))
+}
+
 #[test]
 fn a_finger_moves_a_bird_and_nothing_else() {
     use egui::TouchPhase::{End, Start};
@@ -682,13 +696,16 @@ fn a_finger_moves_a_bird_and_nothing_else() {
     rest(&mut gui);
     let first = birds(&gui);
     let at = gui.state().views.collages.a_bird();
-    drag(&mut gui, at, [40.0, 100.0], false);
+    let by = inward(&gui, at, [40.0, 100.0]);
+    drag(&mut gui, at, by, false);
     let moved = birds(&gui);
     // Then it is held. To let go of it takes a touch.
-    let at = [at[0] + 40.0, at[1] + 100.0];
-    drag(&mut gui, at, [-30.0, 20.0], false);
-    touch(&mut gui, Start, [at[0] - 30.0, at[1] + 20.0]);
-    touch(&mut gui, End, [at[0] - 30.0, at[1] + 20.0]);
+    let at = [at[0] + by[0], at[1] + by[1]];
+    let by = inward(&gui, at, [30.0, 20.0]);
+    drag(&mut gui, at, by, false);
+    let at = [at[0] + by[0], at[1] + by[1]];
+    touch(&mut gui, Start, at);
+    touch(&mut gui, End, at);
     assert!(!sees(&gui, "Take out"));
     // Each movement is undone alone.
     for before in [moved, first] {
@@ -700,13 +717,16 @@ fn a_finger_moves_a_bird_and_nothing_else() {
         }
     }
     let at = gui.state().views.collages.a_bird();
-    drag(&mut gui, at, [0.0, 60.0], true);
+    let by = inward(&gui, at, [0.0, 60.0]);
+    drag(&mut gui, at, by, true);
     // Another one that is moved comes to the front.
-    touch(&mut gui, Start, [at[0], at[1] + 60.0]);
-    touch(&mut gui, End, [at[0], at[1] + 60.0]);
+    let at = [at[0] + by[0], at[1] + by[1]];
+    touch(&mut gui, Start, at);
+    touch(&mut gui, End, at);
     let front = birds(&gui).last().unwrap().0;
     let at = gui.state().views.collages.a_bird_but(Some(front as u32));
-    drag(&mut gui, at, [20.0, 20.0], false);
+    let by = inward(&gui, at, [20.0, 20.0]);
+    drag(&mut gui, at, by, false);
     assert_ne!(birds(&gui).last().unwrap().0, front);
 }
 
@@ -816,7 +836,7 @@ fn a_finger_that_the_system_takes_away_is_lifted() {
 
 #[test]
 fn birds_that_could_not_be_cut_out_are_tried_again() {
-    let mut gui = collages([390.0, 844.0]);
+    let mut gui = cutting_at(4.0, [390.0, 844.0]);
     gui.state_mut().cutting = None;
     send(&mut gui, [News::AllCut(Err("no memory".into()))]);
     assert_sees(&gui, &["birds could not be cut out"]);

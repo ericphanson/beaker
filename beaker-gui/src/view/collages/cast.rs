@@ -190,6 +190,16 @@ impl Cast {
         true
     }
 
+    /// Takes no better cutouts, which would come in the middle of a test.
+    #[cfg(test)]
+    pub fn keep_cutouts(&mut self) {
+        let is_round = |member: &&mut Member| member.state == State::Round;
+        for member in self.members.iter_mut().filter(is_round) {
+            member.state = State::Cut;
+        }
+        self.has_better = false;
+    }
+
     /// No more cutouts come.
     pub fn end(&mut self, result: Result<(), String>) {
         self.problem = result.err();
