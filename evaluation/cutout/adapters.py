@@ -237,7 +237,9 @@ class EfficientTam:
 
     def __init__(self, name: str, options: list[str]):
         sys.path.insert(0, "EfficientTAM")
-        torch.jit.script = lambda module: module  # new versions of torch do not have it
+        # New versions of torch do not have the first, and need minutes for the second
+        torch.jit.script = lambda module: module
+        torch.compile = lambda module, **options: module
         from efficient_track_anything.build_efficienttam import build_efficienttam
         from efficient_track_anything.efficienttam_image_predictor import (
             EfficientTAMImagePredictor,

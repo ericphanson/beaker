@@ -13,6 +13,7 @@ import json
 import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import cv2
@@ -26,6 +27,7 @@ import score
 
 MARGIN = 0.25  # of the longer side of the box
 AT_EDGE = 0.01
+PALE = 0.05  # of the inside of the birds
 CLEAR = 64  # pixels; shorter birds are left out of the measure of the outline
 cv2.setNumThreads(1)  # there are many processes
 
@@ -69,18 +71,33 @@ def join(mask: np.ndarray, view, opacity: np.ndarray, area):
     np.maximum(mask[y0:y1, x0:x1], alpha, out=mask[y0:y1, x0:x1])
 
 
-def sharpened(photo: Image.Image, view, opacity: np.ndarray, most: int = 1024):
-    """Moves the edges of a coarse mask to those of the photo with a guided filter (He et al., 2010)."""
+def coarse(photo: Image.Image, view, most: int):
+    """The size at which a mask is refined, and the crop in this size."""
     width, height = view[2] - view[0], view[3] - view[1]
     scale = min(1, most / max(width, height))
     size = max(round(width * scale), 1), max(round(height * scale), 1)
-    guide = np.asarray(photo.resize(size, Image.Resampling.BILINEAR, box=view))
-    coarse = cv2.resize(opacity.astype(np.float32), size, interpolation=cv2.INTER_CUBIC)
+    guide = photo.resize(size, Image.Resampling.BILINEAR, box=view)
+    return size, np.asarray(guide).astype(np.float32) / 255
+
+
+def sharpened(photo: Image.Image, view, opacity: np.ndarray, steeper=3.0, more=0.0):
+    """Enlarges the logits instead of the opacity, and makes them steeper. This removes haze and narrows soft edges."""
+    size, _ = coarse(photo, view, 1536)
+    opacity = opacity.astype(np.float32).clip(1e-4, 1 - 1e-4)
+    logits = np.log(opacity / (1 - opacity)).clip(-6, 6)
+    grows = size[0] >= logits.shape[1]
+    how = cv2.INTER_CUBIC if grows else cv2.INTER_AREA
+    logits = cv2.resize(logits, size, interpolation=how) + more
+    return 1 / (1 + np.exp(-steeper * logits))
+
+
+def filtered(photo: Image.Image, view, opacity: np.ndarray):
+    """Moves the edges of a coarse mask to those of the photo with a guided filter (He et al., 2010)."""
+    size, guide = coarse(photo, view, 1024)
+    mask = cv2.resize(opacity.astype(np.float32), size, interpolation=cv2.INTER_CUBIC)
     # About the width of a cell of a mask with 100 cells on a side
     radius = max(round(max(size) / 100), 2)
-    fine = cv2.ximgproc.guidedFilter(
-        guide.astype(np.float32) / 255, coarse, radius, 1e-4
-    )
+    fine = cv2.ximgproc.guidedFilter(guide, mask, radius, 1e-4)
     # The filter blurs where the photo has no edge
     return (1.5 * (fine - 0.5) + 0.5).clip(0, 1)
 
@@ -89,10 +106,7 @@ def matted(photo: Image.Image, view, opacity: np.ndarray, most: int = 640):
     """Computes the opacity again near the outline, by closed-form matting (Levin et al., 2008)."""
     from pymatting import estimate_alpha_cf
 
-    width, height = view[2] - view[0], view[3] - view[1]
-    scale = min(1, most / max(width, height))
-    size = max(round(width * scale), 1), max(round(height * scale), 1)
-    guide = np.asarray(photo.resize(size, Image.Resampling.BILINEAR, box=view)) / 255
+    size, guide = coarse(photo, view, most)
     known = trimap(cv2.resize(opacity.astype(np.float32), size))
     if not (known == 0).any() or not (known == 1).any() or not (known == 0.5).any():
         return opacity
@@ -111,7 +125,13 @@ def trimap(opacity: np.ndarray) -> np.ndarray:
     return np.where(inner > 0, 1.0, np.where(outer > 0, 0.5, 0.0)).astype(np.float32)
 
 
-REFINE = {"guided": sharpened, "closed-form": matted}
+REFINE = {
+    "sharp": sharpened,
+    # EdgeTAM is less sure of what it sees, and leaves holes in the birds
+    "filled": partial(sharpened, steeper=6, more=0.5),
+    "guided": filtered,
+    "closed-form": matted,
+}
 
 
 class Photos(Dataset):
@@ -175,9 +195,10 @@ class Photos(Dataset):
         return index, torch.from_numpy(pictures), hints, about
 
 
-def outline_error(label: np.ndarray, mask: np.ndarray) -> float | None:
-    """The fraction of the band around the outlines on which mask and label disagree. Only for birds that were found."""
-    seen, wrong, area = mask >= 127.5, 0, 0
+def outlines(label: np.ndarray, mask: np.ndarray) -> dict:
+    """`outline` is the fraction of the band around the outlines on which mask and label disagree, and `pale` the
+    fraction of the birds inside of the band with an opacity below 90%. Only for birds that were found."""
+    seen, wrong, area, pale, inner = mask >= 127.5, 0, 0, 0, 0
     for number in set(np.unique(label).tolist()) - {0, score.BOX_ONLY, score.OPEN}:
         x0, y0, x1, y1 = score.box_of(label == number)
         length = max(x1 - x0, y1 - y0)
@@ -194,7 +215,12 @@ def outline_error(label: np.ndarray, mask: np.ndarray) -> float | None:
         near = (apart <= band) & ((label[window] == number) | (label[window] == 0))
         area += int(near.sum())
         wrong += int((near & (seen[window] != (shape > 0))).sum())
-    return wrong / area if area else None
+        inside = (apart > band) & (shape > 0)
+        inner += int(inside.sum())
+        pale += int((inside & (mask[window] < 0.9 * 255)).sum())
+    return dict(
+        outline=wrong / area if area else None, pale=pale / inner if inner else None
+    )
 
 
 def judge(row: dict, data: Path, about: dict, maps, refine: str | None, keep):
@@ -214,7 +240,7 @@ def judge(row: dict, data: Path, about: dict, maps, refine: str | None, keep):
         return dict(id=row["id"], edge=score.edge_error(mask, truth["opacity"]))
     label = score.read(data / "dev" / "labels" / f"{row['id']}.png")
     facts = score.compare(label, mask, row["complete"], about["boxes"])
-    facts["outline"] = outline_error(label, mask)
+    facts |= outlines(label, mask)
     return dict(id=row["id"], error=None, detected=len(about["boxes"])) | facts
 
 
@@ -272,6 +298,8 @@ def summary(data: Path, name: str) -> dict:
         gone=100 * (facts["gone"] > 0).mean(),
         detected=100 * failed[(facts["gone_unseen"] == 0).to_numpy()].mean(),
         outline=100 * facts["outline"].mean(),
+        hazy=100 * (facts["haze"] > score.HAZY).mean(),
+        pale=100 * (facts["pale"] > PALE).mean(),
         edge=100 * edges["edge"].fill_nan(None).mean(),
     )
 

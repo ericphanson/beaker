@@ -8,7 +8,6 @@ The first two names have to be `isnet` and `today`. Every model is compared with
 import argparse
 from pathlib import Path
 
-import numpy as np
 import polars as pl
 
 import score
@@ -27,6 +26,7 @@ SOURCE = [
     "OVIS",
     "EntitySeg and BIG",
 ]
+PALE = 0.05  # as in models.py
 KINDS = {
     "lost": pl.col("lost") > score.SPOILED,
     "stray": pl.col("stray").fill_null(0) > score.SPOILED,
@@ -69,24 +69,28 @@ def main():
         print(score.table(["", *groups], rows))
         return
     draw = score.Groups(first["group"].to_numpy())
-    along = score.Groups(edges[args.names[0]]["group"].to_numpy())
-    # The outline only counts where the bird was found: compare the photos on which today's model and this one do that
+    # The edges only count on photos whose cutout is good with both ISNet and this model
     rows = []
+    good = {
+        name: set(facts[name].filter(failed[name] == 0)["id"]) for name in args.names
+    }
     for name in args.names:
         frame = facts[name]
         row = [name, score.percent(draw.mean(failed[name]))]
         for other in args.names[:2]:
             change = draw.mean(failed[name] - failed[other], is_change=True)
             row.append("" if name == other else points(change))
-        kinds = frame.select(**KINDS).to_numpy().mean(0)
-        row += [f"{100 * value:.1f}" for value in kinds]
-        outline = frame["outline"].cast(pl.Float64).to_numpy()
-        reference = facts["isnet"]["outline"].cast(pl.Float64).to_numpy()
-        row.append(
-            f"{100 * np.nanmean(np.where(np.isnan(reference), np.nan, outline)):.1f}"
-        )
-        soft = edges[name]["edge"].fill_nan(None).cast(pl.Float64).to_numpy()
-        row.append(f"{100 * along.mean(soft)[0]:.1f}")
+        row += [
+            f"{100 * value:.1f}" for value in frame.select(**KINDS).to_numpy().mean(0)
+        ]
+        both = pl.col("id").is_in(list(good[name] & good[args.names[0]]))
+        for table, column in ((facts, "outline"), (edges, "edge")):
+            pair = [table[each].filter(both)[column] for each in (name, args.names[0])]
+            pair = [values.cast(pl.Float64).fill_nan(None).mean() for values in pair]
+            row.append("{:.1f} ({:.1f})".format(*(100 * value for value in pair)))
+        row.append(f"{100 * (frame['haze'] > score.HAZY).mean():.1f}")
+        known = "pale" in frame.columns
+        row.append(f"{100 * (frame['pale'] > PALE).mean():.1f}" if known else "")
         rows.append(row)
     head = [
         "model",
@@ -94,8 +98,10 @@ def main():
         "against ISNet",
         "against today's",
         *KINDS,
-        "outline",
-        "soft edge",
+        "outline (ISNet)",
+        "soft edge (ISNet)",
+        "hazy",
+        "pale",
     ]
     print(
         f"{len(first)} photos in {draw.count} groups; {len(edges[args.names[0]])} photos for the soft edge\n"
