@@ -20,7 +20,7 @@ The models run locally, so your photos never leave your computer. Note that the 
 | `beaker quality` | Score the technical quality of whole photos |
 | `beaker models` | List the models, or download them for offline use |
 
-There is also a [GUI](#gui) for all of this, which also runs in a browser, and a [Rust library](#rust-library).
+There is also a [GUI](#gui) for all of this, which you can [try in your browser](https://ericphanson.github.io/beaker/), and a [Rust library](#rust-library).
 
 ## Installation
 
@@ -243,7 +243,9 @@ All coordinates are in pixels, after applying the EXIF orientation.
 
 ![The GUI on a phone: the opening, the head of a bird, and a series](./beaker-gui/docs/phone.jpg)
 
-The same program runs in browsers, on phones as well as on computers, and your photos stay on your device. It is not part of the releases yet, so you need to build it from a clone of this repository:
+**Try it in your browser: [ericphanson.github.io/beaker](https://ericphanson.github.io/beaker/).** It works on phones as well as on computers, opens with example photos, and your own photos stay on your device.
+
+It also runs as a normal program on your computer, which is faster for many photos. The releases don't include it yet, so you need to build it from a clone of this repository:
 
 ```bash
 cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
