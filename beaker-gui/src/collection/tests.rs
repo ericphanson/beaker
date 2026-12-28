@@ -303,14 +303,6 @@ fn the_owner_decides_before_beaker() {
 }
 
 #[test]
-fn species_are_numbered_by_the_day_they_were_first_seen() {
-    let collection = day();
-    assert_eq!(collection.number_on_list("Ardea alba"), Some(1));
-    assert_eq!(collection.number_on_list("Pica pica"), Some(2));
-    assert_eq!(collection.number_on_list("Ardea cinerea"), None);
-}
-
-#[test]
 fn a_portrait_has_the_eye_on_the_line_and_stays_inside_the_photo() {
     let egret = bird(Some(EGRET), 10.0, 0.0);
     let part = portrait([600, 400], &egret);

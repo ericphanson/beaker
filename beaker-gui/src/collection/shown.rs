@@ -278,25 +278,6 @@ impl Collection {
             .map_or("", |name| &name.scientific)
     }
 
-    /// The position of a species on the life list by the day on which it was first photographed, from 1.
-    pub fn number_on_list(&self, key: &str) -> Option<usize> {
-        let mut first: HashMap<usize, NaiveDateTime> = HashMap::new();
-        for photo in &self.photos {
-            for mark in photo
-                .marks
-                .iter()
-                .filter(|mark| self.kinds[mark.kind].rank == Rank::Species)
-            {
-                if let Some(taken) = photo.record.taken {
-                    let first = first.entry(mark.kind).or_insert(taken);
-                    *first = taken.min(*first);
-                }
-            }
-        }
-        let own = first.get(self.kind_by_name.get(key)?)?;
-        Some(1 + first.values().filter(|other| *other < own).count())
-    }
-
     /// When each photo was taken. One that has not been read yet is where its file is among the others, so that it does
     /// not go somewhere else as soon as its date is known.
     fn dates(&self) -> Vec<Option<NaiveDateTime>> {

@@ -220,7 +220,7 @@ impl View for Photos {
             let photo = shown.photos[k];
             let (words, is_best) = caption(collection, shown, photo, is_kind);
             let mut parts = vec![collection.photos[photo].file_name(), words];
-            parts.extend(is_best.then(|| BEST.to_string()));
+            parts.extend(is_best.then(|| "your best photo".to_string()));
             parts.extend(collection.decision(photo).map(|keep| {
                 let verdict = if keep { "kept" } else { "rejected" };
                 verdict.to_string()
@@ -386,8 +386,6 @@ fn paint(
     Some((photo, ((at - place.min) / scale).to_pos2(), at))
 }
 
-const BEST: &str = "your best photo";
-
 /// The species, and what is wrong with the photo, and whether it is the best photo of the species on whose page one is.
 /// That a photo is sharp is not worth a word.
 fn caption(collection: &Collection, shown: &Shown, photo: usize, is_kind: bool) -> (String, bool) {
@@ -413,6 +411,12 @@ fn caption(collection: &Collection, shown: &Shown, photo: usize, is_kind: bool) 
     let kind = shown.kinds.first().filter(|_| is_kind);
     let is_best = kind.is_some_and(|kind| kind.best.photo == photo && kind.photos > 1);
     (super::photo::capital(&words.join(", ")), is_best)
+}
+
+/// `an American Robin`, `a Eurasian Magpie`
+fn with_article(name: &str) -> String {
+    let has_vowel = name.starts_with(['A', 'E', 'I', 'O', 'U']) && !name.starts_with("Eu");
+    format!("{} {name}", if has_vowel { "an" } else { "a" })
 }
 
 /// What is above the photos. On the page of a species, that is its best photo and what is known about it.
@@ -476,17 +480,14 @@ fn about(ui: &mut Ui, cx: &mut Cx, kind: &Kind) {
     let date = |date: chrono::NaiveDateTime| date.format("%B %-d, %Y").to_string();
     if let Some((first, last)) = kind.first.zip(kind.last) {
         text += &if first.date() == last.date() {
-            format!("Seen on {}.", date(first))
+            format!("Taken on {}.", date(first))
         } else {
-            format!("First seen on {}, last on {}.", date(first), date(last))
+            format!("Taken between {} and {}.", date(first), date(last))
         };
     }
     if kind.is_species() {
         ui.label(RichText::new(key).color(pencil()).font(italic(NAME)));
         ui.add_space(4.0);
-        if let Some(number) = cx.collection.number_on_list(key) {
-            text += &format!(" Number {number} on your list.");
-        }
     } else if let Some(family) = kind.family() {
         text += if family.scientific == key {
             " Beaker is only sure of the family."
@@ -515,8 +516,11 @@ fn about(ui: &mut Ui, cx: &mut Cx, kind: &Kind) {
     }
     for (other, photos) in cx.collection.candidates(key) {
         let text = match photos {
-            1 => format!("1 more photo may show a {}", kind.title()),
-            _ => format!("{photos} more photos may show a {}", kind.title()),
+            1 => format!("1 more photo may show {}", with_article(kind.title())),
+            _ => format!(
+                "{photos} more photos may show {}",
+                with_article(kind.title())
+            ),
         };
         if widgets::link(ui, &text).clicked() {
             cx.act(Action::Enter(Step::Kind(other)));

@@ -450,7 +450,7 @@ fn what_is_dropped_is_opened_and_can_be_opened_again() {
     let folder = tempfile::tempdir().unwrap();
     let paths = photos_with_lines(folder.path());
     let mut gui = gui([1280.0, 800.0], Vec::new(), folders(folder.path()));
-    assert_sees(&gui, &["Find the birds in your photos", "Open a folder"]);
+    assert_sees(&gui, &["Have fun with your bird photos", "Open a folder"]);
     let ctx = gui.ctx.clone();
     for path in paths {
         gui.input_mut().dropped_files.push(Arc::new(Dropped(path)));
@@ -892,7 +892,7 @@ fn the_opening_is_gone_while_filtering_and_with_own_photos() {
     let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Examples, &ctx);
-    let headline = "Find the birds in your photos";
+    let headline = "Have fun with your bird photos";
     wait_until(&mut gui, |gui| sees(gui, "17 species"));
     assert_sees(&gui, &[headline, "in 25 example photos"]);
     click(&mut gui, "Find");

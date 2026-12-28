@@ -11,7 +11,7 @@ use crate::nav::{Over, Place, Step};
 use crate::parts::{self, Parts};
 use crate::picture::{prepare, Near, Picture, Scene};
 use crate::sheets::rules;
-use crate::style::{blue, bold, ground as light, hair, ink, medium, red, BODY, CORNER};
+use crate::style::{blue, bold, ground as light, hair, ink, medium, paper, red, BODY, CORNER};
 use crate::widgets::{self, film, Button, Film, Look, Shot};
 
 /// How much memory the pictures of the other shots may take, in bytes.
@@ -180,8 +180,8 @@ impl View for OneSeries {
         go_with_keys(ui, &mut self.picture, ways);
 
         let has_two = self.has_two(cx);
-        let reference = reference(cx, row, photo).filter(|_| has_two);
-        let panes = match (reference, cx.frame) {
+        let reference = reference(cx, photo).filter(|_| has_two);
+        let mut panes = match (reference, cx.frame) {
             (None, _) => [above, Rect::NOTHING],
             (_, Frame::Hand) => {
                 let (first, second) = above.split_top_bottom_at_fraction(0.5);
@@ -198,6 +198,10 @@ impl View for OneSeries {
                 ]
             }
         };
+        // The best shot is always on the same side, also while it is the one in front.
+        if reference.is_some() && photo == ranked {
+            panes.swap(0, 1);
+        }
         let shown = [Some(photo), reference];
         cx.full.want(match self.picture.is_free() {
             true => shown.into_iter().flatten().collect(),
@@ -244,7 +248,7 @@ impl View for OneSeries {
                     parts::draw(&painter, seen.place, scale, &one.birds()[bird], Parts::ALL);
                 }
             }
-            label(ui, cx, view, row, photo);
+            label(ui, cx, view, row, photo, pane == 0);
         }
         self.prepare(ui, cx, panes[0], &rows, [k, shot], &model);
         controls(ui, cx, above, &mut self.picture, ways, None);
@@ -350,17 +354,13 @@ fn place(row: &Row, photo: usize) -> usize {
 }
 
 /// The shot to compare with: the best one, or the second if the best one is in front.
-fn reference(cx: &Cx, row: &Row, photo: usize) -> Option<usize> {
-    let best = row.best(cx);
-    if best != photo {
-        return Some(best);
-    }
+fn reference(cx: &Cx, photo: usize) -> Option<usize> {
     let ranked = cx.collection.series_of(photo)?;
     ranked.iter().copied().find(|other| *other != photo)
 }
 
 /// What is decided about a shot, at its corner and around it. It leads to the page of the photo.
-fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize) {
+fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_current: bool) {
     let one = &cx.collection.photos[photo];
     let decision = cx.collection.decision(photo);
     let is_kept = cx.collection.keeps(photo);
@@ -384,30 +384,38 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize) {
         None => {}
     }
     let verdict = match beaker::detector::best(one.birds()).and_then(|bird| bird.sharpness) {
-        Some(judged) if judged.verdict == Verdict::NoHead => ", head hidden".into(),
-        Some(judged) => format!(", {}", judged.verdict),
-        None if one.is_analyzed() => ", no bird".into(),
+        Some(judged) if judged.verdict == Verdict::NoHead => "head hidden".into(),
+        Some(judged) => judged.verdict.to_string(),
+        None if one.is_analyzed() => "no bird".into(),
         None => String::new(),
     };
-    let first = format!("{}{verdict}", place(row, photo) + 1);
+    let number = (place(row, photo) + 1).to_string();
     let comma = if text.is_empty() { "" } else { ", " };
     let layout = |text: &str, font, color| painter.layout_no_wrap(text.into(), font, color);
-    let first_shown = layout(&format!("{first}{comma}"), medium(BODY), ink());
+    let on_it = if is_current { paper() } else { ink() };
+    let number_shown = layout(&number, bold(BODY), on_it);
+    let first_shown = layout(&format!("{verdict}{comma}"), medium(BODY), ink());
     let last_shown = layout(text, bold(BODY), color);
-    let wide = first_shown.size().x + last_shown.size().x + 20.0;
+    let lead = number_shown.size().x + 16.0;
+    let words = first_shown.size().x + last_shown.size().x;
+    let wide = lead + if words > 0.0 { words + 18.0 } else { 0.0 };
     let rect = Rect::from_min_size(view.min + vec2(10.0, 10.0), vec2(wide, 32.0));
     let id = ui.scope_id().with(("label", photo));
     let response = ui.interact(rect.expand(6.0), id, Sense::click());
     painter.rect_filled(rect, CORNER, light());
-    let at = pos2(
-        rect.left() + 10.0,
-        rect.center().y - first_shown.size().y / 2.0,
-    );
+    if is_current {
+        // The same mark as in the film.
+        painter.rect_filled(rect.with_max_x(rect.left() + lead), CORNER, ink());
+    }
+    let up = number_shown.size().y / 2.0;
+    let corner = pos2(rect.left() + 8.0, rect.center().y - up);
+    painter.galley(corner, number_shown, on_it);
+    let at = pos2(rect.left() + lead + 8.0, corner.y);
     let next = at + vec2(first_shown.size().x, 0.0);
     painter.galley(at, first_shown, ink());
     painter.galley(next, last_shown, color);
     widgets::focus_ring(ui, &response, rect);
-    let name = format!("Shot {first}{comma}{text}. Open the photo");
+    let name = format!("Shot {number}, {verdict}{comma}{text}. Open the photo");
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
     if response.on_hover_text("Open the photo").clicked() {
         let bird = cx.collection.best_bird_of_series(photo);

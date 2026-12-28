@@ -321,10 +321,11 @@ impl View for End {
                 ui.add(egui::Label::new(text.line_height(Some(22.0))).wrap());
                 ui.add_space(16.0);
                 let shape = |&photo: &usize| grid_shape(cx.collection.photos[photo].size()).0;
-                let target = if cx.frame == Frame::Desk {
-                    200.0
-                } else {
-                    125.0
+                let target = match (cx.frame, photos.len()) {
+                    (Frame::Desk, ..4) => 320.0,
+                    (Frame::Desk, _) => 200.0,
+                    (_, ..4) => 240.0,
+                    _ => 125.0,
                 };
                 let shapes = photos.iter().map(shape);
                 let layout = justified(shapes, inner.width(), target, 7.0, 0.0, 7.0);

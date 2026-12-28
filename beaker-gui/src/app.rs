@@ -611,7 +611,12 @@ impl App {
                 };
                 if self.collection.edit(edit) {
                     self.write_down(&photos);
-                    if self.is_selecting {
+                    // In a series, one sees what has changed, and "Undo" is a button.
+                    let is_series = matches!(self.nav.steps().last(), Some(Step::Series(..)));
+                    if is_series {
+                        self.message = None;
+                        self.end_selecting();
+                    } else if self.is_selecting {
                         let photos = beaker::count(photos.len(), "photo");
                         let text = match stars {
                             Some(5) => format!("{photos} kept"),
