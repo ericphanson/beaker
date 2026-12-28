@@ -76,14 +76,18 @@ web-build:
     cp beaker-gui/web/{sw.js,models.md5} LICENSE NOTICE "$site"
     du -h "$site"/*
 
+# Add the licenses of everything in target/site to it, as for each published version. Needs cargo-about and a network
+web-licenses:
+    bash scripts/licences/collect.sh web > target/site/THIRD-PARTY.txt
+
 # Build the website and serve it on this computer as GitHub Pages would
 web port="8080": web-build
     python3 scripts/pages.py models target/site
     node beaker-gui/web/serve.mjs target/site {{ port }}
 
-# Test how the website in target/site loads. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
+# Test how the website in target/site loads and what it stores. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
 web-test:
-    node --test beaker-gui/web/test.mjs
+    node --test --test-concurrency=1 beaker-gui/web/test.mjs beaker-gui/web/storage.mjs
 
 # Test that the website in target/site finds and names the birds in photos that somebody adds. Downloads the models
 web-test-photos:

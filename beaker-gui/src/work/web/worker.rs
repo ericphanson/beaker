@@ -243,8 +243,10 @@ pub fn take_order(text: &str) {
                 options,
             } => {
                 state.stop_saving();
+                let stop = Rc::new(AtomicBool::new(false));
+                state.saving = Some(stop.clone());
                 spawn_local(async move {
-                    save::save(collection, plan, shots, options).await;
+                    save::save(collection, plan, shots, options, &stop).await;
                     rest_if_idle();
                 });
             }
@@ -254,6 +256,15 @@ pub fn take_order(text: &str) {
     });
     ring();
     rest_if_idle();
+}
+
+/// The owner's photos were removed, and others can come under the same paths.
+#[wasm_bindgen]
+pub fn forget_photos() {
+    with(|state| {
+        state.photos.clear();
+        state.copies.clear();
+    });
 }
 
 impl State {
@@ -544,6 +555,8 @@ impl Run {
         if with(|state| is_current(state)) {
             self.tell(Answer::Ended(result));
             with(|state| state.run = None);
+            // Others wait for this.
+            ring();
         }
         rest_if_idle();
     }
@@ -916,6 +929,8 @@ impl Cutting {
 
     /// Lets pictures be made first. Fails after a stop.
     async fn turn(&self) -> Result<()> {
+        // The decoder may wait for the memory of the photo before.
+        ring();
         until(|state| {
             let is_free = state.tiles.is_empty() && state.large.is_empty();
             (is_free || self.stop.load(Ordering::Relaxed)).then_some(())

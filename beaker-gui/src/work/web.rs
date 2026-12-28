@@ -174,13 +174,30 @@ impl Page {
 /// Finds out what is stored, before the program starts.
 pub async fn look() {
     let own = web::own().await;
+    let missing = missing_models().await;
+    with(|page| {
+        page.own = serde_json::from_str(&own.as_string().unwrap_or_default()).unwrap_or_default();
+        page.missing = missing;
+    });
+}
+
+async fn missing_models() -> HashMap<Role, u64> {
     let mut missing = HashMap::new();
     for role in [&ROLES[..], &[Role::Cutout]].concat() {
         missing.extend(session::missing(role).await.map(|bytes| (role, bytes)));
     }
+    missing
+}
+
+/// Tells that the worker has done what it can without a download. The models that were here can be gone: a browser without
+/// storage keeps none, and another version of the site replaces them.
+async fn end(collection: u32, run: u32, result: Result<(), String>) {
+    let missing = missing_models().await;
     with(|page| {
-        page.own = serde_json::from_str(&own.as_string().unwrap_or_default()).unwrap_or_default();
-        page.missing = missing;
+        if (page.collection, page.run) == (collection, run) {
+            page.missing = missing;
+            page.news(News::Ended(result));
+        }
     });
 }
 
@@ -485,6 +502,14 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
             Answer::Ended(result) => {
                 page.is_idle = true;
                 stay_awake(false);
+                if let Some(Order::Open {
+                    may_download: false,
+                    ..
+                }) = page.open
+                {
+                    spawn_local(end(page.collection, page.run, result));
+                    return;
+                }
                 News::Ended(result)
             }
             Answer::Tile(want, result) => News::Tile(
