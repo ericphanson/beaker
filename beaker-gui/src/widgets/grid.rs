@@ -256,6 +256,8 @@ pub struct Grid {
     zoom: f32,
     /// Where the content is while it follows a finger or a wheel. See `follow_finger`.
     offset: Option<f32>,
+    /// How far one can scroll.
+    most: f32,
     index: Index,
 }
 
@@ -364,10 +366,10 @@ impl Grid {
             let goal = if goal > 0.0 { goal + self.head } else { 0.0 };
             area = area.vertical_scroll_offset(goal.min(most));
             self.offset = None;
-        } else if let Some(offset) = self.follow_finger(ui, id, view, most) {
+        } else if let Some(offset) = self.follow_finger(ui, id, view) {
             area = area.vertical_scroll_offset(offset);
         }
-        area.show_viewport(ui, |ui, visible| {
+        let output = area.show_viewport(ui, |ui, visible| {
             ui.set_width(view.width());
             let top = ui.max_rect().min;
             // Behind the head and the tiles, which take clicks. A mouse selects there, and a finger scrolls.
@@ -379,7 +381,8 @@ impl Grid {
             let ground = ui.interact(ui.clip_rect(), id.with("ground"), sense);
             let above = ui.scope(|ui| head(ui, cx)).response.rect;
             self.head = above.height().max(0.0);
-            ui.set_min_height(self.head + layout.height + self.foot);
+            // The head has already taken its place.
+            ui.set_min_height(layout.height + self.foot);
             cx.scrolled = visible.min.y;
             let visible = visible.translate(egui::vec2(0.0, -self.head));
             self.visible = visible.min.y..visible.max.y;
@@ -460,6 +463,7 @@ impl Grid {
                 );
             }
         });
+        self.most = (output.content_size.y - output.inner_rect.height()).max(0.0);
         if !ui.input(|input| input.pointer.primary_down()) {
             self.press = None;
         }
@@ -472,7 +476,7 @@ impl Grid {
     /// Where to scroll to in this frame. `ScrollArea` moves its content by the way of a finger or a wheel only in the
     /// next frame, so the content would be one frame more behind the finger than necessary. This does it at once, and
     /// leaves the momentum and what is beyond the edges to `ScrollArea`.
-    fn follow_finger(&mut self, ui: &Ui, id: Id, view: Rect, most: f32) -> Option<f32> {
+    fn follow_finger(&mut self, ui: &Ui, id: Id, view: Rect) -> Option<f32> {
         let id = ui.make_persistent_id(IdSalt::new(id));
         let is_dragged = ui.ctx().is_being_dragged(id.with("area"));
         let by = if is_dragged {
@@ -489,7 +493,7 @@ impl Grid {
         }
         let known = || Some(State::load(ui.ctx(), id)?.unclamped_offset().y);
         let offset = last.or_else(known)? - by;
-        if (0.0..=most).contains(&offset) {
+        if (0.0..=self.most).contains(&offset) {
             self.offset = Some(offset);
             return self.offset;
         }

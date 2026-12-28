@@ -875,3 +875,26 @@ fn the_opening_is_gone_while_filtering_and_with_own_photos() {
     assert_sees(&gui, &["2 species in 7 photos"]);
     assert!(!sees(&gui, headline));
 }
+
+#[test]
+fn the_list_ends_with_its_last_tile() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Examples, &ctx);
+    wait_until(&mut gui, |gui| sees(gui, "17 species"));
+    gui.hover_at(egui::pos2(200.0, 400.0));
+    for _ in 0..60 {
+        gui.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            source: egui::MouseWheelSource::Wheel,
+            delta: egui::vec2(0.0, -100.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        });
+        gui.step();
+    }
+    let tiles = gui.get_all_by_role(egui::Role::ListBoxOption);
+    let end = tiles.map(|tile| tile.rect().bottom()).fold(0.0, f32::max);
+    assert!(end > 600.0, "nothing is below {end}");
+}
