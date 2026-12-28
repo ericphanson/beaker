@@ -138,7 +138,7 @@ the other project, but none of ours. We expect intervals of ±2 points for all b
 | D1 | `cull`: pairs of shots ranked as people did | opened parts of `series/` and `cull/` | ≥ −1, above −3 |
 | D2 | `collage`: birds left out or kept as people did | dev and test of `collage/` | ≥ −2, above −5 |
 | D3 | Failed cutouts, with the boxes of each detector | validation photos of `cutout/` | ≤ +1, below +2.5 |
-| D4 | `identify`: same species as with the present box | `test2`, birds found by both | ≥ 97% |
+| D4 | `identify`: same species as with the labeled box | `test2`, birds found by both | ≥ −1, above −3 |
 
 The photos of D1 to D3 have been opened for other questions, but not for a detector. If only the estimate passes, a criterion is undecided.
 
@@ -148,3 +148,25 @@ The photos of D1 to D3 have been opened for other questions, but not for a detec
 | S, F1, F2 and D1 to D3 pass, B1 ≥ −4, but small birds or flocks fail | Default on phones and in browsers without WebGPU only, where time and memory matter most; the GUI says that small birds may be missed |
 | Birds pass, but parts or decisions fail | With the network for close-ups, if it was not part of the test: validate on dev, then test on `test3`. Otherwise the row above |
 | F1, F2, or B1 below −4 | Not used. We report the numbers and keep the present detector |
+
+## Corrected before the training
+
+We checked the plan on 28 December 2026, before anything was trained, and changed this:
+
+- **Photographers of the collage photos.** D2 uses photos from iNaturalist, and 838 flock photos and 757 photos of other animals in the training
+  data are by their photographers. We left out those, 163 new and 57 old flock photos by photographers of validation flocks, and 72 photos of
+  other animals by photographers of the private development flocks: 1,870 in all. 11,992 new flock photos remain, so the data has 125,600 photos.
+- **The second test shares no photographer with the photos of other animals,** as far as we know. For 5,206 of those 21,143 photos, the
+  photographer is unknown.
+- **Speed was measured on files that could not work.** `tools/shrink.py` turned the anchors of D-FINE, some of which are infinite, into 8-bit
+  numbers, and every box became NaN. The files also had no directions, poses or habitats. `export.py` now keeps the anchors at 32 bits. S is
+  decided with the trained file only.
+- **D4 could not pass for a good reason to fail.** Two good boxes of the same bird can lead to different species, so "the same as with the present
+  box" also counts improvements as errors. The criterion now compares both detectors with the labeled box.
+- **No pilot for D-FINE-N.** With COCO weights it finds 60% of the birds, D-FINE-S 67%, and its new level would start without weights. It would
+  be chosen only within 1 point of D-FINE-S, which has to improve by 19 points itself. The first 250,000 samples of the long run are the
+  pilot of D-FINE-S, with the same gate of 78%.
+- **New flock photos keep their boxes.** The private project had labeled them with five views of its detector and checked a sample: 0.6% of the
+  boxes are not birds, and 1.5% of the birds are neither labeled nor ignored. Our teachers only add to them, as in the old flock photos.
+- **Close-ups are 448 pixels wide,** not 576, for at most 12 birds per photo that are at least 24 pixels long. Parts of all other birds are ignored.
+  Quarters are only used for flocks and Open Images, because people labeled the birds in the other sources.

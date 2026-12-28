@@ -1,0 +1,328 @@
+"""What a detector finds on the development photos: birds at an equal number of false boxes, parts and directions.
+
+    python dev.py --data DIR [--dfine D-FINE] NAME=FILE[@SIDE] ...
+
+FILE is a checkpoint of the small or the present detector, or an ONNX file of either. The photos are those that
+`evaluation/detector/small/teachers.py fetch` downloads. The first detector sets the number of false boxes per photo at a
+score of 0.5, or --false does. Training calls `summary`.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [
+    str(HERE.parent),
+    str(HERE.parents[1] / "evaluation" / "detector" / "small"),
+]
+import metrics
+import teachers
+from data import BIRD, Labels
+from teachers import distinct
+
+LEAST, FALSE = 0.05, 0.158
+MEAN, STD = np.float32([0.485, 0.456, 0.406]), np.float32([0.229, 0.224, 0.225])
+
+
+class Network:
+    """The small detector in PyTorch: a batch of RGB photos (bytes) to boxes, scores, directions and poses."""
+
+    def __init__(self, model, side: int):
+        self.model, self.side = model, side
+
+    def __call__(self, photos: np.ndarray) -> tuple[np.ndarray, ...]:
+        import torch
+
+        batch = torch.from_numpy(photos).cuda().permute(0, 3, 1, 2).float() / 255
+        with torch.inference_mode(), torch.autocast("cuda", torch.float16):
+            out = self.model(batch.to(memory_format=torch.channels_last))
+        found = (
+            out["pred_boxes"],
+            out["pred_logits"].float().sigmoid(),
+            out["pred_direction"],
+            out["pred_pose"].float().softmax(-1),
+        )
+        return tuple(v.float().cpu().numpy() for v in found)
+
+
+class Present:
+    """The present detector in PyTorch, which has no poses."""
+
+    def __init__(self, path: str, side: int):
+        from model import load
+
+        self.model, self.side = load(Path(path)).cuda().eval(), side
+
+    def __call__(self, photos: np.ndarray) -> tuple[np.ndarray, ...]:
+        import torch
+        from model import normalise
+
+        with torch.inference_mode(), torch.autocast("cuda", torch.bfloat16):
+            out = self.model(
+                normalise(torch.from_numpy(photos).cuda().permute(0, 3, 1, 2))
+            )
+        found = [
+            out["pred_boxes"],
+            out["pred_logits"].float().sigmoid(),
+            out["pred_orient"],
+        ]
+        return *(v.float().cpu().numpy() for v in found), np.zeros(
+            (len(photos), found[0].shape[1], 6), np.float32
+        )
+
+
+class Onnx:
+    def __init__(self, path: str, side: int):
+        import onnxruntime
+
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = 4
+        wanted = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        self.session = onnxruntime.InferenceSession(
+            path,
+            options,
+            providers=[p for p in wanted if p in onnxruntime.get_available_providers()],
+        )
+        self.side = self.session.get_inputs()[0].shape[-1]
+
+    def __call__(self, photos: np.ndarray) -> tuple[np.ndarray, ...]:
+        answers = []
+        for photo in photos:
+            photo = ((photo.astype(np.float32) / 255 - MEAN) / STD).transpose(2, 0, 1)[
+                None
+            ]
+            answers.append(
+                self.session.run(
+                    ["boxes", "logits", "directions", "pose"],
+                    {self.session.get_inputs()[0].name: photo},
+                )
+            )
+        boxes, logits, turned, pose = (
+            np.concatenate(v) for v in zip(*answers, strict=True)
+        )
+        return boxes, 1 / (1 + np.exp(-logits)), turned, pose
+
+
+class Photos:
+    def __init__(self, folder: Path, ids: list[str], side: int):
+        self.folder, self.ids, self.side = folder, ids, side
+
+    def __len__(self) -> int:
+        return len(self.ids)
+
+    def __getitem__(self, k: int):
+        cv2.setNumThreads(1)
+        photo = cv2.imread(
+            str(self.folder / f"{self.ids[k]}.jpg"),
+            cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION,
+        )[..., ::-1]
+        height, width = photo.shape[:2]
+        method = cv2.INTER_AREA if max(height, width) > self.side else cv2.INTER_LINEAR
+        return (
+            self.ids[k],
+            width,
+            height,
+            cv2.resize(photo, (self.side, self.side), interpolation=method),
+        )
+
+
+def predict(
+    network, folder: Path, ids: list[str], workers: int = 8, batch: int = 32
+) -> pd.DataFrame:
+    """One row for each object: photo, class, box in shares of the photo, score, direction (radians) and pose."""
+    from torch.utils.data import DataLoader
+
+    rows = []
+    for some in DataLoader(
+        Photos(folder, ids, network.side), batch, num_workers=workers, collate_fn=list
+    ):
+        boxes, scores, turned, poses = network(np.stack([s[3] for s in some]))
+        for (key, width, height, _), b, s, o, p in zip(
+            some, boxes, scores, turned, poses, strict=True
+        ):
+            b = np.concatenate(
+                [b[:, :2] - b[:, 2:] / 2, b[:, :2] + b[:, 2:] / 2], 1
+            ).clip(0, 1)
+            angles = np.arctan2(
+                o[:, 1] * height, o[:, 0] * width
+            )  # the photo was squeezed into a square
+            for kind in range(4):
+                good = np.flatnonzero(s[:, kind] >= LEAST)
+                good = good[distinct(b[good], s[good, kind], 0.7)]
+                rows += [
+                    (
+                        key,
+                        kind,
+                        *b[k],
+                        s[k, kind],
+                        angles[k],
+                        int(p[k].argmax()),
+                        p[k].max(),
+                        width,
+                        height,
+                    )
+                    for k in good
+                ]
+    return pd.DataFrame(
+        rows,
+        columns=[
+            "id",
+            "kind",
+            "x0",
+            "y0",
+            "x1",
+            "y1",
+            "score",
+            "angle",
+            "pose",
+            "pose_chance",
+            "width",
+            "height",
+        ],
+    )
+
+
+def birds(
+    found: pd.DataFrame,
+    chosen: list[dict],
+    false: float,
+    threshold: float | None = None,
+) -> tuple[dict, pd.DataFrame]:
+    """The birds found at `false` false boxes per photo, and all birds with the score at which each is found."""
+    seen, wrong = teachers.results(chosen, found[found.kind == BIRD])
+    if threshold is None:
+        ranked = np.sort(wrong.score.to_numpy())[::-1]
+        threshold = ranked[
+            min(round(false * sum(p["whole"] for p in chosen)), len(ranked) - 1)
+        ]
+    seen["hit"] = seen.score > threshold
+    own = ~seen.set.str.startswith("pack ") & (seen.set != "flocks")
+    groups = {
+        "small": own & (seen["size"] < 0.1),
+        "large": own & (seen["size"] >= 0.1),
+        "flocks": seen.set == "flocks",
+        "under 5%": seen["size"] < 0.05,
+        "5-10%": seen["size"].between(0.05, 0.1),
+        "10-20%": seen["size"].between(0.1, 0.2),
+        "over 20%": seen["size"] > 0.2,
+        "all": seen.score >= 0,
+    }
+    line = {
+        name: round(100 * seen.hit[mask].mean(), 1) for name, mask in groups.items()
+    }
+    line = {
+        "choice": round((line["small"] + line["large"] + line["flocks"]) / 3, 1)
+    } | line
+    for name in ("pack nonbirds", "oi-no-bird"):
+        empty = {
+            p["id"]
+            for p in chosen
+            if p["set"] == name and not len(p["birds"]) + len(p["skip"])
+        }
+        some = wrong[wrong.id.isin(empty) & (wrong.score > threshold)]
+        line[f"false {name}"] = round(100 * some.id.nunique() / max(1, len(empty)), 1)
+    return line | {"threshold": round(float(threshold), 3)}, seen
+
+
+def parts(found: pd.DataFrame, data: Path) -> dict:
+    """Heads, eyes, beaks and directions on the validation photos of CUB, as ../metrics.py defines them."""
+    pack = pd.read_parquet(data / "train-parts.parquet")
+    pack, by_photo = (
+        pack[(pack.split == "dev") & (pack.source == "cub")],
+        dict(tuple(found.groupby("id"))),
+    )
+    photos = []
+    for r in pack.itertuples():
+        mine = by_photo.get(r.id, found[:0])
+        labels = Labels(r.boxes, r.classes, r.orient, r.ignore, r.ignore_classes)
+        boxes = mine[["x0", "y0", "x1", "y1"]].to_numpy() * [
+            r.width,
+            r.height,
+            r.width,
+            r.height,
+        ]
+        photos.append(
+            {
+                "boxes": boxes,
+                "scores": mine.score.to_numpy(),
+                "classes": mine.kind.to_numpy(),
+                "angles": mine.angle.to_numpy(),
+                "labels": labels,
+                "width": r.width,
+                "height": r.height,
+            }
+        )
+    levels = [metrics.best_threshold(photos, kind) for kind in range(4)]
+    said = metrics.parts_report(photos, levels)
+    names = {
+        "heads": "head AP50",
+        "eyes": "eye within 0.1 head",
+        "beaks": "beak within 0.1 head",
+        "body error": "body direction, median error in degrees",
+        "head error": "head direction, median error in degrees",
+        "body within 30": "body direction within 30 degrees",
+        "head within 30": "head direction within 30 degrees",
+    }
+    return {short: round(float(said[name]), 3) for short, name in names.items()}
+
+
+def summary(network, data: Path, workers: int = 8, false: float = FALSE) -> dict:
+    chosen = teachers.photos(data)
+    found = predict(network, data / "photos", [p["id"] for p in chosen], workers)
+    return birds(found, chosen, false)[0] | parts(found, data)
+
+
+def opened(path: str, dfine: Path):
+    path, _, side = path.partition("@")
+    if path.endswith(".onnx"):
+        return Onnx(path, 0)
+    import torch
+
+    state = torch.load(path, map_location="cpu", weights_only=False)["ema"]
+    if "net.decoder.up" not in state:
+        return Present(path, int(side or 576))
+    from network import build
+
+    model = build(dfine)
+    model.load_state_dict(state)
+    return Network(model.cuda().eval(), int(side or 640))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("detectors", nargs="+", metavar="NAME=FILE[@SIDE]")
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--dfine", type=Path)
+    parser.add_argument("--false", type=float, help="false boxes per photo")
+    parser.add_argument("--workers", type=int, default=8)
+    args = parser.parse_args()
+    data = args.data.resolve()
+    chosen, lines, false = teachers.photos(data), {}, args.false
+    for detector in args.detectors:
+        name, path = detector.split("=", 1)
+        saved = data / f"dev-{name}.parquet"
+        if not saved.exists():
+            network = opened(path, args.dfine and args.dfine.resolve())
+            predict(
+                network, data / "photos", [p["id"] for p in chosen], args.workers
+            ).to_parquet(saved)
+        found = pd.read_parquet(saved)
+        if false is None:
+            _, wrong = teachers.results(chosen, found[found.kind == BIRD])
+            false = (wrong.score >= 0.5).sum() / sum(p["whole"] for p in chosen)
+            print(f"{false:.3f} false boxes per photo")
+        lines[name] = birds(found, chosen, false)[0] | parts(found, data)
+        print(name, json.dumps(lines[name]), flush=True)
+    print(pd.DataFrame(lines).to_string())
+
+
+if __name__ == "__main__":
+    main()

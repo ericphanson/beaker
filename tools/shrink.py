@@ -38,10 +38,11 @@ def widen(model: onnx.ModelProto) -> None:
             model.graph.node.remove(node)
 
 
-def shrink(model: onnx.ModelProto, bits: int) -> None:
+def shrink(model: onnx.ModelProto, bits: int, keep: tuple[str, ...] = ()) -> None:
     tensors, nodes = [], []
     for tensor in model.graph.initializer:
-        if tensor.data_type != TensorProto.FLOAT or np.prod(tensor.dims) < 1024:
+        small = np.prod(tensor.dims) < 1024
+        if small or tensor.data_type != TensorProto.FLOAT or tensor.name.endswith(keep):
             tensors.append(tensor)
             continue
         name, values = tensor.name, numpy_helper.to_array(tensor)
@@ -80,11 +81,17 @@ def main() -> None:
     )
     parser.add_argument("model", type=Path)
     parser.add_argument("--bits", type=int, choices=(8, 16), default=8)
+    parser.add_argument(
+        "--keep",
+        nargs="+",
+        default=[],
+        help="ends of the names of tensors that stay as they are, such as positions",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     model = onnx.load(args.model)
     widen(model)
-    shrink(model, args.bits)
+    shrink(model, args.bits, tuple(args.keep))
     onnx.save(model, args.out)
     before, after = (path.stat().st_size / 1e6 for path in (args.model, args.out))
     print(f"{before:.1f} MB to {after:.1f} MB")
