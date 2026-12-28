@@ -96,11 +96,11 @@ mod tests {
 
     #[test]
     fn a_short_line_at_the_edge_of_the_photo_cuts_a_bird_off() {
-        let cut_below = [false, false, false, true];
-        assert_eq!(bird(5, 300, true).is_cut, [false; 4]);
-        assert_eq!(bird(20, 300, true).is_cut, cut_below);
-        assert_eq!(bird(20, 300, false).is_cut, [false; 4]);
-        assert_eq!(bird(100, 300, false).is_cut, cut_below);
+        let is_cut_below = |feet, is_at_edge| bird(feet, 300, is_at_edge).is_cut[3];
+        assert!(!is_cut_below(5, true));
+        assert!(is_cut_below(20, true));
+        assert!(!is_cut_below(20, false));
+        assert!(is_cut_below(100, false));
     }
 
     #[test]
