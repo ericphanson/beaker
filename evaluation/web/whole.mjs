@@ -37,7 +37,7 @@ writeFileSync(at('birds'), timed('detect', () => execFileSync(native, ['detect',
 writeFileSync(at('named'), timed('identify', () => execFileSync(native, ['identify', '--json', '--device', 'cpu', ...limit, at('birds')], options)));
 const scores = records(timed('quality', () => execFileSync(native, ['quality', '--json', '--device', 'cpu', ...limit, ...paths], options)));
 const there = records(execFileSync(native, ['cull', '--json', at('named')], options));
-timed('collage', () => execFileSync(native, ['collage', '--device', 'cpu', ...limit, '--size', SIZE.join('x'), '--background', 'transparent', '-o', at('collage.png'), at('birds')], options));
+timed('collage', () => execFileSync(native, ['collage', '--device', 'cpu', ...limit, '--size', SIZE.join('x'), '--layout', 'packed', '--background', 'transparent', '-o', at('collage.png'), at('birds')], options));
 
 const median = values => [...values].sort((a, b) => a - b)[values.length >> 1];
 const server = await serve({ '/': import.meta.dirname, '/pkg/': pkg, '/models/': models, '/ort/': ort, '/photos/': photos, '/out/': folder }, { isolated: device !== 'thread' });

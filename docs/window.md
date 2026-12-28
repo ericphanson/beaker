@@ -229,4 +229,5 @@ cargo test --release -- --nocapture thousands
 - **Filters** have nothing for photos without birds, photos that failed, or the technical quality.
 - **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
 - **Memory on a computer** is not limited while the models run on many cores: with 3,000 photos of 12 megapixels and a collage, it took 4 GB on 16 cores.
+- **WebKit crashes** if a model runs on more than two threads ([web.md](web.md#how-the-library-runs-a-model)). Two are enough to go from ten photos to a saved collage and saved cutouts at 390 x 844, 9 times out of 9. Nobody knows about Safari.
 - Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780: 200 photos of 12 megapixels, HEIC files and damaged ones, no network, a reload in the middle, and two tabs.
