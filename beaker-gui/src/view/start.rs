@@ -51,8 +51,7 @@ fn ways(ui: &mut Ui, cx: &mut Cx) -> egui::Pos2 {
     let headline = RichText::new("Have fun with your bird photos").font(serif(46.0));
     ui.add(egui::Label::new(headline.line_height(Some(52.0))).wrap());
     ui.add_space(12.0);
-    let text = "Beaker finds them, names them, and checks which photos are sharp. You see your best photo of each \
-                species.";
+    let text = "Make a collage, name the birds, pick the best shots, or cut birds out.";
     let text = RichText::new(text).font(sans(BODY)).color(pencil());
     ui.add(egui::Label::new(text.line_height(Some(23.0))).wrap());
     ui.add_space(24.0);

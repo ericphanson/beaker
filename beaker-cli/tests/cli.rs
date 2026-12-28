@@ -1313,10 +1313,11 @@ fn collage_has_patterns_and_prints() {
 fn collage_keeps_the_colors_of_cutouts() {
     let folder = Folder::new();
     // Dark, with a yellow rim that one can see through.
-    let cutout = image::RgbaImage::from_fn(200, 200, |x, y| {
-        image::Rgba(match (x as f32 - 99.5).hypot(y as f32 - 99.5) {
-            distance if distance < 90.0 => [40, 40, 40, 255],
-            distance if distance < 100.0 => [250, 220, 0, 120],
+    // It has many pixels, because the birds of a small collage are enlarged.
+    let cutout = image::RgbaImage::from_fn(1600, 1600, |x, y| {
+        image::Rgba(match (x as f32 - 799.5).hypot(y as f32 - 799.5) {
+            distance if distance < 780.0 => [40, 40, 40, 255],
+            distance if distance < 800.0 => [250, 220, 0, 120],
             _ => [0; 4],
         })
     });

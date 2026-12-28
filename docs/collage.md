@@ -13,7 +13,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
 | `motion` | Birds that follow the pointer and glide to a new arrangement |
 
-`Design` is a layout or a pattern, and `Design::of` is the default for a number of birds. `arrange` leaves out bad birds, calls the layout, brings covered faces to the front, and shrinks the canvas until no bird is enlarged. `Style::covered` estimates how large the birds of a layout will be, so that birds with few pixels are left out or get smaller beforehand. If a new layout often shrinks the canvas, check that number first.
+`Design` is a layout or a pattern, and `Design::of` is the default for a number of birds. `arrange` leaves out bad birds, calls the layout, brings covered faces to the front, and shrinks the canvas until no bird is enlarged. Only if the longer side would be less than 2,000 pixels, birds are enlarged up to twice, because a collage of a few small birds would otherwise be a stamp. `Style::covered` estimates how large the birds of a layout will be, so that birds with few pixels are left out or get smaller beforehand. If a new layout often shrinks the canvas, check that number first.
 
 ## Patterns and prints
 

@@ -272,6 +272,15 @@ impl Stage {
             ui.ctx().request_repaint();
         }
         self.whole.paint(&painter, canvas, self.cover);
+        if let Some(place) = wish.held.and_then(|held| self.place(held)) {
+            let rim = birds[place.bird].outline.rim(-0.08);
+            let rim = rim.into_iter().map(|own| place.frame().to_canvas(own));
+            let points = Vec::from_iter(rim.map(|at| self.to_screen(canvas, at)));
+            for (radius, color) in [(2.6, paper()), (1.5, blue())] {
+                let dot = |at: &Pos2| Shape::circle_filled(*at, radius, color);
+                painter.extend(points.iter().map(dot));
+            }
+        }
         if let Some(pin) = wish.pin {
             let at = canvas.min + vec2(pin.x, pin.y) * canvas.size();
             painter.circle_stroke(at, 9.0, Stroke::new(4.0_f32, paper().gamma_multiply(0.8)));
@@ -349,18 +358,6 @@ impl Stage {
             }
             mesh.indices.extend([0, 1, 2, 0, 2, 3]);
             painter.add(mesh);
-        }
-        if let Some(place) = wish.held.and_then(|held| self.place(held)) {
-            let outline = birds[place.bird].outline.rim(-0.08);
-            let points = outline.into_iter().map(|own| {
-                let at = place.frame().to_canvas(own);
-                canvas.min + vec2(at.x, at.y) * scale
-            });
-            let points = Vec::from_iter(points);
-            for (radius, color) in [(2.6, paper()), (1.5, blue())] {
-                let dot = |at: &Pos2| Shape::circle_filled(*at, radius, color);
-                painter.extend(points.iter().map(dot));
-            }
         }
         if !self.motion.is_still() || is_looking && wish.follows {
             ui.ctx().request_repaint();

@@ -1,6 +1,7 @@
 //! The work on threads.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -182,11 +183,33 @@ pub fn open(
                 .collect(),
             diary: diary.entries(),
         }));
+        let is_new = |photo: &&usize| lines[**photo].record.width.is_none();
+        let new = Vec::from_iter(open.iter().filter(is_new).copied());
         let jobs = open
             .into_iter()
             .map(|index| Job::new(index, &found, lines[index].clone()));
-        analyze_all(Vec::from_iter(jobs), &options, &kept, post, watch)
+        std::thread::scope(|scope| {
+            scope.spawn(|| glance_at(&new, &found, post, watch));
+            analyze_all(Vec::from_iter(jobs), &options, &kept, post, watch)
+        })
     })
+}
+
+/// Finds out when the photos were taken and what shape they have, so that each has its place from the beginning.
+fn glance_at(new: &[usize], found: &Found, post: &Post, watch: &Watch) {
+    let one = |photo: usize| {
+        let file = std::fs::File::open(&found.photos[photo].path).ok()?;
+        let mut start = Vec::new();
+        file.take(photo::GLANCE).read_to_end(&mut start).ok()?;
+        Some((photo, photo::glance(&start)))
+    };
+    for some in new.chunks(256) {
+        if watch.is_stopped() {
+            return;
+        }
+        let some = some.iter().filter_map(|&photo| one(photo));
+        post.send(News::Glanced(some.collect()));
+    }
 }
 
 /// The photos in `paths` and in all folders below them. Of a shot that is there as a JPEG and as a RAW file, the RAW

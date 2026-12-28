@@ -912,6 +912,45 @@ pub fn decode(bytes: &[u8], path: &Path) -> Result<Photo> {
     })
 }
 
+/// What the beginning of a file says about a photo, before it is decoded.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Glance {
+    /// Width and height of the upright photo. Not known for RAW and TIFF files.
+    pub size: Option<[u32; 2]>,
+    pub taken: Option<NaiveDateTime>,
+}
+
+/// How much of a file [`glance`] needs, in bytes.
+pub const GLANCE: u64 = 1 << 18;
+
+/// Looks at the beginning of a photo, which takes much less time than decoding it.
+pub fn glance(start: &[u8]) -> Glance {
+    let blocks = exif_of(start);
+    let size = match format_of(start) {
+        Some(ImageFormat::Jpeg) => jpeg_header(start).map(|jpeg| [jpeg.width, jpeg.height]),
+        None | Some(ImageFormat::Tiff) => None,
+        Some(format) => decoder(start, format)
+            .ok()
+            .map(|decoder| decoder.dimensions().into()),
+    };
+    let is_on_its_side = matches!(
+        orientation(&blocks),
+        Some(
+            Orientation::Rotate90
+                | Orientation::Rotate270
+                | Orientation::Rotate90FlipH
+                | Orientation::Rotate270FlipH
+        )
+    );
+    Glance {
+        size: size.map(|[width, height]| match is_on_its_side {
+            true => [height, width],
+            false => [width, height],
+        }),
+        taken: taken(&blocks),
+    }
+}
+
 /// Whether a file that looks like TIFF really is a TIFF photo and not a RAW file, of which the decoder would only
 /// return a thumbnail.
 fn is_ordinary_tiff(bytes: &[u8]) -> bool {
@@ -931,7 +970,7 @@ impl Item for Source {
         let file = fs::File::open(&self.path)?;
         let size = file.metadata()?.len() as f64;
         let mut start = Vec::new();
-        file.take(1 << 18).read_to_end(&mut start)?;
+        file.take(GLANCE).read_to_end(&mut start)?;
         let pixels = if let Some(jpeg) = jpeg_header(&start) {
             3.0 * f64::from(jpeg.width) * f64::from(jpeg.height)
         } else {
@@ -2035,6 +2074,26 @@ mod tests {
             let turned = upright(pixels.clone(), held);
             assert!(turned == expected.into_rgb8(), "{held:?}");
         }
+    }
+
+    #[test]
+    fn a_glance_says_what_the_whole_photo_says() {
+        for held in 1..=8 {
+            let fields = [
+                turned(held),
+                ascii(Tag::DateTimeOriginal, "2026:05:04 08:01:02"),
+            ];
+            let file = with_exif(&jpeg(&red_blue(48, 16)), &fields);
+            let photo = read_bytes("a.jpg", &file).unwrap();
+            let glance = glance(&file[..file.len() - 9]);
+            assert_eq!(
+                glance.size,
+                Some(photo.pixels.dimensions().into()),
+                "{held}"
+            );
+            assert_eq!(glance.taken, photo.taken);
+        }
+        assert_eq!(glance(b"no photo"), Glance::default());
     }
 
     #[test]

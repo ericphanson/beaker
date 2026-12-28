@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::anyhow;
 use beaker::collage::About;
 use beaker::models::{self, Role};
-use beaker::photo::{is_photo, Found, Source};
+use beaker::photo::{is_photo, Found, Glance, Source};
 use beaker::record::Record;
 use beaker::session;
 use beaker::watch::Event;
@@ -85,6 +85,7 @@ enum Order {
 enum Answer {
     Known(Vec<(usize, Record)>, HashMap<PathBuf, Entry>),
     Doing(Event),
+    Glanced(Vec<(usize, Glance)>),
     Read(usize, Record),
     Analyzed(usize, Result<Record, String>),
     Nameless(String),
@@ -472,6 +473,7 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 })
             }
             Answer::Doing(event) => News::Doing(event),
+            Answer::Glanced(all) => News::Glanced(all),
             Answer::Read(photo, record) => News::Read(photo, record),
             Answer::Analyzed(photo, record) => {
                 if let (Some(Order::Open { failed, .. }), Err(_)) = (&mut page.open, &record) {
@@ -508,7 +510,14 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 });
                 News::Full(photo, full)
             }
-            Answer::Saving(event) => News::Saving(event),
+            Answer::Saving(event) => {
+                // The worker hears later that it should stop.
+                let is_it = |order: &Order| matches!(order, Order::Save { .. });
+                if !page.unanswered.iter().any(is_it) {
+                    return;
+                }
+                News::Saving(event)
+            }
             Answer::Saved(saved) => {
                 page.is_answered(|order| matches!(order, Order::Save { .. }));
                 News::Saved(saved)

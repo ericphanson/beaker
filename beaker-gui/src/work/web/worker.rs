@@ -19,7 +19,7 @@ use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
 use beaker::models::Role;
 use beaker::overlay::shrunk;
-use beaker::photo::{self, Photo, Place, Source};
+use beaker::photo::{self, glance, Photo, Place, Source, GLANCE};
 use beaker::quality::Scorer;
 use beaker::record::Record;
 use beaker::session::{self, Model};
@@ -54,9 +54,9 @@ extern "C" {
     /// Adds photos to those that are kept in this browser. Their files are copied while other work goes on.
     #[wasm_bindgen(js_name = addPhotos)]
     async fn add_photos(paths: Vec<String>, ids: Vec<String>);
-    /// The file of a photo.
+    /// The file of a photo, or only its first bytes.
     #[wasm_bindgen(catch, js_name = readPhoto)]
-    async fn read_photo(path: &str, id: &str) -> Result<JsValue, JsValue>;
+    async fn read_photo(path: &str, id: &str, most: Option<f64>) -> Result<JsValue, JsValue>;
     /// Which photo is being worked on, and whether it needs a lot of memory, in case that ends the worker or the page.
     fn holds(path: Option<String>, is_large: bool);
     /// A file about the photos, or nothing.
@@ -316,7 +316,7 @@ async fn photo_at(path: &Path) -> Result<Rc<Photo>> {
 
 async fn decode(path: &Path) -> Result<Rc<Photo>> {
     let name = path.to_string_lossy();
-    let file = read_photo(&name, &id(path)).await.map_err(failed)?;
+    let file = read_photo(&name, &id(path), None).await.map_err(failed)?;
     let file = Uint8Array::new(&file).to_vec();
     let reader = ImageReader::new(Cursor::new(&file[..])).with_guessed_format();
     let size = reader.ok().and_then(|reader| reader.into_dimensions().ok());
@@ -538,12 +538,13 @@ impl Run {
             Err(error) if !self.is_stopped() => Err(format!("{error:#}")),
             _ => Ok(()),
         };
-        self.tell(Answer::Ended(result));
-        with(|state| {
-            if state.run.as_ref().is_some_and(|run| Rc::ptr_eq(run, &self)) {
-                state.run = None;
-            }
-        });
+        // Another run may have taken its place.
+        let is_current =
+            |state: &State| state.run.as_ref().is_some_and(|run| Rc::ptr_eq(run, &self));
+        if with(|state| is_current(state)) {
+            self.tell(Answer::Ended(result));
+            with(|state| state.run = None);
+        }
         rest_if_idle();
     }
 
@@ -601,6 +602,7 @@ impl Run {
         if !may_download {
             for (role, _) in &roles {
                 if session::missing(*role).await.is_some() {
+                    self.glance().await;
                     return self.look_at_all().await;
                 }
             }
@@ -609,6 +611,7 @@ impl Run {
             return Ok(());
         }
 
+        self.glance().await;
         let mut models = Models::default();
         let has_little_memory = session::has_little_memory();
         let is_small = |count: usize| if has_little_memory { count } else { 1 };
@@ -630,7 +633,8 @@ impl Run {
             batch = is_small((2 * batch).min(MOST_IN_BATCH));
             let is_last = self.left(|line| line.record.birds.is_none()).is_empty();
 
-            let open = self.left(|line| has_names && line.needs_names(options));
+            let open = self
+                .left(|line| has_names && line.record.birds.is_some() && line.needs_names(options));
             if !open.is_empty() && self.is_here(Role::Identify, is_last).await {
                 if models.namer.is_none() {
                     let namer = self.open(Role::Identify).await;
@@ -766,6 +770,24 @@ impl Run {
             }
         }
         self.tell(Answer::Analyzed(photo, result));
+    }
+
+    /// Finds out when the new photos were taken and what shape they have, so that each has its place from the beginning.
+    async fn glance(&self) {
+        let mut all = Vec::new();
+        for photo in self.left(|line| line.record.width.is_none()) {
+            let path = &self.paths[photo];
+            let start = read_photo(&path.to_string_lossy(), &id(path), Some(GLANCE as f64)).await;
+            if let Ok(start) = start {
+                all.push((photo, glance(&Uint8Array::new(&start).to_vec())));
+            }
+            if self.is_stopped() {
+                return;
+            }
+        }
+        if !all.is_empty() {
+            self.tell(Answer::Glanced(all));
+        }
     }
 
     /// Reads all photos that are new, so that they can be seen and have dates before there is a model.
@@ -969,7 +991,7 @@ async fn known(cut: &Cut) -> Result<Cutout> {
         let path = PathBuf::from(examples::FOLDER)
             .join("cutouts")
             .join(&example.file);
-        let file = read_photo(&path.to_string_lossy(), "")
+        let file = read_photo(&path.to_string_lossy(), "", None)
             .await
             .map_err(failed);
         if let Ok(file) = file {

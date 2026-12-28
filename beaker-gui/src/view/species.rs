@@ -246,13 +246,17 @@ fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile, has_family: bool) {
         italic(size)
     };
     let (width, line) = (rect.width(), Some(if is_small { 17.0 } else { NAME_LINE }));
-    let title = widgets::lines(painter, kind.title(), font, color, width, 2, line);
+    // A long name takes the place of the family.
+    let title = widgets::lines(painter, kind.title(), font, color, width, 3, line);
+    let has_room = title.rows.len() < 3;
     let at = pos2(rect.left(), rect.bottom() + 6.0);
     let below = at + vec2(0.0, title.size().y);
     painter.galley(at, title, color);
     let text = caption(cx, kind, has_family);
     let caption = widgets::elided(painter, &text, sans(SMALL), pencil(), width);
-    painter.galley(below, caption, pencil());
+    if has_room {
+        painter.galley(below, caption, pencil());
+    }
 }
 
 /// The family, and how many photos there are if it is more than one.

@@ -11,7 +11,7 @@ use crate::style::{
     CORNER, MARGIN, SMALL,
 };
 use crate::view::{self, Action, Aside, Cx, Drawer, Pick, Tab, Title, Tone, Verb};
-use crate::widgets::{self, Button, Icon, Look, Segmented};
+use crate::widgets::{self, Button, Icon, Look};
 
 /// Where things go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,7 +379,10 @@ fn desk_band(ui: &mut Ui, cx: &mut Cx) {
             if Button::new("Settings").look(Look::Bare).show(ui).clicked() {
                 cx.act(Action::Show(Over::Settings));
             }
-            doing(ui, cx, !cx.has_examples);
+            // The opening has the same button.
+            let is_opening =
+                cx.has_examples && cx.nav.place == Place::Species && cx.nav.steps().is_empty();
+            doing(ui, cx, !is_opening);
         });
     });
 }
@@ -496,11 +499,14 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, away: &Away)
                 // While the examples welcome somebody, the button is there.
                 if !cx.frame.is_desk() && is_first_level && is_at_top {
                     // One photo at a time is no place to begin something else.
-                    let has_add = matches!(cx.nav.place, Place::Species | Place::Photos);
+                    // The examples should lead to one's own photos from everywhere.
+                    let is_list = matches!(cx.nav.place, Place::Species | Place::Photos);
+                    let has_add = is_list || cx.has_examples;
                     doing(ui, cx, has_add);
                 }
                 match &title.aside {
                     Aside::Nothing => {}
+                    Aside::Text(_) if cx.has_examples && is_first_level && !cx.frame.is_desk() => {}
                     Aside::Text(text) => drop(widgets::note(ui, text)),
                     // On a phone, "View" is in the strip.
                     Aside::Menu(text, over)
@@ -631,17 +637,22 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
                 cx.act(act);
             }
         }
-        Verb::Choose {
-            of,
-            chosen,
-            act,
-            keys: _,
-        } => {
+        Verb::Decide(photo, decision) => {
+            let height = if cx.frame.is_desk() { 38.0 } else { 44.0 };
             // The keys are read by the view, which may be about several photos.
-            let choice = Segmented::new(&of, chosen).own(2).bad(0);
-            if let Some(k) = choice.tall().column(wide).show(ui) {
-                let [first, second, third] = act;
-                cx.act([first, second, third][k].clone());
+            for (text, key, own, look) in [
+                ("Reject", "X", false, Look::Bad),
+                ("Keep", "K", true, Look::Own),
+            ] {
+                let is_on = decision == Some(own);
+                let button = Button::new(text).key(key).height(height).wide(wide);
+                let button = button
+                    .on(is_on)
+                    .look(if is_on { look } else { Look::Plain });
+                if button.show(ui).clicked() {
+                    let stars = (!is_on).then_some(if own { 5 } else { 1 });
+                    cx.act(Action::Rate(vec![photo], stars));
+                }
             }
         }
         Verb::Say(text) => {
@@ -671,8 +682,7 @@ pub fn drawer(
     ui.painter().rect_filled(rect, 0.0, ground());
     if cx.frame.is_desk() {
         return within(ui, rect, "drawer", |ui| {
-            let area = ScrollArea::vertical().auto_shrink(false);
-            area.show(ui, |ui| {
+            widgets::scroll(ui, "notes", None, true, |ui, _| {
                 let margin = egui::Margin::symmetric(20, 14);
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     ui.set_width(rect.width() - 40.0);
@@ -739,15 +749,13 @@ pub fn drawer(
     let content = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
     let content = content.shrink2(vec2(14.0, 6.0));
     within(ui, content.expand2(vec2(6.0, 0.0)), "content", |ui| {
-        let area = ScrollArea::vertical().auto_shrink(false).id_salt(tab);
-        area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(ui, |ui| {
-                let margin = egui::Margin::symmetric(6, 0);
-                egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
-                    ui.set_width(content.width());
-                    drawer.show(tab, ui, cx);
-                });
+        widgets::scroll(ui, &format!("tab {tab}"), None, false, |ui, _| {
+            let margin = egui::Margin::symmetric(6, 0);
+            egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
+                ui.set_width(content.width());
+                drawer.show(tab, ui, cx);
             });
+        });
     });
 }
 

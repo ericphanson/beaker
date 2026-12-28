@@ -315,13 +315,8 @@ pub enum Verb {
         /// On a phone, it is as wide as the others leave room for.
         fills: bool,
     },
-    /// A choice between three, such as `Reject Leave Keep`.
-    Choose {
-        of: [&'static str; 3],
-        chosen: usize,
-        act: [Action; 3],
-        keys: [(Key, &'static str); 3],
-    },
+    /// `Reject` and `Keep` for a photo, and what the owner has decided. The same button again takes it back.
+    Decide(usize, Option<bool>),
     Say(String),
     /// How close the tiles of photos are.
     Near,
@@ -461,9 +456,15 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
     let find = find.count(filters).icon(Icon::Find).fills();
     let selected = cx.collection.selected_photos();
     let mut verbs = if cx.is_selecting {
-        let text = format!("{} selected ×", beaker::watch::grouped(selected as u64));
+        let number = beaker::watch::grouped(selected as u64);
+        let (text, look) = match cx.frame {
+            _ if selected == 0 => ("Cancel".into(), Look::Plain),
+            // There is no room for more beside the others.
+            Frame::Hand => (format!("{number} ×"), Look::Own),
+            _ => (format!("{number} selected ×"), Look::Own),
+        };
         vec![
-            Verb::new(text, Action::Selecting(false)).look(Look::Own),
+            Verb::new(text, Action::Selecting(false)).look(look),
             Verb::new("All", Action::Select(all())).look(Look::Bare),
         ]
     } else {
@@ -636,17 +637,7 @@ pub fn rate_with_keys(ui: &Ui, cx: &mut Cx, photos: &[usize]) {
 
 /// The choice between keeping and rejecting a photo.
 pub fn decide(cx: &Cx, photo: usize) -> Verb {
-    let rate = |stars| Action::Rate(vec![photo], stars);
-    Verb::Choose {
-        of: ["Reject", "Leave", "Keep"],
-        chosen: match cx.collection.decision(photo) {
-            Some(false) => 0,
-            None => 1,
-            Some(true) => 2,
-        },
-        act: [rate(Some(1)), rate(None), rate(Some(5))],
-        keys: [(Key::X, "X"), (Key::U, "U"), (Key::K, "K")],
-    }
+    Verb::Decide(photo, cx.collection.decision(photo))
 }
 
 /// Draws what beaker found on all photos, or no longer.

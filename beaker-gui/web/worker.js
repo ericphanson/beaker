@@ -156,7 +156,10 @@ async function fileOf(path, id) {
   return answer.blob();
 }
 
-const readPhoto = async (path, id) => new Uint8Array(await (await fileOf(path, id)).arrayBuffer());
+const readPhoto = async (path, id, most) => {
+  const file = await fileOf(path, id);
+  return new Uint8Array(await (most ? file.slice(0, most) : file).arrayBuffer());
+};
 
 // ── Files for the owner ────────────────────────────────────────────────────
 

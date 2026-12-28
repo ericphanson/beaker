@@ -70,6 +70,8 @@ pub struct Status {
     pub lost: Vec<String>,
     /// Whether the owner has seen what failed since the work began.
     pub is_seen: bool,
+    /// Whether beaker only reads the photos, because it needs models that the owner has not agreed to download.
+    pub needs_models: bool,
 }
 
 impl Status {
@@ -161,6 +163,7 @@ impl Status {
         self.is_loading_detector = false;
         self.pace = Pace::default();
         self.is_seen = false;
+        self.needs_models = false;
     }
 
     pub fn share(&self) -> f32 {
@@ -203,7 +206,8 @@ impl Status {
 
     /// Whether there are photos that nobody has asked beaker to look at yet, or not anymore.
     pub fn is_waiting(&self) -> bool {
-        matches!(self.state, State::Idle | State::Stopped) && self.done < self.all
+        let is_idle = matches!(self.state, State::Idle | State::Stopped);
+        (is_idle || self.needs_models) && self.done < self.all
     }
 
     /// Whether there is anything to say about it.
