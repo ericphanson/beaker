@@ -6,6 +6,9 @@ The cutout model of [PLAN-small-model.md](./PLAN-small-model.md) loses a leg of 
 first one. It was committed before anybody opened the photos. The photos, labels and measures are those of [PLAN.md](./PLAN.md), and legs
 are measured as described in [thin.py](./thin.py).
 
+**Outcome:** questions 1 and 3 passed. Questions 2 and 4 failed by 0.12 and 0.05 points, so the first version stays
+([RESULTS.md](./RESULTS.md#a-second-version-that-loses-fewer-legs)).
+
 ## Photos
 
 The test uses `sealed-3`, once. This is the last part of the test set, so there is no second attempt. It has 945 photos with a bird

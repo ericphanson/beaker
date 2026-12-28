@@ -25,8 +25,8 @@ result. Those for the other two are from Chromium on a different machine and com
 
 **What goes wrong:** parts of large birds are missing now and then, such as the head of a gannet behind its own wing. In front of a bird,
 driftwood or a tree trunk of the same color may be kept. A clear reflection in the water may be kept as well.
-Legs are lost as well: about a quarter of the birds whose outline has thin legs lose at least part of one. This is about as many as with BiRefNet_lite, and
-fewer than with ISNet, which loses them in 35% ([RESULTS.md](../evaluation/cutout/RESULTS.md#legs-beaks-and-tails)).
+Legs are lost as well: 25% of the birds in the [test photos](../evaluation/cutout/RESULTS.md#a-second-version-that-loses-fewer-legs) whose
+outline has thin legs lose at least part of one. BiRefNet_lite loses them in 33%, and ISNet in 35%.
 
 ## The network
 
@@ -77,8 +77,9 @@ and a second bird pasted in front of or behind the first one.
 
 ## Version 2: fewer lost legs
 
-The [test photos](../evaluation/cutout/PLAN-legs.md) will decide whether this version replaces the first one. Beaker doesn't use it yet, and
-the rest of this page describes the first version.
+**Beaker doesn't use this version.** On the [test photos](../evaluation/cutout/RESULTS.md#a-second-version-that-loses-fewer-legs), it loses a
+leg of 22.4% of the birds instead of 25.1%, but it narrowly missed two criteria that we had set before: failures may be more than 1
+point more frequent, and thin pieces of background more than 2 points. The rest of this page describes the first version.
 
 The first version loses a leg of about a quarter of the birds that have thin legs. We continued its training with two changes:
 
@@ -182,4 +183,6 @@ same file works for the command and in browsers, on the CPU and with WebGPU.
 ## What is left to do
 
 - **Core ML:** `tools/coreml.py` has no plan for this model, so it runs on the CPU of a Mac.
+- **Legs:** a third version would have to keep the legs of the second one with less background. It needs new test photos, because all
+  parts of the test set have been used.
 - **Detector:** most of the remaining failures are birds that the detector misses, often with a confidence just below its threshold.
