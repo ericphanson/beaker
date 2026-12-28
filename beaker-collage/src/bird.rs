@@ -534,6 +534,11 @@ impl Outline {
             .for_each(|distance| *distance -= by);
     }
 
+    pub(crate) fn shift(&mut self, by: Point) {
+        self.middle = self.middle - by * self.scale;
+        self.extremes.iter_mut().for_each(|p| *p += by);
+    }
+
     pub(crate) fn enlarge(&mut self, times: f32) {
         self.distances
             .iter_mut()

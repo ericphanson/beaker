@@ -8,7 +8,7 @@ use image::{ImageBuffer, Luma, RgbaImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::{best, canvas};
+use super::{best, canvas, sprawl};
 use crate::bird::{resized, Bird};
 use crate::distance::distances;
 use crate::draw::Finish;
@@ -41,10 +41,19 @@ pub struct Mosaic {
 }
 
 impl Mosaic {
-    /// A portrait of the best bird, if its head was found.
+    /// A portrait of the best bird that has a head and does not spread its wings, because nobody would recognize a
+    /// part of a wing.
     pub fn of(birds: &[Bird]) -> Self {
-        let bird = best(birds, 1).first().copied().unwrap_or(0);
-        let has_head = birds.get(bird).is_some_and(|bird| bird.head.is_some());
+        /// See `sprawl`.
+        const COMPACT: f32 = 2.0;
+        let all = best(birds, birds.len());
+        let is_portrait = |bird: &&usize| {
+            let bird = &birds[**bird];
+            bird.head.is_some() && sprawl(bird) < COMPACT
+        };
+        let portrait = all.iter().find(is_portrait);
+        let bird = portrait.or(all.first()).copied().unwrap_or(0);
+        let has_head = portrait.is_some();
         Self {
             bird,
             size: 5.5,

@@ -341,6 +341,18 @@ pub fn arrange(
     style: &Style,
     progress: &(dyn Fn(f32) -> bool + Sync),
 ) -> Result<Arrangement> {
+    arrange_with(birds, &[], size, style, progress)
+}
+
+/// Like [`arrange`], but the birds at the positions `wanted` have a place in spite of their flaws, because a person
+/// wants them.
+pub fn arrange_with(
+    birds: &[Bird],
+    wanted: &[usize],
+    size: [u32; 2],
+    style: &Style,
+    progress: &(dyn Fn(f32) -> bool + Sync),
+) -> Result<Arrangement> {
     ensure!(size[0] > 0 && size[1] > 0, "the canvas has no pixels");
     if birds.is_empty() {
         return Ok(Arrangement {
@@ -384,7 +396,9 @@ pub fn arrange(
         ensure!(*special < birds.len(), "there is no bird {special}");
         flaws[*special] = None;
     }
-    let (chosen, left_out) = choose(&flaws);
+    let judged = flaws.iter().enumerate();
+    let judged = judged.map(|(k, flaw)| flaw.filter(|_| !wanted.contains(&k)));
+    let (chosen, left_out) = choose(&Vec::from_iter(judged));
     if let Layout::Stare(Some(special)) | Layout::Shape(Shape::Bird(Some(special))) = &mut layout {
         *special = chosen.binary_search(special).unwrap_or(0);
     }
@@ -511,6 +525,20 @@ impl Arrangement {
         }
         self.center = self.center * times;
         self.setting.scale(times);
+        self
+    }
+
+    /// Puts a title above everything. The canvas gets higher by `room` pixels.
+    pub fn titled(mut self, title: &str, room: f32) -> Self {
+        let room = room.round().max(1.0);
+        let down = Point::new(0.0, room);
+        self.size[1] += room as u32;
+        self.places
+            .iter_mut()
+            .for_each(|place| place.at += down);
+        self.center += down;
+        self.setting.shift(down);
+        self.setting.add_title(title, self.size[0] as f32, room);
         self
     }
 
@@ -740,6 +768,40 @@ mod tests {
         assert_eq!(found.left_out, [(3, Flaw::Headless)]);
         let discs = Vec::from_iter((0..12).map(|_| made_up::disc(80.0)));
         assert!(arranged(&discs, SIZE, &style).left_out.is_empty());
+    }
+
+    #[test]
+    fn a_person_can_have_a_bad_bird() {
+        let mut birds = made_up::birds(12);
+        birds[7].is_cut = [true, false, true, false];
+        birds[8].is_cut = [true, false, true, false];
+        let style = Style::of(Layout::Packed);
+        let found = arrange_with(&birds, &[7], SIZE, &style, &|_| true).unwrap();
+        assert_eq!(found.left_out, [(8, Flaw::CutOff)]);
+        assert_eq!(found.flawed, [(7, Flaw::CutOff)]);
+    }
+
+    #[test]
+    fn a_title_moves_everything_down() {
+        let birds = made_up::birds(6);
+        for layout in Layout::ALL {
+            let style = layout.clone();
+            let found = arranged(&birds, SIZE, &Style::of(layout));
+            let titled = found.clone().titled("Birds of 2026", 100.0);
+            assert_eq!(titled.size, [found.size[0], found.size[1] + 100]);
+            // Below the title, everything looks as before.
+            let below = found.size[1];
+            let [plain, titled] = [&found, &titled].map(|found| {
+                let mut picture = found.picture(&birds, &Finish::default());
+                let (width, height) = picture.dimensions();
+                let top = height - below;
+                image::imageops::crop(&mut picture, 0, top, width, below).to_image()
+            });
+            let differ = |(a, b): (&u8, &u8)| a.abs_diff(*b) > 40;
+            let pairs = plain.iter().zip(titled.iter());
+            let share = pairs.filter(|pair| differ(*pair)).count() as f32 / plain.len() as f32;
+            assert!(share < 0.02, "{} {share}", style.name());
+        }
     }
 
     #[test]

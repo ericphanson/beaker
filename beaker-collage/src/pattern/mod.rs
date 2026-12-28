@@ -82,6 +82,8 @@ pub struct Choices {
     /// See [`Finish::border`] and [`Finish::shadow`].
     pub border: f32,
     pub shadow: f32,
+    /// Position of the bird whose flower it is, or of the large one that is made of the others.
+    pub star: Option<usize>,
     /// Another number gives another picture, but the first is the best guess.
     pub seed: u64,
 }
@@ -92,6 +94,7 @@ impl Default for Choices {
             ground: Ground::default(),
             copies: None,
             spacing: None,
+            star: None,
             max_turn: None,
             may_mirror: true,
             border: 0.0,
@@ -174,7 +177,9 @@ impl Pattern {
             }
             Self::Flower | Self::Tiles => {
                 let has_head = |bird: &usize| Head::of(&birds[*bird].about).is_some();
-                let bird = best(birds, birds.len()).into_iter().find(has_head);
+                let own = choices.star.filter(|star| *star < birds.len());
+                let all = own.into_iter().chain(best(birds, birds.len()));
+                let bird = all.into_iter().find(has_head);
                 let bird = bird.context("there is no bird whose eye and bill are visible")?;
                 let ground = finish(&[bird]).ground;
                 let ground = ground.context("flowers and tiles cannot be transparent")?;
@@ -205,6 +210,7 @@ impl Pattern {
             Self::Mosaic => {
                 let usual = Mosaic::of(birds);
                 let mosaic = Mosaic {
+                    bird: choices.star.unwrap_or(usual.bird).min(birds.len() - 1),
                     seed,
                     size: choices.copies.map_or(usual.size, Mosaic::size_for),
                     ..usual

@@ -346,6 +346,7 @@ fn choices(args: &Collage) -> Choices {
         may_mirror: !args.no_mirror,
         border: args.border.unwrap_or(0.0),
         shadow: args.shadow.unwrap_or(0.0),
+        star: None,
         seed: args.seed,
     }
 }

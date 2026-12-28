@@ -164,6 +164,12 @@ impl Sticker {
         }
     }
 
+    /// The bird and its shadow in one picture, for a program that draws it as a texture.
+    pub fn picture(&self) -> RgbaImage {
+        let (width, height) = self.pixels.dimensions();
+        RgbaImage::from_fn(width, height, |x, y| self.on(Rgba([0; 4]), x, y))
+    }
+
     /// The color of a pixel of the sticker on a color below it.
     pub(crate) fn on(&self, below: Rgba<u8>, x: u32, y: u32) -> Rgba<u8> {
         let mut color = below;

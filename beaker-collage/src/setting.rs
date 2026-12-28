@@ -73,6 +73,30 @@ impl Setting {
         }
     }
 
+    pub(crate) fn shift(&mut self, by: Point) {
+        if let Some(paper) = &mut self.paper {
+            paper.shift(by);
+        }
+        for Wire(points, _) in &mut self.wires {
+            points.iter_mut().for_each(|p| *p += by);
+        }
+        self.mat = self.mat.map(|mat| mat.map(|p| p + by));
+        for caption in &mut self.captions {
+            caption.at += by;
+        }
+    }
+
+    /// A title in the uppermost `room` pixels, smaller if it is too long for the canvas.
+    pub(crate) fn add_title(&mut self, title: &str, width: f32, room: f32) {
+        let length = Line::new(title, Weight::Caption).width.max(0.1);
+        self.captions.push(Caption {
+            text: title.into(),
+            at: Point::new(width / 2.0, 0.68 * room),
+            size: (0.52 * room).min(0.9 * width / length),
+            is_scientific: false,
+        });
+    }
+
     /// Draws what is below the birds: paper and wires.
     pub fn draw_below(&self, canvas: &mut RgbaImage, finish: &Finish) {
         let short = canvas.width().min(canvas.height()) as f32;
