@@ -212,6 +212,7 @@ pub fn take_order(text: &str) {
         }
     });
     ring();
+    rest_if_idle();
 }
 
 impl State {

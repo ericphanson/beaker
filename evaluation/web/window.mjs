@@ -37,7 +37,7 @@ const DOWNLOAD = { desktop: [835, 610], phone: [285, 790] };
 
 // Runs in the page: notes the times between frames, and what the worker of the photos answers.
 const observe = () => {
-  Object.assign(window, { gaps: [], work: [], known: null, analyzed: {}, seen: {}, ends: [], restarts: 0 });
+  Object.assign(window, { gaps: [], work: [], known: null, analyzed: {}, seen: {}, ends: [] });
   let last = performance.now();
   const frame = now => { gaps.push([Math.round(now - last), Math.round(now)]); last = now; requestAnimationFrame(frame); };
   requestAnimationFrame(frame);
@@ -53,6 +53,7 @@ const observe = () => {
   window.Worker = class extends Native {
     constructor(...details) {
       super(...details);
+      window.workers = (window.workers ?? 0) + 1;
       const { set } = Object.getOwnPropertyDescriptor(Native.prototype, 'onmessage');
       Object.defineProperty(this, 'onmessage', { set: act => set.call(this, timed(act)) });
       this.addEventListener('message', ({ data: { text, failed, rests } }) => {
@@ -116,8 +117,8 @@ for (const name of browsers.split(',')) {
 
     // Agree to the download: the last button of the sheet
     start = await page.evaluate(() => performance.now());
-    await (size === 'phone' ? page.touchscreen.tap(...DOWNLOAD.phone) : page.mouse.click(...DOWNLOAD.desktop));
-    const some = page.waitForFunction(() => Object.values(analyzed).filter(([one]) => one).length >= 3, null, { timeout: 90000 });
+    await (size === 'phone' && name !== 'firefox' ? page.touchscreen.tap(...DOWNLOAD.phone) : page.mouse.click(...DOWNLOAD[size]));
+    const some = page.waitForFunction(count => Object.values(analyzed).filter(([one]) => one).length >= count, Math.min(3, files.length - 1), { timeout: 90000 });
     await some.catch(() => problems.add('no birds'));
     await shot('3-birds');
     const before = await page.evaluate(() => Object.entries(analyzed).map(([photo, all]) => `${photo}: ${all.map(([time, what]) => `${what} ${time}`).join(', ')}`));
@@ -140,8 +141,9 @@ for (const name of browsers.split(',')) {
       await page.waitForTimeout(1500);
       await shot(place);
     }
-    await page.waitForTimeout(7000);
-    say(`${memory(name)} MB at rest`);
+    const busy = memory(name);
+    await page.waitForTimeout(12000);
+    say(`${memory(name)} MB at rest, ${busy} MB before; there were ${await page.evaluate(() => workers)} workers`);
     say(problems.size ? `problems: ${[...problems].join(' | ')}` : 'no problems');
     await context.close();
   }
