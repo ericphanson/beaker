@@ -48,7 +48,7 @@ class Crops(Dataset):
         return torch.from_numpy(picture), torch.from_numpy(label), box, size
 
 
-def vary(pictures, labels, boxes, sizes, size: int):
+def vary(pictures, labels, boxes, sizes, size: int, others: bool = True):
     """Another view for each crop: as at run time, but with an imprecise box, a margin that varies, and other colors.
     Returns pictures from 0 to 1, opacities, what is known, boxes as fractions of the view, and the views."""
     n, device = len(pictures), pictures.device
@@ -89,7 +89,8 @@ def vary(pictures, labels, boxes, sizes, size: int):
     inner = torch.cat(
         [torch.where(turned, 1 - right, left), top, torch.where(turned, 1 - left, right), bottom], 1
     )
-    x, y, known = other_birds(x, y, known, inner)
+    if others:
+        x, y, known = other_birds(x, y, known, inner)
     # Colors, light, and pictures that are blurred, small or noisy
     shape = (n, 1, 1, 1)
     x = x.clamp(1e-4, 1) ** torch.exp(0.35 * torch.randn(shape, device=device))
@@ -174,6 +175,7 @@ def main():
     parser.add_argument("--rate", type=float, default=1e-3)
     parser.add_argument("--jobs", type=int, default=13)
     parser.add_argument("--init", type=Path)
+    parser.add_argument("--no-others", action="store_true", help="do not paste other birds into the crops")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     torch.backends.cudnn.benchmark = True
@@ -219,7 +221,7 @@ def main():
         waited += time.time() - before
         pictures, labels, boxes, sizes = (t.cuda(non_blocking=True) for t in batch)
         with torch.no_grad():
-            x, y, known, inner, _ = vary(pictures, labels, boxes, sizes, args.size)
+            x, y, known, inner, _ = vary(pictures, labels, boxes, sizes, args.size, not args.no_others)
         with torch.autocast("cuda", torch.bfloat16):
             logits, coarse = fast(x.contiguous(memory_format=torch.channels_last), inner)
         loss, parts = loss_of(logits, coarse, y, known)
