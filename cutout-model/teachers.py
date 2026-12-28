@@ -55,6 +55,8 @@ def onnx(path: Path):
     import numpy as np
     import onnxruntime
 
+    if hasattr(onnxruntime, "preload_dlls"):  # finds CUDA from pip install "onnxruntime-gpu[cuda,cudnn]"
+        onnxruntime.preload_dlls(directory="")
     providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
     session = onnxruntime.InferenceSession(path, providers=providers)
     first = session.get_inputs()[0]
