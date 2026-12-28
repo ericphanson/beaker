@@ -25,6 +25,8 @@ result. Those for the other two are from Chromium on a different machine and com
 
 **What goes wrong:** parts of large birds are missing now and then, such as the head of a gannet behind its own wing. In front of a bird,
 driftwood or a tree trunk of the same color may be kept. A clear reflection in the water may be kept as well.
+Legs are lost as well: about a quarter of the birds whose outline has thin legs lose at least part of one. This is about as many as with BiRefNet_lite, and
+fewer than with ISNet, which loses them in 35% ([RESULTS.md](../evaluation/cutout/RESULTS.md#legs-beaks-and-tails)).
 
 ## The network
 

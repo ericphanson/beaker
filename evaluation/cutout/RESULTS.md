@@ -319,6 +319,30 @@ birds are large and easy to see, such as a barn owl in its hole. The detector's 
 The complete tables are in [reports/sealed-2.md](./reports/sealed-2.md), and the ranking of the 80 cutouts is in
 [labels/sealed-2-look.csv](./labels/sealed-2-look.csv).
 
+### Legs, beaks and tails
+
+A leg is less than 10% of a bird's area, so the failure rate doesn't show whether a cutout has lost one. In the photo at the top of the main
+README, the 768-pixel model removes one leg of a walking magpie, which ISNet and BiRefNet_lite keep. We wanted to know whether this
+happens often, and measured the thin parts of all birds in the validation photos with [thin.py](./thin.py).
+
+A thin part is narrower than 4% of the bird's length and stands out from the body. It is lost if less than half of its pixels are in the
+cutout. Only parts of at least 8% of the bird's length are counted as lost or added. The table covers birds of 150 pixels or more that
+the detector found. We looked at 100 outlines, and those of Open Images and COCONut include legs, beaks and toes.
+
+| | New, 768 pixels | New, 512 pixels | Detector's features | BiRefNet_lite | ISNet |
+|---|---|---|---|---|---|
+| Thin pixels kept, mean of 1,561 birds | 79.0% | 74.7% | 80.0% | 79.4% | 73.3% |
+| Birds that lost a thin part, of 1,005 | **25.3%** | 31.3% | 25.3% | 25.9% | 34.9% |
+| Birds that lost one in the lowest third, mostly legs, of 815 | **25.6%** | 32.0% | 24.8% | 27.0% | 35.3% |
+| Birds with a thin piece of background, of 2,157 | 5.2% | 5.6% | 3.1% | 4.2% | 8.0% |
+
+**The new model loses legs less often than ISNet**, by 9.7 points (6.7 to 12.6), and about as often as BiRefNet_lite. ISNet also misses
+whole birds more often, but this doesn't explain the difference: where both models have found the bird, the new model loses a leg of 22.4%
+of the birds and ISNet of 30.7%. In 93 of these birds only ISNet loses a leg, and in 34 only the new model does. The magpie is one of the
+rarer cases.
+
+All models still lose many legs and toes. In the cutouts that we looked at, these often grip a branch or are as dark as the ground.
+
 ## Limitations
 
 - **Things that touch the bird** inside its box are not removed, such as a branch, a cage or a face.
@@ -353,6 +377,10 @@ uv run --with-requirements fetch.py python -I fetch.py DATA
 uv run --with-requirements score.py python -I score.py --data DATA run NAME dev --beaker BEAKER
 uv run --with-requirements score.py python -I score.py --data DATA measure NAME dev
 uv run --with-requirements score.py python -I score.py --data DATA report dev NAME
+
+# Legs, beaks and tails, from the saved masks of evaluate.py in cutout-model/ (DATA/runs/NAME/dev/masks)
+uv run thin.py measure --data DATA --boxes BOXES.jsonl NAME
+uv run thin.py report --data DATA NAME OTHER
 
 # Agreement between the judges. This rewrites checks/dev.csv, the list of rejected photos
 uv run --with-requirements sheets.py python -I sheets.py --data DATA grade dev labels/dev-A.csv labels/dev-B.csv
