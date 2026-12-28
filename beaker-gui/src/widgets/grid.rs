@@ -783,6 +783,17 @@ mod tests {
     }
 
     #[test]
+    fn the_last_row_of_photos_is_not_a_single_photo() {
+        for count in 4..40 {
+            let shapes = (0..count).map(|k| if k % 5 == 3 { 0.67 } else { 1.5 });
+            let layout = justified(shapes, 1000.0, 180.0, 8.0, 0.0, 0.0);
+            let last = layout.cells.last().unwrap().row;
+            let in_last = layout.cells.iter().filter(|cell| cell.row == last);
+            assert!(in_last.count() > 1, "{count} photos");
+        }
+    }
+
+    #[test]
     fn rows_of_photos_fill_the_width_but_the_last_is_not_blown_up() {
         let shapes = [1.5, 0.67, 1.5, 1.5, 1.5];
         let layout = justified(shapes.into_iter(), 1000.0, 232.0, 8.0, 24.0, 20.0);

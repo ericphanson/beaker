@@ -613,16 +613,16 @@ impl App {
                 }
             }
             Action::Undo => {
-                let photos = self.collection.undo();
-                photos
-                    .into_iter()
-                    .for_each(|photos| self.write_down(&photos));
+                if let Some(photos) = self.collection.undo() {
+                    self.write_down(&photos);
+                    self.say(ctx, changed(&photos, "undone"), false);
+                }
             }
             Action::Redo => {
-                let photos = self.collection.redo();
-                photos
-                    .into_iter()
-                    .for_each(|photos| self.write_down(&photos));
+                if let Some(photos) = self.collection.redo() {
+                    self.write_down(&photos);
+                    self.say(ctx, changed(&photos, "redone"), false);
+                }
             }
 
             Action::SaveStars => {
@@ -1031,6 +1031,14 @@ impl eframe::App for App {
         let _ = self.diary.write();
         // SAFETY: it ends the process, and nothing runs after it.
         unsafe { libc::_exit(0) }
+    }
+}
+
+/// What a message says after an edit was taken back, or made again.
+fn changed(photos: &[usize], how: &str) -> String {
+    match photos.len() {
+        0 => format!("Change {how}"),
+        photos => format!("Change to {} {how}", beaker::count(photos, "photo")),
     }
 }
 

@@ -48,7 +48,7 @@ impl Sheet for Models {
         let text = match missing(cx) {
             0 => "Beaker has everything it needs for your photos, also when you are offline.".into(),
             bytes => format!(
-                "Beaker {does} in {photos}. For that it downloads {} MB once, and then works offline. Your photos stay \
+                "Beaker {does} in {photos}. For that it downloads {}\u{a0}MB once, and then works offline. Your photos stay \
                  on this device.",
                 megabytes(bytes)
             ),

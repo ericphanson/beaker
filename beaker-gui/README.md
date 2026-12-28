@@ -2,7 +2,7 @@
 
 A life list of the birds in your photos. When you open a folder, beaker detects the birds, identifies the species, measures how sharp they are, and shows your best photo of each species, sorted by family.
 
-![The life list, with the best photo of each species grouped by family](docs/life-list.jpg)
+![The website's opening, with the first species of the life list below it](docs/life-list.jpg)
 
 (The photos are in the public domain, from [iNaturalist](https://www.inaturalist.org/).)
 

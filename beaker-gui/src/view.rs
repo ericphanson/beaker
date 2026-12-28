@@ -447,7 +447,7 @@ pub fn can_save() -> bool {
 }
 
 /// The steps before the last one, as links, for the first line on a computer.
-pub fn path(ui: &mut Ui, cx: &mut Cx) {
+pub fn path(ui: &mut Ui, cx: &mut Cx, here: &str) {
     let steps = cx.nav.steps();
     if steps.is_empty() {
         return;
@@ -477,7 +477,9 @@ pub fn path(ui: &mut Ui, cx: &mut Cx) {
             Step::Collage(_) => "One collage".into(),
             Step::End => "The end".into(),
         };
-        if widgets::crumb(ui, &title).clicked() {
+        // A photo of a species has the same title as its page.
+        let is_new = title != here;
+        if is_new && widgets::crumb(ui, &title).clicked() {
             cx.act(Action::BackTo(k + 1, None));
         }
     }
@@ -494,7 +496,9 @@ pub fn heading(ui: &mut Ui, cx: &mut Cx) {
     ui.spacing_mut().item_spacing.y = 0.0;
     ui.add_space(cx.room);
     let clauses = cx.query.filter.clauses();
-    if !clauses.is_empty() {
+    // On a phone, the open filters and the "Clear" below them say it themselves.
+    let is_said = !cx.frame.is_desk() && cx.nav.over == Some(Over::Filter);
+    if !clauses.is_empty() && !is_said {
         let id = "active filters";
         let area = ScrollArea::horizontal()
             .id_salt(id)
@@ -504,7 +508,7 @@ pub fn heading(ui: &mut Ui, cx: &mut Cx) {
                 ui.spacing_mut().item_spacing.x = 7.0;
                 ui.horizontal(|ui| {
                     for (clause, text) in clauses {
-                        if widgets::word(ui, &text).clicked() {
+                        if widgets::word(ui, &photo::capital(&text)).clicked() {
                             cx.act(Action::Filter(cx.query.filter.without(clause)));
                         }
                     }

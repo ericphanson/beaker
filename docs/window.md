@@ -20,7 +20,9 @@ All paths are relative to `beaker-gui/src/`.
 | `examples.rs` | The photos that the website opens with, and their results |
 | `status.rs` | Progress, failed photos, and what was saved |
 | `settings.rs`, `recent.rs` | Settings and recently opened folders |
-| `style.rs` | Fonts, colors and sizes |
+| `style.rs` | Fonts, colors and sizes. Colors are functions, because there is a light and a dark set |
+| `flock.rs`, `view/welcome.rs` | The opening of the website: birds that look at the button, and at the finger or pointer when it moves. `examples/flock.json` says where they are; run the ignored test `arrange_the_flock` to arrange them again |
+| `flight.rs` | The picture that grows from its tile into its place on the next page, and shrinks back. Views do nothing for it |
 | `widgets.rs`, `widgets/` | Everything that more than one view draws |
 | `picture.rs` | The large photo, fit to the screen or at 100%, with bounding boxes |
 | `view.rs`, `view/` | One module per view |
@@ -48,7 +50,8 @@ A view implements the trait `View`. It only says what there is, and the frame de
 | `verbs` | What can be done, as `Verb`s. They are at the bottom, or at the side of a phone that is held sideways |
 | `drawer` | More about what is shown, in tabs of at most 160 points in height: the filters of a list, the facts about a photo. A phone shows one tab at a time, and a computer has all of them beside the view |
 | `all` | The items that the buttons act on if nothing is selected |
-| `scrolls`, `has_filters` | Whether the first lines scroll away with the content, and whether there are filters |
+| `scrolls`, `has_filters` | Whether the content scrolls, and whether there are filters. A view that scrolls has the whole area: its content also lies behind the first line and, on a phone, behind the buttons, which both go away while one scrolls down |
+| `above` | The height of a picture above the first line, such as the best photo of a species on a phone. The first line stays at the top once it gets there |
 
 A sheet implements `Sheet`, with a `title`, a `body` and up to two buttons in `foot`. There is no "Cancel": what somebody does in a sheet happens at once. `Over` in `nav.rs` lists the sheets.
 
@@ -58,6 +61,7 @@ Every method gets a `Cx`, which has everything a view can read:
 - **`shown`** has what is left after filtering, already sorted. `photos` and `kinds` are lists, `photo_groups` and `kind_groups` divide them for the headings and the index, and `facets` has the number of photos that each filter option would leave.
 - **`query`, `nav`, `settings`, `status`** are the current filters and sorting, the location, the settings and the progress. **`frame`** is `Hand`, `Side` or `Desk`. Use it to choose sizes, not to leave something out.
 - **`cx.paint(ui, rect, photo, part)`** draws a photo, or a crop of it, into `rect`. If the thumbnail isn't ready, it draws the best one available and requests the right one. The view is redrawn when it arrives.
+- **`cx.room` and `cx.foot`** are the parts of a scrolling view that lie behind the first line and the buttons. `Grid` leaves them free. A view that scrolls without `Grid` has to do that itself, and sets `cx.scrolled`.
 - **`cx.full`** loads photos at full resolution. Call `cx.full.want(photos)` in every frame with the photos you need, most urgent first. `cx.full.get(photo)` returns a photo once it is loaded.
 
 To change something, a view calls `cx.act(Action::...)`. Its own struct only holds state that nothing else needs, such as the scroll position. `App::close` resets the views when the user opens other photos.
@@ -86,6 +90,8 @@ Use the widgets in `widgets.rs` instead of styling egui's own, so that everythin
 | `option`, `check_box`, `search`, `link`, `heading`, `key` | A tile that switches a filter, a checkbox, a text field for searching, a link, a heading, and a key cap |
 | `grid::columns`, `grid::justified` | Compute the layout of a grid with equal tiles, or of rows of photos that keep their aspect ratio |
 | `Grid` | `show` handles scrolling, the keyboard cursor and selection, only draws the visible tiles, and returns what the user did as a `Did`. On a touch screen, a long touch begins a selection, sliding extends it, and two fingers change the size. `index` draws the list on the right, which is also the scroll bar |
+| `view::tiles_of` | The place of a grid, and of its index if the list is long enough for one: two screens on a computer, three on a phone |
+| `Icon` | The icons of the places and of "Find". They always stand with a word |
 | `flag`, `kept_frame`, `rejected_cross`, `proposed_frame` | Marks on tiles |
 | `histogram`, `dial`, `calendar` | Filters for sharpness, direction and date |
 | `elided`, `lines`, `line`, `painted_title` | Text and lines that are painted directly |
@@ -96,6 +102,19 @@ Some conventions:
 - Use `pressed(ui, key)` for single-letter shortcuts. It returns `false` while the user is typing or a menu is open.
 - The arrow keys belong to the view and don't move the keyboard focus. Tab does.
 - The texts follow the [writing style](writing.md). Buttons say what they do.
+
+## Design
+
+The photos are the only thing on the screen with color and weight, and everything else is quiet. After each change, look at the GUI at 390 x 844 and 1440 x 900 and ask what one sees first, what can be left out, and whether a stranger would know what to do next.
+
+- **Grounds:** `ground()` is for browsing. It is almost white, or dark if the system is. A single photo and the shots of a series lie on `STAGES`, a neutral gray by default, in both appearances. `field()` is the only other surface, for what can be touched. No gradients, no shadows, no tinted grays, no cards.
+- **Type:** serif for names of birds and titles (`NAME` 17, `TITLE` 23, `HEADLINE` 36 only in the opening), sans for the rest (`BODY` 16, `SMALL` 14, and nothing smaller). `ink()` is for what one reads, `pencil()` for what one may skip.
+- **Spacing:** `frame.margin()` at the edges, 8 between what belongs together, 16 between groups, 24 or more before something new. Photos have square corners and buttons have `CORNER`. Prefer space to a line. `hair()` is only for the edge below which content scrolls, and between the lines of a sheet.
+- **Buttons:** one `Look::Main` per screen, in ink. The others lie on `field()`, and those that are always there are `Look::Bare`. At least 44 points high, and 48 where a mistake costs something. A disabled button must be able to become enabled; otherwise leave it out.
+- **Words:** say each thing once. No labels for what a photo shows anyway, no count of one, no verdict that is the same for every photo, no numbers of a scale that nobody knows.
+- **Motion:** 150 to 250 ms, only to show where something comes from or goes to, always as an answer to a touch. It follows the finger and can be interrupted. `is_calm()` turns it off. Only the birds of the opening move for their own sake.
+- **Work:** photos look the same while beaker works on them. Progress is in one place, at the right of the first line and as a line at the tabs. The user can go on with everything else.
+- **Undo:** offer to take something back instead of asking whether somebody is sure, and say what was changed.
 
 ## Phones and browsers
 
@@ -149,6 +168,6 @@ cargo test --release -- --nocapture thousands
 ## What is missing
 
 - **In browsers:** cutouts, saving and sharing. The worker has all it needs for them: the photos, their records and `Model::open`.
-- **Series and the photo page** work, but do not have the film, the comparison and the gestures of the design yet.
+- **Photos, Series and the photo page** work and follow the design rules, but do not have the film, the comparison and the gestures of the design yet.
 - **Collages** only say that the command line makes them. The examples already have cutouts, in `examples/cutouts/`.
 - Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.

@@ -348,8 +348,10 @@ fn head(ui: &mut Ui, cx: &mut Cx, area: Rect) {
     } else {
         super::heading(ui, cx);
         let width = ui.available_width();
-        let size = vec2((0.55 * width).min(560.0), 360.0);
-        let size = size.min(vec2(width, 0.7 * area.height()));
+        // The only photo has all of the page.
+        let share = if kind.photos == 1 { 0.78 } else { 0.5 };
+        let height = (share * area.height()).min(0.42 * width);
+        let size = vec2(1.5 * height, height);
         ui.horizontal_top(|ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             photo(ui, cx, rect);
