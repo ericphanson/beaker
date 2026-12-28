@@ -22,7 +22,8 @@ All runs use the same commit of beaker and the same detected boxes; only the mod
 
 | Name | Model |
 |---|---|
-| `small` | the new model with 8-bit weights, as released |
+| `small` | the new model, `bird-cutout-v1.onnx`: MobileNetV4 small, 512 pixels, 8-bit weights |
+| `small-768` | its alternative, `bird-cutout-768.onnx`: HGNetV2 b0, 768 pixels, 8-bit weights |
 | `isnet` | ISNet general use, 1,024 pixels |
 | `lite` | BiRefNet_lite, 768 pixels, 8-bit weights, as released |
 
@@ -39,6 +40,18 @@ related photos.
 | 4 | Are the edges good? | edge error on the reduced photos, `small` divided by `lite` | the ratio is at most 1.15, and `small` is lower than `isnet` | the documentation says that the edges are coarser |
 | 5 | Is there a kind of photo on which it is worse than ISNet? | failure rate in each subgroup of 100 photos or more | no 99% interval lies above 0 | the documentation names the subgroup |
 
+`small-768` has crisper edges and takes more than twice as long. If `small` fails question 1, 3 or 4 and `small-768` passes all three, we
+release `small-768` instead. Otherwise its numbers are only reported.
+
+On the validation photos, `small` fails on 11.1%, `small-768` on 11.1%, `lite` on 13.4% and `isnet` on 25.8%. `small` minus `isnet` is
+-14.7 points (-16.4 to -13.2), and `small` minus `lite` is -2.3 (-3.4 to -1.4). It has 1.5 points more hazy photos than `lite` (0.9 to
+2.0). The ratio of the edge errors of `small` and `lite` is 0.88.
+
+The files have these SHA-256 sums:
+
+- `bird-cutout-v1.onnx`: `24da2a68c2a52dfdf0049dcabf036da1658258298d277cad140f7c59a54e7ca9`
+- `bird-cutout-768.onnx`: `1edea4a002e62fddfa534e847f8c9c632b51645f282c490a848788dbfee9bbbc`
+
 Two properties are measured without the photos: the size of the file, and the time per bird in a browser on the machine of
 [docs/web.md](../../docs/web.md), with one thread and with four. The aim is at most 6 MB, 0.5 s with one thread and 0.2 s with four,
 and at most 250 MB of memory.
@@ -47,6 +60,6 @@ We also report, without a criterion: failures only where the detector found all 
 failure rates at limits of 5% and 20%; the share of photos with several birds that fail; and 60 random failures, judged as failures of
 the model, the detector or the label.
 
-One opening, after all three runs are there:
+One opening, after all four runs are there:
 
-    score.py report sealed-2 small isnet lite --open "Can the small cutout model replace ISNet and BiRefNet_lite?"
+    score.py report sealed-2 small small-768 isnet lite --open "Can the small cutout model replace ISNet and BiRefNet_lite?"

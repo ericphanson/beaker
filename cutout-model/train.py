@@ -20,7 +20,7 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 
 from label import SOLID, UNKNOWN
-from model import WIDTHS, Cutout
+from model import SIZE, WIDTHS, Cutout
 
 cv2.setNumThreads(1)
 MARGIN = 0.25
@@ -166,7 +166,7 @@ def main():
     parser.add_argument("folder", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--encoder", default="mobilenetv4_conv_small.e2400_r224_in1k")
-    parser.add_argument("--size", type=int, default=768)
+    parser.add_argument("--size", type=int, default=SIZE)
     parser.add_argument("--widths", nargs="+", type=int, default=WIDTHS)
     parser.add_argument("--fine", type=int, default=12)
     parser.add_argument("--samples", type=int, default=2_000_000)

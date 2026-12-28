@@ -11,9 +11,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-SIZE = 768
+SIZE = 512
 # What the network is less sure of than this is background, and the same at the other end is solid
-LEVEL = 0.0
+LEVEL = 0.1
 WIDTHS = (24, 32, 48, 64, 96)  # of the decoder, from the largest map to the smallest
 MEAN, SD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
