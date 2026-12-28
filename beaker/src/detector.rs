@@ -1,6 +1,7 @@
 //! Detecting birds and their heads, eyes and beaks, along with the pose of each bird and the habitat.
 
 use std::cmp::{Ordering, Reverse};
+use std::collections::BTreeSet;
 use std::{array, fmt, mem};
 
 use anyhow::{bail, ensure, Context, Result};
@@ -203,6 +204,56 @@ fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
             sharpness: measured(bird.body.bbox)?,
         },
     })
+}
+
+/// A part of a bird to crop out of its photo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Crop {
+    /// The index of the bird in the photo.
+    pub bird: usize,
+    pub class: Class,
+    pub bbox: BBox,
+    /// What is added to the name of the photo for the file, such as `_crop-head-02`.
+    pub suffix: String,
+}
+
+/// The crops of the wanted parts of all birds in a photo. If there are several birds, the file names have their numbers.
+pub fn crops(birds: &[Bird], is_wanted: impl Fn(Class) -> bool) -> Vec<Crop> {
+    let mut crops = Vec::new();
+    for (bird, (number, one)) in numbers(birds).into_iter().zip(birds).enumerate() {
+        for class in Class::ALL.into_iter().filter(|class| is_wanted(*class)) {
+            let parts = one.parts(class);
+            for (k, part) in parts.iter().enumerate() {
+                // Both eyes of one bird can be visible.
+                let letter = (parts.len() > 1).then(|| char::from(b'a' + k as u8 % 26));
+                let letter = letter.map(String::from).unwrap_or_default();
+                crops.push(Crop {
+                    bird,
+                    class,
+                    bbox: part.bbox,
+                    suffix: format!("_crop-{}{number}{letter}", class.name()),
+                });
+            }
+        }
+    }
+    crops
+}
+
+/// The number that is added to the file name for each bird in a photo, such as `-03`. Empty if only one bird was
+/// detected.
+fn numbers(birds: &[Bird]) -> Vec<String> {
+    let mut numbers = Vec::from_iter(birds.iter().map(|bird| bird.number));
+    // Records from other programs may not have numbers.
+    let known: BTreeSet<_> = numbers.iter().flatten().collect();
+    if birds.len() > 1 && known.len() < birds.len() {
+        numbers = (1..=birds.len()).map(Some).collect();
+    }
+    let text = |number: Option<usize>| match number {
+        // Two digits, so that the file names sort correctly.
+        Some(number) => format!("-{number:02}"),
+        None => String::new(),
+    };
+    numbers.into_iter().map(text).collect()
 }
 
 /// A summary such as `2 birds in vegetation (1 doubtful), best head soft (blur 48, detail 8.4)`, or
@@ -737,6 +788,37 @@ fn assign(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_bird_of_a_photo_gets_a_file_of_its_own() {
+        let numbered = |numbers: &[Option<usize>]| {
+            let birds = numbers.iter().map(|&number| Bird {
+                number,
+                ..Bird::default()
+            });
+            super::numbers(&Vec::from_iter(birds))
+        };
+        assert_eq!(numbered(&[None]), [""]);
+        assert_eq!(numbered(&[Some(3), Some(12)]), ["-03", "-12"]);
+        assert_eq!(numbered(&[Some(3)]), ["-03"], "the other was left out");
+        assert_eq!(numbered(&[None, None]), ["-01", "-02"]);
+        assert_eq!(numbered(&[Some(1), Some(1)]), ["-01", "-02"]);
+        let birds = [1, 2].map(|number| Bird {
+            number: Some(number),
+            eyes: vec![Found::default(); number],
+            ..Bird::default()
+        });
+        let crops = crops(&birds, |class| matches!(class, Class::Bird | Class::Eye));
+        let names = crops.iter().map(|crop| (crop.bird, crop.suffix.as_str()));
+        let expected = [
+            (0, "_crop-bird-01"),
+            (0, "_crop-eye-01"),
+            (1, "_crop-bird-02"),
+            (1, "_crop-eye-02a"),
+            (1, "_crop-eye-02b"),
+        ];
+        assert_eq!(Vec::from_iter(names), expected);
+    }
     use crate::ask::now;
     use image::{imageops::blur, Rgb, RgbImage};
 

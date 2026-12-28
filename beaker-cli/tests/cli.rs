@@ -1024,9 +1024,9 @@ fn identify_names_a_bird_and_does_not_print_the_location() {
 
     let found = folder.json(&["identify", "a.jpg"]);
     assert_eq!(found[0]["place"], "unknown");
-    let guesses = found[0]["birds"][0]["species"]["guesses"]
-        .as_array()
-        .unwrap();
+    let species = &found[0]["birds"][0]["species"];
+    assert_eq!(species["family"]["scientific"], "Corvidae");
+    let guesses = species["guesses"].as_array().unwrap();
     assert_eq!(guesses.len(), 5);
     assert_eq!(guesses[0]["scientific"], "Pica pica");
 }
@@ -1247,6 +1247,69 @@ fn collage_takes_photos_and_cutouts_and_can_be_made_again() {
 }
 
 #[test]
+fn collage_has_layouts_with_names_and_texts() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let told = folder.json(&["collage", "a.jpg", "--layout=plate"]);
+    assert!(told[0]["birds"][0]["species"]["scientific"].is_string());
+    let told = folder.json(&["collage", "a.jpg", "--layout=plate", "--no-names"]);
+    assert_eq!(told[0]["birds"][0]["species"], Value::Null);
+    // With few birds, each appears several times in a text or a pattern.
+    for layout in [&["--layout=text", "--text=7"][..], &["--layout=repeat"]] {
+        let told = folder.json(&[&["collage", "a.jpg"], layout].concat());
+        let places = told[0]["collage"]["places"].as_array().unwrap();
+        assert!(places.len() > 1, "{layout:?}: {places:?}");
+    }
+    for wrong in [&["--layout=text"][..], &["--text=7"], &["--layout=blob"]] {
+        let told = folder.beaker(&[&["collage", "a.jpg"], wrong].concat());
+        assert_eq!(told.status.code(), Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
+fn collage_has_patterns_and_prints() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    // One bird gets a pattern by default. A flower comes from the photo itself.
+    for (extra, name) in [
+        (&[][..], "collage.png"),
+        (&["--layout=flower", "--copies=6"], "flower.jpg"),
+        (&["--print=spiral", "--inks=orange"], "spiral.svg"),
+        (&["--layout=packed", "--print=inks", "--inks=2"], "inks.jpg"),
+    ] {
+        let command = ["collage", "a.jpg", "--size=300x200", "-o", name];
+        let told = folder.json(&[&command[..], extra].concat());
+        assert_eq!(told[0]["collage"]["file"], name, "{told:?}");
+        if name.ends_with(".svg") {
+            let made = fs::read_to_string(folder.path(name)).unwrap();
+            assert!(
+                made.starts_with("<svg") && made.contains("#ff6c2f"),
+                "{made:.200}"
+            );
+            // It may be replaced, because beaker made it.
+            folder.json(&[&command[..], extra].concat());
+        } else {
+            let made = image::open(folder.path(name)).unwrap();
+            assert_eq!((made.width(), made.height()), (300, 200));
+        }
+    }
+    let told = folder.beaker(&["collage", "a.jpg", "--size=300x200"]);
+    let told = String::from_utf8(told.stdout).unwrap();
+    assert!(told.contains("1 bird on 300 x 200 pixels"), "{told}");
+    for wrong in [
+        &["-o", "x.svg"][..],
+        &["--inks=2"],
+        &["--print=inks", "--inks=nothing"],
+        &["--print=inks", "--background=transparent"],
+        &["--layout=tiles", "--background=transparent"],
+        &["--layout=ring", "--copies=5"],
+        &["--layout=fit", "--gaze=left"],
+        &["--print=cyanotype", "--inks=2"],
+    ] {
+        let told = folder.beaker(&[&["collage", "a.jpg"], wrong].concat());
+        assert_eq!(told.status.code(), Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
 fn collage_keeps_the_colors_of_cutouts() {
     let folder = Folder::new();
     // Dark, with a yellow rim that one can see through.
@@ -1258,7 +1321,9 @@ fn collage_keeps_the_colors_of_cutouts() {
         })
     });
     cutout.save(folder.path("disc.png")).unwrap();
-    let told = folder.json(&["collage", "disc.png", "--background=transparent"]);
+    let plain = ["--background=transparent", "--border=0", "--shadow=0"];
+    let command = ["collage", "disc.png", "--layout=packed"];
+    let told = folder.json(&[&command[..], &plain].concat());
     let [left, top] =
         ["x", "y"].map(|side| told[0]["collage"]["places"][0][side].as_u64().unwrap() as u32);
     let collage = image::open(folder.path("collage.png")).unwrap();
@@ -1361,12 +1426,19 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
     let two = with_time(&two, "2026:05:01 06:00:00");
     fs::write(folder.path("in/sub/two.jpg"), two).unwrap();
     fs::write(folder.path("in/broken.jpg"), "hello").unwrap();
-    // Too small for a collage.
+    // This bird is too small for a collage. It is only left out if there are enough others.
     let ready = image::open(folder.path("ready.png")).unwrap();
-    ready
-        .thumbnail(20, 20)
-        .save(folder.path("in/tiny.png"))
+    fs::create_dir(folder.path("many")).unwrap();
+    for tiny in ["in/tiny.png", "many/tiny.png"] {
+        ready.thumbnail(20, 20).save(folder.path(tiny)).unwrap();
+    }
+    for k in 0..6 {
+        fs::copy(
+            folder.path("ready.png"),
+            folder.path(&format!("many/{k}.png")),
+        )
         .unwrap();
+    }
     let mut printed = BTreeSet::new();
     for command in [
         &["detect"][..],
@@ -1376,6 +1448,7 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         &["cull"],
         &["cutout", "--mask"],
         &["collage"],
+        &["collage", "many"],
         &["quality"],
     ] {
         let output = folder.beaker(&[command, &["--json", "-r", "in"]].concat());

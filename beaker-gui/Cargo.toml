@@ -6,34 +6,37 @@ edition = "2021"
 [workspace]
 
 [dependencies]
-eframe = "0.30"
-egui = "0.30"
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "wayland", "web_screen_reader", "x11"] }
+egui = "0.38"
 image = { version = "0.25", default-features = false }
 beaker = { path = "../beaker" }
 anyhow = "1.0"
+crc32fast = "1.4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["serde"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 clap = { version = "4.5", features = ["derive"] }
+eframe = { version = "0.38", default-features = false, features = ["system_fonts"] } # For file names in other scripts
 dirs = "6.0"
 libc = "0.2"
-rfd = "0.15"
+rfd = "0.17"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+bytemuck = "1.25"
 console_error_panic_hook = "0.1"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window"] }
+web-sys = { version = "0.3", features = ["console", "Document", "Element", "HtmlCanvasElement", "Window"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = "0.30"
 
 [dev-dependencies]
 beaker-cli = { path = "../beaker-cli" }
-chrono = "0.4"
-egui_kittest = "0.30"
+egui_kittest = { version = "0.38", features = ["eframe"] }
 tempfile = "3.8"
 
 # For `just web-build`: a smaller download that also compiles faster in the browser

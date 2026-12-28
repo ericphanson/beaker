@@ -1,14 +1,16 @@
 //! Drawing bounding boxes and labels on a photo.
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
-use fast_image_resize::{images::Image, images::ImageRef, PixelType, Resizer};
+use fast_image_resize::images::{Image, ImageRef};
+use fast_image_resize::{PixelType, ResizeOptions, Resizer};
 use image::{Rgb, RgbImage};
 use imageproc::drawing::draw_text_mut;
 
 use crate::detector::{Bird, Found};
-use crate::geometry::BBox;
+use crate::geometry::{BBox, PixelRect};
+use crate::species::short;
 
-const FONT: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
+const FONT: &[u8] = beaker_collage::text::NOTO_SANS;
 
 // Four colors that can also be distinguished with color blindness. They are drawn with a dark outline.
 pub const BIRD: Rgb<u8> = Rgb([255, 214, 51]);
@@ -29,6 +31,16 @@ const LEAST_TEXT: f32 = 14.0;
 const MOST_HIDDEN: f32 = 0.1;
 
 type Point = (f32, f32);
+
+/// The text next to a box, such as `Eurasian Magpie, soft`, or `0.95 soft` for a bird without a name.
+pub fn label(bird: &Bird) -> String {
+    let (name, gap) = match bird.species.as_ref().and_then(short) {
+        Some(name) => (name, ", "),
+        None => (format!("{:.2}", bird.body.confidence), " "),
+    };
+    let verdict = bird.sharpness.map(|judged| judged.verdict.to_string());
+    Vec::from_iter([Some(name), verdict].into_iter().flatten()).join(gap)
+}
 
 /// Draws the boxes, direction and label of each bird on a copy of the photo, which is scaled down to at most
 /// `longest_side` pixels. The first bird always gets its label. In a dense flock, labels of other birds are omitted if
@@ -96,12 +108,30 @@ pub fn shrunk(pixels: &RgbImage, longest_side: u32) -> RgbImage {
     let side = |s: u32| {
         ((f64::from(s) * f64::from(longest_side) / f64::from(longest)).round() as u32).max(1)
     };
-    let source = ImageRef::new(width, height, pixels.as_raw(), PixelType::U8x3)
-        .expect("the buffer has the size of the image");
-    let mut target = Image::new(side(width), side(height), PixelType::U8x3);
+    let all = PixelRect {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    resized(pixels, all, side(width), side(height))
+}
+
+/// A part of the photo, scaled to `width` x `height` pixels.
+pub fn resized(pixels: &RgbImage, part: PixelRect, width: u32, height: u32) -> RgbImage {
+    let source = ImageRef::new(
+        pixels.width(),
+        pixels.height(),
+        pixels.as_raw(),
+        PixelType::U8x3,
+    )
+    .expect("the buffer has the size of the image");
+    let [x, y, part_width, part_height] = [part.x, part.y, part.width, part.height].map(f64::from);
+    let options = ResizeOptions::new().crop(x, y, part_width, part_height);
+    let mut target = Image::new(width, height, PixelType::U8x3);
     Resizer::new()
-        .resize(&source, &mut target, None)
-        .expect("both images have three channels");
+        .resize(&source, &mut target, &options)
+        .expect("the part is inside the photo, and both images have three channels");
     RgbImage::from_raw(target.width(), target.height(), target.into_vec())
         .expect("the buffer has the size of the image")
 }
@@ -228,6 +258,26 @@ fn place(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_label_has_the_name_if_it_is_known() {
+        let label = |more: &str| {
+            let bbox = r#""bbox":{"x1":1,"y1":1,"x2":9,"y2":9}"#;
+            let bird = format!(r#"{{{bbox},"confidence":0.954{more}}}"#);
+            super::label(&serde_json::from_str(&bird).unwrap())
+        };
+        let soft =
+            r#","sharpness":{"part":"head","verdict":"soft","blur":50,"resolved":9,"pixels":90}"#;
+        let named = |rank: &str| {
+            format!(
+                r#","species":{{"rank":"{rank}","scientific":"Pica","english":"True Magpies"}}"#
+            )
+        };
+        assert_eq!(label(""), "0.95");
+        assert_eq!(label(soft), "0.95 soft");
+        assert_eq!(label(&named("species")), "True Magpies");
+        assert_eq!(label(&(named("genus") + soft)), "genus Pica, soft");
+    }
+
     const GRAY: Rgb<u8> = Rgb([128, 128, 128]);
 
     fn bird(x1: f32, y1: f32, x2: f32, y2: f32) -> Bird {
@@ -241,6 +291,23 @@ mod tests {
             body,
             ..Bird::default()
         }
+    }
+
+    #[test]
+    fn a_part_of_a_photo_can_be_scaled() {
+        let photo = RgbImage::from_fn(100, 50, |x, _| Rgb([if x < 50 { 0 } else { 200 }; 3]));
+        let part = PixelRect {
+            x: 50,
+            y: 10,
+            width: 50,
+            height: 40,
+        };
+        let part = resized(&photo, part, 25, 20);
+        assert_eq!(part.dimensions(), (25, 20));
+        // The filter also reaches a little beyond the edge of the part.
+        assert!(part
+            .enumerate_pixels()
+            .all(|(x, _, pixel)| x < 3 || pixel.0 == [200; 3]));
     }
 
     fn drawn(birds: &[Bird], label: &str, size: (u32, u32), longest: u32) -> RgbImage {

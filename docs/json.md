@@ -52,6 +52,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].species.rank` | `species`, `genus` or `family`, depending on how certain the identification is, or `bird` if even the family is uncertain | `identify` |
 | `birds[].species.scientific`, `birds[].species.english` | The name at that rank. Some genera have no English name | |
 | `birds[].species.probability` | Probability of that name, from 0 to 1 | |
+| `birds[].species.family` | Family of that species or genus, with its `scientific` and `english` name and its `order`, such as `Strigiformes`. Omitted if the `rank` is `bird`. It is ignored in the input, because beaker looks it up by the scientific name | |
 | `birds[].species.guesses[]` | The five most likely species, regardless of how certain they are, each with `scientific`, `english` and `probability` | |
 | `habitat.name` | The surroundings: `open_water` (sea, lake or river), `wetland` (marsh, reedbed or flooded trees), `shore`, `forest`, `open_land` (scrub, grassland, farmland or desert), `rock_or_snow`, or `town_or_garden` (also parks and feeders). If it is uncertain, if the photo only shows the sky, or if no bird was detected, the record has no `habitat` | all but `quality` |
 | `habitat.confidence` | Confidence from 0 to 1, at least 0.464 | |
@@ -67,8 +68,11 @@ The last column shows which commands add the field. If a field has no entry ther
 | `cutout.share` | Fraction of the photo that the birds cover, from 0 to 1 | |
 | `cutout.bounds` | Bounding box of the birds in the photo, as `x`, `y`, `width` and `height` | |
 | `collage.file` | Path of the collage | `collage` |
-| `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry | |
-| `collage.left_out[]` | Why other birds from this photo are not in the collage | |
+| `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry. In a pattern (`--layout repeat`), a bird can have several | |
+| `collage.places[].turned_degrees` | How far the bird is turned clockwise | |
+| `collage.places[].mirrored` | Whether left and right are swapped, which is done before turning | |
+| `collage.places[].flaw` | Why the bird would have been left out if there were enough others | |
+| `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
@@ -172,7 +176,7 @@ beaker identify --json birds.jsonl > names.jsonl
 jq -r '.birds[]?.species | select(.rank == "species") | .english' names.jsonl | sort | uniq -c | sort -n
 
 # Only cull photos of owls
-jq -c 'select(any(.birds[]?; .species.english // "" | test("Owl")))' names.jsonl | beaker cull
+jq -c 'select(any(.birds[]?; .species.family.order == "Strigiformes"))' names.jsonl | beaker cull
 
 # Try photos that failed again
 jq -c 'select(.error) | {photo}' names.jsonl | beaker identify --json

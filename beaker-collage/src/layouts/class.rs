@@ -1,0 +1,346 @@
+//! Birds in rows, like a school class in a photo, with their names on the mat below.
+//!
+//! The heads are on a lattice. Who goes where is an assignment problem, and then those whose faces are
+//! hidden rise until they can be seen.
+
+use anyhow::Result;
+
+use super::crowd::{Front, Stamp};
+use super::{Arranged, Task};
+use crate::bird::Bird;
+use crate::geometry::{median, Dice, Point, Rect};
+use crate::place::Place;
+use crate::seats::assign;
+use crate::setting::{Caption, Setting};
+use crate::text::{captions, Line, Weight};
+use crate::Gaze;
+
+/// How much heads count for the sizes of the birds, and their size, as a fraction of the distance
+/// between two heads in a row.
+const HEADS: f32 = 0.8;
+const FILLED: f32 = 0.7;
+/// The most that a bird is wide, in distances between two heads.
+const WIDEST: f32 = 2.4;
+/// The space above the heads of the last row and below those of the first, and that between two rows, in
+/// distances between two heads in a row.
+const ABOVE: f32 = 0.72;
+const BELOW: f32 = 0.55;
+const RISE: f32 = 0.8;
+/// Cells per distance between two heads.
+const CELLS: f32 = 26.0;
+/// Up to how much of a face may be hidden, and how far a bird may rise, in distances between heads.
+const HIDDEN: f32 = 0.02;
+const RAISED: f32 = 0.5;
+
+/// The mat at the sides and at the top, as fractions of the width and the height of the canvas.
+const MAT: [f32; 2] = [0.05, 0.06];
+/// The height of the letters, as a fraction of the shorter side of the canvas, for few and for many
+/// birds, and the distance between two lines.
+const TEXT: [f32; 2] = [0.0225, 0.0165];
+const LEADING: f32 = 1.35;
+/// The most of the canvas's width that a line takes up, and the most of its height for all.
+const WIDTH: f32 = 0.86;
+const LONGEST: f32 = 0.4;
+const NOBODY: &str = "unidentified";
+
+pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
+    let canvas = task.canvas;
+    let count = task.birds.len();
+    let has_names = task.style.has_names && task.birds.iter().any(|bird| name(bird).is_some());
+    let mut photo = Rect {
+        left: 0.0,
+        top: 0.0,
+        right: canvas.x,
+        bottom: canvas.y,
+    };
+    let mut rows = rows(count, photo.size());
+    let mut size = 0.0;
+    if has_names {
+        // The names need about as much room wherever everybody stands, and the photo gets the rest.
+        let many = ((count as f32 - 16.0) / 24.0).clamp(0.0, 1.0);
+        size = (TEXT[0] + (TEXT[1] - TEXT[0]) * many) * canvas.x.min(canvas.y);
+        let anybody = Vec::from_iter(0..count);
+        loop {
+            let lines = caption(task, &rows, &anybody, size).len() as f32;
+            let needed = (lines + 1.5) * LEADING * size;
+            if needed < LONGEST * canvas.y || size < 1.0 {
+                photo = Rect {
+                    left: MAT[0] * canvas.x,
+                    top: MAT[1] * canvas.y,
+                    right: (1.0 - MAT[0]) * canvas.x,
+                    bottom: canvas.y - needed,
+                };
+                break;
+            }
+            size *= 0.9;
+        }
+        rows = self::rows(count, photo.size());
+        // A few birds need less height.
+        let Point { x: wide, y: high } = photo.size();
+        let step = wide / (rows[0] as f32 + 0.35);
+        let needed = step * (ABOVE + BELOW + RISE * (rows.len() - 1) as f32) * 1.1;
+        let empty = (high - needed).max(0.0);
+        photo.top += 0.45 * empty;
+        photo.bottom -= 0.55 * empty;
+    }
+    let (places, seats) = seated(task, &rows, photo)?;
+    let mut setting = Setting::default();
+    if has_names {
+        setting.mat = Some(photo);
+        // Now that everybody has a seat, the lines may break elsewhere.
+        let room = canvas.y - photo.bottom;
+        let mut lines = caption(task, &rows, &seats, size);
+        while (lines.len() as f32 + 1.4) * LEADING * size > room && size > 1.0 {
+            size *= 0.97;
+            lines = caption(task, &rows, &seats, size);
+        }
+        let first = photo.bottom + (1.6 * LEADING - 0.4) * size;
+        setting
+            .captions
+            .extend(lines.into_iter().enumerate().map(|(k, text)| Caption {
+                text,
+                at: Point::new(canvas.x / 2.0, first + k as f32 * LEADING * size),
+                size,
+                is_scientific: false,
+            }));
+    }
+    Ok((places, photo.center(), setting))
+}
+
+/// How many birds stand in each row, from the back, for a photo of this size. Rows differ by one bird if
+/// possible, so that the heads of one are between those of the next.
+fn rows(count: usize, photo: Point) -> Vec<usize> {
+    let shape = |rows: &usize| {
+        let step = photo.x / count.div_ceil(*rows) as f32;
+        let needed = step * (ABOVE + BELOW + RISE * (rows - 1) as f32);
+        (photo.y / needed).max(needed / photo.y)
+    };
+    let best = |a: &usize, b: &usize| shape(a).total_cmp(&shape(b));
+    let rows = (1..=count.max(1)).min_by(best).unwrap_or(1);
+    let mut counts = vec![count / rows; rows];
+    // First those between the others get one more, the second row from the front first.
+    let order = (0..rows).rev().skip(1).step_by(2);
+    let order = order.chain((0..rows).rev().step_by(2));
+    order.take(count % rows).for_each(|row| counts[row] += 1);
+    counts
+}
+
+/// The places from back to front, and the bird in each seat, row by row from the back.
+fn seated(task: &Task, rows: &[usize], photo: Rect) -> Result<(Vec<Place>, Vec<usize>)> {
+    let widest = rows.iter().copied().max().unwrap_or(1) as f32;
+    let behind = (rows.len() - 1) as f32;
+    let Point { x: wide, y: high } = photo.size();
+    let step = (wide / (widest + 0.35)).min(high / (ABOVE + BELOW + 0.5 * behind));
+    let rise = if behind > 0.0 {
+        ((high - (ABOVE + BELOW) * step) / behind).min(1.3 * step)
+    } else {
+        0.0
+    };
+    let middle = photo.center().x;
+    let mut seats = Vec::new();
+    for (row, &count) in rows.iter().enumerate() {
+        // Rows with equally many birds are shifted, so that nobody stands right behind another.
+        let evens = rows[row..].windows(2).take_while(|pair| pair[0] == pair[1]);
+        let is_odd = (rows.len() - row) % 2 == 1;
+        let shift = if evens.count() == 0 && (row == 0 || rows[row - 1] != count) {
+            0.0
+        } else if is_odd {
+            0.25
+        } else {
+            -0.25
+        };
+        let y = photo.bottom - BELOW * step - (rows.len() - 1 - row) as f32 * rise;
+        for k in 0..count {
+            let aside = k as f32 - (count as f32 - 1.0) / 2.0 + shift;
+            seats.push((row, Point::new(middle + aside * step, y)));
+        }
+    }
+
+    let mut even = task.even(HEADS);
+    let head = |k: usize| task.birds[k].head.map_or(0.5, |(_, size)| size) * even[k];
+    let usual = median((0..even.len()).map(head)).unwrap_or(1.0);
+    let size = FILLED * step / usual;
+    // Open wings and long tails would hide the others.
+    for (even, bird) in even.iter_mut().zip(&task.birds) {
+        let bounds = Rect::around(bird.outline.extremes.iter().copied());
+        *even = even.min(WIDEST * step / (bounds.size().x * size));
+    }
+    let aiming = task.style.aiming();
+    let toward = |x: f32| match task.style.gaze {
+        Gaze::AsPhotographed => None,
+        Gaze::In | Gaze::Around => Some(if x > middle { 180.0 } else { 0.0 }),
+        Gaze::Out => Some(if x > middle { 0.0 } else { 180.0 }),
+        Gaze::Left => Some(180.0),
+        Gaze::Right | Gaze::OneWay => Some(0.0),
+        Gaze::At(p) => Some(if x > p.x * task.canvas.x { 180.0 } else { 0.0 }),
+    };
+    let mut dice = Dice::new(task.style.seed);
+    let cost = |&(row, at): &(usize, Point)| {
+        let front = row as f32 / behind.max(1.0);
+        let aside = 2.0 * (at.x - middle).abs() / wide;
+        let mut cost = |(k, bird): (usize, &&Bird)| {
+            let bounds = Rect::around(bird.outline.extremes.iter().map(|p| *p * (even[k] * size)));
+            let below = bounds.bottom - bird.head.map_or(0.0, |(head, _)| head.y * even[k] * size);
+            let mut cost = dice.between(0.0, 0.15);
+            cost += toward(at.x).map_or(0.0, |to| aiming.misfit(bird, to).sqrt() / 45.0);
+            // Who looks at us belongs in the middle of the first row, upright birds at the back, and long
+            // ones in front.
+            if bird.looks_at_us() {
+                cost += 2.0 * aside + 1.0 - front;
+            } else if bird.gaze.is_none() {
+                cost += 0.5 * front;
+            }
+            let body = bird.about.body_angle.unwrap_or(-45.0);
+            let upright = Point::toward(body).y.abs();
+            cost += 0.72 * upright * front + (1.0 - upright) * (1.0 - front);
+            cost += 0.5 * (bounds.size().x / step - 1.8).max(0.0) * (1.0 - front);
+            // The row in front has to hide the feet.
+            if row + 1 < rows.len() {
+                cost += 0.8 * ((rise - below) / step + 0.3).max(0.0);
+            } else if bird.is_cut[3] {
+                cost += 2.0 * ((photo.bottom - at.y - below) / step).max(0.0);
+            }
+            cost
+        };
+        Vec::from_iter(task.birds.iter().enumerate().map(&mut cost))
+    };
+    let costs = Vec::from_iter(seats.iter().map(cost));
+    let seated = assign(&costs);
+
+    // From the front to the back. In a row, those at the sides cover the tails of their neighbors if they
+    // look inward.
+    let mut order = Vec::from_iter(0..seats.len());
+    let outward = |seat: usize| (seats[seat].1.x - middle).abs();
+    let is_in = matches!(task.style.gaze, Gaze::In | Gaze::At(_) | Gaze::Around);
+    order.sort_by(|&a, &b| {
+        let aside = outward(b).total_cmp(&outward(a));
+        let aside = if is_in { aside } else { aside.reverse() };
+        seats[b].0.cmp(&seats[a].0).then(aside)
+    });
+    let cell = step / CELLS;
+    let origin = Point::new(middle, photo.bottom);
+    let mut front = Front::new(0.7 * wide / cell, 1.3 * high / cell);
+    let mut places = Vec::new();
+    for (done, &seat) in order.iter().enumerate() {
+        (task.progress)(done as f32 / order.len() as f32)?;
+        let (k, at) = (seated[seat], seats[seat].1);
+        let bird = task.birds[k];
+        let mut place = Place::new(k, Point::default(), even[k] * size);
+        if let Some(toward) = toward(at.x) {
+            place = aiming
+                .aim(bird, place, crate::Look::Toward(toward), 0.0)
+                .place;
+        }
+        let small = Place {
+            size: place.size / cell,
+            ..place
+        };
+        let stamp = Stamp::new(bird, small);
+        let from = (at - origin) / cell - stamp.head.0;
+        let from = [from.x.round() as i32, from.y.round() as i32];
+        let mut best = (f32::INFINITY, from);
+        for up in 0..=(RAISED * CELLS) as i32 {
+            for aside in [0, -up / 2, up / 2] {
+                let at = [from[0] + aside, from[1] - up];
+                let hidden = front.hidden(&stamp.face, at);
+                let cost = 6.0 * hidden + 0.8 * up as f32 / CELLS;
+                if cost < best.0 - 1e-6 {
+                    best = (cost, at);
+                }
+            }
+            if best.0 < 6.0 * HIDDEN + 0.8 * up as f32 / CELLS {
+                break;
+            }
+        }
+        let (_, at) = best;
+        front.cover(&stamp, at);
+        place.at = origin + Point::new(at[0] as f32, at[1] as f32) * cell;
+        places.push(place);
+    }
+    places.reverse();
+    Ok((places, seated))
+}
+
+/// The lines that name everybody, row by row. `seats` has the birds row by row from the back.
+fn caption(task: &Task, rows: &[usize], seats: &[usize], size: f32) -> Vec<String> {
+    let widest = WIDTH * task.canvas.x / size;
+    let name_of = |k: &usize| name(task.birds[*k]).unwrap_or(NOBODY);
+    // Names of groups, such as "Gulls, Terns, and Skimmers", have commas.
+    let has_commas = seats.iter().any(|k| name_of(k).contains(','));
+    let between = if has_commas { "; " } else { ", " };
+    let mut lines = Vec::new();
+    let mut seats = seats.iter();
+    for (k, count) in rows.iter().enumerate() {
+        let names = seats.by_ref().take(*count).map(name_of);
+        let names = Vec::from_iter(names).join(between);
+        let text = match row_name(rows.len() - 1 - k, rows.len()) {
+            Some(row) => format!("{row}, from left: {names}."),
+            None => format!("From left: {names}."),
+        };
+        lines.extend(wrapped(&text, widest));
+    }
+    lines
+}
+
+/// The name of a row, counted from the front.
+fn row_name(number: usize, rows: usize) -> Option<String> {
+    Some(match number {
+        _ if rows == 1 => return None,
+        0 => "Front row".to_string(),
+        k if k + 1 == rows => "Back row".to_string(),
+        1 if rows == 3 => "Middle row".to_string(),
+        1 => "Second row".to_string(),
+        2 => "Third row".to_string(),
+        k => format!("Row {}", k + 1),
+    })
+}
+
+fn name(bird: &Bird) -> Option<&str> {
+    let names = bird.about.names.as_ref()?;
+    captions(names).first().copied()
+}
+
+/// Breaks a text between words into lines that are at most this wide, in heights of the letters.
+fn wrapped(text: &str, widest: f32) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let line = lines.last_mut().expect("there is a line");
+        let longer = if line.is_empty() {
+            word.to_string()
+        } else {
+            format!("{line} {word}")
+        };
+        if line.is_empty() || Line::new(&longer, Weight::Caption).width <= widest {
+            *line = longer;
+        } else {
+            lines.push(word.to_string());
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_are_filled_evenly() {
+        let photo = Point::new(1620.0, 830.0);
+        assert_eq!(rows(1, photo), [1]);
+        assert_eq!(rows(16, photo), [5, 6, 5]);
+        for count in 1..120 {
+            let rows = rows(count, photo);
+            assert_eq!(rows.iter().sum::<usize>(), count);
+            let (least, most) = (rows.iter().min(), rows.iter().max());
+            assert!(most.unwrap() - least.unwrap() <= 1, "{rows:?}");
+        }
+    }
+
+    #[test]
+    fn long_captions_are_broken_between_words() {
+        let lines = wrapped("Great Tit, Blue Tit, Coal Tit", 6.0);
+        assert!(lines.len() > 1);
+        assert_eq!(lines.join(" "), "Great Tit, Blue Tit, Coal Tit");
+        assert_eq!(wrapped("Supercalifragilistic", 1.0).len(), 1);
+    }
+}

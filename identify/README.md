@@ -142,6 +142,42 @@ To decide which name to report, start with the most likely species. If its proba
 
 Note that the genus threshold in `thresholds_95_place` is 1, which means that beaker never reports a genus at this setting. If the location is known, only about 3% of the photos are below the species threshold, and for these photos, no genus threshold reaches an accuracy of 95%.
 
+## Families
+
+The library has a table of the families, [`families.txt`](../beaker/src/families.txt), so that beaker can group and sort
+birds without opening the model: 7,306 species in 237 families, in taxonomic sequence.
+[`tools/families.py`](../tools/families.py) makes it from the list of species in the ONNX file. If a new model has
+other species, run it again:
+
+```sh
+curl -O https://cran.r-project.org/src/contrib/avilistr_0.0.1.tar.gz
+../tools/families.py make --model bird-species.onnx --avilist avilistr_0.0.1.tar.gz
+../tools/families.py check
+```
+
+**Source**: families, orders and sequence follow [AviList v2025](https://doi.org/10.2173/avilist.v2025) of 11 June 2025, the
+checklist in which IOC, Clements and BirdLife were merged. It is licensed under CC BY 4.0, which [NOTICE](../NOTICE)
+mentions. The script reads it from the R package avilistr 0.0.1. AviList v2025b of June 2026, with a few
+corrections, is not included.
+
+**Names**: species keep the names that the model gives them, which are iNaturalist's. AviList has 7,230 of the
+7,306 under the same name. The other 76 are subspecies there, or have another spelling or genus, and the script lists how it
+matched each of them. English family names are iNaturalist's as well, so that a family has the same name everywhere in beaker.
+AviList's names are used for families of a single species ("Osprey" instead of "Ospreys"), and for those that differ below.
+
+**Where taxonomies disagree**: the family is the same as in the model, and therefore iNaturalist, for all but five species.
+We also compared a random sample of 200 species with the IOC World Bird List 15.2 (13 December 2026, on ChecklistBank).
+Family and order are the same for 196 of them.
+
+| Species | In the table | Elsewhere |
+|---|---|---|
+| *Spindalis* (4 species) | Spindalidae | Phaenicophilidae (iNaturalist) |
+| *Nesospingus speculiferus* | Nesospingidae | Phaenicophilidae (iNaturalist) |
+| *Alcippe nipalensis* | Leiothrichidae | Alcippeidae (IOC) |
+| *Brachygalba salmoni*, *Notharchus hyperrhynchus*, *Notharchus tectus* | order Galbuliformes | order Piciformes (IOC) |
+
+The same differences apply to the other species of *Alcippe*, and to all jacamars and puffbirds.
+
 ## Training
 
 ```sh

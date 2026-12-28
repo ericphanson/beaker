@@ -1,61 +1,282 @@
-//! Neutral greys, so that the window does not tint the photos, as on the sheet of `beaker cull`.
+//! Colors, type and spacing. All grays are neutral, so that they do not tint the photos. There are two colors: blue for
+//! what the owner does, and red for what is rejected or failed. Two sets of the same few values follow the appearance of
+//! the system. [window.md](../../docs/window.md) says when to use which.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use egui::{Color32, FontData, FontDefinitions, FontFamily, Rounding, Stroke, Theme};
+use egui::epaint::text::VariationCoords;
+use egui::{
+    Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Stroke, Theme,
+    ThemePreference,
+};
 
-/// Behind the photo.
-pub const GROUND: Color32 = Color32::from_gray(0x1a);
-pub const PANEL: Color32 = Color32::from_gray(0x26);
-const BUTTON: Color32 = Color32::from_gray(0x3a);
-const HOVERED: Color32 = Color32::from_gray(0x4a);
-/// A button that is switched on.
-const ON: Color32 = Color32::from_gray(0x68);
-pub const TEXT: Color32 = Color32::from_gray(0xe6);
-pub const QUIET: Color32 = Color32::from_gray(0xa8);
-/// What the photographer rejects, and what went wrong.
-pub const RED: Color32 = Color32::from_rgb(0xff, 0x6b, 0x57);
+struct Palette {
+    ground: Color32,
+    field: Color32,
+    hover: Color32,
+    raised: Color32,
+    hair: Color32,
+    rail: Color32,
+    pencil: Color32,
+    ink: Color32,
+    paper: Color32,
+    blue: Color32,
+    red: Color32,
+    dim: Color32,
+}
+
+const LIGHT: Palette = Palette {
+    ground: Color32::from_gray(0xfa),
+    field: Color32::from_gray(0xe9),
+    hover: Color32::from_gray(0xdf),
+    raised: Color32::WHITE,
+    hair: Color32::from_gray(0xda),
+    rail: Color32::from_gray(0xa6),
+    pencil: Color32::from_gray(0x5c),
+    ink: Color32::from_gray(0x12),
+    paper: Color32::WHITE,
+    blue: Color32::from_rgb(0x1c, 0x39, 0xc2),
+    red: Color32::from_rgb(0xb0, 0x20, 0x0f),
+    dim: Color32::from_black_alpha(0x66),
+};
+
+const DARK: Palette = Palette {
+    ground: Color32::from_gray(0x1e),
+    field: Color32::from_gray(0x33),
+    hover: Color32::from_gray(0x40),
+    raised: Color32::from_gray(0x5a),
+    hair: Color32::from_gray(0x3a),
+    rail: Color32::from_gray(0x7a),
+    pencil: Color32::from_gray(0xb0),
+    ink: Color32::from_gray(0xf0),
+    paper: Color32::from_gray(0x12),
+    blue: Color32::from_rgb(0x6d, 0x8b, 0xff),
+    red: Color32::from_rgb(0xf0, 0x6a, 0x55),
+    dim: Color32::from_black_alpha(0xa0),
+};
+
+static IS_DARK: AtomicBool = AtomicBool::new(false);
+
+fn palette() -> &'static Palette {
+    match IS_DARK.load(Ordering::Relaxed) {
+        true => &DARK,
+        false => &LIGHT,
+    }
+}
+
+/// Follows the settings, or else the appearance of the system. Call it before anything is drawn.
+pub fn follow(ctx: &egui::Context, is_dark: Option<bool>) {
+    let wanted = match is_dark {
+        None => ThemePreference::System,
+        Some(true) => ThemePreference::Dark,
+        Some(false) => ThemePreference::Light,
+    };
+    if ctx.options(|options| options.theme_preference) != wanted {
+        ctx.set_theme(wanted);
+    }
+    IS_DARK.store(ctx.theme() == Theme::Dark, Ordering::Relaxed);
+}
+
+/// The ground of everything but single photos, series and collages: pages, bars and sheets.
+pub fn ground() -> Color32 {
+    palette().ground
+}
+
+/// What stands out from the ground: buttons, text fields, controls, and tiles whose picture is not there yet.
+pub fn field() -> Color32 {
+    palette().field
+}
+
+/// A button under the pointer.
+pub fn hover() -> Color32 {
+    palette().hover
+}
+
+/// The chosen part of a control.
+pub fn raised() -> Color32 {
+    palette().raised
+}
+
+/// Lines between parts of a page.
+pub fn hair() -> Color32 {
+    palette().hair
+}
+
+/// Lines that are not set, such as the rail of a slider.
+pub fn rail() -> Color32 {
+    palette().rail
+}
+
+/// Secondary text.
+pub fn pencil() -> Color32 {
+    palette().pencil
+}
+
+/// Text, and the one main button of a screen.
+pub fn ink() -> Color32 {
+    palette().ink
+}
+
+/// Text on ink, blue or red.
+pub fn paper() -> Color32 {
+    palette().paper
+}
+
+/// What the owner does: selection, stars, limits.
+pub fn blue() -> Color32 {
+    palette().blue
+}
+
+/// Rejected or failed, and nothing else.
+pub fn red() -> Color32 {
+    palette().red
+}
+
+/// Lies over everything behind a sheet.
+pub fn dim() -> Color32 {
+    palette().dim
+}
+
+/// Behind single photos, series and collages, where somebody judges what they see. The first is the usual one.
+pub const STAGES: [Color32; 4] = [
+    Color32::from_gray(0x76),
+    Color32::from_gray(0xd0),
+    Color32::from_gray(0x1a),
+    Color32::WHITE,
+];
+
+/// The sizes of all text. Numbers, controls and explanations are in Source Sans, and names of birds and titles in
+/// Literata.
+pub const SMALL: f32 = 14.0;
+pub const BODY: f32 = 16.0;
+pub const NAME: f32 = 17.0;
+pub const TITLE: f32 = 23.0;
+pub const HEADLINE: f32 = 36.0;
+
+pub const MARGIN: f32 = 24.0;
+pub const INDEX: f32 = 136.0;
+pub const BUTTON: f32 = 32.0;
+/// Of buttons and other controls. Photos have square corners.
+pub const CORNER: CornerRadius = CornerRadius::same(8);
+/// Of sheets.
+pub const ROUND: u8 = 14;
+
+/// Text in Source Sans, for controls and numbers.
+pub fn sans(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Proportional)
+}
+
+pub fn medium(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("Medium".into()))
+}
+
+pub fn bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("Bold".into()))
+}
+
+/// Text in Literata, for the sentence, names of species and titles.
+pub fn serif(size: f32) -> FontId {
+    // The letters of large text are drawn finer.
+    let name = if size > 28.0 { "Display" } else { "Serif" };
+    FontId::new(size, FontFamily::Name(name.into()))
+}
+
+/// For scientific names.
+pub fn italic(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("Italic".into()))
+}
+
+fn fonts() -> FontDefinitions {
+    let sans: &[u8] = include_bytes!("../fonts/SourceSans3.ttf");
+    let serif: &[u8] = include_bytes!("../fonts/Literata.ttf");
+    let italic: &[u8] = include_bytes!("../fonts/Literata-Italic.ttf");
+    let faces = [
+        ("Sans", sans, "wght", 400.0),
+        ("Medium", sans, "wght", 500.0),
+        ("Bold", sans, "wght", 600.0),
+        ("Serif", serif, "opsz", 18.0),
+        ("Display", serif, "opsz", 36.0),
+        ("Italic", italic, "opsz", 18.0),
+    ];
+    let mut fonts = FontDefinitions::empty();
+    for (name, bytes, axis, value) in faces {
+        let tweak = FontTweak {
+            coords: VariationCoords::new([(axis, value)]),
+            ..FontTweak::default()
+        };
+        let data = FontData::from_static(bytes).tweak(tweak);
+        fonts.font_data.insert(name.into(), Arc::new(data));
+        // Sans has more letters than Serif.
+        let list = Vec::from_iter([name, "Sans"].map(String::from));
+        let family = match name {
+            "Sans" => FontFamily::Proportional,
+            _ => FontFamily::Name(name.into()),
+        };
+        fonts.families.insert(family, list);
+    }
+    fonts
+        .families
+        .insert(FontFamily::Monospace, vec!["Sans".into()]);
+    fonts
+}
 
 pub fn apply(ctx: &egui::Context) {
-    let mut fonts = FontDefinitions::default();
-    let noto = FontData::from_static(include_bytes!("../fonts/NotoSans-Regular.ttf"));
-    fonts.font_data.insert("Noto Sans".into(), Arc::new(noto));
-    let family = fonts.families.entry(FontFamily::Proportional).or_default();
-    // Hack has the arrows.
-    family.splice(0..0, ["Noto Sans".into(), "Hack".into()]);
-    ctx.set_fonts(fonts);
-
-    ctx.set_theme(Theme::Dark);
-    ctx.style_mut_of(Theme::Dark, |style| {
-        for font in style.text_styles.values_mut() {
-            font.size = 14.0;
-        }
-        style.spacing.item_spacing = egui::vec2(10.0, 8.0);
-        style.spacing.button_padding = egui::vec2(10.0, 5.0);
-        style.spacing.interact_size.y = 30.0;
-        let visuals = &mut style.visuals;
-        visuals.panel_fill = PANEL;
-        visuals.window_fill = PANEL;
-        visuals.extreme_bg_color = GROUND;
-        visuals.selection.bg_fill = ON;
-        visuals.selection.stroke = Stroke::new(0.0_f32, TEXT);
-        let widgets = &mut visuals.widgets;
-        widgets.noninteractive.fg_stroke.color = TEXT;
-        widgets.inactive.weak_bg_fill = BUTTON;
-        widgets.inactive.fg_stroke.color = TEXT;
-        widgets.hovered.weak_bg_fill = HOVERED;
-        widgets.active.weak_bg_fill = HOVERED;
-        for state in [
-            &mut widgets.inactive,
-            &mut widgets.hovered,
-            &mut widgets.active,
-            &mut widgets.open,
-        ] {
-            state.rounding = Rounding::same(4.0);
-            state.bg_stroke = Stroke::NONE;
-            state.expansion = 0.0;
-        }
-        // Also the one that the tab key led to.
-        widgets.active.bg_stroke = Stroke::new(1.0_f32, TEXT);
+    ctx.set_fonts(fonts());
+    ctx.options_mut(|options| {
+        options.theme_preference = ThemePreference::System;
+        options.fallback_theme = Theme::Light;
     });
+    for (theme, colors) in [(Theme::Light, &LIGHT), (Theme::Dark, &DARK)] {
+        ctx.style_mut_of(theme, |style| dress(style, colors));
+    }
+}
+
+fn dress(style: &mut egui::Style, colors: &Palette) {
+    for (text, font) in &mut style.text_styles {
+        *font = match text {
+            egui::TextStyle::Button => medium(BODY),
+            egui::TextStyle::Heading => serif(TITLE),
+            egui::TextStyle::Small => sans(SMALL),
+            _ => sans(BODY),
+        };
+    }
+    let spacing = &mut style.spacing;
+    spacing.item_spacing = egui::vec2(8.0, 6.0);
+    spacing.button_padding = egui::vec2(11.0, 4.0);
+    spacing.interact_size.y = BUTTON;
+    spacing.menu_margin = egui::Margin::same(6);
+    spacing.window_margin = egui::Margin::same(20);
+    style.interaction.selectable_labels = false;
+    style.interaction.tooltip_delay = 0.4;
+    let (ink, visuals) = (Stroke::new(1.0_f32, colors.ink), &mut style.visuals);
+    visuals.panel_fill = colors.ground;
+    visuals.window_fill = colors.ground;
+    visuals.window_stroke = Stroke::new(1.0_f32, colors.rail);
+    visuals.window_corner_radius = CORNER;
+    visuals.menu_corner_radius = CORNER;
+    visuals.window_shadow = egui::Shadow::NONE;
+    visuals.popup_shadow = egui::Shadow::NONE;
+    visuals.extreme_bg_color = colors.field;
+    visuals.selection.bg_fill = colors.blue.gamma_multiply(0.25);
+    visuals.selection.stroke = ink;
+    visuals.hyperlink_color = colors.ink;
+    visuals.error_fg_color = colors.red;
+    visuals.text_cursor.stroke = Stroke::new(1.5_f32, colors.ink);
+    let widgets = &mut visuals.widgets;
+    for (state, fill) in [
+        (&mut widgets.noninteractive, colors.field),
+        (&mut widgets.inactive, colors.field),
+        (&mut widgets.hovered, colors.hover),
+        (&mut widgets.active, colors.hover),
+        (&mut widgets.open, colors.hover),
+    ] {
+        state.bg_fill = fill;
+        state.weak_bg_fill = fill;
+        state.fg_stroke = ink;
+        state.bg_stroke = Stroke::NONE;
+        state.corner_radius = CORNER;
+        state.expansion = 0.0;
+    }
+    widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, colors.hair);
 }

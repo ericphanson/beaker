@@ -8,11 +8,13 @@ use chrono::{Datelike, NaiveDateTime};
 use image::{imageops, Rgb, RgbImage};
 use ndarray::{concatenate, Array2, Axis};
 use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::count;
 use crate::detector::{certain, or_certain, or_default, Bird};
+use crate::families;
+pub use crate::families::Family;
 use crate::geometry::BBox;
 use crate::photo::{Photo, Place};
 use crate::session::{image_input, numbers, Model};
@@ -49,16 +51,48 @@ pub struct Name {
     pub probability: f32,
 }
 
+impl Name {
+    /// `None` if beaker does not know the bird, which can only happen with names that it did not give itself.
+    pub fn family(&self) -> Option<&'static Family> {
+        families::find(&self.scientific).map(|(family, _)| family)
+    }
+
+    /// The position in taxonomic sequence, to sort by. A family comes just before its genera, and a genus before
+    /// its species. Birds without a `family` come last.
+    pub fn position(&self) -> usize {
+        families::find(&self.scientific).map_or(usize::MAX, |(_, position)| position)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Answer {
     /// The lowest rank for which the name is certain enough.
     pub rank: Rank,
-    /// `None` for `Rank::Bird`.
-    #[serde(flatten, deserialize_with = "name_if_any")]
+    /// `None` for `Rank::Bird`. JSON also has its `family`, which is not read back.
+    #[serde(
+        flatten,
+        serialize_with = "with_family",
+        deserialize_with = "name_if_any"
+    )]
     pub name: Option<Name>,
     /// The most likely species, regardless of how certain they are.
     #[serde(default, deserialize_with = "or_default")]
     pub guesses: Vec<Name>,
+}
+
+fn with_family<S: Serializer>(name: &Option<Name>, output: S) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct WithFamily<'a> {
+        #[serde(flatten)]
+        name: &'a Name,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        family: Option<&'static Family>,
+    }
+    let name = name.as_ref().map(|name| WithFamily {
+        name,
+        family: name.family(),
+    });
+    name.serialize(output)
 }
 
 /// Reports an error if a name is invalid. By default, a flattened `Option` would silently become `None`.
@@ -748,6 +782,52 @@ mod tests {
 
     const MAGPIE: (Rank, &str, &str, f32) = (Rank::Species, "Pica pica", "Eurasian Magpie", 0.968);
     const UNKNOWN: (Rank, &str, &str, f32) = (Rank::Bird, "", "", 0.0);
+
+    #[test]
+    fn birds_sort_as_in_a_field_guide() {
+        let birds = named(&[
+            (Rank::Species, "Avis ruber", "Red Bird", 1.0),
+            MAGPIE,
+            (Rank::Species, "Parus major", "Great Tit", 0.99),
+            (Rank::Genus, "Pica", "", 0.96),
+            (Rank::Family, "Corvidae", "Crows, Jays, and Magpies", 0.96),
+            (Rank::Species, "Struthio camelus", "Common Ostrich", 0.99),
+        ]);
+        let mut names = Vec::from_iter(birds.into_iter().filter_map(|bird| bird.species?.name));
+        names.sort_by_key(Name::position);
+        let sorted = names.iter().map(|name| {
+            let family = name.family().map_or("none", |family| family.scientific);
+            (&name.scientific[..], family)
+        });
+        let expected = [
+            ("Struthio camelus", "Struthionidae"),
+            ("Corvidae", "Corvidae"),
+            ("Pica", "Corvidae"),
+            ("Pica pica", "Corvidae"),
+            ("Parus major", "Paridae"),
+            ("Avis ruber", "none"),
+        ];
+        assert_eq!(Vec::from_iter(sorted), expected);
+    }
+
+    #[test]
+    fn json_has_the_family_of_the_name_and_ignores_it_when_read() {
+        let json = |birds: &[(Rank, &str, &str, f32)]| {
+            let answer = named(birds).remove(0).species.unwrap();
+            let json = serde_json::to_value(&answer).unwrap();
+            assert_eq!(Answer::deserialize(&json).unwrap(), answer);
+            json
+        };
+        let magpie = json(&[MAGPIE]);
+        let family = serde_json::json!({
+            "scientific": "Corvidae", "english": "Crows, Jays, and Magpies", "order": "Passeriformes",
+        });
+        assert_eq!(magpie["family"], family);
+        assert_eq!(magpie["scientific"], "Pica pica");
+        for unknown in [UNKNOWN, (Rank::Species, "Avis ruber", "Red Bird", 1.0)] {
+            assert_eq!(json(&[unknown]).get("family"), None);
+        }
+    }
 
     #[test]
     fn birds_are_counted_by_name_with_the_most_certain_first() {

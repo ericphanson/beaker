@@ -18,7 +18,7 @@ addEventListener('fetch', event => {
   if (method !== 'GET' || !url.startsWith(registration.scope)) return;
   const path = url.slice(registration.scope.length).replace(/[?#].*/, '');
   if (path === '' || path === 'index.html') event.respondWith(page(event));
-  if (/^(app|ort)-[^/]+\//.test(path)) event.respondWith(file(event, path));
+  if (/^(app|ort|examples)-[^/]+\//.test(path)) event.respondWith(file(event, path));
 });
 
 async function page(event) {

@@ -1,0 +1,17 @@
+# The functions of std give slightly different results on different systems. A layout is found in
+# hundreds of small steps, so the last digit would decide where a bird ends up.
+disallowed-methods = [
+    { path = "f32::sin", reason = "use libm or geometry.rs, which give the same result everywhere" },
+    { path = "f32::cos", reason = "use libm or geometry.rs, which give the same result everywhere" },
+    { path = "f32::sin_cos", reason = "use geometry::Point::toward, which gives the same result everywhere" },
+    { path = "f32::tan", reason = "use libm, which gives the same result everywhere" },
+    { path = "f32::asin", reason = "use libm, which gives the same result everywhere" },
+    { path = "f32::acos", reason = "use libm, which gives the same result everywhere" },
+    { path = "f32::atan", reason = "use libm, which gives the same result everywhere" },
+    { path = "f32::atan2", reason = "use geometry::Point::angle, which gives the same result everywhere" },
+    { path = "f32::hypot", reason = "use geometry::Point::length, which gives the same result everywhere" },
+    { path = "f32::powf", reason = "use libm, which gives the same result everywhere" },
+    { path = "f32::exp", reason = "use libm, which gives the same result everywhere" },
+    { path = "f32::ln", reason = "use libm, which gives the same result everywhere" },
+    { path = "f32::cbrt", reason = "use libm, which gives the same result everywhere" },
+]

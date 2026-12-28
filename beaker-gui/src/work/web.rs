@@ -1,122 +1,640 @@
-//! The work in a browser. The model runs in a web worker, but decoding and sharpness run on the page's own
-//! thread, which cannot draw meanwhile. A real app should move those to the worker, too.
+//! The work in a browser. A web worker does all of it, so that the page can always draw. The worker runs the same
+//! program as the page (see `worker`), and `web/page.js` starts it. This side sends it `Order`s and turns its answers
+//! into `News`.
+//!
+//! The worker can be replaced at any time: when it has run out of memory, or because it holds memory that a phone needs.
+//! So this side remembers what has not been answered yet, and `resume` asks the new worker for it.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{sync_channel, SyncSender};
-use std::sync::Arc;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Mutex};
 
-use anyhow::{anyhow, Result};
-use beaker::detector::{self, Detector};
-use beaker::models::Role;
-use beaker::photo::{self, is_photo, Found, Photo, Source};
-use beaker::series::Shot;
-use beaker::session::{Model, Options};
-use beaker::watch::Watch;
-use js_sys::Uint8Array;
-use wasm_bindgen::JsValue;
+use anyhow::anyhow;
+use beaker::collage::About;
+use beaker::models::{self, Role};
+use beaker::photo::{is_photo, Found, Source};
+use beaker::record::Record;
+use beaker::session;
+use beaker::watch::Event;
+use egui::{pos2, vec2, Color32, ColorImage, Rect, TextureHandle, TextureOptions};
+use image::RgbaImage;
+use js_sys::{Array, Uint8Array};
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::{Full, Handle, News, Post, Stop, Target, Unnamed, SCREEN, THUMBNAIL};
-use crate::choice::{Fate, Seen};
+use super::{Job, Known, News, Options, Post, Saved, Want};
+use crate::collage::cutouts::{Cut, Cutout};
+use crate::kept::{Diary, Entry, Kept};
+use crate::save::{Plan, Shot};
+use crate::view::Pick;
 use crate::web;
 
-fn failed(error: JsValue) -> anyhow::Error {
-    anyhow!("{error:?}")
+pub mod worker;
+
+/// The models that work in a browser.
+const ROLES: [Role; 3] = [Role::Detect, Role::Identify, Role::Quality];
+/// A phone may be on mobile data.
+pub const ASKS: bool = true;
+pub const HAS_EXAMPLES: bool = true;
+/// Photos that are opened are added to the owner's others.
+pub const ADDS: bool = true;
+
+/// `[collection, order]` goes to the worker, and `[collection, answer]` comes back. Answers about photos that are no longer
+/// open are ignored.
+#[derive(Clone, Serialize, Deserialize)]
+enum Order {
+    /// Tells what is known about these photos, and analyzes those that are not finished if `may_download`, or if no model
+    /// has to be downloaded for it. `failed` are not tried again.
+    Open {
+        paths: Vec<PathBuf>,
+        options: Options,
+        failed: Vec<usize>,
+        may_download: bool,
+        /// Whether the page has not heard yet what is known about the photos.
+        is_first: bool,
+        run: u32,
+    },
+    /// Stops the work of an `Open`, unless there was another one since.
+    Stop(u32),
+    /// Replaces the list of tiles, most urgent last. `seen` are the photos on the screen.
+    Tiles {
+        wants: Vec<(Want, PathBuf)>,
+        seen: Vec<usize>,
+    },
+    /// The whole photo, so that its longest side has this many pixels.
+    Full(usize, PathBuf, u32),
+    Block(usize, PathBuf, [u32; 2]),
+    /// Replaces the list of birds to cut out. An empty one stops the work.
+    Cut {
+        cuts: Vec<Cut>,
+        options: Options,
+        may_download: bool,
+    },
+    /// Makes files of photos, instead of those that are being made.
+    Save {
+        plan: Plan,
+        shots: Vec<Shot>,
+        options: Options,
+    },
+    StopSaving,
 }
 
-async fn open(post: &Post, stop: &Stop) -> Result<Detector> {
-    let options = Options {
-        models: web::models(),
-        runtime: web::runtime(),
-        ..Options::default()
-    };
-    let watch = Watch {
-        tell: &|event| post.send(News::Doing(event)),
-        stop,
-    };
-    Detector::new(Model::open(Role::Detect, &options, &watch).await?)
+#[derive(Serialize, Deserialize)]
+enum Answer {
+    Known(Vec<(usize, Record)>, HashMap<PathBuf, Entry>),
+    Doing(Event),
+    Read(usize, Record),
+    Analyzed(usize, Result<Record, String>),
+    Nameless(String),
+    Ended(Result<(), String>),
+    /// Pixels come beside the text.
+    Tile(Want, Result<(), String>),
+    /// The size of the photo and that of the picture.
+    Full(usize, Result<([u32; 2], [usize; 2]), String>),
+    Block(usize, [u32; 2], [usize; 2]),
+    /// What is known about a bird, the size of its picture, and whether that is only round.
+    Cut(u32, Result<(Box<About>, [u32; 2], bool), String>),
+    Cutting(Event),
+    AllCut(Result<(), String>),
+    Saving(Event),
+    Saved(Result<Saved, String>),
 }
 
-async fn photo_at(path: &Path) -> Result<Photo> {
-    let bytes = web::read(&path.to_string_lossy()).await.map_err(failed)?;
-    photo::decode(&Uint8Array::new(&bytes).to_vec(), path)
+/// The state of this side.
+#[derive(Default)]
+struct Page {
+    /// Which photos are open: goes up whenever others are opened.
+    collection: u32,
+    post: Option<Post>,
+    /// The number of the last `Open`.
+    run: u32,
+    /// What a new worker has to hear again.
+    open: Option<Order>,
+    tiles: Option<Order>,
+    unanswered: Vec<Order>,
+    /// The birds that are not cut out yet, to the best of this device.
+    cuts: Option<Order>,
+    /// Whether the last `Open` has ended.
+    is_idle: bool,
+    /// The models that have to be downloaded.
+    missing: HashMap<Role, u64>,
+    own: Own,
 }
 
-pub fn missing(_: Role) -> Option<u64> {
-    None
+/// What is stored in this browser.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Own {
+    /// The owner's photos.
+    pub paths: Vec<PathBuf>,
+    /// Of the photos, small pictures, results and decisions. The models are not among them.
+    pub bytes: u64,
+    /// How many photos were too large for the room that the browser gives. They have to be added again to be seen in full.
+    pub without_original: usize,
 }
 
-pub fn find_and_judge(paths: Vec<PathBuf>, post: Post) -> Handle {
-    let photos = paths.into_iter().filter(|path| is_photo(path));
-    let photos = photos.map(|path| Source {
-        relative: path.file_name().unwrap_or_default().into(),
-        path,
-    });
-    let found = Arc::new(Found {
-        photos: photos.collect(),
-        ..Found::default()
-    });
-    post.send(News::Found(found.clone()));
-    judge(found.clone(), (0..found.photos.len()).collect(), post)
+thread_local! {
+    static PAGE: RefCell<Page> = RefCell::default();
 }
 
-pub fn judge(found: Arc<Found>, photos: Vec<usize>, post: Post) -> Handle {
-    let stop = Stop::default();
-    let handle = Handle(stop.clone());
-    spawn_local(async move {
-        let detector = match open(&post, &stop).await {
-            Ok(detector) => detector,
-            Err(_) if stop.load(Ordering::Relaxed) => return post.send(News::Ended(Ok(()))),
-            Err(error) => return post.send(News::Ended(Err(format!("{error:#}")))),
-        };
-        for index in photos {
-            if stop.load(Ordering::Relaxed) {
-                break;
-            }
-            let path = &found.photos[index].path;
-            let judge = async {
-                let photo = photo_at(path).await?;
-                let mut seen = Seen {
-                    shot: Shot::new(path, photo.taken, photo.focal_mm, &[]),
-                    birds: None,
-                    size: photo.pixels.dimensions().into(),
-                    stars: None,
-                };
-                let thumbnail = post.picture(&photo.pixels, THUMBNAIL);
-                post.send(News::Read(index, seen.clone(), thumbnail));
-                let options = detector::Options::default();
-                let birds = detector.find_async(&photo, options).await?.birds;
-                seen.shot = Shot::new(path, photo.taken, photo.focal_mm, &birds);
-                seen.birds = Some(birds);
-                anyhow::Ok(seen)
-            };
-            let seen = judge.await.map_err(|error| format!("{error:#}"));
-            post.send(News::Judged(index, seen));
+fn with<T>(act: impl FnOnce(&mut Page) -> T) -> T {
+    PAGE.with_borrow_mut(act)
+}
+
+impl Page {
+    fn send(&self, order: &Order) {
+        let text = serde_json::to_string(&(self.collection, order));
+        web::order(&text.expect("orders can be written as JSON"));
+    }
+
+    fn news(&self, news: News) {
+        if let Some(post) = &self.post {
+            post.send(news);
         }
-        post.send(News::Ended(Ok(())));
-    });
-    handle
+    }
+
+    fn open(&mut self, order: Order) {
+        self.is_idle = false;
+        self.send(&order);
+        self.open = Some(order);
+    }
+
+    fn ask(&mut self, order: Order) {
+        self.send(&order);
+        self.unanswered.push(order);
+    }
+
+    fn is_answered(&mut self, is_it: impl Fn(&Order) -> bool) {
+        self.unanswered.retain(|order| !is_it(order));
+    }
 }
 
-pub fn read(i: usize, path: PathBuf, post: Post) {
-    spawn_local(async move {
-        let full = photo_at(&path).await.map(|photo| {
-            let screen = post.picture(&photo.pixels, SCREEN);
-            Arc::new(Full { photo, screen })
+/// Finds out what is stored, before the program starts.
+pub async fn look() {
+    let own = web::own().await;
+    let mut missing = HashMap::new();
+    for role in [&ROLES[..], &[Role::Cutout]].concat() {
+        missing.extend(session::missing(role).await.map(|bytes| (role, bytes)));
+    }
+    with(|page| {
+        page.own = serde_json::from_str(&own.as_string().unwrap_or_default()).unwrap_or_default();
+        page.missing = missing;
+    });
+}
+
+/// The owner's photos in this browser, and how much room they take.
+pub fn own() -> Own {
+    with(|page| page.own.clone())
+}
+
+/// Deletes the owner's photos and everything about them from this browser, except for `new` ones that were just chosen. The
+/// models stay.
+pub fn remove_own(new: &[PathBuf]) {
+    with(|page| {
+        page.own = Own::default();
+        page.open = None;
+    });
+    let new = new.iter().map(|path| path.to_string_lossy().into_owned());
+    web::remove_own(new.collect());
+}
+
+/// Why a model cannot be used on this device, as a sentence. The rest of the program works without it.
+pub fn unavailable(role: Role) -> Option<&'static str> {
+    let reason =
+        "Cutting out birds needs 2 GB of memory, more than browsers can use on this device.";
+    (!session::fits(role)).then_some(reason)
+}
+
+pub fn can_pick_folders() -> bool {
+    web::can_pick_folders()
+}
+
+/// How many bytes have to be downloaded before a model can be used.
+pub fn missing(role: Role) -> Option<u64> {
+    with(|page| page.missing.get(&role).copied())
+}
+
+/// Describes the model that would be used, for `Line`.
+pub fn model_name(role: Role) -> String {
+    models::default_model(role).md5.into()
+}
+
+/// Work goes on until it is done or this is dropped.
+pub enum Handle {
+    Run(u32),
+    Saving,
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        with(|page| match self {
+            Handle::Run(run) => page.send(&Order::Stop(*run)),
+            Handle::Saving => {
+                let is_it = |order: &Order| matches!(order, Order::Save { .. });
+                if page.unanswered.iter().any(is_it) {
+                    page.is_answered(is_it);
+                    page.send(&Order::StopSaving);
+                }
+            }
         });
-        post.send(News::Full(i, full.map_err(|error| format!("{error:#}"))));
+    }
+}
+
+/// Cutting out goes on until all birds are done or this is dropped.
+pub struct Cutting;
+
+impl Drop for Cutting {
+    fn drop(&mut self) {
+        with(|page| {
+            if page.cuts.take().is_some() {
+                page.send(&Order::Cut {
+                    cuts: Vec::new(),
+                    options: Options::default(),
+                    may_download: false,
+                });
+            }
+        });
+    }
+}
+
+/// Tells which birds are here for a collage, and cuts out the others. If the model has to be downloaded for this and it
+/// may not, or if this device cannot run it, they stay round.
+pub fn cut(cuts: Vec<Cut>, options: Options, may_download: bool, _: Arc<Kept>, _: Post) -> Cutting {
+    with(|page| {
+        let order = Order::Cut {
+            cuts,
+            options,
+            may_download,
+        };
+        page.send(&order);
+        page.cuts = Some(order);
+    });
+    Cutting
+}
+
+/// Gives a finished file to the owner: with the share sheet of a phone, or as a download.
+pub fn give(name: String, mime: &'static str, bytes: Vec<u8>, is_shared: bool, _: Post) {
+    if is_shared {
+        web::share(&name, mime, &bytes);
+    } else {
+        web::download(&name, mime, &bytes);
+    }
+}
+
+/// Keeps the page visible, because browsers stop those that are not.
+fn stay_awake(is_wanted: bool) {
+    spawn_local(web::stay_awake(is_wanted));
+}
+
+fn begin(paths: Vec<PathBuf>, options: Options, is_first: bool) -> Handle {
+    with(|page| {
+        page.run += 1;
+        let run = page.run;
+        page.open(Order::Open {
+            paths,
+            options,
+            failed: Vec::new(),
+            may_download: !is_first,
+            is_first,
+            run,
+        });
+        Handle::Run(run)
+    })
+}
+
+/// Shows the photos with everything that is known about them, and analyzes the others if the models are here. Otherwise it
+/// only looks at them, so that they can be seen before somebody agrees to the download.
+pub fn open(
+    paths: Vec<PathBuf>,
+    options: Options,
+    _: Arc<Kept>,
+    _: Arc<Diary>,
+    post: Post,
+) -> Handle {
+    let (photos, others): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| is_photo(path));
+    let problems = others.into_iter().map(|path| {
+        let problem = anyhow!("beaker cannot read files of this kind. Export it as a JPEG");
+        (path.display().to_string(), problem)
+    });
+    let sources = photos.iter().map(|path| Source {
+        relative: path.file_name().unwrap_or_default().into(),
+        path: path.clone(),
+    });
+    post.send(News::Found(Arc::new(Found {
+        photos: sources.collect(),
+        problems: problems.collect(),
+        ..Found::default()
+    })));
+    stay_awake(true);
+    begin(photos, options, true)
+}
+
+/// Goes on with all photos that are not finished. The first time, this downloads the models.
+pub fn analyze(
+    found: Arc<Found>,
+    _: Vec<usize>,
+    options: Options,
+    _: Arc<Kept>,
+    _: Post,
+) -> Handle {
+    stay_awake(true);
+    let paths = found.photos.iter().map(|photo| photo.path.clone());
+    begin(paths.collect(), options, false)
+}
+
+/// The pictures that are wanted now, for the worker.
+#[derive(Default)]
+pub struct Queue;
+
+impl Queue {
+    pub fn replace(&self, wants: Vec<(Want, PathBuf)>, seen: &[usize]) {
+        with(|page| {
+            let seen = seen.to_vec();
+            let order = Order::Tiles { wants, seen };
+            page.send(&order);
+            page.tiles = Some(order);
+        });
+    }
+
+    pub fn close(&self) {}
+}
+
+/// Everything after this is about other photos.
+pub fn make_tiles(_: Arc<Queue>, _: Arc<Kept>, post: Post) {
+    with(|page| {
+        page.collection += 1;
+        page.post = Some(post);
+        (page.open, page.tiles, page.cuts) = (None, None, None);
+        page.unanswered.clear();
     });
 }
 
-pub fn name(post: Post) -> (SyncSender<Unnamed>, Handle) {
-    let nameless = "Beaker does not name birds in a browser yet.";
-    post.send(News::Nameless(nameless.into()));
-    (sync_channel(1).0, Handle(Stop::default()))
+/// A photo of which the worker has the pixels.
+pub struct Full {
+    /// Width and height.
+    pub size: [u32; 2],
+    /// The whole photo, as large as the screen.
+    pub screen: TextureHandle,
+    photo: usize,
+    path: PathBuf,
+    blocks: Mutex<Blocks>,
 }
 
-pub fn save(_: Vec<Source>, _: Vec<Fate>, _: Target, post: Post) -> Handle {
-    let cannot = "Beaker does not save in a browser yet.";
-    post.send(News::Saved(Err(cannot.into())));
-    Handle(Stop::default())
+/// The parts of a photo at 100% that were in view lately, by their column and row. `None` while the worker cuts them out.
+#[derive(Default)]
+struct Blocks {
+    textures: HashMap<[u32; 2], (f64, Option<TextureHandle>)>,
+}
+
+/// The sides of a block, in pixels.
+const BLOCK: u32 = 512;
+/// A screen of a phone has up to 28.
+const MOST_BLOCKS: usize = 80;
+
+impl Full {
+    /// Textures for a part of the photo at 100%, and their places in it. The others follow.
+    pub fn close(&self, ctx: &egui::Context, part: Rect) -> Vec<(TextureHandle, Rect)> {
+        let now = ctx.input(|input| input.time);
+        let mut blocks = self.blocks.lock().expect("nothing panics with it");
+        let block = |at: f32| (at.max(0.0) / BLOCK as f32) as u32;
+        let last = |at: f32| block((at - 1.0).max(0.0));
+        let mut there = Vec::new();
+        for row in block(part.min.y)..=last(part.max.y) {
+            for column in block(part.min.x)..=last(part.max.x) {
+                let known = blocks.textures.entry([column, row]).or_insert_with(|| {
+                    let order = Order::Block(self.photo, self.path.clone(), [column, row]);
+                    with(|page| page.ask(order));
+                    (now, None)
+                });
+                known.0 = now;
+                if let Some(texture) = &known.1 {
+                    let corner = pos2((column * BLOCK) as f32, (row * BLOCK) as f32);
+                    let [width, height] = texture.resolution().map(|side| side as f32);
+                    there.push((
+                        texture.clone(),
+                        Rect::from_min_size(corner, vec2(width, height)),
+                    ));
+                }
+            }
+        }
+        if blocks.textures.len() > MOST_BLOCKS {
+            blocks
+                .textures
+                .retain(|_, (used, texture)| *used == now || texture.is_none());
+        }
+        there
+    }
+
+    pub fn take(&self, ctx: &egui::Context, block: [u32; 2], pixels: ColorImage) {
+        let texture = ctx.load_texture("pixels", pixels, TextureOptions::NEAREST);
+        let mut blocks = self.blocks.lock().expect("nothing panics with it");
+        if let Some(known) = blocks.textures.get_mut(&block) {
+            known.1 = Some(texture);
+        }
+    }
+}
+
+/// Reads one photo.
+pub fn read(photo: usize, path: PathBuf, post: Post) {
+    let (screen, most) = post.ctx.input(|input| {
+        let screen = input.viewport_rect().size() * input.pixels_per_point;
+        (screen.max_elem() as u32, input.max_texture_side as u32)
+    });
+    let side = screen.clamp(1024, 4096).min(most);
+    with(|page| page.ask(Order::Full(photo, path, side)));
+}
+
+/// Takes an answer of the worker.
+#[wasm_bindgen]
+pub fn hear(text: &str, pixels: Option<Uint8Array>) {
+    let Ok((collection, answer)) = serde_json::from_str::<(u32, Answer)>(text) else {
+        log(&format!(
+            "beaker does not understand its worker: {text:.200}"
+        ));
+        return;
+    };
+    let picture = |size: [usize; 2]| {
+        // Copied once and without looking at each pixel, because this may happen in the middle of a scroll. Photos have
+        // no transparent parts.
+        let mut all = vec![Color32::BLACK; size[0] * size[1]];
+        if let Some(pixels) = &pixels {
+            pixels.copy_to(bytemuck::cast_slice_mut(&mut all));
+        }
+        ColorImage::new(size, all)
+    };
+    // Whatever is downloaded stays, also if other photos are open by now.
+    if let Answer::Doing(Event::Opened { role, .. }) | Answer::Cutting(Event::Opened { role, .. }) =
+        &answer
+    {
+        with(|page| page.missing.remove(role));
+    }
+    with(|page| {
+        if collection != page.collection {
+            return;
+        }
+        let news = match answer {
+            Answer::Known(records, diary) => {
+                if let Some(Order::Open { is_first, .. }) = &mut page.open {
+                    *is_first = false;
+                }
+                News::Known(Known {
+                    records,
+                    diary,
+                    ..Known::default()
+                })
+            }
+            Answer::Doing(event) => News::Doing(event),
+            Answer::Read(photo, record) => News::Read(photo, record),
+            Answer::Analyzed(photo, record) => {
+                if let (Some(Order::Open { failed, .. }), Err(_)) = (&mut page.open, &record) {
+                    failed.push(photo);
+                }
+                News::Analyzed(photo, record)
+            }
+            Answer::Nameless(problem) => News::Nameless(problem),
+            Answer::Ended(result) => {
+                page.is_idle = true;
+                stay_awake(false);
+                News::Ended(result)
+            }
+            Answer::Tile(want, result) => News::Tile(
+                want,
+                result.map(|()| picture([want.width as usize, want.height as usize])),
+            ),
+            Answer::Full(photo, result) => {
+                let is_it = |order: &Order| matches!(order, Order::Full(i, ..) if *i == photo);
+                let order = page.unanswered.iter().find(|order| is_it(order)).cloned();
+                page.is_answered(is_it);
+                let (Some(Order::Full(_, path, _)), Some(post)) = (order, &page.post) else {
+                    return;
+                };
+                let full = result.map(|(size, screen)| {
+                    let (screen, options) = (picture(screen), TextureOptions::LINEAR);
+                    Arc::new(Full {
+                        size,
+                        screen: post.ctx.load_texture("photo", screen, options),
+                        photo,
+                        path,
+                        blocks: Mutex::default(),
+                    })
+                });
+                News::Full(photo, full)
+            }
+            Answer::Saving(event) => News::Saving(event),
+            Answer::Saved(saved) => {
+                page.is_answered(|order| matches!(order, Order::Save { .. }));
+                News::Saved(saved)
+            }
+            Answer::Block(photo, block, size) => {
+                page.is_answered(
+                    |order| matches!(order, Order::Block(i, _, at) if (*i, *at) == (photo, block)),
+                );
+                News::Block(photo, block, picture(size))
+            }
+            Answer::Cut(number, result) => {
+                if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
+                    let is_final = result.as_ref().map_or(true, |(.., is_round)| !is_round);
+                    cuts.retain(|cut| !is_final || cut.number != number);
+                }
+                let cutout = result.and_then(|(about, [width, height], is_round)| {
+                    let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
+                    let pixels = RgbaImage::from_raw(width, height, pixels);
+                    let pixels = pixels.ok_or("the picture is incomplete")?;
+                    Ok(Box::new(Cutout {
+                        pixels,
+                        about: *about,
+                        is_round,
+                    }))
+                });
+                News::Cut(number, cutout)
+            }
+            Answer::Cutting(event) => News::Cutting(event),
+            Answer::AllCut(result) => {
+                page.cuts = None;
+                News::AllCut(result)
+            }
+        };
+        page.news(news);
+    });
+}
+
+/// Hears how much is stored, as JSON for `Own`.
+#[wasm_bindgen]
+pub fn hear_own(text: &str) {
+    with(|page| {
+        if let (Ok(own), Some(post)) = (serde_json::from_str(text), &page.post) {
+            page.own = own;
+            post.ctx.request_repaint();
+        }
+    });
+}
+
+/// Tells a new worker what the last one has not done.
+#[wasm_bindgen]
+pub fn resume() {
+    with(|page| {
+        // Finished photos cost nothing, so this only goes on with the others.
+        let open = page.open.iter().filter(|_| !page.is_idle);
+        let cuts = page.cuts.iter();
+        for order in open.chain(&page.tiles).chain(&page.unanswered).chain(cuts) {
+            page.send(order);
+        }
+    });
+}
+
+/// The worker fails again and again.
+#[wasm_bindgen]
+pub fn give_up(problem: &str) {
+    with(|page| {
+        page.is_idle = true;
+        page.news(News::Ended(Err(format!(
+            "This browser stopped beaker: {problem}"
+        ))));
+    });
+}
+
+fn log(text: &str) {
+    web_sys::console::warn_1(&text.into());
+}
+
+/// Adds to the log of what the owner decided. This works while the worker is busy, and before it has started.
+pub fn keep(_: Arc<Diary>, entries: Vec<Entry>, _: Post) {
+    let lines = entries
+        .iter()
+        .filter_map(|entry| serde_json::to_string(entry).ok());
+    web::append("decisions.jsonl", &Vec::from_iter(lines).join("\n"));
+}
+
+/// Makes the files. The page has them when `News::Saved` arrives, and `web::hand_over` gives them to the owner.
+pub fn save(job: Job, _: Option<PathBuf>, _: Post) -> Handle {
+    let Job {
+        plan,
+        shots,
+        options,
+        ..
+    } = job;
+    with(|page| {
+        page.ask(Order::Save {
+            plan,
+            shots,
+            options,
+        })
+    });
+    Handle::Saving
+}
+
+/// The page's file dialog. Browsers cannot ask where to save, so `Target` never comes here.
+pub fn ask(ctx: &egui::Context, pick: Pick, _: Option<PathBuf>) -> Receiver<Vec<PathBuf>> {
+    let (answer, dialog) = channel();
+    let ctx = ctx.clone();
+    spawn_local(async move {
+        let paths = web::pick(pick != Pick::Files).await;
+        let paths = Array::from(&paths.unwrap_or_default());
+        let paths = paths.iter().filter_map(|path| path.as_string());
+        let _ = answer.send(paths.map(PathBuf::from).collect());
+        ctx.request_repaint();
+    });
+    dialog
 }

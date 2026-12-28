@@ -1,0 +1,2286 @@
+Struthioniformes
+Struthionidae	Ostriches
+Struthio molybdophanes camelus
+Casuariiformes
+Casuariidae	Cassowaries and Emus
+Dromaius novaehollandiae
+Casuarius casuarius
+Apterygiformes
+Apterygidae	Kiwis
+Apteryx owenii maxima australis mantelli
+Rheiformes
+Rheidae	Rheas
+Rhea pennata americana
+Tinamiformes
+Tinamidae	Tinamous
+Tinamotis pentlandii
+Eudromia elegans
+Nothura boraquira maculosa
+Rhynchotus rufescens
+Nothoprocta ornata perdicaria cinerascens pentlandii
+Tinamus tao solitarius major
+Crypturellus cinereus soui obsoletus undulatus boucardi cinnamomeus parvirostris tataupa
+Anseriformes
+Anhimidae	Screamers
+Anhima cornuta
+Chauna chavaria torquata
+Anseranatidae	Magpie Goose
+Anseranas semipalmata
+Anatidae	Ducks, Geese, and Swans
+Thalassornis leuconotus
+Dendrocygna guttata eytoni viduata autumnalis arborea bicolor arcuata javanica
+Biziura lobata
+Nettapus pulchellus coromandelianus auritus
+Stictonetta naevosa
+Heteronetta atricapilla
+Nomonyx dominicus
+Oxyura leucocephala australis maccoa vittata jamaicensis ferruginea
+Plectropterus gambensis
+Malacorhynchus membranaceus
+Coscoroba coscoroba
+Cereopsis novaehollandiae
+Cygnus melancoryphus olor atratus columbianus cygnus buccinator
+Branta bernicla ruficollis sandvicensis canadensis leucopsis hutchinsii
+Anser indicus canagicus rossii caerulescens anser cygnoides erythropus albifrons serrirostris brachyrhynchus fabalis
+Merganetta armata
+Callonetta leucophrys
+Cairina moschata
+Aix galericulata sponsa
+Oressochen jubatus melanopterus
+Chloephaga picta hybrida poliocephala rubidiceps
+Radjah radjah
+Alopochen aegyptiaca
+Tadorna tadorna cana ferruginea variegata tadornoides
+Clangula hyemalis
+Polysticta stelleri
+Somateria fischeri spectabilis mollissima
+Histrionicus histrionicus
+Melanitta nigra americana perspicillata fusca deglandi stejnegeri
+Bucephala albeola islandica clangula
+Mergellus albellus
+Lophodytes cucullatus
+Mergus serrator squamatus octosetaceus merganser
+Sarkidiornis melanotos sylvicola
+Hymenolaimus malacorhynchos
+Chenonetta jubata
+Cyanochen cyanoptera
+Pteronetta hartlaubii
+Marmaronetta angustirostris
+Asarcornis scutulata
+Netta rufina erythrophthalma peposaca
+Aythya nyroca baeri australis ferina valisineria collaris americana fuligula novaeseelandiae affinis marila
+Lophonetta specularioides
+Speculanas specularis
+Amazonetta brasiliensis
+Tachyeres patachonicus pteneres brachypterus leucocephalus
+Sibirionetta formosa
+Spatula querquedula hottentota puna versicolor platalea discors cyanoptera smithii clypeata rhynchotis
+Mareca falcata strepera penelope americana sibilatrix
+Anas sparsa melleri undulata luzonica superciliosa wyvilliana laysanensis zonorhyncha poecilorhyncha platyrhynchos diazi rubripes fulvigula capensis bahamensis erythrorhyncha georgica acuta crecca flavirostris andium gibberifrons albogularis castanea gracilis chlorotis aucklandica nesiotis
+Galliformes
+Megapodiidae	Megapodes
+Leipoa ocellata
+Alectura lathami
+Macrocephalon maleo
+Megapodius cumingii reinwardt
+Cracidae	Guans, Chachalacas, and Curassows
+Penelopina nigra
+Chamaepetes unicolor goudotii
+Aburria aburri
+Pipile pipile cumanensis grayi cujubi jacutinga
+Penelope argyrotis barbata montagnii marail superciliaris dabbenei jacquacu purpurascens perspicax obscura bridgesi pileata ochrogaster jacucaca
+Oreophasis derbianus
+Crax rubra alberti alector fasciolata blumenbachii
+Mitu tomentosum salvini tuberosum
+Ortalis vetula cinereiceps garrula ruficauda erythroptera wagleri poliocephala canicollis leucogastra columbiana guttata araucuan squamata motmot
+Numididae	Guineafowl
+Numida meleagris
+Acryllium vulturinum
+Guttera plumifera pucherani verreauxi edouardi
+Odontophoridae	New World Quails
+Ptilopachus petrosus
+Oreortyx pictus
+Dendrortyx leucophrys macroura
+Philortyx fasciatus
+Colinus virginianus nigrogularis leucopogon cristatus
+Callipepla gambelii californica squamata douglasii
+Cyrtonyx montezumae
+Dactylortyx thoracicus
+Odontophorus gujanensis capueira atrifrons hyperythrus melanonotus leucolaemus guttatus
+Phasianidae	Pheasants, Grouse, and Allies
+Caloperdix oculeus
+Rollulus rouloul
+Arborophila torqueola rufogularis crudigularis brunneopectus hyperythra campbelli
+Lerwa lerwa
+Ithaginis cruentus
+Tragopan satyra temminckii caboti
+Lophophorus impejanus lhuysii
+Pucrasia macrolopha
+Meleagris ocellata gallopavo
+Bonasa umbellus
+Tetrastes bonasia
+Centrocercus urophasianus minimus
+Dendragapus fuliginosus obscurus
+Tympanuchus phasianellus cupido pallidicinctus
+Lagopus leucura muta scotica lagopus
+Falcipennis falcipennis
+Canachites canadensis
+Tetrao urogalloides urogallus
+Lyrurus mlokosiewiczi tetrix
+Perdix hodgsoniae dauurica perdix
+Syrmaticus soemmerringii reevesii mikado humiae
+Chrysolophus pictus amherstiae
+Phasianus versicolor colchicus
+Catreus wallichii
+Crossoptilon crossoptilon auritum
+Lophura swinhoii bulweri leucomelanos nycthemera diardi rufa ignita
+Argusianus argus
+Pavo cristatus muticus
+Tropicoperdix chloropus graydoni
+Haematortyx sanguiniceps
+Galloperdix spadicea lunulata bicalcarata
+Polyplectron germaini katsumatae bicalcaratum inopinatum
+Bambusicola fytchii thoracicus sonorivox
+Gallus varius gallus sonneratii lafayettii
+Campocolinus coqui
+Scleroptila levaillantii afra gutturalis shelleyi
+Ortygornis sephaena gularis pondicerianus
+Francolinus pintadeanus pictus francolinus
+Tetraogallus tibetanus altaicus caucasicus caspius himalayensis
+Ammoperdix griseogularis heyi
+Synoicus ypsilophorus chinensis
+Coturnix japonica coturnix coromandelica delegorguei pectoralis
+Alectoris barbara melanocephala rufa chukar graeca magna
+Perdicula asiatica argoondah erythrorhyncha
+Pternistis hartlaubi castaneicollis erckelii jacksoni capensis adspersus natalensis hildebrandti bicalcaratus squamatus clappertoni swainsonii leucoscepus rufopictus afer
+Phoenicopteriformes
+Phoenicopteridae	Flamingos
+Phoeniconaias minor
+Phoenicoparrus andinus jamesi
+Phoenicopterus chilensis roseus ruber
+Podicipediformes
+Podicipedidae	Grebes
+Rollandia microptera rolland
+Tachybaptus ruficollis novaehollandiae pelzelnii dominicus
+Podilymbus podiceps
+Poliocephalus poliocephalus rufopectus
+Podiceps major auritus grisegena cristatus nigricollis occipitalis gallardoi
+Aechmophorus occidentalis clarkii
+Musophagiformes
+Musophagidae	Turacos
+Corythaeola cristata
+Crinifer concolor personatus leucogaster piscator zonurus
+Gallirex porphyreolophus
+Menelikornis leucotis
+Tauraco violaceus rossae macrorhynchus leucolophus schuettii schalowi persa hartlaubi livingstonii corythaix
+Otidiformes
+Otididae	Bustards
+Otis tarda
+Ardeotis arabs kori nigriceps australis
+Chlamydotis macqueenii undulata
+Neotis ludwigii denhami
+Eupodotis caerulescens senegalensis
+Heterotetrax vigorsii rueppelii
+Lophotis gindiana ruficrista
+Afrotis afra afraoides
+Lissotis hartlaubii melanogaster
+Houbaropsis bengalensis
+Sypheotides indicus
+Tetrax tetrax
+Cuculiformes
+Cuculidae	Cuckoos
+Guira guira
+Crotophaga major ani sulcirostris
+Tapera naevia
+Dromococcyx phasianellus pavoninus
+Morococcyx erythropygus
+Geococcyx californianus velox
+Neomorphus geoffroyi
+Carpococcyx radiceus
+Coua cristata verreauxi caerulea ruficeps olivaceiceps reynaudii coquereli cursor gigas
+Centropus chlororhynchos celebensis senegalensis monachus cupreicaudus superciliosus burchellii nigrorufus andamanensis sinensis toulou grillii viridis bengalensis phasianinus
+Rhinortha chlorophaea
+Ceuthmochares australis aereus
+Taccocua leschenaultii
+Zanclostomus javanicus
+Phaenicophaeus curvirostris sumatranus pyrrhocephalus viridirostris diardi tristis
+Rhamphococcyx calyorhynchus
+Dasylophus cumingi superciliosus
+Clamator coromandus glandarius levaillantii jacobinus
+Coccycua minuta pumila cinerea
+Piaya cayana mexicana melanogaster
+Coccyzus melacoryphus americanus euleri minor erythropthalmus vieilloti merlini longirostris
+Pachycoccyx audeberti
+Eudynamys scolopaceus orientalis
+Urodynamis taitensis
+Scythrops novaehollandiae
+Chrysococcyx maculatus xanthorhynchus caprius klaas cupreus
+Chalcites basalis osculans lucidus minutillus
+Heteroscenes pallidus
+Cacomantis flabelliformis sonneratii merulinus passerinus sepulcralis virescens variolosus
+Surniculus dicruroides lugubris
+Hierococcyx sparverioides varius hyperythrus nisicolor fugax
+Cuculus clamosus solitarius poliocephalus micropterus gularis rochii saturatus lepidus canorus optatus
+Mesitornithiformes
+Mesitornithidae	Mesites
+Monias benschi
+Mesitornis variegatus
+Pterocliformes
+Pteroclidae	Sandgrouse
+Syrrhaptes paradoxus tibetanus
+Pterocles alchata namaqua exustus senegallus orientalis gutturalis coronatus decoratus personatus lichtensteinii bicinctus quadricinctus indicus burchelli
+Columbiformes
+Columbidae	Pigeons and Doves
+Claravis pretiosa
+Uropelia campestris
+Metriopelia ceciliae morenoi melanoptera aymara
+Columbina inca passerina minuta talpacoti buckleyi squammata picui cruziana
+Starnoenas cyanocephala
+Geotrygon montana caniceps chrysia mystacea
+Leptotila verreauxi jamaicensis cassinii conoveri plumbeiceps rufaxilla pallida megalura
+Zenaida meloda asiatica macroura aurita galapagoensis auriculata
+Zentrygon costaricensis albifacies frenata linearis chiriquensis
+Reinwardtoena reinwardti
+Turacoena manadensis
+Macropygia unchall phasianella amboinensis doreya albicapilla tenuirostris ruficeps
+Patagioenas cayennensis speciosa squamosa picazuro corensis maculosa leucocephala flavirostris inornata fasciata araucana caribaea plumbea subvinacea nigrirostris
+Spilopelia chinensis senegalensis
+Nesoenas picturatus mayeri
+Aplopelia larvata
+Streptopelia bitorquata dusumieri tranquebarica orientalis turtur lugens hypopyrrha vinacea capicola semitorquata decipiens decaocto roseogrisea
+Columba delegorguei janthina vitiensis leucomela pulchricollis elphinstonii torringtoniae punicea junoniae hodgsonii arquatrix palumbus trocaz bollii guinea albitorques leuconota rupestris livia oenas eversmanni
+Chalcophaps indica longirostris
+Oena capensis
+Turtur tympanistria afer chalcospilos abyssinicus
+Treron olax vernans fulvicollis bicinctus pompadora affinis chloropterus phayrei axillaris curvirostra griseicauda capellei phoenicopterus waalia australis apicauda calvus sphenurus sieboldii formosae
+Phapitreron leucotis amethystinus
+Pampusana xanthonura
+Leucosarcia melanoleuca
+Phaps chalcoptera elegans histrionica
+Geopelia cuneata humeralis striata placida maugeus
+Petrophassa rufipennis albipennis
+Ocyphaps lophotes
+Geophaps plumifera scripta smithii
+Goura cristata victoria
+Caloenas nicobarica
+Hemiphaga chathamensis novaeseelandiae
+Lopholaimus antarcticus
+Ducula aenea pacifica rubricera myristicivora whartoni latrans goliath pinon zoeae cuprea badia bicolor spilorrhoa luctuosa
+Megaloprepia magnifica
+Ramphiculus occipitalis jambu leclancheri
+Alectroenas madagascariensis sganzini pulcherrimus
+Ptilinopus perlatus aurantiifrons superbus perousii porphyraceus roseicapilla regina purpuratus greyi pulchellus rivoli viridis iozonus melanospilus victor luteovirens holosericeus
+Opisthocomiformes
+Opisthocomidae	Hoatzin
+Opisthocomus hoazin
+Gruiformes
+Psophiidae	Trumpeters
+Psophia crepitans leucoptera
+Aramidae	Limpkin
+Aramus guarauna
+Gruidae	Cranes
+Balearica regulorum pavonina
+Leucogeranus leucogeranus
+Antigone canadensis vipio rubicunda antigone
+Grus carunculata virgo paradisea japonensis americana grus monacha nigricollis
+Heliornithidae	Finfoots
+Podica senegalensis
+Heliornis fulica
+Sarothruridae	Flufftails and Forest Rails
+Mentocrex kioloides
+Sarothrura elegans rufa
+Rallidae	Rails, Gallinules, and Coots
+Pardirallus maculatus nigricans sanguinolentus
+Mustelirallus albicollis erythrops
+Amaurolimnas concolor
+Aramides ypecaha mangle axillaris albiventris cajaneus saracura
+Rallus obsoletus tenuirostris longirostris elegans crepitans limicola semiplumbeus aquaticus indicus caerulescens
+Rougetius rougetii
+Crecopsis egregia
+Dryolimnas cuvieri
+Crex crex
+Lewinia striata pectoralis
+Gallirallus castaneoventris australis sylvestris okinawae philippensis torquatus
+Himantornis haematopus
+Porphyriops melanops
+Tribonyx ventralis mortierii
+Porzana carolina porzana fluminea
+Paragallinula angulata
+Gallinula chloropus galeata tenebrosa
+Fulica rufifrons cornuta armillata gigantea atra cristata alai americana leucoptera ardesiaca
+Porphyrio alleni martinica flavirostris porphyrio madagascariensis poliocephalus indicus melanotus hochstetteri
+Rufirallus schomburgkii viridis leucopyrrhus
+Coturnicops noveboracensis
+Laterallus flaviventer melanophaius ruber albigularis exilis jamaicensis
+Poliolimnas cinereus
+Gallicrex cinerea
+Amaurornis phoenicurus moluccana
+Rallina tricolor fasciata eurizonoides
+Zapornia fusca paykullii akool flavirostra parva pusilla bicolor tabuensis
+Charadriiformes
+Pluvianellidae	Magellanic Plover
+Pluvianellus socialis
+Chionidae	Sheathbills
+Chionis albus
+Burhinidae	Stone-curlews and Thick-knees
+Hesperoburhinus superciliaris bistriatus
+Esacus magnirostris recurvirostris
+Burhinus grallarius capensis vermiculatus senegalensis indicus oedicnemus
+Pluvianidae	Egyptian Plover
+Pluvianus aegyptius
+Recurvirostridae	Stilts and Avocets
+Cladorhynchus leucocephalus
+Recurvirostra avosetta novaehollandiae americana andina
+Himantopus mexicanus himantopus leucocephalus novaezelandiae
+Ibidorhynchidae	Ibisbill
+Ibidorhyncha struthersii
+Haematopodidae	Oystercatchers
+Haematopus leucopodus ater bachmani palliatus fuliginosus moquini ostralegus longirostris chathamensis unicolor finschi
+Charadriidae	Plovers and Lapwings
+Pluvialis squatarola apricaria dominica fulva
+Oreopholus ruficollis
+Hoploxypterus cayanus
+Phegornis mitchellii
+Zonibyx modestus
+Eudromias morinellus
+Charadrius vociferus hiaticula semipalmatus melodus
+Thinornis cucullatus novaeseelandiae melanops forbesi tricollaris placidus dubius
+Vanellus vanellus crassirostris armatus spinosus duvaucelii malabaricus tectus albiceps lugubris melanopterus coronatus senegallus melanocephalus cinereus indicus tricolor miles gregarius leucurus chilensis resplendens
+Erythrogonys cinctus
+Peltohyas australis
+Anarhynchus asiaticus veredus atrifrons mongolus leschenaultii bicinctus obscurus frontalis wilsonia collaris montanus falklandicus alticola thoracicus pecuarius sanctaehelenae ruficapillus nivosus pallidus peronii marginatus javanicus dealbatus alexandrinus
+Pedionomidae	Plains-wanderer
+Pedionomus torquatus
+Thinocoridae	Seedsnipes
+Attagis malouinus gayi
+Thinocorus orbignyianus rumicivorus
+Rostratulidae	Painted-Snipes
+Nycticryphes semicollaris
+Rostratula benghalensis australis
+Jacanidae	Jacanas
+Hydrophasianus chirurgus
+Jacana spinosa jacana
+Microparra capensis
+Irediparra gallinacea
+Metopidius indicus
+Actophilornis africanus albinucha
+Scolopacidae	Sandpipers and Allies
+Bartramia longicauda
+Numenius minutus tahitiensis hudsonicus phaeopus americanus madagascariensis arquata
+Limosa lapponica limosa fedoa haemastica
+Limnodromus semipalmatus scolopaceus griseus
+Lymnocryptes minimus
+Scolopax minor rusticola mira
+Coenocorypha aucklandica
+Gallinago undulata solitaria media megala stenura hardwickii nigripennis delicata gallinago nobilis andina paraguaiae magellanica
+Xenus cinereus
+Actitis hypoleucos macularius
+Phalaropus tricolor fulicarius lobatus
+Tringa ochropus solitaria incana brevipes stagnatilis glareola totanus flavipes guttifer semipalmata erythropus nebularia melanoleuca
+Arenaria melanocephala interpres
+Calidris canutus virgata tenuirostris pugnax acuminata falcinellus ferruginea himantopus pygmaea ruficollis temminckii subminuta subruficollis alba alpina maritima ptilocnemis bairdii melanotos pusilla mauri minuta minutilla fuscicollis
+Turnicidae	Buttonquails
+Turnix maculosus suscitator sylvaticus velox pyrrhothorax varius melanogaster nigricollis
+Dromadidae	Crab-Plover
+Dromas ardeola
+Glareolidae	Pratincoles and Coursers
+Smutsornis africanus
+Rhinoptilus chalcopterus cinctus
+Cursorius temminckii coromandelicus cursor somalensis rufus
+Glareola ocularis nuchalis isabella lactea maldivarum nordmanni pratincola
+Stercorariidae	Skuas and Jaegers
+Stercorarius parasiticus longicaudus pomarinus skua maccormicki chilensis antarcticus
+Alcidae	Auks, Murres, and Puffins
+Cerorhinca monocerata
+Fratercula cirrhata arctica corniculata
+Ptychoramphus aleuticus
+Aethia pusilla pygmaea cristatella psittacula
+Synthliboramphus wumizusume antiquus craveri hypoleucus scrippsi
+Brachyramphus marmoratus brevirostris
+Cepphus grylle carbo columba
+Alca torda
+Alle alle
+Uria lomvia aalge
+Laridae	Gulls, Terns, and Skimmers
+Rynchops flavirostris albicollis niger
+Gygis alba candida
+Anous stolidus tenuirostris minutus albivitta
+Onychoprion aleuticus fuscatus lunatus anaethetus
+Sternula balaenarum nereis albifrons superciliaris lorata saundersi antillarum
+Phaetusa simplex
+Hydroprogne caspia
+Gelochelidon macrotarsa nilotica
+Larosterna inca
+Chlidonias hybrida albostriatus leucopterus niger
+Thalasseus sandvicensis elegans bernsteini bergii maximus albididorsalis bengalensis
+Sterna aurantia forsteri trudeaui paradisaea hirundinacea vittata hirundo repressa sumatrana dougallii striata acuticauda
+Creagrus furcatus
+Hydrocoloeus minutus
+Rhodostethia rosea
+Rissa brevirostris tridactyla
+Xema sabini
+Pagophila eburnea
+Saundersilarus saundersi
+Chroicocephalus genei philadelphia ridibundus brunnicephalus hartlaubii cirrocephalus maculipennis serranus bulleri novaehollandiae
+Leucophaeus scoresbii modestus atricilla pipixcan fuliginosus
+Ichthyaetus ichthyaetus relictus audouinii melanocephalus leucophthalmus hemprichii
+Larus pacificus belcheri crassirostris atlanticus heermanni delawarensis brachyrhynchus canus livens occidentalis cachinnans dominicanus smithsonianus vegae mongolicus argentatus michahellis armenicus marinus hyperboreus fuscus californicus glaucescens schistisagus glaucoides
+Eurypygiformes
+Eurypygidae	Sunbittern
+Eurypyga helias
+Rhynochetidae	Kagu
+Rhynochetos jubatus
+Phaethontiformes
+Phaethontidae	Tropicbirds
+Phaethon aethereus rubricauda lepturus
+Gaviiformes
+Gaviidae	Loons
+Gavia stellata immer adamsii pacifica arctica
+Sphenisciformes
+Spheniscidae	Penguins
+Aptenodytes patagonicus forsteri
+Pygoscelis adeliae papua antarcticus
+Eudyptula minor
+Spheniscus demersus humboldti mendiculus magellanicus
+Megadyptes antipodes
+Eudyptes pachyrhynchus sclateri chrysolophus schlegeli chrysocome filholi moseleyi robustus
+Procellariiformes
+Diomedeidae	Albatrosses
+Phoebastria irrorata immutabilis nigripes albatrus
+Diomedea sanfordi epomophora exulans antipodensis
+Phoebetria palpebrata fusca
+Thalassarche chlororhynchos carteri chrysostoma melanophris bulleri cauta salvini eremita
+Oceanitidae	Southern Storm-Petrels
+Oceanites oceanicus gracilis
+Garrodia nereis
+Pelagodroma marina
+Fregetta grallaria maoriana tropica
+Hydrobatidae	Northern Storm-Petrels
+Hydrobates pelagicus furcatus castro melania markhami microsoma tethys hornbyi homochroa monorhis socorroensis leucorhous
+Procellariidae	Shearwaters and Petrels
+Pagodroma nivea
+Thalassoica antarctica
+Daption capense
+Macronectes giganteus halli
+Fulmarus glacialoides glacialis
+Bulweria bulwerii
+Pseudobulweria rostrata
+Procellaria westlandica cinerea aequinoctialis conspicillata parkinsoni
+Calonectris leucomelas edwardsii diomedea borealis
+Ardenna pacifica bulleri tenuirostris grisea gravis carneipes creatopus
+Puffinus nativitatis subalaris gavia huttoni puffinus yelkouan mauretanicus lherminieri elegans assimilis bailloni opisthomelas
+Pelecanoides garnotii urinatrix magellani
+Halobaena caerulea
+Pachyptila turtur vittata salvini desolata belcheri
+Pterodroma mollis incerta gouldi lessonii macroptera hasitata cahow deserta hypoleuca defilippiana cookii pycrofti leucoptera nigripennis externa phaeopygia baraui sandwichensis cervicalis solandri inexpectata ultima neglecta arminjoniana
+Ciconiiformes
+Ciconiidae	Storks
+Anastomus oscitans lamelligerus
+Leptoptilos crumenifer dubius javanicus
+Mycteria americana cinerea ibis leucocephala
+Jabiru mycteria
+Ephippiorhynchus senegalensis asiaticus
+Ciconia nigra maguari boyciana ciconia abdimii stormi microscelis episcopus
+Suliformes
+Fregatidae	Frigatebirds
+Fregata ariel magnificens andrewsi minor
+Sulidae	Boobies and Gannets
+Papasula abbotti
+Morus bassanus capensis serrator
+Sula sula leucogaster brewsteri granti dactylatra variegata nebouxii
+Anhingidae	Darters
+Anhinga anhinga novaehollandiae melanogaster rufa
+Phalacrocoracidae	Cormorants and Shags
+Microcarbo coronatus africanus melanoleucos pygmaeus niger
+Poikilocarbo gaimardi
+Gulosus aristotelis
+Nannopterum harrisi brasilianum auritum
+Leucocarbo magellanicus bougainvilliorum carunculatus chalconotus onslowi colensoi campbelli atriceps
+Urile penicillatus urile pelagicus
+Phalacrocorax neglectus capensis capillatus carbo nigrogularis featherstoni punctatus fuscicollis sulcirostris fuscescens varius
+Pelecaniformes
+Threskiornithidae	Ibises and Spoonbills
+Eudocimus ruber albus
+Theristicus caerulescens caudatus melanopis branickii
+Cercibis oxycerca
+Mesembrinibis cayennensis
+Phimosus infuscatus
+Plegadis falcinellus chihi ridgwayi
+Lophotibis cristata
+Bostrychia hagedash carunculata
+Nipponia nippon
+Geronticus eremita calvus
+Pseudibis papillosa
+Platalea ajaja flavipes alba leucorodia regia minor
+Threskiornis aethiopicus bernieri melanocephalus molucca spinicollis
+Balaenicipitidae	Shoebill
+Balaeniceps rex
+Scopidae	Hamerkop
+Scopus umbretta
+Pelecanidae	Pelicans
+Pelecanus erythrorhynchos thagus occidentalis onocrotalus conspicillatus rufescens philippensis crispus
+Ardeidae	Herons, Egrets, and Bitterns
+Tigrisoma lineatum mexicanum fasciatum
+Cochlearius cochlearius
+Agamia agami
+Zebrilus undulatus
+Botaurus involucris exilis poiciloptilus stellaris lentiginosus pinnatus flavicollis cinnamomeus eurhythmus sturmii minutus sinensis dubius
+Gorsachius melanolophus goisagi
+Calherodius leuconotus
+Pilherodius pileatus
+Syrigma sibilatrix
+Egretta picata caerulea tricolor rufescens novaehollandiae ardesiaca vinaceigula eulophotes sacra thula gularis garzetta
+Nyctanassa violacea
+Nycticorax nycticorax caledonicus
+Butorides atricapilla striata sundevalli virescens
+Ardeola grayii bacchus speciosa rufiventris ralloides idae
+Ardea pacifica alba brachyrhyncha intermedia plumifera ibis coromanda humbloti sumatrana insignis purpurea melanocephala goliath cinerea cocoi herodias
+Caprimulgiformes
+Caprimulgidae	Nightjars and Allies
+Eurostopodus argus mystacalis diabolicus
+Lyncornis macrotis
+Gactornis enarratus
+Lurocalis semitorquatus
+Nyctipolus nigrescens hirundinaceus
+Nyctidromus albicollis
+Uropsalis lyra
+Setopagis parvula
+Systellura longirostris
+Eleothreptus anomalus candicans
+Antiurus maculicaudus
+Hydropsalis cayennensis climacocerca torquata forcipata
+Nyctiphrynus ocellatus
+Phalaenoptilus nuttallii
+Antrostomus carolinensis rufus badius ridgwayi vociferus saturatus arizonae
+Chordeiles nacunda pusillus rupestris acutipennis minor gundlachii
+Caprimulgus vexillarius longipennis ruficollis indicus jotaka europaeus rufigena aegyptius mahrattensis macrurus atripennis manillensis pectoralis asiaticus madagascariensis natalensis inornatus affinis tristigma climacurus clarus fossii
+Steatornithiformes
+Steatornithidae	Oilbird
+Steatornis caripensis
+Nyctibiiformes
+Nyctibiidae	Potoos
+Phyllaemulor bracteatus
+Nyctibius grandis aethereus griseus jamaicensis maculosus
+Podargiformes
+Podargidae	Frogmouths
+Podargus strigoides ocellatus papuensis
+Batrachostomus auritus septimus stellatus moniliger hodgsoni affinis
+Aegotheliformes
+Aegothelidae	Owlet-nightjars
+Aegotheles cristatus
+Apodiformes
+Hemiprocnidae	Treeswifts
+Hemiprocne coronata longipennis comata mystacea
+Apodidae	Swifts
+Streptoprocne rutila zonaris semicollaris biscutata
+Cypseloides niger cryptus cherriei senex
+Hirundapus caudacutus cochinchinensis giganteus
+Rhaphidura leucopygialis
+Telacanthura ussheri
+Chaetura cinereiventris pelagica vauxi meridionalis brachyura
+Aeronautes saxatalis andecolus
+Tachornis phoenicobia squamata
+Panyptila cayennensis
+Cypsiurus balasiensis parvus gracilis
+Tachymarptis melba
+Apus pacificus cooki caffer horus affinis bradfieldi barbatus unicolor apus pallidus
+Collocalia linchi affinis esculenta
+Aerodramus francicus unicolor spodiopygius terraereginae brevirostris salangana fuciphagus
+Trochilidae	Hummingbirds
+Florisuga fusca mellivora
+Topaza pyra pella
+Eutoxeres aquila
+Ramphodon naevius
+Glaucis aeneus hirsutus
+Threnetes ruckeri leucurus
+Phaethornis hispidus yaruqui guy syrmatophorus longirostris mexicanus superciliosus malaris anthophilus squalidus longuemareus idaliae striigularis ruber augusti pretrei eurynome
+Doryfera ludovicae johannae
+Schistes albogularis geoffroyi
+Augastes lumachella scutatus
+Colibri serrirostris coruscans delphinae thalassinus cyanotus
+Heliactin bilophus
+Heliothryx barroti auritus
+Polytmus guainumbi theresiae
+Chrysolampis mosquitus
+Eulampis jugularis holosericeus
+Anthracothorax mango nigricollis prevostii veraguensis dominicus aurulentus viridis
+Haplophaedia aureliae
+Loddigesia mirabilis
+Eriocnemis vestita derbyi cupreoventris luciani mosquera
+Lafresnaya lafresnayi
+Aglaeactis cupripennis castelnaudii pamela
+Coeligena coeligena wilsoni prunellei torquata inca violifer iris phalerata lutetiae bonapartei helianthea
+Ensifera ensifera
+Pterophanes cyanopterus
+Boissonneaua flavescens matthewsii jardini
+Urosticte benjamini
+Ocreatus underwoodii peruanus addae
+Urochroa bougueri leucura
+Heliodoxa schreibersii aurescens rubinoides jacula imperatrix leadbeateri rubricauda
+Sephanoides sephaniodes fernandensis
+Discosura popelairii langsdorffi conversii
+Lophornis ornatus magnificus delattrei stictolophus chalybeus helenae adorabilis
+Phlogophilus hemileucurus
+Heliangelus clarisse amethysticollis strophianus exortis viola
+Adelomyia melanogenys
+Aglaiocercus kingii coelestis
+Sappho sparganurus
+Ramphomicron microrhynchum
+Lesbia victoriae nuna
+Oreotrochilus chimborazo estella leucopleurus adela
+Metallura tyrianthina williami phoebe
+Oreonympha nobilis
+Oxypogon guerinii stuebelii
+Chalcostigma ruficeps stanleyi heteropogon herrani
+Patagona gigas peruviana
+Lampornis viridipallens sybillae amethystinus clemenciae hemileucus calolaemus castaneoventris
+Lamprolaima rhami
+Eugenes fulgens spectabilis
+Panterpe insignis
+Heliomaster longirostris constantii squamosus furcifer
+Tilmatura dupontii
+Calliphlox amethystina
+Thaumastura cora
+Myrmia micrura
+Myrtis fanny
+Rhodopis vesper
+Eulidia yarrellii
+Philodice mitchellii bryantae
+Microstilbon burmeisteri
+Chaetocercus mulsant heliodor astreans
+Calothorax lucifer pulcher
+Doricha enicura eliza
+Archilochus colubris alexandri
+Nesophlox evelynae
+Mellisuga helenae minima
+Calypte anna costae
+Selasphorus calliope rufus sasin platycercus heloisa ellioti flammula scintilla
+Phaeoptila sordida
+Riccordia ricordii swainsonii maugaeus bicolor
+Cynanthus latirostris lawrencei doubledayi auriceps forficatus canivetii
+Chlorostilbon mellisugus gibsoni lucidus poortmani alice assimilis melanorhynchus
+Basilinna xantusii leucotis
+Pampa rufa curvipennis
+Abeillia abeillei
+Klais guimeti
+Orthorhyncus cristatus
+Anthocephala floriceps berlepschi
+Stephanoxis lalandi loddigesii
+Campylopterus largipennis hemileucurus villaviscensio falcatus ensipennis
+Chalybura urochrysia buffonii
+Thalurania glaucopis watertonii colombica furcata
+Microchera albocoronata cupreiceps chionura
+Eupherusa ridgwayi cyanophrys eximia nigriventris
+Leucippus fallax
+Phaeochroa cuvierii
+Thaumasius taczanowskii
+Taphrospilus hypostictus
+Eupetomena cirrochloris macroura
+Trochilus polytmus
+Ramosomyia violiceps viridifrons
+Saucerottia cyanocephala hoffmanni beryllina cyanura edward saucerottei cyanifrons tobaci
+Amazilia rutila yucatanensis tzacatl luciae
+Amazilis amazilia
+Uranomitra franciae
+Chrysuronia versicolor goudoti oenone boucardi coeruleogularis brevirostris leucogaster
+Leucochloris albicollis
+Chionomesa lactea fimbriata
+Hylocharis sapphirina chrysura
+Elliotomyia viridicauda chionogaster
+Polyerata rosenbergi amabilis decora
+Chlorestes candida eliciae cyanus julie notata
+Strigiformes
+Tytonidae	Barn Owls
+Phodilus assimilis badius
+Tyto tenebricosa novaehollandiae longimembris alba javanica furcata
+Strigidae	Typical Owls
+Margarobyas lawrencii
+Ninox rufa strenua connivens boobook leucopsis novaeseelandiae scutulata obscura japonica philippensis ochracea
+Taenioptynx brodiei
+Micrathene whitneyi
+Aegolius funereus acadicus harrisii
+Athene blewitti superciliaris cunicularia noctua brama
+Surnia ulula
+Glaucidium passerinum perlatum gnoma costaricanum nubicola jardinii griseiceps sanchezi palmarum hardyi minutissimum brasilianum nana peruanum siju cuculoides radiatum castanotum capense
+Otus sagittatus rufescens thilohoffmanni ireneae spilocephalus bakkamoena lettia lempiji semitorques megalotis magicus elegans manadensis scops senegalensis brucei sunia rutilus
+Ptilopsis leucotis granti
+Asio capensis flammeus stygius clamator madagascariensis otus
+Bubo scandiacus magellanicus virginianus nacurutu capensis ascalaphus bubo bengalensis cinerascens africanus
+Scotopelia peli
+Ketupa lactea blakistoni ketupu zeylonensis flavipes coromanda nipalensis sumatrana philippensis
+Psiloscops flammeolus
+Gymnasio nudipes
+Megascops clarkii trichopsis albogularis choliba ingens guatemalae centralis sanctaecatarinae seductus cooperi kennicottii asio gilesi watsonii atricapilla
+Lophostrix cristata
+Pulsatrix perspicillata koeniswaldiana melanota
+Strix virgata nigrolineata huhula albitarsis seloputo ocellata leptogrammica aluco nivicolum occidentalis varia fulvescens hylophila rufipes chacoensis uralensis nebulosa woodfordii
+Cathartiformes
+Cathartidae	New World Vultures
+Gymnogyps californianus
+Sarcoramphus papa
+Vultur gryphus
+Coragyps atratus
+Cathartes aura burrovianus melambrotus
+Accipitriformes
+Sagittariidae	Secretarybird
+Sagittarius serpentarius
+Pandionidae	Osprey
+Pandion haliaetus
+Accipitridae	Hawks, Eagles, and Kites
+Gampsonyx swainsonii
+Chelictinia riocourii
+Elanus leucurus caeruleus axillaris scriptus
+Polyboroides radiatus typus
+Gypohierax angolensis
+Gypaetus barbatus
+Neophron percnopterus
+Leptodon cayanensis
+Chondrohierax uncinatus
+Aviceda cuculoides jerdoni subcristata leuphotes
+Pernis apivorus ptilorhynchus steerei
+Elanoides forficatus
+Hamirostra melanosternon
+Lophoictinia isura
+Henicopernis longicauda
+Sarcogyps calvus
+Trigonoceps occipitalis
+Aegypius monachus
+Torgos tracheliotos
+Necrosyrtes monachus
+Gyps bengalensis himalayensis africanus indicus tenuirostris coprotheres fulvus rueppelli
+Spilornis rufipectus cheela holospilus elgini
+Pithecophaga jefferyi
+Terathopius ecaudatus
+Circaetus fasciolatus cinerascens beaudouini pectoralis cinereus gallicus
+Stephanoaetus coronatus
+Nisaetus nanus kelaarti nipalensis alboniger bartelsi lanceolatus cirrhatus
+Spizaetus tyrannus melanoleucus ornatus isidori
+Lophotriorchis kienerii
+Polemaetus bellicosus
+Lophaetus occipitalis
+Ictinaetus malaiensis
+Clanga hastata clanga pomarina
+Hieraaetus wahlbergi ayresii weiskei pennatus morphnoides
+Aquila nipalensis rapax heliaca adalberti gurneyi audax chrysaetos verreauxii spilogaster fasciata
+Macheiramphus alcinus
+Harpia harpyja
+Morphnus guianensis
+Lophospiza trivirgata
+Micronisus gabar
+Urotriorchis macrourus
+Melierax metabates poliopterus canorus
+Kaupifalco monogrammicus
+Aerospiza tachiro
+Tachyspiza minulla virgata cirrocephala gularis badia brevipes soloensis francesiae poliocephala novaehollandiae hiogaster rufitorques haplochroa fasciata
+Erythrotriorchis radiatus
+Accipiter ovampensis striatus rufiventris nisus
+Astur cooperii chilensis bicolor atricapillus gentilis melanoleucus
+Circus assimilis macrourus maurus cyaneus hudsonius cinereus buffoni pygargus melanoleucos ranivorus aeruginosus maillardi approximans spilonotus
+Harpagus diodon bidentatus
+Microspizias superciliosus
+Haliastur sphenurus indus
+Milvus milvus migrans
+Haliaeetus leucoryphus pelagicus albicilla leucocephalus
+Icthyophaga vocifer vociferoides leucogaster humilis ichthyaetus
+Butastur liventer rufipennis indicus teesa
+Ictinia plumbea mississippiensis
+Geranospiza caerulescens
+Busarellus nigricollis
+Helicolestes hamatus
+Rostrhamus sociabilis
+Morphnarchus princeps
+Buteogallus schistaceus anthracinus gundlachii aequinoctialis meridionalis lacernulatus urubitinga solitarius coronatus
+Rupornis magnirostris
+Parabuteo leucorrhous unicinctus
+Pseudastur occidentalis albicollis polionotus
+Geranoaetus albicaudatus polyosoma melanoleucus
+Leucopternis semiplumbeus melanops
+Buteo plagiatus nitidus platypterus ridgwayi lineatus albonotatus solitarius albigula brachyurus galapagoensis swainsoni ventralis jamaicensis regalis lagopus auguralis rufofuscus augur oreophilus trizonatus buteo brachypterus hemilasius rufinus refectus japonicus
+Coliiformes
+Coliidae	Mousebirds
+Urocolius indicus macrourus
+Colius striatus leucocephalus castanotus colius
+Leptosomiformes
+Leptosomidae	Cuckoo-roller
+Leptosomus discolor
+Trogoniformes
+Trogonidae	Trogons
+Apaloderma narina vittatum
+Apalharpactes reinwardtii mackloti
+Harpactes oreskios fasciatus kasumba diardii ardens whiteheadi duvaucelii erythrocephalus wardi
+Euptilotis neoxenus
+Pharomachrus pavoninus auriceps mocinno fulgidus antisianus
+Priotelus roseigaster temnurus
+Trogon clathratus massena comptus mesurus melanurus melanocephalus citreolus chionurus viridis bairdii caligatus violaceus ramonianus curucui surrucura tenellus cupreicauda rufus chrysochloros elegans ambiguus mexicanus collaris personatus
+Bucerotiformes
+Upupidae	Hoopoes
+Upupa epops marginata
+Phoeniculidae	Woodhoopoes and Scimitarbills
+Rhinopomastus cyanomelas minor
+Phoeniculus purpureus damarensis bollei
+Bucerotidae	Hornbills
+Bucorvus abyssinicus leadbeateri
+Lophoceros camurus alboterminatus bradfieldi semifasciatus fasciatus hemprichii nasutus pallidirostris
+Tockus flavirostris leucomelas jacksoni deckeni monteiri rufirostris damarensis ruahae kempi erythrorhynchus
+Berenicornis comatus
+Horizocerus cassini hartlaubi
+Ceratogymna atrata
+Bycanistes brevis subcylindricus albotibialis bucinator fistulator
+Rhinoplax vigil
+Buceros hydrocorax rhinoceros bicornis
+Anorrhinus galeritus austeni tickelli
+Ocyceros birostris griseus gingalensis
+Anthracoceros malayanus coronatus albirostris marchei
+Aceros nipalensis
+Rhyticeros cassidix undulatus subruficollis narcondami plicatus
+Rhabdotorrhinus exarhatus corrugatus
+Penelopides panini manillae affinis
+Coraciiformes
+Brachypteraciidae	Ground-Rollers
+Geobiastes squamiger
+Brachypteracias leptosomus
+Uratelornis chimaera
+Atelornis pittoides
+Coraciidae	Rollers
+Eurystomus gularis glaucurus orientalis
+Coracias cyanogaster spatulatus naevius benghalensis temminckii affinis caudatus abyssinicus garrulus
+Meropidae	Bee-eaters
+Nyctyornis amictus athertoni
+Meropogon forsteni
+Merops breweri bullockoides bulocki revoilii boehmi gularis muelleri variegatus pusillus hirundineus lafresnayii oreobates albicollis malimbicus nubicus nubicoides leschenaulti viridis americanus viridissimus cyanophrys orientalis apiaster ornatus philippinus superciliosus persicus
+Todidae	Todies
+Todus multicolor subulatus angustirostris todus mexicanus
+Momotidae	Motmots
+Hylomanes momotula
+Eumomota superciliosa
+Electron carinatum platyrhynchum
+Aspatha gularis
+Baryphthengus ruficapillus martii
+Momotus mexicanus coeruliceps lessonii subrufescens bahamensis momota aequatorialis
+Alcedinidae	Kingfishers
+Ispidina lecontei picta
+Corythornis madagascariensis leucogaster vintsioides cristatus
+Alcedo peninsulae meninting semitorquata quadribrachys coerulescens atthis
+Ceyx azureus cyanopectus pusillus erithaca rufidorsa fallax solitarius
+Megaceryle alcyon torquata maxima lugubris
+Ceryle rudis
+Chloroceryle amazona aenea americana inda
+Lacedo pulchella
+Pelargopsis amauroptera capensis melanorhyncha
+Halcyon coromanda badia malimbica senegaloides senegalensis chelicuti albiventris leucocephala pileata cyanoventris gularis smyrnensis
+Cittura cyanotis
+Tanysiptera galatea sylvia
+Dacelo novaeguineae leachii gaudichaud
+Actenoides concretus lindsayi monachus princeps
+Syma torotoro
+Todiramphus diops pyrrhopygius macleayii sacer sordidus sanctus chloris saurophagus albicilla
+Galbuliformes
+Galbulidae	Jacamars
+Jacamaralcyon tridactyla
+Brachygalba albogularis lugubris salmoni
+Jacamerops aureus
+Galbalcyrhynchus leucotis purusianus
+Galbula albirostris cyanicollis ruficauda galbula tombacea cyanescens pastazae chalcothorax leucogastra dea
+Bucconidae	Puffbirds
+Bucco macrodactylus tamatia capensis
+Nystalus radiatus obamai striolatus chacuru maculatus
+Chelidoptera tenebrosa
+Monasa atra nigrifrons morphoeus flavirostris
+Nonnula rubecula frontalis ruficapilla
+Malacoptila fusca striata panamensis fulvogularis mystacalis
+Hapaloptila castanea
+Micromonacha lanceolata
+Hypnelus bicinctus ruficollis
+Notharchus hyperrhynchus macrorhynchos swainsoni pectoralis tectus
+Piciformes
+Megalaimidae	Asian Barbets
+Caloramphus hayii fuliginosus
+Psilopogon malabaricus rubricapillus haemacephalus cyanotis duvaucelii australis pyrolophus virens rafflesii mystacophanos javensis pulcherrimus henricii armillaris faiostrictus lineatus zeylanicus viridis flavifrons franklinii auricularis monticola chrysopogon incognitus nuchalis faber asiaticus annamensis oorti
+Lybiidae	African Barbets
+Trachylaemus purpuratus
+Trachyphonus vaillantii erythrocephalus margaritatus darnaudii
+Cryptolybia olivacea
+Buccanodon duchaillui
+Stactolaema leucotis whytii
+Gymnobucco bonapartei calvus
+Pogoniulus scolopaceus atroflavus bilineatus uropygialis pusillus chrysoconus
+Tricholaema hirsuta diademata leucomelas lacrymosa melanocephala
+Pogonornis melanopterus minor bidentatus dubius
+Lybius vieilloti leucocephalus guifsobalito torquatus
+Capitonidae	New World Barbets
+Eubucco richardsoni bourcierii versicolor
+Capito aurovirens dayi maculicoronatus squamatus hypoleucus niger auratus
+Semnornithidae	Toucan-Barbets
+Semnornis frantzii ramphastinus
+Ramphastidae	Toucans
+Ramphastos toco ambiguus tucanus sulfuratus brevis vitellinus dicolorus
+Pteroglossus bailloni viridis inscriptus torquatus erythropygius frantzii aracari castanotis pluricinctus azara beauharnaisii bitorquatus
+Aulacorhynchus prasinus albivitta sulcatus derbianus haematopygus coeruleicinctis
+Andigena hypoglauca laminirostris nigrirostris
+Selenidera spectabilis piperivora reinwardtii gouldii maculirostris
+Indicatoridae	Honeyguides
+Prodotiscus zambesiae regulus
+Indicator minor variegatus xanthonotus indicator
+Picidae	Woodpeckers
+Jynx ruficollis torquilla
+Picumnus innominatus aurifrons lafresnayi exilis squamulatus pygmaeus cirratus dorbignyanus temminckii albosquamatus limae nebulosus olivaceus granadensis cinnamomeus
+Sasia abnormis ochracea
+Nesoctites micromegas
+Hemicircus canente concretus
+Micropternus brachyurus
+Meiglyptes tukki grammithorax jugularis
+Gecinulus viridis rafflesii
+Dinopium shorii javanense everetti benghalense psarodes
+Picus puniceus chlorolophus squamatus xanthopygaeus vittatus viridanus awokera canus erythropygius vaillantii sharpei viridis
+Chrysophlegma miniaceum flavinucha mentale
+Pardipicus caroli
+Geocolaptes olivaceus
+Campethera maculosa nubica punctuligera bennettii notata abingoni
+Mulleripicus fulvus pulverulentus
+Dryocopus pileatus schulzii lineatus martius hodgei javensis
+Celeus loricatus torquatus galeatus castaneus undatus flavus ochraceus elegans lugubris flavescens
+Piculus simplex callopterus leucolaemus flavigula chrysochloros aurulentus
+Colaptes rubiginosus auricularis rivolii atricollis punctigula melanochloros auratus mexicanoides chrysoides fernandinae pitius rupicola campestris
+Campephilus pollens haematogaster rubricollis robustus melanoleucos guatemalensis gayaquilensis leucopogon magellanicus
+Blythipicus rubiginosus pyrrhotis
+Chrysocolaptes validus guttacristatus socialis haematribon stricklandi festivus
+Sphyrapicus thyroideus varius nuchalis ruber
+Xiphidiopicus percussus
+Melanerpes candidus lewis herminieri portoricensis erythrocephalus formicivorus chrysauchen cruentatus flavifrons pulcher pucherani cactorum striatus radiolatus chrysogenys hypopolius pygmaeus rubricapillus uropygialis hoffmannii aurifrons carolinus superciliaris
+Picoides arcticus dorsalis tridactylus
+Yungipicus temminckii maculatus nanus moluccensis canicapillus kizuki
+Leiopicus mahrattensis
+Dendrocoptes medius auriceps
+Chloropicus xantholophus namaquus
+Dendropicos obsoletus goertae spodocephalus griseocephalus fuscescens
+Dendrocopos hyperythrus atratus macei analis noguchii leucotos darjellensis leucopterus major himalayensis syriacus
+Dryobates minor cathpharius pernyii pubescens nuttallii scalaris
+Leuconotopicus borealis villosus albolarvatus fumigatus stricklandi arizonae
+Veniliornis kirkii cassini spilogaster mixtus lignarius sanguineus passerinus frontalis callonotus dignus nigriceps affinis maculifrons
+Cariamiformes
+Cariamidae	Seriemas
+Cariama cristata
+Chunga burmeisteri
+Falconiformes
+Falconidae	Falcons and Caracaras
+Herpetotheres cachinnans
+Micrastur semitorquatus ruficollis
+Spiziapteryx circumcincta
+Caracara plancus
+Ibycter americanus
+Daptrius chimachima ater chimango carunculatus megalopterus albogularis australis
+Polihierax semitorquatus
+Microhierax erythrogenys melanoleucos caerulescens fringillarius latifrons
+Neohierax insignis
+Falco naumanni alopex rupicoloides araeus newtoni rupicolus cenchroides moluccensis tinnunculus sparverius vespertinus amurensis columbarius ardosiaceus dickinsoni berigora deiroleucus rufigularis longipennis severus eleonorae concolor cuvierii subbuteo novaeseelandiae femoralis chicquera mexicanus hypoleucos peregrinus biarmicus jugger subniger rusticolus cherrug
+Psittaciformes
+Strigopidae	New Zealand Parrots
+Nestor notabilis meridionalis
+Cacatuidae	Cockatoos
+Calyptorhynchus lathami banksii
+Zanda funerea latirostris baudinii
+Nymphicus hollandicus
+Probosciger aterrimus
+Callocephalon fimbriatum
+Eolophus roseicapilla
+Cacatua leadbeateri goffiniana ducorpsii pastinator sanguinea tenuirostris alba moluccensis sulphurea galerita
+Psittacidae	New World and African Parrots
+Psittacus erithacus
+Poicephalus fuscicollis robustus meyeri rueppellii cryptoxanthus rufiventris senegalus
+Psilopsiagon aymara aurifrons
+Bolborhynchus lineola
+Touit surdus
+Forpus modestus cyanopygius spengeli crassirostris xanthopterygius passerinus conspicillatus coelestis
+Myiopsitta luchsi monachus
+Brotogeris sanctithomae tirica versicolurus chiriri pyrrhoptera jugularis cyanoptera chrysoptera
+Pionopsitta pileata
+Triclaria malachitacea
+Hapalopsittaca fuertesi
+Pyrilia haematotis pulchra barrabandi
+Graydidascalus brachyurus
+Alipiopsitta xanthops
+Pionus fuscus sordidus maximiliani tumultuosus menstruus senilis chalcopterus
+Amazona festiva vinacea tucumana pretrei viridigenalis finschi autumnalis rhodocorytha arausiaca versicolor auropalliata oratrix ochrocephala barbadensis aestiva albifrons xantholora collaria leucocephala ventralis vittata farinosa brasiliensis amazonica mercenarius
+Deroptyus accipitrinus
+Pionites melanocephalus leucogaster
+Rhynchopsitta pachyrhyncha terrisi
+Pyrrhura cruentata devillei frontalis molinae griseipectus leucotis picta amazonum viridicata melanura calliptera hoffmanni
+Enicognathus leptorhynchus ferrugineus
+Cyanoliseus patagonus
+Anodorhynchus hyacinthinus leari
+Aratinga weddellii nenday solstitialis jandaya auricapillus
+Orthopsittaca manilatus
+Primolius maracana couloni auricollis
+Ara ararauna glaucogularis severus rubrogenys militaris ambiguus macao chloropterus
+Eupsittula nana canicularis aurea pertinax cactorum
+Ognorhynchus icterotis
+Leptosittaca branickii
+Thectocercus acuticaudatus
+Guaruba guarouba
+Diopsittaca nobilis
+Psittacara leucophthalmus wagleri frontatus mitratus euops chloropterus erythrogenys holochlorus brevipes strenuus finschi
+Psittaculidae	Old World Parrots
+Coracopsis vasa nigra barklyi
+Alisterus scapularis amboinensis
+Aprosmictus erythropterus
+Polytelis swainsonii anthopeplus
+Eclectus roratus polychloros
+Geoffroyus geoffroyi
+Psittinus cyanurus
+Tanygnathus megalorynchos lucionensis sumatranus
+Psittacula eupatria krameri himalayana finschii cyanocephala roseata columboides calthrapae derbiana alexandri longicauda
+Psittacella brehmii
+Pezoporus wallicus
+Neopsephotus bourkii
+Neophema chrysostoma elegans petrophila chrysogaster pulchella splendida
+Lathamus discolor
+Prosopeia tabuensis personata
+Eunymphicus cornutus
+Cyanoramphus novaezelandiae saisseti cookii auriceps malherbi
+Barnardius zonarius
+Platycercus caledonicus elegans venustus eximius adscitus icterotis
+Psephotus haematonotus
+Northiella haematogaster
+Purpureicephalus spurius
+Psephotellus varius dissimilis chrysopterygius
+Bolbopsittacus lunulatus
+Agapornis canus pullarius taranta roseicollis fischeri personatus lilianae
+Loriculus vernalis beryllinus philippensis galgulus stigmatus pusillus
+Cyclopsitta diophthalma
+Melopsittacus undulatus
+Vini solitaria
+Lorius lory
+Psitteuteles versicolor pusillus porphyrocephalus
+Chalcopsitta cardinalis
+Trichoglossus concinnus squamatus chlorolepidotus haematodus moluccanus rubritorquis
+Passeriformes
+Acanthisittidae	New Zealand Wrens
+Acanthisitta chloris
+Xenicus gilviventris
+Philepittidae	Asities
+Philepitta castanea schlegeli
+Neodrepanis coruscans
+Eurylaimidae	Asian and Grauer's Broadbills
+Corydon sumatranus
+Psarisomus dalhousiae
+Eurylaimus ochromalus javanicus
+Cymbirhynchus macrorhynchos
+Serilophus rubropygius lunatus
+Calyptomenidae	African and Green Broadbills
+Calyptomena viridis whiteheadi
+Smithornis capensis
+Pittidae	Pittas
+Erythropitta erythrogaster celebensis macklotii ussheri granatina
+Hydrornis phayrei oatesi nipalensis soror irena guajanus schwaneri baudii cyaneus elliotii
+Pitta brachyura moluccensis nympha sordida steerii versicolor megarhyncha iris
+Pipridae	Manakins
+Tyranneutes stolzmanni
+Neopelma pallescens
+Protopelma chrysolophum
+Ilicura militaris
+Masius chrysopterus
+Corapipo altera gutturalis
+Chiroxiphia bokermanni galeata lanceolata linearis pareola caudata
+Xenopipo atronitens
+Lepidothrix velutina coronata nattereri serena
+Heterocercus linteatus
+Manacus candei aurantiacus vitellinus manacus
+Pipra aureola filicauda fasciicauda
+Machaeropterus deliciosus striolatus regulus pyrocephalus
+Pseudopipra pipra
+Ceratopipra mentalis erythrocephala rubrocapilla
+Cotingidae	Cotingas
+Ampelioides tschudii
+Pipreola riefferii intermedia arcuata aureopectus jucunda
+Carpornis melanocephala cucullata
+Snowornis cryptolophus
+Rupicola rupicola peruvianus
+Phibalura flavirostris
+Phytotoma rutila rara
+Ampelion rubrocristatus rufaxilla
+Querula purpurata
+Pyroderus scutatus
+Perissocephalus tricolor
+Cephalopterus glabricollis ornatus penduliger
+Gymnoderus foetidus
+Xipholena punicea
+Carpodectes hopkei antoniae nitidus
+Cotinga amabilis ridgwayi nattererii maynana cotinga cayana
+Procnias tricarunculatus averano nudicollis
+Lipaugus unirufus vociferans lanioides ater fuscocinereus
+Tityridae	Tityras and Allies
+Laniocera hypopyrra rufescens
+Schiffornis veraepacis turdina virescens
+Iodopleura isabellae pipra
+Tityra cayana inquisitor semifasciata
+Xenopsaris albinucha
+Pachyramphus viridis versicolor rufus cinnamomeus castaneus polychopterus major marginatus aglaiae niger homochrous minor validus
+Oxyruncidae	Sharpbill
+Oxyruncus cristatus
+Onychorhynchidae	Royal Flycatchers and Allies
+Onychorhynchus swainsoni coronatus
+Terenotriccus erythrurus
+Myiobius villosus sulphureipygius barbatus atricaudus
+Tyrannidae	Tyrant Flycatchers
+Piprites chloris pileata
+Platyrinchus cancrominus mystaceus coronatus
+Tachuris rubrigastra
+Corythopis delalandi
+Pseudotriccus pelzelni ruficeps
+Leptopogon amaurocephalus superciliaris rufipectus
+Mionectes striaticollis olivaceus galbinus oleagineus rufiventris
+Pogonotriccus difficilis eximius ophthalmicus paulista poecilotis
+Phylloscartes oustaleti ventralis kronei
+Rhynchocyclus brevirostris aequinoctialis
+Tolmomyias sulphurescens flavotectus poliocephalus viridiceps flaviventris
+Todirostrum maculatum poliocephalum cinereum nigriceps chrysocrotaphum
+Poecilotriccus ruficeps plumbeiceps fumifrons latirostris sylvia
+Hemitriccus diops orbitatus striaticollis nidipendulus margaritaceiventer granadensis mirandae furcatus
+Myiornis auricularis atricapillus ecaudatus
+Atalotriccus pilaris
+Lophotriccus pileatus
+Oncostoma cinereigulare olivaceum
+Hirundinea ferruginea
+Pyrrhomyias cinnamomeus
+Myiotriccus ornatus
+Nephelomyias pulcher
+Zimmerius acer vilissimus parvus albigularis chrysops petersi
+Stigmatura budytoides
+Euscarthmus fulviceps meloryphus rufomarginatus
+Inezia inornata
+Acrochordopus burmeisteri
+Tyranniscus nigrocapillus
+Ornithion semiflavum brunneicapillus inerme
+Camptostoma imberbe obsoletum flaviventre pusillum napaeum sclateri
+Tyrannulus elatus
+Myiopagis gaimardii caniceps viridicata
+Elaenia cristata gigas sordida obscura flavogaster parvirostris spectabilis ridleyana mesoleuca chiriquensis albiceps pallatangae frantzii martinica cherriei
+Suiriri suiriri
+Capsiempis flaveola
+Phyllomyias virescens fasciatus griseiceps griseocapilla
+Nesotriccus murinus
+Mecocerculus poecilocercus stictopterus leucophrys
+Culicivora caudacuta
+Pseudocolopteryx sclateri acutipennis dinelliana flaviventris citreola
+Polystictus superciliaris pectoralis
+Serpophaga cinerea nigricans subcristata griseicapilla
+Uromyias agilis
+Anairetes reguloides flavirostris parulus
+Ramphotrigon megacephalum flammulatum
+Sirystes sibilator
+Casiornis rufus fuscus
+Rhytipterna holerythra simplex
+Myiarchus yucatanensis barbirostris tuberculifer swainsoni panamensis ferox apicalis cephalotes cinerascens nuttingi crinitus tyrannulus magnirostris validus sagrae stolidus antillarum oberi
+Legatus leucophaius
+Attila phoenicurus cinnamomeus bolivianus rufus spadiceus
+Machetornis rixosa
+Philohydor lictor
+Pitangus sulphuratus
+Myiozetetes cayanensis similis granadensis luteiventris
+Myiodynastes hemichrysus chrysocephalus bairdii maculatus luteiventris
+Tyrannopsis sulphurea
+Megarynchus pitangua
+Conopias albovittatus parvus trivirgatus cinchoneti
+Empidonomus varius aurantioatrocristatus
+Tyrannus savana albogularis melancholicus dominicensis niveigularis caudifasciatus couchii crassirostris tyrannus vociferans forficatus verticalis
+Muscigralla brevicauda
+Myiophobus flavicans fasciatus crypterythrus rufescens
+Silvicultrix frontalis diadema
+Colorhamphus parvirostris
+Ochthoeca cinnamomeiventris thoracica rufipectoralis fumicolor oenanthoides leucophrys
+Phelpsia inornata
+Guyramemua affine
+Sublegatus arenarum modestus
+Colonia colonus
+Arundinicola leucocephala
+Fluvicola pica albiventer nengeta
+Pyrocephalus nanus rubinus
+Muscipipra vetula
+Gubernetes yetapa
+Heteroxolmis dominicana
+Alectrurus tricolor risora
+Ochthornis littoralis
+Cnemotriccus fuscatus
+Aphanotriccus capitalis
+Lathrotriccus euleri
+Xenotriccus callizonus mexicanus
+Sayornis saya phoebe nigricans
+Empidonax virescens albigularis alnorum traillii flaviventris flavescens difficilis hammondii oberholseri affinis minimus wrightii atriceps fulvifrons
+Mitrephanes phaeocercus aurantiiventris
+Contopus cooperi ochraceus pertinax lugubris fumigatus pallidus punensis cinereus sordidulus bogotensis virens caribaeus hispaniolensis latirostris
+Satrapa icterophrys
+Muscisaxicola maculirostris juninensis cinereus albifrons flavinucha rufivertex maclovianus albilora alpinus capistratus frontalis
+Lessonia rufa oreas
+Hymenops perspicillatus
+Knipolegus poecilurus lophotes nigerrimus cabanisi cyanirostris striaticeps aterrimus hudsoni
+Cnemarchus erythropygius rufipennis
+Xolmis velatus irupero
+Pyrope pyrope
+Nengetus cinereus
+Neoxolmis coronatus salinarum rubetra rufiventris
+Myiotheretes striaticollis fumigatus
+Agriornis montanus lividus micropterus murinus
+Melanopareiidae	Crescentchests
+Melanopareia torquata maximiliani
+Conopophagidae	Gnateaters
+Pittasoma michleri
+Conopophaga melanops cearae lineata castaneiceps
+Thamnophilidae	Typical Antbirds
+Pygiptila stellaris
+Thamnistes anabatinus
+Myrmorchilus strigilatus
+Microrhopias quixensis
+Myrmophylax atrothorax
+Epinecrophylla fulviventris
+Terenura maculata
+Myrmotherula brachyura ignota surinamensis multostriata pacifica longicauda axillaris schisticolor minor longipennis unicolor
+Formicivora intermedia grisea serrana melanogaster rufa grantsaui acutirostris
+Isleria hauxwelli
+Thamnomanes ardesiacus caesius
+Rhopias gularis
+Cymbilaimus lineatus
+Taraba major
+Hypoedaleus guttatus
+Batara cinerea
+Mackenziaena severa leachii
+Sakesphoroides cristatus
+Biatas nigropectus
+Radinopsyche sellowi
+Dysithamnus stictothorax mentalis striaticeps puncticeps xanthopterus
+Herpsilochmus atricapillus pectoralis longirostris frater rufimarginatus
+Sakesphorus canadensis luctuosus
+Thamnophilus doliatus ruficapillus torquatus multistriatus tenuepunctatus palliatus bernardi atrinucha bridgesi schistaceus murinus nigriceps punctatus stictocephalus sticturus pelzelni ambiguus caerulescens unicolor melanonotus amazonicus
+Phaenostictus mcleannani
+Pithys albifrons
+Willisornis vidua poecilinotus
+Phlegopsis nigromaculata
+Gymnopithys bicolor
+Cercomacra melanaria nigricans
+Cercomacroides tyrannina nigrescens
+Sciaphylax hemimelaena
+Hypocnemis cantator peruviana
+Drymophila ferruginea rubricollis genei ochropyga malura squamata hellmayri striaticeps
+Poliocrania exsul
+Sipia laemosticta
+Myrmoderus ferrugineus loricatus squamosus
+Hypocnemoides maculicauda
+Hylophylax naevioides naevius punctulatus
+Sclateria naevia
+Myrmelastes hyperythrus leucostigma
+Myrmeciza longipes
+Rhopornis ardesiacus
+Myrmoborus leucophrys myotherinus
+Pyriglena maura leuconota leucoptera
+Gymnocichla nudiceps
+Percnostola rufifrons
+Hafferia zeledoni
+Grallariidae	Antpittas
+Grallaricula flavirostris nana lineifrons
+Hylopezus perspicillatus
+Grallaria squamigera gigantea varia alleni guatimalensis haplonota ruficapilla bangsi andicolus ridgelyi nuchalis flavotincta hypoleuca rufocinerea alvarezi saturata alticola quitensis milleri
+Rhinocryptidae	Tapaculos
+Scelorchilus albicollis rubecula
+Pteroptochos tarnii megapodius
+Acropternis orthonyx
+Teledromas fuscus
+Rhinocrypta lanceolata
+Merulaxis ater
+Eleoscytalopus indigoticus
+Scytalopus speluncae magellanicus superciliaris
+Formicariidae	Antthrushes
+Chamaeza campanisona ruficauda
+Formicarius colma moniliger analis rufipectus
+Furnariidae	Ovenbirds and Woodcreepers
+Sclerurus mexicanus obscurior guatemalensis albigularis scansor
+Geositta peruviana tenuirostris cunicularia punensis poeciloptera rufipennis maritima antarctica isabellina
+Glyphorynchus spirurus
+Sittasomus griseicapillus
+Dendrocincla tyrannina homochroa anabatina fuliginosa turdina
+Nasica longirostris
+Dendrexetastes rufigula
+Dendrocolaptes sanctithomae certhia picumnus platyrostris
+Xiphocolaptes promeropirhynchus albicollis major
+Xiphorhynchus obsoletus atlanticus fuscus susurrans guttatus flavigaster lachrymosus erythropygius triangularis
+Dendroplex picus
+Campylorhamphus trochilirostris falcularius pusillus
+Drymornis bridgesii
+Lepidocolaptes souleyetii angustirostris leucogaster affinis lacrymiger squamatus falcinellus
+Xenops mexicanus genibarbis minutus rutilans
+Berlepschia rikeri
+Pygarrhichas albogularis
+Ochetorhynchus andaecola ruficaudus phoenicurus melanurus
+Premnoplex brunnescens
+Margarornis rubiginosus squamiger
+Cichlocolaptes leucophrus
+Heliobletus contaminatus
+Philydor atricapillus
+Anabazenops fuscus
+Neophilydor erythrocercum
+Anabacerthia variegaticeps striaticollis amaurotis lichtensteini
+Syndactyla subalaris rufosuperciliata
+Dendroma rufa
+Clibanornis rectirostris
+Thripadectes rufobrunneus
+Automolus cervinigularis exsertus leucophthalmus
+Tarphonomus certhioides
+Pseudocolaptes lawrencii johnsoni boissonneautii
+Lochmias nematura
+Limnornis curvirostris
+Phleocryptes melanops
+Furnarius figulus cinnamomeus longirostris leucopus minor rufus cristatus
+Upucerthia saturatior dumetaria validirostris
+Cinclodes pabsti fuscus antarcticus comechingonus albidiventris olrogi albiventris oustaleti excelsior atacamensis patagonicus taczanowskii nigrofumosus
+Aphrastura spinicauda
+Sylviorthorhynchus desmursii
+Leptasthenura fuliginiceps platensis aegithaloides striolata pileata andicola setaria
+Anumbius annumbi
+Coryphistera alaudina
+Phacellodomus inornatus rufifrons striaticeps sibilatrix striaticollis ruber erythrophthalmus ferrugineigula
+Hellmayrea gularis
+Asthenes dorbignyi baeri hudsoni anthoides flammulata wyatti modesta moreirae pyrrholeuca fuliginosa
+Spartonoica maluroides
+Pseudoseisura cristata unirufa lophotes gutturalis
+Metopothrix aurantiaca
+Limnoctites rectirostris sulphuriferus
+Cranioleuca vulpina subcristata pyrrhophia obsoleta pallida semicinerea albicapilla erythrops hellmayri curtata
+Pseudasthenes humicola patagonica steinbachi
+Schoeniophylax phryganophilus
+Certhiaxis mustelinus cinnamomeus
+Synallaxis scutata cinerascens gujanensis albilora brachyura subpudica ruficapilla spixi albescens frontalis azarae erythrothorax candei unirufa
+Menuridae	Lyrebirds
+Menura alberti novaehollandiae
+Climacteridae	Australasian Treecreepers
+Cormobates leucophaea
+Climacteris affinis erythrops picumnus melanurus rufus
+Ptilonorhynchidae	Bowerbirds
+Sericulus chrysocephalus
+Ptilonorhynchus violaceus
+Chlamydera guttata maculata nuchalis cerviniventris
+Ailuroedus maculosus crassirostris
+Scenopoeetes dentirostris
+Prionodura newtoniana
+Amblyornis inornata
+Maluridae	Fairywrens and Allies
+Amytornis rowleyi striatus textilis goyderi purnelli
+Stipiturus malachurus ruficeps mallee
+Malurus coronatus elegans pulcherrimus assimilis lamberti amabilis splendens cyaneus leucopterus melanocephalus alboscapulatus
+Dasyornithidae	Bristlebirds
+Dasyornis longirostris brachypterus broadbenti
+Pardalotidae	Pardalotes
+Pardalotus punctatus quadragintus rubricatus striatus
+Acanthizidae	Thornbills and Allies
+Gerygone mouki chloronota palpebrosa magnirostris olivacea sulphurea flavolateralis levigaster fusca modesta igata
+Acanthornis magna
+Aphelocephala leucopsis nigricincta
+Acanthiza chrysorrhoa nana lineata apicalis ewingii katherina pusilla iredalei uropygialis inornata reguloides
+Smicrornis brevirostris
+Pycnoptilus floccosus
+Pyrrholaemus sagittatus brunneus
+Hylacola pyrrhopygia cauta
+Calamanthus fuliginosus campestris
+Origma solitaria
+Neosericornis citreogularis
+Sericornis humilis frontalis maculatus keri magnirostra
+Meliphagidae	Honeyeaters
+Acanthorhynchus superciliosus tenuirostris
+Ashbyia lovensis
+Epthianura crocea tricolor aurifrons albifrons
+Ramsayornis fasciatus modestus
+Conopophila albogularis rufogularis
+Melipotes fumigatus
+Gliciphila undulata melanops
+Prosthemadera novaeseelandiae
+Anthornis melanura
+Certhionyx variegatus
+Sugomel nigrum
+Myzomela obscura erythrocephala chloroptera caledonica sanguinolenta rubratra cardinalis nigriventris jugularis rosenbergii
+Plectorhyncha lanceolata
+Grantiella picta
+Xanthotis flaviventer macleayanus
+Philemon citreogularis buceroides argenticeps corniculatus diemenensis
+Foulehaio procerior carunculatus
+Phylidonyris pyrrhopterus novaehollandiae niger
+Cissomela pectoralis
+Lichmera indistincta incana
+Nesoptilotis flavicollis leucotis
+Entomyzon cyanotis
+Melithreptus albogularis chloropsis lunatus affinis brevirostris gularis validirostris
+Stomiopera unicolor flava
+Meliphaga notata lewinii reticulata gracilis imitatrix
+Purnella albifrons
+Lichenostomus cratitius melanops
+Gavicalis versicolor fasciogularis virescens
+Ptilotula ornata penicillata flavescens fusca keartlandi plumula
+Caligavis chrysops
+Acanthagenys rufogularis
+Anthochaera chrysoptera lunulata phrygia carunculata paradoxa
+Bolemoreus frenatus hindwoodi
+Manorina melanophrys melanocephala flavigula
+Melidectes torquatus belfordi
+Orthonychidae	Logrunners and Chowchilla
+Orthonyx temminckii spaldingii
+Pomatostomidae	Australasian Babblers
+Pomatostomus temporalis superciliosus halli ruficeps
+Cinclosomatidae	Quailthrushes and Jewel-Babblers
+Cinclosoma punctatum castanotum clarum castaneothorax cinnamomeum
+Campephagidae	Cuckooshrikes
+Pericrocotus erythropygius igneus cinnamomeus solaris miniatus brevirostris ethologus flammeus speciosus tegimae divaricatus cantonensis roseus
+Ceblepyris cinereus caesius pectoralis
+Coracina maxima lineata novaehollandiae papuensis caledonica macei javensis larutensis striata larvata
+Campephaga flava phoenicea
+Lalage maculosa leucopyga sueurii tricolor leucomela nigra aurea melaschistos melanoptera fimbriata
+Edolisoma tenuirostre
+Mohouidae	New Zealand Creepers
+Mohoua albicilla ochrocephala novaeseelandiae
+Machaerirhynchidae	Boatbills
+Machaerirhynchus flaviventer
+Artamidae	Woodswallows, Butcherbirds, and Currawongs
+Artamus fuscus mentalis monachus leucorynchus personatus superciliosus cinereus cyanopterus minor
+Strepera graculina fuliginosa versicolor
+Melloria quoyi
+Gymnorhina tibicen
+Cracticus mentalis torquatus argenteus cassicus nigrogularis
+Pityriasidae	Bristlehead
+Pityriasis gymnocephala
+Aegithinidae	Ioras
+Aegithina tiphia nigrolutea viridissima lafresnayei
+Malaconotidae	Bushshrikes and Allies
+Nilaus afer
+Bocagia minuta
+Tchagra senegalus australis tchagra
+Malaconotus blanchoti
+Dryoscopus gambensis cubla
+Rhodophoneus cruentus
+Telophorus zeylonus viridis
+Chlorophoneus sulfureopectus olivaceus nigrifrons
+Laniarius luehderi aethiopicus major bicolor ferrugineus barbarus erythrogaster atrococcineus mufumbiri funebris
+Platysteiridae	Wattle-eyes and Batises
+Lanioturdus torquatus
+Dyaphorophyia castanea
+Platysteira cyanea peltata
+Batis crypta capensis fratrum molitor soror pririt senegalensis erlangeri perkeo
+Vangidae	Vangas, Helmetshrikes, and Allies
+Philentoma velata pyrhoptera
+Prionops plumatus retzii scopifrons
+Bias musicus
+Hemipus hirundinaceus picatus
+Tephrodornis sylvicola virgatus pondicerianus affinis
+Tylas eduardi
+Calicalicus madagascariensis rufocarpalis
+Newtonia brunneicauda
+Hypositta corallirostris
+Leptopterus chabert
+Cyanolanius madagascarinus
+Vanga curvirostris
+Pseudobias wardi
+Euryceros prevostii
+Schetba rufa
+Falculea palliata
+Artamella viridis
+Neosittidae	Sittellas
+Daphoenositta chrysoptera
+Psophodidae	Whipbirds and Wedgebills
+Psophodes olivaceus nigrogularis occidentalis cristatus
+Oreoicidae	Australo-Papuan Bellbirds
+Oreoica gutturalis
+Falcunculidae	Shriketits
+Falcunculus frontatus leucogaster
+Vireonidae	Vireos, Shrike-Babblers, and Erpornis
+Pteruthius flaviscapis aeralatus xanthochlorus melanotis aenobarbus
+Erpornis zantholeuca
+Cyclarhis nigrirostris gujanensis
+Hylophilus amaurocephalus poicilotis pectoralis flavipes semicinereus thoracicus
+Vireolanius melitophrys pulchellus leucotis
+Tunchiornis ochraceiceps
+Pachysylvia decurtata aurantiifrons semibrunnea
+Vireo hypochryseus philadelphicus gilvus swainsoni leucophrys flavoviridis olivaceus magister altiloquus gracilirostris chivi vicinior huttoni flavifrons carmioli solitarius cassinii plumbeus pallens bairdi crassirostris gundlachii griseus bellii latimeri brevipennis atricapilla
+Oriolidae	Old World Orioles
+Pitohui dichrous
+Sphecotheres vieilloti
+Oriolus sagittatus flavocinctus szalayi xanthonotus consobrinus traillii consanguineus xanthornus brachyrynchus larvatus percivali auratus kundoo oriolus tenuirostris chinensis
+Pachycephalidae	Whistlers and Allies
+Colluricincla woodwardi boweri harmonica megarhyncha
+Pachycephala olivacea rufogularis inornata schlegelii caledonica calliope pectoralis melanura philippinensis hypoxantha sulfuriventer cinerea albiventris simplex rufiventris lanioides
+Rhipiduridae	Fantails
+Rhipidura cyaniceps perlata rufiventris leucophrys javanica nigritorquis albicollis albogularis phoenicura aureola semicollaris dryas rufifrons versicolor albolimbata verreauxi albiscapa phasiana fuliginosa
+Dicruridae	Drongos
+Dicrurus aeneus remifer annectens lophorinus andamanensis paradiseus densus hottentottus bracteatus palawanensis striatus balicassius ludwigii atripennis caerulescens leucophaeus adsimilis macrocercus modestus forficatus
+Monarchidae	Monarch Flycatchers
+Trochocercus cyanomelas
+Hypothymis puella azurea
+Terpsiphone cinnamomea cyanescens affinis incei atrocaudata bourbonnensis paradisi atrochalybeia mutata corvina rufiventer viridis
+Grallina cyanoleuca
+Arses telescopthalmus lorealis kaupi
+Myiagra erythrops rubecula caledonica vanikorensis ruficollis cyanoleuca inquieta nana alecto
+Symposiachrus trivirgatus
+Carterornis leucotis chrysomela
+Monarcha melanopsis
+Pomarea dimidiata
+Chasiempis sandwichensis sclateri ibidis
+Mayrornis lessoni
+Corcoracidae	Australian Mudnesters
+Corcorax melanorhamphos
+Struthidea cinerea
+Paradisaeidae	Birds-of-paradise
+Phonygammus keraudrenii
+Manucodia ater
+Pteridophora alberti
+Parotia sefilata
+Seleucidis melanoleucus
+Semioptera wallacii
+Ptiloris paradiseus victoriae magnificus
+Epimachus fastosus meyeri
+Astrapia stephaniae mayeri
+Cicinnurus regius
+Diphyllodes respublica magnificus
+Paradisaea rubra minor raggiana
+Platylophidae	Jayshrike
+Platylophus galericulatus
+Laniidae	Shrikes
+Corvinella corvina
+Urolestes melanoleucus
+Lanius cabanisi excubitoroides dorsalis somalicus excubitor ludovicianus sphenocercus meridionalis borealis nubicus minor senator mackinnoni humeralis souzae collaris tigrinus vittatus collurioides isabellinus collurio phoenicuroides schach cristatus tephronotus bucephalus
+Eurocephalus ruppelli anguitimens
+Corvidae	Crows, Jays, and Magpies
+Pyrrhocorax graculus pyrrhocorax
+Crypsirina temia
+Temnurus temnurus
+Platysmurus leucopterus aterrimus
+Dendrocitta vagabunda formosae cinerascens leucogastra frontalis bayleii
+Cissa chinensis hypoleuca jefferyi
+Urocissa ornata caerulea flavirostris erythroryncha
+Cyanopica cooki cyanus
+Perisoreus infaustus canadensis
+Cyanolyca nanus pumilo cucullata armillata turcosa viridicyanus
+Gymnorhinus cyanocephalus
+Cyanocitta cristata stelleri
+Aphelocoma coerulescens insularis californica woodhouseii wollweberi ultramarina unicolor
+Cyanocorax colliei formosus morio caeruleus violaceus cyanomelas cristatellus yncas mystacalis melanocyaneus yucatanicus beecheii sanblasianus dickeyi affinis cayanus chrysops cyanopogon
+Garrulus glandarius lanceolatus lidthi
+Pica mauritanica serica bottanensis pica hudsonia nuttalli
+Ptilostomus afer
+Podoces hendersoni panderi
+Nucifraga columbiana caryocatactes hemispila
+Coloeus dauuricus monedula
+Corvus nasicus jamaicensis leucognaphalus palmarum ossifragus imparatus sinaloae capensis frugilegus albicollis crassirostris ruficollis albus edithae cryptoleucus rhipidurus corax brachyrhynchos torquatus corone cornix splendens philippinus macrorhynchos enca celebensis pusillus moneduloides tristis coronoides mellori tasmanicus bennetti orru
+Notiomystidae	Stitchbird
+Notiomystis cincta
+Callaeidae	New Zealand Wattlebirds
+Callaeas wilsoni
+Philesturnus carunculatus rufusater
+Chaetopidae	Rockjumpers
+Chaetops frenatus aurantius
+Picathartidae	Rockfowl
+Picathartes gymnocephalus
+Petroicidae	Australasian Robins
+Petroica macrocephala longipes australis multicolor goodenovii pusilla rosea rodinogaster phoenicea boodang
+Cryptomicroeca flaviventris
+Microeca flavigaster fascinans
+Drymodes brunneopygia
+Heteromyias cinereifrons
+Poecilodryas superciliosa cerviniventris
+Eopsaltria australis griseogularis georgiana capito leucops
+Melanodryas vittata cucullata pulverulenta sigillata
+Stenostiridae	Fairy Flycatchers
+Chelidorhynx hypoxanthus
+Stenostira scita
+Culicicapa ceylonensis helianthea
+Elminia longicauda albicauda albonotata
+Hyliotidae	Hyliotas
+Hyliota flavigaster
+Remizidae	Penduline-Tits
+Auriparus flaviceps
+Remiz consobrinus coronatus pendulinus
+Anthoscopus caroli minutus
+Paridae	Tits, Chickadees, and Titmice
+Cephalopyrus flammiceps
+Sylviparus modestus
+Melanochlora sultanea
+Cyanistes teneriffae cyanus caeruleus
+Pseudopodoces humilis
+Parus monticolus major cinereus
+Machlolophus nuchalis holsti xanthogenys aplonotus spilonotus
+Melaniparus guineensis leucomelas rufiventris albiventris niger carpi griseiventris fringillinus cinerascens afer
+Periparus venustulus elegans ater rufonuchalis rubidiventris
+Lophophanes dichrous cristatus
+Baeolophus wollweberi inornatus ridgwayi bicolor atricristatus
+Sittiparus castaneoventris varius
+Poecile lugubris palustris weigoldicus montanus cinctus rufescens hudsonicus gambeli sclateri carolinensis atricapillus
+Panuridae	Reedling
+Panurus biarmicus
+Alaudidae	Larks
+Alaemon alaudipes
+Ammomanopsis grayi
+Chersomanes beesleyi albofasciata
+Certhilauda subcoronata semitorquata curvirostris
+Pinarocorys nigricans
+Ramphocoris clotbey
+Ammomanes cinctura phoenicura deserti
+Eremopterix australis hova verticalis leucopareia signatus nigriceps griseus leucotis
+Calendulauda sabota poecilosterna africanoides albescens burra erythrochlamys
+Plocealauda erythrocephala affinis erythroptera assamica
+Mirafra passerina javanica
+Amirafra rufocinnamomea
+Corypha apiata fasciolata africana athi hypermetra
+Lullula arborea
+Spizocorys starki conirostris fremantlii sclateri
+Alauda leucoptera gulgula arvensis
+Galerida magnirostris modesta deva theklae malabarica cristata
+Eremophila bilopha alpestris
+Calandrella brachydactyla cinerea dukhunensis acutirostris
+Melanocorypha bimaculata mongolica maxima yeltoniensis calandra
+Chersophilus duponti
+Alaudala cheleensis rufescens raytal heinei
+Nicatoridae	Nicators
+Nicator chloris gularis
+Macrosphenidae	African Warblers
+Achaetops pycnopygius
+Sphenoeacus afer
+Melocichla mentalis
+Cryptillas victorini
+Sylvietta virens brachyura whytii rufescens
+Cisticolidae	Cisticolas and Allies
+Neomixis tenella striatigula
+Eremomela icteropygialis pusilla scotops gregalis usticollis
+Schistolais leucopogon
+Phragmacia substriata
+Calamonastes stierlingi simplex fasciolatus
+Camaroptera brachyura
+Spiloptila clamans
+Phyllolais pulchella
+Apalis thoracica flavigularis jacksoni flavida ruddi melanocephala cinerea
+Orthotomus sutorius atrogularis ruficeps sepium sericeus
+Prinia crinigera striata polychroa atrogularis superciliaris buchanani rufescens hodgsonii familiaris gracilis lepida sylvatica flaviventris socialis subflava inornata flavicans maculosa hypoxantha molleri bairdii erythroptera rufifrons
+Euryptila subcinnamomea
+Malcorus pectoralis
+Hypergerus atriceps
+Eminia lepida
+Cisticola erythrops cantans lateralis anonymus chubbi hunteri aberrans chiniana rufilatus subruficapilla lais lugubris marginatus galactotes tinniens robustus natalensis fulvicapilla brachypterus juncidis cherina aridulus textrix cinnamomeus ayresii exilis
+Acrocephalidae	Reed Warblers and Allies
+Nesillas typica lantzii
+Hippolais icterina polyglotta languida olivetorum
+Arundinax aedon
+Iduna caligata rama pallida opaca natalensis
+Acrocephalus schoenobaenus bistrigiceps paludicola melanopogon agricola tangorum dumetorum palustris scirpaceus newtoni gracilirostris arundinaceus orientalis stentoreus australis
+Donacobiidae	Donacobius
+Donacobius atricapilla
+Bernieridae	Malagasy Warblers
+Xanthomixis zosterops
+Bernieria madagascariensis
+Locustellidae	Grassbirds and Allies
+Helopsaltes fasciolatus pleskei ochotensis certhiola
+Locustella lanceolata fluviatilis luscinioides naevia davidi thoracica
+Schoenicola striatus platyurus
+Catriscus brevirostris
+Megalurus palustris
+Bradypterus sylvaticus barratti cinnamomeus baboecala
+Poodytes carteri gramineus punctatus
+Cincloramphus cruralis mathewsi timoriensis
+Pnoepygidae	Cupwings
+Pnoepyga albiventer formosana pusilla
+Hirundinidae	Swallows and Martins
+Psalidoprocne obscura albiceps pristoptera
+Cheramoeca leucosterna
+Pseudhirundo griseopyga
+Phedina borbonica
+Neophedina cincta
+Riparia riparia diluta chinensis paludicola
+Tachycineta bicolor albiventer leucorrhoa leucopyga albilinea thalassina
+Progne subis cryptoleuca dominicensis chalybea elegans tapera
+Stelgidopteryx ruficollis serripennis
+Atticora pileata tibialis fasciata
+Pygochelidon melanoleuca cyanoleuca
+Alopochelidon fucata
+Orochelidon murina
+Ptyonoprogne fuligula concolor rupestris rufigula obsoleta
+Hirundo dimidiata neoxena domicola javanica smithii nigrita albigularis rustica aethiopica angolensis lucida
+Delichon urbicum nipalense lagopodum dasypus
+Cecropis abyssinica semirufa cucullata senegalensis melanocrissus rufula hyperythra badia daurica
+Petrochelidon spilodera preussi nigricans ariel fluvicola pyrrhonota rufocollaris fulva
+Hyliidae	Hylias
+Hylia prasina
+Aegithalidae	Long-tailed Tits and Bushtits
+Leptopoecile elegans sophiae
+Psaltriparus minimus
+Aegithalos caudatus glaucogularis concinnus iouschistos fuliginosus
+Erythrocercidae	Yellow Flycatchers
+Erythrocercus livingstonei
+Cettiidae	Bush Warblers and Allies
+Scotocerca inquieta
+Urosphena whiteheadi squameiceps
+Tesia cyaniventer olivea superciliaris
+Cettia brunnifrons castaneocoronata cetti
+Abroscopus superciliaris albogularis schisticeps
+Phyllergates cucullatus
+Horornis seebohmi diphone canturians fortipes acanthizoides flavolivaceus
+Phylloscopidae	Leaf Warblers
+Phylloscopus sibilatrix bonelli orientalis pulcher maculipennis inornatus humei yunnanensis proregulus forresti chloronotus tytleri schwarzi armandii griseolus affinis fuscatus neglectus subaffinis trochilus sindianus canariensis ibericus collybita coronatus ruficapilla umbrovirens laetus burkii tephrocephalus poliogenys intermedius soror valentini whistleri nitidus plumbeitarsus trochiloides magnirostris tenellipes borealoides borealis examinandus castaniceps grammiceps montis ricketti occipitalis reguloides claudiae goodsoni xanthoschistos trivirgatus
+Pycnonotidae	Bulbuls
+Andropadus importunus
+Stelgidillas gracilirostris
+Bleda syndactylus
+Arizelocichla kikuyuensis nigriceps striifacies
+Ixonotus guttatus
+Thescelocichla leucopleura
+Atimastillas flavicollis flavigula
+Chlorocichla flaviventris simplex
+Eurillas virens latirostris
+Phyllastrephus flavostriatus terrestris cabanisi
+Microtarsus eutilotus urostictus priocephalus melanocephalos fuscoflavescens
+Rubigula erythropthalmos cyaniventris squamata flaviventris gularis melanictera dispar montis
+Spizixos semitorques canifrons
+Pycnonotus brunneus plumosus simplex cinereifrons pseudosimplex luteolus finlaysoni zeylanicus blanfordi conradi xantholaemus flavescens leucops bimaculatus penicillatus xanthorrhous taivanus sinensis goiavier jocosus cafer aurigaster leucogenys leucotis xanthopygos nigricans capensis barbatus
+Tricholestes criniger
+Alophoixus phaeocephalus frater tephrogenys ruficrissus flaveolus ochraceus pallidus
+Alcurus striatus
+Iole finschii viridescens crypta charlottae cacharensis propinqua
+Acritillas indica
+Hemixos flavala cinereus castanonotus
+Ixos malaccensis mcclellandii
+Hypsipetes philippinus guimarasensis amaurotis borbonicus madagascariensis olivaceus thompsoni leucocephalus ganeesa crassirostris
+Sylviidae	Sylviid Warblers and Allies
+Sylvia borin atricapilla nigricapillus
+Curruca nisoria layardi boehmi subcoerulea curruca lugens hortensis crassirostris nana deserti deserticola mystacea communis conspicillata sarda balearica undata ruppeli melanothorax melanocephala subalpina iberiae cantillans
+Paradoxornithidae	Parrotbills and Allies
+Myzornis pyrrhoura
+Lioparus chrysotis
+Chrysomma sinense
+Rhopophilus pekinensis
+Fulvetta ruficapilla ludlowi vinipectus cinereiceps formosana
+Chamaea fasciata
+Paradoxornis heudei guttaticollis aemodius unicolor paradoxus gularis
+Suthora davidiana fulvifrons verreauxi nipalensis atrosuperciliaris alphonsiana webbiana
+Zosteropidae	White-eyes, Yuhinas, and Allies
+Parayuhina diademata
+Staphida everetti castaniceps torqueola
+Yuhina nigrimenta brunneiceps flavicollis bakeri gularis occipitalis
+Zosterornis whiteheadi
+Heleia javanica squamifrons
+Zosterops ceylonensis nigrorum atricapilla flavilateralis erythropleurus simplex emiliae japonicus palpebrosus meyeni olivaceus borbonicus mauritianus abyssinicus stuhlmanni eurycricotus poliogastrus kikuyuensis lugubris senegalensis pallidus virens anderssoni maderaspatanus chloris atrifrons citrinella luteus lateralis auriventer melanurus natalis tenuirostris xanthochroa
+Timaliidae	Tree-Babblers, Scimitar-Babblers, and Allies
+Timalia pileata
+Dumetia hyperythra atriceps
+Mixornis gularis bornensis
+Macronus ptilosus
+Cyanoderma chrysaeum erythropterum bicolor melanothorax rufifrons pyrrhops ruficeps
+Spelaeornis caudatus
+Pomatorhinus phayrei ochraceiceps superciliaris ruficollis musicus schisticeps horsfieldii melanurus bornensis
+Erythrogenys hypoleucos erythrogenys imberbis gravivox swinhoei erythrocnemis
+Stachyris nigricollis maculata nigriceps poliocephala strialata
+Pellorneidae	Ground Babblers and Allies
+Malacopteron affine cinereum magnum magnirostre
+Gampsorhynchus rufulus torquatus
+Schoeniparus cinereus castaneceps rufogularis dubius brunneus
+Pellorneum ruficeps fuscocapillus nigrocapitatum capistratoides capistratum malaccense tickelli pyrrogenys rostratum bicolor celebense
+Napothera epilepidota
+Malacocincla abbotti sepiaria
+Gypsophila crassa brevicaudata annamensis calcicola
+Leiothrichidae	Laughingthrushes and Allies
+Alcippe poioicephala brunneicauda pyrrhoptera nipalensis davidi hueti morrisonia fratercula peracensis
+Grammatoptila striata
+Cutia nipalensis
+Trochalopteron subunicolor squamatum lineatum imbricatum variegatum affine morrisonianum henrici elliotii milnei erythrocephalum chrysopterum melanostigma peninsulae
+Montecincla cachinnans fairbanki
+Heterophasia picaoides auricularis capistrata pulchella gracilis melanoleuca desgodinsi
+Actinodura nipalensis morrisoniana waldeni cyanouroptera strigula egertoni ramsayi
+Leiothrix lutea argentauris
+Minla ignotincta
+Leioptila annectens
+Liocichla steerii phoenicea ripponi
+Argya malcolmi cinereifrons subrufa rufescens affinis striata rubiginosa caudata huttoni gularis earlei squamiceps fulva
+Turdoides plebejus leucopygia jardineii gymnogenys reinwardtii bicolor hartlaubii sharpei melanops hypoleuca
+Garrulax canorus taewanus monileger palliatus leucolophus
+Ianthocincla rufogularis cineracea ocellata maxima
+Pterorhinus vassali mitratus treacheri ruficollis chinensis sannio perspicillatus pectoralis davidi lanceolatus albogularis ruficeps caerulatus berthemyi poecilorhynchus
+Dulidae	Palmchat
+Dulus dominicus
+Bombycillidae	Waxwings
+Bombycilla cedrorum japonica garrulus
+Ptiliogonatidae	Silky-flycatchers
+Phainoptila melanoxantha
+Phainopepla nitens
+Ptiliogonys caudatus cinereus
+Hypocoliidae	Hypocolius
+Hypocolius ampelinus
+Regulidae	Kinglets
+Corthylio calendula
+Regulus madeirensis ignicapilla satrapa goodfellowi regulus
+Tichodromidae	Wallcreeper
+Tichodroma muraria
+Sittidae	Nuthatches
+Sitta magna carolinensis formosa azurea frontalis solangiae oenochlamys pygmaea pusilla krueperi ledanti canadensis whiteheadi villosa neumayer tephronota himalayensis europaea nagaensis castanea neglecta cinnamoventris
+Salpornithidae	Spotted Creepers
+Salpornis spilonota salvadori
+Certhiidae	Treecreepers
+Certhia hodgsoni familiaris brachydactyla americana himalayana nipalensis discolor manipurensis
+Polioptilidae	Gnatcatchers and Gnatwrens
+Microbates cinereiventris
+Ramphocaenus melanurus
+Polioptila dumicola lembeyei plumbea albiventris bilineata caerulea melanura californica nigriceps albiloris
+Troglodytidae	Wrens
+Salpinctes obsoletus
+Catherpes mexicanus
+Microcerculus marginatus
+Thryothorus ludovicianus
+Thryomanes bewickii
+Campylorhynchus albobrunneus zonatus megalopterus chiapensis humilis rufinucha capistratus gularis jocosus yucatanicus brunneicapillus nuchalis fasciatus griseus turdinus
+Cistothorus stellaris platensis apolinari palustris paludicola
+Troglodytes browni aedon beani musculus cobbi sissonii rufociliatus ochraceus solstitialis
+Nannus troglodytes pacificus hiemalis
+Uropsila leucogastra
+Pheugopedius fasciatoventris mystacalis genibarbis rutilus maculipectus sclateri felix atrogularis
+Cinnycerthia unirufa olivascens
+Cantorchilus thoracicus modestus zeledoni elutus semibadius nigricapillus superciliaris leucotis longirostris guarayanus
+Henicorhina leucosticta leucophrys
+Cyphorhinus phaeocephalus arada
+Thryophilus sinaloa pleurostictus rufalbus
+Buphagidae	Oxpeckers
+Buphagus erythroryncha africanus
+Mimidae	Mockingbirds and Thrashers
+Melanotis hypoleucus caerulescens
+Melanoptila glabrirostris
+Dumetella carolinensis
+Ramphocinclus brachyurus
+Allenia fusca
+Margarops fuscatus
+Cinclocerthia gutturalis ruficauda
+Toxostoma curvirostre ocellatum rufum longirostre bendirei cinereum redivivum lecontei crissale
+Oreoscoptes montanus
+Mimus thenca patagonicus saturninus triurus dorsalis gundlachii parvulus macdonaldi melanotis longicaudatus graysoni gilvus polyglottos
+Sturnidae	Starlings
+Rhabdornis mystacalis
+Scissirostrum dubium
+Basilornis celebensis
+Sarcops calvus
+Streptocitta albicollis
+Mino dumontii kreffti
+Ampeliceps coronatus
+Gracula ptilogenys religiosa indica
+Aplonis metallica striata cantoroides panayensis mysolensis minor opaca tabuensis atrifusca
+Sturnus unicolor vulgaris
+Creatophora cinerea
+Pastor roseus
+Agropsar sturninus philippensis
+Gracupica nigricollis contra floweri
+Leucopsar rothschildi
+Sturnornis albofrontatus
+Sturnia sinensis pagodarum malabarica blythii erythropygia
+Spodiopsar sericeus cineraceus
+Acridotheres ginginianus tristis melanopterus burmannicus leucocephalus albocinctus grandis cristatellus javanicus fuscus
+Hartlaubius auratus
+Cinnyricinclus leucogaster
+Onychognathus tenuirostris nabouroup morio walleri albirostris tristramii salvadorii blythii
+Notopholia corusca
+Hylopsar purpureiceps
+Saroglossa spilopterus
+Lamprotornis hildebrandti australis caudatus purpuroptera unicolor mevesii chloropterus chalybaeus purpureus nitens chalcurus regius splendidus bicolor pulcher superbus fischeri
+Cinclidae	Dippers
+Cinclus cinclus pallasii mexicanus leucocephalus schulzii
+Turdidae	Thrushes
+Grandala coelicolor
+Sialia sialis mexicana currucoides
+Pinarornis plumosus
+Stizorhina fraseri
+Myadestes townsendi occidentalis elisabeth genibarbis melanops unicolor ralloides obscurus
+Zoothera dixoni mollissima marginata monticola everetti aurea dauma lunulata heinei
+Chlamydochaera jefferyi
+Cochoa viridis
+Ixoreus naevius
+Cichlopsis leucogenys
+Entomodestes leucotis coracinus
+Hylocichla mustelina
+Ridgwayia pinicola
+Catharus mexicanus aurantiirostris dryas fuscater ustulatus fuscescens bicknelli minimus gracilirostris frantzii occidentalis guttatus
+Geokichla sibirica wardii guttata gurneyi spiloptera cinerea erythronota citrina
+Turdus mupinensis simensis litsitsirupa viscivorus philomelos pelios olivaceofuscus abyssinicus tephronotus smithi olivaceus libonyana mandarinus iliacus merula kessleri maximus pilaris albocinctus rubrocanus torquatus ruficollis atrogularis naumanni eunomus niveiceps boulboul simillimus cardis hortulorum unicolor dissimilis chrysolaus obscurus pallidus feae erythropleurus javanicus papuensis aurantius ardosiaceus plumbeus rufitorques migratorius infuscatus nigrescens plebejus leucops fulviventris reevei nigriceps chiguanco serranus fuscater olivater subalaris falcklandii amaurochalinus maranonicus ignobilis flavipes albicollis phaeopygus obsoletus assimilis rufopalliatus leucomelas hauxwelli fumigatus rufiventris nudigenis maculirostris grayi
+Muscicapidae	Old World Flycatchers, Robins, and Chats
+Alethe castanea
+Tychaedon coryphoeus signata quadrivirgata
+Cercotrichas podobe galactotes paena leucophrys
+Copsychus fulicatus saularis pyrropygus albospecularis sechellarum mindanensis malabaricus leggei stricklandii niger
+Agricola infuscatus pallidus
+Fraseria cinerascens ocreata plumbea caerulescens
+Empidornis semipartitus
+Sigelus silens
+Melaenornis ardesiacus edolioides pammelaina fischeri chocolatinus
+Bradornis comitatus mariquensis microrhynchus
+Muscicapa griseisticta ferruginea sibirica dauurica muttui williamsoni adusta striata tyrrhenica cassini aquatica
+Leucoptilon concretum
+Sholicola albiventris
+Niltava grandis macgrigoriae davidi sundara vivida
+Cyanoptila cumatilis cyanomelana
+Eumyias sordidus albicaudatus indigo thalassinus panayensis
+Anthipes solitaris monileger
+Cyornis hainanus pallidipes poliogenys unicolor rubeculoides glaucicomans magnirostris whitei montanus turcosus tickelliae sumatrensis rufigastra omissus brunneatus umbratilis olivaceus
+Erithacus rubecula superbus
+Pogonocichla stellata
+Chamaetylas poliocephala
+Cossypha semirufa heuglini natalensis dichroa niveicapilla albicapillus
+Cichladusa arquata ruficauda guttata
+Dessonornis caffer humeralis
+Irania gutturalis
+Luscinia luscinia megarhynchos phaenicuroides svecica
+Calliope calliope pectoralis tschebaiewi
+Myiomela leucura
+Enicurus scouleri leschenaulti sinensis borneensis maculatus velatus ruficapillus immaculatus schistaceus
+Myophonus blighi melanurus glaucinus borneensis horsfieldii insularis caeruleus flavirostris
+Vauriella gularis
+Larvivora brunnea cyane akahige komadori namiyei sibilans
+Brachypteryx leucophris cruralis erythrogyna
+Ficedula zanthopygia elisae narcissina owstoni mugimaki erithacus hyperythra tricolor hodgsoni strophiata sapphira superciliaris westermanni ruficauda subrubra parva albicilla speculigera semitorquata albicollis hypoleuca nigrorufa dumetoria luzoniensis
+Tarsiger cyanurus rufilatus indicus formosanus chrysaeus johnstoniae
+Phoenicurus erythronotus alaschanicus frontalis coeruleocephala schisticeps leucocephalus fuliginosus auroreus hodgsoni erythrogastrus ochruros moussieri phoenicurus
+Monticola cinclorhyncha rufiventris gularis brevipes explorator imerina sharpei rufocinereus saxatilis solitarius rupestris angolensis
+Saxicola ferreus rubetra macrorhynchus caprata leucurus maurus stejnegeri tectes torquatus dacotiae rubicola
+Campicoloides bifasciatus
+Emarginata sinuata schlegelii tractrac
+Pinarochroa sordida
+Thamnolaea cinnamomeiventris
+Myrmecocichla nigra aethiops formicivora monticola melaena arnotti
+Oenanthe monacha deserti hispanica pleschanka melanoleuca cypriaca seebohmi oenanthe pileata isabellina albifrons moesta melanura familiaris fusca picata albonigra finschii lugens halophila xanthoprymna chrysopygia leucura leucopyga lugentoides lugubris
+Promeropidae	Sugarbirds
+Promerops cafer gurneyi
+Dicaeidae	Flowerpeckers
+Prionochilus maculatus percussus plateni xanthopygius thoracicus
+Pachyglossa agilis chrysorrhea melanozantha vincens
+Dicaeum aureolimbatum bicolor australe haematostictum trigonostigma hypoleucum erythrorhynchos concolor minullum virescens pygmaeum nehrkorni pectorale geelvinkianum igniferum ignipectus cambodianum monticolum celebicum sanguinolentum hirundinaceum cruentatum trochileum
+Nectariniidae	Sunbirds and Spiderhunters
+Kurochkinegramma hypogrammicum
+Arachnothera crassirostris robusta longirostra chrysogenys flavigaster magna modesta everetti
+Chalcoparia singalensis
+Anthreptes simplex malacensis rhodolaemus gabonicus longuemarei orientalis tephrolaemus
+Leptocoma zeylonica minima brasiliana sperata aspasia calcostetha
+Aethopyga ignicauda saturata gouldiae nipalensis shelleyi temminckii mystacalis vigorsii siparaja magnifica christinae flagrans guimarasensis pulcherrima
+Hedydipna collaris platura metallica
+Anabathmis reichenbachii newtonii
+Anthobaphes violacea
+Cyanomitra verticalis cyanolaema olivacea veroxii
+Nectarinia tacazze kilimensis famosa johnstoni
+Drepanorhynchus reichenowi
+Chalcomitra adelberti fuliginosa rubescens amethystina senegalensis hunteri
+Cinnyris chloropygius manoensis chalybeus reichenowi afer regius mediocris fuelleborni pulchellus melanogastrus mariquensis erythrocercus nectarinioides bifasciatus osea hellmayri coccinigastrus superbus talatala venustus fuscus cupreus asiaticus ornatus frenatus jugularis aurora solaris sovimanga notatus dussumieri lotenius
+Chloropseidae	Leafbirds
+Chloropsis palawanensis sonnerati cyanopogon moluccensis kinabaluensis jerdoni aurifrons hardwickii
+Irenidae	Fairy-bluebirds
+Irena puella
+Peucedramidae	Olive Warbler
+Peucedramus taeniatus
+Urocynchramidae	Przevalski's Finch
+Urocynchramus pylzowi
+Ploceidae	Weavers and Allies
+Amblyospiza albifrons
+Histurgops ruficauda
+Sporopipes frontalis squamifrons
+Philetairus socius
+Pseudonigrita cabanisi arnaudi
+Plocepasser mahali superciliosus donaldsoni
+Dinemellia dinemelli
+Bubalornis albirostris niger
+Ploceus baglafecht luteolus pelzelni brachypterus nigricollis ocularis melanogaster capensis subaureus xanthops aurantius bojeri castaneiceps xanthopterus castanops intermedius velatus vitellinus galbula spekei castaneofuscus nigerrimus cucullatus melanocephalus jacksoni rubiginosus tricolor bicolor insignis sanctithomae nelicourvi sakalava manyar philippinus hypoxanthus benghalensis
+Pachyphantes superciliosus
+Quelea cardinalis erythrops quelea
+Foudia madagascariensis rubra
+Euplectes franciscanus orix nigroventris hordeaceus gierowii afer capensis albonotatus macroura laticauda ardens axillaris progne jacksoni
+Anaplectes rubriceps
+Malimbus scutatus nitens malimbicus rubricollis
+Viduidae	Indigobirds and Whydahs
+Anomalospiza imberbis
+Vidua paradisaea obtusa orientalis macroura hypocherina regia fischeri chalybeata purpurascens funerea
+Estrildidae	Waxbills and Allies
+Heteromunia pectoralis
+Stagonopleura guttata oculata bella
+Neochmia phaeton temporalis
+Emblema pictum ruficauda modestum
+Stizoptera bichenovii
+Taeniopygia guttata
+Poephila personata acuticauda cincta
+Spermestes griseicapilla cucullata fringilloides bicolor
+Lepidopygia nana
+Euodice malabarica cantans
+Padda oryzivora
+Lonchura punctulata kelaarti molucca striata fuscans leucogastra leucogastroides malacca atricapilla ferruginosa maja pallida castaneothorax
+Chloebia gouldiae
+Erythrura prasina psittacea pealii trichroa
+Coccopygia quartinia melanotis
+Mandingoa nitidula
+Cryptospiza reichenovii
+Nigrita fusconotus bicolor canicapillus
+Delacourella capistrata
+Brunhilda erythronotos
+Glaucestrilda caerulescens perreini
+Estrilda nonnula melpoda paludicola astrild troglodytes rhodopyga
+Ortygospiza atricollis
+Amadina erythrocephala fasciata
+Amandava subflava amandava
+Granatina granatina ianthinogaster
+Uraeginthus angolensis bengalus cyanocephalus
+Pyrenestes ostrinus
+Spermophaga haematina ruficapilla
+Pytilia melba afra phoenicoptera
+Hypargos margaritatus niveoguttatus
+Lagonosticta senegala nitidula rufopicta larvata rubricata rhodopareia
+Prunellidae	Accentors
+Prunella himalayana collaris immaculata rubeculoides atrogularis ocularis modularis rubida montanella strophiata fulvescens
+Passeridae	Old World Sparrows
+Petronia petronia
+Montifringilla nivalis adamsi
+Onychostruthus taczanowskii
+Pyrgilauda davidiana ruficollis blanfordi
+Carpospiza brachydactyla
+Gymnoris pyrgita xanthocollis superciliaris dentata
+Passer griseus swainsonii gongonensis suahelicus diffusus melanurus eminibey motitensis rufocinctus shelleyi cinnamomeus montanus ammodendri iagoensis simplex moabiticus luteus flaveolus insularis hispaniolensis pyrrhonotus italiae domesticus
+Motacillidae	Wagtails and Pipits
+Dendronanthus indicus
+Motacilla flaviventris capensis clara cinerea flava citreola tschutschensis aguimp maderaspatensis alba grandis samveasnae
+Tmetothylacus tenellus
+Hemimacronyx chloris
+Macronyx capensis croceus aurantiigula ameliae
+Anthus sylvanus godlewskii campestris berthelotii similis vaalensis nyassae nicholsoni novaeseelandiae australis pallidiventris leucophrys cinnamomeus richardi rufulus lineiventris crenatus caffer spragueii chii furcatus peruvianus hellmayri bogotensis antarcticus correndera gustavi nilghiriensis trivialis hodgsoni cervinus roseatus japonicus rubescens pratensis petrosus spinoletta
+Fringillidae	Finches, Euphonias, and Allies
+Fringilla montifringilla teydea polatzeki spodiogenys coelebs moreletti maderensis canariensis
+Chlorophonia elegantissima musica sclateri cyanocephala cyanea pyrrhophrys flavirostris occipitalis callophrys
+Euphonia jamaica saturata chlorotica concinna trinitatis godmani affinis luteicapilla chrysopasta minuta chalybea violacea hirundinacea laniirostris imitans gouldi fulvicrissa anneae xanthogaster mesochrysa rufiventris pectoralis
+Mycerobas affinis melanozanthos carnipes
+Hesperiphona vespertina abeillei
+Coccothraustes coccothraustes
+Eophona personata migratoria
+Carpodacus sipahi erythrinus rhodochlamys grandis davidianus pulcherrimus edwardsii rodochroa verreauxii rodopeplus vinaceus formosanus synoicus rubicilloides rubicilla sibiricus subhimachalus puniceus roseus thura dubius
+Paroreomyza montana
+Loxioides bailleui
+Himatione sanguinea
+Drepanis coccinea
+Hemignathus wilsoni
+Magumma parva
+Chlorodrepanis virens flava stejnegeri
+Loxops mana coccineus
+Pinicola enucleator
+Pyrrhula nipalensis murina pyrrhula erythrocephala erythaca owstoni
+Rhodopechys sanguineus
+Bucanetes mongolicus githagineus
+Pyrrhoplectes epauletta
+Procarduelis nipalensis
+Leucosticte nemoricola brandti arctoa tephrocotis atrata australis
+Haemorhous mexicanus purpureus cassinii
+Rhodospiza obsoleta
+Chloris chloris sinica spinoides monguilloti ambigua
+Crithagra leucopygia mozambica citrinelloides frontalis hyposticta scotops atrogularis reichenowi citrinipectus dorsostriata sulphurata flaviventris albogularis striolata burtoni rufobrunnea leucoptera mennelli gularis tristriata totta symonsi
+Linaria flavirostris cannabina
+Acanthis flammea
+Loxia megaplaga leucoptera pytyopsittacus sinesciuris curvirostra
+Carduelis citrinella corsicana caniceps carduelis
+Serinus canaria serinus pusillus nigriceps alario canicollis flavivertex
+Spinus spinus pinus notatus dominicensis psaltria lawrencei tristis spinescens xanthogastrus cucullatus crassirostris magellanicus olivaceus atratus uropygialis barbatus
+Rhodinocichlidae	Thrush-tanager
+Rhodinocichla rosea
+Calcariidae	Longspurs and Snow Buntings
+Rhynchophanes mccownii
+Plectrophenax hyperboreus nivalis
+Calcarius lapponicus ornatus pictus
+Emberizidae	Old World Buntings
+Fringillaria cabanisi flaviventris poliopleura affinis capensis impetuani sahari striolata goslingi tahapisi
+Schoeniclus siemsseni elegans yessoensis pallasi schoeniclus chrysophrys tristrami variabilis rutilus aureolus pusillus rusticus sulphuratus personatus spodocephalus
+Melophus lathami melanocephalus bruniceps
+Emberiza calandra fucata cioides godlewskii cia buchanani cineracea hortulana caesia cirlus stewarti leucocephalos citrinella
+Passerellidae	New World Sparrows
+Amphispizopsis quinquestriata
+Amphispiza bilineata
+Calamospiza melanocorys
+Chondestes grammacus
+Spizella passerina pallida atrogularis pusilla breweri wortheni
+Oreothraupis arremonops
+Chlorospingus flavigularis canigularis pileatus flavopectus semifuscus
+Ammodramus savannarum humeralis aurifrons
+Rhynchospiza stolzmanni dabbenei strigiceps
+Arremonops rufivirgatus chloronotus conirostris
+Peucaea carpalis sumichrasti ruficauda humeralis mystacalis botterii cassinii aestivalis
+Arremon basilicus atricapillus assimilis torquatus aurantiirostris abeillei schlegeli taciturnus semitorquatus dorbignii flavirostris virenticeps brunneinucha crassirostris castaneiceps
+Spizelloides arborea
+Passerella iliaca
+Junco hyemalis phaeonotus bairdi vulcani
+Zonotrichia capensis albicollis querula atricapilla leucophrys
+Pooecetes gramineus
+Artemisiospiza nevadensis belli
+Oriturus superciliosus
+Ammospiza leconteii maritima nelsoni caudacuta
+Passerculus sandwichensis
+Centronyx bairdii henslowii
+Xenospiza baileyi
+Melospiza melodia georgiana lincolnii
+Aimophila rufescens ruficeps notosticta
+Melozone kieneri fusca albicollis aberti crissalis leucotis occipitalis biarcuata cabanisi
+Pezopetes capitalis
+Torreornis inexpectata
+Pipilo chlorurus maculatus erythrophthalmus ocai
+Atlapetes pileatus albinucha tibialis albofrenatus melanocephalus semirufus flaviceps crassus tricolor schistaceus pallidinucha blancae latinuchus nigrifrons leucopterus nationi melanolaemus rufinucha fulviceps citrinellus
+Zeledoniidae	Wrenthrush
+Zeledonia coronata
+Phaenicophilidae	Hispaniolan Tanagers
+Microligea palustris
+Phaenicophilus palmarum
+Nesospingidae	Puerto Rican Tanager
+Nesospingus speculiferus
+Spindalidae	Spindalises
+Spindalis zena nigricephala dominicensis portoricensis
+Teretistridae	Cuban Warblers
+Teretistris fernandinae fornsi
+Icteridae	New World Blackbirds and Orioles
+Icteria virens
+Xanthocephalus xanthocephalus
+Dolichonyx oryzivorus
+Sturnella neglecta magna lilianae
+Leistes militaris superciliaris bellicosus defilippii loyca
+Amblycercus holosericeus
+Cassiculus melanicterus
+Psarocolius angustifrons atrovirens viridis decumanus wagleri montezuma guatimozinus cassini bifasciatus
+Cacicus solitarius chrysopterus uropygialis cela chrysonotus haemorrhous
+Icterus dominicensis melanopsis portoricensis laudabilis wagleri maculialatus prosthemelas spurius cucullatus chrysater auricapillus graceannae mesomelas cayanensis pyrrhopterus icterus jamacaii croconotus pustulatus bullockii auratus leucopteryx nigrogularis pectoralis gularis graduacauda galbula abeillei parisorum
+Agelaius phoeniceus tricolor humeralis xanthomus
+Molothrus rufoaxillaris bonariensis aeneus ater oryzivorus
+Dives dives warczewiczi
+Ptiloxena atroviolacea
+Euphagus cyanocephalus carolinus
+Quiscalus quiscula major mexicanus nicaraguensis niger lugubris
+Gymnomystax mexicanus
+Hypopyrrhus pyrohypogaster
+Amblyramphus holosericeus
+Curaeus curaeus
+Gnorimopsar chopi
+Agelasticus cyanopus thilius
+Agelaioides fringillarius badius
+Chrysomus ruficapillus icterocephalus
+Xanthopsar flavus
+Pseudoleistes virescens guirahuro
+Parulidae	New World Warblers
+Seiurus aurocapilla
+Parkesia noveboracensis motacilla
+Helmitheros vermivorum
+Mniotilta varia
+Protonotaria citrea
+Limnothlypis swainsonii
+Vermivora chrysoptera cyanoptera
+Oreothlypis gutturalis superciliosa
+Leiothlypis peregrina celata crissalis luciae ruficapilla virginiae
+Oporornis agilis
+Geothlypis philadelphia tolmiei poliocephala velata aequinoctialis formosa speciosa nelsoni semiflava trichas flavovelata beldingi
+Setophaga plumbea angelae kirtlandii ruticilla citrina caerulescens cerulea americana pitiayumi magnolia fusca striata castanea pensylvanica aestiva petechia tigrina palmarum coronata dominica pityophila pinus discolor vitellina adelaidae delicata nigrescens graciae virens chrysoparia occidentalis townsendi
+Myiothlypis basilica luteoviridis flaveola leucoblephara signata nigrocristata fulvicauda rivularis bivittata chlorophrys conspicillata fraseri coronata
+Euthlypis lachrymosa
+Basileuterus rufifrons delattrii melanogenys belli culicivorus melanotis tristriatus
+Cardellina canadensis pusilla rubrifrons versicolor rubra
+Myioborus pictus miniatus brunniceps torquatus flavivertex ornatus melanocephalus
+Cardinalidae	Cardinals and Allies
+Pheucticus chrysopeplus chrysogaster tibialis aureoventris ludovicianus melanocephalus
+Granatellus venustus sallaei pelzelni
+Spiza americana
+Cyanoloxia glaucocaerulea cyanoides rothschildii brissonii
+Amaurospiza concolor moesta
+Cyanocompsa parellina
+Passerina cyanea amoena caerulea rositae leclancherii ciris versicolor
+Habia rubica
+Chlorothraupis carmioli stolzmanni
+Periporphyrus celaeno
+Caryothraustes poliogaster canadensis
+Cardinalis phoeniceus cardinalis sinuatus
+Driophlox fuscicauda gutturalis atrimaxillaris cristata
+Piranga erythrocephala rubriceps leucoptera roseogularis rubra flava olivacea ludoviciana bidentata
+Mitrospingidae	Mitrospingid Tanagers
+Orthogonys chloricterus
+Lamprospiza melanoleuca
+Mitrospingus cassinii
+Thraupidae	Tanagers and Allies
+Orchesticus abeillei
+Sericossypha albocristata
+Compsothraupis loricata
+Nemosia pileata
+Tersina viridis
+Cyanerpes nitidus lucidus caeruleus cyaneus
+Dacnis lineata egregia flaviventer hartlaubi nigripes venusta cayana berlepschi
+Iridophanes pulcherrimus
+Chlorophanes spiza
+Heterospingus xanthopygius
+Chrysothlypis salmoni chrysomelas
+Hemithraupis guira ruficapilla flavicollis
+Volatinia jacarina
+Conothraupis mesoleuca
+Eucometis penicillata
+Trichothraupis melanops
+Loriotus cristatus luctuosus
+Coryphospingus cucullatus pileatus
+Rhodospingus cruentus
+Lanio fulvus versicolor aurantius leucothorax
+Tachyphonus surinamus delatrii coronatus rufus phoenicius
+Ramphocelus sanguinolentus flammigerus passerinii bresilius melanogaster carbo nigrogularis dimidiatus
+Charitospiza eucosma
+Conirostrum bicolor speciosum leucogenys binghami ferrugineiventre sitticolor albifrons rufum cinereum
+Phrygilus atriceps punensis gayi patagonicus
+Melanodera melanodera xanthogramma
+Sicalis citrina lutea uropygialis luteocephala auriventris olivascens lebruni columbiana flaveola luteola
+Idiopsar dorsalis speculifer brachyurus
+Xenodacnis parina
+Geospizopsis plebejus unicolor
+Haplospiza unicolor rustica
+Acanthidops bairdi
+Catamenia analis inornata homochroa
+Diglossa gloriosissima lafresnayii mystacalis humeralis brunneiventris carbonaria albilatera indigotica baritula plumbea sittoides glauca caerulescens cyanea melanopis
+Saltatricula atricollis multicolor
+Saltator maximus atripennis atriceps orenocensis olivascens grandis coerulescens striatipectus albicollis similis maxillosus aurantiirostris grossus fuliginosus
+Coryphaspiza melanotis
+Embernagra longicauda platensis
+Emberizoides herbicola ypiranganus
+Rhopospina fruticeti caerulescens alaudina carbonaria
+Incaspiza laeta
+Sporophila bouvronides lineola leucoptera peruviana telasco castaneiventris minuta bouvreuil pileata hypoxantha ruficollis iberaensis palustris hypochroma cinnamomea melanogaster funerea angolensis nuttingi crassirostris corvina intermedia americana morelleti torqueola luctuosa nigricollis ardesiaca caerulescens schistacea falcirostris frontalis plumbea collaris albogularis
+Xenospingus concolor
+Pseudospingus verticalis
+Poospiza ornata whitii nigrorufa hispaniolensis baeri
+Cnemoscopus rubrirostris
+Castanozoster thoracicus
+Poospizopsis caesar hypochondria
+Donacospiza albifrons
+Cypsnagra hirundinacea
+Urothraupis stolzmanni
+Microspingus erythrophrys lateralis cabanisi torquatus melanoleucus cinereus
+Kleinothraupis atropileus
+Sphenopsis frontalis melanotis
+Thlypopsis sordida pyrrhocoma ruficeps superciliaris ornata
+Catamblyrhynchus diadema
+Coereba flaveola
+Tiaris olivaceus
+Euneornis campestris
+Melopyrrha portoricensis nigra taylori violacea
+Loxipasser anoxanthus
+Phonipara canora
+Loxigilla barbadensis noctis
+Melanospiza richardsoni bicolor
+Asemospiza fuliginosa obscura
+Certhidea olivacea fusca
+Platyspiza crassirostris
+Pinaroloxias inornata
+Camarhynchus pallidus parvulus
+Geospiza fuliginosa magnirostris acutirostris scandens fortis conirostris propinqua
+Iridosornis porphyrocephalus analis jelskii rufivertex
+Pipraeidea melanonota
+Rauenia bonariensis
+Pseudosaltator rufiventris
+Dubusia taeniata
+Sporathraupis cyanocephala
+Buthraupis montana
+Chlorornis riefferii
+Cnemathraupis eximia
+Anisognathus melanogenys lacrymosus igniventris somptuosus notabilis
+Chlorochrysa phoenicotis calliparaea nitidissima
+Neothraupis fasciata
+Lophospingus griseocristatus pusillus
+Gubernatrix cristata
+Diuca diuca
+Stephanophorus diadematus
+Cissopis leverianus
+Schistochlamys ruficapillus melanopis
+Paroaria coronata dominicana nigrogenis gularis capitata
+Bangsia arcaei melanochlamys edwardsi aureocincta
+Tangara vassorii nigroviridis dowii labradorides inornata mexicana brasiliensis chilensis velia callophrys seledon fastuosa cyanocephala desmaresti cyanoventris lavinia gyrola chrysotis xanthocephala parzudakii schrankii johannae arthus florida icterocephala
+Chalcothraupis ruficervix
+Thraupis episcopus sayaca glaucocolpa cyanoptera ornata abbas palmarum
+Ixothraupis rufigula guttata xanthogastra punctata
+Poecilostreptus cabanisi palmeri
+Stilpnia cyanoptera viridicollis heinei peruviana preciosa cayana vitriolina nigrocincta larvata cyanicollis

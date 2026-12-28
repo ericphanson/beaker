@@ -15,8 +15,8 @@ it takes, and what is missing. The [last chapter](#the-site-on-github-pages) des
   host the files.
 - Nearly all of the time is spent in the models. Without a GPU, they need several threads, and a host such as GitHub Pages
   needs a small service worker for that.
-- Before there can be a site, decoding has to move to a web worker, and saving, dropping files and accessibility have to be
-  added.
+- The GUI decodes the photos in a web worker and keeps everything in the browser (see [window.md](window.md#the-web-worker)).
+  Saving and accessibility are missing.
 
 ### What to build
 
@@ -67,7 +67,7 @@ copies the latter into the package, so a page has nothing to add but the files o
 - **Downloads** go into the origin private file system. An interrupted download continues where it stopped, on the next visit
   if necessary. The SHA-256 is checked whenever a model is opened, and a damaged file is downloaded again. In a private window
   without storage, the model is only kept in memory. The `Watch` receives the progress. `session::missing(role)` returns the
-  size of a model that still has to be downloaded, so that the page can ask first, for example on a phone.
+  size of a model that still has to be downloaded, so that the page can ask first, for example on a phone. `session::download` only downloads a model, while another one runs.
 - **On devices with 4 GB of memory or less, and on phones that do not tell, only one model is open at a time.** Opening the
   species model then closes the detector, which is opened again for the next photo that needs it. It is therefore faster to
   detect the birds in all photos first and then to name them. The cutout model needs too much memory for such devices, so
@@ -256,13 +256,11 @@ small HTML page for phones, for example one that makes a collage of a few photos
    `beaker-gui/src/work.rs` does. Treat a photo's path as a name: in a browser, a photo has a relative path at most, and
    nothing can be looked up beside it. Run `just web-check` in CI, which finds what no longer compiles. `Instant`, `std::fs`
    and threads compile but fail when they are used, so also open the GUI in a browser from time to time.
-2. **Move the work to a web worker**: decoding, thumbnails, sharpness, models, cutouts. `whole-worker.js` already runs the
-   whole pipeline in one, with `beaker-web`. Send records as JSON, and pixels as transferable buffers. Only `work/web.rs`
-   should have to change in the GUI.
+2. **Add cutouts to the web worker** in `beaker-gui/src/work/web/worker.rs`, which already does everything else.
 3. **Split `session.rs`.** `session_web.rs` contains about 110 lines copied from it, because ONNX Runtime and the preprocessing
    of images are in the same file. With ONNX Runtime in `engines/onnx.rs`, both versions could share `Model`, `Device` and
    `image_input`.
-4. **Write the missing parts**: names, dropped files, saving, the accessibility plugin, a message without WebGL.
+4. **Write the missing parts**: saving and the accessibility plugin.
 5. **Try it on real phones and in Safari** before adding more: text input, scrolling, memory with photos of 24 and 48
    megapixels, and the service worker on GitHub Pages.
 

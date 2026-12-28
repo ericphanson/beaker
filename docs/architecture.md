@@ -1,10 +1,11 @@
 # Architecture
 
-Beaker consists of three packages:
+Beaker consists of four packages:
 
 - **`beaker/`** is the library that does the actual work. It doesn't print anything, doesn't parse arguments, and its error messages don't mention command-line options.
+- **`beaker-collage/`** arranges and draws cutouts of birds. It has no models and opens no files, so the library, the command-line tool and the GUI all use it ([collage.md](collage.md)).
 - **`beaker-cli/`** is the command-line tool `beaker`. It handles arguments, text output and the progress bar, and has one file per command.
-- **`beaker-gui/`** is a desktop app that uses the same library.
+- **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [window.md](window.md) describes how it is built.
 
 ## Design principles
 
@@ -36,12 +37,13 @@ Beaker consists of three packages:
 | `sharpness` | Measuring the sharpness of a region, and deciding whether a head is sharp | |
 | `detector` | Detecting birds and their parts, and measuring their sharpness | `session`, `scene`, `sharpness`, types from `photo` and `species` |
 | `scene` | The poses and habitats, and choosing the one to report from the output of the detector | |
-| `species` | Identifying the species, genus or family of a bird from the image, location and date | `session`, types from `photo` and `detector` |
+| `species` | Identifying the species, genus or family of a bird from the image, location and date | `families`, `session`, types from `photo` and `detector` |
 | `quality` | PaQ-2-PiQ score of a whole photo | `session` |
 | `cutout` | Computing a mask from a photo and its bounding boxes, and removing the background color from the edges | `session`, types from `photo` |
+| `families` | The family and order of each species, and the taxonomic sequence, from a table in the library | nothing |
 | `series` | Grouping photos into series, ranking them by how much the bird's head shows, and optionally rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
-| `collage` | Arranging the birds from many photos on a canvas by their outlines | `cutout`, `watch`, types from `photo` and `detector` |
-| `overlay` | Drawing bounding boxes on a photo | types from `detector` |
+| `collage` | Cutting the birds out of many photos for a collage. It re-exports the crate `beaker-collage`, which arranges and draws them ([collage.md](./collage.md)) | `cutout`, types from `photo` and `detector`, `beaker-collage` |
+| `overlay` | Drawing bounding boxes on a photo | `species`, types from `detector` |
 | `sidecar` | Reading and writing star ratings and keywords in XMP sidecar files | `outputs`, types from `photo` |
 | `record` | The JSON record of a photo | the types above |
 

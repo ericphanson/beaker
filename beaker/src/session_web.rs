@@ -24,7 +24,7 @@ use crate::geometry::PixelRect;
 use crate::models::{default_model, Role};
 use crate::watch::{Event, Watch};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Device {
     #[default]
@@ -107,8 +107,9 @@ extern "C" {
     fn close(this: &WebModel);
 
     async fn stored(role: &str, name: &str) -> JsValue;
+    /// Whether only one model is open at a time, on devices with 4 GB of memory or less.
     #[wasm_bindgen(js_name = hasLittleMemory)]
-    fn has_little_memory() -> bool;
+    pub fn has_little_memory() -> bool;
 }
 
 fn error(error: JsValue) -> anyhow::Error {
@@ -120,6 +121,50 @@ fn error(error: JsValue) -> anyhow::Error {
 
 /// Ends the worker.
 struct Engine(WebModel);
+
+impl Engine {
+    /// Downloads the file unless it is stored.
+    async fn load(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
+        let known = default_model(role);
+        let ways = match options.device {
+            Device::Auto => "webgpu threads thread",
+            Device::Cpu => "threads thread",
+            Device::Webgpu => "webgpu",
+        };
+        let mut address = known.url.rsplit('/');
+        let (file, release) = (address.next(), address.next());
+        let engine = Self(WebModel::new(
+            role.name(),
+            &file_name(role),
+            &[
+                &options.models,
+                release.unwrap_or_default(),
+                "/",
+                file.unwrap_or_default(),
+            ]
+            .concat(),
+            known.bytes as f64,
+            known.sha256,
+            ways,
+            &options.runtime,
+        ));
+        while let Some(done) = engine
+            .0
+            .load()
+            .await
+            .map_err(|e| error(e).context(format!("cannot download {}", role.title())))?
+            .as_f64()
+        {
+            watch.check()?;
+            watch.tell(Event::Downloading {
+                role,
+                done: done as u64,
+                total: Some(known.bytes),
+            });
+        }
+        Ok(engine)
+    }
+}
 
 impl Drop for Engine {
     fn drop(&mut self) {
@@ -156,6 +201,12 @@ pub fn fits(role: Role) -> bool {
     role != Role::Cutout || !has_little_memory()
 }
 
+/// Downloads beaker's model for `role` without opening it, so that `Model::open` finds it in the storage of the browser.
+/// Another model can run meanwhile. If the browser stores nothing, this has no effect.
+pub async fn download(role: Role, options: &Options, watch: &Watch<'_>) -> Result<()> {
+    Engine::load(role, options, watch).await.map(drop)
+}
+
 fn file_name(role: Role) -> String {
     let known = default_model(role);
     format!("{}-{}.onnx", known.name, known.md5)
@@ -171,38 +222,8 @@ impl Model {
         );
         let start = Instant::now();
         let known = default_model(role);
-        let ways = match options.device {
-            Device::Auto => "webgpu threads thread",
-            Device::Cpu => "threads thread",
-            Device::Webgpu => "webgpu",
-        };
-        let mut address = known.url.rsplit('/');
-        let (file, release) = (address.next(), address.next());
-        let engine = Engine(WebModel::new(
-            role.name(),
-            &file_name(role),
-            &[
-                &options.models,
-                release.unwrap_or_default(),
-                "/",
-                file.unwrap_or_default(),
-            ]
-            .concat(),
-            known.bytes as f64,
-            known.sha256,
-            ways,
-            &options.runtime,
-        ));
-        let failed = |what| move |e| error(e).context(format!("cannot {what} {}", role.title()));
-
-        while let Some(done) = engine.0.load().await.map_err(failed("download"))?.as_f64() {
-            watch.check()?;
-            watch.tell(Event::Downloading {
-                role,
-                done: done as u64,
-                total: Some(known.bytes),
-            });
-        }
+        let engine = Engine::load(role, options, watch).await?;
+        let failed = |e| error(e).context(format!("cannot load {}", role.title()));
         let mut model = Self {
             run: ModelRun {
                 name: known.name.into(),
@@ -216,7 +237,7 @@ impl Model {
         loop {
             watch.check()?;
             watch.tell(Event::Opening { role });
-            let facts = model.engine.0.open().await.map_err(failed("load"))?;
+            let facts = model.engine.0.open().await.map_err(failed)?;
             model.file = serde_json::from_str(&facts.as_string().unwrap_or_default())?;
             if model.engine.0.way() != "webgpu" || model.file.trusted {
                 break;
@@ -224,7 +245,7 @@ impl Model {
             watch.tell(Event::Preparing { role });
             let is_right = model.is_right(role).await?;
             let judged = model.engine.0.judge(is_right).await;
-            judged.map_err(failed("load"))?;
+            judged.map_err(failed)?;
             if is_right {
                 break;
             }

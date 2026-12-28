@@ -1,0 +1,99 @@
+//! Where the example photos, the fonts and the models come from.
+
+use egui::{OpenUrl, Ui};
+
+use super::{line, line_with, quiet, say, section, End, Sheet};
+use crate::collection::around;
+use crate::examples;
+use crate::style::pencil;
+use crate::view::Cx;
+
+#[derive(Default)]
+pub struct Licenses;
+
+/// What beaker contains or downloads, with the license and the source.
+const PARTS: [(&str, &str, &str); 5] = [
+    (
+        "Detector and species model",
+        "Made for beaker. For non-commercial research and education only, because of the photos that they learned from",
+        "https://github.com/ericphanson/beaker#license",
+    ),
+    (
+        "BiRefNet_lite",
+        "Cuts out birds. By ZhengPeng, MIT License",
+        "https://github.com/ZhengPeng7/BiRefNet",
+    ),
+    (
+        "ONNX Runtime",
+        "Runs the models. By Microsoft, MIT License",
+        "https://github.com/microsoft/onnxruntime",
+    ),
+    (
+        "Literata",
+        "By the Literata Project Authors, SIL Open Font License",
+        "https://github.com/googlefonts/literata",
+    ),
+    (
+        "Source Sans 3",
+        "By Adobe, SIL Open Font License",
+        "https://github.com/adobe-fonts/source-sans",
+    ),
+];
+
+fn open(ui: &Ui, url: &str) {
+    ui.ctx().open_url(OpenUrl::new_tab(url));
+}
+
+impl Sheet for Licenses {
+    fn title(&self, _: &Cx) -> String {
+        "Sources and licenses".into()
+    }
+
+    fn is_tall(&self) -> bool {
+        true
+    }
+
+    fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        section(ui, "The example photos");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "The photographers gave these photos to the public domain (CC0) on iNaturalist. You may use them for \
+             anything.",
+        );
+        for (photo, example) in examples::list().iter().enumerate() {
+            let note = format!("By {}, {}", example.author, example.license);
+            let side = if cx.has_examples { 40.0 } else { 0.0 };
+            let is_clicked = line_with(
+                ui,
+                &example.title,
+                &note,
+                End::Text("Source"),
+                side,
+                |ui, rect| {
+                    let one = &cx.collection.photos[photo];
+                    let square = one
+                        .size()
+                        .zip(one.best_bird())
+                        .map(|(size, bird)| around(size, &one.birds()[bird], false, 1.0, 0.8));
+                    cx.paint(ui, rect, photo, square);
+                },
+            );
+            if is_clicked {
+                open(ui, &example.source);
+            }
+        }
+        section(ui, "What beaker is made of");
+        for (title, note, url) in PARTS {
+            if line(ui, title, note, End::Text("Source")) {
+                open(ui, url);
+            }
+        }
+        ui.add_space(12.0);
+        quiet(
+            ui,
+            "Beaker itself is open source, under the Apache License 2.0.",
+            pencil(),
+        );
+    }
+}

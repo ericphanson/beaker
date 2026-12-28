@@ -509,6 +509,15 @@ pub fn save(
     save_bytes(path, &bytes, may_write)
 }
 
+/// Saves vector graphics that show birds of several photos, if `may_write` allows it.
+pub fn save_svg(path: &Path, svg: &str, may_write: impl Fn(&Path) -> bool) -> Result<()> {
+    // The mark is in a comment inside of the outermost element.
+    let (start, rest) = svg.split_once('\n').unwrap_or((svg, ""));
+    let (start, rest) = (format!("{start}\n<!-- "), format!("-->\n{rest}"));
+    let mark = Origin::many().mark(format!("{start}{rest}").as_bytes());
+    save_bytes(path, format!("{start}{mark}{rest}").as_bytes(), may_write)
+}
+
 /// Creates the output directory, and checks that it is writable. This is only meant for the start of a run. If a parent
 /// directory is renamed later, the old path should not be created again.
 pub fn create_folder(folder: &Path) -> Result<()> {
@@ -556,13 +565,17 @@ pub fn copies(sources: &[Source], folder: &Path) -> Result<Outputs> {
 
 /// Copies a photo, and the RAW files next to it with the same name.
 pub fn copy_shot(source: &Source, copies: &Outputs) -> Result<()> {
-    let to = copy_of(source, copies);
     copies.create_subfolder(source)?;
-    copy(&source.path, &to)?;
+    copy_shot_as(source, &copy_of(source, copies))
+}
+
+/// Copies a photo to a path with another name, and the RAW files next to it with the same name.
+pub fn copy_shot_as(source: &Source, to: &Path) -> Result<()> {
+    copy(&source.path, to)?;
     for raw in raw_twins(&source.path) {
         copy(
             &raw,
-            &to.with_file_name(raw.file_name().unwrap_or_default()),
+            &to.with_extension(raw.extension().unwrap_or_default()),
         )?;
     }
     Ok(())

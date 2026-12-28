@@ -1,15 +1,63 @@
-//! A window that goes through photos of birds, series by series, to pick the ones to keep.
+//! beaker's GUI: name the birds in a set of photos, pick the best shots, cut the birds out and make collages. See
+//! docs/window.md for how it is built.
 
 mod app;
-mod choice;
-mod photos;
+mod collage;
+mod collection;
+// Only the site has them, but tests and the list of sources use them everywhere.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+mod examples;
+mod flight;
+mod flock;
+mod frame;
+mod full;
+// Browsers keep the same lines, but `work/web` stores them, so the part for files is not used there.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+mod kept;
+mod names;
+mod nav;
+mod parts;
 mod picture;
 mod recent;
+mod save;
+mod settings;
+mod sheets;
+mod status;
 mod style;
+mod tiles;
+mod view;
+mod widgets;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod work;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod zip;
+
+/// Buzzes for this many milliseconds, if this device can.
+fn buzz(milliseconds: u32) {
+    #[cfg(target_arch = "wasm32")]
+    web::buzz(milliseconds);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = milliseconds;
+}
+
+/// Whether somebody has asked their system for less motion.
+fn is_calm() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::is_calm();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// Whether this device is mainly used with fingers.
+fn has_finger() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::has_finger();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
 
 #[cfg(target_arch = "wasm32")]
 fn main() {
@@ -27,28 +75,31 @@ mod native {
 
     use clap::Parser;
 
-    use crate::{app, recent};
+    use crate::app::{App, Folders};
 
-    /// Goes through photos of birds, series by series, to pick the ones to keep
+    /// Name the birds in your photos, pick the best shots, cut the birds out and make collages
     #[derive(Parser)]
     #[command(version)]
     struct Args {
-        /// Photos and folders to open, or files with the lines that `beaker --json` prints
+        /// Photos and folders to open, or files with the output of `beaker --json`
         photos: Vec<PathBuf>,
     }
 
     pub fn main() -> eframe::Result {
         let args = Args::parse();
-        let recent = dirs::config_dir()
-            .unwrap_or_default()
-            .join("beaker-gui/recent.json");
+        let folder = |folder: Option<PathBuf>| Some(folder?.join("beaker-gui"));
+        let folders = Folders {
+            config: folder(dirs::config_dir()),
+            cache: folder(dirs::cache_dir()),
+            data: folder(dirs::data_dir()),
+        };
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_inner_size([1280.0, 800.0])
-                .with_min_inner_size([700.0, 400.0]),
+                .with_min_inner_size([360.0, 480.0]),
             ..Default::default()
         };
-        // The menu that a Mac gets otherwise would quit without a word about decisions not yet saved.
+        // The menu that a Mac gets otherwise would quit while beaker is saving.
         #[cfg(target_os = "macos")]
         let options = eframe::NativeOptions {
             event_loop_builder: Some(Box::new(|builder| {
@@ -57,13 +108,12 @@ mod native {
             })),
             ..options
         };
-        eframe::run_native(
-            "Beaker",
-            options,
-            Box::new(|cc| {
-                let recent = recent::Recent::load(recent);
-                Ok(Box::new(app::App::new(&cc.egui_ctx, args.photos, recent)))
-            }),
-        )
+        let app = |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, _> {
+            // X11 ignores this among the options.
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            Ok(Box::new(App::new(&cc.egui_ctx, args.photos, folders)))
+        };
+        eframe::run_native("Beaker", options, Box::new(app))
     }
 }

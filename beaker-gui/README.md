@@ -1,67 +1,75 @@
 # Beaker GUI
 
-A window to go through a day of bird photos and pick the ones to keep. It shows them series by series
-with the proposal of `beaker cull`, whose code it uses, and lets you compare shots at 100%: the head of
-the same bird stays at the same place of the screen from shot to shot.
+The GUI makes beaker easy to use without the command line: add some photos, and name the birds, pick the best shots, cut the birds out, or make a collage. Beaker detects the birds, identifies the species and measures how sharp they are, and shows the best photo of each species.
 
-![A jacana at 100%, above the strip with the shots of its series](docs/window.jpg)
+![The website's opening, with the first species below it](docs/species.jpg)
 
-(The series is made from one public-domain
-[photo of a Madagascar jacana](https://www.inaturalist.org/photos/452184974), shifted and blurred.
-"keep?" is beaker's proposal; "keep" and "reject" are the photographer's decisions.)
+(The photos are in the public domain, from [iNaturalist](https://www.inaturalist.org/).)
 
 ```bash
 cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 ```
 
-Without a name on the command line, open or drop folders and photos in the window. A folder without
-photos of its own stands for the folders inside it. The first start downloads the model that finds
-birds.
+You can also start it without arguments and open or drop folders and photos. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
 
-The bar at the bottom says what beaker does and how long it will take. You can look at each photo as soon
-as it is read, and decide, before beaker has judged it. "Stop" ends the work at any time: you can go through
-what is judged so far and save it, or let beaker go on. "2 failed…" lists the photos that beaker could not
-judge, and why, and lets it try again.
+The GUI also runs in browsers, on phones as well as on computers. It opens with example photos there, and your own photos stay on your device. Browsers download the files that you save, and phones can also share them.
 
-It also opens the lines that `beaker detect --json` and the other commands print, saved in a file. It takes
-the birds and their names from there, and needs no model for them:
+![A phone: the opening, the head of a bird, and a series](docs/phone.jpg)
+
+![A computer: a photo with what beaker found in it](docs/photo.jpg)
+
+There are four tabs:
+
+- **Species** shows the best photo of each species, sorted by family, name, date or number of photos. Click on a species to see all photos of it.
+- **Photos** shows all photos. A slider goes from the whole photos to the birds and to their heads, for all of them at once. Open a photo to see what beaker found in it, to zoom to the eye, and to correct the name.
+- **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. The eye of the bird stays in the same place on the screen as you go from shot to shot, or compare each shot with the best one. "Rules" sets how many shots of a series beaker keeps, and how much detail a head needs.
+- **Collages** opens with a collage of your birds, one of each species, or of the photos you have selected. The birds look at your pointer or finger. Choose one of 20 designs, a print such as a blueprint or an engraving, the paper and the format, and shuffle until you like it. Drag a bird to move it, or touch it to flip it, enlarge it or take it out. Save the picture, or copy the command that makes the same collage.
+
+  ![A computer and a phone: a collage of 17 birds, the same one printed with dots, and a bird that was touched](docs/collage.jpg)
+
+You can search for species and families, including scientific names, and for names of folders and files. "Find" filters by how certain the identification is, how sharp the head is, what the bird is doing, the direction in which it looks, the date, and your ratings.
+
+| Key | Action |
+|---|---|
+| Arrows, Enter, Esc | Move between pictures, open one, go back |
+| Space | Select a picture. If a single photo is open, switch between the whole photo and the eye |
+| +, - | Go closer to the bird, its head and its eye, or back |
+| Z | Hold it over a photo to see its pixels |
+| / | Search |
+| F | Show or hide the filters |
+| [ ] | Previous and next species |
+| K, X, U | Keep, reject, or leave the choice to beaker |
+| 1 to 5 | Set a star rating |
+| B | Show or hide what beaker found |
+| Left, right, up, down | In a series, go to the next shot or to the next series |
+| T, O, Enter | In a series, compare two shots, keep only this shot, go on |
+| S, Backspace | In a collage, shuffle, or take out the bird you have touched |
+| Ctrl+1 to Ctrl+4 | Switch tabs |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| Ctrl+S | Save your ratings |
+| Ctrl+O, Ctrl+Q | Open a folder, quit |
+
+On a Mac, use Cmd instead of Ctrl.
+
+## Ratings
+
+Keeping a photo gives it 5 stars, and rejecting it gives it 1 star. Beaker remembers your ratings automatically. To use them in other programs, save them to XMP sidecar files with "Save…". You can also save the suggestions of beaker for all photos in "Series", or copy the photos to keep to another folder, just like `beaker cull --xmp` and `beaker cull -o` do. Beaker reads your ratings back from the sidecar files, and `beaker cull --xmp` does not change them. It never modifies the photos themselves.
+
+Beaker suggests keeping the best shot of a series, even if it is blurry. To reject shots with too little detail, set the least detail in "Rules", or drag the line at the bars below a series. This is the option `--min-detail` of [`beaker cull`](../README.md#culling).
+
+## Opening results from the command line
+
+The GUI can open the JSON Lines output of `beaker detect --json` and the other commands. It reuses the detections and names in it, so it doesn't need the models:
 
 ```bash
 beaker identify --json photos/ > birds.jsonl
 beaker-gui birds.jsonl
 ```
 
-| Key | |
-|---|---|
-| ← → | previous and next shot, the best of a series first |
-| ↑ ↓ | previous and next series |
-| Space, or a click on the photo | the whole photo, or 100% at the bird's head; drag to move it |
-| K, X, U | keep, reject, leave it to beaker |
-| B | show or hide the boxes and the sharpness |
-| V | show only the photos to keep |
-| S | save |
-| Ctrl+O, Ctrl+Q (Cmd on a Mac) | open a folder, quit |
+## Requirements
 
-"Names of the birds" adds the species, and downloads another model the first time. "Save…" writes what
-`beaker cull --xmp` and `-o` write, with your decisions in place of beaker's. A photo that you
-keep has 5 stars, one that you reject 1. Nothing is written before that, and the photos themselves are
-never changed. The files with the stars say which of them are your decisions. If you open the photos
-again, these are read back, and `beaker cull --xmp` leaves them as they are.
+The GUI needs OpenGL. On Linux, the file dialogs need a desktop portal or `zenity`, and dropping files does not work on Wayland.
 
-Beaker always suggests keeping the best shot of a series, even if it is blurry. Unlike [`beaker cull`](../README.md#culling),
-the app has no option to reject shots with too little detail yet.
+## Development
 
-It needs OpenGL. On Linux the dialogs for files need a desktop portal or `zenity`, and Wayland takes no
-dropped files.
-
-| File | What it does |
-|---|---|
-| `src/choice.rs` | series, order and decisions, without a window |
-| `src/work.rs` | what takes time, on threads: judging, reading, naming, saving |
-| `src/app.rs` | the window, the first screen, opening files |
-| `src/photos.rs` | the open photos: bars, strip, keys, saving |
-| `src/picture.rs` | the large photo |
-| `src/recent.rs`, `src/style.rs` | what was opened last; colours and font |
-
-`just gui-ci` checks the format and runs clippy, the build and the tests. One test needs the model that
-finds birds; none needs a screen.
+See [docs/window.md](../docs/window.md) for how the GUI is built. Run `just gui-ci` to check the format and run clippy, the build and the tests. Two tests need the bird detector, but none of them needs a screen.

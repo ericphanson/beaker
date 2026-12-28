@@ -34,6 +34,11 @@ test target="":
     cargo nextest run --cargo-profile fast --all --run-ignored all -E 'not test(=cutout::tests::speed)' --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
     cargo test --profile fast --doc {{ if target != "" { "--target " + target } else { "" } }}
 
+# Check that the collage maker also builds for web browsers
+check-web:
+    rustup target add wasm32-unknown-unknown
+    cargo check -p beaker-collage --target wasm32-unknown-unknown
+
 # Download beaker's models
 models:
     cargo run --profile fast --bin beaker -- models --download
