@@ -460,9 +460,7 @@ fn start(
     accelerator: Option<ExecutionProviderDispatch>,
     threads: Option<usize>,
 ) -> ort::Result<Session> {
-    // ort turns the arena off by default. It makes cutouts 18% faster and costs 0.5 GB of memory
-    // (evaluation/speed/LINUX.md).
-    let cpu = CPU::default().with_arena_allocator(true).build();
+    let cpu = CPU::default().build();
     let providers: Vec<_> = accelerator.into_iter().chain([cpu]).collect();
     // Threads that spin while they wait use a third to a half of a model's CPU time, which the threads
     // that read and write photos need. On a busy machine, the model is hardly faster for it.
