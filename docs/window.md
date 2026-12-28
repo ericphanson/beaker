@@ -140,6 +140,8 @@ Everything that can be touched is at least 44 points high on a phone, and within
 
 `web/page.js` has everything that only the browser can do: files, the web worker, the history, the on-screen keyboard and the parts of the screen that a phone covers. `src/web.rs` declares its functions. Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing.
 
+If eframe is busy when the browser wants a frame, it never draws again. This happened in WebKit when a link opened a new tab, so `page.js` wakes it up afterwards. If the screen stands still while the address changes, look for something similar.
+
 ### The web worker
 
 Nothing slow runs on the page. `web/worker.js` starts a second instance of the same program in a web worker, where `work/web/worker.rs` decodes and measures the photos, makes all pictures and runs the models. Each model has a worker of its own ([web.md](web.md)), so pictures are made while a model runs.
@@ -226,4 +228,5 @@ cargo test --release -- --nocapture thousands
 - **The eye at 100%** is three touches away from the list of species: the species, its photo, and "Eye".
 - **Filters** have nothing for photos without birds, photos that failed, or the technical quality.
 - **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
-- Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.
+- **Memory on a computer** is not limited while the models run on many cores: with 3,000 photos of 12 megapixels and a collage, it took 4 GB on 16 cores.
+- Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780: 200 photos of 12 megapixels, HEIC files and damaged ones, no network, a reload in the middle, and two tabs.

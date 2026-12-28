@@ -610,9 +610,7 @@ impl Collages {
             follows: kind.pattern().is_none() && !is_carrying && self.turning.is_none(),
             hands: &self.choice.hands,
             grown,
-            held: self
-                .held
-                .filter(|_| self.can_move() && !self.stage.is_whole()),
+            held: self.held.filter(|_| self.can_move()),
             pin,
             is_transparent: self.choice.recipe.paper == Paper::Transparent,
         };

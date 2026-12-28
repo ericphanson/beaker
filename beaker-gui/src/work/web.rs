@@ -524,7 +524,14 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 });
                 News::Full(photo, full)
             }
-            Answer::Saving(event) => News::Saving(event),
+            Answer::Saving(event) => {
+                // The worker hears later that it should stop.
+                let is_it = |order: &Order| matches!(order, Order::Save { .. });
+                if !page.unanswered.iter().any(is_it) {
+                    return;
+                }
+                News::Saving(event)
+            }
             Answer::Saved(saved) => {
                 page.is_answered(|order| matches!(order, Order::Save { .. }));
                 News::Saved(saved)

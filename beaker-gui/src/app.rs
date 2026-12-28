@@ -842,7 +842,13 @@ impl App {
                 ctx.copy_text(text);
                 self.say(ctx, "Copied".into(), false);
             }
-            Action::StopSaving => self.saving = None,
+            Action::StopSaving => {
+                self.saving = None;
+                // On a computer, `News::Saved` still says how much there is. A browser has no files before the end.
+                if cfg!(target_arch = "wasm32") {
+                    self.status.saving = None;
+                }
+            }
             Action::Dismiss => {
                 self.status.saved = None;
                 self.nav.close();

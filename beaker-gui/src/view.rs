@@ -456,14 +456,15 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
     let find = find.count(filters).icon(Icon::Find).fills();
     let selected = cx.collection.selected_photos();
     let mut verbs = if cx.is_selecting {
-        let selected = beaker::watch::grouped(selected as u64);
-        let text = match cx.frame {
+        let number = beaker::watch::grouped(selected as u64);
+        let (text, look) = match cx.frame {
+            _ if selected == 0 => ("Cancel".into(), Look::Plain),
             // There is no room for more beside the others.
-            Frame::Hand => format!("{selected} ×"),
-            _ => format!("{selected} selected ×"),
+            Frame::Hand => (format!("{number} ×"), Look::Own),
+            _ => (format!("{number} selected ×"), Look::Own),
         };
         vec![
-            Verb::new(text, Action::Selecting(false)).look(Look::Own),
+            Verb::new(text, Action::Selecting(false)).look(look),
             Verb::new("All", Action::Select(all())).look(Look::Bare),
         ]
     } else {
