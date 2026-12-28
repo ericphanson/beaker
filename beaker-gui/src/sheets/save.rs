@@ -4,7 +4,7 @@ use beaker::count;
 use beaker::models::Role;
 use beaker::sharpness::Verdict;
 use beaker::watch::{grouped, megabytes};
-use egui::{pos2, vec2, Color32, Key, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo};
+use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo};
 
 use super::{bar, choice, line, main, quiet, End, Sheet};
 use crate::collection::{around, photos_of, Item, Within};
@@ -45,6 +45,7 @@ pub struct Save {
     /// On the page of species: the best photo of each instead of all.
     is_one_each: bool,
     is_more: bool,
+    was_saving: bool,
     known: Option<Known>,
 }
 
@@ -205,8 +206,8 @@ fn sample(cx: &Cx, items: &[Item]) -> Option<Item> {
 impl Sheet for Save {
     fn title(&self, cx: &Cx) -> String {
         let items = self.chosen(cx);
-        if let ([item], Some(_)) = (&items[..], cx.nav.photo()) {
-            return format!("Save {}", cx.collection.title_of(*item));
+        if items.len() == 1 && cx.nav.photo().is_some() {
+            return "Save this photo".into();
         }
         let selected = if cx.collection.selection.is_empty() {
             ""
@@ -268,7 +269,7 @@ impl Sheet for Save {
             What::Ratings => format!("Write {}", known.count),
             _ => format!("Save {}…", known.count),
         };
-        vec![main(text, act).key(Key::Enter, "↵")]
+        vec![main(text, act)]
     }
 }
 
@@ -533,6 +534,12 @@ impl Save {
         }
         if is_mine {
             outcome(ui, cx);
+            // On a phone, the bar would be below the edge.
+            let is_saving = cx.status.saving.is_some();
+            if is_saving && !self.was_saving {
+                ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+            }
+            self.was_saving = is_saving;
         }
         let mut copy = None;
         if !known.text.is_empty() {
@@ -560,15 +567,26 @@ fn capital(text: &str) -> String {
 /// The progress, and what failed.
 fn outcome(ui: &mut Ui, cx: &mut Cx) {
     let status = cx.status;
+    let is_shared = status
+        .saved_what
+        .as_ref()
+        .is_some_and(|(plan, _)| shares(plan));
     if let Some(stage) = &status.saving {
         let (text, share) = stage.text().unwrap_or(("Saving".into(), None));
         bar(ui, &text, "", share.unwrap_or(0.0));
     }
     let errors = match &status.saved {
         Some(Ok(saved)) => {
-            if !cfg!(target_arch = "wasm32") {
+            // Nothing is saved until somebody has chosen where to share it.
+            if !is_shared && !saved.text.is_empty() {
                 ui.add_space(6.0);
-                super::say(ui, &saved.text);
+                super::say(
+                    ui,
+                    &match cfg!(target_arch = "wasm32") {
+                        true => format!("Downloaded {}.", saved.text),
+                        false => saved.text.clone(),
+                    },
+                );
             }
             &saved.errors[..]
         }
@@ -632,7 +650,13 @@ fn example(ui: &mut Ui, cx: &mut Cx, rect: Rect, what: What, sample: Option<Item
         What::Names => {
             ui.painter().rect_filled(rect, 0.0, field());
             let mut names: Vec<String> = Vec::new();
-            for kind in cx.shown.kinds.iter().filter(|kind| kind.is_species()) {
+            let is_one = cx.nav.photo().is_some();
+            let kinds = cx
+                .shown
+                .kinds
+                .iter()
+                .filter(|kind| kind.is_species() && !is_one);
+            for kind in kinds {
                 names.push(kind.title().to_string());
                 if names.len() == 3 {
                     break;

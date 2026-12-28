@@ -321,7 +321,12 @@ fn body(
                             continue;
                         };
                         let button = Button::new(&text).look(look).font(medium(BODY));
-                        if button.height(46.0).wide(Some(wide)).show(ui).clicked() {
+                        let response = button.height(46.0).wide(Some(wide)).show(ui);
+                        let is_free = ui.memory(|memory| memory.focused().is_none());
+                        let is_pressed = look == Look::Main
+                            && is_free
+                            && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                        if response.clicked() || is_pressed {
                             cx.act(act);
                         }
                     }
