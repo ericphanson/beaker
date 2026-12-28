@@ -73,6 +73,25 @@ pub fn after(cx: &Cx, rows: &[Row], here: Option<usize>) -> Step {
     open.map_or(Step::End, |k| rows[k].step(cx))
 }
 
+/// Leaves all series to beaker that the owner has not come to, except this one.
+pub fn accept(cx: &Cx, rows: &[Row], here: Option<usize>) -> Option<Verb> {
+    let open = rows.iter().enumerate();
+    let open = open.filter(|(k, row)| Some(*k) != here && !row.is_done(cx));
+    let mut open = Vec::from_iter(open.map(|(_, row)| row.first));
+    if open.is_empty() {
+        return None;
+    }
+    open.extend(here.map(|here| rows[here].first));
+    // Beside a phone on its side, buttons are narrow.
+    let is_narrow = cx.frame == Frame::Side;
+    let text = if is_narrow {
+        "Accept all"
+    } else {
+        "Accept the rest"
+    };
+    Some(Verb::new(text, Action::Accept(open)).look(Look::Bare))
+}
+
 pub struct OneSeries {
     picture: Picture,
     /// The shot beside it, which moves in the same way.
@@ -329,7 +348,10 @@ impl View for OneSeries {
             .key(Key::Enter, "↵");
         if cx.frame.is_desk() {
             let only = Verb::new("Keep only this", Action::Only(photo)).key(Key::O, "O");
-            return vec![decide, only, undo, Verb::Space, next];
+            let mut verbs = vec![decide, only, undo, Verb::Space];
+            verbs.extend(accept(cx, &rows, Some(k)));
+            verbs.push(next);
+            return verbs;
         }
         vec![undo, decide, Verb::Space, next]
     }

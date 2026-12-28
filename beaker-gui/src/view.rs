@@ -99,6 +99,8 @@ pub enum Action {
     Only(usize),
     /// The owner is done with the series that begins with this photo, and goes on to another one or to the end.
     Done(usize, Step),
+    /// The owner leaves these series to beaker, and goes to the end.
+    Accept(Vec<usize>),
     Undo,
     Redo,
 

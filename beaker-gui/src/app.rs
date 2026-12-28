@@ -658,6 +658,11 @@ impl App {
                     self.write_down(&shots);
                 }
             }
+            Action::Accept(series) => {
+                self.passed.extend(series);
+                self.end_selecting();
+                self.nav.visit(Place::Series, vec![Step::End]);
+            }
             Action::Done(series, next) => {
                 self.passed.insert(series);
                 self.end_selecting();
