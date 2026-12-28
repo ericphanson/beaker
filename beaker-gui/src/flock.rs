@@ -1,9 +1,10 @@
 //! The birds that welcome somebody. They are cutouts of the examples, arranged by `beaker-collage`, and all of them look
-//! at the button that adds photos, or at the pointer or the finger while it moves.
+//! at the button that adds photos, or at the pointer or the finger while it moves. While the page scrolls, they rest:
+//! a finger that scrolls does not point at anything, and the frames belong to the page.
 
 use std::cell::RefCell;
 
-use beaker::collage::motion::Motion;
+use beaker::collage::motion::{Motion, Pose};
 use beaker::collage::{from_cutout, Aiming, Bird, Look, Place, Point};
 use egui::epaint::{Mesh, Vertex};
 use egui::{pos2, vec2, Color32, Pos2, Rect, Sense, TextureHandle, TextureOptions, Ui, WidgetInfo};
@@ -30,6 +31,10 @@ const TURN: f32 = 13.0;
 /// How long the birds go on looking at a pointer that rests, and at the place that a finger has left, in seconds.
 const RESTS: f64 = 2.5;
 const LEFT: f64 = 0.9;
+/// How long they rest after the page has moved, and how long a finger has to stay before they look at it. Until then it
+/// may begin to scroll.
+const CALM: f64 = 0.3;
+const TOUCH: f64 = 0.15;
 
 /// Where the birds are on a canvas of this size. `arrange` takes too long for the first moment on a phone, so the test
 /// below writes the places to a file.
@@ -56,6 +61,10 @@ pub struct Flock {
     /// What moved last, and when.
     seen: Option<(Pos2, f64)>,
     time: f64,
+    /// Where the birds were in the last frame, and until when they rest because this has changed.
+    corner: Pos2,
+    rests: f64,
+    poses: Vec<Pose>,
 }
 
 impl Flock {
@@ -100,13 +109,27 @@ impl Flock {
         }
         let (_, motion) = self.motion.as_mut().expect("it was just made");
         let target = Some((look, aiming));
-        if is_new || crate::is_calm() {
-            // They look there already, or get there without turning.
-            for _ in 0..4 {
-                motion.step(&ready.birds, target, 1.0);
-            }
+        let moves = !is_new && corner != self.corner;
+        self.corner = corner;
+        if moves {
+            (self.rests, self.seen) = (time + CALM, None);
         }
-        for pose in motion.step(&ready.birds, target, seconds) {
+        if is_new || time >= self.rests {
+            if is_new || crate::is_calm() {
+                // They look there already, or get there without turning.
+                for _ in 0..4 {
+                    motion.step(&ready.birds, target, 1.0);
+                }
+            }
+            self.poses = motion.step(&ready.birds, target, seconds);
+            if !motion.is_still() {
+                ui.ctx().request_repaint();
+            }
+        } else {
+            let left = std::time::Duration::from_secs_f64(self.rests - time + 0.01);
+            ui.ctx().request_repaint_after(left);
+        }
+        for pose in &self.poses {
             let (bird, frame) = (&ready.birds[pose.place.bird], pose.place.frame());
             let (width, height) = bird.pixels.dimensions();
             let mut mesh = Mesh::with_texture(ready.pictures[pose.place.bird].id());
@@ -129,20 +152,21 @@ impl Flock {
             mesh.indices.extend([0, 1, 2, 0, 2, 3]);
             ui.painter().add(mesh);
         }
-        if !motion.is_still() {
-            ui.ctx().request_repaint();
-        }
     }
 
     /// The time, and what the birds look at.
     fn target(&mut self, ui: &Ui, goal: Pos2) -> (f64, Pos2) {
-        let (time, pointer, has_moved, is_touch) = ui.input(|input| {
+        let (time, pointer, has_moved, touched) = ui.input(|input| {
             let pointer = &input.pointer;
             let has_moved = pointer.is_moving() || pointer.any_down();
-            let is_touch = input.any_touches();
-            (input.time, pointer.latest_pos(), has_moved, is_touch)
+            let since = pointer.press_start_time().unwrap_or(input.time);
+            let touched = input.any_touches().then_some(input.time - since);
+            (input.time, pointer.latest_pos(), has_moved, touched)
         });
-        if let Some(pointer) = pointer.filter(|_| has_moved || is_touch) {
+        if touched.is_some_and(|touched| touched < TOUCH) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(TOUCH));
+        } else if let Some(pointer) = pointer.filter(|_| has_moved || touched.is_some()) {
             self.seen = Some((pointer, time));
         }
         let rests = if pointer.is_some() { RESTS } else { LEFT };

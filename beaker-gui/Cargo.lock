@@ -671,6 +671,7 @@ dependencies = [
  "anyhow",
  "beaker",
  "beaker-cli",
+ "bytemuck",
  "chrono",
  "clap",
  "console_error_panic_hook",

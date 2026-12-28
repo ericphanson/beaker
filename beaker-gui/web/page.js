@@ -8,6 +8,9 @@ const RAW = '.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
+// With ?frames, a line says how smoothly the last scroll went.
+const frames = new URLSearchParams(location.search).has('frames') ? await import('./frames.js') : null;
+
 // ── Files ──────────────────────────────────────────────────────────────────
 
 // The sizes of the owner's photos, by the paths that beaker knows them by. The worker has the files.
@@ -183,6 +186,12 @@ for (const target of [window, visualViewport]) target?.addEventListener('resize'
 visualViewport?.addEventListener('scroll', () => scrollTo(0, 0));
 measure();
 
+// A mouse wheel moves by notches, and egui turns each of them into a short movement. A trackpad already moves smoothly.
+let hasNotches = false;
+addEventListener('wheel', ({ deltaMode, wheelDeltaY }) => {
+  hasNotches = deltaMode !== 0 || (!!wheelDeltaY && wheelDeltaY % 120 === 0);
+}, { capture: true, passive: true });
+
 // iPhones only show the keyboard if a field gets the focus while a finger is lifted. In egui, a field that a button
 // opens gets it some frames later. So the hidden field of eframe gets it at once, and keeps it until egui follows.
 let field = null; // The sides of a button that opens a text field
@@ -241,7 +250,7 @@ export const beaker = {
   // Starts the worker with the compiled program. `program` has the functions that beaker-gui exports, once `ready` is
   // resolved.
   begin: (compiled, program, ready) => {
-    [module, app] = [compiled, program];
+    [module, app] = [compiled, frames?.watch(canvas, program) ?? program];
     isReady = ready.then(() => { isRunning = true; });
     startWorker();
   },
@@ -250,6 +259,8 @@ export const beaker = {
   order: text => send('order', text),
   append: (name, lines) => send('append', name, lines),
   back: () => history.back(),
+  hasNotches: () => hasNotches,
+  report: () => frames?.report(),
   dropped: () => dropped.splice(0),
   covered: () => safe,
   canPickFolders: () => !isTouch && 'webkitdirectory' in HTMLInputElement.prototype,

@@ -814,6 +814,39 @@ fn thousands_of_photos_are_scrolled_smoothly() {
 }
 
 #[test]
+fn the_tiles_are_where_the_finger_is_in_every_frame() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = opened([390.0, 844.0]);
+    let app = gui.state_mut();
+    app.collection = crate::collection::tests::many(300);
+    app.status.state = State::Idle;
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    let mut y = 700.0;
+    touch(&mut gui, Start, [200.0, y]);
+    for (k, by) in [30.0, 12.0, 41.0, 0.0, 5.0, -8.0, 60.0]
+        .into_iter()
+        .enumerate()
+    {
+        let before = gui.state().scrolled;
+        y -= by;
+        touch(&mut gui, Move, [200.0, y]);
+        let moved = gui.state().scrolled - before;
+        // The first movement only says that this is not a click.
+        assert!(
+            k == 0 || (moved - by).abs() < 0.01,
+            "{moved} instead of {by}"
+        );
+    }
+    let left = gui.state().scrolled;
+    touch(&mut gui, End, [200.0, y]);
+    gui.run_steps(2);
+    // The frames of a test are too far apart for momentum, but it must not jump back.
+    assert!((gui.state().scrolled - left).abs() < 0.01);
+}
+
+#[test]
 fn a_series_is_decided_in_three_touches() {
     let mut gui = analyzed();
     command(&mut gui, Key::Num3);
@@ -926,4 +959,27 @@ fn the_opening_is_gone_while_filtering_and_with_own_photos() {
     let gui = analyzed();
     assert_sees(&gui, &["2 species in 7 photos"]);
     assert!(!sees(&gui, headline));
+}
+
+#[test]
+fn the_list_ends_with_its_last_tile() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Examples, &ctx);
+    wait_until(&mut gui, |gui| sees(gui, "17 species"));
+    gui.hover_at(egui::pos2(200.0, 400.0));
+    for _ in 0..60 {
+        gui.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            source: egui::MouseWheelSource::Wheel,
+            delta: egui::vec2(0.0, -100.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        });
+        gui.step();
+    }
+    let tiles = gui.get_all_by_role(egui::Role::ListBoxOption);
+    let end = tiles.map(|tile| tile.rect().bottom()).fold(0.0, f32::max);
+    assert!(end > 600.0, "nothing is below {end}");
 }

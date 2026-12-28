@@ -93,6 +93,8 @@ pub struct App {
     message: Option<Message>,
     /// How far the view was scrolled in the last frame.
     scrolled: f32,
+    /// Whether it has scrolled since the frame before.
+    is_moving: bool,
     away: Away,
     /// The place and the level for which `away` holds.
     away_at: (Place, usize),
@@ -148,6 +150,7 @@ impl App {
             open: Open::default(),
             message: None,
             scrolled: 0.0,
+            is_moving: false,
             away: Away::default(),
             away_at: (Place::Species, 0),
             flights: Flights::default(),
@@ -320,8 +323,8 @@ impl App {
             ctx.request_repaint();
             return;
         }
-        // Uploading many pictures at once would stop the scrolling.
-        let mut room = 400;
+        // Uploading many pictures at once would stop the scrolling. While the view moves, one large tile fills the room.
+        let mut room = if self.is_moving { 50 } else { 400 };
         let mut has_changed = false;
         while room > 0 {
             let Ok(news) = self.news.try_recv() else {
@@ -947,8 +950,6 @@ impl App {
         let area = ui.ctx().content_rect();
         let frame = Frame::of(area.size());
         style::follow(ui.ctx());
-        ui.painter()
-            .rect_filled(ui.ctx().viewport_rect(), 0.0, ground());
         let mut views = std::mem::take(&mut self.views);
         let mut sheets = std::mem::take(&mut self.sheets);
         let is_empty = self.is_empty();
@@ -1080,6 +1081,7 @@ impl App {
                 ui.label("It closes as soon as that is done.");
             });
         }
+        self.is_moving = cx.scrolled != self.scrolled;
         self.scrolled = cx.scrolled;
         let actions = cx.actions;
         (self.views, self.sheets) = (views, sheets);
@@ -1102,6 +1104,11 @@ fn drop_here(ctx: &egui::Context) {
 }
 
 impl eframe::App for App {
+    /// The ground of every view. Painting it would take a graphics chip as long as everything else together.
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        ground().to_normalized_gamma_f32()
+    }
+
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         #[cfg(target_arch = "wasm32")]
         crate::web::typing(0.0, 0.0, 0.0, 0.0);
@@ -1112,6 +1119,7 @@ impl eframe::App for App {
     #[cfg(target_arch = "wasm32")]
     fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
         input.safe_area_insets = Some(crate::web::covered());
+        crate::web::follow_trackpad(&mut input.events);
     }
 
     /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which crashes.
