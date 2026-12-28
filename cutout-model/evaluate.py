@@ -14,6 +14,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import cv2
 import numpy as np
 import polars as pl
 import torch
@@ -76,7 +77,21 @@ def judge(row: dict, data: Path, about, maps: np.ndarray, spare: float | None, k
         return dict(id=row["id"], edge=score.edge_error(mask, truth["opacity"]))
     label = score.read(data / "dev" / "labels" / f"{row['id']}.png")
     facts = score.compare(label, mask, row["complete"], boxes)
+    fine = row["source"] in ("cod10k", "entityseg", "big") and row["largest"] >= 200
+    facts["rim"] = rim(label, mask, row["largest"]) if fine else None
     return dict(id=row["id"], error=None, detected=len(boxes)) | facts
+
+
+def rim(label: np.ndarray, mask: np.ndarray, length: int) -> float:
+    """Mean difference in opacity along the outline, 1% of the bird's length to either side, where the bird is not
+    mostly missing. Only for the sources with careful outlines."""
+    bird = ((label > 0) & (label < score.BOX_ONLY)).astype(np.uint8)
+    if (mask[bird > 0] >= 128).mean() < 0.5:
+        return float("nan")
+    reach = max(2, round(0.01 * length))
+    kernel = np.ones((2 * reach + 1, 2 * reach + 1), np.uint8)
+    along = (cv2.dilate(bird, kernel) > 0) & (cv2.erode(bird, kernel) == 0) & (label < score.BOX_ONLY)
+    return float(np.abs(mask[along] / 255 - bird[along]).mean())
 
 
 def evaluate(predict, size: int, args, names: dict[str, float | None]) -> dict:
@@ -135,6 +150,7 @@ def summary(data: Path, name: str) -> dict:
         gone=100 * (facts["gone"] > 0).mean(),
         hazy=100 * (facts["haze"].fill_null(0) > score.HAZY).mean(),
         edge=edges["edge"].fill_nan(None).drop_nulls().mean(),
+        rim=facts["rim"].cast(pl.Float64).fill_nan(None).drop_nulls().mean(),
     )
     for kind, rule in score.SUBGROUPS.items():
         if kind in ("COCONut", "Open Images", "2 birds or more", "something in front"):

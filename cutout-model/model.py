@@ -1,7 +1,8 @@
-"""The cutout model: a small convolutional network that gets a photo of 1024 x 1024 pixels and the box of the bird.
+"""The cutout model: a small convolutional network that gets the view of a bird and the box around it.
 
-The encoder sees the picture at half the size, along with the box. A decoder brings its features back to that size, and a
-narrow branch that reads the full picture sharpens the edges."""
+The encoder sees the picture at half its size, along with the box. A decoder brings its features back to that size, and a
+narrow branch that reads the full picture sharpens the edges. All depthwise layers are 3x3, because those are the only
+ones that onnxruntime computes quickly in a browser without a GPU."""
 
 from pathlib import Path
 
@@ -10,7 +11,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-SIZE = 1024
+SIZE = 768
+WIDTHS = (24, 32, 48, 64, 96)  # of the decoder, from the largest map to the smallest
 MEAN, SD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
 
@@ -23,17 +25,21 @@ def conv(inner: int, outer: int, kernel: int = 3, stride: int = 1, groups: int =
 
 
 class Mix(nn.Module):
-    """Depthwise 5x5, then two pointwise layers, with a shortcut."""
+    """Two depthwise 3x3 layers around a pointwise one, and another pointwise one, with a shortcut."""
 
     def __init__(self, width: int, grow: int = 2):
         super().__init__()
+        more = grow * width
         self.steps = nn.Sequential(
-            nn.Conv2d(width, width, 5, 1, 2, groups=width, bias=False),
+            nn.Conv2d(width, width, 3, 1, 1, groups=width, bias=False),
             nn.BatchNorm2d(width),
-            nn.Conv2d(width, grow * width, 1, bias=False),
-            nn.BatchNorm2d(grow * width),
+            nn.Conv2d(width, more, 1, bias=False),
+            nn.BatchNorm2d(more),
             nn.ReLU(inplace=True),
-            nn.Conv2d(grow * width, width, 1, bias=False),
+            nn.Conv2d(more, more, 3, 1, 1, groups=more, bias=False),
+            nn.BatchNorm2d(more),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(more, width, 1, bias=False),
             nn.BatchNorm2d(width),
         )
 
@@ -74,39 +80,35 @@ def bigger(x):
 
 
 class Cutout(nn.Module):
-    """[n, 3, 1024, 1024] with values from 0 to 1 and [n, 4], the box as fractions of the picture, to the opacity
-    [n, 1, 1024, 1024]. `forward` returns logits, and in training also those of the smaller maps."""
+    """[n, 3, size, size] with values from 0 to 1 and [n, 4], the box as fractions of the picture, to the opacity
+    [n, 1, size, size]. `forward` returns logits, and in training also those of the smaller maps."""
 
-    def __init__(self, encoder: str, size: int = SIZE, pretrained: bool = True):
+    def __init__(
+        self, encoder: str, size: int = SIZE, widths=WIDTHS, fine: int = 12, pretrained: bool = True
+    ):
         super().__init__()
-        self.about = dict(encoder=encoder, size=size)
+        self.about = dict(encoder=encoder, size=size, widths=list(widths), fine=fine)
         self.encoder = timm.create_model(
             encoder, pretrained=pretrained, features_only=True, in_chans=4
         )
-        widths = self.encoder.feature_info.channels()
-        steps = self.encoder.feature_info.reduction()
-        self.first = steps[0]  # 2 or 4
-        inner = [32, 64, 96, 128, 192][-len(widths) :]
-        self.sides = nn.ModuleList(
-            conv(w, i, 1) for w, i in zip(widths, inner, strict=True)
-        )
+        given = self.encoder.feature_info.channels()
+        self.first = self.encoder.feature_info.reduction()[0]  # 2 or 4
+        inner = list(widths)[-len(given) :]
+        self.sides = nn.ModuleList(conv(w, i, 1) for w, i in zip(given, inner, strict=True))
         self.deep = nn.Sequential(
             Mix(inner[-1]), *(Attention(inner[-1], size // 64) for _ in range(2)), Mix(inner[-1])
         )
         self.up = nn.ModuleList(conv(b, a, 1) for a, b in zip(inner, inner[1:]))
-        self.mixes = nn.ModuleList(
-            nn.Sequential(Mix(i), *([Mix(i)] if i >= 64 else [])) for i in inner[:-1]
-        )
+        self.mixes = nn.ModuleList(Mix(i) for i in inner[:-1])
         self.coarse = nn.ModuleList(nn.Conv2d(i, 1, 1) for i in inner[1:])
-        # What the encoder does not show of the smallest details: maps of 512 and 256 pixels
+        # What the encoder does not show of the smallest details: maps of a half and a quarter of the size
         self.fine = nn.Sequential(
-            nn.Conv2d(3, 16, 4, 2, 1, bias=False), nn.BatchNorm2d(16), nn.ReLU(True)
+            nn.Conv2d(3, fine, 4, 2, 1, bias=False), nn.BatchNorm2d(fine), nn.ReLU(True)
         )
-        self.fine_too = conv(16, 24, 3, 2)
-        self.narrow = conv(inner[0], 32, 1)
-        self.middle = nn.Sequential(conv(32 + 24, 32, 1), Mix(32), conv(32, 16, 1))
-        self.last = nn.Sequential(conv(16 + 16, 16), conv(16, 16))
-        self.out = nn.Conv2d(16, 4, 3, padding=1)
+        self.fine_too = conv(fine, 2 * fine, 3, 2)
+        self.middle = nn.Sequential(conv(inner[0] + 2 * fine, 2 * fine, 1), Mix(2 * fine), conv(2 * fine, fine, 1))
+        self.last = conv(2 * fine, fine)
+        self.out = nn.Conv2d(fine, 4, 3, padding=1)
         middle = (torch.arange(size // 2) + 0.5) / (size // 2)
         self.register_buffer("across", middle[None, None, None], persistent=False)
         self.register_buffer("down", middle[None, None, :, None], persistent=False)
@@ -129,13 +131,11 @@ class Cutout(nn.Module):
         for k in range(len(maps) - 2, -1, -1):
             coarse.append(self.coarse[k](x_))
             x_ = self.mixes[k](maps[k] + bigger(self.up[k](x_)))
-        x_ = self.narrow(x_)
         if self.first == 4:
             x_ = bigger(x_)
         fine = self.fine(x)
         x_ = self.middle(torch.cat([x_, self.fine_too(fine)], 1))
-        logits = self.out(self.last(torch.cat([bigger(x_), fine], 1)))
-        logits = F.pixel_shuffle(logits, 2)
+        logits = F.pixel_shuffle(self.out(self.last(torch.cat([bigger(x_), fine], 1))), 2)
         return (logits, coarse) if self.training else logits
 
 

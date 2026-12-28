@@ -1,4 +1,4 @@
-"""The large models that label the crops, behind one interface: `predict(pictures, boxes)`."""
+"""The large models that label the crops, and others to compare with, behind one interface: `predict(pictures, boxes)`."""
 
 from pathlib import Path
 
@@ -50,6 +50,28 @@ def sam(name: str):
     return predict
 
 
+def onnx(path: Path):
+    """An exported cutout model, or another one with the same input as ISNet, on the CPU or the GPU."""
+    import numpy as np
+    import onnxruntime
+
+    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    session = onnxruntime.InferenceSession(path, providers=providers)
+    first = session.get_inputs()[0]
+    ours = len(session.get_inputs()) == 2
+
+    def predict(pictures, boxes):
+        x = pictures.permute(0, 3, 1, 2).cpu().numpy().astype(np.float32) / 255
+        feeds = [{first.name: one[None] - (0 if ours else 0.5)} for one in x]
+        if ours:
+            for feed, box in zip(feeds, boxes.cpu().numpy()):
+                feed["box"] = box[None]
+        found = [session.run(None, feed)[0].reshape(x.shape[2:]) for feed in feeds]
+        return torch.from_numpy(np.stack(found))
+
+    return predict, first.shape[2]
+
+
 def grown(masks: torch.Tensor, reach: int) -> torch.Tensor:
     return F.max_pool2d(masks[:, None], 2 * reach + 1, 1, reach)[:, 0]
 
@@ -76,6 +98,8 @@ def load(name: str):
 
         predict, size = predictor(Path(name))
         return predict, size, Path(name).stem if Path(name).stem != "last" else Path(name).parent.name
+    if name.endswith(".onnx"):
+        return *onnx(Path(name)), Path(name).stem
     if name == "birefnet-lite":
         return birefnet("ZhengPeng7/BiRefNet_lite"), 768, name
     if name.startswith("birefnet"):

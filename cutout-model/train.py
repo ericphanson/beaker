@@ -1,12 +1,11 @@
-"""Train the cutout model on the crops of prepare.py with the labels of label.py.
+"""Train the cutout model on the crops and labels of pack.py.
 
-    python train.py DIR --out RUN [--encoder NAME] [--samples 2000000] [--share 0.1]
+    python train.py PACK --out RUN [--encoder NAME] [--samples 2000000] [--share 0.1]
 
-The CPU only decodes and flips; crops, colors and blur are varied on the GPU. RUN/last.pt has the averaged weights.
+The CPU only decodes; crops, colors, blur and other birds in the way are varied on the GPU. RUN/last.pt has the averaged weights.
 """
 
 import argparse
-import io
 import json
 import math
 import time
@@ -18,30 +17,13 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn.functional as F
-from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
-from label import AGREE, SOLID, UNKNOWN
-from model import Cutout
+from label import SOLID, UNKNOWN
+from model import WIDTHS, Cutout
 
 cv2.setNumThreads(1)
 MARGIN = 0.25
-
-
-def table_of(folder: Path) -> pd.DataFrame:
-    """The crops worth learning from, with their labels and weights."""
-    crops = pd.read_parquet(folder / "crops.parquet")
-    labels = []
-    for path in sorted(folder.glob("labels*.parquet")):
-        labels.append(pd.read_parquet(path).assign(file=path.with_suffix(".bin").name))
-    table = crops.join(pd.concat(labels).set_index("crop"), how="inner")
-    good = (table["unknown"] < 0.3) & (table["area"] > 0.02)
-    good &= table["drawn"] | (table["agree"] >= AGREE)
-    # A person's outline that neither model confirms is often of another bird, or wrong
-    good &= ~table["drawn"] | (table[["agree", "sam"]].max(axis=1) >= 0.6)
-    table = table[good].reset_index(drop=True)
-    table["weight"] = 1.0 + 1.0 * table["drawn"] + 1.0 * (table["agree"] < 0.92)
-    return table
 
 
 class Crops(Dataset):
@@ -56,20 +38,19 @@ class Crops(Dataset):
 
     def __getitem__(self, turn: int):
         row = self.rows[self.order[turn]]
-        with (self.folder / "crops.bin").open("rb") as file:
+        with (self.folder / "train.bin").open("rb") as file:
             file.seek(row["offset"])
-            picture = np.asarray(Image.open(io.BytesIO(file.read(row["size"]))))
-        with (self.folder / row["file"]).open("rb") as file:
-            file.seek(row["at"])
-            label = cv2.imdecode(np.frombuffer(file.read(row["length"]), np.uint8), 0)
+            jpeg, png = file.read(row["size"]), file.read(row["length"])
+        picture = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR_RGB)
+        label = cv2.imdecode(np.frombuffer(png, np.uint8), 0)
         box = row["box"].copy()
         size = np.array(row["view"][2:] - row["view"][:2], np.float32)
-        return torch.from_numpy(picture.copy()), torch.from_numpy(label), box, size
+        return torch.from_numpy(picture), torch.from_numpy(label), box, size
 
 
 def vary(pictures, labels, boxes, sizes, size: int):
     """Another view for each crop: as at run time, but with an imprecise box, a margin that varies, and other colors.
-    Returns pictures from 0 to 1, opacities, what is known, and boxes, all as fractions of the view."""
+    Returns pictures from 0 to 1, opacities, what is known, boxes as fractions of the view, and the views."""
     n, device = len(pictures), pictures.device
     rand = lambda *shape: torch.rand(*shape, device=device)  # noqa: E731
     x = pictures.permute(0, 3, 1, 2).float() / 255
@@ -108,6 +89,7 @@ def vary(pictures, labels, boxes, sizes, size: int):
     inner = torch.cat(
         [torch.where(turned, 1 - right, left), top, torch.where(turned, 1 - left, right), bottom], 1
     )
+    x, y, known = other_birds(x, y, known, inner)
     # Colors, light, and pictures that are blurred, small or noisy
     shape = (n, 1, 1, 1)
     x = x.clamp(1e-4, 1) ** torch.exp(0.35 * torch.randn(shape, device=device))
@@ -123,7 +105,32 @@ def vary(pictures, labels, boxes, sizes, size: int):
         x = torch.where(chosen, F.interpolate(less, (size, size), mode="bilinear"), x)
     noise = torch.randn_like(x[:, :1]) * 0.7 + torch.randn_like(x) * 0.5
     x = x + noise * 0.04 * rand(shape) ** 2 * (rand(shape) < 0.4)
-    return x.clamp(0, 1), y, known, inner
+    return x.clamp(0, 1), y, known, inner, torch.cat([start, end, flip], 1)
+
+
+def other_birds(x, y, known, box):
+    """Now and then, another bird of the batch stands next to the bird, partly behind it or in front of it."""
+    n, device = len(x), x.device
+    rand = lambda *shape: torch.rand(*shape, device=device)  # noqa: E731
+    behind, before = (some[:, None, None, None] for some in (rand(n) < 0.2, rand(n) < 0.08))
+    # Its size, and its place around the edge of the box
+    scale = 0.5 + 0.8 * rand(n)
+    angle, middle = 6.2832 * rand(n), (box[:, :2] + box[:, 2:]) / 2
+    toward = torch.stack([angle.cos(), angle.sin()], 1)
+    toward = toward / toward.abs().max(1, True)[0]
+    reach = (box[:, 2:] - box[:, :2]) / 2 + 0.33 * scale[:, None] * (0.4 + 0.7 * rand(n, 1))
+    place = 2 * (middle + toward * reach) - 1
+    theta = torch.zeros(n, 2, 3, device=device)
+    theta[:, 0, 0] = theta[:, 1, 1] = 1 / scale
+    theta[:, :, 2] = -place / scale[:, None]
+    grid = F.affine_grid(theta, x.shape, align_corners=False)
+    bird, shape, sure = (
+        F.grid_sample(some.roll(1, 0), grid, align_corners=False) for some in (x, y, known)
+    )
+    shape = shape * (sure > 0.99)
+    # The bird itself keeps its place, and where the label is unknown, nothing changes
+    seen = shape * (known * (1 - y) * behind + (before & ~behind))
+    return x + seen * (bird - x), torch.where(before & ~behind, y * (1 - shape), y), known
 
 
 def loss_of(logits, coarse, y, known):
@@ -157,11 +164,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--encoder", default="mobilenetv4_conv_medium.e500_r256_in1k")
-    parser.add_argument("--size", type=int, default=1024)
+    parser.add_argument("--encoder", default="mobilenetv4_conv_small.e2400_r224_in1k")
+    parser.add_argument("--size", type=int, default=768)
+    parser.add_argument("--widths", nargs="+", type=int, default=WIDTHS)
+    parser.add_argument("--fine", type=int, default=12)
     parser.add_argument("--samples", type=int, default=2_000_000)
     parser.add_argument("--share", type=float, default=1, help="of the crops")
-    parser.add_argument("--batch", type=int, default=24)
+    parser.add_argument("--batch", type=int, default=32)
     parser.add_argument("--rate", type=float, default=1e-3)
     parser.add_argument("--jobs", type=int, default=13)
     parser.add_argument("--init", type=Path)
@@ -170,7 +179,9 @@ def main():
     torch.backends.cudnn.benchmark = True
     torch.set_float32_matmul_precision("high")
 
-    table = table_of(args.folder)
+    table = pd.read_parquet(args.folder / "train.parquet")
+    # People's outlines are rare, and where the models do not quite agree, there is more to learn
+    table["weight"] = 1.0 + 1.0 * table["drawn"] + 1.0 * (table["agree"] < 0.92)
     if args.share < 1:
         table = table.sample(frac=args.share, random_state=0).reset_index(drop=True)
     print(table.groupby(["source", "drawn"]).agg(n=("size", "size"), agree=("agree", "mean")), flush=True)
@@ -178,7 +189,7 @@ def main():
     loader = DataLoader(
         data, args.batch, num_workers=args.jobs, pin_memory=True, drop_last=True, prefetch_factor=4
     )
-    model = Cutout(args.encoder, args.size)
+    model = Cutout(args.encoder, args.size, args.widths, args.fine)
     if args.init:
         model.load_state_dict(torch.load(args.init, map_location="cpu", weights_only=True)["model"])
     model = model.cuda().to(memory_format=torch.channels_last)
@@ -208,7 +219,7 @@ def main():
         waited += time.time() - before
         pictures, labels, boxes, sizes = (t.cuda(non_blocking=True) for t in batch)
         with torch.no_grad():
-            x, y, known, inner = vary(pictures, labels, boxes, sizes, args.size)
+            x, y, known, inner, _ = vary(pictures, labels, boxes, sizes, args.size)
         with torch.autocast("cuda", torch.bfloat16):
             logits, coarse = fast(x.contiguous(memory_format=torch.channels_last), inner)
         loss, parts = loss_of(logits, coarse, y, known)
