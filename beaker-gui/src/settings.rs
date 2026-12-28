@@ -84,6 +84,8 @@ pub struct Settings {
     pub stage: usize,
     /// Whether the note about the example photos was closed.
     pub knows_examples: bool,
+    /// The models that the owner has agreed to download, as `work::made_by` describes them.
+    pub agreed_to: [String; 3],
     #[serde(skip)]
     file: Option<PathBuf>,
 }

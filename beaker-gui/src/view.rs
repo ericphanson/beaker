@@ -64,6 +64,7 @@ pub enum Action {
     Ask(Pick),
     Open(Vec<PathBuf>),
     /// Goes back to the example photos.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Examples,
     /// Closes the note about the example photos.
     Understood,
@@ -100,6 +101,9 @@ pub enum Action {
     /// Closes the message about what was saved.
     Dismiss,
     DeleteKept,
+    /// Deletes the owner's photos and everything about them from this browser.
+    #[cfg(target_arch = "wasm32")]
+    RemoveOwn,
 }
 
 /// What a view can read, and the actions that it wants.

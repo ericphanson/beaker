@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
-use beaker::models::Role;
 use beaker::photo::Found;
 use beaker::watch::Stage;
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
@@ -69,6 +68,8 @@ pub struct App {
     /// What was opened. Nothing if the first screen is shown.
     paths: Vec<PathBuf>,
     found: Option<Arc<Found>>,
+    /// Whether what earlier sessions left behind has arrived.
+    is_known: bool,
     collection: Collection,
     nav: Nav,
     filter: Filter,
@@ -107,8 +108,6 @@ pub struct App {
     post: Post,
     /// Waits until everything is saved.
     is_closing: bool,
-    /// Whether the owner has agreed to download the models.
-    has_agreed: bool,
 }
 
 impl App {
@@ -125,6 +124,7 @@ impl App {
         let mut app = Self {
             paths: Vec::new(),
             found: None,
+            is_known: false,
             collection: Collection::default(),
             nav: Nav::default(),
             filter: Filter::default(),
@@ -155,7 +155,6 @@ impl App {
             news,
             post,
             is_closing: false,
-            has_agreed: false,
         };
         if paths.is_empty() && work::HAS_EXAMPLES {
             app.show_examples();
@@ -176,7 +175,11 @@ impl App {
                 return;
             }
             paths.extend(self.paths.iter().cloned());
+            // Those that this browser has kept, if the examples were shown.
+            #[cfg(target_arch = "wasm32")]
+            paths.extend(work::own().paths);
             paths.sort();
+            paths.dedup();
         }
         let absolute = |path: &PathBuf| std::path::absolute(path).unwrap_or(path.clone());
         let paths = Vec::from_iter(paths.iter().map(absolute));
@@ -184,14 +187,7 @@ impl App {
         let _ = self.recent.add(paths.clone());
         // An address that was opened stays, but the examples lead nowhere in other photos.
         if !self.paths.is_empty() || self.has_examples {
-            // Without names, a life list says nothing.
-            let has_names = work::ROLES.contains(&Role::Identify);
-            let place = if has_names {
-                Place::default()
-            } else {
-                Place::Photos
-            };
-            self.nav.restart(place, true);
+            self.nav.restart(Place::default());
         }
         self.close();
         self.filter = Filter::default();
@@ -202,7 +198,7 @@ impl App {
     /// Opens the photos that come with the site. Nothing has to be computed or downloaded for them but their pixels.
     fn show_examples(&mut self) {
         if !self.paths.is_empty() {
-            self.nav.restart(Place::default(), false);
+            self.nav.restart(Place::default());
         }
         self.close();
         self.filter = Filter::default();
@@ -222,7 +218,7 @@ impl App {
         self.tiles = Tiles::new(self.kept.clone(), self.post.clone());
         self.full = FullPhotos::new(self.post.clone());
         (self.work, self.found, self.status) = (None, None, Status::default());
-        self.collection = Collection::default();
+        (self.collection, self.is_known) = (Collection::default(), false);
         (self.shown, self.shown_for) = (Shown::default(), None);
         (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
     }
@@ -245,11 +241,32 @@ impl App {
 
     /// Analyzes the photos that are left, or asks for the models that this needs.
     fn go_on(&mut self) {
-        if work::ASKS && !self.has_agreed && work::missing(Role::Detect).is_some() {
+        if work::ASKS && !self.has_agreed() && self.missing() > 0 {
             self.nav.open(Over::Models);
             return;
         }
         self.analyze();
+    }
+
+    /// How many bytes have to be downloaded for the present settings.
+    fn missing(&self) -> u64 {
+        let needed = self.settings.options.roles();
+        needed.into_iter().filter_map(work::missing).sum()
+    }
+
+    /// Whether the owner has agreed to download the models of this version of beaker. If the page was closed during the
+    /// download, it goes on without asking again.
+    fn has_agreed(&self) -> bool {
+        self.settings.agreed_to == work::made_by(&Default::default())
+    }
+
+    /// Whether a photo has not been searched for birds, or has birds that nobody has tried to name.
+    fn is_unfinished(&self) -> bool {
+        let is_nameless = |photo: &crate::collection::Photo| {
+            let mut birds = photo.birds().iter();
+            self.settings.options.names && birds.any(|bird| bird.species.is_none())
+        };
+        !self.collection.unanalyzed().is_empty() || self.collection.photos.iter().any(is_nameless)
     }
 
     fn analyze(&mut self) {
@@ -296,10 +313,11 @@ impl App {
             let Ok(news) = self.news.try_recv() else {
                 break;
             };
-            room -= if matches!(news, News::Tile(..) | News::Full(..)) {
-                25
-            } else {
-                1
+            // Phones take a millisecond for a picture of 500 x 500 pixels.
+            room -= match &news {
+                News::Tile(_, Ok(picture)) => 25 + (picture.pixels().len() / 5000) as i32,
+                News::Tile(..) | News::Full(..) => 25,
+                _ => 1,
             };
             has_changed |= !matches!(
                 news,
@@ -311,7 +329,8 @@ impl App {
             ctx.request_repaint();
         }
         if has_changed {
-            self.status.count(&self.collection);
+            self.status
+                .count(&self.collection, self.settings.options.names);
         }
     }
 
@@ -338,7 +357,7 @@ impl App {
             News::Nameless(problem) => self.status.nameless = Some(problem),
             News::Ended(result) => {
                 self.work = None;
-                let is_new = self.status.done == 0 && !self.collection.photos.is_empty();
+                let was_idle = self.status.nameless.is_none() && self.status.is_working();
                 self.status.state = match result {
                     _ if self.status.state == State::Stopping => State::Stopped,
                     Err(problem) => {
@@ -348,13 +367,20 @@ impl App {
                     Ok(()) => State::Idle,
                 };
                 // In a browser, the photos can be seen before the models are there.
-                let is_waiting = work::ASKS && self.status.state == State::Idle;
-                if is_waiting && is_new && !self.has_examples {
+                let is_waiting = work::ASKS && self.status.state == State::Idle && was_idle;
+                let is_own = !self.has_examples;
+                if is_waiting && is_own && self.missing() > 0 && self.is_unfinished() {
                     self.go_on();
                 }
             }
             News::Tile(want, picture) => self.tiles.take(ctx, want, picture),
             News::Full(photo, full) => self.full.take(photo, full),
+            #[cfg(target_arch = "wasm32")]
+            News::Block(photo, block, pixels) => {
+                if let Some(Ok(full)) = self.full.get(photo) {
+                    full.take(ctx, block, pixels);
+                }
+            }
             News::Saving(event) => self.status.saving.get_or_insert_default().hear(event),
             News::Saved(result) => self.saved(result),
             News::Trouble(problem) => {
@@ -365,6 +391,7 @@ impl App {
     }
 
     fn know(&mut self, known: Known) {
+        self.is_known = true;
         for (photo, record) in known.records {
             self.collection.note(photo, record);
         }
@@ -418,8 +445,13 @@ impl App {
     }
 
     /// Writes what the owner decided about these photos into the diary.
-    fn write_down(&self, photos: &[usize]) {
+    fn write_down(&mut self, photos: &[usize]) {
         let entries = kept::entries(&self.collection, photos);
+        // A photo can be analyzed again, or get its names later.
+        let known = entries
+            .iter()
+            .map(|entry| (entry.photo.clone(), entry.clone()));
+        self.entries.extend(known);
         work::keep(self.diary.clone(), entries, self.post.clone());
     }
 
@@ -499,8 +531,9 @@ impl App {
             Action::Understood => self.set(|settings| settings.knows_examples = true),
             Action::Download(is_wanted) => {
                 self.nav.close();
-                self.has_agreed |= is_wanted;
                 if is_wanted {
+                    let agreed_to = work::made_by(&Default::default());
+                    self.set(|settings| settings.agreed_to = agreed_to);
                     self.analyze();
                 }
             }
@@ -515,7 +548,8 @@ impl App {
                 for photo in self.collection.forget_problems() {
                     self.tiles.forget(photo);
                 }
-                self.status.count(&self.collection);
+                self.status
+                    .count(&self.collection, self.settings.options.names);
                 self.go_on();
             }
 
@@ -601,6 +635,11 @@ impl App {
                 self.nav.close();
             }
             Action::DeleteKept => self.kept.shrink(0),
+            #[cfg(target_arch = "wasm32")]
+            Action::RemoveOwn => {
+                work::remove_own();
+                self.show_examples();
+            }
         }
     }
 
@@ -787,7 +826,7 @@ impl App {
         self.events(&ctx);
         self.hear(&ctx);
         // The steps of an address are only understood once the photos are known.
-        let is_known = self.found.is_some() || self.is_empty();
+        let is_known = self.is_known || self.is_empty();
         if is_known && self.nav.follow(&self.collection) {
             self.message = None;
         }

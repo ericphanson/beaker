@@ -3,10 +3,9 @@
 use beaker::geometry::BBox;
 use beaker::overlay::{BIRD, HEAD};
 use egui::{
-    pos2, vec2, Color32, ColorImage, Pos2, Rect, Role, Stroke, StrokeKind, TextureHandle,
-    TextureId, TextureOptions, Vec2, WidgetInfo,
+    pos2, vec2, Color32, Pos2, Rect, Role, Stroke, StrokeKind, TextureId, Vec2, WidgetInfo,
 };
-use image::{Rgb, RgbImage};
+use image::Rgb;
 
 use crate::collection::Photo;
 use crate::tiles;
@@ -24,8 +23,6 @@ pub struct Picture {
     pub with_boxes: bool,
     /// How far the bird's head is from the middle, in pixels.
     pub moved: Vec2,
-    /// The pixels in view, of which photo they are, and which.
-    pixels: Option<(usize, [usize; 4], TextureHandle)>,
 }
 
 /// Where the whole photo lies, in pixels of the screen. In a close look the head is in the middle of
@@ -56,7 +53,6 @@ impl Picture {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        i: usize,
         one: &Photo,
         focus: Option<(f32, f32)>,
         tile: Option<tiles::Picture>,
@@ -78,9 +74,7 @@ impl Picture {
         );
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
 
-        let [width, height] = full.map_or(one.size().unwrap_or([3, 2]), |full| {
-            full.photo.pixels.dimensions().into()
-        });
+        let [width, height] = full.map_or(one.size().unwrap_or([3, 2]), |full| full.size);
         let size = vec2(width as f32, height as f32);
         let focus = focus.map_or((size / 2.0).to_pos2(), Pos2::from);
         let close = self.is_close.then_some((focus, self.moved));
@@ -94,8 +88,12 @@ impl Picture {
         match full {
             Some(full) if !self.is_close => paint(full.screen.id(), EVERYTHING, photo),
             Some(full) if part.is_positive() => {
-                let pixels = self.pixels(ui.ctx(), i, &full.photo.pixels, photo, part);
-                paint(pixels.id(), EVERYTHING, part);
+                // Until the pixels are there
+                paint(full.screen.id(), EVERYTHING, photo);
+                let corner = photo.min.to_vec2();
+                for (pixels, place) in full.close(ui.ctx(), part.translate(-corner)) {
+                    paint(pixels.id(), EVERYTHING, place.translate(corner));
+                }
             }
             Some(_) => {}
             None => {
@@ -131,35 +129,6 @@ impl Picture {
         }
         photo * points
     }
-
-    /// The `part` of a photo in view. Only this goes to the graphics card, which could not hold many
-    /// photos, nor a very large one.
-    fn pixels(
-        &mut self,
-        ctx: &egui::Context,
-        i: usize,
-        pixels: &RgbImage,
-        photo: Rect,
-        part: Rect,
-    ) -> &TextureHandle {
-        let corner = part.min - photo.min;
-        let numbers = [corner.x, corner.y, part.width(), part.height()];
-        let place = numbers.map(|n| n.round() as usize);
-        if !matches!(&self.pixels, Some((known, at, _)) if (*known, *at) == (i, place)) {
-            let image = crop(pixels, place);
-            let texture = ctx.load_texture("pixels", image, TextureOptions::NEAREST);
-            self.pixels = Some((i, place, texture));
-        }
-        &self.pixels.as_ref().expect("it was just made").2
-    }
-}
-
-fn crop(pixels: &RgbImage, [x, y, width, height]: [usize; 4]) -> ColorImage {
-    let row = pixels.width() as usize * 3;
-    let rows = pixels.chunks_exact(row).skip(y).take(height);
-    let colors = rows.flat_map(|row| row[x * 3..][..width * 3].as_chunks().0);
-    let colors = colors.map(|&[r, g, b]| Color32::from_rgb(r, g, b));
-    ColorImage::new([width, height], colors.collect())
 }
 
 #[cfg(test)]
@@ -194,14 +163,5 @@ mod tests {
         let head = pos2(20.3, 31.8);
         let photo = place(VIEW, vec2(601.0, 401.0), Some((head, vec2(0.4, 0.4))));
         assert_eq!(photo.min, photo.min.round());
-    }
-
-    #[test]
-    fn a_crop_has_the_pixels_of_its_place() {
-        let pixels = RgbImage::from_fn(5, 4, |x, y| Rgb([x as u8, y as u8, 7]));
-        let image = crop(&pixels, [1, 2, 3, 2]);
-        assert_eq!(image.resolution(), [3, 2]);
-        assert_eq!(image.pixels()[0], Color32::from_rgb(1, 2, 7));
-        assert_eq!(image.pixels()[5], Color32::from_rgb(3, 3, 7));
     }
 }

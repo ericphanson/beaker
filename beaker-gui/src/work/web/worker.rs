@@ -1,0 +1,820 @@
+//! The web worker's side: it decodes and measures photos, makes all pictures, and runs the models. The models have workers
+//! of their own (see `session_web.rs`), so pictures are made while a model runs.
+//!
+//! Decoded photos take most of the memory, and WebAssembly never gives memory back. So there is one decoder, and it waits
+//! until the photos in use leave enough room. `web/worker.js` asks for a new worker when this one is idle and large.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::poll_fn;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Poll, Waker};
+
+use anyhow::{anyhow, Context, Result};
+use beaker::detector::{self, Detector};
+use beaker::models::Role;
+use beaker::overlay::shrunk;
+use beaker::photo::{self, Photo, Place, Source};
+use beaker::quality::Scorer;
+use beaker::record::Record;
+use beaker::session::{self, Model};
+use beaker::species::Namer;
+use beaker::watch::Watch;
+use egui::ColorImage;
+use image::ImageReader;
+use js_sys::Uint8Array;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::spawn_local;
+
+use super::super::{
+    check_part, color_image, copy, copy_name, crop, made_by, tile, tile_from_copy, Options, Want,
+    LEVELS,
+};
+use super::{Answer, Order, BLOCK};
+use crate::collection::portrait;
+use crate::kept::{id, Entry, Line};
+use crate::web;
+
+/// What `web/worker.js` does.
+#[wasm_bindgen(js_namespace = beaker)]
+extern "C" {
+    /// Sends an answer to the page.
+    fn tell(text: &str, pixels: Option<Uint8Array>);
+    /// Lets the worker hear new orders.
+    async fn breathe();
+    /// Adds photos to those that are kept in this browser. Their files are copied while other work goes on.
+    #[wasm_bindgen(js_name = addPhotos)]
+    async fn add_photos(paths: Vec<String>, ids: Vec<String>);
+    /// The file of a photo.
+    #[wasm_bindgen(catch, js_name = readPhoto)]
+    async fn read_photo(path: &str, id: &str) -> Result<JsValue, JsValue>;
+    /// Which photo is being worked on, and whether it needs a lot of memory, in case that ends the worker or the page.
+    fn holds(path: Option<String>, is_large: bool);
+    /// A file about the photos, or nothing.
+    async fn load(name: &str) -> JsValue;
+    /// Returns whether it was stored.
+    async fn save(name: &str, bytes: &[u8]) -> JsValue;
+    async fn append(name: &str, text: &str);
+    /// Whether what is found out about a photo is stored. The examples come with the site.
+    #[wasm_bindgen(js_name = isOwn)]
+    fn is_own(path: &str) -> bool;
+    /// The pixels of the screen for each point.
+    fn density() -> f64;
+    /// Nothing is left to do.
+    fn rest();
+}
+
+const RECORDS: &str = "records.jsonl";
+/// Photos to decode at a time, in pixels, unless a single one is larger. Those that were used last stay.
+const MOST_PIXELS: u64 = 120_000_000;
+const MOST_PIXELS_WITH_LITTLE_MEMORY: u64 = 30_000_000;
+const LARGE: u64 = 20_000_000;
+/// Small copies that cannot be stored are kept in memory, up to this many bytes.
+const MOST_COPIES: usize = 60_000_000;
+/// How many photos are finished first, if none is on the screen. On a phone, each change of the model takes a second, so
+/// more follow in larger and larger batches.
+const FIRST: usize = 8;
+const MOST_IN_BATCH: usize = 64;
+/// Of how many birds in a photo the pictures for the lists are made while the photo is in memory.
+const PORTRAITS: usize = 4;
+
+#[derive(Default)]
+struct State {
+    collection: u32,
+    run: Option<Rc<Run>>,
+    /// Most urgent last.
+    tiles: Vec<(Want, PathBuf)>,
+    /// Pictures of whole photos and blocks of them.
+    large: VecDeque<Order>,
+    seen: Vec<usize>,
+
+    photos: Vec<(PathBuf, Rc<Photo>)>,
+    is_decoding: bool,
+    copies: HashMap<String, Vec<u8>>,
+    /// The models that are being downloaded for later.
+    downloading: HashSet<Role>,
+    waiting: Vec<Waker>,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::default();
+}
+
+fn with<T>(act: impl FnOnce(&mut State) -> T) -> T {
+    STATE.with_borrow_mut(act)
+}
+
+/// Lets those who wait in `until` look again.
+fn ring() {
+    let waiting = with(|state| std::mem::take(&mut state.waiting));
+    waiting.into_iter().for_each(Waker::wake);
+}
+
+/// Waits until `ready` returns something.
+async fn until<T>(mut ready: impl FnMut(&mut State) -> Option<T>) -> T {
+    poll_fn(|context| {
+        with(|state| match ready(state) {
+            Some(found) => Poll::Ready(found),
+            None => {
+                state.waiting.push(context.waker().clone());
+                Poll::Pending
+            }
+        })
+    })
+    .await
+}
+
+fn failed(error: JsValue) -> anyhow::Error {
+    match error.dyn_ref::<js_sys::Error>() {
+        Some(error) => anyhow!(String::from(error.message())),
+        None => anyhow!("{error:?}"),
+    }
+}
+
+fn answer(collection: u32, answer: &Answer, pixels: Option<&ColorImage>) {
+    let text = serde_json::to_string(&(collection, answer));
+    let pixels = pixels.map(|pixels| Uint8Array::from(pixels.as_raw()));
+    tell(&text.expect("answers can be written as JSON"), pixels);
+}
+
+pub fn start() {
+    spawn_local(async {
+        loop {
+            let (collection, picture) = until(|state| {
+                let large = state.large.pop_front();
+                let next = large.or_else(|| {
+                    state.tiles.pop().map(|(want, path)| Order::Tiles {
+                        wants: vec![(want, path)],
+                        seen: Vec::new(),
+                    })
+                });
+                Some((state.collection, next?))
+            })
+            .await;
+            make_picture(collection, picture).await;
+            if with(|state| state.run.is_none()) {
+                holds(None, false);
+            }
+            rest_if_idle();
+            // The analysis goes on when no picture is wanted.
+            ring();
+            breathe().await;
+        }
+    });
+}
+
+fn rest_if_idle() {
+    if with(|state| state.run.is_none() && state.tiles.is_empty() && state.large.is_empty()) {
+        rest();
+    }
+}
+
+/// Takes an order of the page.
+#[wasm_bindgen]
+pub fn take_order(text: &str) {
+    let (collection, order) = serde_json::from_str(text).expect("the page writes its orders");
+    with(|state| {
+        if collection != state.collection {
+            state.collection = collection;
+            state.stop(|_| true);
+            state.tiles.clear();
+            state.large.clear();
+        }
+        match order {
+            Order::Open {
+                paths,
+                options,
+                failed,
+                may_download,
+                is_first,
+                run,
+            } => {
+                state.stop(|_| true);
+                let run = Rc::new(Run {
+                    collection,
+                    number: run,
+                    made_by: made_by(&options),
+                    options,
+                    paths,
+                    stop: AtomicBool::new(false),
+                    lines: RefCell::default(),
+                    failed: RefCell::new(failed.into_iter().collect()),
+                });
+                state.run = Some(run.clone());
+                spawn_local(run.work(is_first, may_download));
+            }
+            Order::Stop(number) => state.stop(|run| run.number == number),
+            Order::Tiles { wants, seen } => (state.tiles, state.seen) = (wants, seen),
+            order => state.large.push_back(order),
+        }
+    });
+    ring();
+}
+
+impl State {
+    fn stop(&self, which: impl Fn(&Run) -> bool) {
+        if let Some(run) = self.run.as_ref().filter(|run| which(run)) {
+            run.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn photo(&mut self, path: &Path) -> Option<Rc<Photo>> {
+        let k = self.photos.iter().position(|(known, _)| known == path)?;
+        let known = self.photos.remove(k);
+        let photo = known.1.clone();
+        self.photos.push(known);
+        Some(photo)
+    }
+}
+
+// Photos --------------------------------------------------------------------------------------------------------------
+
+fn most_pixels() -> u64 {
+    if session::has_little_memory() {
+        MOST_PIXELS_WITH_LITTLE_MEMORY
+    } else {
+        MOST_PIXELS
+    }
+}
+
+fn pixels(photo: &Photo) -> u64 {
+    let (width, height) = photo.pixels.dimensions();
+    u64::from(width) * u64::from(height)
+}
+
+/// A photo with all its pixels.
+async fn photo_at(path: &Path) -> Result<Rc<Photo>> {
+    if let Some(photo) = with(|state| state.photo(path)) {
+        return Ok(photo);
+    }
+    until(|state| (!std::mem::replace(&mut state.is_decoding, true)).then_some(())).await;
+    // Another task may have decoded it meanwhile.
+    let photo = match with(|state| state.photo(path)) {
+        Some(photo) => Ok(photo),
+        None => decode(path).await,
+    };
+    with(|state| state.is_decoding = false);
+    ring();
+    photo
+}
+
+async fn decode(path: &Path) -> Result<Rc<Photo>> {
+    let name = path.to_string_lossy();
+    let file = read_photo(&name, &id(path)).await.map_err(failed)?;
+    let file = Uint8Array::new(&file).to_vec();
+    let reader = ImageReader::new(Cursor::new(&file[..])).with_guessed_format();
+    let size = reader.ok().and_then(|reader| reader.into_dimensions().ok());
+    // The preview in a RAW file is about as large as the file.
+    let size = size.map_or(file.len() as u64, |(width, height)| {
+        u64::from(width) * u64::from(height)
+    });
+    until(|state| {
+        let mut all = size
+            + state
+                .photos
+                .iter()
+                .map(|(_, photo)| pixels(photo))
+                .sum::<u64>();
+        state.photos.retain(|(_, photo)| {
+            let stays = all <= most_pixels() || Rc::strong_count(photo) > 1;
+            all -= if stays { 0 } else { pixels(photo) };
+            stays
+        });
+        (all <= most_pixels() || state.photos.is_empty()).then_some(())
+    })
+    .await;
+    holds(Some(name.into()), size > LARGE);
+    let photo = photo::decode(&file, path);
+    drop(file);
+    // The path stands above the message.
+    let photo = photo.map_err(|error| {
+        let own = format!("cannot read {}: ", path.display());
+        anyhow!("{}", format!("{error:#}").replacen(&own, "", 1))
+    });
+    let photo = photo.map(Rc::new);
+    if let Ok(photo) = &photo {
+        with(|state| state.photos.push((path.into(), photo.clone())));
+    }
+    breathe().await;
+    photo
+}
+
+// Pictures ------------------------------------------------------------------------------------------------------------
+
+async fn make_picture(collection: u32, order: Order) {
+    match order {
+        Order::Tiles { wants, .. } => {
+            for (want, path) in wants {
+                let (tile, result) = split(make_tile(want, &path).await);
+                answer(collection, &Answer::Tile(want, result), tile.as_ref());
+            }
+        }
+        Order::Full(photo, path, side) => {
+            let full = photo_at(&path).await.map(|photo| {
+                let screen = color_image(&shrunk(&photo.pixels, side));
+                (photo.pixels.dimensions().into(), screen)
+            });
+            let (full, error) = split(full);
+            let (size, screen) = full.unzip();
+            let sizes = size.zip(
+                screen
+                    .as_ref()
+                    .map(|screen: &ColorImage| screen.resolution()),
+            );
+            let result = sizes.ok_or(error.err().unwrap_or_default());
+            answer(collection, &Answer::Full(photo, result), screen.as_ref());
+        }
+        Order::Block(photo, path, at) => {
+            // The page asked for it because it has the photo, so it can only fail for lack of memory.
+            let Ok(full) = photo_at(&path).await else {
+                return;
+            };
+            let [x, y] = at.map(|at| at * BLOCK);
+            let (width, height) = full.pixels.dimensions();
+            if x >= width || y >= height {
+                return;
+            }
+            let part = [x, y, BLOCK.min(width - x), BLOCK.min(height - y)];
+            let block = crop(&full.pixels, part.map(|side| side as usize));
+            answer(
+                collection,
+                &Answer::Block(photo, at, block.resolution()),
+                Some(&block),
+            );
+        }
+        _ => {}
+    }
+}
+
+fn split<T>(result: Result<T>) -> (Option<T>, Result<(), String>) {
+    match result {
+        Ok(value) => (Some(value), Ok(())),
+        Err(error) => (None, Err(format!("{error:#}"))),
+    }
+}
+
+async fn make_tile(want: Want, path: &Path) -> Result<ColorImage> {
+    let id = id(path);
+    let longest = want.width.max(want.height);
+    let mut levels = LEVELS.into_iter().filter(|&level| level >= longest);
+    for level in levels.clone() {
+        let copy = kept_copy(&copy_name(&id, want.part, level)).await;
+        if let Some(tile) = copy.and_then(|copy| tile_from_copy(want, &copy)) {
+            return Ok(tile);
+        }
+    }
+    let photo = match photo_at(path).await {
+        Ok(photo) => photo,
+        // Better a blurred picture than none, if the photo itself did not fit into this browser
+        Err(error) => return tile_from_any_copy(want, path, &id).await.ok_or(error),
+    };
+    check_part(&photo.pixels, want.part)?;
+    if let Some(level) = levels.next() {
+        keep_copy(path, &id, want, level, &photo).await;
+    }
+    Ok(tile(&photo.pixels, want.part, want))
+}
+
+async fn tile_from_any_copy(want: Want, path: &Path, id: &str) -> Option<ColorImage> {
+    let run = with(|state| state.run.clone())?;
+    let width = run.size_of(path)?;
+    let mut copy = None;
+    for level in LEVELS {
+        copy = kept_copy(&copy_name(id, None, level)).await.or(copy);
+    }
+    let copy = image::load_from_memory(&copy?).ok()?.into_rgb8();
+    let scale = f64::from(copy.width()) / f64::from(width);
+    let part = want.part.map(|part| {
+        let least = |side: u32, most: u32| ((f64::from(side) * scale) as u32).min(most - 1);
+        let (x, y) = (least(part.x, copy.width()), least(part.y, copy.height()));
+        beaker::geometry::PixelRect {
+            x,
+            y,
+            width: least(part.width, copy.width() - x + 1).max(1),
+            height: least(part.height, copy.height() - y + 1).max(1),
+        }
+    });
+    Some(tile(&copy, part, want))
+}
+
+async fn kept_copy(name: &str) -> Option<Vec<u8>> {
+    if let Some(copy) = with(|state| state.copies.get(name).cloned()) {
+        return Some(copy);
+    }
+    let copy = load(&format!("copies/{name}")).await;
+    (!copy.is_undefined()).then(|| Uint8Array::new(&copy).to_vec())
+}
+
+async fn keep_copy(path: &Path, id: &str, want: Want, level: u32, photo: &Photo) {
+    let name = copy_name(id, want.part, level);
+    let Some(jpeg) = copy(&photo.pixels, want.part, level) else {
+        return;
+    };
+    let is_stored =
+        is_own(&path.to_string_lossy()) && save(&format!("copies/{name}"), &jpeg).await.is_truthy();
+    if !is_stored {
+        with(|state| {
+            let bytes: usize = state.copies.values().map(Vec::len).sum();
+            if bytes + jpeg.len() > MOST_COPIES {
+                state.copies.clear();
+            }
+            state.copies.insert(name, jpeg);
+        });
+    }
+}
+
+// The analysis --------------------------------------------------------------------------------------------------------
+
+/// The analysis of the photos that are open, from an `Order::Open` until it is done or stopped.
+struct Run {
+    collection: u32,
+    number: u32,
+    options: Options,
+    made_by: [String; 3],
+    paths: Vec<PathBuf>,
+    stop: AtomicBool,
+    /// What is known about each photo.
+    lines: RefCell<Vec<Line>>,
+    failed: RefCell<HashSet<usize>>,
+}
+
+/// A model with the code around it. The browser gives the memory back when it is dropped.
+#[derive(Default)]
+struct Models {
+    detector: Option<Detector>,
+    namer: Option<Namer>,
+    scorer: Option<Scorer>,
+}
+
+impl Run {
+    fn tell(&self, what: Answer) {
+        answer(self.collection, &what, None);
+    }
+
+    fn size_of(&self, path: &Path) -> Option<u32> {
+        let photo = self.paths.iter().position(|other| other == path)?;
+        self.lines.borrow().get(photo)?.record.width
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    async fn work(self: Rc<Self>, is_first: bool, may_download: bool) {
+        let names = self.paths.iter().map(|path| path.to_string_lossy());
+        let ids = self.paths.iter().map(|path| id(path)).collect();
+        add_photos(names.map(String::from).collect(), ids).await;
+        self.look_up().await;
+        if is_first {
+            let entries: Vec<Entry> = lines_of("decisions.jsonl").await;
+            let entries = entries
+                .into_iter()
+                .map(|entry| (entry.photo.clone(), entry));
+            let lines = self.lines.borrow();
+            let known = lines.iter().enumerate();
+            let known = known.filter(|(_, line)| line.record.birds.is_some());
+            let known = known.map(|(photo, line)| (photo, line.record.clone()));
+            self.tell(Answer::Known(known.collect(), entries.collect()));
+        }
+        let result = self.clone().analyze(may_download).await;
+        let result = match result {
+            // After a stop, a failure is only that.
+            Err(error) if !self.is_stopped() => Err(format!("{error:#}")),
+            _ => Ok(()),
+        };
+        self.tell(Answer::Ended(result));
+        with(|state| {
+            if state.run.as_ref().is_some_and(|run| Rc::ptr_eq(run, &self)) {
+                state.run = None;
+            }
+        });
+        rest_if_idle();
+    }
+
+    /// Reads what earlier visits have found out.
+    async fn look_up(&self) {
+        let all: Vec<Line> = lines_of(RECORDS).await;
+        let count = all.len();
+        let mut cache: HashMap<String, Line> = all
+            .into_iter()
+            .map(|line| (line.id.clone(), line))
+            .collect();
+        // Photos that were analyzed again leave their old lines behind.
+        if count > 200 + 4 * cache.len() {
+            let lines = cache
+                .values()
+                .filter_map(|line| serde_json::to_string(line).ok());
+            let text = Vec::from_iter(lines).join("\n") + "\n";
+            save(RECORDS, text.as_bytes()).await;
+        }
+        let line = |path: &PathBuf| {
+            let source = Source {
+                relative: path.file_name().unwrap_or_default().into(),
+                path: path.clone(),
+            };
+            Line::from_cache(id(path), &source, &self.made_by, &mut cache)
+        };
+        *self.lines.borrow_mut() = self.paths.iter().map(line).collect();
+    }
+
+    /// The photos that still need something, those on the screen first.
+    fn left(&self, needs: impl Fn(&Line) -> bool) -> Vec<usize> {
+        let (lines, failed) = (self.lines.borrow(), self.failed.borrow());
+        let is_open =
+            |photo: &usize| !failed.contains(photo) && lines.get(*photo).is_some_and(&needs);
+        let seen = with(|state| state.seen.clone());
+        let mut left = Vec::from_iter(seen.into_iter().filter(is_open));
+        let is_new = HashSet::<usize>::from_iter(left.iter().copied());
+        left.extend((0..lines.len()).filter(|photo| is_open(photo) && !is_new.contains(photo)));
+        let mut known = HashSet::new();
+        left.retain(|photo| known.insert(*photo));
+        left
+    }
+
+    async fn analyze(self: Rc<Self>, may_download: bool) -> Result<()> {
+        let options = &self.options;
+        let roles = [
+            (
+                Role::Detect,
+                !self.left(|line| line.record.birds.is_none()).is_empty(),
+            ),
+            (Role::Identify, options.names),
+            (Role::Quality, options.quality),
+        ];
+        let roles = Vec::from_iter(roles.iter().filter(|(_, is_needed)| *is_needed));
+        if !may_download {
+            for (role, _) in &roles {
+                if session::missing(*role).await.is_some() {
+                    return self.look_at_all().await;
+                }
+            }
+        }
+        if self.left(|line| !line.is_complete(options)).is_empty() {
+            return Ok(());
+        }
+
+        let mut models = Models::default();
+        let has_little_memory = session::has_little_memory();
+        let is_small = |count: usize| if has_little_memory { count } else { 1 };
+        let mut batch = with(|state| state.seen.len()).clamp(FIRST, 2 * FIRST);
+        let (mut has_names, mut has_scores) = (options.names, options.quality);
+        loop {
+            // Birds first.
+            let open = self.left(|line| line.record.birds.is_none());
+            for &photo in open.iter().take(batch) {
+                if models.detector.is_none() {
+                    self.look(photo).await.ok();
+                    models.detector = Some(Detector::new(self.open(Role::Detect).await?)?);
+                    self.clone().download_the_others(&roles).await;
+                }
+                self.turn().await?;
+                let detector = models.detector.as_ref().expect("it was just opened");
+                self.finish(photo, self.detect(photo, detector).await);
+            }
+            batch = is_small((2 * batch).min(MOST_IN_BATCH));
+            let is_last = self.left(|line| line.record.birds.is_none()).is_empty();
+
+            let open = self.left(|line| has_names && line.needs_names(options));
+            if !open.is_empty() && self.is_here(Role::Identify, is_last).await {
+                if models.namer.is_none() {
+                    let namer = self.open(Role::Identify).await;
+                    match namer.and_then(|model| Namer::new(model, &options.sure)) {
+                        Ok(namer) => models.namer = Some(namer),
+                        Err(error) => {
+                            self.turn().await?;
+                            has_names = false;
+                            self.tell(Answer::Nameless(format!("{error:#}")));
+                        }
+                    }
+                }
+                if let Some(namer) = &models.namer {
+                    for photo in open {
+                        self.turn().await?;
+                        self.finish(photo, self.name(photo, namer).await);
+                    }
+                }
+            }
+
+            // The rest, on a phone after everything else.
+            let open = self.left(|line| {
+                has_scores && line.record.birds.is_some() && line.needs_score(options)
+            });
+            if !open.is_empty()
+                && (is_last || !has_little_memory)
+                && self.is_here(Role::Quality, is_last).await
+            {
+                if models.scorer.is_none() {
+                    let scorer = self.open(Role::Quality).await;
+                    // Nothing else depends on it.
+                    models.scorer = scorer.and_then(Scorer::new).ok();
+                    has_scores = models.scorer.is_some();
+                }
+                if let Some(scorer) = &models.scorer {
+                    for photo in open {
+                        self.turn().await?;
+                        self.finish(photo, self.score(photo, scorer).await);
+                    }
+                }
+            }
+            if is_last {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Waits until no picture is wanted. Fails after a stop.
+    async fn turn(&self) -> Result<()> {
+        until(|state| {
+            let is_free = state.tiles.is_empty() && state.large.is_empty();
+            (is_free || self.is_stopped()).then_some(())
+        })
+        .await;
+        breathe().await;
+        match self.is_stopped() {
+            true => Err(anyhow!("it was stopped")),
+            false => Ok(()),
+        }
+    }
+
+    async fn open(&self, role: Role) -> Result<Model> {
+        until(|state| (!state.downloading.contains(&role)).then_some(())).await;
+        Model::open(role, &self.model_options(), &self.watch(&self.teller())).await
+    }
+
+    fn teller(&self) -> impl Fn(beaker::watch::Event) + Sync {
+        let collection = self.collection;
+        move |event| answer(collection, &Answer::Doing(event), None)
+    }
+
+    fn watch<'a>(&'a self, tell: &'a (dyn Fn(beaker::watch::Event) + Sync)) -> Watch<'a> {
+        Watch {
+            tell,
+            stop: &self.stop,
+        }
+    }
+
+    fn model_options(&self) -> session::Options {
+        session::Options {
+            device: self.options.device,
+            models: web::models(),
+            runtime: web::runtime(),
+        }
+    }
+
+    /// Whether a model can be opened now, or whether there is something else to do while it is being downloaded.
+    async fn is_here(&self, role: Role, is_last: bool) -> bool {
+        is_last || !with(|state| state.downloading.contains(&role))
+    }
+
+    /// Downloads the models that are needed later while the detector works.
+    async fn download_the_others(self: Rc<Self>, roles: &[&(Role, bool)]) {
+        // Without storage they would only have to be downloaded again.
+        if session::missing(Role::Detect).await.is_some() {
+            return;
+        }
+        let mut wanted = Vec::new();
+        for (role, _) in roles {
+            if session::missing(*role).await.is_some() {
+                wanted.push(*role);
+            }
+        }
+        with(|state| state.downloading.extend(wanted.iter().copied()));
+        spawn_local(async move {
+            for role in wanted {
+                let tell = self.teller();
+                // If this fails, it is tried again when the model is needed.
+                let _ = session::download(role, &self.model_options(), &self.watch(&tell)).await;
+                with(|state| state.downloading.remove(&role));
+                ring();
+            }
+        });
+    }
+
+    /// Tells what became of a photo, and stores it.
+    fn finish(&self, photo: usize, result: Result<()>) {
+        holds(None, false);
+        // The decoder may wait for the memory of this one.
+        ring();
+        let result = match result {
+            Ok(()) => Ok(self.lines.borrow()[photo].record.clone()),
+            // After a stop, a failure need not be the photo's fault.
+            Err(_) if self.is_stopped() => return,
+            Err(error) => {
+                self.failed.borrow_mut().insert(photo);
+                Err(format!("{error:#}"))
+            }
+        };
+        if result.is_ok() && is_own(&self.paths[photo].to_string_lossy()) {
+            if let Ok(text) = serde_json::to_string(&self.lines.borrow()[photo]) {
+                spawn_local(async move { append(RECORDS, &text).await });
+            }
+        }
+        self.tell(Answer::Analyzed(photo, result));
+    }
+
+    /// Reads all photos that are new, so that they can be seen and have dates before there is a model.
+    async fn look_at_all(&self) -> Result<()> {
+        for photo in self.left(|line| line.record.width.is_none()) {
+            self.turn().await?;
+            if let Err(error) = self.look(photo).await {
+                self.finish(photo, Err(error));
+            }
+            ring();
+        }
+        Ok(())
+    }
+
+    /// Reads a photo.
+    async fn look(&self, photo: usize) -> Result<Rc<Photo>> {
+        let path = &self.paths[photo];
+        let full = photo_at(path).await?;
+        let is_new = self.lines.borrow()[photo].record.width.is_none();
+        if is_new {
+            let record = {
+                let line = &mut self.lines.borrow_mut()[photo];
+                line.record.note(&full);
+                Record {
+                    birds: None,
+                    ..line.record.clone()
+                }
+            };
+            self.keep_copy(photo, None, LEVELS[0], &full).await;
+            self.tell(Answer::Read(photo, record));
+        }
+        Ok(full)
+    }
+
+    async fn keep_copy(
+        &self,
+        photo: usize,
+        part: Option<beaker::geometry::PixelRect>,
+        level: u32,
+        full: &Photo,
+    ) {
+        let want = Want {
+            photo,
+            part,
+            width: level,
+            height: level,
+        };
+        let path = &self.paths[photo];
+        keep_copy(path, &id(path), want, level, full).await;
+    }
+
+    async fn detect(&self, photo: usize, detector: &Detector) -> Result<()> {
+        let full = self.look(photo).await?;
+        let search = detector::Options {
+            confidence: self.options.confidence,
+            tiles: self.options.small_birds,
+            close_ups: self.options.close_ups,
+        };
+        let found = detector.find_async(&full, search).await?;
+        let mut birds = found.birds.clone();
+        self.lines.borrow_mut()[photo].record.set_detections(found);
+        // Decoding the photo again for these would take much longer.
+        birds.sort_by(|a, b| b.body.bbox.area().total_cmp(&a.body.bbox.area()));
+        let level = LEVELS[usize::from(density() > 1.5)];
+        for bird in birds.iter().take(PORTRAITS) {
+            let part = portrait(full.pixels.dimensions().into(), bird);
+            self.keep_copy(photo, Some(part), level, &full).await;
+        }
+        Ok(())
+    }
+
+    async fn name(&self, photo: usize, namer: &Namer) -> Result<()> {
+        let full = photo_at(&self.paths[photo]).await?;
+        let near = self.options.near;
+        let near = near.and_then(|[latitude, longitude]| Place::new(latitude, longitude));
+        let record = self.lines.borrow()[photo].record.clone();
+        let mut birds = record.birds.context("it has not been searched for birds")?;
+        let anywhere = self.options.anywhere;
+        let place = namer.name_async(&full, record.taken, &mut birds, near, anywhere);
+        let place = place.await?;
+        let line = &mut self.lines.borrow_mut()[photo];
+        (line.record.birds, line.record.place) = (Some(birds), Some(place));
+        line.named_by = self.made_by[1].clone();
+        Ok(())
+    }
+
+    async fn score(&self, photo: usize, scorer: &Scorer) -> Result<()> {
+        let full = photo_at(&self.paths[photo]).await?;
+        let score = scorer.score_async(&full.pixels).await?;
+        self.lines.borrow_mut()[photo].record.quality = Some(score);
+        Ok(())
+    }
+}
+
+/// The lines of a file, without those that were cut off when the page was closed.
+async fn lines_of<T: serde::de::DeserializeOwned>(name: &str) -> Vec<T> {
+    let text = load(name).await;
+    if text.is_undefined() {
+        return Vec::new();
+    }
+    let text = Uint8Array::new(&text).to_vec();
+    let lines = text.split(|&byte| byte == b'\n');
+    let lines = lines.filter_map(|line| serde_json::from_slice(line).ok());
+    lines.collect()
+}

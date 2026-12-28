@@ -7,6 +7,9 @@ on:
     paths: &paths
       - 'beaker/**'
       - 'beaker-cli/**'
+      - 'beaker-web/**'
+      - 'beaker-gui/web/**'
+      - 'evaluation/web/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'justfile'
@@ -129,6 +132,49 @@ jobs:
           name: beaker-${{ matrix.target }}
           path: beaker-${{ matrix.target }}.tar.gz
           retention-days: 7
+
+  browser:
+    name: Same results in browsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: beaker-gui/web/package-lock.json
+
+      - name: Install just and wasm-bindgen
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,wasm-bindgen@0.2.131 # The version in beaker-web/Cargo.lock
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            beaker-web
+          shared-key: browser
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Cache models
+        uses: actions/cache@v6
+        with:
+          path: .models
+          key: models-${{ hashFiles('beaker/src/models.rs') }}
+          restore-keys: models-
+
+      - run: |
+          npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+          npx --prefix beaker-gui/web playwright install --with-deps chromium webkit
+      - run: just web-compare
 
   # A tag beaker-v1.2.3 puts the programs on the release of that name, which is created if missing.
   release:

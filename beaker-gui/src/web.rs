@@ -1,5 +1,5 @@
-//! What a browser does for beaker. `web/page.js` has the functions below: it reads files, makes tiles, runs the model,
-//! and knows the history and the screen.
+//! What a browser does for beaker. `web/page.js` has the functions below: it knows the files, the web worker, the history
+//! and the screen.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -9,6 +9,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::app::{App, Folders};
 use crate::nav::Via;
+use crate::work::web as work;
 
 #[wasm_bindgen(js_namespace = beaker)]
 extern "C" {
@@ -17,39 +18,27 @@ extern "C" {
     pub async fn pick(folder: bool) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = canPickFolders)]
     pub fn can_pick_folders() -> bool;
-    /// The contents of a chosen file or of an example photo.
-    #[wasm_bindgen(catch)]
-    pub async fn read(path: &str) -> Result<JsValue, JsValue>;
-    /// The pixels of a part of a photo in another size, as RGBA. A width of 0 stands for all of the photo.
-    #[wasm_bindgen(catch)]
-    #[allow(clippy::too_many_arguments)]
-    pub async fn tile(
-        path: &str,
-        x: u32,
-        y: u32,
-        part_width: u32,
-        part_height: u32,
-        width: u32,
-        height: u32,
-    ) -> Result<JsValue, JsValue>;
+    /// The addresses of the directories with the models and with ONNX Runtime Web.
+    pub fn models() -> String;
+    pub fn runtime() -> String;
 
-    /// Whether the detector was downloaded before.
-    #[wasm_bindgen(js_name = hasDetector)]
-    pub fn has_detector() -> bool;
-    /// The detector's ONNX file. `tell` hears how many bytes there are, and of how many.
-    #[wasm_bindgen(catch)]
-    pub async fn detector(tell: &js_sys::Function) -> Result<JsValue, JsValue>;
-    /// The detector's outputs, as `Float32Array`s, for a square input with sides of `side` pixels.
-    #[wasm_bindgen(catch)]
-    pub async fn detect(input: js_sys::Float32Array, side: usize) -> Result<JsValue, JsValue>;
+    /// What is stored of the owner's photos, as JSON for `work::web::Own`.
+    pub async fn own() -> JsValue;
+    #[wasm_bindgen(js_name = removeOwn)]
+    pub fn remove_own();
+    /// Sends an order to the worker. See `work::web`.
+    pub fn order(text: &str);
+    /// Adds lines to a file that is stored about the photos.
+    pub fn append(name: &str, text: &str);
+
     /// Keeps the screen on, or no longer.
     #[wasm_bindgen(js_name = stayAwake)]
     pub async fn stay_awake(is_wanted: bool);
 
     fn address() -> String;
     fn via() -> usize;
-    fn push(address: &str, via: usize, is_own: bool);
-    fn replace(address: &str, via: usize, is_own: bool);
+    fn push(address: &str, via: usize);
+    fn replace(address: &str, via: usize);
     fn back();
 
     #[wasm_bindgen(js_name = covered)]
@@ -65,10 +54,7 @@ extern "C" {
 
 /// The history of the browser.
 #[derive(Debug, Default)]
-pub struct History {
-    /// Whether the addresses are in the owner's photos. They lead nowhere after a reload.
-    pub is_own: bool,
-}
+pub struct History;
 
 impl History {
     pub fn here(&self) -> (String, Via) {
@@ -77,11 +63,11 @@ impl History {
     }
 
     pub fn push(&mut self, address: &str, via: Via) {
-        push(address, via as usize, self.is_own);
+        push(address, via as usize);
     }
 
     pub fn replace(&mut self, address: &str, via: Via) {
-        replace(address, via as usize, self.is_own);
+        replace(address, via as usize);
     }
 
     pub fn back(&mut self) {
@@ -124,15 +110,19 @@ pub fn wake() {
 
 pub fn start() {
     console_error_panic_hook::set_once();
+    if web_sys::window().is_none() {
+        return work::worker::start();
+    }
     let document = web_sys::window().and_then(|window| window.document());
     let canvas = document.and_then(|document| document.get_element_by_id("beaker"));
     let canvas = canvas.expect("the page has a canvas").unchecked_into();
     spawn_local(async {
+        work::look().await;
         let app = |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, _> {
             CTX.set(Some(cc.egui_ctx.clone()));
             Ok(Box::new(App::new(
                 &cc.egui_ctx,
-                Vec::new(),
+                work::own().paths,
                 Folders::default(),
             )))
         };

@@ -10,6 +10,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::{ensure, Result};
+use serde::{Deserialize, Serialize};
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
@@ -20,7 +21,7 @@ use crate::session::Device;
 pub const WAKE: Duration = Duration::from_millis(100);
 
 /// A progress event. Events can be sent from any thread, so events for different photos can arrive in any order.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     /// Searching for photos. Sent from time to time, with the number of photos found so far.
     Searching { photos: usize },
@@ -53,7 +54,7 @@ pub enum Event {
 }
 
 /// The current step for a photo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Step {
     Reading,
     /// Running the models and saving the results.

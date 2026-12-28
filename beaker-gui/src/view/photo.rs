@@ -129,7 +129,7 @@ pub fn stage(ui: &mut Ui, cx: &mut Cx, picture: &mut Picture, photo: usize) {
         }
         full => {
             let full = full.and_then(|full| full.as_deref().ok());
-            picture.show(ui, photo, one, focus, tile, full);
+            picture.show(ui, one, focus, tile, full);
         }
     }
 }

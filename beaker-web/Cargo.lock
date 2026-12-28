@@ -189,6 +189,7 @@ dependencies = [
  "half",
  "image",
  "imageproc",
+ "js-sys",
  "kamadak-exif",
  "log",
  "lzma-rust2",
@@ -205,6 +206,8 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-time",
 ]
 
@@ -217,7 +220,6 @@ dependencies = [
  "console_error_panic_hook",
  "image",
  "js-sys",
- "ndarray",
  "serde",
  "serde_json",
  "wasm-bindgen",

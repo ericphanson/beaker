@@ -1,0 +1,9 @@
+label,birds,photos,input,found,low,high,more,more_low,more_high,found_at_5,auc
+cut off,306,1568,free,0.7412,0.6884,0.7929,0.0000,0.0000,0.0000,0.7948,0.9511
+cut off,306,1568,free and BiRefNet's outline,0.7734,0.7224,0.8224,0.0321,0.0081,0.0554,0.8513,0.9564
+cut off,306,1568,free and people's outline,0.7695,0.7171,0.8190,0.0282,0.0014,0.0532,0.8386,0.9551
+cut off,306,1568,BiRefNet's outline alone,0.6160,0.5574,0.6746,-0.1252,-0.1917,-0.0579,0.6863,0.9183
+hidden,190,1568,free,0.1233,0.0864,0.1646,0.0000,0.0000,0.0000,0.1289,0.6510
+hidden,190,1568,free and BiRefNet's outline,0.1811,0.1377,0.2316,0.0579,0.0101,0.1064,0.1868,0.7029
+hidden,190,1568,free and people's outline,0.1477,0.1067,0.1925,0.0245,-0.0229,0.0739,0.1542,0.7177
+hidden,190,1568,BiRefNet's outline alone,0.1668,0.1230,0.2183,0.0435,-0.0275,0.1142,0.1800,0.6492

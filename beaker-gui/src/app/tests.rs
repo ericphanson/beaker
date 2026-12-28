@@ -68,7 +68,8 @@ fn opened(size: [f32; 2]) -> Gui<'static> {
         photos: sources(),
         ..Found::default()
     };
-    send(&mut gui, [News::Found(Arc::new(found))]);
+    let known = News::Known(Known::default());
+    send(&mut gui, [News::Found(Arc::new(found)), known]);
     gui
 }
 

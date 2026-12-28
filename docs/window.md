@@ -12,7 +12,7 @@ All paths are relative to `beaker-gui/src/`.
 | `frame.rs` | Where everything goes on a phone, on a phone on its side, and on a computer: the places, the buttons, the first line, the drawer and the messages |
 | `sheets.rs`, `sheets/` | What comes from below on a phone, and is a dialog on a computer: settings, search, progress, models, licenses |
 | `collection.rs`, `collection/` | The photos and everything beaker has found out about them, plus ratings, corrected names, series, selection, undo, filtering and sorting. Plain data without egui, threads or files |
-| `work.rs`, `work/native.rs`, `work/web.rs` | Everything slow: finding and analyzing photos, making thumbnails, file dialogs, saving. The same functions exist for threads and for browsers |
+| `work.rs`, `work/native.rs`, `work/web.rs`, `work/web/worker.rs` | Everything slow: finding and analyzing photos, making thumbnails, file dialogs, saving. The same functions exist for threads and for browsers, where a web worker does the work |
 | `kept.rs` | The cache of records and thumbnails, and the log of ratings and names |
 | `tiles.rs` | Thumbnails of photos and crops as textures, using at most 200 MB |
 | `full.rs` | Photos at full resolution, for pages that show a single photo. It holds at most 200 megapixels |
@@ -64,7 +64,7 @@ To change something, a view calls `cx.act(Action::...)`. Its own struct only hol
 
 ## Locations and the back button
 
-Every location has an address, such as `#life/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead. Addresses with one's own photos end with the page, because the page forgets them.
+Every location has an address, such as `#life/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead.
 
 ## Adding a view
 
@@ -101,7 +101,20 @@ Some conventions:
 
 Everything that can be touched is at least 44 points high on a phone, and within reach of a thumb. `widgets::touch_height` returns the height, and `every_view_fits_every_size` tests it. Nothing may be drawn while nothing changes, because it drains the battery.
 
-`web/page.js` has everything that only the browser can do: files, decoding, ONNX Runtime, the history, the on-screen keyboard and the parts of the screen that a phone covers. `src/web.rs` declares its functions. Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing.
+`web/page.js` has everything that only the browser can do: files, the web worker, the history, the on-screen keyboard and the parts of the screen that a phone covers. `src/web.rs` declares its functions. Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing.
+
+### The web worker
+
+Nothing slow runs on the page. `web/worker.js` starts a second instance of the same program in a web worker, where `work/web/worker.rs` decodes and measures the photos, makes all pictures and runs the models. Each model has a worker of its own ([web.md](web.md)), so pictures are made while a model runs.
+
+- **Messages:** `work/web.rs` sends an `Order` and gets `Answer`s, which it turns into `News`. To add something slow, add a variant to both, and handle the order in `take_order`. If it needs an answer, send it with `Page::ask`, so that it survives a change of the worker.
+- **Order of the work:** pictures first, then the photos on the screen, then the others. Each photo is searched for birds, then the birds are named, then the photo is scored. Phones have one model open at a time, so they do this in batches, which grow from 8 to 64 photos.
+- **Memory:** one photo is decoded at a time, and the decoder waits until the photos in use leave enough room (30 megapixels on phones, 120 elsewhere, or a single larger one). WebAssembly never returns memory, so `page.js` replaces a large worker after 5 idle seconds. It also replaces a worker that has crashed, and doesn't open the photo again on which that happened, or on which a phone has closed the page twice.
+- **Photos at 100%** stay in the worker. `Full::close` returns the blocks of 512 pixels that are there, and requests the others.
+- **Storage:** the browser's private file system has `photos.jsonl`, `records.jsonl`, `decisions.jsonl`, `originals/` and `copies/` in `beaker/gui/`. The photos themselves are stored until the site uses half of its quota or 10 GB. After a reload, the program opens them again and continues where it stopped. A photo is recognized by its name and size, because phones give a new date to every copy.
+- **What views can call:** `work::own()` returns the stored photos and their size, `Action::RemoveOwn` deletes them, `work::missing(role)` returns the size of a model that has to be downloaded, and `work::unavailable(role)` returns the reason why a model can't be used on this device, as a sentence.
+
+### The example photos
 
 The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file.
 
@@ -125,7 +138,7 @@ just web-check   # clippy for browsers
 
 `app/tests.rs` drives the whole GUI without a screen, using [egui_kittest](https://docs.rs/egui_kittest). `opened` and `analyzed` start it with a few photos and made-up detections, and `photos_with_lines` creates files that can be opened without a model. The tests find buttons by their accessible names, so a button without one can't be tested. Two tests need the bird detector.
 
-`just web-check` only finds code that doesn't compile. To see whether the GUI works in Chromium, Firefox and WebKit, install the tools with `evaluation/web/setup.sh`, build it with `evaluation/web/build.sh`, and run `evaluation/web/window.mjs`. It opens a folder of photos at desktop and phone size, and saves screenshots and errors.
+`just web-check` only finds code that doesn't compile. To see whether the GUI works in Chromium, Firefox and WebKit, install the tools with `evaluation/web/setup.sh`, build it with `just web-build`, and run `evaluation/web/window.mjs`. It adds photos at desktop and phone size, reloads the page while it works, measures the time between frames, and saves screenshots and errors.
 
 To print how long it takes to filter and draw 3,000 photos, run:
 
@@ -135,7 +148,7 @@ cargo test --release -- --nocapture thousands
 
 ## What is missing
 
-- **In browsers:** names for one's own photos, cutouts, saving and sharing. Photos and ratings are gone when the page is reloaded. `ROLES` in `work/web.rs` lists the models that a browser can use, and the GUI follows it. `work.rs` explains the interface.
+- **In browsers:** cutouts, saving and sharing. The worker has all it needs for them: the photos, their records and `Model::open`.
 - **Series and the photo page** work, but do not have the film, the comparison and the gestures of the design yet.
 - **Collages** only say that the command line makes them. The examples already have cutouts, in `examples/cutouts/`.
 - Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.

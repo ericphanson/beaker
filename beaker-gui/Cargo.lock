@@ -609,6 +609,7 @@ dependencies = [
  "half",
  "image",
  "imageproc",
+ "js-sys",
  "kamadak-exif",
  "log",
  "lzma-rust2",
@@ -625,6 +626,8 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-time",
 ]
 
@@ -663,7 +666,6 @@ dependencies = [
  "image",
  "js-sys",
  "libc",
- "ndarray",
  "rfd",
  "serde",
  "serde_json",

@@ -1,32 +1,36 @@
-// What the page does for beaker: files, pictures, models, the history, and what browsers know about the screen. It has
-// the functions of beaker-gui/src/web.rs.
+// What the page does for beaker: files, the web worker, the history, and what browsers know about the screen. It has the
+// functions of beaker-gui/src/web.rs.
 
 // A preview is in pr/<number>/ and uses the models of the main site.
 const SITE = new URL('./', location.href.replace(/[?#].*/, ''));
 const MODELS = new URL(/\/pr\/\d+\/$/.test(SITE.pathname) ? '../../models/' : 'models/', SITE);
-const DETECTOR = 'bird-orientation-detector-v2.1.0/bird-orientation-detector-v2.1.0.onnx';
-const KEPT = 'beaker models';
 const RAW = '.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
 // ── Files ──────────────────────────────────────────────────────────────────
 
-const files = new Map(); // By the paths that beaker knows them by
+// The sizes of the owner's photos, by the paths that beaker knows them by. The worker has the files.
+const known = new Map();
 
 function keep(chosen) {
+  const added = [];
   const paths = [...chosen].map(file => {
     const name = file.webkitRelativePath || file.name;
-    // Phones call every photo "image.jpg", so other files get other names.
+    // Phones call every photo "image.jpg", so other files get other names. The time of a file is no help, because phones
+    // make a new copy each time.
     for (let k = 1; ; k++) {
       const path = k === 1 ? name : name.replace(/(\.[^.]*)?$/, ` (${k})$1`);
-      const known = files.get(path);
-      const isSame = known && known.size === file.size && known.lastModified === file.lastModified;
-      if (known && !isSame) continue;
-      files.set(path, file);
+      if (known.has(path) && known.get(path) !== file.size) continue;
+      known.set(path, file.size);
+      added.push([path, file]);
       return path;
     }
   });
+  send('files', added);
+  given.push(...added);
+  // Or the browser may delete them when it needs the room.
+  navigator.storage?.persist?.().catch(() => {});
   return [...new Set(paths)].sort();
 }
 
@@ -41,17 +45,6 @@ function pick(folder) {
   });
 }
 
-async function blob(path) {
-  const file = files.get(path);
-  if (file) return file;
-  // One of the example photos
-  const answer = await fetch(new URL(path.replace(/^examples/, './examples'), SITE));
-  if (!answer.ok) throw new Error(`The photo could not be loaded (${answer.status})`);
-  const loaded = await answer.blob();
-  files.set(path, loaded);
-  return loaded;
-}
-
 let dropped = [];
 for (const type of ['dragenter', 'dragover']) {
   addEventListener(type, event => event.preventDefault());
@@ -63,160 +56,106 @@ addEventListener('drop', event => {
   beaker.wake?.();
 }, { capture: true });
 
-// ── Pictures ───────────────────────────────────────────────────────────────
+// ── The worker ─────────────────────────────────────────────────────────────
 
-// Decoded photos take a lot of memory, 4 bytes for each pixel, so only the last ones are kept, and large ones are
-// decoded one after the other. A small copy of each stays, which is enough for most tiles.
-const MOST_PIXELS = isTouch ? 30e6 : 120e6;
-const COPY = 640;
-const decoded = new Map();
-const copies = new Map();
-let line = Promise.resolve();
+const ORT = new URL('./ort/', SITE).href;
+const EXAMPLES = new URL('./examples/', SITE).href;
+const HOLDS = 'beaker large photo';
+const AVOID = 'beaker photos to avoid';
+let worker, module, app, isReady, isRunning = false;
+let sent = 0;
+const given = []; // All files that were chosen, for the next worker
 
-async function whole(path) {
-  const known = decoded.get(path);
-  if (known) {
-    decoded.delete(path);
-    decoded.set(path, known);
-    return known;
-  }
-  const bitmap = blob(path).then(file => {
-    const load = () => createImageBitmap(file, { imageOrientation: 'from-image' });
-    if (file.size < 1e6) return load();
-    const next = line.then(load);
-    line = next.catch(() => {});
-    return next;
-  });
-  decoded.set(path, bitmap);
+function send(...message) {
+  sent++;
+  worker.postMessage(message);
+}
+
+// Photos that ended the page or a worker for lack of memory are not tried again.
+const avoid = JSON.parse(stored(AVOID) ?? '[]');
+
+function avoids(path) {
+  avoid.push(path);
+  store(AVOID, JSON.stringify(avoid));
+}
+
+// Phones reload a page that has used too much memory. The first time, something else may have been the reason.
+function look() {
+  const { path, times } = JSON.parse(stored(HOLDS) ?? '{}');
+  if (path && times > 1) avoids(path);
+  return path && times < 2 ? times : 0;
+}
+const reloads = look();
+if (!reloads) store(HOLDS, '{}');
+addEventListener('pagehide', () => store(HOLDS, '{}')); // Closed by somebody, not by a lack of memory
+
+function startWorker() {
+  worker?.terminate();
+  worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'beaker photos' });
+  sent = 0;
+  send('start', module, { models: MODELS.href, runtime: ORT, examples: EXAMPLES, density: devicePixelRatio, avoid });
+  if (given.length) send('files', given);
+  worker.onmessage = ({ data }) => (isRunning ? hear(data) : isReady.then(() => hear(data)));
+  worker.onerror = event => {
+    event.preventDefault();
+    fail({ failed: event.message ?? 'the worker does not start' });
+  };
+}
+
+function hear(data) {
+  if (data.text) app.hear(data.text, data.pixels);
+  if (data.own) app.hear_own(data.own);
+  if ('holds' in data) store(HOLDS, JSON.stringify(data.holds ? { path: data.holds, times: reloads + 1 } : {}));
+  if (data.failed) fail(data);
+  // Nothing is on the way, so a new worker can take over.
+  if (data.rests === sent && data.bytes > (isTouch ? 150e6 : 300e6)) restart();
+}
+
+function restart() {
+  startWorker();
+  app.resume();
+}
+
+let failures = 0;
+function fail({ failed, held }) {
+  console.warn(`beaker: starting the worker again: ${failed}`);
+  if (held) avoids(held);
+  store(HOLDS, '{}');
+  if (++failures < 10 || held) restart();
+  else app.give_up(failed);
+}
+
+// The paths of the photos that are stored, as JSON for `work::web::Own`. The worker counts their sizes later.
+async function own() {
   try {
-    await bitmap;
-  } catch (error) {
-    decoded.delete(path);
-    throw error;
-  }
-  let pixels = 0;
-  for (const [other, promise] of [...decoded].reverse()) {
-    const { width, height } = await promise.catch(() => ({ width: 0, height: 0 }));
-    pixels += width * height;
-    if (pixels > MOST_PIXELS && other !== path) {
-      decoded.delete(other);
-      // Another tile may still be drawn from it.
-      setTimeout(() => promise.then(image => copies.get(other)?.image !== image && image.close(), () => {}), 2000);
+    let directory = await navigator.storage.getDirectory();
+    for (const name of ['beaker', 'gui']) directory = await directory.getDirectoryHandle(name);
+    const list = await (await (await directory.getFileHandle('photos.jsonl')).getFile()).text();
+    for (const line of list.split('\n')) {
+      try {
+        const { path, size } = JSON.parse(line);
+        known.set(path, size);
+      } catch {} // Cut off when the page was closed
     }
-  }
-  return bitmap;
+  } catch {} // Nothing is stored
+  return JSON.stringify({ paths: [...known.keys()].sort(), bytes: 0, without_original: 0 });
 }
 
-function canvas(width, height) {
-  if (self.OffscreenCanvas) return new OffscreenCanvas(width, height);
-  return Object.assign(document.createElement('canvas'), { width, height });
-}
-
-function draw(image, from, [width, height]) {
-  const target = canvas(width, height);
-  const context = target.getContext('2d', { willReadFrequently: true });
-  context.imageSmoothingQuality = 'high';
-  // Browsers lose detail when they shrink a picture to less than half in one step.
-  let [source, [x, y, w, h]] = [image, from];
-  while (w > 2 * width && h > 2 * height) {
-    const half = canvas(Math.ceil(w / 2), Math.ceil(h / 2));
-    const small = half.getContext('2d', { willReadFrequently: true });
-    small.imageSmoothingQuality = 'high';
-    small.drawImage(source, x, y, w, h, 0, 0, half.width, half.height);
-    [source, x, y, w, h] = [half, 0, 0, half.width, half.height];
-  }
-  context.drawImage(source, x, y, w, h, 0, 0, width, height);
-  return target;
-}
-
-// The pixels of a part of a photo in another size, as RGBA. A width of 0 stands for all of the photo.
-async function tile(path, x, y, w, h, width, height) {
-  const copy = copies.get(path);
-  if (copy) {
-    const { width: full, height: high } = copy.size;
-    const [partWidth, partHeight] = w ? [w, h] : [full, high];
-    const scale = copy.image.width / full;
-    if (partWidth * scale >= width || scale >= 1) {
-      const part = [w ? x : 0, w ? y : 0, partWidth, partHeight].map(side => side * scale);
-      return pixels(draw(copy.image, part, [width, height]));
-    }
-  }
-  const image = await whole(path);
-  if (!copy) {
-    const scale = Math.min(1, COPY / Math.max(image.width, image.height));
-    const size = [image.width, image.height].map(side => Math.max(1, Math.round(side * scale)));
-    const small = scale < 1 ? draw(image, [0, 0, image.width, image.height], size) : image;
-    copies.set(path, { image: small, size: { width: image.width, height: image.height } });
-    if (copies.size > (isTouch ? 150 : 800)) copies.delete(copies.keys().next().value);
-  }
-  return pixels(draw(image, w ? [x, y, w, h] : [0, 0, image.width, image.height], [width, height]));
-}
-
-function pixels(target) {
-  return target.getContext('2d').getImageData(0, 0, target.width, target.height).data;
-}
-
-// ── Models ─────────────────────────────────────────────────────────────────
-
-const url = new URL(DETECTOR, MODELS).href;
-let hasDetector = false;
-let ort, session;
-
-async function look() {
-  hasDetector = Boolean(await (await caches.open(KEPT)).match(url));
-}
-
-// Browsers without a cache, such as those in a private window, download the model each time.
-async function detector(tell) {
-  const cache = await caches.open(KEPT).catch(() => null);
-  let bytes = await cache?.match(url).then(answer => answer?.arrayBuffer());
-  if (!bytes) {
-    const stopped = () => { throw new Error('The model could not be downloaded. Check the connection and try again.'); };
-    const answer = await fetch(url).catch(stopped);
-    if (!answer.ok) throw new Error(`The model could not be downloaded. The server answered ${answer.status}.`);
-    const all = Number(answer.headers.get('Content-Length')) || 0;
-    const parts = [];
-    let done = 0;
-    for (const reader = answer.body.getReader(); ;) {
-      const { done: isOver, value } = await reader.read().catch(stopped);
-      if (isOver) break;
-      parts.push(value);
-      tell(done += value.length, all);
-    }
-    bytes = await new Blob(parts).arrayBuffer();
-    await cache?.put(url, new Response(bytes)).catch(() => {});
-    hasDetector = Boolean(cache);
-    // Or the browser may throw it away when it needs the room.
-    navigator.storage?.persist?.().catch(() => {});
-  }
-  if (!session) {
-    ort = await import('../ort/ort.wasm.min.mjs');
-    ort.env.wasm.wasmPaths = new URL('../ort/', import.meta.url).href;
-    ort.env.wasm.proxy = true; // Run the model in a worker
-    session = ort.InferenceSession.create(new Uint8Array(bytes.slice()), { executionProviders: ['wasm'] });
-    session.catch(() => { session = null; });
-  }
-  await session;
-  return new Uint8Array(bytes);
-}
-
-async function detect(input, side) {
-  const photo = new ort.Tensor('float32', input, [1, 3, side, side]);
-  const outputs = await (await session).run({ photo });
-  return ['boxes', 'logits', 'directions', 'pose', 'habitat'].map(name => outputs[name].data);
+function removeOwn() {
+  known.clear();
+  given.length = avoid.length = 0;
+  store(AVOID, '[]');
+  send('removeOwn');
 }
 
 // ── The history ────────────────────────────────────────────────────────────
 
 const VIA = ['in', 'tab'];
 
-// An address in the owner's photos leads nowhere after a reload, because the page has lost them.
-if (history.state?.own) history.replaceState(null, '', '#life');
-
 const address = () => location.hash || '#life';
 const via = () => Math.max(0, VIA.indexOf(history.state?.via ?? 'tab'));
-const push = (address, via, own) => history.pushState({ via: VIA[via], own }, '', address);
-const replace = (address, via, own) => history.replaceState({ via: VIA[via], own }, '', address);
+const push = (address, via) => history.pushState({ via: VIA[via] }, '', address);
+const replace = (address, via) => history.replaceState({ via: VIA[via] }, '', address);
 
 // ── The screen ─────────────────────────────────────────────────────────────
 
@@ -262,8 +201,10 @@ for (const type of ['gesturestart', 'contextmenu', 'dblclick']) {
   addEventListener(type, event => event.preventDefault(), { passive: false });
 }
 
-let lock;
+// The browser releases the lock when the page is hidden.
+let lock, isWorking = false;
 async function stayAwake(isWanted) {
+  isWorking = isWanted;
   if (!isWanted) {
     await lock?.release().catch(() => {});
     lock = null;
@@ -271,28 +212,43 @@ async function stayAwake(isWanted) {
     lock = await navigator.wakeLock?.request('screen').catch(() => null);
   }
 }
+document.addEventListener('visibilitychange', () => { if (isWorking && !document.hidden) stayAwake(true); });
 
 // ── Settings ───────────────────────────────────────────────────────────────
 
-const quietly = act => {
+function quietly(act) {
   try {
     return act();
   } catch {
     return undefined; // Without cookies there is no storage
   }
-};
+}
+
+function stored(key) {
+  return quietly(() => localStorage.getItem(key)) ?? undefined;
+}
+
+function store(key, text) {
+  quietly(() => localStorage.setItem(key, text));
+}
 
 export const beaker = {
-  files, keep, pick, tile, detector, detect, address, via, push, replace, stayAwake,
+  keep, pick, own, removeOwn, address, via, push, replace, stayAwake, stored, store,
+  // Starts the worker with the compiled program. `program` has the functions that beaker-gui exports, once `ready` is
+  // resolved.
+  begin: (compiled, program, ready) => {
+    [module, app] = [compiled, program];
+    isReady = ready.then(() => { isRunning = true; });
+    startWorker();
+  },
+  models: () => MODELS.href,
+  runtime: () => ORT,
+  order: text => send('order', text),
+  append: (name, lines) => send('append', name, lines),
   back: () => history.back(),
-  read: async path => new Uint8Array(await (await blob(path)).arrayBuffer()),
   dropped: () => dropped.splice(0),
-  hasDetector: () => hasDetector,
   covered: () => safe,
   canPickFolders: () => !isTouch && 'webkitdirectory' in HTMLInputElement.prototype,
   typing: (...sides) => { field = sides[2] > sides[0] ? sides : null; },
   buzz: time => quietly(() => navigator.vibrate?.(time)),
-  stored: key => quietly(() => localStorage.getItem(key)) ?? undefined,
-  store: (key, text) => quietly(() => localStorage.setItem(key, text)),
 };
-await look().catch(() => {});

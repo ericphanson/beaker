@@ -2,27 +2,26 @@
 //! same few functions. Results come back as `News` through one channel, and work that takes long stops when its
 //! `Handle` is dropped.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::task::Waker;
+use std::sync::Arc;
 
 use anyhow::{ensure, Result};
 use beaker::geometry::PixelRect;
-use beaker::overlay::{resized, shrunk};
-use beaker::photo::{Found, Photo};
+use beaker::models::Role;
+use beaker::overlay::resized;
+use beaker::photo::{Found, Source};
 use beaker::record::Record;
 use beaker::session::Device;
 use beaker::species;
 use beaker::watch::Event;
-use egui::{ColorImage, TextureHandle, TextureOptions};
+use egui::{Color32, ColorImage};
 use image::codecs::jpeg::JpegEncoder;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
-use crate::kept::Kept;
+use crate::kept::Line;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -30,15 +29,17 @@ mod native;
 pub mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
+use native::model_name;
+#[cfg(target_arch = "wasm32")]
+use web::model_name;
+
+#[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    analyze, ask, can_pick_folders, keep, make_tiles, missing, open, read, save, ADDS, ASKS,
-    HAS_EXAMPLES, ROLES,
+    analyze, ask, can_pick_folders, keep, make_tiles, missing, open, own, read, remove_own, save,
+    unavailable, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
-
-/// The longest side of the picture of a whole photo that goes to the graphics card.
-const SCREEN: u32 = 4096;
 
 pub enum News {
     /// What beaker is doing before and while it analyzes photos.
@@ -55,6 +56,9 @@ pub enum News {
     Ended(Result<(), String>),
     Tile(Want, Result<ColorImage, String>),
     Full(usize, Result<Arc<Full>, String>),
+    /// A part of a photo at 100%, for `Full::close`.
+    #[cfg(target_arch = "wasm32")]
+    Block(usize, [u32; 2], ColorImage),
     /// How many files are saved.
     Saving(Event),
     Saved(Result<Saved, String>),
@@ -69,6 +73,16 @@ pub struct Known {
     /// The owner's stars in XMP files.
     pub stars: Vec<(usize, Option<u8>)>,
     pub diary: HashMap<PathBuf, crate::kept::Entry>,
+}
+
+impl Options {
+    /// The models that this needs.
+    pub fn roles(&self) -> Vec<Role> {
+        let mut roles = vec![Role::Detect];
+        roles.extend(self.names.then_some(Role::Identify));
+        roles.extend(self.quality.then_some(Role::Quality));
+        roles
+    }
 }
 
 /// How photos are analyzed.
@@ -104,18 +118,12 @@ impl Default for Options {
             sure: species::SURE.into(),
             near: None,
             anywhere: false,
-            quality: false,
+            // Browsers download the models one after the other, and this one is small and comes last.
+            quality: cfg!(target_arch = "wasm32"),
             device: Device::Auto,
             threads: None,
         }
     }
-}
-
-/// A photo with all its pixels.
-pub struct Full {
-    pub photo: Photo,
-    /// The whole photo, small enough for the graphics card.
-    pub screen: TextureHandle,
 }
 
 pub struct Saved {
@@ -146,14 +154,6 @@ impl Post {
         let _ = self.news.send(news);
         self.ctx.request_repaint();
     }
-
-    /// Uploads a picture, made smaller if the graphics card needs that.
-    fn picture(&self, pixels: &RgbImage, longest_side: u32) -> TextureHandle {
-        let most = self.ctx.input(|input| input.max_texture_side);
-        let small = shrunk(pixels, longest_side.min(most as u32));
-        self.ctx
-            .load_texture("photo", color_image(&small), TextureOptions::LINEAR)
-    }
 }
 
 fn color_image(pixels: &RgbImage) -> ColorImage {
@@ -161,78 +161,21 @@ fn color_image(pixels: &RgbImage) -> ColorImage {
     ColorImage::from_rgb(size, pixels.as_raw())
 }
 
-pub type Stop = Arc<AtomicBool>;
-
-/// Work goes on until it is done or this is dropped.
-pub struct Handle(pub Stop);
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
+fn crop(pixels: &RgbImage, [x, y, width, height]: [usize; 4]) -> ColorImage {
+    let row = pixels.width() as usize * 3;
+    let rows = pixels.chunks_exact(row).skip(y).take(height);
+    let colors = rows.flat_map(|row| row[x * 3..][..width * 3].as_chunks().0);
+    let colors = colors.map(|&[r, g, b]| Color32::from_rgb(r, g, b));
+    ColorImage::new([width, height], colors.collect())
 }
 
 /// A picture for a tile: a part of a photo, or all of it, in pixels of the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Want {
     pub photo: usize,
     pub part: Option<PixelRect>,
     pub width: u32,
     pub height: u32,
-}
-
-/// The pictures that are wanted now, most urgent last. The window replaces the list in every frame, so what has been
-/// scrolled out of view is forgotten.
-#[derive(Default)]
-pub struct Queue {
-    list: Mutex<List>,
-    more: Condvar,
-}
-
-#[derive(Default)]
-struct List {
-    wants: Vec<(Want, PathBuf)>,
-    /// Those that are being made.
-    in_hand: HashSet<Want>,
-    is_closed: bool,
-    /// In a browser, tasks wait here instead of threads.
-    waiting: Vec<Waker>,
-}
-
-impl Queue {
-    fn list(&self) -> std::sync::MutexGuard<'_, List> {
-        self.list.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn replace(&self, wants: Vec<(Want, PathBuf)>) {
-        self.list().wants = wants;
-        self.wake();
-    }
-
-    pub fn close(&self) {
-        self.list().is_closed = true;
-        self.wake();
-    }
-
-    fn wake(&self) {
-        self.more.notify_all();
-        let waiting = std::mem::take(&mut self.list().waiting);
-        waiting.into_iter().for_each(Waker::wake);
-    }
-
-    /// Takes the next one, or returns `None` if there is none now.
-    fn try_next(list: &mut List) -> Option<(Want, PathBuf)> {
-        while let Some((want, path)) = list.wants.pop() {
-            if list.in_hand.insert(want) {
-                return Some((want, path));
-            }
-        }
-        None
-    }
-
-    fn done(&self, want: Want) {
-        self.list().in_hand.remove(&want);
-    }
 }
 
 /// Longest sides of the copies that are kept of photos and their parts. A tile is made from the smallest that has
@@ -251,28 +194,10 @@ fn copy_name(id: &str, part: Option<PixelRect>, level: u32) -> String {
     }
 }
 
-/// Makes a picture from a copy that was kept.
-fn tile_from_copy(want: Want, id: &str, kept: &Kept) -> Option<ColorImage> {
-    let longest = want.width.max(want.height);
-    let levels = LEVELS.into_iter().filter(|&level| level >= longest);
-    let copy = levels
-        .filter_map(|level| kept.copy(&copy_name(id, want.part, level)))
-        .next()?;
-    let copy = image::load_from_memory(&copy).ok()?.into_rgb8();
+/// Makes a picture from a copy that was kept as JPEG.
+fn tile_from_copy(want: Want, copy: &[u8]) -> Option<ColorImage> {
+    let copy = image::load_from_memory(copy).ok()?.into_rgb8();
     Some(tile(&copy, None, want))
-}
-
-/// Makes a picture from the photo, and keeps a copy for the next time.
-fn tile_from_photo(want: Want, id: &str, kept: &Kept, photo: &RgbImage) -> Result<ColorImage> {
-    if let Some(part) = want.part {
-        let fits = part.x + part.width <= photo.width() && part.y + part.height <= photo.height();
-        ensure!(fits, "the photo has changed");
-    }
-    let longest = want.width.max(want.height);
-    if let Some(level) = LEVELS.into_iter().find(|&level| level >= longest) {
-        keep_copy(id, want.part, level, kept, photo);
-    }
-    Ok(tile(photo, want.part, want))
 }
 
 fn whole(photo: &RgbImage) -> PixelRect {
@@ -289,20 +214,86 @@ fn tile(photo: &RgbImage, part: Option<PixelRect>, want: Want) -> ColorImage {
     color_image(&resized(photo, part, want.width.max(1), want.height.max(1)))
 }
 
-fn keep_copy(id: &str, part: Option<PixelRect>, level: u32, kept: &Kept, photo: &RgbImage) {
-    let name = copy_name(id, part, level);
-    if kept.has_copy(&name) {
-        return;
+fn check_part(photo: &RgbImage, part: Option<PixelRect>) -> Result<()> {
+    if let Some(part) = part {
+        let fits = part.x + part.width <= photo.width() && part.y + part.height <= photo.height();
+        ensure!(fits, "the photo has changed");
     }
+    Ok(())
+}
+
+/// A copy of a photo or a part of it as JPEG, whose longest side is at most `level`.
+fn copy(photo: &RgbImage, part: Option<PixelRect>, level: u32) -> Option<Vec<u8>> {
     let part = part.unwrap_or(whole(photo));
     let scale = (f64::from(level) / f64::from(part.width.max(part.height))).min(1.0);
     let side = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
     let small = resized(photo, part, side(part.width), side(part.height));
     let mut jpeg = Vec::new();
-    if JpegEncoder::new_with_quality(&mut jpeg, 88)
-        .encode_image(&small)
-        .is_ok()
-    {
-        kept.keep_copy(&name, jpeg);
+    let encoder = JpegEncoder::new_with_quality(&mut jpeg, 88);
+    small.write_with_encoder(encoder).ok()?;
+    Some(jpeg)
+}
+
+/// `found_by`, `named_by` and `scored_by` for the present options. The number in front changes when beaker itself
+/// computes something else from the same model.
+pub fn made_by(options: &Options) -> [String; 3] {
+    let Options {
+        confidence,
+        small_birds,
+        close_ups,
+        sure,
+        near,
+        anywhere,
+        ..
+    } = options;
+    let [detect, identify, quality] = [Role::Detect, Role::Identify, Role::Quality].map(model_name);
+    [
+        format!("2 {detect} {confidence:?} {small_birds} {close_ups}"),
+        format!("1 {identify} {sure} {near:?} {anywhere}"),
+        format!("1 {quality}"),
+    ]
+}
+
+impl Line {
+    /// What the cache has about a photo, without the parts that would be made in another way now.
+    fn from_cache(
+        id: String,
+        photo: &Source,
+        made_by: &[String; 3],
+        cache: &mut HashMap<String, Line>,
+    ) -> Self {
+        let [found_by, named_by, scored_by] = made_by;
+        let new = Record::new(photo);
+        let mut line = cache.remove(&id).unwrap_or(Line {
+            id,
+            record: new.clone(),
+            ..Line::default()
+        });
+        (line.record.photo, line.record.relative) = (new.photo, new.relative);
+        if line.found_by != *found_by {
+            line.record.forget_birds();
+            line.found_by = found_by.clone();
+            line.named_by.clear();
+        }
+        if line.named_by != *named_by {
+            line.named_by.clear();
+        }
+        if line.scored_by != *scored_by {
+            line.record.quality = None;
+            line.scored_by = scored_by.clone();
+        }
+        line
+    }
+
+    fn needs_names(&self, options: &Options) -> bool {
+        options.names && self.named_by.is_empty() && self.record.may_have_birds()
+    }
+
+    fn needs_score(&self, options: &Options) -> bool {
+        options.quality && self.record.quality.is_none()
+    }
+
+    fn is_complete(&self, options: &Options) -> bool {
+        self.record.birds.is_some() && !self.needs_names(options) && !self.needs_score(options)
     }
 }

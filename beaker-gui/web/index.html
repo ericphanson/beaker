@@ -39,10 +39,15 @@
   try {
     const { beaker } = await import('./app/page.js');
     window.beaker = beaker;
-    const { default: init, wake } = await import('./app/beaker-gui.js');
-    beaker.wake = wake;
     const start = performance.now();
-    await init();
+    // The page and its worker run the same program.
+    const compiling = WebAssembly.compileStreaming(fetch('./app/beaker-gui_bg.wasm'));
+    const program = await import('./app/beaker-gui.js');
+    const compiled = await compiling;
+    const ready = program.default({ module_or_path: compiled });
+    beaker.wake = program.wake;
+    beaker.begin(compiled, program, ready);
+    await ready;
     window.started = performance.now() - start;
     loading.remove();
   } catch (error) {
