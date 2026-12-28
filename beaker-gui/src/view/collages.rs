@@ -474,7 +474,7 @@ impl Collages {
         if self.cast.has_asked {
             return;
         }
-        self.cast.has_asked = true;
+        (self.cast.has_asked, self.cast.problem) = (true, None);
         let cuts = self.cast.cuts(cx.collection);
         if !cuts.is_empty() {
             cx.act(Action::Cut(cuts));
@@ -767,6 +767,14 @@ impl Collages {
             let text = format!("{} not in it yet", count(new, "bird"));
             if pill(ui, canvas, &text, Some("Add")) {
                 self.cast.take(self.cast.next.clone());
+            }
+            return;
+        }
+        let [cut, all] = self.cast.cut();
+        if self.cast.problem.is_some() && cut < all {
+            let text = format!("{} could not be cut out", count(all - cut, "bird"));
+            if pill(ui, canvas, &text, Some("Try again")) {
+                self.cast.has_asked = false;
             }
             return;
         }

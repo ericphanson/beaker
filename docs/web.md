@@ -57,6 +57,7 @@ The Rust part is `session_web.rs`, which replaces `session.rs`, and the JavaScri
 copies the latter into the package, so a page has nothing to add but the files of ONNX Runtime Web and the models.
 
 - **Each open model has its own web worker**, so the page never freezes, and dropping the `Model` returns all of its memory.
+  On phones, all models share one (see below).
 - **Three ways to run a model** are tried in this order: WebGPU, wasm with several threads (only on a [cross-origin isolated
   page](#threads-and-github-pages)), and wasm with one thread. `ModelRun` says which device it was. If a way fails while the
   model is running, beaker opens the model again and repeats the photo, first in the same way and then in the next one. It
@@ -74,7 +75,15 @@ copies the latter into the package, so a page has nothing to add but the files o
   size of a model that still has to be downloaded, so that the page can ask first, for example on a phone. `session::download` only downloads a model, while another one runs.
 - **On devices with 4 GB of memory or less, and on phones that do not tell, only one model is open at a time.** Opening the
   species model then closes the detector, which is opened again for the next photo that needs it. It is therefore faster to
-  detect the birds in all photos first and then to name them.
+  detect the birds in all photos first and then to name them. The models take turns in the same worker, so that ONNX Runtime
+  starts only once. Half a minute after the last model was closed, the worker ends. If one model fails on the GPU there, the
+  others don't use it either, because each change would start ONNX Runtime again.
+- **ONNX Runtime may use 1 GB instead of 4 GB.** Browsers reserve the addresses for all of it when it starts, whatever the
+  size of the model, and Safari returns them late or never after a worker has ended ([WebKit bug
+  250569](https://bugs.webkit.org/show_bug.cgi?id=250569)). When each model still had a worker and 4 GB of its own, an iPhone
+  had none left after 19 photos, and the last model to start, which cuts out birds, failed with `RangeError: Out of memory`.
+  If there is not enough memory, beaker waits up to 6.5 seconds and then asks for 512 MB, which every model can do with.
+  `beaker-gui/web/phone.mjs` tests a whole visit in a browser that never returns anything.
 
 Rust cannot block until a promise is resolved, so everything that runs a model is an `async` function: `find_async`,
 `name_async`, `mask_async`, `score_async` and `cut_out_async`. Native programs call the same functions without `_async`,

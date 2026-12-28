@@ -590,6 +590,17 @@ fn a_bird_can_be_taken_out_and_put_back() {
 }
 
 #[test]
+fn birds_that_could_not_be_cut_out_are_tried_again() {
+    let mut gui = collages([390.0, 844.0]);
+    gui.state_mut().cutting = None;
+    send(&mut gui, [News::AllCut(Err("no memory".into()))]);
+    assert_sees(&gui, &["birds could not be cut out"]);
+    click(&mut gui, "Try again");
+    assert!(!sees(&gui, "could not be cut out"));
+    assert!(gui.state().cutting.is_some());
+}
+
+#[test]
 fn a_finger_on_a_knob_changes_the_collage_once() {
     let mut gui = collages([390.0, 844.0]);
     click(&mut gui, "Adjust");

@@ -1,6 +1,6 @@
 // Runs beaker's models with ONNX Runtime Web, for session_web.rs.
 //
-// Each open model has its own web worker. This keeps the page responsive, and it is the only way to free the memory of a
+// Models run in web workers. This keeps the page responsive, and ending a worker is the only way to free the memory of a
 // WebAssembly module. This file contains the code for both sides: the page (or another worker) imports it, and the
 // workers run it.
 
@@ -14,11 +14,57 @@ const isPhone = /Android|iPhone|iPad/.test(navigator.userAgent);
 const IS_WEBKIT = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
 const LITTLE_MEMORY = (navigator.deviceMemory ?? (isPhone ? 4 : 8)) <= 4;
 export const hasLittleMemory = () => LITTLE_MEMORY;
-const inMemory = new Set();
+
+// ONNX Runtime reserves the addresses for as much memory as it may ever use, which are 4 GB. Safari on an iPhone soon has
+// none left, because it returns those of a worker that has ended late or never. No model needs more than 450 MB.
+const MB = 2 ** 20;
+const MOST_MEMORY = 1024 * MB;
+// If there is not enough memory, try again after so many milliseconds, with a smaller reservation.
+const RETRIES = [[500, MOST_MEMORY], [2000, 512 * MB], [4000, 512 * MB]];
+// How long a phone keeps ONNX Runtime for the next model, in milliseconds
+const PATIENCE = 30_000;
 
 // Models run one after the other, since they share the GPU or the CPU cores.
 let turn = Promise.resolve();
 const inTurn = work => (turn = turn.then(work, work));
+
+// A web worker that answers questions in their order.
+class Helper {
+  waiting = [];
+
+  constructor() {
+    this.worker = new Worker(import.meta.url, { type: 'module', name: WORKER });
+    this.worker.onmessage = ({ data }) => {
+      const { resolve, reject } = this.waiting.shift();
+      if ('error' in data) reject(Object.assign(new Error(data.error), data));
+      else resolve(data.answer);
+    };
+    this.worker.onerror = event => this.fail(event.message ?? 'the worker does not start');
+  }
+
+  ask(question, transfer = []) {
+    return new Promise((resolve, reject) => {
+      this.waiting.push({ resolve, reject });
+      this.worker.postMessage(question, transfer);
+    });
+  }
+
+  fail(message) {
+    this.waiting.splice(0).forEach(({ reject }) => reject(new Error(message)));
+  }
+
+  end() {
+    this.model = undefined;
+    this.worker.terminate();
+    this.fail('the model was closed');
+  }
+}
+
+// With little memory, all models take turns in this worker, so that ONNX Runtime starts only once.
+let shared;
+// The ways that have worked, and those that no other model has to try, because this browser or this page does not have
+// them. With little memory, all models use the same way, because each change starts ONNX Runtime again.
+const working = new Set(), missing = new Set();
 
 export class WebModel {
   // `ways` lists how to run the model, separated by spaces, in the order in which to try them: webgpu, threads (wasm with
@@ -33,10 +79,25 @@ export class WebModel {
     return this.ways[0];
   }
 
+  get isInMemory() {
+    return this.runtime?.model === this;
+  }
+
   // Downloads for about 100 ms and returns the number of bytes that are here, or undefined once the file is complete.
-  load() {
-    this.worker ??= new Worker(import.meta.url, { type: 'module', name: WORKER });
-    return this.ask('load', this.file);
+  async load() {
+    if (this.content) return;
+    this.loader ??= new Helper();
+    let answer;
+    try {
+      answer = await this.loader.ask(['load', this.file]);
+    } finally {
+      if (typeof answer !== 'number') {
+        this.loader.end();
+        this.loader = undefined;
+      }
+    }
+    if (typeof answer === 'number') return answer;
+    this.content = answer;
   }
 
   // Returns JSON with the shapes of `inputs` and `outputs`, the `metadata`, and `trusted`: whether the outputs on this GPU
@@ -49,9 +110,9 @@ export class WebModel {
   run(inputs) {
     return inTurn(async () => {
       for (let again = false; ; again = true) {
+        if (!this.isInMemory) await this.start();
         try {
-          if (!inMemory.has(this)) await this.start();
-          return await this.ask('run', inputs);
+          return await this.runtime.ask(['run', inputs]);
         } catch (error) {
           // The first time, try the same way again, because phones take the GPU away from pages in the background
           this.stop();
@@ -65,7 +126,7 @@ export class WebModel {
   // Remembers whether the outputs are right on this GPU. If not, the next call of `open` uses the next way.
   async judge(isRight) {
     if (this.way !== 'webgpu') return;
-    await this.ask('judge', isRight);
+    await this.runtime.ask(['judge', isRight]);
     if (isRight) return;
     this.stop();
     this.giveUp(new Error('the outputs on this GPU are wrong'));
@@ -73,47 +134,80 @@ export class WebModel {
 
   close() {
     this.isClosed = true;
-    this.stop();
+    this.loader?.end();
+    const { runtime } = this;
+    if (!this.isInMemory || runtime !== shared || runtime.waiting.length) return this.stop();
+    // Another model may come soon
+    runtime.model = undefined;
+    runtime.ask(['release']).catch(() => {});
+    clearTimeout(runtime.rest);
+    runtime.rest = setTimeout(() => {
+      if (shared !== runtime || runtime.model) return;
+      runtime.end();
+      shared = undefined;
+    }, PATIENCE);
   }
 
   // Frees the memory. The next run starts the model again.
   stop() {
-    inMemory.delete(this);
-    this.worker?.terminate();
-    this.worker = undefined;
-    this.fail?.(new Error('the model was closed'));
+    if (!this.isInMemory) return;
+    this.runtime.end();
+    if (this.runtime === shared) shared = undefined;
   }
 
   // Switches to the next way.
   giveUp(error) {
     if (this.isClosed || this.ways.length === 1) throw error;
     const failed = this.ways.shift();
+    if (LITTLE_MEMORY || (error.isMissing && !working.has(failed))) missing.add(failed);
     console.warn(`beaker: cannot run ${this.file.name} with ${failed}, trying ${this.way}: ${error.message}`);
   }
 
+  // Returns whether ONNX Runtime has to start.
+  takeRuntime() {
+    if (!LITTLE_MEMORY) {
+      this.stop();
+      this.runtime = new Helper();
+    } else {
+      // A worker can start only one version of ONNX Runtime, with a fixed number of threads
+      if (shared?.way !== this.way) {
+        shared?.end();
+        shared = undefined;
+      }
+      this.runtime = shared ?? Object.assign(new Helper(), { way: this.way });
+    }
+    const isNew = this.runtime !== shared;
+    if (LITTLE_MEMORY) shared = this.runtime;
+    this.runtime.model = this;
+    return isNew;
+  }
+
   async start() {
-    if (LITTLE_MEMORY) inMemory.forEach(other => other.stop());
-    for (;;) {
+    for (let tries = 0, most = MOST_MEMORY; ; ) {
       if (this.isClosed) throw new Error('the model was closed');
+      while (this.ways.length > 1 && missing.has(this.way)) this.ways.shift();
       while ((await this.load()) !== undefined);
+      const { content } = this;
+      this.content = undefined;
+      const isNew = this.takeRuntime();
       try {
-        const facts = await this.ask('open', this.way, this.ort);
-        inMemory.add(this);
+        const facts = await this.runtime.ask(['open', this.file, content, this.way, this.ort, most], [content.buffer]);
+        working.add(this.way);
         return facts;
       } catch (error) {
         this.stop();
-        this.giveUp(error);
+        this.content = error.content;
+        if (!isNew) continue; // The worker may have lost the GPU or run out of memory with the models before
+        if (!/memory/i.test(error.message) || tries === RETRIES.length) {
+          this.giveUp(error);
+          continue;
+        }
+        console.warn(`beaker: waiting for memory to open ${this.file.name}: ${error.message}`);
+        let wait;
+        [wait, most] = RETRIES[tries++];
+        await sleep(wait);
       }
     }
-  }
-
-  ask(...question) {
-    return new Promise((resolve, reject) => {
-      this.fail = reject;
-      this.worker.onerror = event => reject(new Error(event.message ?? 'the worker does not start'));
-      this.worker.onmessage = ({ data }) => ('error' in data ? reject(new Error(data.error)) : resolve(data.answer));
-      this.worker.postMessage(question);
-    });
   }
 }
 
@@ -136,19 +230,28 @@ async function directory(role) {
 // The worker's side ----------------------------------------------------------------------------------------------------
 
 if (globalThis.name === WORKER) {
-  let file, loading, content, run, note;
+  let file, loading, run, release, note;
+  let mostMemory;
+  // ONNX Runtime has no option for this
+  const { Memory } = WebAssembly;
+  WebAssembly.Memory = function (limits) {
+    return new Memory(limits.shared ? { ...limits, maximum: Math.min(limits.maximum, mostMemory / 65536) } : limits);
+  };
+  WebAssembly.Memory.prototype = Memory.prototype;
+
   const answers = {
+    // Returns the number of bytes that are here, and at last all of them.
     async load(wanted) {
-      if (content) return;
-      file = wanted;
-      loading ??= download(file);
-      const { value, done } = await loading.next();
-      if (!done) return value;
-      content = value;
+      loading ??= download(wanted);
+      return (await loading.next()).value;
     },
-    async open(way, ort) {
+    // Takes the place of the model before.
+    async open(wanted, content, way, ort, most) {
+      await answers.release();
+      file = wanted;
+      mostMemory = most;
       const opened = await (way === 'webgpu' ? openOnGpu(content, ort) : openOnCpu(content, ort, way));
-      run = opened.run;
+      ({ run, release } = opened);
       const facts = { inputs: opened.inputs, outputs: opened.outputs, metadata: metadata(content), trusted: false };
       if (opened.gpu) {
         // The outputs depend on the browser and its version, ONNX Runtime and the GPU
@@ -158,24 +261,35 @@ if (globalThis.name === WORKER) {
         if (await has('wrong').catch(() => false)) throw new Error('the outputs on this GPU were wrong before');
         facts.trusted = await has('right').catch(() => false);
       }
-      content = undefined;
       return JSON.stringify(facts);
     },
     run: inputs => run(inputs),
+    async release() {
+      const last = release;
+      run = release = undefined;
+      await last?.();
+    },
     async judge(isRight) {
       try {
         await (await directory(file.role)).getFileHandle(`${note}.${isRight ? 'right' : 'wrong'}`, { create: true });
       } catch {} // Then the next visit checks again
     },
   };
-  onmessage = async ({ data: [question, ...details] }) => {
-    try {
-      postMessage({ answer: await answers[question](...details) });
-    } catch (error) {
-      postMessage({ error: error?.message ?? String(error) });
-    }
+  let last = Promise.resolve();
+  onmessage = ({ data: [question, ...details] }) => {
+    last = last.then(async () => {
+      try {
+        const answer = await answers[question](...details);
+        postMessage({ answer }, answer instanceof Uint8Array ? [answer.buffer] : []);
+      } catch (error) {
+        const content = details.find(detail => detail instanceof Uint8Array && detail.length); // For the next attempt
+        postMessage({ error: error?.message ?? String(error), isMissing: error?.isMissing, content }, content ? [content.buffer] : []);
+      }
+    });
   };
 }
+
+const missingHere = message => Object.assign(new Error(message), { isMissing: true });
 
 async function digest(bytes) {
   const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
@@ -302,7 +416,7 @@ function metadata(file) {
 const shapes = values => values.map(({ shape }) => shape);
 
 async function openOnCpu(content, path, way) {
-  if (way === 'threads' && !crossOriginIsolated) throw new Error('this page may not use threads');
+  if (way === 'threads' && !crossOriginIsolated) throw missingHere('this page may not use threads');
   const ort = await import(`${path}ort.wasm.min.mjs`);
   ort.env.wasm.wasmPaths = path;
   // By default half of the cores, but at most 4. With 3 or 4, all of 9 test pages in Playwright's WebKit on Linux crashed
@@ -315,16 +429,16 @@ async function openOnCpu(content, path, way) {
     const outputs = await session.run(Object.fromEntries(tensors));
     return session.outputNames.map(name => outputs[name].data);
   };
-  return { inputs: shapes(session.inputMetadata), outputs: shapes(session.outputMetadata), run };
+  return { inputs: shapes(session.inputMetadata), outputs: shapes(session.outputMetadata), run, release: () => session.release() };
 }
 
 // Uses graph capture: ONNX Runtime records the GPU commands of the first run and replays them in later runs, which saves
 // much of the time. The inputs and outputs have to stay in the same buffers for that.
 async function openOnGpu(content, path) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw new Error('WebGPU is not available');
+  if (!adapter) throw missingHere('WebGPU is not available');
   const { vendor, architecture, device: model, description, isFallbackAdapter } = adapter.info;
-  if (isFallbackAdapter) throw new Error('the browser only emulates a GPU');
+  if (isFallbackAdapter) throw missingHere('the browser only emulates a GPU');
   // The JSPI build is smaller and starts faster, but not all browsers support it
   const ort = await import(`${path}${'Suspending' in WebAssembly ? 'ort.jspi.min.mjs' : 'ort.webgpu.min.mjs'}`);
   ort.env.wasm.wasmPaths = path;
@@ -382,5 +496,10 @@ async function openOnGpu(content, path) {
     outputs: shapes(session.outputMetadata),
     gpu: [vendor, architecture, model, description].join(),
     run: inputs => Promise.race([run(inputs), lost]),
+    async release() {
+      await session.release();
+      for (const { buffer } of [...from, ...to]) buffer.destroy();
+      for (const copy of copies) copy.destroy();
+    },
   };
 }
