@@ -93,11 +93,14 @@ def fuse(edges: torch.Tensor, bird: torch.Tensor, least: float = 0.85):
 
 def load(name: str):
     """A function for evaluate.py, the size of its input, and the name for its results."""
-    if name.endswith(".pt"):
-        from model import predictor
+    if ".pt" in name:  # RUN/last.pt, or RUN/last.pt@0.1 with another level
+        from model import LEVEL, predictor
 
-        predict, size = predictor(Path(name))
-        return predict, size, Path(name).stem if Path(name).stem != "last" else Path(name).parent.name
+        path, _, level = name.partition("@")
+        predict, size = predictor(Path(path), float(level or LEVEL))
+        path = Path(path)
+        name = path.stem if path.stem != "last" else path.parent.name
+        return predict, size, name + (f"@{level}" if level else "")
     if name.endswith(".onnx"):
         return *onnx(Path(name)), Path(name).stem
     if name == "birefnet-lite":

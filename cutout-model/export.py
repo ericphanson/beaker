@@ -17,7 +17,7 @@ import onnxslim
 import torch
 from torch import nn
 
-from model import Cutout
+from model import Cutout, opacity
 
 SHRINK = Path(__file__).resolve().parent.parent / "tools" / "shrink.py"
 
@@ -28,7 +28,7 @@ class Whole(nn.Module):
         self.model = model
 
     def forward(self, image, box):
-        return self.model(image, box).sigmoid()
+        return opacity(self.model(image, box))
 
 
 def export(model: Cutout, path: Path):

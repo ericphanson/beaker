@@ -12,6 +12,8 @@ import torch.nn.functional as F
 from torch import nn
 
 SIZE = 768
+# What the network is less sure of than this is background, and the same at the other end is solid
+LEVEL = 0.0
 WIDTHS = (24, 32, 48, 64, 96)  # of the decoder, from the largest map to the smallest
 MEAN, SD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
@@ -139,7 +141,12 @@ class Cutout(nn.Module):
         return (logits, coarse) if self.training else logits
 
 
-def predictor(path: Path):
+def opacity(logits: torch.Tensor, level: float = LEVEL) -> torch.Tensor:
+    """From 0 to 1, without the faint haze that is left in the background."""
+    return ((logits.sigmoid() - level) / (1 - 2 * level)).clamp(0, 1)
+
+
+def predictor(path: Path, level: float = LEVEL):
     kept = torch.load(path, map_location="cpu", weights_only=True)
     model = Cutout(**kept["about"], pretrained=False)
     model.load_state_dict(kept["model"])
@@ -149,6 +156,6 @@ def predictor(path: Path):
     def predict(pictures, boxes):
         with torch.autocast("cuda", torch.bfloat16):
             found = model(pictures.permute(0, 3, 1, 2) / 255, boxes)
-        return found.float().sigmoid()[:, 0]
+        return opacity(found.float(), level)[:, 0]
 
     return predict, kept["about"]["size"]
