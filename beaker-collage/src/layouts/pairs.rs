@@ -5,6 +5,7 @@
 //! a single bird.
 
 use anyhow::Result;
+use rayon::prelude::*;
 
 use super::packed::fill;
 use super::{Arranged, Task};
@@ -73,7 +74,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
 /// that suits nobody.
 fn partners(task: &Task, dice: &mut Dice) -> Vec<Couple> {
     let count = task.birds.len();
-    let couple = Vec::from_iter((0..count).map(|a| {
+    let couple = Vec::from_par_iter((0..count).into_par_iter().map(|a| {
         let couple = |b: usize| (a < b).then(|| couple(task, a, b));
         Vec::from_iter((0..count).map(couple))
     }));
