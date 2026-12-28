@@ -31,7 +31,7 @@ use self::rosette::Rosette;
 use crate::bird::Bird;
 use crate::draw::Finish;
 use crate::geometry::Point;
-use crate::ground::suiting;
+use crate::ground::{liveliness, suiting};
 
 /// The patterns, for programs that offer them by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,14 +252,14 @@ fn points(bird: &Bird) -> Vec<Point> {
 
 /// How far a bird reaches from its middle, as a multiple of what a disc with its area would. It is about
 /// 1.5 for a compact bird, and 2 or more for one with spread wings or long legs.
-fn sprawl(bird: &Bird) -> f32 {
+pub(crate) fn sprawl(bird: &Bird) -> f32 {
     let area = points(bird).len() as f32 * GRAIN * GRAIN;
     let far = bird.outline.extremes.iter().map(|point| point.length());
     far.fold(0.0, f32::max) / (area / std::f32::consts::PI).sqrt()
 }
 
-/// The birds that suit a pattern best, at most this many: whole and sharp ones that differ in color. The best
-/// one comes first.
+/// The birds that suit a pattern best, at most this many: whole, sharp and colorful ones that differ in color. The
+/// best one comes first.
 pub fn best(birds: &[Bird], count: usize) -> Vec<usize> {
     /// A bird in a color that is this far from those of the others, from 0 to 255, is different enough.
     const APART: f32 = 90.0;
@@ -272,8 +272,9 @@ pub fn best(birds: &[Bird], count: usize) -> Vec<usize> {
             bird.looks_at_us(),
         ];
         let flaws = flaws.into_iter().filter(|has| *has).count();
-        // More pixels than for half of a large picture do not help.
-        (bird.crisp() / 700.0).min(1.0) * libm::powf(0.4, flaws as f32)
+        // Most patterns do not show a bird larger than this, so more pixels do not help.
+        let sharp = (bird.crisp() / 350.0).min(1.0);
+        sharp * liveliness(&bird.pixels) * libm::powf(0.4, flaws as f32)
     };
     let scores = Vec::from_iter(birds.iter().map(score));
     let mut chosen: Vec<usize> = Vec::new();
@@ -327,6 +328,23 @@ mod tests {
             assert!(first.birds.iter().all(|bird| *bird < birds.len()));
         }
         Ok(())
+    }
+
+    #[test]
+    fn colorful_birds_come_first() {
+        let mut birds = made_up::birds(8);
+        let gray = |bird: &mut Bird| {
+            let mut pixels = RgbaImage::clone(&bird.pixels);
+            pixels.pixels_mut().for_each(|pixel| {
+                let [.., opacity] = pixel.0;
+                pixel.0 = [40, 40, 40, opacity];
+            });
+            bird.pixels = pixels.into();
+        };
+        birds[..5].iter_mut().for_each(gray);
+        let mut chosen = best(&birds, 3);
+        chosen.sort_unstable();
+        assert_eq!(chosen, [5, 6, 7]);
     }
 
     #[test]

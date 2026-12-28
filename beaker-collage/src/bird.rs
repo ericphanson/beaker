@@ -6,6 +6,7 @@
 //! their shape and however many pixels their pictures have.
 
 use std::ops::Add;
+use std::sync::Arc;
 
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{PixelType, Resizer};
@@ -121,11 +122,12 @@ pub struct Names {
     pub scientific: String,
 }
 
-/// A bird to arrange. Use [`Bird::new`], which measures everything that layouts need.
+/// A bird to arrange. Use [`Bird::new`], which measures everything that layouts need. Clones share the picture,
+/// so a program can cheaply clone the birds that somebody has selected and send them to another thread.
 #[derive(Debug, Clone)]
 pub struct Bird {
     /// In sRGB, with transparent background, and cropped to the bird.
-    pub pixels: RgbaImage,
+    pub pixels: Arc<RgbaImage>,
     pub about: About,
     /// Pixels per unit. The size to the eye lies between the root of the area and the half length, so
     /// that a long tail counts, but not in full.
@@ -176,7 +178,7 @@ impl Bird {
             face: Vec::new(),
             color: average_color(&pixels),
             whole: largest_piece(&is_in, columns) as f32 / count,
-            pixels,
+            pixels: Arc::new(pixels),
             about,
         };
         bird.outline.extremes = extremes(&bird);
@@ -216,7 +218,7 @@ impl Bird {
         let mut outline = Outline::new(&is_in, columns, -corner / each, 1.0 / each);
         outline.extremes = extremes;
         Self {
-            pixels: RgbaImage::new(1, 1),
+            pixels: Arc::new(RgbaImage::new(1, 1)),
             about: About::default(),
             unit: 1.0,
             middle: Point::default(),
@@ -284,7 +286,7 @@ impl Bird {
             new_height as f32 / height as f32,
         );
         let scaled = |p: Point| Point::new(p.x * x, p.y * y);
-        self.pixels = resized(&self.pixels, new_width, new_height);
+        self.pixels = Arc::new(resized(&self.pixels, new_width, new_height));
         self.unit *= (x * y).sqrt();
         self.middle = scaled(self.middle);
         let Self { about, .. } = self;

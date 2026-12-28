@@ -8,8 +8,8 @@ use anyhow::{anyhow, Result};
 use beaker::collage::pattern::{Choices, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::{
-    arrange, cut_out, from_photo, ground, save_memory, Arrangement, Bird, Design, Finish, Flaw,
-    FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
+    arrange, cut_out, from_photo, ground, save_memory, text, Arrangement, Bird, Design, Finish,
+    Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
 };
 use beaker::count;
 use beaker::cutout::Cutter;
@@ -123,7 +123,8 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     ) in records.into_iter().enumerate()
     {
         let of_photo = saved.as_ref().ok().and_then(|(file, _, shown)| {
-            let (places, left_out) = shown.of_photo(&birds, number, first..end, unclear)?;
+            let (places, left_out) =
+                shown.of_photo(&record, &birds, number, first..end, unclear)?;
             Some(InCollage {
                 file: file.clone(),
                 places,
@@ -205,7 +206,9 @@ fn check(args: &Collage) -> Result<()> {
     ] {
         check_usage(is_right, why)?;
     }
-    Ok(())
+    let missing = String::from_iter(text::missing(args.text.as_deref().unwrap_or_default()));
+    let why = format!("--text cannot have {missing}, only Latin, Greek and Cyrillic letters");
+    check_usage(missing.is_empty(), &why)
 }
 
 /// The finished collage, and as vector graphics if it is saved as an SVG.
@@ -257,7 +260,13 @@ fn make(
             (drawn.picture, None, Shown::Pattern(drawn.birds))
         }
         (None, Design::Layout(layout)) => {
-            let arrangement = arrange(birds, args.size, &style(args, layout), &|_| is_wanted())?;
+            let mut arrangement =
+                arrange(birds, args.size, &style(args, layout), &|_| is_wanted())?;
+            if args.print.is_some() {
+                let times = args.size[0] as f32 / arrangement.size[0] as f32;
+                arrangement = arrangement.scaled(times);
+                arrangement.size = args.size;
+            }
             let scene = args.print.map(|_| Scene::of(&arrangement, birds));
             let picture = match scene {
                 Some(_) => RgbaImage::new(1, 1),
@@ -302,9 +311,13 @@ fn make(
 }
 
 fn style(args: &Collage, layout: Layout) -> Style {
-    let layout = match &args.text {
-        Some(text) => Layout::Shape(Shape::Text(text.clone())),
-        None => layout,
+    let layout = match (layout, &args.text) {
+        (_, Some(text)) => Layout::Shape(Shape::Text(text.clone())),
+        // The person chose which photo comes first.
+        (Layout::Shape(Shape::Bird(None)), _) if args.photos.photos[0].is_file() => {
+            Layout::Shape(Shape::Bird(Some(0)))
+        }
+        (layout, _) => layout,
     };
     let usual = Style::of(layout);
     Style {
@@ -374,6 +387,7 @@ impl Shown {
     /// Where the birds of a photo are, and why others are left out. `None` if the photo has no birds.
     fn of_photo(
         &self,
+        record: &Record,
         birds: &[Bird],
         number: usize,
         mine: std::ops::Range<usize>,
@@ -397,6 +411,7 @@ impl Shown {
                 left_out.extend(repeat_n(HIDDEN.to_string(), unclear));
             }
             Self::Photo(photo) if *photo == number => {}
+            Self::Photo(_) if record.birds().is_empty() => return None,
             Self::Photo(_) => left_out.push("another photo suits the pattern better".to_string()),
         }
         Some((places, left_out))

@@ -943,13 +943,13 @@ impl Repeat {
 }
 
 fn fade(bird: &mut Bird, opacity: impl Fn(&Bird, Point) -> f32) {
-    let mut pixels = std::mem::take(&mut bird.pixels);
+    let mut pixels = RgbaImage::clone(&bird.pixels);
     for (x, y, pixel) in pixels.enumerate_pixels_mut() {
         let at = bird.to_units(Point::new(x as f32 + 0.5, y as f32 + 0.5));
         let opacity = opacity(bird, at).clamp(0.0, 1.0);
         pixel.0[3] = (f32::from(pixel.0[3]) * opacity).round() as u8;
     }
-    bird.pixels = pixels;
+    bird.pixels = pixels.into();
 }
 
 /// 1 on the face, and less at its edge.

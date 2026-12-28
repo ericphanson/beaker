@@ -26,6 +26,9 @@ const MARGIN: f32 = 0.05;
 const TEXT: f32 = 0.062;
 const TEXTS: [f32; 2] = [0.011, 0.03];
 const LEADING: f32 = 1.15;
+/// If letters of the least height are larger than this, as a multiple of what suits the birds, there is no room for
+/// a second name.
+const CRAMPED: f32 = 1.4;
 /// Scientific names are smaller.
 const SMALLER: f32 = 0.86;
 /// A name that is wider than this gets a second line, in sides of that square.
@@ -162,7 +165,10 @@ fn cell(task: &Task, k: usize, text: f32, long: f32) -> Cell {
     place.size *= (LONGEST / (WIDE * size.x).max(size.y)).min(1.0);
 
     let names = bird.about.names.as_ref().filter(|_| task.style.has_names);
-    let names = names.map(captions).unwrap_or_default();
+    let mut names = names.map(captions).unwrap_or_default();
+    if text > CRAMPED * TEXT / LONG * long {
+        names.truncate(1);
+    }
     let scientific = bird.about.names.as_ref().map(|names| &names.scientific);
     let width = |line: &str| Line::new(line, Weight::Caption).width * text;
     let mut lines = Vec::new();

@@ -473,7 +473,7 @@ pub struct Collage {
     pub output: Target,
 
     /// Width and height in pixels. The collage gets smaller, in the same shape, rather than show
-    /// birds larger than in their photos
+    /// birds larger than in their photos, unless you use --print
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "3000x2000", value_parser = size)]
     pub size: [u32; 2],
 
@@ -783,8 +783,8 @@ const LAYOUTS: [(&str, &str, Layout); 13] = [
     ),
     (
         "silhouette",
-        "In the outline of the first bird of the first photo",
-        Layout::Shape(Shape::Bird(0)),
+        "In the outline of a bird: the first one if the first of the PHOTOS is a file, or else the clearest one",
+        Layout::Shape(Shape::Bird(None)),
     ),
     (
         "repeat",

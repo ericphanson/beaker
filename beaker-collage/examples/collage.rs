@@ -68,7 +68,8 @@ fn main() -> Result<()> {
     time("arrange", start);
     if let Some(changes) = changes.get("print") {
         let start = Instant::now();
-        let scene = Scene::of(&found, &birds);
+        let times = size[0] as f32 / found.size[0] as f32;
+        let scene = Scene::of(&found.scaled(times), &birds);
         time("scene", start);
         let technique = serde_json::from_value(changes["technique"].clone())?;
         let mut print = serde_json::to_value(Print::of(technique))?;

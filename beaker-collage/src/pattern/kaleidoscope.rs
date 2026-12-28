@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::Choices;
 use crate::bird::{About, Bird};
 use crate::geometry::{wrap, Dice, Point, Rect};
-use crate::ground::lab;
+use crate::ground::{lab, liveliness};
 
 /// The root of 3, and one divided by it.
 const R3: f32 = 1.732_050_8;
@@ -499,7 +499,7 @@ impl Source {
         let bottom = margin(far.bottom - height as f32);
         let size = [width + left + right, height + top + bottom];
         let mut picture = RgbaImage::from_pixel(size[0], size[1], Rgba([r, g, b, 255]));
-        overlay(&mut picture, &bird.pixels, left.into(), top.into());
+        overlay(&mut picture, &*bird.pixels, left.into(), top.into());
         let photo = RgbImage::from_fn(size[0], size[1], |x, y| {
             let [r, g, b, _] = picture.get_pixel(x, y).0;
             Rgb([r, g, b])
@@ -508,8 +508,7 @@ impl Source {
         Some(Self::new(photo, head))
     }
 
-    /// The flower, or the best wallpaper, with what a person chose. The number tells how good it is, from 0 to 1. The
-    /// flower is as good as its head is large and sharp.
+    /// The flower, or the best wallpaper, with what a person chose. The number tells how good it is, from 0 to 1.
     pub fn pattern(&self, is_wallpaper: bool, choices: &Choices) -> (Kaleidoscope, f32) {
         let flower = Kaleidoscope::flower(&self.head);
         let copies = choices.copies.map(|copies| copies.max(1) as f32);
@@ -519,7 +518,8 @@ impl Source {
                 way: Way::Flower(petals),
                 ..flower
             };
-            return (flower, 1.0);
+            let score = 0.3 + 0.7 * liveliness(&self.picture(&flower, [120, 80]));
+            return (flower, score);
         }
         // Each flower is two petals wide.
         let scale = copies.map_or(SCALE, |copies| 0.5 / copies);

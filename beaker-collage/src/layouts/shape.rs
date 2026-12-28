@@ -5,9 +5,10 @@ use anyhow::Result;
 
 use super::spread::spread;
 use super::{Arranged, Task};
-use crate::bird::Outline;
+use crate::bird::{Bird, Outline};
 use crate::geometry::{Point, Rect};
 use crate::packing::{grow, Room};
+use crate::pattern::sprawl;
 use crate::place::Place;
 use crate::setting::Setting;
 use crate::text::{Line, Weight};
@@ -45,6 +46,7 @@ pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
     let canvas = task.canvas;
     let mut center = canvas / 2.0;
     let mut repeated = task.clone();
+    let mut without_legs = None;
     let paper = match shape {
         Shape::Heart => {
             let (paper, bounds) = heart(canvas);
@@ -64,19 +66,31 @@ pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
             paper
         }
         Shape::Bird(bird) => {
-            let outline = &task.birds[*bird].outline;
+            let outline = &task.birds[bird.unwrap_or(0)].outline;
             let bounds = Rect::around(outline.extremes.iter().copied());
             let size = fitting(canvas, bounds);
             let place = Place::new(0, center - bounds.center() * size, size);
             let frame = place.frame();
-            Outline::on_canvas(canvas, |p| size * outline.distance(frame.to_bird(p)))
+            let around = |p: Point, radius: f32| {
+                let around = (0..6).map(|k| p + Point::toward(60.0 * k as f32) * radius);
+                around.map(|p| outline.distance(p)).sum::<f32>() / 6.0
+            };
+            // The outline is coarse, so its steps could be seen in a large silhouette. Thin legs stay as they
+            // are, because they would vanish.
+            let edge = |p: Point| around(p, SMOOTH).min(outline.distance(p) + STEP);
+            let body = |p: Point| edge(p).max(around(p, LEG));
+            without_legs = Some(Outline::on_canvas(canvas, |p| {
+                size * body(frame.to_bird(p))
+            }));
+            Outline::on_canvas(canvas, |p| size * edge(frame.to_bird(p)))
         }
     };
     let count = repeated.birds.len() as f32;
     let look = |at: Point| task.look(center, (at - center).angle() + 90.0);
-    let weight = weights(canvas, &paper, count);
-    let first = spread(&repeated, &paper, &weight, &look);
-    let mut places = grow(&repeated, Room::Within(&paper), &look, &first)?;
+    let room = without_legs.as_ref().unwrap_or(&paper);
+    let weight = weights(canvas, room, count);
+    let first = spread(&repeated, room, &weight, &look);
+    let mut places = grow(&repeated, Room::Within(room), &look, &first)?;
     for place in &mut places {
         place.bird %= task.birds.len().max(1);
     }
@@ -168,6 +182,34 @@ fn heart(canvas: Point) -> (Outline, Rect) {
     };
     let moved = |p: Point| canvas / 2.0 + (p - bounds.center()) * size;
     (Outline::on_canvas(canvas, distance), bounds.map(moved))
+}
+
+/// The radius within which the outline of a silhouette is smoothed, in sizes of the bird.
+const SMOOTH: f32 = 0.045;
+/// The height of the steps in the outline.
+const STEP: f32 = 0.008;
+/// Nothing is put on legs, which are thinner than this.
+const LEG: f32 = 0.12;
+
+/// The bird that is easiest to recognize by its silhouette: whole, seen from the side, and with a tail or legs, but
+/// not with open wings, which are too thin for other birds.
+pub(crate) fn clearest(birds: &[&Bird]) -> usize {
+    /// The [`sprawl`] of a songbird on a branch.
+    const TYPICAL: f32 = 1.75;
+    let unclear = |bird: &Bird| {
+        let flaws = [
+            bird.is_cut.contains(&true),
+            bird.is_in_pieces(),
+            bird.about.others > 0,
+            bird.about.bill.is_none(),
+            bird.gaze.is_none(),
+        ];
+        let flaws = flaws.into_iter().filter(|has| *has).count();
+        flaws as f32 + (sprawl(bird) - TYPICAL).abs()
+    };
+    let unclear = birds.iter().map(|bird| unclear(bird)).enumerate();
+    let best = unclear.reduce(|a, b| if b.1 < a.1 { b } else { a });
+    best.map_or(0, |(bird, _)| bird)
 }
 
 /// Words, on as many lines as let the letters be largest.

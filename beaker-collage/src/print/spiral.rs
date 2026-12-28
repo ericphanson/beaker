@@ -25,7 +25,9 @@ pub(super) fn print(scene: &Scene, print: &Print) -> Printed {
     let paper = print.paper.unwrap_or(WARM_WHITE);
     let pixels = scene.prepared([0; 3], 0.8);
     let palette = Palette::of(&pixels);
-    let inks = print.inks(&palette, paper, 1);
+    // One line shows one bird, but birds of many colors need more. Only a single bird has a gaze here.
+    let usual = if scene.gaze.is_some() { 1 } else { 3 };
+    let inks = print.inks(&palette, paper, usual);
     let table = Table::of_inks(&inks, paper, &palette, STRENGTH);
     let levels = Levels::new(&pixels);
     let size = [pixels.width(), pixels.height()];
