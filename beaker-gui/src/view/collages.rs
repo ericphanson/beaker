@@ -612,7 +612,7 @@ impl Collages {
         // Birds look at a mouse, and at a finger beside them. A finger on a bird touches or moves it.
         let is_touch = ui.input(|input| input.any_touches());
         let pointer = match self.touch {
-            Some(Touch::Fly) => response.interact_pointer_pos(),
+            Some(Touch::Fly) => ui.input(|input| input.pointer.interact_pos()),
             _ => response.hover_pos().filter(|_| !is_touch),
         };
         let (look, aiming) = self.aim();
@@ -662,7 +662,7 @@ impl Collages {
             return;
         }
         let kind = self.kind();
-        // After a long touch, egui has no `interact_pointer_pos` for the canvas.
+        // After a long touch, egui forgets that the finger is on the canvas, so `response` is not enough.
         let (origin, at) =
             ui.input(|input| (input.pointer.press_origin(), input.pointer.interact_pos()));
         let (is_down, has_moved) = ui.input(|input| {
@@ -681,10 +681,11 @@ impl Collages {
             }
             // A second touch lets go of it.
             self.held = if bird == self.held { None } else { bird };
-        } else if self.touch.is_none() && response.is_pointer_button_down_on() {
-            let begins = response.drag_started();
-            match hit(origin) {
-                Some(bird) if begins && self.can_move() || response.long_touched() => {
+        } else if self.touch.is_none() {
+            let (begins, is_long) = (response.drag_started(), response.long_touched());
+            let is_on_it = begins || is_long || response.is_pointer_button_down_on();
+            match hit(origin.filter(|_| is_on_it)) {
+                Some(bird) if begins && self.can_move() || is_long => {
                     if !begins {
                         crate::buzz(10);
                     }
@@ -692,7 +693,9 @@ impl Collages {
                     // From here on, so that it does not jump.
                     self.touch = at.and_then(|at| self.carry(bird, canvas, at));
                 }
-                bird if begins || is_touch && bird.is_none() => self.touch = Some(Touch::Fly),
+                bird if begins || is_touch && is_on_it && bird.is_none() => {
+                    self.touch = Some(Touch::Fly);
+                }
                 _ => {}
             }
         }
@@ -715,7 +718,7 @@ impl Collages {
             }
             (Some(Touch::Fly), at) if !is_down => {
                 self.touch = None;
-                if let Some(at) = at.filter(|_| is_pinned && response.drag_stopped()) {
+                if let Some(at) = at.filter(|_| is_pinned && !response.clicked()) {
                     self.pin(kind, canvas, at);
                 }
             }
@@ -996,15 +999,21 @@ impl Collages {
 
     /// Where a bird is that no other one covers.
     pub fn a_bird(&self) -> [f32; 2] {
-        let mut birds = self.cast.now.iter();
+        self.a_bird_but(None)
+    }
+
+    pub fn a_bird_but(&self, other: Option<u32>) -> [f32; 2] {
         // At the lower edge there can be a question.
-        let middle = self
+        let lowest = self
             .stage
             .canvas
             .map_or(0.0, |canvas| canvas.bottom() - 0.3 * canvas.height());
-        let is_free =
-            |at: &Pos2| at.y < middle && self.stage.bird_at(&self.cast.birds, *at).is_some();
-        let at = birds.find_map(|&bird| self.stage.on_screen(bird).filter(is_free));
+        let mut birds = self.cast.now.iter().filter(|bird| Some(**bird) != other);
+        let at = birds.find_map(|&bird| {
+            let at = self.stage.on_screen(bird)?;
+            let hit = self.stage.bird_at(&self.cast.birds, at);
+            (at.y < lowest && hit == Some(bird)).then_some(at)
+        });
         at.expect("there are birds").into()
     }
 

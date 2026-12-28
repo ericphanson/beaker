@@ -84,7 +84,11 @@ impl Icon {
             // The corners around a bird, and the arrow at its head, as `parts` draws them.
             Icon::Boxes => {
                 for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                    line(&[at(3.5 * x, 7.5 * y), at(8.5 * x, 7.5 * y), at(8.5 * x, 2.5 * y)]);
+                    line(&[
+                        at(3.5 * x, 7.5 * y),
+                        at(8.5 * x, 7.5 * y),
+                        at(8.5 * x, 2.5 * y),
+                    ]);
                 }
             }
             Icon::Direction => {

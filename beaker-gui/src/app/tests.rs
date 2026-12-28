@@ -647,7 +647,10 @@ fn drag(gui: &mut Gui, at: [f32; 2], by: [f32; 2], is_held: bool) {
             let own = pos - egui::Pos2::from(finger);
             let known = *off.get_or_insert(own);
             assert!((own - known).length() < 0.1, "{own:?} instead of {known:?}");
-            assert!(own.length() < 12.0, "it is {own:?} away from the finger");
+            // It begins to move a little after the finger, and then does not jump to it.
+            let start = first.iter().find(|one| one.0 == bird).unwrap().1;
+            let late = own - (start - egui::Pos2::from(at));
+            assert!(late.length() < 12.0, "it is {late:?} behind the finger");
         }
         if off.is_some() {
             assert_eq!(others(bird, now), others(bird, first.clone()));
@@ -698,7 +701,7 @@ fn a_finger_moves_a_bird_and_nothing_else() {
     touch(&mut gui, Start, [at[0], at[1] + 60.0]);
     touch(&mut gui, End, [at[0], at[1] + 60.0]);
     let front = birds(&gui).last().unwrap().0;
-    let at = gui.state().views.collages.a_bird();
+    let at = gui.state().views.collages.a_bird_but(Some(front as u32));
     drag(&mut gui, at, [20.0, 20.0], false);
     assert_ne!(birds(&gui).last().unwrap().0, front);
 }
@@ -712,8 +715,15 @@ fn birds_look_at_a_finger_beside_them() {
     let at = gui.state().views.collages.a_gap();
     touch(&mut gui, Start, at);
     gui.run_steps(30);
-    assert_ne!(birds(&gui), first);
-    touch(&mut gui, End, at);
+    let looking = birds(&gui);
+    assert_ne!(looking, first);
+    // They still do after a while.
+    gui.run_steps(60);
+    let other = [390.0 - at[0], 300.0];
+    touch(&mut gui, egui::TouchPhase::Move, other);
+    gui.run_steps(30);
+    assert_ne!(birds(&gui), looking);
+    touch(&mut gui, End, other);
     gui.run_steps(70);
     rest(&mut gui);
     for (now, first) in birds(&gui).iter().zip(&first) {
