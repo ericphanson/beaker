@@ -36,28 +36,37 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 
 | File in `beaker-gui/src/` | Task |
 |---|---|
-| `collage.rs` | What a person can choose. A `Recipe` (design, paper, print, format, and the `Tuning` of each design) is kept between visits. A `Choice` adds what belongs to these birds: which are out, moved, flipped, or enlarged. Both become a `Plan`, which the library can draw and which `Plan::command` writes as a command line. `Kind` lists the designs, their names, and the few `Knob`s that each one shows |
+| `collage.rs` | What a person can choose. A `Recipe` (design, paper, print, format, and the `Tuning` of each design) is kept between visits. A `Choice` adds what belongs to these birds: which are chosen, out, moved, flipped, or enlarged. Both become a `Plan`, which the library can draw and which `Plan::command` writes as a command line. `Kind` lists the designs, their names, and the few `Knob`s that each one shows |
 | `collage/cutouts.rs` | A cutout and what is known about the bird, as a file for the cache. `Cutout::round` is an oval piece of the photo, for birds that are not cut out yet |
 | `collage/studio.rs` | Arranges and draws `Plan`s, natively in a thread and in browsers in a web worker (`web/studio.js`). A new order replaces the one before |
 | `view/collages.rs` | The page: the picture, the gestures, the history, and one line of hints |
-| `view/collages/cast.rs` | Which birds there are, which are left out and why, and which cutouts are missing |
+| `view/collages/cast.rs` | The birds that beaker chooses, which are left out and why, and which cutouts are missing |
+| `view/collages/choose.rs` | Choosing birds beside the collage, and the other photos of the bird that is touched |
 | `view/collages/stage.rs` | Moves and paints the birds, as textures on meshes |
 | `view/collages/film.rs`, `panels.rs` | The small pictures, and the tabs under the picture (on a computer, the panel beside it) |
 | `sheets/collage.rs` | Saving |
 
 - **Two studios** run at a time: `live` for the large picture and for files, and `side` for the small ones, with fewer birds and small cutouts. In browsers they start one after the other, because WebKit refuses to import the program for two workers at once.
-- **While a knob turns**, patterns and prints are rough, with half as many pixels from side to side. When it is let go, a sharp one follows. `Order::Show::stays` keeps the arrangement if only the cutouts have changed.
-- **Birds join.** The collage starts with round pieces of the photos and the cutouts in the cache. Each new cutout replaces its round piece where it is. When all are cut out, the birds are arranged once more. The model for this has less than 3 MB, so it is downloaded without asking.
+- **While a knob turns**, patterns and prints are rough, with half as many pixels from side to side. When it is let go, a sharp one follows. `Order::Show::stays` keeps the arrangement of an earlier picture if only the cutouts have changed.
+- **Birds join.** The collage starts with round pieces of the photos and the cutouts in the cache. Each new cutout replaces its round piece where it is. When all are cut out, the birds are arranged once more. Birds that a person puts in are arranged at once. The model for this has less than 3 MB, so it is downloaded without asking.
 - **Files** are made ahead, so that saving is quick. `Order::Save` has a number and the round of the cutouts, and an answer with an older one is ignored. If a studio breaks twice on the same choice, the page says so and does not try again until something is changed.
 - **Birds that are repeated,** as in Word and Gift wrap, cannot be moved, because their places belong to the design. The last bird cannot be taken out.
 - **Knobs** that depend on the shape of the picture, such as the rows of Ribbons, get it as `size` in `Recipe::value`. The plan contains the result, so that the screen, the file and the command agree.
-- **Which birds:** the selected ones when Collages is opened, otherwise the best bird of each species that is shown, and with fewer than five species, the best bird of each series. At most 40 are taken, or 24 on a phone.
-- **Moving a bird.** A finger or a mouse that drags a bird moves it, and nothing else changes: `live` gets no orders and its answers wait until the bird is let go. The bird that was changed last is in front (`Hand::raised`), and its name goes with it (`Caption::bird`). Birds look at a finger only if it begins beside them, and not while a bird is held. If more birds are cut out after one was moved, they all join at the end, at once.
+- **Which birds:** the selected ones when Collages is opened from there, otherwise the best bird of each species that is shown, and with fewer than five species, the best bird of each series. At most 40 are taken, or 24 on a phone.
+- **Beaker chooses whole birds.** `cast::best_first` puts birds that touch the edge of their photo or show no head after the others. Only the cutout shows what else is missing (`Bird::missing_part`). So if the best bird of a species or series is not whole, beaker cuts out the next one, up to four, one after the other. Until then, the round piece of the first one stays where it is. If none of the four is whole, the species is left out, and one touch under Birds puts it in. If this leaves no bird at all, the best ones are shown as they are.
+- **People choose birds, not photos.** "Choose birds" (`#collages/birds`) shows close-ups of all birds by species, best first, beside the collage. One touch puts a bird in or takes it out, and one that is cut off or partly hidden says so. A single bird is not made into a pattern there, because others will follow. Nothing that a person has put in is left out by a rule. Photos has its own way of selecting, which is about keeping and rejecting.
+- **Seats.** Each bird in the collage has a seat, which is a number, and whatever was done to the bird belongs to its seat. When a bird is touched, the other photos of the same species are offered, or those of the same series if the collage has one bird of each. The new bird takes the seat of the old one (`Choice::replace`), and the studio puts it where the other one was without moving the rest (`with_others`). It always starts from the arrangement before the first swap, because a bird would otherwise get smaller with each photo that somebody tries. Captions with another name, and birds that had no place, need a new arrangement.
+- **Moving a bird.** A finger or a mouse that drags a bird moves it, and nothing else changes: `live` gets no orders and its answers wait until the bird is let go. The bird that was changed last is in front (`Hand::raised`), and its name goes with it (`Caption::bird`). Birds look at a finger only if it begins beside them.
+- **What a person has arranged stays.** Once a bird was moved, enlarged or flipped, better cutouts and other photos do not move the rest, and a bird that is taken out leaves a gap. Birds that are cut out later wait until the person touches "Add". Shuffle, another design or another shape arranges all birds anew.
+- **Undo** brings back the places, too. Each choice is remembered with the number and the seats of the picture that showed it (`Shown`), and `stays` names that picture.
+- **When photos are added,** the collage keeps its birds. When all photos are other ones, it is a new collage.
 - **To add a design,** add a `Kind` with its name, its knobs, and its `Design`. `every_design_has_a_name_and_a_command_that_works` checks the rest. To add a knob, add a `Knob` and say in `Tuning` what it changes.
 - **Patterns and prints** are pictures without separate birds, so nobody can touch a bird in them. To make a pattern of one certain bird, touch it under Birds and choose "Use it".
 
 What is missing:
 
+- The command to copy has the photos, not the birds. `beaker collage` takes all birds of these photos, chooses again which to leave out, and does not know which ones were moved, flipped or enlarged.
+- A bird that comes in the place of another one can overlap its neighbors a little, until Shuffle arranges all of them anew.
 - The four control points of a flock, and any other shape than the ones of the library, cannot be drawn by hand.
 - A collage is not stored as such. Only the recipe is, so moved birds are forgotten when the GUI is closed.
 - Flowers and kaleidoscopes use the cutout on a plain color. `beaker::collage::from_photo` would look better, but the studio does not have the photos.

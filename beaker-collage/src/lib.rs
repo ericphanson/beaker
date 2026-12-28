@@ -182,6 +182,14 @@ impl Layout {
             Self::Flock(_) => "flock",
         }
     }
+
+    /// The position of the bird that a person has chosen for the middle or the silhouette.
+    pub fn star(&mut self) -> Option<&mut usize> {
+        match self {
+            Self::Stare(star) | Self::Shape(Shape::Bird(star)) => star.as_mut(),
+            _ => None,
+        }
+    }
 }
 
 /// A [layout](Layout), which shows each bird once, or a [pattern](Pattern) of one or a few of them.
@@ -370,14 +378,14 @@ pub fn arrange_with(
     }
     // The bird that a person has chosen for the layout is never left out.
     let mut layout = style.layout.clone();
-    if let Layout::Stare(Some(special)) | Layout::Shape(Shape::Bird(Some(special))) = &mut layout {
+    if let Some(special) = layout.star() {
         ensure!(*special < birds.len(), "there is no bird {special}");
         flaws[*special] = None;
     }
     let judged = flaws.iter().enumerate();
     let judged = judged.map(|(k, flaw)| flaw.filter(|_| !wanted.contains(&k)));
     let (chosen, left_out) = flaw::choose(&Vec::from_iter(judged));
-    if let Layout::Stare(Some(special)) | Layout::Shape(Shape::Bird(Some(special))) = &mut layout {
+    if let Some(special) = layout.star() {
         *special = chosen.binary_search(special).unwrap_or(0);
     }
     let shown = Vec::from_iter(chosen.iter().map(|&k| &birds[k]));

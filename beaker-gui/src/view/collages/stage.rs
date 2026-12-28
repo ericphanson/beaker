@@ -109,6 +109,8 @@ pub struct Wish<'a> {
     /// Compared with the size that they have.
     pub grown: f32,
     pub held: Option<u32>,
+    /// A bird that is not painted, because another one is about to take its place.
+    pub hidden: Option<u32>,
     /// A point that they look at all the time.
     pub pin: Option<Point>,
     pub is_transparent: bool,
@@ -195,6 +197,12 @@ impl Stage {
         (self.below, self.above) = (Layer::default(), Layer::default());
     }
 
+    /// Without birds there is only paper.
+    pub fn clear(&mut self) {
+        self.leave_birds();
+        (self.whole, self.is_whole) = (Layer::default(), false);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.arranged.is_none() && !self.is_whole
     }
@@ -216,6 +224,22 @@ impl Stage {
         let near = all.filter(|(away, _)| *away < REACH);
         let (_, hit) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
         Some(hit.bird as u32)
+    }
+
+    /// The box around a bird, on the screen.
+    pub fn area_of(&self, birds: &[Bird], number: u32) -> Option<Rect> {
+        let (canvas, place) = (self.canvas?, self.place(number)?);
+        let bounds = place.bounds(&birds[place.bird]).corners();
+        let points = Vec::from_iter(bounds.map(|at| self.to_screen(canvas, at)));
+        Some(Rect::from_points(&points))
+    }
+
+    /// Whether a bird has come into the picture and is about as large as it will be.
+    pub fn has_come(&self, number: u32) -> bool {
+        let places = self.arranged.iter().flat_map(|arranged| &arranged.places);
+        let mut own = places.filter(|place| place.bird == number as usize);
+        let now = self.place(number).map_or(0.0, |place| place.size);
+        self.stickers.contains_key(&number) && own.any(|goal| now > 0.8 * goal.size)
     }
 
     pub fn place(&self, number: u32) -> Option<Place> {
@@ -366,7 +390,9 @@ impl Stage {
                 pose.place = self.in_row(&birds[pose.place.bird], pose.place);
             }
             self.poses.push(pose.place);
-            let Some(Sticker { texture, area }) = self.stickers.get(&number) else {
+            let sticker = self.stickers.get(&number);
+            let sticker = sticker.filter(|_| wish.hidden != Some(number));
+            let Some(Sticker { texture, area }) = sticker else {
                 continue;
             };
             let frame = pose.place.frame();

@@ -54,8 +54,8 @@ pub enum Step {
     Photo(Item),
     /// A series, by its first photo, and the shot that is in front.
     Series(usize, usize),
-    /// A collage, or a new one.
-    Collage(Option<usize>),
+    /// Where the birds of the collage are chosen.
+    Birds,
     /// The end of all series.
     End,
 }
@@ -312,8 +312,7 @@ impl Nav {
                 Step::Photo(Item { photo, bird: None }) => format!("/p-{photo}"),
                 Step::Series(first, shot) if first == shot => format!("/b-{first}"),
                 Step::Series(first, shot) => format!("/b-{first}.{shot}"),
-                Step::Collage(None) => "/c-new".into(),
-                Step::Collage(Some(collage)) => format!("/c-{collage}"),
+                Step::Birds => "/birds".into(),
                 Step::End => "/end".into(),
             };
         }
@@ -389,8 +388,7 @@ fn step(part: &str, collection: &Collection) -> Option<Step> {
             let shot = shot.unwrap_or(first);
             (first.max(shot) < photos.len()).then_some(Step::Series(first, shot))
         }
-        "c" if rest == "new" => Some(Step::Collage(None)),
-        "c" => Some(Step::Collage(Some(rest.parse().ok()?))),
+        "birds" => Some(Step::Birds),
         "end" => Some(Step::End),
         _ => None,
     }
@@ -440,8 +438,7 @@ mod tests {
             "#photos!filter",
             "#series/b-1.2",
             "#series/end!save",
-            "#collages/c-new",
-            "#collages/c-3!save",
+            "#collages/birds",
         ] {
             let mut nav = Nav::default();
             nav.read(address, &collection);

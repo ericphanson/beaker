@@ -29,6 +29,8 @@ pub struct Cut {
     /// Its position among the birds of the photo.
     pub index: usize,
     pub bird: detector::Bird,
+    /// Whether the round piece of it is there already.
+    pub has_round: bool,
 }
 
 #[derive(Debug, Clone)]

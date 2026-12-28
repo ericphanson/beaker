@@ -595,17 +595,72 @@ impl Default for Hand {
     }
 }
 
+/// Which birds beaker chooses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Source {
+    /// One of each species, or of each series if there are few species.
+    #[default]
+    Auto,
+    Species,
+    Series,
+    /// The person chooses all of them.
+    Nobody,
+}
+
 /// A collage as far as it can be undone. Birds are numbers, which stay the same as long as the photos are open.
+///
+/// Every bird has a seat with the number of the bird that was meant for it first. If beaker chose it, and it turns out to
+/// have a missing part, another photo takes the seat (see `view::collages::cast`). So everything that belongs to a place in
+/// the collage is stored by the number of the seat.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Choice {
     pub recipe: Recipe,
-    pub hands: BTreeMap<u32, Hand>,
-    /// Taken out by the person.
-    pub out: BTreeSet<u32>,
-    /// Put in although beaker would leave them out.
+    pub source: Source,
+    /// The seats, once the person has chosen a bird. `None` leaves them to beaker.
+    pub seats: Option<Vec<u32>>,
+    /// The seats of birds that the person has chosen. They stay whatever they look like.
     pub wanted: BTreeSet<u32>,
+    /// Birds that the person has taken out.
+    pub out: Vec<u32>,
+    pub hands: BTreeMap<u32, Hand>,
     /// The bird in the middle.
     pub star: Option<u32>,
+}
+
+impl Choice {
+    /// Gives a seat to another bird, with everything that was done to the one before.
+    pub fn replace(&mut self, seat: u32, bird: u32) {
+        for one in self.seats.iter_mut().flatten() {
+            if *one == seat {
+                *one = bird;
+            }
+        }
+        self.wanted.remove(&seat);
+        self.want(bird);
+        if seat != bird {
+            if let Some(hand) = self.hands.remove(&seat) {
+                self.hands.insert(bird, hand);
+            }
+            if self.star == Some(seat) {
+                self.star = Some(bird);
+            }
+        }
+    }
+
+    /// Forgets birds whose photos are not open any more.
+    pub fn drop(&mut self, gone: &BTreeSet<u32>) {
+        for birds in self.seats.iter_mut().chain([&mut self.out]) {
+            birds.retain(|bird| !gone.contains(bird));
+        }
+        self.wanted.retain(|bird| !gone.contains(bird));
+        self.hands.retain(|bird, _| !gone.contains(bird));
+        self.star = self.star.filter(|star| !gone.contains(star));
+    }
+
+    pub fn want(&mut self, bird: u32) {
+        self.wanted.insert(bird);
+        self.out.retain(|out| *out != bird);
+    }
 }
 
 /// What buttons outside of the view ask for.
@@ -613,6 +668,8 @@ pub struct Choice {
 pub enum Make {
     /// A collage of these birds.
     Of(Vec<Item>),
+    /// Another photo in place of the bird that was touched.
+    Swap(Item),
     Shuffle,
     Undo,
     Redo,
@@ -671,32 +728,24 @@ pub struct Plan {
 const TITLE: f32 = 0.11;
 
 impl Choice {
-    /// To change a bird, which comes to the front.
-    pub fn hand(&mut self, bird: u32) -> &mut Hand {
-        let others = self.hands.iter().filter(|(other, _)| **other != bird);
+    /// To change the bird of a seat, which comes to the front.
+    pub fn hand(&mut self, seat: u32) -> &mut Hand {
+        let others = self.hands.iter().filter(|(other, _)| **other != seat);
         let highest = others.map(|(_, hand)| hand.raised).max().unwrap_or(0);
-        let hand = self.hands.entry(bird).or_default();
+        let hand = self.hands.entry(seat).or_default();
         hand.raised = highest + 1;
         hand
     }
 
-    /// The picture of these birds in a design, which is not always the chosen one.
-    pub fn plan(&self, kind: Kind, birds: &[u32], size: [u32; 2]) -> Plan {
+    /// The picture of these birds in a design, which is not always the chosen one. The birds come with their seats.
+    pub fn plan(&self, kind: Kind, birds: &[(u32, u32)], size: [u32; 2]) -> Plan {
         let recipe = &self.recipe;
         let tuning = recipe.tuning(kind);
-        let birds = Vec::from_iter(
-            birds
-                .iter()
-                .copied()
-                .filter(|bird| !self.out.contains(bird)),
-        );
-        let birds = match self.star {
-            Some(star) if kind.is_of_one() && birds.contains(&star) => vec![star],
-            _ => birds,
+        let place = |star: u32| birds.iter().position(|(seat, _)| *seat == star);
+        let (birds, star) = match self.star.and_then(place) {
+            Some(star) if kind.is_of_one() => (&birds[star..=star], Some(0)),
+            star => (birds, star),
         };
-        let star = self
-            .star
-            .and_then(|star| birds.iter().position(|bird| *bird == star));
         let layout = kind.layout(&recipe.letters(), star);
         let usual = Style::of(layout.clone());
         let style = Style {
@@ -748,15 +797,18 @@ impl Choice {
             ..Print::of(technique)
         });
         let is_layout = kind.pattern().is_none();
-        let mut hands = match is_layout && kind == recipe.kind(birds.len()) {
-            true => Vec::from_iter(self.hands.iter().map(|(bird, hand)| (*bird, *hand))),
-            false => Vec::new(),
+        let has_hands = is_layout && kind == recipe.kind(birds.len());
+        let hand = |(seat, bird): &(u32, u32)| {
+            let hand = self.hands.get(seat).filter(|_| has_hands)?;
+            Some((*bird, *hand))
         };
+        let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
         hands.sort_by_key(|(_, hand)| hand.raised);
+        let wanted = birds.iter().filter(|(seat, _)| self.wanted.contains(seat));
         Plan {
-            wanted: Vec::from_iter(self.wanted.iter().copied()),
+            wanted: wanted.map(|(_, bird)| *bird).collect(),
             hands,
-            birds,
+            birds: birds.iter().map(|(_, bird)| *bird).collect(),
             design,
             style,
             choices,
@@ -787,6 +839,19 @@ impl Choice {
 }
 
 impl Plan {
+    /// Whether the birds of both can have the same places.
+    pub fn is_like(&self, other: &Self) -> bool {
+        let key = |plan: &Self| {
+            let mut style = plan.style.clone();
+            let star = style
+                .layout
+                .star()
+                .map(|star| plan.birds.get(std::mem::take(star)).copied());
+            (style, star, plan.size)
+        };
+        key(self) == key(other)
+    }
+
     /// The height of the title, in pixels.
     pub fn room(&self) -> f32 {
         let [width, height] = self.size;
@@ -934,6 +999,33 @@ mod tests {
     use beaker_cli::cli::{Cli, Command};
     use clap::Parser;
 
+    /// Birds in the seats that were meant for them.
+    fn seats(birds: std::ops::Range<u32>) -> Vec<(u32, u32)> {
+        birds.map(|bird| (bird, bird)).collect()
+    }
+
+    #[test]
+    fn a_bird_that_takes_a_seat_gets_what_belongs_to_it() {
+        let hand = Hand {
+            grown: 2.0,
+            ..Hand::default()
+        };
+        let mut choice = Choice {
+            seats: Some(vec![1, 2, 3]),
+            hands: [(2, hand)].into(),
+            star: Some(2),
+            out: vec![7],
+            ..Choice::default()
+        };
+        choice.replace(2, 7);
+        assert_eq!(choice.seats, Some(vec![1, 7, 3]));
+        let plan = choice.plan(Kind::Page, &[(1, 1), (7, 5), (3, 3)], [300, 200]);
+        // Until its picture is there, another bird is in its seat.
+        assert_eq!((plan.birds, plan.hands), (vec![1, 5, 3], vec![(5, hand)]));
+        assert_eq!((plan.wanted, plan.choices.star), (vec![5], Some(1)));
+        assert!(choice.out.is_empty() && choice.hands.contains_key(&7));
+    }
+
     #[test]
     fn every_design_has_a_name_and_a_command_that_works() {
         let size = [3000, 2000];
@@ -951,7 +1043,7 @@ mod tests {
                 choice.recipe.print = print;
                 choice.recipe.inks = print.map(|_| 2);
                 choice.recipe.tune(kind).looks = Some(Looks::Left);
-                let plan = choice.plan(kind, &[0, 1, 2, 3, 4, 5, 6], size);
+                let plan = choice.plan(kind, &seats(0..7), size);
                 let command = plan.command(&["a bird.jpg".into()]);
                 let words = shell_words(&command);
                 let cli = Cli::try_parse_from(words).unwrap_or_else(|e| panic!("{command}: {e}"));
@@ -975,7 +1067,7 @@ mod tests {
             ..Choice::default()
         };
         for kind in Kind::ALL {
-            let birds = choice.plan(kind, &[1, 2, 3, 4], [300, 200]).birds;
+            let birds = choice.plan(kind, &seats(1..5), [300, 200]).birds;
             let is_alone = birds == [3];
             assert_eq!(is_alone, kind.is_of_one(), "{kind:?}: {birds:?}");
         }
@@ -1061,7 +1153,7 @@ mod tests {
     #[test]
     fn ribbons_have_as_many_rows_on_the_screen_as_in_the_file() {
         let birds = beaker::collage::made_up::birds(3);
-        let plan = Choice::default().plan(Kind::Ribbons, &[0, 1, 2], [2400, 3000]);
+        let plan = Choice::default().plan(Kind::Ribbons, &[(0, 0), (1, 1), (2, 2)], [2400, 3000]);
         let rows = [[2400, 3000], [390, 487], [390, 488], [195, 243]]
             .map(|size| Borders::of(&birds, size, plan.choices.copies).0.len());
         assert_eq!(rows, [rows[0]; 4]);

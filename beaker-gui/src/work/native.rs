@@ -29,7 +29,7 @@ use image::RgbImage;
 
 use super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
-    Known, News, Options, Post, Want, LEVELS,
+    Known, News, Options, Post, Want, LEVELS, NO_OUTLINE,
 };
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::collection::{merit, portrait};
@@ -588,6 +588,11 @@ fn cut_all(cuts: &[Cut], options: &Options, kept: &Kept, post: &Post, watch: &Wa
                     if watch.is_stopped() {
                         return;
                     }
+                    if cut.has_round {
+                        let mut left = left.lock().unwrap_or_else(PoisonError::into_inner);
+                        left.push(cut.clone());
+                        continue;
+                    }
                     let known = kept.cutout(&cutout_name(cut));
                     if let Some(cutout) = known.and_then(|file| Cutout::read(&file)) {
                         tell(cut, Ok(cutout));
@@ -622,14 +627,12 @@ fn cut_all(cuts: &[Cut], options: &Options, kept: &Kept, post: &Post, watch: &Wa
         watch.check()?;
         let photo = photo::read(&cut.path)?;
         let bird = cut_out(&photo, std::slice::from_ref(&cut.bird), &cutter)?;
-        // The round piece stays if the bird does not stand out from what is behind it.
-        if let Some(bird) = bird.into_iter().flatten().next() {
-            let cutout = Cutout::new(&bird, false);
-            if let Some(file) = cutout.file() {
-                kept.keep_cutout(&cutout_name(cut), &file);
-            }
-            tell(cut, Ok(cutout));
+        let bird = bird.into_iter().flatten().next();
+        let cutout = bird.map(|bird| Cutout::new(&bird, false));
+        if let Some(file) = cutout.as_ref().and_then(Cutout::file) {
+            kept.keep_cutout(&cutout_name(cut), &file);
         }
+        tell(cut, cutout.context(NO_OUTLINE));
     }
     Ok(())
 }

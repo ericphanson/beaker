@@ -662,9 +662,15 @@ impl Grid {
         is_selected: &dyn Fn(usize) -> bool,
     ) -> Option<Did> {
         let focused = ui.memory(|memory| memory.focused());
-        let is_own =
-            focused.is_some() && focused == self.cursor.map(|cursor| id.with(tile_key(cursor)));
-        if layout.cells.is_empty() || !(is_own || focused.is_none() && super::has_keys(ui)) {
+        if layout.cells.is_empty() {
+            return None;
+        }
+        // Without a cursor, Tab leads to the first tile in view.
+        let first = self.first.map_or(0, |(index, ..)| index);
+        let cursor = self.cursor.unwrap_or(first.min(layout.cells.len() - 1));
+        if focused == Some(id.with(tile_key(cursor))) {
+            self.cursor = Some(cursor);
+        } else if focused.is_some() || !super::has_keys(ui) {
             return None;
         }
         let height = self.visible.end - self.visible.start;

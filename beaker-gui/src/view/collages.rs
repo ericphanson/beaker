@@ -3,11 +3,13 @@
 //! The studio (`crate::collage::studio`) makes the pictures in the background, and `stage` shows them.
 
 mod cast;
+mod choose;
 mod film;
 mod panels;
 mod stage;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use beaker::collage::print::Technique;
@@ -18,21 +20,22 @@ use egui::{
     WidgetInfo,
 };
 
-use self::cast::{Cast, Source};
+use self::cast::{Cast, Seat};
+use self::choose::Chooser;
 use self::film::Film;
 use self::stage::{Stage, Wish};
 use super::{Aside, Cx, Drawer, Title, Verb, View};
 use crate::collage::cutouts::Cutout;
 use crate::collage::studio::{self, Answer, Desk, Order};
 use crate::collage::{
-    reason, Choice, Format, Hand, Kind, Knob, Looks, Make, Offer, Paper, Plan, Recipe,
+    reason, Choice, Format, Hand, Kind, Knob, Looks, Make, Offer, Paper, Plan, Recipe, Source,
 };
 use crate::collection::{Collection, Item};
 use crate::frame::Frame;
-use crate::nav::Over;
+use crate::nav::{Over, Step};
 use crate::style::{bold, ground, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::Action;
-use crate::widgets::{self, Look as Tone, Turned};
+use crate::widgets::{self, Button, Look as Tone, Turned};
 
 /// Previews show no more birds than this, because they are small.
 const FEW: usize = 9;
@@ -52,8 +55,23 @@ const STOPPED: &str = "the browser stopped it";
 enum Touch {
     /// The birds look at it.
     Fly,
-    /// It moves a bird, which was so far from it.
+    /// It moves the bird of a seat, which was so far from it.
     Carry(u32, Point),
+}
+
+/// A bird that comes in the place of another one. Until its picture is made, it is a piece of its photo.
+struct Fresh {
+    bird: u32,
+    /// Where the other one was, in fractions of the canvas.
+    area: Rect,
+}
+
+/// A picture that is or was on the screen.
+#[derive(Clone, Default)]
+struct Shown {
+    number: u64,
+    /// The seats of its birds.
+    seats: Vec<u32>,
 }
 
 /// The size of a picture, and its file.
@@ -66,6 +84,7 @@ struct File {
     kind: studio::Kind,
     /// As in `Asked`.
     round: u32,
+    fits: u32,
     done: Option<Result<Finished, String>>,
 }
 
@@ -75,23 +94,32 @@ pub struct Collages {
     /// Whether the browser leaves so little room that a square is larger than an upright picture. This does not change
     /// while the collage is open.
     is_short: bool,
-    /// For how many seconds a mouse has moved over the picture.
-    flown: f32,
     cast: Cast,
     choice: Choice,
-    past: Vec<Choice>,
-    future: Vec<Choice>,
-    /// What the collage was before a knob was turned or a text was typed.
-    before: Option<Choice>,
+    /// Each choice comes with the picture that showed it, so that every bird goes back to its place.
+    past: Vec<(Choice, Shown)>,
+    future: Vec<(Choice, Shown)>,
+    /// What the collage was before a knob was turned, a text was typed or a bird was moved.
+    before: Option<(Choice, Shown)>,
+    /// What is on the screen.
+    shown: Shown,
+    /// What "Undo" or "Redo" goes back to, until that is ordered.
+    back: Option<Shown>,
     turning: Option<Knob>,
     is_typing: bool,
     /// Whether the knobs that matter less are there, too.
     is_more: bool,
-    /// The bird that was touched.
+    /// The seat of the bird that was touched.
     held: Option<u32>,
     touch: Option<Touch>,
     /// Whether a bird has got another place that the picture from the studio does not show yet.
     has_moved: bool,
+    /// Whether birds that were cut out later may move the ones that a person has arranged.
+    takes_new: bool,
+    fresh: Option<Fresh>,
+    chooser: Chooser,
+    /// While birds are chosen, the first one is shown as it is, and not as a pattern.
+    is_first_plain: bool,
 
     /// One works on what is shown and saved, the other on previews.
     live: Option<Desk>,
@@ -117,13 +145,17 @@ pub struct Collages {
 #[derive(Clone, PartialEq)]
 struct Asked {
     plan: Plan,
+    /// Of the birds in `plan`, in the same order.
+    seats: Vec<u32>,
     view: [u32; 2],
     is_rough: bool,
+    /// See `Cast`.
     round: u32,
+    fits: u32,
 }
 
 impl View for Collages {
-    fn title(&self, _: &Cx) -> Title {
+    fn title(&self, cx: &Cx) -> Title {
         let kind = self.kind();
         if let Some(knob) = self.turning {
             // The finger may lie on the knob.
@@ -134,41 +166,50 @@ impl View for Collages {
                 aside: Aside::Nothing,
             };
         }
-        if self.cast.now.is_empty() {
+        let seats = self.seats();
+        let out = self.left_out(&seats).len();
+        let birds = match seats.len() - out {
+            0 => String::new(),
+            birds => count(birds, "bird"),
+        };
+        let has_birds = !seats.is_empty();
+        let aside = match out {
+            0 => Aside::Nothing,
+            out => Aside::Text(format!("{out} left out")),
+        };
+        if is_choosing(cx) || !has_birds {
+            let text = if is_choosing(cx) {
+                "Choose birds"
+            } else {
+                "Collages"
+            };
             return Title {
-                text: "Collages".into(),
-                note: String::new(),
-                aside: Aside::Nothing,
+                text: text.into(),
+                note: birds,
+                aside,
             };
         }
-        let [cut, all] = self.cast.cut();
-        let is_cutting = self.cast.has_asked && cut < all;
-        let out = self.out().len();
-        let note = if is_cutting && self.cast.problem.is_none() {
-            format!("{cut} of {all} cut out")
-        } else {
-            let all = match kind.is_of_one() {
-                true => out,
-                false => self.cast.now.len(),
-            };
-            match all.saturating_sub(out) {
-                0 => String::new(),
-                birds => count(birds, "bird"),
-            }
-        };
+        let [cut, all] = self.cast.cut(&seats);
         Title {
             text: kind.title().into(),
-            note,
-            aside: match out {
-                0 => Aside::Nothing,
-                out => Aside::Text(format!("{out} left out")),
+            note: if self.cast.is_busy() && cut < all {
+                format!("{cut} of {all} cut out")
+            } else if kind.is_of_one() {
+                String::new()
+            } else {
+                birds
             },
+            aside,
         }
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if !self.is_open {
-            self.choice.recipe = cx.settings.collage.clone();
+            // It can have been changed already, if somebody has selected birds for a collage.
+            let past = self.past.iter_mut().map(|(choice, _)| choice);
+            for choice in past.chain([&mut self.choice]) {
+                choice.recipe = cx.settings.collage.clone();
+            }
             self.is_open = true;
             let area = ui.available_size();
             self.is_short = area.y < 1.05 * area.x;
@@ -178,33 +219,60 @@ impl View for Collages {
         self.screen = [screen.x.round() as u32, screen.y.round() as u32];
         self.size = self.format(cx.frame).size(self.screen);
         self.hear(ui.ctx());
-        let is_own = !self.past.is_empty();
-        self.cast.look(cx, is_own);
+        self.look(cx);
+        self.is_first_plain = is_choosing(cx);
         let area = ui.available_rect_before_wrap();
-        if self.cast.now.is_empty() {
-            return empty(ui, cx, area);
+        if self.list().is_empty() {
+            self.stage.clear();
+            // What was ordered is not there any more.
+            if let Some((.., asked)) = &mut self.ordered {
+                asked.plan.birds.clear();
+                self.shown.seats.clear();
+            }
         }
-        self.cut(cx);
-        let (canvas, film) = self.places(cx.frame, area);
-        self.canvas(ui, cx, canvas);
-        if let Some(film) = film {
-            // The frame around the chosen one needs a little more.
-            let clip = ui.clip_rect().intersect(film.expand(3.0));
-            let builder = UiBuilder::new().max_rect(film).id_salt("film");
-            ui.scope_builder(builder, |ui| {
-                ui.set_clip_rect(clip);
-                self.designs(ui, cx);
-            });
+        if self.list().is_empty() && (!is_choosing(cx) || cx.shown.kinds.is_empty()) {
+            return self.empty(ui, cx, area);
+        }
+        if is_choosing(cx) {
+            self.held = None;
+            self.choose_birds(ui, cx, area);
+        } else {
+            let (canvas, film) = self.places(cx.frame, area);
+            self.canvas(ui, cx, canvas);
+            if let Some(film) = film {
+                // The frame around the chosen one needs a little more.
+                let clip = ui.clip_rect().intersect(film.expand(3.0));
+                let builder = UiBuilder::new().max_rect(film).id_salt("film");
+                ui.scope_builder(builder, |ui| {
+                    ui.set_clip_rect(clip);
+                    match self.held {
+                        Some(_) => self.other_photos(ui, cx),
+                        None => self.designs(ui, cx),
+                    }
+                });
+            }
+            self.order(ui, canvas);
         }
         self.make_files(cx);
-        self.order(ui, canvas);
     }
 
     fn verbs(&self, cx: &Cx) -> Vec<Verb> {
-        if self.cast.now.is_empty() {
-            return Vec::new();
-        }
         let make = |text: &str, make: Make| Verb::new(text, Action::Make(make));
+        let undo = make("Undo", Make::Undo).look(Tone::Bare);
+        let undo = undo.enabled(!self.past.is_empty());
+        let redo = make("Redo", Make::Redo).look(Tone::Bare);
+        let redo = (cx.frame.is_desk() && !self.future.is_empty()).then_some(redo);
+        if is_choosing(cx) {
+            let done = Verb::new("Done", Action::Up).look(Tone::Main);
+            let verbs = [Some(undo), redo, Some(Verb::Space), Some(done)];
+            return verbs.into_iter().flatten().collect();
+        }
+        if self.list().is_empty() {
+            return match self.past.is_empty() {
+                true => Vec::new(),
+                false => vec![undo],
+            };
+        }
         if let Some(held) = self.held {
             let mut verbs = Vec::new();
             if self.count() > 1 {
@@ -220,15 +288,15 @@ impl View for Collages {
                 verbs.push(make("−", Make::Grow(1.0 / 1.15)).key(Key::Minus, "−"));
                 verbs.push(make("+", Make::Grow(1.15)).key(Key::Plus, "+"));
             }
+            // On a phone, there is no room for it. The photo before is among the others.
+            if cx.frame != Frame::Hand {
+                verbs.push(undo);
+            }
             verbs.push(Verb::Space);
             verbs.push(make("Done", Make::Done).look(Tone::Main));
             return verbs;
         }
-        let undo = make("Undo", Make::Undo).look(Tone::Bare);
-        let mut verbs = vec![undo.enabled(!self.past.is_empty())];
-        if cx.frame.is_desk() && !self.future.is_empty() {
-            verbs.push(make("Redo", Make::Redo).look(Tone::Bare));
-        }
+        let mut verbs = Vec::from_iter([undo].into_iter().chain(redo));
         let shuffle = make("Shuffle", Make::Shuffle).key(Key::S, "S");
         verbs.push(shuffle.enabled(self.kind().can_shuffle()));
         verbs.push(Verb::Space);
@@ -237,22 +305,32 @@ impl View for Collages {
         verbs
     }
 
-    fn drawer(&mut self) -> Option<&mut dyn Drawer> {
-        (!self.cast.now.is_empty()).then_some(self as &mut dyn Drawer)
+    fn drawer(&mut self, cx: &Cx) -> Option<&mut dyn Drawer> {
+        let has_drawer = !self.list().is_empty() && !is_choosing(cx);
+        has_drawer.then_some(self as &mut dyn Drawer)
     }
 
     fn all(&self, _: &Cx) -> Vec<Item> {
-        let now = self.cast.now.iter();
-        now.map(|&number| self.cast.item(number)).collect()
+        let seats = self.seats().into_iter();
+        seats.map(|seat| self.cast.item(seat.bird)).collect()
     }
 }
 
 /// What `App` calls.
 impl Collages {
     /// Carries out what a button in the strip or in a sheet asked for.
-    pub fn make(&mut self, make: Make) {
+    pub fn make(&mut self, make: Make, collection: &Collection) {
         match make {
-            Make::Of(items) => self.choose(Some(Source::Chosen(items))),
+            Make::Of(items) => {
+                let bird = |item: Item| {
+                    let best = || collection.photos[item.photo].best_bird();
+                    Some(Item::bird(item.photo, item.bird.or_else(best)?))
+                };
+                let birds = items.into_iter().filter_map(bird);
+                let birds = BTreeSet::from_iter(birds.map(|item| self.cast.number(item)));
+                self.choose(Source::Nobody, birds);
+            }
+            Make::Swap(item) => self.swap(item),
             Make::Shuffle => {
                 let kind = self.kind();
                 self.commit(|choice| choice.recipe.tune(kind).seed += 1);
@@ -262,16 +340,10 @@ impl Collages {
             Make::Done => self.held = None,
             Make::File(kind) => self.file_kind = Some(kind),
             Make::TakeOut => {
-                // Without any bird there is no collage.
-                if let Some(held) = self.held.take().filter(|_| self.count() > 1) {
-                    self.commit(|choice| {
-                        choice.wanted.remove(&held);
-                        choice.out.insert(held);
-                        if choice.star == Some(held) {
-                            choice.star = None;
-                        }
-                    });
-                }
+                // Whoever wants no birds at all touches "None".
+                let seat = self.held_seat().filter(|_| self.count() > 1);
+                self.held = None;
+                self.take_out(seat.into_iter().map(|seat| seat.bird).collect());
             }
             Make::Star => {
                 if let Some(held) = self.held.take() {
@@ -287,16 +359,49 @@ impl Collages {
 
     pub fn undo(&mut self) {
         if let Some(before) = self.past.pop() {
-            let now = std::mem::replace(&mut self.choice, before);
+            let now = self.become_like(before);
             self.future.push(now);
         }
     }
 
     pub fn redo(&mut self) {
         if let Some(after) = self.future.pop() {
-            let now = std::mem::replace(&mut self.choice, after);
+            let now = self.become_like(after);
             self.past.push(now);
         }
+    }
+
+    /// The same collage after photos were added, which have other places in the collection. `photos` are the paths before.
+    /// If all of its birds are gone, it is a new one.
+    pub fn move_to(mut self, photos: &[PathBuf], collection: &Collection) -> Self {
+        let paths = collection.photos.iter().map(|photo| &photo.source.path);
+        let now = HashMap::<&PathBuf, usize>::from_iter(paths.zip(0..));
+        let gone = self.cast.move_to(|item| {
+            let photo = *now.get(photos.get(item.photo)?)?;
+            Some(Item { photo, ..item })
+        });
+        if self.list().iter().all(|seat| gone.contains(seat)) {
+            return Self::default();
+        }
+        if !gone.is_empty() {
+            self.choice.drop(&gone);
+            self.past.clear();
+            self.future.clear();
+        }
+        (self.before, self.held, self.touch, self.fresh) = (None, None, None, None);
+        self.chooser = Chooser::default();
+        self
+    }
+
+    /// Returns the choice before. Whoever has touched a bird can go on with the one that has its place then.
+    fn become_like(&mut self, (choice, shown): (Choice, Shown)) -> (Choice, Shown) {
+        let place = |seat: u32| self.list().iter().position(|one| *one == seat);
+        let place = self.held.and_then(place);
+        let now = self.now();
+        (self.choice, self.back) = (choice, Some(shown));
+        self.held = place.and_then(|place| self.list().get(place).copied());
+        self.fresh = None;
+        now
     }
 
     /// Lets go of a bird. Returns whether there was one.
@@ -316,7 +421,7 @@ impl Collages {
 
     /// Takes a picture of a bird from `work::cut`.
     pub fn put(&mut self, ctx: &Context, number: u32, cutout: Result<Box<Cutout>, String>) {
-        if self.gives_up() || !self.cast.put(number, &cutout) {
+        if self.gives_up() || !self.cast.put(number, &cutout, &self.choice.wanted) {
             return;
         }
         let Ok(cutout) = cutout else {
@@ -379,30 +484,61 @@ impl Collages {
 }
 
 impl Collages {
+    /// The seats of the collage. See `Choice`.
+    fn list(&self) -> &[u32] {
+        self.choice.seats.as_deref().unwrap_or(&self.cast.offered)
+    }
+
+    fn seats(&self) -> Vec<Seat> {
+        self.cast.seats(self.list(), &self.choice.wanted)
+    }
+
+    fn held_seat(&self) -> Option<Seat> {
+        let held = self.held?;
+        self.seats().into_iter().find(|seat| seat.id == held)
+    }
+
+    /// The seat of the bird at a point of the screen.
+    fn seat_at(&self, at: Option<Pos2>) -> Option<u32> {
+        let shown = self.stage.bird_at(&self.cast.birds, at?)?;
+        let seat = |seat: Seat| (seat.shown == Some(shown)).then_some(seat.id);
+        self.seats().into_iter().find_map(seat)
+    }
+
     /// How many birds there are to choose a design for.
     fn count(&self) -> usize {
-        let is_in = |number: &&u32| !self.choice.out.contains(number);
-        self.cast.now.iter().filter(is_in).count()
+        let seats = self.seats();
+        seats.iter().filter(|seat| seat.out.is_none()).count()
     }
 
-    /// The birds that have a picture for this collage.
-    fn ready(&self) -> Vec<u32> {
-        self.cast.ready()
+    /// The seats with a picture, and the birds in the pictures.
+    fn ready(&self) -> Vec<(u32, u32)> {
+        let seats = self.seats().into_iter();
+        seats
+            .filter_map(|seat| Some((seat.id, seat.shown?)))
+            .collect()
     }
 
-    /// The birds that are not in the collage, and why.
-    fn out(&self) -> Vec<(u32, &'static str)> {
-        let own = self.choice.out.iter().map(|&number| (number, "Taken out"));
-        let left_out = self.stage.left_out().iter();
-        let left_out = left_out.map(|&(number, flaw)| (number, reason(flaw)));
-        let mut out = Vec::from_iter(own.chain(left_out));
-        let mut seen = BTreeSet::new();
-        out.retain(|(number, _)| seen.insert(*number));
-        out
+    /// The birds that beaker leaves out, and why.
+    fn left_out(&self, seats: &[Seat]) -> Vec<(u32, &'static str)> {
+        let left_out = self.stage.left_out();
+        let out = seats.iter().filter_map(|seat| {
+            let flaw = left_out.iter().find(|(bird, _)| Some(*bird) == seat.shown);
+            let flaw = flaw.filter(|_| !self.choice.wanted.contains(&seat.id));
+            let why = seat.out.or(flaw.map(|(_, flaw)| reason(*flaw)))?;
+            Some((seat.bird, why))
+        });
+        out.collect()
     }
 
     fn kind(&self) -> Kind {
-        self.choice.recipe.kind(self.count())
+        let recipe = &self.choice.recipe;
+        match recipe.kind(self.count()) {
+            kind if self.is_first_plain && kind.is_of_one() && recipe.kind != Some(kind) => {
+                Kind::Page
+            }
+            kind => kind,
+        }
     }
 
     /// Whether there are birds to touch. Patterns are a single picture.
@@ -435,11 +571,28 @@ impl Collages {
         Point::new(0.5, 0.45)
     }
 
+    /// The picture in which the birds have the places that they should keep.
+    fn base(&self) -> &Shown {
+        self.back.as_ref().unwrap_or(&self.shown)
+    }
+
+    fn now(&self) -> (Choice, Shown) {
+        (self.choice.clone(), self.base().clone())
+    }
+
+    /// Everything from here to the next `commit` is one step for undoing.
+    fn begin(&mut self) {
+        if self.before.is_none() {
+            self.before = Some(self.now());
+        }
+    }
+
     /// Changes the collage, so that it can be undone.
     fn commit(&mut self, change: impl FnOnce(&mut Choice)) {
-        let before = self.before.take().unwrap_or_else(|| self.choice.clone());
+        self.begin();
         change(&mut self.choice);
-        if before != self.choice {
+        let before = self.before.take();
+        if let Some(before) = before.filter(|(choice, _)| *choice != self.choice) {
             self.past.push(before);
             self.future.clear();
         }
@@ -455,24 +608,112 @@ impl Collages {
         });
     }
 
-    fn choose(&mut self, source: Option<Source>) {
-        self.cast.choose(source);
-        // Other birds are another collage.
-        let recipe = self.choice.recipe.clone();
-        self.choice = Choice {
-            recipe,
-            ..Choice::default()
+    /// Another collage: of the birds that beaker chooses in this way, or of these.
+    fn choose(&mut self, source: Source, birds: BTreeSet<u32>) {
+        self.held = None;
+        self.commit(|choice| {
+            *choice = Choice {
+                recipe: choice.recipe.clone(),
+                source,
+                seats: (source == Source::Nobody).then(|| birds.iter().copied().collect()),
+                wanted: birds,
+                ..Choice::default()
+            };
+        });
+    }
+
+    /// Changes the birds. From now on, the person decides which there are.
+    fn change_birds(&mut self, change: impl FnOnce(&mut Choice)) {
+        let list = self.list().to_vec();
+        self.commit(|choice| {
+            choice.seats.get_or_insert(list);
+            change(choice);
+        });
+    }
+
+    /// Puts birds in, whatever they look like.
+    fn put_in(&mut self, birds: Vec<u32>) {
+        let seats = self.seats();
+        let mut taken = BTreeSet::new();
+        // One that beaker has left out gets its seat, and so does another photo of it.
+        let birds = birds.into_iter().map(|bird| {
+            let is_its = |seat: &&Seat| seat.bird == bird || self.cast.is_empty_for(seat, bird);
+            let seat = seats.iter().find(is_its).map(|seat| seat.id);
+            (bird, seat.filter(|seat| taken.insert(*seat)))
+        });
+        self.seat(birds.collect());
+    }
+
+    /// Gives birds the seats of others, or new ones.
+    fn seat(&mut self, birds: Vec<(u32, Option<u32>)>) {
+        let seats = self.seats();
+        self.change_birds(|choice| {
+            for (bird, seat) in birds {
+                // Beaker can have given the seat that was meant for this bird to another one, which stays.
+                let other = seats.iter().find(|one| one.id == bird && one.bird != bird);
+                if let Some(other) = other.filter(|_| seat != Some(bird)) {
+                    choice.replace(bird, other.bird);
+                }
+                match seat {
+                    Some(seat) => choice.replace(seat, bird),
+                    None => {
+                        choice.seats.get_or_insert_default().push(bird);
+                        choice.want(bird);
+                    }
+                }
+            }
+        });
+    }
+
+    fn take_out(&mut self, birds: Vec<u32>) {
+        let seats = self.seats().into_iter();
+        let seats = Vec::from_iter(seats.filter(|seat| birds.contains(&seat.bird)));
+        if seats.is_empty() {
+            return;
+        }
+        self.change_birds(|choice| {
+            for Seat { id, bird, .. } in seats {
+                choice
+                    .seats
+                    .iter_mut()
+                    .for_each(|all| all.retain(|one| *one != id));
+                choice.wanted.remove(&id);
+                choice.out.push(bird);
+                choice.star = choice.star.filter(|star| *star != id);
+            }
+        });
+    }
+
+    /// Another photo in place of the bird that is held, at the same place.
+    fn swap(&mut self, item: Item) {
+        let Some(seat) = self.held_seat() else {
+            return;
         };
-        (self.held, self.before, self.broken) = (None, None, None);
-        self.past.clear();
-        self.future.clear();
+        let bird = self.cast.number(item);
+        if bird == seat.bird {
+            return;
+        }
+        let canvas = self.stage.canvas;
+        let area = seat
+            .shown
+            .and_then(|shown| self.stage.area_of(&self.cast.birds, shown));
+        let area = canvas.zip(area).map(|(canvas, area)| {
+            let at = |at: Pos2| ((at - canvas.min) / canvas.size()).to_pos2();
+            Rect::from_min_max(at(area.min), at(area.max))
+        });
+        let last = self.fresh.take().filter(|fresh| fresh.bird == seat.bird);
+        let area = last.map(|fresh| fresh.area).or(area);
+        self.fresh = area.map(|area| Fresh { bird, area });
+        self.cast.swap(seat.shown.unwrap_or(seat.bird), bird);
+        self.seat(vec![(bird, Some(seat.id))]);
+        self.held = Some(bird);
     }
 
     fn turn(&mut self, knob: Knob, turned: Turned) {
         let kind = self.kind();
         match turned {
             Turned::To(value) => {
-                self.before.get_or_insert_with(|| self.choice.clone());
+                self.begin();
                 self.turning = Some(knob);
                 self.choice.recipe.turn(knob, kind, Some(value));
             }
@@ -487,9 +728,9 @@ impl Collages {
         }
     }
 
-    /// Everything that is typed until the field is left is one step for undoing.
+    /// What is typed is undone at once.
     fn type_text(&mut self, field: impl Fn(&mut Recipe) -> &mut String, text: String) {
-        self.before.get_or_insert_with(|| self.choice.clone());
+        self.begin();
         self.is_typing = true;
         *field(&mut self.choice.recipe) = text;
     }
@@ -501,16 +742,41 @@ impl Collages {
         }
     }
 
-    /// Asks for pictures of the birds that have none yet.
-    fn cut(&mut self, cx: &mut Cx) {
-        if self.cast.has_asked || self.gives_up() {
-            return;
-        }
-        (self.cast.has_asked, self.cast.problem) = (true, None);
-        let cuts = self.cast.cuts(cx.collection);
+    /// Looks which birds there are, and asks for pictures of those that have none yet.
+    fn look(&mut self, cx: &mut Cx) {
+        // Other birds are another collage, which begins without changes.
+        let source = self.choice.source;
+        let is_own = self.past.iter().any(|(past, _)| past.source == source);
+        let own = self.choice.seats.as_deref();
+        self.cast.look(cx, source, own, is_own);
+        let (seats, wanted) = (self.list().to_vec(), &self.choice.wanted);
+        let cuts = match self.gives_up() {
+            true => Vec::new(),
+            false => self.cast.ask(cx.collection, &seats, wanted),
+        };
         if !cuts.is_empty() {
             cx.act(Action::Cut(cuts));
         }
+        let is_out = |seat: Option<Seat>| seat.is_none_or(|seat| seat.out.is_some());
+        if self.held.is_some() && is_out(self.held_seat()) {
+            self.held = None;
+        }
+    }
+
+    /// Puts in the birds that beaker has found since the person has changed the collage.
+    fn add_new(&mut self) {
+        let new = std::mem::take(&mut self.cast.new);
+        let new = Vec::from_iter(new.into_iter().map(|item| self.cast.number(item)));
+        if !self.choice.hands.is_empty() {
+            // Beaker could propose another photo in place of one that was moved.
+            let list = self.list().to_vec();
+            self.choice.seats.get_or_insert(list);
+        }
+        if self.choice.seats.is_some() {
+            self.change_birds(|choice| choice.seats.iter_mut().for_each(|all| all.extend(&new)));
+        }
+        self.cast.take();
+        self.takes_new = true;
     }
 
     /// Takes what the studio has made.
@@ -533,6 +799,14 @@ impl Collages {
                 told => self.stage.take(ctx, self.cast.birds.len(), told),
             }
         }
+        let ordered = self.ordered.as_ref();
+        let shown = ordered.filter(|(number, ..)| *number == self.stage.shown);
+        if let Some((number, _, asked)) = shown.filter(|one| one.0 != self.shown.number) {
+            self.shown = Shown {
+                number: *number,
+                seats: asked.seats.clone(),
+            };
+        }
         while let Some(told) = self.side.as_ref().and_then(Desk::answer) {
             match told {
                 (Answer::Broken, _) => is_broken = true,
@@ -541,7 +815,7 @@ impl Collages {
         }
         if is_broken {
             (self.live, self.side) = (None, None);
-            (self.ordered, self.file) = (None, None);
+            (self.ordered, self.file, self.back) = (None, None, None);
             self.outdated = 0;
             self.film.forget();
             self.cast.forget();
@@ -608,7 +882,15 @@ impl Collages {
             )
         );
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
-        self.touch(ui, cx, &response, canvas);
+        if !is_choosing(cx) {
+            self.touch(ui, cx, &response, canvas);
+        } else if let Some(at) = response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked())
+        {
+            let bird = self.stage.bird_at(&self.cast.birds, at);
+            self.chooser.goal = bird.map(|bird| self.cast.item(bird));
+        }
         if self.stage.is_whole() && kind.pattern().is_some() {
             self.stage.leave_birds();
         }
@@ -618,6 +900,12 @@ impl Collages {
         let pointer = match self.touch {
             Some(Touch::Fly) => ui.input(|input| input.pointer.interact_pos()),
             _ => response.hover_pos().filter(|_| !is_touch),
+        };
+        let follows = match self.touch {
+            Some(Touch::Fly) => true,
+            Some(Touch::Carry(..)) => false,
+            // Nothing covers the bird that somebody looks at.
+            None => self.held.is_none(),
         };
         let (look, aiming) = self.aim();
         let grown = match (self.turning, &self.ordered) {
@@ -633,25 +921,52 @@ impl Collages {
             Looks::At(at) if kind.pattern().is_none() => Some(at),
             _ => None,
         };
+        let seats = self.seats();
+        // Beaker can have given a seat to another bird that is not on the canvas yet.
+        let before = self.ordered.iter().flat_map(|(.., asked)| {
+            let birds = asked.plan.birds.iter().copied();
+            asked.seats.iter().copied().zip(birds)
+        });
+        let now = seats.iter().filter_map(|seat| Some((seat.id, seat.shown?)));
+        let hand = |(seat, bird)| Some((bird, *self.choice.hands.get(&seat)?));
+        let hands = before.chain(now).filter_map(hand).collect();
+        let held = seats.iter().find(|seat| Some(seat.id) == self.held);
+        let held = held.and_then(|seat| seat.shown);
+        self.fresh = self.fresh.take().filter(|fresh| {
+            let is_there = seats.iter().any(|seat| seat.bird == fresh.bird);
+            is_there && !self.stage.is_whole() && !self.stage.has_come(fresh.bird)
+        });
         let wish = Wish {
             look,
             aiming,
-            follows: kind.pattern().is_none() && self.held.is_none() && self.turning.is_none(),
+            follows: follows && kind.pattern().is_none() && self.turning.is_none(),
             is_moving: self.is_carrying() || self.has_moved,
-            hands: &self.choice.hands,
+            hands: &hands,
             grown,
-            held: self.held.filter(|_| self.has_birds()),
+            held: held.filter(|_| self.has_birds() && self.fresh.is_none()),
+            hidden: self.fresh.as_ref().and_then(|fresh| {
+                let seat = seats.iter().find(|seat| seat.bird == fresh.bird)?;
+                seat.shown
+            }),
             pin,
             is_transparent: self.choice.recipe.paper == Paper::Transparent,
         };
         self.stage
             .paint(ui, canvas, &self.cast.birds, &wish, pointer);
+        if let Some(Fresh { bird, area }) = &self.fresh {
+            let at = |at: Pos2| canvas.min + at.to_vec2() * canvas.size();
+            let area = Rect::from_min_max(at(area.min), at(area.max));
+            let side = 0.5 * (area.width() + area.height());
+            let place = Rect::from_center_size(area.center(), vec2(side, side));
+            choose::close_up(ui, cx, place, self.cast.item(*bird), 1.0);
+        }
         self.say(ui, cx, canvas, pin, &aiming);
     }
 
     /// The space between birds in the arrangement that is shown.
     fn stage_space(&self, kind: Kind) -> f32 {
-        let before = self.before.as_ref().unwrap_or(&self.choice);
+        let before = self.before.as_ref();
+        let before = before.map_or(&self.choice, |(choice, _)| choice);
         before.recipe.value(Knob::Space, kind, self.size).0 / 100.0
     }
 
@@ -676,40 +991,39 @@ impl Collages {
             )
         });
         let is_touch = ui.input(|input| input.any_touches());
-        let hit = |at: Option<Pos2>| self.stage.bird_at(&self.cast.birds, at?);
         let is_pinned = matches!(self.choice.recipe.looks(kind), Looks::At(_));
         if response.clicked() {
-            let bird = hit(at);
-            if let Some(at) = at.filter(|_| bird.or(self.held).is_none() && is_pinned) {
+            let seat = self.seat_at(at);
+            if let Some(at) = at.filter(|_| seat.or(self.held).is_none() && is_pinned) {
                 self.pin(kind, canvas, at);
             }
             // A second touch lets go of it.
-            self.held = if bird == self.held { None } else { bird };
+            self.held = if seat == self.held { None } else { seat };
         } else if self.touch.is_none() {
             let (begins, is_long) = (response.drag_started(), response.long_touched());
             let is_on_it = begins || is_long || response.is_pointer_button_down_on();
-            match hit(origin.filter(|_| is_on_it)) {
-                Some(bird) if begins && self.can_move() || is_long => {
+            match self.seat_at(origin.filter(|_| is_on_it)) {
+                Some(seat) if begins && self.can_move() || is_long => {
                     if !begins {
                         crate::buzz(10);
                     }
-                    self.held = Some(bird);
+                    self.held = Some(seat);
                     // From here on, so that it does not jump.
-                    self.touch = at.and_then(|at| self.carry(bird, canvas, at));
+                    self.touch = at.and_then(|at| self.carry(seat, canvas, at));
+                    if self.is_carrying() {
+                        self.fresh = None;
+                    }
                 }
-                bird if begins || is_touch && is_on_it && bird.is_none() => {
+                seat if begins || is_touch && is_on_it && seat.is_none() => {
                     self.touch = Some(Touch::Fly);
                 }
                 _ => {}
             }
         }
-        if response.drag_started() && self.touch == Some(Touch::Fly) {
-            self.held = None;
-        }
         match (self.touch, at) {
             (Some(Touch::Carry(bird, off)), Some(at)) if is_down => {
                 if has_moved {
-                    self.before.get_or_insert_with(|| self.choice.clone());
+                    self.begin();
                     let at = fraction(canvas, at) + off;
                     let at = Point::new(at.x.clamp(0.0, 1.0), at.y.clamp(0.0, 1.0));
                     self.choice.hand(bird).at = Some(at);
@@ -732,13 +1046,7 @@ impl Collages {
             }
             _ => {}
         }
-        if !is_touch && response.hovered() {
-            let is_moving = ui.input(|input| input.pointer.is_moving());
-            self.flown += ui.input(|input| input.stable_dt) * f32::from(is_moving);
-        }
-        let has_seen =
-            response.clicked() || response.drag_stopped() || self.has_moved || self.flown > 2.0;
-        if has_seen && !cx.settings.knows_collages {
+        if self.held.is_some() && !cx.settings.knows_collages {
             // The hint is not needed any more.
             let mut settings = cx.settings.clone();
             settings.knows_collages = true;
@@ -749,7 +1057,7 @@ impl Collages {
             (Key::Equals, Make::Grow(1.15)),
         ] {
             if self.held.is_some() && widgets::pressed(ui, key) {
-                self.make(make);
+                self.make(make, cx.collection);
             }
         }
     }
@@ -758,13 +1066,15 @@ impl Collages {
         matches!(self.touch, Some(Touch::Carry(..)))
     }
 
-    fn carry(&self, bird: u32, canvas: Rect, at: Pos2) -> Option<Touch> {
+    fn carry(&self, seat: u32, canvas: Rect, at: Pos2) -> Option<Touch> {
         if !self.can_move() {
             return None;
         }
-        let place = self.stage.on_screen(bird)?;
+        let is_it = |one: &Seat| one.id == seat;
+        let shown = self.seats().into_iter().find(is_it)?.shown?;
+        let place = self.stage.on_screen(shown)?;
         let off = fraction(canvas, place) - fraction(canvas, at);
-        Some(Touch::Carry(bird, off))
+        Some(Touch::Carry(seat, off))
     }
 
     /// Makes the birds look at a point all the time.
@@ -792,21 +1102,25 @@ impl Collages {
             if is_slow {
                 let color = pencil();
                 let middle = Align2::CENTER_CENTER;
-                let text = match self.cast.is_waiting() {
+                let text = match self.is_waiting() {
                     true => "Reading your photos…",
+                    false if self.ready().is_empty() => "These birds cannot be shown",
                     false => "Arranging the birds…",
                 };
                 ui.painter()
                     .text(canvas.center(), middle, text, sans(BODY), color);
             }
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(300));
+            if self.is_waiting() || waiting.is_some() {
+                let soon = std::time::Duration::from_millis(300);
+                ui.ctx().request_repaint_after(soon);
+            }
             return;
         }
         if let Some(since) = waiting {
             busy(ui, canvas, since);
         }
-        if self.turning.is_some() || self.touch.is_some() || self.held.is_some() {
+        let is_quiet = self.turning.is_some() || self.touch.is_some() || self.held.is_some();
+        if is_quiet || is_choosing(cx) {
             return;
         }
         let kind = self.kind();
@@ -820,36 +1134,98 @@ impl Collages {
                 return;
             }
         }
-        let new = self.cast.new_birds();
+        let new = self.cast.new.len() + self.late();
         if new > 0 && !cx.status.is_working() {
             let text = format!("{} not in it yet", count(new, "bird"));
             if pill(ui, canvas, &text, Some("Add")) {
-                self.cast.take(self.cast.next.clone());
+                self.add_new();
             }
             return;
         }
-        let [cut, all] = self.cast.cut();
+        let [cut, all] = self.cast.cut(&self.seats());
         if self.cast.problem.is_some() && cut < all {
             let text = format!("{} could not be cut out", count(all - cut, "bird"));
             if pill(ui, canvas, &text, Some("Try again")) {
-                self.cast.has_asked = false;
+                self.cast.problem = None;
             }
             return;
         }
         if !cx.settings.knows_collages && kind.pattern().is_none() {
             let text = match (cx.frame.is_desk(), self.can_move()) {
-                (true, true) => "The birds follow your pointer. Drag one to move it",
-                (true, false) => "The birds follow your pointer",
-                (false, true) => "Drag a bird to move it",
-                (false, false) => "Put a finger on the picture",
+                (true, true) => "Click a bird to change it, or drag it",
+                (true, false) => "Click a bird to change it",
+                (false, true) => "Touch a bird to change it, or drag it",
+                (false, false) => "Touch a bird to change it",
             };
             pill(ui, canvas, text, None);
         }
     }
 
-    /// The plan of a design for these birds.
-    fn plan(&self, kind: Kind, birds: &[u32], size: [u32; 2]) -> Plan {
-        self.choice.plan(kind, birds, size)
+    /// The page without a bird.
+    fn empty(&self, ui: &mut Ui, cx: &mut Cx, area: Rect) {
+        if cx.shown.kinds.is_empty() && !cx.query.filter.is_empty() {
+            return super::nothing(ui, cx);
+        }
+        let margin = vec2(cx.frame.margin(), 0.0);
+        let inner = Rect::from_min_max(area.min + margin, area.max - margin);
+        ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
+            ui.shrink_clip_rect(area);
+            if !cx.shown.kinds.is_empty() {
+                let (title, text) = ("No birds yet", "Choose the birds for this collage.");
+                let mut choose = |ui: &mut Ui| {
+                    if Button::new("Choose birds")
+                        .look(Tone::Main)
+                        .show(ui)
+                        .clicked()
+                    {
+                        cx.act(Action::Enter(Step::Birds));
+                    }
+                };
+                super::note(ui, inner.width(), title, text, Some(&mut choose));
+                return;
+            }
+            if cx.status.is_working() || cx.status.is_waiting() {
+                // Whoever has just added photos wants to see that they are there.
+                let text = "The collage appears here as soon as beaker has found the first birds.";
+                let text = RichText::new(text).font(sans(BODY)).color(pencil());
+                ui.add(egui::Label::new(text).wrap());
+                ui.add_space(12.0);
+                let photos = cx.shown.photos.clone();
+                super::all_series::mosaic(ui, cx, &photos);
+                return;
+            }
+            let (title, text) = (
+                "No birds for a collage",
+                "Beaker found no birds in these photos.",
+            );
+            super::note(ui, inner.width(), title, text, None);
+        });
+    }
+
+    /// Whether a bird has or gets its place in the picture without moving the others, or because a person wants it.
+    fn is_in(&self, seat: u32) -> bool {
+        self.base().seats.contains(&seat) || self.choice.wanted.contains(&seat)
+    }
+
+    /// How many birds were cut out after a person had arranged the others, and wait until they are asked for.
+    fn late(&self) -> usize {
+        let is_settled = |(number, _, asked): &&(u64, f64, Asked)| {
+            *number == self.stage.shown && !asked.plan.hands.is_empty()
+        };
+        let has_all = !self.is_waiting() && !self.takes_new && self.back.is_none();
+        if !has_all || !self.ordered.as_ref().is_some_and(|one| is_settled(&one)) {
+            return 0;
+        }
+        self.ready()
+            .iter()
+            .filter(|(seat, _)| !self.is_in(*seat))
+            .count()
+    }
+
+    /// Whether a bird has no picture yet.
+    fn is_waiting(&self) -> bool {
+        let is_waiting = |seat: &Seat| seat.out.is_none() && seat.shown.is_none();
+        self.seats().iter().any(is_waiting)
     }
 
     /// Orders what is not up to date.
@@ -858,9 +1234,14 @@ impl Collages {
             return;
         }
         let ready = self.ready();
-        let is_first = self.stage.is_empty();
-        let enough = FIRST.min(self.cast.now.len());
-        if is_first && self.cast.is_waiting() && ready.len() < enough {
+        let is_waiting_for_birds = self.is_waiting();
+        let enough = match self.stage.is_empty() {
+            true => FIRST.min(self.count()),
+            // After a browser has stopped the studio, the picture stays until all birds are there again.
+            false if self.ordered.is_none() => usize::MAX,
+            false => 0,
+        };
+        if is_waiting_for_birds && ready.len() < enough {
             return;
         }
         let (Some(live), Some(side)) = (&self.live, &self.side) else {
@@ -874,52 +1255,65 @@ impl Collages {
             .ordered
             .as_ref()
             .is_some_and(|(number, ..)| *number > self.stage.shown.max(self.outdated));
-        // Birds that have just come wait until many have, so that the others are not moved all the time. If a person has
-        // moved some, they wait for the last one.
-        let known = self
-            .ordered
-            .as_ref()
-            .map(|(.., asked)| asked.plan.birds.clone());
-        let is_joining = known.as_ref().is_some_and(|known| {
-            self.cast.is_waiting()
-                && ready.len() > known.len()
-                && (2 * ready.len() < 3 * known.len() || !self.choice.hands.is_empty())
-                && known.iter().all(|bird| ready.contains(bird))
-        });
-        let birds = known.filter(|_| is_joining).unwrap_or(ready.clone());
         let kind = self.kind();
+        let plan = |birds: &[(u32, u32)]| self.choice.plan(kind, birds, self.size);
+        let last = self.ordered.as_ref().map(|(.., asked)| asked);
+        let base = self.base();
+        let is_in = |(seat, _): &(u32, u32)| self.is_in(*seat);
+        let (mut birds, new): (Vec<_>, Vec<_>) = ready.iter().copied().partition(is_in);
+        let takes_new = self.takes_new && (is_waiting_for_birds || !new.is_empty());
+        let hand = |(seat, _): &(u32, u32)| self.choice.hands.contains_key(seat);
+        let waits = if takes_new || !birds.iter().any(hand) {
+            // Until many have come, so that the others are not moved all the time.
+            is_waiting_for_birds && birds.len() == base.seats.len() && 2 * new.len() < birds.len()
+        } else {
+            // What a person has arranged stays until they ask for them, or for something that moves all birds anyway.
+            let is_like = |last: &Asked| last.plan.is_like(&plan(&birds));
+            self.back.is_some() || last.is_some_and(is_like)
+        };
+        if !waits {
+            birds = ready;
+        }
         let asked = Asked {
-            plan: self.plan(kind, &birds, self.size),
+            plan: plan(&birds),
+            seats: birds.iter().map(|(seat, _)| *seat).collect(),
             view,
             is_rough: self.turning.is_some() || self.is_typing,
             round: self.cast.round,
+            fits: self.cast.fits,
         };
-        let last = self.ordered.as_ref().map(|(.., asked)| asked);
-        if last != Some(&asked) && !is_waiting && !asked.plan.birds.is_empty() {
-            let number = self.ordered.as_ref().map_or(0, |(number, ..)| *number) + 1;
+        let is_new = last != Some(&asked);
+        if is_new && !is_waiting && !birds.is_empty() {
+            let number = self.ordered.as_ref().map_or(0, |(number, ..)| *number);
+            let number = number.max(self.stage.shown) + 1;
+            // What a person has changed is not arranged anew by itself.
+            let stays = self.back.is_some()
+                || last.is_some_and(|last| last.round == asked.round)
+                || !asked.plan.hands.is_empty();
             live.order(Order::Show {
                 number,
                 plan: asked.plan.clone().into(),
                 view,
                 is_rough: asked.is_rough,
-                // What a person has changed is not arranged anew by itself.
-                stays: (last.is_some_and(|last| last.round == asked.round)
-                    || !self.choice.hands.is_empty())
-                .then_some(self.stage.shown),
+                stays: stays.then_some(base.number),
             });
             self.ordered = Some((number, time, asked));
+            (self.back, self.takes_new) = (None, takes_new);
             return;
+        }
+        self.takes_new = takes_new;
+        if !is_new {
+            self.back = None;
         }
         self.has_moved &= is_waiting;
         let is_quiet = self.turning.is_none() && self.touch.is_none() && !self.is_typing;
-        if is_waiting || !is_quiet || self.cast.is_waiting() {
+        if is_waiting || !is_quiet || is_waiting_for_birds || birds.is_empty() {
             return;
         }
-        let is_in =
-            |bird: &&u32| !self.choice.out.contains(bird) && Some(**bird) != self.choice.star;
-        let star = self.choice.star.filter(|star| birds.contains(star));
-        let few = star.into_iter().chain(birds.iter().filter(is_in).copied());
-        let few = Vec::from_iter(few.take(FEW));
+        let (star, others): (Vec<_>, Vec<_>) = birds
+            .iter()
+            .partition(|(seat, _)| Some(*seat) == self.choice.star);
+        let few = Vec::from_iter(star.into_iter().chain(others).take(FEW));
         let plan = |id: u32| {
             let size = [900, 900];
             let mut choice = self.choice.clone();
@@ -977,8 +1371,10 @@ impl Collages {
         let (Some(live), Some((.., asked))) = (&self.live, &self.ordered) else {
             return;
         };
-        let is_known =
-            |file: &File| (file.kind, file.round, &file.plan) == (kind, asked.round, &asked.plan);
+        let is_known = |file: &File| {
+            (file.kind, file.round, file.fits, &file.plan)
+                == (kind, asked.round, asked.fits, &asked.plan)
+        };
         if !self.file.as_ref().is_some_and(is_known) {
             let number = self.file.as_ref().map_or(0, |file| file.number) + 1;
             live.order(Order::Save {
@@ -989,6 +1385,7 @@ impl Collages {
             self.file = Some(File {
                 number,
                 round: asked.round,
+                fits: asked.fits,
                 plan: asked.plan.clone(),
                 kind,
                 done: None,
@@ -1002,8 +1399,11 @@ impl Collages {
     /// Whether the picture on the screen is the one that was asked for.
     pub fn is_done(&self) -> bool {
         let is_shown = |(number, ..): &(u64, f64, Asked)| *number == self.stage.shown;
+        if self.list().is_empty() {
+            return self.stage.is_empty();
+        }
         let is_whole = self.stage.is_whole() || !self.stage.poses().is_empty();
-        !self.cast.is_waiting() && self.ordered.as_ref().is_some_and(is_shown) && is_whole
+        !self.is_waiting() && self.ordered.as_ref().is_some_and(is_shown) && is_whole
     }
 
     pub fn state(&self) -> String {
@@ -1036,8 +1436,8 @@ impl Collages {
             .stage
             .canvas
             .map_or(0.0, |canvas| canvas.bottom() - 0.3 * canvas.height());
-        let mut birds = self.cast.now.iter().filter(|bird| Some(**bird) != other);
-        let at = birds.find_map(|&bird| {
+        let birds = self.ready().into_iter().map(|(_, bird)| bird);
+        let at = birds.filter(|bird| Some(*bird) != other).find_map(|bird| {
             let at = self.stage.on_screen(bird)?;
             let hit = self.stage.bird_at(&self.cast.birds, at);
             (at.y < lowest && hit == Some(bird)).then_some(at)
@@ -1066,8 +1466,36 @@ impl Collages {
         arranged.map_or(0, |arranged| arranged.places.len())
     }
 
+    pub fn where_birds_are(&self) -> std::collections::BTreeMap<Item, [f32; 2]> {
+        let shown = self.seats().into_iter().filter_map(|seat| {
+            let at = self.stage.on_screen(seat.shown?)?;
+            Some((self.cast.item(seat.shown?), at.into()))
+        });
+        shown.collect()
+    }
+
+    /// The seats. Unlike what is shown, they do not depend on how many birds are cut out already.
+    pub fn chosen(&self) -> Vec<u32> {
+        self.list().to_vec()
+    }
+
+    pub fn is_cutting(&self) -> bool {
+        self.cast.is_busy()
+    }
+
     pub fn keep_cutouts(&mut self) {
         self.cast.keep_cutouts();
+    }
+
+    /// Only the first birds have a picture so far.
+    pub fn come(&mut self, birds: usize) {
+        let seats = self.list().to_vec();
+        self.cast.come(&seats[..birds], &seats[birds..]);
+    }
+
+    pub fn add(&mut self, bird: Item) {
+        let bird = self.cast.number(bird);
+        self.put_in(vec![bird]);
     }
 
     /// As after the model has cut out birds that were round before.
@@ -1078,7 +1506,7 @@ impl Collages {
     /// Narrower cutouts take the place of some, as at the end of the work, so that all birds are arranged anew.
     pub fn cut_anew(&mut self) {
         use beaker::collage::image::imageops::{crop_imm, resize, FilterType};
-        for &number in &self.cast.now[1..7] {
+        for (_, number) in self.ready().into_iter().take(7).skip(1) {
             let bird = &mut self.cast.birds[number as usize];
             let (width, height) = bird.pixels.dimensions();
             let piece = crop_imm(&*bird.pixels, 0, 0, 3 * width / 4, height).to_image();
@@ -1193,24 +1621,7 @@ fn quiet(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(text).wrap());
 }
 
-fn empty(ui: &mut Ui, cx: &mut Cx, area: Rect) {
-    let margin = vec2(cx.frame.margin(), 0.0);
-    let inner = Rect::from_min_max(area.min + margin, area.max - margin);
-    ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
-        ui.shrink_clip_rect(area);
-        if cx.status.is_working() || cx.status.is_waiting() {
-            // Whoever has just added photos wants to see that they are there.
-            let text = "The collage appears here as soon as beaker has found the first birds.";
-            ui.add(egui::Label::new(RichText::new(text).font(sans(BODY)).color(pencil())).wrap());
-            ui.add_space(12.0);
-            let photos = cx.shown.photos.clone();
-            super::all_series::mosaic(ui, cx, &photos);
-            return;
-        }
-        let (title, text) = (
-            "No birds for a collage",
-            "Beaker found no birds in these photos.",
-        );
-        super::note(ui, inner.width(), title, text, None);
-    });
+/// Whether the page is open on which birds are chosen.
+fn is_choosing(cx: &Cx) -> bool {
+    matches!(cx.nav.steps(), [Step::Birds])
 }
