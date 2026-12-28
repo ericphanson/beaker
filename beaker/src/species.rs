@@ -110,10 +110,11 @@ fn name_if_any<'de, D: Deserializer<'de>>(input: D) -> Result<Option<Name>, D::E
 /// protect the photographer's privacy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum PlaceFrom {
+pub enum LocationSource {
     Photo,
     /// The location given by the user.
-    Near,
+    #[serde(rename = "option")]
+    Given,
     Unknown,
 }
 
@@ -145,7 +146,7 @@ impl Namer {
         birds: &mut [Bird],
         near: Option<Place>,
         anywhere: bool,
-    ) -> Result<PlaceFrom> {
+    ) -> Result<LocationSource> {
         crate::ask::now(self.name_async(photo, taken, birds, near, anywhere))
     }
 
@@ -157,7 +158,7 @@ impl Namer {
         birds: &mut [Bird],
         near: Option<Place>,
         anywhere: bool,
-    ) -> Result<PlaceFrom> {
+    ) -> Result<LocationSource> {
         let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
         let own = photo.place.filter(|_| !anywhere);
         let day = taken.map(|time| time.ordinal());
@@ -168,9 +169,9 @@ impl Namer {
             bird.species = Some(answer);
         }
         Ok(match (own, near) {
-            (Some(_), _) => PlaceFrom::Photo,
-            (None, Some(_)) => PlaceFrom::Near,
-            (None, None) => PlaceFrom::Unknown,
+            (Some(_), _) => LocationSource::Photo,
+            (None, Some(_)) => LocationSource::Given,
+            (None, None) => LocationSource::Unknown,
         })
     }
 

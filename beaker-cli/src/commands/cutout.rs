@@ -63,7 +63,7 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
             record.cutout = Some(record::Cutout {
                 file,
                 mask: mask.transpose()?,
-                share: subject.share,
+                fraction: subject.fraction,
                 bounds: subject.bounds,
             });
             Ok(())

@@ -1049,7 +1049,7 @@ fn a_sheet_replaces_only_a_sheet() {
 fn identify_names_a_bird_and_does_not_print_the_location() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let told = |extra: &[&str]| {
-        let arguments = ["identify", "a.jpg", "--near", "50.123,8.456"];
+        let arguments = ["identify", "a.jpg", "--location", "50.123,8.456"];
         let output = folder.beaker(&[&arguments[..], extra].concat());
         assert!(output.status.success(), "{}", errors(&output));
         String::from_utf8(output.stdout).unwrap()
@@ -1060,11 +1060,11 @@ fn identify_names_a_bird_and_does_not_print_the_location() {
         "{line}"
     );
     let line = told(&["--json"]);
-    assert!(line.contains("\"place\":\"near\""), "{line}");
+    assert!(line.contains("\"location_source\":\"option\""), "{line}");
     assert!(!line.contains("50.1") && !line.contains("8.45"), "{line}");
 
     let found = folder.json(&["identify", "a.jpg"]);
-    assert_eq!(found[0]["place"], "unknown");
+    assert_eq!(found[0]["location_source"], "unknown");
     let species = &found[0]["birds"][0]["species"];
     assert_eq!(species["family"]["scientific"], "Corvidae");
     let guesses = species["guesses"].as_array().unwrap();
@@ -1078,11 +1078,11 @@ fn identify_prefers_the_location_in_the_photo_unless_told_otherwise() {
     let photo = with_place(&fs::read(folder.path("a.jpg")).unwrap());
     fs::write(folder.path("a.jpg"), photo).unwrap();
     for (options, place) in [
-        (&["--near=-33,151"][..], "photo"),
-        (&["--anywhere"], "unknown"),
+        (&["--location=-33,151"][..], "photo"),
+        (&["--ignore-location"], "unknown"),
     ] {
         let found = folder.json(&[&["identify", "a.jpg"], options].concat());
-        assert_eq!(found[0]["place"], place);
+        assert_eq!(found[0]["location_source"], place);
     }
 }
 
@@ -1137,7 +1137,7 @@ fn crop_says_when_eyes_are_missing() {
 fn stars_and_names_share_a_sidecar_in_either_order() {
     let folder = Folder::with(&[(ONE, "a/a.jpg"), (ONE, "b/b.jpg"), (ONE, "c/c.jpg")]);
     let stars = &["cull", "--xmp"][..];
-    let names = &["identify", "--near=50,8", "--xmp"][..];
+    let names = &["identify", "--location=50,8", "--xmp"][..];
     for (command, photo) in [(stars, "a"), (names, "a"), (names, "b"), (stars, "b")] {
         folder.json(&[command, &[photo]].concat());
     }
@@ -2073,7 +2073,7 @@ fn a_corrected_time_counts_for_names() {
     let input = Vec::from_iter(found.iter().map(Value::to_string)).concat();
     let told = fed(
         &folder,
-        &["identify", "--json", "--near=52.37,4.9"],
+        &["identify", "--json", "--location=52.37,4.9"],
         input.as_bytes(),
     );
     let told = lines(&told);
@@ -2093,7 +2093,7 @@ fn a_box_by_hand_is_enough() {
         own.to_string().as_bytes(),
     ));
     assert!(
-        told[0]["cutout"]["share"].as_f64().unwrap() > 0.01,
+        told[0]["cutout"]["fraction"].as_f64().unwrap() > 0.01,
         "{told:?}"
     );
     assert_eq!(told[0]["width"], found[0]["width"]);

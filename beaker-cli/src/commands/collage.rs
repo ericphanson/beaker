@@ -70,7 +70,8 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
             if let (Some(namer), Some(birds)) = (&namer, &mut record.birds) {
                 // The input may have names from `beaker identify`.
                 if birds.iter().any(|bird| bird.species.is_none()) {
-                    record.place = Some(namer.name(photo, record.taken, birds, None, false)?);
+                    record.location_source =
+                        Some(namer.name(photo, record.taken, birds, None, false)?);
                 }
             }
             let piece =

@@ -86,23 +86,23 @@ example.jpg: 1 bird cut out, saved example_cutout.png
 
 ```bash
 beaker identify photos/
-beaker identify --near 52.37,4.9 photos/       # set the location of photos that don't have one
+beaker identify --location 52.37,4.9 photos/   # set the location of photos that don't have one
 beaker identify --only osprey,larus photos/    # only list photos of ospreys, or of gulls in the genus Larus
 beaker identify --xmp photos/                  # save the names as keywords in XMP sidecar files
 ```
 
-If the photo's metadata contains the location and date, beaker uses them to narrow down the species. In our tests, this increased the accuracy from 87% to 94%, so it is worth adding `--near` if your camera doesn't record the location.
+If the photo's metadata contains the location and date, beaker uses them to narrow down the species. In our tests, this increased the accuracy from 87% to 94%, so it is worth adding `--location` if your camera doesn't record the location.
 
 By default, beaker is cautious: its confidence threshold is chosen so that about 98% of the species it reports are correct. If it is less certain than that, it only reports the genus or the family, or leaves the bird unidentified if even the family is uncertain:
 
 ```console
 $ beaker identify example.jpg
 example.jpg: genus Pica (True Magpies) 99%, species uncertain
-$ beaker identify --near 52.37,4.9 example.jpg
+$ beaker identify --location 52.37,4.9 example.jpg
 example.jpg: Eurasian Magpie (Pica pica) 98%
 ```
 
-Use `--sure 95` to get more species names, of which about 95% are correct. For photos from zoos and aviaries, use `--anywhere`, which ignores the location.
+Use `--accuracy 95` to get more species names, of which about 95% are correct. For photos from zoos and aviaries, use `--ignore-location`.
 
 ### Crops and cutouts
 
@@ -296,7 +296,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 **Species** ([evaluation](./identify/README.md#results))
 
 - The model covers 7,306 species, about two thirds of all bird species. Its training data contains hardly any pets or poultry. If a bird belongs to a species that is not covered, beaker reports a wrong species in about 10% of the cases. Otherwise, it falls back to a genus or a family, or leaves the bird unidentified.
-- A wrong location is worse than no location, so use `--anywhere` if the bird is not in the wild.
+- A wrong location is worse than no location, so use `--ignore-location` if the bird is not in the wild.
 
 **Sharpness** ([evaluation](./evaluation/sharpness/RESULTS.md))
 
@@ -370,7 +370,7 @@ The test photos are a random sample of 19,344 iNaturalist photos, by people whos
 | Without location and date | 87.3% | 95.8% | 93.4% | 96.4% |
 | With location and date | 93.6% | 97.7% | 95.4% | 97.4% |
 
-With the default setting of `--sure 98`, beaker reports a species for 85% of these photos, a genus or a family for 6%, and leaves 8% unidentified. Without a location and date, it reports a species for 70%, a genus or a family for 18%, and leaves 12% unidentified.
+With the default setting of `--accuracy 98`, beaker reports a species for 85% of these photos, a genus or a family for 6%, and leaves 8% unidentified. Without a location and date, it reports a species for 70%, a genus or a family for 18%, and leaves 12% unidentified.
 
 ### Cutout model
 

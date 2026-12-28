@@ -18,7 +18,7 @@ use crate::photo::{is_photo, name_of, Input, Photo, Source, INPUT};
 use crate::scene::{Habitat, Label};
 use crate::series::Place;
 use crate::sharpness::Sharpness;
-use crate::species::PlaceFrom;
+use crate::species::LocationSource;
 
 /// The error for a record whose photo does not exist.
 pub const MISSING: &str = "no such file";
@@ -59,7 +59,7 @@ pub struct Record {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub habitat: Option<Label<Habitat>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub place: Option<PlaceFrom>,
+    pub location_source: Option<LocationSource>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cull: Option<Place>,
     /// File name of the copy with bounding boxes.
@@ -90,7 +90,7 @@ pub struct Cutout {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mask: Option<String>,
     /// Fraction of the photo that the subject covers.
-    pub share: f64,
+    pub fraction: f64,
     /// Bounding box of the subject.
     pub bounds: PixelRect,
 }
@@ -406,7 +406,7 @@ mod tests {
     use super::*;
     use std::io::Write as _;
 
-    const FULL: &str = r#"{"photo":"day/M\u00f6we \ud83d\udc26.jpg","relative":"b/a.jpg","width":6000,"height":4000,"taken":"2026-05-01T06:00:00.120","focal_mm":600.1,"birds":[{"number":1,"bbox":{"x1":0.1,"y1":2.0,"x2":1234.5677,"y2":3999.9},"confidence":0.95,"angle_degrees":323.7,"pose":{"name":"in_vegetation","confidence":0.93},"head":{"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.7},"sharpness":{"part":"head","verdict":"too_small","blur":43.8,"resolved":40.8,"pixels":50,"detail":8.25},"species":{"rank":"species","scientific":"Pica pica","english":"Eurasian Magpie","probability":0.99,"family":{"scientific":"Corvidae","english":"Crows, Jays, and Magpies","order":"Passeriformes"},"guesses":[{"scientific":"Pica pica","probability":0.99}]},"crops":["day/a_crop-head.jpg"],"ring":"K7"},{"number":2,"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.5,"species":{"rank":"bird","guesses":[]}}],"habitat":{"name":"open_water","confidence":0.8},"place":"photo","cull":{"series":3,"rank":1,"of":5,"keep":true,"lacks_detail":false},"boxes":"day/a_boxes.jpg","cutout":{"file":"day/a_cutout.png","share":0.21,"bounds":{"x":1,"y":2,"width":3,"height":4}},"collage":{"file":"c.png","places":[{"x":1,"y":2,"width":3,"height":4,"turned_degrees":-12.5,"mirrored":true,"flaw":"too blurred"}],"left_out":["too small"]},"quality":71.2,"sharpness":{"blur":43.8,"resolved":40.8,"pixels":4000},"zoo":null,"id":12345678901234567,"note":{"b":[1.0,2],"a":0.1}}"#;
+    const FULL: &str = r#"{"photo":"day/M\u00f6we \ud83d\udc26.jpg","relative":"b/a.jpg","width":6000,"height":4000,"taken":"2026-05-01T06:00:00.120","focal_mm":600.1,"birds":[{"number":1,"bbox":{"x1":0.1,"y1":2.0,"x2":1234.5677,"y2":3999.9},"confidence":0.95,"angle_degrees":323.7,"pose":{"name":"in_vegetation","confidence":0.93},"head":{"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.7},"sharpness":{"part":"head","verdict":"too_small","blur":43.8,"resolved":40.8,"pixels":50,"detail":8.25},"species":{"rank":"species","scientific":"Pica pica","english":"Eurasian Magpie","probability":0.99,"family":{"scientific":"Corvidae","english":"Crows, Jays, and Magpies","order":"Passeriformes"},"guesses":[{"scientific":"Pica pica","probability":0.99}]},"crops":["day/a_crop-head.jpg"],"ring":"K7"},{"number":2,"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.5,"species":{"rank":"bird","guesses":[]}}],"habitat":{"name":"open_water","confidence":0.8},"location_source":"photo","cull":{"series":3,"rank":1,"of":5,"keep":true,"lacks_detail":false},"boxes":"day/a_boxes.jpg","cutout":{"file":"day/a_cutout.png","fraction":0.21,"bounds":{"x":1,"y":2,"width":3,"height":4}},"collage":{"file":"c.png","places":[{"x":1,"y":2,"width":3,"height":4,"turned_degrees":-12.5,"mirrored":true,"flaw":"too blurred"}],"left_out":["too small"]},"quality":71.2,"sharpness":{"blur":43.8,"resolved":40.8,"pixels":4000},"zoo":null,"id":12345678901234567,"note":{"b":[1.0,2],"a":0.1}}"#;
 
     fn open(bytes: &[u8]) -> Option<Lines> {
         let input = Box::new(Cursor::new(bytes.to_vec()));

@@ -244,7 +244,7 @@ pub struct Subject {
     /// The opacity of each pixel.
     pub mask: GrayImage,
     /// Fraction of the photo that the subject covers.
-    pub share: f64,
+    pub fraction: f64,
     /// Bounding box of the subject in the photo.
     pub bounds: PixelRect,
 }
@@ -256,7 +256,7 @@ impl Subject {
         let size = mask.iter().filter(|&&opacity| opacity >= HALF).count();
         let mut subject = Self {
             pixels: cut(photo, &mask),
-            share: size as f64 / mask.len() as f64,
+            fraction: size as f64 / mask.len() as f64,
             bounds,
             mask,
         };

@@ -10,7 +10,7 @@ use beaker::count;
 use beaker::models::Role;
 use beaker::record::Record;
 use beaker::sidecar;
-use beaker::species::{keywords, line, short, Namer, PlaceFrom, Rank};
+use beaker::species::{keywords, line, short, LocationSource, Namer, Rank};
 
 use super::{check_input, find, open, standard_input, usage_error, Finder, Job};
 use crate::cli::{General, Identify, ModelArgs};
@@ -19,7 +19,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     // The sidecar may contain names from an earlier run that have to be removed, unless the photo is skipped.
     let clears = args.xmp && args.only.is_empty();
     let plan = move |record: &mut Record| {
-        record.place = None;
+        record.location_source = None;
         for bird in record.birds.iter_mut().flatten() {
             bird.species = None;
         }
@@ -37,7 +37,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     };
     job.saves = args.xmp;
     let finder = Finder::unopened(&job, &ModelArgs::default(), &args.search)?;
-    let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.sure)?;
+    let namer = Namer::new(open(Role::Identify, &args.model, general)?, &args.accuracy)?;
     finder.open()?;
     let only = (!args.only.is_empty()).then(|| namer.only(&args.only));
     let only = only.transpose().map_err(|error| {
@@ -53,11 +53,17 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
             finder.find(photo, record)?;
             if record.may_have_birds() {
                 let birds = record.birds.as_deref_mut().unwrap_or_default();
-                let place = namer.name(photo, record.taken, birds, args.near, args.anywhere)?;
-                if place == PlaceFrom::Unknown {
+                let source = namer.name(
+                    photo,
+                    record.taken,
+                    birds,
+                    args.location,
+                    args.ignore_location,
+                )?;
+                if source == LocationSource::Unknown {
                     unplaced.fetch_add(1, Ordering::Relaxed);
                 }
-                record.place = Some(place);
+                record.location_source = Some(source);
             }
             if let (Some(only), Some(birds)) = (&only, &mut record.birds) {
                 birds.retain(|bird| {
@@ -93,7 +99,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     if unplaced > 0 && !args.anywhere {
         let have = if unplaced == 1 { "has" } else { "have" };
         end.push(format!(
-            "{} {have} no location data; use --near to set the location and get more accurate names",
+            "{} {have} no location data; use --location to set the location and get more accurate names",
             count(unplaced, "photo")
         ));
     }

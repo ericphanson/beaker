@@ -434,17 +434,17 @@ pub struct Identify {
     /// Location to assume for photos without GPS data, in degrees, such as 52.37,4.9 or -33.86,151.21. The
     /// identification is more accurate when the location is known
     #[arg(long, value_name = "LAT,LON", allow_hyphen_values = true, value_parser = place)]
-    pub near: Option<Place>,
+    pub location: Option<Place>,
 
     /// Ignore where the photos were taken. Use this for birds in zoos and aviaries, and for pets
-    #[arg(long, conflicts_with = "near")]
-    pub anywhere: bool,
+    #[arg(long, conflicts_with = "location")]
+    pub ignore_location: bool,
 
     /// Target accuracy of the reported names, in percent. With 95, beaker reports more species, but also more
     /// wrong ones. With 98, it falls back to the genus or family more often
     // Even at 95, a single name can be a guess: if the location is known, a probability of 42% is enough.
     #[arg(long, value_name = "PERCENT", default_value = species::SURE, value_parser = ["95", "98"])]
-    pub sure: String,
+    pub accuracy: String,
 
     /// Only report these birds, and skip photos without them. Accepts English and scientific names, or whole
     /// words from them, such as osprey,"gray heron",larus
@@ -478,8 +478,8 @@ pub struct Collage {
     )]
     pub output: Target,
 
-    /// Width and height in pixels. The collage gets smaller, in the same shape, rather than show
-    /// birds larger than in their photos, unless you use --print
+    /// Width and height in pixels. If the photos have too few pixels for this size, the
+    /// collage is smaller and keeps its proportions, unless you use --print
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "3000x2000", value_parser = size)]
     pub size: [u32; 2],
 
@@ -998,9 +998,9 @@ mod tests {
     #[test]
     fn a_place_may_be_south_or_west() {
         let near = |text| {
-            let cli = Cli::try_parse_from(["beaker", "identify", "--near", text, "a.jpg"]);
+            let cli = Cli::try_parse_from(["beaker", "identify", "--location", text, "a.jpg"]);
             match cli.map(|cli| cli.command) {
-                Ok(Command::Identify(identify)) => identify.near,
+                Ok(Command::Identify(identify)) => identify.location,
                 _ => None,
             }
         };
