@@ -11,6 +11,7 @@ This directory contains the training code for the model behind `beaker detect`, 
 | `train.py` | Training loop |
 | `metrics.py`, `evaluate.py` | Metrics on the test set |
 | `export.py` | Export to ONNX. `tools/shrink.py` then quantizes the weights to 8 bits |
+| `results/` | Training logs and test results of the current model, which [`tools/plots.py`](../tools/plots.py) uses for the plots on this page |
 
 ## Data
 
@@ -48,13 +49,17 @@ The table compares the current model (v2) with the first version (v1), which bea
 | | recall | 29% | 62% | **63%** |
 | Flocks (iNaturalist, 719) | AP | .124 | .574 | **.625** |
 | | recall | 23% | 52% | **76%** |
-| Other animals (iNaturalist, 2,000) | photos with a false positive | 87% | 19% | **1.8%** |
+| Other animals (iNaturalist, 2,000) | photos with a false positive | 86% | 19% | **1.8%** |
 | Everyday scenes without birds (COCO, 3,000) | photos with a false positive | 92% | **0.2%** | 0.5% |
 | Heads (CUB) | AP at IoU 0.5 | .874 | | **.981** |
 | Eyes (CUB) | center within 0.1 head sizes | 67% | | **96%** |
 | Beaks (CUB) | center within 0.1 head sizes | 58% | | **94%** |
 | Orientation of the body (CUB) | median error | 3.6° | | **2.2°** |
 | Orientation of the head (CUB) | median error | 4.1° | | **2.9°** |
+
+![Dot plot of v1 and v2 on nine test measurements. v2 finds more birds in field photos (92% instead of 62%), everyday scenes (63% instead of 29%) and flocks (76% instead of 23%), and as many large birds. It places 90 to 96% of the heads, eyes and beaks correctly instead of 58 to 67%, and has false positives in 1.8% and 0.5% of the photos without birds instead of 86% and 92%.](../docs/models/detector-v1-v2.svg)
+
+The plot shows v1 and v2 at the same thresholds as in the table. A part is in the right place if its center is within 0.1 head sizes of the label. [`results/test.json`](results/test.json) contains all metrics.
 
 [`evaluation/detector`](../evaluation/detector/RESULTS.md) tests the complete `beaker detect` command, including the rules that beaker applies to the output of the model, on photos from other datasets.
 
@@ -67,6 +72,19 @@ Notes:
 - iNaturalist 2017 is not split by photographer. 89% of the test photos are by people who also have photos in the training set. This doesn't seem to give v2 an unfair advantage: compared to the COCO weights, its AP is .042 higher on these photos, and .052 higher on the 829 photos by other people. However, the recall of v2 is 4 percentage points lower on the photos by other people.
 - The boxes in the flock photos were proposed by detectors trained on COCO, which gives the COCO weights an advantage.
 
+### Precision and recall
+
+![Precision against recall. For birds, precision stays above 90% up to a recall of 80% and then falls quickly. At beaker's threshold, recall is 85% and precision is 85%, or 95% in the photos with birds. For heads, eyes and beaks, precision is 93 to 97% at a recall of 90 to 95%.](../docs/models/detector-precision-recall.svg)
+
+The curves show how precision and recall depend on the confidence threshold. They come from photos that are not in the training set, namely the part of the [test set of the evaluation](../evaluation/detector/RESULTS.md#data-and-labels) that has been used so far:
+
+- **Birds:** 977 photos from PASCAL VOC, Open Images, Wikimedia Commons and camera traps, in which all 1,009 birds are labeled. Of these photos, 281 have no birds. They are harder than typical photos without birds, since another classifier had wrongly detected one in them, and they cause two thirds of the false positives.
+- **Heads, eyes and beaks:** 433 photos of birds from Birdsnap and PASCAL VOC. Most of the birds are large.
+
+A lower threshold for birds doesn't help much: at 0.3 instead of 0.5, the detector finds 89% of the birds instead of 85%, but 32% of its detections are wrong instead of 15%. It gives 7% of the birds a confidence below 0.05 or misses them completely.
+
+The curves show the output of the network after removing duplicates, without the options `--small-birds` and `--close-ups`. We didn't use them to choose the thresholds. [`curves.py`](../evaluation/detector/curves.py) computes them.
+
 ## Training
 
 This takes about six hours on an RTX 4090, four of them for the last training run.
@@ -75,7 +93,7 @@ This takes about six hours on an RTX 4090, four of them for the last training ru
 # Pack the data
 python pack.py --data DIR --out DATA
 
-# Train a first detector on the original labels
+# Train a first detector on the original labels (we used two shorter runs, see below)
 python train.py --data DATA --out warm --photos 107000 --sizes 448 512 576 640 704
 
 # Train the teacher for heads, eyes and beaks, and add the missing labels
@@ -93,11 +111,53 @@ python export.py --checkpoint long/final.pth --out onnx --name NAME --thresholds
 ../tools/shrink.py onnx/NAME.onnx --out onnx/NAME-small.onnx
 ```
 
-`--photos` is the number of training samples, so the final run goes through the training set about 6.5 times.
+`--photos` is the number of training samples. The final run uses 6.5 times as many samples as there are photos, but the sources are weighted (see `WEIGHTS` in `data.py`), so it uses each photo from CUB-200-2011 about 24 times and each one from iNaturalist 2017 about 5 times.
 
 **Thresholds.** The ONNX file of v2 contains thresholds that were chosen on photos similar to the training data. On other photos, thresholds of 0.5, 0.42, 0.36 and 0.25 [work better](../evaluation/detector/RESULTS.md), so beaker uses these instead. Pass them to `export.py` when you export a new model. To evaluate a model with the thresholds that beaker uses, pass them to `evaluate.py --thresholds`.
 
 **Quantization.** Storing the weights in 8 bits reduces the file to a quarter of its size. The model is as fast as before, and its AP stays within .002 on every source. Doing the calculations in 8 bits as well would save 30% of the time on a CPU, but lower the AP by up to .004 and increase the error of the body orientation by 0.35°.
+
+## Training curves
+
+We trained the detector in three runs. Each one started from the weights of the previous one, with the same settings for the learning rate: 1,000 steps of warm-up, then a cosine schedule that ends at 2% of the maximum.
+
+| Run | Starts from | Labels | Photos seen | Batch size | Photos per second | Time |
+|---|---|---|---|---|---|---|
+| 1 | RF-DETR trained on COCO | original | 32,000 | 16 | 31 | 17 minutes |
+| 2 | run 1 | original | 74,455 | 20 | 46 | 27 minutes |
+| 3 | run 2 | with the additions of the teacher | 750,000 | 20 | 53 | 4 hours |
+
+The time is computed from the logged speed, so it doesn't include the start of the program. Run 1 used an older and slower version of `train.py`, in which all batches had the same number of photos. Runs 1 and 2 were planned to be longer (200,000 and 300,000 photos), but we stopped them early and continued from their last checkpoints. The learning rate was still at 94% and 86% of its maximum then.
+
+![Four losses during the three training runs. In run 3, all of them fall quickly over the first 20,000 photos, and then slowly until the end. The direction loss is near zero in run 2, jumps to 0.15 at the start of run 3, and ends at 0.065.](../docs/models/detector-training.svg)
+
+The faint lines are the values in the logs, which are averages over 100 steps (about 2,100 photos, or 1,600 in run 1). The strong lines are running medians over 5 of these values in runs 1 and 2, and over 15 in run 3. Only the axis of the direction loss starts at zero. The training of the teacher is missing from the plot, because we don't have its log.
+
+All losses are averages over the labeled objects:
+
+- The **classification loss** is low if correct boxes have a high confidence and all others a low one.
+- The **box overlap loss** is 1 minus the generalized IoU of the box and its label.
+- The **box distance loss** is the error of the box's center and size, as a fraction of the image size.
+- The **direction loss** is 1 minus the cosine of the angle between the predicted and the labeled orientation. It is zero for objects without an orientation label.
+
+**The values of run 3 can't be compared with the ones before.** With the labels from the teacher, heads, eyes and beaks make up about 48% of the labeled objects instead of 14%. They are small, so their boxes overlap less with the labels, but the distances are shorter. (We estimated these percentages from the label tables and the weights of the sources.)
+
+**The direction loss drops quickly twice.** The first time is at the start of run 1, because RF-DETR has no output for the orientation, and the new layers start from random weights. The second time is at the start of run 3. Until then, only CUB-200-2011 had labels for the orientation, so about 9% of the labeled objects had one. With the labels from the teacher, 61% do. Most of the new labels are in kinds of photos for which the model had not learned the orientation before, so the loss jumps from 0.004 to 0.15. It falls to 0.10 within 10,500 photos.
+
+**The loss was still falling slightly at the end.** The sum of the four losses, weighted as in `model.py`, was 0.6% lower in the last tenth of run 3 than in the tenth before. For comparison, it was 2.8% lower in the second tenth than in the first. This is partly due to the learning rate, which is close to its minimum at the end. A longer run might give a slightly better model, but we haven't tried it.
+
+The logs only contain the loss on the training photos, so they don't show whether the model overfits. We didn't evaluate it during training, but we did before and after run 3, and it improved on every source of the test set:
+
+| Test photos | Metric | Before run 3 | After run 3 |
+|---|---|---|---|
+| Single large birds (CUB) | AP | .911 | .927 |
+| Field photos (iNaturalist 2017) | AP | .658 | .676 |
+| Everyday scenes (COCO) | AP | .468 | .476 |
+| Flocks (iNaturalist) | AP | .591 | .625 |
+| Orientation of the body (CUB) | median error | 8.1° | 2.2° |
+| Orientation of the head (CUB) | median error | 5.1° | 2.9° |
+
+`results/training-1.jsonl` to `training-3.jsonl` are the complete logs. The last one is also part of the [release](https://github.com/ericphanson/beaker/releases/tag/bird-orientation-detector-v2.0.0), as `log.jsonl`.
 
 ## Pose and habitat
 

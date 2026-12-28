@@ -143,6 +143,8 @@ above 0.5 doesn't improve F1, and beaker would miss more birds: 21 more at 0.54,
 [0.8, 2.4], but the improvement in F1 is not significant (+0.4 [−0.2, 1.0]). This change was not among those we had
 planned to test, so beaker keeps 0.42 until it has been tried on another part of the test set.
 
+[detector/README.md](../../detector/README.md#precision-and-recall) has a plot of precision and recall at all thresholds.
+
 ### Duplicate removal
 
 Beaker uses non-maximum suppression (NMS): if two boxes of the same class overlap by more than a certain IoU, it keeps
@@ -309,6 +311,9 @@ uv run evaluation/detector/score.py show --data DIR --part dev all --subgroups e
 
 # Agreement between the judges
 uv run evaluation/detector/sheets.py collect --data DIR --part dev FIRST.csv SECOND.csv THIRD.csv
+
+# Precision and recall at all thresholds, from the output of the network that the variant "looks" stores
+uv run evaluation/detector/curves.py --data DIR
 
 # False positives in large photos without birds
 uv run evaluation/detector/empty.py --data DIR --program BEAKER
