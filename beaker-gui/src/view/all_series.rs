@@ -1,7 +1,7 @@
 //! All series, one below the other, and the end of the way through them.
 
 use beaker::watch::grouped;
-use egui::{pos2, vec2, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo};
+use egui::{pos2, vec2, Rect, RichText, Sense, Ui, UiBuilder, WidgetInfo};
 
 use super::series::{accept, after, name, rows, Row};
 use super::{Action, Aside, Cx, Title, Verb, View};
@@ -9,7 +9,7 @@ use crate::collection::{around, grid_shape, Item};
 use crate::frame::Frame;
 use crate::nav::{Over, Place, Step};
 use crate::style::{ink, pencil, sans, serif, BODY, NAME};
-use crate::widgets::{self, justified, Button, Icon, Look};
+use crate::widgets::{self, justified, Button, Fate, Icon, Look};
 
 #[derive(Default)]
 pub struct AllSeries {
@@ -60,13 +60,8 @@ impl View for AllSeries {
         let width = area.width() - 2.0 * margin;
         // A heading and the link below the series need room, too.
         let all = layouts(&rows, width, area.height() - cx.room - cx.foot - 110.0);
-        let mut scroll = ScrollArea::vertical()
-            .auto_shrink(false)
-            .id_salt("all series");
-        if let Some(goal) = self.goal.take() {
-            scroll = scroll.vertical_scroll_offset(goal);
-        }
-        scroll.show_viewport(ui, |ui, visible| {
+        let goal = self.goal.take();
+        widgets::scroll(ui, "all series", goal, true, |ui, visible| {
             ui.set_width(area.width());
             cx.scrolled = visible.min.y;
             let inner = ui.max_rect().shrink2(vec2(margin, 0.0));
@@ -244,13 +239,10 @@ fn one(ui: &mut Ui, cx: &mut Cx, rect: Rect, row: &Row, own: &Layout) {
         let part = one.size().zip(bird);
         let part = part.map(|(size, bird)| around(size, bird, false, shape, 0.85));
         cx.paint(ui, place, photo, part);
-        match cx.collection.decision(photo) {
-            Some(true) => widgets::kept_frame(ui.painter(), place),
-            None if cx.collection.keeps(photo) || !one.is_analyzed() => {}
-            _ => {
-                let pale = crate::style::ground().gamma_multiply(0.62);
-                ui.painter().rect_filled(place, 0.0, pale);
-            }
+        match Fate::of(cx.collection.decision(photo), cx.collection.keeps(photo)) {
+            Some(fate) => fate.draw(ui.painter(), place),
+            None if one.is_analyzed() => widgets::pale(ui.painter(), place),
+            None => {}
         }
     }
     widgets::focus_ring(ui, &response, rect.shrink2(vec2(0.0, 3.0)));
@@ -264,7 +256,7 @@ fn one(ui: &mut Ui, cx: &mut Cx, rect: Rect, row: &Row, own: &Layout) {
 
 /// Says why there are none.
 fn none(ui: &mut Ui, cx: &mut Cx) {
-    if cx.shown.photos.is_empty() || cx.status.is_working() {
+    if cx.shown.photos.is_empty() {
         super::nothing(ui, cx);
         return;
     }
@@ -274,8 +266,9 @@ fn none(ui: &mut Ui, cx: &mut Cx) {
         super::heading(ui, cx);
         let gap = cx.settings.rules.gap;
         let text = format!(
-            "Shots that follow each other within {} are a series. There are none here.",
-            beaker::count(gap as usize, "second")
+            "Shots that follow each other within {} are a series. There are none here{}.",
+            beaker::count(gap as usize, "second"),
+            if cx.status.is_working() { " yet" } else { "" }
         );
         let mut change = |ui: &mut Ui| {
             if Button::new("Change the rules").show(ui).clicked() {
@@ -290,9 +283,42 @@ fn none(ui: &mut Ui, cx: &mut Cx) {
 #[derive(Default)]
 pub struct End;
 
+/// The best shots, and the photos that are in no series.
 fn kept(cx: &Cx) -> Vec<usize> {
-    let shots = rows(cx).into_iter().flat_map(|row| row.shots);
-    shots.filter(|&photo| cx.collection.keeps(photo)).collect()
+    let photos = cx.shown.photos.iter().copied();
+    photos.filter(|&photo| cx.collection.keeps(photo)).collect()
+}
+
+/// Photos in rows. Returns the one that was touched.
+pub fn mosaic(ui: &mut Ui, cx: &mut Cx, photos: &[usize]) -> Option<usize> {
+    let shape = |&photo: &usize| grid_shape(cx.collection.photos[photo].size()).0;
+    let target = match (cx.frame, photos.len()) {
+        (Frame::Desk, ..4) => 320.0,
+        (Frame::Desk, _) => 200.0,
+        (_, ..4) => 240.0,
+        _ => 125.0,
+    };
+    let shapes = photos.iter().map(shape);
+    let layout = justified(shapes, ui.available_width(), target, 7.0, 0.0, 7.0);
+    let origin = ui.cursor().min.to_vec2();
+    let mut touched = None;
+    for (cell, &photo) in layout.cells.iter().zip(photos) {
+        let rect = cell.rect.translate(origin);
+        if !rect.intersects(ui.clip_rect()) {
+            continue;
+        }
+        let response = ui.interact(rect, ui.scope_id().with(photo), Sense::click());
+        let part = grid_shape(cx.collection.photos[photo].size()).1;
+        cx.paint(ui, rect, photo, part);
+        widgets::focus_ring(ui, &response, rect);
+        let name = cx.collection.photos[photo].file_name();
+        response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
+        if response.clicked() {
+            touched = Some(photo);
+        }
+    }
+    ui.add_space(layout.height);
+    touched
 }
 
 impl View for End {
@@ -311,52 +337,43 @@ impl View for End {
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let (rows, photos) = (rows(cx), kept(cx));
         let margin = cx.frame.margin();
-        let scroll = ScrollArea::vertical().auto_shrink(false).id_salt("end");
-        scroll.show_viewport(ui, |ui, visible| {
+        widgets::scroll(ui, "end", None, true, |ui, visible| {
             cx.scrolled = visible.min.y;
             let inner = ui.max_rect().shrink2(vec2(margin, 0.0));
             ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(cx.room + 4.0);
-                let shots: usize = rows.iter().map(|row| row.shots.len()).sum();
-                let shots = beaker::count(shots, "shot");
-                let kept = match photos.len() {
-                    0 => format!("None of the {shots} is kept."),
-                    1 => format!("1 of {shots} is kept."),
-                    kept => format!("{} of {shots} are kept.", grouped(kept as u64)),
+                let shots = Vec::from_iter(rows.iter().flat_map(|row| row.shots.iter().copied()));
+                let kept = shots
+                    .iter()
+                    .filter(|&&shot| cx.collection.keeps(shot))
+                    .count();
+                let shots = beaker::count(shots.len(), "shot");
+                let text = match (kept, photos.len().saturating_sub(kept)) {
+                    (0, 0) => format!("None of the {shots} is kept."),
+                    (1, 0) => format!("1 of {shots} is kept."),
+                    (_, 0) => format!("{} of {shots} are kept.", grouped(kept as u64)),
+                    (_, others) => format!(
+                        "{} of {shots} and {} outside of series are kept.",
+                        grouped(kept as u64),
+                        beaker::count(others, "photo")
+                    ),
                 };
-                let text = format!("{kept} Nothing was deleted.");
+                let text = format!("{text} Nothing was deleted.");
                 let text = RichText::new(text).font(sans(BODY)).color(ink());
                 ui.add(egui::Label::new(text.line_height(Some(22.0))).wrap());
                 ui.add_space(16.0);
-                let shape = |&photo: &usize| grid_shape(cx.collection.photos[photo].size()).0;
-                let target = match (cx.frame, photos.len()) {
-                    (Frame::Desk, ..4) => 320.0,
-                    (Frame::Desk, _) => 200.0,
-                    (_, ..4) => 240.0,
-                    _ => 125.0,
-                };
-                let shapes = photos.iter().map(shape);
-                let layout = justified(shapes, inner.width(), target, 7.0, 0.0, 7.0);
-                let origin = ui.cursor().min.to_vec2();
-                for (cell, &photo) in layout.cells.iter().zip(&photos) {
-                    let rect = cell.rect.translate(origin);
-                    if !rect.intersects(ui.clip_rect()) {
-                        continue;
-                    }
-                    let response = ui.interact(rect, ui.scope_id().with(photo), Sense::click());
-                    let part = grid_shape(cx.collection.photos[photo].size()).1;
-                    cx.paint(ui, rect, photo, part);
-                    widgets::focus_ring(ui, &response, rect);
-                    let name = cx.collection.photos[photo].file_name();
-                    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
+                if let Some(photo) = mosaic(ui, cx, &photos) {
                     let first = rows.iter().find(|row| row.shots.contains(&photo));
-                    if let Some(row) = first.filter(|_| response.clicked()) {
-                        let step = Step::Series(row.first, photo);
-                        cx.act(Action::Visit(Place::Series, step));
-                    }
+                    cx.act(match first {
+                        Some(row) => Action::Visit(Place::Series, Step::Series(row.first, photo)),
+                        None => {
+                            let bird = cx.collection.photos[photo].best_bird();
+                            go(Step::Photo(Item { photo, bird }))
+                        }
+                    });
                 }
-                ui.add_space(layout.height + cx.foot + 16.0);
+                ui.add_space(cx.foot + 16.0);
             });
         });
     }

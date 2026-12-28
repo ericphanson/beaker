@@ -22,7 +22,7 @@ const AHEAD: isize = 3;
 const FACE: f32 = 48.0;
 
 /// The notes about a photo, in the order of the tabs.
-const NOTES: [&str; 6] = ["Name", "Head", "Looks", "Doing", "Photo", "Stars"];
+const NOTES: [&str; 6] = ["Name", "Head", "Facing", "Pose", "Photo", "Stars"];
 
 #[derive(Default)]
 pub struct OnePhoto {
@@ -266,7 +266,8 @@ pub fn controls(
             }
             // A finger slides to the next photo, too.
             let has_room = ui.available_width() > 110.0;
-            let Some(sides) = sides.filter(|_| has_room) else {
+            let is_alone = sides == Some([None; 2]);
+            let Some(sides) = sides.filter(|_| has_room && !is_alone) else {
                 return;
             };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

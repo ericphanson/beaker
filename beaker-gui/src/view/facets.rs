@@ -44,9 +44,9 @@ impl Drawer for Filters {
             let (name, any, clauses_of): (_, _, &[Clause]) = match part {
                 Part::Name => ("Name", "Any", &[Clause::Text, Clause::Names]),
                 Part::Sharp => ("Sharpness", "Any", &[Clause::Blur]),
-                Part::Doing => ("Doing", "Anything", &[Clause::Doing]),
-                Part::Looks => ("Looks", "Anywhere", &[Clause::Looks]),
-                Part::Where => ("Where", "Anywhere", &[Clause::Habitat]),
+                Part::Doing => ("Pose", "Anything", &[Clause::Doing]),
+                Part::Looks => ("Facing", "Anywhere", &[Clause::Looks]),
+                Part::Where => ("Habitat", "Anywhere", &[Clause::Habitat]),
                 Part::Yours => ("Choice", "All", &[Clause::Yours]),
                 Part::When => ("When", "Any time", &[Clause::When]),
             };
@@ -102,7 +102,7 @@ fn options(ui: &mut Ui, all: &[(&str, bool, usize)], columns: usize) -> Option<u
 fn names(ui: &mut Ui, cx: &mut Cx) {
     let text = cx.query.filter.text.trim();
     let shown = if text.is_empty() {
-        "Search for a species, a family or a file…".into()
+        "Species, family or file…".into()
     } else {
         format!("“{text}”")
     };

@@ -15,7 +15,7 @@ use crate::nav::{Over, Place, Step};
 use crate::parts::{self, Parts};
 use crate::picture::Magnifier;
 use crate::style::{bold, ink, italic, medium, pencil, sans, BODY, NAME, SMALL};
-use crate::widgets::{self, has_keys, justified, sections, Did, Grid, Slider, Tile, Tiles};
+use crate::widgets::{self, has_keys, justified, sections, Did, Fate, Grid, Slider, Tile, Tiles};
 
 /// The line with the date above the pictures, and the caption below them.
 const ABOVE: f32 = 36.0;
@@ -355,10 +355,9 @@ fn paint(
             parts::draw(&painter, place, scale, bird, what);
         }
     }
-    match cx.collection.decision(photo) {
-        Some(true) => widgets::kept_frame(painter, rect),
-        Some(false) => widgets::rejected_cross(painter, rect),
-        None => {}
+    // What beaker proposes is a matter of the page Series.
+    if let Some(fate) = Fate::of(cx.collection.decision(photo), false) {
+        fate.draw(painter, rect);
     }
     let mut groups = cx.shown.photo_groups.iter();
     if let Some(group) = groups.find(|group| group.start == tile.index) {

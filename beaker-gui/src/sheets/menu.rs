@@ -63,9 +63,8 @@ impl Sheet for Menu {
                 cx.act(Action::Show(over));
             }
         }
-        let count = crate::examples::list().len();
-        let note = format!("Who took the {count} photos, and the fonts and models in beaker");
-        if line(ui, "Sources and licenses", &note, End::Nothing) {
+        let note = "Example photos, fonts and models";
+        if line(ui, "Sources and licenses", note, End::Nothing) {
             cx.act(Action::Show(Over::Licenses));
         }
     }

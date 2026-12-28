@@ -214,10 +214,13 @@ impl Sheet for Save {
         } else {
             "selected "
         };
-        format!(
-            "Save {}",
-            count(photos_of(items).len(), &format!("{selected}photo"))
-        )
+        let best = self.known.as_ref().map(|known| known.best[0]);
+        let is_best = self.plan.what == What::Photos && self.plan.is_best && !has_species_page(cx);
+        let photos = match best.filter(|best| is_best && *best > 0) {
+            Some(best) => best,
+            None => photos_of(items).len(),
+        };
+        format!("Save {}", count(photos, &format!("{selected}photo")))
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {

@@ -212,7 +212,7 @@ fn a_species_is_found_by_its_name() {
 fn filters_are_words_that_can_be_taken_away() {
     let mut gui = analyzed();
     press(&mut gui, Key::F);
-    assert_sees(&gui, &["Name", "Sharpness", "Looks", "Choice", "When"]);
+    assert_sees(&gui, &["Name", "Sharpness", "Facing", "Choice", "When"]);
     let filter = Filter {
         text: "magpie".into(),
         blur: Some(40.0),
@@ -763,7 +763,7 @@ fn a_finger_selects_by_holding_and_sliding() {
     touch(&mut gui, End, places[0]);
     step(&mut gui);
     assert!(gui.state().nav.photo().is_none());
-    assert_sees(&gui, &["1 selected ×"]);
+    assert_sees(&gui, &["1 ×"]);
     // From then on, sliding over others selects them, too.
     touch(&mut gui, Start, places[1]);
     touch(&mut gui, Move, [places[1][0] + 20.0, places[1][1]]);
@@ -987,7 +987,9 @@ fn a_series_is_decided_in_three_touches() {
     assert_sees(&gui, &["Shot 2 of 3"]);
     press(&mut gui, Key::K);
     assert_eq!(gui.state().collection.decision(1), Some(true));
-    click(&mut gui, "Finish");
+    click(&mut gui, "Save the best");
+    assert_sees(&gui, &["Save 4 photos"]);
+    press(&mut gui, Key::Escape);
     assert_sees(&gui, &["All series are done", "of 3 shots"]);
     // Taking back a decision leads to where it was made.
     command(&mut gui, Key::Z);
@@ -1017,7 +1019,7 @@ fn the_rest_of_the_series_can_be_left_to_beaker() {
     press(&mut gui, Key::X);
     press(&mut gui, Key::Enter);
     // The last one: there is no rest.
-    assert_sees(&gui, &["Finish"]);
+    assert_sees(&gui, &["Save the best"]);
     assert!(!sees(&gui, "Accept the rest"));
     press(&mut gui, Key::Escape);
     assert_sees(&gui, &["1 to go"]);

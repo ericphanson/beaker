@@ -174,7 +174,13 @@ impl View for Collages {
         let (canvas, film) = self.places(cx.frame, area);
         self.canvas(ui, cx, canvas);
         if let Some(film) = film {
-            crate::frame::within(ui, film, "film", |ui| self.designs(ui, cx));
+            // The frame around the chosen one needs a little more.
+            let clip = ui.clip_rect().intersect(film.expand(3.0));
+            let builder = UiBuilder::new().max_rect(film).id_salt("film");
+            ui.scope_builder(builder, |ui| {
+                ui.set_clip_rect(clip);
+                self.designs(ui, cx);
+            });
         }
         self.make_files(cx);
         self.order(ui, canvas);
@@ -1045,21 +1051,24 @@ fn quiet(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(text).wrap());
 }
 
-fn empty(ui: &mut Ui, cx: &Cx, area: Rect) {
+fn empty(ui: &mut Ui, cx: &mut Cx, area: Rect) {
     let margin = vec2(cx.frame.margin(), 0.0);
     let inner = Rect::from_min_max(area.min + margin, area.max - margin);
     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
-        let (title, text) = if cx.status.is_working() {
-            (
-                "Beaker is still looking for birds",
-                "The first collage appears here as soon as there are some.",
-            )
-        } else {
-            (
-                "No birds for a collage",
-                "Collages are made of the birds in your photos.",
-            )
-        };
+        ui.shrink_clip_rect(area);
+        if cx.status.is_working() || cx.status.is_waiting() {
+            // Whoever has just added photos wants to see that they are there.
+            let text = "The collage appears here as soon as beaker has found the first birds.";
+            ui.add(egui::Label::new(RichText::new(text).font(sans(BODY)).color(pencil())).wrap());
+            ui.add_space(12.0);
+            let photos = cx.shown.photos.clone();
+            super::all_series::mosaic(ui, cx, &photos);
+            return;
+        }
+        let (title, text) = (
+            "No birds for a collage",
+            "Beaker found no birds in these photos.",
+        );
         super::note(ui, inner.width(), title, text, None);
     });
 }

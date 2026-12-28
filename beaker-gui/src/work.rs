@@ -11,7 +11,7 @@ use anyhow::{ensure, Result};
 use beaker::geometry::PixelRect;
 use beaker::models::Role;
 use beaker::overlay::resized;
-use beaker::photo::{Found, Source};
+use beaker::photo::{Found, Glance, Source};
 use beaker::record::Record;
 use beaker::session::Device;
 use beaker::species;
@@ -49,6 +49,8 @@ pub enum News {
     /// The photos in what was opened. The next news is `Known`.
     Found(Arc<Found>),
     Known(Known),
+    /// What the beginning of some files says about their photos.
+    Glanced(Vec<(usize, Glance)>),
     /// A photo was decoded and is analyzed next. Its record has no birds yet.
     Read(usize, Record),
     Analyzed(usize, Result<Record, String>),

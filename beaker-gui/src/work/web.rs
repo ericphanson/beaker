@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::anyhow;
 use beaker::collage::About;
 use beaker::models::{self, Role};
-use beaker::photo::{is_photo, Found, Source};
+use beaker::photo::{is_photo, Found, Glance, Source};
 use beaker::record::Record;
 use beaker::session;
 use beaker::watch::Event;
@@ -86,6 +86,7 @@ enum Order {
 enum Answer {
     Known(Vec<(usize, Record)>, HashMap<PathBuf, Entry>),
     Doing(Event),
+    Glanced(Vec<(usize, Glance)>),
     Read(usize, Record),
     Analyzed(usize, Result<Record, String>),
     Nameless(String),
@@ -486,6 +487,7 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 })
             }
             Answer::Doing(event) => News::Doing(event),
+            Answer::Glanced(all) => News::Glanced(all),
             Answer::Read(photo, record) => News::Read(photo, record),
             Answer::Analyzed(photo, record) => {
                 if let (Some(Order::Open { failed, .. }), Err(_)) = (&mut page.open, &record) {

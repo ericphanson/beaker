@@ -32,7 +32,7 @@ impl NameClass {
             NameClass::Species => "Sure",
             NameClass::Group => "Only the genus",
             NameClass::Unnamed => "No name",
-            NameClass::Doubtful => "Maybe no bird",
+            NameClass::Doubtful => "Unsure if a bird",
         }
     }
 }

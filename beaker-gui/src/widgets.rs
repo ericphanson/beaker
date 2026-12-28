@@ -3,6 +3,7 @@
 mod calendar;
 mod dial;
 pub mod film;
+mod follow;
 mod grid;
 mod histogram;
 mod icon;
@@ -27,6 +28,8 @@ use crate::style::{
 pub use calendar::calendar;
 pub use dial::dial;
 pub use film::{Film, Frame as Shot};
+pub use follow::scroll;
+use follow::Follow;
 pub use grid::{columns, justified, sections, Did, Grid, Layout, Tile, Tiles};
 pub use histogram::histogram;
 pub use icon::Icon;
@@ -68,6 +71,8 @@ pub enum Look {
     Main,
     /// Something that the owner decided.
     Own,
+    /// A photo that the owner rejected.
+    Bad,
     /// Text only.
     Bare,
     /// Pale, and without effect.
@@ -205,7 +210,7 @@ impl<'a> Button<'a> {
 
 impl egui::Widget for Button<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let is_dark = matches!(self.look, Look::Main | Look::Own);
+        let is_dark = matches!(self.look, Look::Main | Look::Own | Look::Bad);
         let color = if is_dark { paper() } else { self.color };
         let height = self.height.unwrap_or_else(|| touch_height(ui));
         let is_off = !self.is_enabled || self.look == Look::Off;
@@ -253,6 +258,8 @@ impl egui::Widget for Button<'_> {
                 Look::Main => ink(),
                 Look::Own if is_hovered => blue().gamma_multiply(0.85),
                 Look::Own => blue(),
+                Look::Bad if is_hovered => red().gamma_multiply(0.85),
+                Look::Bad => red(),
                 Look::Bare if is_hovered => field(),
                 Look::Bare => Color32::TRANSPARENT,
             };
@@ -538,12 +545,9 @@ fn cross(painter: &Painter, center: Pos2, half: f32, color: Color32) {
 pub struct Segmented<'a> {
     choices: &'a [&'a str],
     chosen: usize,
-    own: Option<usize>,
-    bad: Option<usize>,
     height: Option<f32>,
-    /// The width of all choices together, or that of each one if they are below each other.
+    /// The width of all choices together.
     width: Option<f32>,
-    is_column: bool,
 }
 
 impl<'a> Segmented<'a> {
@@ -551,24 +555,9 @@ impl<'a> Segmented<'a> {
         Self {
             choices,
             chosen,
-            own: None,
-            bad: None,
             height: None,
             width: None,
-            is_column: false,
         }
-    }
-
-    /// Makes a choice blue when it is chosen, because it stands for what the owner did.
-    pub fn own(mut self, choice: usize) -> Self {
-        self.own = Some(choice);
-        self
-    }
-
-    /// Makes a choice red when it is chosen, because it rejects something.
-    pub fn bad(mut self, choice: usize) -> Self {
-        self.bad = Some(choice);
-        self
     }
 
     /// For the strip.
@@ -583,14 +572,6 @@ impl<'a> Segmented<'a> {
         self
     }
 
-    /// Puts the choices below each other, each this wide.
-    pub fn column(mut self, width: Option<f32>) -> Self {
-        if width.is_some() {
-            (self.width, self.is_column) = (width, true);
-        }
-        self
-    }
-
     /// Returns the choice that was clicked.
     pub fn show(self, ui: &mut Ui) -> Option<usize> {
         let layout = |text: &&str| {
@@ -602,35 +583,24 @@ impl<'a> Segmented<'a> {
         let gaps = 2.0 * (texts.len() + 1) as f32;
         let natural = |text: &Arc<Galley>| (text.size().x + 20.0).ceil();
         let size = match self.width {
-            Some(width) if self.is_column => vec2(width, texts.len() as f32 * (height - 2.0) + 2.0),
             Some(width) => vec2(width, height),
             None => vec2(texts.iter().map(natural).sum::<f32>() + gaps, height),
         };
-        let equal = self
-            .width
-            .map(|width| (width - gaps) / texts.len() as f32)
-            .filter(|_| !self.is_column);
+        let equal = self.width.map(|width| (width - gaps) / texts.len() as f32);
         let (rect, group) = ui.allocate_exact_size(size, Sense::hover());
         ui.painter().rect_filled(rect, CORNER, field());
         let (mut at, mut clicked) = (rect.min + vec2(2.0, 2.0), None);
         for (k, text) in texts.into_iter().enumerate() {
             let width = match equal {
-                _ if self.is_column => rect.width() - 4.0,
                 Some(width) => width,
                 None => natural(&text),
             };
             let place = Rect::from_min_size(at, vec2(width, height - 4.0));
-            if self.is_column {
-                at.y += height - 2.0;
-            } else {
-                at.x += width + 2.0;
-            }
+            at.x += width + 2.0;
             let is_chosen = k == self.chosen;
             // The gap belongs to the choice, so that a finger does not miss it.
             let response = ui.interact(place.expand(2.0), group.id.with(k), Sense::click());
             let (fill, color) = match is_chosen {
-                true if self.own == Some(k) => (blue(), paper()),
-                true if self.bad == Some(k) => (red(), paper()),
                 true => (raised(), ink()),
                 false if response.hovered() => (hover(), ink()),
                 false => (Color32::TRANSPARENT, ink()),
@@ -757,35 +727,52 @@ fn flag_place(tile: Rect) -> Rect {
     Rect::from_min_size(pos2(tile.right() - size.x - 8.0, tile.top() + 8.0), size)
 }
 
-/// Marks a photo that the owner keeps.
-pub fn kept_frame(painter: &Painter, tile: Rect) {
-    painter.rect_stroke(tile, 0.0, Stroke::new(4.0_f32, blue()), StrokeKind::Inside);
+/// What becomes of a photo, as a small sign at its lower right corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fate {
+    Kept,
+    /// Beaker proposes to keep it.
+    Proposed,
+    Rejected,
 }
 
-/// Marks a photo that the owner rejected.
-pub fn rejected_cross(painter: &Painter, tile: Rect) {
-    let inner = tile.shrink(10.0);
-    for (width, color) in [(7.5_f32, Color32::from_white_alpha(140)), (5.0, red())] {
-        let stroke = Stroke::new(width, color);
-        painter.line_segment([inner.left_top(), inner.right_bottom()], stroke);
-        painter.line_segment([inner.right_top(), inner.left_bottom()], stroke);
+impl Fate {
+    /// `decision` is what the owner decided, and `is_kept` whether the photo is kept in the end.
+    pub fn of(decision: Option<bool>, is_kept: bool) -> Option<Self> {
+        match (decision, is_kept) {
+            (Some(true), _) => Some(Self::Kept),
+            (Some(false), _) => Some(Self::Rejected),
+            (None, true) => Some(Self::Proposed),
+            (None, false) => None,
+        }
+    }
+
+    pub fn draw(self, painter: &Painter, tile: Rect) {
+        if self == Self::Rejected {
+            pale(painter, tile);
+        }
+        let radius = (0.2 * tile.width().min(tile.height())).clamp(8.0, 13.0);
+        let center = tile.right_bottom() - vec2(1.0, 1.0) * (radius + 0.3 * radius);
+        let (fill, color) = match self {
+            Self::Kept => (blue(), Color32::WHITE),
+            Self::Proposed => (Color32::WHITE, Color32::BLACK),
+            Self::Rejected => (red(), Color32::WHITE),
+        };
+        painter.circle_filled(center, radius + 1.0, Color32::from_black_alpha(70));
+        painter.circle_filled(center, radius, fill);
+        if self == Self::Rejected {
+            let arm = 0.36 * radius;
+            let stroke = Stroke::new(0.2 * radius, color);
+            for by in [vec2(arm, arm), vec2(arm, -arm)] {
+                painter.line_segment([center - by, center + by], stroke);
+            }
+        } else {
+            check_mark(painter, center, 0.075 * radius, color);
+        }
     }
 }
 
-/// Marks a photo that beaker proposes to keep.
-pub fn proposed_frame(painter: &Painter, tile: Rect) {
-    let tile = tile.expand(0.5);
-    let corners = [
-        tile.left_top(),
-        tile.right_top(),
-        tile.right_bottom(),
-        tile.left_bottom(),
-        tile.left_top(),
-    ];
-    painter.extend(Shape::dashed_line(
-        &corners,
-        Stroke::new(3.0_f32, ink()),
-        9.0,
-        6.0,
-    ));
+/// Makes a photo pale that is not kept.
+pub fn pale(painter: &Painter, tile: Rect) {
+    painter.rect_filled(tile, 0.0, crate::style::ground().gamma_multiply(0.62));
 }
