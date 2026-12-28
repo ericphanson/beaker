@@ -71,11 +71,10 @@ and Medium.
 
 **Native and WebGPU.** With ONNX Runtime on 4 threads of the same processor, EdgeTAM at 512 takes 55 ms, D-FINE-seg N at 416 64
 ms, RF-DETR Seg Nano 178 ms, ISNet 1.09 s and today's model 1.71 s. All three also run on WebGPU, with the same answers: RF-DETR
-Seg Nano in 36 ms (RTX A4500) and EdgeTAM at 512 in 45 ms (RTX A4000). D-FINE-seg N takes 0.3 s there, no less than in wasm,
-probably because some of its operators run on the CPU.
+Seg Nano in 36 ms (RTX A4500) and EdgeTAM at 512 in 45 ms (RTX A4000). D-FINE-seg N takes 0.3 s there, no less than in wasm.
 
 Percentage of photos that fail, by the kind of failure (a photo can have several), by the length of the largest bird relative to
-the photo's longer side, and by source (without the 18 photos from EntitySeg and BIG):
+the photo's longer side, and by source (without the 102 photos from OVIS, EntitySeg and BIG):
 
 | | Photos | ISNet | Today | EdgeTAM, 512 | D-FINE-seg N, 416 | RF-DETR Seg Nano |
 |---|---|---|---|---|---|---|
@@ -90,7 +89,6 @@ the photo's longer side, and by source (without the 18 photos from EntitySeg and
 | COCONut | 556 | 43.5 | 27.2 | 22.7 | 23.4 | 20.1 |
 | PASCAL VOC | 201 | 30.8 | 20.4 | 16.9 | 18.4 | 13.4 |
 | COD10K, hidden birds | 145 | 51.7 | 23.4 | 30.3 | 42.1 | 28.3 |
-| OVIS | 84 | 81.0 | 52.4 | 51.2 | 59.5 | 51.2 |
 
 All three beat ISNet for birds of every size and for every source, but today's model still fails least on large birds and on Open
 Images. RF-DETR Seg and D-FINE-seg were trained on COCO, whose outlines are similar to those of COCONut, which may explain part of
@@ -130,9 +128,8 @@ at 416 16.1%, RF-DETR Seg Nano 13.0%. All licenses are Apache 2.0 or MIT, except
 - **Native:** keep BiRefNet_lite where edges matter, since it is still the best at feathers and large birds. As a fast option,
   RF-DETR Seg Nano or the same EdgeTAM as in the browser.
 - **Our own model** has to beat 13.8% in 0.15 s with 9.8 MB, or 15.8% in 0.13 s with 4.9 MB.
-
-Before a release, the choice has to be confirmed on the test set and timed on a phone. Beaker's `Cutter` also needs an input for
-the box, and the sharpening.
+- Before a release, the choice has to be confirmed on the test set and timed on a phone. Beaker's `Cutter` also needs an input for
+  the box, and the sharpening.
 
 ## Limitations
 
