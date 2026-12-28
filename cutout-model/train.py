@@ -134,8 +134,22 @@ def other_birds(x, y, known, box):
     return x + seen * (bird - x), torch.where(before & ~behind, y * (1 - shape), y), known
 
 
-def loss_of(logits, coarse, y, known):
-    """Cross-entropy with more weight along the edges, the overlap, and the shape of the soft edges."""
+def thin_parts(y):
+    """What an opening removes from the bird: legs, beaks and tails, and the tips of feathers. A bird fills about two
+    thirds of the view, so the disk is 4% of its length wide."""
+    half = F.avg_pool2d(y, 2)
+    reach = max(round(0.0135 * half.shape[-1]), 1)
+    grown = lambda z: F.max_pool2d(z, 2 * reach + 1, 1, reach)  # noqa: E731
+    solid = grown(-grown(-half))
+    thin = ((half - solid) > 0.4).float()
+    # Corners of the outline leave specks of one or two pixels
+    thin = thin * (F.avg_pool2d(thin, 5, 1, 2) > 0.2)
+    return F.interpolate(F.max_pool2d(thin, 5, 1, 2), size=y.shape[-2:])
+
+
+def loss_of(logits, coarse, y, known, legs: float = 0):
+    """Cross-entropy with more weight along the edges, the overlap, and the shape of the soft edges. `legs` is the weight
+    of the overlap in and around thin parts of the label and of the output."""
     logits, found = logits.float(), logits.float().sigmoid()
     soft = ((y > 0.02) & (y < 0.98)).float()
     small = F.max_pool2d(soft, 4)
@@ -153,12 +167,21 @@ def loss_of(logits, coarse, y, known):
         steps = (found.diff(dim=axis) - y.diff(dim=axis)).abs() * same
         slope = slope + steps.sum((1, 2, 3)) / same.sum((1, 2, 3)).clamp(min=1)
     total = cross + overlap + edge + 2 * slope
+    parts = dict(cross=cross.mean(), overlap=overlap.mean(), edge=edge.mean())
+    if legs:
+        # Also around what the network takes for a leg, or it would keep every twig
+        near = torch.maximum(thin_parts(y), thin_parts(found.detach())) * known
+        both, either = (found * y * near).sum((1, 2, 3)), ((found + y) * near).sum((1, 2, 3))
+        room = 0.0002 * y[0].numel()  # so that a few pixels count little
+        thin = 1 - (both + room) / (either - both + room)
+        total = total + legs * thin
+        parts["thin"] = thin.mean()
     for guess in coarse:
         size = guess.shape[-2:]
         less, sure = F.interpolate(y, size, mode="area"), F.interpolate(known, size, mode="area")
         rough = F.binary_cross_entropy_with_logits(guess.float(), less, reduction="none")
         total = total + 0.3 * (rough * sure).sum((1, 2, 3)) / sure.sum((1, 2, 3)).clamp(min=1)
-    return total.mean(), dict(cross=cross.mean(), overlap=overlap.mean(), edge=edge.mean())
+    return total.mean(), parts
 
 
 def main():
@@ -175,6 +198,8 @@ def main():
     parser.add_argument("--rate", type=float, default=1e-3)
     parser.add_argument("--jobs", type=int, default=13)
     parser.add_argument("--init", type=Path)
+    parser.add_argument("--more-legs", type=float, default=1, help="more weight for crops with thin parts")
+    parser.add_argument("--legs", type=float, default=1, help="weight of thin parts in the loss")
     parser.add_argument("--no-others", action="store_true", help="do not paste other birds into the crops")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -184,6 +209,8 @@ def main():
     table = pd.read_parquet(args.folder / "train.parquet")
     # People's outlines are rare, and where the models do not quite agree, there is more to learn
     table["weight"] = 1.0 + 1.0 * table["drawn"] + 1.0 * (table["agree"] < 0.92)
+    if "thin" in table:  # and legs are thin
+        table["weight"] += args.more_legs * table["thin"].between(0.02, 0.2)
     if args.share < 1:
         table = table.sample(frac=args.share, random_state=0).reset_index(drop=True)
     print(table.groupby(["source", "drawn"]).agg(n=("size", "size"), agree=("agree", "mean")), flush=True)
@@ -224,7 +251,7 @@ def main():
             x, y, known, inner, _ = vary(pictures, labels, boxes, sizes, args.size, not args.no_others)
         with torch.autocast("cuda", torch.bfloat16):
             logits, coarse = fast(x.contiguous(memory_format=torch.channels_last), inner)
-        loss, parts = loss_of(logits, coarse, y, known)
+        loss, parts = loss_of(logits, coarse, y, known, args.legs)
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
