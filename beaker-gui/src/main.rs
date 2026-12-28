@@ -1,4 +1,4 @@
-//! beaker's GUI: a life list of the birds in a folder of photos, and everything else that beaker does with them. See
+//! beaker's GUI: name the birds in a set of photos, pick the best shots, cut the birds out and make collages. See
 //! docs/window.md for how it is built.
 
 mod app;
@@ -71,7 +71,7 @@ mod native {
 
     use crate::app::{App, Folders};
 
-    /// Shows the birds in your photos as a life list, and helps to choose, name and use the photos
+    /// Name the birds in your photos, pick the best shots, cut the birds out and make collages
     #[derive(Parser)]
     #[command(version)]
     struct Args {

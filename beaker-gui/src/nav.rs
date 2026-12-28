@@ -26,7 +26,7 @@ impl Place {
 
     pub fn title(self) -> &'static str {
         match self {
-            Place::LifeList => "Life list",
+            Place::LifeList => "Species",
             Place::Photos => "Photos",
             Place::Series => "Series",
             Place::Collages => "Collages",
