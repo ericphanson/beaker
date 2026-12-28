@@ -27,6 +27,7 @@ import score
 MARGIN = 0.25  # of the longer side of the box
 AT_EDGE = 0.01
 CLEAR = 64  # pixels; shorter birds are left out of the measure of the outline
+cv2.setNumThreads(1)  # there are many processes
 
 
 def whole(box, width: int, height: int):

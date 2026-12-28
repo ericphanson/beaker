@@ -75,6 +75,7 @@ def session(name: str, side: int | None = None, onnx_side: int | None = None):
         onnx.save(model, path)
     options = ort.SessionOptions()
     options.log_severity_level = 3
+    options.intra_op_num_threads = 2
     return ort.InferenceSession(path, options, ["CUDAExecutionProvider"])
 
 
@@ -105,7 +106,9 @@ class BiRefNet:
 
         folder = Path(snapshot_download(f"ZhengPeng7/{name}"))
         # Its own code, without the loader of transformers
-        package = types.ModuleType("birefnet_" + name.replace("-", "_").replace(".", "_"))
+        package = types.ModuleType(
+            "birefnet_" + name.replace("-", "_").replace(".", "_")
+        )
         package.__path__ = [str(folder)]
         sys.modules[package.__name__] = package
         code = importlib.import_module(package.__name__ + ".birefnet")
@@ -175,7 +178,9 @@ class SamOnnx:
     def __call__(self, pictures, hints):
         for picture, hint in zip(normalized(pictures, self.norm).cpu().numpy(), hints):
             names = [out.name for out in self.encoder.get_outputs()]
-            some = dict(zip(names, self.encoder.run(None, {"pixel_values": picture[None]})))
+            some = dict(
+                zip(names, self.encoder.run(None, {"pixel_values": picture[None]}))
+            )
             wanted = [value.name for value in self.decoder.get_inputs()]
             box = np.float32(hint["box"]) * self.side
             head = hint["head"] if "head" in self.options else None
