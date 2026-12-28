@@ -130,7 +130,8 @@ impl Sidecar {
         Some(sidecar).filter(|sidecar| sidecar.text() == text)
     }
 
-    fn text(&self) -> String {
+    /// The contents of the file.
+    pub fn text(&self) -> String {
         let tool = if self.is_decided { DECIDED } else { PROPOSED };
         let mut about = String::new();
         if let Some(stars) = self.stars {
