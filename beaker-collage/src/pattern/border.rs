@@ -110,11 +110,15 @@ pub struct Band {
 pub struct Borders(pub Vec<Band>);
 
 impl Borders {
-    /// Borders in different ways and on different backgrounds. Usually there are as many as fill the canvas,
-    /// so that a long and low one has only one.
-    pub fn of(birds: &[Bird], [width, height]: [u32; 2], count: Option<usize>) -> Self {
-        let filling = LONG * height as f32 / width.max(1) as f32;
-        let count = count.unwrap_or(filling.round() as usize).clamp(1, MOST);
+    /// How many borders fill a canvas of this size. A long and low one has only one.
+    pub fn filling([width, height]: [u32; 2]) -> usize {
+        let count = LONG * height as f32 / width.max(1) as f32;
+        (count.round() as usize).clamp(1, MOST)
+    }
+
+    /// Borders in different ways and on different backgrounds. Usually there are as many as fill the canvas.
+    pub fn of(birds: &[Bird], size: [u32; 2], count: Option<usize>) -> Self {
+        let count = count.unwrap_or(Self::filling(size)).clamp(1, MOST);
         let mut chosen = best(birds, count);
         // Tall birds suit single rows, and wide ones those with reflections, where each has half the height.
         let wide = |bird: &usize| {

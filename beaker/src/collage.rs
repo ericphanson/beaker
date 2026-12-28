@@ -43,6 +43,8 @@ use crate::scene::Pose;
 const LEAST_SPAN: f32 = 0.25;
 /// A bird is kept with at most this many times the pixels that each has on average on the canvas.
 const SPARE: f32 = 6.0;
+/// 1 MB for each bird.
+const PATTERN: f32 = 250_000.0;
 /// Opacity that counts as part of a bird: a tenth can hardly be seen.
 const VISIBLE: u8 = 25;
 /// Longest side of the picture on which pieces are found.
@@ -299,10 +301,16 @@ pub fn from_photo(
     })
 }
 
-/// Shrinks the birds that have many more pixels than the canvas has for each.
-pub fn save_memory<'a>(birds: impl IntoIterator<Item = &'a mut Bird>, [width, height]: [u32; 2]) {
+/// Shrinks the birds that have many more pixels than the canvas has for each. A pattern shows only a few of them, and
+/// these are large, so for a pattern they do not get smaller than `PATTERN` pixels.
+pub fn save_memory<'a>(
+    birds: impl IntoIterator<Item = &'a mut Bird>,
+    [width, height]: [u32; 2],
+    is_pattern: bool,
+) {
     let birds = Vec::from_iter(birds);
     let most = SPARE * width as f32 * height as f32 / birds.len() as f32;
+    let most = if is_pattern { most.max(PATTERN) } else { most };
     for bird in birds {
         let (width, height) = bird.pixels.dimensions();
         let times = (width as f32 * height as f32 / most).sqrt();
@@ -392,6 +400,16 @@ mod tests {
         assert_eq!(about(&[], [0.0; 2]), About::default());
         bird.body.pose = None;
         assert_eq!(about(&[&bird], [0.0; 2]).is_flying, None);
+    }
+
+    #[test]
+    fn a_pattern_of_many_birds_stays_sharp() {
+        let pixels = RgbaImage::from_pixel(1000, 1000, image::Rgba([9, 9, 9, 255]));
+        let bird = Bird::new(pixels, About::default()).unwrap();
+        let mut birds = vec![bird; 60];
+        save_memory(&mut birds, [600, 400], true);
+        let (width, height) = birds[0].pixels.dimensions();
+        assert!(width * height >= 200_000, "{width}x{height}");
     }
 
     #[test]

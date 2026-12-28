@@ -626,7 +626,7 @@ on the CPU of a phone. If the browser closes the page for lack of memory, it say
 behind a cache, and without the headers for shared memory. You need npm, `rustup target add wasm32-unknown-unknown`,
 and the wasm-bindgen version from `beaker-gui/Cargo.lock` (`cargo install wasm-bindgen-cli --version ... --locked`).
 `just web-build` only builds, into `target/site`, and `just web-test` checks how the result loads in Chromium, Firefox and
-WebKit.
+WebKit (`test.mjs`), and that it stores photos and decisions correctly (`storage.mjs`).
 
 | File in the site | Comes from |
 |---|---|
@@ -634,6 +634,7 @@ WebKit.
 | `app-<hash>/` | the GUI, compiled to wasm |
 | `ort-<version>/` | the npm package `onnxruntime-web`, pinned in `beaker-gui/web/package-lock.json` |
 | `models.md5` | `beaker-gui/web`; lists the models that the page uses, as `MD5  RELEASE/FILE` |
+| `THIRD-PARTY.txt` | `just web-licenses`, which needs `cargo-about`; the licenses of everything in the site by others |
 | `models/<release>/<file>` | the releases of this repository; `scripts/pages.py` downloads them and checks the MD5 |
 
 ### How it loads
@@ -642,7 +643,9 @@ WebKit.
   If the service worker cannot start, the site still works, but with one thread.
 - **A new version appears on the next visit**, at most a minute after it was deployed. The service worker always loads
   `index.html` from GitHub. All other files are in directories with a version in the name, so it can keep them, and it never
-  combines files of two versions. When you add a file, put it into one of these directories.
+  combines files of two versions. When you add a file, put it into one of these directories. A version replaces the one before
+  only once the page says that it has started, so a download that breaks leaves a site that works offline. One version before
+  the last is kept, because another tab may still run it.
 - **After the first visit the site also works offline**, except for the models. The service worker ignores them, because a
   model is too large to be kept without asking. The page has to keep them itself, by their path. Do not rely on the browser's
   cache: every deployment changes the ETag of all files, so browsers download them again.

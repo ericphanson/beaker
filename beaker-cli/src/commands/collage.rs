@@ -91,7 +91,8 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 unclear,
                 end: birds.len(),
             });
-            save_memory(&mut birds, args.size);
+            let is_pattern = matches!(args.layout, Some(Design::Pattern(_)));
+            save_memory(&mut birds, args.size, is_pattern);
             Ok(())
         },
     );

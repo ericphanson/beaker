@@ -53,6 +53,7 @@
     await ready;
     window.started = performance.now() - start;
     loading.remove();
+    navigator.serviceWorker?.controller?.postMessage({ started: './app/' });
   } catch (error) {
     loading.textContent = 'Beaker cannot start in this browser. It needs WebAssembly and WebGL 2.';
     throw error;

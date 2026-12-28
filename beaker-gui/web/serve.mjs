@@ -12,7 +12,8 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm',
 };
 
-// `site` returns the directory for a path, so that a test can put another version in its place.
+// `site` returns the directory for a path, so that a test can put another version in its place. With null, the connection
+// breaks.
 export async function serve(site, port = 0) {
   const cdn = new Map(); // The file for each spelling of a path, or undefined if there was none
   const find = path => {
@@ -25,6 +26,7 @@ export async function serve(site, port = 0) {
     const answer = (status, headers) => response.writeHead(status, { 'Cache-Control': 'max-age=600', ...headers });
     const { pathname } = new URL(request.url, 'http://localhost');
     const path = normalize(decodeURIComponent(pathname));
+    if (site(path) === null) return response.destroy();
     if (!cdn.has(pathname)) {
       cdn.set(pathname, find(path));
       setTimeout(() => cdn.delete(pathname), 600_000).unref();

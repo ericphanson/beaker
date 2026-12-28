@@ -5,12 +5,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use beaker::models::Role;
+use beaker::photo::Glance;
 use beaker::record::Record;
 use beaker::watch::Event as Doing;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use super::*;
+use crate::collage::Kind;
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
 
@@ -375,8 +377,7 @@ fn a_closed_gui_ends_only_after_everything_is_saved() {
     let mut gui = gui([1280.0, 800.0], paths, Folders::default());
     wait_for(&mut gui, "2 species in 6 photos");
     wait_for_end(&mut gui);
-    let stop = work::Stop::default();
-    gui.state_mut().saving = Some(Handle(stop));
+    gui.state_mut().saving = Some(saving());
     let id = gui.input().viewport_id;
     let close = |gui: &mut Gui| {
         let viewport = gui.input_mut().viewports.get_mut(&id).unwrap();
@@ -1121,4 +1122,324 @@ fn the_list_ends_with_its_last_tile() {
     let tiles = gui.get_all_by_role(egui::Role::ListBoxOption);
     let end = tiles.map(|tile| tile.rect().bottom()).fold(0.0, f32::max);
     assert!(end > 600.0, "nothing is below {end}");
+}
+
+/// Files that are being written.
+fn saving() -> Saving {
+    Saving {
+        handle: Some(Handle(work::Stop::default())),
+        news: channel().1,
+        is_past: false,
+    }
+}
+
+fn ratings() -> Plan {
+    Plan {
+        what: What::Ratings,
+        ..Plan::default()
+    }
+}
+
+#[test]
+fn a_save_goes_on_while_other_photos_are_opened() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths = photos_with_lines(folder.path());
+    let mut gui = gui([1280.0, 800.0], paths, folders(folder.path()));
+    wait_for(&mut gui, "2 species in 6 photos");
+    wait_for_end(&mut gui);
+    let empty = folder.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    let items = Vec::from_iter((0..5).map(|photo| Item::bird(photo, 0)));
+    app.apply(Action::Rate(vec![0], Some(4)), &ctx);
+    app.apply(Action::Save(Box::new(ratings()), items), &ctx);
+    app.apply(Action::Open(vec![empty]), &ctx);
+    wait_for_end(&mut gui);
+    let saved = gui.state().status.saved.as_ref();
+    let saved = saved.expect("the end of the save was heard").as_ref();
+    assert_eq!(saved.unwrap().text, "Saved 5 XMP files.");
+}
+
+#[test]
+fn a_second_save_does_not_end_the_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths = photos_with_lines(folder.path());
+    let day = paths[0].clone();
+    let mut gui = gui([1280.0, 800.0], paths, folders(folder.path()));
+    wait_for(&mut gui, "2 species in 6 photos");
+    wait_for_end(&mut gui);
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    let items = Vec::from_iter((0..5).map(|photo| Item::bird(photo, 0)));
+    app.apply(Action::Save(Box::new(ratings()), items.clone()), &ctx);
+    app.apply(Action::Save(Box::new(ratings()), items[..1].to_vec()), &ctx);
+    wait_for_end(&mut gui);
+    let files = fs::read_dir(day).unwrap().flatten();
+    let is_xmp = |file: &fs::DirEntry| file.path().extension().is_some_and(|end| end == "xmp");
+    assert_eq!(files.filter(is_xmp).count(), 5);
+
+    // So the sheet does not offer it.
+    let app = gui.state_mut();
+    app.saving = Some(saving());
+    app.status.saving = Some(Default::default());
+    app.status.saved_what = Some((ratings(), items));
+    app.apply(Action::Show(Over::Save), &ctx);
+    step(&mut gui);
+    assert_sees(&gui, &["Stop"]);
+    assert!(!sees(&gui, "Save 6 photos…"), "{}", all(&gui));
+}
+
+#[test]
+fn a_rating_that_changes_during_the_save_is_not_lost() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths = photos_with_lines(folder.path());
+    let mut gui = gui([1280.0, 800.0], paths, folders(folder.path()));
+    wait_for(&mut gui, "2 species in 6 photos");
+    wait_for_end(&mut gui);
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    app.apply(Action::Rate(vec![0], Some(5)), &ctx);
+    app.apply(Action::Rate(vec![1], Some(5)), &ctx);
+    let items = Vec::from_iter((0..3).map(|photo| Item::bird(photo, 0)));
+    app.apply(Action::Save(Box::new(ratings()), items), &ctx);
+    app.collection.undo();
+    app.apply(Action::Rate(vec![0], Some(1)), &ctx);
+    wait_for_end(&mut gui);
+    let app = gui.state();
+    let stars = Vec::from_iter((0..3).map(|photo| app.collection.stars(photo)));
+    assert_eq!(stars, [Some(1), None, None]);
+    assert_eq!(app.collection.unsaved_stars(), 2);
+}
+
+/// A folder is opened again, and its photos have to be analyzed again.
+#[test]
+fn a_rating_before_the_analysis_keeps_the_names() {
+    let mut gui = analyzed();
+    let item = Item::bird(0, 0);
+    let ctx = gui.ctx.clone();
+    let heron = crate::collection::tests::name(HERON, 1.0);
+    gui.state_mut()
+        .apply(Action::Name(vec![(item, Some(heron))]), &ctx);
+    let diary = gui.state().entries.clone();
+    let found = Found {
+        photos: sources(),
+        ..Found::default()
+    };
+    let known = Known {
+        diary,
+        ..Known::default()
+    };
+    let news = [News::Found(Arc::new(found)), News::Known(known)];
+    send(&mut gui, news);
+    let app = gui.state_mut();
+    app.apply(Action::Rate(vec![0], Some(5)), &ctx);
+    let answer = answers().swap_remove(0);
+    send(&mut gui, [News::Analyzed(0, answer)]);
+    let name = gui.state().collection.name(item).1.unwrap();
+    assert_eq!(name.scientific, HERON.0);
+}
+
+/// Cameras start their numbers again, and all cards have the same path.
+#[test]
+fn a_new_photo_does_not_inherit_the_rating_of_an_old_one() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    app.apply(Action::Rate(vec![0, 1, 2], Some(1)), &ctx);
+    let diary = app.entries.clone();
+    let taken = app.collection.photos[1].record.taken;
+    let found = Found {
+        photos: sources(),
+        ..Found::default()
+    };
+    let known = Known {
+        diary,
+        ..Known::default()
+    };
+    let glance = |taken| Glance {
+        size: Some([600, 400]),
+        taken,
+    };
+    let next_day = taken.map(|taken| taken + chrono::Days::new(1));
+    let news = [
+        News::Found(Arc::new(found)),
+        News::Known(known),
+        News::Glanced(vec![(0, glance(next_day)), (1, glance(taken))]),
+    ];
+    send(&mut gui, news);
+    let app = gui.state_mut();
+    let stars = Vec::from_iter((0..3).map(|photo| app.collection.stars(photo)));
+    // It is not known yet when the third one was taken.
+    assert_eq!(stars, [None, Some(1), Some(1)]);
+    app.apply(Action::Rate(vec![0], Some(2)), &ctx);
+    let answer = answers().swap_remove(1);
+    let answer = answer.map(|record| Record {
+        taken: next_day,
+        ..record
+    });
+    send(&mut gui, [News::Analyzed(0, answer)]);
+    assert_eq!(gui.state().collection.stars(0), Some(2));
+}
+
+#[test]
+fn birds_can_be_saved_while_they_are_named_again() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    app.collection.selection.insert(Item::bird(0, 0));
+    app.apply(Action::Show(Over::Save), &ctx);
+    step(&mut gui);
+    let answer = answers().swap_remove(0).unwrap();
+    let seen = Record {
+        birds: None,
+        ..answer
+    };
+    send(&mut gui, [News::Read(0, seen)]);
+    assert_eq!(gui.state().collection.photos[0].birds().len(), 1);
+}
+
+/// The file of the collage, once it is there.
+fn file(gui: &mut Gui) -> crate::collage::Offer {
+    let start = Instant::now();
+    loop {
+        gui.step();
+        let app = gui.state();
+        let offer = app.views.collages.offer(&app.collection);
+        if offer.file.is_some() || offer.problem.is_some() {
+            return offer;
+        }
+        assert!(start.elapsed().as_secs() < 120, "there is no file");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_collage_is_saved_with_the_cutouts_that_came_last() {
+    let mut gui = collages([390.0, 844.0]);
+    click(&mut gui, "Save");
+    let before = file(&mut gui).file.unwrap();
+    gui.state_mut().views.collages.cut_better();
+    settle(&mut gui);
+    let after = file(&mut gui).file.unwrap();
+    assert!(!Arc::ptr_eq(&before, &after));
+}
+
+#[test]
+fn a_collage_is_saved_as_what_was_chosen_last() {
+    let mut gui = collages([390.0, 844.0]);
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    app.apply(Action::Show(Over::Collage), &ctx);
+    gui.step();
+    let png = Action::Make(Make::File(crate::collage::studio::Kind::Png));
+    gui.state_mut().apply(png, &ctx);
+    let offer = file(&mut gui);
+    assert!(offer.name.ends_with(".png"), "{}", offer.name);
+    let format = image::guess_format(&offer.file.unwrap()).unwrap();
+    assert_eq!(format, image::ImageFormat::Png);
+}
+
+/// In these, a bird can have several places, and only one of them would move.
+#[test]
+fn birds_that_are_repeated_cannot_be_moved() {
+    for design in [Kind::Word, Kind::Wrapping] {
+        let mut gui = collages([390.0, 844.0]);
+        gui.state_mut().views.collages.choose_design(design);
+        settle(&mut gui);
+        gui.run_steps(100); // Until the birds have arrived
+        let at = gui.state().views.collages.a_bird();
+        touch(&mut gui, egui::TouchPhase::Start, at);
+        touch(&mut gui, egui::TouchPhase::End, at);
+        assert_sees(&gui, &["Take out", "Done"]);
+        assert!(!sees(&gui, "Flip"), "{design:?}");
+        press(&mut gui, Key::Equals);
+        touch(&mut gui, egui::TouchPhase::Start, at);
+        for x in [20.0, 40.0] {
+            touch(&mut gui, egui::TouchPhase::Move, [at[0] + x, at[1]]);
+        }
+        touch(&mut gui, egui::TouchPhase::End, [at[0] + 40.0, at[1]]);
+        assert_eq!(gui.state().views.collages.hands(), 0, "{design:?}");
+    }
+}
+
+#[test]
+fn a_collage_that_breaks_twice_is_not_tried_again() {
+    let mut gui = collages([390.0, 844.0]);
+    for _ in 0..2 {
+        wait_until(&mut gui, |gui| gui.state().views.collages.has_studio());
+        gui.state_mut().views.collages.break_down();
+        gui.step();
+    }
+    wait_for(&mut gui, "This does not work");
+    assert!(!gui.state().views.collages.has_studio());
+    // Another design can work.
+    click(&mut gui, "Circle");
+    settle(&mut gui);
+    assert!(!sees(&gui, "This does not work"));
+}
+
+#[test]
+fn the_last_bird_cannot_be_taken_out() {
+    let mut gui = collages([390.0, 844.0]);
+    let ctx = gui.ctx.clone();
+    let of = Action::Make(Make::Of(vec![Item::bird(0, 0)]));
+    gui.state_mut().apply(of, &ctx);
+    gui.state_mut().views.collages.choose_design(Kind::Guide);
+    settle(&mut gui);
+    let at = gui.state().views.collages.a_bird();
+    touch(&mut gui, egui::TouchPhase::Start, at);
+    touch(&mut gui, egui::TouchPhase::End, at);
+    assert_sees(&gui, &["Done"]);
+    assert!(!sees(&gui, "Take out"));
+    press(&mut gui, Key::Backspace);
+    settle(&mut gui);
+    assert_eq!(gui.state().views.collages.birds(), 1);
+}
+
+#[test]
+fn the_command_of_a_collage_leaves_out_what_was_taken_out() {
+    let mut gui = collages([1280.0, 800.0]);
+    click(&mut gui, "Save");
+    let before = file(&mut gui).command;
+    press(&mut gui, Key::Escape);
+    let at = gui.state().views.collages.a_bird();
+    gui.event(Event::PointerMoved(at.into()));
+    gui.event(button(at.into(), true));
+    gui.event(button(at.into(), false));
+    step(&mut gui);
+    click(&mut gui, "Take out");
+    settle(&mut gui);
+    click(&mut gui, "Save");
+    let after = file(&mut gui).command;
+    let photos = |command: &str| command.matches(".webp").count();
+    assert_eq!(photos(&after), photos(&before) - 1, "{after}");
+}
+
+/// The command knows neither ratings that are not in XMP files nor corrected names.
+#[test]
+fn the_command_is_only_offered_if_it_does_the_same() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Series), &ctx);
+    step(&mut gui);
+    let offers = |gui: &mut Gui| {
+        [What::Photos, What::Ratings, What::Names].map(|what| {
+            gui.state_mut().sheets.save.wanted = Some(what);
+            gui.state_mut().apply(Action::Show(Over::Save), &ctx);
+            step(gui);
+            let is_there = sees(gui, "Copy as a command");
+            press(gui, Key::Escape);
+            is_there
+        })
+    };
+    assert_eq!(offers(&mut gui), [true, true, true]);
+    let rate = Action::Rate(vec![0], Some(1));
+    gui.state_mut().apply(rate, &ctx);
+    assert_eq!(offers(&mut gui), [false, false, true]);
+    command(&mut gui, Key::Z);
+    let heron = crate::collection::tests::name(HERON, 1.0);
+    let name = Action::Name(vec![(Item::bird(0, 0), Some(heron))]);
+    gui.state_mut().apply(name, &ctx);
+    assert_eq!(offers(&mut gui), [true, false, false]);
 }

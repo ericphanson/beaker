@@ -6,6 +6,7 @@ on:
     paths:
       - 'beaker-gui/**'
       - 'beaker/**'
+      - 'beaker-collage/**'
       - 'beaker-cli/**'
       - 'Cargo.toml'
       - '.github/workflows/beaker-gui-ci.yml'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'beaker-gui/**'
       - 'beaker/**'
+      - 'beaker-collage/**'
       - 'beaker-cli/**'
       - 'Cargo.toml'
       - '.github/workflows/beaker-gui-ci.yml'

@@ -132,7 +132,9 @@ impl<'a> Saver<'a> {
             text += &format!(" It also has {others} from before that you no longer keep.");
         }
         let has_stars = plan.what == What::Ratings && plan.stars;
-        let written = written.iter().map(|shot| shot.photo);
+        // Only stars of the owner's are read back.
+        let decided = |shot: &Shot| shot.stars.filter(|_| shot.is_decided);
+        let written = written.iter().map(|shot| (shot.photo, decided(shot)));
         Ok(Saved {
             text,
             errors: errors.into_iter().filter_map(|(_, error)| error).collect(),
@@ -171,7 +173,11 @@ impl<'a> Saver<'a> {
                 return outputs::copy_shot(&source, &self.outputs);
             }
             (What::Photos, Some(folder)) => {
-                let to = folder.join(&self.names[k][0]);
+                // Without the numbers of this save, because the copy can be there from an earlier one.
+                let names = plan.names(std::slice::from_ref(shot));
+                let to = free(folder, &names[0][0], |to| {
+                    !to.exists() || outputs::is_copy(&source.path, to).unwrap_or(false)
+                });
                 fs::create_dir_all(photo::parent(&to))?;
                 return outputs::copy_shot_as(&source, &to);
             }
@@ -363,7 +369,7 @@ mod tests {
             ..Plan::default()
         };
         let mut job = job(&day, &[Some(1), None], plan);
-        assert_eq!(run(&mut job, None).written, [0, 1]);
+        assert_eq!(run(&mut job, None).written, [(0, Some(1)), (1, None)]);
         let outputs = Outputs::new(&job.photos, None);
         let read = |photo: &Source| sidecar::decided_stars(photo, &outputs);
         assert_eq!(Vec::from_iter(job.photos.iter().map(read)), [Some(1), None]);
@@ -375,5 +381,30 @@ mod tests {
         fs::remove_file(&job.photos[1].path).unwrap();
         fs::remove_file(day.join("b.xmp")).unwrap();
         assert_eq!(run(&mut job, None).errors.len(), 1);
+    }
+
+    #[test]
+    fn a_copy_from_before_keeps_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let to = folder.path().join("to");
+        let plan = Plan {
+            called: Called::BySpecies,
+            ..Plan::default()
+        };
+        let days = ["day1", "day2"].map(|day| {
+            let day = folder.path().join(day);
+            job(&day, &[None], plan.clone());
+            day
+        });
+        let other = RgbImage::from_pixel(600, 400, image::Rgb([7; 3]));
+        other.save(days[0].join("a.png")).unwrap();
+        for day in [&days[1], &days[0], &days[1], &days[0]] {
+            let saved = run(&mut job(day, &[None], plan.clone()), Some(&to));
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        }
+        let names = ["Eurasian Magpie a-2.png", "Eurasian Magpie a.png"];
+        assert_eq!(files(&to), names);
+        let first = fs::read(to.join(names[1])).unwrap();
+        assert_eq!(first, fs::read(days[1].join("a.png")).unwrap());
     }
 }

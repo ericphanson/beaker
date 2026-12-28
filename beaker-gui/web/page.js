@@ -16,6 +16,7 @@ const frames = new URLSearchParams(location.search).has('frames') ? await import
 // The sizes of the owner's photos, by the paths that beaker knows them by. The worker has the files.
 const known = new Map();
 
+// Call `own` before, because another tab may have added photos.
 function keep(chosen) {
   const added = [];
   const paths = [...chosen].map(file => {
@@ -41,7 +42,7 @@ function pick(folder) {
   return new Promise(resolve => {
     const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, webkitdirectory: folder });
     if (!folder) input.accept = isTouch ? 'image/jpeg,image/png,image/webp,image/tiff' : `image/*,${RAW}`;
-    input.onchange = () => resolve(keep(input.files));
+    input.onchange = () => own().then(() => resolve(keep(input.files)));
     input.oncancel = () => resolve([]);
     beaker.input = input; // Safari drops the dialog if nothing holds the element
     input.click();
@@ -55,8 +56,11 @@ for (const type of ['dragenter', 'dragover']) {
 addEventListener('drop', event => {
   event.preventDefault();
   event.stopImmediatePropagation(); // Or egui reads all of them into its memory
-  dropped.push(...keep(event.dataTransfer.files));
-  beaker.wake?.();
+  const files = [...event.dataTransfer.files]; // They are only there now
+  own().then(() => {
+    dropped.push(...keep(files));
+    beaker.wake?.();
+  });
 }, { capture: true });
 
 // ── The worker ─────────────────────────────────────────────────────────────
@@ -67,7 +71,9 @@ const HOLDS = 'beaker large photo';
 const AVOID = 'beaker photos to avoid';
 let worker, module, app, isReady, isRunning = false;
 let sent = 0;
-const given = []; // All files that were chosen, for the next worker
+// For the next worker: all files that were chosen, and what cannot be stored
+const given = [];
+let lines = {};
 
 function send(...message) {
   sent++;
@@ -90,13 +96,20 @@ function look() {
 }
 const reloads = look();
 if (!reloads) store(HOLDS, '{}');
+let holding; // The large photo in the worker
+function noteLarge() {
+  const isAtWork = holding && !document.hidden;
+  store(HOLDS, JSON.stringify(isAtWork ? { path: holding, times: reloads + 1 } : {}));
+}
 addEventListener('pagehide', () => store(HOLDS, '{}')); // Closed by somebody, not by a lack of memory
+// Phones also close pages that nobody looks at.
+document.addEventListener('visibilitychange', noteLarge);
 
 function startWorker() {
   worker?.terminate();
   worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'beaker photos' });
   sent = 0;
-  send('start', module, { models: MODELS.href, runtime: ORT, examples: EXAMPLES, density: devicePixelRatio, avoid });
+  send('start', module, { models: MODELS.href, runtime: ORT, examples: EXAMPLES, density: devicePixelRatio, avoid, lines });
   if (given.length) send('files', given);
   worker.onmessage = ({ data }) => (isRunning ? hear(data) : isReady.then(() => hear(data)));
   worker.onerror = event => {
@@ -109,7 +122,14 @@ function hear(data) {
   if (data.made) made = data.made;
   if (data.text) app.hear(data.text, data.pixels);
   if (data.own) app.hear_own(data.own);
-  if ('holds' in data) store(HOLDS, JSON.stringify(data.holds ? { path: data.holds, times: reloads + 1 } : {}));
+  if (data.lines) {
+    const [name, more] = data.lines;
+    lines[name] = `${lines[name] ?? ''}${more}\n`;
+  }
+  if ('holds' in data) {
+    holding = data.holds;
+    noteLarge();
+  }
   if (data.failed) fail(data);
   // Nothing is on the way, so a new worker can take over.
   if (data.rests === sent && data.bytes > (isTouch ? 150e6 : 300e6)) restart();
@@ -124,7 +144,8 @@ let failures = 0;
 function fail({ failed, held }) {
   console.warn(`beaker: starting the worker again: ${failed}`);
   if (held) avoids(held);
-  store(HOLDS, '{}');
+  holding = undefined;
+  noteLarge();
   if (++failures < 10 || held) restart();
   else app.give_up(failed);
 }
@@ -210,6 +231,7 @@ function removeOwn(kept) {
   for (const path of known.keys()) if (!kept.includes(path)) known.delete(path);
   given.splice(0, given.length, ...given.filter(([path]) => kept.includes(path)));
   avoid.length = 0;
+  lines = {};
   store(AVOID, '[]');
   send('removeOwn');
   if (given.length) send('files', given);

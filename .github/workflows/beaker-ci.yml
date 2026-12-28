@@ -6,6 +6,7 @@ on:
     tags: [ 'beaker-v*' ]
     paths: &paths
       - 'beaker/**'
+      - 'beaker-collage/**'
       - 'beaker-cli/**'
       - 'beaker-web/**'
       - 'beaker-gui/web/**'
@@ -198,5 +199,10 @@ jobs:
           path: dist
       - run: |
           (cd dist && sha256sum *.tar.gz > SHA256SUMS)
-          gh release view "$TAG" > /dev/null || gh release create "$TAG" --verify-tag --title "Beaker ${TAG#beaker-v}" --generate-notes
-          gh release upload "$TAG" dist/*
+          # The release is a draft until all files are there. If the job runs again, it replaces them
+          if gh release view "$TAG" > /dev/null; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --draft=false
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "Beaker ${TAG#beaker-v}" --generate-notes
+          fi
