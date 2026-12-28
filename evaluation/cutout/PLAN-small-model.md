@@ -87,8 +87,8 @@ We also report, without a criterion: failures only where the detector found all 
 failure rates at limits of 5% and 20%; the share of photos with several birds that fail; and 60 random failures, judged as failures of
 the model, the detector or the label.
 
-**Looking at the cutouts.** After the opening, 80 random photos of `sealed-2` with a detected bird are shown as they would appear in a
-collage: the largest bird, 300 to 600 pixels long, on a light, a dark or a red background, with `small`, `small-768`, `edgetam`, `lite`
+**Looking at the cutouts.** After the opening, 80 random photos of `sealed-2` in which a bird is detected and the largest is 200
+pixels or longer are shown as they would appear in a collage: the largest bird, about 300 pixels long, on a light, a dark or a red background, with `small`, `small-768`, `edgetam`, `lite`
 and `isnet` side by side in random order and without names. The judge notes missing legs, beaks and tails, holes, pale rims and
 neighbors, and ranks the cutouts before the names are uncovered. If `small` passes the questions above but its cutouts look worse than
 those of `small-768` or `edgetam` in more photos than they look better, with a 95% interval that excludes a tie, we release the other one.
