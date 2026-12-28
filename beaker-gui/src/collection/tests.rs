@@ -178,7 +178,7 @@ fn filters_are_combined_and_each_can_be_removed() {
     let texts = filter.clauses().into_iter().map(|(_, text)| text);
     assert_eq!(
         Vec::from_iter(texts),
-        ["“heron eg”", "blur up to 45", "looking left"]
+        ["“heron eg”", "no blurred heads", "looking left"]
     );
     let shown = collection.shown(&with(filter.without(Clause::Looks)));
     assert_eq!(shown.photos.len(), 2);

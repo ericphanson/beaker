@@ -1,50 +1,158 @@
-//! Colors, type and spacing. The window is a photographer's gray card: all grays are neutral so that they do not tint
-//! the photos. There are two colors, blue for what the owner does and red for what is rejected or failed.
+//! Colors, type and spacing. All grays are neutral, so that they do not tint the photos. There are two colors: blue for
+//! what the owner does, and red for what is rejected or failed. Two sets of the same few values follow the appearance of
+//! the system. [window.md](../../docs/window.md) says when to use which.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use egui::epaint::text::VariationCoords;
 use egui::{
     Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Stroke, Theme,
+    ThemePreference,
 };
 
-pub const PAGE: Color32 = Color32::from_gray(0xcd);
-/// The bands at the top and the bottom.
-pub const BAND: Color32 = Color32::from_gray(0xb8);
-/// Buttons, menus and panels.
-pub const LABEL: Color32 = Color32::from_gray(0xf1);
-pub const FIELD: Color32 = Color32::from_gray(0xcf);
-/// The ground of segmented controls.
-pub const WELL: Color32 = Color32::from_gray(0x9d);
+struct Palette {
+    ground: Color32,
+    field: Color32,
+    hover: Color32,
+    raised: Color32,
+    hair: Color32,
+    rail: Color32,
+    pencil: Color32,
+    ink: Color32,
+    paper: Color32,
+    blue: Color32,
+    red: Color32,
+    dim: Color32,
+}
+
+const LIGHT: Palette = Palette {
+    ground: Color32::from_gray(0xfa),
+    field: Color32::from_gray(0xe9),
+    hover: Color32::from_gray(0xdf),
+    raised: Color32::WHITE,
+    hair: Color32::from_gray(0xda),
+    rail: Color32::from_gray(0xa6),
+    pencil: Color32::from_gray(0x5c),
+    ink: Color32::from_gray(0x12),
+    paper: Color32::WHITE,
+    blue: Color32::from_rgb(0x1c, 0x39, 0xc2),
+    red: Color32::from_rgb(0xb0, 0x20, 0x0f),
+    dim: Color32::from_black_alpha(0x66),
+};
+
+const DARK: Palette = Palette {
+    ground: Color32::from_gray(0x1e),
+    field: Color32::from_gray(0x33),
+    hover: Color32::from_gray(0x40),
+    raised: Color32::from_gray(0x5a),
+    hair: Color32::from_gray(0x3a),
+    rail: Color32::from_gray(0x7a),
+    pencil: Color32::from_gray(0xb0),
+    ink: Color32::from_gray(0xf0),
+    paper: Color32::from_gray(0x12),
+    blue: Color32::from_rgb(0x6d, 0x8b, 0xff),
+    red: Color32::from_rgb(0xf0, 0x6a, 0x55),
+    dim: Color32::from_black_alpha(0xa0),
+};
+
+static IS_DARK: AtomicBool = AtomicBool::new(false);
+
+fn palette() -> &'static Palette {
+    match IS_DARK.load(Ordering::Relaxed) {
+        true => &DARK,
+        false => &LIGHT,
+    }
+}
+
+/// Follows the appearance of the system. Call it before anything is drawn.
+pub fn follow(ctx: &egui::Context) {
+    IS_DARK.store(ctx.theme() == Theme::Dark, Ordering::Relaxed);
+}
+
+/// The ground of everything but single photos, series and collages: pages, bars and sheets.
+pub fn ground() -> Color32 {
+    palette().ground
+}
+
+/// What stands out from the ground: buttons, text fields, controls, and tiles whose picture is not there yet.
+pub fn field() -> Color32 {
+    palette().field
+}
+
+/// A button under the pointer.
+pub fn hover() -> Color32 {
+    palette().hover
+}
+
+/// The chosen part of a control.
+pub fn raised() -> Color32 {
+    palette().raised
+}
+
+/// Lines between parts of a page.
+pub fn hair() -> Color32 {
+    palette().hair
+}
+
 /// Lines that are not set, such as the rail of a slider.
-pub const RAIL: Color32 = Color32::from_gray(0x8f);
-/// A tile whose picture is not there yet.
-pub const EMPTY: Color32 = Color32::from_gray(0xc2);
-pub const INK: Color32 = Color32::from_gray(0x12);
+pub fn rail() -> Color32 {
+    palette().rail
+}
+
 /// Secondary text.
-pub const PENCIL: Color32 = Color32::from_gray(0x45);
+pub fn pencil() -> Color32 {
+    palette().pencil
+}
+
+/// Text, and the one main button of a screen.
+pub fn ink() -> Color32 {
+    palette().ink
+}
+
+/// Text on ink, blue or red.
+pub fn paper() -> Color32 {
+    palette().paper
+}
+
 /// What the owner does: selection, stars, limits.
-pub const BLUE: Color32 = Color32::from_rgb(0x1c, 0x39, 0xc2);
+pub fn blue() -> Color32 {
+    palette().blue
+}
+
 /// Rejected or failed, and nothing else.
-pub const RED: Color32 = Color32::from_rgb(0xb0, 0x20, 0x0f);
+pub fn red() -> Color32 {
+    palette().red
+}
+
 /// Lies over everything behind a sheet.
-pub const DIM: Color32 = Color32::from_rgba_premultiplied(0x21, 0x21, 0x21, 0x8c);
-/// The lines between the lines of a sheet.
-pub const HAIR: Color32 = Color32::from_gray(0xda);
-/// `WELL` on the light ground of a sheet.
-pub const WELL_IN_SHEET: Color32 = Color32::from_gray(0xc8);
-/// Behind single photos and collages.
+pub fn dim() -> Color32 {
+    palette().dim
+}
+
+/// Behind single photos, series and collages, where somebody judges what they see. The first is the usual one.
 pub const STAGES: [Color32; 4] = [
     Color32::from_gray(0x76),
-    PAGE,
+    Color32::from_gray(0xd0),
     Color32::from_gray(0x1a),
     Color32::WHITE,
 ];
 
+/// The sizes of all text. Numbers, controls and explanations are in Source Sans, and names of birds and titles in
+/// Literata.
+pub const SMALL: f32 = 14.0;
+pub const BODY: f32 = 16.0;
+pub const NAME: f32 = 17.0;
+pub const TITLE: f32 = 23.0;
+pub const HEADLINE: f32 = 36.0;
+
 pub const MARGIN: f32 = 24.0;
 pub const INDEX: f32 = 136.0;
 pub const BUTTON: f32 = 32.0;
-pub const CORNER: CornerRadius = CornerRadius::same(3);
+/// Of buttons and other controls. Photos have square corners.
+pub const CORNER: CornerRadius = CornerRadius::same(8);
+/// Of sheets.
+pub const ROUND: u8 = 14;
 
 /// Text in Source Sans, for controls and numbers.
 pub fn sans(size: f32) -> FontId {
@@ -107,53 +215,60 @@ fn fonts() -> FontDefinitions {
 
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    ctx.set_theme(Theme::Light);
-    ctx.style_mut_of(Theme::Light, |style| {
-        for (text, font) in &mut style.text_styles {
-            *font = match text {
-                egui::TextStyle::Button => medium(15.0),
-                egui::TextStyle::Heading => serif(21.0),
-                egui::TextStyle::Small => sans(13.5),
-                _ => sans(15.0),
-            };
-        }
-        let spacing = &mut style.spacing;
-        spacing.item_spacing = egui::vec2(8.0, 6.0);
-        spacing.button_padding = egui::vec2(11.0, 4.0);
-        spacing.interact_size.y = BUTTON;
-        spacing.menu_margin = egui::Margin::same(6);
-        spacing.window_margin = egui::Margin::same(20);
-        style.interaction.selectable_labels = false;
-        style.interaction.tooltip_delay = 0.4;
-        let visuals = &mut style.visuals;
-        visuals.panel_fill = PAGE;
-        visuals.window_fill = LABEL;
-        visuals.window_stroke = Stroke::new(1.0_f32, INK);
-        visuals.window_corner_radius = CORNER;
-        visuals.menu_corner_radius = CORNER;
-        visuals.window_shadow = egui::Shadow::NONE;
-        visuals.popup_shadow = egui::Shadow::NONE;
-        visuals.extreme_bg_color = FIELD;
-        visuals.selection.bg_fill = BLUE.gamma_multiply(0.25);
-        visuals.selection.stroke = Stroke::new(1.0_f32, INK);
-        visuals.hyperlink_color = INK;
-        visuals.error_fg_color = RED;
-        visuals.text_cursor.stroke = Stroke::new(1.5_f32, INK);
-        let widgets = &mut visuals.widgets;
-        for (state, fill) in [
-            (&mut widgets.noninteractive, LABEL),
-            (&mut widgets.inactive, LABEL),
-            (&mut widgets.hovered, Color32::WHITE),
-            (&mut widgets.active, Color32::WHITE),
-            (&mut widgets.open, Color32::WHITE),
-        ] {
-            state.bg_fill = fill;
-            state.weak_bg_fill = fill;
-            state.fg_stroke = Stroke::new(1.0_f32, INK);
-            state.bg_stroke = Stroke::NONE;
-            state.corner_radius = CORNER;
-            state.expansion = 0.0;
-        }
-        widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, WELL);
+    ctx.options_mut(|options| {
+        options.theme_preference = ThemePreference::System;
+        options.fallback_theme = Theme::Light;
     });
+    for (theme, colors) in [(Theme::Light, &LIGHT), (Theme::Dark, &DARK)] {
+        ctx.style_mut_of(theme, |style| dress(style, colors));
+    }
+}
+
+fn dress(style: &mut egui::Style, colors: &Palette) {
+    for (text, font) in &mut style.text_styles {
+        *font = match text {
+            egui::TextStyle::Button => medium(BODY),
+            egui::TextStyle::Heading => serif(TITLE),
+            egui::TextStyle::Small => sans(SMALL),
+            _ => sans(BODY),
+        };
+    }
+    let spacing = &mut style.spacing;
+    spacing.item_spacing = egui::vec2(8.0, 6.0);
+    spacing.button_padding = egui::vec2(11.0, 4.0);
+    spacing.interact_size.y = BUTTON;
+    spacing.menu_margin = egui::Margin::same(6);
+    spacing.window_margin = egui::Margin::same(20);
+    style.interaction.selectable_labels = false;
+    style.interaction.tooltip_delay = 0.4;
+    let (ink, visuals) = (Stroke::new(1.0_f32, colors.ink), &mut style.visuals);
+    visuals.panel_fill = colors.ground;
+    visuals.window_fill = colors.ground;
+    visuals.window_stroke = Stroke::new(1.0_f32, colors.rail);
+    visuals.window_corner_radius = CORNER;
+    visuals.menu_corner_radius = CORNER;
+    visuals.window_shadow = egui::Shadow::NONE;
+    visuals.popup_shadow = egui::Shadow::NONE;
+    visuals.extreme_bg_color = colors.field;
+    visuals.selection.bg_fill = colors.blue.gamma_multiply(0.25);
+    visuals.selection.stroke = ink;
+    visuals.hyperlink_color = colors.ink;
+    visuals.error_fg_color = colors.red;
+    visuals.text_cursor.stroke = Stroke::new(1.5_f32, colors.ink);
+    let widgets = &mut visuals.widgets;
+    for (state, fill) in [
+        (&mut widgets.noninteractive, colors.field),
+        (&mut widgets.inactive, colors.field),
+        (&mut widgets.hovered, colors.hover),
+        (&mut widgets.active, colors.hover),
+        (&mut widgets.open, colors.hover),
+    ] {
+        state.bg_fill = fill;
+        state.weak_bg_fill = fill;
+        state.fg_stroke = ink;
+        state.bg_stroke = Stroke::NONE;
+        state.corner_radius = CORNER;
+        state.expansion = 0.0;
+    }
+    widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, colors.hair);
 }

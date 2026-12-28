@@ -601,6 +601,7 @@ version = "0.7.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "beaker-collage",
  "chrono",
  "dirs",
  "fast_image_resize",
@@ -647,6 +648,20 @@ dependencies = [
  "log",
  "rayon",
  "rustix 1.1.2",
+]
+
+[[package]]
+name = "beaker-collage"
+version = "0.7.0"
+dependencies = [
+ "ab_glyph",
+ "ab_glyph_rasterizer",
+ "anyhow",
+ "fast_image_resize",
+ "image",
+ "libm",
+ "rayon",
+ "serde",
 ]
 
 [[package]]

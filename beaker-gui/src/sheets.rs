@@ -1,4 +1,4 @@
-//! Sheets: what comes from below over the view on a phone, and stands in the middle on a computer. Each is a module. A
+//! Sheets: what comes from below over the view on a phone. On a computer it stands in the middle, or below the button of a menu. Each is a module. A
 //! sheet returns its title and its buttons, and draws what is between them. Closing it changes nothing, so "Done" and
 //! "Close" are the same.
 
@@ -12,15 +12,16 @@ pub mod view;
 pub mod work;
 
 use egui::{
-    pos2, vec2, Align2, Area, Color32, CornerRadius, Id, Order, Rect, Role, ScrollArea, Sense, Ui,
-    UiBuilder, WidgetInfo,
+    pos2, vec2, Align2, Area, Color32, CornerRadius, Id, Order, Rect, Role, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
 };
 
 use crate::collection::Item;
 use crate::frame::{within, Frame};
 use crate::nav::Over;
 use crate::style::{
-    medium, sans, serif, CORNER, DIM, HAIR, INK, LABEL, PENCIL, RAIL, WELL_IN_SHEET,
+    dim, field, ground, hair, ink, medium, pencil, rail, sans, serif, BODY, NAME, ROUND, SMALL,
+    TITLE,
 };
 use crate::view::{Action, Cx, Verb};
 use crate::widgets::{self, Button, Look, Segmented};
@@ -53,6 +54,9 @@ const MARGIN: f32 = 16.0;
 /// How far to pull a sheet down to close it.
 const PULL: f32 = 90.0;
 const WIDE: f32 = 480.0;
+/// The width of a menu below its button, and what is above its first line.
+const MENU: f32 = 340.0;
+const PAD: f32 = 12.0;
 
 #[derive(Default)]
 pub struct Sheets {
@@ -119,14 +123,21 @@ impl Sheets {
         let is_desk = cx.frame == Frame::Desk;
         let foot = sheet.foot(cx);
         let foot_height = if foot.is_empty() { 0.0 } else { FOOT };
+        let button = button_of(ui, over).filter(|_| is_desk);
         let most = area.height() - if is_desk { 96.0 } else { 36.0 };
-        let wanted = HEAD + content + foot_height;
+        let head = if button.is_some() { PAD } else { HEAD };
+        let wanted = head + content + foot_height;
         let height = if sheet.is_tall() {
             most
         } else {
             wanted.min(most)
         };
-        let rect = if is_desk {
+        let rect = if let Some(button) = button {
+            // Below its button, or as near to it as there is room.
+            let end = area.shrink(12.0).max - vec2(MENU, height);
+            let min = button.left_bottom() + vec2(0.0, 4.0);
+            Rect::from_min_size(min.min(end), vec2(MENU, height))
+        } else if is_desk {
             let rise = (1.0 - there) * 40.0;
             Rect::from_center_size(area.center() + vec2(0.0, rise), vec2(WIDE, height))
         } else {
@@ -142,14 +153,18 @@ impl Sheets {
             .constrain(false)
             .show(ui.ctx(), |ui| {
                 ui.set_clip_rect(screen);
-                let (_, dim) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
-                ui.painter()
-                    .rect_filled(screen, 0.0, DIM.gamma_multiply(there));
-                if dim.clicked() {
+                let (_, behind) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+                if button.is_some() {
+                    ui.multiply_opacity(there);
+                } else {
+                    let dim = dim().gamma_multiply(there);
+                    ui.painter().rect_filled(screen, 0.0, dim);
+                }
+                if behind.clicked() {
                     results.2 = true;
                 }
                 // It takes the touches, and a finger that pulls at its top pulls all of it.
-                let ground = Rect::from_min_max(
+                let place = Rect::from_min_max(
                     rect.min,
                     pos2(
                         rect.right(),
@@ -160,13 +175,24 @@ impl Sheets {
                         },
                     ),
                 );
-                ui.interact(ground, id.with("ground"), Sense::click_and_drag());
-                let round = if is_desk { CORNER } else { CornerRadius::ZERO };
-                ui.painter().rect_filled(ground, round, LABEL);
-                if !is_desk {
-                    widgets::line(ui.painter(), rect.left(), rect.right(), rect.top(), INK);
+                ui.interact(place, id.with("ground"), Sense::click_and_drag());
+                let round = if is_desk {
+                    CornerRadius::same(ROUND)
+                } else {
+                    CornerRadius {
+                        nw: ROUND,
+                        ne: ROUND,
+                        ..CornerRadius::ZERO
+                    }
+                };
+                ui.painter().rect_filled(place, round, ground());
+                if button.is_some() {
+                    let line = Stroke::new(1.0_f32, rail());
+                    let outside = StrokeKind::Outside;
+                    ui.painter().rect_stroke(place, round, line, outside);
                 }
-                results = body(ui, cx, sheet, rect, foot, results, open.is_some());
+                let head = rect.with_max_y(rect.top() + head);
+                results = body(ui, cx, sheet, [rect, head], foot, results, open.is_some());
             })
             .response;
         ui.ctx()
@@ -185,6 +211,15 @@ impl Sheets {
     }
 }
 
+/// Notes where the button of a menu is. On a computer the menu opens below it.
+pub fn note_button(ui: &Ui, over: Over, rect: Rect) {
+    ui.data_mut(|data| data.insert_temp(Id::unique(("button", over)), rect));
+}
+
+fn button_of(ui: &Ui, over: Over) -> Option<Rect> {
+    ui.data(|data| data.get_temp(Id::unique(("button", over))))
+}
+
 fn ease(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
@@ -194,19 +229,20 @@ fn body(
     ui: &mut Ui,
     cx: &mut Cx,
     sheet: &mut dyn Sheet,
-    rect: Rect,
+    [rect, head]: [Rect; 2],
     foot: Vec<Verb>,
     (_, mut pulled, mut is_over): (f32, f32, bool),
     is_open: bool,
 ) -> (f32, f32, bool) {
-    let head = rect.with_max_y(rect.top() + HEAD);
     let is_desk = cx.frame == Frame::Desk;
     if !is_desk {
         let pull = ui.interact(head, ui.scope_id().with("pull"), Sense::drag());
         if pull.dragged() {
             pulled = (pulled + pull.drag_delta().y).max(0.0);
         } else if pulled > 0.0 {
-            is_over |= pulled > PULL;
+            // A quick pull closes it, too.
+            let speed = ui.input(|input| input.pointer.velocity().y);
+            is_over |= pulled > PULL || pulled > 12.0 && speed > 500.0;
             pulled = if is_open && !is_over {
                 // It springs back.
                 ui.ctx().request_repaint();
@@ -215,25 +251,15 @@ fn body(
                 pulled
             };
         }
-        let grip = Rect::from_center_size(pos2(rect.center().x, rect.top() + 6.0), vec2(36.0, 3.0));
-        ui.painter().rect_filled(grip, 0.0, RAIL);
+        let grip = Rect::from_center_size(pos2(rect.center().x, rect.top() + 6.0), vec2(36.0, 4.0));
+        ui.painter().rect_filled(grip, 2.0, rail());
     }
     let title = sheet.title(cx);
-    let room = rect.width() - 100.0;
-    let title_shown = widgets::elided(ui.painter(), &title, serif(20.0), INK, room);
-    let y = head.center().y + 3.0;
-    let at = pos2(rect.left() + MARGIN, y - title_shown.size().y / 2.0);
-    let place = Rect::from_min_size(at, title_shown.size());
-    ui.painter().galley(at, title_shown, INK);
-    widgets::painted_title(ui, place, ui.scope_id().with("title"), &title);
-    let close = Rect::from_min_max(pos2(rect.right() - 80.0, head.top() + 6.0), head.max);
-    let response = ui.interact(close, ui.scope_id().with("close"), Sense::click());
-    let at = pos2(rect.right() - MARGIN, y);
-    ui.painter()
-        .text(at, Align2::RIGHT_CENTER, sheet.close(), medium(16.0), INK);
-    widgets::focus_ring(ui, &response, close.shrink(5.0));
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, sheet.close()));
-    is_over |= response.clicked() || ui.input(|input| input.key_pressed(egui::Key::Escape));
+    is_over |= ui.input(|input| input.key_pressed(egui::Key::Escape));
+    // A menu below its button needs no title.
+    if head.height() == HEAD {
+        is_over |= title_line(ui, sheet, &title, head);
+    }
 
     let foot_height = if foot.is_empty() { 0.0 } else { FOOT };
     let middle = Rect::from_min_max(
@@ -264,7 +290,7 @@ fn body(
             rect.left(),
             rect.right(),
             foot_rect.top(),
-            HAIR,
+            hair(),
         );
         let inner = foot_rect.shrink2(vec2(12.0, 9.0));
         within(ui, inner.expand(3.0), "foot", |ui| {
@@ -279,7 +305,7 @@ fn body(
                         else {
                             continue;
                         };
-                        let button = Button::new(&text).look(look).fill(FILL).font(medium(16.0));
+                        let button = Button::new(&text).look(look).font(medium(BODY));
                         if button.height(46.0).wide(Some(wide)).show(ui).clicked() {
                             cx.act(act);
                         }
@@ -291,8 +317,24 @@ fn body(
     (content, pulled, is_over)
 }
 
-/// The ground of buttons in sheets.
-pub const FILL: Color32 = Color32::from_gray(0xd4);
+/// Returns whether to close it.
+fn title_line(ui: &mut Ui, sheet: &dyn Sheet, title: &str, head: Rect) -> bool {
+    let room = head.width() - 100.0;
+    let title_shown = widgets::elided(ui.painter(), title, serif(TITLE), ink(), room);
+    let y = head.center().y + 3.0;
+    let at = pos2(head.left() + MARGIN, y - title_shown.size().y / 2.0);
+    let place = Rect::from_min_size(at, title_shown.size());
+    ui.painter().galley(at, title_shown, ink());
+    widgets::painted_title(ui, place, ui.scope_id().with("title"), title);
+    let close = Rect::from_min_max(pos2(head.right() - 80.0, head.top() + 6.0), head.max);
+    let response = ui.interact(close, ui.scope_id().with("close"), Sense::click());
+    let at = pos2(head.right() - MARGIN, y);
+    ui.painter()
+        .text(at, Align2::RIGHT_CENTER, sheet.close(), medium(BODY), ink());
+    widgets::focus_ring(ui, &response, close.shrink(5.0));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, sheet.close()));
+    response.clicked()
+}
 
 /// What is at the right end of a line.
 pub enum End<'a> {
@@ -328,35 +370,35 @@ pub fn line_with(
     let lead = if side > 0.0 { side + 10.0 } else { lead };
     let painter = ui.painter().clone();
     let room = width - lead - right;
-    let title_shown = widgets::elided(&painter, title, medium(16.0), INK, room);
+    let title_shown = widgets::elided(&painter, title, medium(BODY), ink(), room);
     let note_shown = (!note.is_empty())
-        .then(|| widgets::lines(&painter, note, sans(14.0), PENCIL, room, 5, Some(18.0)));
+        .then(|| widgets::lines(&painter, note, sans(SMALL), pencil(), room, 5, Some(18.0)));
     let own = title_shown.size().y + note_shown.as_ref().map_or(0.0, |note| note.size().y);
     let height = (own + 18.0).max(50.0).max(side + 10.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     if response.hovered() {
-        painter.rect_filled(rect.expand2(vec2(8.0, 0.0)), 0.0, Color32::from_gray(0xe8));
+        painter.rect_filled(rect.expand2(vec2(8.0, 0.0)), 0.0, field());
     }
     widgets::line(
         &painter,
         rect.left(),
         rect.right(),
         rect.bottom() - 1.0,
-        HAIR,
+        hair(),
     );
     let mut at = pos2(rect.left() + lead, rect.center().y - own / 2.0);
     let down = title_shown.size().y;
-    painter.galley(at, title_shown, INK);
+    painter.galley(at, title_shown, ink());
     at.y += down;
     if let Some(note) = note_shown {
-        painter.galley(at, note, PENCIL);
+        painter.galley(at, note, pencil());
     }
     let middle = rect.center().y;
     match end {
         End::Nothing => {}
         End::Text(text) => {
             let at = pos2(rect.right(), middle);
-            painter.text(at, Align2::RIGHT_CENTER, text, sans(15.0), PENCIL);
+            painter.text(at, Align2::RIGHT_CENTER, text, sans(BODY), pencil());
         }
         End::Check(is_on) => {
             let place = Rect::from_center_size(pos2(rect.right() - 11.0, middle), vec2(18.0, 18.0));
@@ -364,9 +406,9 @@ pub fn line_with(
         }
         End::Radio(is_on) => {
             let center = pos2(rect.left() + 10.0, middle);
-            painter.circle_stroke(center, 8.0, egui::Stroke::new(1.5_f32, INK));
+            painter.circle_stroke(center, 8.0, egui::Stroke::new(1.5_f32, ink()));
             if is_on {
-                painter.circle_filled(center, 4.5, INK);
+                painter.circle_filled(center, 4.5, ink());
             }
         }
     }
@@ -385,34 +427,34 @@ pub fn line_with(
 
 /// Text that explains.
 pub fn say(ui: &mut Ui, text: &str) {
-    let text = egui::RichText::new(text).font(sans(16.0)).color(INK);
+    let text = egui::RichText::new(text).font(sans(BODY)).color(ink());
     ui.add(egui::Label::new(text.line_height(Some(22.0))).wrap());
     ui.add_space(10.0);
 }
 
 pub fn quiet(ui: &mut Ui, text: &str, color: Color32) {
-    let text = egui::RichText::new(text).font(sans(14.0)).color(color);
+    let text = egui::RichText::new(text).font(sans(SMALL)).color(color);
     ui.add(egui::Label::new(text.line_height(Some(19.0))).wrap());
 }
 
 /// A title within a sheet.
 pub fn section(ui: &mut Ui, title: &str) {
     ui.add_space(18.0);
-    ui.label(egui::RichText::new(title).font(serif(17.0)));
+    ui.label(egui::RichText::new(title).font(serif(NAME)));
     ui.add_space(3.0);
     let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
-    widgets::line(ui.painter(), left, right, ui.cursor().top(), HAIR);
+    widgets::line(ui.painter(), left, right, ui.cursor().top(), hair());
 }
 
 /// One of a few choices, as wide as the sheet. Returns the one that was touched, if it is another one.
 pub fn choice(ui: &mut Ui, title: &str, of: &[&str], chosen: usize) -> Option<usize> {
     if !title.is_empty() {
         ui.add_space(12.0);
-        ui.label(egui::RichText::new(title).font(crate::style::bold(14.0)));
+        ui.label(egui::RichText::new(title).font(crate::style::bold(SMALL)));
         ui.add_space(4.0);
     }
     let width = ui.available_width();
-    let choice = Segmented::new(of, chosen).dark(WELL_IN_SHEET).tall();
+    let choice = Segmented::new(of, chosen).tall();
     choice.fill(width).show(ui).filter(|k| *k != chosen)
 }
 
@@ -421,8 +463,10 @@ pub fn bar(ui: &mut Ui, text: &str, numbers: &str, share: f32) {
     ui.add_space(8.0);
     crate::view::ends(
         ui,
-        egui::RichText::new(text).font(sans(15.0)),
-        egui::RichText::new(numbers).font(sans(15.0)).color(PENCIL),
+        egui::RichText::new(text).font(sans(BODY)),
+        egui::RichText::new(numbers)
+            .font(sans(BODY))
+            .color(pencil()),
     );
     ui.add_space(4.0);
     let response = crate::frame::progress(ui, share);

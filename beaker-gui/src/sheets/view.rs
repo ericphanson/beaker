@@ -6,7 +6,7 @@ use super::{choice, line, quiet, End, Sheet};
 use crate::collection::{KindOrder, PhotoOrder};
 use crate::nav::Place;
 use crate::settings::{Size, TileOf};
-use crate::style::{bold, PENCIL};
+use crate::style::{bold, pencil, SMALL};
 use crate::view::{photos::tile_of, Action, Cx};
 
 #[derive(Default)]
@@ -32,7 +32,7 @@ impl Sheet for Arrange {
         } else {
             "Or pinch the pictures with two fingers."
         };
-        quiet(ui, text, PENCIL);
+        quiet(ui, text, pencil());
         let is_list = cx.nav.place == Place::LifeList;
         if !is_list {
             let shows = TileOf::ALL.map(TileOf::title);
@@ -45,7 +45,7 @@ impl Sheet for Arrange {
             }
         }
         ui.add_space(14.0);
-        ui.label(egui::RichText::new("Sort by").font(bold(14.0)));
+        ui.label(egui::RichText::new("Sort by").font(bold(SMALL)));
         if is_list {
             for order in KindOrder::ALL {
                 let is_on = cx.query.kinds == order;

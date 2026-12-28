@@ -5,6 +5,8 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+use beaker::detector::Bird;
+use beaker::geometry::PixelRect;
 use beaker::photo::{Found, Source};
 use beaker::record::Record;
 use serde::Deserialize;
@@ -19,6 +21,8 @@ pub struct Example {
     pub author: String,
     pub license: String,
     pub source: String,
+    /// The part of the photo that its cutout shows.
+    cutout: PixelRect,
 }
 
 /// What beaker found in the photos, in the same order.
@@ -41,6 +45,19 @@ pub fn list() -> &'static [Example] {
 fn results() -> Results {
     let text = include_str!("../examples/results.json");
     serde_json::from_str(text).expect("the file is part of beaker")
+}
+
+/// The first bird of each photo that has only one: the name of the file, the place of its cutout, and what beaker found.
+pub fn birds() -> Vec<(&'static str, &'static PixelRect, Bird)> {
+    let one = |(example, record): (&'static Example, Record)| {
+        let [bird] = <[Bird; 1]>::try_from(record.birds?).ok()?;
+        Some((example.file.as_str(), &example.cutout, bird))
+    };
+    list()
+        .iter()
+        .zip(results().records)
+        .filter_map(one)
+        .collect()
 }
 
 /// The folder on the site.
@@ -68,7 +85,6 @@ mod tests {
     use std::path::Path;
     use std::sync::mpsc::channel;
 
-    use beaker::detector::Bird;
     use beaker::photo::Found;
 
     use super::*;

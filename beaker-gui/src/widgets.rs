@@ -4,6 +4,7 @@ mod calendar;
 mod dial;
 mod grid;
 mod histogram;
+mod icon;
 mod index;
 
 use egui::text::LayoutJob;
@@ -15,13 +16,15 @@ use std::sync::Arc;
 
 use crate::frame::Frame;
 use crate::style::{
-    bold, medium, sans, serif, BLUE, BUTTON, CORNER, FIELD, INK, LABEL, PENCIL, RED, WELL,
+    blue, bold, field, hover, ink, medium, paper, pencil, rail, raised, red, sans, serif, BODY,
+    BUTTON, CORNER, NAME, SMALL, TITLE,
 };
 
 pub use calendar::calendar;
 pub use dial::dial;
-pub use grid::{columns, justified, sections, Did, Grid, Tile, Tiles};
+pub use grid::{columns, justified, sections, Did, Grid, Layout, Tile, Tiles};
 pub use histogram::histogram;
+pub use icon::Icon;
 pub use index::Index;
 
 /// Whether keys are for the view: nobody is typing, and no menu or dialog is open.
@@ -43,7 +46,7 @@ pub fn is_phone(ctx: &egui::Context) -> bool {
 /// The least height of something to touch or click.
 pub fn touch_height(ctx: &egui::Context) -> f32 {
     if is_phone(ctx) {
-        40.0
+        44.0
     } else {
         BUTTON
     }
@@ -74,6 +77,9 @@ pub struct Button<'a> {
     wide: Option<f32>,
     count: usize,
     selected: Option<bool>,
+    icon: Option<Icon>,
+    /// The text begins at the left, as in a text field.
+    is_field: bool,
     fill: Option<Color32>,
     color: Color32,
     is_enabled: bool,
@@ -86,14 +92,16 @@ impl<'a> Button<'a> {
             key: None,
             look: Look::Plain,
             is_menu: false,
-            font: medium(15.0),
+            font: medium(BODY),
             name: None,
             height: None,
             wide: None,
             count: 0,
             selected: None,
+            icon: None,
+            is_field: false,
             fill: None,
-            color: INK,
+            color: ink(),
             is_enabled: true,
         }
     }
@@ -136,9 +144,21 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// Makes it look like a text field for a search.
+    pub fn field(mut self) -> Self {
+        self.is_field = true;
+        self
+    }
+
     /// Adds a triangle, because it opens something.
     pub fn menu(mut self) -> Self {
         self.is_menu = true;
+        self
+    }
+
+    /// Puts an icon before the text.
+    pub fn icon(mut self, icon: Option<Icon>) -> Self {
+        self.icon = icon;
         self
     }
 
@@ -178,7 +198,7 @@ impl<'a> Button<'a> {
 impl egui::Widget for Button<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let is_dark = matches!(self.look, Look::Main | Look::Own);
-        let color = if is_dark { Color32::WHITE } else { self.color };
+        let color = if is_dark { paper() } else { self.color };
         let height = self.height.unwrap_or_else(|| touch_height(ui));
         let is_off = !self.is_enabled || self.look == Look::Off;
         let text = ui
@@ -186,24 +206,26 @@ impl egui::Widget for Button<'_> {
             .layout_no_wrap(self.text.into(), self.font.clone(), color);
         let count = (self.count > 0).then(|| {
             let font = FontId::new(self.font.size, bold(1.0).family);
-            let color = if is_dark { Color32::WHITE } else { BLUE };
+            let color = if is_dark { paper() } else { blue() };
             ui.painter()
                 .layout_no_wrap(self.count.to_string(), font, color)
         });
         let count_width = count.as_ref().map_or(0.0, |count| 6.0 + count.size().x);
         let key = self.key.filter(|_| !is_phone(ui)).map(|key| {
             ui.painter()
-                .layout_no_wrap(key.into(), medium(12.5), PENCIL)
+                .layout_no_wrap(key.into(), medium(SMALL), pencil())
         });
         let key_width = key.as_ref().map_or(0.0, |key| 7.0 + key_width(key));
         let menu_width = if self.is_menu { 16.0 } else { 0.0 };
         let padding = match self.look {
             Look::Bare => 8.0,
-            _ => 11.0,
+            _ if is_phone(ui) => 16.0,
+            _ => 13.0,
         };
-        let content = text.size().x + count_width + key_width + menu_width;
+        let icon_width = self.icon.map_or(0.0, |_| Icon::SIDE + 6.0);
+        let content = icon_width + text.size().x + count_width + key_width + menu_width;
         // Short words such as "All" are still wide enough for a finger.
-        let least = if is_phone(ui) { 40.0 } else { 0.0 };
+        let least = if is_phone(ui) { 44.0 } else { 0.0 };
         let width = self
             .wide
             .unwrap_or((2.0 * padding + content).ceil().max(least));
@@ -217,13 +239,13 @@ impl egui::Widget for Button<'_> {
         if ui.is_rect_visible(rect) {
             let is_hovered = response.hovered() && is_enabled;
             let fill = match self.look {
-                Look::Plain if is_hovered => Color32::WHITE,
-                Look::Plain | Look::Off => self.fill.unwrap_or(LABEL),
-                Look::Main if is_hovered => Color32::from_gray(0x33),
-                Look::Main => INK,
-                Look::Own if is_hovered => BLUE.gamma_multiply(0.85),
-                Look::Own => BLUE,
-                Look::Bare if is_hovered => Color32::from_black_alpha(18),
+                Look::Plain if is_hovered => hover(),
+                Look::Plain | Look::Off => self.fill.unwrap_or(field()),
+                Look::Main if is_hovered => ink().gamma_multiply(0.85),
+                Look::Main => ink(),
+                Look::Own if is_hovered => blue().gamma_multiply(0.85),
+                Look::Own => blue(),
+                Look::Bare if is_hovered => field(),
                 Look::Bare => Color32::TRANSPARENT,
             };
             let mut painter = ui.painter().clone();
@@ -231,7 +253,20 @@ impl egui::Widget for Button<'_> {
                 painter.multiply_opacity(0.38);
             }
             painter.rect_filled(rect, CORNER, fill);
-            let mut x = (rect.center().x - content / 2.0).max(rect.left() + 2.0);
+            // A finger covers what it touches, so the whole button answers.
+            if response.is_pointer_button_down_on() {
+                painter.rect_filled(rect, CORNER, self.color.gamma_multiply(0.12));
+            }
+            let mut x = if self.is_field {
+                rect.left() + 12.0
+            } else {
+                (rect.center().x - content / 2.0).max(rect.left() + 2.0)
+            };
+            if let Some(icon) = self.icon {
+                let center = pos2(x + Icon::SIDE / 2.0, rect.center().y);
+                icon.paint(&painter, center, color, false);
+                x += icon_width;
+            }
             let mut put = |galley: Arc<Galley>| {
                 let y = rect.center().y - galley.size().y / 2.0;
                 let width = galley.size().x;
@@ -270,14 +305,14 @@ fn key_width(key: &Galley) -> f32 {
 /// Paints the name of a key in its frame, and returns the width.
 fn paint_key(painter: &Painter, left: Pos2, key: Arc<Galley>, is_on_dark: bool) -> f32 {
     let (line, text) = if is_on_dark {
-        (Color32::from_white_alpha(0x88), Color32::WHITE)
+        (paper().gamma_multiply(0.5), paper())
     } else {
-        (Color32::from_gray(0x8a), PENCIL)
+        (rail(), pencil())
     };
     let size = vec2(key_width(&key), 18.0);
     let rect = Rect::from_min_size(left - vec2(0.0, 9.0), size);
     let rect = Rect::from_min_size(rect.min.round(), rect.size());
-    painter.rect_stroke(rect, CORNER, Stroke::new(1.0_f32, line), StrokeKind::Inside);
+    painter.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, line), StrokeKind::Inside);
     let at = rect.center() - key.size() / 2.0;
     painter.galley_with_override_text_color(at, key, text);
     size.x
@@ -287,7 +322,7 @@ fn paint_key(painter: &Painter, left: Pos2, key: Arc<Galley>, is_on_dark: bool) 
 pub fn key(ui: &mut Ui, key: &str) {
     let key = ui
         .painter()
-        .layout_no_wrap(key.into(), medium(12.5), PENCIL);
+        .layout_no_wrap(key.into(), medium(SMALL), pencil());
     let (rect, _) = ui.allocate_exact_size(vec2(key_width(&key), 18.0), Sense::hover());
     paint_key(ui.painter(), rect.left_center(), key, false);
 }
@@ -305,13 +340,13 @@ pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect) {
         painter.rect_stroke(
             rect,
             CORNER,
-            Stroke::new(1.0_f32, LABEL),
+            Stroke::new(1.0_f32, field()),
             StrokeKind::Outside,
         );
         painter.rect_stroke(
             rect.expand(1.0),
             CORNER,
-            Stroke::new(1.5_f32, INK),
+            Stroke::new(1.5_f32, ink()),
             StrokeKind::Outside,
         );
     }
@@ -322,9 +357,9 @@ pub fn option(ui: &mut Ui, text: &str, is_on: bool, count: Option<usize>, width:
     let height = if is_phone(ui) { 42.0 } else { 32.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let (fill, color, pale) = match is_on {
-        true => (BLUE, Color32::WHITE, Color32::from_white_alpha(0xd0)),
-        false if response.hovered() => (Color32::WHITE, INK, PENCIL),
-        false => (LABEL, INK, PENCIL),
+        true => (blue(), paper(), paper().gamma_multiply(0.8)),
+        false if response.hovered() => (hover(), ink(), pencil()),
+        false => (field(), ink(), pencil()),
     };
     let painter = ui.painter();
     painter.rect_filled(rect, CORNER, fill);
@@ -389,11 +424,25 @@ pub fn lines(
     painter.layout_job(job)
 }
 
-/// Words in a line of the sentence.
-pub fn said(ui: &mut Ui, text: &str, size: f32) -> Response {
-    let (response, _) = in_line(ui, text, serif(size), INK, Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
-    response
+/// The title in the first line, and a note behind it if there is room.
+pub fn said(ui: &mut Ui, text: &str, note: &str) {
+    let (response, rect) = in_line(ui, text, serif(TITLE), ink(), Sense::hover());
+    let all = format!("{text} {note}");
+    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, all.trim()));
+    let painter = ui.painter();
+    let note = painter.layout_no_wrap(note.into(), sans(BODY), pencil());
+    if note.size().x <= ui.available_width() {
+        // Both stand on the same line.
+        let base = |galley: &Galley| {
+            let row = galley.rows.first();
+            row.map_or(0.0, |row| {
+                row.pos.y + row.glyphs.first().map_or(0.0, |glyph| glyph.pos.y)
+            })
+        };
+        let title = painter.layout_no_wrap("H".into(), serif(TITLE), ink());
+        let y = rect.top() + base(&title) - base(&note);
+        painter.galley(pos2(rect.right() + 8.0, y), note, pencil());
+    }
 }
 
 /// Tells screen readers about a title that is painted at this place. It takes clicks.
@@ -405,7 +454,7 @@ pub fn painted_title(ui: &Ui, rect: Rect, id: egui::Id, text: &str) -> Response 
 
 /// Quiet text in a line of controls.
 pub fn note(ui: &mut Ui, text: &str) -> Response {
-    let (response, _) = in_line(ui, text, sans(15.0), PENCIL, Sense::hover());
+    let (response, _) = in_line(ui, text, sans(BODY), pencil(), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     response
 }
@@ -431,43 +480,33 @@ fn in_line(
 pub fn crumb(ui: &mut Ui, text: &str) -> Response {
     let spacing = ui.spacing().item_spacing.x;
     ui.spacing_mut().item_spacing.x = 8.0;
-    let (response, rect) = in_line(ui, text, serif(21.0), PENCIL, Sense::click());
+    let (response, rect) = in_line(ui, text, serif(TITLE), pencil(), Sense::click());
     if response.hovered() || response.has_focus() {
         line(
             ui.painter(),
             rect.left(),
             rect.right(),
             rect.bottom() - 2.0,
-            PENCIL,
+            pencil(),
         );
     }
     response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
-    in_line(
-        ui,
-        "/",
-        serif(21.0),
-        Color32::from_gray(0x80),
-        Sense::hover(),
-    );
+    in_line(ui, "/", serif(TITLE), rail(), Sense::hover());
     ui.spacing_mut().item_spacing.x = spacing;
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A part of the filter, in words. A click removes it.
 pub fn word(ui: &mut Ui, text: &str) -> Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), serif(16.0), INK);
+    let galley = ui.painter().layout_no_wrap(text.into(), serif(NAME), ink());
     let size = vec2(galley.size().x + 40.0, touch_height(ui).min(38.0));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let fill = if response.hovered() {
-        Color32::WHITE
-    } else {
-        LABEL
-    };
+    let fill = if response.hovered() { hover() } else { field() };
     ui.painter().rect_filled(rect, CORNER, fill);
     let at = pos2(rect.left() + 9.0, rect.center().y - galley.size().y / 2.0);
-    ui.painter().galley(at, galley, INK);
+    ui.painter().galley(at, galley, ink());
     let center = pos2(rect.right() - 13.5, rect.center().y + 0.5);
-    let color = if response.hovered() { INK } else { PENCIL };
+    let color = if response.hovered() { ink() } else { pencil() };
     cross(ui.painter(), center, 3.6, color);
     focus_ring(ui, &response, rect);
     response.widget_info(|| {
@@ -491,8 +530,6 @@ pub struct Segmented<'a> {
     chosen: usize,
     own: Option<usize>,
     bad: Option<usize>,
-    /// The ground, if the choice is dark instead of light.
-    dark: Option<Color32>,
     height: Option<f32>,
     /// The width of all choices together, or that of each one if they are below each other.
     width: Option<f32>,
@@ -506,7 +543,6 @@ impl<'a> Segmented<'a> {
             chosen,
             own: None,
             bad: None,
-            dark: None,
             height: None,
             width: None,
             is_column: false,
@@ -525,15 +561,9 @@ impl<'a> Segmented<'a> {
         self
     }
 
-    /// For light grounds.
-    pub fn dark(mut self, well: Color32) -> Self {
-        self.dark = Some(well);
-        self
-    }
-
     /// For the strip.
     pub fn tall(mut self) -> Self {
-        self.height = Some(40.0);
+        self.height = Some(44.0);
         self
     }
 
@@ -555,7 +585,7 @@ impl<'a> Segmented<'a> {
     pub fn show(self, ui: &mut Ui) -> Option<usize> {
         let layout = |text: &&str| {
             let painter = ui.painter();
-            painter.layout_no_wrap(text.to_string(), medium(15.0), Color32::PLACEHOLDER)
+            painter.layout_no_wrap(text.to_string(), medium(BODY), Color32::PLACEHOLDER)
         };
         let texts = Vec::from_iter(self.choices.iter().map(layout));
         let height = self.height.unwrap_or_else(|| touch_height(ui));
@@ -571,8 +601,7 @@ impl<'a> Segmented<'a> {
             .map(|width| (width - gaps) / texts.len() as f32)
             .filter(|_| !self.is_column);
         let (rect, group) = ui.allocate_exact_size(size, Sense::hover());
-        ui.painter()
-            .rect_filled(rect, 4.0, self.dark.unwrap_or(WELL));
+        ui.painter().rect_filled(rect, CORNER, field());
         let (mut at, mut clicked) = (rect.min + vec2(2.0, 2.0), None);
         for (k, text) in texts.into_iter().enumerate() {
             let width = match equal {
@@ -590,14 +619,13 @@ impl<'a> Segmented<'a> {
             // The gap belongs to the choice, so that a finger does not miss it.
             let response = ui.interact(place.expand(2.0), group.id.with(k), Sense::click());
             let (fill, color) = match is_chosen {
-                true if self.own == Some(k) => (BLUE, Color32::WHITE),
-                true if self.bad == Some(k) => (RED, Color32::WHITE),
-                true if self.dark.is_some() => (INK, Color32::WHITE),
-                true => (LABEL, INK),
-                false if response.hovered() => (Color32::from_white_alpha(60), INK),
-                false => (Color32::TRANSPARENT, INK),
+                true if self.own == Some(k) => (blue(), paper()),
+                true if self.bad == Some(k) => (red(), paper()),
+                true => (raised(), ink()),
+                false if response.hovered() => (hover(), ink()),
+                false => (Color32::TRANSPARENT, ink()),
             };
-            ui.painter().rect_filled(place, CORNER, fill);
+            ui.painter().rect_filled(place, 6.0, fill);
             let at = place.center() - text.size() / 2.0;
             ui.painter()
                 .galley_with_override_text_color(at, text, color);
@@ -616,11 +644,11 @@ impl<'a> Segmented<'a> {
 /// A box with a check mark, or without one. The line around it takes the touch.
 pub fn check_box(painter: &Painter, place: Rect, is_on: bool) {
     if is_on {
-        painter.rect_filled(place, CORNER, BLUE);
-        check_mark(painter, place.center(), 1.0, Color32::WHITE);
+        painter.rect_filled(place, 4.0, blue());
+        check_mark(painter, place.center(), 1.0, paper());
     } else {
-        let edge = Stroke::new(1.5_f32, INK);
-        painter.rect_stroke(place, CORNER, edge, StrokeKind::Inside);
+        let edge = Stroke::new(1.5_f32, ink());
+        painter.rect_stroke(place, 4.0, edge, StrokeKind::Inside);
     }
 }
 
@@ -648,14 +676,14 @@ pub fn steps<const N: usize>(ui: &Ui, response: &Response, back: [Key; N], forth
 
 /// Text that does something when it is clicked.
 pub fn link(ui: &mut Ui, text: &str) -> Response {
-    let galley = elided(ui.painter(), text, sans(15.0), INK, ui.available_width());
+    let galley = elided(ui.painter(), text, sans(BODY), ink(), ui.available_width());
     let height = touch_height(ui).max(galley.size().y + 2.0);
     let size = vec2(galley.size().x, height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
     let y = at.y + galley.size().y;
-    ui.painter().galley(at, galley, INK);
-    line(ui.painter(), rect.left(), rect.right(), y, INK);
+    ui.painter().galley(at, galley, ink());
+    line(ui.painter(), rect.left(), rect.right(), y, ink());
     focus_ring(ui, &response, rect);
     response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -663,7 +691,7 @@ pub fn link(ui: &mut Ui, text: &str) -> Response {
 
 /// A heading in a column or panel.
 pub fn heading(ui: &mut Ui, text: &str) {
-    let label = egui::Label::new(egui::RichText::new(text).font(bold(15.0)).color(INK));
+    let label = egui::Label::new(egui::RichText::new(text).font(bold(BODY)).color(ink()));
     ui.add(label);
 }
 
@@ -671,10 +699,10 @@ pub fn heading(ui: &mut Ui, text: &str) {
 pub fn search(ui: &mut Ui, id: Id, text: &mut String, hint: &str, height: f32) -> Response {
     let size = vec2(ui.available_width(), height);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, CORNER, FIELD);
+    ui.painter().rect_filled(rect, CORNER, field());
     // Safari enlarges the page for smaller letters.
-    let font = sans(16.0);
-    let shown = egui::RichText::new(hint).font(font.clone()).color(PENCIL);
+    let font = sans(BODY);
+    let shown = egui::RichText::new(hint).font(font.clone()).color(pencil());
     let edit = egui::TextEdit::singleline(text)
         .id(id)
         .frame(egui::Frame::NONE)
@@ -686,7 +714,7 @@ pub fn search(ui: &mut Ui, id: Id, text: &mut String, hint: &str, height: f32) -
     if !text.is_empty() {
         let place = rect.with_min_x(rect.right() - 40.0);
         let clear = ui.interact(place, id.with("clear"), Sense::click());
-        cross(ui.painter(), place.center(), 4.5, PENCIL);
+        cross(ui.painter(), place.center(), 4.5, pencil());
         clear.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Clear the search"));
         if clear.clicked() {
             text.clear();
@@ -696,38 +724,38 @@ pub fn search(ui: &mut Ui, id: Id, text: &mut String, hint: &str, height: f32) -
     response
 }
 
-/// Marks a tile as selected: a flag at its top right corner. A click on it changes the selection.
+/// Marks a tile as selected: a line around it, and a check mark at its top right corner. A click there changes the
+/// selection.
 pub fn flag(painter: &Painter, tile: Rect) {
-    let flag = flag_place(tile);
-    painter.rect_filled(flag, 0.0, BLUE);
-    let points =
-        [vec2(-7.0, 1.0), vec2(-2.0, 7.0), vec2(7.0, -6.0)].map(|corner| flag.center() + corner);
-    painter.line(points.into(), Stroke::new(2.8_f32, Color32::WHITE));
+    let line = Stroke::new(3.0_f32, blue());
+    painter.rect_stroke(tile, 0.0, line, StrokeKind::Inside);
+    let place = flag_place(tile);
+    painter.rect_filled(place, 4.0, blue());
+    check_mark(painter, place.center(), 1.1, Color32::WHITE);
 }
 
-/// The outline of a flag, on the tile under the pointer.
+/// Where the check mark would be.
 fn empty_flag(painter: &Painter, tile: Rect) {
-    let flag = flag_place(tile);
-    painter.rect_filled(flag, 0.0, Color32::from_white_alpha(150));
-    painter.rect_stroke(flag, 0.0, Stroke::new(1.5_f32, BLUE), StrokeKind::Inside);
+    let place = flag_place(tile);
+    painter.rect_filled(place, 4.0, Color32::from_white_alpha(200));
+    let line = Stroke::new(1.5_f32, Color32::from_gray(0x12));
+    painter.rect_stroke(place, 4.0, line, StrokeKind::Inside);
 }
 
 fn flag_place(tile: Rect) -> Rect {
-    Rect::from_min_size(
-        pos2(tile.right() - 36.0, tile.top() - 6.0),
-        vec2(27.0, 37.0),
-    )
+    let size = vec2(26.0, 26.0);
+    Rect::from_min_size(pos2(tile.right() - size.x - 8.0, tile.top() + 8.0), size)
 }
 
 /// Marks a photo that the owner keeps.
 pub fn kept_frame(painter: &Painter, tile: Rect) {
-    painter.rect_stroke(tile, 0.0, Stroke::new(4.0_f32, BLUE), StrokeKind::Inside);
+    painter.rect_stroke(tile, 0.0, Stroke::new(4.0_f32, blue()), StrokeKind::Inside);
 }
 
 /// Marks a photo that the owner rejected.
 pub fn rejected_cross(painter: &Painter, tile: Rect) {
     let inner = tile.shrink(10.0);
-    for (width, color) in [(7.5_f32, Color32::from_white_alpha(140)), (5.0, RED)] {
+    for (width, color) in [(7.5_f32, Color32::from_white_alpha(140)), (5.0, red())] {
         let stroke = Stroke::new(width, color);
         painter.line_segment([inner.left_top(), inner.right_bottom()], stroke);
         painter.line_segment([inner.right_top(), inner.left_bottom()], stroke);
@@ -746,7 +774,7 @@ pub fn proposed_frame(painter: &Painter, tile: Rect) {
     ];
     painter.extend(Shape::dashed_line(
         &corners,
-        Stroke::new(3.0_f32, INK),
+        Stroke::new(3.0_f32, ink()),
         9.0,
         6.0,
     ));

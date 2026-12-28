@@ -5,7 +5,7 @@ use egui::Ui;
 
 use super::{line, quiet, End, Sheet};
 use crate::collection::{photos_of, Fate, Item};
-use crate::style::PENCIL;
+use crate::style::pencil;
 use crate::view::{Action, Cx};
 
 #[derive(Default)]
@@ -78,6 +78,6 @@ impl Sheet for Save {
             }
         }
         ui.add_space(12.0);
-        quiet(ui, "Your photos themselves are never changed.", PENCIL);
+        quiet(ui, "Your photos themselves are never changed.", pencil());
     }
 }

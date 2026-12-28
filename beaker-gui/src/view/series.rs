@@ -9,7 +9,7 @@ use crate::collection::{grid_shape, Item, Yours};
 use crate::frame::Frame;
 use crate::nav::Over;
 use crate::picture::Picture;
-use crate::style::{BLUE, INK};
+use crate::style::{blue, ink};
 use crate::widgets;
 
 #[derive(Default)]
@@ -67,6 +67,7 @@ impl View for Series {
         let Some((row, _)) = self.here(&rows) else {
             return Title {
                 text: "Series".into(),
+                note: String::new(),
                 aside: Aside::Nothing,
             };
         };
@@ -77,6 +78,7 @@ impl View for Series {
         let (here, all) = (grouped(row as u64 + 1), grouped(rows.len() as u64));
         Title {
             text: name.unwrap_or("Series".into()),
+            note: String::new(),
             aside: Aside::Text(format!("{here} of {all}")),
         }
     }
@@ -92,8 +94,6 @@ impl View for Series {
             return;
         };
         let area = ui.available_rect_before_wrap();
-        // Only this way does the line with the collection not cover the photo.
-        let area = area.with_min_y(area.top() + cx.room);
         let last = rows.len() - 1;
         let next = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - film(cx)));
         let slid = swiped(ui, next).filter(|_| !self.picture.is_close);
@@ -251,8 +251,11 @@ impl Series {
                                 rect.max + vec2(0.0, 6.0),
                             );
                             let is_own = cx.collection.decision(photo) == Some(true);
-                            ui.painter()
-                                .rect_filled(below, 0.0, if is_own { BLUE } else { INK });
+                            ui.painter().rect_filled(
+                                below,
+                                0.0,
+                                if is_own { blue() } else { ink() },
+                            );
                         }
                     }
                     let state = match (cx.collection.decision(photo), cx.collection.keeps(photo)) {

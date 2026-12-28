@@ -45,6 +45,12 @@ extern "C" {
     fn covered_sides() -> Vec<f32>;
     #[wasm_bindgen(js_name = dropped)]
     fn dropped_paths() -> js_sys::Array;
+    /// Whether somebody has asked their system for less motion.
+    #[wasm_bindgen(js_name = isCalm)]
+    pub fn is_calm() -> bool;
+    /// Whether this device is mainly used with fingers.
+    #[wasm_bindgen(js_name = hasFinger)]
+    pub fn has_finger() -> bool;
     pub fn buzz(milliseconds: u32);
     /// Where a button is that opens a text field, for the on-screen keyboard.
     pub fn typing(left: f32, top: f32, right: f32, bottom: f32);

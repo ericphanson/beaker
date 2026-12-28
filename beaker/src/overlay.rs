@@ -9,7 +9,7 @@ use imageproc::drawing::draw_text_mut;
 use crate::detector::{Bird, Found};
 use crate::geometry::{BBox, PixelRect};
 
-const FONT: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
+const FONT: &[u8] = beaker_collage::text::NOTO_SANS;
 
 // Four colors that can also be distinguished with color blindness. They are drawn with a dark outline.
 pub const BIRD: Rgb<u8> = Rgb([255, 214, 51]);

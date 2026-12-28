@@ -250,5 +250,7 @@ export const beaker = {
   covered: () => safe,
   canPickFolders: () => !isTouch && 'webkitdirectory' in HTMLInputElement.prototype,
   typing: (...sides) => { field = sides[2] > sides[0] ? sides : null; },
+  isCalm: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  hasFinger: () => matchMedia('(pointer: coarse)').matches,
   buzz: time => quietly(() => navigator.vibrate?.(time)),
 };

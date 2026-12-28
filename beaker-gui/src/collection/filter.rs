@@ -214,13 +214,16 @@ impl Filter {
         }
         if let Some(blur) = self.blur {
             let [sharp, blurred] = sharpness::limits();
-            let text = if (blur - sharp).abs() < 0.5 {
-                "head sharp".into()
-            } else if (blur - blurred).abs() < 0.5 {
-                "head sharp or soft".into()
+            let text = if blur < sharp - 0.5 {
+                "only the sharpest heads"
+            } else if blur < sharp + 0.5 {
+                "only sharp heads"
+            } else if blur < blurred + 0.5 {
+                "no blurred heads"
             } else {
-                format!("blur up to {blur:.0}")
+                "not the most blurred heads"
             };
+            let text = text.to_string();
             clauses.push((Clause::Blur, text));
         }
         if let Some([from, to]) = self.looks {

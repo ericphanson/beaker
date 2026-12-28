@@ -1,24 +1,34 @@
 //! `beaker collage`
 
+use std::collections::BTreeSet;
+use std::iter::repeat_n;
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Result};
-use beaker::collage::{compose, cut_out, save_memory};
+use beaker::collage::pattern::{Choices, Ground};
+use beaker::collage::print::{self, Inks, Print, Scene, Technique};
+use beaker::collage::{
+    arrange, cut_out, from_photo, ground, save_memory, Arrangement, Bird, Design, Finish, Flaw,
+    FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
+};
 use beaker::count;
-use beaker::cutout::{on_background, Cutter};
+use beaker::cutout::Cutter;
+use beaker::geometry::PixelRect;
+use beaker::mark::may_replace;
 use beaker::models::Role;
-use beaker::record::InCollage;
-use image::DynamicImage;
+use beaker::outputs;
+use beaker::photo::name_of;
+use beaker::record::{InCollage, PlaceInCollage, Record};
+use beaker::species::{self, Namer};
+use beaker::watch::Event;
+use image::{DynamicImage, RgbaImage};
 
 use super::{check_usage, find, open, save_as, standard_input, Finder, Job};
-use crate::cli::{Background, Collage, General, ModelArgs};
+use crate::cli::{Background, Collage, General, ModelArgs, Target};
 use crate::progress;
 
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
-    check_usage(
-        !args.output.is_jpeg() || args.background != Background::Transparent,
-        "a JPEG cannot be transparent: end the name of the --output in .png",
-    )?;
+    check(args)?;
     let found = find(&args.photos, None, standard_input())?;
     let output = Some(&args.output);
     let mut job = Job::of_found(found, &args.photos, general, output, |record| {
@@ -28,65 +38,434 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     })?;
     job.saves = true;
     let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
-    let cutter = Cutter::new(open(Role::Cutout, &ModelArgs::default(), general)?)?;
+    // Flowers and tiles need no cutouts, unless they are on a plain color.
+    let of_photo = match args.layout {
+        Some(Design::Pattern(pattern)) if args.background == Background::Auto => Some(pattern),
+        _ => None,
+    };
+    let of_photo = of_photo.filter(|pattern| pattern.is_from_photo());
+    let cutter = match of_photo {
+        Some(_) => None,
+        None => Some(Cutter::new(open(
+            Role::Cutout,
+            &ModelArgs::default(),
+            general,
+        )?)?),
+    };
+    let has_places_for_names = matches!(
+        args.layout,
+        Some(Design::Layout(Layout::Class | Layout::Plate))
+    );
+    let namer = (has_places_for_names && !args.no_names).then(|| {
+        let model = open(Role::Identify, &ModelArgs::default(), general)?;
+        Namer::new(model, species::SURE)
+    });
+    let namer = namer.transpose()?;
 
-    let (mut records, mut cuts) = (Vec::new(), Vec::new());
+    let (mut records, mut birds) = (Vec::new(), Vec::new());
+    let mut best: Option<(usize, FromPhoto)> = None;
     let told = job.each(
         |_, photo, record| {
             finder.find(photo, record)?;
-            cut_out(photo, record.birds(), &cutter)
+            if let (Some(namer), Some(birds)) = (&namer, &mut record.birds) {
+                // The input may have names from `beaker identify`.
+                if birds.iter().any(|bird| bird.species.is_none()) {
+                    record.place = Some(namer.name(photo, record.taken, birds, None, false)?);
+                }
+            }
+            let piece =
+                |pattern: Pattern| from_photo(photo, record.birds(), pattern, &choices(args));
+            let cut = |cutter: &Cutter| cut_out(photo, record.birds(), cutter);
+            let cut = cutter.as_ref().map(cut).transpose()?;
+            Ok((cut.unwrap_or_default(), of_photo.and_then(piece)))
         },
-        |_, record, cut| {
-            records.push(record);
-            cuts.push(cut);
-            save_memory(&mut cuts, args.size)
+        |_, record, (cut, piece)| {
+            let unclear = cut.iter().filter(|bird| bird.is_none()).count();
+            birds.extend(cut.into_iter().flatten());
+            let worse = best.as_ref().map_or(-1.0, |(_, best)| best.score);
+            if let Some(piece) = piece.filter(|piece| piece.score > worse) {
+                best = Some((records.len(), piece));
+            }
+            records.push(Told {
+                record,
+                unclear,
+                end: birds.len(),
+            });
+            save_memory(&mut birds, args.size);
+            Ok(())
         },
     );
     if told.is_err() || records.is_empty() {
         return job.finish(told, None);
     }
 
-    let collage = compose(&cuts, args.size, args.seed, &progress::watch())?;
-    let (width, height) = collage.pixels.dimensions();
-    let saved = if collage.birds > 0 {
-        let picture = match args.background {
-            Background::Transparent => DynamicImage::from(collage.pixels),
-            Background::Plain(color) => on_background(&collage.pixels, color).into(),
-        };
-        save_as(&args.output, &picture, "png", None)
-    } else {
+    let watch = progress::watch();
+    watch.tell(Event::Arranging);
+    let made = if of_photo.is_some() && best.is_none() {
+        let why = "no bird shows its eye and its bill, so there is no collage";
+        Err(anyhow!("{why}; use another --layout"))
+    } else if best.is_none() && birds.is_empty() {
         Err(anyhow!("no birds, so there is no collage"))
+    } else {
+        // An interruption is an error at once, and other errors are reported after the photos.
+        Ok(make(&birds, best, args, &|| !watch.is_stopped())?)
     };
+    let saved = made.and_then(|(picture, shown)| Ok((picture.save(&args.output)?, picture, shown)));
     let mut told = Ok(());
-    for (mut record, (places, left_out)) in records.into_iter().zip(collage.photos) {
-        let sizes = places.iter();
-        let sizes = sizes.map(|bird| format!("{} x {} pixels", bird.width, bird.height));
-        let left = left_out.iter().map(|why| format!("left out: {why}"));
-        let parts = Vec::from_iter(sizes.chain(left));
-        let line = if parts.is_empty() {
-            "no birds".to_string()
-        } else {
-            parts.join("; ")
-        };
-        let file = saved.as_ref().ok().filter(|_| !parts.is_empty());
-        record.collage = file.map(|file| InCollage {
-            file: file.clone(),
-            places,
-            left_out,
+    let mut first = 0;
+    for (
+        number,
+        Told {
+            mut record,
+            unclear,
+            end,
+        },
+    ) in records.into_iter().enumerate()
+    {
+        let of_photo = saved.as_ref().ok().and_then(|(file, _, shown)| {
+            let (places, left_out) = shown.of_photo(&birds, number, first..end, unclear)?;
+            Some(InCollage {
+                file: file.clone(),
+                places,
+                left_out,
+            })
         });
+        first = end;
+        let line = of_photo.as_ref().map_or("no birds".to_string(), line);
+        record.collage = of_photo;
         told = told.and_then(|()| job.tell(&record, &line));
     }
-    let name = saved?;
+    let (name, picture, shown) = saved?;
     if !args.photos.json && !general.verbosity.is_silent() {
-        let why = if [width, height] == args.size {
+        let why = if picture.size == args.size {
             ""
         } else {
             ", as large as it can be without enlarging them"
         };
-        let birds = count(collage.birds, "bird");
+        let [width, height] = picture.size;
         let size = format!("{width} x {height} pixels{why}");
-        let line = format!("{birds} on {size}, saved {name}\n");
-        told = told.and_then(|()| job.print(&line));
+        let count = count(shown.count(&birds), "bird");
+        told = told.and_then(|()| job.print(&format!("{count} on {size}, saved {name}\n")));
     }
     job.finish(told, None)
+}
+
+/// A photo whose birds are cut out.
+struct Told {
+    record: Record,
+    /// How many birds do not stand out from the background.
+    unclear: usize,
+    /// The position after its last bird in the list of all.
+    end: usize,
+}
+
+/// Reports options that contradict each other.
+fn check(args: &Collage) -> Result<()> {
+    let is_transparent = args.background == Background::Transparent;
+    let has_text = matches!(
+        &args.layout,
+        Some(Design::Layout(Layout::Shape(Shape::Text(_))))
+    );
+    let has_vectors = matches!(args.print, Some(Technique::Lines | Technique::Spiral));
+    let is_from_photo =
+        matches!(args.layout, Some(Design::Pattern(pattern)) if pattern.is_from_photo());
+    for (is_right, why) in [
+        (
+            !args.output.is_jpeg() || !is_transparent,
+            "a JPEG cannot be transparent: end the name of the --output in .png",
+        ),
+        (
+            args.text.is_none() || has_text,
+            "--text needs --layout text",
+        ),
+        (
+            args.copies.is_none() || !matches!(args.layout, Some(Design::Layout(_))),
+            "--copies needs a pattern, such as --layout rosette",
+        ),
+        (
+            args.gaze.is_none() || !matches!(args.layout, Some(Design::Pattern(_))),
+            "--gaze has no effect in a pattern",
+        ),
+        (
+            args.inks.is_none() || args.print != Some(Technique::Cyanotype),
+            "a cyanotype is always blue: use another --print with --inks",
+        ),
+        (
+            args.print.is_none() || !is_transparent,
+            "a print cannot be transparent, because its paper is a part of it",
+        ),
+        (
+            !is_from_photo || !is_transparent,
+            "flowers and tiles cannot be transparent",
+        ),
+        (
+            !args.output.is_svg() || has_vectors,
+            "an SVG needs --print lines or --print spiral",
+        ),
+    ] {
+        check_usage(is_right, why)?;
+    }
+    Ok(())
+}
+
+/// The finished collage, and as vector graphics if it is saved as an SVG.
+struct Picture {
+    pixels: DynamicImage,
+    svg: Option<String>,
+    size: [u32; 2],
+}
+
+impl Picture {
+    fn save(&self, output: &Target) -> Result<String> {
+        match (&self.svg, output) {
+            (Some(svg), Target::File(path)) => {
+                outputs::save_svg(path, svg, may_replace)?;
+                Ok(name_of(path))
+            }
+            _ => save_as(output, &self.pixels, "png", None),
+        }
+    }
+}
+
+/// Which birds a collage has.
+enum Shown {
+    Layout(Box<Arrangement>),
+    /// The positions of the birds in a pattern.
+    Pattern(Vec<usize>),
+    /// The number of the photo of which there is a piece.
+    Photo(usize),
+}
+
+fn make(
+    birds: &[Bird],
+    piece: Option<(usize, FromPhoto)>,
+    args: &Collage,
+    is_wanted: &(dyn Fn() -> bool + Sync),
+) -> Result<(Picture, Shown)> {
+    let middle = Point::new(args.size[0] as f32, args.size[1] as f32) / 2.0;
+    let design = args
+        .layout
+        .clone()
+        .unwrap_or_else(|| Design::of(birds.len()));
+    let (picture, scene, shown) = match (piece, design) {
+        (Some((photo, piece)), _) => {
+            let picture = piece.source.picture(&piece.kaleidoscope, args.size);
+            (picture, None, Shown::Photo(photo))
+        }
+        (None, Design::Pattern(pattern)) => {
+            let drawn = pattern.picture(birds, args.size, &choices(args), &|_| is_wanted())?;
+            (drawn.picture, None, Shown::Pattern(drawn.birds))
+        }
+        (None, Design::Layout(layout)) => {
+            let arrangement = arrange(birds, args.size, &style(args, layout), &|_| is_wanted())?;
+            let scene = args.print.map(|_| Scene::of(&arrangement, birds));
+            let picture = match scene {
+                Some(_) => RgbaImage::new(1, 1),
+                None => arrangement.picture(birds, &finish(birds, &arrangement, args)),
+            };
+            (picture, scene, Shown::Layout(arrangement.into()))
+        }
+    };
+    let Some(technique) = args.print else {
+        let size = picture.dimensions().into();
+        let picture = DynamicImage::from(picture);
+        let pixels = match args.background {
+            Background::Transparent => picture,
+            _ => picture.into_rgb8().into(),
+        };
+        return Ok((
+            Picture {
+                pixels,
+                svg: None,
+                size,
+            },
+            shown,
+        ));
+    };
+    let scene = scene.unwrap_or_else(|| Scene::new(picture, middle));
+    let print = Print {
+        inks: args.inks.clone().unwrap_or(Inks::Auto),
+        paper: match args.background {
+            Background::Plain(color) => Some(color),
+            _ => None,
+        },
+        seed: args.seed,
+        ..Print::of(technique)
+    };
+    let printed = print::print(&scene, &print, &|_, _| is_wanted())?;
+    let picture = Picture {
+        svg: args.output.is_svg().then(|| printed.svg()).flatten(),
+        size: printed.picture.dimensions().into(),
+        pixels: printed.picture.into(),
+    };
+    Ok((picture, shown))
+}
+
+fn style(args: &Collage, layout: Layout) -> Style {
+    let layout = match &args.text {
+        Some(text) => Layout::Shape(Shape::Text(text.clone())),
+        None => layout,
+    };
+    let usual = Style::of(layout);
+    Style {
+        gaze: args.gaze.unwrap_or(usual.gaze),
+        max_turn: args.max_turn.unwrap_or(usual.max_turn),
+        may_mirror: !args.no_mirror,
+        spacing: args.spacing.unwrap_or(usual.spacing),
+        has_names: !args.no_names,
+        seed: args.seed,
+        ..usual
+    }
+}
+
+fn choices(args: &Collage) -> Choices {
+    Choices {
+        ground: match args.background {
+            Background::Plain(color) => Ground::Plain(color),
+            Background::Transparent => Ground::Transparent,
+            // A print has paper instead.
+            Background::Auto if args.print.is_some() => Ground::Transparent,
+            Background::Auto => Ground::Suiting,
+        },
+        copies: args.copies.map(usize::from),
+        spacing: args.spacing,
+        max_turn: args.max_turn,
+        may_mirror: !args.no_mirror,
+        border: args.border.unwrap_or(0.0),
+        shadow: args.shadow.unwrap_or(0.0),
+        seed: args.seed,
+    }
+}
+
+fn finish(birds: &[Bird], arrangement: &Arrangement, args: &Collage) -> Finish {
+    let usual = Finish::default();
+    Finish {
+        border: args.border.unwrap_or(usual.border),
+        shadow: args.shadow.unwrap_or(usual.shadow),
+        ground: match args.background {
+            Background::Transparent => None,
+            Background::Plain(color) => Some(color),
+            Background::Auto => {
+                let shown = arrangement.places.iter();
+                Some(ground::pale(&Vec::from_iter(shown.map(|p| &birds[p.bird]))))
+            }
+        },
+        paper: args.paper,
+        ..usual
+    }
+}
+
+impl Shown {
+    fn count(&self, birds: &[Bird]) -> usize {
+        let shown = match self {
+            // In some layouts, birds have several places.
+            Self::Layout(arrangement) => {
+                arrangement.places.iter().map(|place| place.bird).collect()
+            }
+            Self::Pattern(birds) => BTreeSet::from_iter(birds.iter().copied()),
+            Self::Photo(_) => return 1,
+        };
+        shown
+            .into_iter()
+            .map(|bird| 1 + birds[bird].about.others)
+            .sum()
+    }
+
+    /// Where the birds of a photo are, and why others are left out. `None` if the photo has no birds.
+    fn of_photo(
+        &self,
+        birds: &[Bird],
+        number: usize,
+        mine: std::ops::Range<usize>,
+        unclear: usize,
+    ) -> Option<(Vec<PlaceInCollage>, Vec<String>)> {
+        let (mut places, mut left_out) = (Vec::new(), Vec::new());
+        match self {
+            Self::Layout(arrangement) => {
+                (places, left_out) = in_collage(birds, arrangement, mine, unclear);
+                if places.is_empty() && left_out.is_empty() {
+                    return None;
+                }
+            }
+            Self::Pattern(_) if mine.is_empty() && unclear == 0 => return None,
+            Self::Pattern(shown) => {
+                let others = mine.filter(|bird| !shown.contains(bird)).count();
+                left_out.extend(repeat_n(
+                    "other birds suit the pattern better".to_string(),
+                    others,
+                ));
+                left_out.extend(repeat_n(HIDDEN.to_string(), unclear));
+            }
+            Self::Photo(photo) if *photo == number => {}
+            Self::Photo(_) => left_out.push("another photo suits the pattern better".to_string()),
+        }
+        Some((places, left_out))
+    }
+}
+
+const HIDDEN: &str = "does not stand out from the background";
+
+/// Where these birds of a photo are, and why others are left out.
+fn in_collage(
+    birds: &[Bird],
+    arrangement: &Arrangement,
+    photo: std::ops::Range<usize>,
+    unclear: usize,
+) -> (Vec<PlaceInCollage>, Vec<String>) {
+    let flaw_of = |bird: usize| {
+        let mut flawed = arrangement.flawed.iter();
+        flawed.find_map(|(k, flaw)| (*k == bird).then(|| flaw.to_string()))
+    };
+    let place = |place: &Place| PlaceInCollage {
+        bounds: pixels(place, &birds[place.bird], arrangement.size),
+        turned_degrees: place.turn,
+        mirrored: place.is_mirrored,
+        flaw: flaw_of(place.bird),
+    };
+    let shown = arrangement.places.iter();
+    let mut shown = Vec::from_iter(shown.filter(|place| photo.contains(&place.bird)));
+    shown.sort_by_key(|place| place.bird);
+    let left_out = arrangement.left_out.iter();
+    let left_out = left_out.filter(|(bird, _)| photo.contains(bird));
+    let left_out = left_out.map(|(_, flaw): &(usize, Flaw)| flaw.to_string());
+    let left_out = left_out.chain(repeat_n(HIDDEN.to_string(), unclear));
+    (shown.into_iter().map(place).collect(), left_out.collect())
+}
+
+/// The box around a bird on the canvas.
+fn pixels(place: &Place, bird: &Bird, [width, height]: [u32; 2]) -> PixelRect {
+    let bounds = place.bounds(bird);
+    let along = |low: f32, high: f32, side: u32| {
+        let first = (low.round().max(0.0) as u32).min(side - 1);
+        let last = (high.round().max(0.0) as u32).clamp(first + 1, side);
+        (first, last - first)
+    };
+    let (x, width) = along(bounds.left, bounds.right, width);
+    let (y, height) = along(bounds.top, bounds.bottom, height);
+    PixelRect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+/// What a person reads about a photo.
+fn line(
+    InCollage {
+        places, left_out, ..
+    }: &InCollage,
+) -> String {
+    let shown = places.iter().map(|place| {
+        let PixelRect { width, height, .. } = place.bounds;
+        let flaw = place.flaw.iter().map(|flaw| format!(", although {flaw}"));
+        format!("{width} x {height} pixels{}", String::from_iter(flaw))
+    });
+    let left = left_out.iter().map(|why| format!("left out: {why}"));
+    let parts = Vec::from_iter(shown.chain(left));
+    if parts.is_empty() {
+        "in the pattern".to_string()
+    } else {
+        parts.join("; ")
+    }
 }

@@ -3,7 +3,7 @@
 use egui::{Color32, RichText, Sense, Ui};
 
 use super::{choice, line, quiet, section, End, Sheet};
-use crate::style::{INK, PENCIL, STAGES};
+use crate::style::{field, ink, pencil, STAGES};
 use crate::view::{Action, Cx};
 use crate::widgets::{self, Button};
 use crate::work::Options;
@@ -136,7 +136,7 @@ impl Page {
         if let Some(reason) = crate::work::unavailable(beaker::models::Role::Cutout) {
             section(ui, "This device");
             ui.add_space(8.0);
-            quiet(ui, reason, PENCIL);
+            quiet(ui, reason, crate::style::pencil());
         }
         let Some(folder) = cx.kept.folder() else {
             return;
@@ -157,9 +157,9 @@ impl Page {
              the next time. {size} You can delete these files at any time. Beaker makes them again when it needs them.",
             folder.display()
         );
-        quiet(ui, &text, PENCIL);
+        quiet(ui, &text, pencil());
         ui.add_space(6.0);
-        let button = Button::new("Delete these files").fill(super::FILL);
+        let button = Button::new("Delete these files").fill(field());
         if bytes > 0 && button.show(ui).clicked() {
             cx.act(Action::DeleteKept);
             self.bytes = None;
@@ -176,7 +176,7 @@ fn keys(ui: &mut Ui) {
                 ui.set_min_width(76.0);
                 widgets::key(ui, key);
             });
-            ui.label(RichText::new(text).color(INK));
+            ui.label(RichText::new(text).color(ink()));
         });
         ui.add_space(4.0);
     }

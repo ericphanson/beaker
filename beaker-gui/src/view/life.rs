@@ -1,45 +1,27 @@
 //! The life list: the best photo of each species with all eyes on one line, in the order of field guides.
 
-use chrono::Datelike;
 use egui::{pos2, vec2, CursorIcon, Id, Rect, Ui};
 
+use super::welcome::{self, Welcome};
 use super::{Action, Aside, Cx, Title, Verb, View};
-use crate::collection::{family_title, portrait, Item, Kind, KindOrder, Within, EYE, TILE};
+use crate::collection::{family_title, portrait, short, Item, Kind, KindOrder, Within, TILE};
+use crate::frame::Frame;
 use crate::nav::{Over, Step};
 use crate::settings::Size;
-use crate::style::{bold, italic, sans, serif, BLUE, INK, PENCIL};
-use crate::widgets::{self, columns, Did, Grid, Tile, Tiles};
+use crate::style::{blue, bold, ink, italic, pencil, sans, serif, BODY, NAME, SMALL};
+use crate::widgets::{self, columns, sections, Did, Grid, Tile, Tiles};
 
-/// Text sizes and distances, which depend on how many tiles are beside each other.
-struct Look {
-    gap: f32,
-    /// The line with the name of the family above the pictures, and the name and numbers below them.
-    above: f32,
-    below: f32,
-    name: f32,
-    line: f32,
-    count: f32,
-}
-
-fn look(cx: &Cx) -> Look {
-    let (name, line, count) = match cx.settings.size {
-        Size::Large if !cx.frame.is_desk() => (16.5, 20.0, 14.0),
-        Size::Small if !cx.frame.is_desk() => (12.0, 14.5, 12.0),
-        _ => (14.5, 17.5, 13.0),
-    };
-    Look {
-        gap: if cx.frame.is_desk() { 11.0 } else { 9.0 },
-        above: 32.0,
-        below: 2.0 * line + count + 12.0,
-        name,
-        line,
-        count,
-    }
-}
+/// The space between tiles, and the height of the name and the line below it.
+const GAP: [f32; 2] = [14.0, 18.0];
+const NAME_LINE: f32 = 21.0;
+const NAMES: f32 = 6.0 + 2.0 * NAME_LINE + 20.0 + GAP[1];
+/// The height of the heading of a family.
+const HEADING: f32 = 44.0;
 
 #[derive(Default)]
 pub struct LifeList {
     grid: Grid,
+    welcome: Welcome,
     /// The level and sorting for which the grid is scrolled.
     shown: Option<(Within, KindOrder)>,
 }
@@ -55,21 +37,34 @@ impl View for LifeList {
         let (species, photos) = (cx.shown.species, cx.shown.photos.len());
         // One species is one species, and two are two species.
         let mut text = format!("{} species", beaker::watch::grouped(species as u64));
+        let mut note = String::new();
         if species == 0 && cx.shown.kinds.is_empty() && cx.query.within == Within::Everything {
             text = beaker::count(photos, "photo");
         } else if species == 0 && !cx.shown.kinds.is_empty() {
             text = format!("{} without a name", beaker::count(cx.shown.birds, "bird"));
         } else if let Within::Family(key) = &cx.query.within {
-            text = format!("{}: {text}", super::title_of_family(cx, key));
-        } else if !super::is_searching(cx) {
-            text += &format!(" in {}", beaker::count(photos, "photo"));
+            note = text;
+            text = super::title_of_family(cx, key);
+        } else if cx.has_examples {
+            note = format!("in {}", beaker::count(photos, "example photo"));
+        } else {
+            note = format!("in {}", beaker::count(photos, "photo"));
+        }
+        if super::is_searching(cx) {
+            (text, note) = ("Looking for photos".into(), String::new());
         }
         Title {
-            text: match super::is_searching(cx) {
-                true => "Looking for photos".into(),
-                false => text,
-            },
+            text,
+            note,
             aside: Aside::Menu("View", Over::View),
+        }
+    }
+
+    fn above(&self, cx: &Cx, area: Rect) -> f32 {
+        if welcomes(cx) {
+            welcome::height(cx.frame, area)
+        } else {
+            0.0
         }
     }
 
@@ -96,26 +91,33 @@ impl View for LifeList {
             }
             self.shown = Some(level);
         }
-        let (grid, index) = super::columns_of(area, cx.frame, true);
-        let sizes = look(cx);
-        // A tile is this wide, or a little wider.
-        let least = match cx.frame {
-            crate::frame::Frame::Hand => {
-                let columns = cx.settings.size.columns() as f32;
-                (grid.width() + sizes.gap) / columns - sizes.gap - 0.1
-            }
-            _ => 128.0 * cx.settings.size.scale(),
+        let (kinds, groups) = (cx.shown.kinds.len(), &cx.shown.kind_groups);
+        // Families with many species have headings and begin a new row. Otherwise most rows would be half empty, so each
+        // tile says its family.
+        let has_headings = |columns: usize| {
+            let is_family = cx.query.kinds == KindOrder::Family && groups.len() > 1;
+            is_family && 2 * kinds >= 3 * columns * groups.len()
         };
-        let kinds = &cx.shown.kinds;
-        let layout = columns(
-            kinds.len(),
-            grid.width(),
-            least,
-            sizes.gap,
-            1.0 / TILE,
-            sizes.above,
-            sizes.below,
-        );
+        let wide = |width: f32, count: usize| {
+            // A tile is this wide, or a little wider.
+            let least = match cx.frame {
+                Frame::Hand => {
+                    let columns = 1.0 + cx.settings.size as usize as f32;
+                    (width + GAP[0]) / columns - GAP[0] - 0.1
+                }
+                _ => 150.0 * cx.settings.size.scale(),
+            };
+            columns(count, width, least, GAP[0], 1.0 / TILE, 0.0, NAMES)
+        };
+        let (grid, layout, index) = super::tiles_of(area, cx, groups.len() > 1, |width| {
+            let one_row = wide(width, 100);
+            let columns = one_row.cells.iter().take_while(|cell| cell.row == 0);
+            if has_headings(columns.count()) {
+                return sections(groups, HEADING, |range| wide(width, range.len()));
+            }
+            wide(width, kinds)
+        });
+        let with_headings = layout.above > 0.0;
         let shown = cx.shown;
         let collection = cx.collection;
         let is_selected = |k: usize| {
@@ -126,12 +128,14 @@ impl View for LifeList {
         };
         let name = |k: usize| {
             let kind = &shown.kinds[k];
-            format!("{}, {}", kind.title(), beaker::count(kind.photos, "photo"))
+            let family = kind.family().filter(|_| kind.is_species());
+            let family = family.map(|family| short(&family_title(family)));
+            let photos = beaker::count(kind.photos, "photo");
+            let words = [Some(kind.title().to_string()), family, Some(photos)];
+            Vec::from_iter(words.into_iter().flatten()).join(", ")
         };
         let builder = egui::UiBuilder::new().max_rect(grid);
         let did = ui.scope_builder(builder, |ui| {
-            // Flags stick out of their tiles, and focus rings as well.
-            ui.set_clip_rect(ui.clip_rect().intersect(grid.expand2(vec2(6.0, 0.0))));
             let id = Id::unique("life list");
             let tiles = Tiles {
                 key: &|k| shown.kinds[k].id,
@@ -139,16 +143,23 @@ impl View for LifeList {
                 name: &name,
             };
             let paint = |ui: &mut Ui, cx: &mut Cx, tile: Tile| {
-                let next = layout.cells.get(tile.index + 1);
-                let has_next = next.is_some_and(|next| next.row == layout.cells[tile.index].row);
-                let end = grid.left()
-                    + next
-                        .filter(|_| has_next)
-                        .map_or(grid.width(), |next| next.rect.left());
-                paint(ui, cx, tile, has_next.then_some(end));
+                if with_headings {
+                    heading(ui, cx, tile, grid);
+                }
+                paint(ui, cx, tile, !with_headings);
             };
-            self.grid
-                .show(ui, cx, &layout, id, &tiles, super::heading, paint)
+            let (welcome, above) = (&mut self.welcome, cx.above);
+            let head = |ui: &mut Ui, cx: &mut Cx| {
+                if above > 0.0 {
+                    let min = ui.cursor().min;
+                    let place =
+                        Rect::from_min_size(pos2(area.left(), min.y), vec2(area.width(), above));
+                    welcome.show(ui, cx, place);
+                    ui.add_space(above);
+                }
+                super::heading(ui, cx);
+            };
+            self.grid.show(ui, cx, &layout, id, &tiles, head, paint)
         });
         if let Some(index) = index {
             self.grid.index(ui, index, &shown.kind_groups, &layout);
@@ -197,10 +208,14 @@ impl View for LifeList {
     }
 }
 
-fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile, next: Option<f32>) {
+/// Whether the examples welcome somebody.
+fn welcomes(cx: &Cx) -> bool {
+    let is_first = cx.nav.steps().is_empty() && !cx.is_selecting;
+    cx.has_examples && is_first && cx.query.filter.is_empty()
+}
+
+fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile, has_family: bool) {
     let (rect, kind) = (tile.rect, &cx.shown.kinds[tile.index]);
-    let sizes = look(cx);
-    heading(ui, cx, tile, next);
     let Item { photo, bird } = kind.best;
     let one = &cx.collection.photos[photo];
     let part = one
@@ -209,83 +224,57 @@ fn paint(ui: &mut Ui, cx: &mut Cx, tile: Tile, next: Option<f32>) {
         .map(|(size, bird)| portrait(size, &one.birds()[bird]));
     cx.paint(ui, rect, photo, part);
     let painter = ui.painter();
-    if let Some(next) = next {
-        // The line on which all birds have their eyes.
-        let color = INK.gamma_multiply(0.6);
-        let y = rect.top() + EYE * rect.height();
-        widgets::line(painter, rect.right(), next, y, color);
-    }
-    let color = if tile.is_selected { BLUE } else { INK };
+    let color = if tile.is_selected { blue() } else { ink() };
+    let is_small = cx.settings.size == Size::Small && !cx.frame.is_desk();
+    let size = if is_small { SMALL } else { NAME };
     let font = if kind.is_species() || kind.name.is_none() {
-        serif(sizes.name)
+        serif(size)
     } else {
-        italic(sizes.name + 1.0)
+        italic(size)
     };
-    let (width, line) = (rect.width(), Some(sizes.line));
+    let (width, line) = (rect.width(), Some(if is_small { 17.0 } else { NAME_LINE }));
     let title = widgets::lines(painter, kind.title(), font, color, width, 2, line);
-    let at = pos2(rect.left(), rect.bottom() + 5.0);
-    let below = at + vec2(0.0, title.size().y + 1.0);
+    let at = pos2(rect.left(), rect.bottom() + 6.0);
+    let below = at + vec2(0.0, title.size().y);
     painter.galley(at, title, color);
-    let text = caption(cx, kind);
-    let caption = widgets::elided(painter, &text, sans(sizes.count), PENCIL, width);
-    painter.galley(below, caption, PENCIL);
+    let text = caption(cx, kind, has_family);
+    let caption = widgets::elided(painter, &text, sans(SMALL), pencil(), width);
+    painter.galley(below, caption, pencil());
 }
 
-fn caption(cx: &Cx, kind: &Kind) -> String {
-    let photos = beaker::count(kind.photos, "photo");
-    if kind.photos != kind.all_photos {
-        return format!("{} of {}", kind.photos, kind.all_photos);
-    }
-    match kind.first {
-        // In a collection of one year it says nothing.
-        Some(first) if cx.frame.is_desk() && cx.shown.facets.when.len() > 1 && kind.photos > 1 => {
-            format!("{photos}, since {}", first.year())
-        }
-        _ => photos,
-    }
+/// The family, and how many photos there are if it is more than one.
+fn caption(cx: &Cx, kind: &Kind, has_family: bool) -> String {
+    let family = kind.family().filter(|_| has_family && kind.is_species());
+    let family = family.map(|family| short(&family_title(family)));
+    let photos = if kind.photos != kind.all_photos {
+        Some(format!("{} of {} photos", kind.photos, kind.all_photos))
+    } else {
+        (kind.photos > 1).then(|| beaker::count(kind.photos, "photo"))
+    };
+    // In a narrow tile, the number would be cut off.
+    let family = family.filter(|_| photos.is_none() || cx.settings.size != Size::Small);
+    Vec::from_iter([family, photos].into_iter().flatten()).join(", ")
 }
 
-/// The name of the family, over a line that goes to the last of its species in the row.
-fn heading(ui: &Ui, cx: &mut Cx, tile: Tile, next: Option<f32>) {
+/// The name of a family across the list, above the first of its species.
+fn heading(ui: &Ui, cx: &mut Cx, tile: Tile, grid: Rect) {
     let groups = &cx.shown.kind_groups;
-    let group = groups.partition_point(|group| group.start <= tile.index) - 1;
-    let group = &groups[group];
-    let (rect, painter) = (tile.rect, ui.painter());
-    let y = rect.top() - 8.0;
-    let is_last = tile.index + 1 == group.start + group.len;
-    let end = next.filter(|_| !is_last).unwrap_or(rect.right());
-    widgets::line(painter, rect.left(), end, y, INK);
-    let is_first = tile.index == group.start;
-    // In the next rows, the line says that they go on with the same family.
-    if !is_first {
+    let Some(group) = groups.iter().find(|group| group.start == tile.index) else {
         return;
-    }
-    let count = if group.len > 1 {
-        group.len.to_string()
-    } else {
-        String::new()
     };
-    let count = painter.layout_no_wrap(count, sans(13.5), PENCIL);
-    let font = bold(if cx.frame.is_desk() { 13.5 } else { 14.0 });
-    // A family with one species has little room, so then the short name has to do.
-    let gap = rect.width() * (group.start + group.len - tile.index) as f32;
-    let room = gap.min(ui.clip_rect().right() - rect.left()) - count.size().x - 8.0;
-    let full = painter.layout_no_wrap(group.title.clone(), font.clone(), INK);
-    let title = if full.size().x <= room {
-        full
-    } else {
-        widgets::elided(painter, &group.short, font, INK, room)
-    };
-    let at = pos2(rect.left(), y - 2.0 - title.size().y);
+    let painter = ui.painter();
+    let count = painter.layout_no_wrap(group.len.to_string(), sans(BODY), pencil());
+    let width = grid.width() - count.size().x - 10.0;
+    let title = widgets::elided(painter, &group.title, bold(BODY), ink(), width);
+    let at = pos2(grid.left(), tile.rect.top() - 10.0 - title.size().y);
     let place = Rect::from_min_size(at, title.size());
-    painter.galley(at, title, INK);
-    painter.galley(pos2(place.right() + 6.0, at.y), count, PENCIL);
+    painter.galley(at, title, ink());
+    painter.galley(pos2(place.right() + 8.0, at.y), count, pencil());
     let id = ui.scope_id().with(("family", tile.index));
     let response = widgets::painted_title(ui, place, id, &group.title);
     // A click shows only this family.
     let family = cx.shown.kinds[tile.index].family();
-    let is_family = cx.query.kinds == KindOrder::Family && cx.nav.steps().is_empty();
-    if let Some(family) = family.filter(|family| is_family && group.title == family_title(family)) {
+    if let Some(family) = family.filter(|_| cx.nav.steps().is_empty()) {
         if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             cx.act(Action::Enter(Step::Family(family.scientific.into())));
         }

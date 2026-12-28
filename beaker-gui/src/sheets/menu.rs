@@ -107,11 +107,15 @@ impl Menu {
                 "Remove them, and the names and ratings you gave? The files in your gallery stay.",
             );
             ui.horizontal(|ui| {
-                if Button::new("Keep").fill(super::FILL).show(ui).clicked() {
+                if Button::new("Keep")
+                    .fill(crate::style::field())
+                    .show(ui)
+                    .clicked()
+                {
                     self.is_removing = false;
                 }
-                let button = Button::new("Remove").fill(super::FILL);
-                if button.color(crate::style::RED).show(ui).clicked() {
+                let button = Button::new("Remove").fill(crate::style::field());
+                if button.color(crate::style::red()).show(ui).clicked() {
                     self.is_removing = false;
                     cx.act(Action::RemoveOwn);
                 }

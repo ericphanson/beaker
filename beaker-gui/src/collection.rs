@@ -568,6 +568,8 @@ pub fn photos_of(items: impl IntoIterator<Item = Item>) -> Vec<usize> {
 /// Width by height of the tiles of the life list, and how far down in them the eyes are.
 pub const TILE: f32 = 150.0 / 164.0;
 pub const EYE: f32 = 0.36;
+/// No tile shows less of a photo than this many pixels from side to side.
+const LEAST: f32 = 320.0;
 
 /// The part of a photo that shows a bird on a tile. The shape is always `TILE`, and the eye is `EYE` of the way
 /// down, unless the bird is so close to the edge of the photo that this is not possible.
@@ -599,9 +601,16 @@ pub fn portrait(size: [u32; 2], bird: &Bird) -> PixelRect {
     if fits >= 2.0 * head {
         tall = tall.min(fits);
     }
+    // A small bird is shown with what is around it, not enlarged until it is blurred.
+    let least = (LEAST / TILE).min(fits.max(tall));
+    let tall = tall.max(least).min(height).min(width / TILE);
     let wide = tall * TILE;
+    // The head has more room on the side to which it looks.
+    let looks = bird.head.and_then(|head| head.angle_degrees);
+    let looks = looks.map_or(0.0, |angle| angle.to_radians().cos());
+    let [left, right] = [looks, -looks].map(|away| 0.26 - 0.14 * away.max(0.0));
     let middle = body.center().0;
-    let middle = middle.clamp(head_x - 0.26 * wide, head_x + 0.26 * wide);
+    let middle = middle.clamp(head_x - left * wide, head_x + right * wide);
     let place =
         |start: f32, side: f32, all: f32| start.clamp(0.0, (all - side).max(0.0)).round() as u32;
     let (x, y) = (
@@ -626,7 +635,8 @@ pub fn around(size: [u32; 2], bird: &Bird, is_head: bool, shape: f32, share: f32
     let bbox = if is_head { head } else { bird.body.bbox };
     let [wide, high] = size.map(|side| side as f32);
     let own = (bbox.x2 - bbox.x1).max((bbox.y2 - bbox.y1) * shape) / share;
-    let width = own.min(wide).min(high * shape).max(shape.max(1.0));
+    let width = own.max(LEAST).min(wide).min(high * shape);
+    let width = width.max(shape.max(1.0));
     let height = width / shape;
     let place = |[from, to]: [f32; 2], [head_from, head_to]: [f32; 2], side: f32, all: f32| {
         let middle = if to - from > side {

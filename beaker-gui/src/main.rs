@@ -6,9 +6,11 @@ mod collection;
 // Only the site has them, but tests and the list of sources use them everywhere.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 mod examples;
+mod flight;
+mod flock;
 mod frame;
 mod full;
-// Browsers have no files, so nothing is kept there yet.
+// Browsers keep the same lines, but `work/web` stores them, so the part for files is not used there.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod kept;
 mod nav;
@@ -33,6 +35,22 @@ fn buzz(milliseconds: u32) {
     web::buzz(milliseconds);
     #[cfg(not(target_arch = "wasm32"))]
     let _ = milliseconds;
+}
+
+/// Whether somebody has asked their system for less motion.
+fn is_calm() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::is_calm();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// Whether this device is mainly used with fingers.
+fn has_finger() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::has_finger();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
 }
 
 #[cfg(target_arch = "wasm32")]

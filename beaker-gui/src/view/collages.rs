@@ -12,6 +12,7 @@ impl View for Collages {
     fn title(&self, _: &Cx) -> Title {
         Title {
             text: "Collages".into(),
+            note: String::new(),
             aside: Aside::Nothing,
         }
     }
@@ -22,7 +23,6 @@ impl View for Collages {
         let margin = vec2(cx.frame.margin(), 0.0);
         let inner = egui::Rect::from_min_max(area.min + margin, area.max - margin);
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
-            ui.add_space(cx.room);
             let title = "Collages cannot be made here yet";
             super::note(ui, inner.width(), title, text, None);
         });

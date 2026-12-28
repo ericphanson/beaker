@@ -12,7 +12,8 @@ use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
 use crate::collection::{title, Collection, Edit, Fate, Filter, Query, Shown, Within};
 use crate::examples;
-use crate::frame::{self, DrawerSize, Frame, Message};
+use crate::flight::Flights;
+use crate::frame::{self, Away, DrawerSize, Frame, Message};
 use crate::full::FullPhotos;
 use crate::kept::{self, Diary, Entry, Kept};
 use crate::nav::{Nav, Over, Place, Step};
@@ -20,7 +21,7 @@ use crate::recent::Recent;
 use crate::settings::Settings;
 use crate::sheets::Sheets;
 use crate::status::{State, Status};
-use crate::style::{serif, LABEL, PAGE};
+use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
 use crate::view::{self, facets::Filters, Action, Cx, Drawer, Pick, View};
 use crate::widgets;
@@ -88,6 +89,10 @@ pub struct App {
     message: Option<Message>,
     /// How far the view was scrolled in the last frame.
     scrolled: f32,
+    away: Away,
+    /// The place and the level for which `away` holds.
+    away_at: (Place, usize),
+    flights: Flights,
     tiles: Tiles,
     full: FullPhotos,
 
@@ -138,6 +143,9 @@ impl App {
             open: Open::default(),
             message: None,
             scrolled: 0.0,
+            away: Away::default(),
+            away_at: (Place::LifeList, 0),
+            flights: Flights::default(),
             tiles: Tiles::default(),
             full: FullPhotos::new(post.clone()),
             settings,
@@ -528,7 +536,6 @@ impl App {
             Action::Ask(pick) => self.ask(pick, ctx),
             Action::Open(paths) => self.open(paths),
             Action::Examples => self.show_examples(),
-            Action::Understood => self.set(|settings| settings.knows_examples = true),
             Action::Download(is_wanted) => {
                 self.nav.close();
                 if is_wanted {
@@ -854,8 +861,9 @@ impl App {
         self.status.is_seen |= self.nav.over == Some(Over::Work) && !self.status.is_working();
         let area = ui.ctx().content_rect();
         let frame = Frame::of(area.size());
+        style::follow(ui.ctx());
         ui.painter()
-            .rect_filled(ui.ctx().viewport_rect(), 0.0, PAGE);
+            .rect_filled(ui.ctx().viewport_rect(), 0.0, ground());
         let mut views = std::mem::take(&mut self.views);
         let mut sheets = std::mem::take(&mut self.sheets);
         let is_empty = self.is_empty();
@@ -886,9 +894,12 @@ impl App {
             has_examples: self.has_examples,
             is_selecting: self.is_selecting,
             room: 0.0,
+            foot: 0.0,
+            above: 0.0,
             scrolled: self.scrolled,
             tiles: &mut self.tiles,
             full: &mut self.full,
+            painted: Vec::new(),
             actions: Vec::new(),
         };
         if is_empty {
@@ -904,7 +915,6 @@ impl App {
                 (Place::Series, _) => &mut views.series,
                 (Place::Collages, _) => &mut views.collages,
             };
-            let is_first_level = steps.is_empty();
             let has_filters = cx.nav.over == Some(Over::Filter) && view.has_filters();
             let verbs = if has_filters && !frame.is_desk() {
                 view::filter_verbs(&cx)
@@ -926,19 +936,39 @@ impl App {
             } else {
                 DrawerSize::None
             };
-            let parts = frame::parts(frame, area, is_first_level, !verbs.is_empty(), drawer);
-            cx.room = parts.room;
-            let all = view.all(&cx);
-            frame::band(ui, &mut cx, parts.band);
-            if !view.scrolls() {
+            let scrolls = view.scrolls();
+            let parts = frame::parts(frame, area, scrolls, !verbs.is_empty(), drawer);
+            if scrolls {
+                cx.room = parts.line.height();
+                cx.foot = parts.strip.intersect(parts.body).height().max(0.0);
+                cx.above = match drawer {
+                    DrawerSize::None => view.above(&cx, area),
+                    // Whoever filters looks at the tiles.
+                    _ => 0.0,
+                };
+            } else {
                 cx.scrolled = 0.0;
             }
+            let before = cx.scrolled;
+            let all = view.all(&cx);
             frame::within(ui, parts.body, "view", |ui| view.body(ui, &mut cx));
-            let title = view.title(&cx);
-            frame::lines(ui, &mut cx, &parts, &title, is_first_level);
-            if !verbs.is_empty() {
-                frame::strip(ui, &mut cx, parts.strip, verbs);
+            self.flights.draw(ui, &mut cx, parts.body);
+            let place = (cx.nav.place, steps.len());
+            if frame.is_desk() || !scrolls || cx.is_selecting || drawer != DrawerSize::None {
+                self.away = Away::default();
+            } else if self.away_at != place {
+                (self.away, self.away_at) = (Away::default(), place);
+            } else {
+                let (by, past) = (cx.scrolled - before, cx.scrolled - cx.above);
+                self.away.follow(ui, by, past);
             }
+            let title = view.title(&cx);
+            frame::line(ui, &mut cx, &parts, &title, &self.away);
+            if !verbs.is_empty() {
+                frame::strip(ui, &mut cx, parts.strip, verbs, &self.away);
+            }
+            // The strip goes down behind the places.
+            frame::band(ui, &mut cx, parts.band);
             if has_filters {
                 let (filters, open) = (&mut views.filters, &mut self.open.filters);
                 frame::drawer(ui, &mut cx, parts.drawer, filters, open);
@@ -947,7 +977,8 @@ impl App {
                 frame::drawer(ui, &mut cx, parts.drawer, drawer, &mut self.open.view);
             }
             if let Some(message) = &self.message {
-                if frame::message(ui, &mut cx, parts.body, message) {
+                let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);
+                if frame::message(ui, &mut cx, place, message) {
                     self.message = None;
                 }
             }
@@ -956,7 +987,7 @@ impl App {
         if self.is_closing {
             egui::Modal::new(egui::Id::unique("closing")).show(ui.ctx(), |ui| {
                 ui.set_width(380.0);
-                ui.label(egui::RichText::new("Beaker is still saving").font(serif(21.0)));
+                ui.label(egui::RichText::new("Beaker is still saving").font(serif(TITLE)));
                 ui.label("It closes as soon as that is done.");
             });
         }
@@ -970,14 +1001,14 @@ impl App {
 fn drop_here(ctx: &egui::Context) {
     let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop"));
     let (painter, screen) = (ctx.layer_painter(layer), ctx.content_rect());
-    painter.rect_filled(screen, 0.0, LABEL.gamma_multiply(0.9));
+    painter.rect_filled(screen, 0.0, ground().gamma_multiply(0.94));
     let middle = egui::Align2::CENTER_CENTER;
     painter.text(
         screen.center(),
         middle,
         "Drop to open",
-        serif(30.0),
-        crate::style::INK,
+        serif(TITLE),
+        crate::style::ink(),
     );
 }
 
