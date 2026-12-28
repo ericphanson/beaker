@@ -487,7 +487,7 @@ impl Grid {
         if by == 0.0 && !is_dragged {
             return last;
         }
-        let known = || Some(State::load(ui.ctx(), id)?.offset().y);
+        let known = || Some(State::load(ui.ctx(), id)?.unclamped_offset().y);
         let offset = last.or_else(known)? - by;
         if (0.0..=most).contains(&offset) {
             self.offset = Some(offset);
