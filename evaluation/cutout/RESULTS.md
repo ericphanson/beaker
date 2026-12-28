@@ -322,7 +322,7 @@ The complete tables are in [reports/sealed-2.md](./reports/sealed-2.md), and the
 ### Legs, beaks and tails
 
 A leg is less than 10% of a bird's area, so the failure rate doesn't show whether a cutout has lost one. In the photo at the top of the main
-README, the 768-pixel model removes one leg of a walking magpie, which ISNet and BiRefNet_lite keep. We wanted to know whether this
+README, the 768-pixel model removes most of one leg of a walking magpie, which ISNet and BiRefNet_lite keep. We wanted to know whether this
 happens often, and measured the thin parts of all birds in the validation photos with [thin.py](./thin.py).
 
 A thin part is narrower than 4% of the bird's length and stands out from the body. It is lost if less than half of its pixels are in the
