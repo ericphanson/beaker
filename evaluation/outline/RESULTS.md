@@ -81,6 +81,9 @@ separates.
 - **The price is a longer list.** Of the pairs for which one shot would do, it now separates 87% instead of 60%.
 - **Photos with several birds are the worst case.** There it separates 93% of those pairs (82% with one bird). `cull` judges a photo by its best bird, which can be another one in the next
   shot.
+- `beaker cull` itself, given these pairs, gets the same as today (13.6% and 60.3%), 5.2% and 86.6% with `--by-pose`, and 30.5% and 69.7% with `--by-pose --gap 30`. It
+  decides 34 pairs differently with the last one, all with several birds in a photo: `cull` now orders birds by the detail across the head, so it judges some
+  photos by another bird.
 - The embedding does the same as geometry on the 252 pairs of dev, the only ones whose photos we still have: 1.3% wrongly joined and 87.7% wrongly cut at 2 s, against 1.2% and 86.3%.
 
 Why such a difference between the two sets? They ask different things. The author's sequences were judged by pose. The judges of the pairs were told that a head turned a little or a step to the
