@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import playwright from 'playwright';
-import { SITE } from './orders.mjs';
+import { answer, begin, empty, open, order, SITE } from './orders.mjs';
 import { serve } from './serve.mjs';
 
 const PHOTOS = join(import.meta.dirname, '../examples');
@@ -99,3 +99,52 @@ test('a private window finds the birds in photos that are added later, too', asy
   server.close();
   assert.deepEqual(counts, [2, 4]);
 });
+
+// The memory of a phone has room for one large photo at a time.
+for (const what of ['Save', 'Cut']) {
+  test(`a photo that waits for memory is shown after the order ${what}`, async context => {
+    const browser = await playwright.chromium.launch();
+    const server = await serve(() => SITE);
+    context.after(async () => {
+      await browser.close();
+      server.close();
+    });
+    const page = await empty(await browser.newContext(), server.address, { hasLittleMemory: true });
+    await begin(page);
+    await page.evaluate(async () => {
+      const size = [6000, 4000];
+      const names = ['first.jpg', 'second.jpg', 'third.jpg'];
+      const files = await Promise.all(names.map(async name => [name, await photo(name, 'red', { size })]));
+      worker.postMessage(['files', files]);
+    });
+    await open(page, 1, ['first.jpg', 'second.jpg', 'third.jpg']);
+    await answer(page, 1, 'Ended');
+    const bird = { bbox: { x1: 1000, y1: 1000, x2: 5000, y2: 3000 }, confidence: 0.9 };
+    const shot = path => ({
+      photo: 0, path, relative: path, record: { photo: path, width: 6000, height: 4000, birds: [bird] }, birds: [0],
+      stars: null, is_decided: false, species: null,
+    });
+    const cut = (path, number) => ({ number, path, index: 0, bird });
+    const paths = ['first.jpg', 'third.jpg'];
+    const orders = {
+      Save: { plan: { what: 'Cutouts' }, shots: paths.map(shot), options: {} },
+      Cut: { cuts: paths.map(cut), options: {} },
+    };
+    await order(page, 1, { [what]: orders[what] });
+    const [begins, ends] = { Save: ['Saving', 'Saved'], Cut: ['Cut', 'AllCut'] }[what];
+    await answer(page, 1, begins);
+    // The second photo is asked for while the model looks at the others.
+    const all = kind => page.evaluate(kind => told.map(({ answer }) => answer?.[kind]).filter(Boolean), kind);
+    let result;
+    for (let asked = 0, wait = 0; !result || (await all('Full')).length < asked; wait += 100) {
+      assert.ok(wait < 40_000, `${what}: ${JSON.stringify(result)}, ${asked} photos were asked for`);
+      if ((await all('Full')).length === asked && !result) {
+        await order(page, 1, { Full: [1, 'second.jpg', 300] });
+        asked++;
+      }
+      await page.waitForTimeout(100);
+      [result] = await all(ends);
+    }
+    assert.ok('Ok' in result, JSON.stringify(result));
+  });
+}

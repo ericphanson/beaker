@@ -4,16 +4,26 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const SITE = process.env.SITE ?? join(import.meta.dirname, '../../target/site');
-const NAME = readdirSync(SITE).find(name => name.startsWith('app-'));
+const NAMES = ['app-', 'ort-', 'examples-'].map(start => readdirSync(SITE).find(name => name.startsWith(start)));
 
-// Opens an empty page of the site. `before` is a script that runs in the worker before anything else.
-export async function empty(context, address, before = '') {
+// Opens an empty page of the site. `before` is a script that runs in the worker before anything else. A device with little
+// memory, such as a phone, runs one model at a time.
+export async function empty(context, address, { before = '', hasLittleMemory = false } = {}) {
   const page = await context.newPage();
   await page.route('**/empty.html', route => route.fulfill({ contentType: 'text/html', body: '<input type="file">' }));
   await page.route('**/worker.js', async route => {
     const response = await route.fetch();
     await route.fulfill({ response, body: `${await response.text()}\n${before}` });
   });
+  if (hasLittleMemory) {
+    const little = `Object.defineProperty(navigator, 'deviceMemory', { value: 2, configurable: true });`;
+    for (const file of ['**/beaker-gui.js', '**/session_web.js']) {
+      await page.route(file, async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: `${little}\n${await response.text()}` });
+      });
+    }
+  }
   await page.goto(`${address}empty.html`);
   await page.evaluate(() => {
     // `more` bytes at the end make a photo as large as those of a camera.
@@ -39,7 +49,7 @@ export async function empty(context, address, before = '') {
 }
 
 // Starts a worker, and ends the one before.
-export const begin = (page, site = {}) => page.evaluate(async ([name, site]) => {
+export const begin = (page, site = {}) => page.evaluate(async ([[name, ...others], site]) => {
   const module = await WebAssembly.compileStreaming(fetch(`./${name}/beaker-gui_bg.wasm`));
   window.worker?.terminate();
   window.told = [];
@@ -49,9 +59,9 @@ export const begin = (page, site = {}) => page.evaluate(async ([name, site]) => 
     told.push({ ...data, collection, answer });
     window.hears?.(answer);
   };
-  const [models, runtime, examples] = ['models', 'ort', 'examples'].map(name => new URL(`./${name}/`, location).href);
+  const [models, runtime, examples] = ['models', ...others].map(name => new URL(`./${name}/`, location).href);
   worker.postMessage(['start', module, { models, runtime, examples, density: 1, avoid: [], lines: {}, ...site }]);
-}, [NAME, site]);
+}, [NAMES, site]);
 
 export const order = (page, collection, order) => page.evaluate(
   text => worker.postMessage(['order', text]),

@@ -164,9 +164,9 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
     });
 
     test('a browser without storage still knows the decisions', async () => {
-      const page = await empty(context, server.address, `
-        Object.defineProperty(navigator.storage, 'getDirectory', { value: () => Promise.reject(new Error('no storage')) });
-      `);
+      const none = "{ value: () => Promise.reject(new Error('no storage')) }";
+      const before = `Object.defineProperty(navigator.storage, 'getDirectory', ${none});`;
+      const page = await empty(context, server.address, { before });
       await begin(page);
       await page.evaluate(async () => {
         worker.postMessage(['files', [['image.jpg', await photo('image.jpg', 'red')]]]);
@@ -189,17 +189,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
         response.on('close', () => clearInterval(drip));
       });
       await new Promise(resolve => models.listen(0, '127.0.0.1', resolve));
-      // Phones run one model at a time
-      const page = await empty(context, server.address);
-      const phone = `Object.defineProperty(navigator, 'deviceMemory', { value: 2, configurable: true });`;
-      await page.route('**/beaker-gui.js', async route => {
-        const response = await route.fetch();
-        await route.fulfill({ response, body: `${phone}\n${await response.text()}` });
-      });
-      await page.route('**/session_web.js', async route => {
-        const response = await route.fetch();
-        await route.fulfill({ response, body: `${phone}\n${await response.text()}` });
-      });
+      const page = await empty(context, server.address, { hasLittleMemory: true });
       await begin(page, { models: `http://localhost:${models.address().port}/` });
       await page.evaluate(async () => {
         worker.postMessage(['files', [['image.jpg', await photo('image.jpg', 'red')]]]);

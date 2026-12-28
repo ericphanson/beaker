@@ -247,6 +247,8 @@ pub fn take_order(text: &str) {
                 state.saving = Some(stop.clone());
                 spawn_local(async move {
                     save::save(collection, plan, shots, options, &stop).await;
+                    // The decoder may wait for the memory of the last photo.
+                    ring();
                     rest_if_idle();
                 });
             }
@@ -907,6 +909,8 @@ struct Cutting {
 impl Cutting {
     async fn work(self: Rc<Self>, cuts: Vec<Cut>) {
         let result = self.cut_all(cuts).await;
+        // The decoder may wait for the memory of the last photo.
+        ring();
         if self.stop.load(Ordering::Relaxed) {
             return;
         }
