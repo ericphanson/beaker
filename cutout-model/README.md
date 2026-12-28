@@ -25,6 +25,8 @@ result. Those for the other two are from Chromium on a different machine and com
 
 **What goes wrong:** parts of large birds are missing now and then, such as the head of a gannet behind its own wing. In front of a bird,
 driftwood or a tree trunk of the same color may be kept. A clear reflection in the water may be kept as well.
+Legs are lost as well: 25% of the birds in the [test photos](../evaluation/cutout/RESULTS.md#a-second-version-that-loses-fewer-legs) whose
+outline has thin legs lose at least part of one. BiRefNet_lite loses them in 33%, and ISNet in 35%.
 
 ## The network
 
@@ -50,7 +52,7 @@ but the validation set does.
 the bounding box and finds the right bird, but its edges are coarse. The label combines them: the bird from SAM, or from a person's
 outline if there is one, and the edges from BiRefNet. Pixels on which they contradict each other are ignored in training, and crops on
 which they don't agree at all are dropped. We labeled 34,000 crops and kept 30,000, which show birds of 28 to 1,600 pixels. Almost half
-of the crops contain more than one bird. For the first 14,000 labels, the measured agreement was lost when we stopped the run early, so
+of the crops contain more than one bird. The [second version](#version-2-fewer-lost-legs) uses more outlines by people. For the first 14,000 labels, the measured agreement was lost when we stopped the run early, so
 we dropped the crops whose label doesn't fill the bounding box (intersection over union below 0.8) instead.
 
 The photos remain under their own licenses. Several sources only allow non-commercial research, so beaker does not redistribute any of the
@@ -72,6 +74,53 @@ PACK is the training set of the detector (`detector/pack.py`), and DATA is the f
 
 Training varies the crops on the GPU: imprecise bounding boxes, other margins, birds cut off by the edge of the photo, colors, blur, noise,
 and a second bird pasted in front of or behind the first one.
+
+## Version 2: fewer lost legs
+
+**Beaker doesn't use this version.** On the [test photos](../evaluation/cutout/RESULTS.md#a-second-version-that-loses-fewer-legs), it loses a
+leg of 22.4% of the birds instead of 25.1%, but it narrowly missed two criteria that we had set before: failures may be more than 1
+point more frequent, and thin pieces of background more than 2 points. The rest of this page describes the first version.
+
+The first version loses a leg of about a quarter of the birds that have thin legs. We continued its training with two changes:
+
+- **More outlines by people.** We labeled the remaining 17,000 crops with an outline, and kept 47,000 crops in total, 23,000 of them with an
+  outline. Most outlines include the legs. Where BiRefNet misses an outlined leg, `label.py` now puts it back. This changes about 9% of the
+  outlined crops. The labels from SAM and BiRefNet alone rarely lack a leg that BiRefNet has found, so they stay as they were.
+- **A loss for thin parts.** It is the overlap (intersection over union) in and around the thin parts of the label, and those of the
+  output. Without the second half, the model keeps twigs and grass as well as legs. `--twigs` sets how much they count. Crops with thin
+  parts are also sampled more often.
+
+| On the validation photos | Birds that lost a leg | Birds with a thin piece of background | Failures | Hazy |
+|---|---|---|---|---|
+| Version 1 | 25.4% | 4.9% | 11.1% | 0.8% |
+| *short:* more outlines | 24.9% | 5.2% | 10.9% | 1.4% |
+| *short:* and the loss, only around the label's thin parts | 18.5% | 11.3% | 11.2% | 1.3% |
+| *short:* and the loss, also around the output's | 22.7% | 4.8% | 10.9% | 1.1% |
+| A: the same, 1 million samples | 23.1% | 3.9% | 10.8% | 0.7% |
+| B: A and 300,000 samples with `--twigs 0.2` | 19.6% | 5.5% | 10.6% | 0.9% |
+| **Version 2: 70% of A and 30% of B** | **20.8%** | 4.7% | 10.7% | 0.6% |
+| Version 1, 8-bit weights | 25.9% | 5.2% | 11.1% | 0.9% |
+| **Version 2, 8-bit weights** | **20.7%** | 4.9% | 10.8% | 0.7% |
+
+The short runs had 130,000 samples. Averaging the weights of A and B gives a model between the two, and we chose the share for which twigs
+aren't kept more often than by the first version. With 8-bit weights, version 2 loses a leg of 5.2 points fewer birds than version 1 (95%
+interval: 3.4 to 6.9). The differences in failures, haze and thin pieces of background aren't significant. The error at the outline is
+0.205 instead of 0.210 (0.001 to 0.008 lower).
+
+Not all of the remaining 21% are visible errors. We looked at 30 birds that the first version counts as having lost a leg. In about half
+of them, the missing part is the tip of a toe below a perch, or the outline itself is imprecise.
+
+    python label.py DIR --drawn --not-in OLD
+    python label.py DIR --again OLD
+    python pack.py DIR --out CROPS
+    python train.py CROPS --out A --init bird-cutout-768.pt --encoder hgnetv2_b0.ssld_stage2_ft_in1k --size 768 --samples 1000000 --rate 7e-4
+    python train.py CROPS --out B --init A/last.pt --encoder hgnetv2_b0.ssld_stage2_ft_in1k --size 768 --samples 300000 --rate 4e-4 --twigs 0.2
+    python blend.py A/last.pt B/last.pt --share 0.3 --out bird-cutout-768-v2.pt
+    python export.py bird-cutout-768-v2.pt --out MODELS --name bird-cutout-768-v2
+
+OLD has the labels of the first version. Labeling took 35 minutes on an RTX 5080, and the two trainings 62 and 19 minutes. The network is the
+same, so size (2.6 MB), speed and memory don't change. On 400 validation photos, the 8-bit file differs from PyTorch by 0.004 in opacity on average
+where there is a bird.
 
 ## Choosing the network
 
@@ -134,4 +183,6 @@ same file works for the command and in browsers, on the CPU and with WebGPU.
 ## What is left to do
 
 - **Core ML:** `tools/coreml.py` has no plan for this model, so it runs on the CPU of a Mac.
+- **Legs:** a third version would have to keep the legs of the second one with less background. It needs new test photos, because all
+  parts of the test set have been used.
 - **Detector:** most of the remaining failures are birds that the detector misses, often with a confidence just below its threshold.

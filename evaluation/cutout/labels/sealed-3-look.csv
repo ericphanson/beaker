@@ -1,0 +1,61 @@
+row,photo,ground,ranking,defects
+1,oi-6f2d35bd5730e668,dark,lite>small-768=isnet=legs,small-768:x isnet:x legs:x
+2,oi-2e143c06d049b3e4,red,lite=legs=small-768=isnet,
+3,oi-bc2260ec5b70b7e5,light,lite>small-768=legs>isnet,isnet:xh
+4,coco-311134,dark,legs=lite=small-768=isnet,
+5,oi-dcbec09cdb9e02e5,red,lite>legs=small-768=isnet,legs:x small-768:x isnet:x
+6,coco-491056,light,lite>isnet>legs=small-768,legs:mh small-768:m
+7,coco-23304,dark,lite=legs>isnet>small-768,small-768:m
+8,cod-3-Flying-54-Bittern-3255,red,isnet>legs>small-768>lite,small-768:m lite:m
+9,oi-d123b75c1fa9ab52,light,small-768=lite=isnet=legs,
+10,cod-3-Flying-63-Mockingbird-4415,dark,legs=lite>small-768>isnet,isnet:mh
+11,oi-96959c9cb52ba297,red,small-768=lite=legs>isnet,isnet:x
+12,voc-2008_001770,light,legs>lite=small-768>isnet,lite:x small-768:m isnet:x
+13,coco-116759,dark,legs=small-768=lite>isnet,isnet:mh
+14,oi-b72a404af7392549,red,lite=small-768>legs>isnet,legs:x small-768:x isnet:h
+15,voc-2010_002935,light,small-768=lite=legs=isnet,
+16,cod-3-Flying-58-Frogmouth-3610,dark,legs=small-768>lite>isnet,lite:x isnet:mh
+17,ovis-7bc95dc2-img_0000033,red,lite=legs>small-768>isnet,isnet:mh
+18,oi-d38e330db2719d03,light,isnet=legs=lite>small-768,small-768:m
+19,ovis-2f477d05-img_0000160,dark,lite=small-768=legs>isnet,lite:m isnet:mxh small-768:x legs:x
+20,coco-344371,red,isnet=small-768=legs=lite,
+21,oi-28f833d448d9dc6c,light,legs=small-768>lite>isnet,isnet:x
+22,coco-435685,dark,lite>small-768=legs>isnet,isnet:x
+23,oi-947abdbf7f42af11,red,isnet=legs=lite=small-768,
+24,oi-c115843e68e53325,light,small-768=isnet=legs=lite,
+25,coco-560568,dark,small-768=legs=lite>isnet,isnet:h
+26,cod-3-Flying-60-Heron-3899,red,lite=small-768=legs>isnet,isnet:h
+27,oi-d450023fd903e127,light,legs=lite>small-768>isnet,isnet:h small-768:m
+28,ovis-fa3e0b85-img_0000001,dark,legs=small-768>lite>isnet,isnet:m
+29,oi-bdee536db705cc40,red,lite=isnet>small-768>legs,legs:x small-768:x
+30,coco-17672,light,legs>small-768>isnet=lite,isnet:xh lite:x
+31,coco-34198,dark,small-768=legs>isnet>lite,isnet:h lite:m
+32,voc-2009_005131,red,legs=small-768>isnet=lite,isnet:h lite:x
+33,ovis-2eb73c7c-img_0000011,light,small-768>lite>legs>isnet,legs:x isnet:xh lite:x
+34,voc-2008_005080,dark,lite>legs>small-768>isnet,small-768:x isnet:mh
+35,coco-495071,red,lite>legs=small-768>isnet,isnet:h legs:x small-768:x
+36,coco-540352,light,small-768=legs>lite=isnet,lite:x isnet:mh
+37,ovis-797a7b7e-img_0000048,dark,lite>small-768>legs>isnet,isnet:m small-768:x legs:x
+38,coco-439480,red,small-768=legs>lite>isnet,lite:m isnet:mh
+39,oi-c113ba6b804b41c4,light,lite=small-768=legs>isnet,isnet:h
+40,oi-a87b74c94b24fd79,dark,lite=isnet>legs>small-768,lite:m small-768:x isnet:x legs:x
+41,oi-9eb5b48083aa17f6,red,isnet=lite=legs=small-768,
+42,cod-3-Flying-65-Owl-4568,light,small-768>legs=lite>isnet,legs:x lite:x isnet:h
+43,oi-69be85b77995c48e,dark,small-768=isnet=legs>lite,lite:m
+44,oi-a6d7c4887777bd74,red,small-768=legs=lite>isnet,isnet:xh
+45,ovis-a9162e14-img_0000036,light,small-768=legs>isnet>lite,isnet:h lite:x
+46,cod-3-Flying-53-Bird-3031,dark,small-768=legs>lite>isnet,isnet:mh lite:m legs:x
+47,big-9615783875_136c72d175_o,red,legs=small-768>lite=isnet,lite:x isnet:x
+48,coco-542700,light,small-768=legs>lite=isnet,
+49,oi-20e2d1833a1a9305,dark,isnet=small-768=legs=lite,
+50,coco-386455,red,lite>small-768=legs>isnet,small-768:x isnet:m legs:x
+51,oi-a3e6c274ad247422,light,lite>legs=small-768>isnet,legs:x isnet:x small-768:x
+52,voc-2011_002245,dark,legs>small-768>lite>isnet,isnet:mh legs:m small-768:mx lite:x
+53,coco-95857,red,lite=legs=isnet>small-768,small-768:x
+54,cod-3-Flying-58-Frogmouth-3613,light,small-768=legs>lite>isnet,lite:m isnet:mh
+55,cod-3-Flying-53-Bird-3105,dark,isnet=legs=lite>small-768,small-768:h
+56,voc-2008_008145,red,small-768=isnet=legs=lite,
+57,coco-459658,light,lite=legs=small-768>isnet,isnet:h
+58,oi-b9ea888cdb90228b,dark,lite=legs=small-768>isnet,isnet:x
+59,oi-b327c114bcd02cff,red,legs=small-768>isnet=lite,isnet:mh lite:mx
+60,voc-2010_004385,light,legs=lite>isnet>small-768,isnet:h small-768:m

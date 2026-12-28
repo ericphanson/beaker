@@ -17,6 +17,7 @@ Beaker saves nothing there. That is 1 photo of sealed-1, and none of dev.
 | sealed-1 | 2026-12-26 | 987ea07 | Afterwards: false detections, without the 6 photos that show birds after all | after: 21.5% (19.1 to 24.0) spoiled of 1347; compared with after-peak |
 | sealed-1 | 2026-12-26 | 319a02c, program a359466 | The program as people get it, after the merge with the detector's rules: do the published numbers hold? | merged: 21.8% (19.4 to 24.3) spoiled of 1347; compared with after, unmerged, base |
 | sealed-2 | 2026-12-28 | f4a6ead | Can the small cutout model replace ISNet and BiRefNet_lite? | small: 20.2% (17.8 to 22.8) spoiled of 1340; compared with small-768, edgetam, isnet, lite |
+| sealed-3 | 2026-12-28 | 4214a17 | Does the second version of the small cutout model lose fewer legs, without failing more often? | small-768: 17.4% (15.2 to 19.8) spoiled of 1338; compared with legs, lite, isnet |
 
 ## A repair after sealed-1
 
@@ -56,4 +57,9 @@ that.
 Sealed-2 was opened once, for five models on the same photos, with the files, the criteria and the labels committed before
 ([PLAN-small-model.md](./PLAN-small-model.md)). The 80 cutouts were ranked before the report was made. The comparisons with
 `small-768` in [RESULTS.md](./RESULTS.md#the-small-cutout-model) come from the same runs. Sealed-2 can't decide about cutout models any
-more, and sealed-3 is still closed.
+more.
+
+Sealed-3 was opened once, for two versions of the small model, BiRefNet_lite and ISNet on the same photos, with the files, the criteria and
+the labels committed before ([PLAN-legs.md](./PLAN-legs.md)). The 60 cutouts were ranked before the report was made. Afterwards, we printed
+the two intervals that ended close to their limits with more digits, from the same runs. All parts of the test set have now been used, so the
+next cutout model needs new test photos.

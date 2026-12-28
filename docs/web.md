@@ -187,7 +187,10 @@ We measured the cutouts later, when beaker had its own cutout model, on 12 photo
 others and about a third slower than before. In WebKit, with two threads, all birds of a photo take 0.27 to 0.30 s. With one
 thread, they take 0.35 to 0.39 s in both browsers. On an RTX A4000 with WebGPU, they take 0.22 s, and the cutout model opens in 1.6 s
 on the first visit and in 0.7 s later. Only 0.04 s of the 0.22 s are spent in the model. The rest is beaker's own code, which
-enlarges the masks and cleans the colors at the edges. The collage of these birds looks the same as that of the native program
+enlarges the masks and cleans the colors at the edges. It has become faster since then, because it now cleans only the part of the
+photo where the bird is. For one bird in a photo of 5 megapixels in Chromium, with one thread on a busy server, it takes 0.09 s instead of
+0.17 s in addition to the model. The results are identical. What takes longest now is enlarging the mask to the size of the photo and
+scaling the photo down for the model. The collage of these birds looks the same as that of the native program
 in all of these browsers.
 
 On the 4090 and the EPYC, the 40 photos had the same birds, species, poses, habitats, verdicts and suggestions as in the

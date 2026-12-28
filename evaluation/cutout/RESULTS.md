@@ -319,6 +319,81 @@ birds are large and easy to see, such as a barn owl in its hole. The detector's 
 The complete tables are in [reports/sealed-2.md](./reports/sealed-2.md), and the ranking of the 80 cutouts is in
 [labels/sealed-2-look.csv](./labels/sealed-2-look.csv).
 
+### Legs, beaks and tails
+
+A leg is less than 10% of a bird's area, so the failure rate doesn't show whether a cutout has lost one. In the photo at the top of the main
+README, the 768-pixel model removes most of one leg of a walking magpie, which ISNet and BiRefNet_lite keep. We wanted to know whether this
+happens often, and measured the thin parts of all birds in the validation photos with [thin.py](./thin.py).
+
+A thin part is narrower than 4% of the bird's length and stands out from the body. It is lost if less than half of its pixels are in the
+cutout. Only parts of at least 8% of the bird's length are counted as lost or added. The table covers birds of 150 pixels or more that
+the detector found. We looked at 100 outlines, and those of Open Images and COCONut include legs, beaks and toes.
+
+| | New, 768 pixels | New, 512 pixels | Detector's features | BiRefNet_lite | ISNet |
+|---|---|---|---|---|---|
+| Thin pixels kept, mean of 1,561 birds | 79.0% | 74.7% | 80.0% | 79.4% | 73.3% |
+| Birds that lost a thin part, of 1,005 | **25.3%** | 31.3% | 25.3% | 25.9% | 34.9% |
+| Birds that lost one in the lowest third, mostly legs, of 815 | **25.6%** | 32.0% | 24.8% | 27.0% | 35.3% |
+| Birds with a thin piece of background, of 2,157 | 5.2% | 5.6% | 3.1% | 4.2% | 8.0% |
+
+**The new model loses legs less often than ISNet**, by 9.7 points (6.7 to 12.6), and about as often as BiRefNet_lite. ISNet also misses
+whole birds more often, but this doesn't explain the difference: where both models have found the bird, the new model loses a leg of 22.4%
+of the birds and ISNet of 30.7%. In 93 of these birds only ISNet loses a leg, and in 34 only the new model does. The magpie is one of the
+rarer cases.
+
+All models still lose many legs and toes. In the cutouts that we looked at, these often grip a branch or are as dark as the ground.
+
+### A second version that loses fewer legs
+
+We trained the 768-pixel model further to keep more legs ([cutout-model/](../../cutout-model/README.md#version-2-fewer-lost-legs)) and
+compared both versions on the last part of the test set, sealed-3, with criteria that were set before
+([PLAN-legs.md](./PLAN-legs.md)). **The second version loses fewer legs, but missed two of the four criteria by a small margin, so beaker
+keeps the first one.**
+
+Test set, 1,338 photos with birds:
+
+| | Version 1 | Version 2 | BiRefNet_lite | ISNet |
+|---|---|---|---|---|
+| Birds that lost a leg, of 335 | 25.1% | **22.4%** | 32.5% | 34.6% |
+| Birds that lost any thin part, of 435 | 25.3% | 23.2% | 31.5% | 33.1% |
+| Thin pixels kept, mean of 701 birds | 79.2% | 81.7% | 75.5% | 70.6% |
+| Birds with a thin piece of background, of 1,037 | 4.1% | 4.9% | 4.8% | 7.3% |
+| **Failure rate** | **17.4% (15.2 to 19.8)** | 17.9% (15.6 to 20.2) | 23.4% (20.9 to 26.0) | 38.6% (35.7 to 41.4) |
+| Only the 1,202 photos in which the detector found all birds | 8.1% (6.4 to 9.9) | 8.6% (6.9 to 10.3) | 14.8% (12.7 to 17.0) | 31.8% (28.9 to 34.5) |
+| Hazy background | 0.8% | 0.7% | 0.4% | 11.5% |
+
+| Criterion | Version 2 minus version 1, in points | |
+|---|---|---|
+| Lost legs: the whole interval is below 0 | -2.7 (-5.0 to -0.6) | passed |
+| Failure rate: the upper end is at most 1 | 0.4 (-0.1 to 1.12) | **failed** |
+| Hazy photos: the upper end is at most 1.5 | -0.1 (-0.6 to 0.4) | passed |
+| Thin pieces of background: the upper end is at most 2 | 0.9 (-0.4 to 2.05) | **failed** |
+
+- **Legs:** the gain is about half of that on the validation photos (5.2 points), which we had also used to choose the second version.
+- **Failures:** only the second version fails in 12 photos, and only the first in 6. The second one more often leaves a lot of background.
+  The difference isn't significant, but the test can't rule out that it is larger than what we had decided to accept.
+- **The first version compared with the older models:** on these photos, too, it fails less often than BiRefNet_lite, by 6.0 points
+  (4.4 to 7.6), and than ISNet, by 21.2 points (18.9 to 23.6). It also loses fewer legs, by 7.5 points (3.1 to 11.9) and 9.6 points
+  (4.4 to 15.0).
+
+**Looking at the cutouts.** An AI judge ranked the cutouts of 60 photos before the opening, 30 of them with thin legs, without knowing
+which model had made them:
+
+| | Version 1 | Version 2 | BiRefNet_lite | ISNet |
+|---|---|---|---|---|
+| Mean rank, 1 to 4 | 2.3 | 2.1 | 2.3 | 3.3 |
+| No visible defect | 39 | 45 | 41 | 19 |
+| A leg, a beak, a tail or another part is missing | 8 | 2 | 9 | 15 |
+| Background is left | 13 | 13 | 11 | 15 |
+| Version 2 is better / as good / worse | 14 / 41 / 5 | | 18 / 28 / 14 | 40 / 16 / 4 |
+
+The second version looked better than the first in more photos than it looked worse, by 15 points (2 to 28). This couldn't make up for a
+failed criterion: the ranking could only have ruled out a version that looks worse.
+
+The complete tables are in [reports/sealed-3.md](./reports/sealed-3.md), and the ranking is in
+[labels/sealed-3-look.csv](./labels/sealed-3-look.csv). All parts of the test set have now been used, so the next model needs new test
+photos.
+
 ## Limitations
 
 - **Things that touch the bird** inside its box are not removed, such as a branch, a cage or a face.
@@ -353,6 +428,10 @@ uv run --with-requirements fetch.py python -I fetch.py DATA
 uv run --with-requirements score.py python -I score.py --data DATA run NAME dev --beaker BEAKER
 uv run --with-requirements score.py python -I score.py --data DATA measure NAME dev
 uv run --with-requirements score.py python -I score.py --data DATA report dev NAME
+
+# Legs, beaks and tails, from the saved masks of evaluate.py in cutout-model/ (DATA/runs/NAME/dev/masks)
+uv run thin.py measure --data DATA --boxes BOXES.jsonl NAME
+uv run thin.py report --data DATA NAME OTHER
 
 # Agreement between the judges. This rewrites checks/dev.csv, the list of rejected photos
 uv run --with-requirements sheets.py python -I sheets.py --data DATA grade dev labels/dev-A.csv labels/dev-B.csv

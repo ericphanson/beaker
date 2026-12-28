@@ -335,11 +335,11 @@ fn cut_tidily(photo: &RgbImage, alpha: &mut GrayImage) -> RgbaImage {
 /// Clears haze, and specks that stand apart.
 fn tidy(alpha: &mut GrayImage) {
     let [dark, light] = LEVELS;
-    for a in alpha.iter_mut() {
-        *a = ((f32::from(*a) / 255.0 - dark) / (light - dark) * 255.0) as u8;
-    }
+    let levels: [u8; 256] =
+        std::array::from_fn(|a| ((a as f32 / 255.0 - dark) / (light - dark) * 255.0) as u8);
+    alpha.iter_mut().for_each(|a| *a = levels[usize::from(*a)]);
     let (width, height) = alpha.dimensions();
-    let solid = reduced([width, height], |x, y| alpha.get_pixel(x, y).0[0] >= 128);
+    let solid = reduced(alpha);
     let pieces = connected_components(&solid, Connectivity::Eight, Luma([0]));
     let mut sizes = vec![0; pieces.iter().max().map_or(0, |last| *last as usize) + 1];
     pieces.iter().for_each(|&piece| sizes[piece as usize] += 1);
@@ -350,20 +350,23 @@ fn tidy(alpha: &mut GrayImage) {
         Luma([if size as f32 > least { 255 } else { 0 }])
     });
     let near = dilate(&bird, Norm::LInf, SOFT);
-    for (x, y, a) in alpha.enumerate_pixels_mut() {
+    let visible = alpha.enumerate_pixels_mut().filter(|(.., a)| a.0[0] > 0);
+    for (x, y, a) in visible {
         let (x, y) = (x * near.width() / width, y * near.height() / height);
         a.0[0] = a.0[0].min(near.get_pixel(x, y).0[0]);
     }
 }
 
 /// A small picture of where the bird is, with its thin parts.
-fn reduced([width, height]: [u32; 2], is_bird: impl Fn(u32, u32) -> bool) -> GrayImage {
+fn reduced(alpha: &GrayImage) -> GrayImage {
+    let (width, height) = alpha.dimensions();
     let share = (OUTLINE / width.max(height) as f32).min(1.0);
     let [columns, rows] = [width, height].map(|side| (side as f32 * share).ceil() as u32);
     let mut small = GrayImage::new(columns, rows);
-    for y in 0..height {
-        for x in (0..width).filter(|&x| is_bird(x, y)) {
-            small.put_pixel(x * columns / width, y * rows / height, Luma([255]));
+    for (y, row) in alpha.rows().enumerate() {
+        for (x, _) in row.enumerate().filter(|(_, a)| a.0[0] >= 128) {
+            let (x, y) = (x as u32 * columns / width, y as u32 * rows / height);
+            small.put_pixel(x, y, Luma([255]));
         }
     }
     small
@@ -441,5 +444,55 @@ mod tests {
         let at = |x, y| alpha.get_pixel(x, y).0[0];
         assert_eq!((at(150, 150), at(475, 125)), (255, 255));
         assert_eq!((at(50, 150), at(585, 385), at(500, 320)), (0, 0, 0));
+    }
+
+    /// Where the time of a photo goes, with one thread as in many browsers:
+    /// `RAYON_NUM_THREADS=1 cargo test --release --lib collage::tests::speed -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement"]
+    fn speed() {
+        use crate::cutout::tests::magpie;
+        use crate::models::{locate, Choice, Role};
+        use std::time::Instant;
+
+        let choice = Choice::from_env(Role::Cutout);
+        let (cutter, mut photo, bird) = magpie(locate(Role::Cutout, &choice, &Default::default()));
+        for times in [1, 2, 4] {
+            let (width, height) = (1280 * times, 960 * times);
+            let filter = image::imageops::FilterType::Triangle;
+            let small = image::open("../example.jpg").unwrap().to_rgb8();
+            photo.pixels = image::imageops::resize(&small, width, height, filter);
+            let corners = [bird.x1, bird.y1, bird.x2, bird.y2].map(|value| value * times as f32);
+            let boxes = [crate::geometry::BBox::new(
+                corners[0], corners[1], corners[2], corners[3],
+            )];
+            for _ in 0..3 {
+                let start = Instant::now();
+                let mut mask = cutter.mask(&photo, Some(&boxes)).unwrap();
+                let masked = start.elapsed();
+                let mut cutout = cut(&photo.pixels, &mask);
+                let cleaned = start.elapsed();
+                tidy(&mut mask);
+                let tidied = start.elapsed();
+                for (pixel, alpha) in cutout.pixels_mut().zip(mask.iter()) {
+                    pixel.0[3] = *alpha;
+                }
+                let PixelRect {
+                    x,
+                    y,
+                    width,
+                    height,
+                } = bounds(&mask, VISIBLE).unwrap();
+                let bird = crop_imm(&cutout, x, y, width, height).to_image();
+                assert!(Bird::new(bird, About::default()).is_some());
+                println!(
+                    "{:>2} MP: mask {masked:.1?}, colors {:.1?}, tidy {:.1?}, bird {:.1?}",
+                    photo.pixels.width() * photo.pixels.height() / 1_000_000,
+                    cleaned - masked,
+                    tidied - cleaned,
+                    start.elapsed() - tidied
+                );
+            }
+        }
     }
 }
