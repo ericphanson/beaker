@@ -102,9 +102,10 @@ impl Menu {
             self.is_removing = true;
         }
         if self.is_removing {
+            ui.add_space(8.0);
             super::say(
                 ui,
-                "Remove them, and the names and ratings you gave? The files in your gallery stay.",
+                "Remove them, and the names and ratings you gave? The original files stay where they are.",
             );
             ui.horizontal(|ui| {
                 if Button::new("Keep")
