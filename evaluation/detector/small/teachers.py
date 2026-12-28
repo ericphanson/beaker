@@ -35,7 +35,40 @@ def ranged(url: str, start: int, size: int) -> bytes:
     )
     for attempt in range(4):
         try:
-            link = f"{os.environ['EVAL']}/detector-photos.tar"
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return answer.read()
+        except OSError:
+            if attempt == 3:
+                raise
+    raise AssertionError
+
+
+def packed(url: str, offset: int, size: int) -> bytes:
+    """A photo of the packed training set, which is stored in parts of the same size."""
+    data = b""
+    while size:
+        part, start = divmod(offset, PART)
+        some = min(size, PART - start)
+        data += ranged(f"{url}/train/train.bin.{part:02d}", start, some)
+        offset, size = offset + some, size - some
+    return data
+
+
+def fetch(args) -> None:
+    pack = pd.read_parquet(args.data / "train-parts.parquet")
+    pack = pack[pack.split == "dev"]
+    (args.data / "photos").mkdir(exist_ok=True)
+
+    def one(r) -> None:
+        path = args.data / "photos" / f"{r.id}.jpg"
+        if not path.exists():
+            path.write_bytes(packed(os.environ["PACK"], r.offset, r.size))
+
+    with ThreadPoolExecutor(32) as pool:
+        list(pool.map(one, pack.itertuples()))
+    files = pd.read_parquet(HERE.parent / "files.parquet")
+    wanted = set(files[files.split == "dev"].id)
+    link = f"{os.environ['EVAL']}/detector-photos.tar"
     with (
         urllib.request.urlopen(link) as stream,
         tarfile.open(fileobj=stream, mode="r|") as tar,
