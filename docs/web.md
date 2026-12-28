@@ -150,9 +150,12 @@ With the models in ONNX Runtime Web on 4 threads (median of 8 photos of 3 megapi
 | Cut them out (12 photos, measured later) | 241 | | 266 | about half |
 | Arrange 10 birds in a collage of 1500 × 1000 | 446 | 415 | 438 | none |
 
+WebKit had four threads for the first two rows. With the two that it has now, the detector and the species model take about 1.4
+times as long as in Chromium.
+
 So beaker's own code is fast enough, and the models are what matters. A GPU makes them much faster: with WebGPU in Chromium
-on an NVIDIA RTX A4000, the detector took 32 ms, the species model 15 ms and the cutout model 40 ms per photo. That was a different machine, so the times cannot be compared directly with the table. The first photo
-there took about 6 s, because the browser first has to start the runtime, open the model and compile its shaders.
+on an NVIDIA RTX A4000, the detector took 32 ms, the species model 15 ms and the cutout model 40 ms per photo. That was a
+different machine, so the times cannot be compared directly with the table. The first photo there took about 6 s, because the browser first has to start the runtime, open the model and compile its shaders.
 
 **A complete visit**, measured with `evaluation/web/whole.mjs` in Chromium 161. The browser got the files from the same
 machine, so add the time for the download: 73 MB take 12 s at 50 Mbit/s. The first two rows are the sum for the detector, the
@@ -336,13 +339,13 @@ AMD EPYC 9575F, with onnxruntime-web 1.31.1:
 | Cutout, per bird | 104 | 99 | 140 | 265 | 199 | 254 | 90 | 179 |
 | Quality | 69 | 36 | 44 | 60 | 59 | 62 | 24 | 24 |
 
-- The cutout model was measured later, with 20 runs, on a processor of the same type that others were using, too. There,
-  WebKit has only two threads. A run natively and in Chromium took 70 to 110 ms.
-- Each other number is the median of 5 to 10 runs in a new browser. Ranges are the medians of 2 to 5 browsers. With 4 threads, the
-  same configuration varied by up to 45% on this virtual machine, so differences between the browsers with 4 threads mean
+- The cutout model was measured later, with 20 runs, on a processor of the same type that others were using, too. WebKit
+  already had only two threads then.
+- Each other number is the median of 5 to 10 runs in a new browser. Ranges are the medians of 2 to 5 browsers. With 4 threads,
+  the same configuration varied by up to 45% on this virtual machine, so differences between the browsers with 4 threads mean
   little.
-- On one thread, wasm takes 4 to 5 times as long as native code, mainly because its SIMD vectors have 128 bits and this CPU's
-  have 512.
+- On one thread, wasm takes 4 to 5 times as long as native code for the detector and the species model, mainly because its SIMD
+  vectors have 128 bits and this CPU's have 512.
 - Opening a session takes 0.3 to 1 s. The first run takes about as long as the later ones, except for the quality model.
 - The answers are the same as in native ONNX Runtime on 10 photos in all three browsers, with 1 and 4 threads. The largest
   difference is 0.0002 in a confidence. The page's preprocessing also matches the program: the boxes differ by at most half a
@@ -465,8 +468,7 @@ The best candidate of these was **a mask head on our own detector**. The detecto
 network with a small head on the same features. In RF-DETR Seg, the masks take 17 to 24% of the time, natively on one thread.
 So one network could find the birds and cut them out, without a second download. This needs training on masks of birds, for
 which BiRefNet's masks that pass a check could serve, and it should run on a crop of the bird: on the whole photo, the median
-IoU fell from 0.94 to 0.89, because the mask has too few pixels per bird.
-We trained a small network of its own instead.
+IoU fell from 0.94 to 0.89, because the mask has too few pixels per bird. We trained a small network of its own instead.
 
 ### Writing our own kernels
 
@@ -595,8 +597,8 @@ download them again. Call `navigator.storage.persist()`, and show how much is st
 
 [benchmark.html](../evaluation/web/models/benchmark.html) times every model on wasm and on WebGPU, checks the answers, and
 shows the result as text to copy. `build_bench.py` puts the test photo into it. Then serve the directory `bench/` over HTTPS
-or from localhost, and open the page on the device. Its cutout model is still BiRefNet_lite, which it
-skips on the CPU of a phone. If the browser closes the page for lack of memory, it says during which model.
+or from localhost, and open the page on the device. Its cutout model is still BiRefNet_lite, which it skips
+on the CPU of a phone. If the browser closes the page for lack of memory, it says during which model.
 
 ### Not measured
 
