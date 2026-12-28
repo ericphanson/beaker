@@ -90,6 +90,8 @@ pub struct Arranged {
     /// `Place::bird` is the number of the bird.
     pub places: Vec<Place>,
     pub left_out: Vec<(u32, Flaw)>,
+    /// The rows between the names, in which birds stay when they turn.
+    pub rows: Vec<[f32; 2]>,
     /// The point around which they are arranged.
     pub center: Point,
     pub ground: Option<[u8; 3]>,
@@ -331,15 +333,20 @@ impl Studio {
                 ..known.clone()
             } == task
         });
-        let arrangement = match known {
-            Some((_, arrangement)) => arrangement,
+        // Birds that stay still have to be arranged anew later, so it matters for which cutouts this was done.
+        let (task, arrangement) = match known {
+            Some(known) => known,
             None => {
                 let wanted = Vec::from_iter(plan.wanted.iter().filter_map(position));
-                arrange_with(&birds, &wanted, task.size, &task.style, &|_| is_wanted())?
+                let new = arrange_with(&birds, &wanted, task.size, &task.style, &|_| is_wanted())?;
+                (task, new)
             }
         };
         self.last = Some((task, arrangement.clone()));
         let mut found = arrangement;
+        for place in &mut found.places {
+            *place = place.in_row(&birds[place.bird], &found.setting.rows);
+        }
         if room > 0.0 {
             let times = found.size[0] as f32 / width as f32;
             found = found.titled(&plan.title, room * times);
@@ -418,6 +425,7 @@ impl Studio {
                     left_out: left_out
                         .map(|(bird, flaw)| (numbers[*bird], *flaw))
                         .collect(),
+                    rows: found.setting.rows.clone(),
                     center: found.center,
                     ground,
                     colors,
@@ -659,7 +667,7 @@ fn premultiplied(mut picture: RgbaImage) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use beaker::collage::made_up;
+    use beaker::collage::{made_up, Names};
 
     use super::super::{Choice, Kind as Design};
     use super::*;
@@ -687,5 +695,44 @@ mod tests {
             let saved = |answer: &Answer| matches!(answer, Answer::Saved([600, 400]));
             assert!(told.iter().any(saved), "{design:?}: {}", told.len());
         }
+    }
+
+    /// Until a bird is cut out, it is a round piece of its photo, which has another shape.
+    #[test]
+    fn new_cutouts_cover_no_names_and_are_arranged_anew() {
+        let mut studio = Studio::default();
+        let numbers = [0, 1, 2, 3, 4];
+        for number in numbers {
+            let mut round = made_up::disc(100.0);
+            round.about.names = Some(Names {
+                english: None,
+                scientific: "Gallinula galeata".into(),
+            });
+            studio.add(number, round);
+        }
+        let plan = Choice::default().plan(Design::Guide, &numbers, [600, 900]);
+        let arranged = |studio: &mut Studio, stays: bool| {
+            let found = studio.arranged(&plan, stays, &|| true).unwrap();
+            let rows = &found.arrangement.setting.rows;
+            assert!(!rows.is_empty());
+            for place in &found.arrangement.places {
+                let bounds = place.bounds(&found.birds[place.bird]);
+                let is_in = |[top, bottom]: &[f32; 2]| {
+                    bounds.top > top - 0.1 && bounds.bottom < bottom + 0.1
+                };
+                assert!(rows.iter().any(is_in), "{bounds:?} {rows:?}");
+            }
+            found.arrangement
+        };
+        let round = arranged(&mut studio, false);
+        for (number, mut bird) in made_up::birds(5).into_iter().enumerate() {
+            bird.about.names = studio.birds[&(number as u32)].bird.about.names.clone();
+            studio.add(number as u32, bird);
+        }
+        // They stay while others are cut out, and have places of their own in the end.
+        assert_eq!(arranged(&mut studio, true).size, round.size);
+        let last = arranged(&mut studio, false);
+        studio.last = None;
+        assert_eq!(arranged(&mut studio, false), last);
     }
 }

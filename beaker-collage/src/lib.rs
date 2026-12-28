@@ -489,11 +489,22 @@ impl Arrangement {
         self
     }
 
-    /// Lets all birds look at a point or in a direction, without moving them. This is fast enough to do it
-    /// for each frame, but [`motion::Motion`] looks better in a window.
+    /// Lets all birds look at a point or in a direction, without moving them, unless they would cover a name. This is
+    /// fast enough to do it for each frame, but [`motion::Motion`] looks better in a window.
     pub fn look(&mut self, birds: &[Bird], look: Look, aiming: &Aiming) {
+        let rows = &self.setting.rows;
         for place in &mut self.places {
-            *place = aiming.aim(&birds[place.bird], *place, look, 0.0).place;
+            let bird = &birds[place.bird];
+            let aimed = aiming.aim(bird, *place, look, 0.0).place;
+            // A person may have moved it out of its row.
+            let own = place.in_row(bird, rows);
+            let is_in_row =
+                own.size > 0.99 * place.size && (own.at - place.at).length() < 0.01 * place.size;
+            *place = if is_in_row {
+                aimed.in_row(bird, rows)
+            } else {
+                aimed
+            };
         }
         uncover(birds, &mut self.places);
     }

@@ -136,6 +136,9 @@ impl Stage {
                     place.at = place.at * scale;
                     place.size *= scale;
                 }
+                for side in arranged.rows.iter_mut().flatten() {
+                    *side *= scale;
+                }
                 arranged.center = arranged.center * scale;
                 self.motion.go(&arranged.places);
                 self.arranged = Some(*arranged);
@@ -340,6 +343,10 @@ impl Stage {
                 pose.place.at = Point::new(at.x * size.x, at.y * size.y);
             }
             pose.place.size *= wish.grown;
+            let hand = wish.hands.get(&number);
+            if hand.is_none_or(|hand| hand.at.is_none() && hand.grown == 1.0) {
+                pose.place = self.in_row(&birds[pose.place.bird], pose.place);
+            }
             self.poses.push(pose.place);
             let Some(Sticker { texture, area }) = self.stickers.get(&number) else {
                 continue;
@@ -361,6 +368,26 @@ impl Stage {
         }
         if !self.motion.is_still() || is_looking && wish.follows {
             ui.ctx().request_repaint();
+        }
+    }
+
+    /// The place of a bird that covers no name, although it turns, glides, or was cut out anew.
+    fn in_row(&self, bird: &Bird, place: Place) -> Place {
+        let Some(arranged) = &self.arranged else {
+            return place;
+        };
+        let home = arranged.places.iter().find(|home| home.bird == place.bird);
+        let Some(home) = home else {
+            return place;
+        };
+        let at_home = Place {
+            at: home.at,
+            ..place
+        };
+        let fitted = at_home.in_row(bird, &arranged.rows);
+        Place {
+            at: place.at + fitted.at - home.at,
+            ..fitted
         }
     }
 
@@ -409,4 +436,56 @@ pub fn checkers(painter: &Painter, rect: Rect) {
         }
     }
     painter.add(mesh);
+}
+
+#[cfg(test)]
+mod tests {
+    use beaker::collage::{arrange, made_up, Layout, Names, Style};
+
+    use super::*;
+
+    #[test]
+    fn birds_that_look_at_a_finger_cover_no_names() {
+        let mut birds = made_up::birds(7);
+        for bird in &mut birds {
+            bird.about.names = Some(Names {
+                english: None,
+                scientific: "Gallinula galeata".into(),
+            });
+        }
+        let style = Style::of(Layout::Plate);
+        let found = arrange(&birds, [800, 1000], &style, &|_| true).unwrap();
+        let rows = found.setting.rows.clone();
+        let mut stage = Stage {
+            arranged: Some(Arranged {
+                places: found.places.clone(),
+                rows: rows.clone(),
+                ..Arranged::default()
+            }),
+            ..Stage::default()
+        };
+        stage.motion.go(&found.places);
+        let aiming = Aiming {
+            slack: 0.0,
+            ..style.aiming()
+        };
+        let mut has_moved = false;
+        for corner in [[0.0, 0.0], [800.0, 0.0], [800.0, 1000.0], [0.0, 1000.0]] {
+            let look = Look::At(Point::new(corner[0], corner[1]));
+            for _ in 0..90 {
+                stage.motion.step(&birds, Some((look, aiming)), 1.0 / 60.0);
+            }
+            for pose in stage.motion.step(&birds, Some((look, aiming)), 0.0) {
+                let bird = &birds[pose.place.bird];
+                let place = stage.in_row(bird, pose.place);
+                has_moved |= place != pose.place;
+                let bounds = place.bounds(bird);
+                let is_in = |[top, bottom]: &[f32; 2]| {
+                    bounds.top > top - 0.1 && bounds.bottom < bottom + 0.1
+                };
+                assert!(rows.iter().any(is_in), "{bounds:?} {rows:?}");
+            }
+        }
+        assert!(has_moved);
+    }
 }

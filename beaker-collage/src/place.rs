@@ -56,6 +56,21 @@ impl Place {
         Rect::around(bird.outline.extremes.iter().map(|p| frame.to_canvas(*p)))
     }
 
+    /// Keeps a bird in its row, so that it covers no name above or below. A bird that turns, or whose cutout has changed,
+    /// may need more room than the layout gave it. It moves up or down then, and gets smaller if that is not enough.
+    /// `self.at` has to be where the layout put it. Without [rows](crate::Setting::rows), nothing changes.
+    pub fn in_row(mut self, bird: &Bird, rows: &[[f32; 2]]) -> Self {
+        let off = |[top, bottom]: &[f32; 2]| (top - self.at.y).max(self.at.y - bottom);
+        let row = rows.iter().min_by(|a, b| off(a).total_cmp(&off(b)));
+        let Some([top, bottom]) = row else {
+            return self;
+        };
+        self.size *= ((bottom - top) / self.bounds(bird).size().y).min(1.0);
+        let bounds = self.bounds(bird);
+        self.at.y += (top - bounds.top).max(0.0) - (bounds.bottom - bottom).max(0.0);
+        self
+    }
+
     /// The corners of the bird's picture on the canvas (top left, top right, bottom right and bottom left
     /// of the picture), for drawing it as a textured quad.
     pub fn corners(&self, bird: &Bird) -> [Point; 4] {
