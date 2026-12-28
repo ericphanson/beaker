@@ -3,14 +3,14 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2", "onnx>=1.19"]
 # ///
-"""Reduce the size of an ONNX model by storing its weights with 5, 8 or 16 bits.
+"""Reduce the size of an ONNX model by storing its weights with 6, 8 or 16 bits.
 
     tools/shrink.py model.onnx --bits 8 --out model-small.onnx
 
 ONNX Runtime converts the weights back to 32 bits when it loads the file, so the model is as fast as before. With 8 bits,
 each row or column of a matrix (or each channel of a convolution) has its own scale. The script uses rows or columns,
-depending on which results in the smaller error. Small tensors are not changed. With 5 bits, three weights of a large tensor,
-each with one of 40 values, share 16 bits; the other tensors get 8.
+depending on which results in the smaller error. Small tensors are not changed. With 6 bits, five weights of a large tensor,
+each with one of 83 values, share 32 bits; the other tensors get 8.
 
 The output of the model changes slightly, so evaluate the result before you use it.
 """
@@ -51,8 +51,8 @@ def shrink(model: onnx.ModelProto, bits: int, keep: tuple[str, ...] = ()) -> Non
         name, values = tensor.name, numpy_helper.to_array(tensor)
         if bits == 16 or values.ndim < 2:
             whole, scale = values.astype(np.float16), None
-        elif bits == 5 and values.size >= LARGE:
-            more_tensors, more_nodes = in_thirds(name, values)
+        elif bits == 6 and values.size >= LARGE:
+            more_tensors, more_nodes = in_fifths(name, values)
             tensors += more_tensors
             nodes += more_nodes
             continue
@@ -77,28 +77,29 @@ def in_8_bits(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return whole.astype(np.int8), scale
 
 
-def in_thirds(name: str, values: np.ndarray) -> tuple[list, list]:
-    """Three weights in 16 bits: the digits of a number with the base 40."""
-    whole, scale = rounded(values, 19, np.linspace(0.4, 1, 25))
-    digits = np.pad(whole.ravel() + 19, (0, -values.size % 3)).reshape(-1, 3)
-    packed = (digits @ [1600, 40, 1]).astype(np.uint16)[:, None]
+def in_fifths(name: str, values: np.ndarray) -> tuple[list, list]:
+    """Five weights in 32 bits: the digits of a number with the base 84."""
+    whole, scale = rounded(values, 41, np.linspace(0.4, 1, 25))
+    places = 84 ** np.arange(4, -1, -1, dtype=np.int64)
+    digits = np.pad(whole.ravel() + 41, (0, -values.size % 5)).reshape(-1, 5)
+    packed = (digits @ places).astype(np.uint32)[:, None]
     names = [f"{name}.{k}" for k in ("small", "whole", "shifted", "digits", "flat")]
     small, long, shifted, digit, flat = names
     parts = {
         small: packed,
         f"{name}.scale": scale,
-        f"{name}.places": np.int32([1600, 40, 1]),
-        f"{name}.base": np.int32([40]),
+        f"{name}.places": places,
+        f"{name}.base": np.int64([84]),
         f"{name}.shape": np.int64(values.shape),
-        f"{name}.zero": np.float32([19]),
+        f"{name}.zero": np.float32([41]),
     }
     nodes = [
-        helper.make_node("Cast", [small], [long], to=TensorProto.INT32),
+        helper.make_node("Cast", [small], [long], to=TensorProto.INT64),
         helper.make_node("Div", [long, f"{name}.places"], [shifted]),
         helper.make_node("Mod", [shifted, f"{name}.base"], [digit]),
         helper.make_node("Cast", [digit], [flat], to=TensorProto.FLOAT),
     ]
-    if values.size % 3:
+    if values.size % 5:
         parts |= {
             f"{name}.{k}": np.int64([v])
             for k, v in (("start", 0), ("end", values.size))
@@ -149,7 +150,7 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("model", type=Path)
-    parser.add_argument("--bits", type=int, choices=(5, 8, 16), default=8)
+    parser.add_argument("--bits", type=int, choices=(6, 8, 16), default=8)
     parser.add_argument(
         "--keep",
         nargs="+",
