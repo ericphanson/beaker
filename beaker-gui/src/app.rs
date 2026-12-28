@@ -1,7 +1,7 @@
 //! The app: it holds everything that is open, listens to the work in the background, puts the views into the frame, and
 //! applies their actions.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -44,7 +44,9 @@ struct Views {
     life: view::life::LifeList,
     photos: view::photos::Photos,
     photo: view::photo::OnePhoto,
-    series: view::series::Series,
+    all_series: view::all_series::AllSeries,
+    series: view::series::OneSeries,
+    end: view::all_series::End,
     collages: view::collages::Collages,
     filters: Filters,
 }
@@ -78,6 +80,8 @@ pub struct App {
     has_examples: bool,
     /// Whether touching a tile selects it.
     is_selecting: bool,
+    /// The first photos of the series that the owner is done with.
+    passed: HashSet<usize>,
 
     /// What is shown, for which version of the collection and which query.
     shown: Shown,
@@ -137,6 +141,7 @@ impl App {
             filter: Filter::default(),
             has_examples: false,
             is_selecting: false,
+            passed: HashSet::new(),
             shown: Shown::default(),
             shown_for: None,
             neighbors: [None, None],
@@ -232,6 +237,7 @@ impl App {
         (self.collection, self.is_known) = (Collection::default(), false);
         (self.shown, self.shown_for) = (Shown::default(), None);
         (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
+        self.passed.clear();
     }
 
     fn start(&mut self) {
@@ -516,6 +522,7 @@ impl App {
                     // A touch on the tab that is open leads to the top.
                     self.views.life.scroll_to_top();
                     self.views.photos.scroll_to_top();
+                    self.views.all_series.scroll_to_top();
                 }
             }
             Action::Enter(step) => self.nav.enter(step),
@@ -535,6 +542,10 @@ impl App {
             Action::Close => self.nav.close(),
             Action::Beside(by) => self.go_beside(by),
             Action::Choose(item) => self.nav.enter(Step::Photo(item)),
+            Action::Home(place) => {
+                self.nav.visit(place, Vec::new());
+                self.views.photos.scroll_to_top();
+            }
 
             Action::Ask(pick) => self.ask(pick, ctx),
             Action::Open(paths) => self.open(paths),
@@ -603,7 +614,12 @@ impl App {
                 };
                 if self.collection.edit(edit) {
                     self.write_down(&photos);
-                    if self.is_selecting {
+                    // In a series, one sees what has changed, and "Undo" is a button.
+                    let is_series = matches!(self.nav.steps().last(), Some(Step::Series(..)));
+                    if is_series {
+                        self.message = None;
+                        self.end_selecting();
+                    } else if self.is_selecting {
                         let photos = beaker::count(photos.len(), "photo");
                         let text = match stars {
                             Some(5) => format!("{photos} kept"),
@@ -615,9 +631,48 @@ impl App {
                     }
                 }
             }
+            Action::Name(names) => {
+                let photos = Vec::from_iter(names.iter().map(|(item, _)| item.photo));
+                let edit = Edit {
+                    names,
+                    ..Edit::default()
+                };
+                let new = edit.names.first().cloned();
+                if self.collection.edit(edit) {
+                    self.write_down(&photos);
+                    if let Some((item, _)) = new {
+                        let title = self.collection.title_of(item);
+                        self.say(ctx, format!("Named {title}"), true);
+                    }
+                }
+            }
+            Action::Only(photo) => {
+                let shots = self
+                    .collection
+                    .series_of(photo)
+                    .cloned()
+                    .unwrap_or_default();
+                let stars = |shot: usize| (shot, Some(if shot == photo { 5 } else { 1 }));
+                let edit = Edit {
+                    stars: shots.iter().copied().map(stars).collect(),
+                    ..Edit::default()
+                };
+                if self.collection.edit(edit) {
+                    self.write_down(&shots);
+                }
+            }
+            Action::Done(series, next) => {
+                self.passed.insert(series);
+                self.end_selecting();
+                match next {
+                    Step::End => self.nav.visit(Place::Series, vec![Step::End]),
+                    next => self.nav.enter(next),
+                }
+            }
             Action::Undo => {
                 if let Some(photos) = self.collection.undo() {
                     self.write_down(&photos);
+                    self.go_to_series(&photos);
                     self.say(ctx, changed(&photos, "undone"), false);
                 }
             }
@@ -667,6 +722,28 @@ impl App {
             can_undo,
             until,
         });
+    }
+
+    /// Whoever takes back a decision about a series sees it.
+    fn go_to_series(&mut self, photos: &[usize]) {
+        let is_series = matches!(self.nav.steps().last(), Some(Step::Series(..) | Step::End));
+        let Some(&photo) = photos.first().filter(|_| is_series) else {
+            return;
+        };
+        let Some(first) = self
+            .collection
+            .series_of(photo)
+            .and_then(|all| all.iter().min())
+        else {
+            return;
+        };
+        let first = *first;
+        self.passed.remove(&first);
+        let step = Step::Series(first, photo);
+        match self.nav.steps().last() {
+            Some(Step::End) => self.nav.visit(Place::Series, vec![step]),
+            _ => self.nav.enter(step),
+        }
     }
 
     /// Goes to the photo or species before or after the one that is open.
@@ -837,7 +914,10 @@ impl App {
         self.hear(&ctx);
         // The steps of an address are only understood once the photos are known.
         let is_known = self.is_known || self.is_empty();
-        if is_known && self.nav.follow(&self.collection) {
+        let before = (self.nav.place, self.nav.steps().to_vec());
+        let is_other = is_known && self.nav.follow(&self.collection);
+        // What a sheet has changed is still true when the sheet is gone.
+        if is_other && before != (self.nav.place, self.nav.steps().to_vec()) {
             self.message = None;
         }
         self.update();
@@ -894,6 +974,7 @@ impl App {
             name: &name,
             has_examples: self.has_examples,
             is_selecting: self.is_selecting,
+            passed: &self.passed,
             room: 0.0,
             foot: 0.0,
             above: 0.0,
@@ -911,9 +992,12 @@ impl App {
             let steps = cx.nav.steps();
             let view: &mut dyn View = match (place, steps.last()) {
                 (_, Some(Step::Photo(_))) => &mut views.photo,
-                (Place::LifeList, Some(Step::Kind(_))) | (Place::Photos, _) => &mut views.photos,
+                _ if view::shows_photos(&cx) => &mut views.photos,
+                (Place::Photos, _) => &mut views.photos,
                 (Place::LifeList, _) => &mut views.life,
-                (Place::Series, _) => &mut views.series,
+                (Place::Series, Some(Step::Series(..))) => &mut views.series,
+                (Place::Series, Some(Step::End)) => &mut views.end,
+                (Place::Series, _) => &mut views.all_series,
                 (Place::Collages, _) => &mut views.collages,
             };
             let has_filters = cx.nav.over == Some(Over::Filter) && view.has_filters();

@@ -3,6 +3,7 @@
 //! carries it out. A view draws only its main area. It returns its title, its buttons and its drawer, and `frame.rs`
 //! puts them where they belong on a phone or a computer. See docs/window.md for how to add a view.
 
+pub mod all_series;
 pub mod collages;
 pub mod facets;
 pub mod life;
@@ -12,14 +13,16 @@ pub mod series;
 pub mod start;
 pub mod welcome;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use beaker::count;
 use beaker::geometry::PixelRect;
-use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, Ui, UiBuilder};
+use beaker::species;
+use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, TextureId, Ui, UiBuilder};
 
 use crate::collection::{
-    self, short, Collection, Fate, Filter, Item, KindOrder, PhotoOrder, Query, Shown, Within,
+    self, short, Collection, Fate, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
 use crate::flight::Painted;
 use crate::frame::Frame;
@@ -61,6 +64,8 @@ pub enum Action {
     Beside(i32),
     /// Another bird in the photo that is open.
     Choose(Item),
+    /// To the first level of a place.
+    Home(Place),
 
     /// Asks for photos to open.
     Ask(Pick),
@@ -88,6 +93,12 @@ pub enum Action {
 
     /// The owner's stars for photos. `None` leaves the choice to beaker.
     Rate(Vec<usize>, Option<u8>),
+    /// The owner's names for birds. `None` leaves the name to beaker.
+    Name(Vec<(Item, Option<species::Name>)>),
+    /// Keeps this shot, and rejects the others of its series.
+    Only(usize),
+    /// The owner is done with the series that begins with this photo, and goes on to another one or to the end.
+    Done(usize, Step),
     Undo,
     Redo,
 
@@ -123,6 +134,8 @@ pub struct Cx<'a> {
     pub has_examples: bool,
     /// Whether touching a tile selects it.
     pub is_selecting: bool,
+    /// The first photos of the series that the owner is done with.
+    pub passed: &'a HashSet<usize>,
     /// Room that a view has to leave free in what it scrolls, for the first line at the top and for the strip at the
     /// bottom. See `View::scrolls`.
     pub room: f32,
@@ -141,6 +154,15 @@ pub struct Cx<'a> {
 impl Cx<'_> {
     pub fn act(&mut self, action: Action) {
         self.actions.push(action);
+    }
+
+    /// Paints a part of a photo from whatever there is, for a part that changes with every frame.
+    pub fn paint_roughly(&mut self, ui: &Ui, rect: Rect, photo: usize, part: Option<PixelRect>) {
+        ui.painter().rect_filled(rect, 0.0, field());
+        let whole = self.collection.photos[photo].size().unwrap_or([3, 2]);
+        if let Some(Picture { texture, uv }) = self.tiles.rough(photo, part, whole) {
+            ui.painter().image(texture, rect, uv, Color32::WHITE);
+        }
     }
 
     /// Paints a photo, or a part of it, in exactly the pixels of `rect`, or something like it until that is ready.
@@ -208,13 +230,25 @@ impl Cx<'_> {
         self.tiles.get(want, whole)
     }
 
+    /// A part of a photo in exactly these pixels of the screen, or `None` until it is there.
+    pub fn exact(&mut self, photo: usize, part: PixelRect, pixels: [u32; 2]) -> Option<TextureId> {
+        self.tiles.exact(Want {
+            photo,
+            part: Some(part),
+            width: pixels[0],
+            height: pixels[1],
+        })
+    }
+
     /// The title of a kind of bird, by its scientific name.
     pub fn kind_title(&self, key: &str) -> String {
         let kind = self.shown.kinds.iter().find(|kind| kind.key() == key);
         match kind {
             Some(kind) => kind.title().into(),
-            None if key.is_empty() => "No name".into(),
-            None => self.collection.title(key).unwrap_or(key).into(),
+            None => {
+                let title = self.collection.title(key);
+                title.unwrap_or(collection::title_of(species::Rank::Bird, None, false))
+            }
         }
     }
 
@@ -271,6 +305,8 @@ pub enum Verb {
         keys: [(Key, &'static str); 3],
     },
     Say(String),
+    /// How close the tiles of photos are.
+    Near,
     /// Moves what follows to the other end.
     Space,
 }
@@ -353,6 +389,10 @@ pub struct Tab {
 /// Tabs that show their values. On a phone one of them is open, and on a computer all are, below each other.
 pub trait Drawer {
     fn tabs(&self, cx: &Cx) -> Vec<Tab>;
+    /// What stands above a tab on a computer, if that is not its name.
+    fn heading(&self, _tab: usize, _: &Cx) -> Option<String> {
+        None
+    }
     /// The content of a tab: 292 to 390 points wide and at most 160 high.
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx);
 }
@@ -409,7 +449,11 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
         let select = (!cx.shown.photos.is_empty()).then_some(select);
         let view = Verb::new("View", Action::Show(Over::View)).look(Look::Bare);
         match cx.frame.is_desk() {
-            true => Vec::from_iter([find].into_iter().chain(select)),
+            true => {
+                let near = shows_photos(cx).then_some([Verb::Space, Verb::Near]);
+                let near = near.into_iter().flatten();
+                Vec::from_iter([find].into_iter().chain(select).chain(near))
+            }
             false => {
                 let rare = [Some(view), select].into_iter().flatten();
                 Vec::from_iter([find, Verb::Space].into_iter().chain(rare))
@@ -584,6 +628,13 @@ pub fn decide(cx: &Cx, photo: usize) -> Verb {
     }
 }
 
+/// Draws what beaker found on all photos, or no longer.
+pub fn toggle_parts(cx: &Cx) -> Action {
+    let mut settings = cx.settings.clone();
+    settings.parts = !settings.parts;
+    Action::Set(Box::new(settings))
+}
+
 /// Whether it is not known yet which photos there are.
 pub fn is_searching(cx: &Cx) -> bool {
     cx.collection.photos.is_empty() && cx.status.is_working()
@@ -598,6 +649,19 @@ pub fn empty(ui: &mut Ui, title: &str, text: &str) {
         ui.add_space(4.0);
         ui.label(RichText::new(text).color(pencil()));
     });
+}
+
+/// Whether there is a grid of photos. The life list is one, too, until the first bird has a name: whoever has just
+/// added photos wants to see that they are there.
+pub fn shows_photos(cx: &Cx) -> bool {
+    match cx.nav.steps().last() {
+        Some(step) => matches!(step, Step::Kind(_)),
+        None if cx.nav.place == Place::LifeList => {
+            let has_name = |kind: &Kind| kind.name.is_some();
+            !cx.shown.photos.is_empty() && !cx.shown.kinds.iter().any(has_name)
+        }
+        None => cx.nav.place == Place::Photos,
+    }
 }
 
 /// Explains why nothing is shown, and offers the way out.

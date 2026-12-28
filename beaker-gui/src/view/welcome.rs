@@ -38,8 +38,8 @@ impl Welcome {
             let top = area.bottom() - TEXT;
             (
                 Rect::from_min_max(
-                    pos2(area.left() + 6.0, area.top() + 24.0),
-                    pos2(area.right() - 6.0, top),
+                    pos2(area.left() + 12.0, area.top() + 44.0),
+                    pos2(area.right() - 12.0, top - 10.0),
                 ),
                 inner.with_min_y(top + 8.0),
             )

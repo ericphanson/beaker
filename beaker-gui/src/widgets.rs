@@ -2,10 +2,13 @@
 
 mod calendar;
 mod dial;
+pub mod film;
 mod grid;
 mod histogram;
 mod icon;
 mod index;
+mod slider;
+mod stars;
 
 use egui::text::LayoutJob;
 use egui::{
@@ -22,10 +25,13 @@ use crate::style::{
 
 pub use calendar::calendar;
 pub use dial::dial;
+pub use film::{Film, Frame as Shot};
 pub use grid::{columns, justified, sections, Did, Grid, Layout, Tile, Tiles};
 pub use histogram::histogram;
 pub use icon::Icon;
 pub use index::Index;
+pub use slider::Slider;
+pub use stars::stars;
 
 /// Whether keys are for the view: nobody is typing, and no menu or dialog is open.
 pub fn has_keys(ctx: &egui::Context) -> bool {

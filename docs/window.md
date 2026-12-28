@@ -24,7 +24,8 @@ All paths are relative to `beaker-gui/src/`.
 | `flock.rs`, `view/welcome.rs` | The opening of the website: birds that look at the button, and at the finger or pointer when it moves. `examples/flock.json` says where they are; run the ignored test `arrange_the_flock` to arrange them again |
 | `flight.rs` | The picture that grows from its tile into its place on the next page, and shrinks back. Views do nothing for it |
 | `widgets.rs`, `widgets/` | Everything that more than one view draws |
-| `picture.rs` | The large photo, fit to the screen or at 100%, with bounding boxes |
+| `picture.rs`, `parts.rs` | The large photo, from all of it to the eye at 100%, with zoom and pan, and what beaker found drawn on it |
+| `names.rs` | The names of all species that beaker knows |
 | `view.rs`, `view/` | One module per view |
 
 ## How data flows
@@ -79,6 +80,16 @@ Every location has an address, such as `#life/s-Pica_pica/p-12.0!settings`: a pl
 5. If it needs something slow, add a function with the same signature to `work/native.rs` and `work/web.rs`, and a variant to `News` for the result. If browsers can't do it, hide the button there or explain why it doesn't work.
 6. Add it to the test `every_view_fits_every_size` in `app/tests.rs`, and test its behavior through labels and keys.
 
+## A single photo and a series
+
+Both pages show photos with `Picture` in `picture.rs`. It has four steps, `Near::{Photo, Bird, Head, Eye}`, and what the user adds with two fingers or the wheel is on top of a step. Each step has a fixed place on the screen, which `Collection::sight` provides, so the exact pixels of a step can be made in the background: `picture::prepare` requests them for the photos that may come next, and `Tiles::exact` returns them. Only if the user has moved the photo by hand does it use `cx.full`.
+
+- **Series:** `Collection::sight_in_series` follows the bird by which the best shot is judged, and shows it at the same scale in every shot. The eye is always at the same point, so that only what differs changes. `widgets/film.rs` draws the shots with their detail.
+- **Decisions about a series** are the user's stars, as everywhere else. `App::passed` additionally remembers, until the photos are closed, which series the user has left with "Next".
+- **`parts::draw`** marks what beaker found on any picture, given the place of the whole photo. A tab of the photo page is a note about some of these parts; `OnePhoto::draw_parts` draws them while the tab is open. On a computer, all of them are drawn, with lines to the notes.
+- **Names:** `names.rs` searches the 7,306 species of the species model. Its list, `assets/species.txt`, has to be made again if a new model has other species.
+- **`photos::near`** is the slider for how close the tiles are. While it is dragged, tiles are cut out of the thumbnails that are there (`Cx::paint_roughly`), and the exact ones are made when it stops.
+
 ## Widgets
 
 Use the widgets in `widgets.rs` instead of styling egui's own, so that everything looks and behaves consistently. They all have accessible names, work with the keyboard and show the focus.
@@ -93,6 +104,8 @@ Use the widgets in `widgets.rs` instead of styling egui's own, so that everythin
 | `view::tiles_of` | The place of a grid, and of its index if the list is long enough for one: two screens on a computer, three on a phone |
 | `Icon` | The icons of the places and of "Find". They always stand with a word |
 | `flag`, `kept_frame`, `rejected_cross`, `proposed_frame` | Marks on tiles |
+| `Slider`, `stars` | A value on a line with a handle that says what it is, and five stars to touch |
+| `Film` | The shots of a series. A finger that slides along it flips through them, and holding selects |
 | `histogram`, `dial`, `calendar` | Filters for sharpness, direction and date |
 | `elided`, `lines`, `line`, `painted_title` | Text and lines that are painted directly |
 
@@ -100,6 +113,7 @@ Some conventions:
 
 - Blue is reserved for the user's own choices: selection, kept photos, and the limits of filters. Red is only for errors and rejected photos.
 - Use `pressed(ui, key)` for single-letter shortcuts. It returns `false` while the user is typing or a menu is open.
+- `Tab`s of a drawer have a second title for computers, `Drawer::heading`, which says the result already: "The head is soft".
 - The arrow keys belong to the view and don't move the keyboard focus. Tab does.
 - The texts follow the [writing style](writing.md). Buttons say what they do.
 
@@ -180,7 +194,8 @@ cargo test --release -- --nocapture thousands
 ## What is missing
 
 - **In browsers:** cutouts, saving and sharing. The worker has all it needs for them: the photos, their records and `Model::open`.
-- **Photos, Series and the photo page** work and follow the design rules, but do not have the film, the comparison and the gestures of the design yet.
-- **The life list in a browser** is a single tile, "No name", for one's own photos, until browsers can name species.
+- **Series:** a computer has no list of the other series beside the film.
+- **Filters** have no "kept" and "rejected" yet, so the page after the last series is the only list of the photos that are kept.
 - **Collages** only say that the command line makes them. The examples already have cutouts, in `examples/cutouts/`.
+- **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
 - Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.
