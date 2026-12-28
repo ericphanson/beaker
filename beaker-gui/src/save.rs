@@ -441,8 +441,37 @@ impl Plan {
         }
     }
 
+    /// Whether the owner has decided something about these photos that the command does not know.
+    pub fn is_by_hand(&self, collection: &Collection, photos: &[usize]) -> bool {
+        let own = collection.own();
+        let is_rated = |photo: &usize| match self.what {
+            What::Photos => collection.stars(*photo).is_some(),
+            // It does not change the stars that are in XMP files already.
+            What::Ratings => self.stars && own.stars.contains_key(photo),
+            _ => false,
+        };
+        let has_names = match self.what {
+            What::Names | What::Data => true,
+            What::Ratings => self.keywords,
+            _ => false,
+        };
+        let mut named = own.names.keys().filter(|_| has_names);
+        photos.iter().any(is_rated) || named.any(|item| photos.contains(&item.photo))
+    }
+
     /// How the command does the same with these photos or folders, if it can.
     pub fn command(&self, paths: &[PathBuf], options: &Options, rules: &Rules) -> Option<String> {
+        if self.what == What::Ratings && self.stars && self.keywords {
+            // Two commands, which leave each other's part of the XMP files alone.
+            let [stars, keywords] = [true, false].map(|stars| Self {
+                stars,
+                keywords: !stars,
+                ..self.clone()
+            });
+            let [stars, keywords] =
+                [stars, keywords].map(|plan| plan.command(paths, options, rules));
+            return Some(format!("{} && {}", stars?, keywords?));
+        }
         let to = self.what.folder();
         let mut words: Vec<String> = Vec::new();
         let mut say = |text: &str| words.extend(text.split(' ').map(String::from));
@@ -450,18 +479,7 @@ impl Plan {
         match self.what {
             // The command copies nothing but the best shots, and does not name copies after birds.
             What::Photos if !self.is_best || self.called != Called::AsBefore => return None,
-            What::Photos => {
-                say("beaker cull -o best");
-                if rules.gap != GAP {
-                    say(&format!("--gap {}", rules.gap));
-                }
-                if rules.keep != KEEP {
-                    say(&format!("--keep {}", rules.keep));
-                }
-                if let Some(least) = rules.detail {
-                    say(&format!("--min-detail {least}"));
-                }
-            }
+            What::Photos => say("beaker cull -o best"),
             What::Birds | What::Heads => {
                 let part = [Class::Bird, Class::Head][usize::from(self.what == What::Heads)];
                 say(&format!("beaker crop --part {} -o {to}", part.name()));
@@ -490,10 +508,19 @@ impl Plan {
                         [usize::from(options.names)]),
                 )
             }
-            What::Ratings if self.keywords && !self.stars => {
-                (names, _) = (true, say("beaker identify --xmp"));
+            What::Ratings if self.stars => say("beaker cull --xmp"),
+            What::Ratings => (names, _) = (true, say("beaker identify --xmp")),
+        }
+        if self.what == What::Photos || self.what == What::Ratings && self.stars {
+            if rules.gap != GAP {
+                say(&format!("--gap {}", rules.gap));
             }
-            What::Ratings => say("beaker cull --xmp"),
+            if rules.keep != KEEP {
+                say(&format!("--keep {}", rules.keep));
+            }
+            if let Some(least) = rules.detail {
+                say(&format!("--min-detail {least}"));
+            }
         }
         if names {
             if options.anywhere {
@@ -513,6 +540,10 @@ impl Plan {
         }
         if options.close_ups > 0 {
             say("--close-ups");
+        }
+        // The GUI opens folders with everything that is inside them.
+        if paths.iter().any(|path| path.is_dir()) {
+            words.push("--recursive".into());
         }
         words.extend(paths.iter().map(|path| quoted(&path.to_string_lossy())));
         if self.what == What::Data {
@@ -766,5 +797,42 @@ mod tests {
             "beaker cull -o best --small-birds a"
         );
         assert_eq!(command(Plan::default(), &["a.jpg"]), None);
+    }
+
+    #[test]
+    fn the_command_does_the_same_with_folders_and_ratings() {
+        let rules = Rules {
+            keep: KEEP + 1,
+            ..Rules::default()
+        };
+        let command = |plan: &Plan, path: &Path| {
+            plan.command(&[path.into()], &Options::default(), &rules)
+                .unwrap()
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let best = Plan {
+            is_best: true,
+            ..Plan::default()
+        };
+        let path = folder.path().display();
+        assert_eq!(
+            command(&best, folder.path()),
+            format!("beaker cull -o best --keep 2 --recursive {path}")
+        );
+        let ratings = |stars, keywords| Plan {
+            what: What::Ratings,
+            stars,
+            keywords,
+            ..Plan::default()
+        };
+        let stars = "beaker cull --xmp --keep 2 a.jpg";
+        let names = "beaker identify --xmp a.jpg";
+        let photo = Path::new("a.jpg");
+        assert_eq!(command(&ratings(true, false), photo), stars);
+        assert_eq!(command(&ratings(false, true), photo), names);
+        assert_eq!(
+            command(&ratings(true, true), photo),
+            format!("{stars} && {names}")
+        );
     }
 }

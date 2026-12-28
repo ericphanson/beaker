@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
-use beaker::photo::{is_photo, Found, Why};
+use beaker::photo::{is_photo, real, Found, Why};
 use beaker::watch::Stage;
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
@@ -123,7 +123,7 @@ pub struct App {
 
     status: Status,
     work: Option<Handle>,
-    saving: Option<Handle>,
+    saving: Option<Saving>,
     /// Cuts out the birds of the collage.
     cutting: Option<work::Cutting>,
     /// What is being written.
@@ -133,6 +133,16 @@ pub struct App {
     post: Post,
     /// Waits until everything is saved.
     is_closing: bool,
+}
+
+/// Files that are being written. This goes on when other photos are opened, so it has news of its own.
+struct Saving {
+    /// The work stops when this is dropped, and then says how far it has come.
+    handle: Option<Handle>,
+    /// A browser sends them with the others.
+    news: Receiver<News>,
+    /// Whether the photos are not open any more.
+    is_past: bool,
 }
 
 impl App {
@@ -276,7 +286,19 @@ impl App {
         self.post.news = sender;
         self.tiles = Tiles::new(self.kept.clone(), self.post.clone());
         self.full = FullPhotos::new(self.post.clone());
+        if cfg!(target_arch = "wasm32") {
+            // The files are not finished, and nobody waits for them any more.
+            self.saving = None;
+        }
+        let progress = self.status.saving.take();
         (self.work, self.found, self.status) = (None, None, Status::default());
+        if let Some(saving) = &mut self.saving {
+            saving.is_past = true;
+            self.status.saving = progress;
+        }
+        // The numbers of the photos are other ones now.
+        self.wanted = None;
+        self.dialog.take_if(|(pick, _)| *pick == Pick::Target);
         self.cutting = None;
         (self.collection, self.is_known) = (Collection::default(), false);
         (self.shown, self.shown_for) = (Shown::default(), None);
@@ -374,7 +396,9 @@ impl App {
         let mut room = if self.is_moving { 50 } else { 400 };
         let mut has_changed = false;
         while room > 0 {
-            let Ok(news) = self.news.try_recv() else {
+            let news = self.news.try_recv().ok();
+            let of_save = || self.saving.as_ref()?.news.try_recv().ok();
+            let Some(news) = news.or_else(of_save) else {
                 break;
             };
             // Phones take a millisecond for a picture of 500 x 500 pixels.
@@ -422,9 +446,17 @@ impl App {
                 self.found = Some(found);
             }
             News::Known(known) => self.know(known),
-            News::Glanced(all) => self.collection.note_glances(all),
-            News::Read(photo, record) => {
+            News::Glanced(all) => {
+                let photos = Vec::from_iter(all.iter().map(|(photo, _)| *photo));
+                self.collection.note_glances(all);
+                self.forget_others(photos);
+            }
+            News::Read(photo, mut record) => {
+                // Birds that are only named again can be selected, so they stay.
+                let known = &self.collection.photos[photo].record.birds;
+                record.birds = record.birds.or_else(|| known.clone());
                 self.collection.note(photo, record);
+                self.forget_others([photo]);
                 self.read += 1;
                 // Nobody should wait for the question until all of many photos have been read.
                 let is_time = self.read >= ENOUGH.min(self.collection.photos.len());
@@ -434,6 +466,7 @@ impl App {
             }
             News::Analyzed(photo, Ok(record)) => {
                 self.collection.note(photo, record);
+                self.forget_others([photo]);
                 let own = kept::own(&self.collection, [photo], &self.entries);
                 if !own.names.is_empty() {
                     self.collection.note_own(own);
@@ -503,8 +536,26 @@ impl App {
         self.collection.note_own(own);
     }
 
-    /// Saves what is wanted, instead of what is being saved. Everything but XMP files goes into the folder.
+    /// Forgets the ratings of other photos that had the same paths, once it is known when these were taken.
+    fn forget_others(&mut self, photos: impl IntoIterator<Item = usize>) {
+        if self.entries.is_empty() {
+            return;
+        }
+        for photo in photos {
+            let one = &self.collection.photos[photo];
+            let entry = self.entries.get(&real(&one.source.path));
+            if entry.is_some_and(|entry| entry.is_of_another(&one.record)) {
+                self.collection.forget_stars(photo);
+            }
+        }
+    }
+
+    /// Saves what is wanted. Everything but XMP files goes into the folder.
     fn save(&mut self, folder: Option<PathBuf>) {
+        // On a computer, what is being saved is finished first. In a browser, the new files replace the others.
+        if self.saving.is_some() && !cfg!(target_arch = "wasm32") {
+            return;
+        }
         let Some((plan, items)) = self.wanted.clone() else {
             return;
         };
@@ -524,20 +575,25 @@ impl App {
         self.status.saved_what = self.wanted.clone();
         // The one before stops first.
         self.saving = None;
-        self.saving = Some(work::save(job, folder, self.post.clone()));
+        let (sender, news) = channel();
+        let post = Post {
+            news: sender,
+            ctx: self.post.ctx.clone(),
+        };
+        self.saving = Some(Saving {
+            handle: Some(work::save(job, folder, post)),
+            news,
+            is_past: false,
+        });
     }
 
     fn saved(&mut self, result: Result<Saved, String>) {
-        (self.saving, self.status.saving) = (None, None);
-        if let Ok(saved) = &result {
-            // Only stars of the owner's are read back.
-            let decided = |photo: usize| {
-                let fate = self.collection.fate(photo)?;
-                fate.stars.filter(|_| fate.is_decided)
-            };
-            let stars = saved.written.iter().map(|&photo| (photo, decided(photo)));
-            self.collection.note_saved_stars(&Vec::from_iter(stars));
-            self.write_down(&saved.written);
+        self.status.saving = None;
+        let is_past = self.saving.take().is_some_and(|saving| saving.is_past);
+        if let Some(saved) = result.as_ref().ok().filter(|_| !is_past) {
+            self.collection.note_written_stars(&saved.written);
+            let photos = saved.written.iter().map(|(photo, _)| *photo);
+            self.write_down(&Vec::from_iter(photos));
         }
         #[cfg(target_arch = "wasm32")]
         if let (Ok(_), Some((plan, _))) = (&result, &self.status.saved_what) {
@@ -556,7 +612,7 @@ impl App {
 
     /// Writes what the owner decided about these photos into the diary.
     fn write_down(&mut self, photos: &[usize]) {
-        let entries = kept::entries(&self.collection, photos);
+        let entries = kept::entries(&self.collection, photos, &self.entries);
         // A photo can be analyzed again, or get its names later.
         let known = entries
             .iter()
@@ -842,10 +898,11 @@ impl App {
                 self.say(ctx, "Copied".into(), false);
             }
             Action::StopSaving => {
-                self.saving = None;
                 // On a computer, `News::Saved` still says how much there is. A browser has no files before the end.
                 if cfg!(target_arch = "wasm32") {
-                    self.status.saving = None;
+                    (self.saving, self.status.saving) = (None, None);
+                } else if let Some(saving) = &mut self.saving {
+                    saving.handle = None;
                 }
             }
             Action::Dismiss => {

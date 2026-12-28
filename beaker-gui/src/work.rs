@@ -144,8 +144,8 @@ pub struct Saved {
     /// What was saved, as a sentence.
     pub text: String,
     pub errors: Vec<String>,
-    /// The photos whose stars are now in their XMP files.
-    pub written: Vec<usize>,
+    /// The photos whose XMP files were written, and the owner's stars in them.
+    pub written: Vec<(usize, Option<u8>)>,
 }
 
 /// What to save, and of which photos.

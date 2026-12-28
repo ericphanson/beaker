@@ -140,7 +140,10 @@ impl Save {
             first: names.into_iter().next(),
             bytes: self.plan.bytes(&shots),
             count: self.plan.count(&shots),
-            command: self.plan.command(&paths, options, rules),
+            command: match self.plan.is_by_hand(cx.collection, &all) {
+                true => None,
+                false => self.plan.command(&paths, options, rules),
+            },
             text: text.map_or(String::new(), |(_, text)| {
                 String::from_utf8_lossy(&text).into()
             }),
@@ -239,22 +242,21 @@ impl Sheet for Save {
         let Some(known) = &self.known else {
             return Vec::new();
         };
-        if self.is_mine(cx) {
-            if cx.status.saving.is_some() {
-                return vec![Verb::new("Stop", Action::StopSaving)];
-            }
-            #[cfg(target_arch = "wasm32")]
-            if matches!(&cx.status.saved, Some(Ok(saved)) if !saved.text.is_empty()) {
-                let count = &known.count;
-                let download = Verb::new(format!("Download {count}"), Action::HandOver(false));
-                return match crate::web::can_share_files() {
-                    true => vec![
-                        Verb::new("Download", Action::HandOver(false)),
-                        main(format!("Share {count}"), Action::HandOver(true)),
-                    ],
-                    false => vec![download.look(Look::Main)],
-                };
-            }
+        if is_busy(cx) || self.is_mine(cx) && cx.status.saving.is_some() {
+            return vec![Verb::new("Stop", Action::StopSaving)];
+        }
+        #[cfg(target_arch = "wasm32")]
+        if self.is_mine(cx) && matches!(&cx.status.saved, Some(Ok(saved)) if !saved.text.is_empty())
+        {
+            let count = &known.count;
+            let download = Verb::new(format!("Download {count}"), Action::HandOver(false));
+            return match crate::web::can_share_files() {
+                true => vec![
+                    Verb::new("Download", Action::HandOver(false)),
+                    main(format!("Share {count}"), Action::HandOver(true)),
+                ],
+                false => vec![download.look(Look::Main)],
+            };
         }
         let Some(act) = self.act() else {
             return Vec::new();
@@ -267,6 +269,11 @@ impl Sheet for Save {
         };
         vec![main(text, act)]
     }
+}
+
+/// On a computer, one save follows the other. In a browser, a new one takes the place of the last.
+fn is_busy(cx: &Cx) -> bool {
+    !cfg!(target_arch = "wasm32") && cx.status.saving.is_some()
 }
 
 /// Whether the files go to the share sheet of a phone.
@@ -520,7 +527,7 @@ impl Save {
         if !note.is_empty() {
             quiet(ui, note, pencil());
         }
-        if is_mine {
+        if is_mine || is_busy(cx) {
             outcome(ui, cx);
             // On a phone, the bar would be below the edge.
             let is_saving = cx.status.saving.is_some();
