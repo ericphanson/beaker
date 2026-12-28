@@ -58,6 +58,8 @@ pub struct Eye {
 pub(super) struct Pupil {
     pub at: Point,
     pub radius: f32,
+    /// The largest radius that a pupil in this eye could have.
+    pub most: f32,
 }
 
 impl Scene {
@@ -256,6 +258,7 @@ fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
     const AWAY: i32 = 5;
     const POINTS: usize = 24;
     let width = RING * eye.size;
+    let most = MOST as f32 * width;
     let light = |at: Point| {
         let [x, y] = [at.x, at.y].map(|value| value.max(0.0) as u32);
         match pixels.get_pixel_checked(x, y) {
@@ -291,7 +294,7 @@ fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
             let value = apart + count as f32 - 0.24 * (dx * dx + dy * dy) as f32;
             if value > best.0 {
                 let radius = count as f32 * width;
-                best = (value, apart, Some(Pupil { at, radius }));
+                best = (value, apart, Some(Pupil { at, radius, most }));
             }
         }
     }
@@ -303,6 +306,7 @@ fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
     (eye.confidence >= SURE).then_some(Pupil {
         at: found.map_or(eye.at, |pupil| pupil.at),
         radius: USUAL * eye.size,
+        most,
     })
 }
 
@@ -378,7 +382,7 @@ mod tests {
             super::pupil(&picture, eye)
         };
         let is_right = |found: Option<Pupil>| {
-            let Pupil { at, radius } = found.unwrap();
+            let Pupil { at, radius, .. } = found.unwrap();
             (at - Point::new(50.0, 50.0)).length() < 1.5 && (radius - 6.0).abs() < 1.5
         };
         assert!(is_right(found(&eye, 180, 20)));

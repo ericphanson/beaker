@@ -30,6 +30,8 @@ const PEN: f32 = 2.6;
 /// The smallest radius of a pupil into which a line can wind, in widths of the line. A head whose pupil
 /// would be smaller than half a line has no room for one.
 const LEAST_PUPIL: f32 = 1.3;
+/// With fewer turns, a spiral looks like a hook, so smaller pupils are enlarged to this radius if the eye has room for it.
+const CLEAR_PUPIL: f32 = 2.2;
 /// The most of the paper that lines may cover, so that they stay lines.
 const COVER: f32 = 0.56;
 /// How much of each side of a corner is replaced by a curve.
@@ -344,7 +346,8 @@ struct Wound {
 
 impl Wound {
     fn new(pupil: &Pupil, pen: f32) -> Self {
-        let radius = pupil.radius.max(LEAST_PUPIL * pen);
+        let clear = pupil.radius.max(pupil.most.min(CLEAR_PUPIL * pen));
+        let radius = clear.max(LEAST_PUPIL * pen);
         Self {
             at: [pupil.at.x.into(), pupil.at.y.into()],
             radius: radius.into(),

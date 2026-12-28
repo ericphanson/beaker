@@ -324,3 +324,14 @@ That number, the size of such an eye, and the limits for small heads were chosen
 The questions and criteria are the same, and so are the instructions for two new judges. The birds are new: the largest one in the first
 photo of each of the first 130 people in [`species.csv`](species.csv), if a collage doesn't leave it out. Two AI judges saw some of these
 birds for [another question](#choosing-one-bird-of-each-species), but nobody has seen prints of them. Written before that.
+
+## The third version of "One line"
+
+In the second test, the engravings passed. "One line" passed the first question, but not the second: the judges liked the new version
+less. Where the photo shows no eye, they found the drawing without one truer, but an eye livelier. That stays as it is, because a print
+should not add what the photo doesn't show. Where the new version did draw an eye, they liked both versions equally (49%), and
+some small spirals looked like hooks. In the third version, a small spiral gets two turns if the eye has room for them.
+
+It is compared with the old version again, on the largest bird in the first photo of each of the other 85 people in
+[`species.csv`](species.csv), with the same questions, criteria and instructions. There is no fourth version: if the judges like it less
+again, we report that, and the person who asked for faithful prints decides. Written before anybody looked at these prints.
