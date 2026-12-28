@@ -291,7 +291,8 @@ pub fn cut(pixels: &RgbImage, mask: &GrayImage) -> RgbaImage {
     let rows = cutout.par_chunks_mut(pixels.width() as usize * 4);
     let rows = rows.enumerate().skip(area.y as usize);
     rows.take(area.height as usize).for_each(|(y, row)| {
-        let row = row.chunks_exact_mut(4).enumerate().skip(area.x as usize);
+        let row = row.as_chunks_mut().0.iter_mut().enumerate();
+        let row = row.skip(area.x as usize);
         for (x, out) in row.take(area.width as usize) {
             let (x, y) = (x as u32, y as u32);
             let alpha = mask.get_pixel(x, y).0[0];
@@ -300,7 +301,7 @@ pub fn cut(pixels: &RgbImage, mask: &GrayImage) -> RgbaImage {
                 255 => pixels.get_pixel(x, y).0,
                 _ => subject_color(pixels, mask, &wide, x, y),
             };
-            out.copy_from_slice(&[r, g, b, alpha]);
+            *out = [r, g, b, alpha];
         }
     });
     cutout
