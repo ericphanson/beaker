@@ -60,8 +60,10 @@ pub struct Settings {
     pub size: Size,
     /// How close the tiles of photos are: 0 for the whole photo, 1 for the bird and 2 for its head.
     pub near: Option<f32>,
-    /// Whether what beaker found is drawn on all photos.
-    pub parts: bool,
+    /// Whether boxes around birds and heads, and arrows for where they point, are drawn on photos. Until somebody has
+    /// chosen, only a single photo on a computer has them.
+    pub boxes: Option<bool>,
+    pub directions: Option<bool>,
     /// Whether the GUI is always light (`false`) or dark, or follows the system.
     pub is_dark: Option<bool>,
     /// Which gray is behind single photos, an index into `style::STAGES`.

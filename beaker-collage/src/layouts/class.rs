@@ -102,6 +102,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
                 at: Point::new(canvas.x / 2.0, first + k as f32 * LEADING * size),
                 size,
                 is_scientific: false,
+                bird: None,
             }));
     }
     Ok((places, photo.center(), setting))

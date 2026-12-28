@@ -88,7 +88,7 @@ Both pages show photos with `Picture` in `picture.rs`. It has four steps, `Near:
 
 - **Series:** `Collection::sight_in_series` follows the bird by which the best shot is judged, and shows it at the same scale in every shot. The eye is always at the same point, so that only what differs changes. `widgets/film.rs` draws the shots with their detail.
 - **Decisions about a series** are the user's stars, as everywhere else. `App::passed` additionally remembers, until the photos are closed, which series the user has left with "Next".
-- **`parts::draw`** marks what beaker found on any picture, given the place of the whole photo. A tab of the photo page is a note about some of these parts; `OnePhoto::draw_parts` draws them while the tab is open. On a computer, all of them are drawn, with lines to the notes.
+- **`parts::draw`** marks what beaker found on any picture, given the place of the whole photo. A tab of the photo page is a note about some of these parts; `OnePhoto::draw_parts` draws them while the tab is open. Two switches on the photo, "Boxes" and "Direction", show them on every photo, also in the grid and in series (`view::marks`). Until one of them is used, only a single photo on a computer has them, with lines to the notes.
 - **Names:** `names.rs` searches the 7,306 species of the species model. Its list, `assets/species.txt`, has to be made again if a new model has other species.
 - **`photos::near`** is the slider for how close the tiles are. While it is dragged, tiles are cut out of the thumbnails that are there (`Cx::paint_roughly`), and the exact ones are made when it stops.
 

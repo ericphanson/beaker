@@ -55,6 +55,8 @@ pub struct Caption {
     pub size: f32,
     /// Scientific names are slanted and fainter than others.
     pub is_scientific: bool,
+    /// The bird that has this name.
+    pub bird: Option<usize>,
 }
 
 impl Setting {
@@ -94,6 +96,7 @@ impl Setting {
             at: Point::new(width / 2.0, 0.68 * room),
             size: (0.52 * room).min(0.9 * width / length),
             is_scientific: false,
+            bird: None,
         });
     }
 

@@ -1273,6 +1273,34 @@ fn drop_here(ctx: &egui::Context) {
     );
 }
 
+/// Lifts a finger that the system has taken away, for example because it opened the list of apps. eframe leaves it down,
+/// and then whatever it held would jump to the next touch. The small step to the side keeps this from being a click.
+#[cfg(any(target_arch = "wasm32", test))]
+fn lift_cancelled(events: &mut Vec<egui::Event>) {
+    use egui::{Event, PointerButton, TouchPhase};
+    let all = std::mem::take(events).into_iter();
+    *events = Vec::from_iter(all.flat_map(|event| {
+        let lift = match event {
+            Event::Touch {
+                phase: TouchPhase::Cancel,
+                pos,
+                ..
+            } => Some([
+                Event::PointerMoved(pos + egui::vec2(8.0, 0.0)),
+                Event::PointerButton {
+                    pos: pos + egui::vec2(8.0, 0.0),
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                Event::PointerGone,
+            ]),
+            _ => None,
+        };
+        std::iter::once(event).chain(lift.into_iter().flatten())
+    }));
+}
+
 impl eframe::App for App {
     /// The ground of every view. Painting it would take a graphics chip as long as everything else together.
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
@@ -1290,6 +1318,7 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
         input.safe_area_insets = Some(crate::web::covered());
         crate::web::follow_trackpad(&mut input.events);
+        lift_cancelled(&mut input.events);
     }
 
     /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which crashes.

@@ -12,6 +12,8 @@ pub enum Icon {
     More,
     Back,
     Scissors,
+    Boxes,
+    Direction,
 }
 
 impl Icon {
@@ -78,6 +80,16 @@ impl Icon {
                         painter.circle_stroke(at(x, y), radius, stroke);
                     }
                 }
+            }
+            // The corners around a bird, and the arrow at its head, as `parts` draws them.
+            Icon::Boxes => {
+                for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    line(&[at(3.5 * x, 7.5 * y), at(8.5 * x, 7.5 * y), at(8.5 * x, 2.5 * y)]);
+                }
+            }
+            Icon::Direction => {
+                line(&[at(-8.0, 5.0), at(8.0, -5.0)]);
+                line(&[at(1.0, -6.0), at(8.0, -5.0), at(5.0, 1.4)]);
             }
             Icon::Find => {
                 painter.circle_stroke(at(-1.5, -1.5), 5.6, stroke);

@@ -17,7 +17,13 @@ use crate::collection::Item;
 type Gui<'a> = Harness<'a, App>;
 
 fn gui(size: [f32; 2], paths: Vec<PathBuf>, folders: Folders) -> Gui<'static> {
+    gui_at(4.0, size, paths, folders)
+}
+
+/// With so many frames in a second.
+fn gui_at(frames: f32, size: [f32; 2], paths: Vec<PathBuf>, folders: Folders) -> Gui<'static> {
     let builder = Harness::builder().with_size(size).with_max_steps(20);
+    let builder = builder.with_step_dt(1.0 / frames);
     // Names of folders for tests can have letters that the fonts of beaker lack.
     let mut gui = builder
         .allow_missing_glyphs()
@@ -500,7 +506,11 @@ fn another_setting_reads_the_photos_again_and_stays() {
 /// Every size from a small phone to a large monitor, with everything open that can be open.
 /// The place for collages with the example photos.
 fn collages(size: [f32; 2]) -> Gui<'static> {
-    let mut gui = gui(size, Vec::new(), Folders::default());
+    collages_at(4.0, size)
+}
+
+fn collages_at(frames: f32, size: [f32; 2]) -> Gui<'static> {
+    let mut gui = gui_at(frames, size, Vec::new(), Folders::default());
     let ctx = gui.ctx.clone();
     gui.state_mut().show_examples();
     gui.step();
@@ -587,6 +597,164 @@ fn a_bird_can_be_taken_out_and_put_back() {
     step(&mut gui);
     assert!(!sees(&gui, "Take out"));
     assert_eq!(gui.state().nav.place, Place::Collages);
+}
+
+/// Where each bird of the collage is, how far it is turned, and whether it is mirrored, from back to front.
+fn birds(gui: &Gui) -> Vec<(usize, egui::Pos2, f32, bool)> {
+    let poses = gui.state().views.collages.poses().into_iter();
+    let pose =
+        |(at, place): (_, beaker::collage::Place)| (place.bird, at, place.turn, place.is_mirrored);
+    poses.map(pose).collect()
+}
+
+/// Waits until the birds of the collage are still.
+fn rest(gui: &mut Gui) {
+    settle(gui);
+    loop {
+        let before = birds(gui);
+        gui.run_steps(5);
+        if before == birds(gui) {
+            return;
+        }
+    }
+}
+
+/// Moves a bird by some points with a finger, and checks in each frame that it is under the finger, and that the others
+/// do nothing.
+fn drag(gui: &mut Gui, at: [f32; 2], by: [f32; 2], is_held: bool) {
+    use egui::TouchPhase::{End, Move, Start};
+    let first = birds(gui);
+    let others = |bird: usize, all: Vec<(usize, egui::Pos2, f32, bool)>| {
+        let mut others = Vec::from_iter(all.into_iter().filter(|one| one.0 != bird));
+        others.sort_by_key(|one| one.0);
+        others
+    };
+    touch(gui, Start, at);
+    if is_held {
+        gui.run_steps(60);
+        assert_sees(gui, &["Take out"]);
+    }
+    let mut off = None;
+    for k in 1..=20 {
+        let part = k as f32 / 20.0;
+        let finger = [at[0] + part * by[0], at[1] + part * by[1]];
+        touch(gui, Move, finger);
+        let now = birds(gui);
+        let (bird, pos, ..) = *now.last().unwrap();
+        // The first points could still be a touch without a movement.
+        if (part * by[0]).hypot(part * by[1]) > 7.0 || is_held {
+            let own = pos - egui::Pos2::from(finger);
+            let known = *off.get_or_insert(own);
+            assert!((own - known).length() < 0.1, "{own:?} instead of {known:?}");
+            assert!(own.length() < 12.0, "it is {own:?} away from the finger");
+        }
+        if off.is_some() {
+            assert_eq!(others(bird, now), others(bird, first.clone()));
+        } else {
+            assert_eq!(now, first);
+        }
+    }
+    let last = birds(gui);
+    touch(gui, End, [at[0] + by[0], at[1] + by[1]]);
+    for _ in 0..90 {
+        gui.step();
+        let now = birds(gui);
+        assert_eq!(now.len(), last.len());
+        for (now, last) in now.iter().zip(&last) {
+            assert_eq!((now.0, now.3), (last.0, last.3));
+            assert!((now.1 - last.1).length() < 0.1 && (now.2 - last.2).abs() < 0.1);
+        }
+    }
+}
+
+#[test]
+fn a_finger_moves_a_bird_and_nothing_else() {
+    use egui::TouchPhase::{End, Start};
+    let mut gui = collages_at(60.0, [390.0, 664.0]);
+    rest(&mut gui);
+    let first = birds(&gui);
+    let at = gui.state().views.collages.a_bird();
+    drag(&mut gui, at, [40.0, 100.0], false);
+    let moved = birds(&gui);
+    // Then it is held. To let go of it takes a touch.
+    let at = [at[0] + 40.0, at[1] + 100.0];
+    drag(&mut gui, at, [-30.0, 20.0], false);
+    touch(&mut gui, Start, [at[0] - 30.0, at[1] + 20.0]);
+    touch(&mut gui, End, [at[0] - 30.0, at[1] + 20.0]);
+    assert!(!sees(&gui, "Take out"));
+    // Each movement is undone alone.
+    for before in [moved, first] {
+        click(&mut gui, "Undo");
+        rest(&mut gui);
+        for bird in birds(&gui) {
+            let known = before.iter().find(|known| known.0 == bird.0).unwrap();
+            assert!((bird.1 - known.1).length() < 0.5, "{bird:?} was {known:?}");
+        }
+    }
+    let at = gui.state().views.collages.a_bird();
+    drag(&mut gui, at, [0.0, 60.0], true);
+    // Another one that is moved comes to the front.
+    touch(&mut gui, Start, [at[0], at[1] + 60.0]);
+    touch(&mut gui, End, [at[0], at[1] + 60.0]);
+    let front = birds(&gui).last().unwrap().0;
+    let at = gui.state().views.collages.a_bird();
+    drag(&mut gui, at, [20.0, 20.0], false);
+    assert_ne!(birds(&gui).last().unwrap().0, front);
+}
+
+#[test]
+fn birds_look_at_a_finger_beside_them() {
+    use egui::TouchPhase::{End, Start};
+    let mut gui = collages_at(60.0, [390.0, 664.0]);
+    rest(&mut gui);
+    let first = birds(&gui);
+    let at = gui.state().views.collages.a_gap();
+    touch(&mut gui, Start, at);
+    gui.run_steps(30);
+    assert_ne!(birds(&gui), first);
+    touch(&mut gui, End, at);
+    gui.run_steps(70);
+    rest(&mut gui);
+    for (now, first) in birds(&gui).iter().zip(&first) {
+        assert!((now.1 - first.1).length() < 0.5 && (now.2 - first.2).abs() < 0.5);
+    }
+}
+
+#[test]
+fn a_finger_that_the_system_takes_away_is_lifted() {
+    let pos = egui::pos2(10.0, 20.0);
+    let cancel = Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase: egui::TouchPhase::Cancel,
+        pos,
+        force: None,
+    };
+    let mut events = vec![Event::PointerMoved(pos), cancel, button(pos, true)];
+    super::lift_cancelled(&mut events);
+    let is_up = |event: &Event| matches!(event, Event::PointerButton { pressed: false, .. });
+    assert_eq!(events.iter().position(is_up), Some(3));
+    assert_eq!(events.last(), Some(&button(pos, true)));
+    // It is no click.
+    let mut gui = opened([390.0, 844.0]);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    let place = gui.get_all_by_label_contains(".jpg").next().unwrap();
+    let at = place.rect().center();
+    touch(&mut gui, egui::TouchPhase::Start, at.into());
+    let mut events = vec![Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase: egui::TouchPhase::Cancel,
+        pos: at,
+        force: None,
+    }];
+    super::lift_cancelled(&mut events);
+    events.into_iter().for_each(|event| gui.event(event));
+    step(&mut gui);
+    assert!(gui.state().nav.photo().is_none());
+    assert!(!gui.ctx.input(|input| input.pointer.any_down()));
 }
 
 #[test]
@@ -1121,4 +1289,40 @@ fn the_list_ends_with_its_last_tile() {
     let tiles = gui.get_all_by_role(egui::Role::ListBoxOption);
     let end = tiles.map(|tile| tile.rect().bottom()).fold(0.0, f32::max);
     assert!(end > 600.0, "nothing is below {end}");
+}
+
+/// Opens a photo with a bird.
+fn open_a_bird(gui: &mut Gui) {
+    let photos = &gui.state().collection.photos;
+    let with_bird = photos.iter().find(|photo| !photo.birds().is_empty());
+    let name = with_bird.unwrap().file_name();
+    click_first(gui, &name);
+}
+
+#[test]
+fn boxes_and_directions_are_shown_and_hidden() {
+    let mut gui = opened([390.0, 844.0]);
+    let answers = answers().into_iter().enumerate();
+    let news = answers.map(|(photo, answer)| News::Analyzed(photo, answer));
+    send(&mut gui, news.chain([News::Ended(Ok(()))]));
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    open_a_bird(&mut gui);
+    let chosen = |gui: &Gui| (gui.state().settings.boxes, gui.state().settings.directions);
+    assert_eq!(chosen(&gui), (None, None));
+    click(&mut gui, "Boxes");
+    assert_eq!(chosen(&gui), (Some(true), None));
+    click(&mut gui, "Direction");
+    click(&mut gui, "Boxes");
+    assert_eq!(chosen(&gui), (Some(false), Some(true)));
+    // On a computer, a single photo has them until somebody hides them.
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    open_a_bird(&mut gui);
+    press(&mut gui, Key::D);
+    press(&mut gui, Key::B);
+    assert_eq!(chosen(&gui), (Some(false), Some(false)));
 }

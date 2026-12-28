@@ -136,6 +136,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
                     at: Point::new(middle, line),
                     size: text * if *is_scientific { SMALLER } else { 1.0 },
                     is_scientific: *is_scientific,
+                    bird: Some(cell.place.bird),
                 });
                 line += LEADING * text;
             }

@@ -259,18 +259,22 @@ impl View for OneSeries {
             if let Some(shot) = to.filter(|shot| *shot <= last) {
                 cx.act(go(shot));
             }
-            if cx.settings.parts && seen.is_at_rest {
+            let what = super::marks(cx, false);
+            if what != Parts::default() && seen.is_at_rest {
                 if let Some(bird) = cx.collection.best_bird_of_series(photo) {
                     let one = &cx.collection.photos[photo];
                     let scale = seen.place.width() / one.size().map_or(1.0, |size| size[0] as f32);
                     let painter = ui.painter().with_clip_rect(view);
-                    parts::draw(&painter, seen.place, scale, &one.birds()[bird], Parts::ALL);
+                    parts::draw(&painter, seen.place, scale, &one.birds()[bird], what);
                 }
             }
             label(ui, cx, view, row, photo, pane == 0);
         }
         self.prepare(ui, cx, panes[0], &rows, [k, shot], &model);
         controls(ui, cx, above, &mut self.picture, ways, None);
+        if cx.collection.best_bird_of_series(row.shots[shot]).is_some() {
+            super::mark_with_buttons(ui, cx, above, false);
+        }
         two(ui, above, has_two, &mut self.two);
 
         let strip = area.with_min_y(above.bottom());
@@ -477,9 +481,7 @@ impl OneSeries {
                 }
             }
         }
-        if widgets::pressed(ui, Key::B) {
-            cx.act(super::toggle_parts(cx));
-        }
+        super::mark_with_keys(ui, cx, false);
         let selected = crate::collection::photos_of(cx.collection.selection.iter().copied());
         let photos = match cx.is_selecting && !selected.is_empty() {
             true => selected,
