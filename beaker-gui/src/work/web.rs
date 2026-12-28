@@ -17,7 +17,7 @@ use beaker::photo::{is_photo, Found, Source};
 use beaker::record::Record;
 use beaker::session;
 use beaker::watch::Event;
-use egui::{pos2, vec2, ColorImage, Rect, TextureHandle, TextureOptions};
+use egui::{pos2, vec2, Color32, ColorImage, Rect, TextureHandle, TextureOptions};
 use js_sys::{Array, Uint8Array};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -377,9 +377,13 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
         return;
     };
     let picture = |size: [usize; 2]| {
-        let pixels = pixels.map(|pixels| pixels.to_vec()).unwrap_or_default();
-        // Photos have no transparent parts.
-        ColorImage::from_rgba_premultiplied(size, &pixels)
+        // Copied once and without looking at each pixel, because this may happen in the middle of a scroll. Photos have
+        // no transparent parts.
+        let mut all = vec![Color32::BLACK; size[0] * size[1]];
+        if let Some(pixels) = pixels {
+            pixels.copy_to(bytemuck::cast_slice_mut(&mut all));
+        }
+        ColorImage::new(size, all)
     };
     // Whatever is downloaded stays, also if other photos are open by now.
     if let Answer::Doing(Event::Opened { role, .. }) = &answer {
