@@ -33,6 +33,8 @@ pub struct Setting {
     pub mat: Option<Rect>,
     /// On top of everything.
     pub captions: Vec<Caption>,
+    /// The top and the bottom of each row of birds that has names above or below it. See [`Place::in_row`](crate::Place::in_row).
+    pub rows: Vec<[f32; 2]>,
 }
 
 /// A wire that sags: a quadratic curve with these control points. The last number is its width.
@@ -73,6 +75,9 @@ impl Setting {
             caption.at = caption.at * times;
             caption.size *= times;
         }
+        for side in self.rows.iter_mut().flatten() {
+            *side *= times;
+        }
     }
 
     pub(crate) fn shift(&mut self, by: Point) {
@@ -85,6 +90,9 @@ impl Setting {
         self.mat = self.mat.map(|mat| mat.map(|p| p + by));
         for caption in &mut self.captions {
             caption.at += by;
+        }
+        for side in self.rows.iter_mut().flatten() {
+            *side += by.y;
         }
     }
 

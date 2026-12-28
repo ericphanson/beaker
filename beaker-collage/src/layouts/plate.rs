@@ -108,6 +108,15 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     for (&end, (height, names)) in ends.iter().zip(heights) {
         let row = &cells[first..end];
         first = end;
+        // Half of the space above the birds belongs to the names there.
+        let above = if setting.rows.is_empty() {
+            margin
+        } else {
+            BELOW * text
+        };
+        setting
+            .rows
+            .push([y - (above + 0.5 * spare) / 2.0, y + height]);
         let used = row.iter().map(|cell| cell.wide(size)).sum::<f32>();
         let gap = (room.x - used) / row.len() as f32;
         let mut x = margin + gap / 2.0;
@@ -142,6 +151,9 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
             }
         }
         y += height + names + spare;
+    }
+    if setting.captions.is_empty() {
+        setting.rows.clear();
     }
     Ok((places, canvas / 2.0, setting))
 }
@@ -266,7 +278,94 @@ fn heights(cells: &[Cell], ends: &[usize], size: f32, text: f32) -> Vec<(f32, f3
 
 #[cfg(test)]
 mod tests {
+    use image::{Rgba, RgbaImage};
+
     use super::*;
+    use crate::bird::{About, Names, Part};
+    use crate::geometry::Dice;
+    use crate::{arrange, Arrangement, Style};
+
+    /// Two crossed bars, as long and as wide as the dice say, with a head at one end of the first.
+    fn odd_bird(dice: &mut Dice) -> Bird {
+        let [width, height] = [0, 1].map(|_| dice.between(20.0, 300.0));
+        let mut bar = || {
+            let line = [0, 1].map(|_| Point::new(dice.roll() * width, dice.roll() * height));
+            (line, dice.between(1.0, 40.0))
+        };
+        let bars = [bar(), bar()];
+        let is_in = |p: Point| {
+            bars.iter().any(|([a, b], thick)| {
+                let line = *b - *a;
+                let along = ((p - *a).dot(line) / line.dot(line).max(1e-6)).clamp(0.0, 1.0);
+                (p - *a - line * along).length() < *thick
+            })
+        };
+        let pixels = RgbaImage::from_fn(width as u32 + 1, height as u32 + 1, |x, y| {
+            let is_in = is_in(Point::new(x as f32, y as f32));
+            Rgba([90, 130, 170, if is_in { 255 } else { 0 }])
+        });
+        let part = |center: Point, radius: f32| Part {
+            area: Rect::around([-radius, radius].map(|by| center + Point::new(by, by))),
+            confidence: 0.9,
+        };
+        let head = bars[0].0[0];
+        let angle = dice.between(-180.0, 180.0);
+        let word = |dice: &mut Dice| "Snowy Plover-".repeat(1 + dice.below(4));
+        let about = About {
+            head: Some(part(head, 12.0)),
+            bill: Some(part(head + Point::toward(angle) * 10.0, 3.0)),
+            head_angle: Some(angle),
+            is_flying: Some(dice.roll() < 0.3),
+            names: (dice.roll() < 0.9).then(|| Names {
+                english: (dice.roll() < 0.9).then(|| word(dice)),
+                scientific: word(dice),
+            }),
+            ..About::default()
+        };
+        Bird::new(pixels, about).unwrap()
+    }
+
+    /// How deep a bird reaches into a name, in heights of letters.
+    fn covered(birds: &[Bird], found: &Arrangement) -> f32 {
+        let mut most = 0.0_f32;
+        for caption in &found.setting.captions {
+            let line = Line::new(&caption.text, Weight::Caption);
+            let left = caption.at - Point::new(line.width * caption.size / 2.0, 0.0);
+            let name = line.bounds().map(|p| left + p * caption.size);
+            for place in &found.places {
+                let bird = place.bounds(&birds[place.bird]);
+                let across = bird.right.min(name.right) - bird.left.max(name.left);
+                let down = bird.bottom.min(name.bottom) - bird.top.max(name.top);
+                most = most.max(across.min(down) / caption.size);
+            }
+        }
+        most
+    }
+
+    #[test]
+    fn no_bird_covers_a_name() {
+        let mut dice = Dice::new(3);
+        let (mut still, mut turned) = (Vec::new(), Vec::new());
+        for round in 0..100 {
+            let count = [1, 2, 3, 5, 8, 24][round % 6];
+            let birds = Vec::from_iter((0..count).map(|_| odd_bird(&mut dice)));
+            let size = [0, 1].map(|_| dice.between(300.0, 2500.0) as u32);
+            let style = Style {
+                max_turn: [0.0, 8.0, 40.0, 180.0][dice.below(4)],
+                spacing: dice.between(-1.0, 1.0),
+                may_mirror: dice.roll() < 0.7,
+                ..Style::of(crate::Layout::Plate)
+            };
+            let mut found = arrange(&birds, size, &style, &|_| true).unwrap();
+            still.push(covered(&birds, &found));
+            let [width, height] = found.size.map(|side| side as f32);
+            let at = Point::new(dice.roll() * width, dice.roll() * height);
+            found.look(&birds, Look::At(at), &style.aiming());
+            turned.push(covered(&birds, &found));
+        }
+        let most = |all: &[f32]| all.iter().copied().fold(0.0, f32::max);
+        assert_eq!([most(&still), most(&turned)], [0.0; 2]);
+    }
 
     #[test]
     fn long_names_are_broken_near_the_middle() {

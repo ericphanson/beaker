@@ -1,7 +1,8 @@
 //! Which birds would spoil a picture.
 //!
-//! The limits were set by eye, and tested later: `evaluation/collage/RESULTS.md` describes how often two judges agreed with them,
-//! and a set of limits that looked better, but did not pass the test.
+//! The limits were set by eye, and tested later: `evaluation/collage/RESULTS.md` describes how often two judges agreed with them.
+//! Two other sets of limits looked better, but did not pass their tests. The second one had stricter rules for missing parts
+//! (`missing.rs`). With today's limits, collages still show birds that are partly hidden, if their cutout is in one piece.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +18,7 @@ pub(crate) const WHOLE: f32 = 0.8;
 pub(crate) const CUT_AT_EDGE: f32 = 0.05;
 /// Elsewhere, a straight side of this fraction is needed: the cutout model did not see the rest.
 pub(crate) const CUT_ELSEWHERE: f32 = 0.35;
-/// Birds with a flaw are shown anyway if fewer than this many, or than half of all, would remain.
+/// Blurred and small birds are shown anyway if fewer than this many, or than half of all, would remain.
 const FEW: usize = 6;
 
 /// Why a bird would spoil a picture.
@@ -30,6 +31,13 @@ pub enum Flaw {
     Blurred,
     TooSmall,
     CutOff,
+}
+
+impl Flaw {
+    /// Whether a part of the bird cannot be seen.
+    pub fn is_missing_part(self) -> bool {
+        matches!(self, Flaw::Torn | Flaw::Headless | Flaw::CutOff)
+    }
 }
 
 impl std::fmt::Display for Flaw {
@@ -59,16 +67,18 @@ pub(crate) fn of(bird: &Bird, usual: f32, crisp: f32, has_heads: bool) -> Option
         .find_map(|(flaw, has)| has.then_some(flaw))
 }
 
-/// The birds to show, and those to leave out. Of the birds with a flaw, the best are kept if there
-/// would be too few without them.
+/// The birds to show, and those to leave out. If there would be too few, the best of the blurred and small ones are kept.
+/// Birds with a missing part are only kept if there are no others.
 pub(crate) fn choose(flaws: &[Option<Flaw>]) -> (Vec<usize>, Vec<(usize, Flaw)>) {
     let count = flaws.len();
     let flawed = flaws.iter().enumerate();
     let mut flawed = Vec::from_iter(flawed.filter_map(|(k, flaw)| Some((k, (*flaw)?))));
     let enough = FEW.max(count.div_ceil(2)).min(count);
     let sound = count - flawed.len();
-    flawed.sort_by_key(|(k, flaw)| (*flaw, *k));
-    let mut left_out = flawed.split_off(enough.saturating_sub(sound).min(flawed.len()));
+    flawed.sort_by_key(|(k, flaw)| (flaw.is_missing_part(), *flaw, *k));
+    let whole = flawed.partition_point(|(_, flaw)| !flaw.is_missing_part());
+    let most = if sound + whole > 0 { whole } else { count };
+    let mut left_out = flawed.split_off(enough.saturating_sub(sound).min(most));
     left_out.sort_by_key(|(k, _)| *k);
     let is_chosen = |k: &usize| left_out.iter().all(|(other, _)| other != k);
     ((0..count).filter(is_chosen).collect(), left_out)
@@ -101,6 +111,19 @@ mod tests {
         assert!(is_cut_below(20, true));
         assert!(!is_cut_below(20, false));
         assert!(is_cut_below(100, false));
+    }
+
+    #[test]
+    fn birds_with_a_missing_part_do_not_fill_up_a_small_collage() {
+        use Flaw::{Blurred, CutOff, TooSmall, Torn};
+        let left_out =
+            |flaws: &[Option<Flaw>]| Vec::from_iter(choose(flaws).1.iter().map(|one| one.0));
+        assert_eq!(
+            left_out(&[Some(Torn), None, Some(CutOff), Some(Blurred)]),
+            [0, 2]
+        );
+        assert_eq!(left_out(&[Some(CutOff), Some(TooSmall)]), [0]);
+        assert!(left_out(&[Some(CutOff), Some(Torn)]).is_empty());
     }
 
     #[test]

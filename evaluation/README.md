@@ -13,7 +13,7 @@ comparison with simpler alternatives.
 | `sharpness/` | the blur score and the labels "sharp", "soft" and "blurred" | [results](sharpness/RESULTS.md) |
 | `series/` | which photos are grouped into a series, and which shot is kept | [results](series/RESULTS.md) |
 | `cull/` | whether blurry shots can be rejected automatically, and how the shots in a series are ranked | [results](cull/RESULTS.md) |
-| `collage/` | which birds a collage leaves out because they are cut off, hidden, blurred or too small | [results](collage/RESULTS.md) |
+| `collage/` | which birds a collage leaves out because they are cut off, hidden, blurred or too small, and which of several birds of a species it shows | [results](collage/RESULTS.md) |
 | `outline/` | whether the outlines of birds help to tell poses apart, measure blur or find birds that are cut off | [results](outline/RESULTS.md) |
 | `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
 | `web/` | whether beaker gives the same results in a browser as natively, and how long it takes | [report](../docs/web.md) |
@@ -76,3 +76,4 @@ decides whether we adopt them.
 | Accept a bird just below the threshold if its head was detected with high confidence | A large toucan was reported as "no birds", although its head had a confidence of 0.73 | `detector/`: [rejected](detector/RESULTS.md#a-rule-we-rejected), since it adds more than twice as many false positives as real birds |
 | Use a larger input for the cutout model, or check the mask against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence in 1 of 24 photos | `cutout/`: [both rejected](./cutout/RESULTS.md#alternatives-we-rejected). The larger input was no better, and the check gave too many false alarms |
 | Leave fewer small birds, swimming birds and birds without the end of their tail out of collages, and more blurry and hidden ones | On the validation birds, today's limits left out too many of the former, and kept too many of the latter | `collage/`: [not adopted](collage/RESULTS.md#the-new-limits). It needed fewer corrections in the test, but not significantly fewer in ordinary photos |
+| Try up to four birds of a species until one has no missing part, by stricter rules than today's | Beaker's author does not want birds with missing parts in a collage if beaker chooses the birds | `collage/`: [not adopted](collage/RESULTS.md#choosing-one-bird-of-each-species). It lost fewer species, but did not show significantly fewer birds with a missing part |

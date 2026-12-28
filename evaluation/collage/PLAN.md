@@ -147,3 +147,146 @@ one half. An undecided rule stays, and the documentation says so.
 - The detector's training photos may include other photos by the same people. That is certain for the other photos of dev.
 - Each bird is cut out alone, as in the GUI. The command keeps birds together that overlap in the photo, which isn't tested.
 - Birds that do not stand out from the background at all have no cutout, so nobody can judge them. None of the 6,946 was such a bird.
+
+# Choosing one bird of each species
+
+Written after the test above, and before anybody saw the new photos or beaker ran on them.
+
+For a collage with one bird of each species, the GUI has several photos to choose from. Until now, it took the best one by the same
+standard as `beaker cull`, even if a part of the bird was cut off or hidden in it. **If beaker looks for a bird without missing parts
+instead, how often does the collage still show a bird with a missing part, and how many species does it lose?**
+
+This differs from the question above, where each bird was the only one of its kind. If there are other photos of the species, rejecting
+a bird costs little. So the rules can be stricter.
+
+| File | Content |
+|---|---|
+| `choose.rs` | the program that makes the choices, an example of the crate `beaker` |
+| `choice.py` | compares the rules on the validation birds, finds the photos, makes the sheets, scores the answers |
+| `traces.csv`, [results/dev-choice.md](results/dev-choice.md) | what the rules look at in the 618 validation birds, and the comparison |
+| `species.csv` | the new photos: 215 people, with one species each |
+| [CHOICE_INSTRUCTIONS.md](CHOICE_INSTRUCTIONS.md) | the instructions for the judges |
+
+## The choices
+
+**Before** is what the GUI did in commit f6ba460:
+
+1. For each species, take the bird with the highest `merit`: first those that are certainly birds (confidence of at least 0.7), then
+   those with a visible head, then the one with the most edge widths across the head, or across the body if there is no head. (The
+   owner's stars come first, but nobody has rated these photos.)
+2. Cut it out, and make the collage. Birds with a flaw by today's rules are left out, but the best of them stay until there are six
+   birds, or half of all if that is more.
+
+**After** is the candidate:
+
+1. Sort the birds of the species. Those whose head was found and whose box does not touch the edge of the photo come first. A box
+   touches the edge if less than 0.5% of the photo's longer side is between them. Within both groups, `merit` decides as before.
+2. Cut out the first bird. If it has a missing part by the new rules, try the next one, but at most four. The rules look at a copy of
+   the cutout with at most 220 pixels on the longer side, as the GUI does. A bird without a clear outline counts as a failed try.
+3. If all of them fail, the species is left out. It is also left out if the chosen bird has no head, but more than half of the others
+   do. Of blurred and small birds, the best stay until there are six birds, as before.
+
+**With today's rules** is the same as after, but step 2 uses the rules of `Bird::missing_part`. It shows whether the new rules are
+needed, or whether trying several birds is enough.
+
+Every collage has 12 species, in the order of `species.csv`. We don't use the layout `packed`, in which cut off birds can stand at the
+edge of the picture, so today's rules count all of them as flawed. Birds in the same photo count as different birds of the species.
+
+## The new rules
+
+They are in `beaker-collage/src/missing.rs`, and beaker does not use them yet.
+
+| Rule | A part is missing if | Today |
+|---|---|---|
+| Torn | the largest piece has less than 95% of the area of the cutout, or gaps cover more than 2% of the area of the body | the largest piece has less than 80% |
+| Cut off | the bird touches the edge of the photo over more than 15% of its length | over more than 5%, or the cutout ends in a straight line of more than 35% elsewhere |
+
+Gaps are what a branch or grass leaves in a cutout that still holds together. To find them, the program removes thin parts such as legs
+from the outline, grows it by 5% of the root of its area, and shrinks it again. What this closes is a gap, unless the bird was there.
+
+We chose the rules on all 618 birds of the test above, which are validation birds from now on. Both judges named a missing part (hidden,
+cut off or bad cutout) for 168 of them. 257 are whole: wanted, and neither judge named such a reason.
+
+| Rules, with the one for birds without a head | Birds with a missing part rejected | Whole birds rejected |
+|---|---|---|
+| Today's | 69% (62 to 76) | 16% (12 to 21) |
+| Limits that did not pass in the test above | 63% (56 to 70) | 2% (0 to 4) |
+| **New rules** | **78% (71 to 84)** | **4% (2 to 6)** |
+
+- Compared to today's rules, the new ones reject 8.9 points more of the birds with a missing part (2.3 to 15.6), and 12.5 points fewer
+  of the whole birds (7.9 to 17.1).
+- Each part of the rules adds something. Without the largest piece, 23 points fewer birds with a missing part are rejected; without the
+  edge of the photo, 17 points; without the gaps, 5 points. All three intervals exclude 0.
+- Stricter limits reject too many whole birds: 13% if gaps may cover 1%, and 8% if the bird may touch the edge over 7.5% of its length.
+- We drop today's rule about straight lines elsewhere. It applies to 90 birds, and both judges saw a missing part in only 9 of them.
+  Most of the whole birds that it rejects are swimming, so that their lower side is straight.
+- These did not help: the area of holes, soft edges of the cutout, the difference between the cutout and the box of the detector, a
+  straight or ragged lower side, and how much of its convex hull the bird fills.
+- Hidden birds whose cutout is in one piece still pass, such as those that look out from behind leaves or sit deep in a nest. So do
+  birds of which the cutout model missed a part without leaving a gap.
+
+We also drew 12,000 made-up species of 3 to 6 ordinary birds from the validation set:
+
+| | Shown with a missing part | Species lost, of those with a whole bird |
+|---|---|---|
+| Before, 12 species | 14.0% | 16.4% |
+| Before, fewer than six species | 25.2% | 0% |
+| After, with today's rules | 16.2% | 0.3% |
+| **After** | **8.1%** | **0.1%** |
+
+Real photos of one species will do worse than this, because they often show the same bird behind the same branch.
+
+## Photos
+
+829 photos from iNaturalist by 215 people, 3 to 6 of one species from each of them. We drew random observations of birds, and took the
+person's photos of that species, with the observations in a random order, up to a number between 3 and 6 that was also drawn. For 92
+people, all photos are from one observation. There are 155 different species, each from at most three people, but below we count the
+photos of each person as a species of their own. The conditions:
+
+- The photos are CC0, CC BY or CC BY-NC. The observations have been confirmed by others, and nobody has marked them as dead birds,
+  feathers, nests or tracks.
+- Beaker's species classifier has never seen a photo by these people, neither in training nor in validation or tests. Their accounts are
+  from 2018 or later, so they are not in the data from iNaturalist on which the detector was trained.
+- No photo is in another evaluation, or has been looked at by anybody who works on beaker, as far as that is recorded.
+- The observations are from 2018 to 2025, because other test sets, which are still closed, have photos from 2026.
+
+If beaker finds no bird in any photo of a species, the species isn't in the collection, and does not count.
+
+## Judges
+
+Two AI judges independently see every bird that one of the three choices picked, and for each species without a bird after the change,
+those that were tried. The birds are shuffled, and nothing shows how a bird was chosen. 16 birds come up twice. The question is whether
+a part of the bird is visibly missing in the cutout, so that it would bother them in a collage: yes, a little, or no.
+
+- **Missing part**: one judge says yes, and the other yes or a little.
+- **Whole**: one judge says no, and the other no or a little.
+- **Disputed**: everything else. These birds count neither as whole nor as birds with a missing part.
+
+## Measures and criteria
+
+- **Shown with a missing part**, the main number: the fraction of the species for which the collage shows a bird with a missing part.
+- **Lost**: the fraction of the species with at least one whole bird among those that the judges saw, for which the collage shows none
+  because of a missing part. Species that are left out as blurred or too small don't count.
+
+The 95% intervals resample species, and with them people, 10,000 times. The seed of all random numbers in `choice.py` is 2612281.
+
+| # | Question | Passes if |
+|---|---|---|
+| 1 | Does the new choice show fewer birds with missing parts than before? | the fraction is lower, and the interval of the paired difference excludes 0 |
+| 2 | Does it keep the species? | at most 5% are lost, and the upper end of the interval is at most 10% |
+| 3 | Are the new rules better than today's in the new choice? | the errors, which are species shown with a missing part or lost, are fewer, and the interval of the paired difference excludes 0 |
+
+If 1 and 2 pass, beaker chooses this way. If 3 passes as well, the new rules replace today's when beaker chooses between several birds.
+If it doesn't, the new choice uses today's rules, provided that they pass 1 and 2. If 1 or 2 fails, nothing changes, and we report that.
+
+With 215 species and the numbers of the simulation, the difference in question 1 would be about 6 points, with an interval of ±4. We also
+report, without criteria, the first question for collages with fewer than six species, where nothing was left out before.
+
+## Limitations of this test
+
+- The limitations above apply here, too: the judges are AI models, and photos on iNaturalist have at most 2,048 pixels on the longer
+  side.
+- People upload their better photos. In folders straight from a camera, more birds are hidden or cut off, but there are also more photos
+  to choose from.
+- The judges only see up to four birds of a species. A species whose only whole bird would have been the fifth is not counted as lost.
+- Beaker did not identify the birds. If a photo also shows other species, one of them can be chosen here.
