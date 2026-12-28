@@ -140,11 +140,6 @@ pub fn can_pick_folders() -> bool {
     true
 }
 
-/// Why a model cannot be used on this device, as a sentence.
-pub fn unavailable(_: Role) -> Option<&'static str> {
-    None
-}
-
 /// How many bytes have to be downloaded before a model can be used.
 pub fn missing(role: Role) -> Option<u64> {
     models::missing(role, &Choice::from_env(role))
@@ -542,40 +537,25 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
 
 pub type Cutting = Handle;
 
-/// Tells which birds are here for a collage, and cuts out the others. If the model has to be downloaded for this and it
-/// may not, they stay round.
-pub fn cut(
-    cuts: Vec<Cut>,
-    options: Options,
-    may_download: bool,
-    kept: Arc<Kept>,
-    post: Post,
-) -> Handle {
+/// Tells which birds are here for a collage, and cuts out the others.
+pub fn cut(cuts: Vec<Cut>, options: Options, kept: Arc<Kept>, post: Post) -> Handle {
     start(move |stop| {
         let watch = Watch {
             tell: &|event| post.send(News::Cutting(event)),
             stop,
         };
-        let result = cut_all(&cuts, &options, may_download, &kept, &post, &watch);
+        let result = cut_all(&cuts, &options, &kept, &post, &watch);
         if !watch.is_stopped() {
             post.send(News::AllCut(result.map_err(|error| format!("{error:#}"))));
         }
     })
 }
 
-fn cut_all(
-    cuts: &[Cut],
-    options: &Options,
-    may_download: bool,
-    kept: &Kept,
-    post: &Post,
-    watch: &Watch,
-) -> Result<()> {
+fn cut_all(cuts: &[Cut], options: &Options, kept: &Kept, post: &Post, watch: &Watch) -> Result<()> {
     let tell = |cut: &Cut, cutout: Result<Cutout>| {
         let cutout = cutout.map(Box::new).map_err(|error| format!("{error:#}"));
         post.send(News::Cut(cut.number, cutout));
     };
-    let is_here = missing(Role::Cutout).is_none();
     let left = Mutex::new(Vec::new());
     let next = std::sync::atomic::AtomicUsize::new(0);
     thread::scope(|scope| {
@@ -605,7 +585,7 @@ fn cut_all(
         }
     });
     let mut left = left.into_inner().unwrap_or_else(PoisonError::into_inner);
-    if left.is_empty() || !(is_here || may_download) {
+    if left.is_empty() {
         return Ok(());
     }
     left.sort_by_key(|cut| cuts.iter().position(|other| other.number == cut.number));

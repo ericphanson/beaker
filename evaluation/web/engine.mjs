@@ -20,7 +20,7 @@ const TYPES = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'applicatio
 
 // The server notes the requests for models, and `trouble` can change its answers
 let requests = [], trouble = null;
-const [release] = readdirSync(models);
+const release = readdirSync(models).find(name => name.startsWith('beaker-web-models'));
 const server = createServer((request, response) => {
   const name = request.url.split('/').pop();
   const headers = { 'Content-Type': TYPES[name.split('.').pop()] ?? 'text/html' };

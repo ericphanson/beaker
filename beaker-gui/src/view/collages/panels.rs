@@ -7,7 +7,7 @@ use egui::{
     pos2, vec2, Color32, Id, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 
-use super::cast::{Cutting, Source};
+use super::cast::Source;
 use super::film::tile;
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, PAPERS};
@@ -402,12 +402,6 @@ impl Collages {
         });
         if let Some(source) = chosen {
             self.choose(source);
-        }
-        if Cutting::now() == Cutting::Impossible {
-            ui.add_space(8.0);
-            let text =
-                "This device cannot cut out birds, so your own photos become round pictures.";
-            super::quiet(ui, text);
         }
         if let Some(problem) = &self.cast.problem {
             ui.add_space(8.0);

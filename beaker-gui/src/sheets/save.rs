@@ -1,13 +1,13 @@
 //! Saves what somebody takes away: photos, birds, cutouts, names and ratings. One chooses by pictures of what one gets.
 
 use beaker::count;
-use beaker::models::Role;
 use beaker::sharpness::Verdict;
 use beaker::watch::{grouped, megabytes};
 use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo};
 
 use super::{bar, choice, line, main, quiet, End, Sheet};
 use crate::collection::{around, photos_of, Item, Within};
+use crate::flock;
 use crate::nav::Place;
 use crate::save::{shots, Called, Plan, What};
 use crate::style::{blue, bold, field, ink, medium, pencil, red, sans, serif, SMALL};
@@ -15,7 +15,6 @@ use crate::view::{Action, Cx, Verb};
 #[cfg(target_arch = "wasm32")]
 use crate::widgets::Look;
 use crate::widgets::{self, link};
-use crate::{flock, work};
 
 const COLUMNS: usize = 4;
 const GAP: f32 = 8.0;
@@ -80,8 +79,7 @@ impl Save {
         let one = cx.nav.photo();
         let what = match one.map(|item| item.bird) {
             None | Some(None) => What::Photos,
-            Some(_) if can_cut() && work::missing(Role::Cutout).is_none() => What::Cutouts,
-            Some(_) => What::Birds,
+            Some(_) => What::Cutouts,
         };
         *self = Self {
             plan: Plan {
@@ -182,11 +180,6 @@ fn has_species_page(cx: &Cx) -> bool {
 fn all_of(cx: &Cx) -> Vec<Item> {
     let kinds = cx.shown.kinds.iter();
     kinds.flat_map(|kind| kind.items.iter().copied()).collect()
-}
-
-/// Whether birds can be cut out here at all.
-fn can_cut() -> bool {
-    work::unavailable(Role::Cutout).is_none()
 }
 
 /// The bird that shows best what one gets.
@@ -321,7 +314,6 @@ impl Save {
                     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
                     let is_possible = match what {
                         What::Photos | What::Data | What::Names => true,
-                        What::Cutouts => has_birds && can_cut(),
                         _ => has_birds,
                     };
                     let is_on = self.plan.what == what;
@@ -524,13 +516,6 @@ impl Save {
         };
         if !note.is_empty() {
             quiet(ui, note, pencil());
-        }
-        if let Some(bytes) = work::missing(Role::Cutout).filter(|_| plan.what == What::Cutouts) {
-            let text = format!(
-                "The first time, beaker downloads the model that cuts out birds. It has {} MB.",
-                grouped(megabytes(bytes))
-            );
-            quiet(ui, &text, pencil());
         }
         if is_mine {
             outcome(ui, cx);

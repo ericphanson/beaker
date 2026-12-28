@@ -40,7 +40,7 @@ pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
     analyze, ask, can_pick_folders, cut, give, keep, make_tiles, missing, open, own, read,
-    remove_own, save, unavailable, Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
+    remove_own, save, Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
 
 pub enum News {

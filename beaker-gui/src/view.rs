@@ -111,7 +111,7 @@ pub enum Action {
     /// Changes the collage.
     Make(Make),
     /// Cuts out these birds for the collage, and downloads the model for it if that is allowed.
-    Cut(Vec<Cut>, bool),
+    Cut(Vec<Cut>),
     /// Gives a finished file to the owner: its name, its type and what is in it. On a phone it can go to the share sheet.
     Give(String, &'static str, Arc<Vec<u8>>, bool),
 

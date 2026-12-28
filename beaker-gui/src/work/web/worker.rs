@@ -222,11 +222,7 @@ pub fn take_order(text: &str) {
                 spawn_local(run.work(is_first, may_download));
             }
             Order::Stop(number) => state.stop(|run| run.number == number),
-            Order::Cut {
-                cuts,
-                options,
-                may_download,
-            } => {
+            Order::Cut { cuts, options } => {
                 if let Some(cutting) = state.cutting.take() {
                     cutting.stop.store(true, Ordering::Relaxed);
                 }
@@ -237,7 +233,7 @@ pub fn take_order(text: &str) {
                         stop: AtomicBool::new(false),
                     });
                     state.cutting = Some(cutting.clone());
-                    spawn_local(cutting.work(cuts, may_download));
+                    spawn_local(cutting.work(cuts));
                 }
             }
             Order::Tiles { wants, seen } => (state.tiles, state.seen) = (wants, seen),
@@ -874,8 +870,8 @@ struct Cutting {
 }
 
 impl Cutting {
-    async fn work(self: Rc<Self>, cuts: Vec<Cut>, may_download: bool) {
-        let result = self.cut_all(cuts, may_download).await;
+    async fn work(self: Rc<Self>, cuts: Vec<Cut>) {
+        let result = self.cut_all(cuts).await;
         if self.stop.load(Ordering::Relaxed) {
             return;
         }
@@ -910,7 +906,7 @@ impl Cutting {
         }
     }
 
-    async fn cut_all(&self, cuts: Vec<Cut>, may_download: bool) -> Result<()> {
+    async fn cut_all(&self, cuts: Vec<Cut>) -> Result<()> {
         let mut left = Vec::new();
         for cut in cuts {
             self.turn().await?;
@@ -920,9 +916,7 @@ impl Cutting {
             }
             self.tell(&cut, cutout);
         }
-        let is_possible = session::fits(Role::Cutout)
-            && (may_download || session::missing(Role::Cutout).await.is_none());
-        if left.is_empty() || !is_possible {
+        if left.is_empty() {
             return Ok(());
         }
         if session::has_little_memory() {

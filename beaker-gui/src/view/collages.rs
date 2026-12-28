@@ -12,12 +12,12 @@ use std::sync::Arc;
 
 use beaker::collage::print::Technique;
 use beaker::collage::{Aiming, Look, Point, Style};
-use beaker::{count, watch};
+use beaker::count;
 use egui::{
     pos2, vec2, Align2, Context, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder, WidgetInfo,
 };
 
-use self::cast::{Cast, Cutting, Source};
+use self::cast::{Cast, Source};
 use self::film::Film;
 use self::stage::{Stage, Wish};
 use super::{Aside, Cx, Drawer, Title, Verb, View};
@@ -97,7 +97,6 @@ pub struct Collages {
     file_kind: Option<studio::Kind>,
     /// In pixels.
     screen: [u32; 2],
-    has_agreed: bool,
 }
 
 /// What the large picture depends on.
@@ -129,7 +128,7 @@ impl View for Collages {
             };
         }
         let [cut, all] = self.cast.cut();
-        let is_cutting = Cutting::now() == Cutting::Ready && self.cast.has_asked && cut < all;
+        let is_cutting = self.cast.has_asked && cut < all;
         let out = self.out().len();
         let note = if is_cutting && self.cast.problem.is_none() {
             format!("{cut} of {all} cut out")
@@ -361,10 +360,7 @@ impl Collages {
 
     /// The birds that have a picture for this collage.
     fn ready(&self) -> Vec<u32> {
-        let alone = self.cast.alone().into_iter();
-        let mut ready = self.cast.ready();
-        ready.extend(alone.filter(|number| self.choice.wanted.contains(number)));
-        ready
+        self.cast.ready()
     }
 
     /// The birds that are not in the collage, and why.
@@ -372,10 +368,7 @@ impl Collages {
         let own = self.choice.out.iter().map(|&number| (number, "Taken out"));
         let left_out = self.stage.left_out().iter();
         let left_out = left_out.map(|&(number, flaw)| (number, reason(flaw)));
-        let alone = self.cast.alone().into_iter();
-        let alone = alone.filter(|number| !self.choice.wanted.contains(number));
-        let alone = alone.map(|number| (number, "Not cut out"));
-        let mut out = Vec::from_iter(own.chain(left_out).chain(alone));
+        let mut out = Vec::from_iter(own.chain(left_out));
         let mut seen = BTreeSet::new();
         out.retain(|(number, _)| seen.insert(*number));
         out
@@ -478,7 +471,7 @@ impl Collages {
         self.cast.has_asked = true;
         let cuts = self.cast.cuts(cx.collection);
         if !cuts.is_empty() {
-            cx.act(Action::Cut(cuts, self.has_agreed));
+            cx.act(Action::Cut(cuts));
         }
     }
 
@@ -772,18 +765,6 @@ impl Collages {
                 self.cast.take(self.cast.next.clone());
             }
             return;
-        }
-        let [cut, all] = self.cast.cut();
-        match Cutting::now() {
-            Cutting::Missing(bytes) if 3 * cut < 2 * all && !self.has_agreed => {
-                let button = format!("Download {} MB", watch::megabytes(bytes));
-                if pill(ui, canvas, "Cut the birds out?", Some(&button)) {
-                    self.has_agreed = true;
-                    self.cast.has_asked = false;
-                }
-                return;
-            }
-            _ => {}
         }
         if !cx.settings.knows_collages && kind.pattern().is_none() {
             let text = if cx.frame.is_desk() {

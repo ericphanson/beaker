@@ -693,12 +693,13 @@ mod tests {
     #[test]
     #[ignore = "needs the models and a GPU"]
     fn the_gpu_says_the_same_as_the_processor() {
-        use crate::models::{locate, Choice, Role};
+        use crate::models::{default_model, fetch, Choice, Role, ANY_SUBJECT};
         use crate::session::{Device, Model, Options};
         use crate::watch::Watch;
 
-        for role in [Role::Detect, Role::Cutout, Role::Identify] {
-            let file = locate(role, &Choice::default(), &Watch::default()).unwrap();
+        let models = [Role::Detect, Role::Identify].map(default_model);
+        for known in models.into_iter().chain([&ANY_SUBJECT]) {
+            let file = fetch(known, &Choice::default(), &Watch::default()).unwrap();
             let folder = tempfile::tempdir().unwrap();
             let plan = plan(&file).unwrap();
             let path = folder.path().join("a.mlmodelc");

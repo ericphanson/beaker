@@ -5,13 +5,11 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use beaker::collage::{About, Bird};
-use beaker::models::Role;
 use image::{Rgba, RgbaImage};
 
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::collection::{merit, Collection, Item, Query};
 use crate::view::Cx;
-use crate::work;
 
 /// More birds than this would be too small to look at.
 const MOST: usize = 40;
@@ -43,25 +41,6 @@ struct Member {
     state: State,
 }
 
-/// Whether this device can cut out birds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cutting {
-    Ready,
-    /// After a download of this many bytes.
-    Missing(u64),
-    Impossible,
-}
-
-impl Cutting {
-    pub fn now() -> Self {
-        if work::unavailable(Role::Cutout).is_some() {
-            Self::Impossible
-        } else {
-            work::missing(Role::Cutout).map_or(Self::Ready, Self::Missing)
-        }
-    }
-}
-
 #[derive(Default)]
 pub struct Cast {
     /// By their numbers.
@@ -90,22 +69,11 @@ impl Cast {
 
     /// The birds that have a picture.
     pub fn ready(&self) -> Vec<u32> {
-        let alone = self.alone();
         let is_ready = |number: &u32| {
             let state = self.members[*number as usize].state;
-            matches!(state, State::Round | State::Cut) && !alone.contains(number)
+            matches!(state, State::Round | State::Cut)
         };
         self.now.iter().copied().filter(is_ready).collect()
-    }
-
-    /// The few that would stay round while the others are cut out, because the model is not there.
-    pub fn alone(&self) -> Vec<u32> {
-        let [cut, all] = self.cut();
-        if Cutting::now() == Cutting::Ready || self.is_waiting() || 3 * cut < 2 * all {
-            return Vec::new();
-        }
-        let is_round = |number: &u32| self.members[*number as usize].state == State::Round;
-        self.now.iter().copied().filter(is_round).collect()
     }
 
     /// How many birds are cut out, and how many could be.
@@ -175,12 +143,10 @@ impl Cast {
 
     /// What is left to cut out. Those that are round already come last.
     pub fn cuts(&self, collection: &Collection) -> Vec<Cut> {
-        let is_possible = Cutting::now() != Cutting::Impossible;
         let left = self.now.iter().filter_map(|&number| {
             let Member { item, state } = &self.members[number as usize];
             let is_left = match state {
-                State::Wanted => true,
-                State::Round => is_possible,
+                State::Wanted | State::Round => true,
                 State::Cut | State::Failed => false,
             };
             let photo = &collection.photos[item.photo];

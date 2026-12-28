@@ -195,12 +195,6 @@ pub async fn missing(role: Role) -> Option<u64> {
     (stored.as_f64() != Some(known.bytes as f64)).then_some(known.bytes)
 }
 
-/// Whether this device has enough memory for the model. The browser would close the page otherwise. This is false for the
-/// cutout model on phones, which takes 1.7 GB on the CPU and more on a GPU.
-pub fn fits(role: Role) -> bool {
-    role != Role::Cutout || !has_little_memory()
-}
-
 /// Downloads beaker's model for `role` without opening it, so that `Model::open` finds it in the storage of the browser.
 /// Another model can run meanwhile. If the browser stores nothing, this has no effect.
 pub async fn download(role: Role, options: &Options, watch: &Watch<'_>) -> Result<()> {
@@ -215,11 +209,6 @@ fn file_name(role: Role) -> String {
 impl Model {
     /// Opens beaker's model for `role`, after downloading it if this browser does not have it yet.
     pub async fn open(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
-        ensure!(
-            fits(role),
-            "cannot open {}: it needs 2 GB of memory, more than browsers allow on this device",
-            role.title()
-        );
         let start = Instant::now();
         let known = default_model(role);
         let engine = Engine::load(role, options, watch).await?;
@@ -269,26 +258,35 @@ impl Model {
         Ok(model)
     }
 
-    /// Compares the outputs for two photos with those of the original model in ONNX Runtime on the CPU, which
-    /// `tools/web_models.py` stored in the file.
+    /// Compares the outputs for two photos with those of the original model in ONNX Runtime on the CPU. `tools/web_models.py`
+    /// stored them in the file, or for the cutout model in an image, one mask above the other.
     async fn is_right(&self, role: Role) -> Result<bool> {
-        let photos: [(&[u8], _); 2] = [
-            (include_bytes!("engines/check.jpg"), [f32::NAN; 3]),
-            (include_bytes!("engines/check2.jpg"), [-33.87, 151.21, 98.0]),
+        let photos: [&[u8]; 2] = [
+            include_bytes!("engines/check.jpg"),
+            include_bytes!("engines/check2.jpg"),
         ];
+        // The second input: where the bird is in the photo, or where and when the photo was taken
+        let places = match role {
+            Role::Cutout => [[0.27, 0.38, 0.8, 0.82], [0.2, 0.1, 0.8, 0.86]].map(Vec::from),
+            _ => [[f32::NAN; 3], [-33.87, 151.21, 98.0]].map(Vec::from),
+        };
         let [mean, sd] = match role {
-            Role::Quality => [[0.0; 3], [1.0; 3]],
+            Role::Quality | Role::Cutout => [[0.0; 3], [1.0; 3]],
             _ => [[0.485, 0.456, 0.406], [0.229, 0.224, 0.225]],
         };
         let size = self.input_size().context("its input has no size")?;
-        let expected = self
-            .metadata("beaker.check")
-            .context("it has no outputs to compare with")?;
-        let mut expected = floats(&expected)?.into_iter();
-        for (photo, place) in photos {
+        let mut expected = if role == Role::Cutout {
+            let masks = image::load_from_memory(include_bytes!("engines/check-masks.png"))?;
+            Vec::from_iter(masks.into_luma8().iter().map(|&v| f32::from(v) / 255.0))
+        } else {
+            let expected = self.metadata("beaker.check");
+            floats(&expected.context("it has no outputs to compare with")?)?
+        }
+        .into_iter();
+        for (photo, place) in photos.into_iter().zip(places) {
             let photo = image::load_from_memory(photo)?.into_rgb8();
             let input = image_input(&photo, None, size, mean, sd)?;
-            let place = Array2::from_shape_fn((1, 3), |(_, i)| place[i]);
+            let place = Array2::from_shape_vec((1, place.len()), place)?;
             let place = (self.input_ranks().len() == 2).then_some(place);
             let ours = self.ask(input, place).await?;
             let theirs = ours.iter().map(|output| {

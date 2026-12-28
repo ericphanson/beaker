@@ -12,16 +12,11 @@ use crate::view::Cx;
 pub struct Licenses;
 
 /// What beaker contains or downloads, with the license and the source.
-const PARTS: [(&str, &str, &str); 5] = [
+const PARTS: [(&str, &str, &str); 4] = [
     (
-        "Detector and species model",
+        "Models for finding, naming and cutting out birds",
         "Made for beaker. For non-commercial research and education only, because of the photos that they learned from",
         "https://github.com/ericphanson/beaker#license",
-    ),
-    (
-        "BiRefNet_lite",
-        "Cuts out birds. By ZhengPeng, MIT License",
-        "https://github.com/ZhengPeng7/BiRefNet",
     ),
     (
         "ONNX Runtime",
