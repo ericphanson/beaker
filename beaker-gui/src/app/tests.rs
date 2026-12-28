@@ -539,6 +539,18 @@ fn settle(gui: &mut Gui) {
     gui.run_steps(3);
 }
 
+/// Waits until all birds are cut out and the collage is finished.
+fn cut_out(gui: &mut Gui) {
+    let start = Instant::now();
+    gui.run_steps(3);
+    while gui.state().views.collages.is_cutting() {
+        assert!(start.elapsed().as_secs() < 300, "cutting out does not end");
+        std::thread::sleep(Duration::from_millis(50));
+        gui.step();
+    }
+    settle(gui);
+}
+
 #[test]
 fn a_collage_is_there_at_once_and_everything_can_be_undone() {
     for size in [[390.0, 844.0], [1280.0, 800.0]] {
@@ -663,13 +675,7 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
     for size in [[390.0, 844.0], [1280.0, 800.0]] {
         let mut gui = collages(size);
         // Once all birds are cut out, they are arranged anew.
-        let start = Instant::now();
-        while gui.state().views.collages.is_cutting() {
-            assert!(start.elapsed().as_secs() < 300, "cutting out does not end");
-            std::thread::sleep(Duration::from_millis(50));
-            gui.step();
-        }
-        settle(&mut gui);
+        cut_out(&mut gui);
         if size[0] < 500.0 {
             click(&mut gui, "Birds");
         } else {
@@ -682,7 +688,8 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         let place = |gui: &Gui| gui.get_by_label(third).rect();
         let row = place(&gui);
         click(&mut gui, third);
-        settle(&mut gui);
+        // Until the new bird is cut out, the old one stays.
+        cut_out(&mut gui);
         assert_eq!(row, place(&gui), "the photos move under the finger");
         let after = places(&gui);
         assert_eq!(before.len(), after.len());
