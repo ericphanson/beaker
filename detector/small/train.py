@@ -257,7 +257,7 @@ def main() -> None:
             totals[name] = totals.get(name, 0) + value
         count += 1
         ends = seen >= args.photos
-        crossed = lambda every: ends or seen // every > (seen - len(photos)) // every
+        crossed = lambda every: ends or seen // every > (seen - len(photos)) // every  # noqa: E731
         if step % 200 == 0 or ends:
             entry = {
                 name: round(float(total) / count, 3) for name, total in totals.items()

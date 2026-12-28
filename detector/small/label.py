@@ -31,9 +31,9 @@ sys.path[:0] = [
     str(HERE.parent),
     str(HERE.parents[1] / "evaluation" / "detector" / "small"),
 ]
-from data import ANY, BIRD, HEAD, Pack, decode
-from kinds import ANIMAL, PERSON, THING
-from teachers import LEAST, QUARTERS, WHOLE, distinct, iou, shared
+from data import ANY, BIRD, HEAD, Pack, decode  # noqa: E402
+from kinds import ANIMAL, PERSON, THING  # noqa: E402
+from teachers import LEAST, QUARTERS, WHOLE, distinct, iou, shared  # noqa: E402
 
 # Everything about birds comes from photos with birds, and CUB has only one per photo.
 EMPTY = ("nonbirds", "coco-nobird", "openimages-nobird")

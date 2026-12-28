@@ -212,7 +212,7 @@ class Criterion:
         # Directions and poses: with the matches of their own layer.
         turned = torch.stack([s["pred_direction"] for s in layers]).float()
         keep = (stage < len(layers)) & targets["has_orient"][label]
-        s, q, l = stage[keep], query[keep], label[keep]
+        s, q, l = stage[keep], query[keep], label[keep]  # noqa: E741
         angle = targets["orient"][l]
         cosine = F.normalize(turned[s, targets["photo"][l], q], dim=-1)
         cosine = (cosine * torch.stack([angle.cos(), angle.sin()], -1)).sum(-1)

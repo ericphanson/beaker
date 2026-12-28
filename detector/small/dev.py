@@ -21,10 +21,10 @@ sys.path[:0] = [
     str(HERE.parent),
     str(HERE.parents[1] / "evaluation" / "detector" / "small"),
 ]
-import metrics
-import teachers
-from data import BIRD, CLASSES, Labels
-from teachers import distinct
+import metrics  # noqa: E402
+import teachers  # noqa: E402
+from data import BIRD, CLASSES, Labels  # noqa: E402
+from teachers import distinct  # noqa: E402
 
 LEAST, FALSE = 0.05, 0.158
 MEAN, STD = np.float32([0.485, 0.456, 0.406]), np.float32([0.229, 0.224, 0.225])

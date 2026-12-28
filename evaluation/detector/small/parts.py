@@ -19,7 +19,7 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "detector"))
-from model import load, normalise
+from model import load, normalise  # noqa: E402
 
 SIDE = 576
 LEAST = (0.5, 0.42, 0.36, 0.25)

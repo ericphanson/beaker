@@ -356,7 +356,7 @@ def answers(data: Path, name: str) -> pd.DataFrame:
     )
     if not others:
         return first
-    odds = lambda s: np.log(s / (1 - s))
+    odds = lambda s: np.log(s / (1 - s))  # noqa: E731
     columns = ["x0", "y0", "x1", "y1"]
     groups = [dict(tuple(t.groupby("id"))) for t in (first, *others)]
     rows = []

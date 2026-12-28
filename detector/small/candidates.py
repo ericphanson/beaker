@@ -198,7 +198,7 @@ def candidates(clone: Path) -> dict:
     ):
         for side in (640, 768, 896, 1024):
             for levels in ((4, 8, 16, 32), (8, 16, 32)):
-                make = lambda e=encoder, l=levels: Dense(e, 96, l, 2)
+                make = lambda e=encoder, l=levels: Dense(e, 96, l, 2)  # noqa: E731, E741
                 all_[f"dense-{short}-s{levels[0]}-{side}"] = (make, side)
     for encoder, short in (("hgnetv2_b0", "b0"), ("mobilenetv4_conv_small", "m4s")):
         for side in (192, 256):
