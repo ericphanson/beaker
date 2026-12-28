@@ -40,6 +40,18 @@ impl Desk {
         }
     }
 
+    /// One that a browser has stopped.
+    #[cfg(test)]
+    pub fn broken() -> Self {
+        let (outbox, answers) = channel();
+        let _ = outbox.send((super::Answer::Broken, None));
+        Self {
+            orders: channel().0,
+            answers,
+            is_open: Arc::default(),
+        }
+    }
+
     pub fn add(&self, number: u32, cutout: &Cutout) {
         let _ = self
             .orders

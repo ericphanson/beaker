@@ -51,7 +51,12 @@ pub enum Order {
     },
     /// Small square pictures, the most urgent first. They replace those that are not made yet.
     Previews(Vec<(u32, Plan)>),
-    Save(Box<Plan>, Kind),
+    /// It replaces the last one if that is not made yet.
+    Save {
+        number: u64,
+        plan: Box<Plan>,
+        kind: Kind,
+    },
 }
 
 /// The kind of file.
@@ -123,11 +128,11 @@ pub enum Answer {
     },
     /// `None` if there can be none, for example without an eye in the middle of a flower.
     Preview(u32, Option<[u32; 2]>),
-    /// A finished file comes beside it.
-    Saved([u32; 2]),
+    /// The size of a finished file, which comes beside it, or why there is none.
+    Saved(u64, Result<[u32; 2], String>),
+    /// The large picture does not work.
     Failed {
-        /// The number of the picture, or `None` for a file.
-        number: Option<u64>,
+        number: u64,
         problem: String,
     },
     /// The studio has to be opened again. This only happens in browsers.
@@ -184,7 +189,7 @@ pub struct Studio {
     birds: BTreeMap<u32, Member>,
     show: Option<Show>,
     previews: VecDeque<(u32, Plan)>,
-    saves: VecDeque<(Plan, Kind)>,
+    save: Option<(u64, Plan, Kind)>,
     /// The last arrangement and what it was made for, because moving a bird by hand does not change it.
     last: Option<(Task, Arrangement)>,
     made: BTreeMap<u32, Made>,
@@ -233,7 +238,7 @@ impl Studio {
                 });
             }
             Order::Previews(plans) => self.previews = plans.into(),
-            Order::Save(plan, kind) => self.saves.push_back((*plan, kind)),
+            Order::Save { number, plan, kind } => self.save = Some((number, *plan, kind)),
         }
     }
 
@@ -256,7 +261,6 @@ impl Studio {
                 }
                 Err(error) => {
                     let problem = format!("{error:#}");
-                    let number = Some(number);
                     return Some(vec![(Answer::Failed { number, problem }, None)]);
                 }
             }
@@ -265,14 +269,10 @@ impl Studio {
     }
 
     fn rest(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
-        if let Some((plan, kind)) = self.saves.pop_front() {
+        if let Some((number, plan, kind)) = self.save.take() {
             return Some(vec![match self.file(&plan, kind, is_wanted) {
-                Ok((bytes, size)) => (Answer::Saved(size), Some(bytes)),
-                Err(error) => {
-                    let problem = format!("{error:#}");
-                    let number = None;
-                    (Answer::Failed { number, problem }, None)
-                }
+                Ok((bytes, size)) => (Answer::Saved(number, Ok(size)), Some(bytes)),
+                Err(error) => (Answer::Saved(number, Err(format!("{error:#}"))), None),
             }]);
         }
         let (id, plan) = self.previews.pop_front()?;
@@ -680,11 +680,15 @@ mod tests {
                 is_rough: false,
                 stays: false,
             });
-            studio.take(Order::Save(plan.into(), Kind::Png));
+            studio.take(Order::Save {
+                number: 1,
+                plan: plan.into(),
+                kind: Kind::Png,
+            });
             let told = std::iter::from_fn(|| studio.step(&|| true)).take(30);
             let told = Vec::from_iter(told.flatten().map(|(answer, _)| answer));
             assert!(told.len() < 30, "{design:?}: {}", told.len());
-            let saved = |answer: &Answer| matches!(answer, Answer::Saved([600, 400]));
+            let saved = |answer: &Answer| matches!(answer, Answer::Saved(1, Ok([600, 400])));
             assert!(told.iter().any(saved), "{design:?}: {}", told.len());
         }
     }

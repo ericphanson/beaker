@@ -169,10 +169,7 @@ impl Stage {
                 self.whole.put(texture("collage", size, bytes), time);
                 (self.is_whole, self.cover) = (true, 1.0);
             }
-            Answer::Failed {
-                number: Some(number),
-                problem,
-            } => {
+            Answer::Failed { number, problem } => {
                 self.shown = number;
                 self.problem = Some(problem);
             }

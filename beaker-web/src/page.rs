@@ -284,7 +284,7 @@ impl Collage {
         let birds = photo.record.birds();
         let cuts = cut_out_async(&photo.photo, birds, cutter).await;
         self.birds.extend(cuts.map_err(told)?.into_iter().flatten());
-        save_memory(&mut self.birds, [width, height]);
+        save_memory(&mut self.birds, [width, height], false);
         Ok(())
     }
 

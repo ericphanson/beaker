@@ -828,7 +828,7 @@ fn turn(text: &str) -> Result<f32, String> {
 
 /// These three are given in percent.
 fn spacing(text: &str) -> Result<f32, String> {
-    number(text, -50.0, 100.0).map(|percent| percent / 100.0)
+    number(text, -60.0, 100.0).map(|percent| percent / 100.0)
 }
 
 fn border(text: &str) -> Result<f32, String> {

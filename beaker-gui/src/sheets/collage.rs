@@ -74,6 +74,10 @@ impl Sheet for Save {
             if crate::widgets::link(ui, "Copy as a command").clicked() {
                 cx.act(Action::CopyText(self.offer.command.clone()));
             }
+            if self.offer.has_hands {
+                let text = "The command does not move the birds that you moved.";
+                quiet(ui, text, pencil());
+            }
         }
     }
 

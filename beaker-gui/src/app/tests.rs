@@ -12,6 +12,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use super::*;
+use crate::collage::Kind;
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
 
@@ -1285,6 +1286,123 @@ fn birds_can_be_saved_while_they_are_named_again() {
     };
     send(&mut gui, [News::Read(0, seen)]);
     assert_eq!(gui.state().collection.photos[0].birds().len(), 1);
+}
+
+/// The file of the collage, once it is there.
+fn file(gui: &mut Gui) -> crate::collage::Offer {
+    let start = Instant::now();
+    loop {
+        gui.step();
+        let app = gui.state();
+        let offer = app.views.collages.offer(&app.collection);
+        if offer.file.is_some() || offer.problem.is_some() {
+            return offer;
+        }
+        assert!(start.elapsed().as_secs() < 120, "there is no file");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_collage_is_saved_with_the_cutouts_that_came_last() {
+    let mut gui = collages([390.0, 844.0]);
+    click(&mut gui, "Save");
+    let before = file(&mut gui).file.unwrap();
+    gui.state_mut().views.collages.cut_better();
+    settle(&mut gui);
+    let after = file(&mut gui).file.unwrap();
+    assert!(!Arc::ptr_eq(&before, &after));
+}
+
+#[test]
+fn a_collage_is_saved_as_what_was_chosen_last() {
+    let mut gui = collages([390.0, 844.0]);
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    app.apply(Action::Show(Over::Collage), &ctx);
+    gui.step();
+    let png = Action::Make(Make::File(crate::collage::studio::Kind::Png));
+    gui.state_mut().apply(png, &ctx);
+    let offer = file(&mut gui);
+    assert!(offer.name.ends_with(".png"), "{}", offer.name);
+    let format = image::guess_format(&offer.file.unwrap()).unwrap();
+    assert_eq!(format, image::ImageFormat::Png);
+}
+
+/// In these, a bird can have several places, and only one of them would move.
+#[test]
+fn birds_that_are_repeated_cannot_be_moved() {
+    for design in [Kind::Word, Kind::Wrapping] {
+        let mut gui = collages([390.0, 844.0]);
+        gui.state_mut().views.collages.choose_design(design);
+        settle(&mut gui);
+        gui.run_steps(100); // Until the birds have arrived
+        let at = gui.state().views.collages.a_bird();
+        touch(&mut gui, egui::TouchPhase::Start, at);
+        touch(&mut gui, egui::TouchPhase::End, at);
+        assert_sees(&gui, &["Take out", "Done"]);
+        assert!(!sees(&gui, "Flip"), "{design:?}");
+        press(&mut gui, Key::Equals);
+        touch(&mut gui, egui::TouchPhase::Start, at);
+        for x in [20.0, 40.0] {
+            touch(&mut gui, egui::TouchPhase::Move, [at[0] + x, at[1]]);
+        }
+        touch(&mut gui, egui::TouchPhase::End, [at[0] + 40.0, at[1]]);
+        assert_eq!(gui.state().views.collages.hands(), 0, "{design:?}");
+    }
+}
+
+#[test]
+fn a_collage_that_breaks_twice_is_not_tried_again() {
+    let mut gui = collages([390.0, 844.0]);
+    for _ in 0..2 {
+        wait_until(&mut gui, |gui| gui.state().views.collages.has_studio());
+        gui.state_mut().views.collages.break_down();
+        gui.step();
+    }
+    wait_for(&mut gui, "This does not work");
+    assert!(!gui.state().views.collages.has_studio());
+    // Another design can work.
+    click(&mut gui, "Circle");
+    settle(&mut gui);
+    assert!(!sees(&gui, "This does not work"));
+}
+
+#[test]
+fn the_last_bird_cannot_be_taken_out() {
+    let mut gui = collages([390.0, 844.0]);
+    let ctx = gui.ctx.clone();
+    let of = Action::Make(Make::Of(vec![Item::bird(0, 0)]));
+    gui.state_mut().apply(of, &ctx);
+    gui.state_mut().views.collages.choose_design(Kind::Guide);
+    settle(&mut gui);
+    let at = gui.state().views.collages.a_bird();
+    touch(&mut gui, egui::TouchPhase::Start, at);
+    touch(&mut gui, egui::TouchPhase::End, at);
+    assert_sees(&gui, &["Done"]);
+    assert!(!sees(&gui, "Take out"));
+    press(&mut gui, Key::Backspace);
+    settle(&mut gui);
+    assert_eq!(gui.state().views.collages.birds(), 1);
+}
+
+#[test]
+fn the_command_of_a_collage_leaves_out_what_was_taken_out() {
+    let mut gui = collages([1280.0, 800.0]);
+    click(&mut gui, "Save");
+    let before = file(&mut gui).command;
+    press(&mut gui, Key::Escape);
+    let at = gui.state().views.collages.a_bird();
+    gui.event(Event::PointerMoved(at.into()));
+    gui.event(button(at.into(), true));
+    gui.event(button(at.into(), false));
+    step(&mut gui);
+    click(&mut gui, "Take out");
+    settle(&mut gui);
+    click(&mut gui, "Save");
+    let after = file(&mut gui).command;
+    let photos = |command: &str| command.matches(".webp").count();
+    assert_eq!(photos(&after), photos(&before) - 1, "{after}");
 }
 
 /// The command knows neither ratings that are not in XMP files nor corrected names.

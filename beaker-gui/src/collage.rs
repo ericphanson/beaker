@@ -7,7 +7,8 @@ pub mod studio;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use beaker::collage::pattern::{Choices, Ground, Pattern};
+use beaker::collage::pattern::border::Borders;
+use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::{ground, text, Design, Finish, Flaw, Gaze, Layout, Point, Shape, Style};
 use serde::{Deserialize, Serialize};
@@ -207,6 +208,8 @@ impl Kind {
 
 /// The word until somebody writes another one.
 pub const WORD: &str = "BIRD";
+/// The time for a text grows quickly with its length.
+pub const MOST_LETTERS: usize = 40;
 
 /// Something to turn. All values are what the knob shows, such as percent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -252,7 +255,7 @@ impl Knob {
                 Kind::Rosette => [4.0, 40.0, 1.0],
                 Kind::Flower => [3.0, 24.0, 1.0],
                 Kind::Kaleidoscope => [1.0, 12.0, 1.0],
-                Kind::Ribbons => [1.0, 12.0, 1.0],
+                Kind::Ribbons => [1.0, 24.0, 1.0],
                 Kind::Mosaic => [60.0, 1200.0, 60.0],
                 _ => [4.0, 80.0, 4.0],
             },
@@ -470,8 +473,8 @@ impl Recipe {
         self.tuning(kind).turn.unwrap_or(kind.style().max_turn)
     }
 
-    /// The value of a knob, and whether somebody has turned it.
-    pub fn value(&self, knob: Knob, kind: Kind) -> (f32, bool) {
+    /// The value of a knob for a picture of this size, and whether somebody has turned it.
+    pub fn value(&self, knob: Knob, kind: Kind, size: [u32; 2]) -> (f32, bool) {
         let tuning = self.tuning(kind);
         let (own, usual) = match knob {
             Knob::Turn => (
@@ -494,7 +497,8 @@ impl Recipe {
                     Kind::Rosette => 16.0,
                     Kind::Flower => 9.0,
                     Kind::Kaleidoscope => 3.0,
-                    Kind::Ribbons => 4.0,
+                    Kind::Ribbons => Borders::filling(size) as f32,
+                    Kind::Puzzle => fit::Look::default().count as f32,
                     Kind::Mosaic => 300.0,
                     _ => 24.0,
                 },
@@ -558,7 +562,8 @@ impl Recipe {
     /// The word in letters that can be drawn.
     fn letters(&self) -> String {
         let missing = text::missing(&self.word);
-        let word = String::from_iter(self.word.chars().filter(|c| !missing.contains(c)));
+        let letters = self.word.chars().filter(|c| !missing.contains(c));
+        let word = String::from_iter(letters.take(MOST_LETTERS));
         if word.trim().is_empty() {
             WORD.into()
         } else {
@@ -633,6 +638,8 @@ pub struct Offer {
     pub name: String,
     /// The same collage in a terminal.
     pub command: String,
+    /// Whether birds were moved, enlarged or flipped by hand, which the command cannot do.
+    pub has_hands: bool,
 }
 
 /// Everything that determines a picture, for `studio`.
@@ -699,7 +706,11 @@ impl Choice {
                 Paper::Transparent => Ground::Transparent,
                 Paper::Color(color) => Ground::Plain(color),
             },
-            copies: tuning.copies,
+            // The screen has whole pixels, so its shape is not quite that of the file, which must have as many rows.
+            copies: match kind {
+                Kind::Ribbons => tuning.copies.or(Some(Borders::filling(size))),
+                _ => tuning.copies,
+            },
             spacing: tuning.space,
             max_turn: tuning.turn,
             may_mirror: !recipe.is_never_mirrored,
@@ -921,13 +932,12 @@ mod tests {
             choice.recipe.kind = Some(kind);
             choice.recipe.word = "It's 2026".into();
             choice.recipe.paper = Paper::Color([1, 2, 3]);
-            for knob in kind.knobs() {
-                let [least, most, _] = knob.range(kind);
-                choice
-                    .recipe
-                    .turn(*knob, kind, Some(least + 0.7 * (most - least)));
-            }
-            for print in [None, Some(Technique::Lines)] {
+            for (part, print) in [(0.0, None), (0.7, None), (1.0, Some(Technique::Lines))] {
+                for knob in kind.knobs() {
+                    let [least, most, _] = knob.range(kind);
+                    let value = least + part * (most - least);
+                    choice.recipe.turn(*knob, kind, Some(value));
+                }
                 choice.recipe.print = print;
                 choice.recipe.inks = print.map(|_| 2);
                 choice.recipe.tune(kind).looks = Some(Looks::Left);
@@ -991,15 +1001,16 @@ mod tests {
                 .chain([Knob::Border, Knob::Shadow])
             {
                 let [least, most, _] = knob.range(kind);
-                let (usual, is_own) = recipe.value(knob, kind);
+                let value = |recipe: &Recipe| recipe.value(knob, kind, [2400, 3000]);
+                let (usual, is_own) = value(&recipe);
                 assert!(
                     !is_own && least <= usual && usual <= most,
                     "{kind:?} {knob:?}"
                 );
                 recipe.turn(knob, kind, Some(most));
-                assert!((recipe.value(knob, kind).0 - most).abs() < 0.01);
+                assert!((value(&recipe).0 - most).abs() < 0.01);
                 recipe.turn(knob, kind, None);
-                assert_eq!(recipe.value(knob, kind), (usual, false));
+                assert_eq!(value(&recipe), (usual, false));
             }
         }
     }
@@ -1017,5 +1028,32 @@ mod tests {
             serde_json::from_str::<Recipe>("{}").unwrap(),
             Recipe::default()
         );
+    }
+
+    #[test]
+    fn a_long_text_is_cut_off() {
+        let recipe = Recipe {
+            word: "a bird in the hand ".repeat(20),
+            ..Recipe::default()
+        };
+        assert_eq!(recipe.letters().chars().count(), 40);
+    }
+
+    #[test]
+    fn a_knob_shows_what_is_drawn_before_it_is_turned() {
+        let recipe = Recipe::default();
+        let copies = |kind| recipe.value(Knob::Copies, kind, [2400, 3000]).0;
+        assert_eq!(copies(Kind::Puzzle), fit::Look::default().count as f32);
+        assert_eq!(copies(Kind::Ribbons), 13.0);
+    }
+
+    /// The screen has whole pixels, so its shape is not quite that of the file.
+    #[test]
+    fn ribbons_have_as_many_rows_on_the_screen_as_in_the_file() {
+        let birds = beaker::collage::made_up::birds(3);
+        let plan = Choice::default().plan(Kind::Ribbons, &[0, 1, 2], [2400, 3000]);
+        let rows = [[2400, 3000], [390, 487], [390, 488], [195, 243]]
+            .map(|size| Borders::of(&birds, size, plan.choices.copies).0.len());
+        assert_eq!(rows, [rows[0]; 4]);
     }
 }
