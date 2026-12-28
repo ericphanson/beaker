@@ -141,12 +141,17 @@ def points_of(hints, side: int):
 class Sam:
     """SAM 2.1 and EdgeTAM"""
 
-    pad, batch, side = False, 8, 1024
+    pad, batch = False, 8
 
-    def __init__(self, repository: str, kind: str, options: list[str]):
+    def __init__(self, repository: str, kind: str, side: int, options: list[str]):
         import transformers
 
-        net = getattr(transformers, kind).from_pretrained(repository)
+        kind = getattr(transformers, kind)
+        config = kind.config_class.from_pretrained(repository)
+        config.prompt_encoder_config.image_size = self.side = side
+        sizes = [[side // stride] * 2 for stride in (4, 8, 16)]
+        config.vision_config.backbone_feature_sizes = sizes
+        net = kind.from_pretrained(repository, config=config)
         self.net, self.options = net.cuda().eval(), options
 
     @torch.inference_mode()
@@ -232,6 +237,7 @@ class EfficientTam:
 
     def __init__(self, name: str, options: list[str]):
         sys.path.insert(0, "EfficientTAM")
+        torch.jit.script = lambda module: module  # new versions of torch do not have it
         from efficient_track_anything.build_efficienttam import build_efficienttam
         from efficient_track_anything.efficienttam_image_predictor import (
             EfficientTAMImagePredictor,
@@ -299,18 +305,33 @@ class DFine:
         sys.path.insert(0, "D-FINE-seg")
         from dfine_seg.api.loader import load_model
 
-        self.net = load_model(size, task="segment").model.cuda().eval()
         self.side = side or 640
+        sides = dict(input_width=self.side, input_height=self.side)
+        self.net = load_model(size, task="segment", **sides).model.cuda().eval()
 
     @torch.inference_mode()
     def __call__(self, pictures, hints):
         out = self.net(normalized(pictures, PLAIN))
         chance = out["pred_logits"][..., COCO_BIRD].sigmoid()
         best = chosen(chance, out["pred_boxes"], hints)
-        masks = out["pred_masks"][torch.arange(len(best)), best].float()
-        if masks.min() < 0 or masks.max() > 1:
-            masks = masks.sigmoid()
-        return masks.cpu().numpy()
+        # Unlike those of the other models, these are not logits
+        return out["pred_masks"][torch.arange(len(best)), best].float().cpu().numpy()
+
+
+class Exported:
+    """A file from export.py: `exported@SIDE:NAME`. Its inputs are the picture and the box, from 0 to 1."""
+
+    pad, batch = False, 1
+
+    def __init__(self, side: int, name: str):
+        self.run, self.side = session(name), side
+        self.norm = PLAIN if name.startswith("dfine") else IMAGENET
+        self.unit = side if name.startswith("edgetam") else 1
+
+    def __call__(self, pictures, hints):
+        boxes = (boxes_of(hints, self.unit)[:, None]).cpu().numpy()
+        for picture, box in zip(normalized(pictures, self.norm).cpu().numpy(), boxes):
+            yield self.run.run(None, dict(image=picture[None], box=box))[0][0, 0]
 
 
 WHOLE = dict(  # file, size of the input, normalization, whether the output are logits
@@ -375,4 +396,6 @@ def load(name: str):
     if kind == "sam3":
         parts = "vision_encoder_fp16", "prompt_encoder_mask_decoder_fp16"
         return SamOnnx(*parts, 1008, False, HALF, options)
-    return Sam(*SAM[kind], options)
+    if kind == "exported":
+        return Exported(side, options[0])
+    return Sam(*SAM[kind], side or 1024, options)
