@@ -93,6 +93,38 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     });
   });
 
+  // Counts do not depend on the machine, and the time has room for slow ones: it is about 1 ms. Firefox has no WebGL without
+  // a screen.
+  test(`${name} does little for each frame of a scroll`, { skip: name === 'firefox' }, async () => {
+    const browser = await playwright[name].launch();
+    const server = await serve(() => versions[0]);
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+    await page.goto(`${server.address}?frames#photos`);
+    await page.waitForFunction(() => crossOriginIsolated && window.started);
+    await page.waitForTimeout(3000); // The first tiles
+    await page.mouse.move(200, 400);
+    // Down and up again, which is about 60 tiles
+    for (let k = 0; k < 160; k++) {
+      await page.mouse.wheel(0, k < 80 ? 30 : -30);
+      await page.waitForTimeout(16);
+    }
+    await page.waitForFunction(() => beaker.report().frames, null, { timeout: 10000 });
+    const { frames, draws, bytes, pixels, work } = await page.evaluate(() => beaker.report());
+    console.log(name, JSON.stringify({ frames, draws, bytes, pixels, work }));
+    assert.ok(draws.worst < 80, `${draws.worst} draw calls in a frame`);
+    assert.ok(bytes.worst < 250_000, `${bytes.worst} bytes of triangles in a frame`);
+    assert.ok(pixels.worst < 500_000, `${pixels.worst} pixels uploaded in a frame`);
+    assert.ok(work.median < 10, `${work.median} ms for a frame`);
+    const { antialias } = await page.evaluate(() => document.getElementById('beaker').getContext('webgl2').getContextAttributes());
+    assert.equal(antialias, false);
+    await page.waitForTimeout(1000);
+    const rested = await page.evaluate(() => beaker.report().drawn);
+    await page.waitForTimeout(1000);
+    assert.equal(await page.evaluate(() => beaker.report().drawn), rested, 'draws while nothing changes');
+    await browser.close();
+    server.close();
+  });
+
   test(`${name} starts without service workers, too`, async () => {
     const browser = await playwright[name].launch();
     const server = await serve(() => versions[0]);

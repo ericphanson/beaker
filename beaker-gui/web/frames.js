@@ -5,6 +5,7 @@ const DRAWN = 150; // A scroll has ended when nothing was drawn for this long, i
 let frames = [], times = { work: 0, uploads: 0 }, counts = { draws: 0, bytes: 0, pixels: 0 };
 let touched = 0, isScrolling = false, lastDrawn = 0, lastFrame = 0;
 let last = null; // The report about the last scroll
+let drawn = 0; // All frames in which something was drawn
 
 const pick = (all, share) => [...all].sort((a, b) => a - b)[Math.min(all.length - 1, Math.floor(share * all.length))] ?? 0;
 const both = all => ({ median: pick(all, 0.5), worst: pick(all, 1) });
@@ -19,6 +20,13 @@ function timed(what, act) {
       times[what] += performance.now() - start;
     }
   };
+}
+
+// With ?frames&density=2, beaker draws with two pixels per point, to see whether the number of pixels matters.
+const density = Number(new URLSearchParams(location.search).get('density'));
+if (density) {
+  Object.defineProperty(window, 'devicePixelRatio', { get: () => density });
+  delete ResizeObserverEntry.prototype.devicePixelContentBoxSize; // eframe would prefer it
 }
 
 // ── What is measured ─────────────────────────────────────────────────────────
@@ -72,7 +80,7 @@ window.requestAnimationFrame = act => request(now => {
 
 function note(now) {
   const uploads = times.uploads, work = times.work - uploads;
-  if (counts.draws) lastDrawn = now;
+  if (counts.draws) [lastDrawn, drawn] = [now, drawn + 1];
   if (isScrolling) {
     const gap = now - lastFrame;
     frames.push({ gap, work, uploads, waited: touched ? Math.max(0, now - touched) : null, ...counts });
@@ -142,4 +150,4 @@ export function watch(canvas, program) {
   lookAtGraphics(canvas);
   return { ...program, hear: timed('work', (...details) => program.hear(...details)) };
 }
-export const report = () => last;
+export const report = () => ({ ...last, drawn });
