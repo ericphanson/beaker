@@ -13,6 +13,7 @@ comparison with simpler alternatives.
 | `sharpness/` | the blur score and the labels "sharp", "soft" and "blurred" | [results](sharpness/RESULTS.md) |
 | `series/` | which photos are grouped into a series, and which shot is kept | [results](series/RESULTS.md) |
 | `cull/` | whether blurry shots can be rejected automatically, and how the shots in a series are ranked | [results](cull/RESULTS.md) |
+| `collage/` | which birds a collage leaves out because they are cut off, hidden, blurred or too small | [plan](collage/PLAN.md) |
 | `outline/` | whether the outlines of birds help to tell poses apart, measure blur or find birds that are cut off | [results](outline/RESULTS.md) |
 | `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
 | `web/` | whether beaker gives the same results in a browser as natively, and how long it takes | [report](../docs/web.md) |
