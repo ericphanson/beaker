@@ -12,11 +12,16 @@ use crate::view::Cx;
 pub struct Licenses;
 
 /// What beaker contains or downloads, with the license and the source.
-const PARTS: [(&str, &str, &str); 4] = [
+const PARTS: [(&str, &str, &str); 5] = [
     (
         "Models for finding, naming and cutting out birds",
         "Made for beaker. For non-commercial research and education only, because of the photos that they learned from",
         "https://github.com/ericphanson/beaker#license",
+    ),
+    (
+        "PaQ-2-PiQ",
+        "Scores the technical quality of photos. By Zhenqiang Ying, MIT License",
+        "https://github.com/baidut/paq2piq",
     ),
     (
         "ONNX Runtime",
@@ -83,6 +88,11 @@ impl Sheet for Licenses {
             if line(ui, title, note, End::Text("Source")) {
                 open(ui, url);
             }
+        }
+        // `just web-licenses` puts it into the published site.
+        let all = "All other software, with the texts of the licenses";
+        if cfg!(target_arch = "wasm32") && line(ui, "Everything else", all, End::Text("Open")) {
+            open(ui, "THIRD-PARTY.txt");
         }
         ui.add_space(12.0);
         quiet(

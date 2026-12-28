@@ -1,10 +1,9 @@
 //! Makes the files that somebody wants to save. They stay in the browser, which gives them to the page.
 
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{ensure, Context, Result};
 use beaker::cutout::Cutter;
 use beaker::models::Role;
 use beaker::outputs;
@@ -14,7 +13,7 @@ use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 
 use super::super::{Answer, Saved};
-use super::{answer, breathe, failed, holds, id, photo_at, read_photo, until, web, with};
+use super::{answer, breathe, failed, holds, id, photo_at, read_photo, ring, until, web, with};
 use crate::save::{Plan, Shot, What};
 use crate::work::Options;
 use crate::zip::Zip;
@@ -35,14 +34,15 @@ extern "C" {
     fn give_files(archive: &str, end: &[u8]);
 }
 
-pub async fn save(collection: u32, plan: Plan, shots: Vec<Shot>, options: Options) {
-    let stop = Rc::new(AtomicBool::new(false));
-    with(|state| state.saving = Some(stop.clone()));
+pub async fn save(
+    collection: u32,
+    plan: Plan,
+    shots: Vec<Shot>,
+    options: Options,
+    stop: &AtomicBool,
+) {
     let tell = move |event| answer(collection, &Answer::Saving(event), None);
-    let watch = Watch {
-        tell: &tell,
-        stop: &stop,
-    };
+    let watch = Watch { tell: &tell, stop };
     let saved = make(&plan, &shots, &options, &watch).await;
     holds(None, false);
     if stop.load(Ordering::Relaxed) {
@@ -68,18 +68,19 @@ async fn make(plan: &Plan, shots: &[Shot], options: &Options, watch: &Watch<'_>)
         let all = shots.len();
         for (done, (shot, names)) in shots.iter().zip(plan.names(shots)).enumerate() {
             watch.tell(Event::Saving { done, all });
+            // The decoder may wait for the memory of the photo before.
+            ring();
             // Pictures for the screen go first.
             until(|state| (state.tiles.is_empty() && state.large.is_empty()).then_some(())).await;
             breathe().await;
-            if watch.is_stopped() {
-                return Err(anyhow!("Stopped. No files were made."));
-            }
-            match add(plan, shot, &names, cutter.as_ref(), &mut zip).await {
+            go_on(watch)?;
+            match add(plan, shot, &names, cutter.as_ref(), &mut zip, watch).await {
                 Ok(()) => written.push(shot.clone()),
                 Err(error) => errors.push(format!("{}: {error:#}", shot.path.display())),
             }
         }
     }
+    go_on(watch)?;
     let end = zip.end();
     let end = end.context("the files are larger than 4 GB together. Choose fewer photos")?;
     give_files(&plan.archive(), &end);
@@ -93,6 +94,12 @@ async fn make(plan: &Plan, shots: &[Shot], options: &Options, watch: &Watch<'_>)
     })
 }
 
+/// Fails after a stop. The files would be mixed with those of the next save, which may have begun.
+fn go_on(watch: &Watch) -> Result<()> {
+    ensure!(!watch.is_stopped(), "Stopped. No files were made.");
+    Ok(())
+}
+
 /// Adds the files that are made from one photo.
 async fn add(
     plan: &Plan,
@@ -100,6 +107,7 @@ async fn add(
     names: &[String],
     cutter: Option<&Cutter>,
     zip: &mut Zip,
+    watch: &Watch<'_>,
 ) -> Result<()> {
     let taken = shot.record.taken;
     let mut put = |name: &str, bytes: &[u8]| add_file(name, &zip.next(name, taken, bytes), bytes);
@@ -107,6 +115,7 @@ async fn add(
         What::Photos => {
             let (path, id) = (shot.path.to_string_lossy(), id(&shot.path));
             let bytes = read_photo(&path, &id, None).await.map_err(failed)?;
+            go_on(watch)?;
             let start = zip.next(&names[0], taken, &Uint8Array::new(&bytes).to_vec());
             add_original(&names[0], &start, &path, &id)
                 .await
@@ -123,6 +132,7 @@ async fn add(
                 Some(cutter) => Some(cutter.mask_async(&photo, Some(&shot.boxes())).await?),
                 None => None,
             };
+            go_on(watch)?;
             let pictures = plan.pictures(shot, &photo, mask)?;
             for (((_, extension), picture), name) in pictures.into_iter().zip(names) {
                 let file = PathBuf::from(name);

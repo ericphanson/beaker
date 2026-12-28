@@ -10,7 +10,7 @@ use egui::{
 use super::cast::Source;
 use super::film::tile;
 use super::{stage, Collages};
-use crate::collage::{Format, Kind, Knob, Looks, Paper, PAPERS};
+use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
 use crate::collection::around;
 use crate::style::{blue, field, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Cx, Drawer, Tab, Tone};
@@ -148,6 +148,7 @@ impl Collages {
                 "A word",
                 cx.nav.over.is_none(),
             ) {
+                let word = word.chars().take(MOST_LETTERS).collect();
                 self.type_text(|recipe| &mut recipe.word, word);
             }
             ui.add_space(10.0);
@@ -183,7 +184,7 @@ impl Collages {
     }
 
     fn knob(&self, ui: &mut Ui, one: Knob, kind: Kind) -> Option<Turned> {
-        let (value, is_own) = self.choice.recipe.value(one, kind);
+        let (value, is_own) = self.choice.recipe.value(one, kind, self.size);
         let range = one.range(kind);
         // While one is turned, the others are quiet.
         let is_quiet = self.turning.is_some_and(|turning| turning != one);

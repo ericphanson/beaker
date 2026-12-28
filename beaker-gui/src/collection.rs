@@ -268,6 +268,23 @@ impl Collection {
         self.change();
     }
 
+    /// Notes the stars that were just written into XMP files. Whatever the owner has changed meanwhile stays.
+    pub fn note_written_stars(&mut self, stars: &[(usize, Option<u8>)]) {
+        for &(photo, stars) in stars {
+            let now = self.stars(photo);
+            self.photos[photo].saved_stars = stars;
+            self.put_stars(photo, now);
+        }
+        self.change();
+    }
+
+    /// Forgets the stars that are not in an XMP file.
+    pub fn forget_stars(&mut self, photo: usize) {
+        if self.own.stars.remove(&photo).is_some() {
+            self.change();
+        }
+    }
+
     /// Works out `marks` after a change of the birds or their names.
     fn mark(&mut self, photo: usize) {
         let mut marks = Vec::new();
