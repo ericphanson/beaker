@@ -167,7 +167,12 @@ pub fn start() {
             )))
         };
         let runner = eframe::WebRunner::new();
-        let started = runner.start(canvas, Default::default(), Box::new(app));
+        // Dithering costs time for every pixel, and there are no gradients.
+        let options = eframe::WebOptions {
+            dithering: false,
+            ..Default::default()
+        };
+        let started = runner.start(canvas, options, Box::new(app));
         started.await.expect("the browser can draw");
     });
 }

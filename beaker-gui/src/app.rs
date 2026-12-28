@@ -862,8 +862,6 @@ impl App {
         let area = ui.ctx().content_rect();
         let frame = Frame::of(area.size());
         style::follow(ui.ctx());
-        ui.painter()
-            .rect_filled(ui.ctx().viewport_rect(), 0.0, ground());
         let mut views = std::mem::take(&mut self.views);
         let mut sheets = std::mem::take(&mut self.sheets);
         let is_empty = self.is_empty();
@@ -1013,6 +1011,11 @@ fn drop_here(ctx: &egui::Context) {
 }
 
 impl eframe::App for App {
+    /// The ground of every view. Painting it would take a graphics chip as long as everything else together.
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        ground().to_normalized_gamma_f32()
+    }
+
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         #[cfg(target_arch = "wasm32")]
         crate::web::typing(0.0, 0.0, 0.0, 0.0);
