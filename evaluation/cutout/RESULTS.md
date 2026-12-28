@@ -343,6 +343,10 @@ rarer cases.
 
 All models still lose many legs and toes. In the cutouts that we looked at, these often grip a branch or are as dark as the ground.
 
+**A second version of the 768-pixel model** loses a leg of 20.7% of these birds, 5.2 points fewer than the first one (3.4 to 6.9), and keeps
+no more twigs. These are results on the validation photos, which we also used to choose it. [PLAN-legs.md](./PLAN-legs.md) describes the
+test that is still to come, and [cutout-model/](../../cutout-model/README.md#version-2-fewer-lost-legs) how the model was trained.
+
 ## Limitations
 
 - **Things that touch the bird** inside its box are not removed, such as a branch, a cage or a face.

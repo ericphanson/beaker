@@ -147,9 +147,10 @@ def thin_parts(y):
     return F.interpolate(F.max_pool2d(thin, 5, 1, 2), size=y.shape[-2:])
 
 
-def loss_of(logits, coarse, y, known, legs: float = 0):
+def loss_of(logits, coarse, y, known, legs: float = 0, twigs: float = 1):
     """Cross-entropy with more weight along the edges, the overlap, and the shape of the soft edges. `legs` is the weight
-    of the overlap in and around thin parts of the label and of the output."""
+    of the overlap in and around thin parts of the label and of the output. Where only the output has one, `twigs` is the
+    weight of its pixels."""
     logits, found = logits.float(), logits.float().sigmoid()
     soft = ((y > 0.02) & (y < 0.98)).float()
     small = F.max_pool2d(soft, 4)
@@ -170,7 +171,7 @@ def loss_of(logits, coarse, y, known, legs: float = 0):
     parts = dict(cross=cross.mean(), overlap=overlap.mean(), edge=edge.mean())
     if legs:
         # Also around what the network takes for a leg, or it would keep every twig
-        near = torch.maximum(thin_parts(y), thin_parts(found.detach())) * known
+        near = torch.maximum(thin_parts(y), twigs * thin_parts(found.detach())) * known
         both, either = (found * y * near).sum((1, 2, 3)), ((found + y) * near).sum((1, 2, 3))
         room = 0.0002 * y[0].numel()  # so that a few pixels count little
         thin = 1 - (both + room) / (either - both + room)
@@ -200,6 +201,7 @@ def main():
     parser.add_argument("--init", type=Path)
     parser.add_argument("--more-legs", type=float, default=1, help="more weight for crops with thin parts")
     parser.add_argument("--legs", type=float, default=1, help="weight of thin parts in the loss")
+    parser.add_argument("--twigs", type=float, default=1, help="weight of thin parts that the label does not have")
     parser.add_argument("--no-others", action="store_true", help="do not paste other birds into the crops")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -251,7 +253,7 @@ def main():
             x, y, known, inner, _ = vary(pictures, labels, boxes, sizes, args.size, not args.no_others)
         with torch.autocast("cuda", torch.bfloat16):
             logits, coarse = fast(x.contiguous(memory_format=torch.channels_last), inner)
-        loss, parts = loss_of(logits, coarse, y, known, args.legs)
+        loss, parts = loss_of(logits, coarse, y, known, args.legs, args.twigs)
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
