@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import onnx
+import onnxslim
 import torch
 from torch import nn
 
@@ -37,8 +38,9 @@ def export(model: Cutout, path: Path):
         Whole(model.eval()), inputs, str(path), input_names=["image", "box"],
         output_names=["opacity"], opset_version=17, dynamo=False,
     )  # fmt: skip
-    made = onnx.load(path)
-    about = {"beaker.kind": "cutout", "beaker.size": str(size)}
+    # Without this, the graph computes shapes that are always the same
+    made = onnxslim.slim(onnx.load(path))
+    about = {"beaker.mean": "0,0,0", "beaker.sd": "1,1,1"}
     for key, value in about.items():
         made.metadata_props.add(key=key, value=value)
     onnx.checker.check_model(made)

@@ -95,18 +95,31 @@ def merge(edges: np.ndarray, sam: np.ndarray, drawn: bytes, box, reach: int):
     return cv2.imencode(".png", label, [cv2.IMWRITE_PNG_COMPRESSION, 4])[1].tobytes(), facts
 
 
+def chosen(table: pd.DataFrame, count: int) -> pd.DataFrame:
+    """All crops with an outline, and as many of the others, more often large birds, which have finer edges."""
+    rng = np.random.default_rng(0)
+    others = table[~table["drawn"]]
+    weight = (others["side"] / 250).clip(0.35, 3).to_numpy()
+    more = min(count - int(table["drawn"].sum()), len(others))
+    picked = rng.choice(others.index, more, replace=False, p=weight / weight.sum())
+    table = table.loc[np.concatenate([table.index[table["drawn"]], picked])]
+    return table.loc[rng.permutation(table.index)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--part", default="0/1")
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--jobs", type=int, default=12)
+    parser.add_argument("--count", type=int, default=85_000)
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     from teachers import birefnet, sam
 
     part, parts = map(int, args.part.split("/"))
-    table = pd.read_parquet(args.folder / "crops.parquet").iloc[part::parts][: args.limit]
+    table = chosen(pd.read_parquet(args.folder / "crops.parquet"), args.count)
+    table = table.iloc[part::parts][: args.limit]
     find_edges, find_bird = birefnet("ZhengPeng7/BiRefNet"), sam("facebook/sam2.1-hiera-large")
     loader = DataLoader(
         Crops(args.folder, table), args.batch, num_workers=4, collate_fn=together, pin_memory=True
@@ -122,6 +135,8 @@ def main():
                 rows.append(dict(crop=int(table.index[k]), at=out.tell(), length=len(png)) | facts)
                 out.write(png)
                 if len(rows) % 2000 == 0:
+                    out.flush()
+                    pd.DataFrame(rows).to_parquet(args.folder / f"{name}.parquet")
                     print(len(rows), "of", len(table), flush=True)
 
         for pictures, boxes, numbers, drawn in loader:
