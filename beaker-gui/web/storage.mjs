@@ -179,7 +179,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       assert.equal(entries['image.jpg']?.stars, 4);
     });
 
-    test('birds are cut out after the analysis was stopped', async () => {
+    test('birds are cut out after the analysis was stopped', async t => {
       // A slow server for the models
       const asked = [];
       const models = createServer((request, response) => {
@@ -189,6 +189,10 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
         response.on('close', () => clearInterval(drip));
       });
       await new Promise(resolve => models.listen(0, '127.0.0.1', resolve));
+      t.after(() => {
+        models.closeAllConnections();
+        models.close();
+      });
       const page = await empty(context, server.address, { hasLittleMemory: true });
       await begin(page, { models: `http://localhost:${models.address().port}/` });
       await page.evaluate(async () => {
@@ -203,12 +207,11 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       };
       await until(() => asked.length === 1, `the detector is downloaded: ${asked}`);
       const bird = { bbox: { x1: 50, y1: 50, x2: 250, y2: 150 }, confidence: 0.9 };
-      await order(page, 1, { Cut: { cuts: [{ number: 0, path: 'image.jpg', index: 0, bird }], options: {} } });
+      const cut = { number: 0, path: 'image.jpg', index: 0, bird, has_round: false };
+      await order(page, 1, { Cut: { cuts: [cut], options: {} } });
       await answer(page, 1, 'Cut');
       await order(page, 1, { Stop: 1 });
       await until(() => asked.length === 2, 'the model for cutouts is downloaded');
-      models.closeAllConnections();
-      models.close();
     });
 
     test('a page that nobody looks at may be closed by the phone', async () => {

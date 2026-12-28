@@ -124,7 +124,7 @@ for (const what of ['Save', 'Cut']) {
       photo: 0, path, relative: path, record: { photo: path, width: 6000, height: 4000, birds: [bird] }, birds: [0],
       stars: null, is_decided: false, species: null,
     });
-    const cut = (path, number) => ({ number, path, index: 0, bird });
+    const cut = (path, number) => ({ number, path, index: 0, bird, has_round: false });
     const paths = ['first.jpg', 'third.jpg'];
     const orders = {
       Save: { plan: { what: 'Cutouts' }, shots: paths.map(shot), options: {} },
