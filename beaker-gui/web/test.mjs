@@ -65,6 +65,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       const worker = await page.evaluate(() => navigator.serviceWorker.controller.scriptURL);
       assert.equal(worker, `${server.address}pr/12/sw.js`);
       assert.equal(await open('pr/12'), 'one preview');
+      await page.waitForFunction(() => window.started); // Else its files are not kept
     });
 
     // The page tells the service worker that it has started, and that takes a moment.
