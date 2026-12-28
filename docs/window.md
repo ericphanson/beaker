@@ -139,7 +139,7 @@ egui draws everything again in every frame, so nothing in a frame may be slow. M
 
 - **Drawing:** 2.2 ms per frame, now 0.5 ms (3.4 and 1.0 ms at 2880 x 1800). The canvas has one sample per pixel instead of four, the background is the clear color instead of a rectangle, and there is no dithering. Don't fill the whole screen in a view.
 - **Delay behind the finger:** one frame, now none, in WebKit too. A `ScrollArea` moves its content only in the next frame, so `Grid::follow_finger` sets the offset itself. Fast movements on a trackpad were also spread over 100 ms, see `web::follow_trackpad`.
-- **beaker's own work:** 2.3 ms per frame, as before, and 0.6 ms in WebKit without slowing. The worst frame took 8 ms.
+- **beaker's own work:** 2.3 ms per frame, as before, and 0.6 ms in WebKit without slowing. The worst frame took 9 ms.
 - **Tiles:** up to two uploads per frame on a phone, now one while the list moves. Their pixels are copied once instead of three times.
 - **The birds of the opening** rest while the page moves.
 
