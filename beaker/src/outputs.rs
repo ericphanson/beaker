@@ -509,6 +509,15 @@ pub fn save(
     save_bytes(path, &bytes, may_write)
 }
 
+/// Saves vector graphics that show birds of several photos, if `may_write` allows it.
+pub fn save_svg(path: &Path, svg: &str, may_write: impl Fn(&Path) -> bool) -> Result<()> {
+    // The mark is in a comment inside of the outermost element.
+    let (start, rest) = svg.split_once('\n').unwrap_or((svg, ""));
+    let (start, rest) = (format!("{start}\n<!-- "), format!("-->\n{rest}"));
+    let mark = Origin::many().mark(format!("{start}{rest}").as_bytes());
+    save_bytes(path, format!("{start}{mark}{rest}").as_bytes(), may_write)
+}
+
 /// Creates the output directory, and checks that it is writable. This is only meant for the start of a run. If a parent
 /// directory is renamed later, the old path should not be created again.
 pub fn create_folder(folder: &Path) -> Result<()> {

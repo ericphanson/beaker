@@ -39,7 +39,7 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (32 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 46 MB, and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (32 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 46 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading from version 0.6, note that many options have changed. [Upgrading from 0.6](./docs/reference.md#upgrading-from-06) lists the new ones.
 
@@ -150,7 +150,32 @@ Look at the `--sheet` before you delete anything, because the choices are far fr
 
 ![28 colorful birds, cut out of their photos and arranged side by side without touching](./example_collage.jpg)
 
-`beaker collage photos/ -o collage.png` cuts the birds out of all photos and arranges them in one picture by their outlines, without overlaps. Use `--size` and `--background` to choose the size and color of the picture. Birds are never enlarged, so the picture is smaller than `--size` if the photos don't have enough pixels. The same photos and options always give the same collage. To get a different arrangement, use `--seed`. You can also pass cutouts with a transparent background, which are used as they are.
+```bash
+beaker collage photos/ -o collage.png                      # side by side, all facing the same way
+beaker collage photos/ -o ring.png --layout ring           # in a ring, facing the center
+beaker collage photos/ -o year.png --layout text --text 2026
+beaker collage photos/ -o plate.png --layout plate         # like a page of a field guide, with names
+beaker collage photos/ -o poster.png --spacing -12         # overlapping, without covering faces
+beaker collage bird.jpg -o rosette.png                     # one bird becomes a pattern
+beaker collage bird.jpg -o lines.svg --layout packed --print lines
+```
+
+| | | |
+|:-:|:-:|:-:|
+| ![A bird nine times in a circle, with the heads outside](./docs/collages/rosette.jpg) | ![A red and blue flower whose petals are heads of a bird](./docs/collages/flower.jpg) | ![The portrait of a blue bird, made of hundreds of small birds](./docs/collages/mosaic.jpg) |
+| `--layout rosette` | `--layout flower` | `--layout mosaic` |
+| ![A ring of birds, printed as dots of a few colors](./docs/collages/inks.jpg) | ![A bird drawn with three winding lines on green](./docs/collages/lines.jpg) | ![White birds on a sheet of paper that was painted blue](./docs/collages/cyanotype.jpg) |
+| `--print inks` | `--print lines` | `--print cyanotype` |
+
+Beaker cuts the birds out of all photos and arranges them in one picture by their outlines. Birds are mirrored and turned a little so that they face the same way. Use `--gaze` to make them look somewhere else, `--max-turn` to limit how far they are turned, and `--no-mirror` to never swap left and right. Birds that look into the camera are not turned. If there are enough other birds, beaker leaves out those that are blurred, very small, cut off at the edge of the photo, or partly hidden in it, and says why.
+
+There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, everybody looks at one bird, and in `pairs`, two birds at a time touch bills. `group` is like a band photo, and `class` like a school photo, with the names in rows underneath. `wires` puts the birds on wires. In `heart`, `text` and `silhouette`, they fill a shape, and the silhouette is that of the first bird. `repeat` makes a tile for wrapping paper. In `flock`, small birds far away become large ones nearby. `class` and `plate` identify the birds, unless you use `--no-names` or the input already has names from `beaker identify --json`.
+
+There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. In `fit`, birds interlock, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
+
+With `--print`, a collage looks as if it was printed by hand: in overlapping dots of two to four inks, as one unbroken line for each color, as a spiral, as a cyanotype or as an engraving. Beaker chooses the inks and the paper to suit the birds, or you can choose them with `--inks yellow,medium-blue` and `--background`. Lines and spirals can also be saved as `.svg`, for example for a pen plotter.
+
+Without `--layout`, a single bird becomes a rosette, two birds touch bills, and more are arranged side by side. Use `--size`, `--background`, `--paper`, `--border` and `--shadow` to change how the picture looks. Birds are never enlarged in layouts, so the picture is smaller than `--size` if the photos don't have enough pixels. The same photos and options always give the same collage. To get a different one, use `--seed`. You can also pass cutouts with a transparent background, which are used as they are.
 
 <details><summary>Photo credits (all from iNaturalist, CC0)</summary>
 

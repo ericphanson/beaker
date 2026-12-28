@@ -1,0 +1,247 @@
+//! Where a bird is on the canvas, and how far two birds are apart.
+
+use serde::{Deserialize, Serialize};
+
+use crate::bird::Bird;
+use crate::geometry::{Point, Rect};
+
+/// Where and how a bird is shown. A program that draws by itself needs nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    /// Position in the list of birds.
+    pub bird: usize,
+    /// Where the middle of the bird is, in pixels of the canvas.
+    pub at: Point,
+    /// Size to the eye: how many pixels of the canvas a [unit](crate::bird) of the bird has.
+    pub size: f32,
+    /// By how many degrees the bird is turned clockwise around its middle, after mirroring.
+    pub turn: f32,
+    /// Whether left and right are swapped.
+    pub is_mirrored: bool,
+}
+
+impl Place {
+    /// The bird as it was photographed.
+    pub fn new(bird: usize, at: Point, size: f32) -> Self {
+        Self {
+            bird,
+            at,
+            size,
+            turn: 0.0,
+            is_mirrored: false,
+        }
+    }
+
+    pub fn frame(&self) -> Frame {
+        Frame {
+            at: self.at,
+            across: Point::toward(self.turn) * self.size,
+            is_mirrored: self.is_mirrored,
+        }
+    }
+
+    /// The direction on the canvas of what points to `angle` in the photo.
+    pub fn direction(&self, angle: f32) -> f32 {
+        let angle = if self.is_mirrored {
+            180.0 - angle
+        } else {
+            angle
+        };
+        crate::geometry::wrap(angle + self.turn)
+    }
+
+    /// The box around what can be seen of the bird.
+    pub fn bounds(&self, bird: &Bird) -> Rect {
+        let frame = self.frame();
+        Rect::around(bird.outline.extremes.iter().map(|p| frame.to_canvas(*p)))
+    }
+
+    /// The corners of the bird's picture on the canvas (top left, top right, bottom right and bottom left
+    /// of the picture), for drawing it as a textured quad.
+    pub fn corners(&self, bird: &Bird) -> [Point; 4] {
+        let frame = self.frame();
+        let (width, height) = bird.pixels.dimensions();
+        let picture = Rect {
+            left: 0.0,
+            top: 0.0,
+            right: width as f32,
+            bottom: height as f32,
+        };
+        let corners = picture.corners();
+        corners.map(|corner| frame.to_canvas(bird.to_units(corner)))
+    }
+}
+
+/// Converts between units of a bird and pixels of the canvas.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    at: Point,
+    /// Where one unit to the right in the bird leads on the canvas, before mirroring.
+    across: Point,
+    is_mirrored: bool,
+}
+
+impl Frame {
+    pub fn to_canvas(&self, p: Point) -> Point {
+        let x = if self.is_mirrored { -p.x } else { p.x };
+        let Point { x: cos, y: sin } = self.across;
+        self.at + Point::new(cos * x - sin * p.y, sin * x + cos * p.y)
+    }
+
+    pub fn to_bird(&self, p: Point) -> Point {
+        let p = p - self.at;
+        let Point { x: cos, y: sin } = self.across;
+        let square = self.across.dot(self.across);
+        let x = (cos * p.x + sin * p.y) / square;
+        let y = (cos * p.y - sin * p.x) / square;
+        Point::new(if self.is_mirrored { -x } else { x }, y)
+    }
+}
+
+/// A bird at a place, with its outline on the canvas, for measuring gaps.
+#[derive(Debug, Clone)]
+pub struct Posed<'a> {
+    pub bird: &'a Bird,
+    pub place: Place,
+    frame: Frame,
+    /// How deep others may come over the edge, in units. They may not come over the face.
+    inset: f32,
+    /// In units.
+    rim: Vec<Point>,
+    /// Points on the canvas that stand for the outline, without what others may cover.
+    pub outline: Vec<Point>,
+    face: Vec<Point>,
+    /// The distance of the farthest point of the rim from the middle, in units.
+    reach: f32,
+}
+
+/// The gap between two birds in pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct Gap {
+    /// Negative if they overlap: by how much one of them has to move.
+    pub distance: f32,
+    /// The direction in which the second bird has to move to get away from the first.
+    pub away: Point,
+}
+
+impl<'a> Posed<'a> {
+    /// With an `inset`, neighbors may overlap by twice as much, and thin parts such as legs may lie
+    /// across each other. Faces always stay free.
+    pub fn new(bird: &'a Bird, place: Place, inset: f32) -> Self {
+        let rim = bird.outline.rim(inset);
+        let far = rim.iter().chain(&bird.face).map(|p| p.length());
+        let mut posed = Self {
+            bird,
+            place,
+            frame: place.frame(),
+            inset,
+            reach: far.fold(0.0, f32::max),
+            outline: rim.clone(),
+            face: Vec::new(),
+            rim,
+        };
+        posed.put(place);
+        posed
+    }
+
+    pub fn put(&mut self, place: Place) {
+        self.place = place;
+        self.frame = place.frame();
+        for (now, p) in self.outline.iter_mut().zip(&self.rim) {
+            *now = self.frame.to_canvas(*p);
+        }
+        // Without an inset, the rim protects the face as well.
+        if self.inset > 0.0 {
+            self.face.clear();
+            let face = self.bird.face.iter().map(|p| self.frame.to_canvas(*p));
+            self.face.extend(face);
+        }
+    }
+
+    /// The gap to another bird. If it is larger than `enough`, it is only estimated.
+    pub fn gap(&self, other: &Self, enough: f32) -> Gap {
+        let between = other.place.at - self.place.at;
+        let away = between.unit();
+        let apart =
+            between.length() - self.reach * self.place.size - other.reach * other.place.size;
+        if apart > enough {
+            return Gap {
+                distance: apart,
+                away,
+            };
+        }
+        let mut nearest = (f32::INFINITY, away);
+        for (one, two, sign) in [(self, other, 1.0), (other, self, -1.0)] {
+            let near = one.reach * one.place.size + enough.max(0.0);
+            let is_near = |p: &&Point| {
+                let from_middle = **p - one.place.at;
+                from_middle.dot(from_middle) <= near * near
+            };
+            // The rim of one against the inside of the other, both without what may overlap, and the
+            // face against all of the other.
+            for (points, inset) in [(&two.outline, one.inset), (&two.face, 0.0)] {
+                let distances = points.iter().filter(is_near).map(|p| {
+                    let p = one.frame.to_bird(*p);
+                    (one.bird.outline.distance(p) + inset, p)
+                });
+                let least = distances.min_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((distance, p)) = least else {
+                    continue;
+                };
+                let distance = distance * one.place.size;
+                if distance < nearest.0 {
+                    let slope = one.bird.outline.slope(p);
+                    let out = one.frame.to_canvas(slope) - one.place.at;
+                    nearest = (distance, out.unit() * sign);
+                }
+            }
+        }
+        // Partly along the line between the birds, so that hooked shapes come apart.
+        Gap {
+            distance: nearest.0,
+            away: (nearest.1 * 0.7 + away * 0.3).unit(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::made_up;
+
+    #[test]
+    fn frames_go_there_and_back() {
+        let place = Place {
+            bird: 0,
+            at: Point::new(300.0, 200.0),
+            size: 70.0,
+            turn: 35.0,
+            is_mirrored: true,
+        };
+        let frame = place.frame();
+        let p = Point::new(0.7, -1.2);
+        assert!((frame.to_bird(frame.to_canvas(p)) - p).length() < 1e-4);
+        // The direction of a line on the bird is that of the line on the canvas.
+        let line = frame.to_canvas(Point::toward(20.0)) - place.at;
+        assert!((line.angle() - place.direction(20.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn gaps_are_those_between_outlines() {
+        let disc = made_up::disc(100.0);
+        // A unit of a disc is its radius, times a little less than the root of pi.
+        let radius = 100.0 / disc.unit;
+        let at = |x: f32, inset| Posed::new(&disc, Place::new(0, Point::new(x, 0.0), 50.0), inset);
+        for apart in [90.0, 120.0, 150.0] {
+            let gap = at(0.0, 0.0).gap(&at(apart, 0.0), f32::INFINITY);
+            assert!(
+                (gap.distance - (apart - 2.0 * radius * 50.0)).abs() < 1.5,
+                "{gap:?}"
+            );
+            assert!(gap.away.x > 0.99);
+            // With an inset, each gives way by as much.
+            let closer = at(0.0, 0.1).gap(&at(apart, 0.1), f32::INFINITY);
+            assert!((closer.distance - gap.distance - 10.0).abs() < 1.5);
+        }
+    }
+}

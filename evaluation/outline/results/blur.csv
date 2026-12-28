@@ -1,0 +1,271 @@
+question,group,rows,measure,value,low,high,ahead,ahead_low,ahead_high
+"caught, averaged up to 10% lost, over photos",all,215,head,0.8212,0.7158,0.9127,,,
+"caught at 3% lost, over photos",all,215,head,0.8230,0.7013,0.9145,,,
+"caught at 5% lost, over photos",all,215,head,0.8230,0.7227,0.9282,,,
+"caught, averaged up to 10% lost, over photos",all,215,outline,0.8849,0.8170,0.9464,0.0637,-0.0030,0.1426
+"caught at 3% lost, over photos",all,215,outline,0.8735,0.7855,0.9482,0.0504,-0.0229,0.1446
+"caught at 5% lost, over photos",all,215,outline,0.8995,0.8157,0.9621,0.0765,-0.0197,0.1483
+"caught, averaged up to 10% lost, over photos",all,215,"outline, half the rim",0.8878,0.8192,0.9494,0.0666,-0.0016,0.1444
+"caught at 3% lost, over photos",all,215,"outline, half the rim",0.8816,0.7777,0.9520,0.0586,-0.0370,0.1493
+"caught at 5% lost, over photos",all,215,"outline, half the rim",0.9004,0.8148,0.9648,0.0774,-0.0138,0.1504
+"caught, averaged up to 10% lost, over photos",all,215,"outline, twice the rim",0.8814,0.8148,0.9430,0.0602,-0.0112,0.1409
+"caught at 3% lost, over photos",all,215,"outline, twice the rim",0.8623,0.7951,0.9414,0.0393,-0.0270,0.1441
+"caught at 5% lost, over photos",all,215,"outline, twice the rim",0.8893,0.8143,0.9551,0.0662,-0.0236,0.1420
+"caught, averaged up to 10% lost, over photos",all,215,head in the outline,0.8234,0.7171,0.9153,0.0022,-0.0111,0.0168
+"caught at 3% lost, over photos",all,215,head in the outline,0.8171,0.7026,0.9150,-0.0059,-0.0272,0.0310
+"caught at 5% lost, over photos",all,215,head in the outline,0.8357,0.7256,0.9283,0.0126,-0.0191,0.0236
+"caught, averaged up to 10% lost, over photos",all,215,"head in the outline, half the rim",0.8207,0.7113,0.9153,-0.0005,-0.0255,0.0184
+"caught at 3% lost, over photos",all,215,"head in the outline, half the rim",0.8187,0.7013,0.9221,-0.0043,-0.0367,0.0431
+"caught at 5% lost, over photos",all,215,"head in the outline, half the rim",0.8483,0.7284,0.9343,0.0253,-0.0149,0.0313
+"caught, averaged up to 10% lost, over photos",all,215,"head in the outline, twice the rim",0.8195,0.7138,0.9110,-0.0017,-0.0184,0.0138
+"caught at 3% lost, over photos",all,215,"head in the outline, twice the rim",0.8043,0.6949,0.9072,-0.0187,-0.0469,0.0352
+"caught at 5% lost, over photos",all,215,"head in the outline, twice the rim",0.8215,0.7147,0.9239,-0.0015,-0.0398,0.0132
+"caught, averaged up to 10% lost, over photos",all,215,both,0.9060,0.8422,0.9639,0.0848,0.0250,0.1588
+"caught at 3% lost, over photos",all,215,both,0.9028,0.8235,0.9616,0.0798,0.0194,0.1615
+"caught at 5% lost, over photos",all,215,both,0.9153,0.8506,0.9740,0.0923,0.0181,0.1576
+"caught, averaged up to 10% lost, over photos",all,215,"both, half the rim",0.9066,0.8435,0.9648,0.0854,0.0252,0.1594
+"caught at 3% lost, over photos",all,215,"both, half the rim",0.9037,0.8233,0.9646,0.0807,0.0214,0.1642
+"caught at 5% lost, over photos",all,215,"both, half the rim",0.9197,0.8523,0.9750,0.0967,0.0203,0.1629
+"caught, averaged up to 10% lost, over photos",all,215,"both, twice the rim",0.9047,0.8410,0.9621,0.0835,0.0245,0.1586
+"caught at 3% lost, over photos",all,215,"both, twice the rim",0.9028,0.8318,0.9609,0.0798,0.0222,0.1622
+"caught at 5% lost, over photos",all,215,"both, twice the rim",0.9138,0.8500,0.9714,0.0908,0.0154,0.1550
+"caught, averaged up to 10% lost, over photos",with a head,195,head,0.9558,0.9153,0.9829,,,
+"caught at 3% lost, over photos",with a head,195,head,0.9579,0.8619,0.9891,,,
+"caught at 5% lost, over photos",with a head,195,head,0.9579,0.9234,0.9935,,,
+"caught, averaged up to 10% lost, over photos",with a head,195,outline,0.9398,0.8889,0.9776,-0.0159,-0.0522,0.0128
+"caught at 3% lost, over photos",with a head,195,outline,0.9268,0.8414,0.9856,-0.0311,-0.0811,0.0295
+"caught at 5% lost, over photos",with a head,195,outline,0.9571,0.8860,0.9931,-0.0008,-0.0796,0.0302
+"caught, averaged up to 10% lost, over photos",with a head,195,"outline, half the rim",0.9423,0.8907,0.9780,-0.0135,-0.0521,0.0158
+"caught at 3% lost, over photos",with a head,195,"outline, half the rim",0.9351,0.8287,0.9870,-0.0228,-0.1077,0.0325
+"caught at 5% lost, over photos",with a head,195,"outline, half the rim",0.9571,0.8765,0.9941,-0.0008,-0.0841,0.0304
+"caught, averaged up to 10% lost, over photos",with a head,195,"outline, twice the rim",0.9357,0.8878,0.9736,-0.0201,-0.0583,0.0135
+"caught at 3% lost, over photos",with a head,195,"outline, twice the rim",0.9138,0.8583,0.9758,-0.0442,-0.0866,0.0323
+"caught at 5% lost, over photos",with a head,195,"outline, twice the rim",0.9451,0.8820,0.9879,-0.0128,-0.0811,0.0246
+"caught, averaged up to 10% lost, over photos",with a head,195,head in the outline,0.9584,0.9177,0.9862,0.0026,-0.0122,0.0184
+"caught at 3% lost, over photos",with a head,195,head in the outline,0.9510,0.8745,0.9923,-0.0069,-0.0299,0.0355
+"caught at 5% lost, over photos",with a head,195,head in the outline,0.9726,0.9225,0.9972,0.0147,-0.0225,0.0260
+"caught, averaged up to 10% lost, over photos",with a head,195,"head in the outline, half the rim",0.9552,0.9048,0.9869,-0.0006,-0.0289,0.0205
+"caught at 3% lost, over photos",with a head,195,"head in the outline, half the rim",0.9528,0.8793,0.9951,-0.0051,-0.0403,0.0498
+"caught at 5% lost, over photos",with a head,195,"head in the outline, half the rim",0.9873,0.9174,0.9974,0.0294,-0.0175,0.0367
+"caught, averaged up to 10% lost, over photos",with a head,195,"head in the outline, twice the rim",0.9538,0.9094,0.9828,-0.0019,-0.0224,0.0153
+"caught at 3% lost, over photos",with a head,195,"head in the outline, twice the rim",0.9361,0.8738,0.9875,-0.0218,-0.0526,0.0388
+"caught at 5% lost, over photos",with a head,195,"head in the outline, twice the rim",0.9562,0.8991,0.9939,-0.0017,-0.0467,0.0166
+"caught, averaged up to 10% lost, over photos",with a head,195,both,0.9646,0.9285,0.9896,0.0088,-0.0046,0.0248
+"caught at 3% lost, over photos",with a head,195,both,0.9609,0.8796,0.9940,0.0030,-0.0188,0.0392
+"caught at 5% lost, over photos",with a head,195,both,0.9755,0.9410,0.9974,0.0176,-0.0204,0.0337
+"caught, averaged up to 10% lost, over photos",with a head,195,"both, half the rim",0.9643,0.9293,0.9895,0.0085,-0.0050,0.0255
+"caught at 3% lost, over photos",with a head,195,"both, half the rim",0.9608,0.8796,0.9929,0.0029,-0.0180,0.0400
+"caught at 5% lost, over photos",with a head,195,"both, half the rim",0.9795,0.9416,0.9973,0.0216,-0.0188,0.0376
+"caught, averaged up to 10% lost, over photos",with a head,195,"both, twice the rim",0.9631,0.9303,0.9880,0.0074,-0.0058,0.0238
+"caught at 3% lost, over photos",with a head,195,"both, twice the rim",0.9609,0.8980,0.9913,0.0030,-0.0192,0.0428
+"caught at 5% lost, over photos",with a head,195,"both, twice the rim",0.9737,0.9415,0.9970,0.0158,-0.0214,0.0332
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,head,0.8761,0.8012,0.9594,,,
+"caught at 3% lost, over photos",heads under 200 px,103,head,0.8761,0.7989,0.9570,,,
+"caught at 5% lost, over photos",heads under 200 px,103,head,0.8761,0.7995,0.9596,,,
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,outline,0.8682,0.7907,0.9676,-0.0079,-0.0617,0.0445
+"caught at 3% lost, over photos",heads under 200 px,103,outline,0.8604,0.7815,0.9693,-0.0157,-0.0658,0.0448
+"caught at 5% lost, over photos",heads under 200 px,103,outline,0.8604,0.7862,0.9715,-0.0157,-0.0644,0.0469
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,"outline, half the rim",0.8941,0.8270,0.9682,0.0180,-0.0497,0.0573
+"caught at 3% lost, over photos",heads under 200 px,103,"outline, half the rim",0.8941,0.8257,0.9676,0.0180,-0.0440,0.0585
+"caught at 5% lost, over photos",heads under 200 px,103,"outline, half the rim",0.8941,0.8262,0.9686,0.0180,-0.0531,0.0579
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,"outline, twice the rim",0.8724,0.7853,0.9692,-0.0037,-0.0797,0.0750
+"caught at 3% lost, over photos",heads under 200 px,103,"outline, twice the rim",0.8473,0.7680,0.9692,-0.0288,-0.0866,0.0749
+"caught at 5% lost, over photos",heads under 200 px,103,"outline, twice the rim",0.8473,0.7740,0.9710,-0.0288,-0.0845,0.0854
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,head in the outline,0.8644,0.7823,0.9600,-0.0117,-0.0666,0.0419
+"caught at 3% lost, over photos",heads under 200 px,103,head in the outline,0.8476,0.7690,0.9609,-0.0285,-0.0797,0.0413
+"caught at 5% lost, over photos",heads under 200 px,103,head in the outline,0.8476,0.7757,0.9636,-0.0285,-0.0728,0.0450
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,"head in the outline, half the rim",0.7830,0.5877,0.9626,-0.0932,-0.2653,0.0560
+"caught at 3% lost, over photos",heads under 200 px,103,"head in the outline, half the rim",0.6752,0.5477,0.9626,-0.2010,-0.2996,0.0569
+"caught at 5% lost, over photos",heads under 200 px,103,"head in the outline, half the rim",0.6752,0.5598,0.9642,-0.2010,-0.2923,0.0604
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,"head in the outline, twice the rim",0.8947,0.8299,0.9586,0.0186,-0.0407,0.0637
+"caught at 3% lost, over photos",heads under 200 px,103,"head in the outline, twice the rim",0.8947,0.8298,0.9585,0.0186,-0.0412,0.0677
+"caught at 5% lost, over photos",heads under 200 px,103,"head in the outline, twice the rim",0.8947,0.8298,0.9595,0.0186,-0.0501,0.0676
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,both,0.8812,0.8130,0.9727,0.0050,-0.0262,0.0413
+"caught at 3% lost, over photos",heads under 200 px,103,both,0.8805,0.8104,0.9728,0.0044,-0.0270,0.0416
+"caught at 5% lost, over photos",heads under 200 px,103,both,0.8805,0.8112,0.9747,0.0044,-0.0270,0.0416
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,"both, half the rim",0.8805,0.8128,0.9733,0.0044,-0.0267,0.0406
+"caught at 3% lost, over photos",heads under 200 px,103,"both, half the rim",0.8805,0.8101,0.9739,0.0044,-0.0274,0.0416
+"caught at 5% lost, over photos",heads under 200 px,103,"both, half the rim",0.8805,0.8114,0.9750,0.0044,-0.0274,0.0420
+"caught, averaged up to 10% lost, over photos",heads under 200 px,103,"both, twice the rim",0.8854,0.8075,0.9735,0.0093,-0.0386,0.0584
+"caught at 3% lost, over photos",heads under 200 px,103,"both, twice the rim",0.8641,0.7925,0.9735,-0.0120,-0.0510,0.0591
+"caught at 5% lost, over photos",heads under 200 px,103,"both, twice the rim",0.8641,0.7969,0.9759,-0.0120,-0.0474,0.0629
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,head,0.9539,0.8522,1.0000,,,
+"caught at 3% lost, over photos",heads from 200 px,92,head,0.9570,0.8467,1.0000,,,
+"caught at 5% lost, over photos",heads from 200 px,92,head,0.9570,0.8542,1.0000,,,
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,outline,0.9649,0.8624,1.0000,0.0110,-0.0827,0.1075
+"caught at 3% lost, over photos",heads from 200 px,92,outline,0.9570,0.7351,1.0000,0.0000,-0.2027,0.1122
+"caught at 5% lost, over photos",heads from 200 px,92,outline,1.0000,0.8447,1.0000,0.0430,-0.0811,0.1324
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,"outline, half the rim",0.9700,0.8743,1.0000,0.0161,-0.0751,0.1135
+"caught at 3% lost, over photos",heads from 200 px,92,"outline, half the rim",0.9785,0.7361,1.0000,0.0215,-0.2027,0.1263
+"caught at 5% lost, over photos",heads from 200 px,92,"outline, half the rim",1.0000,0.8732,1.0000,0.0430,-0.0742,0.1391
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,"outline, twice the rim",0.9568,0.8354,1.0000,0.0029,-0.1209,0.1050
+"caught at 3% lost, over photos",heads from 200 px,92,"outline, twice the rim",0.8826,0.6859,1.0000,-0.0744,-0.2413,0.1107
+"caught at 5% lost, over photos",heads from 200 px,92,"outline, twice the rim",0.9785,0.7752,1.0000,0.0215,-0.1818,0.1263
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,head in the outline,0.9949,0.9693,1.0000,0.0410,-0.0044,0.1418
+"caught at 3% lost, over photos",heads from 200 px,92,head in the outline,1.0000,0.9381,1.0000,0.0430,-0.0262,0.1409
+"caught at 5% lost, over photos",heads from 200 px,92,head in the outline,1.0000,0.9753,1.0000,0.0430,0.0000,0.1443
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,"head in the outline, half the rim",0.9969,0.9817,1.0000,0.0430,0.0000,0.1418
+"caught at 3% lost, over photos",heads from 200 px,92,"head in the outline, half the rim",1.0000,0.9736,1.0000,0.0430,0.0000,0.1458
+"caught at 5% lost, over photos",heads from 200 px,92,"head in the outline, half the rim",1.0000,1.0000,1.0000,0.0430,0.0000,0.1458
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,"head in the outline, twice the rim",0.9949,0.9693,1.0000,0.0410,-0.0044,0.1418
+"caught at 3% lost, over photos",heads from 200 px,92,"head in the outline, twice the rim",1.0000,0.9381,1.0000,0.0430,-0.0262,0.1409
+"caught at 5% lost, over photos",heads from 200 px,92,"head in the outline, twice the rim",1.0000,0.9753,1.0000,0.0430,0.0000,0.1443
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,both,0.9898,0.9480,1.0000,0.0358,-0.0076,0.1252
+"caught at 3% lost, over photos",heads from 200 px,92,both,1.0000,0.8865,1.0000,0.0430,-0.0476,0.1324
+"caught at 5% lost, over photos",heads from 200 px,92,both,1.0000,0.9400,1.0000,0.0430,-0.0003,0.1418
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,"both, half the rim",0.9918,0.9567,1.0000,0.0379,-0.0038,0.1265
+"caught at 3% lost, over photos",heads from 200 px,92,"both, half the rim",1.0000,0.9121,1.0000,0.0430,-0.0000,0.1370
+"caught at 5% lost, over photos",heads from 200 px,92,"both, half the rim",1.0000,0.9691,1.0000,0.0430,0.0000,0.1418
+"caught, averaged up to 10% lost, over photos",heads from 200 px,92,"both, twice the rim",0.9867,0.9394,1.0000,0.0328,-0.0078,0.1189
+"caught at 3% lost, over photos",heads from 200 px,92,"both, twice the rim",0.9785,0.8812,1.0000,0.0215,-0.0476,0.1202
+"caught at 5% lost, over photos",heads from 200 px,92,"both, twice the rim",1.0000,0.9251,1.0000,0.0430,-0.0003,0.1402
+"caught, averaged up to 10% lost, over photographers",all,215,head,0.7187,0.6214,0.8178,,,
+"caught at 3% lost, over photographers",all,215,head,0.6861,0.5504,0.8180,,,
+"caught at 5% lost, over photographers",all,215,head,0.7489,0.5904,0.8551,,,
+"caught, averaged up to 10% lost, over photographers",all,215,outline,0.7816,0.6889,0.8796,0.0629,-0.0138,0.1357
+"caught at 3% lost, over photographers",all,215,outline,0.7556,0.6309,0.8780,0.0696,-0.0354,0.1651
+"caught at 5% lost, over photographers",all,215,outline,0.7793,0.6747,0.9127,0.0304,-0.0586,0.1680
+"caught, averaged up to 10% lost, over photographers",all,215,"outline, half the rim",0.7921,0.7051,0.8844,0.0734,-0.0063,0.1483
+"caught at 3% lost, over photographers",all,215,"outline, half the rim",0.7295,0.6559,0.8827,0.0435,-0.0429,0.1786
+"caught at 5% lost, over photographers",all,215,"outline, half the rim",0.7904,0.6795,0.9193,0.0415,-0.0538,0.1723
+"caught, averaged up to 10% lost, over photographers",all,215,"outline, twice the rim",0.7724,0.6831,0.8726,0.0537,-0.0242,0.1330
+"caught at 3% lost, over photographers",all,215,"outline, twice the rim",0.7489,0.6278,0.8647,0.0628,-0.0483,0.1815
+"caught at 5% lost, over photographers",all,215,"outline, twice the rim",0.7793,0.6819,0.9000,0.0304,-0.0644,0.1688
+"caught, averaged up to 10% lost, over photographers",all,215,head in the outline,0.7372,0.6406,0.8365,0.0185,-0.0172,0.0597
+"caught at 3% lost, over photographers",all,215,head in the outline,0.7078,0.5729,0.8395,0.0217,-0.0423,0.0889
+"caught at 5% lost, over photographers",all,215,head in the outline,0.7576,0.6207,0.8691,0.0087,-0.0517,0.1095
+"caught, averaged up to 10% lost, over photographers",all,215,"head in the outline, half the rim",0.7134,0.5826,0.8395,-0.0054,-0.0807,0.0594
+"caught at 3% lost, over photographers",all,215,"head in the outline, half the rim",0.6726,0.3817,0.8530,-0.0135,-0.2203,0.1151
+"caught at 5% lost, over photographers",all,215,"head in the outline, half the rim",0.7783,0.6166,0.8772,0.0294,-0.0586,0.1323
+"caught, averaged up to 10% lost, over photographers",all,215,"head in the outline, twice the rim",0.7317,0.6443,0.8263,0.0130,-0.0254,0.0570
+"caught at 3% lost, over photographers",all,215,"head in the outline, twice the rim",0.6904,0.5992,0.8200,0.0043,-0.0484,0.0958
+"caught at 5% lost, over photographers",all,215,"head in the outline, twice the rim",0.7489,0.6316,0.8591,0.0000,-0.0701,0.0833
+"caught, averaged up to 10% lost, over photographers",all,215,both,0.8131,0.7255,0.8984,0.0944,0.0392,0.1528
+"caught at 3% lost, over photographers",all,215,both,0.7880,0.6543,0.9051,0.1020,0.0207,0.1792
+"caught at 5% lost, over photographers",all,215,both,0.8315,0.6992,0.9280,0.0826,0.0073,0.1851
+"caught, averaged up to 10% lost, over photographers",all,215,"both, half the rim",0.8205,0.7295,0.9049,0.1018,0.0446,0.1601
+"caught at 3% lost, over photographers",all,215,"both, half the rim",0.7947,0.6544,0.9127,0.1087,0.0240,0.1897
+"caught at 5% lost, over photographers",all,215,"both, half the rim",0.8445,0.7006,0.9334,0.0957,0.0163,0.1980
+"caught, averaged up to 10% lost, over photographers",all,215,"both, twice the rim",0.8088,0.7220,0.8963,0.0900,0.0366,0.1497
+"caught at 3% lost, over photographers",all,215,"both, twice the rim",0.7967,0.6500,0.8980,0.1106,0.0217,0.1818
+"caught at 5% lost, over photographers",all,215,"both, twice the rim",0.8315,0.7128,0.9218,0.0826,0.0077,0.1833
+"caught, averaged up to 10% lost, over photographers",with a head,195,head,0.8315,0.7267,0.9297,,,
+"caught at 3% lost, over photographers",with a head,195,head,0.7940,0.6416,0.9412,,,
+"caught at 5% lost, over photographers",with a head,195,head,0.8662,0.6912,0.9691,,,
+"caught, averaged up to 10% lost, over photographers",with a head,195,outline,0.8389,0.7423,0.9362,0.0074,-0.0720,0.0805
+"caught at 3% lost, over photographers",with a head,195,outline,0.8090,0.6672,0.9397,0.0150,-0.0968,0.1145
+"caught at 5% lost, over photographers",with a head,195,outline,0.8362,0.7285,0.9767,-0.0300,-0.1225,0.1186
+"caught, averaged up to 10% lost, over photographers",with a head,195,"outline, half the rim",0.8459,0.7496,0.9370,0.0144,-0.0632,0.0915
+"caught at 3% lost, over photographers",with a head,195,"outline, half the rim",0.7740,0.6911,0.9420,-0.0200,-0.1069,0.1238
+"caught at 5% lost, over photographers",with a head,195,"outline, half the rim",0.8440,0.7205,0.9785,-0.0222,-0.1268,0.1237
+"caught, averaged up to 10% lost, over photographers",with a head,195,"outline, twice the rim",0.8263,0.7365,0.9281,-0.0052,-0.0803,0.0785
+"caught at 3% lost, over photographers",with a head,195,"outline, twice the rim",0.8012,0.6625,0.9215,0.0072,-0.1128,0.1302
+"caught at 5% lost, over photographers",with a head,195,"outline, twice the rim",0.8362,0.7308,0.9604,-0.0300,-0.1324,0.1143
+"caught, averaged up to 10% lost, over photographers",with a head,195,head in the outline,0.8528,0.7472,0.9484,0.0213,-0.0199,0.0670
+"caught at 3% lost, over photographers",with a head,195,head in the outline,0.8190,0.6666,0.9605,0.0250,-0.0455,0.1053
+"caught at 5% lost, over photographers",with a head,195,head in the outline,0.8762,0.7243,0.9810,0.0100,-0.0566,0.1165
+"caught, averaged up to 10% lost, over photographers",with a head,195,"head in the outline, half the rim",0.8254,0.6781,0.9477,-0.0062,-0.0900,0.0666
+"caught at 3% lost, over photographers",with a head,195,"head in the outline, half the rim",0.7784,0.4477,0.9709,-0.0155,-0.2608,0.1400
+"caught at 5% lost, over photographers",with a head,195,"head in the outline, half the rim",0.9000,0.7171,0.9893,0.0338,-0.0598,0.1442
+"caught, averaged up to 10% lost, over photographers",with a head,195,"head in the outline, twice the rim",0.8465,0.7531,0.9401,0.0150,-0.0284,0.0606
+"caught at 3% lost, over photographers",with a head,195,"head in the outline, twice the rim",0.7990,0.7001,0.9407,0.0050,-0.0529,0.1092
+"caught at 5% lost, over photographers",with a head,195,"head in the outline, twice the rim",0.8662,0.7402,0.9709,0.0000,-0.0839,0.0920
+"caught, averaged up to 10% lost, over photographers",with a head,195,both,0.8751,0.7793,0.9600,0.0436,-0.0049,0.0935
+"caught at 3% lost, over photographers",with a head,195,both,0.8462,0.6871,0.9708,0.0522,-0.0306,0.1354
+"caught at 5% lost, over photographers",with a head,195,both,0.8962,0.7466,0.9900,0.0300,-0.0505,0.1383
+"caught, averaged up to 10% lost, over photographers",with a head,195,"both, half the rim",0.8786,0.7824,0.9637,0.0471,-0.0032,0.0991
+"caught at 3% lost, over photographers",with a head,195,"both, half the rim",0.8490,0.6837,0.9766,0.0550,-0.0311,0.1403
+"caught at 5% lost, over photographers",with a head,195,"both, half the rim",0.9062,0.7392,0.9893,0.0400,-0.0460,0.1505
+"caught, averaged up to 10% lost, over photographers",with a head,195,"both, twice the rim",0.8701,0.7777,0.9550,0.0386,-0.0080,0.0895
+"caught at 3% lost, over photographers",with a head,195,"both, twice the rim",0.8562,0.6888,0.9637,0.0622,-0.0278,0.1359
+"caught at 5% lost, over photographers",with a head,195,"both, twice the rim",0.8962,0.7644,0.9810,0.0300,-0.0451,0.1369
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,head,0.7002,0.6090,0.8479,,,
+"caught at 3% lost, over photographers",heads under 200 px,103,head,0.7002,0.6079,0.8478,,,
+"caught at 5% lost, over photographers",heads under 200 px,103,head,0.7002,0.6079,0.8478,,,
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,outline,0.7243,0.6396,0.9083,0.0241,-0.0460,0.1224
+"caught at 3% lost, over photographers",heads under 200 px,103,outline,0.7230,0.6392,0.9041,0.0227,-0.0471,0.1233
+"caught at 5% lost, over photographers",heads under 200 px,103,outline,0.7230,0.6392,0.9041,0.0227,-0.0471,0.1233
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,"outline, half the rim",0.7798,0.6943,0.9036,0.0795,-0.0278,0.1573
+"caught at 3% lost, over photographers",heads under 200 px,103,"outline, half the rim",0.7798,0.6943,0.9018,0.0795,-0.0284,0.1591
+"caught at 5% lost, over photographers",heads under 200 px,103,"outline, half the rim",0.7798,0.6943,0.9018,0.0795,-0.0284,0.1591
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,"outline, twice the rim",0.7043,0.6132,0.9223,0.0041,-0.0723,0.1552
+"caught at 3% lost, over photographers",heads under 200 px,103,"outline, twice the rim",0.7002,0.6078,0.9222,0.0000,-0.0761,0.1552
+"caught at 5% lost, over photographers",heads under 200 px,103,"outline, twice the rim",0.7002,0.6078,0.9222,0.0000,-0.0761,0.1552
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,head in the outline,0.6959,0.6059,0.8722,-0.0043,-0.0568,0.0778
+"caught at 3% lost, over photographers",heads under 200 px,103,head in the outline,0.6946,0.6038,0.8693,-0.0057,-0.0581,0.0778
+"caught at 5% lost, over photographers",heads under 200 px,103,head in the outline,0.6946,0.6038,0.8693,-0.0057,-0.0581,0.0778
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,"head in the outline, half the rim",0.4553,0.3578,0.8624,-0.2450,-0.3354,0.0976
+"caught at 3% lost, over photographers",heads under 200 px,103,"head in the outline, half the rim",0.4406,0.3457,0.8603,-0.2596,-0.3419,0.0982
+"caught at 5% lost, over photographers",heads under 200 px,103,"head in the outline, half the rim",0.4406,0.3457,0.8603,-0.2596,-0.3419,0.0982
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,"head in the outline, twice the rim",0.7357,0.6506,0.8657,0.0354,-0.0252,0.1023
+"caught at 3% lost, over photographers",heads under 200 px,103,"head in the outline, twice the rim",0.7343,0.6494,0.8641,0.0341,-0.0263,0.1023
+"caught at 5% lost, over photographers",heads under 200 px,103,"head in the outline, twice the rim",0.7343,0.6494,0.8641,0.0341,-0.0263,0.1023
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,both,0.7292,0.6431,0.9047,0.0290,-0.0233,0.1080
+"caught at 3% lost, over photographers",heads under 200 px,103,both,0.7286,0.6415,0.9041,0.0284,-0.0235,0.1087
+"caught at 5% lost, over photographers",heads under 200 px,103,both,0.7286,0.6415,0.9041,0.0284,-0.0235,0.1087
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,"both, half the rim",0.7343,0.6462,0.9104,0.0341,-0.0227,0.1075
+"caught at 3% lost, over photographers",heads under 200 px,103,"both, half the rim",0.7343,0.6458,0.9067,0.0341,-0.0230,0.1087
+"caught at 5% lost, over photographers",heads under 200 px,103,"both, half the rim",0.7343,0.6458,0.9067,0.0341,-0.0230,0.1087
+"caught, averaged up to 10% lost, over photographers",heads under 200 px,103,"both, twice the rim",0.7037,0.6161,0.9112,0.0035,-0.0455,0.1247
+"caught at 3% lost, over photographers",heads under 200 px,103,"both, twice the rim",0.7002,0.6123,0.9111,0.0000,-0.0471,0.1250
+"caught at 5% lost, over photographers",heads under 200 px,103,"both, twice the rim",0.7002,0.6123,0.9111,0.0000,-0.0471,0.1250
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,head,0.8352,0.6071,1.0000,,,
+"caught at 3% lost, over photographers",heads from 200 px,92,head,0.8462,0.5997,1.0000,,,
+"caught at 5% lost, over photographers",heads from 200 px,92,head,0.8462,0.6000,1.0000,,,
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,outline,0.9048,0.7285,1.0000,0.0696,-0.1310,0.3135
+"caught at 3% lost, over photographers",heads from 200 px,92,outline,0.8462,0.5833,1.0000,0.0000,-0.2727,0.3333
+"caught at 5% lost, over photographers",heads from 200 px,92,outline,0.9231,0.6364,1.0000,0.0769,-0.2500,0.3571
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,"outline, half the rim",0.9231,0.7687,1.0000,0.0879,-0.1072,0.3333
+"caught at 3% lost, over photographers",heads from 200 px,92,"outline, half the rim",0.9231,0.6000,1.0000,0.0769,-0.2632,0.3571
+"caught at 5% lost, over photographers",heads from 200 px,92,"outline, half the rim",1.0000,0.6667,1.0000,0.1538,-0.2106,0.3750
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,"outline, twice the rim",0.8828,0.6825,1.0000,0.0476,-0.1810,0.3016
+"caught at 3% lost, over photographers",heads from 200 px,92,"outline, twice the rim",0.7692,0.5455,1.0000,-0.0769,-0.3333,0.3077
+"caught at 5% lost, over photographers",heads from 200 px,92,"outline, twice the rim",0.9231,0.5833,1.0000,0.0769,-0.2857,0.3338
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,head in the outline,0.9780,0.9048,1.0000,0.1429,-0.0204,0.3750
+"caught at 3% lost, over photographers",heads from 200 px,92,head in the outline,1.0000,0.8000,1.0000,0.1538,-0.0909,0.3846
+"caught at 5% lost, over photographers",heads from 200 px,92,head in the outline,1.0000,0.8571,1.0000,0.1538,0.0000,0.3846
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,"head in the outline, half the rim",0.9890,0.9365,1.0000,0.1538,0.0000,0.3846
+"caught at 3% lost, over photographers",heads from 200 px,92,"head in the outline, half the rim",1.0000,0.9000,1.0000,0.1538,0.0000,0.3846
+"caught at 5% lost, over photographers",heads from 200 px,92,"head in the outline, half the rim",1.0000,1.0000,1.0000,0.1538,0.0000,0.3846
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,"head in the outline, twice the rim",0.9780,0.9048,1.0000,0.1429,-0.0204,0.3750
+"caught at 3% lost, over photographers",heads from 200 px,92,"head in the outline, twice the rim",1.0000,0.8000,1.0000,0.1538,-0.0909,0.3846
+"caught at 5% lost, over photographers",heads from 200 px,92,"head in the outline, twice the rim",1.0000,0.8571,1.0000,0.1538,0.0000,0.3846
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,both,0.9560,0.8413,1.0000,0.1209,-0.0317,0.3334
+"caught at 3% lost, over photographers",heads from 200 px,92,both,1.0000,0.6667,1.0000,0.1538,-0.1538,0.3636
+"caught at 5% lost, over photographers",heads from 200 px,92,both,1.0000,0.7500,1.0000,0.1538,-0.0909,0.3750
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,"both, half the rim",0.9670,0.8701,1.0000,0.1319,-0.0179,0.3393
+"caught at 3% lost, over photographers",heads from 200 px,92,"both, half the rim",1.0000,0.7500,1.0000,0.1538,-0.0011,0.3636
+"caught at 5% lost, over photographers",heads from 200 px,92,"both, half the rim",1.0000,0.8333,1.0000,0.1538,0.0000,0.3750
+"caught, averaged up to 10% lost, over photographers",heads from 200 px,92,"both, twice the rim",0.9451,0.8095,1.0000,0.1099,-0.0318,0.3187
+"caught at 3% lost, over photographers",heads from 200 px,92,"both, twice the rim",0.9231,0.6667,1.0000,0.0769,-0.1538,0.3333
+"caught at 5% lost, over photographers",heads from 200 px,92,"both, twice the rim",1.0000,0.7273,1.0000,0.1538,-0.0909,0.3636
+pairs in the right order,all,182,head,0.7555,0.6906,0.8202,,,
+pairs in the right order,all,182,outline,0.7418,0.6778,0.8057,-0.0137,-0.0926,0.0597
+pairs in the right order,all,182,"outline, half the rim",0.6566,0.5847,0.7285,-0.0989,-0.1803,-0.0172
+pairs in the right order,all,182,"outline, twice the rim",0.7335,0.6676,0.8022,-0.0220,-0.1000,0.0535
+pairs in the right order,all,182,head in the outline,0.6786,0.6111,0.7471,-0.0769,-0.1393,-0.0191
+pairs in the right order,all,182,"head in the outline, half the rim",0.6374,0.5718,0.7070,-0.1181,-0.1801,-0.0580
+pairs in the right order,all,182,"head in the outline, twice the rim",0.6896,0.6208,0.7585,-0.0659,-0.1250,-0.0082
+pairs in the right order,all,182,both,0.7280,0.6630,0.7951,-0.0275,-0.0899,0.0333
+pairs in the right order,all,182,"both, half the rim",0.6676,0.6000,0.7350,-0.0879,-0.1585,-0.0212
+pairs in the right order,all,182,"both, twice the rim",0.7280,0.6648,0.7933,-0.0275,-0.0862,0.0335
+pairs in the right order,two heads,164,head,0.7744,0.7066,0.8393,,,
+pairs in the right order,two heads,164,outline,0.7591,0.6897,0.8260,-0.0152,-0.0930,0.0663
+pairs in the right order,two heads,164,"outline, half the rim",0.6707,0.5975,0.7436,-0.1037,-0.1857,-0.0181
+pairs in the right order,two heads,164,"outline, twice the rim",0.7500,0.6805,0.8182,-0.0244,-0.1018,0.0533
+pairs in the right order,two heads,164,head in the outline,0.7409,0.6707,0.8068,-0.0335,-0.0953,0.0216
+pairs in the right order,two heads,164,"head in the outline, half the rim",0.6951,0.6250,0.7630,-0.0793,-0.1416,-0.0216
+pairs in the right order,two heads,164,"head in the outline, twice the rim",0.7530,0.6837,0.8199,-0.0213,-0.0781,0.0355
+pairs in the right order,two heads,164,both,0.7500,0.6805,0.8171,-0.0244,-0.0838,0.0370
+pairs in the right order,two heads,164,"both, half the rim",0.6829,0.6090,0.7546,-0.0915,-0.1615,-0.0179
+pairs in the right order,two heads,164,"both, twice the rim",0.7500,0.6864,0.8137,-0.0244,-0.0828,0.0355
+pairs in the right order,two heads from 200 px,41,head,0.8293,0.7073,0.9302,,,
+pairs in the right order,two heads from 200 px,41,outline,0.7561,0.6282,0.8721,-0.0732,-0.2125,0.0610
+pairs in the right order,two heads from 200 px,41,"outline, half the rim",0.7073,0.5714,0.8372,-0.1220,-0.2683,0.0000
+pairs in the right order,two heads from 200 px,41,"outline, twice the rim",0.7561,0.6250,0.8780,-0.0732,-0.2000,0.0500
+pairs in the right order,two heads from 200 px,41,head in the outline,0.8049,0.6795,0.9125,-0.0244,-0.1410,0.0952
+pairs in the right order,two heads from 200 px,41,"head in the outline, half the rim",0.7439,0.6026,0.8690,-0.0854,-0.2195,0.0349
+pairs in the right order,two heads from 200 px,41,"head in the outline, twice the rim",0.7927,0.6625,0.9024,-0.0366,-0.1464,0.0714
+pairs in the right order,two heads from 200 px,41,both,0.8049,0.6829,0.9094,-0.0244,-0.1500,0.1000
+pairs in the right order,two heads from 200 px,41,"both, half the rim",0.7317,0.5952,0.8571,-0.0976,-0.2250,0.0250
+pairs in the right order,two heads from 200 px,41,"both, twice the rim",0.8049,0.6818,0.9250,-0.0244,-0.1286,0.0750

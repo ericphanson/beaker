@@ -4,7 +4,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use anyhow::{anyhow, Context, Result};
-use beaker::collage::{compose, cut_out_async, save_memory, Cut};
+use beaker::collage::{arrange, cut_out_async, save_memory, Bird, Finish, Layout, Style};
 use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
 use beaker::photo::{self, Source};
@@ -12,7 +12,6 @@ use beaker::record::Record;
 use beaker::series::{self, rank, Shot};
 use beaker::session::{Answer, Device, Engine, Model, ModelRun};
 use beaker::species::{self, Namer};
-use beaker::watch::Watch;
 use beaker::{outputs, overlay};
 use image::DynamicImage;
 use js_sys::{Array, Date, Float32Array, Function, Object, Promise, Reflect};
@@ -229,7 +228,7 @@ impl Names {
 #[wasm_bindgen]
 pub struct Collage {
     cutter: Option<Cutter>,
-    cuts: Vec<Vec<Option<Cut>>>,
+    birds: Vec<Bird>,
 }
 
 #[wasm_bindgen]
@@ -239,7 +238,7 @@ impl Collage {
         let cutter = model(file, "the cutout model", run).and_then(Cutter::new);
         Ok(Self {
             cutter: Some(cutter.map_err(told)?),
-            cuts: Vec::new(),
+            birds: Vec::new(),
         })
     }
 
@@ -248,15 +247,21 @@ impl Collage {
         let cutter = self.cutter.as_ref().expect("it has one from the start");
         let birds = photo.record.birds();
         let cuts = cut_out_async(&photo.photo, birds, cutter).await;
-        self.cuts.push(cuts.map_err(told)?);
-        save_memory(&mut self.cuts, [width, height]).map_err(told)
+        self.birds.extend(cuts.map_err(told)?.into_iter().flatten());
+        save_memory(&mut self.birds, [width, height]);
+        Ok(())
     }
 
     /// Each `seed` gives a different arrangement.
     pub fn compose(&self, width: u32, height: u32, seed: u32) -> Answered<Picture> {
         let size = [width, height];
-        let collage = compose(&self.cuts, size, seed.into(), &Watch::default());
-        Ok(DynamicImage::from(collage.map_err(told)?.pixels).into())
+        let style = Style {
+            seed: seed.into(),
+            ..Style::of(Layout::Packed)
+        };
+        let arranged = arrange(&self.birds, size, &style, &|_| true).map_err(told)?;
+        let picture = arranged.picture(&self.birds, &Finish::default());
+        Ok(DynamicImage::from(picture).into())
     }
 }
 
