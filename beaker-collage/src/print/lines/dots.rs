@@ -97,17 +97,15 @@ impl Dots {
         }
     }
 
-    /// Adds three dots at this distance from a point, on the side of the closest dot: where nothing else is, a line needs
-    /// them to get there.
-    pub fn add_beside(&mut self, at: [f64; 2], radius: f64, step: f64) {
-        let far = |dot: &[f64; 2]| distance(*dot, at);
-        let closest = self.0.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
-        let [x, y] = at;
-        let middle = closest.map_or(0.0, |[u, v]| libm::atan2(v - y, u - x));
-        self.0.extend([-1.0, 0.0, 1.0].map(|k| {
-            let angle = middle + k * step / radius;
+    /// Dots around a point, about `step` apart.
+    pub fn add_ring(&mut self, [x, y]: [f64; 2], radius: f64, step: f64) {
+        use std::f64::consts::TAU;
+        let count = (TAU * radius / step).round().max(6.0);
+        let dot = |k: i32| {
+            let angle = f64::from(k) / count * TAU;
             [x + radius * libm::cos(angle), y + radius * libm::sin(angle)]
-        }));
+        };
+        self.0.extend((0..count as i32).map(dot));
     }
 }
 

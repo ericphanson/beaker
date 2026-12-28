@@ -9,6 +9,8 @@ are from 28 December 2026.
 A second test, [choosing one bird of each species](#choosing-one-bird-of-each-species), asked which of several birds a collage should
 show, and whether stricter rules for birds with missing parts are better. They did not pass, so the limits are still the same.
 
+Three smaller tests are about [eyes in prints](#eyes-in-prints).
+
 ## Summary
 
 - **The rules are much better than none.** For every 100 birds in ordinary photos, somebody has to put back or take out 12. Without the
@@ -238,3 +240,31 @@ the examples. They only read the descriptions.
 - The collages had twelve species, apart from the last one with nine, and none used the layout `packed`, in which cut off birds can stand
   at the edge.
 - The judges saw at most four birds of a species, and only those that were chosen or tried. A whole bird among the others isn't counted.
+
+# Eyes in prints
+
+"Engraving" and "One line" draw each eye again, because it would get lost between the lines. The old eyes had a fixed size, about twice
+that of the real pupil, and a white ring. We tried to draw them as they are in the photo, and asked two AI judges to compare both
+versions. The questions and criteria are in [PLAN.md](PLAN.md#eyes-in-prints).
+
+| Version and print | Pairs | New version truer | New version nicer | Passed |
+|---|---|---|---|---|
+| first, One line | 75 | 57% (46 to 68) | 43% (33 to 53) | no |
+| first, Engraving | 75 | 57% (46 to 67) | 45% (35 to 55) | no |
+| second, One line | 67 | 66% (54 to 77) | 39% (29 to 50) | no |
+| second, Engraving | 67 | 76% (66 to 85) | 56% (46 to 66) | yes |
+| third, One line | 34 | 56% (40 to 72) | 22% (9 to 37) | no |
+
+The numbers are the share of the votes for the new version, where "equal" counts half. Intervals are 95%.
+
+- **"Engraving" has the new eyes.** The pupil is measured in the photo and drawn in its size. There is none where the photo doesn't
+  show one, which means that nothing lighter surrounds it, and the detector's confidence is below 0.75.
+- **"One line" keeps the old ones.** Among its winding lines, a small eye is hard to find, and the judges miss it. They prefer a large eye
+  even in birds whose photo shows none.
+- **The first version left out too many eyes.** It drew one only if its surroundings were much lighter. A black eye in a dark head has
+  little contrast, but people see it, and so does the detector.
+- In groups of six birds, the new engravings were truer in 75% of 35 pairs, but nicer only in 43% (29 to 59).
+
+Both judges are copies of one model with the same instructions. They gave the same answer to the first question for 88 to 93% of the
+pairs, and to the second for 82 to 97%. Whether people share their taste is unknown. The pairs show only the head, larger than it is in
+a collage.
