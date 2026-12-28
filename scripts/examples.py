@@ -114,22 +114,34 @@ def example(folder, observation, number, second=None):
     }
 
 
+def with_margin(bounds, size):
+    """The part of a photo that its cutout shows. The faint edges of a bird can be outside of its bounds."""
+    margin = max(bounds["width"], bounds["height"]) // 20
+    left, top = (max(bounds[side] - margin, 0) for side in "xy")
+    right = min(bounds["x"] + bounds["width"] + margin, size[0])
+    bottom = min(bounds["y"] + bounds["height"] + margin, size[1])
+    return {"x": left, "y": top, "width": right - left, "height": bottom - top}
+
+
 def cut_out(folder, beaker, photos):
     """Writes the birds without their background to cutouts/, and notes where in the photo they were."""
     target = folder / "cutouts"
     target.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as made:
         paths = [folder / photo["file"] for photo in photos]
-        command = [beaker, "cutout", "--trim", "--json", "-o", made, *paths]
+        command = [beaker, "cutout", "--json", "-o", made, *paths]
         lines = subprocess.run(command, check=True, stdout=subprocess.PIPE).stdout
         records = [json.loads(line) for line in lines.splitlines()]
         cutouts = {Path(record["photo"]).name: record["cutout"] for record in records}
         for photo in photos:
             cutout = cutouts[photo["file"]]
             image = Image.open(Path(made) / Path(cutout["file"]).name)
+            part = with_margin(cutout["bounds"], image.size)
+            left, top, width, height = part.values()
+            image = image.crop((left, top, left + width, top + height))
             image.thumbnail((CUTOUT_SIDE, CUTOUT_SIDE), Image.Resampling.LANCZOS)
             image.save(target / photo["file"], quality=QUALITY, method=6)
-            photo["cutout"] = cutout["bounds"]
+            photo["cutout"] = part
 
 
 def main():
