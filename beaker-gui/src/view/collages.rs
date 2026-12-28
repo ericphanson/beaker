@@ -986,10 +986,11 @@ fn pill(ui: &mut Ui, canvas: Rect, text: &str, button: Option<&str>) -> bool {
     let text_line = widgets::elided(painter, text, sans(BODY), ink(), room - extra - 28.0);
     let width = text_line.size().x + extra + 28.0;
     let center = pos2(
-        canvas.center().x.clamp(
-            screen.left() + width / 2.0 + 8.0,
-            screen.right() - width / 2.0 - 8.0,
-        ),
+        canvas
+            .center()
+            .x
+            .min(screen.right() - width / 2.0 - 8.0)
+            .max(screen.left() + width / 2.0 + 8.0),
         // On a tall phone there is some room below the picture.
         screen.bottom() - 26.0 - if is_desk { 170.0 } else { 0.0 },
     );

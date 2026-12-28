@@ -11,7 +11,9 @@ use beaker::detector::{crops, Class};
 use beaker::geometry::BBox;
 use beaker::models::Role;
 use beaker::overlay;
-use beaker::photo::{Photo, Source};
+use beaker::photo::Photo;
+#[cfg(not(target_arch = "wasm32"))]
+use beaker::photo::Source;
 use beaker::record::Record;
 use beaker::series::{GAP, KEEP};
 use beaker::sidecar::Sidecar;
