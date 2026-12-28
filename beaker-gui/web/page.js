@@ -183,6 +183,12 @@ for (const target of [window, visualViewport]) target?.addEventListener('resize'
 visualViewport?.addEventListener('scroll', () => scrollTo(0, 0));
 measure();
 
+// A mouse wheel moves by notches, and egui turns each of them into a short movement. A trackpad already moves smoothly.
+let hasNotches = false;
+addEventListener('wheel', ({ deltaMode, wheelDeltaY }) => {
+  hasNotches = deltaMode !== 0 || (!!wheelDeltaY && wheelDeltaY % 120 === 0);
+}, { capture: true, passive: true });
+
 // iPhones only show the keyboard if a field gets the focus while a finger is lifted. In egui, a field that a button
 // opens gets it some frames later. So the hidden field of eframe gets it at once, and keeps it until egui follows.
 let field = null; // The sides of a button that opens a text field
@@ -250,6 +256,7 @@ export const beaker = {
   order: text => send('order', text),
   append: (name, lines) => send('append', name, lines),
   back: () => history.back(),
+  hasNotches: () => hasNotches,
   dropped: () => dropped.splice(0),
   covered: () => safe,
   canPickFolders: () => !isTouch && 'webkitdirectory' in HTMLInputElement.prototype,

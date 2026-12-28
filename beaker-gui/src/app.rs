@@ -1023,6 +1023,7 @@ impl eframe::App for App {
     #[cfg(target_arch = "wasm32")]
     fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
         input.safe_area_insets = Some(crate::web::covered());
+        crate::web::follow_trackpad(&mut input.events);
     }
 
     /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which crashes.

@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
+use egui::{Event, MouseWheelUnit};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
@@ -51,6 +52,9 @@ extern "C" {
     /// Whether this device is mainly used with fingers.
     #[wasm_bindgen(js_name = hasFinger)]
     pub fn has_finger() -> bool;
+    /// Whether the last scroll came from a mouse wheel with notches, not from a trackpad.
+    #[wasm_bindgen(js_name = hasNotches)]
+    fn has_notches() -> bool;
     pub fn buzz(milliseconds: u32);
     /// Where a button is that opens a text field, for the on-screen keyboard.
     pub fn typing(left: f32, top: f32, right: f32, bottom: f32);
@@ -93,12 +97,42 @@ pub fn covered() -> egui::SafeAreaInsets {
     })
 }
 
+/// Lets the page follow a trackpad at once. egui takes every step of 8 points or more for a notch of a mouse wheel and
+/// spreads it over a tenth of a second, so that the page would lag behind the fingers. Smaller steps are not spread.
+pub fn follow_trackpad(events: &mut Vec<Event>) {
+    let is_large = |event: &Event| {
+        let unit = MouseWheelUnit::Point;
+        matches!(event, Event::MouseWheel { unit: own, delta, .. } if *own == unit && delta.length() >= SMALL)
+    };
+    if !events.iter().any(is_large) || has_notches() {
+        return;
+    }
+    *events = std::mem::take(events)
+        .into_iter()
+        .flat_map(|event| {
+            let steps = match &event {
+                Event::MouseWheel { delta, .. } if is_large(&event) => {
+                    (delta.length() / SMALL).ceil() as usize
+                }
+                _ => 1,
+            };
+            let mut step = event;
+            if let (Event::MouseWheel { delta, .. }, 2..) = (&mut step, steps) {
+                *delta /= steps as f32;
+            }
+            std::iter::repeat_n(step, steps)
+        })
+        .collect();
+}
+
 /// The photos that were dropped on the page since the last call.
 pub fn dropped() -> Vec<PathBuf> {
     let paths = dropped_paths().into_iter();
     let paths = paths.filter_map(|path| path.as_string());
     paths.map(PathBuf::from).collect()
 }
+
+const SMALL: f32 = 7.9;
 
 thread_local! {
     static CTX: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
