@@ -470,7 +470,7 @@ pub struct Collage {
     pub output: Target,
 
     /// Width and height in pixels. The collage gets smaller, in the same shape, rather than show
-    /// birds larger than in their photos
+    /// birds larger than in their photos, unless you use --print
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "3000x2000", value_parser = size)]
     pub size: [u32; 2],
 

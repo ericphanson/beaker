@@ -419,7 +419,7 @@ pub fn arrange(
         },
         progress: &progress,
     };
-    let (mut places, mut center, mut setting) = match &task.style.layout {
+    let (mut places, center, setting) = match &task.style.layout {
         Layout::Packed => packed::arrange(&task)?,
         Layout::Ring => ring::arrange(&task)?,
         Layout::Stare(star) => stare::arrange(&task, *star)?,
@@ -445,21 +445,16 @@ pub fn arrange(
     let sound = places.iter().filter(|place| flaws[place.bird].is_none());
     let scale = sound.map(|place| birds[place.bird].unit / place.size);
     let scale = scale.fold(1.0, f32::min);
-    for place in &mut places {
-        place.at = place.at * scale;
-        place.size *= scale;
-    }
-    center = center * scale;
-    setting.scale(scale);
     let flawed = chosen.iter().filter_map(|&k| Some((k, flaws[k]?)));
-    Ok(Arrangement {
-        size: size.map(|side| ((side as f32 * scale).round() as u32).max(1)),
+    let arrangement = Arrangement {
+        size,
         flawed: flawed.collect(),
         places,
         left_out,
         center,
         setting,
-    })
+    };
+    Ok(arrangement.scaled(scale))
 }
 
 /// Replaces [`Gaze::OneWay`] by the side to which more birds look.
@@ -504,6 +499,21 @@ fn choose(flaws: &[Option<Flaw>]) -> (Vec<usize>, Vec<(usize, Flaw)>) {
 }
 
 impl Arrangement {
+    /// The same arrangement on a larger or smaller canvas. [`arrange`] never enlarges birds, but in a print, the dots and
+    /// lines hide the pixels.
+    pub fn scaled(mut self, times: f32) -> Self {
+        self.size = self
+            .size
+            .map(|side| ((side as f32 * times).round() as u32).max(1));
+        for place in &mut self.places {
+            place.at = place.at * times;
+            place.size *= times;
+        }
+        self.center = self.center * times;
+        self.setting.scale(times);
+        self
+    }
+
     /// Lets all birds look at a point or in a direction, without moving them. This is fast enough to do it
     /// for each frame, but [`motion::Motion`] looks better in a window.
     pub fn look(&mut self, birds: &[Bird], look: Look, aiming: &Aiming) {
@@ -696,6 +706,11 @@ mod tests {
             assert!(found.size[0] < 2000, "{layout:?} {:?}", found.size);
             let ratio = found.size[0] as f32 / found.size[1] as f32;
             assert!((ratio - 1.5).abs() < 0.01);
+            let twice = found.clone().scaled(2.0);
+            assert_eq!(twice.size, found.size.map(|side| 2 * side));
+            let [one, two] =
+                [&found, &twice].map(|found| found.places[0].bounds(&birds[found.places[0].bird]));
+            assert!((two.right - 2.0 * one.right).abs() < 0.1);
         }
     }
 

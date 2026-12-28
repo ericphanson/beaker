@@ -260,7 +260,13 @@ fn make(
             (drawn.picture, None, Shown::Pattern(drawn.birds))
         }
         (None, Design::Layout(layout)) => {
-            let arrangement = arrange(birds, args.size, &style(args, layout), &|_| is_wanted())?;
+            let mut arrangement =
+                arrange(birds, args.size, &style(args, layout), &|_| is_wanted())?;
+            if args.print.is_some() {
+                let times = args.size[0] as f32 / arrangement.size[0] as f32;
+                arrangement = arrangement.scaled(times);
+                arrangement.size = args.size;
+            }
             let scene = args.print.map(|_| Scene::of(&arrangement, birds));
             let picture = match scene {
                 Some(_) => RgbaImage::new(1, 1),

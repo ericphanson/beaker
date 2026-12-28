@@ -52,7 +52,8 @@ pub struct Pose {
     pub lift: f32,
 }
 
-/// The positions and speeds of all birds.
+/// The positions and speeds of all birds. [`Place::bird`] tells it which bird is which, so a bird has to keep its
+/// position in the list as long as it is shown.
 #[derive(Debug, Clone, Default)]
 pub struct Motion {
     /// From back to front.
