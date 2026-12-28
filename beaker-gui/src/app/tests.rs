@@ -919,8 +919,9 @@ fn thousands_of_photos_are_scrolled_smoothly() {
         gui.state_mut().apply(Action::Go(place), &ctx);
         step(&mut gui);
         gui.hover_at(egui::pos2(600.0, 500.0));
-        let start = Instant::now();
+        let mut frames = Vec::new();
         for _ in 0..60 {
+            let start = Instant::now();
             gui.event(Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 source: egui::MouseWheelSource::Wheel,
@@ -929,10 +930,13 @@ fn thousands_of_photos_are_scrolled_smoothly() {
                 modifiers: Modifiers::NONE,
             });
             gui.step();
+            frames.push(start.elapsed());
         }
-        let frame = start.elapsed() / 60;
+        // Other tests interrupt some of the frames, but work that grows with the number of photos slows all of them down.
+        frames.sort();
+        let frame = frames[frames.len() / 4];
         println!("{}: {frame:?} per frame", place.title());
-        // Tests are not optimized, and the machine is busy with others.
+        // Tests are not optimized
         assert!(frame < Duration::from_millis(60), "{frame:?}");
     }
 }
