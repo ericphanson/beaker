@@ -15,7 +15,7 @@ use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
 use crate::distance::{signed_distances, smoothed};
-use crate::flaw;
+use crate::flaw::{self, Flaw};
 use crate::geometry::{elevation, Point, Rect};
 use crate::place::Place;
 
@@ -243,6 +243,12 @@ impl Bird {
     /// Whether something in front of the bird tore the cutout into pieces.
     pub fn is_torn(&self) -> bool {
         self.whole < flaw::WHOLE && self.about.others == 0
+    }
+
+    /// What is missing of the bird, whatever the others in the collage are like. `Flaw::Headless` depends on the others.
+    pub fn missing_part(&self) -> Option<Flaw> {
+        let is_cut = self.is_cut.contains(&true);
+        (self.is_torn().then_some(Flaw::Torn)).or(is_cut.then_some(Flaw::CutOff))
     }
 
     /// Whether a point, in units, is on the face or less than `reach` away from it.

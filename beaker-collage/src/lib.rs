@@ -299,7 +299,7 @@ pub struct Arrangement {
     pub places: Vec<Place>,
     /// Birds without a place, and why.
     pub left_out: Vec<(usize, Flaw)>,
-    /// Birds that have a place in spite of a flaw, because there are only a few birds.
+    /// Birds that have a place in spite of a flaw, because there are only a few birds or a person wants them.
     pub flawed: Vec<(usize, Flaw)>,
     /// The point around which the birds are arranged.
     pub center: Point,
@@ -700,9 +700,11 @@ mod tests {
         assert_eq!(found.left_out, [(4, Flaw::TooSmall), (7, Flaw::CutOff)]);
         assert!(found.flawed.is_empty());
         let few = arranged(&birds[4..8], SIZE, &style);
-        assert_eq!(few.places.len(), 4);
-        assert!(few.left_out.is_empty());
-        assert_eq!(few.flawed, [(0, Flaw::TooSmall), (3, Flaw::CutOff)]);
+        assert_eq!(few.places.len(), 3);
+        assert_eq!(few.left_out, [(3, Flaw::CutOff)]);
+        assert_eq!(few.flawed, [(0, Flaw::TooSmall)]);
+        let alone = arranged(&birds[7..8], SIZE, &style);
+        assert_eq!(alone.flawed, [(0, Flaw::CutOff)]);
     }
 
     #[test]
