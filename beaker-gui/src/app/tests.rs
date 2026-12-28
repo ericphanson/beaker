@@ -435,7 +435,7 @@ fn photos_can_be_seen_while_a_server_is_silent() {
     wait_for(&mut gui, "2 species in 12 photos");
     wait_for(&mut gui, "Birds in 6 of 12");
     click_first(&mut gui, "Birds in 6 of 12");
-    assert_sees(&gui, &["Model for finding birds"]);
+    wait_for(&mut gui, "Model for finding birds");
     click(&mut gui, "Stop");
     wait_for(&mut gui, "Stopped");
     click(&mut gui, "Go on");
