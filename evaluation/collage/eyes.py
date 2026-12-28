@@ -5,9 +5,9 @@
 """Compares how two versions of beaker draw eyes in prints. PLAN.md has the questions.
 
 beaker detect --json --device cpu photos > birds.jsonl
-eyes birds.jsonl birds.csv test OLD      (cargo build --release -p beaker --example eyes, at the older commit)
-eyes birds.jsonl birds.csv test NEW      (the same at the newer one)
-uv run eyes.py sheets OLD NEW OUT        draw the sheets for the judges, and write key.csv
+eyes birds.jsonl OLD                     (cargo build --release -p beaker --example eyes, with print/ of the older commit)
+eyes birds.jsonl NEW                     (the same with the newer one)
+uv run eyes.py sheets OLD NEW OUT        draw the sheets for the judges, and write key.csv (add `lines` for only one print)
 uv run eyes.py score OUT/key.csv judge-1.csv judge-2.csv
 """
 
@@ -32,16 +32,14 @@ def crop(path: Path, eye: dict) -> Image.Image:
     return piece.resize((SIDE, SIDE), Image.LANCZOS)
 
 
-def sheets(old: Path, new: Path, out: Path) -> None:
+def sheets(old: Path, new: Path, out: Path, prints: list[str]) -> None:
     out.mkdir(parents=True, exist_ok=True)
     dice = np.random.default_rng(SEED)
     eyes = pl.read_csv(new / "eyes.csv").with_row_index("eye")
     assert eyes.drop("eye").equals(pl.read_csv(old / "eyes.csv")), "other eyes"
     # One eye of each bird that is alone, and all in the groups, where they are different birds.
     eyes = eyes.filter((pl.col("birds") > 1) | pl.col("picture").is_first_distinct())
-    pairs = [
-        (eye, print_) for print_ in ("lines", "engraving") for eye in eyes.to_dicts()
-    ]
+    pairs = [(eye, print_) for print_ in prints for eye in eyes.to_dicts()]
     key = []
     order = dice.permutation(len(pairs))
     for start in range(0, len(pairs), 2 * ROWS):
@@ -106,6 +104,8 @@ def score(key: Path, judges: list[Path]) -> None:
             ),
         ]:
             own = votes[:, is_in.to_numpy()]
+            if own.size == 0:
+                continue
             means = own.mean(axis=0)
             again = means[dice.integers(len(means), size=(10_000, len(means)))].mean(
                 axis=1
@@ -119,8 +119,8 @@ def score(key: Path, judges: list[Path]) -> None:
 
 if __name__ == "__main__":
     match sys.argv[1:]:
-        case ["sheets", old, new, out]:
-            sheets(Path(old), Path(new), Path(out))
+        case ["sheets", old, new, out, *prints]:
+            sheets(Path(old), Path(new), Path(out), prints or ["lines", "engraving"])
         case ["score", key, *judges]:
             score(Path(key), [Path(judge) for judge in judges])
         case _:
