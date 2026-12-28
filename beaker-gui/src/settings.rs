@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::collection::{KindOrder, PhotoOrder, Rules};
+use crate::save::Plan;
 use crate::work::Options;
 
 /// The size of tiles.
@@ -61,8 +62,12 @@ pub struct Settings {
     pub near: Option<f32>,
     /// Whether what beaker found is drawn on all photos.
     pub parts: bool,
+    /// Whether the GUI is always light (`false`) or dark, or follows the system.
+    pub is_dark: Option<bool>,
     /// Which gray is behind single photos, an index into `style::STAGES`.
     pub stage: usize,
+    /// How things were saved last.
+    pub plan: Plan,
     /// The models that the owner has agreed to download, as `work::made_by` describes them.
     pub agreed_to: [String; 3],
     #[serde(skip)]

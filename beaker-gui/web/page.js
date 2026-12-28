@@ -8,6 +8,9 @@ const RAW = '.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
+// With ?frames, a line says how smoothly the last scroll went.
+const frames = new URLSearchParams(location.search).has('frames') ? await import('./frames.js') : null;
+
 // ── Files ──────────────────────────────────────────────────────────────────
 
 // The sizes of the owner's photos, by the paths that beaker knows them by. The worker has the files.
@@ -103,6 +106,7 @@ function startWorker() {
 }
 
 function hear(data) {
+  if (data.made) made = data.made;
   if (data.text) app.hear(data.text, data.pixels);
   if (data.own) app.hear_own(data.own);
   if ('holds' in data) store(HOLDS, JSON.stringify(data.holds ? { path: data.holds, times: reloads + 1 } : {}));
@@ -155,6 +159,9 @@ function closeStudio(id) {
 
 // ── Finished files ─────────────────────────────────────────────────────────
 
+let made; // The files that the worker has made, and an archive of them
+const MOST_TO_SHARE = 100;
+
 // Browsers only share files right after a touch, so the file has to be there before.
 function canShare(name, type) {
   return isTouch && !!quietly(() => navigator.canShare?.({ files: [new File(['x'], name, { type })] }));
@@ -164,10 +171,21 @@ function share(name, type, bytes) {
   navigator.share({ files: [new File([bytes], name, { type })] }).catch(() => {}); // Closed by somebody
 }
 
-function download(name, type, bytes) {
+const canShareFiles = () => isTouch && made?.files.length <= MOST_TO_SHARE && !!quietly(() => navigator.canShare?.({ files: made.files }));
+
+function handOver(isShared) {
+  if (!made?.files.length) return;
+  const { files, archive } = made;
+  if (isShared) navigator.share({ files }).catch(() => {}); // Closed by somebody
+  else give(files.length > 1 ? archive : files[0]);
+}
+
+const download = (name, type, bytes) => give(new File([bytes], name, { type }));
+
+function give(file) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([bytes], { type }));
-  link.download = name;
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
@@ -188,18 +206,20 @@ async function own() {
   return JSON.stringify({ paths: [...known.keys()].sort(), bytes: 0, without_original: 0 });
 }
 
-function removeOwn() {
-  known.clear();
-  given.length = avoid.length = 0;
+function removeOwn(kept) {
+  for (const path of known.keys()) if (!kept.includes(path)) known.delete(path);
+  given.splice(0, given.length, ...given.filter(([path]) => kept.includes(path)));
+  avoid.length = 0;
   store(AVOID, '[]');
   send('removeOwn');
+  if (given.length) send('files', given);
 }
 
 // ── The history ────────────────────────────────────────────────────────────
 
 const VIA = ['in', 'tab'];
 
-const address = () => location.hash || '#life';
+const address = () => location.hash || '#species';
 const via = () => Math.max(0, VIA.indexOf(history.state?.via ?? 'tab'));
 const push = (address, via) => history.pushState({ via: VIA[via] }, '', address);
 const replace = (address, via) => history.replaceState({ via: VIA[via] }, '', address);
@@ -229,6 +249,12 @@ function measure() {
 for (const target of [window, visualViewport]) target?.addEventListener('resize', measure);
 visualViewport?.addEventListener('scroll', () => scrollTo(0, 0));
 measure();
+
+// A mouse wheel moves by notches, and egui turns each of them into a short movement. A trackpad already moves smoothly.
+let hasNotches = false;
+addEventListener('wheel', ({ deltaMode, wheelDeltaY }) => {
+  hasNotches = deltaMode !== 0 || (!!wheelDeltaY && wheelDeltaY % 120 === 0);
+}, { capture: true, passive: true });
 
 // iPhones only show the keyboard if a field gets the focus while a finger is lifted. In egui, a field that a button
 // opens gets it some frames later. So the hidden field of eframe gets it at once, and keeps it until egui follows.
@@ -288,17 +314,19 @@ export const beaker = {
   // Starts the worker with the compiled program. `program` has the functions that beaker-gui exports, once `ready` is
   // resolved.
   begin: (compiled, program, ready) => {
-    [module, app] = [compiled, program];
+    [module, app] = [compiled, frames?.watch(canvas, program) ?? program];
     isReady = ready.then(() => { isRunning = true; });
     startWorker();
   },
-  openStudio, closeStudio, canShare, share, download,
+  openStudio, closeStudio, canShare, canShareFiles, handOver, share, download,
   askStudio: (id, text, bytes) => studios.get(id)?.postMessage([text, bytes], bytes ? [bytes.buffer] : []),
   models: () => MODELS.href,
   runtime: () => ORT,
   order: text => send('order', text),
   append: (name, lines) => send('append', name, lines),
   back: () => history.back(),
+  hasNotches: () => hasNotches,
+  report: () => frames?.report(),
   dropped: () => dropped.splice(0),
   covered: () => safe,
   canPickFolders: () => !isTouch && 'webkitdirectory' in HTMLInputElement.prototype,

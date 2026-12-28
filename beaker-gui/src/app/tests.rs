@@ -204,7 +204,7 @@ fn a_species_is_found_by_its_name() {
     type_text(&mut gui, "pica");
     press(&mut gui, Key::Enter);
     // One found: Enter opens it.
-    assert_eq!(gui.state().nav.address(), "#life/s-Pica_pica");
+    assert_eq!(gui.state().nav.address(), "#species/s-Pica_pica");
     assert!(gui.state().filter.is_empty());
 }
 
@@ -212,7 +212,7 @@ fn a_species_is_found_by_its_name() {
 fn filters_are_words_that_can_be_taken_away() {
     let mut gui = analyzed();
     press(&mut gui, Key::F);
-    assert_sees(&gui, &["Name", "Head", "Doing", "Looks", "When", "Yours"]);
+    assert_sees(&gui, &["Name", "Sharpness", "Looks", "Choice", "When"]);
     let filter = Filter {
         text: "magpie".into(),
         blur: Some(40.0),
@@ -338,11 +338,18 @@ fn ratings_are_saved_and_known_when_the_photos_are_opened_again() {
     let app = first.state_mut();
     app.apply(Action::Rate(vec![0, 3], Some(4)), &ctx);
     app.apply(Action::Rate(vec![1], Some(2)), &ctx);
-    app.apply(Action::SaveStars, &ctx);
+    let own = |photo| crate::collection::Item::bird(photo, 0);
+    let ratings = Plan {
+        what: What::Ratings,
+        ..Plan::default()
+    };
+    let save = Action::Save(Box::new(ratings), vec![own(0), own(1), own(3)]);
+    app.apply(save, &ctx);
     // While files are written, the GUI stays open.
     assert!(app.saving.is_some());
     wait_for_end(&mut first);
-    assert_sees(&first, &["Saved files", "3 photos"]);
+    let saved = first.state().status.saved.as_ref().unwrap();
+    assert_eq!(saved.as_ref().unwrap().text, "Saved 3 XMP files.");
     assert_eq!(first.state().collection.unsaved_stars(), 0);
     let xmp = fs::read_to_string(day.join("0.xmp")).unwrap();
     assert!(xmp.contains("Rating"), "{xmp}");
@@ -521,7 +528,7 @@ fn settle(gui: &mut Gui) {
 fn a_collage_is_there_at_once_and_everything_can_be_undone() {
     for size in [[390.0, 844.0], [1280.0, 800.0]] {
         let mut gui = collages(size);
-        assert_sees(&gui, &["Side by side", "Shuffle", "Save…"]);
+        assert_sees(&gui, &["Side by side", "Shuffle", "Save"]);
         let first = gui.state().views.collages.offer(&gui.state().collection);
         click(&mut gui, "Circle");
         settle(&mut gui);
@@ -534,7 +541,7 @@ fn a_collage_is_there_at_once_and_everything_can_be_undone() {
         }
         assert_sees(&gui, &["Side by side: "]);
         // The file is made when the sheet opens.
-        click(&mut gui, "Save…");
+        click(&mut gui, "Save");
         let start = std::time::Instant::now();
         let offer = loop {
             gui.step();
@@ -776,12 +783,12 @@ fn a_sheet_goes_away_and_leads_back() {
     let mut gui = analyzed();
     click_first(&mut gui, "Great Egret");
     click(&mut gui, "Settings");
-    assert_eq!(gui.state().nav.address(), "#life/s-Ardea_alba!settings");
+    assert_eq!(gui.state().nav.address(), "#species/s-Ardea_alba!settings");
     click(&mut gui, "Done");
-    assert_eq!(gui.state().nav.address(), "#life/s-Ardea_alba");
+    assert_eq!(gui.state().nav.address(), "#species/s-Ardea_alba");
     click(&mut gui, "Settings");
     press(&mut gui, Key::Escape);
-    assert_eq!(gui.state().nav.address(), "#life/s-Ardea_alba");
+    assert_eq!(gui.state().nav.address(), "#species/s-Ardea_alba");
 }
 
 #[test]
@@ -850,10 +857,15 @@ fn the_gui_saves_what_cull_does() {
     gui.state_mut().settings.options = options;
     gui.state_mut().open(vec![at("gui")]);
     wait_for_end(&mut gui);
-    for target in [Target::Stars, Target::Folder(at("best of gui"))] {
-        let collection = &gui.state().collection;
-        let fates = (0..4).filter_map(|photo| collection.fate(photo)).collect();
-        gui.state_mut().save(fates, target);
+    for (what, folder) in [(What::Ratings, None), (What::Photos, Some("best of gui"))] {
+        let plan = Plan {
+            what,
+            is_best: true,
+            ..Plan::default()
+        };
+        let items = (0..4).flat_map(|photo| gui.state().collection.items(photo));
+        gui.state_mut().wanted = Some((plan, items.collect()));
+        gui.state_mut().save(folder.map(at));
         wait_for_end(&mut gui);
     }
     let files = |folder: &str| {
@@ -902,7 +914,7 @@ fn thousands_of_photos_are_scrolled_smoothly() {
     app.collection = crate::collection::tests::many(3000);
     app.status.state = State::Idle;
     step(&mut gui);
-    for place in [Place::LifeList, Place::Photos] {
+    for place in [Place::Species, Place::Photos] {
         let ctx = gui.ctx.clone();
         gui.state_mut().apply(Action::Go(place), &ctx);
         step(&mut gui);
@@ -926,6 +938,39 @@ fn thousands_of_photos_are_scrolled_smoothly() {
 }
 
 #[test]
+fn the_tiles_are_where_the_finger_is_in_every_frame() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = opened([390.0, 844.0]);
+    let app = gui.state_mut();
+    app.collection = crate::collection::tests::many(300);
+    app.status.state = State::Idle;
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    let mut y = 700.0;
+    touch(&mut gui, Start, [200.0, y]);
+    for (k, by) in [30.0, 12.0, 41.0, 0.0, 5.0, -8.0, 60.0]
+        .into_iter()
+        .enumerate()
+    {
+        let before = gui.state().scrolled;
+        y -= by;
+        touch(&mut gui, Move, [200.0, y]);
+        let moved = gui.state().scrolled - before;
+        // The first movement only says that this is not a click.
+        assert!(
+            k == 0 || (moved - by).abs() < 0.01,
+            "{moved} instead of {by}"
+        );
+    }
+    let left = gui.state().scrolled;
+    touch(&mut gui, End, [200.0, y]);
+    gui.run_steps(2);
+    // The frames of a test are too far apart for momentum, but it must not jump back.
+    assert!((gui.state().scrolled - left).abs() < 0.01);
+}
+
+#[test]
 fn a_series_is_decided_in_three_touches() {
     let mut gui = analyzed();
     command(&mut gui, Key::Num3);
@@ -939,7 +984,7 @@ fn a_series_is_decided_in_three_touches() {
     press(&mut gui, Key::K);
     assert_eq!(gui.state().collection.decision(1), Some(true));
     click(&mut gui, "Finish");
-    assert_sees(&gui, &["All series are done", "of 3 shots are kept"]);
+    assert_sees(&gui, &["All series are done", "of 3 shots"]);
     // Taking back a decision leads to where it was made.
     command(&mut gui, Key::Z);
     assert_eq!(gui.state().collection.decision(1), None);
@@ -1026,8 +1071,7 @@ fn photos_are_shown_until_the_first_bird_has_a_name() {
 fn the_opening_is_gone_while_filtering_and_with_own_photos() {
     let folder = tempfile::tempdir().unwrap();
     let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
-    let ctx = gui.ctx.clone();
-    gui.state_mut().apply(Action::Examples, &ctx);
+    gui.state_mut().show_examples();
     let headline = "Have fun with your bird photos";
     wait_until(&mut gui, |gui| sees(gui, "17 species"));
     assert_sees(&gui, &[headline, "in 25 example photos"]);
@@ -1038,4 +1082,26 @@ fn the_opening_is_gone_while_filtering_and_with_own_photos() {
     let gui = analyzed();
     assert_sees(&gui, &["2 species in 7 photos"]);
     assert!(!sees(&gui, headline));
+}
+
+#[test]
+fn the_list_ends_with_its_last_tile() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
+    gui.state_mut().show_examples();
+    wait_until(&mut gui, |gui| sees(gui, "17 species"));
+    gui.hover_at(egui::pos2(200.0, 400.0));
+    for _ in 0..60 {
+        gui.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            source: egui::MouseWheelSource::Wheel,
+            delta: egui::vec2(0.0, -100.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        });
+        gui.step();
+    }
+    let tiles = gui.get_all_by_role(egui::Role::ListBoxOption);
+    let end = tiles.map(|tile| tile.rect().bottom()).fold(0.0, f32::max);
+    assert!(end > 600.0, "nothing is below {end}");
 }

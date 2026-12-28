@@ -357,14 +357,16 @@ impl View for OneSeries {
     }
 }
 
-/// The name of the bird by which the best shot is judged.
+/// The name of the bird by which the best shot is judged, or when it was taken if nobody has looked for birds yet.
 pub fn name(cx: &Cx, row: &Row) -> String {
     let ranked = cx.collection.series_of(row.first);
     let photo = ranked.map_or(row.first, |ranked| ranked[0]);
-    let bird = cx.collection.photos[photo].best_bird();
-    match bird {
-        Some(bird) => cx.collection.title_of(Item::bird(photo, bird)),
-        None => "No bird".into(),
+    let one = &cx.collection.photos[photo];
+    let taken = one.record.taken.filter(|_| !one.is_analyzed());
+    match (one.best_bird(), taken) {
+        (Some(bird), _) => cx.collection.title_of(Item::bird(photo, bird)),
+        (None, Some(taken)) => taken.format("%B %-d, %H:%M").to_string(),
+        (None, None) => "No bird".into(),
     }
 }
 

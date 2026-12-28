@@ -21,6 +21,19 @@ pub fn missing(cx: &Cx) -> u64 {
     needed(cx).iter().filter_map(|(_, bytes)| *bytes).sum()
 }
 
+/// What a model does.
+pub fn about(role: Role) -> (&'static str, &'static str) {
+    match role {
+        Role::Detect => (
+            "Finding birds",
+            "Also heads, directions, poses and sharpness",
+        ),
+        Role::Identify => ("Naming species", "Most species of the world"),
+        Role::Cutout => ("Cutting out birds", "For cutouts and collages"),
+        Role::Quality => ("Technical quality", "Scores the whole photo"),
+    }
+}
+
 impl Sheet for Models {
     fn title(&self, cx: &Cx) -> String {
         match cx.collection.photos.len() {
@@ -55,15 +68,7 @@ impl Sheet for Models {
         };
         say(ui, &text);
         for (role, bytes) in needed {
-            let (title, note) = match role {
-                Role::Detect => (
-                    "Finding birds",
-                    "Also heads, directions, poses and sharpness",
-                ),
-                Role::Identify => ("Naming species", "Most species of the world"),
-                Role::Cutout => ("Cutting out birds", "For collages"),
-                Role::Quality => ("Technical quality", "Scores the whole photo"),
-            };
+            let (title, note) = about(role);
             let end = match bytes {
                 Some(bytes) => format!("{} MB", megabytes(bytes)),
                 None => "Here".into(),

@@ -14,7 +14,7 @@ use beaker::record::Record;
 use beaker::series::{rank, Place, Shot, GAP, KEEP};
 use beaker::species::{words, Family, Name, Rank};
 
-pub use filter::{direction, Clause, Doing, Filter, NameClass, When, Yours, MONTHS};
+pub use filter::{direction, Clause, Doing, Filter, NameClass, When, Yours, HABITATS, MONTHS};
 pub use shown::{
     family_title, merged, short, title_of, Group, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
@@ -388,7 +388,20 @@ impl Collection {
         self.stars(photo).map(|stars| stars >= 3)
     }
 
+    /// Whether the model has said what any of the birds is doing. Older results do not have this.
+    pub fn has_poses(&self) -> bool {
+        let mut marks = self.photos.iter().flat_map(|photo| &photo.marks);
+        marks.any(|mark| mark.doing != Doing::Unclear)
+    }
+
+    pub fn has_habitats(&self) -> bool {
+        self.photos
+            .iter()
+            .any(|photo| photo.record.habitat.is_some())
+    }
+
     /// How many photos have stars that are not in their XMP files yet.
+    #[cfg(test)]
     pub fn unsaved_stars(&self) -> usize {
         self.own.stars.len()
     }
@@ -670,7 +683,7 @@ pub fn photos_of(items: impl IntoIterator<Item = Item>) -> Vec<usize> {
     photos
 }
 
-/// Width by height of the tiles of the life list, and how far down in them the eyes are.
+/// Width by height of the tiles of species, and how far down in them the eyes are.
 pub const TILE: f32 = 150.0 / 164.0;
 pub const EYE: f32 = 0.36;
 /// No tile shows less of a photo than this many pixels from side to side.
@@ -792,7 +805,7 @@ pub fn grid_shape(size: Option<[u32; 2]>) -> (f32, Option<PixelRect>) {
     (fitting, Some(part))
 }
 
-/// Decides which photo of a species is shown on the life list: the one with the most stars from the owner, then one
+/// Decides which photo of a species is shown for it in the list: the one with the most stars from the owner, then one
 /// that is certainly a bird, then the one that `beaker cull` would rank first. Without the owner's stars, a photo is
 /// between those with 2 stars, which are rejected, and those with 3.
 pub fn merit(stars: Option<u8>, bird: &Bird) -> (u8, bool, Option<Worth>) {

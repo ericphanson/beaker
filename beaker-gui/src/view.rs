@@ -6,26 +6,25 @@
 pub mod all_series;
 pub mod collages;
 pub mod facets;
-pub mod life;
 pub mod photo;
 pub mod photos;
 pub mod series;
+pub mod species;
 pub mod start;
 pub mod welcome;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use beaker::count;
 use beaker::geometry::PixelRect;
-use beaker::species;
 use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, TextureId, Ui, UiBuilder};
 
 use crate::collage::cutouts::Cut;
 use crate::collage::Make;
 use crate::collection::{
-    self, short, Collection, Fate, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
+    self, short, Collection, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
 use crate::flight::Painted;
 use crate::frame::Frame;
@@ -33,6 +32,7 @@ use crate::full::FullPhotos;
 use crate::kept::Kept;
 use crate::nav::{Nav, Over, Place, Step};
 use crate::recent::Recent;
+use crate::save::{Plan, What};
 use crate::settings::{Settings, Size};
 use crate::status::Status;
 use crate::style::{field, pencil, sans, serif, BODY, INDEX, SMALL, TITLE};
@@ -62,6 +62,8 @@ pub enum Action {
     Visit(Place, Step),
     /// Opens the filters or a sheet, or closes it if it is open.
     Show(Over),
+    /// Opens the sheet that saves this.
+    ShowSave(What),
     Close,
     /// To the photo or species before (-1) or after (1).
     Beside(i32),
@@ -73,9 +75,8 @@ pub enum Action {
     /// Asks for photos to open.
     Ask(Pick),
     Open(Vec<PathBuf>),
-    /// Goes back to the example photos.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    Examples,
+    /// Closes the photos and forgets them, which can be undone. The website shows its examples again.
+    StartOver,
     /// Downloads the models for the photos that wait for them, or forgets these photos.
     Download(bool),
     Stop,
@@ -97,7 +98,7 @@ pub enum Action {
     /// The owner's stars for photos. `None` leaves the choice to beaker.
     Rate(Vec<usize>, Option<u8>),
     /// The owner's names for birds. `None` leaves the name to beaker.
-    Name(Vec<(Item, Option<species::Name>)>),
+    Name(Vec<(Item, Option<beaker::species::Name>)>),
     /// Keeps this shot, and rejects the others of its series.
     Only(usize),
     /// The owner is done with the series that begins with this photo, and goes on to another one or to the end.
@@ -113,22 +114,19 @@ pub enum Action {
     Cut(Vec<Cut>, bool),
     /// Gives a finished file to the owner: its name, its type and what is in it. On a phone it can go to the share sheet.
     Give(String, &'static str, Arc<Vec<u8>>, bool),
+
+    /// Saves something of these photos: natively in a folder, after asking which one. In a browser this only makes the
+    /// files.
+    Save(Box<Plan>, Vec<Item>),
+    /// Gives the files that a browser has made to the owner: with the share sheet of the phone, or as a download.
+    #[cfg(target_arch = "wasm32")]
+    HandOver(bool),
     /// Copies a text.
     CopyText(String),
-
-    /// Writes the owner's new stars to XMP files.
-    SaveStars,
-    /// Writes stars for these photos, the owner's or else beaker's.
-    WriteStars(Vec<Fate>),
-    /// Copies photos to a folder, after asking which one.
-    Copy(Vec<Fate>),
     StopSaving,
     /// Closes the message about what was saved.
     Dismiss,
     DeleteKept,
-    /// Deletes the owner's photos and everything about them from this browser.
-    #[cfg(target_arch = "wasm32")]
-    RemoveOwn,
 }
 
 /// What a view can read, and the actions that it wants.
@@ -144,6 +142,8 @@ pub struct Cx<'a> {
     pub kept: &'a Kept,
     /// What is open, for the title of its menu.
     pub name: &'a str,
+    /// The folder that was opened, if it is only one.
+    pub folder: Option<&'a Path>,
     /// Whether the photos are the examples of the site.
     pub has_examples: bool,
     /// Whether touching a tile selects it.
@@ -261,7 +261,11 @@ impl Cx<'_> {
             Some(kind) => kind.title().into(),
             None => {
                 let title = self.collection.title(key);
-                title.unwrap_or(collection::title_of(species::Rank::Bird, None, false))
+                title.unwrap_or(collection::title_of(
+                    beaker::species::Rank::Bird,
+                    None,
+                    false,
+                ))
             }
         }
     }
@@ -456,13 +460,12 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
     let find = Verb::new("Find", Action::Show(Over::Filter)).key(Key::F, "F");
     let find = find.count(filters).icon(Icon::Find).fills();
     let selected = cx.collection.selected_photos();
-    // A phone has no room for all that one can do with the selected photos.
-    let is_full = cx.frame == Frame::Hand && cx.is_selecting && selected > 0;
     let mut verbs = if cx.is_selecting {
         let text = format!("{} selected ×", beaker::watch::grouped(selected as u64));
-        let end = Verb::new(text, Action::Selecting(false)).look(Look::Own);
-        let all = Verb::new("All", Action::Select(all())).look(Look::Bare);
-        Vec::from_iter([Some(end), (!is_full).then_some(all)].into_iter().flatten())
+        vec![
+            Verb::new(text, Action::Selecting(false)).look(Look::Own),
+            Verb::new("All", Action::Select(all())).look(Look::Bare),
+        ]
     } else {
         let select = Verb::new("Select", Action::Selecting(true)).look(Look::Bare);
         let select = (!cx.shown.photos.is_empty()).then_some(select);
@@ -486,11 +489,13 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
         let photos = collection::photos_of(cx.collection.selection.iter().copied());
         let rate = |text, stars| Verb::new(text, Action::Rate(photos.clone(), Some(stars)));
         verbs.extend([rate("Reject", 1), rate("Keep", 5)]);
-        let items = cx.collection.selection.iter().copied().collect();
-        verbs.push(Verb::new("Collage", Action::Make(Make::Of(items))));
+        // A phone has no room for it, but the tab does the same.
+        if cx.frame != Frame::Hand {
+            verbs.push(Verb::new("Collage", Action::Go(Place::Collages)));
+        }
     }
-    if can_save() && !is_full {
-        verbs.push(Verb::new("Save…", Action::Show(Over::Save)));
+    if !cx.shown.photos.is_empty() {
+        verbs.push(Verb::new("Save", Action::Show(Over::Save)));
     }
     verbs
 }
@@ -504,11 +509,6 @@ pub fn filter_verbs(cx: &Cx) -> Vec<Verb> {
         Verb::Say(count(cx.shown.photos.len(), "photo")),
         Verb::new("Done", Action::Close).look(Look::Main),
     ]
-}
-
-/// Browsers cannot save anything yet.
-pub fn can_save() -> bool {
-    !cfg!(target_arch = "wasm32")
 }
 
 /// The steps before the last one, as links, for the first line on a computer.
@@ -526,7 +526,7 @@ pub fn path(ui: &mut Ui, cx: &mut Cx, here: &str) {
         if let Step::Kind(key) = step {
             let family = cx.collection.family(key);
             let is_new = k == 0 || !matches!(steps[k - 1], Step::Family(_));
-            if let Some(family) = family.filter(|_| is_new && cx.nav.place == Place::LifeList) {
+            if let Some(family) = family.filter(|_| is_new && cx.nav.place == Place::Species) {
                 if widgets::crumb(ui, &short(&collection::family_title(family))).clicked() {
                     let step = Step::Family(family.scientific.into());
                     cx.act(Action::BackTo(k, Some(step)));
@@ -672,12 +672,12 @@ pub fn empty(ui: &mut Ui, title: &str, text: &str) {
     });
 }
 
-/// Whether there is a grid of photos. The life list is one, too, until the first bird has a name: whoever has just
+/// Whether there is a grid of photos. The list of species is one, too, until the first bird has a name: whoever has just
 /// added photos wants to see that they are there.
 pub fn shows_photos(cx: &Cx) -> bool {
     match cx.nav.steps().last() {
         Some(step) => matches!(step, Step::Kind(_)),
-        None if cx.nav.place == Place::LifeList => {
+        None if cx.nav.place == Place::Species => {
             let has_name = |kind: &Kind| kind.name.is_some();
             !cx.shown.photos.is_empty() && !cx.shown.kinds.iter().any(has_name)
         }

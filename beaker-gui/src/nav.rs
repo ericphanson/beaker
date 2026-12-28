@@ -10,7 +10,7 @@ use crate::web::History;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Place {
     #[default]
-    LifeList,
+    Species,
     Photos,
     Series,
     Collages,
@@ -18,7 +18,7 @@ pub enum Place {
 
 impl Place {
     pub const ALL: [Place; 4] = [
-        Place::LifeList,
+        Place::Species,
         Place::Photos,
         Place::Series,
         Place::Collages,
@@ -26,7 +26,7 @@ impl Place {
 
     pub fn title(self) -> &'static str {
         match self {
-            Place::LifeList => "Species",
+            Place::Species => "Species",
             Place::Photos => "Photos",
             Place::Series => "Series",
             Place::Collages => "Collages",
@@ -35,7 +35,7 @@ impl Place {
 
     fn word(self) -> &'static str {
         match self {
-            Place::LifeList => "life",
+            Place::Species => "species",
             Place::Photos => "photos",
             Place::Series => "series",
             Place::Collages => "collages",
@@ -112,7 +112,7 @@ pub struct History(Vec<(String, Via)>);
 #[cfg(not(target_arch = "wasm32"))]
 impl Default for History {
     fn default() -> Self {
-        Self(vec![("#life".into(), Via::Tab)])
+        Self(vec![("#species".into(), Via::Tab)])
     }
 }
 
@@ -433,9 +433,9 @@ mod tests {
     fn addresses_are_read_as_they_are_written() {
         let collection = collection();
         for address in [
-            "#life",
-            "#life/f-Ardeidae/s-Ardea_alba/p-1.1!name",
-            "#life/s-",
+            "#species",
+            "#species/f-Ardeidae/s-Ardea_alba/p-1.1!name",
+            "#species/s-",
             "#photos/p-3",
             "#photos!filter",
             "#series/b-1.2",
@@ -449,9 +449,9 @@ mod tests {
         }
         // What does not exist is left out.
         for (address, read) in [
-            ("", "#life"),
-            ("#zoo/f-Zoo!zoo", "#life"),
-            ("#life/s-Pica_pica/p-1.7", "#life/p-1"),
+            ("", "#species"),
+            ("#zoo/f-Zoo!zoo", "#species"),
+            ("#species/s-Pica_pica/p-1.7", "#species/p-1"),
             ("#photos/p-1000", "#photos"),
             ("#series/b-x", "#series"),
         ] {
@@ -469,8 +469,8 @@ mod tests {
         // The neighbor replaces the photo.
         nav.enter(Step::Photo(Item::bird(1, 0)));
         assert_eq!(nav.within(), Within::Kind("Ardea alba".into()));
-        assert_eq!(browser_back(&mut nav), "#life/s-Ardea_alba");
-        assert_eq!(up(&mut nav), "#life");
+        assert_eq!(browser_back(&mut nav), "#species/s-Ardea_alba");
+        assert_eq!(up(&mut nav), "#species");
         assert!(!nav.up());
     }
 
@@ -478,24 +478,24 @@ mod tests {
     fn sheets_and_filters_close_with_back() {
         let mut nav = Nav::default();
         nav.open(Over::Filter);
-        assert_eq!(browser_back(&mut nav), "#life");
+        assert_eq!(browser_back(&mut nav), "#species");
         nav.open(Over::Menu);
         // From sheet to sheet.
         nav.open(Over::Settings);
-        assert_eq!(nav.address(), "#life!settings");
-        assert_eq!(browser_back(&mut nav), "#life");
+        assert_eq!(nav.address(), "#species!settings");
+        assert_eq!(browser_back(&mut nav), "#species");
         // And from a sheet to a species.
         nav.open(Over::Find);
         nav.enter(kind("Ardea alba"));
-        assert_eq!(browser_back(&mut nav), "#life");
+        assert_eq!(browser_back(&mut nav), "#species");
         // The filters stay behind the page of a species.
         nav.open(Over::Filter);
         nav.enter(kind("Ardea alba"));
-        assert_eq!(nav.address(), "#life/s-Ardea_alba");
-        assert_eq!(browser_back(&mut nav), "#life!filter");
+        assert_eq!(nav.address(), "#species/s-Ardea_alba");
+        assert_eq!(browser_back(&mut nav), "#species!filter");
         nav.close();
         nav.follow(&collection());
-        assert_eq!(nav.address(), "#life");
+        assert_eq!(nav.address(), "#species");
     }
 
     #[test]
@@ -504,29 +504,29 @@ mod tests {
         nav.enter(kind("Ardea alba"));
         nav.go(Place::Series);
         assert_eq!((nav.within(), nav.photo()), (Within::Everything, None));
-        nav.go(Place::LifeList);
-        assert_eq!(nav.address(), "#life/s-Ardea_alba");
+        nav.go(Place::Species);
+        assert_eq!(nav.address(), "#species/s-Ardea_alba");
         // The button leads up, and the phone's own button to the place before.
-        assert_eq!(up(&mut nav), "#life");
+        assert_eq!(up(&mut nav), "#species");
         assert_eq!(browser_back(&mut nav), "#series");
-        nav.go(Place::LifeList);
+        nav.go(Place::Species);
         // The open tab leads to the first level, and there it does nothing.
         nav.enter(kind("Ardea alba"));
-        assert!(nav.go(Place::LifeList));
-        assert_eq!(nav.address(), "#life");
-        assert!(!nav.go(Place::LifeList));
-        assert_eq!(browser_back(&mut nav), "#life/s-Ardea_alba");
+        assert!(nav.go(Place::Species));
+        assert_eq!(nav.address(), "#species");
+        assert!(!nav.go(Place::Species));
+        assert_eq!(browser_back(&mut nav), "#species/s-Ardea_alba");
     }
 
     #[test]
     fn a_link_leads_up_and_not_out() {
         let mut nav = Nav {
-            history: History(vec![("#life/s-Ardea_alba/p-0.0".into(), Via::Tab)]),
+            history: History(vec![("#species/s-Ardea_alba/p-0.0".into(), Via::Tab)]),
             ..Nav::default()
         };
         assert!(nav.follow(&collection()));
         assert_eq!(nav.photo(), Some(Item::bird(0, 0)));
-        assert_eq!(up(&mut nav), "#life/s-Ardea_alba");
-        assert_eq!(up(&mut nav), "#life");
+        assert_eq!(up(&mut nav), "#species/s-Ardea_alba");
+        assert_eq!(up(&mut nav), "#species");
     }
 }

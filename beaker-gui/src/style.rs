@@ -65,8 +65,16 @@ fn palette() -> &'static Palette {
     }
 }
 
-/// Follows the appearance of the system. Call it before anything is drawn.
-pub fn follow(ctx: &egui::Context) {
+/// Follows the settings, or else the appearance of the system. Call it before anything is drawn.
+pub fn follow(ctx: &egui::Context, is_dark: Option<bool>) {
+    let wanted = match is_dark {
+        None => ThemePreference::System,
+        Some(true) => ThemePreference::Dark,
+        Some(false) => ThemePreference::Light,
+    };
+    if ctx.options(|options| options.theme_preference) != wanted {
+        ctx.set_theme(wanted);
+    }
     IS_DARK.store(ctx.theme() == Theme::Dark, Ordering::Relaxed);
 }
 

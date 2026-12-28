@@ -7,7 +7,7 @@ use beaker::species::{Family, Name, Rank};
 use chrono::{Datelike, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
-use super::filter::{Clause, Filter, Sieve, Yours};
+use super::filter::{Clause, Filter, Sieve, Yours, HABITATS};
 use super::{merit, Collection, Item};
 
 /// How far down one has gone from everything to one kind of bird.
@@ -100,7 +100,7 @@ pub struct Kind {
     title: String,
     /// The birds that pass the filter.
     pub items: Vec<Item>,
-    /// The one to show on the life list.
+    /// The one to show in the list of species.
     pub best: Item,
     /// How many photos pass the filter, and how many there are.
     pub photos: usize,
@@ -157,6 +157,8 @@ pub struct Facets {
     pub when: BTreeMap<i32, [usize; 12]>,
     /// In the order of `Doing::ALL`.
     pub doing: [usize; 6],
+    /// Birds by the habitat of their photo, in the order of `HABITATS`.
+    pub habitat: [usize; 7],
     /// In the order of `Yours::ALL`.
     pub yours: [usize; 4],
 }
@@ -207,6 +209,11 @@ impl Collection {
                 continue;
             }
             facets.count(fails, mark, photo.record.taken);
+            let habitat = photo.record.habitat;
+            if let Some(habitat) = habitat.filter(|_| fails & !Clause::Habitat.bit() == 0) {
+                let place = HABITATS.iter().position(|one| *one == habitat.name);
+                facets.habitat[place.expect("all are listed")] += 1;
+            }
             if fails & !Clause::Yours.bit() == 0 {
                 for (yours, count) in Yours::ALL.into_iter().zip(&mut facets.yours) {
                     *count += usize::from(self.is_yours(item.photo, yours));

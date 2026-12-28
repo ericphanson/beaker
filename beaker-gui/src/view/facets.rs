@@ -3,7 +3,7 @@
 use egui::{vec2, RichText, Ui};
 
 use super::{Action, Cx, Drawer, Tab, Tone};
-use crate::collection::{direction, Clause, Doing, Filter, NameClass, Yours};
+use crate::collection::{direction, Clause, Doing, Filter, NameClass, Yours, HABITATS};
 use crate::nav::Over;
 use crate::style::{pencil, sans, BODY, SMALL};
 use crate::widgets::{self, Button};
@@ -12,38 +12,65 @@ use beaker::sharpness;
 #[derive(Default)]
 pub struct Filters;
 
+/// The parts of the drawer. What helps to choose photos comes first.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Name,
+    Sharp,
+    Doing,
+    Looks,
+    Where,
+    Yours,
+    When,
+}
+
+/// Those that the photos have an answer for.
+fn parts(cx: &Cx) -> Vec<Part> {
+    use Part::*;
+    let filter = &cx.query.filter;
+    let has = |part: &Part| match part {
+        Doing => filter.doing.is_some() || cx.collection.has_poses(),
+        Where => filter.habitat.is_some() || cx.collection.has_habitats(),
+        _ => true,
+    };
+    let all = [Name, Sharp, Doing, Looks, Where, Yours, When];
+    all.into_iter().filter(has).collect()
+}
+
 impl Drawer for Filters {
     fn tabs(&self, cx: &Cx) -> Vec<Tab> {
-        let filter = &cx.query.filter;
-        let clauses = filter.clauses();
-        let tab = |name, any: &str, clauses_of: &[Clause]| {
+        let clauses = cx.query.filter.clauses();
+        let tab = |part: Part| {
+            let (name, any, clauses_of): (_, _, &[Clause]) = match part {
+                Part::Name => ("Name", "Any", &[Clause::Text, Clause::Names]),
+                Part::Sharp => ("Sharpness", "Any", &[Clause::Blur]),
+                Part::Doing => ("Doing", "Anything", &[Clause::Doing]),
+                Part::Looks => ("Looks", "Anywhere", &[Clause::Looks]),
+                Part::Where => ("Where", "Anywhere", &[Clause::Habitat]),
+                Part::Yours => ("Choice", "All", &[Clause::Yours]),
+                Part::When => ("When", "Any time", &[Clause::When]),
+            };
             let own = clauses.iter().find(|(one, _)| clauses_of.contains(one));
             let value = own.map_or(any.into(), |(_, text)| {
                 // The name of the tab says already what it is about.
-                let text = text.trim_start_matches("head ");
                 super::photo::capital(text.trim_start_matches("looking "))
             });
             let tone = if own.is_some() { Tone::Own } else { Tone::Any };
             Tab { name, value, tone }
         };
-        vec![
-            tab("Name", "Any", &[Clause::Text, Clause::Names]),
-            tab("Head", "Any", &[Clause::Blur]),
-            tab("Doing", "Anything", &[Clause::Doing]),
-            tab("Looks", "Anywhere", &[Clause::Looks]),
-            tab("When", "Any time", &[Clause::When]),
-            tab("Yours", "All", &[Clause::Yours]),
-        ]
+        parts(cx).into_iter().map(tab).collect()
     }
 
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
-        match tab {
-            0 => names(ui, cx),
-            1 => head(ui, cx),
-            2 => doing(ui, cx),
-            3 => looks(ui, cx),
-            4 => when(ui, cx),
-            _ => yours(ui, cx),
+        match parts(cx).get(tab) {
+            Some(Part::Name) => names(ui, cx),
+            Some(Part::Sharp) => head(ui, cx),
+            Some(Part::Doing) => doing(ui, cx),
+            Some(Part::Looks) => looks(ui, cx),
+            Some(Part::Where) => habitat(ui, cx),
+            Some(Part::Yours) => yours(ui, cx),
+            Some(Part::When) => when(ui, cx),
+            None => {}
         }
     }
 }
@@ -112,6 +139,24 @@ fn doing(ui: &mut Ui, cx: &mut Cx) {
     if let Some(k) = options(ui, &Vec::from_iter(all), 2) {
         let doing = Some(Doing::ALL[k]).filter(|doing| chosen != Some(*doing));
         change(cx, |filter| filter.doing = doing);
+    }
+}
+
+/// The habitats in which there are birds, and the one that is chosen.
+fn habitat(ui: &mut Ui, cx: &mut Cx) {
+    let chosen = cx.query.filter.habitat;
+    let all = HABITATS.into_iter().zip(cx.shown.facets.habitat);
+    let all = all.filter(|(habitat, count)| *count > 0 || chosen == Some(*habitat));
+    let all = Vec::from_iter(all);
+    let titles = Vec::from_iter(
+        all.iter()
+            .map(|(one, _)| super::photo::capital(&one.to_string())),
+    );
+    let rows = titles.iter().zip(&all);
+    let rows = rows.map(|(title, (one, count))| (title.as_str(), chosen == Some(*one), *count));
+    if let Some(k) = options(ui, &Vec::from_iter(rows), 2) {
+        let habitat = Some(all[k].0).filter(|habitat| chosen != Some(*habitat));
+        change(cx, |filter| filter.habitat = habitat);
     }
 }
 

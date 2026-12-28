@@ -33,7 +33,7 @@ pub use icon::Icon;
 pub use index::Index;
 pub use knob::{knob, Turned};
 pub use slider::Slider;
-pub use stars::stars;
+pub use stars::{star, stars};
 
 /// Whether keys are for the view: nobody is typing, and no menu or dialog is open.
 pub fn has_keys(ctx: &egui::Context) -> bool {
@@ -484,7 +484,7 @@ fn in_line(
     (response, text)
 }
 
-/// One step of the path, such as `Life list /`. A click goes back there.
+/// One step of the path, such as `Species /`. A click goes back there.
 pub fn crumb(ui: &mut Ui, text: &str) -> Response {
     let spacing = ui.spacing().item_spacing.x;
     ui.spacing_mut().item_spacing.x = 8.0;

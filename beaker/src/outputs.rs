@@ -565,13 +565,17 @@ pub fn copies(sources: &[Source], folder: &Path) -> Result<Outputs> {
 
 /// Copies a photo, and the RAW files next to it with the same name.
 pub fn copy_shot(source: &Source, copies: &Outputs) -> Result<()> {
-    let to = copy_of(source, copies);
     copies.create_subfolder(source)?;
-    copy(&source.path, &to)?;
+    copy_shot_as(source, &copy_of(source, copies))
+}
+
+/// Copies a photo to a path with another name, and the RAW files next to it with the same name.
+pub fn copy_shot_as(source: &Source, to: &Path) -> Result<()> {
+    copy(&source.path, to)?;
     for raw in raw_twins(&source.path) {
         copy(
             &raw,
-            &to.with_file_name(raw.file_name().unwrap_or_default()),
+            &to.with_extension(raw.extension().unwrap_or_default()),
         )?;
     }
     Ok(())

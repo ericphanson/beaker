@@ -7,33 +7,37 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread;
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use beaker::collage::cut_out;
 use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
 use beaker::geometry::PixelRect;
 use beaker::models::{self, Choice, Role};
-use beaker::outputs::{self, Outputs};
+use beaker::outputs::Outputs;
 use beaker::overlay::shrunk;
 use beaker::photo::{self, Found, Photo, Place, Source};
 use beaker::pipeline::{self, workers};
 use beaker::quality::Scorer;
 use beaker::record::Record;
 use beaker::session::{self, Model};
+use beaker::sidecar;
 use beaker::species::Namer;
 use beaker::watch::{Event, Watch};
-use beaker::{count, sidecar};
 use egui::{ColorImage, Rect, TextureHandle, TextureOptions};
 use image::RgbImage;
 
 use super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
-    Known, News, Options, Post, Saved, Target, Want, LEVELS,
+    Known, News, Options, Post, Want, LEVELS,
 };
 use crate::collage::cutouts::{Cut, Cutout};
-use crate::collection::{merit, portrait, Fate};
+use crate::collection::{merit, portrait};
 use crate::kept::{id, Diary, Entry, Kept, Line, MOST_BYTES};
 use crate::view::Pick;
+
+mod save;
+
+pub use save::save;
 
 /// Pictures for tiles that are made at the same time, beside the photos that are being analyzed.
 const TILE_MAKERS: usize = 4;
@@ -327,7 +331,7 @@ fn analyze_all(
     let [_, named_by, _] = made_by(options);
     let named_by = &named_by;
     // The merit of the best bird so far of each species. When a better one comes, its portrait is kept, because that is
-    // what the life list shows, and the photo is in memory now.
+    // what the list of species shows, and the photo is in memory now.
     let best = Mutex::new(HashMap::new());
 
     let analyze = |job: &Job, photo: &Photo, record: &mut Record| -> Result<Line> {
@@ -653,110 +657,11 @@ pub fn keep(diary: Arc<Diary>, entries: Vec<Entry>, post: Post) {
     });
 }
 
-/// Writes stars to XMP files or copies photos, as `beaker cull --xmp` and `beaker cull -o` do.
-pub fn save(photos: Vec<Source>, fates: Vec<Fate>, target: Target, post: Post) -> Handle {
-    start(move |stop| {
-        let watch = Watch {
-            tell: &|event| post.send(News::Saving(event)),
-            stop,
-        };
-        let saved = save_all(&photos, fates, &target, &watch);
-        post.send(News::Saved(saved.map_err(|error| format!("{error:#}"))));
-    })
-}
-
-fn save_all(
-    photos: &[Source],
-    mut fates: Vec<Fate>,
-    target: &Target,
-    watch: &Watch,
-) -> Result<Saved> {
-    let outputs = match target {
-        Target::Stars => Outputs::new(photos, None),
-        Target::Folder(folder) => {
-            // If the folder is among those that were opened, the copies of an earlier time are among the photos.
-            let there = photo::take_results(&mut photos.to_vec(), folder);
-            fates.retain(|fate| !there.contains(&photos[fate.photo]));
-            ensure!(
-                !fates.is_empty(),
-                "the photos are already in {}; choose another folder",
-                folder.display()
-            );
-            outputs::create_folder(folder)?;
-            outputs::copies(photos, folder)?
-        }
-    };
-    let (mut saved, mut others, mut errors, mut written) = (0, 0, Vec::new(), Vec::new());
-    let mut is_stopped = false;
-    for (done, fate) in fates.iter().enumerate() {
-        let all = fates.len();
-        watch.tell(Event::Saving { done, all });
-        is_stopped = watch.is_stopped();
-        if is_stopped {
-            break;
-        }
-        let photo = &photos[fate.photo];
-        let rate = || {
-            sidecar::update(photo, &outputs, |sidecar| {
-                sidecar.stars = fate.stars;
-                sidecar.is_decided = fate.is_decided;
-            })
-        };
-        let result = match target {
-            Target::Stars if fate.stars.is_some() => Some(rate()),
-            Target::Stars => {
-                // Removes the stars that beaker wrote at an earlier time.
-                let rated = rate();
-                others += usize::from(rated.is_ok());
-                rated.err().map(Err)
-            }
-            Target::Folder(_) if fate.keep => Some(outputs::copy_shot(photo, &outputs)),
-            Target::Folder(_) => {
-                others += usize::from(outputs::has_copy(photo, &outputs));
-                None
-            }
-        };
-        match result {
-            Some(Err(error)) => errors.push(format!("{error:#}")),
-            result => {
-                saved += usize::from(result.is_some());
-                written.push(fate.photo);
-            }
-        }
-    }
-    let (saved, others_count) = (count(saved, "photo"), count(others, "photo"));
-    let mut text = match target {
-        Target::Stars if others == 0 => format!("Saved the star ratings of {saved}."),
-        Target::Stars => {
-            format!("Saved the star ratings of {saved}. {others_count} without a bird got none.")
-        }
-        Target::Folder(to) if others == 0 => format!("Copied {saved} to {}.", to.display()),
-        Target::Folder(to) => {
-            format!(
-                "Copied {saved} to {}. It also has {others_count} that you no longer keep.",
-                to.display()
-            )
-        }
-    };
-    if is_stopped {
-        text.insert_str(0, "Stopped. ");
-    }
-    Ok(Saved {
-        text,
-        errors,
-        written: match target {
-            Target::Stars => written,
-            Target::Folder(_) => Vec::new(),
-        },
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use image::RgbImage;
     use std::fs;
-    use std::sync::atomic::AtomicBool;
     use std::sync::mpsc::channel;
 
     /// For news that nobody hears.
@@ -765,55 +670,6 @@ mod tests {
             news: channel().0,
             ctx: egui::Context::default(),
         }
-    }
-
-    #[test]
-    fn copies_replace_no_file_and_do_not_go_among_the_photos() {
-        let (day, best) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let photos = ["a.jpg", "b.jpg", "c.jpg"].map(|name| {
-            let path = day.path().join(name);
-            fs::write(&path, name).unwrap();
-            Source {
-                path,
-                relative: name.into(),
-            }
-        });
-        fs::write(best.path().join("b.jpg"), "another").unwrap();
-        let fates = [(0, true), (1, true), (2, false)].map(|(photo, keep)| Fate {
-            photo,
-            keep,
-            is_decided: false,
-            stars: None,
-        });
-        let copy = |to: &tempfile::TempDir| {
-            save_all(
-                &photos,
-                fates.to_vec(),
-                &Target::Folder(to.path().into()),
-                &Watch::default(),
-            )
-        };
-        assert_eq!(copy(&best).unwrap().errors.len(), 1);
-        let text = |name: &str| fs::read_to_string(best.path().join(name)).unwrap();
-        assert_eq!(
-            (text("a.jpg"), text("b.jpg")),
-            ("a.jpg".into(), "another".into())
-        );
-        assert_eq!(fs::read_dir(best.path()).unwrap().count(), 2);
-
-        let (stop, empty) = (AtomicBool::new(true), tempfile::tempdir().unwrap());
-        let stopped = Watch {
-            stop: &stop,
-            ..Watch::default()
-        };
-        let to = Target::Folder(empty.path().into());
-        let saved = save_all(&photos, fates.to_vec(), &to, &stopped).unwrap();
-        assert!(saved.text.starts_with("Stopped. "));
-        assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
-
-        let refused = copy(&day).err().unwrap().to_string();
-        assert!(refused.contains("the photos are already in"), "{refused}");
-        assert_eq!(fs::read_dir(day.path()).unwrap().count(), 3);
     }
 
     #[test]
@@ -849,41 +705,6 @@ mod tests {
     }
 
     #[test]
-    fn copies_among_the_photos_are_not_copied_again() {
-        let day = tempfile::tempdir().unwrap();
-        let [card, best] = ["card", "best"].map(|name| day.path().join(name));
-        fs::create_dir(&card).unwrap();
-        fs::write(card.join("a.jpg"), "a").unwrap();
-        let copy = |to: &Path| {
-            let photos = find(&[day.path().into()], &Watch::default());
-            let photos = photos.unwrap().photos;
-            let fates = (0..photos.len()).map(|photo| Fate {
-                photo,
-                keep: true,
-                is_decided: false,
-                stars: None,
-            });
-            save_all(
-                &photos,
-                fates.collect(),
-                &Target::Folder(to.into()),
-                &Watch::default(),
-            )
-        };
-        // There would be nothing to do, and the choice would count as saved.
-        assert!(copy(&card).is_err());
-        for _ in 0..3 {
-            let saved = copy(&best).unwrap();
-            assert!(
-                saved.text.starts_with("Copied 1 photo to "),
-                "{}",
-                saved.text
-            );
-            assert_eq!(fs::read_dir(&best).unwrap().count(), 1);
-        }
-    }
-
-    #[test]
     fn a_picture_is_no_larger_than_the_graphics_card_takes() {
         let (post, photo) = (post(), RgbImage::new(5000, 10));
         for (most, side) in [(2048, 2048), (16384, SCREEN)] {
@@ -913,51 +734,6 @@ mod tests {
             panic!("it cannot be read");
         };
         assert_eq!(full.screen.resolution(), [133, 200]);
-    }
-
-    #[test]
-    fn only_decisions_are_read_back_and_none_is_written_without_its_photo() {
-        let folder = tempfile::tempdir().unwrap();
-        let day = folder.path().join("day");
-        fs::create_dir(&day).unwrap();
-        let photos = ["a.jpg", "b.jpg"].map(|name| Source {
-            path: day.join(name),
-            relative: name.into(),
-        });
-        let fates = [(0, 1, true), (1, 5, false)].map(|(photo, stars, is_decided)| Fate {
-            photo,
-            keep: stars == 5,
-            is_decided,
-            stars: Some(stars),
-        });
-        for photo in &photos {
-            fs::write(&photo.path, "").unwrap();
-        }
-        let save = || save_all(&photos, fates.to_vec(), &Target::Stars, &Watch::default()).unwrap();
-        assert!(save().errors.is_empty());
-        let outputs = Outputs::new(&photos, None);
-        let read = |photo| sidecar::decided_stars(photo, &outputs);
-        assert_eq!(photos.each_ref().map(read), [Some(1), None]);
-
-        // Stars that cannot be taken back.
-        fs::remove_file(&photos[1].path).unwrap();
-        let birdless = [Fate {
-            stars: None,
-            ..fates[1]
-        }];
-        let saved = save_all(
-            &photos,
-            birdless.to_vec(),
-            &Target::Stars,
-            &Watch::default(),
-        )
-        .unwrap();
-        assert_eq!(saved.text, "Saved the star ratings of 0 photos.");
-        assert_eq!(saved.errors.len(), 1);
-
-        fs::rename(&day, folder.path().join("moved")).unwrap();
-        assert_eq!(save().errors.len(), 2);
-        assert!(!day.exists());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The life list: the best photo of each species with all eyes on one line, in the order of field guides.
+//! All species: the best photo of each species with all eyes on one line, in the order of field guides.
 
 use egui::{pos2, vec2, CursorIcon, Id, Rect, Ui};
 
@@ -19,20 +19,20 @@ const NAMES: f32 = 6.0 + 2.0 * NAME_LINE + 20.0 + GAP[1];
 const HEADING: f32 = 44.0;
 
 #[derive(Default)]
-pub struct LifeList {
+pub struct Species {
     grid: Grid,
     welcome: Welcome,
     /// The level and sorting for which the grid is scrolled.
     shown: Option<(Within, KindOrder)>,
 }
 
-impl LifeList {
+impl Species {
     pub fn scroll_to_top(&mut self) {
         self.grid.scroll_to(0.0);
     }
 }
 
-impl View for LifeList {
+impl View for Species {
     fn title(&self, cx: &Cx) -> Title {
         let (species, photos) = (cx.shown.species, cx.shown.photos.len());
         // One species is one species, and two are two species.
@@ -143,7 +143,7 @@ impl View for LifeList {
         };
         let builder = egui::UiBuilder::new().max_rect(grid);
         let did = ui.scope_builder(builder, |ui| {
-            let id = Id::unique("life list");
+            let id = Id::unique("species");
             let tiles = Tiles {
                 key: &|k| shown.kinds[k].id,
                 is_selected: &is_selected,
@@ -156,17 +156,23 @@ impl View for LifeList {
                 paint(ui, cx, tile, !with_headings);
             };
             let (welcome, above) = (&mut self.welcome, cx.above);
+            let mut wants_names = false;
             let head = |ui: &mut Ui, cx: &mut Cx| {
                 if above > 0.0 {
                     let min = ui.cursor().min;
                     let place =
                         Rect::from_min_size(pos2(area.left(), min.y), vec2(area.width(), above));
-                    welcome.show(ui, cx, place);
+                    wants_names |= welcome.show(ui, cx, place);
                     ui.add_space(above);
                 }
                 super::heading(ui, cx);
             };
-            self.grid.show(ui, cx, &layout, id, &tiles, head, paint)
+            let did = self.grid.show(ui, cx, &layout, id, &tiles, head, paint);
+            if wants_names {
+                self.grid.scroll_to(above);
+                ui.ctx().request_repaint();
+            }
+            did
         });
         if let Some(index) = index {
             self.grid.index(ui, index, &shown.kind_groups, &layout);

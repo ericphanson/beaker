@@ -43,7 +43,7 @@ Beaker consists of four packages:
 | `families` | The family and order of each species, and the taxonomic sequence, from a table in the library | nothing |
 | `series` | Grouping photos into series, ranking them by how much the bird's head shows, and optionally rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
 | `collage` | Cutting the birds out of many photos for a collage. It re-exports the crate `beaker-collage`, which arranges and draws them ([collage.md](./collage.md)) | `cutout`, types from `photo` and `detector`, `beaker-collage` |
-| `overlay` | Drawing bounding boxes on a photo | types from `detector` |
+| `overlay` | Drawing bounding boxes on a photo | `species`, types from `detector` |
 | `sidecar` | Reading and writing star ratings and keywords in XMP sidecar files | `outputs`, types from `photo` |
 | `record` | The JSON record of a photo | the types above |
 

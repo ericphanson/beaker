@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::kept::Line;
+use crate::save::{Plan, Shot};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -135,6 +136,8 @@ impl Default for Options {
     }
 }
 
+/// What became of the files that were to be saved.
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Saved {
     /// What was saved, as a sentence.
     pub text: String,
@@ -143,11 +146,14 @@ pub struct Saved {
     pub written: Vec<usize>,
 }
 
-pub enum Target {
-    /// XMP files next to the photos.
-    Stars,
-    /// Copies of the photos in this folder.
-    Folder(PathBuf),
+/// What to save, and of which photos.
+pub struct Job {
+    pub plan: Plan,
+    pub shots: Vec<Shot>,
+    /// How the photos were analyzed.
+    pub options: Options,
+    /// All that are open, because the name of a file can depend on its neighbors.
+    pub photos: Vec<Source>,
 }
 
 /// Sends news to the window and wakes it up.

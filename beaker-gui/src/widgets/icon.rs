@@ -4,13 +4,14 @@ use egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
-    LifeList,
+    Species,
     Photos,
     Series,
     Collages,
     Find,
     More,
     Back,
+    Scissors,
 }
 
 impl Icon {
@@ -36,7 +37,7 @@ impl Icon {
             painter.add(Shape::line(points.to_vec(), stroke));
         };
         match self {
-            Icon::LifeList => {
+            Icon::Species => {
                 for y in [-4.5, 4.5] {
                     let picture = Rect::from_center_size(at(-5.0, y), vec2(6.0, 6.0));
                     frame(picture, is_filled);
@@ -85,6 +86,12 @@ impl Icon {
             Icon::More => {
                 for x in [-6.5, 0.0, 6.5] {
                     painter.circle_filled(at(x, 0.0), 1.9, color);
+                }
+            }
+            Icon::Scissors => {
+                for x in [-5.0, 5.0] {
+                    painter.circle_stroke(at(x, 6.0), 3.0, stroke);
+                    line(&[at(0.75 * x, 3.6), at(-0.9 * x, -9.0)]);
                 }
             }
             Icon::Back => {

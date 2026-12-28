@@ -1,7 +1,7 @@
 //! The filter: which birds and photos are shown. To add one, give `Filter` a field, `Clause` a variant, and
 //! handle both in `fails`, `clauses` and `without`.
 
-use beaker::scene::Pose;
+use beaker::scene::{Habitat, Pose};
 use beaker::sharpness;
 use beaker::species::words;
 use serde::{Deserialize, Serialize};
@@ -114,6 +114,17 @@ impl Doing {
     }
 }
 
+/// In the order of the filter.
+pub const HABITATS: [Habitat; 7] = [
+    Habitat::OpenWater,
+    Habitat::Wetland,
+    Habitat::Shore,
+    Habitat::Forest,
+    Habitat::OpenLand,
+    Habitat::RockOrSnow,
+    Habitat::TownOrGarden,
+];
+
 /// What was decided about a photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Yours {
@@ -156,6 +167,7 @@ pub struct Filter {
     pub looks: Option<[f32; 2]>,
     pub when: Option<When>,
     pub doing: Option<Doing>,
+    pub habitat: Option<Habitat>,
     pub yours: Option<Yours>,
 }
 
@@ -170,6 +182,7 @@ pub enum Clause {
     When,
     Doing,
     Yours,
+    Habitat,
 }
 
 impl Clause {
@@ -255,6 +268,9 @@ impl Filter {
         if let Some(doing) = self.doing {
             clauses.push((Clause::Doing, doing.title().to_lowercase()));
         }
+        if let Some(habitat) = self.habitat {
+            clauses.push((Clause::Habitat, habitat.to_string()));
+        }
         if let Some(yours) = self.yours {
             clauses.push((Clause::Yours, yours.title().to_lowercase()));
         }
@@ -272,6 +288,7 @@ impl Filter {
             Clause::When => filter.when = None,
             Clause::Doing => filter.doing = None,
             Clause::Yours => filter.yours = None,
+            Clause::Habitat => filter.habitat = None,
         }
         filter
     }
@@ -334,6 +351,10 @@ impl<'a> Sieve<'a> {
         }
         if let Some(doing) = filter.doing {
             need(Clause::Doing, mark.is_some_and(|mark| mark.doing == doing));
+        }
+        if let Some(wanted) = filter.habitat {
+            let own = photo.record.habitat;
+            need(Clause::Habitat, own.is_some_and(|own| own.name == wanted));
         }
         if let Some(yours) = filter.yours {
             need(Clause::Yours, collection.is_yours(item.photo, yours));

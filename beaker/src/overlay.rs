@@ -8,6 +8,7 @@ use imageproc::drawing::draw_text_mut;
 
 use crate::detector::{Bird, Found};
 use crate::geometry::{BBox, PixelRect};
+use crate::species::short;
 
 const FONT: &[u8] = beaker_collage::text::NOTO_SANS;
 
@@ -30,6 +31,16 @@ const LEAST_TEXT: f32 = 14.0;
 const MOST_HIDDEN: f32 = 0.1;
 
 type Point = (f32, f32);
+
+/// The text next to a box, such as `Eurasian Magpie, soft`, or `0.95 soft` for a bird without a name.
+pub fn label(bird: &Bird) -> String {
+    let (name, gap) = match bird.species.as_ref().and_then(short) {
+        Some(name) => (name, ", "),
+        None => (format!("{:.2}", bird.body.confidence), " "),
+    };
+    let verdict = bird.sharpness.map(|judged| judged.verdict.to_string());
+    Vec::from_iter([Some(name), verdict].into_iter().flatten()).join(gap)
+}
 
 /// Draws the boxes, direction and label of each bird on a copy of the photo, which is scaled down to at most
 /// `longest_side` pixels. The first bird always gets its label. In a dense flock, labels of other birds are omitted if
@@ -246,6 +257,26 @@ fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_label_has_the_name_if_it_is_known() {
+        let label = |more: &str| {
+            let bbox = r#""bbox":{"x1":1,"y1":1,"x2":9,"y2":9}"#;
+            let bird = format!(r#"{{{bbox},"confidence":0.954{more}}}"#);
+            super::label(&serde_json::from_str(&bird).unwrap())
+        };
+        let soft =
+            r#","sharpness":{"part":"head","verdict":"soft","blur":50,"resolved":9,"pixels":90}"#;
+        let named = |rank: &str| {
+            format!(
+                r#","species":{{"rank":"{rank}","scientific":"Pica","english":"True Magpies"}}"#
+            )
+        };
+        assert_eq!(label(""), "0.95");
+        assert_eq!(label(soft), "0.95 soft");
+        assert_eq!(label(&named("species")), "True Magpies");
+        assert_eq!(label(&(named("genus") + soft)), "genus Pica, soft");
+    }
 
     const GRAY: Rgb<u8> = Rgb([128, 128, 128]);
 

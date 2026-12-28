@@ -139,21 +139,44 @@ async function keep(path) {
   }
 }
 
-async function readPhoto(path, id) {
+async function fileOf(path, id) {
   if (site.avoid.includes(path)) {
     throw new Error('it needs more memory than this browser has. Add it again in a smaller size');
   }
   const file = files.get(path);
-  if (file) return new Uint8Array(await file.arrayBuffer());
+  if (file) return file;
   if (own.has(path)) {
-    const stored = await load(`originals/${id}`);
-    if (stored?.length === own.get(path)) return stored;
+    const stored = await open(`originals/${id}`, false).catch(() => {});
+    if (stored?.size === own.get(path)) return stored;
     throw new Error('this browser had no room to keep it. Add it again to see it in full');
   }
   // One of the example photos
   const answer = await fetch(new URL(path.replace(/^examples/, '.'), site.examples));
   if (!answer.ok) throw new Error(`it could not be loaded (${answer.status})`);
-  return new Uint8Array(await answer.arrayBuffer());
+  return answer.blob();
+}
+
+const readPhoto = async (path, id) => new Uint8Array(await (await fileOf(path, id)).arrayBuffer());
+
+// ── Files for the owner ────────────────────────────────────────────────────
+
+const TYPES = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', tif: 'image/tiff', tiff: 'image/tiff',
+  csv: 'text/csv', txt: 'text/plain', jsonl: 'application/jsonl', xmp: 'application/rdf+xml',
+};
+let made = { files: [], parts: [] };
+
+function add(name, start, content) {
+  const type = TYPES[name.split('.').pop().toLowerCase()] ?? 'application/octet-stream';
+  const file = new File([content], name.split('/').pop(), { type });
+  made.files.push(file);
+  made.parts.push(start, file);
+}
+
+function giveFiles(name, end) {
+  const archive = new File([...made.parts, end.slice()], name, { type: 'application/zip' });
+  postMessage({ made: { files: made.files, archive } });
+  made = { files: [], parts: [] };
 }
 
 let counting;
@@ -194,7 +217,14 @@ const breaths = [];
 port1.onmessage = () => breaths.shift()();
 
 globalThis.beaker = {
-  load, save, append, addPhotos, readPhoto,
+  load, save, append, addPhotos, readPhoto, giveFiles,
+  beginFiles: () => { made = { files: [], parts: [] }; },
+  // The memory of the program may move, so everything is copied before anything else happens.
+  addFile: (name, start, bytes) => add(name, start.slice(), bytes.slice()),
+  addOriginal: (name, start, path, id) => {
+    const copy = start.slice();
+    return fileOf(path, id).then(file => add(name, copy, file));
+  },
   isOwn: path => own.has(path),
   density: () => site.density,
   models: () => site.models,

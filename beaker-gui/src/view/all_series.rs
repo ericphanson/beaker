@@ -127,12 +127,14 @@ impl View for AllSeries {
         // Whoever has begun has settled on the rules.
         if begun {
             verbs.extend(accept(cx, &rows, None));
-        } else if !cx.frame.is_desk() {
-            verbs.push(Verb::new("Rules", Action::Show(Over::Rules)).look(Look::Bare));
         }
         verbs.push(Verb::Space);
-        if super::can_save() && cx.frame.is_desk() {
-            verbs.push(Verb::new("Save…", Action::Show(Over::Save)));
+        if !rows.is_empty() {
+            let text = match cx.frame.is_desk() {
+                true => "Save the best",
+                false => "Save",
+            };
+            verbs.push(Verb::new(text, Action::Show(Over::Save)));
         }
         if !rows.is_empty() {
             let text = match (begun, open) {
@@ -244,7 +246,7 @@ fn one(ui: &mut Ui, cx: &mut Cx, rect: Rect, row: &Row, own: &Layout) {
         cx.paint(ui, place, photo, part);
         match cx.collection.decision(photo) {
             Some(true) => widgets::kept_frame(ui.painter(), place),
-            None if cx.collection.keeps(photo) => {}
+            None if cx.collection.keeps(photo) || !one.is_analyzed() => {}
             _ => {
                 let pale = crate::style::ground().gamma_multiply(0.62);
                 ui.painter().rect_filled(place, 0.0, pale);
@@ -317,11 +319,13 @@ impl View for End {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(cx.room + 4.0);
                 let shots: usize = rows.iter().map(|row| row.shots.len()).sum();
-                let text = format!(
-                    "{} of {} are kept. The others stay where they are: nothing was deleted.",
-                    grouped(photos.len() as u64),
-                    beaker::count(shots, "shot"),
-                );
+                let shots = beaker::count(shots, "shot");
+                let kept = match photos.len() {
+                    0 => format!("None of the {shots} is kept."),
+                    1 => format!("1 of {shots} is kept."),
+                    kept => format!("{} of {shots} are kept.", grouped(kept as u64)),
+                };
+                let text = format!("{kept} Nothing was deleted.");
                 let text = RichText::new(text).font(sans(BODY)).color(ink());
                 ui.add(egui::Label::new(text.line_height(Some(22.0))).wrap());
                 ui.add_space(16.0);
@@ -370,9 +374,10 @@ impl View for End {
             false => Look::Off,
         });
         let mut verbs = vec![undo, Verb::Space];
-        if super::can_save() {
-            let kept = beaker::count(kept(cx).len(), "photo");
-            let save = Verb::new(format!("Save the {kept}…"), Action::Show(Over::Save));
+        let kept = kept(cx).len();
+        if kept > 0 {
+            let kept = beaker::count(kept, "photo");
+            let save = Verb::new(format!("Save the {kept}"), Action::Show(Over::Save));
             verbs.push(save.look(Look::Main));
         }
         verbs

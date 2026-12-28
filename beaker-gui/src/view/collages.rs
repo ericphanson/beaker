@@ -209,7 +209,7 @@ impl View for Collages {
         let shuffle = make("Shuffle", Make::Shuffle).key(Key::S, "S");
         verbs.push(shuffle.enabled(self.kind().can_shuffle()));
         verbs.push(Verb::Space);
-        let save = Verb::new("Save…", Action::Show(Over::Collage)).look(Tone::Main);
+        let save = Verb::new("Save", Action::Show(Over::Collage)).look(Tone::Main);
         verbs.push(save.enabled(!self.stage.is_empty()));
         verbs
     }
