@@ -412,6 +412,10 @@ pub trait Drawer {
     fn is_low(&self) -> bool {
         false
     }
+    /// Whether the only tab stands in for the usual ones for a while. It is open if one of those is.
+    fn is_alone(&self, _: &Cx) -> bool {
+        false
+    }
 }
 
 /// A view fills the area between the first line and the strip.
@@ -425,7 +429,7 @@ pub trait View {
     /// What can be done. From left to right, or on a phone on its side from top to bottom.
     fn verbs(&self, cx: &Cx) -> Vec<Verb>;
 
-    fn drawer(&mut self) -> Option<&mut dyn Drawer> {
+    fn drawer(&mut self, _: &Cx) -> Option<&mut dyn Drawer> {
         None
     }
 
@@ -540,7 +544,7 @@ pub fn path(ui: &mut Ui, cx: &mut Cx, here: &str) {
             Step::Kind(key) => cx.kind_title(key),
             Step::Photo(item) => cx.collection.photos[item.photo].file_name(),
             Step::Series(..) => "One series".into(),
-            Step::Collage(_) => "One collage".into(),
+            Step::Birds => "Choose birds".into(),
             Step::End => "The end".into(),
         };
         // A photo of a species has the same title as its page.

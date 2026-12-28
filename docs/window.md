@@ -51,7 +51,7 @@ A view implements the trait `View`. It only says what there is, and the frame de
 | `title` | The first line, such as "209 species in 3,000 photos", and what is at its other end: a button or a number |
 | `body` | The main area |
 | `verbs` | What can be done, as `Verb`s. They are at the bottom, or at the side of a phone that is held sideways |
-| `drawer` | More about what is shown, in tabs of at most 160 points in height: the filters of a list, the facts about a photo. A phone shows one tab at a time, and a computer has all of them beside the view |
+| `drawer` | More about what is shown, in tabs of at most 160 points in height: the filters of a list, the facts about a photo. A phone shows one tab at a time, and a computer has all of them beside the view. `is_alone` puts a single tab in their place for a while, such as the other photos of a bird in a collage |
 | `all` | The items that the buttons act on if nothing is selected |
 | `scrolls`, `has_filters` | Whether the content scrolls, and whether there are filters. A view that scrolls has the whole area: its content also lies behind the first line and, on a phone, behind the buttons, which both go away while one scrolls down |
 | `above` | The height of a picture above the first line, such as the best photo of a species on a phone. The first line stays at the top once it gets there |

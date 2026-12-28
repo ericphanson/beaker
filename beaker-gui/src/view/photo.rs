@@ -174,7 +174,7 @@ impl View for OnePhoto {
         verbs
     }
 
-    fn drawer(&mut self) -> Option<&mut dyn Drawer> {
+    fn drawer(&mut self, _: &Cx) -> Option<&mut dyn Drawer> {
         Some(self)
     }
 }

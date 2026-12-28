@@ -7,33 +7,33 @@ use egui::{
     pos2, vec2, Color32, Id, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 
-use super::cast::Source;
+use super::choose::close_up;
 use super::film::tile;
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, PAPERS};
-use crate::collection::around;
-use crate::style::{blue, field, hair, ink, pencil, sans, BODY, SMALL};
-use crate::view::{Cx, Drawer, Tab, Tone};
+use crate::nav::Step;
+use crate::style::{blue, hair, ink, pencil, sans, BODY, SMALL};
+use crate::view::{Action, Cx, Drawer, Tab, Tone};
 use crate::widgets::{self, knob, Button, Turned};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
     Design,
+    Birds,
     Adjust,
     Paper,
     Print,
     Format,
-    Birds,
 }
 
 impl Panel {
     const ALL: [Self; 6] = [
         Self::Design,
+        Self::Birds,
         Self::Adjust,
         Self::Paper,
         Self::Print,
         Self::Format,
-        Self::Birds,
     ];
 
     /// On a computer, the designs are below the picture.
@@ -62,6 +62,9 @@ const PORTRAIT: f32 = 56.0;
 
 impl Drawer for Collages {
     fn tabs(&self, cx: &Cx) -> Vec<Tab> {
+        if self.is_alone(cx) {
+            return self.other_photos_tab(cx).into_iter().collect();
+        }
         let tabs = Panel::all(cx).iter().map(|panel| Tab {
             name: panel.title(),
             value: String::new(),
@@ -71,11 +74,14 @@ impl Drawer for Collages {
     }
 
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add_space(3.0);
+        if self.is_alone(cx) {
+            return self.other_photos(ui, cx);
+        }
         let Some(panel) = Panel::all(cx).get(tab) else {
             return;
         };
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ui.add_space(3.0);
         match panel {
             Panel::Design => self.designs(ui, cx),
             Panel::Adjust => self.adjust(ui, cx),
@@ -88,6 +94,11 @@ impl Drawer for Collages {
 
     fn is_low(&self) -> bool {
         true
+    }
+
+    /// While a bird is held, a phone shows the other photos of it here. A computer has room for them below the picture.
+    fn is_alone(&self, cx: &Cx) -> bool {
+        self.held.is_some() && !cx.frame.is_desk()
     }
 }
 
@@ -219,7 +230,7 @@ impl Collages {
                     Looks::OneWay => matches!(now, Looks::OneWay | Looks::Left | Looks::Right),
                     _ => looks == now,
                 };
-                if chip(ui, text, is_on) {
+                if chip(ui, text, is_on, None) {
                     chosen = Some(looks);
                 }
             }
@@ -294,7 +305,7 @@ impl Collages {
         if kind.has_names() {
             ui.add_space(8.0);
             let is_nameless = self.choice.recipe.is_nameless;
-            if chip(ui, "Names of the birds", !is_nameless) {
+            if chip(ui, "Names of the birds", !is_nameless, None) {
                 self.commit(|choice| choice.recipe.is_nameless = !is_nameless);
             }
         }
@@ -349,59 +360,44 @@ impl Collages {
     fn members(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let mut touched = None;
         // Those that are out come first, because the others can be seen in the picture.
-        let out = self.out();
-        let is_out = |number: &u32| out.iter().any(|(other, _)| other == number);
-        let ready = self.ready();
-        let there = ready.iter().copied().filter(|number| !is_out(number));
-        let there = there.map(|number| (number, None));
-        let left = out.iter().map(|(number, reason)| (*number, Some(*reason)));
-        let all = Vec::from_iter(left.chain(there));
-        row(ui, "birds", cx, 6.0, |ui, cx| {
-            for (number, reason) in all {
-                if self.portrait(ui, cx, number, reason) {
-                    touched = Some((number, reason.is_some()));
-                }
+        let seats = self.seats();
+        let left_out = self.left_out(&seats);
+        let is_out = |bird: u32| left_out.iter().any(|(other, _)| *other == bird);
+        let own = self.choice.out.iter().map(|&bird| (bird, "Taken out"));
+        let out = own.chain(left_out.iter().copied());
+        let out = Vec::from_iter(out.map(|(bird, why)| (bird, Some(why), None)));
+        let there = seats.iter().filter(|seat| !is_out(seat.bird));
+        let there = there.map(|seat| (seat.bird, None, Some(seat.id)));
+        // On a computer, many portraits would push it off the screen.
+        let is_desk = cx.frame.is_desk();
+        let choose = |ui: &mut Ui, cx: &mut Cx, wide: Option<f32>| {
+            let button = Button::new("Choose birds").wide(wide);
+            let height = widgets::touch_height(ui);
+            if button.height(height).show(ui).clicked() {
+                cx.act(Action::Enter(Step::Birds));
             }
-        });
-        if let Some((number, is_out)) = touched {
-            if is_out {
-                self.commit(|choice| {
-                    if !choice.out.remove(&number) {
-                        choice.wanted.insert(number);
-                    }
-                });
-            } else {
-                self.held = if self.held == Some(number) {
-                    None
-                } else {
-                    Some(number)
-                };
-            }
+        };
+        if is_desk {
+            choose(ui, cx, None);
+            ui.add_space(10.0);
         }
-        ui.add_space(5.0);
-        let mut chosen = None;
-        let source = self.cast.source.clone();
-        row(ui, "sources", cx, 6.0, |ui, _| {
-            if let Some(Source::Chosen(items)) = &source {
-                let text = format!("Your {}", beaker::count(items.len(), "bird"));
-                chip(ui, &text, true);
-                if chip(ui, "All that is shown", false) {
-                    chosen = Some(None);
-                }
-                return;
-            }
-            let choices = [
-                ("One of each species", Source::Species),
-                ("One of each series", Source::Photos),
-            ];
-            for (text, one) in choices {
-                if chip(ui, text, source.as_ref() == Some(&one)) {
-                    chosen = Some(Some(one));
+        row(ui, "birds", cx, 6.0, |ui, cx| {
+            for (bird, reason, seat) in out.into_iter().chain(there) {
+                let is_held = seat.is_some() && seat == self.held;
+                if self.portrait(ui, cx, bird, reason, is_held) {
+                    touched = Some((bird, seat));
                 }
             }
         });
-        if let Some(source) = chosen {
-            self.choose(source);
+        match touched {
+            Some((bird, None)) => self.put_in(vec![bird]),
+            Some((_, seat)) if seat == self.held => self.held = None,
+            Some((_, seat)) => self.held = seat,
+            None => {}
+        }
+        if !is_desk {
+            ui.add_space(5.0);
+            choose(ui, cx, Some(ui.available_width()));
         }
         if let Some(problem) = &self.cast.problem {
             ui.add_space(8.0);
@@ -410,7 +406,14 @@ impl Collages {
     }
 
     /// A bird in a circle, and why it is not in the collage. Returns whether it was touched.
-    fn portrait(&self, ui: &mut Ui, cx: &mut Cx, number: u32, reason: Option<&str>) -> bool {
+    fn portrait(
+        &self,
+        ui: &mut Ui,
+        cx: &mut Cx,
+        number: u32,
+        reason: Option<&str>,
+        is_held: bool,
+    ) -> bool {
         let width = if reason.is_some() { 92.0 } else { PORTRAIT };
         let size = vec2(width, PORTRAIT + if reason.is_some() { 20.0 } else { 4.0 });
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -424,13 +427,9 @@ impl Collages {
                 vec2(PORTRAIT, PORTRAIT),
             )
             .shrink(2.0);
-            let photo = &cx.collection.photos[item.photo];
-            let part = photo.size().zip(item.bird);
-            let part = part.map(|(size, bird)| around(size, &photo.birds()[bird], false, 1.0, 0.8));
-            let picture = cx.picture(ui, place.size(), item.photo, part);
-            let shade = if reason.is_some() { 0.45 } else { 1.0 };
-            circle(ui, place, picture, shade);
-            if self.held == Some(number) {
+            let opacity = if reason.is_some() { 0.45 } else { 1.0 };
+            close_up(ui, cx, place, item, opacity);
+            if is_held {
                 let ring = Stroke::new(3.0_f32, blue());
                 ui.painter()
                     .circle_stroke(place.center(), place.width() / 2.0, ring);
@@ -465,7 +464,7 @@ fn print_title(technique: Technique) -> &'static str {
 }
 
 /// Things beside each other. On a phone a finger moves them to the side, and on a computer they go on in the next line.
-fn row(ui: &mut Ui, name: &str, cx: &mut Cx, gap: f32, content: impl FnOnce(&mut Ui, &mut Cx)) {
+pub fn row(ui: &mut Ui, name: &str, cx: &mut Cx, gap: f32, content: impl FnOnce(&mut Ui, &mut Cx)) {
     if cx.frame.is_desk() {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(gap, gap);
@@ -487,10 +486,11 @@ fn row(ui: &mut Ui, name: &str, cx: &mut Cx, gap: f32, content: impl FnOnce(&mut
 }
 
 /// A choice in a word or two. Returns whether it was touched.
-fn chip(ui: &mut Ui, text: &str, is_on: bool) -> bool {
+pub fn chip(ui: &mut Ui, text: &str, is_on: bool, wide: Option<f32>) -> bool {
     let height = widgets::touch_height(ui).min(40.0);
     Button::new(text)
         .on(is_on)
+        .wide(wide)
         .height(height)
         .font(sans(BODY))
         .show(ui)
@@ -531,32 +531,4 @@ fn text_field(ui: &mut Ui, id: &str, text: &mut String, hint: &str, is_free: boo
     #[cfg(not(target_arch = "wasm32"))]
     let _ = is_free;
     response.changed()
-}
-
-/// A picture in a circle.
-fn circle(ui: &Ui, place: Rect, picture: Option<crate::tiles::Picture>, shade: f32) {
-    let painter = ui.painter();
-    let (center, radius) = (place.center(), place.width() / 2.0);
-    let Some(picture) = picture else {
-        painter.circle_filled(center, radius, field());
-        return;
-    };
-    let mut mesh = egui::Mesh::with_texture(picture.texture);
-    let color = Color32::WHITE.gamma_multiply(shade);
-    let mut add = |at: egui::Pos2| {
-        let share = (at - place.min) / place.size();
-        let uv = picture.uv.min + share * picture.uv.size();
-        mesh.vertices
-            .push(egui::epaint::Vertex { pos: at, uv, color });
-    };
-    add(center);
-    const SIDES: u32 = 48;
-    for k in 0..SIDES {
-        let angle = k as f32 / SIDES as f32 * std::f32::consts::TAU;
-        add(center + egui::Vec2::angled(angle) * radius);
-    }
-    for k in 0..SIDES {
-        mesh.indices.extend([0, 1 + k, 1 + (k + 1) % SIDES]);
-    }
-    painter.add(mesh);
 }

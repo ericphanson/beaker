@@ -25,7 +25,7 @@ use crate::sheets::Sheets;
 use crate::status::{State, Status};
 use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
-use crate::view::{self, facets::Filters, Action, Cx, Drawer, Pick, View};
+use crate::view::{self, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View};
 use crate::widgets;
 use crate::work::{self, Handle, Job, Known, News, Post, Saved};
 
@@ -49,7 +49,7 @@ struct Views {
     all_series: view::all_series::AllSeries,
     series: view::series::OneSeries,
     end: view::all_series::End,
-    collages: view::collages::Collages,
+    collages: Collages,
     filters: Filters,
 }
 
@@ -101,6 +101,8 @@ pub struct App {
     sheets: Sheets,
     open: Open,
     message: Option<Message>,
+    /// The collage of the photos before, until those that are open now have been found.
+    last_collage: Option<(Collages, Vec<PathBuf>)>,
     /// The photos that were open before somebody started over, as long as that can be undone.
     left: Option<Vec<PathBuf>>,
     /// How far the view was scrolled in the last frame.
@@ -165,6 +167,7 @@ impl App {
             sheets: Sheets::default(),
             open: Open::default(),
             message: None,
+            last_collage: None,
             left: None,
             scrolled: 0.0,
             is_moving: false,
@@ -228,7 +231,9 @@ impl App {
         if !self.paths.is_empty() || self.has_examples {
             self.nav.restart(self.nav.place);
         }
+        let collage = self.collage();
         self.close();
+        self.last_collage = collage;
         self.filter = Filter::default();
         (self.paths, self.has_examples, self.left) = (paths, false, None);
         self.start();
@@ -269,6 +274,17 @@ impl App {
         self.paths.is_empty() && !self.has_examples
     }
 
+    /// The collage, and the paths of the photos that it is made of. It stays when photos are added.
+    fn collage(&mut self) -> Option<(Collages, Vec<PathBuf>)> {
+        let photos = self.collection.photos.iter();
+        let paths = Vec::from_iter(photos.map(|photo| photo.source.path.clone()));
+        if paths.is_empty() {
+            // The last photos have not been read yet.
+            return self.last_collage.take();
+        }
+        Some((std::mem::take(&mut self.views.collages), paths))
+    }
+
     /// Forgets what is open, together with all news about it.
     fn close(&mut self) {
         let (sender, news) = channel();
@@ -281,6 +297,7 @@ impl App {
         (self.collection, self.is_known) = (Collection::default(), false);
         (self.shown, self.shown_for) = (Shown::default(), None);
         (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
+        self.last_collage = None;
         self.passed.clear();
     }
 
@@ -410,6 +427,9 @@ impl App {
             News::Found(found) => {
                 self.collection = Collection::new(found.photos.clone());
                 self.collection.set_rules(self.settings.rules);
+                if let Some((collage, paths)) = self.last_collage.take() {
+                    self.views.collages = collage.move_to(&paths, &self.collection);
+                }
                 let problem = |(path, error): &(String, _)| format!("{path}: {error:#}");
                 self.status.lost = found.problems.iter().map(problem).collect();
                 // Others were left out for a reason that nobody needs to know, such as a RAW file beside its JPEG.
@@ -735,8 +755,8 @@ impl App {
                     }
                 }
             }
-            Action::Undo if self.is_collage() => self.views.collages.undo(),
-            Action::Redo if self.is_collage() => self.views.collages.redo(),
+            Action::Undo if self.is_collage() => self.apply(Action::Make(Make::Undo), ctx),
+            Action::Redo if self.is_collage() => self.apply(Action::Make(Make::Redo), ctx),
             Action::Name(names) => {
                 let photos = Vec::from_iter(names.iter().map(|(item, _)| item.photo));
                 let edit = Edit {
@@ -809,11 +829,22 @@ impl App {
                     self.end_selecting();
                     self.nav.go(Place::Collages);
                 }
-                self.views.collages.make(make);
+                // Only a phone has no room for "Undo" in the strip while a bird is touched.
+                let is_phone = Frame::of(ctx.content_rect().size()) == Frame::Hand;
+                let is_swap = is_phone && matches!(make, Make::Swap(_));
+                self.views.collages.make(make, &self.collection);
+                if is_swap {
+                    self.say(ctx, SWAPPED.into(), true);
+                } else if self
+                    .message
+                    .as_ref()
+                    .is_some_and(|message| message.text == SWAPPED)
+                {
+                    self.message = None;
+                }
             }
             Action::Cut(cuts) => {
-                // The end of the old work must not stop the new one.
-                self.cutting = None;
+                // This stops the work before it.
                 self.cutting = Some(work::cut(
                     cuts,
                     self.settings.options.clone(),
@@ -857,7 +888,7 @@ impl App {
     }
 
     fn is_collage(&self) -> bool {
-        self.nav.place == Place::Collages && self.nav.steps().is_empty()
+        self.nav.place == Place::Collages && matches!(self.nav.steps(), [] | [Step::Birds])
     }
 
     fn end_selecting(&mut self) {
@@ -1165,7 +1196,7 @@ impl App {
                 view.verbs(&cx)
             };
             let is_collage = place == Place::Collages && steps.is_empty();
-            let is_low = view.drawer().is_some_and(|drawer| drawer.is_low());
+            let is_low = view.drawer(&cx).is_some_and(|drawer| drawer.is_low());
             let size = |tab: Option<usize>| match tab {
                 Some(_) if is_low => DrawerSize::Low,
                 Some(_) => DrawerSize::Open,
@@ -1177,7 +1208,7 @@ impl App {
                 } else {
                     size(self.open.filters)
                 }
-            } else if view.drawer().is_some() {
+            } else if view.drawer(&cx).is_some() {
                 size(if is_collage {
                     self.open.collage
                 } else {
@@ -1222,14 +1253,22 @@ impl App {
             if has_filters {
                 let (filters, open) = (&mut views.filters, &mut self.open.filters);
                 frame::drawer(ui, &mut cx, parts.drawer, filters, open);
-            } else if let Some(drawer) = view.drawer().filter(|_| drawer != DrawerSize::None) {
+            } else if let Some(drawer) = view.drawer(&cx).filter(|_| drawer != DrawerSize::None) {
                 let drawer: &mut dyn Drawer = drawer;
                 let open = if is_collage {
                     &mut self.open.collage
                 } else {
                     &mut self.open.view
                 };
-                frame::drawer(ui, &mut cx, parts.drawer, drawer, open);
+                if drawer.is_alone(&cx) {
+                    let mut alone = open.map(|_| 0);
+                    frame::drawer(ui, &mut cx, parts.drawer, drawer, &mut alone);
+                    if alone.is_some() != open.is_some() {
+                        *open = alone;
+                    }
+                } else {
+                    frame::drawer(ui, &mut cx, parts.drawer, drawer, open);
+                }
             }
             if let Some(message) = &self.message {
                 let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);
@@ -1300,6 +1339,9 @@ impl eframe::App for App {
         unsafe { libc::_exit(0) }
     }
 }
+
+/// What a message says after a bird of a collage has come from another photo.
+const SWAPPED: &str = "Photo swapped";
 
 /// What a message says after an edit was taken back, or made again.
 fn changed(photos: &[usize], how: &str) -> String {

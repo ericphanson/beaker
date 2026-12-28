@@ -572,14 +572,14 @@ fn a_bird_can_be_taken_out_and_put_back() {
     touch(&mut gui, egui::TouchPhase::Start, at);
     touch(&mut gui, egui::TouchPhase::End, at);
     assert_sees(&gui, &["Take out", "Flip", "Done"]);
-    let before = gui.state().views.collages.birds();
+    let before = chosen(&gui).len();
     click(&mut gui, "Take out");
     settle(&mut gui);
-    assert_eq!(gui.state().views.collages.birds(), before - 1);
+    assert_eq!(chosen(&gui).len(), before - 1);
     click(&mut gui, "Birds");
     click_first(&mut gui, "left out: Taken out");
     settle(&mut gui);
-    assert_eq!(gui.state().views.collages.birds(), before);
+    assert_eq!(chosen(&gui).len(), before);
     // Going up only lets go of a bird.
     touch(&mut gui, egui::TouchPhase::Start, at);
     touch(&mut gui, egui::TouchPhase::End, at);
@@ -587,6 +587,130 @@ fn a_bird_can_be_taken_out_and_put_back() {
     step(&mut gui);
     assert!(!sees(&gui, "Take out"));
     assert_eq!(gui.state().nav.place, Place::Collages);
+}
+
+/// The birds in the collage and where they are.
+fn places(gui: &Gui) -> BTreeMap<Item, [f32; 2]> {
+    gui.state().views.collages.where_birds_are()
+}
+
+fn chosen(gui: &Gui) -> Vec<u32> {
+    gui.state().views.collages.chosen()
+}
+
+#[test]
+fn birds_are_chosen_beside_the_collage() {
+    for size in [[390.0, 844.0], [844.0, 390.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        let before = chosen(&gui);
+        if !sees(&gui, "Choose birds") {
+            click(&mut gui, "Birds");
+        }
+        click(&mut gui, "Choose birds");
+        assert_eq!(gui.state().nav.address(), "#collages/birds");
+        // One touch takes a bird out, and another one puts it back.
+        let bird = "Killdeer, 1 of 9";
+        click_first(&mut gui, bird);
+        assert_eq!(chosen(&gui).len(), before.len() - 1, "{size:?}");
+        click_first(&mut gui, bird);
+        assert_eq!(chosen(&gui).len(), before.len());
+        for _ in 0..2 {
+            click(&mut gui, "Undo");
+        }
+        assert!(gui.state().views.collages.is_new());
+        // Start from none, with two photos of one species.
+        click(&mut gui, "None");
+        settle(&mut gui);
+        assert!(places(&gui).is_empty());
+        assert_sees(&gui, &["No birds yet"]);
+        for bird in ["Killdeer, 1 of 9", "Killdeer, 2 of 9"] {
+            click_first(&mut gui, bird);
+        }
+        settle(&mut gui);
+        assert_eq!(places(&gui).len(), 2);
+        click(&mut gui, "Done");
+        settle(&mut gui);
+        assert_eq!(gui.state().nav.address(), "#collages");
+        assert_sees(&gui, &["2 birds"]);
+        // Back to those that beaker chooses.
+        for _ in 0..3 {
+            click(&mut gui, "Undo");
+        }
+        settle(&mut gui);
+        assert_eq!(chosen(&gui), before);
+        assert!(gui.state().views.collages.is_new());
+    }
+}
+
+#[test]
+fn a_bird_is_swapped_for_another_photo_of_it() {
+    for size in [[390.0, 844.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        // Once all birds are cut out, they are arranged anew.
+        let start = Instant::now();
+        while gui.state().views.collages.is_cutting() {
+            assert!(start.elapsed().as_secs() < 300, "cutting out does not end");
+            std::thread::sleep(Duration::from_millis(50));
+            gui.step();
+        }
+        settle(&mut gui);
+        if size[0] < 500.0 {
+            click(&mut gui, "Birds");
+        } else {
+            click_first(&mut gui, "Birds");
+        }
+        click_first(&mut gui, "Killdeer");
+        assert_sees(&gui, &["Other photos of", "Take out"]);
+        let before = places(&gui);
+        click_first(&mut gui, "Photo 3 of 9 of Killdeer");
+        assert_sees(&gui, &["Undo"]);
+        assert_eq!(sees(&gui, "Photo swapped"), size[0] < 500.0);
+        settle(&mut gui);
+        let after = places(&gui);
+        assert_eq!(before.len(), after.len());
+        let gone = Vec::from_iter(before.keys().filter(|bird| !after.contains_key(bird)));
+        assert_eq!(gone.len(), 1);
+        for (bird, place) in &after {
+            if let Some(old) = before.get(bird) {
+                let off = (old[0] - place[0]).hypot(old[1] - place[1]);
+                assert!(off < 1.0, "{bird:?} moved by {off}");
+            }
+        }
+        // It is still held, so somebody can go on looking.
+        assert_sees(&gui, &["Take out"]);
+        gui.state_mut().views.collages.undo();
+        settle(&mut gui);
+        assert!(places(&gui).keys().eq(before.keys()));
+        // It stays when another bird is taken out.
+        click_first(&mut gui, "Photo 3 of 9 of Killdeer");
+        settle(&mut gui);
+        click(&mut gui, "Done");
+        click_first(&mut gui, "African Oystercatcher");
+        click(&mut gui, "Take out");
+        settle(&mut gui);
+        let last = places(&gui);
+        assert_eq!(last.len(), after.len() - 1);
+        assert!(last.keys().all(|bird| after.contains_key(bird)));
+        let last = chosen(&gui);
+        // It is still there after photos were added.
+        let app = gui.state_mut();
+        let collage = app.collage();
+        app.close();
+        app.last_collage = collage;
+        examples::open(&app.post);
+        settle(&mut gui);
+        assert_eq!(chosen(&gui), last);
+        let sees_all = places(&gui).keys().all(|bird| after.contains_key(bird));
+        assert!(sees_all);
+    }
+}
+
+#[test]
+fn a_bird_without_another_photo_says_so() {
+    let mut gui = collages([390.0, 844.0]);
+    click(&mut gui, "Birds");
+    click_first(&mut gui, "Brown Pelican");
+    assert_sees(&gui, &["No other photo of: Brown Pelican"]);
 }
 
 #[test]
@@ -666,6 +790,7 @@ fn every_view_fits_every_size() {
             vec![Action::Selecting(true)],
             vec![Action::Done(0, Step::End)],
             vec![Action::Go(Place::Collages)],
+            vec![Action::Enter(Step::Birds)],
             vec![Action::Go(Place::Photos), Action::Show(Over::Filter)],
         ];
         steps.extend(sheets.map(|sheet| vec![Action::Show(sheet)]));

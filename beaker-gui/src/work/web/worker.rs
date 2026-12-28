@@ -33,7 +33,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
-    Options, Want, LEVELS,
+    Options, Want, LEVELS, NO_OUTLINE,
 };
 use super::{Answer, Order, BLOCK};
 use crate::collage::cutouts::{Cut, Cutout};
@@ -223,17 +223,27 @@ pub fn take_order(text: &str) {
             }
             Order::Stop(number) => state.stop(|run| run.number == number),
             Order::Cut { cuts, options } => {
-                if let Some(cutting) = state.cutting.take() {
-                    cutting.stop.store(true, Ordering::Relaxed);
-                }
-                if !cuts.is_empty() {
-                    let cutting = Rc::new(Cutting {
-                        collection,
-                        options,
-                        stop: AtomicBool::new(false),
-                    });
-                    state.cutting = Some(cutting.clone());
-                    spawn_local(cutting.work(cuts));
+                let is_same = |cutting: &&Rc<Cutting>| {
+                    cutting.collection == collection && cutting.options == options
+                };
+                let running = state.cutting.as_ref().filter(is_same);
+                if let Some(cutting) = running.filter(|_| !cuts.is_empty()) {
+                    // The model stays open.
+                    cutting.left.replace(cuts);
+                } else {
+                    if let Some(cutting) = state.cutting.take() {
+                        cutting.stop.store(true, Ordering::Relaxed);
+                    }
+                    if !cuts.is_empty() {
+                        let cutting = Rc::new(Cutting {
+                            collection,
+                            options,
+                            stop: AtomicBool::new(false),
+                            left: cuts.into(),
+                        });
+                        state.cutting = Some(cutting.clone());
+                        spawn_local(cutting.work());
+                    }
                 }
             }
             Order::Tiles { wants, seen } => (state.tiles, state.seen) = (wants, seen),
@@ -889,11 +899,13 @@ struct Cutting {
     collection: u32,
     options: Options,
     stop: AtomicBool,
+    /// The birds that are not done. The page can replace them at any time.
+    left: RefCell<Vec<Cut>>,
 }
 
 impl Cutting {
-    async fn work(self: Rc<Self>, cuts: Vec<Cut>) {
-        let result = self.cut_all(cuts).await;
+    async fn work(self: Rc<Self>) {
+        let result = self.cut_all().await;
         if self.stop.load(Ordering::Relaxed) {
             return;
         }
@@ -928,50 +940,74 @@ impl Cutting {
         }
     }
 
-    async fn cut_all(&self, cuts: Vec<Cut>) -> Result<()> {
-        let mut left = Vec::new();
-        for cut in cuts {
-            self.turn().await?;
-            let cutout = known(&cut).await;
-            if cutout.as_ref().is_ok_and(|cutout| cutout.is_round) {
-                left.push(cut.clone());
-            }
-            self.tell(&cut, cutout);
-        }
-        if left.is_empty() {
-            return Ok(());
-        }
-        if session::has_little_memory() {
-            until(|state| state.run.is_none().then_some(())).await;
-        }
-        let tell = |event| answer(self.collection, &Answer::Cutting(event), None);
+    /// The bird to look at next: first those of which nothing can be seen yet.
+    fn next(&self) -> Option<Cut> {
+        let left = self.left.borrow();
+        let next = left.iter().find(|cut| !cut.has_round);
+        next.or(left.first()).cloned()
+    }
+
+    async fn cut_all(&self) -> Result<()> {
+        let collection = self.collection;
+        let tell = move |event| answer(collection, &Answer::Cutting(event), None);
         let watch = Watch {
             tell: &tell,
             stop: &self.stop,
         };
-        let options = session::Options {
-            device: self.options.device,
-            models: web::models(),
-            runtime: web::runtime(),
-        };
-        let cutter = Cutter::new(Model::open(Role::Cutout, &options, &watch).await?)?;
-        for cut in left {
+        let mut cutter = None;
+        loop {
             self.turn().await?;
-            let photo = photo_at(&cut.path).await?;
-            let birds = cut_out_async(&photo, std::slice::from_ref(&cut.bird), &cutter).await?;
-            // The round piece stays if the bird does not stand out from what is behind it.
-            let Some(bird) = birds.into_iter().flatten().next() else {
+            let Some(cut) = self.next() else {
+                return Ok(());
+            };
+            let cutout = if !cut.has_round {
+                known(&cut).await
+            } else if let Some(cutter) = &cutter {
+                self.cut(&cut, cutter).await?
+            } else {
+                let is_new = |cut: &Cut| !cut.has_round;
+                let has_room = until(|state| {
+                    let has_room = !session::has_little_memory() || state.run.is_none();
+                    let is_over = self.stop.load(Ordering::Relaxed);
+                    let has_new = self.left.borrow().iter().any(is_new);
+                    (has_room || is_over || has_new).then_some(has_room)
+                });
+                if has_room.await {
+                    let options = session::Options {
+                        device: self.options.device,
+                        models: web::models(),
+                        runtime: web::runtime(),
+                    };
+                    let model = Model::open(Role::Cutout, &options, &watch).await?;
+                    cutter = Some(Cutter::new(model)?);
+                }
+                // The page may want something else by now.
                 continue;
             };
-            let cutout = Cutout::new(&bird, false);
-            if is_own(&cut.path.to_string_lossy()) {
-                if let Some(file) = cutout.file() {
-                    store(&format!("copies/{}", cutout_name(&cut)), &file).await;
-                }
-            }
-            self.tell(&cut, Ok(cutout));
+            let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
+            self.left.borrow_mut().retain_mut(|one| {
+                let is_it = one.number == cut.number;
+                one.has_round |= is_it && is_round;
+                !is_it || is_round
+            });
+            self.tell(&cut, cutout);
         }
-        Ok(())
+    }
+
+    /// Cuts out a bird with the model. The inner error is only about this bird.
+    async fn cut(&self, cut: &Cut, cutter: &Cutter) -> Result<Result<Cutout>> {
+        let photo = photo_at(&cut.path).await?;
+        let birds = cut_out_async(&photo, std::slice::from_ref(&cut.bird), cutter).await?;
+        let Some(bird) = birds.into_iter().flatten().next() else {
+            return Ok(Err(anyhow!(NO_OUTLINE)));
+        };
+        let cutout = Cutout::new(&bird, false);
+        if is_own(&cut.path.to_string_lossy()) {
+            if let Some(file) = cutout.file() {
+                store(&format!("copies/{}", cutout_name(cut)), &file).await;
+            }
+        }
+        Ok(Ok(cutout))
     }
 }
 

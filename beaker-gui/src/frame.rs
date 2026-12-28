@@ -719,7 +719,7 @@ pub fn drawer(
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         if is_column {
             let inner = bar.shrink2(vec2(8.0, 0.0));
-            let width = inner.width() / 3.0;
+            let width = inner.width() / tabs.len().min(3) as f32;
             for (k, tab) in tabs.iter().enumerate() {
                 let min = inner.min + vec2((k % 3) as f32 * width, (k / 3) as f32 * 46.0);
                 let place = Rect::from_min_size(min, vec2(width, 46.0));
@@ -778,7 +778,10 @@ fn tab_widths(ui: &Ui, tabs: &[Tab], room: f32) -> Vec<f32> {
     } else {
         beside.min(BESIDE[1])
     };
-    let widths = texts.iter().map(|text| (text + beside).clamp(44.0, 170.0));
+    let most = if tabs.len() == 1 { room } else { 170.0 };
+    let widths = texts
+        .iter()
+        .map(|text| (text + beside).clamp(44.0, most.max(44.0)));
     widths.collect()
 }
 

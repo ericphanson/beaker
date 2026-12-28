@@ -117,6 +117,8 @@ struct Page {
     unanswered: Vec<Order>,
     /// The birds that are not cut out yet, to the best of this device.
     cuts: Option<Order>,
+    /// The number of the last order to cut out birds.
+    cutting: u32,
     /// Whether the last `Open` has ended.
     is_idle: bool,
     /// The models that have to be downloaded.
@@ -235,13 +237,14 @@ impl Drop for Handle {
     }
 }
 
-/// Cutting out goes on until all birds are done or this is dropped.
-pub struct Cutting;
+/// Cutting out goes on until all birds are done or this is dropped. It has the number of its order, because a new order
+/// takes over the work of the one before.
+pub struct Cutting(u32);
 
 impl Drop for Cutting {
     fn drop(&mut self) {
         with(|page| {
-            if page.cuts.take().is_some() {
+            if page.cutting == self.0 && page.cuts.take().is_some() {
                 page.send(&Order::Cut {
                     cuts: Vec::new(),
                     options: Options::default(),
@@ -257,8 +260,9 @@ pub fn cut(cuts: Vec<Cut>, options: Options, _: Arc<Kept>, _: Post) -> Cutting {
         let order = Order::Cut { cuts, options };
         page.send(&order);
         page.cuts = Some(order);
-    });
-    Cutting
+        page.cutting += 1;
+        Cutting(page.cutting)
+    })
 }
 
 /// Gives a finished file to the owner: with the share sheet of a phone, or as a download.
@@ -530,8 +534,12 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
             }
             Answer::Cut(number, result) => {
                 if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
-                    let is_final = result.as_ref().map_or(true, |(.., is_round)| !is_round);
-                    cuts.retain(|cut| !is_final || cut.number != number);
+                    let is_round = result.as_ref().is_ok_and(|(.., is_round)| *is_round);
+                    cuts.retain_mut(|cut| {
+                        let is_it = cut.number == number;
+                        cut.has_round |= is_it && is_round;
+                        !is_it || is_round
+                    });
                 }
                 let cutout = result.and_then(|(about, [width, height], is_round)| {
                     let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
