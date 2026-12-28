@@ -1,348 +1,504 @@
-//! The work in a browser. The page runs the model in a web worker, but decoding, sharpness and tiles run on the page's
-//! own thread, which cannot draw meanwhile. They take turns with drawing, one photo or tile at a time.
+//! The work in a browser. A web worker does all of it, so that the page can always draw. The worker runs the same
+//! program as the page (see `worker`), and `web/page.js` starts it. This side sends it `Order`s and turns its answers
+//! into `News`.
+//!
+//! The worker can be replaced at any time: when it has run out of memory, or because it holds memory that a phone needs.
+//! So this side remembers what has not been answered yet, and `resume` asks the new worker for it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::future::{poll_fn, Future};
-use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::sync::atomic::Ordering;
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::Arc;
-use std::task::Poll;
+use std::sync::{Arc, Mutex};
 
-use anyhow::{anyhow, Result};
-use beaker::detector::{self, Detector};
-use beaker::geometry::PixelRect;
+use anyhow::anyhow;
 use beaker::models::{self, Role};
-use beaker::photo::{self, is_photo, Found, Photo, Source};
+use beaker::photo::{is_photo, Found, Source};
 use beaker::record::Record;
-use beaker::session::{Answer, Device, Engine, Model, ModelRun};
+use beaker::session;
 use beaker::watch::Event;
-use js_sys::{Array, Float32Array, Function, Promise, Uint8Array, Uint8ClampedArray};
-use ndarray::{ArrayD, IxDyn};
+use egui::{pos2, vec2, ColorImage, Rect, TextureHandle, TextureOptions};
+use js_sys::{Array, Uint8Array};
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::{spawn_local, JsFuture};
+use wasm_bindgen_futures::spawn_local;
 
-use super::{
-    keep_copy, tile_from_copy, tile_from_photo, Full, Handle, Known, News, Options, Post, Queue,
-    Stop, Target, Want, LEVELS, SCREEN,
-};
+use super::{Known, News, Options, Post, Target, Want};
 use crate::collection::Fate;
-use crate::kept::{id, Diary, Entry, Kept};
+use crate::kept::{Diary, Entry, Kept};
 use crate::view::Pick;
 use crate::web;
 
-fn failed(error: JsValue) -> anyhow::Error {
-    match error.dyn_ref::<js_sys::Error>() {
-        Some(error) => anyhow!(String::from(error.message())),
-        None => anyhow!("{error:?}"),
-    }
-}
-
-struct Page;
-
-impl Engine for Page {
-    fn infer(
-        &self,
-        inputs: Vec<ArrayD<f32>>,
-    ) -> Pin<Box<dyn Future<Output = Result<Answer>> + '_>> {
-        Box::pin(async move {
-            let side = inputs[0].shape()[3];
-            let input = Float32Array::from(inputs[0].as_slice().expect("the input is contiguous"));
-            let outputs = web::detect(input, side).await.map_err(failed)?;
-            // The outputs of `page.js`. The habitat is about the whole photo.
-            let sizes = [4, 4, 2, 6, 10];
-            let outputs = Array::from(&outputs)
-                .into_iter()
-                .zip(sizes)
-                .map(|(output, size)| {
-                    let data = Float32Array::new(&output).to_vec();
-                    let shape = match size {
-                        10 => IxDyn(&[1, size]),
-                        _ => IxDyn(&[1, data.len() / size, size]),
-                    };
-                    Ok(ArrayD::from_shape_vec(shape, data)?)
-                });
-            outputs.collect()
-        })
-    }
-}
-
-/// Downloads the model, if it is not kept in the browser, and opens it.
-async fn open_detector(post: &Post) -> Result<Detector> {
-    let role = Role::Detect;
-    let told = post.clone();
-    let tell = Closure::<dyn Fn(f64, f64)>::new(move |done: f64, all: f64| {
-        let total = Some(all as u64).filter(|all| *all > 0);
-        let done = done as u64;
-        told.send(News::Doing(Event::Downloading { role, done, total }));
-    });
-    let file = web::detector(tell.as_ref().unchecked_ref()).await;
-    let file = Uint8Array::new(&file.map_err(failed)?).to_vec();
-    let run = ModelRun {
-        name: "the bird detector".into(),
-        md5: String::new(),
-        device: Device::Cpu,
-        load_seconds: 0.0,
-    };
-    Detector::new(Model::new(&file, run, Box::new(Page))?)
-}
-
-async fn photo_at(path: &Path) -> Result<Photo> {
-    let bytes = web::read(&path.to_string_lossy()).await.map_err(failed)?;
-    photo::decode(&Uint8Array::new(&bytes).to_vec(), path)
-}
-
-/// Lets the browser draw and handle events.
-async fn breathe() {
-    let soon = Promise::new(&mut |resolve: Function, _| {
-        if let Some(window) = web_sys::window() {
-            let _ = window.set_timeout_with_callback(&resolve);
-        }
-    });
-    let _ = JsFuture::from(soon).await;
-}
+pub mod worker;
 
 /// The models that work in a browser.
-pub const ROLES: [Role; 1] = [Role::Detect];
+const ROLES: [Role; 3] = [Role::Detect, Role::Identify, Role::Quality];
 /// A phone may be on mobile data.
 pub const ASKS: bool = true;
 pub const HAS_EXAMPLES: bool = true;
 /// Photos that are opened are added to the owner's others.
 pub const ADDS: bool = true;
 
+/// `[collection, order]` goes to the worker, and `[collection, answer]` comes back. Answers about photos that are no longer
+/// open are ignored.
+#[derive(Clone, Serialize, Deserialize)]
+enum Order {
+    /// Tells what is known about these photos, and analyzes those that are not finished if `may_download`, or if no model
+    /// has to be downloaded for it. `failed` are not tried again.
+    Open {
+        paths: Vec<PathBuf>,
+        options: Options,
+        failed: Vec<usize>,
+        may_download: bool,
+        /// Whether the page has not heard yet what is known about the photos.
+        is_first: bool,
+        run: u32,
+    },
+    /// Stops the work of an `Open`, unless there was another one since.
+    Stop(u32),
+    /// Replaces the list of tiles, most urgent last. `seen` are the photos on the screen.
+    Tiles {
+        wants: Vec<(Want, PathBuf)>,
+        seen: Vec<usize>,
+    },
+    /// The whole photo, so that its longest side has this many pixels.
+    Full(usize, PathBuf, u32),
+    Block(usize, PathBuf, [u32; 2]),
+}
+
+#[derive(Serialize, Deserialize)]
+enum Answer {
+    Known(Vec<(usize, Record)>, HashMap<PathBuf, Entry>),
+    Doing(Event),
+    Read(usize, Record),
+    Analyzed(usize, Result<Record, String>),
+    Nameless(String),
+    Ended(Result<(), String>),
+    /// Pixels come beside the text.
+    Tile(Want, Result<(), String>),
+    /// The size of the photo and that of the picture.
+    Full(usize, Result<([u32; 2], [usize; 2]), String>),
+    Block(usize, [u32; 2], [usize; 2]),
+}
+
+/// The state of this side.
+#[derive(Default)]
+struct Page {
+    /// Which photos are open: goes up whenever others are opened.
+    collection: u32,
+    post: Option<Post>,
+    /// The number of the last `Open`.
+    run: u32,
+    /// What a new worker has to hear again.
+    open: Option<Order>,
+    tiles: Option<Order>,
+    unanswered: Vec<Order>,
+    /// Whether the last `Open` has ended.
+    is_idle: bool,
+    /// The models that have to be downloaded.
+    missing: HashMap<Role, u64>,
+    own: Own,
+}
+
+/// What is stored in this browser.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Own {
+    /// The owner's photos.
+    pub paths: Vec<PathBuf>,
+    /// Of the photos, small pictures, results and decisions. The models are not among them.
+    pub bytes: u64,
+    /// How many photos were too large for the room that the browser gives. They have to be added again to be seen in full.
+    pub without_original: usize,
+}
+
+thread_local! {
+    static PAGE: RefCell<Page> = RefCell::default();
+}
+
+fn with<T>(act: impl FnOnce(&mut Page) -> T) -> T {
+    PAGE.with_borrow_mut(act)
+}
+
+impl Page {
+    fn send(&self, order: &Order) {
+        let text = serde_json::to_string(&(self.collection, order));
+        web::order(&text.expect("orders can be written as JSON"));
+    }
+
+    fn news(&self, news: News) {
+        if let Some(post) = &self.post {
+            post.send(news);
+        }
+    }
+
+    fn open(&mut self, order: Order) {
+        self.is_idle = false;
+        self.send(&order);
+        self.open = Some(order);
+    }
+
+    fn ask(&mut self, order: Order) {
+        self.send(&order);
+        self.unanswered.push(order);
+    }
+
+    fn is_answered(&mut self, is_it: impl Fn(&Order) -> bool) {
+        self.unanswered.retain(|order| !is_it(order));
+    }
+}
+
+/// Finds out what is stored, before the program starts.
+pub async fn look() {
+    let own = web::own().await;
+    let mut missing = HashMap::new();
+    for role in [&ROLES[..], &[Role::Cutout]].concat() {
+        missing.extend(session::missing(role).await.map(|bytes| (role, bytes)));
+    }
+    with(|page| {
+        page.own = serde_json::from_str(&own.as_string().unwrap_or_default()).unwrap_or_default();
+        page.missing = missing;
+    });
+}
+
+/// The owner's photos in this browser, and how much room they take.
+pub fn own() -> Own {
+    with(|page| page.own.clone())
+}
+
+/// Deletes the owner's photos and everything about them from this browser. The models stay.
+pub fn remove_own() {
+    with(|page| {
+        page.own = Own::default();
+        page.open = None;
+    });
+    web::remove_own();
+}
+
+/// Why a model cannot be used on this device, as a sentence. The rest of the program works without it.
+pub fn unavailable(role: Role) -> Option<&'static str> {
+    let reason =
+        "Cutting out birds needs 2 GB of memory, more than browsers can use on this device.";
+    (!session::fits(role)).then_some(reason)
+}
+
 pub fn can_pick_folders() -> bool {
     web::can_pick_folders()
 }
 
+/// How many bytes have to be downloaded before a model can be used.
 pub fn missing(role: Role) -> Option<u64> {
-    let is_missing = role == Role::Detect && !web::has_detector();
-    is_missing.then(|| models::default_model(role).bytes)
+    with(|page| page.missing.get(&role).copied())
 }
 
-thread_local! {
-    /// What is known about the owner's photos as long as the page is open: by their paths, what beaker found, and what
-    /// the owner decided.
-    static KNOWN: RefCell<HashMap<PathBuf, Record>> = RefCell::default();
-    static ENTRIES: RefCell<HashMap<PathBuf, Entry>> = RefCell::default();
+/// Describes the model that would be used, for `Line`.
+pub fn model_name(role: Role) -> String {
+    models::default_model(role).md5.into()
 }
 
+/// Work goes on until it is done or this is dropped.
+pub struct Handle(u32);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        with(|page| page.send(&Order::Stop(self.0)));
+    }
+}
+
+/// Keeps the page visible, because browsers stop those that are not.
+fn stay_awake(is_wanted: bool) {
+    spawn_local(web::stay_awake(is_wanted));
+}
+
+fn begin(paths: Vec<PathBuf>, options: Options, is_first: bool) -> Handle {
+    with(|page| {
+        page.run += 1;
+        let run = page.run;
+        page.open(Order::Open {
+            paths,
+            options,
+            failed: Vec::new(),
+            may_download: !is_first,
+            is_first,
+            run,
+        });
+        Handle(run)
+    })
+}
+
+/// Shows the photos with everything that is known about them, and analyzes the others if the models are here. Otherwise it
+/// only looks at them, so that they can be seen before somebody agrees to the download.
 pub fn open(
     paths: Vec<PathBuf>,
     options: Options,
-    kept: Arc<Kept>,
+    _: Arc<Kept>,
     _: Arc<Diary>,
     post: Post,
 ) -> Handle {
     let (photos, others): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| is_photo(path));
-    let photos = photos.into_iter().map(|path| Source {
-        relative: path.file_name().unwrap_or_default().into(),
-        path,
-    });
     let problems = others.into_iter().map(|path| {
         let problem = anyhow!("beaker cannot read files of this kind. Export it as a JPEG");
         (path.display().to_string(), problem)
     });
-    let found = Arc::new(Found {
-        photos: photos.collect(),
+    let sources = photos.iter().map(|path| Source {
+        relative: path.file_name().unwrap_or_default().into(),
+        path: path.clone(),
+    });
+    post.send(News::Found(Arc::new(Found {
+        photos: sources.collect(),
         problems: problems.collect(),
         ..Found::default()
-    });
-    post.send(News::Found(found.clone()));
-    let all = found.photos.iter().enumerate();
-    let records = KNOWN.with_borrow(|known| {
-        let known = all.filter_map(|(k, photo)| Some((k, known.get(&photo.path)?.clone())));
-        Vec::from_iter(known)
-    });
-    let is_new = |k: &usize| !records.iter().any(|(known, _)| known == k);
-    let new = Vec::from_iter((0..found.photos.len()).filter(is_new));
-    post.send(News::Known(Known {
-        records,
-        diary: ENTRIES.with_borrow(Clone::clone),
-        ..Known::default()
-    }));
-    if missing(Role::Detect).is_none() || new.is_empty() {
-        return analyze(found, new, options, kept, post);
-    }
-    // The photos can be seen before the model is there.
-    let stop = Stop::default();
-    let handle = Handle(stop.clone());
-    spawn_local(async move {
-        for index in new {
-            breathe().await;
-            if stop.load(Ordering::Relaxed) {
-                break;
-            }
-            let source = &found.photos[index];
-            if let Ok(photo) = photo_at(&source.path).await {
-                let mut record = Record::new(source);
-                record.note(&photo);
-                post.send(News::Read(index, record));
-            }
-        }
-        post.send(News::Ended(Ok(())));
-    });
-    handle
+    })));
+    stay_awake(true);
+    begin(photos, options, true)
 }
 
+/// Goes on with all photos that are not finished. The first time, this downloads the models.
 pub fn analyze(
     found: Arc<Found>,
-    photos: Vec<usize>,
+    _: Vec<usize>,
     options: Options,
-    kept: Arc<Kept>,
-    post: Post,
+    _: Arc<Kept>,
+    _: Post,
 ) -> Handle {
-    let stop = Stop::default();
-    let handle = Handle(stop.clone());
-    spawn_local(async move {
-        if photos.is_empty() {
-            return post.send(News::Ended(Ok(())));
-        }
-        web::stay_awake(true).await;
-        let role = Role::Detect;
-        post.send(News::Doing(Event::Opening { role }));
-        let detector = match open_detector(&post).await {
-            Ok(detector) => detector,
-            Err(error) => return post.send(News::Ended(Err(format!("{error:#}")))),
-        };
-        post.send(News::Doing(Event::Opened {
-            role,
-            device: Device::Cpu,
-            seconds: 0.0,
-        }));
-        let search = detector::Options {
-            confidence: options.confidence,
-            tiles: options.small_birds,
-            close_ups: options.close_ups,
-        };
-        for index in photos {
-            breathe().await;
-            if stop.load(Ordering::Relaxed) {
-                break;
-            }
-            let source = &found.photos[index];
-            let analyze = async {
-                let photo = photo_at(&source.path).await?;
-                let mut record = Record::new(source);
-                record.note(&photo);
-                keep_copy(&id(&source.path), None, LEVELS[0], &kept, &photo.pixels);
-                post.send(News::Read(index, record.clone()));
-                record.set_detections(detector.find_async(&photo, search).await?);
-                anyhow::Ok(record)
-            };
-            let record = analyze.await.map_err(|error| format!("{error:#}"));
-            if let Ok(record) = &record {
-                let (path, record) = (source.path.clone(), record.clone());
-                KNOWN.with_borrow_mut(|known| known.insert(path, record));
-            }
-            post.send(News::Analyzed(index, record));
-        }
-        web::stay_awake(false).await;
-        post.send(News::Ended(Ok(())));
-    });
-    handle
+    stay_awake(true);
+    let paths = found.photos.iter().map(|photo| photo.path.clone());
+    begin(paths.collect(), options, false)
 }
 
-/// How many tiles are made at the same time. The browser decodes photos on threads of its own.
-const TILES: usize = 4;
+/// The pictures that are wanted now, for the worker.
+#[derive(Default)]
+pub struct Queue;
 
-pub fn make_tiles(queue: Arc<Queue>, kept: Arc<Kept>, post: Post) {
-    for _ in 0..TILES {
-        let (queue, kept, post) = (queue.clone(), kept.clone(), post.clone());
-        spawn_local(async move {
-            while let Some((want, path)) = next(&queue).await {
-                let tile = match tile_by_browser(want, &path).await {
-                    Some(tile) => Ok(tile),
-                    None => tile_by_beaker(want, &path, &kept).await,
-                };
-                let tile = tile.map_err(|error| format!("{error:#}"));
-                post.send(News::Tile(want, tile));
-                queue.done(want);
-                breathe().await;
-            }
+impl Queue {
+    pub fn replace(&self, wants: Vec<(Want, PathBuf)>, seen: &[usize]) {
+        with(|page| {
+            let seen = seen.to_vec();
+            let order = Order::Tiles { wants, seen };
+            page.send(&order);
+            page.tiles = Some(order);
         });
     }
+
+    pub fn close(&self) {}
 }
 
-/// `None` for photos that only beaker can read, such as TIFF and RAW files.
-async fn tile_by_browser(want: Want, path: &Path) -> Option<egui::ColorImage> {
-    let part = want.part.unwrap_or(PixelRect {
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 0,
+/// Everything after this is about other photos.
+pub fn make_tiles(_: Arc<Queue>, _: Arc<Kept>, post: Post) {
+    with(|page| {
+        page.collection += 1;
+        page.post = Some(post);
+        (page.open, page.tiles) = (None, None);
+        page.unanswered.clear();
     });
-    let (path, width, height) = (path.to_string_lossy(), want.width, want.height);
-    let tile = web::tile(
-        &path,
-        part.x,
-        part.y,
-        part.width,
-        part.height,
-        width,
-        height,
-    );
-    let pixels = Uint8ClampedArray::new(&tile.await.ok()?).to_vec();
-    let size = [width as usize, height as usize];
-    // They have no transparent parts.
-    (pixels.len() == 4 * size[0] * size[1])
-        .then(|| egui::ColorImage::from_rgba_premultiplied(size, &pixels))
 }
 
-async fn tile_by_beaker(want: Want, path: &Path, kept: &Kept) -> Result<egui::ColorImage> {
-    let id = id(path);
-    if let Some(tile) = tile_from_copy(want, &id, kept) {
-        return Ok(tile);
+/// A photo of which the worker has the pixels.
+pub struct Full {
+    /// Width and height.
+    pub size: [u32; 2],
+    /// The whole photo, as large as the screen.
+    pub screen: TextureHandle,
+    photo: usize,
+    path: PathBuf,
+    blocks: Mutex<Blocks>,
+}
+
+/// The parts of a photo at 100% that were in view lately, by their column and row. `None` while the worker cuts them out.
+#[derive(Default)]
+struct Blocks {
+    textures: HashMap<[u32; 2], (f64, Option<TextureHandle>)>,
+}
+
+/// The sides of a block, in pixels.
+const BLOCK: u32 = 512;
+/// A screen of a phone has up to 28.
+const MOST_BLOCKS: usize = 80;
+
+impl Full {
+    /// Textures for a part of the photo at 100%, and their places in it. The others follow.
+    pub fn close(&self, ctx: &egui::Context, part: Rect) -> Vec<(TextureHandle, Rect)> {
+        let now = ctx.input(|input| input.time);
+        let mut blocks = self.blocks.lock().expect("nothing panics with it");
+        let block = |at: f32| (at.max(0.0) / BLOCK as f32) as u32;
+        let last = |at: f32| block((at - 1.0).max(0.0));
+        let mut there = Vec::new();
+        for row in block(part.min.y)..=last(part.max.y) {
+            for column in block(part.min.x)..=last(part.max.x) {
+                let known = blocks.textures.entry([column, row]).or_insert_with(|| {
+                    let order = Order::Block(self.photo, self.path.clone(), [column, row]);
+                    with(|page| page.ask(order));
+                    (now, None)
+                });
+                known.0 = now;
+                if let Some(texture) = &known.1 {
+                    let corner = pos2((column * BLOCK) as f32, (row * BLOCK) as f32);
+                    let [width, height] = texture.resolution().map(|side| side as f32);
+                    there.push((
+                        texture.clone(),
+                        Rect::from_min_size(corner, vec2(width, height)),
+                    ));
+                }
+            }
+        }
+        if blocks.textures.len() > MOST_BLOCKS {
+            blocks
+                .textures
+                .retain(|_, (used, texture)| *used == now || texture.is_none());
+        }
+        there
     }
-    let photo = photo_at(path).await?;
-    tile_from_photo(want, &id, kept, &photo.pixels)
+
+    pub fn take(&self, ctx: &egui::Context, block: [u32; 2], pixels: ColorImage) {
+        let texture = ctx.load_texture("pixels", pixels, TextureOptions::NEAREST);
+        let mut blocks = self.blocks.lock().expect("nothing panics with it");
+        if let Some(known) = blocks.textures.get_mut(&block) {
+            known.1 = Some(texture);
+        }
+    }
 }
 
-/// Waits for the next picture to make. Returns `None` once the queue is closed.
-async fn next(queue: &Queue) -> Option<(Want, PathBuf)> {
-    poll_fn(|context| {
-        let mut list = queue.list();
-        if list.is_closed {
-            return Poll::Ready(None);
-        }
-        let next = Queue::try_next(&mut list);
-        if next.is_none() {
-            list.waiting.push(context.waker().clone());
-            return Poll::Pending;
-        }
-        Poll::Ready(next)
-    })
-    .await
-}
-
+/// Reads one photo.
 pub fn read(photo: usize, path: PathBuf, post: Post) {
-    spawn_local(async move {
-        let full = photo_at(&path).await.map(|photo| {
-            let screen = post.picture(&photo.pixels, SCREEN);
-            Arc::new(Full { photo, screen })
-        });
-        post.send(News::Full(
-            photo,
-            full.map_err(|error| format!("{error:#}")),
+    let (screen, most) = post.ctx.input(|input| {
+        let screen = input.viewport_rect().size() * input.pixels_per_point;
+        (screen.max_elem() as u32, input.max_texture_side as u32)
+    });
+    let side = screen.clamp(1024, 4096).min(most);
+    with(|page| page.ask(Order::Full(photo, path, side)));
+}
+
+/// Takes an answer of the worker.
+#[wasm_bindgen]
+pub fn hear(text: &str, pixels: Option<Uint8Array>) {
+    let Ok((collection, answer)) = serde_json::from_str::<(u32, Answer)>(text) else {
+        log(&format!(
+            "beaker does not understand its worker: {text:.200}"
         ));
+        return;
+    };
+    let picture = |size: [usize; 2]| {
+        let pixels = pixels.map(|pixels| pixels.to_vec()).unwrap_or_default();
+        // Photos have no transparent parts.
+        ColorImage::from_rgba_premultiplied(size, &pixels)
+    };
+    // Whatever is downloaded stays, also if other photos are open by now.
+    if let Answer::Doing(Event::Opened { role, .. }) = &answer {
+        with(|page| page.missing.remove(role));
+    }
+    with(|page| {
+        if collection != page.collection {
+            return;
+        }
+        let news = match answer {
+            Answer::Known(records, diary) => {
+                if let Some(Order::Open { is_first, .. }) = &mut page.open {
+                    *is_first = false;
+                }
+                News::Known(Known {
+                    records,
+                    diary,
+                    ..Known::default()
+                })
+            }
+            Answer::Doing(event) => News::Doing(event),
+            Answer::Read(photo, record) => News::Read(photo, record),
+            Answer::Analyzed(photo, record) => {
+                if let (Some(Order::Open { failed, .. }), Err(_)) = (&mut page.open, &record) {
+                    failed.push(photo);
+                }
+                News::Analyzed(photo, record)
+            }
+            Answer::Nameless(problem) => News::Nameless(problem),
+            Answer::Ended(result) => {
+                page.is_idle = true;
+                stay_awake(false);
+                News::Ended(result)
+            }
+            Answer::Tile(want, result) => News::Tile(
+                want,
+                result.map(|()| picture([want.width as usize, want.height as usize])),
+            ),
+            Answer::Full(photo, result) => {
+                let is_it = |order: &Order| matches!(order, Order::Full(i, ..) if *i == photo);
+                let order = page.unanswered.iter().find(|order| is_it(order)).cloned();
+                page.is_answered(is_it);
+                let (Some(Order::Full(_, path, _)), Some(post)) = (order, &page.post) else {
+                    return;
+                };
+                let full = result.map(|(size, screen)| {
+                    let (screen, options) = (picture(screen), TextureOptions::LINEAR);
+                    Arc::new(Full {
+                        size,
+                        screen: post.ctx.load_texture("photo", screen, options),
+                        photo,
+                        path,
+                        blocks: Mutex::default(),
+                    })
+                });
+                News::Full(photo, full)
+            }
+            Answer::Block(photo, block, size) => {
+                page.is_answered(
+                    |order| matches!(order, Order::Block(i, _, at) if (*i, *at) == (photo, block)),
+                );
+                News::Block(photo, block, picture(size))
+            }
+        };
+        page.news(news);
     });
 }
 
-/// Nothing is kept in a browser yet, so decisions last as long as the page is open.
-pub fn keep(_: Arc<Diary>, entries: Vec<Entry>, _: Post) {
-    ENTRIES.with_borrow_mut(|known| {
-        for entry in entries {
-            known.insert(entry.photo.clone(), entry);
+/// Hears how much is stored, as JSON for `Own`.
+#[wasm_bindgen]
+pub fn hear_own(text: &str) {
+    with(|page| {
+        if let (Ok(own), Some(post)) = (serde_json::from_str(text), &page.post) {
+            page.own = own;
+            post.ctx.request_repaint();
         }
     });
+}
+
+/// Tells a new worker what the last one has not done.
+#[wasm_bindgen]
+pub fn resume() {
+    with(|page| {
+        // Finished photos cost nothing, so this only goes on with the others.
+        let open = page.open.iter().filter(|_| !page.is_idle);
+        for order in open.chain(&page.tiles).chain(&page.unanswered) {
+            page.send(order);
+        }
+    });
+}
+
+/// The worker fails again and again.
+#[wasm_bindgen]
+pub fn give_up(problem: &str) {
+    with(|page| {
+        page.is_idle = true;
+        page.news(News::Ended(Err(format!(
+            "This browser stopped beaker: {problem}"
+        ))));
+    });
+}
+
+fn log(text: &str) {
+    web_sys::console::warn_1(&text.into());
+}
+
+/// Adds to the log of what the owner decided. This works while the worker is busy, and before it has started.
+pub fn keep(_: Arc<Diary>, entries: Vec<Entry>, _: Post) {
+    let lines = entries
+        .iter()
+        .filter_map(|entry| serde_json::to_string(entry).ok());
+    web::append("decisions.jsonl", &Vec::from_iter(lines).join("\n"));
 }
 
 pub fn save(_: Vec<Source>, _: Vec<Fate>, _: Target, post: Post) -> Handle {
     post.send(News::Saved(Err(
         "Beaker cannot save files in a browser yet.".into(),
     )));
-    Handle(Stop::default())
+    Handle(0)
 }
 
 /// The page's file dialog. Browsers cannot ask where to save, so `Target` opens the one for folders.

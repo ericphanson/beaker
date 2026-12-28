@@ -6,14 +6,11 @@
 //! out of the photo itself.
 
 use beaker::geometry::PixelRect;
-use egui::{
-    pos2, vec2, Color32, ColorImage, Id, Pos2, Rect, Role, Sense, TextureHandle, TextureId,
-    TextureOptions, Ui, Vec2, WidgetInfo,
-};
-use image::RgbImage;
+use egui::{pos2, vec2, Color32, Id, Pos2, Rect, Role, Sense, TextureId, Ui, Vec2, WidgetInfo};
 
 use crate::collection::Sight;
 use crate::view::Cx;
+use crate::work::Full;
 
 /// All of a texture.
 pub const EVERYTHING: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -25,6 +22,8 @@ const SLIDE: f64 = 0.2;
 const REST: f64 = 0.12;
 /// The space between neighbors.
 const GAP: f32 = 16.0;
+/// The room for the buttons at the bottom of the view, which do not cover a bird.
+const BUTTONS: f32 = 60.0;
 /// How far a finger slides to the next photo.
 const FAR: f32 = 56.0;
 /// How far down in the view the eye is, and which part of its width the head takes.
@@ -105,7 +104,6 @@ pub struct Picture {
     back: Option<(f32, f64)>,
     /// The time of the last movement.
     moves: f64,
-    pixels: Pixels,
 }
 
 impl Default for Picture {
@@ -119,7 +117,6 @@ impl Default for Picture {
             slid: 0.0,
             back: None,
             moves: 0.0,
-            pixels: Pixels::default(),
         }
     }
 }
@@ -135,7 +132,8 @@ fn scale(view: Vec2, sight: Option<Sight>, size: Vec2, near: Near, dots: f32) ->
     };
     let body = vec2(sight.body.width(), sight.body.height()).max(vec2(1.0, 1.0));
     // A small bird stays small, because enlarging it shows nothing more.
-    let bird = (view / (1.16 * body)).min_elem().clamp(fit, fit.max(1.0));
+    let room = view - vec2(0.0, BUTTONS.min(0.2 * view.y));
+    let bird = (room / (1.12 * body)).min_elem().clamp(fit, fit.max(1.0));
     let side = view.x.min(1.15 * view.y);
     let head = (side * HEAD / sight.head.max(1.0)).clamp(bird, bird.max(1.6));
     match near {
@@ -154,7 +152,13 @@ fn scale(view: Vec2, sight: Option<Sight>, size: Vec2, near: Near, dots: f32) ->
 fn corner(view: Rect, scene: &Scene, size: Vec2, near: Near, scale: f32) -> Pos2 {
     let (focus, anchor) = match (near, scene.sight) {
         (Near::Photo, _) | (_, None) => (size / 2.0, view.center()),
-        (Near::Bird, Some(sight)) => (Vec2::from(sight.body.center()), view.center()),
+        (Near::Bird, Some(sight)) => {
+            let up = BUTTONS.min(0.2 * view.height()) / 2.0;
+            (
+                Vec2::from(sight.body.center()),
+                view.center() - vec2(0.0, up),
+            )
+        }
         (_, Some(sight)) => (
             Vec2::from(sight.eye),
             pos2(view.center().x, view.top() + EYE * view.height()),
@@ -256,7 +260,9 @@ impl Picture {
         let response = ui.interact(view, id, Sense::click_and_drag());
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, scene.name));
         let one = &cx.collection.photos[scene.photo];
-        let size = one.size().unwrap_or([3000, 2000]);
+        let full = cx.full.get(scene.photo).and_then(|full| full.as_ref().ok());
+        let size = one.size().or(full.map(|full| full.size));
+        let size = size.unwrap_or([3000, 2000]);
         let size = vec2(size[0] as f32, size[1] as f32);
         let (time, dots) = (ui.input(|input| input.time), ui.pixels_per_point());
         let is_calm = crate::is_calm();
@@ -528,24 +534,25 @@ impl Picture {
         if is_there || now != goal {
             return;
         }
-        let Some(full) = full else {
-            return;
-        };
         let scale = goal.width() / size.x * dots;
+        if scale > 0.999 {
+            if let Some(full) = full {
+                close(ui, &painter, &full, view, goal, size);
+            }
+            return;
+        }
         let is_down = ui.input(|input| input.pointer.any_down());
         let since = time - self.moves;
-        if scale < 0.999 && self.is_free() && (since < REST || is_down) {
+        if self.is_free() && (since < REST || is_down) {
             // Making this takes a moment, so it waits until nothing moves.
             let left = std::time::Duration::from_secs_f64((REST - since).max(0.02));
             ui.ctx().request_repaint_after(left);
             return;
         }
-        if let Some((part, _, at)) = part(view, goal, size, dots) {
-            let by = (1.0 / scale).floor().max(1.0) as u32;
-            let texture = self
-                .pixels
-                .get(ui.ctx(), photo, &full.photo.pixels, part, by, scale);
-            draw(texture, EVERYTHING, at);
+        if let Some((part, pixels, at)) = part(view, goal, size, dots) {
+            if let Some(texture) = cx.exact(photo, part, pixels) {
+                draw(texture, EVERYTHING, at);
+            }
         }
     }
 }
@@ -597,6 +604,24 @@ fn neighbor(ui: &Ui, cx: &mut Cx, view: Rect, photo: usize, slid: Vec2, dots: f3
     }
 }
 
+/// Paints the pixels of a photo that are in `view`, as many of them as are there already.
+fn close(ui: &Ui, painter: &egui::Painter, full: &Full, view: Rect, place: Rect, size: Vec2) {
+    let scale = place.width() / size.x;
+    let all = Rect::from_min_size(Pos2::ZERO, size);
+    let part = Rect::from_min_max(
+        ((view.min - place.min) / scale).floor().to_pos2(),
+        ((view.max - place.min) / scale).ceil().to_pos2(),
+    );
+    let part = part.intersect(all);
+    if !part.is_positive() {
+        return;
+    }
+    for (texture, own) in full.close(ui.ctx(), part) {
+        let at = Rect::from_min_size(place.min + own.min.to_vec2() * scale, own.size() * scale);
+        painter.image(texture.id(), at, EVERYTHING, Color32::WHITE);
+    }
+}
+
 /// Where a part of a photo is after the whole photo has gone from one place to another.
 fn moved(part: Rect, from: Rect, to: Rect) -> Rect {
     if from == to {
@@ -612,76 +637,8 @@ fn between(from: Rect, to: Rect, share: f32) -> Rect {
     Rect::from_min_max(mix(from.min, to.min), mix(from.max, to.max))
 }
 
-/// A part of a photo on the graphics card, which could not hold many photos, nor a very large one.
-#[derive(Default)]
-struct Pixels(Option<((usize, PixelRect, u32), TextureHandle)>);
-
-impl Pixels {
-    /// `by` pixels in a row become one. `scale` is how many pixels of the screen each of the photo takes.
-    fn get(
-        &mut self,
-        ctx: &egui::Context,
-        photo: usize,
-        pixels: &RgbImage,
-        part: PixelRect,
-        by: u32,
-        scale: f32,
-    ) -> TextureId {
-        let key = (photo, part, by);
-        if !matches!(&self.0, Some((known, _)) if *known == key) {
-            let options = if (scale - 1.0).abs() < 0.001 {
-                TextureOptions::NEAREST
-            } else {
-                TextureOptions::LINEAR
-            };
-            let image = reduced(pixels, part, by);
-            self.0 = Some((key, ctx.load_texture("pixels", image, options)));
-        }
-        self.0.as_ref().expect("it was just made").1.id()
-    }
-}
-
-/// A part of a photo in which each pixel is the mean of a square of `by` pixels.
-fn reduced(pixels: &RgbImage, part: PixelRect, by: u32) -> ColorImage {
-    let (all, by) = (pixels.width() as usize, by.max(1) as usize);
-    let [x, y, width, height] = [part.x, part.y, part.width, part.height].map(|n| n as usize);
-    let raw = pixels.as_raw();
-    let row = |y: usize| &raw[3 * (y * all + x)..][..3 * width];
-    if by == 1 {
-        let colors = (y..y + height).flat_map(|y| row(y).as_chunks().0);
-        let colors = colors.map(|&[r, g, b]| Color32::from_rgb(r, g, b));
-        return ColorImage::new([width, height], colors.collect());
-    }
-    let small = [(width / by).max(1), (height / by).max(1)];
-    let mut colors = Vec::with_capacity(small[0] * small[1]);
-    let mut sums = vec![[0_u32; 3]; small[0]];
-    let count = (by * by) as u32;
-    for top in 0..small[1] {
-        sums.fill([0; 3]);
-        for y in (0..by)
-            .map(|k| y + top * by + k)
-            .filter(|y| *y < pixels.height() as usize)
-        {
-            for (sum, some) in sums.iter_mut().zip(row(y).chunks_exact(3 * by)) {
-                for [r, g, b] in some.as_chunks().0 {
-                    sum[0] += u32::from(*r);
-                    sum[1] += u32::from(*g);
-                    sum[2] += u32::from(*b);
-                }
-            }
-        }
-        let mean = |sum: &[u32; 3]| sum.map(|sum| ((sum + count / 2) / count) as u8);
-        colors.extend(sums.iter().map(|sum| {
-            let [r, g, b] = mean(sum);
-            Color32::from_rgb(r, g, b)
-        }));
-    }
-    ColorImage::new(small, colors)
-}
-
 /// The pixels around the pointer, one to one with those of the screen.
-#[derive(Default)]
-pub struct Magnifier(Pixels);
+pub struct Magnifier;
 
 /// Its width and height.
 const GLASS: f32 = 300.0;
@@ -689,7 +646,7 @@ const GLASS: f32 = 300.0;
 impl Magnifier {
     /// `at` is the place under the pointer in pixels of the photo, and `points` how large one of them is without the
     /// magnifier. Until the photo has been read, its tile is enlarged.
-    pub fn show(&mut self, ui: &Ui, cx: &mut Cx, photo: usize, at: Pos2, pointer: Pos2) {
+    pub fn show(ui: &Ui, cx: &mut Cx, photo: usize, at: Pos2, pointer: Pos2) {
         cx.full.want(vec![photo]);
         let Some([width, height]) = cx.collection.photos[photo].size() else {
             return;
@@ -712,9 +669,6 @@ impl Magnifier {
             ((place.min.to_vec2() * dots).round() / dots).to_pos2(),
             place.size(),
         );
-        let Some((part, _, to)) = part(rect, place, size, dots) else {
-            return;
-        };
         let full = cx
             .full
             .get(photo)
@@ -722,9 +676,8 @@ impl Magnifier {
             .cloned();
         let painter = painter.with_clip_rect(rect);
         if let Some(full) = full {
-            let pixels = &full.photo.pixels;
-            let texture = self.0.get(ui.ctx(), photo, pixels, part, 1, 1.0);
-            painter.image(texture, to, EVERYTHING, Color32::WHITE);
+            painter.image(full.screen.id(), place, EVERYTHING, Color32::WHITE);
+            close(ui, &painter, &full, rect, place, size);
         } else if let Some(tile) = cx.picture(ui, vec2(GLASS, GLASS * size.y / size.x), photo, None)
         {
             painter.image(tile.texture, place, tile.uv, Color32::WHITE);
@@ -736,7 +689,6 @@ impl Magnifier {
 mod tests {
     use super::*;
     use beaker::geometry::BBox;
-    use image::Rgb;
 
     const VIEW: Rect = Rect::from_min_max(pos2(0.0, 50.0), pos2(1000.0, 850.0));
 
@@ -827,22 +779,5 @@ mod tests {
             assert_eq!(at.size() * 2.0, vec2(pixels[0] as f32, pixels[1] as f32));
             assert!(part.x + part.width <= 601 && part.y + part.height <= 401);
         }
-    }
-
-    #[test]
-    fn a_smaller_picture_has_the_means_of_the_pixels() {
-        let pixels = RgbImage::from_fn(5, 4, |x, y| Rgb([10 * x as u8, y as u8, 7]));
-        let part = |x, y, width, height| PixelRect {
-            x,
-            y,
-            width,
-            height,
-        };
-        let image = reduced(&pixels, part(1, 2, 3, 2), 1);
-        assert_eq!(image.resolution(), [3, 2]);
-        assert_eq!(image.pixels()[5], Color32::from_rgb(30, 3, 7));
-        let image = reduced(&pixels, part(1, 0, 4, 4), 2);
-        assert_eq!(image.resolution(), [2, 2]);
-        assert_eq!(image.pixels()[0], Color32::from_rgb(15, 1, 7));
     }
 }

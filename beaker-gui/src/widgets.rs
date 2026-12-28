@@ -30,7 +30,7 @@ pub use grid::{columns, justified, sections, Did, Grid, Layout, Tile, Tiles};
 pub use histogram::histogram;
 pub use icon::Icon;
 pub use index::Index;
-pub use slider::slider;
+pub use slider::Slider;
 pub use stars::stars;
 
 /// Whether keys are for the view: nobody is typing, and no menu or dialog is open.

@@ -4,10 +4,9 @@ use egui::Ui;
 
 use super::{choice, line, quiet, End, Sheet};
 use crate::collection::{KindOrder, PhotoOrder};
-use crate::nav::Place;
 use crate::settings::Size;
 use crate::style::{bold, pencil, SMALL};
-use crate::view::{photos, toggle_parts, Action, Cx};
+use crate::view::{photos, shows_photos, toggle_parts, Action, Cx};
 use crate::widgets;
 
 #[derive(Default)]
@@ -23,7 +22,7 @@ impl Sheet for Arrange {
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let is_list = cx.nav.place == Place::LifeList && cx.nav.steps().is_empty();
+        let is_list = !shows_photos(cx);
         if !is_list {
             ui.add_space(8.0);
             let width = ui.available_width();

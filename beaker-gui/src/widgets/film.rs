@@ -53,6 +53,8 @@ struct Press {
     at: Pos2,
     time: f64,
     is_selecting: bool,
+    /// Whether holding has selected it already.
+    is_held: bool,
 }
 
 /// The height of the bars and of the pictures.
@@ -132,6 +134,7 @@ impl Film {
                     at,
                     time,
                     is_selecting: cx.is_selecting || modifiers.command || modifiers.shift,
+                    is_held: false,
                 });
                 let is_still = (at - press.at).length() < 6.0;
                 if !press.is_selecting && is_still && ui.input(|input| input.any_touches()) {
@@ -140,7 +143,7 @@ impl Film {
                         let left = std::time::Duration::from_secs_f64(left);
                         ui.ctx().request_repaint_after(left);
                     } else {
-                        press.is_selecting = true;
+                        (press.is_selecting, press.is_held) = (true, true);
                         did = Some(Did::Select(vec![k]));
                     }
                 }
@@ -167,9 +170,7 @@ impl Film {
                     let range = press.index.min(end)..=press.index.max(end);
                     if press.is_selecting {
                         did = Some(match range.clone().count() {
-                            1 if time - press.time >= HOLD && !cx.is_selecting => {
-                                Did::Select(vec![end])
-                            }
+                            1 if press.is_held => Did::Select(vec![end]),
                             1 if modifiers.shift => {
                                 let from = current.min(end)..=current.max(end);
                                 Did::Select(from.collect())

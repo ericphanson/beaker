@@ -26,6 +26,9 @@ pub struct Tiles {
     frame: u64,
     /// What is missing in this frame, most urgent first.
     missing: Vec<Want>,
+    /// The photos that are shown in this frame, and those of the last one.
+    seen: Vec<usize>,
+    seen_before: Vec<usize>,
     /// What the queue was told last.
     asked: Vec<Want>,
     failed: HashSet<(usize, Option<PixelRect>)>,
@@ -56,6 +59,9 @@ impl Tiles {
     /// there is nothing yet.
     pub fn get(&mut self, want: Want, size: [u32; 2]) -> Option<Picture> {
         let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        if self.seen.last() != Some(&want.photo) {
+            self.seen.push(want.photo);
+        }
         if let Some(texture) = self.textures.get_mut(&want) {
             texture.shown = self.frame;
             let texture = texture.handle.id();
@@ -154,7 +160,8 @@ impl Tiles {
     pub fn end_frame(&mut self, collection: &Collection) {
         self.frame += 1;
         let missing = std::mem::take(&mut self.missing);
-        if missing != self.asked {
+        let seen = std::mem::take(&mut self.seen);
+        if missing != self.asked || seen != self.seen_before {
             // The queue takes from the end.
             let path = |want: &Want| {
                 Some((
@@ -162,9 +169,9 @@ impl Tiles {
                     collection.photos.get(want.photo)?.source.path.clone(),
                 ))
             };
-            self.queue
-                .replace(missing.iter().rev().filter_map(path).collect());
-            self.asked = missing;
+            let wants = missing.iter().rev().filter_map(path).collect();
+            self.queue.replace(wants, &seen);
+            (self.asked, self.seen_before) = (missing, seen);
         }
         if self.bytes > MOST_BYTES {
             let mut old = Vec::from_iter(

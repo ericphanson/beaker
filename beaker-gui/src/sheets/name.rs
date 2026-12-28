@@ -7,6 +7,7 @@ use super::{line, quiet, End, Sheet};
 use crate::collection::Item;
 use crate::names::{relatives, search};
 use crate::style::pencil;
+use crate::view::photo::percent;
 use crate::view::{Action, Cx};
 use crate::widgets;
 
@@ -52,11 +53,6 @@ impl Sheet for Names {
         if typed.is_empty() {
             for guess in guesses {
                 let share = format!("{:.0}%", (100.0 * guess.probability).floor());
-                let share = if share == "0%" {
-                    "below 1%".into()
-                } else {
-                    share
-                };
                 choose(ui, cx, item, guess, &share, false);
             }
             let first = guesses.first().map(|guess| relatives(&guess.scientific));
@@ -75,9 +71,7 @@ impl Sheet for Names {
             let known = guesses
                 .iter()
                 .find(|guess| guess.scientific == name.scientific);
-            let note = known.map_or(String::new(), |guess| {
-                format!("{:.0}%", (100.0 * guess.probability).floor())
-            });
+            let note = known.map_or(String::new(), |guess| percent(guess.probability));
             choose(ui, cx, item, name, &note, is_done && k == 0);
         }
         if found.len() > MOST {

@@ -59,6 +59,8 @@
 //! From other languages, you can run `beaker identify --json` as a subprocess and send it one line of JSON per photo, as
 //! described in `docs/json.md`. The structure of the code is described in `docs/architecture.md`.
 
+#[cfg(any(target_os = "macos", target_arch = "wasm32", test))]
+mod agree;
 mod ask;
 pub mod collage;
 pub mod cutout;

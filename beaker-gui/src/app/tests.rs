@@ -68,7 +68,8 @@ fn opened(size: [f32; 2]) -> Gui<'static> {
         photos: sources(),
         ..Found::default()
     };
-    send(&mut gui, [News::Found(Arc::new(found))]);
+    let known = News::Known(Known::default());
+    send(&mut gui, [News::Found(Arc::new(found)), known]);
     gui
 }
 
@@ -517,6 +518,7 @@ fn every_view_fits_every_size() {
             Over::Work,
             Over::Find,
             Over::View,
+            Over::Rules,
             Over::Save,
             Over::Settings,
             Over::Licenses,
@@ -530,7 +532,11 @@ fn every_view_fits_every_size() {
             ],
             vec![Action::Enter(Step::Photo(photo))],
             vec![Action::Go(Place::Photos)],
-            vec![Action::Go(Place::Series)],
+            vec![Action::Show(Over::Name)],
+            vec![Action::Close, Action::Go(Place::Series)],
+            vec![Action::Enter(Step::Series(0, 1))],
+            vec![Action::Selecting(true)],
+            vec![Action::Done(0, Step::End)],
             vec![Action::Go(Place::Collages)],
             vec![Action::Go(Place::Photos), Action::Show(Over::Filter)],
         ];
@@ -808,20 +814,76 @@ fn thousands_of_photos_are_scrolled_smoothly() {
 }
 
 #[test]
-fn series_can_show_only_the_photos_to_keep() {
+fn a_series_is_decided_in_three_touches() {
     let mut gui = analyzed();
     command(&mut gui, Key::Num3);
-    assert_sees(&gui, &["1 of 4"]);
-    let shown = |gui: &Gui| gui.state().shown.photos.len();
-    let all = shown(&gui);
-    press(&mut gui, Key::V);
-    let kept = shown(&gui);
-    assert!(kept < all);
-    // One that is rejected goes away.
-    press(&mut gui, Key::X);
-    assert_eq!(shown(&gui), kept - 1);
-    press(&mut gui, Key::V);
-    assert_eq!(shown(&gui), all);
+    // Four photos are alone.
+    assert_sees(&gui, &["1 series", "Great Egret", "4 other photos"]);
+    click(&mut gui, "Go through them");
+    // It begins with the shot that beaker would keep.
+    assert_sees(&gui, &["Shot 3, sharp, beaker keeps it"]);
+    press(&mut gui, Key::ArrowLeft);
+    assert_sees(&gui, &["Shot 2 of 3"]);
+    press(&mut gui, Key::K);
+    assert_eq!(gui.state().collection.decision(1), Some(true));
+    click(&mut gui, "Finish");
+    assert_sees(&gui, &["All series are done", "of 3 shots are kept"]);
+    // Taking back a decision leads to where it was made.
+    command(&mut gui, Key::Z);
+    assert_eq!(gui.state().collection.decision(1), None);
+    let last = gui.state().nav.steps().last().cloned();
+    assert_eq!(last, Some(Step::Series(0, 1)));
+    // Only one of them.
+    press(&mut gui, Key::O);
+    let decisions = [0, 1, 2].map(|photo| gui.state().collection.decision(photo));
+    assert_eq!(decisions, [Some(false), Some(true), Some(false)]);
+    command(&mut gui, Key::Z);
+    let decisions = [0, 1, 2].map(|photo| gui.state().collection.decision(photo));
+    assert_eq!(decisions, [None; 3]);
+}
+
+#[test]
+fn a_limit_for_the_detail_leaves_out_a_series() {
+    let mut gui = analyzed();
+    let kept = |gui: &Gui| gui.state().collection.keeps(2);
+    assert!(kept(&gui));
+    let ctx = gui.ctx.clone();
+    let mut settings = gui.state().settings.clone();
+    settings.rules.detail = Some(390.0);
+    gui.state_mut().apply(Action::Set(Box::new(settings)), &ctx);
+    step(&mut gui);
+    assert!(!kept(&gui));
+}
+
+#[test]
+fn a_name_is_corrected_with_any_species() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let item = Item::bird(0, 0);
+    let go = Action::Visit(Place::Photos, Step::Photo(item));
+    gui.state_mut().apply(go, &ctx);
+    step(&mut gui);
+    click(&mut gui, "Another name…");
+    gui.run_steps(4);
+    type_text(&mut gui, "afr oyst");
+    assert_sees(&gui, &["African Oystercatcher"]);
+    press(&mut gui, Key::Enter);
+    let name = gui.state().collection.name(item).1.unwrap().clone();
+    assert_eq!(name.scientific, "Haematopus moquini");
+    assert_sees(&gui, &["Named African Oystercatcher"]);
+    click(&mut gui, "Leave it to beaker");
+    let name = gui.state().collection.name(item).1.unwrap();
+    assert_eq!(name.scientific, EGRET.0);
+}
+
+#[test]
+fn photos_are_shown_until_the_first_bird_has_a_name() {
+    let mut gui = opened([390.0, 844.0]);
+    assert_sees(&gui, &["7 photos"]);
+    let answers = answers().into_iter().enumerate();
+    let news = answers.map(|(photo, answer)| News::Analyzed(photo, answer));
+    send(&mut gui, news.chain([News::Ended(Ok(()))]));
+    assert_sees(&gui, &["2 species"]);
 }
 
 #[test]

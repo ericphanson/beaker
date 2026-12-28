@@ -433,7 +433,7 @@ fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
         State::Working if status.all == 0 => ("Looking for photos".into(), false),
         State::Working => match status.short() {
             Some(text) => (text, false),
-            _ => (format!("Birds in {}", status.numbers()), false),
+            _ => (status.short_numbers(), false),
         },
         State::Idle if status.trouble.is_some() => ("Not saved".into(), true),
         State::Idle if status.failed + status.lost.len() > 0 => {
@@ -678,7 +678,7 @@ pub fn drawer(
                             ui.add_space(2.0);
                         }
                         ui.push_id(k, |ui| drawer.show(k, ui, cx));
-                        ui.add_space(16.0);
+                        ui.add_space(14.0);
                     }
                 });
             });

@@ -59,6 +59,8 @@ pub struct Settings {
     pub parts: bool,
     /// Which gray is behind single photos, an index into `style::STAGES`.
     pub stage: usize,
+    /// The models that the owner has agreed to download, as `work::made_by` describes them.
+    pub agreed_to: [String; 3],
     #[serde(skip)]
     file: Option<PathBuf>,
 }

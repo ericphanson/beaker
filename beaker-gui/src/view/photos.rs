@@ -15,7 +15,7 @@ use crate::nav::{Over, Place, Step};
 use crate::parts::{self, Parts};
 use crate::picture::Magnifier;
 use crate::style::{bold, ink, italic, medium, pencil, sans, BODY, NAME, SMALL};
-use crate::widgets::{self, has_keys, justified, sections, Did, Grid, Tile, Tiles};
+use crate::widgets::{self, has_keys, justified, sections, Did, Grid, Slider, Tile, Tiles};
 
 /// The line with the date above the pictures, and the caption below them.
 const ABOVE: f32 = 36.0;
@@ -25,7 +25,6 @@ const CAPTION: f32 = 22.0;
 pub struct Photos {
     grid: Grid,
     shown: Option<(Within, PhotoOrder)>,
-    magnifier: Magnifier,
 }
 
 impl Photos {
@@ -41,21 +40,28 @@ fn held(ctx: &egui::Context) -> Option<f32> {
     ctx.data(|data| data.get_temp(Id::unique("near")))
 }
 
+/// How close the tiles are. On the page of a species, one wants to see the bird.
+fn chosen(cx: &Cx) -> f32 {
+    let is_kind = matches!(cx.query.within, Within::Kind(_));
+    cx.settings.near.unwrap_or(if is_kind { 1.0 } else { 0.0 })
+}
+
 /// How close the tiles are, for all at once: a slider from the whole photo to the bird and its head.
 pub fn near(ui: &mut Ui, cx: &mut Cx, width: f32) {
-    let own = held(ui.ctx()).or(cx.settings.near).unwrap_or(0.0);
+    let own = held(ui.ctx()).unwrap_or(chosen(cx));
     let name = WAY[own.round() as usize % 3];
     let id = Id::unique("near");
     ui.scope(|ui| {
         ui.set_max_width(width);
-        let new = widgets::slider(
-            ui,
-            "From the whole photo to the head",
-            own / 2.0,
-            name,
-            false,
-            0.25,
-        );
+        let new = Slider {
+            name: "From the whole photo to the head",
+            value: own / 2.0,
+            text: name,
+            is_own: false,
+            step: 0.25,
+            ends: ["Photo", "Head"],
+        };
+        let new = new.show(ui);
         let Some((share, is_held)) = new else {
             return;
         };
@@ -240,7 +246,7 @@ impl View for Photos {
             self.grid.index(ui, index, groups, &layout);
         }
         if let Some((photo, at, pointer)) = magnified {
-            self.magnifier.show(ui, cx, photo, at, pointer);
+            Magnifier::show(ui, cx, photo, at, pointer);
         }
         if widgets::pressed(ui, egui::Key::B) {
             cx.act(super::toggle_parts(cx));
@@ -316,7 +322,7 @@ fn paint(
     let own = one.best_bird().filter(|_| !is_kind).or(own);
     let (size, bird) = (one.size(), own.map(|bird| &one.birds()[bird]));
     let shape = rect.aspect_ratio();
-    let near = cx.settings.near.unwrap_or(0.0);
+    let near = chosen(cx);
     match held(ui.ctx()) {
         Some(held) => cx.paint_roughly(ui, rect, photo, part_of(size, bird, shape, held)),
         None => cx.paint(ui, rect, photo, part_of(size, bird, shape, near)),
@@ -387,7 +393,11 @@ const BEST: &str = "your best photo";
 fn caption(collection: &Collection, shown: &Shown, photo: usize, is_kind: bool) -> (String, bool) {
     let one = &collection.photos[photo];
     let bird = one.best_bird();
-    let named = bird.filter(|bird| collection.name(Item::bird(photo, *bird)).1.is_some());
+    let is_named = |bird: usize| {
+        let has_name = collection.name(Item::bird(photo, bird)).1.is_some();
+        has_name || one.birds()[bird].species.is_some()
+    };
+    let named = bird.filter(|bird| is_named(*bird));
     let name = named.map(|bird| collection.title_of(Item::bird(photo, bird)));
     // On the page of a species, its name would be the same everywhere.
     let mut words = Vec::from_iter(name.filter(|_| !is_kind));

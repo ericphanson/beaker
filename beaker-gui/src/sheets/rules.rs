@@ -7,7 +7,7 @@ use super::{choice, quiet, Sheet};
 use crate::collection::Rules;
 use crate::style::{bold, pencil, SMALL};
 use crate::view::{Action, Cx};
-use crate::widgets;
+use crate::widgets::Slider;
 
 /// Seconds between two shots, and how many of a series are kept.
 const GAPS: [(f64, &str); 4] = [(1.0, "1 s"), (2.0, "2 s"), (5.0, "5 s"), (30.0, "30 s")];
@@ -69,7 +69,15 @@ impl Sheet for Choosing {
             "Any".into()
         };
         let share = own / MOST;
-        let new = widgets::slider(ui, "Least detail", share, &text, own > 0.0, 1.0 / MOST);
+        let slider = Slider {
+            name: "Least detail",
+            value: share,
+            text: &text,
+            is_own: own > 0.0,
+            step: 1.0 / MOST,
+            ends: ["", "30"],
+        };
+        let new = slider.show(ui);
         if let Some((share, is_held)) = new {
             let detail = (share * MOST).round();
             self.detail = is_held.then_some(detail);
@@ -79,7 +87,7 @@ impl Sheet for Choosing {
             }
         }
         ui.add_space(4.0);
-        let text = "A series in which no head shows this much detail is not kept at all. Birds that are far away have less detail.";
+        let text = "Shots whose heads show less detail are not kept, even if they are the best of their series. Birds that are far away show less.";
         quiet(ui, text, pencil());
     }
 }

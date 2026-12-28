@@ -70,6 +70,25 @@ web-check:
     cd beaker-web && cargo fmt --check && cargo clippy --target wasm32-unknown-unknown -- -D warnings
     cd beaker-gui && cargo clippy --target wasm32-unknown-unknown -- -D warnings
 
+# Test how browsers download and open the models, and compare the results for the example photos with the native program. Needs npm and the wasm-bindgen version of beaker-web/Cargo.lock
+web-compare browsers="chromium,webkit":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --release --bin beaker
+    bash evaluation/web/build.sh beaker-web beaker_web target/compare/pkg none
+    npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+    mkdir -p target/compare/photos
+    cp example.jpg example-2-birds.jpg target/compare/photos
+    cp beaker-gui/web/models.md5 target/compare
+    python3 scripts/pages.py models target/compare
+    export NODE_PATH=beaker-gui/web/node_modules
+    node evaluation/web/engine.mjs target/compare/models "$NODE_PATH/onnxruntime-web/dist" "{{ browsers }}"
+    for how in threads "thread nocollage"; do # Without threads, a cutout takes 10 s
+        read -r device options <<< "$how"
+        node evaluation/web/whole.mjs target/compare/pkg target/compare/models "$NODE_PATH/onnxruntime-web/dist" \
+            target/compare/photos "${CARGO_TARGET_DIR:-target}/release/beaker" 2 "$device" "{{ browsers }}" $options
+    done
+
 # ── What CI runs ─────────────────────────────────────────────
 
 # Everything (REQUIRED before a pull request)

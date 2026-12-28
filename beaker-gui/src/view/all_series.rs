@@ -57,8 +57,9 @@ impl View for AllSeries {
         }
         let area = ui.available_rect_before_wrap();
         let margin = cx.frame.margin();
-        let is_desk = cx.frame.is_desk();
-        let high = if is_desk { 116.0 } else { 106.0 };
+        let width = area.width() - 2.0 * margin;
+        // A heading and the link below the series need room, too.
+        let all = layouts(&rows, width, area.height() - cx.room - cx.foot - 110.0);
         let mut scroll = ScrollArea::vertical()
             .auto_shrink(false)
             .id_salt("all series");
@@ -73,16 +74,16 @@ impl View for AllSeries {
                 super::heading(ui, cx);
             });
             let top = head.response.rect.bottom();
-            let height = rows.len() as f32 * high;
-            for (k, row) in rows.iter().enumerate() {
-                let y = top + k as f32 * high;
-                let rect = Rect::from_min_max(
-                    pos2(area.left() + margin, y),
-                    pos2(area.right() - margin, y + high),
+            let mut height = 0.0;
+            for (row, own) in rows.iter().zip(&all) {
+                let rect = Rect::from_min_size(
+                    pos2(area.left() + margin, top + height),
+                    vec2(width, own.height),
                 );
                 if rect.intersects(ui.clip_rect()) {
-                    one(ui, cx, rect, row);
+                    one(ui, cx, rect, row, own);
                 }
+                height += own.height;
             }
             ui.allocate_space(vec2(1.0, height));
             let alone = cx.shown.photos.len();
@@ -147,8 +148,59 @@ fn go(step: Step) -> Action {
     Action::Enter(step)
 }
 
+/// How the shots of a series are arranged.
+struct Layout {
+    columns: usize,
+    shot: egui::Vec2,
+    height: f32,
+}
+
+/// The name above the shots with the space below them, and the space between shots.
+const NAMES: f32 = 48.0;
+const SPACE: f32 = 3.0;
+
+/// A few series take all of the room, with large shots in several lines. Of many, each has a single line.
+fn layouts(rows: &[Row], width: f32, room: f32) -> Vec<Layout> {
+    let one = |row: &Row, columns: usize| {
+        let shots = row.shots.len();
+        // No line with one shot alone below a full one.
+        let columns = if 2 * shots <= 3 * columns {
+            shots
+        } else {
+            columns
+        }
+        .max(columns);
+        let side = (width + SPACE) / columns as f32 - SPACE;
+        let shot = vec2(side, side / 1.5);
+        let lines = shots.div_ceil(columns) as f32;
+        let height = NAMES + lines * (shot.y + SPACE);
+        Layout {
+            columns,
+            shot,
+            height,
+        }
+    };
+    let least = ((width / 300.0).ceil() as usize).max(2);
+    for columns in least..least + 5 {
+        let all = Vec::from_iter(rows.iter().map(|row| one(row, columns)));
+        if all.iter().map(|one| one.height).sum::<f32>() <= room {
+            return all;
+        }
+    }
+    let line = |row: &Row| {
+        let columns = row.shots.len();
+        let side = ((width + SPACE) / columns as f32 - SPACE).clamp(26.0, 96.0);
+        Layout {
+            columns,
+            shot: vec2(side, 64.0),
+            height: NAMES + 64.0 + SPACE,
+        }
+    };
+    rows.iter().map(line).collect()
+}
+
 /// A series: its name, and its shots, of which those that are not kept are pale.
-fn one(ui: &mut Ui, cx: &mut Cx, rect: Rect, row: &Row) {
+fn one(ui: &mut Ui, cx: &mut Cx, rect: Rect, row: &Row, own: &Layout) {
     let id = ui.scope_id().with(("series", row.first));
     let response = ui.interact(rect, id, Sense::click());
     let is_done = row.is_done(cx);
@@ -169,16 +221,13 @@ fn one(ui: &mut Ui, cx: &mut Cx, rect: Rect, row: &Row) {
     painter.galley(pos2(rect.left(), base - shown.size().y), shown, ink());
     let at = pos2(rect.right() - count.size().x, base - count.size().y - 1.0);
     painter.galley(at, count, pencil());
-    let strip = Rect::from_min_max(pos2(rect.left(), base + 5.0), rect.max - vec2(0.0, 10.0));
-    let slot = (strip.width() / row.shots.len() as f32).min(1.5 * strip.height());
-    let slot = slot.max(26.0);
+    let corner = pos2(rect.left(), base + 6.0);
     for (k, &photo) in row.shots.iter().enumerate() {
-        let left = strip.left() + k as f32 * slot;
-        let place = Rect::from_min_max(
-            pos2(left, strip.top()),
-            pos2(left + slot - 2.0, strip.bottom()),
-        );
-        if place.right() > strip.right() + 1.0 {
+        let (line, column) = (k / own.columns, k % own.columns);
+        let step = own.shot + vec2(SPACE, SPACE);
+        let min = corner + vec2(column as f32 * step.x, line as f32 * step.y);
+        let place = Rect::from_min_size(min, own.shot);
+        if place.right() > rect.right() + 1.0 {
             break;
         }
         let one = &cx.collection.photos[photo];
@@ -314,8 +363,7 @@ impl View for End {
             true => Look::Bare,
             false => Look::Off,
         });
-        let again = Verb::new("Go through them again", Action::Again);
-        let mut verbs = vec![undo, Verb::Space, again];
+        let mut verbs = vec![undo, Verb::Space];
         if super::can_save() {
             let kept = beaker::count(kept(cx).len(), "photo");
             let save = Verb::new(format!("Save the {kept}…"), Action::Show(Over::Save));

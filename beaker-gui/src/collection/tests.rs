@@ -145,7 +145,7 @@ fn species_are_in_taxonomic_order_and_birds_without_a_name_come_last() {
         .map(|group| (group.title.as_str(), group.start, group.len));
     assert_eq!(
         Vec::from_iter(years),
-        [("2026", 0, 2), ("2023", 2, 4), ("No date", 6, 1)]
+        [("July 9, 2026", 0, 3), ("May 1, 2023", 3, 4)]
     );
     let egret = &shown.kinds[0];
     assert_eq!(egret.best, Item::bird(2, 0));

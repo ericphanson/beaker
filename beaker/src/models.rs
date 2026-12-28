@@ -9,10 +9,12 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
+use serde::{Deserialize, Serialize};
 
 use crate::watch::{Event, Watch, WAKE};
 
 /// The models that beaker can download. The first one of each role is the default.
+#[cfg(not(target_arch = "wasm32"))]
 const KNOWN: &[Known] = &[
     Known {
         role: Role::Detect,
@@ -44,13 +46,50 @@ const KNOWN: &[Known] = &[
     },
 ];
 
+/// The same models as files for browsers, made by `tools/web_models.py`.
+#[cfg(target_arch = "wasm32")]
+const KNOWN: &[Known] = &[
+    Known {
+        role: Role::Detect,
+        name: "bird-orientation-detector-v2.1.0-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/bird-orientation-detector-v2.1.0-web.onnx",
+        md5: "64d4e72d30937e741ff586f33c33ce9b",
+        sha256: "05ddb97e757e244bb2f70eb05044a3424cb77f52290f9f7020ac34e219f61d4a",
+        bytes: 31_388_382,
+    },
+    Known {
+        role: Role::Cutout,
+        name: "birefnet-lite-768-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/birefnet-lite-768-web.onnx",
+        md5: "a1c21bb0a87f536609331c67c7da988c",
+        sha256: "2657776ae0790d06a2727b8e79e77cdf50fc5b731facee1f8c7585ac36c81a87",
+        bytes: 47_595_538,
+    },
+    Known {
+        role: Role::Quality,
+        name: "quality-model-v1-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/quality-model-v1-web.onnx",
+        md5: "3f8953610686a664ff1a3d3ce7b861e7",
+        sha256: "1ea1c03eb37a0c00a68232eabdd3bc83a28cc1dc746e311d6e4aedd3f0462398",
+        bytes: 11_767_016,
+    },
+    Known {
+        role: Role::Identify,
+        name: "bird-species-model-v1.0.0-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/bird-species-model-v1.0.0-web.onnx",
+        md5: "5dc3c508016858c61633f890ac523579",
+        sha256: "27d45dfe27d4d51c871d188ece19287a0fc78417175ea2d2be2d811db64a8232",
+        bytes: 29_731_852,
+    },
+];
+
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) fn is_known(md5: &str) -> bool {
     KNOWN.iter().any(|known| known.md5 == md5)
 }
 
 /// What a model is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Role {
     Detect,
     Cutout,
@@ -86,6 +125,9 @@ pub struct Known {
     pub name: &'static str,
     pub url: &'static str,
     pub md5: &'static str,
+    /// Browsers can compute this checksum, but not MD5.
+    #[cfg(target_arch = "wasm32")]
+    pub sha256: &'static str,
     pub bytes: u64,
 }
 

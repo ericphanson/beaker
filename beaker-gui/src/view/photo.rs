@@ -450,6 +450,14 @@ fn tilt(angle: f32) -> String {
     }
 }
 
+/// Nothing that beaker finds is certain, and a guess is not impossible.
+pub fn percent(share: f32) -> String {
+    match 100.0 * share {
+        ..1.0 => "below 1%".into(),
+        share => format!("{:.0}%", share.floor().min(99.0)),
+    }
+}
+
 /// What beaker found, and what the owner decided, in a few words each.
 fn tabs(cx: &Cx, item: Item) -> Vec<Tab> {
     let one = &cx.collection.photos[item.photo];
@@ -460,7 +468,7 @@ fn tabs(cx: &Cx, item: Item) -> Vec<Tab> {
     let values = [
         match cx.collection.name(item).1 {
             Some(_) if cx.collection.own().names.contains_key(&item) => ("Yours".into(), Tone::Own),
-            Some(name) => set(format!("{:.0}% sure", 100.0 * name.probability)),
+            Some(name) => set(format!("{} sure", percent(name.probability))),
             None => none(),
         },
         bird.and_then(|bird| bird.sharpness)
@@ -555,7 +563,7 @@ fn names(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
             let note = match (is_own, rank) {
                 (true, _) => "named by you".into(),
                 (_, beaker::species::Rank::Species) => {
-                    format!("{:.0}% sure", 100.0 * name.probability)
+                    format!("{} sure", percent(name.probability))
                 }
                 _ => family.unwrap_or_default(),
             };
@@ -577,7 +585,7 @@ fn names(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
     for guess in &others {
         let is_it = known == Some(guess.scientific.as_str());
         let title = title_of(beaker::species::Rank::Species, Some(guess), true);
-        let share = format!("{:.0}%", (100.0 * guess.probability).floor());
+        let share = percent(guess.probability);
         if candidate(ui, &title, &share, is_it, is_own) && !is_it {
             let mut name = (*guess).clone();
             name.probability = 1.0;
@@ -634,7 +642,7 @@ fn sharp(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
     };
     if cx.frame.is_desk() {
         if let Some(sight) = cx.collection.sight(item) {
-            let size = vec2(ui.available_width(), 132.0);
+            let size = vec2(ui.available_width(), 112.0);
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             ui.painter().rect_filled(rect, 0.0, field());
             let name = "The eye with all pixels of the photo";
@@ -749,7 +757,7 @@ fn looks(ui: &mut Ui, cx: &mut Cx, bird: &Bird) {
                     pencil(),
                 );
             }
-            if widgets::link(ui, "Others that look this way").clicked() {
+            if widgets::link(ui, "Others like this").clicked() {
                 let mut filter = cx.query.filter.clone();
                 filter.looks = Some([angle - 30.0, angle + 30.0].map(|a| a.rem_euclid(360.0)));
                 cx.act(Action::Filter(filter));
@@ -760,14 +768,26 @@ fn looks(ui: &mut Ui, cx: &mut Cx, bird: &Bird) {
 }
 
 fn doing(ui: &mut Ui, cx: &Cx, item: Item, bird: &Bird) {
-    let sure = |confidence: f32| format!("{:.0}% sure", (100.0 * confidence).floor());
+    let sure = |confidence: f32| format!("{} sure", percent(confidence));
+    let habitat = cx.collection.photos[item.photo].record.habitat;
+    if cx.frame.is_desk() {
+        // What it is doing is in the heading.
+        let mut text = match bird.body.pose {
+            Some(pose) => format!("Beaker is {}.", sure(pose.confidence)),
+            None => "Beaker cannot tell.".into(),
+        };
+        if let Some(habitat) = habitat {
+            text += &format!(" Habitat: {}.", habitat.name);
+        }
+        say(ui, &text, ink());
+        return;
+    }
     let text = match bird.body.pose {
-        Some(pose) if cx.frame.is_desk() => format!("Beaker is {}.", sure(pose.confidence)),
         Some(pose) => format!("The bird is {} ({}).", pose.name, sure(pose.confidence)),
         None => "Beaker cannot tell.".into(),
     };
     say(ui, &text, ink());
-    if let Some(habitat) = cx.collection.photos[item.photo].record.habitat {
+    if let Some(habitat) = habitat {
         let text = format!("Habitat: {} ({}).", habitat.name, sure(habitat.confidence));
         say(ui, &text, ink());
     }
@@ -813,7 +833,11 @@ fn rating(ui: &mut Ui, cx: &mut Cx, item: Item) {
         }
         (None, Some(_)) => say(
             ui,
-            "Beaker's choice. Touch a star to decide yourself.",
+            if cx.frame.is_desk() {
+                "Beaker's choice"
+            } else {
+                "Beaker's choice. Touch a star to decide yourself."
+            },
             pencil(),
         ),
         (None, None) => say(ui, "Photos with 3 stars or more are kept.", pencil()),

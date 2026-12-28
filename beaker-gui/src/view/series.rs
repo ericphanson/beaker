@@ -7,7 +7,7 @@ use super::photo::{controls, go_with_keys, ground, next, ways};
 use super::{Action, Aside, Cx, Title, Verb, View};
 use crate::collection::{Item, Rules};
 use crate::frame::Frame;
-use crate::nav::{Over, Step};
+use crate::nav::{Over, Place, Step};
 use crate::parts::{self, Parts};
 use crate::picture::{prepare, Near, Picture, Scene};
 use crate::sheets::rules;
@@ -144,11 +144,11 @@ impl View for OneSeries {
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let rows = rows(cx);
         let Some((k, shot)) = here(cx, &rows) else {
-            // Other rules have taken it apart.
+            // Other rules have taken it apart, or the filters hide it.
             super::empty(
                 ui,
-                "This is no series anymore",
-                "Its photos were taken too far apart.",
+                "This photo is in no series",
+                "Other photos were taken too long before and after it.",
             );
             return;
         };
@@ -294,7 +294,8 @@ impl View for OneSeries {
     fn verbs(&self, cx: &Cx) -> Vec<Verb> {
         let rows = rows(cx);
         let Some((k, shot)) = here(cx, &rows) else {
-            return Vec::new();
+            let all = Verb::new("All series", Action::Home(Place::Series));
+            return vec![Verb::Space, all.look(Look::Main)];
         };
         let selected = cx.collection.selected_photos();
         if cx.is_selecting {

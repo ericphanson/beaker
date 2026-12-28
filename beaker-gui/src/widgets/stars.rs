@@ -10,7 +10,7 @@ pub fn stars(ui: &mut Ui, count: u8, is_own: bool, width: f32) -> Option<u8> {
     let mut touched = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let size = vec2(width / 5.0, 48.0);
+        let size = vec2(width / 5.0, super::touch_height(ui).max(34.0));
         for k in 1..=5 {
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let color = match (k <= count, is_own) {

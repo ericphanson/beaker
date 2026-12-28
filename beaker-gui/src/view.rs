@@ -22,7 +22,7 @@ use beaker::species;
 use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, TextureId, Ui, UiBuilder};
 
 use crate::collection::{
-    self, short, Collection, Fate, Filter, Item, KindOrder, PhotoOrder, Query, Shown, Within,
+    self, short, Collection, Fate, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
 use crate::flight::Painted;
 use crate::frame::Frame;
@@ -71,6 +71,7 @@ pub enum Action {
     Ask(Pick),
     Open(Vec<PathBuf>),
     /// Goes back to the example photos.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Examples,
     /// Downloads the models for the photos that wait for them, or forgets these photos.
     Download(bool),
@@ -98,8 +99,6 @@ pub enum Action {
     Only(usize),
     /// The owner is done with the series that begins with this photo, and goes on to another one or to the end.
     Done(usize, Step),
-    /// Back to all series, to go through them once more.
-    Again,
     Undo,
     Redo,
 
@@ -113,6 +112,9 @@ pub enum Action {
     /// Closes the message about what was saved.
     Dismiss,
     DeleteKept,
+    /// Deletes the owner's photos and everything about them from this browser.
+    #[cfg(target_arch = "wasm32")]
+    RemoveOwn,
 }
 
 /// What a view can read, and the actions that it wants.
@@ -448,8 +450,7 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
         let view = Verb::new("View", Action::Show(Over::View)).look(Look::Bare);
         match cx.frame.is_desk() {
             true => {
-                let is_photos = cx.nav.place == Place::Photos || !cx.nav.steps().is_empty();
-                let near = is_photos.then_some([Verb::Space, Verb::Near]);
+                let near = shows_photos(cx).then_some([Verb::Space, Verb::Near]);
                 let near = near.into_iter().flatten();
                 Vec::from_iter([find].into_iter().chain(select).chain(near))
             }
@@ -648,6 +649,19 @@ pub fn empty(ui: &mut Ui, title: &str, text: &str) {
         ui.add_space(4.0);
         ui.label(RichText::new(text).color(pencil()));
     });
+}
+
+/// Whether there is a grid of photos. The life list is one, too, until the first bird has a name: whoever has just
+/// added photos wants to see that they are there.
+pub fn shows_photos(cx: &Cx) -> bool {
+    match cx.nav.steps().last() {
+        Some(step) => matches!(step, Step::Kind(_)),
+        None if cx.nav.place == Place::LifeList => {
+            let has_name = |kind: &Kind| kind.name.is_some();
+            !cx.shown.photos.is_empty() && !cx.shown.kinds.iter().any(has_name)
+        }
+        None => cx.nav.place == Place::Photos,
+    }
 }
 
 /// Explains why nothing is shown, and offers the way out.
