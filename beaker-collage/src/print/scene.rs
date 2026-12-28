@@ -50,6 +50,7 @@ pub struct Eye {
     pub at: Point,
     /// The side of the detected box in pixels, several times as large as the pupil.
     pub size: f32,
+    pub confidence: f32,
 }
 
 /// A dark disc in an eye: the pupil, or all of an eye that is dark.
@@ -138,6 +139,7 @@ impl Scene {
             eyes: Vec::from_iter(self.eyes.iter().map(|eye| Eye {
                 at: eye.at * times,
                 size: eye.size * times,
+                ..*eye
             })),
             gaze: self.gaze.map(|(head, angle)| (head * times, angle)),
             length: self.length * times,
@@ -146,8 +148,8 @@ impl Scene {
         }
     }
 
-    /// The pupils that stand out in the photo. Lines and engravings draw them again, because they would get lost. An
-    /// eye that the photo hardly shows would look added.
+    /// The pupils that can be seen in the photo. Lines and engravings draw them again, because they would get lost.
+    /// Where the photo hardly shows an eye, one would look added.
     pub(super) fn pupils(&self) -> impl Iterator<Item = Pupil> + '_ {
         self.eyes.iter().filter_map(|eye| pupil(&self.pixels, eye))
     }
@@ -238,13 +240,18 @@ pub(super) fn visible(pixels: &RgbaImage) -> Option<Rect> {
     })))
 }
 
-/// The disc near the middle of an eye that differs most from what is around it, if that is much.
+/// The disc near the middle of an eye that is darkest compared to what is around it, if somebody would see it.
 fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
-    /// By how much what surrounds a pupil is lighter, from 0 to 255.
-    const APART: f32 = 25.0;
-    /// The width of a ring in sizes of the eye. The disc has 3 to 10 rings, and its center is at most 5 rings away.
+    /// By how much what surrounds a pupil is lighter, from 0 to 255, if it can be seen in any case.
+    const CLEAR: f32 = 25.0;
+    /// Eyes in dark heads or with a colored iris have less contrast. The detector sees them as well as people do.
+    const SURE: f32 = 0.75;
+    /// The size of such a disc says little, and with less contrast than this, neither does its place.
+    const FAINT: f32 = 8.0;
+    const USUAL: f32 = 0.15;
+    /// The width of a ring in sizes of the eye. The disc has 4 to 10 rings, and its center is at most 5 rings away.
     const RING: f32 = 0.025;
-    const LEAST: usize = 3;
+    const LEAST: usize = 4;
     const MOST: usize = 10;
     const AWAY: i32 = 5;
     const POINTS: usize = 24;
@@ -256,7 +263,7 @@ fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
             _ => 255.0,
         }
     };
-    let mut best = (0.0, None);
+    let mut best = (f32::MIN, 0.0, None);
     for (dx, dy) in (-AWAY..=AWAY).flat_map(|x| (-AWAY..=AWAY).map(move |y| (x, y))) {
         let at = eye.at + Point::new(dx as f32, dy as f32) * width;
         let rings = Vec::from_iter((0..MOST + 6).map(|ring| {
@@ -282,13 +289,21 @@ fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
             let apart = around - sum / area;
             // Many discs fit into a sharp one. The largest in the middle is meant.
             let value = apart + count as f32 - 0.24 * (dx * dx + dy * dy) as f32;
-            if apart > APART && value > best.0 {
+            if value > best.0 {
                 let radius = count as f32 * width;
-                best = (value, Some(Pupil { at, radius }));
+                best = (value, apart, Some(Pupil { at, radius }));
             }
         }
     }
-    best.1
+    let (_, apart, found) = best;
+    if apart > CLEAR {
+        return found;
+    }
+    let found = found.filter(|_| apart > FAINT);
+    (eye.confidence >= SURE).then_some(Pupil {
+        at: found.map_or(eye.at, |pupil| pupil.at),
+        radius: USUAL * eye.size,
+    })
 }
 
 /// The eyes that no other bird covers.
@@ -317,6 +332,7 @@ fn eyes(birds: &[Bird], places: &[Place]) -> Vec<Eye> {
                 eyes.push(Eye {
                     at,
                     size: size.min(EYE * 1.5 * head),
+                    confidence: eye.confidence,
                 });
             }
         }
@@ -342,24 +358,34 @@ mod tests {
     }
 
     #[test]
-    fn only_a_pupil_that_stands_out_is_found() {
+    fn pupils_are_found_if_they_stand_out_or_the_detector_is_sure() {
         let eye = Eye {
             at: Point::new(52.0, 49.0),
             size: 40.0,
+            confidence: 0.0,
         };
-        let found = |face: u8, pupil: u8| {
+        let sure = Eye {
+            confidence: 0.9,
+            ..eye
+        };
+        let found = |eye: &Eye, face: u8, pupil: u8| {
             let picture = RgbaImage::from_fn(100, 100, |x, y| {
                 let far =
                     (Point::new(x as f32 + 0.5, y as f32 + 0.5) - Point::new(50.0, 50.0)).length();
                 let gray = if far < 6.0 { pupil } else { face };
                 Rgba([gray, gray, gray, 255])
             });
-            super::pupil(&picture, &eye)
+            super::pupil(&picture, eye)
         };
-        let Pupil { at, radius } = found(180, 20).unwrap();
-        assert!((at - Point::new(50.0, 50.0)).length() < 1.5 && (radius - 6.0).abs() < 1.5);
-        assert_eq!(found(30, 20), None);
-        assert_eq!(found(20, 180), None);
+        let is_right = |found: Option<Pupil>| {
+            let Pupil { at, radius } = found.unwrap();
+            (at - Point::new(50.0, 50.0)).length() < 1.5 && (radius - 6.0).abs() < 1.5
+        };
+        assert!(is_right(found(&eye, 180, 20)));
+        assert_eq!(found(&eye, 40, 20), None);
+        assert!(is_right(found(&sure, 40, 20)));
+        assert_eq!(found(&eye, 20, 180), None);
+        assert_eq!(found(&sure, 20, 180).map(|pupil| pupil.at), Some(sure.at));
     }
 
     #[test]

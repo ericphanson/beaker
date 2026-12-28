@@ -300,7 +300,7 @@ detected eye. Written before anybody looked at the birds of test.
 
 [`eyes.rs`](eyes.rs) prints the ordinary birds of test that a collage does not leave out: every second one alone, the others in groups of
 six. [`eyes.py`](eyes.py) puts the head in the photo beside both versions, in random order. Two AI judges answer independently, without
-knowing which version is which or what has changed:
+knowing which version is which or what has changed ([instructions](EYES_INSTRUCTIONS.md)):
 
 - **Truer**: in which drawing is the eye more like in the photo?
 - **Nicer**: which drawing would you rather have?
@@ -314,3 +314,13 @@ Both can be answered with "equal", which counts half for each version. Intervals
 
 If a print passes both, it keeps the new version. If it fails one, it gets the old one back. These birds have been used
 [twice](OPENED.md), but for questions that have nothing to do with prints, and nobody has seen prints of them.
+
+## The second version
+
+The first version did not pass ([results](RESULTS.md#eyes-in-prints)). It drew no eye in half of the birds, although the judges could see
+one in many of them. The second version also draws an eye if the detector's confidence is at least 0.75, however little contrast it has.
+That number, the size of such an eye, and the limits for small heads were chosen on the birds of dev and of the first test.
+
+The questions and criteria are the same, and so are the instructions for two new judges. The birds are new: the largest one in the first
+photo of each of the first 130 people in [`species.csv`](species.csv), if a collage doesn't leave it out. Two AI judges saw some of these
+birds for [another question](#choosing-one-bird-of-each-species), but nobody has seen prints of them. Written before that.

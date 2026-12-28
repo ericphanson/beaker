@@ -1,16 +1,16 @@
-//! For `eyes.py`: cuts out one bird from each photo and prints it, alone or together with five others.
+//! For `eyes.py`: cuts out the largest bird of each photo and prints it, alone or together with five others.
 //!
-//! `cargo run --release -p beaker --example eyes -- birds.jsonl birds.csv PART OUT`
+//! `cargo run --release -p beaker --example eyes -- birds.jsonl OUT`
 
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::Path;
 use std::slice::from_ref;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use beaker::collage::print::{self, Print, Scene, Technique};
 use beaker::collage::{arrange, cut_out, Bird, Layout, Style};
 use beaker::cutout::Cutter;
+use beaker::detector::Bird as Found;
 use beaker::models::{self, Choice, Role};
 use beaker::photo;
 use beaker::record::Record;
@@ -21,73 +21,38 @@ use rayon::prelude::*;
 
 fn main() -> Result<()> {
     let args = Vec::from_iter(std::env::args().skip(1));
-    let [records, birds, part, out] = &args[..] else {
-        anyhow::bail!("usage: eyes birds.jsonl birds.csv PART OUT");
+    let [records, out] = &args[..] else {
+        anyhow::bail!("usage: eyes birds.jsonl OUT");
     };
     let watch = Watch::default();
     let file = models::locate(Role::Cutout, &Choice::from_env(Role::Cutout), &watch)?;
     let cutter = Cutter::new(Model::open(&file, Options::default(), &watch)?)?;
-    let records = fs::read_to_string(records)?;
-    let records = records.lines().map(serde_json::from_str::<Record>);
-    let records = records.collect::<Result<Vec<_>, _>>()?;
-    let list = fs::read_to_string(birds)?;
-    let mut lines = list.lines().map(|line| Vec::from_iter(line.split(',')));
-    let header = lines.next().context("no birds")?;
-    let column = |name: &str| header.iter().position(|column| *column == name).unwrap();
-    let [id, own_part, source, left_out, bbox] =
-        ["id", "part", "source", "left_out_packed", "box"].map(column);
-    // Birds of ordinary photos that a collage does not leave out.
-    let wanted = lines.filter(|line| {
-        line[own_part] == part && line[source] == "inat" && line[left_out] == "false"
-    });
 
     let mut cut = Vec::new();
-    for line in wanted {
-        let is_it = |record: &&Record| {
-            Path::new(&record.photo)
-                .file_stem()
-                .is_some_and(|stem| stem == line[id])
-        };
-        let Some(record) = records.iter().find(is_it) else {
-            eprintln!("no photo of {}", line[id]);
+    for line in fs::read_to_string(records)?.lines() {
+        let record: Record = serde_json::from_str(line)?;
+        let area = |bird: &&Found| bird.body.bbox.area();
+        let birds = record.birds().iter();
+        let Some(largest) = birds.max_by(|a, b| area(a).total_cmp(&area(b))) else {
             continue;
         };
-        let bbox = line[bbox].split(' ').map(str::parse::<f32>);
-        let bbox = bbox.collect::<Result<Vec<_>, _>>()?;
-        let far = |bird: &beaker::detector::Bird| {
-            let own = bird.body.bbox;
-            let own = [own.x1, own.y1, own.x2, own.y2];
-            own.iter()
-                .zip(&bbox)
-                .map(|(a, b)| (a - b).abs())
-                .sum::<f32>()
-        };
-        let found = record
-            .birds()
-            .iter()
-            .min_by(|a, b| far(a).total_cmp(&far(b)));
         let photo = photo::read(Path::new(&record.photo))?;
-        let bird = cut_out(&photo, from_ref(found.context("no bird")?), &cutter)?;
-        if let Some(bird) = bird.into_iter().flatten().next() {
-            cut.push((line[id].to_string(), bird));
-        }
+        let bird = cut_out(&photo, from_ref(largest), &cutter)?;
+        cut.extend(bird.into_iter().flatten());
     }
-    // Every second bird is alone.
-    let (alone, others): (Vec<_>, Vec<_>) = cut.iter().enumerate().partition(|(k, _)| k % 2 == 0);
-    let pictures = alone.chunks(1).chain(others.chunks(6)).enumerate();
-    let pictures = Vec::from_iter(pictures)
-        .into_par_iter()
-        .map(|(number, some)| {
-            let birds = Vec::from_iter(some.iter().map(|(_, (_, bird))| bird.clone()));
-            draw(number, &birds, Path::new(out))
-        });
+    let all = arrange(&cut, [2000, 1500], &Style::of(Layout::Packed), &|_| true)?;
+    let flawed = all.left_out.iter().chain(&all.flawed);
+    let is_kept = |k: &usize| flawed.clone().all(|(flawed, _)| flawed != k);
+    let kept = Vec::from_iter((0..cut.len()).filter(is_kept).map(|k| cut[k].clone()));
+    // Every second bird is alone, and the others are in groups of six.
+    let half = |rest: usize| Vec::from_iter(kept.iter().skip(rest).step_by(2).cloned());
+    let (alone, others) = (half(0), half(1));
+    let pictures = Vec::from_iter(alone.chunks(1).chain(others.chunks(6)).enumerate());
+    let pictures = pictures.into_par_iter();
+    let pictures = pictures.map(|(number, birds)| draw(number, birds, Path::new(out)));
     let eyes = pictures.collect::<Result<Vec<_>>>()?;
-    write!(
-        File::create(Path::new(out).join("eyes.csv"))?,
-        "picture,birds,x,y,size\n{}",
-        eyes.concat()
-    )?;
-    Ok(())
+    let table = format!("picture,birds,x,y,size\n{}", eyes.concat());
+    Ok(fs::write(Path::new(out).join("eyes.csv"), table)?)
 }
 
 /// Saves the photos on paper and their prints. Returns a line of CSV for each eye.

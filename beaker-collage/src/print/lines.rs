@@ -11,7 +11,7 @@ use anyhow::{ensure, Result};
 use rayon::prelude::*;
 
 use self::dots::Dots;
-use self::path::{touches, Mask, Path};
+use self::path::{crossings, Mask, Path};
 use super::color::{best, chroma, grounds, lab, lab_of_light, light, rgb, squared_distance};
 use super::color::{Lab, Palette};
 use super::field::{field, strengthen, Field};
@@ -27,8 +27,8 @@ const LONG: f32 = 360.0;
 const BROAD: f32 = 2000.0;
 /// The width of a line, in units.
 const PEN: f32 = 2.6;
-/// The smallest radius of a pupil into which a line can wind, in widths of the line. Those smaller than one width are
-/// left out.
+/// The smallest radius of a pupil into which a line can wind, in widths of the line. A head whose pupil
+/// would be smaller than half a line has no room for one.
 const LEAST_PUPIL: f32 = 1.3;
 /// The most of the paper that lines may cover, so that they stay lines.
 const COVER: f32 = 0.56;
@@ -222,7 +222,8 @@ pub(super) fn print(scene: &Scene, print: &Print, progress: Progress) -> Result<
     inks.sort_by(|a, b| lab(*b)[0].total_cmp(&lab(*a)[0]));
     let wires = if is_dark(paper) { [255; 3] } else { [0; 3] };
     let pen = PEN * print.coarseness;
-    let pupils = small.pupils().filter(|pupil| pupil.radius > pen);
+    let pupils = small.pupils();
+    let pupils = pupils.filter(|pupil| pupil.radius > 0.5 * pen);
     let pupils = Vec::from_iter(pupils.map(|pupil| Wound::new(&pupil, pen)));
     small.pixels = small.prepared(wires, 0.8);
 
@@ -458,7 +459,8 @@ fn ends(dots: &[[f64; 2]], scene: &Scene) -> (usize, usize) {
     }
 }
 
-/// Lets a line wind into a pupil and out again, at the closest step where it does not touch itself.
+/// Lets a line wind into a pupil and out again, at the closest step where it does not touch itself, or where it does so
+/// least often.
 fn wind(points: &mut Vec<[f64; 2]>, pupil: &Wound, pen: f64) {
     use std::f64::consts::PI;
     /// The distance between turns in radii, in widths of the line.
@@ -466,13 +468,15 @@ fn wind(points: &mut Vec<[f64; 2]>, pupil: &Wound, pen: f64) {
     const STEP: f64 = 0.55;
     let [x, y] = pupil.at;
     let far = |[u, v]: [f64; 2]| libm::hypot(u - x, v - y);
-    let reach = pupil.clear + 6.0 * pen;
+    const LONGEST: f64 = 9.0;
+    let reach = pupil.clear + LONGEST * pen;
     let step = |k: usize| (k, far(points[k - 1]).max(far(points[k])));
     let mut steps = Vec::from_iter((1..points.len()).map(step).filter(|(_, far)| *far < reach));
     steps.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut best = (usize::MAX, None);
     for (k, _) in steps {
         let (before, after) = (points[k - 1], points[k]);
-        if libm::hypot(after[0] - before[0], after[1] - before[1]) >= 4.0 * pen {
+        if libm::hypot(after[0] - before[0], after[1] - before[1]) >= LONGEST * pen {
             continue;
         }
         let angle = |[u, v]: [f64; 2]| libm::atan2(v - y, u - x);
@@ -504,9 +508,15 @@ fn wind(points: &mut Vec<[f64; 2]>, pupil: &Wound, pen: f64) {
         let is_close = |step: &[[f64; 2]]| step.iter().any(|point| far(*point) < 2.0 * pupil.clear);
         let close = wound.windows(2).filter(|step| is_close(step));
         let close = Vec::from_iter(close.map(|step| [step[0], step[1]]));
-        if !touches(&close) {
-            *points = wound;
-            return;
+        let count = crossings(&close).len();
+        if count < best.0 {
+            best = (count, Some(wound));
         }
+        if count == 0 {
+            break;
+        }
+    }
+    if let (_, Some(wound)) = best {
+        *points = wound;
     }
 }

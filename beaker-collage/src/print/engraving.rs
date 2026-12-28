@@ -41,14 +41,17 @@ pub(super) fn print(scene: &Scene, print: &Print) -> Printed {
     let levels = Levels::new(&pixels);
     let size = [pixels.width(), pixels.height()];
     let pitch = PITCH * scene.fineness() * print.coarseness;
+    let least = 0.7 * pitch;
+    let pupils = scene.pupils().filter(|pupil| pupil.radius > 0.5 * least);
+    let pupils = Vec::from_iter(pupils.map(|pupil| Pupil {
+        radius: pupil.radius.max(least),
+        ..pupil
+    }));
     let plate = Plate {
         pitch,
         height: height(&pixels, scene.length),
         bulge: BULGE * scene.length,
-        pupils: scene
-            .pupils()
-            .filter(|pupil| pupil.radius > 0.7 * pitch)
-            .collect(),
+        pupils,
         darkness: |at: Point, side: f32| {
             let sample = levels.sample(at, side);
             (table.amounts(sample)[0] * sample[3], sample[3])
