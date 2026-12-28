@@ -809,6 +809,39 @@ fn thousands_of_photos_are_scrolled_smoothly() {
 }
 
 #[test]
+fn the_tiles_are_where_the_finger_is_in_every_frame() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = opened([390.0, 844.0]);
+    let app = gui.state_mut();
+    app.collection = crate::collection::tests::many(300);
+    app.status.state = State::Idle;
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    let mut y = 700.0;
+    touch(&mut gui, Start, [200.0, y]);
+    for (k, by) in [30.0, 12.0, 41.0, 0.0, 5.0, -8.0, 60.0]
+        .into_iter()
+        .enumerate()
+    {
+        let before = gui.state().scrolled;
+        y -= by;
+        touch(&mut gui, Move, [200.0, y]);
+        let moved = gui.state().scrolled - before;
+        // The first movement only says that this is not a click.
+        assert!(
+            k == 0 || (moved - by).abs() < 0.01,
+            "{moved} instead of {by}"
+        );
+    }
+    let left = gui.state().scrolled;
+    touch(&mut gui, End, [200.0, y]);
+    gui.run_steps(2);
+    // The frames of a test are too far apart for momentum, but it must not jump back.
+    assert!((gui.state().scrolled - left).abs() < 0.01);
+}
+
+#[test]
 fn series_can_show_only_the_photos_to_keep() {
     let mut gui = analyzed();
     command(&mut gui, Key::Num3);

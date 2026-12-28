@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource, State};
 use egui::{
-    pos2, Id, Key, Modifiers, PointerButton, Pos2, Rect, Role, ScrollArea, Sense, Stroke, Ui,
-    WidgetInfo,
+    pos2, Id, IdSalt, Key, Modifiers, PointerButton, Pos2, Rect, Role, ScrollArea, Sense, Stroke,
+    Ui, WidgetInfo,
 };
 
 use super::{empty_flag, flag, flag_place, focus_ring, Index};
@@ -473,7 +473,7 @@ impl Grid {
     /// next frame, so the content would be one frame more behind the finger than necessary. This does it at once, and
     /// leaves the momentum and what is beyond the edges to `ScrollArea`.
     fn follow_finger(&mut self, ui: &Ui, id: Id, view: Rect, most: f32) -> Option<f32> {
-        let id = ui.make_persistent_id(id);
+        let id = ui.make_persistent_id(IdSalt::new(id));
         let is_dragged = ui.ctx().is_being_dragged(id.with("area"));
         let by = if is_dragged {
             ui.input(|input| input.pointer.delta().y)
