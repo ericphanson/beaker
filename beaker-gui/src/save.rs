@@ -515,6 +515,9 @@ impl Plan {
             if rules.gap != GAP {
                 say(&format!("--gap {}", rules.gap));
             }
+            if rules.by_pose {
+                say("--by-pose");
+            }
             if rules.keep != KEEP {
                 say(&format!("--keep {}", rules.keep));
             }
@@ -793,10 +796,33 @@ mod tests {
             ..Plan::default()
         };
         assert_eq!(
-            command(best, &["a"]).unwrap(),
+            command(best.clone(), &["a"]).unwrap(),
             "beaker cull -o best --small-birds a"
         );
         assert_eq!(command(Plan::default(), &["a.jpg"]), None);
+        let rules = Rules {
+            gap: 30.0,
+            by_pose: true,
+            keep: 2,
+            detail: Some(11.5),
+        };
+        let best = best.command(&["a".into()], &Options::default(), &rules);
+        assert_eq!(
+            best.unwrap(),
+            "beaker cull -o best --gap 30 --by-pose --keep 2 --min-detail 11.5 a"
+        );
+        let ratings = Plan {
+            what: What::Ratings,
+            stars: true,
+            keywords: false,
+            ..Plan::default()
+        };
+        let rules = Rules {
+            by_pose: true,
+            ..Rules::default()
+        };
+        let ratings = ratings.command(&["a".into()], &Options::default(), &rules);
+        assert_eq!(ratings.unwrap(), "beaker cull --xmp --by-pose a");
     }
 
     #[test]

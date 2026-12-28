@@ -12,7 +12,7 @@ use crate::view::{Action, Cx};
 use crate::widgets::{self, Button};
 use crate::work::{self, Options};
 
-const KEYS: [(&str, &str); 14] = [
+const KEYS: [(&str, &str); 15] = [
     ("/", "Find by name"),
     ("F", "Show or hide the filters"),
     ("Esc", "Back"),
@@ -27,6 +27,7 @@ const KEYS: [(&str, &str); 14] = [
     ("V", "Show only the best shots of each series"),
     ("1 to 5", "Give stars"),
     ("B", "Show or hide the boxes around birds"),
+    ("D", "Show or hide where head and body point"),
     ("Ctrl Z", "Undo; with Shift, redo"),
     ("Ctrl S", "Save photos, cutouts, names or ratings"),
     ("Ctrl O", "Open a folder"),

@@ -756,6 +756,47 @@ fn cull_keeps_the_best_shot_and_leaves_the_photos_alone() {
 }
 
 #[test]
+fn cull_can_split_a_series_by_pose() {
+    let folder = Folder::new();
+    let photo = fs::read(Path::new("..").join(ONE)).unwrap();
+    let right = image::load_from_memory(&photo).unwrap();
+    let left = right.fliph();
+    // The bird looks to the right, to the left, and to the right again.
+    for (i, pixels) in [&right, &left, &right].into_iter().enumerate() {
+        let mut photo = std::io::Cursor::new(Vec::new());
+        pixels
+            .write_to(&mut photo, image::ImageFormat::Jpeg)
+            .unwrap();
+        let photo = with_time(photo.get_ref(), &format!("2026:05:01 06:00:0{i}"));
+        fs::write(folder.path(&format!("{i}.jpg")), photo).unwrap();
+    }
+    let places = |arguments: &[&str]| {
+        let found = folder.json(&[&["cull", "."], arguments].concat());
+        let place = |shot: &Value| {
+            let photo = shot["photo"].as_str().unwrap();
+            let number = |field: &str| shot["cull"][field].as_u64().unwrap();
+            let photo = photo.trim_start_matches("./").to_string();
+            let place = [number("series"), number("rank"), number("of")];
+            (photo, place, shot["cull"]["keep"].as_bool().unwrap())
+        };
+        Vec::from_iter(found.iter().map(place))
+    };
+    let together = places(&[]);
+    assert!(together.iter().all(|(_, [series, ..], _)| *series == 1));
+    assert_eq!(together.iter().filter(|(.., keep)| *keep).count(), 1);
+    assert_eq!(
+        places(&["--by-pose", "--sheet=sheet.html"]),
+        [
+            ("0.jpg".into(), [1, 1, 2], true),
+            ("2.jpg".into(), [1, 2, 2], false),
+            ("1.jpg".into(), [2, 1, 1], true),
+        ]
+    );
+    let sheet = fs::read_to_string(folder.path("sheet.html")).unwrap();
+    assert_eq!(sheet.matches("<section>").count(), 2);
+}
+
+#[test]
 fn cull_can_ask_for_a_minimum_of_detail() {
     let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
     // The heads have details of 8.2 and 10.8.

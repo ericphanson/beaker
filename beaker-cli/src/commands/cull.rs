@@ -13,7 +13,7 @@ use beaker::outputs::{copies, copy_shot, create_folder, has_copy, save_bytes, Ou
 use beaker::overlay::shrunk;
 use beaker::photo::{parent, real, Photo, Source};
 use beaker::record::Record;
-use beaker::series::{rank, Place, Shot};
+use beaker::series::{rank, Place, Rules, Shot};
 use beaker::sidecar::{self, escape};
 use beaker::watch::Event;
 use image::codecs::jpeg::JpegEncoder;
@@ -97,12 +97,13 @@ pub fn run(args: &Cull, general: &General) -> Result<ExitCode> {
             count(timeless, "photo")
         );
     }
-    let ranked = rank(
-        &Vec::from_iter(&shots),
-        args.gap,
-        args.keep,
-        args.min_detail,
-    );
+    let rules = Rules {
+        gap: args.gap,
+        by_pose: args.by_pose,
+        keep: args.keep,
+        detail: args.min_detail,
+    };
+    let ranked = rank(&Vec::from_iter(&shots), &rules);
     let mut sheet = String::new();
     let all = seen.len();
     let (mut done, mut kept, mut old_copies, mut decided) = (0, 0, 0, 0);

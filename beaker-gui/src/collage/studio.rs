@@ -353,12 +353,23 @@ impl Studio {
             let Some(mut place) = at.map(|at| found.places.remove(at)) else {
                 continue;
             };
+            let foot = |place: &Place| {
+                let bounds = place.bounds(&birds[bird]);
+                Point::new(bounds.center().x, bounds.bottom)
+            };
+            let before = foot(&place);
             if let Some(at) = hand.at {
                 place.at = Point::new(at.x * width, at.y * height);
             }
             place.size *= hand.grown;
             if hand.is_flipped {
                 (place.is_mirrored, place.turn) = (!place.is_mirrored, -place.turn);
+            }
+            // Its name comes along.
+            let by = foot(&place) - before;
+            let captions = found.setting.captions.iter_mut();
+            for caption in captions.filter(|caption| caption.bird == Some(bird)) {
+                caption.at += by;
             }
             // Whoever moves a bird wants to see it.
             found.places.push(place);
@@ -663,6 +674,41 @@ mod tests {
 
     use super::super::{Choice, Kind as Design};
     use super::*;
+
+    #[test]
+    fn a_name_goes_with_the_bird_that_is_moved() {
+        let mut studio = Studio::default();
+        for (number, mut bird) in made_up::birds(8).into_iter().enumerate() {
+            if number == 0 {
+                // It is too small and left out.
+                bird.unit /= 100.0;
+            }
+            bird.about.names = Some(beaker::collage::Names {
+                english: Some(format!("Bird {number}")),
+                scientific: String::new(),
+            });
+            studio.add(10 + number as u32, bird);
+        }
+        let mut choice = Choice::default();
+        let numbers = Vec::from_iter(10..18);
+        let mut captions = |choice: &Choice| {
+            let plan = choice.plan(Design::Guide, &numbers, [600, 400]);
+            let found = studio.arranged(&plan, false, &|| true).unwrap();
+            let captions = found.arrangement.setting.captions.into_iter();
+            std::collections::BTreeMap::from_iter(captions.map(|one| (one.text, one.at)))
+        };
+        choice.recipe.kind = Some(Design::Guide);
+        let before = captions(&choice);
+        assert_eq!(before.len(), 7);
+        choice.hand(12).at = Some(Point::new(0.5, 0.5));
+        let once = captions(&choice);
+        choice.hand(12).at = Some(Point::new(0.6, 0.75));
+        let twice = captions(&choice);
+        let by = twice["Bird 2"] - once["Bird 2"];
+        assert!((by - Point::new(60.0, 100.0)).length() < 0.1, "{by:?}");
+        assert_ne!(once["Bird 2"], before["Bird 2"]);
+        assert_eq!(twice["Bird 3"], before["Bird 3"]);
+    }
 
     /// In a word, a few birds have several places of different sizes.
     #[test]

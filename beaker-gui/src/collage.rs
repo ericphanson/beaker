@@ -580,6 +580,8 @@ pub struct Hand {
     /// Compared with the size that the bird had.
     pub grown: f32,
     pub is_flipped: bool,
+    /// The bird that was changed last has the highest number, and is in front.
+    pub raised: u32,
 }
 
 impl Default for Hand {
@@ -588,6 +590,7 @@ impl Default for Hand {
             at: None,
             grown: 1.0,
             is_flipped: false,
+            raised: 0,
         }
     }
 }
@@ -668,6 +671,15 @@ pub struct Plan {
 const TITLE: f32 = 0.11;
 
 impl Choice {
+    /// To change a bird, which comes to the front.
+    pub fn hand(&mut self, bird: u32) -> &mut Hand {
+        let others = self.hands.iter().filter(|(other, _)| **other != bird);
+        let highest = others.map(|(_, hand)| hand.raised).max().unwrap_or(0);
+        let hand = self.hands.entry(bird).or_default();
+        hand.raised = highest + 1;
+        hand
+    }
+
     /// The picture of these birds in a design, which is not always the chosen one.
     pub fn plan(&self, kind: Kind, birds: &[u32], size: [u32; 2]) -> Plan {
         let recipe = &self.recipe;
@@ -736,16 +748,14 @@ impl Choice {
             ..Print::of(technique)
         });
         let is_layout = kind.pattern().is_none();
+        let mut hands = match is_layout && kind == recipe.kind(birds.len()) {
+            true => Vec::from_iter(self.hands.iter().map(|(bird, hand)| (*bird, *hand))),
+            false => Vec::new(),
+        };
+        hands.sort_by_key(|(_, hand)| hand.raised);
         Plan {
             wanted: Vec::from_iter(self.wanted.iter().copied()),
-            hands: match is_layout && kind == recipe.kind(birds.len()) {
-                true => self
-                    .hands
-                    .iter()
-                    .map(|(bird, hand)| (*bird, *hand))
-                    .collect(),
-                false => Vec::new(),
-            },
+            hands,
             birds,
             design,
             style,

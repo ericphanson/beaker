@@ -30,8 +30,6 @@ pub struct OnePhoto {
     /// The note that is open on a phone, and the one before.
     open: Option<usize>,
     before: Option<usize>,
-    /// Whether what beaker found is not drawn on the photo.
-    hides_parts: bool,
     /// How far down on a computer the title of each note is.
     notes: [Option<f32>; 6],
 }
@@ -89,9 +87,7 @@ impl View for OnePhoto {
             }
         }
         super::rate_with_keys(ui, cx, &[photo]);
-        if widgets::pressed(ui, Key::B) {
-            self.hides_parts = !self.hides_parts;
-        }
+        super::mark_with_keys(ui, cx, self.is_marked(cx));
 
         // A note that opens leads to what it is about.
         let open = self.open.take().filter(|_| !cx.frame.is_desk());
@@ -148,6 +144,9 @@ impl View for OnePhoto {
         }
 
         self.draw_parts(ui, cx, area, item, open, &seen);
+        if !one.birds().is_empty() {
+            super::mark_with_buttons(ui, cx, area, self.is_marked(cx));
+        }
         let line = controls(ui, cx, area, &mut self.picture, ways, Some(sides));
         if one.birds().len() > 1 {
             faces(ui, cx, line, item, &mut self.picture);
@@ -351,44 +350,36 @@ impl OnePhoto {
         if !seen.is_at_rest {
             return;
         }
-        let is_desk = cx.frame.is_desk();
-        let is_close = self.picture.near >= Near::Head || self.picture.is_free();
-        let what = match open {
-            _ if is_desk && !self.hides_parts && !is_close => Parts::ALL,
-            _ if cx.settings.parts => Parts::ALL,
-            Some(0 | 3) => Parts {
-                body: true,
-                ..Parts::default()
-            },
-            Some(1) => Parts {
-                head: true,
-                ..Parts::default()
-            },
-            Some(2) => Parts {
-                looks: true,
-                ..Parts::default()
-            },
-            _ => Parts::default(),
+        let own = super::marks(cx, self.is_marked(cx));
+        // A note that is open shows what it is about.
+        let what = Parts {
+            body: own.body || matches!(open, Some(0 | 3)),
+            head: own.head || open == Some(1),
+            looks: own.looks || open == Some(2),
         };
         let scale = seen.place.width() / size[0] as f32;
         let painter = ui.painter().with_clip_rect(area);
         for (k, bird) in birds.iter().enumerate() {
             let is_chosen = item.bird == Some(k);
-            if is_chosen || birds.len() > 1 && !is_close {
-                // Of the others, one only has to see that they are there.
-                let what = match is_chosen {
-                    true => what,
-                    false => Parts {
-                        body: what != Parts::default(),
-                        ..Parts::default()
-                    },
-                };
-                let ends = parts::draw(&painter, seen.place, scale, bird, what);
-                if is_chosen && is_desk && what == Parts::ALL {
-                    self.callouts(&painter, area, ends);
-                }
+            let what = match is_chosen {
+                true => what,
+                // A note is not about the others, but one sees that they are there.
+                false => Parts {
+                    body: what.body || what.head || what.looks && !own.looks,
+                    head: false,
+                    looks: own.looks,
+                },
+            };
+            let ends = parts::draw(&painter, seen.place, scale, bird, what);
+            if is_chosen && cx.frame.is_desk() && what == Parts::ALL {
+                self.callouts(&painter, area, ends);
             }
         }
+    }
+
+    /// Whether what beaker found is drawn on the photo as long as nobody has chosen.
+    fn is_marked(&self, cx: &Cx) -> bool {
+        cx.frame.is_desk() && self.picture.near < Near::Head && !self.picture.is_free()
     }
 
     /// Lines from the parts of the bird to the notes about them, which are at the right.

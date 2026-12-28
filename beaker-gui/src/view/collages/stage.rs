@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use beaker::collage::motion::Motion;
+use beaker::collage::motion::{Motion, Pose};
 use beaker::collage::{Aiming, Bird, Flaw, Look, Place, Point};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
@@ -18,6 +18,8 @@ use crate::style::{blue, hair, paper, rail};
 /// How long birds go on looking at a pointer that rests, and at the place that a finger has left, in seconds.
 const RESTS: f64 = 2.5;
 const LEFT: f64 = 0.9;
+/// Birds that are so close to a finger or a pointer are touched, in points.
+const REACH: f32 = 8.0;
 /// How long a picture takes to fade in, in seconds.
 const FADE: f64 = 0.22;
 /// Birds move on a canvas whose sides have this product, so that a picture with more pixels changes nothing.
@@ -100,6 +102,8 @@ pub struct Wish<'a> {
     pub aiming: Aiming,
     /// Whether they follow a pointer over the canvas.
     pub follows: bool,
+    /// Whether a bird is moved. A print would hide it.
+    pub is_moving: bool,
     /// Places that a person has chosen.
     pub hands: &'a BTreeMap<u32, Hand>,
     /// Compared with the size that they have.
@@ -141,7 +145,10 @@ impl Stage {
                 self.arranged = Some(*arranged);
                 if self.is_whole {
                     self.is_whole = false;
-                    self.whole.put(None, time);
+                    match self.cover > 0.0 {
+                        true => self.whole.put(None, time),
+                        false => self.whole = Layer::default(),
+                    }
                 }
             }
             Answer::Layer {
@@ -193,21 +200,29 @@ impl Stage {
         self.is_whole
     }
 
-    /// The bird at a point of the screen.
+    /// The bird at a point of the screen: the one in front, or the nearest if the point is a little beside them.
     pub fn bird_at(&self, birds: &[Bird], at: Pos2) -> Option<u32> {
         let canvas = self.canvas.filter(|canvas| canvas.contains(at))?;
+        let scale = canvas.width() / self.size(canvas).x;
         let at = self.to_canvas(canvas, at);
-        let is_hit = |place: &&Place| {
+        let away = |place: &Place| {
             let own = place.frame().to_bird(at);
-            birds[place.bird].outline.distance(own) < 0.12
+            (birds[place.bird].outline.distance(own) * place.size * scale).max(0.0)
         };
-        let hit = self.poses.iter().rev().find(is_hit)?;
+        let all = self.poses.iter().rev().map(|place| (away(place), place));
+        let near = all.filter(|(away, _)| *away < REACH);
+        let (_, hit) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
         Some(hit.bird as u32)
     }
 
     pub fn place(&self, number: u32) -> Option<Place> {
         let is_it = |place: &&Place| place.bird == number as usize;
         self.poses.iter().find(is_it).copied()
+    }
+
+    #[cfg(test)]
+    pub fn poses(&self) -> &[Place] {
+        &self.poses
     }
 
     /// The size of the canvas on which the birds move.
@@ -257,7 +272,7 @@ impl Stage {
             self.paint_birds(ui, &painter, canvas, birds, wish, is_looking, seconds);
             self.above.paint(&painter, canvas, 1.0);
         }
-        let covers = !(is_looking && self.arranged.is_some());
+        let covers = !((is_looking || wish.is_moving) && self.arranged.is_some());
         let step = if crate::is_calm() {
             1.0
         } else {
@@ -328,7 +343,13 @@ impl Stage {
                 self.motion.step(birds, target, 1.0);
             }
         }
-        let poses = self.motion.step(birds, target, seconds);
+        let mut poses = self.motion.step(birds, target, seconds);
+        let raised = |pose: &Pose| {
+            wish.hands
+                .get(&(pose.place.bird as u32))
+                .map(|hand| hand.raised)
+        };
+        poses.sort_by_key(raised);
         let (size, scale) = (self.size(canvas), canvas.width() / self.size(canvas).x);
         self.poses.clear();
         for mut pose in poses {

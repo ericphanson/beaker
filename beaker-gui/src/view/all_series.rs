@@ -264,10 +264,15 @@ fn none(ui: &mut Ui, cx: &mut Cx) {
     let inner = area.shrink2(vec2(cx.frame.margin(), 0.0));
     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
         super::heading(ui, cx);
-        let gap = cx.settings.rules.gap;
+        let rules = cx.settings.rules;
         let text = format!(
-            "Shots that follow each other within {} are a series. There are none here{}.",
-            beaker::count(gap as usize, "second"),
+            "Shots that follow each other within {}{} are a series. There are none here{}.",
+            beaker::count(rules.gap as usize, "second"),
+            if rules.by_pose {
+                " and show the same pose"
+            } else {
+                ""
+            },
             if cx.status.is_working() { " yet" } else { "" }
         );
         let mut change = |ui: &mut Ui| {

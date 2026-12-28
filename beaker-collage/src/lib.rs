@@ -409,7 +409,7 @@ pub fn arrange_with(
         },
         progress: &progress,
     };
-    let (mut places, center, setting) = match &task.style.layout {
+    let (mut places, center, mut setting) = match &task.style.layout {
         Layout::Packed => packed::arrange(&task)?,
         Layout::Ring => ring::arrange(&task)?,
         Layout::Stare(star) => stare::arrange(&task, *star)?,
@@ -424,6 +424,9 @@ pub fn arrange_with(
     };
     for place in &mut places {
         place.bird = chosen[place.bird];
+    }
+    for caption in &mut setting.captions {
+        caption.bird = caption.bird.map(|bird| chosen[bird]);
     }
     // Lower birds are in front, unless they would cover a face. Groups have an order of their own.
     if !hides_feet {

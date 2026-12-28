@@ -59,7 +59,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `place` | Source of the location that was used for the identification: `photo` (the EXIF metadata), `near` (the `--near` option), or `unknown` (no location was used). For privacy reasons, the location itself is not included | `identify` |
 | `birds[].crops[]` | Paths of the crops | `crop` |
 | `boxes` | Path of the copy with bounding boxes | `boxes` |
-| `cull.series` | Number of the series that the photo belongs to | `cull` |
+| `cull.series` | Number of the series that the photo belongs to. With `--by-pose`, each pose in a series has its own number | `cull` |
 | `cull.rank`, `cull.of` | Rank of the photo in its series, where 1 is the best shot, and the number of photos in the series | |
 | `cull.keep` | Whether `cull` suggests keeping the photo | |
 | `cull.lacks_detail` | Whether the photo was rejected because no head reaches `--min-detail` | |
