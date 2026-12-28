@@ -814,6 +814,7 @@ mod tests {
         let ratings = Plan {
             what: What::Ratings,
             stars: true,
+            keywords: false,
             ..Plan::default()
         };
         let rules = Rules {

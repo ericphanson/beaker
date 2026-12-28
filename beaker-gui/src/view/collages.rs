@@ -829,10 +829,11 @@ impl Collages {
             return;
         }
         if !cx.settings.knows_collages && kind.pattern().is_none() {
-            let text = if cx.frame.is_desk() {
-                "The birds follow your pointer. Drag one to move it"
-            } else {
-                "Drag a bird to move it"
+            let text = match (cx.frame.is_desk(), self.can_move()) {
+                (true, true) => "The birds follow your pointer. Drag one to move it",
+                (true, false) => "The birds follow your pointer",
+                (false, true) => "Drag a bird to move it",
+                (false, false) => "Put a finger on the picture",
             };
             pill(ui, canvas, text, None);
         }

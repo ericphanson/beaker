@@ -678,7 +678,11 @@ mod tests {
     #[test]
     fn a_name_goes_with_the_bird_that_is_moved() {
         let mut studio = Studio::default();
-        for (number, mut bird) in made_up::birds(6).into_iter().enumerate() {
+        for (number, mut bird) in made_up::birds(8).into_iter().enumerate() {
+            if number == 0 {
+                // It is too small and left out.
+                bird.unit /= 100.0;
+            }
             bird.about.names = Some(beaker::collage::Names {
                 english: Some(format!("Bird {number}")),
                 scientific: String::new(),
@@ -686,7 +690,7 @@ mod tests {
             studio.add(10 + number as u32, bird);
         }
         let mut choice = Choice::default();
-        let numbers = Vec::from_iter(10..16);
+        let numbers = Vec::from_iter(10..18);
         let mut captions = |choice: &Choice| {
             let plan = choice.plan(Design::Guide, &numbers, [600, 400]);
             let found = studio.arranged(&plan, false, &|| true).unwrap();
@@ -695,6 +699,7 @@ mod tests {
         };
         choice.recipe.kind = Some(Design::Guide);
         let before = captions(&choice);
+        assert_eq!(before.len(), 7);
         choice.hand(12).at = Some(Point::new(0.5, 0.5));
         let once = captions(&choice);
         choice.hand(12).at = Some(Point::new(0.6, 0.75));
