@@ -6,7 +6,9 @@ at least as good as ISNet. The results are from 28 December 2026.
 
 ## Summary
 
-- **EdgeTAM with an input of 512 pixels is what we recommend for phones.** Beaker's bounding box tells it which bird to cut out.
+- **Update:** the model that we have trained since then is better than all of these, and smaller
+  ([RESULTS.md](./RESULTS.md#the-small-cutout-model)). Beaker should use it on all platforms.
+- **EdgeTAM with an input of 512 pixels is the best existing model for phones.** Beaker's bounding box tells it which bird to cut out.
   It is a 9.8 MB download and takes 0.15 s on 4 threads or 0.34 s on one thread in wasm, with 0.15 GB of memory. ISNet needs 15 to
   24 times as long. The failure rate is 12 points lower than ISNet's, and about the same as with today's model (0.4 points higher,
   -0.7 to 1.6). Its edges are the best of the small models.

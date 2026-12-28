@@ -83,10 +83,9 @@ web-compare browsers="chromium,webkit":
     python3 scripts/pages.py models target/compare
     export NODE_PATH=beaker-gui/web/node_modules
     node evaluation/web/engine.mjs target/compare/models "$NODE_PATH/onnxruntime-web/dist" "{{ browsers }}"
-    for how in threads "thread nocollage"; do # Without threads, a cutout takes 10 s
-        read -r device options <<< "$how"
+    for device in threads thread; do
         node evaluation/web/whole.mjs target/compare/pkg target/compare/models "$NODE_PATH/onnxruntime-web/dist" \
-            target/compare/photos "${CARGO_TARGET_DIR:-target}/release/beaker" 2 "$device" "{{ browsers }}" $options
+            target/compare/photos "${CARGO_TARGET_DIR:-target}/release/beaker" 2 "$device" "{{ browsers }}"
     done
 
 # ── What CI runs ─────────────────────────────────────────────

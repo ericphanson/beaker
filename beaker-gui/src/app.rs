@@ -811,13 +811,12 @@ impl App {
                 }
                 self.views.collages.make(make);
             }
-            Action::Cut(cuts, may_download) => {
+            Action::Cut(cuts) => {
                 // The end of the old work must not stop the new one.
                 self.cutting = None;
                 self.cutting = Some(work::cut(
                     cuts,
                     self.settings.options.clone(),
-                    may_download,
                     self.kept.clone(),
                     self.post.clone(),
                 ));

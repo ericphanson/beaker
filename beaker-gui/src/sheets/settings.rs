@@ -262,16 +262,14 @@ fn models(ui: &mut Ui, cx: &mut Cx) {
         let (title, note) = super::models::about(role);
         let bytes = work::missing(role);
         let is_loading = cx.status.loads.iter().any(|load| load.role == role);
-        let end = match (work::unavailable(role), bytes) {
-            (Some(_), _) => "Not here".into(),
-            (_, None) => "Downloaded".into(),
-            (_, Some(_)) if is_loading => "Downloading".into(),
-            (_, Some(bytes)) => format!("{} MB", megabytes(bytes)),
+        let end = match bytes {
+            None => "Downloaded".into(),
+            Some(_) if is_loading => "Downloading".into(),
+            Some(bytes) => format!("{} MB", megabytes(bytes)),
         };
         if cx.settings.options.roles().contains(&role) {
             missing += bytes.unwrap_or(0);
         }
-        let note = work::unavailable(role).unwrap_or(note);
         line(ui, title, note, End::Text(&end));
     }
     if missing > 0 && !cx.status.is_working() && !cx.has_examples {

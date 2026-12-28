@@ -758,7 +758,7 @@ def load(data: Path, parts: list[str], variant: str, table: str) -> pl.DataFrame
             return pl.DataFrame(schema={"id": pl.String})
         frame = pl.read_parquet(path).join(listed(part), on="id", how="inner")
         frame = frame.with_columns(pl.col("^detected$").cast(pl.Int64))
-        for name in (part, f"{part}-empty"):
+        for name in (part, f"{part}-empty", f"{part}-food"):
             checks = HERE / "checks" / f"{name}.csv"
             if not checks.exists():
                 continue

@@ -71,7 +71,6 @@ enum Order {
     Cut {
         cuts: Vec<Cut>,
         options: Options,
-        may_download: bool,
     },
     /// Makes files of photos, instead of those that are being made.
     Save {
@@ -201,13 +200,6 @@ pub fn remove_own(new: &[PathBuf]) {
     web::remove_own(new.collect());
 }
 
-/// Why a model cannot be used on this device, as a sentence. The rest of the program works without it.
-pub fn unavailable(role: Role) -> Option<&'static str> {
-    let reason =
-        "Cutting out birds needs 2 GB of memory, more than browsers can use on this device.";
-    (!session::fits(role)).then_some(reason)
-}
-
 pub fn can_pick_folders() -> bool {
     web::can_pick_folders()
 }
@@ -253,22 +245,16 @@ impl Drop for Cutting {
                 page.send(&Order::Cut {
                     cuts: Vec::new(),
                     options: Options::default(),
-                    may_download: false,
                 });
             }
         });
     }
 }
 
-/// Tells which birds are here for a collage, and cuts out the others. If the model has to be downloaded for this and it
-/// may not, or if this device cannot run it, they stay round.
-pub fn cut(cuts: Vec<Cut>, options: Options, may_download: bool, _: Arc<Kept>, _: Post) -> Cutting {
+/// Tells which birds are here for a collage, and cuts out the others.
+pub fn cut(cuts: Vec<Cut>, options: Options, _: Arc<Kept>, _: Post) -> Cutting {
     with(|page| {
-        let order = Order::Cut {
-            cuts,
-            options,
-            may_download,
-        };
+        let order = Order::Cut { cuts, options };
         page.send(&order);
         page.cuts = Some(order);
     });

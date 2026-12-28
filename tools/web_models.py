@@ -5,23 +5,24 @@
 # ///
 """Make the model files that beaker uses in a browser.
 
-    tools/web_models.py --out DIR [detect] [identify] [cutout] [quality]
+    tools/web_models.py --out DIR [detect] [identify] [quality] [masks]
 
 They are the released models with the same weights, still stored in 8 bits, and the same arithmetic. Some steps are
 rewritten because ONNX Runtime Web has no WebGPU shader for them: it would run them on the CPU and copy the data back
-and forth, which made a cutout take 3.4 s instead of 0.2 s. A graph that stays on the GPU can also be recorded once and
+and forth. A graph that stays on the GPU can also be recorded once and
 replayed ("graph capture"), which is the fastest way to run it.
 
 - detect: `Gather` instead of `Tile` and `GatherElements` of 64-bit integers. No `Reshape` at the end, because ONNX Runtime
   Web does not record one there, and every later photo would get the output of the first.
 - identify: one bird at a time. Unknown values of the place are -9999 instead of NaN, which shaders cannot test for.
-- cutout: `GridSample` and 1x1 convolutions instead of `DeformConv`, as in tools/coreml.py. The largest one is computed in
-  parts, which needs less memory.
 - quality: ordinary convolutions instead of integer ones, which leaves out the rounding of the activations. It scores
   only the whole photo, not the 400 blocks that beaker does not use.
 
 Each file also contains the outputs of the released model for the two photos in `beaker/src/engines/`. Beaker compares
 them with the outputs in the browser before it uses a GPU.
+
+The cutout model works in browsers as it is, so it needs no other file. `masks` saves its outputs for these photos as
+`beaker/src/engines/check-masks.png`, which is part of beaker.
 
 The script compares the new files with the released ones, on these photos and on the example photos. It needs the
 released models in beaker's cache: `beaker models --download`.
@@ -45,12 +46,13 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = Path.home() / ".cache/onnx-models"
 CHECK_PHOTOS = [ROOT / f"beaker/src/engines/{name}.jpg" for name in ("check", "check2")]
+CUTOUT = CACHE / "bird-cutout-768-f67809ebe33d592aea3d6ba982b127a1.onnx"
+# Where the bird is in each photo, as in `beaker/src/session_web.rs`
+BOXES = np.float32([[0.27, 0.38, 0.8, 0.82], [0.2, 0.1, 0.8, 0.86]])
 EXAMPLES = [ROOT / "example.jpg", ROOT / "example-2-birds.jpg"]
 # What is known of the place in each: latitude, longitude and day of the year
 PLACES = np.float32([[np.nan] * 3, [-33.87, 151.21, 98]])
 UNKNOWN = -9999.0
-# In bytes. A convolution whose points take more than this is computed in parts. That saves 0.4 GB on the CPU.
-LARGEST = 128 * 2**20
 IMAGENET = [[0.485, 0.456, 0.406], [0.229, 0.224, 0.225]]
 
 node = helper.make_node
@@ -220,124 +222,6 @@ def identify(model: ModelProto) -> ModelProto:
     )
 
 
-def cutout(model: ModelProto) -> ModelProto:
-    graph = model.graph
-    weights = constants(model)
-    shape = {
-        v.name: [d.dim_value for d in v.type.tensor_type.shape.dim]
-        for v in graph.value_info
-    }
-    nodes = []
-
-    def constant(name: str, value: np.ndarray) -> str:
-        if name not in weights:
-            weights[add_constant(model, name, value)] = value
-        return name
-
-    def deform_conv(n: NodeProto) -> None:
-        """Look up the points that the kernel wants, some at a time, weigh them, and add up the results."""
-        image, kernel, offsets, bias, mask = n.input
-        output = n.output[0]
-        attributes = {a.name: helper.get_attribute_value(a) for a in n.attribute}
-        assert attributes["strides"] == attributes["dilations"] == [1, 1]
-        assert attributes["group"] == attributes["offset_group"] == 1
-        out, channels, rows, columns = shape[kernel]
-        points = rows * columns
-        _, _, height, width = shape[offsets]
-
-        # The pixel (y, x) that each point starts from. Then to -1..1, where the center of pixel p is (2p + 1) / size - 1
-        top, left = attributes["pads"][:2]
-        ys, xs = np.mgrid[:rows, :columns]
-        y, x = np.mgrid[:height, :width]
-        size = np.float32([height, width])
-        pixel = np.float32((2 * np.stack([y, x], -1)[None] + 1) / size - 1)
-        point = np.stack([ys - top, xs - left], -1).reshape(points, 1, 1, 2)
-        # Two parts, because the sum would add 14 MB to the file. It is worked out while loading.
-        grid = f"grid.{height}.{width}.{rows}"
-        if grid not in weights:
-            parts = (
-                constant(f"{grid}.pixel", pixel),
-                constant(f"{grid}.point", np.float32(2 * point / size)),
-            )
-            nodes.append(node("Add", parts, [grid]))
-            weights[grid] = None
-
-        def step(kind: str, inputs: list[str], name: str, **attributes) -> str:
-            nodes.append(node(kind, inputs, [f"{output}.{name}"], **attributes))
-            return f"{output}.{name}"
-
-        def reshape(value: str, name: str, *shape: int) -> str:
-            shape = constant("shape." + ".".join(map(str, shape)), np.int64(shape))
-            return step("Reshape", [value, shape], name)
-
-        def part(value: str, start: int, end: int, axis: int, name: str) -> str:
-            bounds = [constant(f"index.{i}", np.int64([i])) for i in (start, end, axis)]
-            return step("Slice", [value, *bounds], name)
-
-        at = reshape(offsets, "offsets", points, 2, height, width)
-        at = step("Transpose", [at], "offsets2", perm=[0, 2, 3, 1])
-        at = step("Mul", [at, constant(f"unit.{height}.{width}", 2 / size)], "offsets3")
-        at = step("Add", [at, grid], "yx")
-        at = [part(at, 1, 2, 3, "x"), part(at, 0, 1, 3, "y")]
-        at = step("Concat", at, "xy", axis=3)
-        mask = reshape(mask, "mask", 1, 1, points, height * width)
-        kernel = reshape(kernel, "kernel", out, channels, points)
-
-        # Equal parts, because ONNX Runtime keeps the buffers of each size
-        size = 4 * channels * height * width
-        count = max(
-            n for n in range(1, points + 1) if points % n == 0 and n * size <= LARGEST
-        )
-        total = None
-        for first in range(0, points, count):
-            end = first + count
-            here = part(at, first, end, 0, f"at{first}")
-            here = reshape(here, f"at{first}.flat", 1, count * height, width, 2)
-            seen = step(
-                "GridSample",
-                [image, here],
-                f"seen{first}",
-                mode="bilinear",
-                padding_mode="zeros",
-                align_corners=0,
-            )
-            shape_here = (1, channels, count, height * width)
-            seen = reshape(seen, f"seen{first}.points", *shape_here)
-            weight = part(mask, first, end, 2, f"mask{first}")
-            seen = step("Mul", [seen, weight], f"seen{first}.masked")
-            shape_here = (1, channels * count, height, width)
-            seen = reshape(seen, f"seen{first}.channels", *shape_here)
-            weight = part(kernel, first, end, 2, f"kernel{first}")
-            weight = reshape(weight, f"kernel{first}.flat", out, channels * count, 1, 1)
-            inputs = [seen, weight] if total else [seen, weight, bias]
-            sum_here = step("Conv", inputs, f"sum{first}", kernel_shape=[1, 1])
-            total = step("Add", [total, sum_here], f"to{end}") if total else sum_here
-        nodes[-1].output[0] = output
-
-    def gelu(n: NodeProto) -> None:
-        """The operator came with opset 20. ONNX Runtime makes one of these steps again."""
-        x, output = n.input[0], n.output[0]
-        root, one, half = (
-            constant(f"number.{v:.3}", np.float32(v)) for v in (2**0.5, 1.0, 0.5)
-        )
-        nodes.extend([
-            node("Div", [x, root], [f"{output}.1"]),
-            node("Erf", [f"{output}.1"], [f"{output}.2"]),
-            node("Add", [f"{output}.2", one], [f"{output}.3"]),
-            node("Mul", [x, f"{output}.3"], [f"{output}.4"]),
-            node("Mul", [f"{output}.4", half], [output]),
-        ])  # fmt: skip
-
-    for n in list(graph.node):
-        {"DeformConv": deform_conv, "Gelu": gelu}.get(n.op_type, nodes.append)(n)
-    set_nodes(model, nodes)
-    # ONNX Runtime Web's GridSample is that of opset 16 to 19
-    for opset in model.opset_import:
-        if opset.domain == "":
-            opset.version = 19
-    return prune(model)
-
-
 def quality(model: ModelProto) -> ModelProto:
     maker = {output: n for n in model.graph.node for output in n.output}
     users = defaultdict(list)
@@ -417,10 +301,10 @@ def answers(
     return result
 
 
-def packed(photos: list[list[np.ndarray]], decimals: int) -> str:
+def packed(photos: list[list[np.ndarray]]) -> str:
     """Outputs in 16 bits, compressed, as hexadecimal digits. `beaker/src/session_web.rs` reads them."""
     values = np.concatenate([output.ravel() for photo in photos for output in photo])
-    return zlib.compress(np.round(values, decimals).astype("<f2").tobytes(), 9).hex()
+    return zlib.compress(np.round(values, 6).astype("<f2").tobytes(), 9).hex()
 
 
 def is_same(ours: list[np.ndarray], theirs: list[np.ndarray]) -> bool:
@@ -450,12 +334,6 @@ MODELS = {
         identify,
         336,
         {"photo": [1, 3, 336, 336], "place": [1, 3]},
-    ),
-    "cutout": Model(
-        "birefnet-lite-768-8-bit-466128ea8a8ad1c282b6338b65ef0d05",
-        "birefnet-lite-768-web",
-        cutout,
-        768,
     ),
     "quality": Model(
         "quality-model-v1-8691fda05ee55c8552c412e5e62551cb",
@@ -488,7 +366,7 @@ def make(role: str, folder: Path) -> None:
     # The browser decodes and resizes the photos with other code, so the last bit of a pixel may differ
     noisy = expected(CHECK_PHOTOS, noise=1)
     assert all(map(is_same, noisy, stored)), "the outputs for a photo are not stable"
-    metadata["beaker.check"] = packed(stored, 2 if role == "cutout" else 6)
+    metadata["beaker.check"] = packed(stored)
     del rewritten.metadata_props[:]
     helper.set_model_props(rewritten, metadata)
     onnx.checker.check_model(rewritten)
@@ -507,13 +385,33 @@ def make(role: str, folder: Path) -> None:
     print(f"  SHA-256 {hashlib.sha256(content).hexdigest()}")
 
 
+def masks() -> None:
+    """Saves the masks of the two photos, one above the other."""
+    runs = session(CUTOUT)
+    found = []
+    for photo, box in zip(CHECK_PHOTOS, BOXES):
+        pixels = Image.open(photo).convert("RGB")
+        pixels = pixels.resize((768, 768), Image.Resampling.BILINEAR)
+        image = np.float32(pixels).transpose(2, 0, 1)[None] / 255
+        ((mask,),) = runs.run(None, {"image": image, "box": box[None]})
+        found.append(np.uint8(np.round(mask[0] * 255)))
+    file = ROOT / "beaker/src/engines/check-masks.png"
+    Image.fromarray(np.vstack(found)).save(file, optimize=True)
+    print(f"{file.name}: {file.stat().st_size:_} bytes")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("roles", nargs="*", choices=[*MODELS, []], metavar="ROLE")
+    parser.add_argument(
+        "roles", nargs="*", choices=[*MODELS, "masks", []], metavar="ROLE"
+    )
     parser.add_argument("--out", type=Path, required=True)
     arguments = parser.parse_args()
     arguments.out.mkdir(parents=True, exist_ok=True)
-    for role in arguments.roles or MODELS:
-        make(role, arguments.out)
+    for role in arguments.roles or [*MODELS, "masks"]:
+        if role == "masks":
+            masks()
+        else:
+            make(role, arguments.out)

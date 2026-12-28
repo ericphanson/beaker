@@ -1,0 +1,308 @@
+id,judge_1,reason_1,judge_2,reason_2,again_1,again_2,label
+coco-109481,leave out,no bird,leave out,no bird,,,unwanted
+coco-128213,unsure,cut off,keep,,,,wanted
+coco-131066,keep,,keep,,,,wanted
+coco-140015,leave out,no bird,leave out,no bird,,,unwanted
+coco-141945,leave out,too small,leave out,too small,,,unwanted
+coco-144628,keep,,keep,,keep,keep,wanted
+coco-14663,leave out,no bird,leave out,no bird,,,unwanted
+coco-151185,leave out,no bird,leave out,no bird,,,unwanted
+coco-15275,leave out,hidden,leave out,hidden,,,unwanted
+coco-161797,unsure,hidden,unsure,hidden,,,disputed
+coco-175200,leave out,too small,leave out,too small,,,unwanted
+coco-182067,unsure,too small,unsure,too small,unsure,unsure,disputed
+coco-199782,unsure,hidden,unsure,hidden,,,disputed
+coco-216607,leave out,too small,leave out,too small,,,unwanted
+coco-225544,leave out,too small,leave out,too small,,,unwanted
+coco-245919,keep,,keep,,,,wanted
+coco-247183,leave out,bad cutout,leave out,bad cutout,,,unwanted
+coco-249705,leave out,too small,leave out,too small,,,unwanted
+coco-256188,keep,,keep,,,,wanted
+coco-256621,keep,,keep,,,,wanted
+coco-266053,keep,,keep,,,,wanted
+coco-275026,leave out,bad cutout,leave out,bad cutout,,,unwanted
+coco-279441,unsure,blurred,unsure,blurred,,,disputed
+coco-287906,leave out,too small,leave out,too small,,,unwanted
+coco-289695,keep,,keep,,,,wanted
+coco-302795,leave out,too small,leave out,too small,,,unwanted
+coco-30567,leave out,too small,leave out,too small,,,unwanted
+coco-307134,leave out,too small,leave out,too small,,,unwanted
+coco-309601,leave out,hidden,leave out,hidden,,,unwanted
+coco-315692,leave out,too small,leave out,too small,,,unwanted
+coco-323506,leave out,too small,leave out,too small,,,unwanted
+coco-32483,keep,,keep,,,,wanted
+coco-340643,keep,,unsure,too small,,,wanted
+coco-366337,leave out,too small,leave out,too small,,,unwanted
+coco-369270,keep,,keep,,,,wanted
+coco-404365,unsure,hidden,unsure,bad cutout,,,disputed
+coco-422787,leave out,no bird,leave out,no bird,,,unwanted
+coco-434046,leave out,too small,leave out,too small,,,unwanted
+coco-445465,keep,,keep,,,,wanted
+coco-446077,keep,,keep,,keep,keep,wanted
+coco-448193,leave out,too small,leave out,too small,,,unwanted
+coco-453196,unsure,hidden,unsure,hidden,,,disputed
+coco-453715,keep,,keep,,,,wanted
+coco-462653,leave out,too small,leave out,too small,,,unwanted
+coco-467129,keep,,keep,,,,wanted
+coco-486895,leave out,too small,leave out,too small,,,unwanted
+coco-48969,keep,,keep,,,,wanted
+coco-507169,keep,,keep,,keep,keep,wanted
+coco-512813,leave out,too small,leave out,too small,,,unwanted
+coco-519597,unsure,cut off,unsure,cut off,,,disputed
+coco-53336,leave out,cut off,leave out,cut off,,,unwanted
+coco-537165,leave out,too small,leave out,too small,,,unwanted
+coco-53750,leave out,too small,leave out,too small,,,unwanted
+coco-540977,keep,,keep,,,,wanted
+coco-556081,unsure,hidden,keep,,unsure,keep,wanted
+coco-574373,leave out,too small,leave out,hidden,,,unwanted
+coco-581705,leave out,too small,leave out,too small,leave out,leave out,unwanted
+coco-74436,leave out,too small,leave out,too small,,,unwanted
+coco-84921,unsure,too small,leave out,too small,,,unwanted
+coco-854,keep,,keep,,,,wanted
+coco-91085,leave out,too small,leave out,too small,,,unwanted
+cod-2-Terrestrial-30-Duck-1872,leave out,hidden,leave out,hidden,,,unwanted
+cod-2-Terrestrial-30-Duck-1874,unsure,hidden,unsure,too small,,,disputed
+cod-2-Terrestrial-33-Grouse-1957,keep,,keep,,,,wanted
+cod-3-Flying-53-Bird-3061,leave out,hidden,leave out,hidden,,,unwanted
+cod-3-Flying-53-Bird-3063,keep,,keep,,,,wanted
+cod-3-Flying-53-Bird-3074,leave out,hidden,leave out,hidden,,,unwanted
+cod-3-Flying-53-Bird-3079,keep,,keep,,,,wanted
+cod-3-Flying-53-Bird-3084,leave out,bad cutout,leave out,bad cutout,,,unwanted
+cod-3-Flying-53-Bird-3145,unsure,hidden,unsure,hidden,,,disputed
+cod-3-Flying-53-Bird-3176,leave out,hidden,leave out,hidden,,,unwanted
+cod-3-Flying-53-Bird-3188,leave out,too small,leave out,too small,,,unwanted
+cod-3-Flying-53-Bird-3212,leave out,hidden,leave out,hidden,,,unwanted
+cod-3-Flying-54-Bittern-3251,unsure,hidden,keep,,,,wanted
+cod-3-Flying-60-Heron-3920,unsure,hidden,unsure,hidden,,,disputed
+cod-3-Flying-60-Heron-3922,keep,,keep,,,,wanted
+cod-3-Flying-63-Mockingbird-4404,leave out,hidden,leave out,hidden,,,unwanted
+cod-3-Flying-63-Mockingbird-4408,leave out,hidden,leave out,hidden,,,unwanted
+cod-3-Flying-65-Owl-4531,keep,,keep,,,,wanted
+cod-3-Flying-65-Owl-4539,unsure,hidden,unsure,hidden,,,disputed
+cod-3-Flying-65-Owl-4621,keep,,keep,,,,wanted
+entity-sc_0000031,leave out,too small,leave out,too small,,,unwanted
+inat-100444868,leave out,hidden,leave out,hidden,,,unwanted
+inat-100769532,unsure,hidden,unsure,blurred,,,disputed
+inat-109735177,leave out,blurred,leave out,blurred,,,unwanted
+inat-109748238,unsure,blurred,unsure,blurred,,,disputed
+inat-109943348,leave out,hidden,leave out,hidden,,,unwanted
+inat-110030053,unsure,too small,leave out,too small,unsure,leave out,unwanted
+inat-110458615,leave out,no bird,leave out,no bird,,,unwanted
+inat-111415182,leave out,blurred,leave out,blurred,,,unwanted
+inat-112525597,keep,,keep,,,,wanted
+inat-11609996,keep,,unsure,blurred,,,wanted
+inat-121536101,leave out,too small,leave out,too small,,,unwanted
+inat-121726455,keep,,keep,,,,wanted
+inat-123928285,unsure,hidden,unsure,hidden,,,disputed
+inat-125080059,unsure,too small,unsure,too small,,,disputed
+inat-126440552,keep,,keep,,keep,keep,wanted
+inat-130083965,keep,,keep,,,,wanted
+inat-132225597,unsure,blurred,unsure,blurred,unsure,unsure,disputed
+inat-132665562,keep,,keep,,,,wanted
+inat-14078336,leave out,hidden,unsure,hidden,,,unwanted
+inat-143280670,leave out,blurred,leave out,too small,,,unwanted
+inat-148724424,keep,,keep,,,,wanted
+inat-156011935,unsure,blurred,unsure,blurred,,,disputed
+inat-161891461,leave out,cut off,unsure,cut off,,,unwanted
+inat-166604009,leave out,too small,leave out,too small,,,unwanted
+inat-170455719,unsure,hidden,unsure,hidden,,,disputed
+inat-180624281,leave out,hidden,leave out,hidden,,,unwanted
+inat-184075971,unsure,hidden,keep,,,,wanted
+inat-189612540,keep,,keep,,,,wanted
+inat-193972719,leave out,hidden,unsure,hidden,,,unwanted
+inat-197561057,leave out,blurred,leave out,too small,,,unwanted
+inat-201538722,keep,,keep,,,,wanted
+inat-201712147,leave out,blurred,leave out,blurred,,,unwanted
+inat-203666608,unsure,hidden,keep,,,,wanted
+inat-204252846,unsure,blurred,unsure,blurred,,,disputed
+inat-223702564,unsure,too small,unsure,too small,,,disputed
+inat-230434339,leave out,too small,leave out,too small,,,unwanted
+inat-236569566,keep,,keep,,,,wanted
+inat-243739675,leave out,blurred,leave out,too small,,,unwanted
+inat-244530289,keep,,keep,,keep,keep,wanted
+inat-245106790,leave out,blurred,leave out,too small,,,unwanted
+inat-245950520,keep,,keep,,,,wanted
+inat-245997966,keep,,keep,,,,wanted
+inat-24613499,leave out,hidden,leave out,bad cutout,,,unwanted
+inat-247268314,leave out,blurred,leave out,blurred,,,unwanted
+inat-252302453,unsure,bad cutout,keep,,,,wanted
+inat-254014970,leave out,blurred,unsure,blurred,,,unwanted
+inat-255514952,leave out,hidden,leave out,hidden,,,unwanted
+inat-256758490,leave out,no bird,leave out,no bird,,,unwanted
+inat-258331205,unsure,blurred,leave out,blurred,,,unwanted
+inat-26481199,unsure,blurred,unsure,blurred,,,disputed
+inat-26704815,unsure,bad cutout,unsure,bad cutout,,,disputed
+inat-273814127,keep,,keep,,,,wanted
+inat-2767706,unsure,too small,unsure,too small,,,disputed
+inat-28217747,keep,,keep,,,,wanted
+inat-29058684,unsure,too small,unsure,too small,,,disputed
+inat-299182193,keep,,keep,,,,wanted
+inat-301495110,keep,,keep,,,,wanted
+inat-303497888,leave out,blurred,leave out,blurred,,,unwanted
+inat-30591450,unsure,too small,unsure,too small,,,disputed
+inat-318836972,leave out,blurred,leave out,blurred,,,unwanted
+inat-32129176,keep,,keep,,,,wanted
+inat-323142487,leave out,no bird,leave out,no bird,leave out,leave out,unwanted
+inat-326640463,keep,,keep,,keep,keep,wanted
+inat-327820571,leave out,blurred,leave out,blurred,,,unwanted
+inat-337473020,unsure,hidden,unsure,hidden,,,disputed
+inat-339779244,keep,,keep,,,,wanted
+inat-340706045,unsure,blurred,unsure,bad cutout,,,disputed
+inat-341440040,unsure,hidden,unsure,hidden,,,disputed
+inat-341549300,keep,,keep,,,,wanted
+inat-356242214,unsure,hidden,unsure,too small,,,disputed
+inat-36280366,unsure,too small,unsure,too small,,,disputed
+inat-364381533,keep,,keep,,,,wanted
+inat-364391493,keep,,keep,,,,wanted
+inat-36962203,leave out,blurred,leave out,blurred,,,unwanted
+inat-372578315,keep,,keep,,,,wanted
+inat-377076234,unsure,hidden,keep,,,,wanted
+inat-383102558,unsure,bad cutout,unsure,bad cutout,,,disputed
+inat-387776672,keep,,keep,,,,wanted
+inat-388221653,unsure,bad cutout,unsure,bad cutout,,,disputed
+inat-390513490,unsure,blurred,unsure,too small,,,disputed
+inat-398935801,keep,,keep,,,,wanted
+inat-410507016,keep,,keep,,,,wanted
+inat-431531699,keep,,keep,,,,wanted
+inat-433544390,unsure,bad cutout,unsure,bad cutout,,,disputed
+inat-435432858,keep,,keep,,,,wanted
+inat-448210699,keep,,keep,,,,wanted
+inat-448991142,leave out,blurred,leave out,blurred,,,unwanted
+inat-45219628,leave out,blurred,leave out,blurred,,,unwanted
+inat-452249470,leave out,hidden,leave out,bad cutout,,,unwanted
+inat-454136332,keep,,keep,,keep,keep,wanted
+inat-454907658,keep,,keep,,,,wanted
+inat-457935273,keep,,keep,,,,wanted
+inat-458146036,leave out,hidden,leave out,hidden,,,unwanted
+inat-458951797,leave out,too small,leave out,too small,,,unwanted
+inat-463155804,leave out,no bird,leave out,no bird,,,unwanted
+inat-469454944,leave out,blurred,leave out,too small,,,unwanted
+inat-469466907,unsure,blurred,unsure,blurred,,,disputed
+inat-469951035,keep,,keep,,,,wanted
+inat-47163342,keep,,keep,,,,wanted
+inat-472770978,keep,,keep,,,,wanted
+inat-472965296,unsure,blurred,keep,,,,wanted
+inat-473170397,unsure,too small,unsure,too small,,,disputed
+inat-47617591,keep,,keep,,,,wanted
+inat-479375609,unsure,blurred,unsure,blurred,,,disputed
+inat-484041471,keep,,keep,,,,wanted
+inat-484211677,keep,,keep,,keep,keep,wanted
+inat-485598128,unsure,blurred,keep,,,,wanted
+inat-486465967,leave out,hidden,leave out,hidden,,,unwanted
+inat-488819200,leave out,hidden,leave out,hidden,,,unwanted
+inat-496700323,keep,,keep,,,,wanted
+inat-497477765,keep,,keep,,,,wanted
+inat-497534858,leave out,hidden,leave out,hidden,,,unwanted
+inat-501987772,leave out,hidden,unsure,hidden,,,unwanted
+inat-503609266,leave out,hidden,leave out,hidden,,,unwanted
+inat-50505893,leave out,blurred,leave out,blurred,,,unwanted
+inat-510887072,unsure,bad cutout,unsure,bad cutout,,,disputed
+inat-511841304,keep,,keep,,,,wanted
+inat-516087320,leave out,hidden,leave out,hidden,,,unwanted
+inat-521929664,leave out,blurred,leave out,hidden,,,unwanted
+inat-526470103,keep,,keep,,,,wanted
+inat-527069275,unsure,bad cutout,unsure,cut off,,,disputed
+inat-53769081,unsure,blurred,unsure,blurred,,,disputed
+inat-53935960,keep,,keep,,,,wanted
+inat-54295294,keep,,keep,,,,wanted
+inat-546792251,leave out,hidden,leave out,hidden,,,unwanted
+inat-559156982,leave out,blurred,leave out,too small,,,unwanted
+inat-559958559,keep,,keep,,,,wanted
+inat-561094912,keep,,keep,,,,wanted
+inat-562398678,leave out,blurred,leave out,hidden,,,unwanted
+inat-562463958,unsure,blurred,keep,,,,wanted
+inat-564105126,keep,,keep,,,,wanted
+inat-566277533,keep,,keep,,,,wanted
+inat-573191913,keep,,keep,,keep,keep,wanted
+inat-574004401,unsure,hidden,unsure,hidden,,,disputed
+inat-575310102,unsure,too small,unsure,too small,,,disputed
+inat-578449690,unsure,blurred,leave out,blurred,,,unwanted
+inat-582243980,keep,,keep,,,,wanted
+inat-58295377,keep,,keep,,,,wanted
+inat-584346421,unsure,blurred,unsure,blurred,,,disputed
+inat-585291568,unsure,blurred,unsure,blurred,,,disputed
+inat-585589234,unsure,too small,unsure,too small,,,disputed
+inat-585599920,leave out,no bird,leave out,no bird,,,unwanted
+inat-596513512,keep,,keep,,,,wanted
+inat-597085800,unsure,hidden,unsure,hidden,,,disputed
+inat-598004576,unsure,blurred,unsure,blurred,,,disputed
+inat-598887376,leave out,hidden,leave out,hidden,,,unwanted
+inat-599108997,leave out,hidden,leave out,hidden,,,unwanted
+inat-604283519,unsure,hidden,unsure,hidden,,,disputed
+inat-606041283,keep,,keep,,,,wanted
+inat-639688149,keep,,keep,,,,wanted
+inat-649935700,keep,,keep,,,,wanted
+inat-65076813,leave out,blurred,leave out,blurred,,,unwanted
+inat-66200619,leave out,too small,leave out,too small,leave out,leave out,unwanted
+inat-664944122,keep,,keep,,,,wanted
+inat-666130961,keep,,keep,,,,wanted
+inat-67126580,keep,,keep,,,,wanted
+inat-672745097,keep,,keep,,,,wanted
+inat-686916666,keep,,keep,,,,wanted
+inat-748316537,keep,,unsure,blurred,,,wanted
+inat-7490191,leave out,hidden,leave out,hidden,,,unwanted
+inat-76850388,leave out,blurred,leave out,too small,,,unwanted
+inat-76939538,unsure,blurred,unsure,too small,,,disputed
+inat-78065543,keep,,keep,,,,wanted
+inat-83798344,keep,,keep,,,,wanted
+inat-890202,leave out,cut off,leave out,cut off,,,unwanted
+inat-89383362,leave out,hidden,leave out,hidden,,,unwanted
+inat-92156188,keep,,keep,,,,wanted
+inat-96063444,leave out,hidden,leave out,hidden,,,unwanted
+inat-96104785,leave out,hidden,leave out,hidden,,,unwanted
+inat-98524205,keep,,keep,,,,wanted
+inat-9853294,unsure,blurred,unsure,blurred,,,disputed
+oi-05887f57bc232041,leave out,cut off,leave out,cut off,,,unwanted
+oi-0a1f4761dc7fe1eb,unsure,hidden,unsure,hidden,,,disputed
+oi-0a843190a576c7b6,keep,,keep,,,,wanted
+oi-0c5e27b81c8feb32,unsure,cut off,unsure,cut off,,,disputed
+oi-231a05c0ba762467,keep,,keep,,,,wanted
+oi-28a13aaee905f4ba,unsure,cut off,unsure,cut off,,,disputed
+oi-300be5930e547e1e,leave out,cut off,leave out,cut off,,,unwanted
+oi-30e134aa92b274cf,keep,,keep,,,,wanted
+oi-3d5193154dc79c52,keep,,keep,,,,wanted
+oi-578f0d5db982b3ac,unsure,too small,unsure,blurred,,,disputed
+oi-665843d2606bf54e,keep,,keep,,,,wanted
+oi-69d09cf19a2914ea,keep,,keep,,,,wanted
+oi-71a6262fda2b739d,keep,,keep,,,,wanted
+oi-8457b25e4b6c5dd9,keep,,keep,,,,wanted
+oi-870bece713d2c252,leave out,cut off,leave out,cut off,,,unwanted
+oi-9d19629529c1a41f,keep,,keep,,,,wanted
+oi-a56e3a4768fe60a7,leave out,hidden,leave out,hidden,,,unwanted
+oi-af12793a05c405d4,leave out,no bird,leave out,no bird,leave out,leave out,unwanted
+oi-b419e040a014bb51,keep,,keep,,,,wanted
+oi-b5faa93f8514359c,keep,,keep,,,,wanted
+oi-b8ce0b53ee035b8b,keep,,keep,,,,wanted
+oi-b9ef26bb7cd796cc,keep,,keep,,,,wanted
+oi-cc6425ae40c5ab3f,keep,,keep,,,,wanted
+oi-d0ae7b86f30a2f57,leave out,hidden,leave out,hidden,leave out,leave out,unwanted
+oi-e1a77d803ab5a536,keep,,keep,,,,wanted
+oi-e57c402b14046294,unsure,cut off,unsure,cut off,,,disputed
+oi-e5da1be6c088734c,leave out,cut off,leave out,cut off,leave out,leave out,unwanted
+oi-eb9caeb65433f954,leave out,hidden,unsure,hidden,,,unwanted
+oi-eed4c401a6420501,keep,,keep,,,,wanted
+ovis-2d22d3be-img_0000001,leave out,blurred,leave out,blurred,,,unwanted
+ovis-2f5fb2a3-img_0000026,leave out,hidden,leave out,hidden,,,unwanted
+ovis-60827ada-img_0000150,keep,,keep,,,,wanted
+ovis-a1f4c54d-img_0000030,unsure,blurred,unsure,bad cutout,,,disputed
+ovis-a4fc4f17-img_0000036,unsure,hidden,leave out,hidden,unsure,leave out,unwanted
+ovis-db5319c7-img_0000029,leave out,hidden,leave out,hidden,,,unwanted
+ovis-e7e2a0b9-img_0000056,unsure,bad cutout,unsure,bad cutout,,,disputed
+voc-2008_003426,unsure,hidden,unsure,hidden,,,disputed
+voc-2008_004276,unsure,cut off,unsure,cut off,,,disputed
+voc-2008_007788,leave out,bad cutout,leave out,bad cutout,leave out,leave out,unwanted
+voc-2008_008105,keep,,keep,,,,wanted
+voc-2008_008287,keep,,keep,,,,wanted
+voc-2008_008461,leave out,hidden,leave out,hidden,,,unwanted
+voc-2009_002536,unsure,too small,unsure,too small,,,disputed
+voc-2009_003273,leave out,hidden,unsure,hidden,,,unwanted
+voc-2009_003498,unsure,hidden,unsure,hidden,,,disputed
+voc-2009_003858,keep,,keep,,,,wanted
+voc-2010_001069,keep,,keep,,,,wanted
+voc-2010_002142,leave out,cut off,leave out,cut off,,,unwanted
+voc-2010_003743,keep,,keep,,,,wanted
+voc-2010_004431,leave out,too small,leave out,hidden,,,unwanted
+voc-2010_005498,unsure,cut off,unsure,cut off,,,disputed
+voc-2011_000002,keep,,keep,,,,wanted
+voc-2011_000734,keep,,keep,,,,wanted
+voc-2011_000831,keep,,keep,,,,wanted

@@ -1,6 +1,5 @@
 //! What somebody sees first when the site opens with the examples: a few birds that look at the button that adds photos.
 
-use beaker::models::Role;
 use egui::{pos2, vec2, Align2, Rect, RichText, Sense, Ui, UiBuilder, WidgetInfo};
 
 use super::{Action, Cx, Pick};
@@ -10,7 +9,6 @@ use crate::nav::Place;
 use crate::save::What;
 use crate::style::{ink, medium, pencil, sans, serif, BODY, HEADLINE, TITLE};
 use crate::widgets::{self, Button, Icon, Look};
-use crate::work;
 
 /// The height of the text and the button on a phone, and of what is above the birds. The name of the program is there, but
 /// the birds may reach up beside it.
@@ -105,14 +103,12 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
 
 /// What one can do, shown with the examples. Returns whether somebody wants to see the names, which are on the same page.
 fn ways(ui: &mut Ui, cx: &mut Cx) -> bool {
-    let mut ways = vec![
+    let ways = [
         (Icon::Collages, "Make a collage"),
         (Icon::Species, "Name the birds"),
         (Icon::Series, "Pick the best shots"),
+        (Icon::Scissors, "Cut out birds"),
     ];
-    if work::unavailable(Role::Cutout).is_none() {
-        ways.push((Icon::Scissors, "Cut out birds"));
-    }
     let width = (ui.available_width() / 2.0).min(200.0);
     let mut wants_names = false;
     for pair in ways.chunks(2) {

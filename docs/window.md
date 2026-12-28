@@ -149,12 +149,12 @@ Nothing slow runs on the page. `web/worker.js` starts a second instance of the s
 
 - **Messages:** `work/web.rs` sends an `Order` and gets `Answer`s, which it turns into `News`. To add something slow, add a variant to both, and handle the order in `take_order`. If it needs an answer, send it with `Page::ask`, so that it survives a change of the worker.
 - **Before anything is decoded**, `photo::glance` reads the date and the shape of all photos from the first 256 kB of each file. Otherwise photos would move to another place in the list one by one.
-- **Models are downloaded** after the user has agreed once. The question comes when the first 8 photos can be seen. Until it is answered, `Status::needs_models` is set and the button at the top is "Find birds".
-- **Order of the work:** pictures first, then the photos on the screen, then the others. Each photo is searched for birds, then the birds are named, then the photo is scored. Phones have one model open at a time, so they do this in batches, which grow from 8 to 64 photos.
+- **Models are downloaded** after the user has agreed once, except for the cutout model, which has less than 3 MB and is downloaded when the first bird is cut out. The question comes when the first 8 photos can be seen. Until it is answered, `Status::needs_models` is set and the button at the top is "Find birds".
+- **Order of the work:** pictures first, then the photos on the screen, then the others. Each photo is searched for birds, then the birds are named, then the photo is scored. Phones have one model open at a time, so they do this in batches, which grow from 8 to 64 photos. Cutouts wait until all of that is done. With one open model at a time, a phone could not do both, and the collage starts with round pieces of the photos anyway.
 - **Memory:** one photo is decoded at a time, and the decoder waits until the photos in use leave enough room (30 megapixels on phones, 120 elsewhere, or a single larger one). WebAssembly never returns memory, so `page.js` replaces a large worker after 5 idle seconds. It also replaces a worker that has crashed, and doesn't open the photo again on which that happened, or on which a phone has closed the page twice.
 - **Photos at 100%** stay in the worker. `Full::close` returns the blocks of 512 pixels that are there, and requests the others.
 - **Storage:** the browser's private file system has `photos.jsonl`, `records.jsonl`, `decisions.jsonl`, `originals/` and `copies/` in `beaker/gui/`. The photos themselves are stored until the site uses half of its quota or 10 GB. After a reload, the program opens them again and continues where it stopped. A photo is recognized by its name and size, because phones give a new date to every copy.
-- **What views can call:** `work::own()` returns the stored photos and their size, `Action::StartOver` forgets them, which can be undone until something else is opened or a few seconds have passed, `work::missing(role)` returns the size of a model that has to be downloaded, and `work::unavailable(role)` returns the reason why a model can't be used on this device, as a sentence.
+- **What views can call:** `work::own()` returns the stored photos and their size, `Action::StartOver` forgets them, which can be undone until something else is opened or a few seconds have passed, and `work::missing(role)` returns the size of a model that has to be downloaded.
 
 ### Scrolling
 
@@ -230,4 +230,5 @@ cargo test --release -- --nocapture thousands
 - **Filters** have nothing for photos without birds, photos that failed, or the technical quality.
 - **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
 - **Memory on a computer** is not limited while the models run on many cores: with 3,000 photos of 12 megapixels and a collage, it took 4 GB on 16 cores.
+- **WebKit crashes** if a model runs on more than two threads ([web.md](web.md#how-the-library-runs-a-model)). Two are enough to go from ten photos to a saved collage and saved cutouts at 390 x 844, 9 times out of 9. Nobody knows about Safari.
 - Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780: 200 photos of 12 megapixels, HEIC files and damaged ones, no network, a reload in the middle, and two tabs.

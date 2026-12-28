@@ -60,6 +60,7 @@ MODELS = {
         # The pose and the habitat, which are averages over 1296 patches
         r"|^heads/",
     ),
+    # Only for `cutout --any-subject`. The cutout model for birds runs on the CPU
     "cutout": (
         "birefnet-lite-768-8-bit-466128ea8a8ad1c282b6338b65ef0d05.onnx",
         None,

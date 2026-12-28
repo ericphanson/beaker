@@ -36,6 +36,7 @@ use crate::cutout::{bounds, cut, Cutter};
 use crate::detector::{self, Found};
 use crate::geometry::PixelRect;
 use crate::photo::Photo;
+use crate::scene::Pose;
 
 /// What spans less than this fraction of the bounding box of the bird is something else, such as a toy
 /// next to it.
@@ -195,6 +196,7 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2]) -> About {
         head_angle: bird.head.as_ref().and_then(|head| head.angle_degrees),
         body_angle: bird.body.angle_degrees,
         detail: bird.sharpness.and_then(|judged| judged.sharpness.detail),
+        is_flying: bird.body.pose.map(|pose| pose.name == Pose::Flying),
         names: name.map(|name| Names {
             english: name.english.clone(),
             scientific: name.scientific.clone(),
@@ -367,10 +369,11 @@ mod tests {
     #[test]
     fn a_single_bird_brings_what_is_known_about_it() {
         let line = r#"{"bbox":{"x1":100,"y1":50,"x2":400,"y2":300},"confidence":0.9,"angle_degrees":350,
+            "pose":{"name":"flying","confidence":0.8},
             "head":{"bbox":{"x1":300,"y1":60,"x2":390,"y2":150},"confidence":0.8,"angle_degrees":10},
             "eyes":[{"bbox":{"x1":350,"y1":90,"x2":360,"y2":100}}],
             "species":{"rank":"genus","scientific":"Pica","guesses":[]}}"#;
-        let bird: detector::Bird = serde_json::from_str(line).unwrap();
+        let mut bird: detector::Bird = serde_json::from_str(line).unwrap();
         let known = about(&[&bird], [100.0, 50.0]);
         let head = known.head.unwrap();
         assert_eq!((head.area.left, head.area.bottom), (200.0, 100.0));
@@ -380,9 +383,12 @@ mod tests {
         );
         assert_eq!((known.eyes.len(), known.bill), (1, None));
         assert_eq!(known.names.unwrap().scientific, "Pica");
+        assert_eq!(known.is_flying, Some(true));
         let both = about(&[&bird, &bird], [0.0; 2]);
         assert_eq!((both.others, both.head), (1, None));
         assert_eq!(about(&[], [0.0; 2]), About::default());
+        bird.body.pose = None;
+        assert_eq!(about(&[&bird], [0.0; 2]).is_flying, None);
     }
 
     #[test]

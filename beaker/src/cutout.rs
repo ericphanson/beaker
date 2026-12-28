@@ -36,7 +36,8 @@ pub struct Cutter {
 
 impl Cutter {
     /// Accepts ISNet, or any model whose metadata contains the normalization as `beaker.mean` and `beaker.sd`, each with
-    /// three numbers separated by commas.
+    /// three numbers separated by commas. If the model has a second input, it receives the bounding box of the bird: the
+    /// left, top, right and bottom edge as fractions of the image.
     pub fn new(model: Model) -> Result<Self> {
         ensure!(
             model.output_ranks().first() == Some(&4),
@@ -60,7 +61,8 @@ impl Cutter {
 
     /// Computes a mask with the size of the photo, in which 0 is background and 255 is opaque. With `boxes`, the model
     /// is run once for each bird and the results are merged. Without `boxes`, the mask shows the main subject of the
-    /// whole photo. Areas that are transparent in the photo are always 0.
+    /// whole photo. For that, use `models::ANY_SUBJECT`: the default model takes the whole photo for the bounding box of a
+    /// bird, which often leaves parts of the background. Areas that are transparent in the photo are always 0.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn mask(&self, photo: &Photo, boxes: Option<&[BBox]>) -> Result<GrayImage> {
         crate::ask::now(self.mask_async(photo, boxes))
@@ -78,7 +80,11 @@ impl Cutter {
                 width,
                 height,
             };
-            join(&mut mask, whole, self.look(pixels, whole).await?.view())?;
+            join(
+                &mut mask,
+                whole,
+                self.look(pixels, whole, whole).await?.view(),
+            )?;
         }
         for bbox in boxes.into_iter().flatten() {
             let region = bbox.pixels(width, height);
@@ -86,7 +92,7 @@ impl Cutter {
             let (Some(region), Some(view)) = (region, view) else {
                 continue;
             };
-            let mut opacity = self.look(pixels, view).await?;
+            let mut opacity = self.look(pixels, view, region).await?;
             clear_outside(&mut opacity, &up_to_the_edge(&region, width, height), view);
             join(&mut mask, view, opacity.view())?;
         }
@@ -99,10 +105,17 @@ impl Cutter {
         Ok(mask)
     }
 
-    /// Runs the model on `view`, and returns the opacity from 0 to 1.
-    async fn look(&self, pixels: &RgbImage, view: PixelRect) -> Result<Array2<f32>> {
+    /// Runs the model on `view`, in which the bird fills `region`, and returns the opacity from 0 to 1.
+    async fn look(
+        &self,
+        pixels: &RgbImage,
+        view: PixelRect,
+        region: PixelRect,
+    ) -> Result<Array2<f32>> {
         let input = image_input(pixels, Some(view), self.size, self.mean, self.sd)?;
-        let output = self.model.ask(input, None).await?.into_iter().next();
+        let wants_box = self.model.input_ranks().len() == 2;
+        let place = wants_box.then(|| Array2::from(vec![within(&region, &view)]));
+        let output = self.model.ask(input, place).await?.into_iter().next();
         let map = output.context("the cutout model did not return any output")?;
         let map = map.into_dimensionality::<Ix4>().context(
             "the output of the cutout model has to have the shape [1, 1, height, width]",
@@ -113,6 +126,18 @@ impl Cutter {
         );
         Ok(map.index_axis_move(Axis(0), 0).index_axis_move(Axis(0), 0))
     }
+}
+
+/// The left, top, right and bottom edge of the region as fractions of the view.
+fn within(region: &PixelRect, view: &PixelRect) -> [f32; 4] {
+    let x = |x: u32| (x - view.x) as f32 / view.width as f32;
+    let y = |y: u32| (y - view.y) as f32 / view.height as f32;
+    [
+        x(region.x),
+        y(region.y),
+        x(region.x + region.width),
+        y(region.y + region.height),
+    ]
 }
 
 fn with_margin(region: &PixelRect, margin: f32, width: u32, height: u32) -> Option<PixelRect> {
@@ -542,36 +567,60 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the model"]
-    fn the_model_finds_the_magpie_and_nothing_in_noise() {
-        use crate::models::{locate, Choice, Role};
-        use crate::watch::Watch;
+    fn the_model_is_told_where_the_bird_is() {
+        let region = rect(100, 100, 40, 20);
+        let view = with_margin(&region, MARGIN, 1000, 1000).unwrap();
+        assert_eq!(view, rect(90, 90, 60, 40));
+        let found = within(&region, &view).map(|edge| (edge * 12.0).round());
+        assert_eq!(found, [2.0, 3.0, 10.0, 9.0]);
+        assert_eq!(within(&view, &view), [0.0, 0.0, 1.0, 1.0]);
+    }
 
-        let watch = Watch::default();
-        let file = locate(Role::Cutout, &Choice::from_env(Role::Cutout), &watch).unwrap();
-        let model = Model::open(&file, Default::default(), &watch).unwrap();
-        let cutter = Cutter::new(model).unwrap();
-        let mut photo = crate::photo::read("../example.jpg".as_ref()).unwrap();
+    /// A cutter, the photo of a magpie, and its box.
+    fn magpie(file: Result<crate::models::ModelFile>) -> (Cutter, Photo, BBox) {
+        let model = Model::open(&file.unwrap(), Default::default(), &Default::default()).unwrap();
+        let photo = crate::photo::read("../example.jpg".as_ref()).unwrap();
         let magpie = BBox::new(360.0, 380.0, 1010.0, 780.0);
+        (Cutter::new(model).unwrap(), photo, magpie)
+    }
+
+    fn is_around(mask: &GrayImage, bird: &BBox) -> bool {
+        let found = bounds(mask, HALF).unwrap();
+        let [x, y] = [found.x, found.y].map(|edge| edge as f32);
+        let (right, bottom) = (x + found.width as f32, y + found.height as f32);
+        BBox::new(x, y, right, bottom).iou(bird) > 0.85
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn the_model_finds_the_magpie() {
+        use crate::models::{locate, Choice, Role};
+
+        let choice = Choice::from_env(Role::Cutout);
+        let file = locate(Role::Cutout, &choice, &Default::default());
+        let (cutter, photo, magpie) = magpie(file);
         let mask = cutter.mask(&photo, Some(&[magpie])).unwrap();
-        let bounds = |mask: &GrayImage| bounds(mask, HALF);
-        let found = bounds(&mask).unwrap();
-        let found = BBox::new(
-            found.x as f32,
-            found.y as f32,
-            (found.x + found.width) as f32,
-            (found.y + found.height) as f32,
-        );
-        assert!(found.iou(&magpie) > 0.85, "{found:?}");
+        assert!(is_around(&mask, &magpie));
         // If there are no birds, the mask is empty and does not show the main subject.
-        assert_eq!(bounds(&cutter.mask(&photo, Some(&[])).unwrap()), None);
+        let mask = cutter.mask(&photo, Some(&[])).unwrap();
+        assert_eq!(bounds(&mask, HALF), None);
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn the_model_for_any_subject_needs_no_box_and_finds_nothing_in_noise() {
+        use crate::models::{fetch, Choice, ANY_SUBJECT};
+
+        let file = fetch(&ANY_SUBJECT, &Choice::default(), &Default::default());
+        let (cutter, mut photo, magpie) = magpie(file);
+        assert!(is_around(&cutter.mask(&photo, None).unwrap(), &magpie));
 
         let mut state = 1_u32;
         photo.pixels = RgbImage::from_fn(400, 300, |_, _| {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             Rgb([(state >> 24) as u8; 3])
         });
-        assert_eq!(bounds(&cutter.mask(&photo, None).unwrap()), None);
+        assert_eq!(bounds(&cutter.mask(&photo, None).unwrap(), HALF), None);
     }
 
     /// `cargo test --release --lib cutout::tests::speed -- --ignored --nocapture`

@@ -1,0 +1,619 @@
+id,part,flaw_packed,left_out_packed,flaw_ring,left_out_ring
+coco-133192,dev,too small,true,too small,true
+coco-151740,dev,too small,true,too small,true
+coco-151818,dev,,false,,false
+coco-161994,dev,too small,true,too small,true
+coco-184605,dev,,false,,false
+coco-192372,dev,partly hidden in the photo,true,partly hidden in the photo,true
+coco-204495,dev,partly hidden in the photo,true,cut off by the edge of the photo,true
+coco-227728,dev,too small,true,too small,true
+coco-251131,dev,,false,,false
+coco-256813,dev,too small,true,too small,true
+coco-277369,dev,,false,,false
+coco-30006,dev,,false,,false
+coco-303182,dev,,false,,false
+coco-309196,dev,too blurred,true,too blurred,true
+coco-318843,dev,too blurred,true,cut off by the edge of the photo,true
+coco-341344,dev,too small,true,,false
+coco-348239,dev,,false,,false
+coco-35347,dev,,false,,false
+coco-380966,dev,,false,,false
+coco-38529,dev,too small,true,cut off by the edge of the photo,true
+coco-386284,dev,,false,,false
+coco-388956,dev,too small,true,too small,true
+coco-422361,dev,too small,true,too small,true
+coco-423547,dev,,false,,false
+coco-437999,dev,,false,,false
+coco-459762,dev,,false,,false
+coco-471552,dev,,false,,false
+coco-477017,dev,too small,true,,false
+coco-491818,dev,too small,true,too small,true
+coco-513880,dev,its head cannot be seen,true,its head cannot be seen,true
+coco-518041,dev,too blurred,true,too blurred,true
+coco-520396,dev,too small,true,too small,true
+coco-523226,dev,too small,true,too small,true
+coco-527902,dev,too small,true,too small,true
+coco-537819,dev,too small,true,cut off by the edge of the photo,true
+coco-546168,dev,too small,true,too small,true
+coco-552805,dev,too small,true,too blurred,true
+coco-573592,dev,,false,,false
+coco-579949,dev,too small,true,too small,true
+coco-591,dev,too small,true,too small,true
+coco-62788,dev,too small,true,too small,true
+coco-7449,dev,,false,,false
+coco-94035,dev,too small,true,too small,true
+coco-95957,dev,too small,true,too small,true
+coco-98762,dev,too small,true,too small,true
+cod-3-Flying-53-Bird-3025,dev,too small,true,too small,true
+cod-3-Flying-53-Bird-3046,dev,partly hidden in the photo,true,partly hidden in the photo,true
+cod-3-Flying-53-Bird-3094,dev,partly hidden in the photo,true,partly hidden in the photo,true
+cod-3-Flying-53-Bird-3133,dev,too blurred,true,too blurred,true
+cod-3-Flying-53-Bird-3234,dev,,false,,false
+cod-3-Flying-53-Bird-3237,dev,partly hidden in the photo,true,partly hidden in the photo,true
+cod-3-Flying-60-Heron-3882,dev,partly hidden in the photo,true,partly hidden in the photo,true
+cod-3-Flying-65-Owl-4610,dev,,false,,false
+cod-3-Flying-65-Owl-4654,dev,too blurred,true,too blurred,true
+entity-sc_0000059,dev,its head cannot be seen,true,its head cannot be seen,true
+entity-unsplash_10_house_17,dev,too small,true,too small,true
+entity-unsplash_11_plaza_16,dev,too small,true,too small,true
+entity-unsplash_11_swimming_pool_outdoor_7,dev,too blurred,true,too blurred,true
+inat-108400361,dev,,false,cut off by the edge of the photo,true
+inat-109197727,dev,too blurred,true,too blurred,true
+inat-112997036,dev,,false,,false
+inat-113857917,dev,,false,,false
+inat-115909457,dev,too small,true,too small,true
+inat-116144523,dev,,false,,false
+inat-121770188,dev,too blurred,true,too blurred,true
+inat-122276201,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-123094201,dev,,false,,false
+inat-127253585,dev,too blurred,true,too blurred,true
+inat-128722712,dev,,false,,false
+inat-139389111,dev,,false,,false
+inat-139780582,dev,,false,,false
+inat-14086150,dev,too blurred,true,too blurred,true
+inat-145288178,dev,,false,,false
+inat-160736478,dev,too blurred,true,too blurred,true
+inat-162159583,dev,,false,,false
+inat-165672911,dev,,false,,false
+inat-16593975,dev,too small,true,too small,true
+inat-167242601,dev,,false,,false
+inat-173438573,dev,,false,,false
+inat-173990157,dev,,false,cut off by the edge of the photo,true
+inat-174238899,dev,,false,,false
+inat-174948790,dev,,false,,false
+inat-17586959,dev,too blurred,true,too blurred,true
+inat-177507332,dev,too blurred,true,too blurred,true
+inat-177581469,dev,,false,,false
+inat-182515353,dev,too small,true,too small,true
+inat-185248964,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-190185903,dev,too blurred,true,too blurred,true
+inat-200383073,dev,,false,,false
+inat-203920370,dev,,false,,false
+inat-209948527,dev,,false,,false
+inat-210847157,dev,too blurred,true,too blurred,true
+inat-213648473,dev,,false,,false
+inat-21409744,dev,,false,,false
+inat-222243942,dev,too small,true,too small,true
+inat-22292088,dev,,false,,false
+inat-223364920,dev,,false,,false
+inat-225840935,dev,,false,,false
+inat-226298978,dev,,false,,false
+inat-227572716,dev,,false,,false
+inat-236042099,dev,,false,,false
+inat-238010594,dev,,false,,false
+inat-244477785,dev,,false,,false
+inat-249032371,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-251968283,dev,,false,,false
+inat-25346201,dev,too small,true,too small,true
+inat-256491519,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-256584374,dev,too blurred,true,too blurred,true
+inat-258348191,dev,too blurred,true,too blurred,true
+inat-259214309,dev,,false,,false
+inat-259328039,dev,its head cannot be seen,true,cut off by the edge of the photo,true
+inat-262400648,dev,,false,,false
+inat-262659706,dev,,false,,false
+inat-264934775,dev,,false,,false
+inat-266655734,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-269957268,dev,too blurred,true,too blurred,true
+inat-282028437,dev,,false,,false
+inat-282318919,dev,too small,true,too small,true
+inat-284631552,dev,,false,,false
+inat-289858123,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-290111099,dev,,false,,false
+inat-299927534,dev,too small,true,too small,true
+inat-300300494,dev,,false,,false
+inat-302777169,dev,too blurred,true,too blurred,true
+inat-30540746,dev,,false,,false
+inat-310759394,dev,,false,,false
+inat-312652355,dev,,false,,false
+inat-32052269,dev,,false,,false
+inat-33021471,dev,,false,,false
+inat-330764437,dev,too blurred,true,too blurred,true
+inat-335332088,dev,too small,true,too small,true
+inat-339473451,dev,too blurred,true,too blurred,true
+inat-340666399,dev,too small,true,too small,true
+inat-342064502,dev,too small,true,too small,true
+inat-34359006,dev,too blurred,true,too blurred,true
+inat-346882818,dev,its head cannot be seen,true,its head cannot be seen,true
+inat-347826261,dev,,false,,false
+inat-351820774,dev,too blurred,true,too blurred,true
+inat-357930052,dev,,false,,false
+inat-361367973,dev,too small,true,too small,true
+inat-361482102,dev,its head cannot be seen,true,its head cannot be seen,true
+inat-363628509,dev,,false,,false
+inat-366326573,dev,,false,,false
+inat-369873276,dev,too small,true,too small,true
+inat-370374367,dev,,false,,false
+inat-377672948,dev,,false,,false
+inat-37920589,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-380353165,dev,too small,true,,false
+inat-381340382,dev,,false,,false
+inat-382098171,dev,,false,,false
+inat-391171821,dev,too blurred,true,too blurred,true
+inat-394903591,dev,,false,,false
+inat-398315588,dev,,false,,false
+inat-414693822,dev,,false,,false
+inat-414725051,dev,,false,,false
+inat-422201458,dev,,false,,false
+inat-425337535,dev,,false,,false
+inat-433614930,dev,,false,,false
+inat-437881403,dev,,false,,false
+inat-438913898,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-4400592,dev,,false,,false
+inat-441765183,dev,too blurred,true,too blurred,true
+inat-446045555,dev,its head cannot be seen,true,its head cannot be seen,true
+inat-446533994,dev,too blurred,true,too blurred,true
+inat-448890554,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-448964747,dev,,false,,false
+inat-450020339,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-453323760,dev,,false,,false
+inat-455162652,dev,,false,,false
+inat-455771876,dev,,false,,false
+inat-458962844,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-464121018,dev,too blurred,true,too blurred,true
+inat-467248847,dev,,false,,false
+inat-467969164,dev,,false,,false
+inat-468027905,dev,,false,,false
+inat-468425075,dev,,false,,false
+inat-472924763,dev,,false,,false
+inat-473515446,dev,too small,true,its head cannot be seen,true
+inat-474904546,dev,its head cannot be seen,true,its head cannot be seen,true
+inat-475751737,dev,,false,,false
+inat-477014839,dev,too blurred,true,too blurred,true
+inat-480283106,dev,,false,,false
+inat-492834364,dev,its head cannot be seen,true,its head cannot be seen,true
+inat-499433410,dev,,false,,false
+inat-506291210,dev,,false,,false
+inat-508678169,dev,,false,,false
+inat-515403172,dev,,false,,false
+inat-517135258,dev,,false,,false
+inat-523578115,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-524759211,dev,,false,,false
+inat-525762765,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-527760188,dev,too blurred,true,cut off by the edge of the photo,true
+inat-532601448,dev,,false,,false
+inat-53509530,dev,too small,true,too small,true
+inat-536433726,dev,too small,true,too small,true
+inat-537068832,dev,,false,,false
+inat-540428058,dev,,false,,false
+inat-543540132,dev,,false,cut off by the edge of the photo,true
+inat-552419617,dev,,false,,false
+inat-558873222,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-562622130,dev,too small,true,too small,true
+inat-57027080,dev,too blurred,true,too blurred,true
+inat-573539260,dev,,false,,false
+inat-578834394,dev,its head cannot be seen,true,its head cannot be seen,true
+inat-58135276,dev,,false,,false
+inat-581502589,dev,,false,,false
+inat-5827017,dev,,false,,false
+inat-58520883,dev,,false,,false
+inat-586250811,dev,,false,cut off by the edge of the photo,true
+inat-591540325,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-592218437,dev,,false,,false
+inat-598518544,dev,too small,true,too small,true
+inat-599474898,dev,,false,,false
+inat-6058621,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-618849010,dev,,false,,false
+inat-65602430,dev,,false,,false
+inat-684448678,dev,,false,,false
+inat-69059674,dev,,false,,false
+inat-70254756,dev,too blurred,true,too blurred,true
+inat-71331781,dev,too small,true,too blurred,true
+inat-72848327,dev,,false,,false
+inat-74357745,dev,too small,true,too blurred,true
+inat-75834959,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-766515201,dev,,false,,false
+inat-77932506,dev,too blurred,true,too blurred,true
+inat-78095936,dev,,false,,false
+inat-79248044,dev,,false,,false
+inat-79336927,dev,,false,,false
+inat-80017057,dev,,false,,false
+inat-80158746,dev,,false,,false
+inat-93086051,dev,too blurred,true,too blurred,true
+inat-94013088,dev,partly hidden in the photo,true,partly hidden in the photo,true
+inat-97937517,dev,,false,,false
+oi-018cb003a48d6670,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-061cd7d0398e6e22,dev,,false,,false
+oi-0b3c9498755e2560,dev,,false,,false
+oi-0cace645b63448ca,dev,,false,,false
+oi-13f66ac02b81a610,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-14df12f60d409fab,dev,,false,,false
+oi-19d4624868a40e71,dev,,false,,false
+oi-22af04e778ea5fe2,dev,,false,,false
+oi-22e7aa05f71215a6,dev,,false,,false
+oi-262fb67efc614885,dev,,false,,false
+oi-28bf23cd7caf028c,dev,,false,,false
+oi-2c0791bcdf997424,dev,,false,cut off by the edge of the photo,true
+oi-2c4d01636e24fef9,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-314ec2e38b8c725f,dev,,false,,false
+oi-371e3e3f0ef3bc0e,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-37510ffe72539c23,dev,,false,,false
+oi-3955d7a1a7d23543,dev,,false,cut off by the edge of the photo,true
+oi-395d4f3fed8b4a82,dev,,false,,false
+oi-3b49887f50edbb15,dev,,false,,false
+oi-3cf8b479795f42d4,dev,,false,,false
+oi-3d142c1a416848ef,dev,its head cannot be seen,true,its head cannot be seen,true
+oi-4141f7fbfaa37340,dev,,false,,false
+oi-439620894420a325,dev,,false,,false
+oi-48d878828eced4f3,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-491bf276ae9aa361,dev,,false,,false
+oi-498fb020d1ffab64,dev,too blurred,true,too blurred,true
+oi-5080bbda07f2a3c2,dev,,false,,false
+oi-5b5ca4a35c456ee4,dev,,false,,false
+oi-5d4e853f569ad780,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-5de1ef948d39dafc,dev,,false,,false
+oi-623cfdea0377a742,dev,,false,cut off by the edge of the photo,true
+oi-738f7976aad78b43,dev,,false,,false
+oi-7488eb5e5063af99,dev,,false,cut off by the edge of the photo,true
+oi-78ce72d12e02ff66,dev,,false,,false
+oi-79a41131039b6ae5,dev,,false,,false
+oi-7e943580bec03b14,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-810f34aa54614702,dev,,false,,false
+oi-844f6f37f208f932,dev,,false,cut off by the edge of the photo,true
+oi-8739bda4dd4a1fd5,dev,,false,,false
+oi-8d63c69329f6d8d1,dev,,false,,false
+oi-90988bc54d845592,dev,,false,cut off by the edge of the photo,true
+oi-94c17f37bfd0d234,dev,,false,,false
+oi-9b674ed672626e1f,dev,,false,,false
+oi-a8cbf71967aba819,dev,,false,,false
+oi-b1edcc219a71c6b6,dev,,false,,false
+oi-b2a35835456b8f52,dev,,false,,false
+oi-b421f2921df68cb4,dev,,false,,false
+oi-b7139c6dc989295b,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-b9ee0727a9256e24,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-bc520dc464ed530a,dev,,false,,false
+oi-bcd823ed8ec69648,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-c60b09056d2554f0,dev,,false,cut off by the edge of the photo,true
+oi-cbc26c2cabb9b2c5,dev,,false,cut off by the edge of the photo,true
+oi-cd42d18927b77e83,dev,,false,,false
+oi-d3a0c45432107bd7,dev,,false,,false
+oi-d5b2cf6c5195c79e,dev,,false,,false
+oi-d5c9feaf1383a020,dev,,false,cut off by the edge of the photo,true
+oi-d6ee89d1817e4f57,dev,,false,,false
+oi-dbecf6bb7dfaf35c,dev,,false,,false
+oi-dfe62e4645db1657,dev,,false,,false
+oi-e3ba2bb8e3b13990,dev,partly hidden in the photo,true,partly hidden in the photo,true
+oi-e3cce93d3bf61cff,dev,,false,,false
+oi-e69b297ea2407406,dev,,false,,false
+oi-e963ddbbcd9d9b55,dev,,false,,false
+oi-e976ce6bc3ec4ebd,dev,,false,,false
+oi-f2a846618be07046,dev,,false,,false
+oi-f6bf2daf7fa38352,dev,too blurred,true,too blurred,true
+oi-f944e83dc6486816,dev,too blurred,true,too blurred,true
+oi-fb0283edd5853a3f,dev,,false,,false
+ovis-fe6a535a-img_0000001,dev,partly hidden in the photo,true,cut off by the edge of the photo,true
+voc-2008_002847,dev,too blurred,true,too blurred,true
+voc-2008_003161,dev,,false,,false
+voc-2008_004103,dev,too small,true,too small,true
+voc-2009_000037,dev,,false,,false
+voc-2009_001166,dev,,false,cut off by the edge of the photo,true
+voc-2009_002226,dev,,false,,false
+voc-2010_003610,dev,too small,true,too small,true
+voc-2011_001712,dev,partly hidden in the photo,true,partly hidden in the photo,true
+coco-109481,test,too small,true,too small,true
+coco-128213,test,,false,,false
+coco-131066,test,,false,,false
+coco-140015,test,too small,true,too small,true
+coco-141945,test,too small,true,too small,true
+coco-144628,test,,false,,false
+coco-14663,test,too small,true,too small,true
+coco-151185,test,too small,true,too small,true
+coco-15275,test,too blurred,true,too blurred,true
+coco-161797,test,,false,,false
+coco-175200,test,too small,true,too small,true
+coco-182067,test,too small,true,too small,true
+coco-199782,test,partly hidden in the photo,true,partly hidden in the photo,true
+coco-216607,test,too small,true,too small,true
+coco-225544,test,too small,true,too small,true
+coco-245919,test,,false,,false
+coco-247183,test,,false,,false
+coco-249705,test,too small,true,too small,true
+coco-256188,test,,false,,false
+coco-256621,test,,false,,false
+coco-266053,test,,false,,false
+coco-275026,test,too small,true,,false
+coco-279441,test,too blurred,true,too blurred,true
+coco-287906,test,too small,true,too small,true
+coco-289695,test,too small,true,too small,true
+coco-302795,test,too small,true,too small,true
+coco-30567,test,too small,true,too small,true
+coco-307134,test,too small,true,too small,true
+coco-309601,test,partly hidden in the photo,true,cut off by the edge of the photo,true
+coco-315692,test,too small,true,too small,true
+coco-323506,test,too small,true,too small,true
+coco-32483,test,,false,,false
+coco-340643,test,,false,,false
+coco-366337,test,too small,true,too small,true
+coco-369270,test,too small,true,too small,true
+coco-404365,test,,false,,false
+coco-422787,test,too small,true,too small,true
+coco-434046,test,too small,true,too small,true
+coco-445465,test,,false,,false
+coco-446077,test,too small,true,too small,true
+coco-448193,test,too small,true,too small,true
+coco-453196,test,,false,,false
+coco-453715,test,,false,,false
+coco-462653,test,too small,true,too small,true
+coco-467129,test,,false,,false
+coco-486895,test,too small,true,too small,true
+coco-48969,test,,false,,false
+coco-507169,test,,false,,false
+coco-512813,test,too small,true,too small,true
+coco-519597,test,,false,cut off by the edge of the photo,true
+coco-53336,test,too small,true,cut off by the edge of the photo,true
+coco-537165,test,too small,true,too small,true
+coco-53750,test,too small,true,too small,true
+coco-540977,test,,false,,false
+coco-556081,test,,false,,false
+coco-574373,test,too small,true,too small,true
+coco-581705,test,too small,true,too small,true
+coco-74436,test,too small,true,too small,true
+coco-84921,test,too small,true,too small,true
+coco-854,test,,false,,false
+coco-91085,test,too small,true,too small,true
+cod-2-Terrestrial-30-Duck-1872,test,,false,,false
+cod-2-Terrestrial-30-Duck-1874,test,too small,true,too small,true
+cod-2-Terrestrial-33-Grouse-1957,test,,false,,false
+cod-3-Flying-53-Bird-3061,test,partly hidden in the photo,true,partly hidden in the photo,true
+cod-3-Flying-53-Bird-3063,test,,false,,false
+cod-3-Flying-53-Bird-3074,test,partly hidden in the photo,true,partly hidden in the photo,true
+cod-3-Flying-53-Bird-3079,test,too blurred,true,too blurred,true
+cod-3-Flying-53-Bird-3084,test,,false,,false
+cod-3-Flying-53-Bird-3145,test,,false,,false
+cod-3-Flying-53-Bird-3176,test,,false,,false
+cod-3-Flying-53-Bird-3188,test,too small,true,too small,true
+cod-3-Flying-53-Bird-3212,test,partly hidden in the photo,true,partly hidden in the photo,true
+cod-3-Flying-54-Bittern-3251,test,,false,,false
+cod-3-Flying-60-Heron-3920,test,,false,,false
+cod-3-Flying-60-Heron-3922,test,,false,,false
+cod-3-Flying-63-Mockingbird-4404,test,partly hidden in the photo,true,partly hidden in the photo,true
+cod-3-Flying-63-Mockingbird-4408,test,partly hidden in the photo,true,partly hidden in the photo,true
+cod-3-Flying-65-Owl-4531,test,,false,,false
+cod-3-Flying-65-Owl-4539,test,,false,,false
+cod-3-Flying-65-Owl-4621,test,,false,,false
+entity-sc_0000031,test,its head cannot be seen,true,its head cannot be seen,true
+inat-100444868,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-100769532,test,too blurred,true,too blurred,true
+inat-109735177,test,,false,,false
+inat-109748238,test,,false,,false
+inat-109943348,test,its head cannot be seen,true,its head cannot be seen,true
+inat-110030053,test,,false,,false
+inat-110458615,test,,false,cut off by the edge of the photo,true
+inat-111415182,test,too blurred,true,cut off by the edge of the photo,true
+inat-112525597,test,,false,,false
+inat-11609996,test,too blurred,true,too blurred,true
+inat-121536101,test,too small,true,too small,true
+inat-121726455,test,too blurred,true,too blurred,true
+inat-123928285,test,,false,,false
+inat-125080059,test,,false,,false
+inat-126440552,test,,false,,false
+inat-130083965,test,,false,,false
+inat-132225597,test,,false,,false
+inat-132665562,test,,false,,false
+inat-14078336,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-143280670,test,too small,true,too small,true
+inat-148724424,test,,false,,false
+inat-156011935,test,,false,,false
+inat-161891461,test,,false,cut off by the edge of the photo,true
+inat-166604009,test,too small,true,too small,true
+inat-170455719,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-180624281,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-184075971,test,,false,,false
+inat-189612540,test,,false,,false
+inat-193972719,test,its head cannot be seen,true,its head cannot be seen,true
+inat-197561057,test,,false,,false
+inat-201538722,test,,false,,false
+inat-201712147,test,too blurred,true,too blurred,true
+inat-203666608,test,,false,,false
+inat-204252846,test,,false,,false
+inat-223702564,test,,false,,false
+inat-230434339,test,too small,true,too small,true
+inat-236569566,test,,false,,false
+inat-243739675,test,its head cannot be seen,true,its head cannot be seen,true
+inat-244530289,test,,false,,false
+inat-245106790,test,too blurred,true,too blurred,true
+inat-245950520,test,,false,,false
+inat-245997966,test,,false,,false
+inat-24613499,test,too small,true,too small,true
+inat-247268314,test,its head cannot be seen,true,its head cannot be seen,true
+inat-252302453,test,,false,,false
+inat-254014970,test,,false,,false
+inat-255514952,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-256758490,test,its head cannot be seen,true,its head cannot be seen,true
+inat-258331205,test,,false,,false
+inat-26481199,test,too blurred,true,too blurred,true
+inat-26704815,test,,false,,false
+inat-273814127,test,,false,,false
+inat-2767706,test,too blurred,true,too blurred,true
+inat-28217747,test,,false,,false
+inat-29058684,test,too small,true,too small,true
+inat-299182193,test,,false,,false
+inat-301495110,test,,false,,false
+inat-303497888,test,too blurred,true,too blurred,true
+inat-30591450,test,too blurred,true,too blurred,true
+inat-318836972,test,too blurred,true,too blurred,true
+inat-32129176,test,,false,,false
+inat-323142487,test,its head cannot be seen,true,its head cannot be seen,true
+inat-326640463,test,,false,,false
+inat-327820571,test,its head cannot be seen,true,its head cannot be seen,true
+inat-337473020,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-339779244,test,,false,,false
+inat-340706045,test,too blurred,true,too blurred,true
+inat-341440040,test,too blurred,true,too blurred,true
+inat-341549300,test,,false,,false
+inat-356242214,test,,false,,false
+inat-36280366,test,too blurred,true,too blurred,true
+inat-364381533,test,,false,,false
+inat-364391493,test,,false,,false
+inat-36962203,test,too blurred,true,too blurred,true
+inat-372578315,test,,false,,false
+inat-377076234,test,too blurred,true,too blurred,true
+inat-383102558,test,,false,,false
+inat-387776672,test,too small,true,too small,true
+inat-388221653,test,,false,,false
+inat-390513490,test,its head cannot be seen,true,its head cannot be seen,true
+inat-398935801,test,too small,true,too blurred,true
+inat-410507016,test,,false,,false
+inat-431531699,test,,false,,false
+inat-433544390,test,too blurred,true,too blurred,true
+inat-435432858,test,,false,,false
+inat-448210699,test,,false,,false
+inat-448991142,test,too blurred,true,too blurred,true
+inat-45219628,test,its head cannot be seen,true,its head cannot be seen,true
+inat-452249470,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-454136332,test,,false,,false
+inat-454907658,test,,false,,false
+inat-457935273,test,,false,,false
+inat-458146036,test,too blurred,true,too blurred,true
+inat-458951797,test,too small,true,too small,true
+inat-463155804,test,its head cannot be seen,true,its head cannot be seen,true
+inat-469454944,test,too small,true,too small,true
+inat-469466907,test,,false,,false
+inat-469951035,test,,false,,false
+inat-47163342,test,,false,,false
+inat-472770978,test,,false,,false
+inat-472965296,test,,false,,false
+inat-473170397,test,too blurred,true,too blurred,true
+inat-47617591,test,,false,,false
+inat-479375609,test,,false,,false
+inat-484041471,test,,false,,false
+inat-484211677,test,,false,,false
+inat-485598128,test,,false,,false
+inat-486465967,test,,false,,false
+inat-488819200,test,,false,,false
+inat-496700323,test,,false,,false
+inat-497477765,test,,false,,false
+inat-497534858,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-501987772,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-503609266,test,,false,,false
+inat-50505893,test,too blurred,true,too blurred,true
+inat-510887072,test,,false,,false
+inat-511841304,test,,false,,false
+inat-516087320,test,its head cannot be seen,true,its head cannot be seen,true
+inat-521929664,test,,false,,false
+inat-526470103,test,,false,,false
+inat-527069275,test,,false,,false
+inat-53769081,test,,false,,false
+inat-53935960,test,,false,,false
+inat-54295294,test,,false,,false
+inat-546792251,test,too small,true,too small,true
+inat-559156982,test,,false,,false
+inat-559958559,test,,false,,false
+inat-561094912,test,,false,,false
+inat-562398678,test,its head cannot be seen,true,its head cannot be seen,true
+inat-562463958,test,,false,,false
+inat-564105126,test,,false,,false
+inat-566277533,test,,false,,false
+inat-573191913,test,,false,,false
+inat-574004401,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-575310102,test,,false,,false
+inat-578449690,test,,false,,false
+inat-582243980,test,,false,,false
+inat-58295377,test,,false,,false
+inat-584346421,test,,false,,false
+inat-585291568,test,,false,,false
+inat-585589234,test,,false,,false
+inat-585599920,test,its head cannot be seen,true,its head cannot be seen,true
+inat-596513512,test,,false,,false
+inat-597085800,test,,false,,false
+inat-598004576,test,,false,,false
+inat-598887376,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-599108997,test,,false,,false
+inat-604283519,test,,false,,false
+inat-606041283,test,,false,,false
+inat-639688149,test,,false,,false
+inat-649935700,test,,false,,false
+inat-65076813,test,its head cannot be seen,true,its head cannot be seen,true
+inat-66200619,test,too small,true,too small,true
+inat-664944122,test,,false,,false
+inat-666130961,test,,false,,false
+inat-67126580,test,,false,,false
+inat-672745097,test,,false,,false
+inat-686916666,test,,false,,false
+inat-748316537,test,too blurred,true,too blurred,true
+inat-7490191,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-76850388,test,too blurred,true,too blurred,true
+inat-76939538,test,,false,,false
+inat-78065543,test,,false,,false
+inat-83798344,test,,false,,false
+inat-890202,test,,false,cut off by the edge of the photo,true
+inat-89383362,test,,false,,false
+inat-92156188,test,,false,,false
+inat-96063444,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-96104785,test,partly hidden in the photo,true,partly hidden in the photo,true
+inat-98524205,test,,false,,false
+inat-9853294,test,,false,,false
+oi-05887f57bc232041,test,cut off by the edge of the photo,true,cut off by the edge of the photo,true
+oi-0a1f4761dc7fe1eb,test,,false,,false
+oi-0a843190a576c7b6,test,,false,,false
+oi-0c5e27b81c8feb32,test,,false,cut off by the edge of the photo,true
+oi-231a05c0ba762467,test,,false,,false
+oi-28a13aaee905f4ba,test,,false,cut off by the edge of the photo,true
+oi-300be5930e547e1e,test,,false,cut off by the edge of the photo,true
+oi-30e134aa92b274cf,test,,false,,false
+oi-3d5193154dc79c52,test,,false,,false
+oi-578f0d5db982b3ac,test,,false,,false
+oi-665843d2606bf54e,test,,false,,false
+oi-69d09cf19a2914ea,test,,false,,false
+oi-71a6262fda2b739d,test,,false,,false
+oi-8457b25e4b6c5dd9,test,,false,,false
+oi-870bece713d2c252,test,,false,cut off by the edge of the photo,true
+oi-9d19629529c1a41f,test,,false,,false
+oi-a56e3a4768fe60a7,test,partly hidden in the photo,true,partly hidden in the photo,false
+oi-af12793a05c405d4,test,,false,,false
+oi-b419e040a014bb51,test,,false,,false
+oi-b5faa93f8514359c,test,,false,,false
+oi-b8ce0b53ee035b8b,test,,false,,false
+oi-b9ef26bb7cd796cc,test,,false,,false
+oi-cc6425ae40c5ab3f,test,,false,,false
+oi-d0ae7b86f30a2f57,test,its head cannot be seen,true,its head cannot be seen,true
+oi-e1a77d803ab5a536,test,,false,,false
+oi-e57c402b14046294,test,,false,cut off by the edge of the photo,true
+oi-e5da1be6c088734c,test,,false,cut off by the edge of the photo,true
+oi-eb9caeb65433f954,test,partly hidden in the photo,true,partly hidden in the photo,true
+oi-eed4c401a6420501,test,,false,,false
+ovis-2d22d3be-img_0000001,test,,false,,false
+ovis-2f5fb2a3-img_0000026,test,partly hidden in the photo,true,partly hidden in the photo,true
+ovis-60827ada-img_0000150,test,its head cannot be seen,true,its head cannot be seen,true
+ovis-a1f4c54d-img_0000030,test,,false,,false
+ovis-a4fc4f17-img_0000036,test,its head cannot be seen,true,its head cannot be seen,true
+ovis-db5319c7-img_0000029,test,too blurred,true,too blurred,true
+ovis-e7e2a0b9-img_0000056,test,,false,,false
+voc-2008_003426,test,partly hidden in the photo,true,cut off by the edge of the photo,true
+voc-2008_004276,test,,false,cut off by the edge of the photo,true
+voc-2008_007788,test,,false,cut off by the edge of the photo,true
+voc-2008_008105,test,,false,,false
+voc-2008_008287,test,,false,,false
+voc-2008_008461,test,partly hidden in the photo,true,partly hidden in the photo,true
+voc-2009_002536,test,too small,true,too small,true
+voc-2009_003273,test,partly hidden in the photo,true,cut off by the edge of the photo,true
+voc-2009_003498,test,,false,,false
+voc-2009_003858,test,,false,,false
+voc-2010_001069,test,,false,,false
+voc-2010_002142,test,,false,,false
+voc-2010_003743,test,,false,,false
+voc-2010_004431,test,too small,true,too small,true
+voc-2010_005498,test,,false,cut off by the edge of the photo,true
+voc-2011_000002,test,,false,,false
+voc-2011_000734,test,its head cannot be seen,true,its head cannot be seen,true
+voc-2011_000831,test,,false,,false

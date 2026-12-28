@@ -25,11 +25,12 @@ const KNOWN: &[Known] = &[
     },
     Known {
         role: Role::Cutout,
-        name: "birefnet-lite-768-8-bit",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v3/birefnet-lite-768-8-bit.onnx",
-        md5: "466128ea8a8ad1c282b6338b65ef0d05",
-        bytes: 46_401_051,
+        name: "bird-cutout-768",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v4/bird-cutout-768.onnx",
+        md5: "f67809ebe33d592aea3d6ba982b127a1",
+        bytes: 2_556_792,
     },
+    ANY_SUBJECT,
     Known {
         role: Role::Quality,
         name: "quality-model-v1",
@@ -46,7 +47,17 @@ const KNOWN: &[Known] = &[
     },
 ];
 
-/// The same models as files for browsers, made by `tools/web_models.py`.
+/// The cutout model for subjects that are not birds. The default one was trained on birds alone.
+#[cfg(not(target_arch = "wasm32"))]
+pub const ANY_SUBJECT: Known = Known {
+    role: Role::Cutout,
+    name: "birefnet-lite-768-8-bit",
+    url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v3/birefnet-lite-768-8-bit.onnx",
+    md5: "466128ea8a8ad1c282b6338b65ef0d05",
+    bytes: 46_401_051,
+};
+
+/// The same models for browsers. `tools/web_models.py` makes the files, except for the cutout model, which needs no changes.
 #[cfg(target_arch = "wasm32")]
 const KNOWN: &[Known] = &[
     Known {
@@ -59,11 +70,11 @@ const KNOWN: &[Known] = &[
     },
     Known {
         role: Role::Cutout,
-        name: "birefnet-lite-768-web",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/birefnet-lite-768-web.onnx",
-        md5: "a1c21bb0a87f536609331c67c7da988c",
-        sha256: "2657776ae0790d06a2727b8e79e77cdf50fc5b731facee1f8c7585ac36c81a87",
-        bytes: 47_595_538,
+        name: "bird-cutout-768",
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v4/bird-cutout-768.onnx",
+        md5: "f67809ebe33d592aea3d6ba982b127a1",
+        sha256: "1edea4a002e62fddfa534e847f8c9c632b51645f282c490a848788dbfee9bbbc",
+        bytes: 2_556_792,
     },
     Known {
         role: Role::Quality,
@@ -173,6 +184,11 @@ impl Choice {
             cache: variable(&names[3]).map(|folder| with_home(folder.into())),
             names,
         }
+    }
+
+    /// Whether this is beaker's own model.
+    pub fn is_default(&self) -> bool {
+        self.path.is_none() && self.url.is_none() && self.md5.is_none()
     }
 
     /// The directory for downloaded models.
@@ -307,8 +323,7 @@ pub fn is_here(known: &Known, folder: &Path) -> bool {
 /// configured.
 pub fn missing(role: Role, choice: &Choice) -> Option<u64> {
     let (known, folder) = (default_model(role), choice.folder().ok()?);
-    let is_known = choice.path.is_none() && choice.url.is_none();
-    (is_known && !is_here(known, &folder)).then_some(known.bytes)
+    (choice.is_default() && !is_here(known, &folder)).then_some(known.bytes)
 }
 
 /// Expands a leading `~`, since shells do not do this inside quotes.

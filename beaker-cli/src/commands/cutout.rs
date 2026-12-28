@@ -5,11 +5,13 @@ use std::process::ExitCode;
 use anyhow::Result;
 use beaker::count;
 use beaker::cutout::{on_background, Cutter, Subject};
-use beaker::models::Role;
+use beaker::models::{fetch, Role, ANY_SUBJECT};
 use beaker::record;
+use beaker::session::Model;
 
 use super::{check_usage, open, Finder, Job};
 use crate::cli::{Cutout, General, ModelArgs, Target};
+use crate::progress;
 
 pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     let output = args.to.output.as_ref();
@@ -29,7 +31,15 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     let finder =
         (!args.any_subject).then(|| Finder::unopened(&job, &ModelArgs::default(), &args.search));
     let finder = finder.transpose()?;
-    let cutter = Cutter::new(open(Role::Cutout, &args.model, general)?)?;
+    let choice = args.model.choice(Role::Cutout);
+    let model = if args.any_subject && choice.is_default() {
+        let watch = progress::watch();
+        let file = fetch(&ANY_SUBJECT, &choice, &watch)?;
+        Model::open(&file, general.session(), &watch)?
+    } else {
+        open(Role::Cutout, &args.model, general)?
+    };
+    let cutter = Cutter::new(model)?;
     finder.as_ref().map(Finder::open).transpose()?;
     job.run(
         |item, photo, record| {

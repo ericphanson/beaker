@@ -16,6 +16,7 @@ Beaker saves nothing there. That is 1 photo of sealed-1, and none of dev.
 | sealed-1 | 2026-12-26 | e4a56f3 | Do the rules of the cutout, as changed on dev, hold on photos that nobody saw? | after: 21.5% (19.1 to 24.0) spoiled of 1347; compared with base, after-unclipped, after-pieces, after-margin-0, after-whole, after-once, after-join-mean, after-levels, after-peak, after-visible, after-isnet, after-colour-photo, after-colour-nearest, after-colour-wide |
 | sealed-1 | 2026-12-26 | 987ea07 | Afterwards: false detections, without the 6 photos that show birds after all | after: 21.5% (19.1 to 24.0) spoiled of 1347; compared with after-peak |
 | sealed-1 | 2026-12-26 | 319a02c, program a359466 | The program as people get it, after the merge with the detector's rules: do the published numbers hold? | merged: 21.8% (19.4 to 24.3) spoiled of 1347; compared with after, unmerged, base |
+| sealed-2 | 2026-12-28 | f4a6ead | Can the small cutout model replace ISNet and BiRefNet_lite? | small: 20.2% (17.8 to 22.8) spoiled of 1340; compared with small-768, edgetam, isnet, lite |
 
 ## A repair after sealed-1
 
@@ -49,3 +50,10 @@ it is 0.4 points more (0.0 to 0.8), 16 and 6. Five of the 7 and all 16 come from
 
 Sealed-1 has now shown what a threshold of 0.5 instead of 0.46 does to cutouts, so it can no longer decide about
 that.
+
+## The small cutout model
+
+Sealed-2 was opened once, for five models on the same photos, with the files, the criteria and the labels committed before
+([PLAN-small-model.md](./PLAN-small-model.md)). The 80 cutouts were ranked before the report was made. The comparisons with
+`small-768` in [RESULTS.md](./RESULTS.md#the-small-cutout-model) come from the same runs. Sealed-2 can't decide about cutout models any
+more, and sealed-3 is still closed.

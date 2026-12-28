@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::process::ExitCode;
 
 use anyhow::Result;
-use beaker::models::{fetch, is_here, known, others, Choice, Role};
+use beaker::models::{fetch, is_here, known, others, Choice, Role, ANY_SUBJECT};
 
 use super::print_all;
 use crate::cli::Models;
@@ -23,11 +23,15 @@ pub fn run(args: &Models) -> Result<ExitCode> {
         } else {
             "not downloaded yet"
         };
+        let use_for = match model.name == ANY_SUBJECT.name {
+            true => ", for cutout --any-subject",
+            false => "",
+        };
         let megabytes = model.bytes as f64 / 1e6;
         let role = model.role.name();
         writeln!(
             text,
-            "{role:<8} {:<34} {megabytes:>4.0} MB  {state}",
+            "{role:<8} {:<34} {megabytes:>4.0} MB  {state}{use_for}",
             model.name
         )?;
     }

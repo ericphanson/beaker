@@ -11,6 +11,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // Browsers close pages that use too much memory, and phones allow less. On these devices, only one model is open at a time.
 const isPhone = /Android|iPhone|iPad/.test(navigator.userAgent);
+const IS_WEBKIT = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
 const LITTLE_MEMORY = (navigator.deviceMemory ?? (isPhone ? 4 : 8)) <= 4;
 export const hasLittleMemory = () => LITTLE_MEMORY;
 const inMemory = new Set();
@@ -304,7 +305,10 @@ async function openOnCpu(content, path, way) {
   if (way === 'threads' && !crossOriginIsolated) throw new Error('this page may not use threads');
   const ort = await import(`${path}ort.wasm.min.mjs`);
   ort.env.wasm.wasmPaths = path;
-  if (way === 'thread') ort.env.wasm.numThreads = 1; // By default half of the cores, but at most 4
+  // By default half of the cores, but at most 4. With 3 or 4, all of 9 test pages in Playwright's WebKit on Linux crashed
+  // after a few models. With 2, none of 5 did.
+  if (way === 'thread') ort.env.wasm.numThreads = 1;
+  else if (IS_WEBKIT) ort.env.wasm.numThreads = 2;
   const session = await ort.InferenceSession.create(content, { executionProviders: ['wasm'], logSeverityLevel: 3 });
   const run = async inputs => {
     const tensors = session.inputMetadata.map(({ name, shape }, i) => [name, new ort.Tensor('float32', inputs[i], shape)]);

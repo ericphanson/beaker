@@ -115,7 +115,7 @@ If a photo fails, beaker prints the error to stderr and continues with the other
 
 By default, beaker uses the fastest device that is available for each model:
 
-- **Macs with Apple silicon and macOS 15 or newer:** The detector, the species model and the cutout model run on the GPU, using Core ML. The quality model always runs on the CPU. When you use a model for the first time, macOS has to prepare it, which usually takes about a second, but we have seen up to 15 seconds. This happens again after an update of macOS.
+- **Macs with Apple silicon and macOS 15 or newer:** The detector and the species model run on the GPU, using Core ML. So does the model of `cutout --any-subject`. The cutout model for birds and the quality model are small and run on the CPU. When you use a model for the first time, macOS has to prepare it, which usually takes about a second, but we have seen up to 15 seconds. This happens again after an update of macOS.
 - **Macs with an M5 or newer and macOS 26 or newer:** <!-- metal_detect --> The detector uses beaker's own implementation for these GPUs instead of Core ML, which reduces the time for `detect` by 32 to 56% on an M5 Max. If this implementation doesn't work on your computer, beaker prints a warning and falls back to Core ML. To always use Core ML, pass `--device coreml`.
 - **NVIDIA GPUs:** Build beaker with `--features cuda`.
 - **Everything else:** The CPU, with all cores. Use `--threads 4`, for example, to leave some of them for other programs.
@@ -137,7 +137,9 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 | Cutout model | `BEAKER_CUTOUT_MODEL_PATH`, `BEAKER_CUTOUT_MODEL_URL`, `BEAKER_CUTOUT_MODEL_CHECKSUM` |
 | Quality model | `BEAKER_QUALITY_MODEL_PATH`, `BEAKER_QUALITY_MODEL_URL`, `BEAKER_QUALITY_MODEL_CHECKSUM` |
 
-The model has to have the same inputs and outputs as the one it replaces. [`identify/README.md`](../identify/README.md#onnx-file) documents them for the species model. `beaker version` shows which models and environment variables are in use.
+The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
+
+The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. [`identify/README.md`](../identify/README.md#onnx-file) documents them for the species model. `beaker version` shows which models and environment variables are in use.
 
 ## Upgrading from 0.6
 

@@ -40,7 +40,7 @@ pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
     analyze, ask, can_pick_folders, cut, give, keep, make_tiles, missing, open, own, read,
-    remove_own, save, unavailable, Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
+    remove_own, save, Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
 
 pub enum News {
@@ -211,11 +211,12 @@ fn copy_name(id: &str, part: Option<PixelRect>, level: u32) -> String {
     }
 }
 
-/// The name under which a cutout is kept. Another model makes another one.
+/// The name under which a cutout is kept. Another model makes another one. The number goes up when `About` has more to
+/// tell.
 fn cutout_name(cut: &Cut) -> String {
     let model = model_name(Role::Cutout);
     let model = &model[..model.len().min(8)];
-    format!("{}-{}-1-{model}", crate::kept::id(&cut.path), cut.index)
+    format!("{}-{}-2-{model}", crate::kept::id(&cut.path), cut.index)
 }
 
 /// Makes a picture from a copy that was kept as JPEG.
