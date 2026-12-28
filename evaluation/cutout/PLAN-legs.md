@@ -17,6 +17,11 @@ rejects wrong outlines, and marks the photos of Open Images in which the "bird" 
 `checks/sealed-3.csv`, which are committed first. `coco-511088` and the clip `ovis-f3c0f0cf` are left out in any case
 ([OPENED.md](./OPENED.md)).
 
+This has been done. The judge left out 143 of 756 photos, answered 48 of the 49 questions about photos with known answers correctly, and
+gave the same verdict on all 76 photos that were shown twice. The photos with known answers are those of `sealed-2`, since this judge had
+not seen them. In 2 photos of Open Images, the "bird" is food. `checks/sealed-3-food.csv` lists them together with `coco-511088` and the
+4 photos of the clip.
+
 ## Runs
 
 All runs get the same boxes from `beaker detect`, and the cutouts come from [evaluate.py](../../cutout-model/evaluate.py), as for
@@ -54,7 +59,15 @@ doesn't claim that it loses fewer legs on the test photos.
 The limits of questions 2 to 4 allow for chance: `sealed-3` has fewer than half as many photos as the validation set, so the intervals will
 be about 1.5 times as wide.
 
-We also report, without a criterion: all measures for `lite` and `isnet`, the thin pixels kept, the error at the outline and on the reduced
+**Looking at the cutouts.** Before the opening, 60 photos in which the largest bird is 200 pixels or longer are shown as in a collage, with
+`small-768`, `legs`, `lite` and `isnet` side by side in random order and without names. In 30 of them, the largest bird has thin legs
+according to its outline. The judge ranks the cutouts and notes defects, and the names are uncovered after the answers are committed. If
+`legs` looks worse than `small-768` in more photos than it looks better, with a 95% interval that excludes a tie, the first version stays.
+
+The cutouts don't come from `beaker cutout` as the [protocol](../README.md#protocol) asks, since the program has to be built with a model
+first. If the second version passes, the program has to repeat the result of `legs` on the validation photos.
+
+We also report, without a criterion: the failure rate in each subgroup of `score.py`, all measures for `lite` and `isnet`, the thin pixels kept, the error at the outline and on the reduced
 photos, and failures only where the detector found all birds.
 
 One opening, after all four runs are there. `evaluate.py` names a run after its file, so the files are copied under the names above first:

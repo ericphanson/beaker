@@ -160,10 +160,11 @@ def measure_one(job) -> list[dict]:
 
 def photos(data: Path, part: str) -> pl.DataFrame:
     files = score.listed(part).filter(pl.col("birds") > 0)
-    checked = score.HERE / "checks" / f"{part}.csv"
-    if checked.exists():
-        rejected = pl.read_csv(checked).filter("rejected")
-        files = files.filter(~pl.col("id").is_in(rejected["id"].implode()))
+    for name in (part, f"{part}-food"):
+        checked = score.HERE / "checks" / f"{name}.csv"
+        if checked.exists():
+            rejected = pl.read_csv(checked).filter("rejected")
+            files = files.filter(~pl.col("id").is_in(rejected["id"].implode()))
     return files.sort("id")
 
 
