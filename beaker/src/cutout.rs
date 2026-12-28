@@ -174,14 +174,16 @@ fn up_to_the_edge(region: &PixelRect, width: u32, height: u32) -> PixelRect {
 /// its perch, its reflection, a hand or another bird.
 fn clear_outside(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect) {
     let (rows, columns) = opacity.dim();
-    let is_inside = |index: usize, count: usize, view: (u32, u32), region: (u32, u32)| {
-        let place = view.0 as f32 + (index as f32 + 0.5) / count as f32 * view.1 as f32;
-        (region.0 as f32..=(region.0 + region.1) as f32).contains(&place)
+    let are_inside = |count: usize, view: (u32, u32), region: (u32, u32)| {
+        Vec::from_iter((0..count).map(|index| {
+            let place = view.0 as f32 + (index as f32 + 0.5) / count as f32 * view.1 as f32;
+            (region.0 as f32..=(region.0 + region.1) as f32).contains(&place)
+        }))
     };
+    let columns = are_inside(columns, (view.x, view.width), (region.x, region.width));
+    let rows = are_inside(rows, (view.y, view.height), (region.y, region.height));
     for ((y, x), value) in opacity.indexed_iter_mut() {
-        if !is_inside(x, columns, (view.x, view.width), (region.x, region.width))
-            || !is_inside(y, rows, (view.y, view.height), (region.y, region.height))
-        {
+        if !(rows[y] && columns[x]) {
             *value = 0.0;
         }
     }
@@ -196,7 +198,8 @@ fn join(mask: &mut GrayImage, view: PixelRect, opacity: ArrayView2<f32>) -> Resu
         .zip(opacity.par_chunks(view.width as usize))
         .for_each(|(row, seen)| {
             for (alpha, seen) in row[view.x as usize..].iter_mut().zip(seen) {
-                *alpha = (*alpha).max((seen.0 * 255.0).round() as u8);
+                // The cast truncates, and turns what is below 0 or above 255 into 0 or 255. `round` is slow in browsers.
+                *alpha = (*alpha).max((seen.0 * 255.0 + 0.5) as u8);
             }
         });
     Ok(())
@@ -281,15 +284,24 @@ impl Subject {
 pub fn cut(pixels: &RgbImage, mask: &GrayImage) -> RgbaImage {
     assert_eq!(pixels.dimensions(), mask.dimensions());
     let mut cutout = RgbaImage::new(pixels.width(), pixels.height());
-    let wide = wide_averages(pixels, mask);
-    cutout.par_enumerate_pixels_mut().for_each(|(x, y, out)| {
-        let alpha = mask.get_pixel(x, y).0[0];
-        let [r, g, b] = match alpha {
-            0 => return,
-            255 => pixels.get_pixel(x, y).0,
-            _ => subject_color(pixels, mask, &wide, x, y),
-        };
-        *out = Rgba([r, g, b, alpha]);
+    let Some(area) = bounds(mask, 1) else {
+        return cutout;
+    };
+    let wide = wide_averages(pixels, mask, &area);
+    let rows = cutout.par_chunks_mut(pixels.width() as usize * 4);
+    let rows = rows.enumerate().skip(area.y as usize);
+    rows.take(area.height as usize).for_each(|(y, row)| {
+        let row = row.chunks_exact_mut(4).enumerate().skip(area.x as usize);
+        for (x, out) in row.take(area.width as usize) {
+            let (x, y) = (x as u32, y as u32);
+            let alpha = mask.get_pixel(x, y).0[0];
+            let [r, g, b] = match alpha {
+                0 => continue,
+                255 => pixels.get_pixel(x, y).0,
+                _ => subject_color(pixels, mask, &wide, x, y),
+            };
+            out.copy_from_slice(&[r, g, b, alpha]);
+        }
     });
     cutout
 }
@@ -340,17 +352,28 @@ impl Sum {
     }
 }
 
-/// The average colors around each block of the photo, in row-major order.
-fn wide_averages(pixels: &RgbImage, mask: &GrayImage) -> Vec<Pair> {
+/// The average colors around each block of the photo, in row-major order. They are only computed for blocks in and next
+/// to `area`, which has all pixels that are not transparent.
+fn wide_averages(pixels: &RgbImage, mask: &GrayImage, area: &PixelRect) -> Vec<Pair> {
     let (width, height) = pixels.dimensions();
     let (columns, rows) = (width.div_ceil(BLOCK), height.div_ceil(BLOCK));
     let place = |index: usize| (index as u32 % columns, index as u32 / columns);
+    let is_near = |index: usize, reach: u32| {
+        let (column, row) = place(index);
+        let near = |block: u32, start: u32, length: u32| {
+            (start / BLOCK..=(start + length - 1) / BLOCK + 2 * reach).contains(&(block + reach))
+        };
+        near(column, area.x, area.width) && near(row, area.y, area.height)
+    };
     let blocks: Vec<(Sum, Sum)> = (0..columns as usize * rows as usize)
         .into_par_iter()
         .map(|index| {
             let (column, row) = place(index);
             let (left, top) = (column * BLOCK, row * BLOCK);
             let mut sums = (Sum::default(), Sum::default());
+            if !is_near(index, REACH + 1) {
+                return sums;
+            }
             for y in top..(top + BLOCK).min(height) {
                 for x in left..(left + BLOCK).min(width) {
                     let (color, alpha) = look(pixels, mask, x, y);
@@ -365,6 +388,9 @@ fn wide_averages(pixels: &RgbImage, mask: &GrayImage) -> Vec<Pair> {
     (0..blocks.len())
         .into_par_iter()
         .map(|index| {
+            if !is_near(index, 1) {
+                return Pair::default();
+            }
             let (column, row) = place(index);
             let mut sums = (Sum::default(), Sum::default());
             for y in row.saturating_sub(REACH)..(row + REACH + 1).min(rows) {
@@ -395,7 +421,7 @@ fn subject_color(pixels: &RgbImage, mask: &GrayImage, wide: &[Pair], x: u32, y: 
     }
     let (color, alpha) = look(pixels, mask, x, y);
     let (subject, _) = unmix(color, alpha, (sums.0.average(), sums.1.average()));
-    subject.map(|value| value.round() as u8)
+    subject.map(|value| (value + 0.5) as u8)
 }
 
 fn look(pixels: &RgbImage, mask: &GrayImage, x: u32, y: u32) -> (Color, f32) {
@@ -418,7 +444,7 @@ fn unmix(seen: Color, alpha: f32, (subject, background): Pair) -> Pair {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use image::Luma;
 
     use super::*;
@@ -577,7 +603,7 @@ mod tests {
     }
 
     /// A cutter, the photo of a magpie, and its box.
-    fn magpie(file: Result<crate::models::ModelFile>) -> (Cutter, Photo, BBox) {
+    pub fn magpie(file: Result<crate::models::ModelFile>) -> (Cutter, Photo, BBox) {
         let model = Model::open(&file.unwrap(), Default::default(), &Default::default()).unwrap();
         let photo = crate::photo::read("../example.jpg".as_ref()).unwrap();
         let magpie = BBox::new(360.0, 380.0, 1010.0, 780.0);
