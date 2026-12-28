@@ -111,9 +111,9 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     await page.waitForFunction(() => beaker.report().frames, null, { timeout: 10000 });
     const { frames, draws, bytes, pixels, work } = await page.evaluate(() => beaker.report());
     console.log(name, JSON.stringify({ frames, draws, bytes, pixels, work }));
-    assert.ok(draws.worst < 80, `${draws.worst} draw calls in a frame`);
-    assert.ok(bytes.worst < 250_000, `${bytes.worst} bytes of triangles in a frame`);
-    assert.ok(pixels.worst < 500_000, `${pixels.worst} pixels uploaded in a frame`);
+    assert.ok(draws.worst < 60, `${draws.worst} draw calls in a frame`);
+    assert.ok(bytes.worst < 150_000, `${bytes.worst} bytes of triangles in a frame`);
+    assert.ok(pixels.worst < 200_000, `${pixels.worst} pixels uploaded in a frame`);
     assert.ok(work.median < 10, `${work.median} ms for a frame`);
     const { antialias } = await page.evaluate(() => document.getElementById('beaker').getContext('webgl2').getContextAttributes());
     assert.equal(antialias, false);
