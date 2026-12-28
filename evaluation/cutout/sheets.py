@@ -356,7 +356,9 @@ def make(data: Path, part: str, items: list[tuple[str, str]], only: int | None):
 
 def make_food(data: Path, part: str, across: int = 8, side: int = 160):
     shelf, files = Shelf(data), pl.read_parquet(HERE / "files.parquet")
-    files = files.filter((pl.col("split") == part) & (pl.col("source") == "open-images"))
+    files = files.filter(
+        (pl.col("split") == part) & (pl.col("source") == "open-images")
+    )
     names = files["id"].sort().to_list()
     folder = data / "labels" / "sheets" / neutral(f"{part}-food")
     folder.mkdir(parents=True, exist_ok=True)
@@ -473,7 +475,11 @@ def grade(data: Path, part: str, paths: list[Path]):
     with (HERE / "checks" / f"{part}.csv").open("w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(
-            ("id", "rejected", *(f"{c}_{k + 1}" for k in range(len(judges)) for c in ANSWERS))
+            (
+                "id",
+                "rejected",
+                *(f"{c}_{k + 1}" for k in range(len(judges)) for c in ANSWERS),
+            )
         )
         out = 0
         for name, n in sorted(first.items()):

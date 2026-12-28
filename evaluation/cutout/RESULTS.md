@@ -6,7 +6,8 @@ outlines drawn or checked by people.
 
 We changed the rules on a validation set, wrote down pass criteria, and then used a held-out test set. The questions and
 criteria are in [PLAN.md](./PLAN.md), [OPENED.md](./OPENED.md) records each use of the test set, and
-[reports/](./reports/) has the full tables. The results are from 26 December 2026.
+[reports/](./reports/) has the full tables. The results are from 26 December 2026, and those for the
+[small cutout model](#the-small-cutout-model) from 28 December.
 
 ## Summary
 
@@ -36,6 +37,8 @@ The numbers in parentheses are 95% confidence intervals.
   the detector.
 - **BiRefNet_lite is much better than ISNet.** With ISNet, the failure rate on the test set is 16.1 points higher.
   [MODELS.md](./MODELS.md) compares about 30 other models on the validation set, and finds much smaller and faster ones.
+- **Our own small model is better than BiRefNet_lite.** With a download of 2.6 MB, its failure rate is 5 points lower on new test
+  photos ([details](#the-small-cutout-model)). Beaker does not use it yet.
 - **The color correction at soft edges failed its original criterion**, which was for very narrow edges. It is still
   better than both alternatives there.
 
@@ -56,7 +59,7 @@ Both sets combine several public datasets. `files.parquet` lists the photos with
 | Photos without birds, from COCO and Open Images | 1,253 | 1,120 | mostly people, rooms and streets |
 
 The scripts call the validation set `dev`. The held-out test set consists of three parts, and this report uses only the
-first, `sealed-1`. Photos by the same photographer, or from the same video or series, are always in the same set, if we
+first, `sealed-1`, except for the [small cutout model](#the-small-cutout-model), which was tested on the second. Photos by the same photographer, or from the same video or series, are always in the same set, if we
 know that they belong together. We found [one exception](#appendix-details-for-the-record) later.
 
 The two sets do not have the same mix of sources, which explains most of the difference in their failure rates. The
@@ -236,6 +239,82 @@ set. It is now 200 and 174.
 The full tables are in [sealed-1-merged.md](./reports/sealed-1-merged.md) for the test set and
 [dev-merged.md](./reports/dev-merged.md) for the validation set. They call the version before this evaluation `base`,
 commit eeea560 `unmerged` and commit a359466 `merged`. In all tables, failed cutouts are called `spoiled`.
+
+## The small cutout model
+
+BiRefNet_lite is too large and too slow for phones, and for browsers without WebGPU. We trained two small networks on birds
+([cutout-model/](../../cutout-model/README.md)) and compared them with BiRefNet_lite, ISNet, and EdgeTAM, the best small model in
+[MODELS.md](./MODELS.md). For this we opened the second part of the test set, `sealed-2`, which nobody had used before. The questions
+and criteria were written down first ([PLAN-small-model.md](./PLAN-small-model.md)).
+
+**Beaker should use the new model with an input of 768 pixels everywhere:** in browsers, on phones and in the command. Its failure rate
+is 5 points lower than that of BiRefNet_lite and half that of ISNet. Its edges are about as good as those of BiRefNet_lite, it is a
+download of 2.6 MB instead of 46 MB, and it takes 0.07 s per bird in WebAssembly with four threads.
+
+Test set, 1,340 photos with birds:
+
+| | New, 768 pixels | New, 512 pixels | EdgeTAM | BiRefNet_lite | ISNet |
+|---|---|---|---|---|---|
+| **Failure rate** | **20.0% (17.6 to 22.5)** | 20.2% (17.8 to 22.8) | 22.6% (20.1 to 25.3) | 25.1% (22.4 to 27.9) | 40.4% (37.5 to 43.6) |
+| Only the 1,182 photos in which the detector found all birds | 9.3% (7.6 to 11.0) | 9.6% (7.8 to 11.3) | 12.3% (10.3 to 14.3) | 15.1% (12.8 to 17.3) | 32.5% (29.6 to 35.4) |
+| Two or more birds, 358 photos | 37.4% | 38.5% | 38.5% | 48.9% | 75.4% |
+| With a limit of 5% instead of 10% | 25.3% | 27.9% | 30.4% | 32.0% | 48.4% |
+| With a limit of 20% | 16.4% | 17.1% | 17.8% | 21.0% | 33.7% |
+| Hazy background | 1.1% (0.6 to 1.7) | 1.4% (0.8 to 2.1) | 4.2% (3.1 to 5.4) | 0.6% (0.1 to 1.3) | 14.5% (12.5 to 16.7) |
+| Download | 2.6 MB | 1.9 MB | 9.8 MB | 46 MB | 179 MB |
+| Time per bird in WebAssembly, 4 threads / 1 thread | 0.07 / 0.18 s | 0.03 / 0.07 s | 0.15 / 0.34 s | 2.9 / 9.4 s | 2.2 / 8.3 s |
+| WebAssembly memory | 87 MB | 50 MB | 0.15 GB | 1.6 GB | 0.8 GB |
+
+Times and memory were not measured on the test set. Those for the new models are without preparing the photo or writing the result, and
+come from a different machine than the others ([cutout-model/](../../cutout-model/README.md)).
+
+The 768-pixel model compared with each of the others, photo by photo. Negative numbers and ratios below 1 are in its favor:
+
+| Compared with | Failure rate, in points | Hazy background, in points | Error at soft edges, ratio |
+|---|---|---|---|
+| New, 512 pixels | -0.2 (-1.1 to 0.7) | -0.2 (-0.8 to 0.4) | 0.92 (0.87 to 0.96) |
+| EdgeTAM | -2.6 (-3.9 to -1.3) | -3.1 (-4.1 to -2.1) | 0.77 (0.72 to 0.82) |
+| BiRefNet_lite | -5.1 (-6.8 to -3.3) | 0.5 (-0.2 to 1.2) | 0.95 (0.87 to 1.04) |
+| ISNet | -20.4 (-22.7 to -18.2) | -13.4 (-15.5 to -11.4) | 0.64 (0.57 to 0.72) |
+
+Both new models meet all criteria. Compared with ISNet, their failure rates are lower in all 17 subgroups with 100 photos or more, and
+all the 99% intervals exclude 0.
+
+**Looking at the cutouts.** We placed 80 random birds next to each other on light, dark and red backgrounds at the size of a collage, with
+the five models in random order and without names, and an AI judge ranked them before any result was known:
+
+| | New, 768 pixels | New, 512 pixels | EdgeTAM | BiRefNet_lite | ISNet |
+|---|---|---|---|---|---|
+| Mean rank, 1 to 5 | 2.4 | 2.8 | 3.9 | 2.3 | 3.6 |
+| No visible defect | 63 | 56 | 23 | 64 | 28 |
+| A leg, a beak, a tail or another part is missing | 8 | 9 | 25 | 11 | 17 |
+| Background is left | 6 | 12 | 12 | 5 | 14 |
+| Partly transparent, or haze around the bird | 0 | 1 | 0 | 0 | 33 |
+| Pale rim or jagged edge | 4 | 2 | 30 | 0 | 0 |
+| The 768-pixel model is better / as good / worse | | 31 / 37 / 12 | 58 / 14 / 8 | 19 / 39 / 22 | 49 / 20 / 11 |
+
+The two new models fail equally often, but the cutouts of the larger one are cleaner: toes and beaks are complete more often, and less
+of the perch is left. The difference to the 512-pixel model is 24 points of the photos (9 to 39), which is why we chose the
+larger one, as the plan requires. The judge couldn't tell the new models apart, but may have recognized EdgeTAM by its jagged edges and
+ISNet by its haze.
+
+**What still fails.** We looked at 60 random failures of the 512-pixel model. In 41 of them the detector missed a bird, or took a
+reflection or a garden gnome for one. In 9 the label is wrong or incomplete, and in 10 the cutout model made the mistake, mostly in
+flocks of birds that overlap. Of the 268 failures of the 768-pixel model, 158 are photos in which the detector missed a bird. Some of these
+birds are large and easy to see, such as a barn owl in its hole. The detector's confidence for it is 0.46, and the threshold is 0.5.
+
+**Limits of this test:**
+
+- One AI judge checked the labels, and not two as for `sealed-1`. On `sealed-1`, the failure rate is about 1 point higher with only one of
+  the judges. We left out 152 of the 758 photos, and the judge answered
+  48 of 49 control questions correctly.
+- A script made the cutouts with the steps of the program, because beaker can't pass the bounding box to a model yet. On the validation
+  set, such a script agrees with the program to within 0.1 points.
+- The photos without birds were not used. Whether beaker finds a bird in them depends on the detector and not on the cutout model.
+- We haven't timed the model on a phone yet.
+
+The complete tables are in [reports/sealed-2.md](./reports/sealed-2.md), and the ranking of the 80 cutouts is in
+[labels/sealed-2-look.csv](./labels/sealed-2-look.csv).
 
 ## Limitations
 

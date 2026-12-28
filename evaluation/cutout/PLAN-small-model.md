@@ -1,5 +1,10 @@
 # Cutout: plan for the small model
 
+**Outcome:** both new models pass all six questions. In the blind comparison of 80 cutouts, `small-768` was better than `small` in 31
+photos and worse in 12, so we release `small-768`, as planned below. The results are in
+[RESULTS.md](./RESULTS.md#the-small-cutout-model). We ranked the 80 cutouts before the opening and not after it, so the judge didn't
+know any result.
+
 Beaker cuts out birds with BiRefNet_lite, which needs 46 MB, 1.7 GB of memory and 3 seconds or more per bird in a browser.
 [cutout-model/](../../cutout-model/) trains a small network on birds alone to replace it. This file sets the final test: what we
 compare, on which photos, and what counts as a pass. It was committed before anybody opened the photos. The photos, labels and
@@ -25,7 +30,7 @@ Before the opening, the labels of `sealed-2` are checked as PLAN.md describes un
 - **Food.** The judge also looks at all photos of Open Images, and leaves out those in which the "bird" is food
   ([OPENED.md](./OPENED.md)).
 
-This has been done. The judge left out 152 of 758 photos, answered 34 of the 35 questions about photos with known answers correctly, and
+This has been done. The judge left out 152 of 758 photos, answered 48 of the 49 questions about photos with known answers correctly, and
 gave the same verdict on all 76 photos that were shown twice. In 6 photos of Open Images, the "bird" is food. The answers are in
 `labels/sealed-2.csv`, and `checks/` has the photos to leave out.
 
@@ -57,7 +62,6 @@ related photos.
 | 3 | Is the background clean? | hazy photos, `small` minus `lite` | the upper end of the interval is at most 3 points | the levels in the exported graph are chosen again on the validation photos, and the claim is left out |
 | 4 | Are the edges good? | edge error on the reduced photos, `small` divided by `lite` | the ratio is at most 1.15, and `small` is lower than `isnet` | the documentation says that the edges are coarser |
 | 5 | Is there a kind of photo on which it is worse than ISNet? | failure rate in each subgroup of 100 photos or more | no 99% interval lies above 0 | the documentation names the subgroup |
-
 | 6 | Is it at least as good as the best existing model of its size? | failure rate, `small` minus `edgetam` | the upper end of the interval is at most 2 points | EdgeTAM is released instead, if it passes questions 1, 3 and 4 |
 
 `small-768` has crisper edges and takes more than twice as long. If `small` fails question 1, 3 or 4 and `small-768` passes all three, we

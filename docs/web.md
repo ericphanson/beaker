@@ -426,6 +426,10 @@ the unpacking in JavaScript or Rust and evaluate the models again. 4 bits would 
 
 ### A faster cutout
 
+**This has been solved by [our own cutout model](../cutout-model/README.md):** a download of 2.6 MB that takes 0.07 s per bird with 4
+threads and 0.18 s with one, needs 87 MB of memory, and fails less often than BiRefNet_lite. It is not built in yet. The rest of this
+section is the comparison that led to it.
+
 For browsers without WebGPU, and for phones, BiRefNet is too slow and too large. We gave other models the same 100 crops, and
 compared their masks with BiRefNet's. Times are for a whole cutout on wasm in Chromium. We ran the models in 32 bits
 (BiRefNet 512 in 16):

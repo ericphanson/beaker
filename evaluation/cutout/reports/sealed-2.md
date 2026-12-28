@@ -15,9 +15,6 @@
 | nothing shown | 84 of 1340 | 6.3% (4.8 to 7.9) |
 | nothing shown of detected birds | 0 of 1256 | 0.0% (0.0 to 0.3) |
 
-|  | photos | share, 95% interval |
-| --- | --- | --- |
-
 | photos with | n | spoiled, 95% interval |
 | --- | --- | --- |
 | largest bird under 10% | 191 | 52.4% (44.7 to 59.8) |
@@ -87,9 +84,6 @@ With another bird within the margin:
 | --- | --- | --- | --- |
 | spoiled | 9 | 3 | -2.4 points (-5.1 to +0.0) |
 
-|  | only first | only other | difference, 95% interval |
-| --- | --- | --- | --- |
-
 small shows nothing of detected birds, though small-768 is not spoiled: 0 of 1256, 0.0% (0.0 to 0.3)
 
 small-768 shows nothing of detected birds, though small is not spoiled: 0 of 1256, 0.0% (0.0 to 0.3)
@@ -146,9 +140,6 @@ With another bird within the margin:
 |  | only first | only other | difference, 95% interval |
 | --- | --- | --- | --- |
 | spoiled | 13 | 10 | -1.2 points (-5.3 to +2.9) |
-
-|  | only first | only other | difference, 95% interval |
-| --- | --- | --- | --- |
 
 small shows nothing of detected birds, though edgetam is not spoiled: 0 of 1256, 0.0% (0.0 to 0.3)
 
@@ -207,9 +198,6 @@ With another bird within the margin:
 | --- | --- | --- | --- |
 | spoiled | 2 | 89 | +35.2 points (+29.0 to +41.3) |
 
-|  | only first | only other | difference, 95% interval |
-| --- | --- | --- | --- |
-
 small shows nothing of detected birds, though isnet is not spoiled: 0 of 1256, 0.0% (0.0 to 0.3)
 
 isnet shows nothing of detected birds, though small is not spoiled: 40 of 1256, 3.2% (2.2 to 4.2)
@@ -266,9 +254,6 @@ With another bird within the margin:
 |  | only first | only other | difference, 95% interval |
 | --- | --- | --- | --- |
 | spoiled | 15 | 40 | +10.1 points (+3.9 to +16.2) |
-
-|  | only first | only other | difference, 95% interval |
-| --- | --- | --- | --- |
 
 small shows nothing of detected birds, though lite is not spoiled: 0 of 1256, 0.0% (0.0 to 0.3)
 
