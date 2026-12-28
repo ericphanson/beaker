@@ -3,14 +3,15 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2", "onnx>=1.19"]
 # ///
-"""Reduce the size of an ONNX model by storing its weights with 6, 8 or 16 bits.
+"""Reduce the size of an ONNX model by storing its weights with 8 or 16 bits, or some with 6.
 
     tools/shrink.py model.onnx --bits 8 --out model-small.onnx
 
 ONNX Runtime converts the weights back to 32 bits when it loads the file, so the model is as fast as before. With 8 bits,
 each row or column of a matrix (or each channel of a convolution) has its own scale. The script uses rows or columns,
-depending on which results in the smaller error. Small tensors are not changed. With 6 bits, five weights of a large tensor,
-each with one of 83 values, share 32 bits; the other tensors get 8.
+depending on which results in the smaller error. Small tensors are not changed. If the file must not be larger than --most
+megabytes, some of the large tensors get 6 bits, those first that change the least: five weights, each with one of 83
+values, share 32 bits.
 
 The output of the model changes slightly, so evaluate the result before you use it.
 """
@@ -23,6 +24,7 @@ import onnx
 from onnx import TensorProto, helper, numpy_helper
 
 LARGE = 16384  # weights of a tensor that is worth the nodes that unpack it
+SHARES = np.linspace(0.4, 1, 25)
 
 
 def widen(model: onnx.ModelProto) -> None:
@@ -41,7 +43,38 @@ def widen(model: onnx.ModelProto) -> None:
             model.graph.node.remove(node)
 
 
-def shrink(model: onnx.ModelProto, bits: int, keep: tuple[str, ...] = ()) -> None:
+def unfold(model: onnx.ModelProto) -> None:
+    """Makes initializers of the large tensors that are constants in the graph."""
+    for node in list(model.graph.node):
+        if node.op_type == "Constant" and node.attribute[0].name == "value":
+            tensor = node.attribute[0].t
+            if np.prod(tensor.dims) >= 1024:
+                tensor.name = node.output[0]
+                model.graph.initializer.append(tensor)
+                model.graph.node.remove(node)
+
+
+def steadiest(model: onnx.ModelProto, bytes: float, keep: tuple[str, ...]) -> set[str]:
+    """The large tensors that change the least with 6 bits, enough of them to save so many bytes."""
+    errors = {}
+    for tensor in model.graph.initializer:
+        large = np.prod(tensor.dims) >= LARGE and len(tensor.dims) > 1
+        if large and tensor.data_type == TensorProto.FLOAT and not tensor.name.endswith(keep):  # fmt: skip
+            values = numpy_helper.to_array(tensor)
+            whole, scale = rounded(values, 41, SHARES)
+            error = np.square(whole * scale - values).sum() / np.square(values).sum()
+            errors[tensor.name] = error, values.size * 0.2 - 700  # less the new nodes
+    chosen = set()
+    for name, (_, saved) in sorted(errors.items(), key=lambda e: e[1]):
+        if bytes > 0:
+            chosen.add(name)
+            bytes -= saved
+    return chosen
+
+
+def shrink(
+    model: onnx.ModelProto, bits: int, keep: tuple[str, ...] = (), fewer=frozenset()
+) -> None:
     tensors, nodes = [], []
     for tensor in model.graph.initializer:
         small = np.prod(tensor.dims) < 1024
@@ -51,7 +84,7 @@ def shrink(model: onnx.ModelProto, bits: int, keep: tuple[str, ...] = ()) -> Non
         name, values = tensor.name, numpy_helper.to_array(tensor)
         if bits == 16 or values.ndim < 2:
             whole, scale = values.astype(np.float16), None
-        elif bits == 6 and values.size >= LARGE:
+        elif name in fewer:
             more_tensors, more_nodes = in_fifths(name, values)
             tensors += more_tensors
             nodes += more_nodes
@@ -79,7 +112,7 @@ def in_8_bits(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def in_fifths(name: str, values: np.ndarray) -> tuple[list, list]:
     """Five weights in 32 bits: the digits of a number with the base 84."""
-    whole, scale = rounded(values, 41, np.linspace(0.4, 1, 25))
+    whole, scale = rounded(values, 41, SHARES)
     places = 84 ** np.arange(4, -1, -1, dtype=np.int64)
     digits = np.pad(whole.ravel() + 41, (0, -values.size % 5)).reshape(-1, 5)
     packed = (digits @ places).astype(np.uint32)[:, None]
@@ -150,7 +183,8 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("model", type=Path)
-    parser.add_argument("--bits", type=int, choices=(6, 8, 16), default=8)
+    parser.add_argument("--bits", type=int, choices=(8, 16), default=8)
+    parser.add_argument("--most", type=float, help="megabytes of the file")
     parser.add_argument(
         "--keep",
         nargs="+",
@@ -161,8 +195,15 @@ def main() -> None:
     args = parser.parse_args()
     model = onnx.load(args.model)
     widen(model)
-    shrink(model, args.bits, tuple(args.keep))
-    onnx.save(model, args.out)
+    unfold(model)
+    keep, small = tuple(args.keep), onnx.ModelProto()
+    small.CopyFrom(model)
+    shrink(small, args.bits, keep)
+    if args.most and (over := small.ByteSize() - args.most * 1e6) > 0:
+        fewer = steadiest(model, over, keep)
+        shrink(small := model, args.bits, keep, fewer)
+        print(len(fewer), "tensors with 6 bits")
+    onnx.save(small, args.out)
     before, after = (path.stat().st_size / 1e6 for path in (args.model, args.out))
     print(f"{before:.1f} MB to {after:.1f} MB")
 

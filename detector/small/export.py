@@ -2,7 +2,7 @@
 
     python export.py --checkpoint final.pth --dfine D-FINE --side 640 --out DIR --name NAME --thresholds BIRD HEAD EYE BEAK
 
-Writes NAME-SIDE.full (32-bit weights) and NAME-SIDE.onnx (8 bits, by ../../tools/shrink.py), with the inputs, outputs and
+Writes NAME-SIDE.full (32-bit weights) and NAME-SIDE.onnx (8 bits or fewer, by ../../tools/shrink.py), with the inputs, outputs and
 metadata of the present detector.
 """
 
@@ -63,7 +63,7 @@ def main() -> None:
     )
     parser.add_argument("--dfine", type=Path, required=True)
     parser.add_argument("--side", type=int, default=640)
-    parser.add_argument("--bits", default="8", help="of the weights in the small file")
+    parser.add_argument("--most", default="9.9", help="megabytes of the small file")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument(
@@ -135,7 +135,7 @@ def main() -> None:
         saved.metadata_props.add(key=f"beaker.{key}", value=value)
     onnx.save(saved, full)
     subprocess.run(
-        [sys.executable, SHRINK, full, "--out", small, "--bits", args.bits]
+        [sys.executable, SHRINK, full, "--out", small, "--most", args.most]
         + ["--keep", "anchors"],
         check=True,
     )
