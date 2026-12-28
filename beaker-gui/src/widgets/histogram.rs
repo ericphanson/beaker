@@ -3,7 +3,7 @@
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Key, Rect, Sense, Ui, WidgetInfo};
 
 use super::{focus_ring, steps};
-use crate::style::{blue, ink, medium, pencil, rail, sans, BODY, CORNER, SMALL};
+use crate::style::{blue, ink, medium, paper, pencil, rail, sans, BODY, CORNER, SMALL};
 
 const BARS: f32 = 70.0;
 const HANDLE: f32 = 36.0;
@@ -70,7 +70,12 @@ pub fn histogram(
     let at = x(limit.unwrap_or(100.0));
     // Blue is only for what the owner has chosen.
     let color = if limit.is_some() { blue() } else { ink() };
-    let text = painter.layout_no_wrap(text.into(), medium(BODY), Color32::WHITE);
+    let on_it = if limit.is_some() {
+        Color32::WHITE
+    } else {
+        paper()
+    };
+    let text = painter.layout_no_wrap(text.into(), medium(BODY), on_it);
     let width = (text.size().x + 28.0).max(64.0);
     let left = (at - width / 2.0).clamp(rect.left(), rect.right() - width);
     let min = pos2(left, rect.bottom() - HANDLE);
@@ -78,7 +83,7 @@ pub fn histogram(
     let line = Rect::from_min_max(pos2(at - 1.5, rect.top()), pos2(at + 1.5, handle.top()));
     painter.rect_filled(line, 0.0, color);
     painter.rect_filled(handle, CORNER, color);
-    painter.galley(handle.center() - text.size() / 2.0, text, Color32::WHITE);
+    painter.galley(handle.center() - text.size() / 2.0, text, on_it);
     focus_ring(ui, &response, rect.expand(3.0));
     response.widget_info(|| WidgetInfo::slider(true, f64::from(limit.unwrap_or(100.0)), name));
     response.on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);

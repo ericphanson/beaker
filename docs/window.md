@@ -60,7 +60,7 @@ Every method gets a `Cx`, which has everything a view can read:
 - **`collection`** has all photos. A photo is an index into `collection.photos`, and an `Item` is a photo together with the index of a bird in it. `collection.name(item)` returns the name to display, which may be a correction by the user. `stars`, `decision`, `keeps`, `place`, `series` and `fate` return how the user and beaker rate a photo.
 - **`shown`** has what is left after filtering, already sorted. `photos` and `kinds` are lists, `photo_groups` and `kind_groups` divide them for the headings and the index, and `facets` has the number of photos that each filter option would leave.
 - **`query`, `nav`, `settings`, `status`** are the current filters and sorting, the location, the settings and the progress. **`frame`** is `Hand`, `Side` or `Desk`. Use it to choose sizes, not to leave something out.
-- **`cx.paint(ui, rect, photo, part)`** draws a photo, or a crop of it, into `rect`. If the thumbnail isn't ready, it draws the best one available and requests the right one. The view is redrawn when it arrives.
+- **`cx.paint(ui, rect, photo, part)`** draws a photo, or a crop of it, into `rect`. If the thumbnail isn't ready, it draws the best one available and requests the right one. The view is redrawn when it arrives. A view that draws a photo in another way calls `cx.note`, so that a picture can grow into it.
 - **`cx.room` and `cx.foot`** are the parts of a scrolling view that lie behind the first line and the buttons. `Grid` leaves them free. A view that scrolls without `Grid` has to do that itself, and sets `cx.scrolled`.
 - **`cx.full`** loads photos at full resolution. Call `cx.full.want(photos)` in every frame with the photos you need, most urgent first. `cx.full.get(photo)` returns a photo once it is loaded.
 
@@ -169,5 +169,6 @@ cargo test --release -- --nocapture thousands
 
 - **In browsers:** cutouts, saving and sharing. The worker has all it needs for them: the photos, their records and `Model::open`.
 - **Photos, Series and the photo page** work and follow the design rules, but do not have the film, the comparison and the gestures of the design yet.
+- **The life list in a browser** is a single tile, "No name", for one's own photos, until browsers can name species.
 - **Collages** only say that the command line makes them. The examples already have cutouts, in `examples/cutouts/`.
 - Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.
