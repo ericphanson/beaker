@@ -479,11 +479,16 @@ impl Studio {
         sizes.sort_by(f32::total_cmp);
         let typical = *sizes.get(sizes.len() / 2)?;
         let edges = [show.plan.finish.border, show.plan.finish.shadow];
-        let stale = arrangement.places.iter().filter_map(|place| {
-            let number = numbers[place.bird];
+        // Where a bird has several places, all of them show the picture for the largest.
+        let mut largest = BTreeMap::new();
+        for place in &arrangement.places {
+            let size: &mut f32 = largest.entry(numbers[place.bird]).or_default();
+            *size = size.max(place.size);
+        }
+        let stale = largest.into_iter().filter_map(|(number, size)| {
             let new = Made {
                 version: self.birds.get(&number)?.version,
-                size: place.size * times,
+                size: size * times,
                 edges,
             };
             let is_fine = self.made.get(&number).is_some_and(|old| {
@@ -650,4 +655,37 @@ fn premultiplied(mut picture: RgbaImage) -> Vec<u8> {
         }
     }
     picture.into_raw()
+}
+
+#[cfg(test)]
+mod tests {
+    use beaker::collage::made_up;
+
+    use super::super::{Choice, Kind as Design};
+    use super::*;
+
+    /// In a word, a few birds have several places of different sizes.
+    #[test]
+    fn everything_is_done_at_some_point() {
+        for design in [Design::Word, Design::Ribbons, Design::Circle] {
+            let mut studio = Studio::default();
+            for (number, bird) in made_up::birds(6).into_iter().enumerate() {
+                studio.add(number as u32, bird);
+            }
+            let plan = Choice::default().plan(design, &[0, 1, 2, 3, 4, 5], [600, 400]);
+            studio.take(Order::Show {
+                number: 1,
+                plan: plan.clone().into(),
+                view: [300, 200],
+                is_rough: false,
+                stays: false,
+            });
+            studio.take(Order::Save(plan.into(), Kind::Png));
+            let told = std::iter::from_fn(|| studio.step(&|| true)).take(30);
+            let told = Vec::from_iter(told.flatten().map(|(answer, _)| answer));
+            assert!(told.len() < 30, "{design:?}: {}", told.len());
+            let saved = |answer: &Answer| matches!(answer, Answer::Saved([600, 400]));
+            assert!(told.iter().any(saved), "{design:?}: {}", told.len());
+        }
+    }
 }

@@ -69,6 +69,8 @@ pub struct Collages {
     /// Whether the browser leaves so little room that a square is larger than an upright picture. This does not change
     /// while the collage is open.
     is_short: bool,
+    /// For how many seconds a mouse has moved over the picture.
+    flown: f32,
     cast: Cast,
     choice: Choice,
     past: Vec<Choice>,
@@ -635,14 +637,12 @@ impl Collages {
         let hit = |at: Option<Pos2>| self.stage.bird_at(&self.cast.birds, at?);
         let is_touch = ui.input(|input| input.any_touches());
         let is_pinned = matches!(self.choice.recipe.looks(kind), Looks::At(_));
+        let mut gaze = None;
         if response.clicked() {
             let bird = hit(at);
             // A second touch lets go of it.
             self.held = if bird == self.held { None } else { bird };
-            if let (None, true, Some(at)) = (bird, is_pinned, at) {
-                self.pin(kind, canvas, at);
-            }
-            return;
+            gaze = at.filter(|_| bird.is_none() && is_pinned);
         }
         if let Some(at) = at.filter(|_| response.long_touched()) {
             if let Some(bird) = hit(Some(at)) {
@@ -663,6 +663,9 @@ impl Collages {
             }
             self.touch.get_or_insert(Touch::Fly);
         }
+        if let Some(at) = gaze {
+            self.pin(kind, canvas, at);
+        }
         let is_down = ui.input(|input| input.pointer.any_down());
         match (self.touch, at) {
             (Some(Touch::Carry(bird, off)), Some(at)) if is_down => {
@@ -674,18 +677,25 @@ impl Collages {
             }
             (Some(touch), at) if !is_down => {
                 self.touch = None;
+
                 match (touch, at) {
                     (Touch::Carry(..), _) => self.commit(|_| {}),
                     (Touch::Fly, Some(at)) if is_pinned => self.pin(kind, canvas, at),
                     _ => {}
                 }
-                if touch == Touch::Fly && !cx.settings.knows_collages {
-                    let mut settings = cx.settings.clone();
-                    settings.knows_collages = true;
-                    cx.act(Action::Set(settings.into()));
-                }
             }
             _ => {}
+        }
+        if !is_touch && response.hovered() {
+            let is_moving = ui.input(|input| input.pointer.is_moving());
+            self.flown += ui.input(|input| input.stable_dt) * f32::from(is_moving);
+        }
+        let has_seen = response.clicked() || response.drag_stopped() || self.flown > 2.0;
+        if has_seen && !cx.settings.knows_collages {
+            // The hint is not needed any more.
+            let mut settings = cx.settings.clone();
+            settings.knows_collages = true;
+            cx.act(Action::Set(settings.into()));
         }
         for (key, make) in [
             (Key::Backspace, Make::TakeOut),

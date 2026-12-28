@@ -25,6 +25,7 @@ All paths are relative to `beaker-gui/src/`.
 | `flight.rs` | The picture that grows from its tile into its place on the next page, and shrinks back. Views do nothing for it |
 | `widgets.rs`, `widgets/` | Everything that more than one view draws |
 | `picture.rs`, `parts.rs` | The large photo, from all of it to the eye at 100%, with zoom and pan, and what beaker found drawn on it |
+| `collage.rs`, `collage/`, `view/collages.rs`, `view/collages/` | The collage maker, see [collage.md](collage.md#the-collage-maker-of-beakers-gui) |
 | `names.rs` | The names of all species that beaker knows |
 | `view.rs`, `view/` | One module per view |
 
@@ -106,6 +107,7 @@ Use the widgets in `widgets.rs` instead of styling egui's own, so that everythin
 | `flag`, `kept_frame`, `rejected_cross`, `proposed_frame` | Marks on tiles |
 | `Slider`, `stars` | A value on a line with a handle that says what it is, and five stars to touch |
 | `Film` | The shots of a series. A finger that slides along it flips through them, and holding selects |
+| `knob` | A round knob for a number. A finger that moves up or to the right turns it, and a double click returns to the usual value. `Turned` says whether it is still being turned |
 | `histogram`, `dial`, `calendar` | Filters for sharpness, direction and date |
 | `elided`, `lines`, `line`, `painted_title` | Text and lines that are painted directly |
 
@@ -181,9 +183,8 @@ cargo test --release -- --nocapture thousands
 
 ## What is missing
 
-- **In browsers:** cutouts, saving and sharing. The worker has all it needs for them: the photos, their records and `Model::open`.
+- **In browsers:** saving and sharing of photos and crops. Collages do both already, with `web::download` and `web::share`.
 - **Series:** a computer has no list of the other series beside the film.
 - **Filters** have no "kept" and "rejected" yet, so the page after the last series is the only list of the photos that are kept.
-- **Collages** only say that the command line makes them. The examples already have cutouts, in `examples/cutouts/`.
 - **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
 - Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.

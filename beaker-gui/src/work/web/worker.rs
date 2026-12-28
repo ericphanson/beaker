@@ -840,7 +840,6 @@ impl Run {
     }
 }
 
-/// The lines of a file, without those that were cut off when the page was closed.
 // Cutouts -------------------------------------------------------------------------------------------------------------
 
 /// The birds of a collage, from an `Order::Cut` until they are cut out or not wanted any more.
@@ -964,6 +963,7 @@ async fn known(cut: &Cut) -> Result<Cutout> {
     Cutout::round(&photo.pixels, &cut.bird).context("the bird is too small")
 }
 
+/// The lines of a file, without those that were cut off when the page was closed.
 async fn lines_of<T: serde::de::DeserializeOwned>(name: &str) -> Vec<T> {
     let text = load(name).await;
     if text.is_undefined() {

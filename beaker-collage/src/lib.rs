@@ -533,9 +533,7 @@ impl Arrangement {
         let room = room.round().max(1.0);
         let down = Point::new(0.0, room);
         self.size[1] += room as u32;
-        self.places
-            .iter_mut()
-            .for_each(|place| place.at += down);
+        self.places.iter_mut().for_each(|place| place.at += down);
         self.center += down;
         self.setting.shift(down);
         self.setting.add_title(title, self.size[0] as f32, room);

@@ -455,6 +455,8 @@ impl Tiling {
 pub struct Source {
     /// The photo and smaller copies, each half as large.
     levels: Vec<RgbImage>,
+    /// The color around a bird that is not on its photo.
+    plain: Option<[u8; 3]>,
     pub head: Head,
 }
 
@@ -484,7 +486,11 @@ impl Source {
             }
             levels.push(halved(last));
         }
-        Self { levels, head }
+        Self {
+            levels,
+            plain: None,
+            head,
+        }
     }
 
     /// A bird on a plain color instead of its photo. This looks like printed cloth. `None` if the eye or the
@@ -505,7 +511,10 @@ impl Source {
             Rgb([r, g, b])
         });
         let head = head.moved(Point::new(left as f32, top as f32), 1.0);
-        Some(Self::new(photo, head))
+        Some(Self {
+            plain: Some([r, g, b]),
+            ..Self::new(photo, head)
+        })
     }
 
     /// The flower, or the best wallpaper, with what a person chose. The number tells how good it is, from 0 to 1.
@@ -568,14 +577,30 @@ impl Source {
             let radius = half.x.min(half.y);
             let sampler = self.sampler(kaleidoscope, radius);
             let petal = 360.0 / kaleidoscope.petals() as f32;
+            let color_at = |around: f32, far: f32| {
+                let at = Point::toward(around) * far;
+                let color = sampler.color(kaleidoscope.in_photo(at.x, at.y));
+                color.map(|value| value.round() as u8)
+            };
+            // Beyond the first ring without a bird are only scraps of it, not petals.
+            let end = self.plain.and_then(|plain| {
+                let mut rings = (10..80).map(|ring| ring as f32 / 40.0);
+                rings.find(|far| {
+                    let mut around = (0..=40).map(|k| k as f32 / 40.0 * petal / 2.0);
+                    around.all(|around| color_at(around, *far) == plain)
+                })
+            });
+            let outside = self.plain.zip(end);
             rows.for_each(|(y, row)| {
                 for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                     let from = (Point::new(x as f32 + 0.5, y as f32 + 0.5) - half) / radius;
                     // One petal points up.
                     let around = (from.angle() + 90.0).rem_euclid(petal);
-                    let at = Point::toward(around.min(petal - around)) * from.length();
-                    let color = sampler.color(kaleidoscope.in_photo(at.x, at.y));
-                    let [r, g, b] = color.map(|value| value.round() as u8);
+                    let far = from.length();
+                    let [r, g, b] = match outside {
+                        Some((plain, end)) if far > end => plain,
+                        _ => color_at(around.min(petal - around), far),
+                    };
                     *pixel = [r, g, b, 255];
                 }
             });
@@ -1041,6 +1066,18 @@ mod tests {
         // The petal that points up shows what is behind the tip of the bill.
         let eye = flower.in_petals(HEAD.eye)[0];
         assert!((0.1..0.9).contains(&eye), "{eye}");
+    }
+
+    #[test]
+    fn nothing_is_around_a_flower_on_a_plain_color() {
+        let bird = made_up::birds(1).remove(0);
+        let plain = [1, 2, 3];
+        let source = Source::on_plain(&bird, plain).unwrap();
+        let (flower, _) = source.pattern(false, &Choices::default());
+        let picture = source.picture(&flower, [900, 200]);
+        let is_plain = |x: u32| picture.get_pixel(x, 100).0[..3] == plain;
+        assert!((0..150).chain(750..900).all(is_plain));
+        assert!(!(350..550).all(is_plain));
     }
 
     #[test]
