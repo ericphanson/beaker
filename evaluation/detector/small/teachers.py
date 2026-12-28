@@ -21,6 +21,9 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from score import truths  # noqa: E402
+
 PART = 1_048_576_000
 LEAST = 0.05
 BINS = [0, 0.05, 0.1, 0.2, 2]
@@ -102,28 +105,18 @@ def photos(data: Path) -> list[dict]:
             }
         )
     files = pd.read_parquet(HERE.parent / "files.parquet")
+    files = files[(files.split == "dev") & (files.source != "commons")]
     labels = pd.read_parquet(HERE.parent / "labels.parquet")
-    labels = dict(tuple(labels[labels.kind == 0].groupby("id")))
-    for r in files[files.split == "dev"].itertuples():
-        if r.source == "commons":  # only the number of birds
-            continue
-        rows, size = labels.get(r.id), np.array([r.width, r.height] * 2, float)
-        boxes = (
-            np.zeros((0, 4))
-            if rows is None
-            else rows[["x0", "y0", "x1", "y1"]].to_numpy(float) / size
-        )
-        skip = (
-            np.zeros(len(boxes), bool) if rows is None else rows["skip"].to_numpy(bool)
-        )
-        whole = bool(r.birds_complete) and r.source != "iberbirds"
+    judged = pd.read_csv(HERE.parent / "judged.csv", dtype=str, keep_default_na=False)
+    for key, truth in truths(files, labels, judged).items():
+        size = np.array([truth.photo["width"], truth.photo["height"]] * 2, float)
         found.append(
             {
-                "id": r.id,
-                "set": r.source,
-                "birds": boxes[~skip],
-                "skip": boxes[skip],
-                "whole": whole,
+                "id": key,
+                "set": truth.photo["source"],
+                "birds": truth.birds[~truth.skip] / size,
+                "skip": truth.birds[truth.skip] / size,
+                "whole": truth.birds_complete,
             }
         )
     flocks = data / "flockdev.parquet"
