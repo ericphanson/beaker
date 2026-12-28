@@ -57,7 +57,7 @@ be about 1.5 times as wide.
 We also report, without a criterion: all measures for `lite` and `isnet`, the thin pixels kept, the error at the outline and on the reduced
 photos, and failures only where the detector found all birds.
 
-One opening, after all four runs are there:
+One opening, after all four runs are there. `evaluate.py` names a run after its file, so the files are copied under the names above first:
 
     python evaluate.py --data DATA --boxes BOXES.jsonl --part sealed-3 --masks MODEL ...
     thin.py measure --data DATA --part sealed-3 --boxes BOXES.jsonl small-768 legs lite isnet
