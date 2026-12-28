@@ -1,0 +1,415 @@
+//! The canvas. Birds are textured meshes, so they can look at a finger sixty times a second. What lies below and above
+//! them, patterns and prints are whole pictures from the studio, which fade in.
+
+use std::collections::{BTreeMap, HashMap};
+
+use beaker::collage::motion::Motion;
+use beaker::collage::{Aiming, Bird, Flaw, Look, Place, Point};
+use egui::epaint::{Mesh, Vertex};
+use egui::{
+    pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, Shape, Stroke, TextureHandle,
+    TextureOptions, Ui, Vec2,
+};
+
+use crate::collage::studio::{Answer, Arranged, Told};
+use crate::collage::Hand;
+use crate::style::{blue, hair, paper, rail};
+
+/// How long birds go on looking at a pointer that rests, and at the place that a finger has left, in seconds.
+const RESTS: f64 = 2.5;
+const LEFT: f64 = 0.9;
+/// How long a picture takes to fade in, in seconds.
+const FADE: f64 = 0.22;
+/// Birds move on a canvas whose sides have this product, so that a picture with more pixels changes nothing.
+const AREA: f32 = 1000.0 * 1000.0;
+
+struct Sticker {
+    texture: TextureHandle,
+    /// Left, top, width and height in units of the bird.
+    area: [f32; 4],
+}
+
+/// A picture that covers the canvas, and when it came.
+#[derive(Default)]
+struct Layer {
+    now: Option<TextureHandle>,
+    before: Option<TextureHandle>,
+    since: f64,
+}
+
+impl Layer {
+    fn put(&mut self, texture: Option<TextureHandle>, time: f64) {
+        self.before = std::mem::replace(&mut self.now, texture);
+        self.since = time;
+    }
+
+    fn paint(&self, painter: &Painter, canvas: Rect, share: f32) {
+        let time = painter.ctx().input(|input| input.time);
+        let there = ((time - self.since) / FADE).clamp(0.0, 1.0) as f32;
+        let there = if crate::is_calm() { 1.0 } else { there };
+        if there < 1.0 {
+            painter.ctx().request_repaint();
+        }
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let paint = |texture: &Option<TextureHandle>, share: f32| {
+            if let Some(texture) = texture.as_ref().filter(|_| share > 0.0) {
+                let color = Color32::WHITE.gamma_multiply(share);
+                painter.image(texture.id(), canvas, uv, color);
+            }
+        };
+        // The new picture covers the old one, unless there is none.
+        let old = if self.now.is_some() { 1.0 } else { 1.0 - there };
+        if there < 1.0 {
+            paint(&self.before, old * share);
+        }
+        paint(&self.now, there * share);
+    }
+}
+
+/// What a person sees on the canvas.
+#[derive(Default)]
+pub struct Stage {
+    pub arranged: Option<Arranged>,
+    stickers: HashMap<u32, Sticker>,
+    motion: Motion,
+    /// Where the birds were drawn last, from back to front.
+    poses: Vec<Place>,
+    below: Layer,
+    above: Layer,
+    /// A pattern or a print.
+    whole: Layer,
+    is_whole: bool,
+    /// How much of `whole` is there. A finger that the birds of a print look at makes it go away.
+    cover: f32,
+    /// The size of the picture that would be saved.
+    pub full: Option<[u32; 2]>,
+    /// The number of the last picture that is there, and why there is none.
+    pub shown: u64,
+    pub problem: Option<String>,
+    /// What the pointer or the finger did last, and when.
+    seen: Option<(Pos2, f64)>,
+    time: f64,
+    /// Where the canvas was.
+    pub canvas: Option<Rect>,
+}
+
+/// What the birds are to do in a frame.
+pub struct Wish<'a> {
+    /// What they look at unless there is a pointer, and how far they may turn.
+    pub look: Option<Look>,
+    pub aiming: Aiming,
+    /// Whether they follow a pointer over the canvas.
+    pub follows: bool,
+    /// Places that a person has chosen.
+    pub hands: &'a BTreeMap<u32, Hand>,
+    /// Compared with the size that they have.
+    pub grown: f32,
+    pub held: Option<u32>,
+    /// A point that they look at all the time.
+    pub pin: Option<Point>,
+    pub is_transparent: bool,
+}
+
+impl Stage {
+    /// Takes an answer of the studio.
+    pub fn take(&mut self, ctx: &Context, birds: usize, (answer, bytes): Told) {
+        let time = ctx.input(|input| input.time);
+        let texture = |name: &str, [width, height]: [u32; 2], bytes: Option<Vec<u8>>| {
+            let size = [width as usize, height as usize];
+            let bytes = bytes.filter(|bytes| !bytes.is_empty())?;
+            let image = ColorImage::from_rgba_premultiplied(size, &bytes);
+            let options = TextureOptions {
+                mipmap_mode: Some(egui::TextureFilter::Linear),
+                ..TextureOptions::LINEAR
+            };
+            Some(ctx.load_texture(name, image, options))
+        };
+        match answer {
+            Answer::Arranged(mut arranged) => {
+                self.shown = arranged.number;
+                self.problem = None;
+                self.full = Some(arranged.size);
+                let scale = scale(arranged.size);
+                // A bird without a number would be a mistake of the studio.
+                arranged.places.retain(|place| place.bird < birds);
+                for place in &mut arranged.places {
+                    place.at = place.at * scale;
+                    place.size *= scale;
+                }
+                arranged.center = arranged.center * scale;
+                self.motion.go(&arranged.places);
+                self.arranged = Some(*arranged);
+                if self.is_whole {
+                    self.is_whole = false;
+                    self.whole.put(None, time);
+                }
+            }
+            Answer::Layer {
+                number,
+                is_above,
+                size,
+            } if number == self.shown => {
+                let texture = texture("layer", size, bytes);
+                let layer = if is_above {
+                    &mut self.above
+                } else {
+                    &mut self.below
+                };
+                layer.put(texture, time);
+            }
+            Answer::Sticker { bird, area, size } => {
+                if let Some(texture) = texture("bird", size, bytes) {
+                    self.stickers.insert(bird, Sticker { texture, area });
+                }
+            }
+            Answer::Whole { number, size, full } => {
+                self.shown = number;
+                self.problem = None;
+                self.full = Some(full);
+                self.whole.put(texture("collage", size, bytes), time);
+                (self.is_whole, self.cover) = (true, 1.0);
+            }
+            Answer::Failed {
+                number: Some(number),
+                problem,
+            } => {
+                self.shown = number;
+                self.problem = Some(problem);
+            }
+            _ => {}
+        }
+    }
+
+    /// Patterns have no birds that could move.
+    pub fn leave_birds(&mut self) {
+        self.arranged = None;
+        self.motion = Motion::default();
+        self.poses.clear();
+        (self.below, self.above) = (Layer::default(), Layer::default());
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.arranged.is_none() && !self.is_whole
+    }
+
+    pub fn is_whole(&self) -> bool {
+        self.is_whole
+    }
+
+    /// The bird at a point of the screen.
+    pub fn bird_at(&self, birds: &[Bird], at: Pos2) -> Option<u32> {
+        let canvas = self.canvas.filter(|canvas| canvas.contains(at))?;
+        let at = self.to_canvas(canvas, at);
+        let is_hit = |place: &&Place| {
+            let own = place.frame().to_bird(at);
+            birds[place.bird].outline.distance(own) < 0.12
+        };
+        let hit = self.poses.iter().rev().find(is_hit)?;
+        Some(hit.bird as u32)
+    }
+
+    pub fn place(&self, number: u32) -> Option<Place> {
+        let is_it = |place: &&Place| place.bird == number as usize;
+        self.poses.iter().find(is_it).copied()
+    }
+
+    /// The size of the canvas on which the birds move.
+    fn size(&self, canvas: Rect) -> Vec2 {
+        let shape = canvas.width() / canvas.height();
+        vec2((AREA * shape).sqrt(), (AREA / shape).sqrt())
+    }
+
+    pub fn to_canvas(&self, canvas: Rect, at: Pos2) -> Point {
+        let at = (at - canvas.min) / canvas.size() * self.size(canvas);
+        Point::new(at.x, at.y)
+    }
+
+    fn to_screen(&self, canvas: Rect, at: Point) -> Pos2 {
+        canvas.min + vec2(at.x, at.y) / self.size(canvas) * canvas.size()
+    }
+
+    /// Paints the collage, and moves the birds. `pointer` is over the canvas.
+    pub fn paint(
+        &mut self,
+        ui: &Ui,
+        canvas: Rect,
+        birds: &[Bird],
+        wish: &Wish,
+        pointer: Option<Pos2>,
+    ) {
+        self.canvas = Some(canvas);
+        let time = ui.input(|input| input.time);
+        let seconds = (time - self.time).clamp(0.0, 0.1) as f32;
+        self.time = time;
+        let painter = ui
+            .painter()
+            .with_clip_rect(canvas.intersect(ui.clip_rect()));
+        let ground = self.arranged.as_ref().and_then(|arranged| arranged.ground);
+        match ground {
+            Some([r, g, b]) => {
+                painter.rect_filled(canvas, 0.0, Color32::from_rgb(r, g, b));
+            }
+            None if wish.is_transparent => checkers(&painter, canvas),
+            None => {
+                painter.rect_filled(canvas, 0.0, paper());
+            }
+        }
+        let is_looking = self.looks(ui, wish, pointer, time);
+        if self.arranged.is_some() {
+            self.below.paint(&painter, canvas, 1.0);
+            self.paint_birds(ui, &painter, canvas, birds, wish, is_looking, seconds);
+            self.above.paint(&painter, canvas, 1.0);
+        }
+        let covers = !(is_looking && self.arranged.is_some());
+        let step = if crate::is_calm() {
+            1.0
+        } else {
+            seconds / 0.15
+        };
+        let goal = if covers { 1.0 } else { 0.0 };
+        self.cover += (goal - self.cover).clamp(-step, step);
+        if self.cover != goal {
+            ui.ctx().request_repaint();
+        }
+        self.whole.paint(&painter, canvas, self.cover);
+        if let Some(pin) = wish.pin {
+            let at = canvas.min + vec2(pin.x, pin.y) * canvas.size();
+            painter.circle_stroke(at, 9.0, Stroke::new(4.0_f32, paper().gamma_multiply(0.8)));
+            painter.circle_stroke(at, 9.0, Stroke::new(2.0_f32, blue()));
+        }
+        // Paper that is as light as the page needs an edge.
+        let edge = Stroke::new(1.0_f32, hair());
+        ui.painter()
+            .rect_stroke(canvas, 0.0, edge, egui::StrokeKind::Outside);
+    }
+
+    /// Whether the birds look at a pointer or a finger.
+    fn looks(&mut self, ui: &Ui, wish: &Wish, pointer: Option<Pos2>, time: f64) -> bool {
+        if !wish.follows {
+            self.seen = None;
+            return false;
+        }
+        let is_active = ui.input(|input| input.pointer.is_moving() || input.pointer.any_down());
+        if let Some(pointer) = pointer.filter(|_| is_active) {
+            self.seen = Some((pointer, time));
+        }
+        let rests = if pointer.is_some() { RESTS } else { LEFT };
+        let Some((_, when)) = self.seen.filter(|(_, when)| time - when < rests) else {
+            self.seen = None;
+            return false;
+        };
+        let left = std::time::Duration::from_secs_f64(when + rests - time + 0.01);
+        ui.ctx().request_repaint_after(left);
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_birds(
+        &mut self,
+        ui: &Ui,
+        painter: &Painter,
+        canvas: Rect,
+        birds: &[Bird],
+        wish: &Wish,
+        is_looking: bool,
+        seconds: f32,
+    ) {
+        let at = self.seen.map(|(at, _)| self.to_canvas(canvas, at));
+        let look = at.filter(|_| is_looking).map(Look::At).or(wish.look);
+        let target = look.map(|look| (look, wish.aiming));
+        if crate::is_calm() {
+            for _ in 0..4 {
+                self.motion.step(birds, target, 1.0);
+            }
+        }
+        let poses = self.motion.step(birds, target, seconds);
+        let (size, scale) = (self.size(canvas), canvas.width() / self.size(canvas).x);
+        self.poses.clear();
+        for mut pose in poses {
+            let number = pose.place.bird as u32;
+            if let Some(at) = wish.hands.get(&number).and_then(|hand| hand.at) {
+                pose.place.at = Point::new(at.x * size.x, at.y * size.y);
+            }
+            pose.place.size *= wish.grown;
+            self.poses.push(pose.place);
+            let Some(Sticker { texture, area }) = self.stickers.get(&number) else {
+                continue;
+            };
+            let frame = pose.place.frame();
+            let mut mesh = Mesh::with_texture(texture.id());
+            let [left, top, width, height] = *area;
+            let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| {
+                let own = Point::new((left + x * width) * pose.width, top + y * height);
+                let at = frame.to_canvas(own);
+                (canvas.min + vec2(at.x, at.y) * scale, pos2(x, y))
+            });
+            for (pos, uv) in corners {
+                let color = Color32::WHITE;
+                mesh.vertices.push(Vertex { pos, uv, color });
+            }
+            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+            painter.add(mesh);
+        }
+        if let Some(place) = wish.held.and_then(|held| self.place(held)) {
+            let outline = birds[place.bird].outline.rim(-0.08);
+            let points = outline.into_iter().map(|own| {
+                let at = place.frame().to_canvas(own);
+                canvas.min + vec2(at.x, at.y) * scale
+            });
+            let points = Vec::from_iter(points);
+            for (radius, color) in [(2.6, paper()), (1.5, blue())] {
+                let dot = |at: &Pos2| Shape::circle_filled(*at, radius, color);
+                painter.extend(points.iter().map(dot));
+            }
+        }
+        if !self.motion.is_still() || is_looking && wish.follows {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Where a bird is on the screen.
+    pub fn on_screen(&self, number: u32) -> Option<Pos2> {
+        Some(self.to_screen(self.canvas?, self.place(number)?.at))
+    }
+
+    /// How many birds would look past a point although they turn as far as they may.
+    pub fn astray(&self, birds: &[Bird], at: Point, aiming: &Aiming) -> usize {
+        let Some(canvas) = self.canvas else {
+            return 0;
+        };
+        let size = self.size(canvas);
+        let at = Look::At(Point::new(at.x * size.x, at.y * size.y));
+        let places = self.arranged.iter().flat_map(|arranged| &arranged.places);
+        let misses = places.filter(|place| {
+            let aimed = aiming.aim(&birds[place.bird], **place, at, 0.0);
+            aimed.miss.abs() > 25.0
+        });
+        misses.count()
+    }
+
+    pub fn left_out(&self) -> &[(u32, Flaw)] {
+        self.arranged
+            .as_ref()
+            .map_or(&[], |arranged| &arranged.left_out)
+    }
+}
+
+/// From the pixels of a picture to the canvas on which birds move.
+fn scale([width, height]: [u32; 2]) -> f32 {
+    (AREA / (width as f32 * height as f32).max(1.0)).sqrt()
+}
+
+/// What is behind a picture without a background.
+pub fn checkers(painter: &Painter, rect: Rect) {
+    painter.rect_filled(rect, 0.0, paper());
+    let side = 9.0;
+    let mut mesh = Mesh::default();
+    for row in 0..(rect.height() / side).ceil() as usize {
+        for column in (row % 2..(rect.width() / side).ceil() as usize).step_by(2) {
+            let min = rect.min + vec2(column as f32, row as f32) * side;
+            let square = Rect::from_min_size(min, Vec2::splat(side)).intersect(rect);
+            mesh.add_colored_rect(square, rail().gamma_multiply(0.45));
+        }
+    }
+    painter.add(mesh);
+}

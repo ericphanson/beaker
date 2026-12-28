@@ -491,6 +491,115 @@ fn another_setting_reads_the_photos_again_and_stays() {
 }
 
 /// Every size from a small phone to a large monitor, with everything open that can be open.
+/// The place for collages with the example photos.
+fn collages(size: [f32; 2]) -> Gui<'static> {
+    let mut gui = gui(size, Vec::new(), Folders::default());
+    let ctx = gui.ctx.clone();
+    gui.state_mut().show_examples();
+    gui.step();
+    gui.state_mut().apply(Action::Go(Place::Collages), &ctx);
+    settle(&mut gui);
+    gui
+}
+
+/// Waits until the collage is finished.
+fn settle(gui: &mut Gui) {
+    let start = std::time::Instant::now();
+    gui.run_steps(3);
+    while !gui.state().views.collages.is_done() {
+        assert!(
+            start.elapsed().as_secs() < 120,
+            "the collage does not get done"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        gui.step();
+    }
+    gui.run_steps(3);
+}
+
+#[test]
+fn a_collage_is_there_at_once_and_everything_can_be_undone() {
+    for size in [[390.0, 844.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        assert_sees(&gui, &["Side by side", "Shuffle", "Save…"]);
+        let first = gui.state().views.collages.offer(&gui.state().collection);
+        click(&mut gui, "Circle");
+        settle(&mut gui);
+        assert_sees(&gui, &["Circle: "]);
+        click(&mut gui, "Shuffle");
+        settle(&mut gui);
+        for _ in 0..2 {
+            click(&mut gui, "Undo");
+            settle(&mut gui);
+        }
+        assert_sees(&gui, &["Side by side: "]);
+        // The file is made when the sheet opens.
+        click(&mut gui, "Save…");
+        let start = std::time::Instant::now();
+        let offer = loop {
+            gui.step();
+            let app = gui.state();
+            let offer = app.views.collages.offer(&app.collection);
+            assert_eq!(offer.problem, None);
+            if offer.file.is_some() {
+                break offer;
+            }
+            assert!(
+                start.elapsed().as_secs() < 120,
+                "the file does not get done"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let picture = image::load_from_memory(&offer.file.unwrap()).unwrap();
+        assert_eq!(Some([picture.width(), picture.height()]), offer.size);
+        assert_eq!(offer.size.is_some(), first.size.is_some());
+        assert!(offer.command.starts_with("beaker collage --size"));
+    }
+}
+
+#[test]
+fn a_bird_can_be_taken_out_and_put_back() {
+    let mut gui = collages([390.0, 844.0]);
+    let ctx = gui.ctx.clone();
+    let at = gui.state().views.collages.a_bird();
+    touch(&mut gui, egui::TouchPhase::Start, at);
+    touch(&mut gui, egui::TouchPhase::End, at);
+    assert_sees(&gui, &["Take out", "Flip", "Done"]);
+    let before = gui.state().views.collages.birds();
+    click(&mut gui, "Take out");
+    settle(&mut gui);
+    assert_eq!(gui.state().views.collages.birds(), before - 1);
+    click(&mut gui, "Birds");
+    click_first(&mut gui, "left out: Taken out");
+    settle(&mut gui);
+    assert_eq!(gui.state().views.collages.birds(), before);
+    // Going up only lets go of a bird.
+    touch(&mut gui, egui::TouchPhase::Start, at);
+    touch(&mut gui, egui::TouchPhase::End, at);
+    gui.state_mut().apply(Action::Up, &ctx);
+    step(&mut gui);
+    assert!(!sees(&gui, "Take out"));
+    assert_eq!(gui.state().nav.place, Place::Collages);
+}
+
+#[test]
+fn a_finger_on_a_knob_changes_the_collage_once() {
+    let mut gui = collages([390.0, 844.0]);
+    click(&mut gui, "Adjust");
+    let knob = gui.get_by_label_contains("Space: ").rect().center();
+    let at = |x: f32| [knob.x + x, knob.y];
+    touch(&mut gui, egui::TouchPhase::Start, at(0.0));
+    for x in [10.0, 25.0, 40.0, 60.0] {
+        touch(&mut gui, egui::TouchPhase::Move, at(x));
+    }
+    assert!(sees(&gui, "Space 2"), "{}", all(&gui));
+    touch(&mut gui, egui::TouchPhase::End, at(60.0));
+    settle(&mut gui);
+    click(&mut gui, "Undo");
+    settle(&mut gui);
+    assert!(gui.state().views.collages.is_new());
+}
+
 #[test]
 fn every_view_fits_every_size() {
     for size in [
@@ -519,6 +628,7 @@ fn every_view_fits_every_size() {
             Over::Find,
             Over::View,
             Over::Save,
+            Over::Collage,
             Over::Settings,
             Over::Licenses,
         ];
@@ -547,6 +657,7 @@ fn every_view_fits_every_size() {
                 gui.state_mut().open = Open {
                     filters: Some(tab),
                     view: Some(tab),
+                    collage: Some(tab),
                 };
                 step(&mut gui);
                 check_buttons(&gui, size, is_phone, 100 * k + tab);
@@ -567,8 +678,10 @@ fn check_buttons(gui: &Gui, size: [f32; 2], is_phone: bool, k: usize) {
         let name = node.label().unwrap_or_default();
         assert!(!name.is_empty(), "a button without a name in step {k}");
         let rect = node.bounding_box().unwrap();
-        // The shots of a series, the tabs of a drawer and the years can be pushed to the side.
-        if name.contains(".jpg") || name.contains(": ") {
+        // The shots of a series, the tabs of a drawer and the years can be pushed to the side, and so can everything about
+        // a collage.
+        let is_collage = k == 6 || k / 100 == 6;
+        if name.contains(".jpg") || name.contains(": ") || is_collage {
             continue;
         }
         let is_inside = rect.x0 >= -1.0 && rect.x1 <= f64::from(size[0]) + 1.0;

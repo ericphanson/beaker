@@ -21,6 +21,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
+use crate::collage::cutouts::{Cut, Cutout};
 use crate::kept::Line;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -37,8 +38,8 @@ use web::model_name;
 pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    analyze, ask, can_pick_folders, keep, make_tiles, missing, open, own, read, remove_own, save,
-    unavailable, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
+    analyze, ask, can_pick_folders, cut, give, keep, make_tiles, missing, open, own, read,
+    remove_own, save, unavailable, Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
 
 pub enum News {
@@ -64,6 +65,14 @@ pub enum News {
     Saved(Result<Saved, String>),
     /// Something could not be written that the owner did not ask for just now.
     Trouble(String),
+    /// A bird for a collage, by its number. First it can be a round piece of its photo.
+    Cut(u32, Result<Box<Cutout>, String>),
+    /// The model that cuts out birds is being downloaded or opened.
+    Cutting(Event),
+    /// No more birds come, for this reason if there is one.
+    AllCut(Result<(), String>),
+    /// The name of a file that `give` has written, or why it has not.
+    Given(Result<String, String>),
 }
 
 /// What earlier sessions left behind about the photos.
@@ -192,6 +201,13 @@ fn copy_name(id: &str, part: Option<PixelRect>, level: u32) -> String {
             height,
         }) => format!("{id}-{x}-{y}-{width}-{height}-{level}"),
     }
+}
+
+/// The name under which a cutout is kept. Another model makes another one.
+fn cutout_name(cut: &Cut) -> String {
+    let model = model_name(Role::Cutout);
+    let model = &model[..model.len().min(8)];
+    format!("{}-{}-1-{model}", crate::kept::id(&cut.path), cut.index)
 }
 
 /// Makes a picture from a copy that was kept as JPEG.

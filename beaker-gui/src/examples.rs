@@ -22,7 +22,7 @@ pub struct Example {
     pub license: String,
     pub source: String,
     /// The part of the photo that its cutout shows.
-    cutout: PixelRect,
+    pub cutout: PixelRect,
 }
 
 /// What beaker found in the photos, in the same order.

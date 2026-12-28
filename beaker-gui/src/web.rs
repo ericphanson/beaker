@@ -54,6 +54,11 @@ extern "C" {
     pub fn buzz(milliseconds: u32);
     /// Where a button is that opens a text field, for the on-screen keyboard.
     pub fn typing(left: f32, top: f32, right: f32, bottom: f32);
+    #[wasm_bindgen(js_name = canShare)]
+    pub fn can_share(name: &str, mime: &str) -> bool;
+    /// Opens the share sheet. This has to be right after a touch.
+    pub fn share(name: &str, mime: &str, bytes: &[u8]);
+    pub fn download(name: &str, mime: &str, bytes: &[u8]);
     pub fn stored(key: &str) -> Option<String>;
     pub fn store(key: &str, text: &str);
 }

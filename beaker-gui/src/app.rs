@@ -10,6 +10,7 @@ use beaker::photo::Found;
 use beaker::watch::Stage;
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
+use crate::collage::Make;
 use crate::collection::{title, Collection, Edit, Fate, Filter, Query, Shown, Within};
 use crate::examples;
 use crate::flight::Flights;
@@ -53,6 +54,7 @@ struct Views {
 struct Open {
     filters: Option<usize>,
     view: Option<usize>,
+    collage: Option<usize>,
 }
 
 impl Default for Open {
@@ -61,6 +63,7 @@ impl Default for Open {
         Self {
             filters: Some(0),
             view: None,
+            collage: Some(0),
         }
     }
 }
@@ -106,6 +109,8 @@ pub struct App {
     status: Status,
     work: Option<Handle>,
     saving: Option<Handle>,
+    /// Cuts out the birds of the collage.
+    cutting: Option<work::Cutting>,
     /// What is being written.
     fates: Vec<Fate>,
     dialog: Option<(Pick, Receiver<Vec<PathBuf>>)>,
@@ -158,6 +163,7 @@ impl App {
             status: Status::default(),
             work: None,
             saving: None,
+            cutting: None,
             fates: Vec::new(),
             dialog: None,
             news,
@@ -226,6 +232,7 @@ impl App {
         self.tiles = Tiles::new(self.kept.clone(), self.post.clone());
         self.full = FullPhotos::new(self.post.clone());
         (self.work, self.found, self.status) = (None, None, Status::default());
+        self.cutting = None;
         (self.collection, self.is_known) = (Collection::default(), false);
         (self.shown, self.shown_for) = (Shown::default(), None);
         (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
@@ -325,11 +332,17 @@ impl App {
             room -= match &news {
                 News::Tile(_, Ok(picture)) => 25 + (picture.pixels().len() / 5000) as i32,
                 News::Tile(..) | News::Full(..) => 25,
+                News::Cut(..) => 100,
                 _ => 1,
             };
             has_changed |= !matches!(
                 news,
-                News::Tile(..) | News::Full(..) | News::Doing(_) | News::Saving(_)
+                News::Tile(..)
+                    | News::Full(..)
+                    | News::Doing(_)
+                    | News::Saving(_)
+                    | News::Cut(..)
+                    | News::Cutting(_)
             );
             self.take(ctx, news);
         }
@@ -391,6 +404,17 @@ impl App {
             }
             News::Saving(event) => self.status.saving.get_or_insert_default().hear(event),
             News::Saved(result) => self.saved(result),
+            News::Cut(number, cutout) => self.views.collages.put(ctx, number, cutout),
+            News::Cutting(event) => self.status.hear(event),
+            News::AllCut(result) => {
+                self.cutting = None;
+                self.views.collages.end(result);
+            }
+            News::Given(Ok(name)) => self.say(ctx, format!("Saved {name}"), false),
+            News::Given(Err(problem)) => {
+                (self.status.trouble, self.status.is_seen) = (Some(problem), false);
+                self.nav.open(Over::Work);
+            }
             News::Trouble(problem) => {
                 (self.status.trouble, self.status.is_seen) = (Some(problem), false);
                 self.nav.open(Over::Work);
@@ -519,6 +543,8 @@ impl App {
             Action::Up => {
                 if self.nav.over.is_some() {
                     self.nav.close();
+                } else if self.is_collage() && self.views.collages.let_go() {
+                    // A bird was selected.
                 } else if self.is_selecting || !self.collection.selection.is_empty() {
                     self.end_selecting();
                 } else {
@@ -612,6 +638,8 @@ impl App {
                     }
                 }
             }
+            Action::Undo if self.is_collage() => self.views.collages.undo(),
+            Action::Redo if self.is_collage() => self.views.collages.redo(),
             Action::Undo => {
                 if let Some(photos) = self.collection.undo() {
                     self.write_down(&photos);
@@ -623,6 +651,31 @@ impl App {
                     self.write_down(&photos);
                     self.say(ctx, changed(&photos, "redone"), false);
                 }
+            }
+
+            Action::Make(make) => {
+                if matches!(make, Make::Of(_)) {
+                    self.end_selecting();
+                    self.nav.go(Place::Collages);
+                }
+                self.views.collages.make(make);
+            }
+            Action::Cut(cuts, may_download) => {
+                self.cutting = Some(work::cut(
+                    cuts,
+                    self.settings.options.clone(),
+                    may_download,
+                    self.kept.clone(),
+                    self.post.clone(),
+                ));
+            }
+            Action::Give(name, mime, bytes, is_shared) => {
+                self.nav.close();
+                work::give(name, mime, bytes.to_vec(), is_shared, self.post.clone());
+            }
+            Action::CopyText(text) => {
+                ctx.copy_text(text);
+                self.say(ctx, "Copied".into(), false);
             }
 
             Action::SaveStars => {
@@ -648,6 +701,10 @@ impl App {
                 self.show_examples();
             }
         }
+    }
+
+    fn is_collage(&self) -> bool {
+        self.nav.place == Place::Collages && self.nav.steps().is_empty()
     }
 
     fn end_selecting(&mut self) {
@@ -839,6 +896,9 @@ impl App {
         }
         self.update();
         let actions = self.draw(ui);
+        if let Some(recipe) = self.views.collages.recipe(&self.settings.collage) {
+            self.set(|settings| settings.collage = recipe);
+        }
         self.tiles.end_frame(&self.collection);
         self.full.end_frame(&self.collection);
         let has_actions = !actions.is_empty();
@@ -921,7 +981,10 @@ impl App {
             } else {
                 view.verbs(&cx)
             };
+            let is_collage = place == Place::Collages && steps.is_empty();
+            let is_low = view.drawer().is_some_and(|drawer| drawer.is_low());
             let size = |tab: Option<usize>| match tab {
+                Some(_) if is_low => DrawerSize::Low,
                 Some(_) => DrawerSize::Open,
                 None => DrawerSize::Tabs,
             };
@@ -932,7 +995,11 @@ impl App {
                     size(self.open.filters)
                 }
             } else if view.drawer().is_some() {
-                size(self.open.view)
+                size(if is_collage {
+                    self.open.collage
+                } else {
+                    self.open.view
+                })
             } else {
                 DrawerSize::None
             };
@@ -972,15 +1039,23 @@ impl App {
             if has_filters {
                 let (filters, open) = (&mut views.filters, &mut self.open.filters);
                 frame::drawer(ui, &mut cx, parts.drawer, filters, open);
-            } else if let Some(drawer) = view.drawer() {
+            } else if let Some(drawer) = view.drawer().filter(|_| drawer != DrawerSize::None) {
                 let drawer: &mut dyn Drawer = drawer;
-                frame::drawer(ui, &mut cx, parts.drawer, drawer, &mut self.open.view);
+                let open = if is_collage {
+                    &mut self.open.collage
+                } else {
+                    &mut self.open.view
+                };
+                frame::drawer(ui, &mut cx, parts.drawer, drawer, open);
             }
             if let Some(message) = &self.message {
                 let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);
                 if frame::message(ui, &mut cx, place, message) {
                     self.message = None;
                 }
+            }
+            if cx.nav.over == Some(Over::Collage) {
+                sheets.collage.offer = views.collages.offer(cx.collection);
             }
             sheets.show(ui, &mut cx, area, &all);
         }

@@ -73,6 +73,10 @@ impl TileOf {
 pub struct Settings {
     /// How photos are analyzed.
     pub options: Options,
+    /// The design of collages.
+    pub collage: crate::collage::Recipe,
+    /// Whether somebody has found out that the birds of a collage look at a finger.
+    pub knows_collages: bool,
     /// How shots are chosen.
     pub rules: Rules,
     pub kinds: KindOrder,

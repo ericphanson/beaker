@@ -154,6 +154,22 @@ impl Kept {
         }
     }
 
+    fn cutout_file(&self, name: &str) -> Option<PathBuf> {
+        let folder = self.folder.as_ref()?.join("photos").join(&name[..2]);
+        Some(folder.join(format!("{name}.cutout")))
+    }
+
+    /// A bird without its photo, as `Cutout::file` writes it.
+    pub fn cutout(&self, name: &str) -> Option<Vec<u8>> {
+        fs::read(self.cutout_file(name)?).ok()
+    }
+
+    pub fn keep_cutout(&self, name: &str, file: &[u8]) {
+        if let Some(place) = self.cutout_file(name) {
+            let _ = replace(&place, file);
+        }
+    }
+
     pub fn has_copy(&self, name: &str) -> bool {
         match self.copy_file(name) {
             Some(file) => file.exists(),

@@ -54,6 +54,7 @@ const LINE: f32 = 48.0;
 const STRIP: f32 = 54.0;
 const TABS: f32 = 54.0;
 const CONTENT: f32 = 172.0;
+const LOW: f32 = 136.0;
 
 /// Where each part of the frame is.
 pub struct Parts {
@@ -107,6 +108,7 @@ pub fn parts(
                 match drawer {
                     DrawerSize::None => 0.0,
                     DrawerSize::Tabs => TABS,
+                    DrawerSize::Low => TABS + LOW,
                     DrawerSize::Open | DrawerSize::Left => TABS + CONTENT,
                 },
             ),
@@ -185,6 +187,8 @@ pub enum DrawerSize {
     None,
     /// Only the tabs, so that a photo above it has more room.
     Tabs,
+    /// Open, for a drawer that `is_low`.
+    Low,
     Open,
     /// On a computer, filters are at the left.
     Left,
@@ -708,8 +712,8 @@ pub fn drawer(
             area.show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(4.0);
-                    for (k, tab) in tabs.iter().enumerate() {
-                        let width = tab_width(ui, tab);
+                    let widths = tab_widths(ui, &tabs, bar.width() - 8.0);
+                    for (k, (tab, width)) in tabs.iter().zip(widths).enumerate() {
                         let size = vec2(width, TABS);
                         let (place, _) = ui.allocate_exact_size(size, Sense::hover());
                         drawer_tab(ui, place, tab, k, open);
@@ -737,15 +741,27 @@ pub fn drawer(
     });
 }
 
-fn tab_width(ui: &Ui, tab: &Tab) -> f32 {
+/// The space beside the texts of all tabs, which is less if they only fit on a small phone so.
+const BESIDE: [f32; 2] = [14.0, 24.0];
+
+fn tab_widths(ui: &Ui, tabs: &[Tab], room: f32) -> Vec<f32> {
     let painter = ui.painter();
     let width = |text: &str, font| painter.layout_no_wrap(text.into(), font, ink()).size().x;
-    let width = match tab.tone {
-        Tone::Any => width(tab.name, medium(BODY)),
+    let texts = tabs.iter().map(|tab| match tab.tone {
+        Tone::Any => width(tab.name, bold(BODY)),
         // A value can be long, such as a name.
         _ => width(tab.name, sans(SMALL)).max(width(&tab.value, bold(BODY))),
+    });
+    let texts = Vec::from_iter(texts);
+    let beside = (room - texts.iter().sum::<f32>()) / tabs.len().max(1) as f32;
+    let beside = if beside < BESIDE[0] {
+        // They have to be scrolled anyway.
+        BESIDE[1]
+    } else {
+        beside.min(BESIDE[1])
     };
-    (width + 24.0).clamp(44.0, 170.0)
+    let widths = texts.iter().map(|text| (text + beside).clamp(44.0, 170.0));
+    widths.collect()
 }
 
 fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, open: &mut Option<usize>) {
@@ -773,7 +789,10 @@ fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, open: &mut Option<us
         painter.rect_filled(line, 0.0, ink());
     }
     widgets::focus_ring(ui, &response, rect.shrink(3.0));
-    let name = format!("{}: {}", tab.name, tab.value);
+    let name = match &*tab.value {
+        "" => tab.name.into(),
+        value => format!("{}: {value}", tab.name),
+    };
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, &name));
     if response.clicked() {
         *open = (!is_open).then_some(k);

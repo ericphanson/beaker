@@ -2,6 +2,7 @@
 //! docs/window.md for how it is built.
 
 mod app;
+mod collage;
 mod collection;
 // Only the site has them, but tests and the list of sources use them everywhere.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]

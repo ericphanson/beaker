@@ -125,6 +125,53 @@ function fail({ failed, held }) {
   else app.give_up(failed);
 }
 
+// The workers that make collages, by their numbers, and what they were told before they started.
+const studios = new Map();
+let lastStart = Promise.resolve();
+
+// One after the other: WebKit refuses to import beaker-gui.js for two workers that start at the same moment.
+function openStudio(id) {
+  const told = [[null, null, module]];
+  studios.set(id, { postMessage: message => told.push(message), terminate() {} });
+  lastStart = lastStart.then(() => studios.has(id) && new Promise(started => {
+    const studio = new Worker(new URL('studio.js', import.meta.url), { type: 'module', name: 'beaker collages' });
+    studio.onmessage = ({ data: [text, bytes] }) => (text ? app.hear_studio(id, text, bytes) : started());
+    studio.onerror = event => {
+      event.preventDefault();
+      console.warn(`beaker: a collage failed: ${event.message ?? 'the worker does not start'}`);
+      started();
+      closeStudio(id);
+      app.hear_studio(id);
+    };
+    told.forEach(message => studio.postMessage(message));
+    studios.set(id, studio);
+  }));
+}
+
+function closeStudio(id) {
+  studios.get(id)?.terminate();
+  studios.delete(id);
+}
+
+// ── Finished files ─────────────────────────────────────────────────────────
+
+// Browsers only share files right after a touch, so the file has to be there before.
+function canShare(name, type) {
+  return isTouch && !!quietly(() => navigator.canShare?.({ files: [new File(['x'], name, { type })] }));
+}
+
+function share(name, type, bytes) {
+  navigator.share({ files: [new File([bytes], name, { type })] }).catch(() => {}); // Closed by somebody
+}
+
+function download(name, type, bytes) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([bytes], { type }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 // The paths of the photos that are stored, as JSON for `work::web::Own`. The worker counts their sizes later.
 async function own() {
   try {
@@ -241,6 +288,8 @@ export const beaker = {
     isReady = ready.then(() => { isRunning = true; });
     startWorker();
   },
+  openStudio, closeStudio, canShare, share, download,
+  askStudio: (id, text, bytes) => studios.get(id)?.postMessage([text, bytes], bytes ? [bytes.buffer] : []),
   models: () => MODELS.href,
   runtime: () => ORT,
   order: text => send('order', text),

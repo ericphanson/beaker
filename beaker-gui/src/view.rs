@@ -13,11 +13,14 @@ pub mod start;
 pub mod welcome;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use beaker::count;
 use beaker::geometry::PixelRect;
 use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, Ui, UiBuilder};
 
+use crate::collage::cutouts::Cut;
+use crate::collage::Make;
 use crate::collection::{
     self, short, Collection, Fate, Filter, Item, KindOrder, PhotoOrder, Query, Shown, Within,
 };
@@ -90,6 +93,15 @@ pub enum Action {
     Rate(Vec<usize>, Option<u8>),
     Undo,
     Redo,
+
+    /// Changes the collage.
+    Make(Make),
+    /// Cuts out these birds for the collage, and downloads the model for it if that is allowed.
+    Cut(Vec<Cut>, bool),
+    /// Gives a finished file to the owner: its name, its type and what is in it. On a phone it can go to the share sheet.
+    Give(String, &'static str, Arc<Vec<u8>>, bool),
+    /// Copies a text.
+    CopyText(String),
 
     /// Writes the owner's new stars to XMP files.
     SaveStars,
@@ -355,6 +367,10 @@ pub trait Drawer {
     fn tabs(&self, cx: &Cx) -> Vec<Tab>;
     /// The content of a tab: 292 to 390 points wide and at most 160 high.
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx);
+    /// Whether 118 points are enough on a phone, so that the view has more room.
+    fn is_low(&self) -> bool {
+        false
+    }
 }
 
 /// A view fills the area between the first line and the strip.
@@ -423,6 +439,8 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
         let photos = collection::photos_of(cx.collection.selection.iter().copied());
         let rate = |text, stars| Verb::new(text, Action::Rate(photos.clone(), Some(stars)));
         verbs.extend([rate("Reject", 1), rate("Keep", 5)]);
+        let items = cx.collection.selection.iter().copied().collect();
+        verbs.push(Verb::new("Collage", Action::Make(Make::Of(items))));
     }
     if can_save() {
         verbs.push(Verb::new("Save…", Action::Show(Over::Save)));

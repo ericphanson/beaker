@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Poll, Waker};
 
 use anyhow::{anyhow, Context, Result};
+use beaker::collage::cut_out_async;
+use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
 use beaker::models::Role;
 use beaker::overlay::shrunk;
@@ -30,11 +32,13 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use super::super::{
-    check_part, color_image, copy, copy_name, crop, made_by, tile, tile_from_copy, Options, Want,
-    LEVELS,
+    check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
+    Options, Want, LEVELS,
 };
 use super::{Answer, Order, BLOCK};
+use crate::collage::cutouts::{Cut, Cutout};
 use crate::collection::portrait;
+use crate::examples;
 use crate::kept::{id, Entry, Line};
 use crate::web;
 
@@ -97,6 +101,7 @@ struct State {
     /// The models that are being downloaded for later.
     downloading: HashSet<Role>,
     waiting: Vec<Waker>,
+    cutting: Option<Rc<Cutting>>,
 }
 
 thread_local! {
@@ -134,9 +139,13 @@ fn failed(error: JsValue) -> anyhow::Error {
     }
 }
 
-fn answer(collection: u32, answer: &Answer, pixels: Option<&ColorImage>) {
+fn answer(collection: u32, what: &Answer, pixels: Option<&ColorImage>) {
+    answer_with(collection, what, pixels.map(ColorImage::as_raw));
+}
+
+fn answer_with(collection: u32, answer: &Answer, pixels: Option<&[u8]>) {
     let text = serde_json::to_string(&(collection, answer));
-    let pixels = pixels.map(|pixels| Uint8Array::from(pixels.as_raw()));
+    let pixels = pixels.map(Uint8Array::from);
     tell(&text.expect("answers can be written as JSON"), pixels);
 }
 
@@ -167,7 +176,7 @@ pub fn start() {
 }
 
 fn rest_if_idle() {
-    if with(|state| state.run.is_none() && state.tiles.is_empty() && state.large.is_empty()) {
+    if with(|state| state.is_idle()) {
         rest();
     }
 }
@@ -207,6 +216,24 @@ pub fn take_order(text: &str) {
                 spawn_local(run.work(is_first, may_download));
             }
             Order::Stop(number) => state.stop(|run| run.number == number),
+            Order::Cut {
+                cuts,
+                options,
+                may_download,
+            } => {
+                if let Some(cutting) = state.cutting.take() {
+                    cutting.stop.store(true, Ordering::Relaxed);
+                }
+                if !cuts.is_empty() {
+                    let cutting = Rc::new(Cutting {
+                        collection,
+                        options,
+                        stop: AtomicBool::new(false),
+                    });
+                    state.cutting = Some(cutting.clone());
+                    spawn_local(cutting.work(cuts, may_download));
+                }
+            }
             Order::Tiles { wants, seen } => (state.tiles, state.seen) = (wants, seen),
             order => state.large.push_back(order),
         }
@@ -216,6 +243,11 @@ pub fn take_order(text: &str) {
 }
 
 impl State {
+    fn is_idle(&self) -> bool {
+        let is_seen = self.tiles.is_empty() && self.large.is_empty();
+        is_seen && self.run.is_none() && self.cutting.is_none()
+    }
+
     fn stop(&self, which: impl Fn(&Run) -> bool) {
         if let Some(run) = self.run.as_ref().filter(|run| which(run)) {
             run.stop.store(true, Ordering::Relaxed);
@@ -809,6 +841,129 @@ impl Run {
 }
 
 /// The lines of a file, without those that were cut off when the page was closed.
+// Cutouts -------------------------------------------------------------------------------------------------------------
+
+/// The birds of a collage, from an `Order::Cut` until they are cut out or not wanted any more.
+struct Cutting {
+    collection: u32,
+    options: Options,
+    stop: AtomicBool,
+}
+
+impl Cutting {
+    async fn work(self: Rc<Self>, cuts: Vec<Cut>, may_download: bool) {
+        let result = self.cut_all(cuts, may_download).await;
+        if self.stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let result = result.map_err(|error| format!("{error:#}"));
+        answer(self.collection, &Answer::AllCut(result), None);
+        with(|state| state.cutting = None);
+        rest_if_idle();
+    }
+
+    fn tell(&self, cut: &Cut, cutout: Result<Cutout>) {
+        let (cutout, problem) = split(cutout);
+        let what = cutout.as_ref().map(|cutout| {
+            let size = cutout.pixels.dimensions().into();
+            (cutout.about.clone().into(), size, cutout.is_round)
+        });
+        let result = what.ok_or(problem.err().unwrap_or_default());
+        let pixels = cutout.as_ref().map(|cutout| &*cutout.pixels);
+        answer_with(self.collection, &Answer::Cut(cut.number, result), pixels);
+    }
+
+    /// Lets pictures be made first. Fails after a stop.
+    async fn turn(&self) -> Result<()> {
+        until(|state| {
+            let is_free = state.tiles.is_empty() && state.large.is_empty();
+            (is_free || self.stop.load(Ordering::Relaxed)).then_some(())
+        })
+        .await;
+        breathe().await;
+        match self.stop.load(Ordering::Relaxed) {
+            true => Err(anyhow!("it was stopped")),
+            false => Ok(()),
+        }
+    }
+
+    async fn cut_all(&self, cuts: Vec<Cut>, may_download: bool) -> Result<()> {
+        let mut left = Vec::new();
+        for cut in cuts {
+            self.turn().await?;
+            let cutout = known(&cut).await;
+            if cutout.as_ref().is_ok_and(|cutout| cutout.is_round) {
+                left.push(cut.clone());
+            }
+            self.tell(&cut, cutout);
+        }
+        let is_possible = session::fits(Role::Cutout)
+            && (may_download || session::missing(Role::Cutout).await.is_none());
+        if left.is_empty() || !is_possible {
+            return Ok(());
+        }
+        if session::has_little_memory() {
+            until(|state| state.run.is_none().then_some(())).await;
+        }
+        let tell = |event| answer(self.collection, &Answer::Cutting(event), None);
+        let watch = Watch {
+            tell: &tell,
+            stop: &self.stop,
+        };
+        let options = session::Options {
+            device: self.options.device,
+            models: web::models(),
+            runtime: web::runtime(),
+        };
+        let cutter = Cutter::new(Model::open(Role::Cutout, &options, &watch).await?)?;
+        for cut in left {
+            self.turn().await?;
+            let photo = photo_at(&cut.path).await?;
+            let birds = cut_out_async(&photo, std::slice::from_ref(&cut.bird), &cutter).await?;
+            // The round piece stays if the bird does not stand out from what is behind it.
+            let Some(bird) = birds.into_iter().flatten().next() else {
+                continue;
+            };
+            let cutout = Cutout::new(&bird, false);
+            if is_own(&cut.path.to_string_lossy()) {
+                if let Some(file) = cutout.file() {
+                    save(&format!("copies/{}", cutout_name(&cut)), &file).await;
+                }
+            }
+            self.tell(&cut, Ok(cutout));
+        }
+        Ok(())
+    }
+}
+
+/// The best cutout that is there without a model.
+async fn known(cut: &Cut) -> Result<Cutout> {
+    let stored = load(&format!("copies/{}", cutout_name(cut))).await;
+    if !stored.is_undefined() {
+        if let Some(cutout) = Cutout::read(&Uint8Array::new(&stored).to_vec()) {
+            return Ok(cutout);
+        }
+    }
+    // The examples come with theirs.
+    let example = examples::list().iter().find(|example| {
+        !is_own(&cut.path.to_string_lossy()) && cut.path.ends_with(&example.file) && cut.index == 0
+    });
+    if let Some(example) = example {
+        let path = PathBuf::from(examples::FOLDER)
+            .join("cutouts")
+            .join(&example.file);
+        let file = read_photo(&path.to_string_lossy(), "")
+            .await
+            .map_err(failed);
+        if let Ok(file) = file {
+            let file = Uint8Array::new(&file).to_vec();
+            return Cutout::stored(&file, &example.cutout, &cut.bird);
+        }
+    }
+    let photo = photo_at(&cut.path).await?;
+    Cutout::round(&photo.pixels, &cut.bird).context("the bird is too small")
+}
+
 async fn lines_of<T: serde::de::DeserializeOwned>(name: &str) -> Vec<T> {
     let text = load(name).await;
     if text.is_undefined() {

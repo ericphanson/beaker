@@ -12,18 +12,21 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 use anyhow::anyhow;
+use beaker::collage::About;
 use beaker::models::{self, Role};
 use beaker::photo::{is_photo, Found, Source};
 use beaker::record::Record;
 use beaker::session;
 use beaker::watch::Event;
 use egui::{pos2, vec2, ColorImage, Rect, TextureHandle, TextureOptions};
+use image::RgbaImage;
 use js_sys::{Array, Uint8Array};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use super::{Known, News, Options, Post, Target, Want};
+use crate::collage::cutouts::{Cut, Cutout};
 use crate::collection::Fate;
 use crate::kept::{Diary, Entry, Kept};
 use crate::view::Pick;
@@ -64,6 +67,12 @@ enum Order {
     /// The whole photo, so that its longest side has this many pixels.
     Full(usize, PathBuf, u32),
     Block(usize, PathBuf, [u32; 2]),
+    /// Replaces the list of birds to cut out. An empty one stops the work.
+    Cut {
+        cuts: Vec<Cut>,
+        options: Options,
+        may_download: bool,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -79,6 +88,10 @@ enum Answer {
     /// The size of the photo and that of the picture.
     Full(usize, Result<([u32; 2], [usize; 2]), String>),
     Block(usize, [u32; 2], [usize; 2]),
+    /// What is known about a bird, the size of its picture, and whether that is only round.
+    Cut(u32, Result<(Box<About>, [u32; 2], bool), String>),
+    Cutting(Event),
+    AllCut(Result<(), String>),
 }
 
 /// The state of this side.
@@ -93,6 +106,8 @@ struct Page {
     open: Option<Order>,
     tiles: Option<Order>,
     unanswered: Vec<Order>,
+    /// The birds that are not cut out yet, to the best of this device.
+    cuts: Option<Order>,
     /// Whether the last `Open` has ended.
     is_idle: bool,
     /// The models that have to be downloaded.
@@ -204,6 +219,47 @@ impl Drop for Handle {
     }
 }
 
+/// Cutting out goes on until all birds are done or this is dropped.
+pub struct Cutting;
+
+impl Drop for Cutting {
+    fn drop(&mut self) {
+        with(|page| {
+            if page.cuts.take().is_some() {
+                page.send(&Order::Cut {
+                    cuts: Vec::new(),
+                    options: Options::default(),
+                    may_download: false,
+                });
+            }
+        });
+    }
+}
+
+/// Tells which birds are here for a collage, and cuts out the others. If the model has to be downloaded for this and it
+/// may not, or if this device cannot run it, they stay round.
+pub fn cut(cuts: Vec<Cut>, options: Options, may_download: bool, _: Arc<Kept>, _: Post) -> Cutting {
+    with(|page| {
+        let order = Order::Cut {
+            cuts,
+            options,
+            may_download,
+        };
+        page.send(&order);
+        page.cuts = Some(order);
+    });
+    Cutting
+}
+
+/// Gives a finished file to the owner: with the share sheet of a phone, or as a download.
+pub fn give(name: String, mime: &'static str, bytes: Vec<u8>, is_shared: bool, _: Post) {
+    if is_shared {
+        web::share(&name, mime, &bytes);
+    } else {
+        web::download(&name, mime, &bytes);
+    }
+}
+
 /// Keeps the page visible, because browsers stop those that are not.
 fn stay_awake(is_wanted: bool) {
     spawn_local(web::stay_awake(is_wanted));
@@ -287,7 +343,7 @@ pub fn make_tiles(_: Arc<Queue>, _: Arc<Kept>, post: Post) {
     with(|page| {
         page.collection += 1;
         page.post = Some(post);
-        (page.open, page.tiles) = (None, None);
+        (page.open, page.tiles, page.cuts) = (None, None, None);
         page.unanswered.clear();
     });
 }
@@ -377,12 +433,14 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
         return;
     };
     let picture = |size: [usize; 2]| {
-        let pixels = pixels.map(|pixels| pixels.to_vec()).unwrap_or_default();
+        let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
         // Photos have no transparent parts.
         ColorImage::from_rgba_premultiplied(size, &pixels)
     };
     // Whatever is downloaded stays, also if other photos are open by now.
-    if let Answer::Doing(Event::Opened { role, .. }) = &answer {
+    if let Answer::Doing(Event::Opened { role, .. }) | Answer::Cutting(Event::Opened { role, .. }) =
+        &answer
+    {
         with(|page| page.missing.remove(role));
     }
     with(|page| {
@@ -443,6 +501,28 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 );
                 News::Block(photo, block, picture(size))
             }
+            Answer::Cut(number, result) => {
+                if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
+                    let is_final = result.as_ref().map_or(true, |(.., is_round)| !is_round);
+                    cuts.retain(|cut| !is_final || cut.number != number);
+                }
+                let cutout = result.and_then(|(about, [width, height], is_round)| {
+                    let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
+                    let pixels = RgbaImage::from_raw(width, height, pixels);
+                    let pixels = pixels.ok_or("the picture is incomplete")?;
+                    Ok(Box::new(Cutout {
+                        pixels,
+                        about: *about,
+                        is_round,
+                    }))
+                });
+                News::Cut(number, cutout)
+            }
+            Answer::Cutting(event) => News::Cutting(event),
+            Answer::AllCut(result) => {
+                page.cuts = None;
+                News::AllCut(result)
+            }
         };
         page.news(news);
     });
@@ -465,7 +545,8 @@ pub fn resume() {
     with(|page| {
         // Finished photos cost nothing, so this only goes on with the others.
         let open = page.open.iter().filter(|_| !page.is_idle);
-        for order in open.chain(&page.tiles).chain(&page.unanswered) {
+        let cuts = page.cuts.iter();
+        for order in open.chain(&page.tiles).chain(&page.unanswered).chain(cuts) {
             page.send(order);
         }
     });

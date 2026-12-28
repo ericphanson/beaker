@@ -6,6 +6,7 @@ mod grid;
 mod histogram;
 mod icon;
 mod index;
+mod knob;
 
 use egui::text::LayoutJob;
 use egui::{
@@ -26,6 +27,7 @@ pub use grid::{columns, justified, sections, Did, Grid, Layout, Tile, Tiles};
 pub use histogram::histogram;
 pub use icon::Icon;
 pub use index::Index;
+pub use knob::{knob, Turned};
 
 /// Whether keys are for the view: nobody is typing, and no menu or dialog is open.
 pub fn has_keys(ctx: &egui::Context) -> bool {

@@ -7,7 +7,9 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread;
 
-use anyhow::{anyhow, bail, ensure, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use beaker::collage::cut_out;
+use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
 use beaker::geometry::PixelRect;
 use beaker::models::{self, Choice, Role};
@@ -25,9 +27,10 @@ use egui::{ColorImage, Rect, TextureHandle, TextureOptions};
 use image::RgbImage;
 
 use super::{
-    check_part, color_image, copy, copy_name, crop, made_by, tile, tile_from_copy, Known, News,
-    Options, Post, Saved, Target, Want, LEVELS,
+    check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
+    Known, News, Options, Post, Saved, Target, Want, LEVELS,
 };
+use crate::collage::cutouts::{Cut, Cutout};
 use crate::collection::{merit, portrait, Fate};
 use crate::kept::{id, Diary, Entry, Kept, Line, MOST_BYTES};
 use crate::view::Pick;
@@ -530,6 +533,113 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
             })
         });
         post.send(News::Full(i, full.map_err(|error| format!("{error:#}"))));
+    });
+}
+
+pub type Cutting = Handle;
+
+/// Tells which birds are here for a collage, and cuts out the others. If the model has to be downloaded for this and it
+/// may not, they stay round.
+pub fn cut(
+    cuts: Vec<Cut>,
+    options: Options,
+    may_download: bool,
+    kept: Arc<Kept>,
+    post: Post,
+) -> Handle {
+    start(move |stop| {
+        let watch = Watch {
+            tell: &|event| post.send(News::Cutting(event)),
+            stop,
+        };
+        let result = cut_all(&cuts, &options, may_download, &kept, &post, &watch);
+        if !watch.is_stopped() {
+            post.send(News::AllCut(result.map_err(|error| format!("{error:#}"))));
+        }
+    })
+}
+
+fn cut_all(
+    cuts: &[Cut],
+    options: &Options,
+    may_download: bool,
+    kept: &Kept,
+    post: &Post,
+    watch: &Watch,
+) -> Result<()> {
+    let tell = |cut: &Cut, cutout: Result<Cutout>| {
+        let cutout = cutout.map(Box::new).map_err(|error| format!("{error:#}"));
+        post.send(News::Cut(cut.number, cutout));
+    };
+    let is_here = missing(Role::Cutout).is_none();
+    let left = Mutex::new(Vec::new());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    thread::scope(|scope| {
+        for _ in 0..TILE_MAKERS.min(cuts.len()) {
+            scope.spawn(|| {
+                while let Some(cut) = cuts.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if watch.is_stopped() {
+                        return;
+                    }
+                    let known = kept.cutout(&cutout_name(cut));
+                    if let Some(cutout) = known.and_then(|file| Cutout::read(&file)) {
+                        tell(cut, Ok(cutout));
+                        continue;
+                    }
+                    let photo = photo::read(&cut.path);
+                    let round = photo.and_then(|photo| {
+                        let round = Cutout::round(&photo.pixels, &cut.bird);
+                        round.context("the bird is too small")
+                    });
+                    if round.is_ok() {
+                        let mut left = left.lock().unwrap_or_else(PoisonError::into_inner);
+                        left.push(cut.clone());
+                    }
+                    tell(cut, round);
+                }
+            });
+        }
+    });
+    let mut left = left.into_inner().unwrap_or_else(PoisonError::into_inner);
+    if left.is_empty() || !(is_here || may_download) {
+        return Ok(());
+    }
+    left.sort_by_key(|cut| cuts.iter().position(|other| other.number == cut.number));
+    let session = session::Options {
+        device: options.device,
+        threads: options.threads,
+    };
+    let file = models::locate(Role::Cutout, &Choice::from_env(Role::Cutout), watch)?;
+    let cutter = Cutter::new(Model::open(&file, session, watch)?)?;
+    for cut in &left {
+        watch.check()?;
+        let photo = photo::read(&cut.path)?;
+        let bird = cut_out(&photo, std::slice::from_ref(&cut.bird), &cutter)?;
+        // The round piece stays if the bird does not stand out from what is behind it.
+        if let Some(bird) = bird.into_iter().flatten().next() {
+            let cutout = Cutout::new(&bird, false);
+            if let Some(file) = cutout.file() {
+                kept.keep_cutout(&cutout_name(cut), &file);
+            }
+            tell(cut, Ok(cutout));
+        }
+    }
+    Ok(())
+}
+
+/// Saves a finished file where the owner wants it.
+pub fn give(name: String, _: &'static str, bytes: Vec<u8>, _: bool, post: Post) {
+    #[cfg(target_os = "macos")]
+    let dialog = rfd::FileDialog::new().set_file_name(&name).save_file();
+    thread::spawn(move || {
+        #[cfg(not(target_os = "macos"))]
+        let dialog = rfd::FileDialog::new().set_file_name(&name).save_file();
+        let Some(file) = dialog else {
+            return;
+        };
+        let written = std::fs::write(&file, bytes).map(|()| photo::name_of(&file));
+        let problem = |error| format!("Beaker cannot write {}: {error}", file.display());
+        post.send(News::Given(written.map_err(problem)));
     });
 }
 

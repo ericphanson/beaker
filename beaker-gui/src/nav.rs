@@ -72,12 +72,14 @@ pub enum Over {
     View,
     Rules,
     Save,
+    /// Saves the collage.
+    Collage,
     Settings,
     Licenses,
 }
 
 impl Over {
-    const ALL: [(Over, &'static str); 11] = [
+    const ALL: [(Over, &'static str); 12] = [
         (Over::Filter, "filter"),
         (Over::Menu, "menu"),
         (Over::Models, "models"),
@@ -87,6 +89,7 @@ impl Over {
         (Over::View, "view"),
         (Over::Rules, "rules"),
         (Over::Save, "save"),
+        (Over::Collage, "collage"),
         (Over::Settings, "settings"),
         (Over::Licenses, "licenses"),
     ];

@@ -1,0 +1,145 @@
+//! The studio in a web worker (`web/studio.js`), which runs the same program as the page.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+
+use beaker::collage::About;
+use image::RgbaImage;
+use js_sys::Uint8Array;
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
+
+use super::{Order, Studio, Told};
+use crate::collage::cutouts::Cutout;
+
+#[wasm_bindgen(js_namespace = beaker)]
+extern "C" {
+    #[wasm_bindgen(js_name = openStudio)]
+    fn open_studio(id: u32);
+    #[wasm_bindgen(js_name = closeStudio)]
+    fn close_studio(id: u32);
+    /// On the page: sends a message to a studio.
+    #[wasm_bindgen(js_name = askStudio)]
+    fn ask(id: u32, text: &str, bytes: Option<Uint8Array>);
+    /// In the worker: sends an answer to the page.
+    #[wasm_bindgen(js_name = tellPage)]
+    fn tell(text: &str, bytes: Option<Uint8Array>);
+}
+
+/// Pixels come beside the text.
+#[derive(Serialize, Deserialize)]
+enum Message {
+    Bird(u32, Box<About>, [u32; 2]),
+    Order(Order),
+}
+
+struct Inbox {
+    ctx: egui::Context,
+    answers: VecDeque<Told>,
+}
+
+thread_local! {
+    static INBOXES: RefCell<HashMap<u32, Inbox>> = RefCell::default();
+    static LAST: RefCell<u32> = const { RefCell::new(0) };
+    static STUDIO: RefCell<Studio> = RefCell::default();
+}
+
+/// Where orders are given and pictures are picked up. The work ends when this is dropped.
+pub struct Desk(u32);
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        INBOXES.with_borrow_mut(|inboxes| inboxes.remove(&self.0));
+        close_studio(self.0);
+    }
+}
+
+impl Desk {
+    pub fn open(ctx: &egui::Context) -> Self {
+        let id = LAST.with_borrow_mut(|last| {
+            *last += 1;
+            *last
+        });
+        let inbox = Inbox {
+            ctx: ctx.clone(),
+            answers: VecDeque::new(),
+        };
+        INBOXES.with_borrow_mut(|inboxes| inboxes.insert(id, inbox));
+        open_studio(id);
+        Self(id)
+    }
+
+    fn send(&self, message: &Message, bytes: Option<Uint8Array>) {
+        let text = serde_json::to_string(message);
+        ask(
+            self.0,
+            &text.expect("messages can be written as JSON"),
+            bytes,
+        );
+    }
+
+    pub fn add(&self, number: u32, cutout: &Cutout) {
+        let size = cutout.pixels.dimensions().into();
+        let message = Message::Bird(number, cutout.about.clone().into(), size);
+        self.send(&message, Some(Uint8Array::from(&*cutout.pixels)));
+    }
+
+    pub fn order(&self, order: Order) {
+        self.send(&Message::Order(order), None);
+    }
+
+    pub fn answer(&self) -> Option<Told> {
+        INBOXES.with_borrow_mut(|inboxes| inboxes.get_mut(&self.0)?.answers.pop_front())
+    }
+}
+
+/// Takes an answer of a worker. Without a text, the worker has failed, for example because there was no memory left.
+#[wasm_bindgen]
+pub fn hear_studio(id: u32, text: Option<String>, bytes: Option<Uint8Array>) {
+    INBOXES.with_borrow_mut(|inboxes| {
+        let Some(inbox) = inboxes.get_mut(&id) else {
+            return;
+        };
+        let answer = text.map(|text| serde_json::from_str(&text));
+        let answer = match answer {
+            Some(Ok(answer)) => answer,
+            _ => super::Answer::Broken,
+        };
+        let bytes = bytes.map(|bytes| bytes.to_vec());
+        inbox.answers.push_back((answer, bytes));
+        inbox.ctx.request_repaint();
+    });
+}
+
+/// In the worker: takes a message of the page.
+#[wasm_bindgen]
+pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
+    let message = serde_json::from_str(text).expect("the page writes its messages");
+    STUDIO.with_borrow_mut(|studio| match message {
+        Message::Bird(number, about, [width, height]) => {
+            let pixels = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
+            let pixels = RgbaImage::from_raw(width, height, pixels);
+            let cutout = pixels.map(|pixels| Cutout {
+                pixels,
+                about: *about,
+                is_round: false,
+            });
+            if let Some(bird) = cutout.and_then(Cutout::bird) {
+                studio.add(number, bird);
+            }
+        }
+        Message::Order(order) => studio.take(order),
+    });
+}
+
+/// In the worker: does one piece of work. Returns whether there was any.
+#[wasm_bindgen]
+pub fn studio_step() -> bool {
+    let told = STUDIO.with_borrow_mut(|studio| studio.step(&|| true));
+    let has_worked = told.is_some();
+    for (answer, bytes) in told.into_iter().flatten() {
+        let text = serde_json::to_string(&answer).expect("answers can be written as JSON");
+        tell(&text, bytes.map(|bytes| Uint8Array::from(&bytes[..])));
+    }
+    has_worked
+}
