@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
+use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource, State};
 use egui::{
     pos2, Id, Key, Modifiers, PointerButton, Pos2, Rect, Role, ScrollArea, Sense, Stroke, Ui,
     WidgetInfo,
@@ -254,6 +254,8 @@ pub struct Grid {
     foot: f32,
     /// By how much two fingers have moved apart.
     zoom: f32,
+    /// Where the content is while it follows a finger or a wheel. See `follow_finger`.
+    offset: Option<f32>,
     index: Index,
 }
 
@@ -356,11 +358,14 @@ impl Grid {
                 },
                 ..ScrollSource::default()
             });
+        let most = (self.head + layout.height + self.foot - view.height()).max(0.0);
         if let Some(goal) = self.goal.take() {
-            let most = (self.head + layout.height + self.foot - view.height()).max(0.0);
             // At the first tile one also sees what is above it.
             let goal = if goal > 0.0 { goal + self.head } else { 0.0 };
             area = area.vertical_scroll_offset(goal.min(most));
+            self.offset = None;
+        } else if let Some(offset) = self.follow_finger(ui, id, view, most) {
+            area = area.vertical_scroll_offset(offset);
         }
         area.show_viewport(ui, |ui, visible| {
             ui.set_width(view.width());
@@ -462,6 +467,33 @@ impl Grid {
             self.cursor_key = key(cursor);
         }
         did
+    }
+
+    /// Where to scroll to in this frame. `ScrollArea` moves its content by the way of a finger or a wheel only in the
+    /// next frame, so the content would be one frame more behind the finger than necessary. This does it at once, and
+    /// leaves the momentum and what is beyond the edges to `ScrollArea`.
+    fn follow_finger(&mut self, ui: &Ui, id: Id, view: Rect, most: f32) -> Option<f32> {
+        let id = ui.make_persistent_id(id);
+        let is_dragged = ui.ctx().is_being_dragged(id.with("area"));
+        let by = if is_dragged {
+            ui.input(|input| input.pointer.delta().y)
+        } else if ui.ctx().dragged_id().is_none() && ui.rect_contains_pointer(view) {
+            ui.input(|input| input.smooth_scroll_delta().y)
+        } else {
+            0.0
+        };
+        // What `ScrollArea` has kept includes the way of the last frame for a second time.
+        let last = self.offset.take();
+        if by == 0.0 && !is_dragged {
+            return last;
+        }
+        let known = || Some(State::load(ui.ctx(), id)?.offset().y);
+        let offset = last.or_else(known)? - by;
+        if (0.0..=most).contains(&offset) {
+            self.offset = Some(offset);
+            return self.offset;
+        }
+        last
     }
 
     /// Two fingers, or Ctrl and the wheel, make the tiles larger or smaller.
