@@ -828,10 +828,11 @@ fn check_buttons(gui: &Gui, size: [f32; 2], is_phone: bool, k: usize) {
         let rect = node.bounding_box().unwrap();
         // The shots of a series, the tabs of a drawer and the years can be pushed to the side, and so can everything about
         // a collage.
-        if name.contains(".jpg") || name.contains(": ") || gui.state().is_collage() {
+        if name.contains(".jpg") || name.contains(": ") {
             continue;
         }
         let is_inside = rect.x0 >= -1.0 && rect.x1 <= f64::from(size[0]) + 1.0;
+        let is_inside = is_inside || gui.state().is_collage();
         assert!(is_inside, "{name:?} in step {k} is outside {size:?}");
         let is_small = rect.width() < 38.0 || rect.height() < 37.0;
         assert!(

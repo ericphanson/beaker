@@ -11,14 +11,14 @@ use egui::{
 };
 
 use super::cast::{best_first, is_at_edge};
-use super::panels::{chip, row};
+use super::panels::row;
 use super::Collages;
 use crate::collage::Source;
 use crate::collection::{around, Group, Item, Query};
 use crate::frame::Frame;
 use crate::style::{field, hair, ink, paper, pencil, sans, serif, BODY, SMALL};
 use crate::view::{Action, Cx, Tab, Tone};
-use crate::widgets::{self, columns, Did, Grid, Tile, Tiles};
+use crate::widgets::{self, columns, Button, Did, Grid, Tile, Tiles};
 
 /// The space between tiles, and the room for a name of two lines below them.
 const GAP: f32 = 8.0;
@@ -155,15 +155,18 @@ impl Collages {
     /// The ways to begin below each other, in the middle of `area`.
     fn ways_at(&mut self, ui: &mut Ui, area: Rect) {
         let builder = UiBuilder::new().max_rect(area).id_salt("ways");
-        ui.scope_builder(builder, |ui| {
+        let chosen = ui.scope_builder(builder, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.add_space((area.height() - WAYS[1]) / 2.0);
-            self.ways(ui, Some(area.width()));
+            self.ways(ui, Some(area.width()))
         });
+        if let Some(source) = chosen.inner {
+            self.choose(source, BTreeSet::new());
+        }
     }
 
-    /// Lets beaker choose, or nobody.
-    fn ways(&mut self, ui: &mut Ui, wide: Option<f32>) {
+    /// The buttons that let beaker choose, or nobody. Returns the one that was touched.
+    fn ways(&self, ui: &mut Ui, wide: Option<f32>) -> Option<Source> {
         let is_theirs = self.choice.seats.is_none();
         let has_none = self.list().is_empty();
         let ways = [
@@ -181,13 +184,12 @@ impl Collages {
         ];
         let mut chosen = None;
         for (text, source, is_on) in ways {
-            if chip(ui, text, is_on, wide) && !is_on {
+            let way = Button::new(text).on(is_on).wide(wide).font(sans(BODY));
+            if way.height(widgets::touch_height(ui)).show(ui).clicked() && !is_on {
                 chosen = Some(source);
             }
         }
-        if let Some(source) = chosen {
-            self.choose(source, BTreeSet::new());
-        }
+        chosen
     }
 
     /// Close-ups of all birds. Those in the collage are marked.
@@ -212,19 +214,18 @@ impl Collages {
         let mut chooser = std::mem::take(&mut self.chooser);
         let (items, places) = (&chooser.items, &chooser.places);
         let is_in = |k: usize| there.contains(&items[k]);
-        let note = |item: Item| {
-            let number = self.cast.known(item);
+        let collection = cx.collection;
+        let note = |k: usize| {
+            let number = self.cast.known(items[k]);
             let left_out = left_out.iter().find(|(bird, _)| Some(*bird) == number);
             let known = number.and_then(|number| self.cast.flaw(number));
-            let is_at_edge = || is_at_edge(cx.collection, item).then_some("At the edge");
+            let is_at_edge = || is_at_edge(collection, items[k]).then_some("At the edge");
             left_out.map(|(_, why)| *why).or(known).or_else(is_at_edge)
         };
-        let notes = Vec::from_iter(items.iter().map(|item| note(*item)));
-        let collection = cx.collection;
         let name = |k: usize| {
             let [place, all] = places[k];
             let title = title(collection, items[k]);
-            let note = notes[k].map_or(String::new(), |note| format!(", {}", note.to_lowercase()));
+            let note = note(k).map_or(String::new(), |note| format!(", {}", note.to_lowercase()));
             format!("{title}, {} of {all}{note}", place + 1)
         };
         if let Some(goal) = chooser.goal.take() {
@@ -232,6 +233,7 @@ impl Collages {
                 chooser.grid.go_to(k, &layout);
             }
         }
+        let mut way = None;
         let was_selecting = std::mem::replace(&mut cx.is_selecting, true);
         let did = ui.scope_builder(UiBuilder::new().max_rect(grid), |ui| {
             ui.set_clip_rect(area.intersect(ui.clip_rect()));
@@ -242,8 +244,8 @@ impl Collages {
             };
             let paint = |ui: &mut Ui, cx: &mut Cx, tile: Tile| {
                 let k = tile.index;
-                let item = items[k];
-                cx.paint(ui, tile.rect, item.photo, part_of(cx.collection, item));
+                let (item, note) = (items[k], note(k));
+                cx.paint(ui, tile.rect, item.photo, part_of(collection, item));
                 let is_first = places[k][0] == 0 || layout.cells[k].rect.left() == 0.0;
                 if is_first {
                     // The name has as much room as the birds in this row that have it.
@@ -253,17 +255,13 @@ impl Collages {
                     };
                     let count = 1 + (k + 1..items.len()).take_while(is_same).count();
                     let width = count as f32 * (tile.rect.width() + GAP) - GAP;
-                    let rows = if count == 1 && notes[k].is_none() {
-                        2
-                    } else {
-                        1
-                    };
+                    let rows = 1 + usize::from(count == 1 && note.is_none());
                     let text = title(collection, item);
                     let (font, painter) = (serif(BODY), ui.painter());
                     let text = widgets::lines(painter, &text, font, ink(), width, rows, Some(LINE));
                     painter.galley(tile.rect.left_bottom() + vec2(0.0, 5.0), text, ink());
                 }
-                if let Some(note) = notes[k] {
+                if let Some(note) = note {
                     let (font, width) = (sans(SMALL), tile.rect.width());
                     let note = widgets::elided(ui.painter(), note, font, pencil(), width);
                     let at = tile.rect.left_bottom() + vec2(0.0, 5.0 + LINE);
@@ -274,7 +272,7 @@ impl Collages {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(4.0);
                 if has_ways {
-                    row(ui, "ways", cx, 6.0, |ui, _| self.ways(ui, None));
+                    row(ui, "ways", cx, 6.0, |ui, _| way = self.ways(ui, None));
                     ui.add_space(12.0);
                 }
                 crate::view::heading(ui, cx);
@@ -306,6 +304,9 @@ impl Collages {
             self.put_in(into);
         }
         self.take_out(out);
+        if let Some(source) = way {
+            self.choose(source, BTreeSet::new());
+        }
     }
 
     /// The photos that show the same bird as the one that is held, without those that have a place of their own.

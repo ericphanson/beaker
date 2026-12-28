@@ -454,11 +454,12 @@ impl Cast {
         let name = |item: Item| collection.name(item).1.map(|name| &name.scientific);
         let own = name(item);
         let is_series = self.by == Source::Series || own.is_none();
-        let series = Group::series(collection, item);
-        let all = cx.shown.kinds.iter().flat_map(|kind| &kind.items);
-        let is_same = |other: &&Item| {
-            name(**other) == own && (!is_series || Group::series(collection, **other) == series)
+        let series = collection.series_of(item.photo);
+        let is_near = |photo: usize| {
+            photo == item.photo || series.is_some_and(|series| series.contains(&photo))
         };
+        let all = cx.shown.kinds.iter().flat_map(|kind| &kind.items);
+        let is_same = |other: &&Item| name(**other) == own && (!is_series || is_near(other.photo));
         let mut others = Vec::from_iter(all.filter(is_same).copied());
         if !others.contains(&item) {
             others.push(item);

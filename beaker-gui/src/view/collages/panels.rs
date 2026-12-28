@@ -230,7 +230,7 @@ impl Collages {
                     Looks::OneWay => matches!(now, Looks::OneWay | Looks::Left | Looks::Right),
                     _ => looks == now,
                 };
-                if chip(ui, text, is_on, None) {
+                if chip(ui, text, is_on) {
                     chosen = Some(looks);
                 }
             }
@@ -305,7 +305,7 @@ impl Collages {
         if kind.has_names() {
             ui.add_space(8.0);
             let is_nameless = self.choice.recipe.is_nameless;
-            if chip(ui, "Names of the birds", !is_nameless, None) {
+            if chip(ui, "Names of the birds", !is_nameless) {
                 self.commit(|choice| choice.recipe.is_nameless = !is_nameless);
             }
         }
@@ -396,7 +396,8 @@ impl Collages {
             None => {}
         }
         if !is_desk {
-            ui.add_space(5.0);
+            // There is just enough room for it.
+            ui.add_space(1.0);
             choose(ui, cx, Some(ui.available_width()));
         }
         if let Some(problem) = &self.cast.problem {
@@ -486,11 +487,10 @@ pub fn row(ui: &mut Ui, name: &str, cx: &mut Cx, gap: f32, content: impl FnOnce(
 }
 
 /// A choice in a word or two. Returns whether it was touched.
-pub fn chip(ui: &mut Ui, text: &str, is_on: bool, wide: Option<f32>) -> bool {
+fn chip(ui: &mut Ui, text: &str, is_on: bool) -> bool {
     let height = widgets::touch_height(ui).min(40.0);
     Button::new(text)
         .on(is_on)
-        .wide(wide)
         .height(height)
         .font(sans(BODY))
         .show(ui)
