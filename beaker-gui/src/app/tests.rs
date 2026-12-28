@@ -527,7 +527,8 @@ fn settle(gui: &mut Gui) {
     while !gui.state().views.collages.is_done() {
         assert!(
             start.elapsed().as_secs() < 120,
-            "the collage does not get done"
+            "the collage does not get done: {}",
+            gui.state().views.collages.state()
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
         gui.step();
@@ -600,8 +601,11 @@ fn a_bird_can_be_taken_out_and_put_back() {
     assert_eq!(gui.state().nav.place, Place::Collages);
 }
 
-/// Where each bird of the collage is, how far it is turned, and whether it is mirrored, from back to front.
-fn birds(gui: &Gui) -> Vec<(usize, egui::Pos2, f32, bool)> {
+/// A bird, where it is, how far it is turned, and whether it is mirrored.
+type Pose = (usize, egui::Pos2, f32, bool);
+
+/// The birds of the collage, from back to front.
+fn birds(gui: &Gui) -> Vec<Pose> {
     let poses = gui.state().views.collages.poses().into_iter();
     let pose =
         |(at, place): (_, beaker::collage::Place)| (place.bird, at, place.turn, place.is_mirrored);
@@ -625,7 +629,7 @@ fn rest(gui: &mut Gui) {
 fn drag(gui: &mut Gui, at: [f32; 2], by: [f32; 2], is_held: bool) {
     use egui::TouchPhase::{End, Move, Start};
     let first = birds(gui);
-    let others = |bird: usize, all: Vec<(usize, egui::Pos2, f32, bool)>| {
+    let others = |bird: usize, all: Vec<Pose>| {
         let mut others = Vec::from_iter(all.into_iter().filter(|one| one.0 != bird));
         others.sort_by_key(|one| one.0);
         others
@@ -704,6 +708,48 @@ fn a_finger_moves_a_bird_and_nothing_else() {
     let at = gui.state().views.collages.a_bird_but(Some(front as u32));
     drag(&mut gui, at, [20.0, 20.0], false);
     assert_ne!(birds(&gui).last().unwrap().0, front);
+}
+
+/// The last cutouts can come while a person moves a bird. Before that, they make a new arrangement.
+#[test]
+fn what_a_person_has_moved_is_not_arranged_anew() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = collages_at(60.0, [390.0, 664.0]);
+    rest(&mut gui);
+    let first = birds(&gui);
+    gui.state_mut().views.collages.cut_anew();
+    rest(&mut gui);
+    let second = birds(&gui);
+    // Another arrangement can leave out other birds.
+    let moved = |a: &[Pose], b: &[Pose]| {
+        let is_same =
+            |one: &Pose, other: &Pose| one.0 == other.0 && (one.1 - other.1).length() < 0.5;
+        let is_still = |one: &&Pose| b.iter().any(|other| is_same(one, other));
+        a.len() - a.iter().filter(is_still).count()
+    };
+    assert!(moved(&first, &second) > 6);
+    // It has been ordered, but is not on the screen when the finger comes.
+    gui.state_mut().views.collages.cut_anew();
+    gui.step();
+    let at = gui.state().views.collages.a_bird();
+    touch(&mut gui, Start, at);
+    for k in 1..=30 {
+        touch(&mut gui, Move, [at[0], at[1] + 2.0 * k as f32]);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    touch(&mut gui, End, [at[0], at[1] + 60.0]);
+    rest(&mut gui);
+    let third = birds(&gui);
+    assert_eq!(moved(&second, &third), 1);
+    // The next ones, too.
+    gui.state_mut().views.collages.cut_anew();
+    rest(&mut gui);
+    assert_eq!(moved(&third, &birds(&gui)), 0);
+    // But to shuffle them is a wish.
+    click(&mut gui, "Done");
+    click(&mut gui, "Shuffle");
+    rest(&mut gui);
+    assert!(moved(&third, &birds(&gui)) > 6);
 }
 
 #[test]

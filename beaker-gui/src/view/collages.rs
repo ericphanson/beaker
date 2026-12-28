@@ -100,6 +100,8 @@ pub struct Collages {
     film: Film,
     /// What was ordered last: its number, when, and everything that it depends on.
     ordered: Option<(u64, f64, Asked)>,
+    /// Pictures up to this number that are not on the screen yet are not wanted any more.
+    outdated: u64,
 
     file: Option<File>,
     file_kind: Option<studio::Kind>,
@@ -527,6 +529,7 @@ impl Collages {
                         file.done = Some(result.map(|size| (size, bytes)));
                     }
                 }
+                (told, _) if told.number().is_some_and(|number| number <= self.outdated) => {}
                 told => self.stage.take(ctx, self.cast.birds.len(), told),
             }
         }
@@ -539,6 +542,7 @@ impl Collages {
         if is_broken {
             (self.live, self.side) = (None, None);
             (self.ordered, self.file) = (None, None);
+            self.outdated = 0;
             self.film.forget();
             self.cast.forget();
             let before = self.broken.take();
@@ -714,6 +718,10 @@ impl Collages {
             (Some(Touch::Carry(..)), _) => {
                 self.touch = None;
                 self.has_moved = self.before.is_some();
+                if self.has_moved {
+                    // What is being arranged would move all the others.
+                    self.outdated = self.ordered.as_ref().map_or(0, |(number, ..)| *number);
+                }
                 self.commit(|_| {});
             }
             (Some(Touch::Fly), at) if !is_down => {
@@ -865,7 +873,7 @@ impl Collages {
         let is_waiting = self
             .ordered
             .as_ref()
-            .is_some_and(|(number, ..)| *number > self.stage.shown);
+            .is_some_and(|(number, ..)| *number > self.stage.shown.max(self.outdated));
         // Birds that have just come wait until many have, so that the others are not moved all the time. If a person has
         // moved some, they wait for the last one.
         let known = self
@@ -894,7 +902,10 @@ impl Collages {
                 plan: asked.plan.clone().into(),
                 view,
                 is_rough: asked.is_rough,
-                stays: last.is_some_and(|last| last.round == asked.round),
+                // What a person has changed is not arranged anew by itself.
+                stays: (last.is_some_and(|last| last.round == asked.round)
+                    || !self.choice.hands.is_empty())
+                .then_some(self.stage.shown),
             });
             self.ordered = Some((number, time, asked));
             return;
@@ -991,8 +1002,15 @@ impl Collages {
     /// Whether the picture on the screen is the one that was asked for.
     pub fn is_done(&self) -> bool {
         let is_shown = |(number, ..): &(u64, f64, Asked)| *number == self.stage.shown;
-        let is_whole = self.stage.is_whole() || self.stage.place(self.cast.now[0]).is_some();
+        let is_whole = self.stage.is_whole() || !self.stage.poses().is_empty();
         !self.cast.is_waiting() && self.ordered.as_ref().is_some_and(is_shown) && is_whole
+    }
+
+    pub fn state(&self) -> String {
+        let ordered = self.ordered.as_ref().map(|(number, ..)| number);
+        let is_whole = (self.stage.is_whole(), self.stage.poses().len());
+        let [shown, outdated] = [self.stage.shown, self.outdated];
+        format!("ordered {ordered:?}, shown {shown}, outdated {outdated}, whole {is_whole:?}")
     }
 
     pub fn choose_design(&mut self, kind: Kind) {
@@ -1042,6 +1060,27 @@ impl Collages {
 
     /// As after the model has cut out birds that were round before.
     pub fn cut_better(&mut self) {
+        self.cast.round += 1;
+    }
+
+    /// Narrower cutouts take the place of some, as at the end of the work, so that all birds are arranged anew.
+    pub fn cut_anew(&mut self) {
+        use beaker::collage::image::imageops::{crop_imm, resize, FilterType};
+        for &number in &self.cast.now[1..7] {
+            let bird = &mut self.cast.birds[number as usize];
+            let (width, height) = bird.pixels.dimensions();
+            let piece = crop_imm(&*bird.pixels, 0, 0, 3 * width / 4, height).to_image();
+            // Large enough for a collage.
+            let size = (640 * piece.width() / height, 640);
+            let cutout = Cutout {
+                pixels: resize(&piece, size.0, size.1, FilterType::Triangle),
+                about: beaker::collage::About::default(),
+                is_round: false,
+            };
+            *bird = cutout.small().expect("there is a bird");
+            let live = self.live.as_mut().expect("there is a studio");
+            live.add(number, &cutout);
+        }
         self.cast.round += 1;
     }
 

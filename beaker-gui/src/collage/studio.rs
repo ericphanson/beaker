@@ -46,8 +46,8 @@ pub enum Order {
         view: [u32; 2],
         /// While a knob is turned, half of the pixels are enough.
         is_rough: bool,
-        /// The birds stay where they are if only their cutouts have become better.
-        stays: bool,
+        /// The birds stay where they are in the picture with this number if only their cutouts have become better.
+        stays: Option<u64>,
     },
     /// Small square pictures, the most urgent first. They replace those that are not made yet.
     Previews(Vec<(u32, Plan)>),
@@ -140,6 +140,17 @@ pub enum Answer {
     Broken,
 }
 
+impl Answer {
+    /// The picture that begins with this answer.
+    pub fn number(&self) -> Option<u64> {
+        match self {
+            Answer::Arranged(arranged) => Some(arranged.number),
+            Answer::Whole { number, .. } | Answer::Failed { number, .. } => Some(*number),
+            _ => None,
+        }
+    }
+}
+
 /// An answer, and its picture or file.
 pub type Told = (Answer, Option<Vec<u8>>);
 
@@ -155,7 +166,7 @@ struct Show {
     plan: Plan,
     view: [u32; 2],
     is_rough: bool,
-    stays: bool,
+    stays: Option<u64>,
     /// What is left to do.
     steps: VecDeque<Step>,
     found: Option<Rc<Found>>,
@@ -190,8 +201,9 @@ pub struct Studio {
     show: Option<Show>,
     previews: VecDeque<(u32, Plan)>,
     save: Option<(u64, Plan, Kind)>,
-    /// The last arrangement and what it was made for, because moving a bird by hand does not change it.
-    last: Option<(Task, Arrangement)>,
+    /// The last arrangements, the newest first, with the number of the picture and what they were made for. Moving a bird by
+    /// hand does not change them, and a person can move one before the newest is on the screen.
+    last: VecDeque<(u64, Task, Arrangement)>,
     made: BTreeMap<u32, Made>,
 }
 
@@ -276,7 +288,7 @@ impl Studio {
             }]);
         }
         let (id, plan) = self.previews.pop_front()?;
-        let picture = self.picture(&plan, [PREVIEW; 2], false, is_wanted);
+        let picture = self.picture(&plan, [PREVIEW; 2], None, is_wanted);
         Some(vec![match picture {
             Ok((picture, _)) => {
                 let size = picture.dimensions().into();
@@ -301,7 +313,8 @@ impl Studio {
     fn arranged(
         &mut self,
         plan: &Plan,
-        stays: bool,
+        number: u64,
+        stays: Option<u64>,
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<Found> {
         let (numbers, birds) = self.birds_of(plan);
@@ -319,26 +332,30 @@ impl Studio {
             size: [width, height - (room as u32).min(height / 2)],
         };
         let position = |number: &u32| numbers.iter().position(|known| known == number);
-        let known = self.last.take().filter(|(known, _)| {
-            let versions = if stays {
-                &task.versions
-            } else {
-                &known.versions
+        let is_same = |(number, known, _): &&(u64, Task, Arrangement)| {
+            let versions = match stays == Some(*number) {
+                true => &known.versions,
+                false => &task.versions,
             };
-            let versions = versions.clone();
-            Task {
-                versions,
-                ..known.clone()
-            } == task
-        });
-        let arrangement = match known {
-            Some((_, arrangement)) => arrangement,
+            *known
+                == Task {
+                    versions: versions.clone(),
+                    ..task.clone()
+                }
+        };
+        // What stays comes before what was made for the same cutouts.
+        let is_kept = |(number, ..): &&(u64, Task, Arrangement)| stays == Some(*number);
+        let kept = self.last.iter().find(is_kept).filter(is_same);
+        let arrangement = match kept.or_else(|| self.last.iter().find(is_same)) {
+            Some((.., arrangement)) => arrangement.clone(),
             None => {
                 let wanted = Vec::from_iter(plan.wanted.iter().filter_map(position));
                 arrange_with(&birds, &wanted, task.size, &task.style, &|_| is_wanted())?
             }
         };
-        self.last = Some((task, arrangement.clone()));
+        self.last.retain(|(known, ..)| *known != number);
+        self.last.push_front((number, task, arrangement.clone()));
+        self.last.truncate(4);
         let mut found = arrangement;
         if room > 0.0 {
             let times = found.size[0] as f32 / width as f32;
@@ -392,7 +409,7 @@ impl Studio {
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<Vec<Told>> {
         if matches!(step, Step::Arrange) {
-            let found = self.arranged(&show.plan, show.stays, is_wanted)?;
+            let found = self.arranged(&show.plan, show.number, show.stays, is_wanted)?;
             show.found = Some(found.into());
         }
         let Show {
@@ -472,7 +489,7 @@ impl Studio {
                 } else {
                     *view
                 };
-                let (picture, full) = self.picture(plan, view, show.stays, is_wanted)?;
+                let (picture, full) = self.picture(plan, view, Some(number), is_wanted)?;
                 let size = picture.dimensions().into();
                 let answer = Answer::Whole { number, size, full };
                 Ok(vec![(answer, Some(premultiplied(picture)))])
@@ -538,7 +555,7 @@ impl Studio {
         &mut self,
         plan: &Plan,
         size: [u32; 2],
-        stays: bool,
+        stays: Option<u64>,
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<(RgbaImage, [u32; 2])> {
         let (scene, picture, full) = self.unprinted(plan, Some(size), stays, is_wanted)?;
@@ -556,7 +573,7 @@ impl Studio {
         &mut self,
         plan: &Plan,
         size: Option<[u32; 2]>,
-        stays: bool,
+        stays: Option<u64>,
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<(Option<Scene>, RgbaImage, [u32; 2])> {
         if let Design::Pattern(pattern) = plan.design {
@@ -567,7 +584,7 @@ impl Studio {
                 plan.size,
             ));
         }
-        let found = self.arranged(plan, stays, is_wanted)?;
+        let found = self.arranged(plan, 0, stays, is_wanted)?;
         let (birds, found) = (found.birds, found.arrangement);
         let full = if plan.is_exact { plan.size } else { found.size };
         let wide = size.map_or(full[0], |size| size[0]);
@@ -608,7 +625,9 @@ impl Studio {
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<(Vec<u8>, [u32; 2])> {
         // It is the picture on the screen, also if a cutout has just arrived.
-        let (scene, picture, _) = self.unprinted(plan, None, true, is_wanted)?;
+        // As on the screen, although better cutouts may have come since.
+        let stays = self.last.front().map(|(number, ..)| *number);
+        let (scene, picture, _) = self.unprinted(plan, None, stays, is_wanted)?;
         let picture = match &plan.print {
             Some(how) => {
                 let scene = scene.unwrap_or_else(|| in_the_middle(picture));
@@ -693,7 +712,7 @@ mod tests {
         let numbers = Vec::from_iter(10..18);
         let mut captions = |choice: &Choice| {
             let plan = choice.plan(Design::Guide, &numbers, [600, 400]);
-            let found = studio.arranged(&plan, false, &|| true).unwrap();
+            let found = studio.arranged(&plan, 0, None, &|| true).unwrap();
             let captions = found.arrangement.setting.captions.into_iter();
             std::collections::BTreeMap::from_iter(captions.map(|one| (one.text, one.at)))
         };
@@ -724,7 +743,7 @@ mod tests {
                 plan: plan.clone().into(),
                 view: [300, 200],
                 is_rough: false,
-                stays: false,
+                stays: None,
             });
             studio.take(Order::Save {
                 number: 1,
