@@ -38,8 +38,8 @@ impl Welcome {
             let top = area.bottom() - TEXT;
             (
                 Rect::from_min_max(
-                    pos2(area.left() + 6.0, area.top() + 24.0),
-                    pos2(area.right() - 6.0, top),
+                    pos2(area.left() + 12.0, area.top() + 44.0),
+                    pos2(area.right() - 12.0, top - 10.0),
                 ),
                 inner.with_min_y(top + 8.0),
             )
@@ -75,11 +75,12 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> egui::Pos2 {
     } else {
         (HEADLINE, 39.0)
     };
-    let headline = RichText::new("Find the birds in your photos").font(serif(size));
+    let headline = RichText::new("Have fun with your bird photos").font(serif(size));
     ui.add(egui::Label::new(headline.line_height(Some(line))).wrap());
     ui.add_space(if is_desk { 14.0 } else { 9.0 });
     let text =
-        "Beaker finds them and shows which photos are sharp. Your photos stay on this device.";
+        "Make a collage, name the species, pick the sharpest shots, or cut the birds out. Your \
+                photos stay on this device.";
     let text = RichText::new(text).font(sans(BODY)).color(pencil());
     ui.add(egui::Label::new(text.line_height(Some(22.0))).wrap());
     ui.add_space(if is_desk { 22.0 } else { 14.0 });

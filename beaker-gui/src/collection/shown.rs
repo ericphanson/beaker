@@ -97,6 +97,7 @@ pub struct Kind {
     pub name: Option<Name>,
     /// Whether beaker has tried to identify any of these birds, or the owner has named one.
     pub is_identified: bool,
+    title: String,
     /// The birds that pass the filter.
     pub items: Vec<Item>,
     /// The one to show on the life list.
@@ -116,11 +117,7 @@ impl Kind {
     }
 
     pub fn title(&self) -> &str {
-        match (&self.name, self.rank) {
-            (None, _) => "No name",
-            (Some(name), Rank::Species) => name.english.as_ref().unwrap_or(&name.scientific),
-            (Some(name), _) => &name.scientific,
-        }
+        &self.title
     }
 
     pub fn is_species(&self) -> bool {
@@ -222,6 +219,7 @@ impl Collection {
                 rank: info.rank,
                 name: info.name.clone(),
                 is_identified: info.name.is_some(),
+                title: String::new(),
                 items: Vec::new(),
                 best: item,
                 photos: 0,
@@ -256,12 +254,16 @@ impl Collection {
             }
         }
         let mut kinds = Vec::from_iter(kinds.into_values().filter(|kind| !kind.items.is_empty()));
+        for kind in &mut kinds {
+            kind.title = title_of(kind.rank, kind.name.as_ref(), kind.is_identified);
+        }
         sort_kinds(&mut kinds, query.kinds);
-        self.sort_photos(&mut photos, query.photos);
+        let dates = self.dates();
+        self.sort_photos(&mut photos, query.photos, &dates);
         Shown {
             species: kinds.iter().filter(|kind| kind.is_species()).count(),
             kind_groups: group(&kinds, |kind| kind_group(kind, query.kinds)),
-            photo_groups: group(&photos, |&photo| self.photo_group(photo, query.photos)),
+            photo_groups: self.photo_groups(&photos, query.photos, &dates),
             kinds,
             photos,
             birds,
@@ -276,27 +278,26 @@ impl Collection {
             .map_or("", |name| &name.scientific)
     }
 
-    /// The position of a species on the life list by the day on which it was first photographed, from 1.
-    pub fn number_on_list(&self, key: &str) -> Option<usize> {
-        let mut first: HashMap<usize, NaiveDateTime> = HashMap::new();
-        for photo in &self.photos {
-            for mark in photo
-                .marks
-                .iter()
-                .filter(|mark| self.kinds[mark.kind].rank == Rank::Species)
-            {
-                if let Some(taken) = photo.record.taken {
-                    let first = first.entry(mark.kind).or_insert(taken);
-                    *first = taken.min(*first);
-                }
+    /// When each photo was taken. One that has not been read yet is where its file is among the others, so that it does
+    /// not go somewhere else as soon as its date is known.
+    fn dates(&self) -> Vec<Option<NaiveDateTime>> {
+        let mut last = None;
+        let date = |photo: &super::Photo| {
+            if photo.record.width.is_some() {
+                last = photo.record.taken;
             }
-        }
-        let own = first.get(self.kind_by_name.get(key)?)?;
-        Some(1 + first.values().filter(|other| *other < own).count())
+            photo.record.taken.or(last)
+        };
+        self.photos.iter().map(date).collect()
     }
 
-    fn sort_photos(&self, photos: &mut [usize], order: PhotoOrder) {
-        let taken = |photo: usize| self.photos[photo].record.taken;
+    fn sort_photos(
+        &self,
+        photos: &mut [usize],
+        order: PhotoOrder,
+        dates: &[Option<NaiveDateTime>],
+    ) {
+        let taken = |photo: usize| dates[photo];
         let blur = |photo: usize| {
             let photo = &self.photos[photo];
             let best = photo.best_bird().map(|k| &photo.birds()[k]);
@@ -320,14 +321,39 @@ impl Collection {
         }
     }
 
+    /// Days, if there are several photos of most of them, or else months or years.
+    fn photo_groups(
+        &self,
+        photos: &[usize],
+        order: PhotoOrder,
+        dates: &[Option<NaiveDateTime>],
+    ) -> Vec<Group> {
+        if !matches!(order, PhotoOrder::Date | PhotoOrder::Oldest) {
+            return group(photos, |&photo| self.photo_group(photo, order));
+        }
+        let by = |format: &str| {
+            group(photos, |&photo| match dates[photo] {
+                Some(taken) => {
+                    let year = taken.year().to_string();
+                    let short = match format {
+                        "%Y" => year.clone(),
+                        _ => taken.format("%b %Y").to_string(),
+                    };
+                    [taken.format(format).to_string(), short, year]
+                }
+                None => ["No date", "No date", ""].map(String::from),
+            })
+        };
+        let formats = ["%B %-d, %Y", "%B %Y"].into_iter().map(by);
+        let has_several = |groups: &Vec<Group>| 2 * photos.len() >= 5 * groups.len();
+        formats.into_iter().find(has_several).unwrap_or(by("%Y"))
+    }
+
     fn photo_group(&self, photo: usize, order: PhotoOrder) -> [String; 3] {
         let one = &self.photos[photo];
         let same = |title: String| [title.clone(), title, String::new()];
         match order {
-            PhotoOrder::Date | PhotoOrder::Oldest => same(match one.record.taken {
-                Some(taken) => taken.year().to_string(),
-                None => "No date".into(),
-            }),
+            PhotoOrder::Date | PhotoOrder::Oldest => same(String::new()),
             PhotoOrder::Sharpness => {
                 let mut verdict = one.verdict();
                 if let Some(first) = verdict.get_mut(..1) {
@@ -429,6 +455,43 @@ fn kind_group(kind: &Kind, order: KindOrder) -> [String; 3] {
             3.. => "3 to 9".into(),
             photos => beaker::count(photos, "photo"),
         }),
+    }
+}
+
+/// What to call birds in a list. A genus or a family stands for a bird of which the species is not certain.
+pub fn title_of(rank: Rank, name: Option<&Name>, is_identified: bool) -> String {
+    let Some(name) = name else {
+        return match is_identified {
+            true => "Unknown bird".into(),
+            false => "Not named yet".into(),
+        };
+    };
+    let english = name.english.clone();
+    if rank == Rank::Species {
+        return english.unwrap_or(name.scientific.clone());
+    }
+    let family = || name.family().map(family_title);
+    let many = english.filter(|_| rank == Rank::Genus).or_else(family);
+    match many {
+        Some(many) => format!("{}, species unsure", singular(&short(&many))),
+        None => format!("{}, species unsure", name.scientific),
+    }
+}
+
+/// `Thrush` for `Thrushes`
+fn singular(many: &str) -> String {
+    let cut = |by: usize| many[..many.len() - by].to_string();
+    match many {
+        "Geese" => "Goose".into(),
+        _ if many.ends_with("ies") && many.len() > 5 => cut(3) + "y",
+        _ if ["ches", "shes", "sses", "xes"]
+            .iter()
+            .any(|end| many.ends_with(end)) =>
+        {
+            cut(2)
+        }
+        _ if many.ends_with('s') => cut(1),
+        _ => many.into(),
     }
 }
 

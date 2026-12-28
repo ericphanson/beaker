@@ -206,6 +206,11 @@ const replace = (address, via) => history.replaceState({ via: VIA[via] }, '', ad
 
 // ── The screen ─────────────────────────────────────────────────────────────
 
+const canvas = document.getElementById('beaker');
+// By default, browsers draw every pixel with four samples. That is more than half of the work of the graphics chip, and
+// egui smooths its edges by itself.
+canvas.getContext = kind => HTMLCanvasElement.prototype.getContext.call(canvas, kind, { antialias: false, alpha: false, depth: false });
+
 const probe = document.getElementById('safe');
 let safe = [0, 0, 0, 0];
 
@@ -215,7 +220,7 @@ function measure() {
   // Above the keyboard, the canvas is as high as what can be seen.
   const view = visualViewport;
   const isTyping = view && view.scale === 1 && innerHeight - view.height > 100;
-  document.getElementById('beaker').style.height = isTyping ? `${view.height}px` : '100%';
+  canvas.style.height = isTyping ? `${view.height}px` : '100%';
   if (isTyping) {
     scrollTo(0, 0);
     safe[2] = 0;
@@ -235,7 +240,6 @@ addEventListener('touchstart', ({ touches }) => {
 addEventListener('touchend', ({ changedTouches: [{ clientX: x, clientY: y }] }) => {
   const isTap = start && Math.hypot(x - start.x, y - start.y) < 6 && Date.now() - start.time < 400;
   if (!isTap || !field || x < field[0] || y < field[1] || x > field[2] || y > field[3]) return;
-  const canvas = document.getElementById('beaker');
   const input = canvas.parentNode.querySelector('input[type=text]');
   if (!input) return;
   input.focus({ preventScroll: true });

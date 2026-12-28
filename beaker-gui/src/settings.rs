@@ -30,11 +30,6 @@ impl Size {
         }
     }
 
-    /// How many tiles are beside each other on a phone.
-    pub fn columns(self) -> usize {
-        2 + self as usize
-    }
-
     /// Compared with `Medium`.
     pub fn scale(self) -> f32 {
         [1.5, 1.0, 0.72][self as usize]
@@ -44,26 +39,6 @@ impl Size {
     pub fn zoomed(self, by: i32) -> Self {
         let next = self as i32 - by;
         Self::ALL[next.clamp(0, 2) as usize]
-    }
-}
-
-/// What a tile of a photo shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TileOf {
-    Photo,
-    Bird,
-    Head,
-}
-
-impl TileOf {
-    pub const ALL: [TileOf; 3] = [TileOf::Photo, TileOf::Bird, TileOf::Head];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            TileOf::Photo => "Photo",
-            TileOf::Bird => "Bird",
-            TileOf::Head => "Head",
-        }
     }
 }
 
@@ -82,8 +57,10 @@ pub struct Settings {
     pub kinds: KindOrder,
     pub photos: PhotoOrder,
     pub size: Size,
-    /// What tiles of photos show, if the owner chose it.
-    pub tiles: Option<TileOf>,
+    /// How close the tiles of photos are: 0 for the whole photo, 1 for the bird and 2 for its head.
+    pub near: Option<f32>,
+    /// Whether what beaker found is drawn on all photos.
+    pub parts: bool,
     /// Which gray is behind single photos, an index into `style::STAGES`.
     pub stage: usize,
     /// The models that the owner has agreed to download, as `work::made_by` describes them.

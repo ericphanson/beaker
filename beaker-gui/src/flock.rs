@@ -26,7 +26,7 @@ const BIRDS: [(&str, &[u8]); 8] = birds![
 ];
 
 /// How far a bird turns to look at something, in degrees.
-const TURN: f32 = 26.0;
+const TURN: f32 = 13.0;
 /// How long the birds go on looking at a pointer that rests, and at the place that a finger has left, in seconds.
 const RESTS: f64 = 2.5;
 const LEFT: f64 = 0.9;
@@ -213,8 +213,8 @@ mod tests {
         let birds = birds();
         // The size, where the button is, and which arrangement looked best.
         let kinds = [
-            ([1800, 940], Point::new(-0.2, 0.8), 1),
-            ([1170, 760], Point::new(0.5, 1.6), 1),
+            ([1800, 940], Point::new(-0.2, 0.8), 8),
+            ([1170, 760], Point::new(0.5, 1.6), 2),
         ];
         let folder = std::env::var_os("PICTURES").map(std::path::PathBuf::from);
         let mut all = Vec::new();
@@ -224,7 +224,7 @@ mod tests {
                     gaze: Gaze::At(button),
                     max_turn: TURN,
                     seed,
-                    spacing: 0.03,
+                    spacing: 0.045,
                     ..Style::of(Layout::Packed)
                 };
                 let arranged = arrange(&birds, size, &style, &|_| true).unwrap();

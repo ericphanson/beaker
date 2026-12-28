@@ -20,7 +20,7 @@ The models run locally, so your photos never leave your computer. Note that the 
 | `beaker quality` | Score the technical quality of whole photos |
 | `beaker models` | List the models, or download them for offline use |
 
-There is also a [GUI](#gui) that shows the birds in your photos as a life list, and a [Rust library](#rust-library).
+There is also a [GUI](#gui) for all of this, which also runs in a browser, and a [Rust library](#rust-library).
 
 ## Installation
 

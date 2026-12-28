@@ -130,7 +130,11 @@ fn species_are_in_taxonomic_order_and_birds_without_a_name_come_last() {
     let shown = day().shown(&Query::default());
     assert_eq!(
         kinds(&shown),
-        [("Great Egret", 3), ("Eurasian Magpie", 2), ("No name", 1)]
+        [
+            ("Great Egret", 3),
+            ("Eurasian Magpie", 2),
+            ("Unknown bird", 1)
+        ]
     );
     assert_eq!((shown.species, shown.birds, shown.photos.len()), (2, 6, 7));
     let groups = shown.kind_groups.iter().map(|group| group.short.as_str());
@@ -141,7 +145,7 @@ fn species_are_in_taxonomic_order_and_birds_without_a_name_come_last() {
         .map(|group| (group.title.as_str(), group.start, group.len));
     assert_eq!(
         Vec::from_iter(years),
-        [("2026", 0, 2), ("2023", 2, 4), ("No date", 6, 1)]
+        [("July 9, 2026", 0, 3), ("May 1, 2023", 3, 4)]
     );
     let egret = &shown.kinds[0];
     assert_eq!(egret.best, Item::bird(2, 0));
@@ -296,14 +300,6 @@ fn the_owner_decides_before_beaker() {
     collection.undo();
     assert_eq!((collection.stars(1), collection.stars(2)), (None, None));
     assert_eq!(collection.unsaved_stars(), 2);
-}
-
-#[test]
-fn species_are_numbered_by_the_day_they_were_first_seen() {
-    let collection = day();
-    assert_eq!(collection.number_on_list("Ardea alba"), Some(1));
-    assert_eq!(collection.number_on_list("Pica pica"), Some(2));
-    assert_eq!(collection.number_on_list("Ardea cinerea"), None);
 }
 
 #[test]

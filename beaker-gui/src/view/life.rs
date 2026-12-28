@@ -41,7 +41,14 @@ impl View for LifeList {
         if species == 0 && cx.shown.kinds.is_empty() && cx.query.within == Within::Everything {
             text = beaker::count(photos, "photo");
         } else if species == 0 && !cx.shown.kinds.is_empty() {
-            text = format!("{} without a name", beaker::count(cx.shown.birds, "bird"));
+            text = beaker::count(cx.shown.birds, "bird");
+            let is_tried = cx.shown.kinds.iter().any(|kind| kind.is_identified);
+            note = if is_tried {
+                "species unsure"
+            } else {
+                "not named yet"
+            }
+            .into();
         } else if let Within::Family(key) = &cx.query.within {
             note = text;
             text = super::title_of_family(cx, key);
