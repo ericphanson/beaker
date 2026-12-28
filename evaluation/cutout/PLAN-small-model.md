@@ -25,12 +25,16 @@ Before the opening, the labels of `sealed-2` are checked as PLAN.md describes un
 - **Food.** The judge also looks at all photos of Open Images, and leaves out those in which the "bird" is food
   ([OPENED.md](./OPENED.md)).
 
+This has been done. The judge left out 152 of 758 photos, answered 34 of the 35 questions about photos with known answers correctly, and
+gave the same verdict on all 76 photos that were shown twice. In 6 photos of Open Images, the "bird" is food. The answers are in
+`labels/sealed-2.csv`, and `checks/` has the photos to leave out.
+
 ## Runs
 
 All runs get the same boxes, which `beaker detect` finds; only the model differs. The program cannot give a model the box yet, so the
 cutouts come from [evaluate.py](../../cutout-model/evaluate.py), which repeats the rules of `cutout.rs`, and not from `beaker cutout` as
-the [protocol](../README.md#protocol) asks. With BiRefNet_lite on the validation photos, such a script and the program differ in one
-failure of 2,450 ([MODELS.md](./MODELS.md#what-we-compared-and-how)). The program has to repeat the result on the validation photos once
+the [protocol](../README.md#protocol) asks. With BiRefNet_lite on the validation photos, a script like it finds 328
+failures, and the program 327 ([MODELS.md](./MODELS.md#what-we-compared-and-how)). The program has to repeat the result on the validation photos once
 the model is built in.
 
 | Name | Model |
