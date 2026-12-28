@@ -1,16 +1,16 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy>=2", "polars"]
+# dependencies = ["httpx", "numpy>=2", "pillow", "polars"]
 # ///
 """Compares the judges' answers with the birds that beaker leaves out of a collage.
 
     uv run score.py labels JUDGE1 JUDGE2 TEST   join the answers of both judges: labels/dev.csv, and those about test birds in TEST
     uv run score.py agree LABELS...             how often the judges agree with each other
     uv run score.py dev                         compare rules on the validation birds
-    uv run score.py test                        today's rules, the chosen ones, and none on the test birds
+    uv run score.py program dev|test            today's rules, the chosen ones, and none
 
-`dev` applies the rules to beaker's numbers in birds.csv. `test` takes the verdicts of the program: `ring` in birds.csv, made with
-today's rules, and `ring` in after.csv, made with the chosen ones.
+`dev` applies the rules to beaker's numbers in birds.csv. `program` takes the verdicts of beaker itself: `ring` in birds.csv, made
+with today's rules, and `ring` in after.csv, made with the chosen ones.
 """
 
 import argparse
@@ -20,11 +20,15 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from material import CANVAS, COMPANY, collages
+
 HERE = Path(__file__).resolve().parent
 LABELS = HERE / "labels"
 VERDICTS = ["leave out", "unsure", "keep"]
 REASONS = ["cut off", "hidden", "blurred", "too small", "bad cutout", "no bird"]
 TIMES = 10_000
+# How much of the canvas birds cover in the layout `ring`: `Style::covered` of beaker-collage
+COVERED = 0.18
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,7 @@ class Rules:
     own: bool = False
 
     def flaws(self, birds: pl.DataFrame) -> dict[str, np.ndarray]:
+        """`birds` need the columns of `in_collages`."""
         numbers = lambda name: np.array(birds[name].to_list(), dtype=float)
         sides = lambda name: np.array(birds[name].str.split(" ").to_list())
         solid, at_edge = sides("solid").astype(float), sides("at_edge") == "true"
@@ -187,6 +192,7 @@ def table(head: list[str], rows: list[list[str]]) -> None:
     print()
 
 
+PARTS = {"dev": "Validation set", "test": "Test set"}
 RULES = {"today": TODAY, "chosen": CHOSEN, "none": NONE}
 HEAD = ["Rules", "Left out", "Lost", "Let in", "Corrections", "Difference"]
 
@@ -248,7 +254,26 @@ def by_reason(sample: Sample, out: np.ndarray) -> None:
 
 
 def read_birds() -> pl.DataFrame:
-    return pl.read_csv(HERE / "birds.csv", infer_schema_length=None)
+    return in_collages(pl.read_csv(HERE / "birds.csv", infer_schema_length=None))
+
+
+def in_collages(birds: pl.DataFrame) -> pl.DataFrame:
+    """The size and the sharpness of each bird, compared with the others in the collage that `material.py verdicts` made."""
+    room = (COVERED * CANVAS / COMPANY) ** 0.5
+    known = {row["id"]: row for row in birds.iter_rows(named=True)}
+    rows = []
+    for (part,), mine in birds.group_by("part", maintain_order=True):
+        ordinary = mine.filter(pl.col("draw") == "ordinary")["id"].to_list()
+        for tested, company in collages(part, mine["id"].to_list(), ordinary).values():
+            unit, crisp = (sorted(known[bird][name] for bird in company)[COMPANY // 2] for name in ("unit", "crisp"))
+            usual = min(room, unit)
+            crisp = min(usual, crisp)
+            has_heads = sum(known[bird]["has_head"] for bird in company) > COMPANY / 2
+            for bird in tested:
+                own = known[bird]
+                rows.append((bird, own["unit"] / usual, own["crisp"] / crisp, has_heads and not own["has_head"]))
+    found = pl.DataFrame(rows, schema=["id", "size", "clear", "headless"], orient="row")
+    return birds.drop("size", "clear", "headless").join(found, on="id", validate="1:1")
 
 
 def dev() -> None:
@@ -262,7 +287,7 @@ def dev() -> None:
         "own": [False, True],
     }
     for name, sample in groups("dev", read_birds()).items():
-        print(f"## Validation set, {name}: {sample.birds['label'].value_counts(sort=True).rows()}\n")
+        print(f"## {PARTS['dev']}, {name}: {sample.birds['label'].value_counts(sort=True).rows()}\n")
         today = TODAY.left_out(sample.birds)
         rows = [[title, *sample.row(rules.left_out(sample.birds), today)] for title, rules in RULES.items()]
         for title, start in {"today": TODAY, "chosen": CHOSEN}.items():
@@ -278,11 +303,11 @@ def dev() -> None:
             by_reason(sample, rules.left_out(sample.birds))
 
 
-def test() -> None:
+def program(part: str) -> None:
     after = pl.read_csv(HERE / "after.csv").select("id", after_ring="left_out_ring", after_packed="left_out_packed")
     birds = read_birds().join(after, on="id", validate="1:1")
-    for name, sample in groups("test", birds).items():
-        print(f"## Test set, {name}: {sample.birds['label'].value_counts(sort=True).rows()}\n")
+    for name, sample in groups(part, birds).items():
+        print(f"## {PARTS[part]}, {name}: {sample.birds['label'].value_counts(sort=True).rows()}\n")
         said = {
             column: sample.birds[column].to_numpy()
             for column in (
@@ -312,7 +337,7 @@ def test() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["labels", "agree", "dev", "test"])
+    parser.add_argument("command", choices=["labels", "agree", "dev", "program"])
     parser.add_argument("paths", nargs="*", type=Path)
     arguments = parser.parse_args()
     match arguments.command:
@@ -323,8 +348,8 @@ def main() -> None:
             agree(arguments.paths)
         case "dev":
             dev()
-        case "test":
-            test()
+        case "program":
+            program(str(arguments.paths[0]))
 
 
 if __name__ == "__main__":

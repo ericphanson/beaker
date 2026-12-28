@@ -105,7 +105,12 @@ Added after comparing the labels of dev with beaker, and before opening the test
 | Cut off, at the edge of the photo | 5% of the length | 15% | the judges don't mind if only the end of the tail is missing |
 | Cut off, elsewhere | 35% of the length | dropped | mostly finds swimming birds, whose lower side is straight |
 
-[results/dev.md](results/dev.md) has the numbers. In ordinary photos, there would be 10.5 corrections per 100 birds instead of 15.4.
+[results/dev.md](results/dev.md) has the numbers. In ordinary photos, there would be 12.4 corrections per 100 birds instead of 15.3. The
+interval of the difference, -6.7 to +0.7, includes 0, so a test of this size may not confirm it.
+
+At first, we compared all birds with the median of the 120 ordinary ones, and expected 10.5 corrections. The program compares them
+with the median of a collage of 24 birds, which varies. `score.py` now does the same, and agrees with the program on 617 of 618 birds.
+We kept the limits.
 
 We also changed the form of one rule. The limit for blur is now higher than the one for size, so in a collection of very sharp photos,
 small birds would have been left out as blurred, however sharp they are. Therefore, the limit now refers to the bird's own size if

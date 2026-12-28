@@ -293,6 +293,18 @@ def draw(folder: Path, cutout: Path) -> None:
     )
 
 
+def collages(part: str, birds: list[str], ordinary: list[str]) -> dict[int, tuple[list[str], list[str]]]:
+    """The birds that are tested in each collage, and all birds in it."""
+    found = {}
+    birds = sorted(birds, key=lambda name: dice("tested " + name))
+    for start in range(0, len(birds), TESTED):
+        now = birds[start : start + TESTED]
+        others = [name for name in ordinary if name not in now]
+        others.sort(key=lambda name: dice(f"company {part} {start} {name}"))
+        found[start] = now, now + others[: COMPANY - len(now)]
+    return found
+
+
 def verdicts(folder: Path, beaker: Path, is_after: bool = False) -> None:
     chosen = pl.read_parquet(folder / "drawn.parquet")
     lines = {}
@@ -301,18 +313,13 @@ def verdicts(folder: Path, beaker: Path, is_after: bool = False) -> None:
         lines[Path(record["photo"]).stem] = line
     scratch = folder / "collages"
     scratch.mkdir(exist_ok=True)
-    collages = []
+    made = []
     for (part,), mine in chosen.group_by("part", maintain_order=True):
         ordinary = mine.filter(pl.col("draw") == "ordinary")["id"].to_list()
-        tested = sorted(mine["id"], key=lambda name: dice("tested " + name))
-        for start in range(0, len(tested), TESTED):
-            now = tested[start : start + TESTED]
-            others = [name for name in ordinary if name not in now]
-            others.sort(key=lambda name: dice(f"company {part} {start} {name}"))
-            birds = now + others[: COMPANY - len(now)]
+        for start, (now, birds) in collages(part, mine["id"].to_list(), ordinary).items():
             given = scratch / f"{part}-{start}.jsonl"
             given.write_text("".join(lines[bird] for bird in birds))
-            collages.append((given, now, birds))
+            made.append((given, now, birds))
 
     def make(task: tuple) -> list[tuple]:
         (given, tested, birds), layout = task
@@ -351,7 +358,7 @@ def verdicts(folder: Path, beaker: Path, is_after: bool = False) -> None:
         assert {bird for bird, *_ in found} == set(birds)
         return [row for row in found if row[0] in tested]
 
-    tasks = [(collage, layout) for collage in collages for layout in LAYOUTS]
+    tasks = [(collage, layout) for collage in made for layout in LAYOUTS]
     with ThreadPoolExecutor(5) as threads:
         rows = [row for found in threads.map(make, tasks) for row in found]
     said = pl.DataFrame(rows, schema=["id", "layout", "flaw", "left_out"], orient="row")
