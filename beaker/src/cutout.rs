@@ -5,7 +5,7 @@ use fast_image_resize::images::TypedImage;
 use fast_image_resize::pixels::F32;
 use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
 use image::imageops::crop_imm;
-use image::{GrayImage, Rgb, RgbImage, Rgba, RgbaImage};
+use image::{GrayImage, Rgb, RgbImage, RgbaImage};
 use ndarray::{Array2, ArrayView2, Axis, Ix4};
 use rayon::prelude::*;
 
@@ -445,7 +445,7 @@ fn unmix(seen: Color, alpha: f32, (subject, background): Pair) -> Pair {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use image::Luma;
+    use image::{Luma, Rgba};
 
     use super::*;
 
