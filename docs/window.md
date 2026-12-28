@@ -214,6 +214,8 @@ just web-check   # clippy for browsers
 
 `just web-check` only finds code that doesn't compile. To see whether the GUI works in Chromium, Firefox and WebKit, install the tools with `evaluation/web/setup.sh`, build it with `just web-build`, and run `evaluation/web/window.mjs`. It adds photos at desktop and phone size, reloads the page while it works, measures the time between frames, and saves screenshots and errors.
 
+A test can also give orders to the web worker directly, without the page: `web/orders.mjs` has the functions for this, and `web/storage.mjs` uses them for what goes wrong only at certain moments, such as a photo that was copied by half. `just web-test-photos` runs the models as well, also in a private window.
+
 To print how long it takes to filter and draw 3,000 photos, run:
 
 ```bash
@@ -222,6 +224,7 @@ cargo test --release -- --nocapture thousands
 
 ## What is missing
 
+- **Opening other photos** in a browser ends a save that is running. On a computer, it goes on.
 - **Saving** in a browser makes copies at the size of the original. There is no choice of a smaller size yet, and none in the command either.
 - **Models** cannot be deleted one by one, and the settings do not say how large they are once they are downloaded.
 - **Series:** a computer has no list of the other series beside the film.
