@@ -90,6 +90,14 @@ impl Line {
     }
 }
 
+/// The letters of a text that [`Shape::Text`](crate::Shape::Text) leaves out, because the fonts do not have them.
+/// They have the Latin, Greek and Cyrillic alphabets.
+pub fn missing(text: &str) -> Vec<char> {
+    let [_, font] = Weight::Heavy.fonts();
+    let is_missing = |letter: &char| !has_all(font, letter.encode_utf8(&mut [0; 4]));
+    text.chars().filter(is_missing).collect()
+}
+
 fn has_all(font: &FontRef, text: &str) -> bool {
     let is_there = |letter: char| letter.is_whitespace() || font.glyph_id(letter).0 != 0;
     text.chars().all(is_there)

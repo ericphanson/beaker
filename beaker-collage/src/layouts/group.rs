@@ -5,6 +5,7 @@
 //! that costs least: near the middle, looking where it should, its face free and its feet hidden.
 
 use anyhow::Result;
+use rayon::prelude::*;
 
 use super::crowd::{Front, Stamp};
 use super::{Arranged, Task};
@@ -25,6 +26,8 @@ const BACK: f32 = 1.12;
 const MARGINS: [f32; 2] = [0.05, 0.08];
 /// The most attempts to match the shape of the group to that of the canvas.
 const TRIES: usize = 6;
+/// Large groups need fewer.
+const LARGE_TRIES: usize = 3;
 /// A bird in a large group shows less of itself. These are the numbers of birds between which that
 /// changes, and what they show at least, how far their heads are apart in sizes, and how round the group is
 /// (2 is an ellipse, and with more it becomes a rectangle).
@@ -32,6 +35,8 @@ const NUMBERS: [f32; 2] = [16.0, 40.0];
 const VISIBLE: [f32; 2] = [0.42, 0.30];
 const APART: [f32; 2] = [0.10, 0.05];
 const ROUND: [f32; 2] = [2.5, 6.0];
+/// The search for a place first looks at every such row and column of cells.
+const COARSE: usize = 4;
 /// How much of a bird the lower edge cuts off, in sizes.
 const CROPPED: f32 = 0.35;
 /// Birds look up or down only a little, or they would have to lean. This is the part of the rise that is
@@ -78,8 +83,13 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     );
     let mut aspect = (room.x / room.y * 0.8).clamp(ASPECTS[0], ASPECTS[1]);
     let mut best: Option<(f32, f32, Rect, Extent, Vec<Member>)> = None;
-    for k in 0..TRIES {
-        (task.progress)(k as f32 / TRIES as f32)?;
+    let tries = if group.large < 1.0 {
+        TRIES
+    } else {
+        LARGE_TRIES
+    };
+    for k in 0..tries {
+        (task.progress)(k as f32 / tries as f32)?;
         let seed = task.style.seed.wrapping_mul(TRIES as u64);
         let mut dice = Dice::new(seed.wrapping_add(k as u64));
         let (members, extent) = group.gathered(aspect, &mut dice);
@@ -221,9 +231,14 @@ impl Group<'_> {
             let part = |far: f32| libm::powf(far.max(0.0), round);
             let [left, right] = [-1.3 * half - head.x, 1.3 * half - head.x].map(|x| x as i32);
             let [top, bottom] = [-1.5 * high - head.y, -head.y].map(|y| y as i32);
-            for y in top..=bottom.max(top) {
+            let row = |y: i32, step: usize, mut best: (f32, Place, f32)| {
                 let up = part(-(y as f32 + head.y) / high);
-                for x in left..=right {
+                let near = |(other, other_size): &&(Point, f32)| {
+                    1.15 * (y as f32 + head.y - other.y).abs()
+                        < 0.95 * (head_size + other_size) + apart
+                };
+                let near = Vec::from_iter(heads.iter().filter(near));
+                for x in (left..=right).step_by(step) {
                     let at = Point::new(x as f32, y as f32);
                     let head = at + head;
                     let aside = head.x.abs() / half;
@@ -253,12 +268,12 @@ impl Group<'_> {
                     if cost >= best.0 {
                         continue;
                     }
-                    let crowded = |(other, other_size): &(Point, f32)| {
+                    let crowded = |(other, other_size): &&(Point, f32)| {
                         let between = Point::new(head.x - other.x, 1.15 * (head.y - other.y));
                         let near = between.length() / (0.95 * (head_size + other_size) + apart);
                         (1.0 - near).max(0.0) * (1.0 - near).max(0.0)
                     };
-                    cost += 2.5 * heads.iter().map(crowded).sum::<f32>();
+                    cost += 2.5 * near.iter().map(crowded).sum::<f32>();
                     if cost >= best.0 {
                         continue;
                     }
@@ -289,7 +304,17 @@ impl Group<'_> {
                         best = (cost, Place { at, ..place }, air);
                     }
                 }
+                best
+            };
+            // A good place that is found early rules out most others quickly.
+            let rows = top..=bottom.max(top);
+            for y in rows.clone().step_by(COARSE) {
+                best = row(y, COARSE, best);
             }
+            let found = Vec::from_par_iter(rows.into_par_iter().map(|y| row(y, 1, best)));
+            best = found
+                .into_iter()
+                .fold(best, |a, b| if b.0 < a.0 { b } else { a });
         }
         let (_, mut place, air) = best;
         let head = bird.head.map_or(Point::default(), |(center, _)| center);

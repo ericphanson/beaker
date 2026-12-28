@@ -5,9 +5,10 @@ use anyhow::Result;
 
 use super::spread::spread;
 use super::{Arranged, Task};
-use crate::bird::Outline;
+use crate::bird::{Bird, Outline};
 use crate::geometry::{Point, Rect};
 use crate::packing::{grow, Room};
+use crate::pattern::sprawl;
 use crate::place::Place;
 use crate::setting::Setting;
 use crate::text::{Line, Weight};
@@ -64,7 +65,7 @@ pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
             paper
         }
         Shape::Bird(bird) => {
-            let outline = &task.birds[*bird].outline;
+            let outline = &task.birds[bird.unwrap_or(0)].outline;
             let bounds = Rect::around(outline.extremes.iter().copied());
             let size = fitting(canvas, bounds);
             let place = Place::new(0, center - bounds.center() * size, size);
@@ -168,6 +169,27 @@ fn heart(canvas: Point) -> (Outline, Rect) {
     };
     let moved = |p: Point| canvas / 2.0 + (p - bounds.center()) * size;
     (Outline::on_canvas(canvas, distance), bounds.map(moved))
+}
+
+/// The bird that is easiest to recognize by its silhouette: whole, seen from the side, and with a tail or legs, but
+/// not with open wings, which are too thin for other birds.
+pub(crate) fn clearest(birds: &[&Bird]) -> usize {
+    /// The [`sprawl`] of a songbird on a branch.
+    const TYPICAL: f32 = 1.75;
+    let unclear = |bird: &Bird| {
+        let flaws = [
+            bird.is_cut.contains(&true),
+            bird.is_in_pieces(),
+            bird.about.others > 0,
+            bird.about.bill.is_none(),
+            bird.gaze.is_none(),
+        ];
+        let flaws = flaws.into_iter().filter(|has| *has).count();
+        flaws as f32 + (sprawl(bird) - TYPICAL).abs()
+    };
+    let unclear = birds.iter().map(|bird| unclear(bird)).enumerate();
+    let best = unclear.reduce(|a, b| if b.1 < a.1 { b } else { a });
+    best.map_or(0, |(bird, _)| bird)
 }
 
 /// Words, on as many lines as let the letters be largest.

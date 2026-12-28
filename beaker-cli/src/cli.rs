@@ -780,8 +780,8 @@ const LAYOUTS: [(&str, &str, Layout); 13] = [
     ),
     (
         "silhouette",
-        "In the outline of the first bird of the first photo",
-        Layout::Shape(Shape::Bird(0)),
+        "In the outline of a bird: the first one if the first of the PHOTOS is a file, or else the clearest one",
+        Layout::Shape(Shape::Bird(None)),
     ),
     (
         "repeat",

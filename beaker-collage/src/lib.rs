@@ -114,8 +114,6 @@ use layouts::{class, flock, group, packed, pairs, plate, repeat, ring, shape, st
 const SMALLEST: f32 = 0.4;
 /// Birds with a flaw are shown anyway if fewer than this many, or than half of all, would remain.
 const FEW: usize = 6;
-/// The fraction of the canvas that birds cover, for estimating their usual size.
-const COVERED: f32 = 0.45;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -211,8 +209,8 @@ pub enum Shape {
     /// A word or a number, such as a year. Several words go on several lines, and so does a number, if it is
     /// larger that way. If there are only a few birds for each letter, they appear more than once.
     Text(String),
-    /// The silhouette of the bird at this position in the list.
-    Bird(usize),
+    /// The silhouette of the bird at this position in the list. By default, it is one that is easy to recognize.
+    Bird(Option<usize>),
 }
 
 /// What a person can choose about an arrangement.
@@ -262,6 +260,20 @@ impl Style {
         }
     }
 
+    /// The fraction of the canvas that birds usually cover, for estimating their size before they are arranged. In
+    /// a class, most of each bird is behind others.
+    fn covered(&self) -> f32 {
+        match self.layout {
+            Layout::Class => 1.5,
+            Layout::Group => 0.75,
+            Layout::Packed | Layout::Stare(_) | Layout::Repeat => 0.45,
+            Layout::Pairs => 0.27,
+            Layout::Ring | Layout::Plate | Layout::Wires | Layout::Shape(_) | Layout::Flock(_) => {
+                0.18
+            }
+        }
+    }
+
     pub fn aiming(&self) -> Aiming {
         // Where birds stand upright next to each other, nobody notices when one looks a little past its
         // target, but everybody notices one that leans.
@@ -282,6 +294,8 @@ impl Style {
 #[serde(rename_all = "snake_case")]
 pub enum Flaw {
     Torn,
+    /// The detector found no head, although it found those of most others.
+    Headless,
     Blurred,
     TooSmall,
     CutOff,
@@ -291,6 +305,7 @@ impl std::fmt::Display for Flaw {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(match self {
             Flaw::Torn => "partly hidden in the photo",
+            Flaw::Headless => "its head cannot be seen",
             Flaw::Blurred => "too blurred",
             Flaw::TooSmall => "too small",
             Flaw::CutOff => "cut off by the edge of the photo",
@@ -341,11 +356,15 @@ pub fn arrange(
 
     // The usual size is what the canvas allows, or less if most birds have too few pixels for that. Then
     // the canvas shrinks.
-    let room = (COVERED * width * height / birds.len() as f32).sqrt();
+    let room = (style.covered() * width * height / birds.len() as f32).sqrt();
     let usual = median(birds.iter().map(|bird| bird.unit)).map_or(room, |unit| unit.min(room));
     let crisp =
         median(birds.iter().map(|bird| bird.crisp())).map_or(usual, |crisp| crisp.min(usual));
-    let mut flaws = Vec::from_iter(birds.iter().map(|bird| flaw(bird, usual, crisp)));
+    // Ready cutouts may have been made without the detector.
+    let heads = birds.iter().filter(|bird| bird.head.is_some()).count();
+    let has_heads = 2 * heads > birds.len();
+    let flaw = |bird| flaw(bird, usual, crisp, has_heads);
+    let mut flaws = Vec::from_iter(birds.iter().map(flaw));
     let sides = match style.layout {
         // A bird that is cut off on one side stands at that side of the canvas.
         Layout::Packed => packed::sides(birds, size, usual, style),
@@ -361,14 +380,23 @@ pub fn arrange(
     }
     // The bird that a person has chosen for the layout is never left out.
     let mut layout = style.layout.clone();
-    if let Layout::Stare(Some(special)) | Layout::Shape(Shape::Bird(special)) = &mut layout {
+    if let Layout::Stare(Some(special)) | Layout::Shape(Shape::Bird(Some(special))) = &mut layout {
         ensure!(*special < birds.len(), "there is no bird {special}");
         flaws[*special] = None;
     }
     let (chosen, left_out) = choose(&flaws);
-    if let Layout::Stare(Some(special)) | Layout::Shape(Shape::Bird(special)) = &mut layout {
+    if let Layout::Stare(Some(special)) | Layout::Shape(Shape::Bird(Some(special))) = &mut layout {
         *special = chosen.binary_search(special).unwrap_or(0);
     }
+    let shown = Vec::from_iter(chosen.iter().map(|&k| &birds[k]));
+    // In the silhouette of a bird, the others look where it looks.
+    let mut leaders = &shown[..];
+    if let Layout::Shape(Shape::Bird(shape)) = &mut layout {
+        let bird = shape.unwrap_or_else(|| shape::clearest(&shown));
+        *shape = Some(bird);
+        leaders = &shown[bird..=bird];
+    }
+    let gaze = one_way(style.gaze, leaders);
 
     // Birds with more detail can be a little larger. Those with few pixels have to be smaller.
     let weight = |&k: &usize| {
@@ -376,20 +404,16 @@ pub fn arrange(
         detailed.min(birds[k].unit / usual).max(SMALLEST)
     };
     let enlarged = room / usual;
-    // In the silhouette of a bird, the others look where it looks.
-    let leaders = match style.layout {
-        Layout::Shape(Shape::Bird(bird)) => &birds[bird..=bird],
-        _ => birds,
-    };
     let task = Task {
-        birds: chosen.iter().map(|&k| &birds[k]).collect(),
+        birds: shown,
         weights: chosen.iter().map(weight).collect(),
         largest: chosen.iter().map(|&k| birds[k].unit * enlarged).collect(),
+        usual: room,
         sides: chosen.iter().map(|&k| sides[k]).collect(),
         canvas: Point::new(width, height),
         style: Style {
             layout,
-            gaze: one_way(style.gaze, leaders),
+            gaze,
             spacing: style.spacing.clamp(-1.0, 1.0),
             ..*style
         },
@@ -439,7 +463,7 @@ pub fn arrange(
 }
 
 /// Replaces [`Gaze::OneWay`] by the side to which more birds look.
-fn one_way(gaze: Gaze, birds: &[Bird]) -> Gaze {
+fn one_way(gaze: Gaze, birds: &[&Bird]) -> Gaze {
     let sides = birds.iter().filter_map(|bird| bird.gaze);
     let right: f32 = sides.map(|gaze| Point::toward(gaze).x.signum()).sum();
     match gaze {
@@ -449,12 +473,15 @@ fn one_way(gaze: Gaze, birds: &[Bird]) -> Gaze {
     }
 }
 
-/// What is wrong with a bird, if most others are shown at `usual` and look crisp at `crisp`.
-fn flaw(bird: &Bird, usual: f32, crisp: f32) -> Option<Flaw> {
+/// What is wrong with a bird, if most others are shown at `usual` and look crisp at `crisp`, and maybe have a head.
+fn flaw(bird: &Bird, usual: f32, crisp: f32, has_heads: bool) -> Option<Flaw> {
+    // Several birds in one cutout have no common head.
+    let is_headless = has_heads && bird.head.is_none() && bird.about.others == 0;
     let flaws = [
         (Flaw::TooSmall, bird.unit < SMALLEST * usual),
         (Flaw::Blurred, bird.crisp() < SMALLEST * crisp),
         (Flaw::Torn, bird.is_torn()),
+        (Flaw::Headless, is_headless),
     ];
     flaws
         .into_iter()
@@ -688,6 +715,29 @@ mod tests {
     }
 
     #[test]
+    fn birds_without_a_head_are_left_out_if_most_have_one() {
+        let mut birds = made_up::birds(12);
+        birds[3] = made_up::disc(80.0);
+        birds[8] = made_up::disc(80.0);
+        birds[8].about.others = 2;
+        let style = Style::of(Layout::Packed);
+        let found = arranged(&birds, SIZE, &style);
+        assert_eq!(found.left_out, [(3, Flaw::Headless)]);
+        let discs = Vec::from_iter((0..12).map(|_| made_up::disc(80.0)));
+        assert!(arranged(&discs, SIZE, &style).left_out.is_empty());
+    }
+
+    #[test]
+    fn a_few_small_birds_do_not_shrink_the_canvas() {
+        let mut birds = made_up::birds(40);
+        birds[3..8].iter_mut().for_each(|bird| bird.shrink(4.0));
+        for layout in Layout::ALL {
+            let found = arranged(&birds, [600, 400], &Style::of(layout.clone()));
+            assert!(found.size[0] > 500, "{layout:?} {:?}", found.size);
+        }
+    }
+
+    #[test]
     fn a_bird_that_was_cut_off_is_at_the_edge_of_the_canvas() {
         let mut birds = made_up::birds(8);
         birds[2].is_cut = [true, false, false, false];
@@ -781,10 +831,12 @@ mod tests {
             assert!(arrange(&birds, SIZE, &style, &|_| true).is_err());
         }
         assert_eq!(
-            arranged(&birds, SIZE, &style(Shape::Bird(3))).places.len(),
+            arranged(&birds, SIZE, &style(Shape::Bird(Some(3))))
+                .places
+                .len(),
             8
         );
-        assert!(arrange(&birds, SIZE, &style(Shape::Bird(8)), &|_| true).is_err());
+        assert!(arrange(&birds, SIZE, &style(Shape::Bird(Some(8))), &|_| true).is_err());
     }
 
     #[test]
@@ -816,5 +868,10 @@ mod tests {
         }
         assert_eq!(captions(Layout::Plate, false).count(), 0);
         assert_eq!(captions(Layout::Class, false).count(), 0);
+        assert!(!class.contains(';'));
+        birds[3].about.names = name(Some("Gulls, Terns, and Skimmers"), "Laridae");
+        let class = arranged(&birds, SIZE, &Style::of(Layout::Class)).setting;
+        let class = Vec::from_iter(class.captions.into_iter().map(|caption| caption.text));
+        assert!(class.join(" ").contains("Great Tit;"), "{class:?}");
     }
 }

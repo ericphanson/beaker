@@ -33,6 +33,8 @@ pub(crate) struct Task<'a> {
     pub weights: Vec<f32>,
     /// The size at which each bird would have to be enlarged, if the canvas keeps its size.
     pub largest: Vec<f32>,
+    /// The estimated size of a bird with weight 1.
+    pub usual: f32,
     /// For birds that are cut off, the sides of the canvas at which they have to be.
     pub sides: Vec<Option<Side>>,
     pub canvas: Point,
@@ -60,15 +62,17 @@ impl Task<'_> {
 
 impl Task<'_> {
     /// The size of each bird, compared with the others, so that they look alike. Birds with small heads
-    /// look small, and all heads have the same size if `heads` is 1. If it is 0, only bodies count.
+    /// look small, and all heads have the same size if `heads` is 1. If it is 0, only bodies count. No bird gets so
+    /// large that it would have to be enlarged.
     pub fn even(&self, heads: f32) -> Vec<f32> {
         let head = |bird: &Bird| bird.head.map(|(_, size)| size).filter(|size| *size > 0.0);
         let usual = median(self.birds.iter().filter_map(|bird| head(bird))).unwrap_or(1.0);
-        let even = |(bird, weight): (&&Bird, &f32)| {
-            let larger = head(bird).map_or(1.0, |size| usual / size).clamp(0.5, 2.0);
-            weight * libm::powf(larger, heads)
+        let even = |k: usize| {
+            let larger = head(self.birds[k]).map_or(1.0, |size| usual / size);
+            let even = self.weights[k] * libm::powf(larger.clamp(0.5, 2.0), heads);
+            even.min(self.largest[k] / self.usual)
         };
-        self.birds.iter().zip(&self.weights).map(even).collect()
+        (0..self.birds.len()).map(even).collect()
     }
 }
 

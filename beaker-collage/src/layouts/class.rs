@@ -264,12 +264,15 @@ fn seated(task: &Task, rows: &[usize], photo: Rect) -> Result<(Vec<Place>, Vec<u
 /// The lines that name everybody, row by row. `seats` has the birds row by row from the back.
 fn caption(task: &Task, rows: &[usize], seats: &[usize], size: f32) -> Vec<String> {
     let widest = WIDTH * task.canvas.x / size;
+    let name_of = |k: &usize| name(task.birds[*k]).unwrap_or(NOBODY);
+    // Names of groups, such as "Gulls, Terns, and Skimmers", have commas.
+    let has_commas = seats.iter().any(|k| name_of(k).contains(','));
+    let between = if has_commas { "; " } else { ", " };
     let mut lines = Vec::new();
     let mut seats = seats.iter();
     for (k, count) in rows.iter().enumerate() {
-        let names = seats.by_ref().take(*count);
-        let names = names.map(|&k| name(task.birds[k]).unwrap_or(NOBODY));
-        let names = Vec::from_iter(names).join(", ");
+        let names = seats.by_ref().take(*count).map(name_of);
+        let names = Vec::from_iter(names).join(between);
         let text = match row_name(rows.len() - 1 - k, rows.len()) {
             Some(row) => format!("{row}, from left: {names}."),
             None => format!("From left: {names}."),
