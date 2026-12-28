@@ -876,6 +876,30 @@ fn a_series_is_decided_in_three_touches() {
 }
 
 #[test]
+fn the_rest_of_the_series_can_be_left_to_beaker() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let mut settings = gui.state().settings.clone();
+    settings.rules.gap = 100.0;
+    gui.state_mut().apply(Action::Set(Box::new(settings)), &ctx);
+    command(&mut gui, Key::Num3);
+    assert_sees(&gui, &["2 series"]);
+    assert!(!sees(&gui, "Accept the rest"));
+    press(&mut gui, Key::Enter);
+    press(&mut gui, Key::X);
+    press(&mut gui, Key::Enter);
+    // The last one: there is no rest.
+    assert_sees(&gui, &["Finish"]);
+    assert!(!sees(&gui, "Accept the rest"));
+    press(&mut gui, Key::Escape);
+    assert_sees(&gui, &["1 to go"]);
+    click(&mut gui, "Accept the rest");
+    assert_sees(&gui, &["All series are done"]);
+    let decided = (0..7).filter(|photo| gui.state().collection.decision(*photo).is_some());
+    assert_eq!(decided.count(), 1);
+}
+
+#[test]
 fn a_limit_for_the_detail_leaves_out_a_series() {
     let mut gui = analyzed();
     let kept = |gui: &Gui| gui.state().collection.keeps(2);

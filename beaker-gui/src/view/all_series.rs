@@ -3,7 +3,7 @@
 use beaker::watch::grouped;
 use egui::{pos2, vec2, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo};
 
-use super::series::{after, name, rows, Row};
+use super::series::{accept, after, name, rows, Row};
 use super::{Action, Aside, Cx, Title, Verb, View};
 use crate::collection::{around, grid_shape, Item};
 use crate::frame::Frame;
@@ -121,13 +121,16 @@ impl View for AllSeries {
         let filters = cx.query.filter.clauses().len();
         let find = Verb::new("Find", Action::Show(Over::Filter)).key(egui::Key::F, "F");
         let mut verbs = vec![find.count(filters).icon(Icon::Find)];
-        if !cx.frame.is_desk() {
-            verbs.push(Verb::new("Rules", Action::Show(Over::Rules)).look(Look::Bare));
-        }
-        verbs.push(Verb::Space);
         let rows = rows(cx);
         let open = rows.iter().filter(|row| !row.is_done(cx)).count();
         let begun = open < rows.len();
+        // Whoever has begun has settled on the rules.
+        if begun {
+            verbs.extend(accept(cx, &rows, None));
+        } else if !cx.frame.is_desk() {
+            verbs.push(Verb::new("Rules", Action::Show(Over::Rules)).look(Look::Bare));
+        }
+        verbs.push(Verb::Space);
         if super::can_save() && cx.frame.is_desk() {
             verbs.push(Verb::new("Save…", Action::Show(Over::Save)));
         }
