@@ -49,3 +49,4 @@ it is 0.4 points more (0.0 to 0.8), 16 and 6. Five of the 7 and all 16 come from
 
 Sealed-1 has now shown what a threshold of 0.5 instead of 0.46 does to cutouts, so it can no longer decide about
 that.
+| sealed-2 | 2026-12-28 | f4a6ead | Can the small cutout model replace ISNet and BiRefNet_lite? | small: 20.2% (17.8 to 22.8) spoiled of 1340; compared with small-768, edgetam, isnet, lite |

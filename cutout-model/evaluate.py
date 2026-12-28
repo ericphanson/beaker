@@ -77,12 +77,14 @@ def judge(row: dict, data: Path, about, maps: np.ndarray, spare: float | None, k
         Image.fromarray(mask).save(keep / f"{row['id']}.png", compress_level=1)
     if row["small"]:
         truth = np.load(data / "small" / row["part"] / "truth" / f"{row['id']}.npz")
-        return dict(id=row["id"], edge=score.edge_error(mask, truth["opacity"]))
+        facts = score.compare(truth["label"], mask, row["complete"])
+        facts.pop("boxes")
+        return dict(id=row["id"], edge=score.edge_error(mask, truth["opacity"])) | facts
     label = score.read(data / row["part"] / "labels" / f"{row['id']}.png")
     facts = score.compare(label, mask, row["complete"], boxes)
     fine = row["source"] in ("cod10k", "entityseg", "big") and row["largest"] >= 200
     facts["rim"] = rim(label, mask, row["largest"]) if fine else None
-    return dict(id=row["id"], error=None, detected=len(boxes)) | facts
+    return dict(id=row["id"], error=None, detected=len(boxes), shown=bool((mask >= 128).any())) | facts
 
 
 def rim(label: np.ndarray, mask: np.ndarray, length: int) -> float:
