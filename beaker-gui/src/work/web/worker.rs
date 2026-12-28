@@ -634,7 +634,8 @@ impl Run {
             batch = is_small((2 * batch).min(MOST_IN_BATCH));
             let is_last = self.left(|line| line.record.birds.is_none()).is_empty();
 
-            let open = self.left(|line| has_names && line.needs_names(options));
+            let open = self
+                .left(|line| has_names && line.record.birds.is_some() && line.needs_names(options));
             if !open.is_empty() && self.is_here(Role::Identify, is_last).await {
                 if models.namer.is_none() {
                     let namer = self.open(Role::Identify).await;

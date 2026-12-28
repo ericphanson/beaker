@@ -84,3 +84,8 @@ web port="8080": web-build
 # Test how the website in target/site loads. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
 web-test:
     node --test beaker-gui/web/test.mjs
+
+# Test that the website in target/site finds and names the birds in photos that somebody adds. Downloads the models
+web-test-photos:
+    python3 scripts/pages.py models target/site
+    node --test beaker-gui/web/photos.mjs
