@@ -103,19 +103,21 @@ for (const type of ['touchmove', 'wheel']) {
 // ── What is shown ────────────────────────────────────────────────────────────
 
 const box = Object.assign(document.createElement('div'), { id: 'frames' });
-box.style.cssText = `position: fixed; z-index: 1; left: 0; right: 0; top: env(safe-area-inset-top); display: flex; gap: 8px;
-  align-items: center; padding: 2px 8px; font: 11px/1.3 system-ui, sans-serif; background: #000c; color: #fff; pointer-events: none`;
+box.style.cssText = `position: fixed; z-index: 1; right: 0; width: min(100%, 480px); box-sizing: border-box; display: flex;
+  gap: 8px; align-items: center; padding: 0 8px; font: 11px/1.4 system-ui, sans-serif; background: #000c; color: #fff;
+  pointer-events: none; top: calc(env(safe-area-inset-top) + ${innerWidth < 700 ? 0 : 60}px)`;
 const text = Object.assign(document.createElement('span'), { textContent: 'Scroll, and this line says how it went' });
-text.style.flex = '1';
+text.style.cssText = 'flex: 1; white-space: pre-line';
+let all = ''; // More than the line shows, to be copied
 const button = Object.assign(document.createElement('button'), { textContent: 'Copy' });
 button.style.cssText = 'pointer-events: auto; min-width: 56px; min-height: 44px; font: inherit; font-size: 13px';
 button.onclick = async () => {
-  const all = `${text.textContent}\n${navigator.userAgent}\n${location.href}`;
+  const whole = [all || text.textContent, navigator.userAgent, location.href].join('\n');
   try {
-    await navigator.clipboard.writeText(all);
+    await navigator.clipboard.writeText(whole);
     button.textContent = 'Copied';
   } catch {
-    prompt('Copy this text', all);
+    prompt('Copy this text', whole);
   }
   setTimeout(() => { button.textContent = 'Copy'; }, 2000);
 };
@@ -123,26 +125,30 @@ box.append(text, button);
 document.body.append(box);
 
 function tell(scroll) {
-  const all = key => scroll.map(frame => frame[key]);
-  const gap = both(all('gap')), total = all('gap').reduce((sum, one) => sum + one, 0);
+  const each = key => scroll.map(frame => frame[key]);
+  const gap = both(each('gap')), total = each('gap').reduce((sum, one) => sum + one, 0);
   const rest = scroll.map(({ gap, work, uploads }) => Math.max(0, gap - work - uploads));
-  const waited = all('waited').filter(one => one !== null);
+  const waited = each('waited').filter(one => one !== null);
   last = {
     frames: scroll.length, perSecond: 1000 * scroll.length / total, gap,
-    late: all('gap').filter(one => one > 1.5 * gap.median).length,
-    work: both(all('work')), uploads: both(all('uploads')), rest: both(rest), waited: both(waited), graphics: both(known),
-    draws: both(all('draws')), bytes: both(all('bytes')), pixels: both(all('pixels')),
+    late: each('gap').filter(one => one > 1.5 * gap.median).length,
+    work: both(each('work')), uploads: both(each('uploads')), rest: both(rest), waited: both(waited), graphics: both(known),
+    draws: both(each('draws')), bytes: both(each('bytes')), pixels: both(each('pixels')),
   };
-  const of = ({ median, worst }) => `${median.toFixed(1)} (worst ${worst.toFixed(1)})`;
   const { width, height } = graphics.canvas;
-  const chip = graphics.getExtension('WEBGL_debug_renderer_info');
-  text.textContent = [
-    `${last.perSecond.toFixed()} frames per second, ${last.late} of ${last.frames} late`,
-    `ms per frame: ${of(gap)}; beaker ${of(last.work)}, uploads ${of(last.uploads)}, rest ${of(last.rest)}`
-      + (known.length ? `, graphics chip ${of(last.graphics)}` : '') + `; from the finger to the frame ${of(last.waited)}`,
-    `${width} × ${height} pixels, ${devicePixelRatio} per point`,
-    chip ? graphics.getParameter(chip.UNMASKED_RENDERER_WEBGL) : graphics.getParameter(graphics.RENDERER),
-  ].join(' · ');
+  const info = graphics.getExtension('WEBGL_debug_renderer_info');
+  const chip = graphics.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : graphics.RENDERER);
+  const one = value => value.toFixed(1);
+  const of = ({ median, worst }) => `median ${one(median)} ms, worst ${one(worst)} ms`;
+  const speed = `${last.perSecond.toFixed()} frames per second, ${last.late} of ${last.frames} late`;
+  text.textContent = `${speed}; median ${one(gap.median)}, worst ${one(gap.worst)} ms
+    beaker ${one(last.work.median)}, uploads ${one(last.uploads.median)}, rest ${one(last.rest.median)} ms; density ${devicePixelRatio}; ${chip.slice(0, 30)}`;
+  all = [
+    speed, `Frame: ${of(gap)}`, `Beaker: ${of(last.work)}`, `Uploads: ${of(last.uploads)}`, `Rest: ${of(last.rest)}`,
+    known.length ? `Graphics chip: ${of(last.graphics)}` : 'Graphics chip: this browser does not say how long it needs',
+    `From the finger to the frame: ${of(last.waited)}`,
+    `${width} × ${height} pixels, density ${devicePixelRatio}, ${chip}`,
+  ].join('\n');
 }
 
 // Starts to measure. `program` has the functions of beaker-gui, and the returned object the same ones.

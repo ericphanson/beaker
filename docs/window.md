@@ -133,6 +133,18 @@ Nothing slow runs on the page. `web/worker.js` starts a second instance of the s
 - **Storage:** the browser's private file system has `photos.jsonl`, `records.jsonl`, `decisions.jsonl`, `originals/` and `copies/` in `beaker/gui/`. The photos themselves are stored until the site uses half of its quota or 10 GB. After a reload, the program opens them again and continues where it stopped. A photo is recognized by its name and size, because phones give a new date to every copy.
 - **What views can call:** `work::own()` returns the stored photos and their size, `Action::RemoveOwn` deletes them, `work::missing(role)` returns the size of a model that has to be downloaded, and `work::unavailable(role)` returns the reason why a model can't be used on this device, as a sentence.
 
+### Scrolling
+
+egui draws everything again in every frame, so nothing in a frame may be slow. Measured in Chromium with an NVIDIA RTX 2000 Ada at its lowest clock and a processor slowed 6 times, at 1170 x 2532 pixels, before and after 28 December 2026:
+
+- **Drawing:** 2.2 ms per frame, now 0.5 ms (3.4 and 1.0 ms at 2880 x 1800). The canvas has one sample per pixel instead of four, the background is the clear color instead of a rectangle, and there is no dithering. Don't fill the whole screen in a view.
+- **Delay behind the finger:** one frame, now none, in WebKit too. A `ScrollArea` moves its content only in the next frame, so `Grid::follow_finger` sets the offset itself. Fast movements on a trackpad were also spread over 100 ms, see `web::follow_trackpad`.
+- **beaker's own work:** 2.3 ms per frame, as before, and 0.6 ms in WebKit without slowing. The worst frame took 8 ms.
+- **Tiles:** up to two uploads per frame on a phone, now one while the list moves. Their pixels are copied once instead of three times.
+- **The birds of the opening** rest while the page moves.
+
+The address with `?frames` shows how the last scroll went on any device, and copies the details (`web/frames.js`). `?frames&density=2` draws with two pixels per point. `just web-test` fails if a frame has too many draw calls, triangles or uploads, or if anything is drawn while nothing changes.
+
 ### The example photos
 
 The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file.
