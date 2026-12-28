@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use beaker::detector::{best, Bird, Class, Worth};
-use beaker::geometry::PixelRect;
+use beaker::geometry::{BBox, PixelRect};
 use beaker::photo::Source;
 use beaker::record::Record;
 use beaker::series::{rank, Place, Shot, GAP, KEEP};
@@ -16,7 +16,7 @@ use beaker::species::{words, Family, Name, Rank};
 
 pub use filter::{direction, Clause, Doing, Filter, NameClass, When, Yours, MONTHS};
 pub use shown::{
-    family_title, merged, short, Group, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
+    family_title, merged, short, title_of, Group, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
 
 /// A bird in a photo, or a photo without birds. This is what is selected and what actions work on.
@@ -123,11 +123,14 @@ pub struct Fate {
 
 /// How shots are grouped into series, and which of them beaker proposes to keep.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Rules {
     /// Seconds between two shots after which a new series begins.
     pub gap: f64,
     /// How many shots to keep of each series.
     pub keep: u16,
+    /// The least detail of a head that is kept.
+    pub detail: Option<f32>,
 }
 
 impl Default for Rules {
@@ -135,6 +138,7 @@ impl Default for Rules {
         Self {
             gap: GAP,
             keep: KEEP,
+            detail: None,
         }
     }
 }
@@ -407,8 +411,8 @@ impl Collection {
             .filter(read)
             .map(|(i, photo)| (i, &photo.shot))
             .unzip();
-        let Rules { gap, keep } = self.rules;
-        let ranked = rank(&shots, gap, keep, None);
+        let Rules { gap, keep, detail } = self.rules;
+        let ranked = rank(&shots, gap, keep, detail);
         let places = ranked.iter().flatten();
         self.places = places.map(|&(k, place)| (read[k], place)).collect();
         let series = ranked
@@ -445,39 +449,99 @@ impl Collection {
         })
     }
 
-    /// Where to look closely in a photo, in its pixels: at the same bird in all shots of a series, namely the one by
-    /// which the best shot is judged. If its head was not found, or not even the bird, this is the place where the best
-    /// shot has it. `None` if there is no bird in the best shot either.
+    /// The series in which a photo is, best shot first.
+    pub fn series_of(&self, photo: usize) -> Option<&Vec<usize>> {
+        self.series.iter().find(|series| series.contains(&photo))
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Where to look closely at a bird.
+    pub fn sight(&self, item: Item) -> Option<Sight> {
+        let one = &self.photos[item.photo];
+        let (size, bird) = (one.size()?, one.birds().get(item.bird?)?);
+        let body = bird.body.bbox;
+        Some(match &bird.head {
+            Some(head) => Sight {
+                size,
+                body,
+                eye: eye(bird).unwrap_or(head.bbox.center()),
+                head: head.bbox.area().sqrt(),
+                has_head: true,
+            },
+            None => Sight {
+                size,
+                body,
+                eye: (body.center().0, body.y1 + 0.25 * body.height()),
+                head: 0.3 * body.area().sqrt(),
+                has_head: false,
+            },
+        })
+    }
+
+    /// The bird in a shot of a series that is most like the one by which the best shot is judged.
+    pub fn best_bird_of_series(&self, photo: usize) -> Option<usize> {
+        let first = self.series_of(photo).map_or(photo, |series| series[0]);
+        let (from, to) = (&self.photos[first], &self.photos[photo]);
+        let model = from.birds()[from.best_bird()?].body.bbox;
+        let (small, large) = (from.size()?, to.size()?);
+        let scale = [0, 1].map(|k| large[k] as f32 / small[k] as f32);
+        let (x, y) = model.center();
+        let (x, y) = (x * scale[0], y * scale[1]);
+        let area = model.area() * scale[0] * scale[1];
+        // Among gulls around a pelican, the size says more than the place.
+        let unlike = |&k: &usize| {
+            let bbox = to.birds()[k].body.bbox;
+            let at = bbox.center();
+            let far = (at.0 - x).hypot(at.1 - y) / area.sqrt();
+            far + (bbox.area() / area).ln().abs()
+        };
+        let all = 0..to.birds().len();
+        all.min_by(|a, b| unlike(a).total_cmp(&unlike(b)))
+    }
+
+    /// Where to look closely at a shot of a series: at the same bird in all of them, namely the one by which the best shot
+    /// is judged. If its head was not found, or not even the bird, this is the place where the best shot has it. `None`
+    /// if there is no bird in the best shot either.
     ///
     /// Tried on series made from 120 public-domain photos with known shifts: 2 of 343 shots are more than 200 pixels
     /// off. With the head by which each shot itself is judged, it was 37. Not tried on real series.
-    pub fn focus(&self, photo: usize) -> Option<(f32, f32)> {
-        let series = self.series.iter().find(|series| series.contains(&photo))?;
-        let (first, seen) = (&self.photos[series[0]], &self.photos[photo]);
-        let model = best(first.birds())?;
-        let (from, to) = (first.size()?, seen.size()?);
-        let scale = |k: usize| to[k] as f32 / from[k] as f32;
-        let here = |(x, y): (f32, f32)| (x * scale(0), y * scale(1));
-        let (x, y) = here(model.body.bbox.center());
-        let area = model.body.bbox.area() * scale(0) * scale(1);
-        // Among gulls around a pelican, the size says more than the place.
-        let unlike = |bird: &&Bird| {
-            let at = bird.body.bbox.center();
-            let far = (at.0 - x).hypot(at.1 - y) / area.sqrt();
-            far + (bird.body.bbox.area() / area).ln().abs()
+    pub fn sight_in_series(&self, photo: usize) -> Option<Sight> {
+        let size = self.photos[photo].size()?;
+        let own = self.best_bird_of_series(photo);
+        let first = self.series_of(photo)?[0];
+        let model = Item::bird(first, self.photos[first].best_bird()?);
+        let model = self.sight(model)?;
+        let scale = [0, 1].map(|k| size[k] as f32 / model.size[k] as f32);
+        let here = |(x, y): (f32, f32)| (x * scale[0], y * scale[1]);
+        let head = model.head * (scale[0] * scale[1]).sqrt();
+        let Some(own) = own.and_then(|k| self.sight(Item::bird(photo, k))) else {
+            let ([x1, y1], [x2, y2]) = (
+                [model.body.x1, model.body.y1],
+                [model.body.x2, model.body.y2],
+            );
+            let ((x1, y1), (x2, y2)) = (here((x1, y1)), here((x2, y2)));
+            return Some(Sight {
+                size,
+                body: BBox { x1, y1, x2, y2 },
+                eye: here(model.eye),
+                head,
+                has_head: false,
+            });
         };
-        let likest = |a: &&Bird, b: &&Bird| unlike(a).total_cmp(&unlike(b));
-        let head = model.head.unwrap_or(model.body).bbox.center();
-        Some(match seen.birds().iter().min_by(likest) {
-            Some(bird) if bird.head.is_some() && model.head.is_some() => bird.head?.bbox.center(),
-            Some(bird) => {
-                let (from, to) = (model.body.bbox, bird.body.bbox);
-                let x = (head.0 - from.x1) / from.width().max(1.0);
-                let y = (head.1 - from.y1) / from.height().max(1.0);
-                (to.x1 + x * to.width(), to.y1 + y * to.height())
-            }
-            None => here(head),
-        })
+        if own.has_head && model.has_head {
+            // Heads that turn have boxes of other sizes, but the bird is as far away as before.
+            let is_near = (0.7..1.4).contains(&(own.head / head));
+            let head = if is_near { head } else { own.head };
+            return Some(Sight { head, ..own });
+        }
+        let (from, to) = (model.body, own.body);
+        let x = (model.eye.0 - from.x1) / from.width().max(1.0);
+        let y = (model.eye.1 - from.y1) / from.height().max(1.0);
+        let eye = (to.x1 + x * to.width(), to.y1 + y * to.height());
+        Some(Sight { eye, head, ..own })
     }
 
     /// Photos that still have to be analyzed.
@@ -517,9 +581,39 @@ impl Collection {
         self.kinds[*self.kind_by_name.get(key)?].name.as_ref()
     }
 
-    /// The English name of a kind that is somewhere in the collection, by the scientific name.
-    pub fn title(&self, key: &str) -> Option<&str> {
-        self.info(key)?.english.as_deref()
+    /// What a kind is called that is somewhere in the collection, by the scientific name.
+    pub fn title(&self, key: &str) -> Option<String> {
+        let kind = &self.kinds[*self.kind_by_name.get(key)?];
+        Some(title_of(kind.rank, kind.name.as_ref(), true))
+    }
+
+    /// What a bird is called.
+    pub fn title_of(&self, item: Item) -> String {
+        let (rank, name) = self.name(item);
+        let birds = self.photos[item.photo].birds();
+        let bird = item.bird.and_then(|bird| birds.get(bird));
+        let is_identified = bird.is_some_and(|bird| bird.species.is_some());
+        title_of(rank, name, is_identified)
+    }
+
+    /// How many photos show a bird that may be of this species, though beaker is not sure, and what they are called.
+    pub fn candidates(&self, key: &str) -> BTreeMap<String, usize> {
+        let mut kinds = BTreeMap::new();
+        for (photo, one) in self.photos.iter().enumerate() {
+            let may_be = |k: &usize| {
+                let answer = one.birds()[*k].species.as_ref();
+                let guesses = answer.iter().flat_map(|answer| &answer.guesses);
+                let mut likely = guesses.filter(|guess| guess.probability >= 0.03);
+                let (rank, _) = self.name(Item::bird(photo, *k));
+                rank != Rank::Species && likely.any(|guess| guess.scientific == key)
+            };
+            if let Some(k) = (0..one.birds().len()).find(may_be) {
+                let (_, name) = self.name(Item::bird(photo, k));
+                let name = name.map_or(String::new(), |name| name.scientific.clone());
+                *kinds.entry(name).or_default() += 1;
+            }
+        }
+        kinds
     }
 
     /// Whether there is a kind with this scientific name, or "" for birds without a name.
@@ -536,15 +630,6 @@ impl Collection {
         self.info(key)?.family()
     }
 
-    /// How many photos have a bird that is named exactly this, by the scientific name.
-    pub fn photos_named(&self, key: &str) -> usize {
-        let Some(&kind) = self.kind_by_name.get(key) else {
-            return 0;
-        };
-        let has = |photo: &&Photo| photo.marks.iter().any(|mark| mark.kind == kind);
-        self.photos.iter().filter(has).count()
-    }
-
     pub fn is_selected(&self, photo: usize) -> bool {
         let first = Item { photo, bird: None };
         let mut later = self.selection.range(first..);
@@ -555,6 +640,26 @@ impl Collection {
     pub fn selected_photos(&self) -> usize {
         photos_of(self.selection.iter().copied()).len()
     }
+}
+
+/// Where a bird is in a photo, in the pixels of the photo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sight {
+    /// That of the photo.
+    pub size: [u32; 2],
+    pub body: BBox,
+    /// The eye, or the middle of the head.
+    pub eye: (f32, f32),
+    /// The side of a square as large as the head.
+    pub head: f32,
+    /// Whether the head was found, or only guessed from the rest.
+    pub has_head: bool,
+}
+
+fn eye(bird: &Bird) -> Option<(f32, f32)> {
+    let eyes = bird.eyes.iter();
+    let eye = eyes.max_by(|a, b| a.confidence.total_cmp(&b.confidence))?;
+    Some(eye.bbox.center())
 }
 
 /// The photos of some birds, each once.
@@ -664,17 +769,6 @@ pub fn around_at_least(
         y: place([bbox.y1, bbox.y2], [head.y1, head.y2], height, high),
         width: (width as u32).clamp(1, size[0]),
         height: (height as u32).clamp(1, size[1]),
-    }
-}
-
-/// The largest square in the middle of a photo.
-pub fn middle_square(size: [u32; 2]) -> PixelRect {
-    let side = size[0].min(size[1]);
-    PixelRect {
-        x: (size[0] - side) / 2,
-        y: (size[1] - side) / 2,
-        width: side,
-        height: side,
     }
 }
 

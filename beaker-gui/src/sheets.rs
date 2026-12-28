@@ -6,6 +6,8 @@ pub mod find;
 pub mod licenses;
 pub mod menu;
 pub mod models;
+pub mod name;
+pub mod rules;
 pub mod save;
 pub mod settings;
 pub mod view;
@@ -64,6 +66,8 @@ pub struct Sheets {
     licenses: licenses::Licenses,
     menu: menu::Menu,
     models: models::Models,
+    name: name::Names,
+    rules: rules::Choosing,
     save: save::Save,
     settings: settings::Page,
     view: view::Arrange,
@@ -83,12 +87,14 @@ impl Sheets {
             Over::Licenses => &mut self.licenses,
             Over::Menu => &mut self.menu,
             Over::Models => &mut self.models,
+            Over::Name => &mut self.name,
+            Over::Rules => &mut self.rules,
             Over::Save => &mut self.save,
             Over::Settings => &mut self.settings,
             Over::View => &mut self.view,
             Over::Work => &mut self.work,
-            // The filters are a drawer, and the others are still to be made.
-            Over::Filter | Over::Name | Over::Rules => return None,
+            // The filters are a drawer.
+            Over::Filter => return None,
         })
     }
 
@@ -100,6 +106,7 @@ impl Sheets {
             (self.shown, self.pulled) = (open, 0.0);
             match open {
                 Some(Over::Find) => self.find = find::Find::default(),
+                Some(Over::Name) => self.name = name::Names::default(),
                 Some(Over::Settings) => self.settings = settings::Page::default(),
                 _ => {}
             }
@@ -158,8 +165,12 @@ impl Sheets {
                     ui.multiply_opacity(there);
                 } else {
                     // Photos that beaker works on stay clear behind what it says about them.
-                    let is_about_photos = matches!(over, Over::Models | Over::Work);
-                    let share = if is_about_photos { 0.3 } else { 1.0 };
+                    // And what a sheet changes in a list can be seen while it changes.
+                    let share = match over {
+                        Over::View | Over::Rules => 0.0,
+                        Over::Models | Over::Work => 0.3,
+                        _ => 1.0,
+                    };
                     let dim = dim().gamma_multiply(share * there);
                     ui.painter().rect_filled(screen, 0.0, dim);
                 }
@@ -345,8 +356,6 @@ pub enum End<'a> {
     Text(&'a str),
     /// A box with a check mark, or without one.
     Check(bool),
-    /// A choice among several lines.
-    Radio(bool),
 }
 
 /// A line in a sheet: a title, a second line, and something at the right. Returns whether it was touched.
@@ -364,13 +373,12 @@ pub fn line_with(
     picture: impl FnOnce(&mut Ui, Rect),
 ) -> bool {
     let width = ui.available_width();
-    let (lead, right) = match end {
-        End::Radio(_) => (28.0, 0.0),
-        End::Check(_) => (0.0, 34.0),
-        End::Text(_) => (0.0, 74.0),
-        End::Nothing => (0.0, 0.0),
+    let right = match end {
+        End::Check(_) => 34.0,
+        End::Text(_) => 74.0,
+        End::Nothing => 0.0,
     };
-    let lead = if side > 0.0 { side + 10.0 } else { lead };
+    let lead = if side > 0.0 { side + 10.0 } else { 0.0 };
     let painter = ui.painter().clone();
     let room = width - lead - right;
     let title_shown = widgets::elided(&painter, title, medium(BODY), ink(), room);
@@ -407,13 +415,6 @@ pub fn line_with(
             let place = Rect::from_center_size(pos2(rect.right() - 11.0, middle), vec2(18.0, 18.0));
             widgets::check_box(&painter, place, is_on);
         }
-        End::Radio(is_on) => {
-            let center = pos2(rect.left() + 10.0, middle);
-            painter.circle_stroke(center, 8.0, egui::Stroke::new(1.5_f32, ink()));
-            if is_on {
-                painter.circle_filled(center, 4.5, ink());
-            }
-        }
     }
     if side > 0.0 {
         let min = pos2(rect.left(), middle - side / 2.0);
@@ -422,7 +423,6 @@ pub fn line_with(
     widgets::focus_ring(ui, &response, rect);
     response.widget_info(|| match end {
         End::Check(is_on) => WidgetInfo::selected(Role::CheckBox, true, is_on, title),
-        End::Radio(is_on) => WidgetInfo::selected(Role::RadioButton, true, is_on, title),
         _ => WidgetInfo::labeled(Role::Button, true, title),
     });
     response.clicked()

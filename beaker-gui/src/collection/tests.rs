@@ -130,7 +130,11 @@ fn species_are_in_taxonomic_order_and_birds_without_a_name_come_last() {
     let shown = day().shown(&Query::default());
     assert_eq!(
         kinds(&shown),
-        [("Great Egret", 3), ("Eurasian Magpie", 2), ("No name", 1)]
+        [
+            ("Great Egret", 3),
+            ("Eurasian Magpie", 2),
+            ("Unknown bird", 1)
+        ]
     );
     assert_eq!((shown.species, shown.birds, shown.photos.len()), (2, 6, 7));
     let groups = shown.kind_groups.iter().map(|group| group.short.as_str());

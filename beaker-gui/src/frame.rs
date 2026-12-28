@@ -645,6 +645,10 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
                 None => egui::TextWrapMode::Extend,
             }));
         }
+        Verb::Near => {
+            let width = wide.unwrap_or(250.0);
+            view::photos::near(ui, cx, width);
+        }
         Verb::Space => {}
     }
 }
@@ -667,8 +671,12 @@ pub fn drawer(
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     ui.set_width(rect.width() - 40.0);
                     for (k, tab) in tabs.iter().enumerate() {
-                        widgets::heading(ui, tab.name);
-                        ui.add_space(2.0);
+                        let heading = drawer.heading(k, cx);
+                        let heading = heading.as_deref().unwrap_or(tab.name);
+                        if !heading.is_empty() {
+                            widgets::heading(ui, heading);
+                            ui.add_space(2.0);
+                        }
                         ui.push_id(k, |ui| drawer.show(k, ui, cx));
                         ui.add_space(16.0);
                     }

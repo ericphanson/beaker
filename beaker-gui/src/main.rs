@@ -13,7 +13,9 @@ mod full;
 // Browsers have no files, so nothing is kept there yet.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod kept;
+mod names;
 mod nav;
+mod parts;
 mod picture;
 mod recent;
 mod settings;

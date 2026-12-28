@@ -68,6 +68,41 @@ impl Tiles {
         other
     }
 
+    /// The picture in exactly these pixels, or `None` until it is there.
+    pub fn exact(&mut self, want: Want) -> Option<TextureId> {
+        if let Some(texture) = self.textures.get_mut(&want) {
+            texture.shown = self.frame;
+            return Some(texture.handle.id());
+        }
+        if !self.has_failed(want) {
+            self.missing.push(want);
+        }
+        None
+    }
+
+    /// A part of a photo, cut out of what there is of the whole photo.
+    pub fn rough(
+        &mut self,
+        photo: usize,
+        part: Option<PixelRect>,
+        size: [u32; 2],
+    ) -> Option<Picture> {
+        let part = part.unwrap_or(PixelRect {
+            x: 0,
+            y: 0,
+            width: size[0],
+            height: size[1],
+        });
+        // The largest one there is.
+        let want = Want {
+            photo,
+            part: Some(part),
+            width: u32::MAX,
+            height: 1,
+        };
+        self.other(want, size)
+    }
+
     /// The same picture in another size, or cut out of the whole photo.
     fn other(&mut self, want: Want, size: [u32; 2]) -> Option<Picture> {
         let nearest = |part| {
