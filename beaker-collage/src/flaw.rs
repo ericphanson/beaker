@@ -1,7 +1,8 @@
 //! Which birds would spoil a picture.
 //!
-//! The limits were set by eye, and tested later: `evaluation/collage/RESULTS.md` describes how often two judges agreed with them,
-//! and a set of limits that looked better, but did not pass the test.
+//! The limits were set by eye, and tested later: `evaluation/collage/RESULTS.md` describes how often two judges agreed with them.
+//! Two other sets of limits looked better, but did not pass their tests. The second one had stricter rules for missing parts
+//! (`missing.rs`). With today's limits, collages still show birds that are partly hidden, if their cutout is in one piece.
 
 use serde::{Deserialize, Serialize};
 

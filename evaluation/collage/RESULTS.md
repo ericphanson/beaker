@@ -6,6 +6,9 @@ wrote down pass criteria, chose new limits on a validation set, and used the tes
 [PLAN.md](PLAN.md), [OPENED.md](OPENED.md) records the use of the test set, and [results/](results/) has the full tables. The results
 are from 28 December 2026.
 
+A second test, [choosing one bird of each species](#choosing-one-bird-of-each-species), asked which of several birds a collage should
+show, and whether stricter rules for birds with missing parts are better. They did not pass, so the limits are still the same.
+
 ## Summary
 
 - **The rules are much better than none.** For every 100 birds in ordinary photos, somebody has to put back or take out 12. Without the
@@ -117,3 +120,121 @@ also gave the same answer to all 40 birds that came up twice. That says little, 
   collages of 24 birds only.
 - With 307 test birds, differences of less than about 3 corrections per 100 birds can't be detected.
 - We tested each bird by itself. The command keeps birds together that overlap in the photo.
+
+# Choosing one bird of each species
+
+If there are several photos of a species, a collage can show one in which no part of the bird is missing. Today, beaker takes the best
+bird by the standard of `beaker cull`, and leaves the species out if that bird is cut off or partly hidden. We tested a new choice, which
+tries up to four birds, together with stricter rules for missing parts. The photos were new: 829 from iNaturalist by 215 people, with one
+species each. The [plan](PLAN.md#choosing-one-bird-of-each-species) describes the choices, the rules and the criteria.
+
+## Summary of the second test
+
+- **The new rules did not pass, so beaker keeps today's.** With them, 6.1% of the species were shown with a missing part, instead of
+  8.9%. But the interval of the difference, from 6.6 points fewer to 0.5 more, includes 0, so this may be chance.
+- **Beaker still shows birds with missing parts**: 19 of the 169 birds in the collages of the test. Most of those that the rules miss are
+  hidden behind a roof, a tree or leaves, or sit in a nest, and their cutout is in one piece.
+- **Trying several birds keeps more species.** Before, the collage left out 11% of the species that had a whole bird among those that the
+  judges saw. With the new choice, it was 2 to 4%. But the plan required fewer missing parts as well, so beaker does not choose this way
+  because of this test.
+- **Our evaluation program had two mistakes**, which we found after scoring. We report the numbers before and after correcting them.
+  Question 1 does not pass in either case.
+- The judges were two copies of the same AI model, not people.
+
+## The second test
+
+Beaker found birds in the photos of 213 people. The judges saw 265 of these birds: 58 have a missing part, 177 are whole, and 30 are
+disputed. For 172 species, at least one of the birds is whole. All numbers are percentages of species with 95% intervals, and
+differences are in points.
+
+| As scored, according to the plan | Shown with a missing part | Lost, of those with a whole bird | Species shown |
+|---|---|---|---|
+| Before (commit f6ba460) | 8.9 (5.2 to 13.1) | 10.5 (6.1 to 15.3) | 169 |
+| **After: new choice, new rules** | **6.1 (3.3 to 9.4)** | **4.1 (1.2 to 7.3)** | 183 |
+| New choice, today's rules | 8.9 (5.6 to 13.1) | 4.1 (1.2 to 7.2) | 183 |
+| Before, with fewer than six species | 18.8 (13.6 to 24.4) | 0 | 213 |
+
+After the correction, the collages also show two birds that no judge has seen. The first number counts them as whole, and the second one
+as birds with a missing part.
+
+| Corrected | Shown with a missing part | Lost, of those with a whole bird | Species shown |
+|---|---|---|---|
+| Before (commit f6ba460) | 8.9 (5.2 to 13.1) | 10.9 (6.5 to 15.7) or 10.5 (6.1 to 15.3) | 169 |
+| **After: new choice, new rules** | **6.1 (3.3 to 9.4) or 7.0 (3.8 to 10.8)** | **1.7 (0.0 to 4.0)** | 187 |
+| New choice, today's rules | 10.3 (6.6 to 14.6) or 10.8 (7.0 to 15.0) | 2.3 (0.6 to 4.7) | 190 |
+
+| # | Question | As scored | Corrected | |
+|---|---|---|---|---|
+| 1 | Does the new choice show fewer birds with missing parts than before? | 2.8 fewer (6.6 fewer to 0.5 more) | 2.8 fewer (6.6 fewer to 0.5 more) or 1.9 fewer (5.2 fewer to 1.4 more) | **not passed** |
+| 2 | Are at most 5% of the species lost, and is the upper end of the interval at most 10%? | 4.1 (1.2 to 7.3) | 1.7 (0.0 to 4.0) | passed |
+| 3 | Do the new rules make fewer errors than today's in the new choice? | 2.8 fewer (6.6 fewer to 0.9 more) | 4.7 fewer (8.0 to 1.9 fewer) or 4.2 fewer (7.5 to 1.4 fewer) | **not passed** |
+
+By the [protocol](../README.md#terms), question 1 is undecided, because the interval is too wide to tell. That does not count as a pass,
+and in this case, nothing changes according to the plan. After the correction, question 3 would have passed. We don't count that, because
+we found the mistakes after the opening, and it would not change the outcome without question 1.
+
+What else the numbers say, without a criterion:
+
+- **Today's rules are not enough for the new choice.** Together, they show 1.4 points more birds with a missing part than before
+  (0.0 to 3.3), or 1.9 more (0.5 to 3.8), because the collage shows species that it used to leave out. If beaker tries several
+  birds in the future, it needs other rules. The new ones did better in the corrected results, but that would have to be confirmed on new
+  photos.
+- **Small collages had the most birds with missing parts**, about twice as many as others, because f6ba460 left out no bird if there were
+  fewer than six. Commit 2e2101e changed that before this test. Now, birds with a missing part are left out of small collages, too. In
+  the test, all collages showed at least seven species, so the row "Before" also describes beaker after that commit.
+- The difference is smaller than in the [simulation](PLAN.md#the-new-rules), which had 14.0% before and 8.1% after. To confirm a
+  difference of 2 to 3 points with a probability of 80%, it would take the photos of about 700 to 1,300 people.
+
+### Where the new rules and the judges differ
+
+Of the 58 birds with a missing part, the new rules rejected 42, and today's 32. Of the 177 whole birds, the new rules rejected one, and
+today's 8. The rules themselves selected these birds, so the rates don't apply to other photos. We looked at all 17 birds on which the
+new rules and both judges disagree. We knew the answers when we did.
+
+| Cause | Birds |
+|---|---|
+| Something hides a part of the bird, but the cutout is in one piece: a roof (2 photos of a parrot without its tail), leaves or twigs (3), a nest (2), a log, a tree trunk, a hand | 10 |
+| The bird is just within a limit: 4.8% of the cutout is apart, gaps cover 1.9% of the body, or the bird touches the edge of the photo over 15.0% of its length | 3 |
+| The cutout model did not find the head in front of a ground of the same color, or the photo is so blurry that nobody can recognize the bird | 2 |
+| The gap is too wide to be recognized as one. The edge of a roof separates the bird from what may be its tail or a shadow | 1 |
+| A whole duck was rejected, because the space between its leg and its belly was taken for a gap | 1 |
+
+Most of these birds leave nothing in the outline of the cutout that the rules could find, so it would probably take a model that
+recognizes what is in front of a bird. We did not change any limit because of these birds.
+
+### Two mistakes in the evaluation program
+
+Both were in `choose.rs`, not in beaker or its rules. We noticed the first one because four species were lost although the rules had
+accepted a whole bird.
+
+- If a species had no bird without a missing part, each species after it in the same collage got the flaw of the next one, such as
+  "too small" or "blurred", and the last one was reported without a bird. This removed 6 species with the new rules, and 7 with today's.
+  The choice "before" was not affected.
+- Birds that are cut off according to today's rules, but not the new ones, were not checked for size, blur and a missing head. This
+  affected one species.
+
+We ran the corrected program on the same photos and detections. It tried the same birds in the same order, and measured the same values.
+
+### Agreement of the judges in the second test
+
+| | Same answer | Kappa |
+|---|---|---|
+| Yes, a little or no | 94% | 0.89 |
+| Yes or not | 97% | 0.92 |
+
+They gave opposite answers for one of the 265 birds, a cutout of two ducks that looks like one with two heads. **As in the first test,
+these numbers overstate how well two people would agree**, because both judges are copies of one model with the same instructions. They
+worked separately and in opposite order, and their logs show that they opened only the instructions and the sheets. Both gave the same
+answer to all 16 birds that came up twice, but they say that they recognized several of them. Neither judge looked at the picture with
+the examples. They only read the descriptions.
+
+### Limitations of the second test
+
+- With 213 species, differences of less than about 4 points can't be detected.
+- We don't know which missing parts would bother people. The judges were told that feet in the grass or a hidden end of the tail matter
+  little.
+- People upload their better photos to iNaturalist, with at most 2,048 pixels on the longer side. In a folder straight from a camera, more
+  birds may be hidden, but there are also more photos to choose from.
+- The collages had twelve species, apart from the last one with nine, and none used the layout `packed`, in which cut off birds can stand
+  at the edge.
+- The judges saw at most four birds of a species, and only those that were chosen or tried. A whole bird among the others isn't counted.

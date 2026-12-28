@@ -1,5 +1,5 @@
-//! Stricter rules for birds that are not whole, for programs that choose between several birds. They are being tested, and
-//! [`Bird::missing_part`] does not follow them yet: `evaluation/collage/PLAN.md` describes how they were chosen.
+//! Stricter rules for birds that are not whole. Beaker does not use them, because they did not pass their test, which
+//! `evaluation/collage/RESULTS.md` describes. Only the program of that test needs them, so call [`Bird::missing_part`] instead.
 
 use crate::bird::{coverage, cut_share, largest_piece, Bird, CELLS, COVERED};
 use crate::distance::distances;

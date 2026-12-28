@@ -69,6 +69,7 @@ What is missing:
 ## Open
 
 - The limits for cut off, torn, blurred and small birds (`flaw.rs`) were set by eye, and [tested later](../evaluation/collage/RESULTS.md). In ordinary photos, they leave out 7% of the birds that two AI judges want, and keep 31% of those that the judges don't want, mostly blurry birds and birds behind branches or leaves. Other limits looked better, but the test did not confirm it. There is no rule for bad cutouts.
+- Collages still show birds with missing parts. In a [second test](../evaluation/collage/RESULTS.md#choosing-one-bird-of-each-species) with the best bird of each of 213 species, this was the case for 19 of the 169 birds that were not left out. Most of those that the rules miss are hidden behind something, but have a cutout in one piece. Stricter rules (`missing.rs`) reduced this from 8.9% to 6.1% of the species, but the test was too small to rule out chance, so beaker does not use them. Trying up to four birds of each species until one is whole lost fewer species, but did not pass the test either. With today's limits, it even showed slightly more birds with missing parts.
 - The classifier does not say in which order species are in a field guide, so `Plate` sorts by size unless `About::order` is set.
 - With 300 birds on four slow cores, `Group` needs 5.5 seconds and `Pairs` 10.
 - Inks are chosen for all birds together. In a collage of many species, three or four inks cannot show every color. The inks and papers were judged by eye on 20 birds that were not used to choose the rules, not measured.

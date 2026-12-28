@@ -171,26 +171,27 @@ fn first_whole(
 /// The bird of each species in a collage, and why the collage leaves it out, if it does. `is_checked` says that only birds
 /// without a missing part were chosen. Then the collage looks for the other flaws, and never shows a bird without a head.
 fn outcomes(chosen: &[Option<Chosen>], is_checked: bool) -> Result<Vec<Value>> {
-    let birds = Vec::from_iter(chosen.iter().flatten().map(|chosen| chosen.bird.clone()));
-    let mut flaws = flaws(&birds)?;
+    let mut birds = Vec::from_iter(chosen.iter().flatten().map(|chosen| chosen.bird.clone()));
     if is_checked {
-        for flaw in &mut flaws {
-            flaw.take_if(|flaw| matches!(flaw, Flaw::Torn | Flaw::CutOff));
-        }
+        // The collage would call them cut off by today's rules, even if they are also blurred, small or without a head.
+        birds.iter_mut().for_each(|bird| bird.is_cut = [false; 4]);
     }
+    let flaws = flaws(&birds)?;
     let is_headless = |flaw: Option<Flaw>| is_checked && flaw == Some(Flaw::Headless);
     let others = flaws
         .iter()
         .map(|flaw| flaw.filter(|_| !is_headless(*flaw)));
     let is_out = left_out(&Vec::from_iter(others));
     let mut flaws = flaws.iter().zip(is_out);
-    let outcome = |chosen: &Option<Chosen>| match (chosen, chosen.as_ref().and(flaws.next())) {
-        (Some(chosen), Some((flaw, is_out))) => {
+    // `flaws` has no entry for a species without a bird.
+    let mut outcome = |chosen: &Option<Chosen>| match chosen {
+        Some(chosen) => {
+            let (flaw, is_out) = flaws.next().expect("one for each bird");
             json!({"bird": chosen.id, "left_out": flaw.filter(|_| is_out || is_headless(*flaw))})
         }
-        _ => json!({"bird": null, "left_out": null}),
+        None => json!({"bird": null, "left_out": null}),
     };
-    Ok(chosen.iter().map(outcome).collect())
+    Ok(chosen.iter().map(&mut outcome).collect())
 }
 
 fn main() -> Result<()> {

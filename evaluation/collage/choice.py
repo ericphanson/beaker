@@ -17,6 +17,8 @@ Between `photos` and `sheets`, beaker runs in DIR:
     beaker detect --json --device cpu photos > birds.jsonl
     choose birds.jsonl cutouts > chosen.jsonl    (cargo build --release -p beaker --example choose)
 
+choices/scored and choices/corrected have the chosen.jsonl of the test, choice-key.csv and labels/choice-judge-*.csv the answers.
+
 `dev` reads traces.csv: what `choose --facts` measured for the 618 birds of birds.csv, and `sees`, which orders the birds of a
 species as `Worth` does in beaker.
 
@@ -353,7 +355,7 @@ def verdict(*said: str) -> str:
     return "disputed"
 
 
-def score(folder: Path, key: Path, *judges: Path) -> None:
+def score(folder: Path, key: Path, *judges: Path, unjudged: str | None = None) -> None:
     species, _ = read(folder)
     said = [answers(key, path) for path in judges]
     is_same = [said[0][0][bird] == said[1][0][bird] for bird in said[0][0]]
@@ -362,6 +364,10 @@ def score(folder: Path, key: Path, *judges: Path) -> None:
         print(f"Judge {number} gave the same answer again for {sum(same)} of {len(same)} birds.")
     verdicts = {bird: verdict(said[0][0][bird], said[1][0][bird]) for bird in said[0][0]}
     print("Birds:", dict(Counter(verdicts.values())), "\n")
+    if unjudged:
+        others = {one[way]["bird"] for one in species for way in WAYS} - verdicts.keys() - {None}
+        verdicts |= dict.fromkeys(others, unjudged)
+        print(f"No judge saw these birds, which count as {unjudged}:", *sorted(others), "\n")
 
     # With fewer than six species, f6ba460 left out no bird.
     for one in species:
@@ -405,7 +411,7 @@ def score(folder: Path, key: Path, *judges: Path) -> None:
     print("\n| Reason | " + " | ".join(WAYS.values()) + " |\n|---" + "|---" * len(WAYS) + "|")
     for reason in ("hidden", "cut off", "bad cutout"):
         numbers = [
-            sum(reason in (r[1][shown(one, way)] for r in said) for one, bad in zip(species, missing[way]) if bad)
+            sum(reason in (r[1].get(shown(one, way)) for r in said) for one, bad in zip(species, missing[way]) if bad)
             for way in WAYS
         ]
         print(f"| {reason} | " + " | ".join(map(str, numbers)) + " |")
@@ -416,6 +422,7 @@ def main() -> None:
     parser.add_argument("step", choices=["dev", "find", "photos", "sheets", "examples", "score"])
     parser.add_argument("args", nargs="*")
     parser.add_argument("--species", type=int, default=215, help="how many to find")
+    parser.add_argument("--unjudged", choices=["whole", "missing"], help="how to count birds that no judge saw")
     options = parser.parse_args()
     paths = [Path(arg) for arg in options.args]
     match options.step:
@@ -430,7 +437,7 @@ def main() -> None:
         case "examples":
             examples(*paths[:2], *options.args[2:])
         case "score":
-            score(*paths)
+            score(*paths, unjudged=options.unjudged)
 
 
 if __name__ == "__main__":
