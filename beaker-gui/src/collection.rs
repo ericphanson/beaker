@@ -631,11 +631,23 @@ pub const SHAPES: [f32; 2] = [0.5, 2.5];
 /// A part of a photo with this shape (width by height) around a bird, or its head, which takes up about `share` of it.
 /// Where the photo is too narrow for all of the bird, its head is in the picture.
 pub fn around(size: [u32; 2], bird: &Bird, is_head: bool, shape: f32, share: f32) -> PixelRect {
+    around_at_least(LEAST, size, bird, is_head, shape, share)
+}
+
+/// The same, but at least `least` pixels wide if the photo is.
+pub fn around_at_least(
+    least: f32,
+    size: [u32; 2],
+    bird: &Bird,
+    is_head: bool,
+    shape: f32,
+    share: f32,
+) -> PixelRect {
     let head = bird.head.as_ref().unwrap_or(&bird.body).bbox;
     let bbox = if is_head { head } else { bird.body.bbox };
     let [wide, high] = size.map(|side| side as f32);
     let own = (bbox.x2 - bbox.x1).max((bbox.y2 - bbox.y1) * shape) / share;
-    let width = own.max(LEAST).min(wide).min(high * shape);
+    let width = own.max(least).min(wide).min(high * shape);
     let width = width.max(shape.max(1.0));
     let height = width / shape;
     let place = |[from, to]: [f32; 2], [head_from, head_to]: [f32; 2], side: f32, all: f32| {

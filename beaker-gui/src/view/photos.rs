@@ -5,8 +5,8 @@ use egui::{pos2, vec2, Id, Rect, RichText, Sense, TextFormat, Ui, UiBuilder, Wid
 
 use super::{Action, Aside, Cx, Title, Verb, View};
 use crate::collection::{
-    around, family_title, grid_shape, middle_square, Collection, Item, Kind, PhotoOrder, Shown,
-    Within,
+    around, around_at_least, family_title, grid_shape, middle_square, Collection, Item, Kind,
+    PhotoOrder, Shown, Within,
 };
 use crate::frame::Frame;
 use crate::nav::{Over, Place, Step};
@@ -323,7 +323,9 @@ fn head(ui: &mut Ui, cx: &mut Cx, area: Rect) {
         let one = &cx.collection.photos[best.photo];
         let part = one.size().zip(best.bird).map(|(size, bird)| {
             let bird = &one.birds()[bird];
-            around(size, bird, false, rect.aspect_ratio(), 0.7)
+            // A small bird is shown with what is around it, not enlarged until it is blurred.
+            let least = rect.width() * ui.pixels_per_point() / 1.5;
+            around_at_least(least, size, bird, false, rect.aspect_ratio(), 0.7)
         });
         let response = ui.interact(rect, ui.scope_id().with("best"), Sense::click());
         cx.paint(ui, rect, best.photo, part);

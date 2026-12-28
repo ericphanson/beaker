@@ -491,7 +491,9 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, away: &Away)
                 ui.spacing_mut().item_spacing.x = 8.0;
                 // While the examples welcome somebody, the button is there.
                 if !cx.frame.is_desk() && is_first_level && is_at_top {
-                    doing(ui, cx, true);
+                    // One photo at a time is no place to begin something else.
+                    let has_add = matches!(cx.nav.place, Place::LifeList | Place::Photos);
+                    doing(ui, cx, has_add);
                 }
                 match &title.aside {
                     Aside::Nothing => {}
