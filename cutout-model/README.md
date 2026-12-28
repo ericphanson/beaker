@@ -44,7 +44,8 @@ All depthwise convolutions are 3x3, because onnxruntime is slow with larger ones
 ## Training data
 
 `prepare.py` cuts 134,000 birds out of the detector's training photos and out of Open Images, COCO and CUB-200-2011. None of the photos
-in `evaluation/` is among them, nor any other photo by the same photographers, as far as Open Images names them.
+in `evaluation/` is among them. The test sets there also have no other photo by the same photographers, as far as Open Images names them,
+but the validation set does.
 
 `label.py` labels them with two models. BiRefNet has fine, soft edges but doesn't know which object is meant. SAM 2.1 (large) gets
 the bounding box and finds the right bird, but its edges are coarse. The label combines them: the bird from SAM, or from a person's

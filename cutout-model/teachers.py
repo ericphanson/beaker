@@ -59,14 +59,19 @@ def onnx(path: Path):
     session = onnxruntime.InferenceSession(path, providers=providers)
     first = session.get_inputs()[0]
     ours = len(session.get_inputs()) == 2
+    edgetam = "edgetam" in path.name  # normalized pictures, and boxes in pixels
+    shifts = (0, 1) if ours else (0.5, 1)
+    if edgetam or "birefnet" in path.name:
+        shifts = [np.float32(v)[:, None, None] for v in IMAGENET]
 
     def predict(pictures, boxes):
         x = pictures.permute(0, 3, 1, 2).cpu().numpy().astype(np.float32) / 255
-        feeds = [{first.name: one[None] - (0 if ours else 0.5)} for one in x]
+        x = ((x - shifts[0]) / shifts[1]).astype(np.float32)
+        feeds = [{first.name: one[None]} for one in x]
         if ours:
             for feed, box in zip(feeds, boxes.cpu().numpy()):
-                feed["box"] = box[None]
-        found = [session.run(None, feed)[0].reshape(x.shape[2:]) for feed in feeds]
+                feed["box"] = box[None, None] * x.shape[2] if edgetam else box[None]
+        found = [np.squeeze(session.run(None, feed)[0]) for feed in feeds]
         return torch.from_numpy(np.stack(found))
 
     return predict, first.shape[2]

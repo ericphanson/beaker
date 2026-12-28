@@ -1,10 +1,10 @@
-"""Run cutout models on the validation photos of evaluation/cutout, with the boxes that beaker detected.
+"""Run cutout models on the photos of evaluation/cutout, with the boxes that beaker detected.
 
-    python evaluate.py --data DATA --boxes BOXES.jsonl MODEL [MODEL ...] [--every 4]
+    python evaluate.py --data DATA --boxes BOXES.jsonl MODEL [MODEL ...] [--part dev] [--every 4]
 
 DATA is the folder of evaluation/cutout/score.py. MODEL is a name from teachers.py, or a checkpoint of train.py. The
 measures are those of score.py, and the results are saved where `score.py report` finds them, in
-DATA/runs/<name>/dev. Everything but the network runs on the CPU in the same way as in beaker/src/cutout.rs.
+DATA/runs/<name>/PART. For a part of the test set, nothing is printed: `score.py report` opens it. Everything but the network runs on the CPU in the same way as in beaker/src/cutout.rs.
 """
 
 import argparse
@@ -26,19 +26,20 @@ import crops
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "evaluation" / "cutout"))
 import score  # noqa: E402
+from models import REFINE  # noqa: E402
 
 
 class Photos(Dataset):
-    def __init__(self, data: Path, boxes: dict, every: int, size: int):
-        files = score.listed("dev").filter(pl.col("birds") > 0)
-        rejected = pl.read_csv(score.HERE / "checks" / "dev.csv").filter("rejected")
+    def __init__(self, data: Path, part: str, boxes: dict, every: int, size: int):
+        files = score.listed(part).filter(pl.col("birds") > 0)
+        rejected = pl.read_csv(score.HERE / "checks" / f"{part}.csv").filter("rejected")
         files = files.filter(~pl.col("id").is_in(rejected["id"].implode()))
         self.rows = files.sort("id").to_dicts()[::every]
-        photos = score.photo_paths(data / "dev" / "photos")
+        photos = score.photo_paths(data / part / "photos")
         for row in self.rows:
-            row |= dict(path=photos[row["id"]], small=False)
-        for path in sorted((data / "small" / "dev" / "photos").iterdir()):
-            self.rows.append(dict(id=path.stem, path=path, small=True, complete=True))
+            row |= dict(path=photos[row["id"]], small=False, part=part)
+        for path in sorted((data / "small" / part / "photos").iterdir()):
+            self.rows.append(dict(id=path.stem, path=path, small=True, complete=True, part=part))
         self.boxes, self.size = boxes, size
         self.full = {row["id"]: row for row in files.to_dicts()}
 
@@ -64,18 +65,20 @@ class Photos(Dataset):
         return torch.from_numpy(pictures), torch.from_numpy(inner), about
 
 
-def judge(row: dict, data: Path, about, maps: np.ndarray, spare: float | None, keep):
+def judge(row: dict, data: Path, about, maps: np.ndarray, spare: float | None, keep, refine):
     _, (width, height), regions, views, boxes = about
     mask = np.zeros((height, width), np.uint8)
+    photo = Image.open(row["path"]).convert("RGB") if refine else None
     for region, view, opacity in zip(regions, views, maps):
         area = None if spare is None else crops.allowed(region, width, height, spare)
+        opacity = refine(photo, view, opacity) if refine else opacity
         crops.join(mask, view, opacity.astype(np.float32), area)
     if keep:
         Image.fromarray(mask).save(keep / f"{row['id']}.png", compress_level=1)
     if row["small"]:
-        truth = np.load(data / "small" / "dev" / "truth" / f"{row['id']}.npz")
+        truth = np.load(data / "small" / row["part"] / "truth" / f"{row['id']}.npz")
         return dict(id=row["id"], edge=score.edge_error(mask, truth["opacity"]))
-    label = score.read(data / "dev" / "labels" / f"{row['id']}.png")
+    label = score.read(data / row["part"] / "labels" / f"{row['id']}.png")
     facts = score.compare(label, mask, row["complete"], boxes)
     fine = row["source"] in ("cod10k", "entityseg", "big") and row["largest"] >= 200
     facts["rim"] = rim(label, mask, row["largest"]) if fine else None
@@ -97,12 +100,12 @@ def rim(label: np.ndarray, mask: np.ndarray, length: int) -> float:
 def evaluate(predict, size: int, args, names: dict[str, float | None]) -> dict:
     """`predict` maps pictures [n, size, size, 3] in 8 bits and boxes [n, 4] to opacities [n, h, w]. `names` lists the
     variants, and how far the bird may reach out of its box in each."""
-    dataset = Photos(args.data, args.found, args.every, size)
+    dataset = Photos(args.data, args.part, args.found, args.every, size)
     loader = DataLoader(
         dataset, batch_size=None, num_workers=args.jobs, prefetch_factor=4
     )
     waiting, results = [], {name: ([], []) for name in names}
-    folders = {name: args.data / "runs" / name / "dev" for name in names}
+    folders = {name: args.data / "runs" / name / args.part for name in names}
     for folder in folders.values():
         (folder / "masks").mkdir(parents=True, exist_ok=True)
         (folder / "small").mkdir(exist_ok=True)
@@ -125,7 +128,9 @@ def evaluate(predict, size: int, args, names: dict[str, float | None]) -> dict:
                 keep = None
                 if args.masks:
                     keep = folders[name] / ("small" if row["small"] else "masks")
-                task = pool.submit(judge, row, args.data, about, maps, spare, keep)
+                task = pool.submit(
+                    judge, row, args.data, about, maps, spare, keep, args.refine
+                )
                 waiting.append((name, row["small"], task))
             collect(64)
         collect(0)
@@ -133,6 +138,8 @@ def evaluate(predict, size: int, args, names: dict[str, float | None]) -> dict:
         frame = pl.DataFrame(facts, infer_schema_length=None)
         frame.write_parquet(folders[name] / "facts.parquet")
         pl.DataFrame(edges).write_parquet(folders[name] / "edges.parquet")
+    if args.part in score.SEALED:
+        return {name: {} for name in names}
     return {name: summary(args.data, name) for name in names}
 
 
@@ -163,6 +170,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--boxes", type=Path, required=True)
+    parser.add_argument("--part", choices=score.PARTS, default="dev")
     parser.add_argument("--every", type=int, default=1, help="only every nth photo")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--masks", action="store_true", help="save the masks")
@@ -175,6 +183,9 @@ def main():
     for model in args.models:
         start = time.time()
         predict, size, name = load(model)
+        name = name.lower()
+        # EdgeTAM leaves haze and holes, and evaluation/cutout/models.py has the remedy for both
+        args.refine = REFINE["filled"] if "edgetam" in name else None
         names = {f"{name}-{s}" if s else name: s for s in args.spare}
         for name, numbers in evaluate(predict, size, args, names).items():
             line = "  ".join(f"{k} {v:.3g}" for k, v in numbers.items())

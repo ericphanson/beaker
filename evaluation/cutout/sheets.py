@@ -6,16 +6,21 @@
 
     uv run --with-requirements sheets.py python -I sheets.py --data DATA make PART
     uv run --with-requirements sheets.py python -I sheets.py --data DATA grade PART ANSWERS ANSWERS
+    uv run --with-requirements sheets.py python -I sheets.py --data DATA make-food PART
     uv run --with-requirements sheets.py python -I sheets.py --data DATA make-empty PART
     uv run --with-requirements sheets.py python -I sheets.py --data DATA grade-empty PART ANSWERS
 
 `make` draws all photos of COCONut and EntitySeg with their outlines, a sample of those without birds,
 controls whose answers are known (`controls.csv`), and a tenth of the photos twice, in random order. The
 sheets go to DATA/labels/sheets under a name that says nothing, with `INSTRUCTIONS.md` beside them; the key
-goes to DATA/keys, which judges do not get.
+goes to DATA/keys, which judges do not get. With `--birds`, it leaves out the photos without birds, which are not
+needed to compare models that all get the same boxes.
 
 `grade` takes the answers of two judges, compares them with the key and with each other, and writes
-`checks/PART.csv`, by which `score.py` leaves out photos.
+`checks/PART.csv`, by which `score.py` leaves out photos. It also accepts the answers of a single judge.
+
+`make-food` draws the birds of Open Images as small pictures, 64 on a sheet, to find those that are food. They are
+listed by hand in `checks/PART-food.csv`.
 
 `make-empty` draws the photos that should show no bird, were on no sheet, and in which beaker detects one,
 and as many others, in random order; `grade-empty` writes `checks/PART-empty.csv`, which names those that do
@@ -254,7 +259,7 @@ def controls(part: str) -> list[tuple[str, str]]:
         return [(r["id"], r["kind"]) for r in csv.DictReader(file) if r["part"] == part]
 
 
-def chosen(part: str) -> list[tuple[str, str]]:
+def chosen(part: str, birds: bool = False) -> list[tuple[str, str]]:
     """The items of a part in random order: the name of the photo, and `photo`, `again` or the kind of
     control."""
     files = pl.read_parquet(HERE / "files.parquet").filter(pl.col("split") == part)
@@ -264,7 +269,9 @@ def chosen(part: str) -> list[tuple[str, str]]:
 
     rng = random.Random(f"beaker cutout sheets {part}")
     votes = of(WITHOUT_BY_VOTE)
-    names = of(*OUTLINED) + votes + rng.sample(of(*WITHOUT), SAMPLE - len(votes))
+    names = of(*OUTLINED)
+    if not birds:
+        names += votes + rng.sample(of(*WITHOUT), SAMPLE - len(votes))
     known = controls(part)
     # Some controls of dev are among its photos, and so are there twice already.
     once = sorted(set(names) - {name for name, _ in known})
@@ -345,6 +352,25 @@ def make(data: Path, part: str, items: list[tuple[str, str]], only: int | None):
         writer.writerows(rows)
     kinds = Counter("control" if kind in TRUTH else kind for *_, kind in rows)
     print(f"{folder}: {len(list(folder.glob('*.png')))} sheets, {dict(kinds)}")
+
+
+def make_food(data: Path, part: str, across: int = 8, side: int = 160):
+    shelf, files = Shelf(data), pl.read_parquet(HERE / "files.parquet")
+    files = files.filter((pl.col("split") == part) & (pl.col("source") == "open-images"))
+    names = files["id"].sort().to_list()
+    folder = data / "labels" / "sheets" / neutral(f"{part}-food")
+    folder.mkdir(parents=True, exist_ok=True)
+    (data / "keys").mkdir(exist_ok=True)
+    (data / "keys" / f"{part}-food.txt").write_text("\n".join(names))
+    for start in range(0, len(names), across**2):
+        page = np.full((across * side, across * side, 3), 255, np.uint8)
+        for k, name in enumerate(names[start : start + across**2]):
+            top, left = k // across * side, k % across * side
+            cell = item(*shelf.get(name), start + k + 1)
+            cell = cv2.resize(cell, (side - 4, side - 4), interpolation=cv2.INTER_AREA)
+            page[top : top + side - 4, left : left + side - 4] = cell
+        cv2.imwrite(str(folder / f"{start // across**2 + 1:03d}.png"), page)
+    print(f"{folder}: {len(names)} photos")
 
 
 # ---------------------------------------------------------------- answers
@@ -433,7 +459,7 @@ def grade(data: Path, part: str, paths: list[Path]):
         print(
             f"  rejected {sum(rejects(judge[n]) for n in first.values())} of {len(first)}"
         )
-    for column in (*ANSWERS, "rejected"):
+    for column in (*ANSWERS, "rejected") if len(judges) == 2 else ():
         a, b = (
             [
                 rejects(j[n]) if column == "rejected" else j[n][column]
@@ -447,12 +473,12 @@ def grade(data: Path, part: str, paths: list[Path]):
     with (HERE / "checks" / f"{part}.csv").open("w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(
-            ("id", "rejected", *(f"{c}_{k}" for k in (1, 2) for c in ANSWERS))
+            ("id", "rejected", *(f"{c}_{k + 1}" for k in range(len(judges)) for c in ANSWERS))
         )
         out = 0
         for name, n in sorted(first.items()):
             given = [judge[n] for judge in judges]
-            # One judge is enough to reject a photo; if both only doubt it, it goes too.
+            # One judge is enough to reject a photo; if all only doubt it, it goes too.
             rejected = any(map(rejects, given)) or all(map(doubts, given))
             out += rejected
             values = [answer[c] for answer in given for c in ANSWERS]
@@ -469,9 +495,11 @@ def main():
     command = commands.add_parser("make")
     command.add_argument("part", choices=PARTS)
     command.add_argument("--only", type=int, help="draw this many sheets, for a look")
+    command.add_argument("--birds", action="store_true", help="only photos with birds")
+    commands.add_parser("make-food").add_argument("part", choices=PARTS)
     command = commands.add_parser("grade")
     command.add_argument("part", choices=PARTS)
-    command.add_argument("answers", type=Path, nargs=2)
+    command.add_argument("answers", type=Path, nargs="+")
     commands.add_parser("make-empty").add_argument("part", choices=PARTS)
     command = commands.add_parser("grade-empty")
     command.add_argument("part", choices=PARTS)
@@ -480,7 +508,9 @@ def main():
     cv2.setNumThreads(2)
     match args.command:
         case "make":
-            make(args.data, args.part, chosen(args.part), args.only)
+            make(args.data, args.part, chosen(args.part, args.birds), args.only)
+        case "make-food":
+            make_food(args.data, args.part)
         case "make-empty":
             items = not_so_empty(args.data, args.part)
             make(args.data, f"{args.part}-empty", items, None)
