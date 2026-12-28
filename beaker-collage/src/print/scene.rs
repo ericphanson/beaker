@@ -48,9 +48,8 @@ pub struct Scene {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Eye {
     pub at: Point,
-    /// The side of the detected box in pixels, several times as large as the pupil, and the size of the head.
+    /// The side of the detected box in pixels, several times as large as the pupil.
     pub size: f32,
-    pub head: f32,
     pub confidence: f32,
 }
 
@@ -59,6 +58,8 @@ pub struct Eye {
 pub(super) struct Pupil {
     pub at: Point,
     pub radius: f32,
+    /// The largest radius that a pupil in this eye could have.
+    pub most: f32,
 }
 
 impl Scene {
@@ -140,7 +141,6 @@ impl Scene {
             eyes: Vec::from_iter(self.eyes.iter().map(|eye| Eye {
                 at: eye.at * times,
                 size: eye.size * times,
-                head: eye.head * times,
                 ..*eye
             })),
             gaze: self.gaze.map(|(head, angle)| (head * times, angle)),
@@ -150,8 +150,8 @@ impl Scene {
         }
     }
 
-    /// The pupils that can be seen in the photo. Engravings draw them again, because they would get lost. Where the photo
-    /// hardly shows an eye, one would look added.
+    /// The pupils that can be seen in the photo. Lines and engravings draw them again, because they would get lost.
+    /// Where the photo hardly shows an eye, one would look added.
     pub(super) fn pupils(&self) -> impl Iterator<Item = Pupil> + '_ {
         self.eyes.iter().filter_map(|eye| pupil(&self.pixels, eye))
     }
@@ -258,6 +258,7 @@ fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
     const AWAY: i32 = 5;
     const POINTS: usize = 24;
     let width = RING * eye.size;
+    let most = MOST as f32 * width;
     let light = |at: Point| {
         let [x, y] = [at.x, at.y].map(|value| value.max(0.0) as u32);
         match pixels.get_pixel_checked(x, y) {
@@ -293,7 +294,7 @@ fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
             let value = apart + count as f32 - 0.24 * (dx * dx + dy * dy) as f32;
             if value > best.0 {
                 let radius = count as f32 * width;
-                best = (value, apart, Some(Pupil { at, radius }));
+                best = (value, apart, Some(Pupil { at, radius, most }));
             }
         }
     }
@@ -305,6 +306,7 @@ fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
     (eye.confidence >= SURE).then_some(Pupil {
         at: found.map_or(eye.at, |pupil| pupil.at),
         radius: USUAL * eye.size,
+        most,
     })
 }
 
@@ -334,7 +336,6 @@ fn eyes(birds: &[Bird], places: &[Place]) -> Vec<Eye> {
                 eyes.push(Eye {
                     at,
                     size: size.min(EYE * 1.5 * head),
-                    head,
                     confidence: eye.confidence,
                 });
             }
@@ -365,7 +366,6 @@ mod tests {
         let eye = Eye {
             at: Point::new(52.0, 49.0),
             size: 40.0,
-            head: 140.0,
             confidence: 0.0,
         };
         let sure = Eye {
@@ -382,7 +382,7 @@ mod tests {
             super::pupil(&picture, eye)
         };
         let is_right = |found: Option<Pupil>| {
-            let Pupil { at, radius } = found.unwrap();
+            let Pupil { at, radius, .. } = found.unwrap();
             (at - Point::new(50.0, 50.0)).length() < 1.5 && (radius - 6.0).abs() < 1.5
         };
         assert!(is_right(found(&eye, 180, 20)));

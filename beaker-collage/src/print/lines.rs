@@ -11,11 +11,12 @@ use anyhow::{ensure, Result};
 use rayon::prelude::*;
 
 use self::dots::Dots;
-use self::path::{touches, Mask, Path};
+use self::path::{crossings, Mask, Path};
 use super::color::{best, chroma, grounds, lab, lab_of_light, light, rgb, squared_distance};
 use super::color::{Lab, Palette};
 use super::field::{field, strengthen, Field};
 use super::press::{Amounts, Grid, Mixer, Table, MOST};
+use super::scene::Pupil;
 use super::{covered, filled, is_dark, Inks, Line, Print, Printed, Progress, Scene};
 use crate::geometry::Point;
 
@@ -26,6 +27,11 @@ const LONG: f32 = 360.0;
 const BROAD: f32 = 2000.0;
 /// The width of a line, in units.
 const PEN: f32 = 2.6;
+/// The smallest radius of a pupil into which a line can wind, in widths of the line. A head whose pupil
+/// would be smaller than half a line has no room for one.
+const LEAST_PUPIL: f32 = 1.3;
+/// With fewer turns, a spiral looks like a hook, so smaller pupils are enlarged to this radius if the eye has room for it.
+const CLEAR_PUPIL: f32 = 2.2;
 /// The most of the paper that lines may cover, so that they stay lines.
 const COVER: f32 = 0.56;
 /// How much of each side of a corner is replaced by a curve.
@@ -217,6 +223,10 @@ pub(super) fn print(scene: &Scene, print: &Print, progress: Progress) -> Result<
     };
     inks.sort_by(|a, b| lab(*b)[0].total_cmp(&lab(*a)[0]));
     let wires = if is_dark(paper) { [255; 3] } else { [0; 3] };
+    let pen = PEN * print.coarseness;
+    let pupils = small.pupils();
+    let pupils = pupils.filter(|pupil| pupil.radius > 0.5 * pen);
+    let pupils = Vec::from_iter(pupils.map(|pupil| Wound::new(&pupil, pen)));
     small.pixels = small.prepared(wires, 0.8);
 
     let threads = Threads::new(&inks, paper);
@@ -224,8 +234,6 @@ pub(super) fn print(scene: &Scene, print: &Print, progress: Progress) -> Result<
     let grid = Grid::new(&threads, steps, COVER);
     let table = Table::new(&threads, &grid, &[0.06, 0.03, 0.015], spread(&palette));
     let mask = Mask::new(&small.pixels);
-    let pen = PEN * print.coarseness;
-    let pupils = Vec::from_iter(small.eyes.iter().filter_map(|eye| Pupil::new(eye, pen)));
 
     let drawing = |color: [u8; 3], path: &[[f64; 2]]| {
         let point =
@@ -328,25 +336,23 @@ fn rounded(points: &[(Point, f32)]) -> Vec<(Point, f32)> {
     spots
 }
 
-/// An eye that the dark line draws: it winds into the pupil and out again beside itself.
-struct Pupil {
+/// A pupil that the dark line draws: it winds into it and out again beside itself.
+struct Wound {
     at: [f64; 2],
     radius: f64,
-    /// The radius of the ring of dots around it, and of the empty space.
-    ring: f64,
+    /// The radius of the empty space.
     clear: f64,
 }
 
-impl Pupil {
-    /// `None` if the head is too small for a line that goes in and out.
-    fn new(eye: &super::scene::Eye, pen: f32) -> Option<Self> {
-        let radius = (0.3 * eye.size).min(0.13 * eye.head).max(1.7 * pen);
-        (radius < 0.16 * eye.head).then(|| Self {
-            at: [eye.at.x.into(), eye.at.y.into()],
+impl Wound {
+    fn new(pupil: &Pupil, pen: f32) -> Self {
+        let clear = pupil.radius.max(pupil.most.min(CLEAR_PUPIL * pen));
+        let radius = clear.max(LEAST_PUPIL * pen);
+        Self {
+            at: [pupil.at.x.into(), pupil.at.y.into()],
             radius: radius.into(),
-            ring: (radius + 1.9 * pen).into(),
-            clear: (radius + 3.1 * pen).into(),
-        })
+            clear: (radius + 1.6 * pen).into(),
+        }
     }
 
     /// Calls a function for all pixels closer than some radius to the center.
@@ -374,7 +380,7 @@ fn solved(
     mut amount: Field,
     mask: &Mask,
     pen: f32,
-    pupils: &[Pupil],
+    pupils: &[Wound],
     draws_pupils: bool,
     seed: u64,
     tell: &(dyn Fn(f32, &path::Points) -> Result<()> + Sync),
@@ -388,15 +394,10 @@ fn solved(
     let mut mask = mask.clone();
     let values: &mut [f32] = &mut amount;
     for pupil in pupils {
-        let clear = if draws_pupils {
-            pupil.clear
-        } else {
-            0.7 * pupil.ring + 0.3 * pupil.clear
-        };
-        pupil.each_pixel(size, clear, |k| values[k] = 0.0);
+        pupil.each_pixel(size, pupil.clear, |k| values[k] = 0.0);
         if draws_pupils {
             // The way through the eye is as bad as one outside the bird.
-            pupil.each_pixel(size, 0.92 * pupil.ring, |k| mask.block(k));
+            pupil.each_pixel(size, 0.92 * pupil.clear, |k| mask.block(k));
         }
     }
     let pen = f64::from(pen);
@@ -406,7 +407,7 @@ fn solved(
     dots.drop_patches(size, 7.0 * pen, LEAST);
     let pupils = if draws_pupils { pupils } else { &[] };
     for pupil in pupils {
-        dots.add_ring(pupil.at, pupil.ring, 2.4 * pen);
+        dots.add_beside(pupil.at, pupil.clear, 2.4 * pen);
     }
     let (first, last) = ends(&dots.0, scene);
     let mut path = Path::new(dots.0, first, last, &mask);
@@ -461,20 +462,24 @@ fn ends(dots: &[[f64; 2]], scene: &Scene) -> (usize, usize) {
     }
 }
 
-/// Lets a line wind into a pupil and out again, at the first step between two dots of the ring where it does not
-/// touch itself.
-fn wind(points: &mut Vec<[f64; 2]>, pupil: &Pupil, pen: f64) {
+/// Lets a line wind into a pupil and out again, at the closest step where it does not touch itself, or where it does so
+/// least often.
+fn wind(points: &mut Vec<[f64; 2]>, pupil: &Wound, pen: f64) {
     use std::f64::consts::PI;
     /// The distance between turns in radii, in widths of the line.
     const APART: f64 = 1.08;
     const STEP: f64 = 0.55;
     let [x, y] = pupil.at;
     let far = |[u, v]: [f64; 2]| libm::hypot(u - x, v - y);
-    let is_on_ring = |point: &[f64; 2]| (far(*point) - pupil.ring).abs() < 1e-6;
-    for k in 1..points.len() {
+    const LONGEST: f64 = 9.0;
+    let reach = pupil.clear + LONGEST * pen;
+    let step = |k: usize| (k, far(points[k - 1]).max(far(points[k])));
+    let mut steps = Vec::from_iter((1..points.len()).map(step).filter(|(_, far)| *far < reach));
+    steps.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut best = (usize::MAX, None);
+    for (k, _) in steps {
         let (before, after) = (points[k - 1], points[k]);
-        let step = libm::hypot(after[0] - before[0], after[1] - before[1]);
-        if !is_on_ring(&before) || !is_on_ring(&after) || step >= 4.0 * pen {
+        if libm::hypot(after[0] - before[0], after[1] - before[1]) >= LONGEST * pen {
             continue;
         }
         let angle = |[u, v]: [f64; 2]| libm::atan2(v - y, u - x);
@@ -506,9 +511,15 @@ fn wind(points: &mut Vec<[f64; 2]>, pupil: &Pupil, pen: f64) {
         let is_close = |step: &[[f64; 2]]| step.iter().any(|point| far(*point) < 2.0 * pupil.clear);
         let close = wound.windows(2).filter(|step| is_close(step));
         let close = Vec::from_iter(close.map(|step| [step[0], step[1]]));
-        if !touches(&close) {
-            *points = wound;
-            return;
+        let count = crossings(&close).len();
+        if count < best.0 {
+            best = (count, Some(wound));
         }
+        if count == 0 {
+            break;
+        }
+    }
+    if let (_, Some(wound)) = best {
+        *points = wound;
     }
 }

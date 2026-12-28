@@ -389,7 +389,7 @@ fn hilbert([x, y]: [f64; 2]) -> u64 {
 }
 
 /// Pairs of steps that cross each other. Those that only touch do not count.
-fn crossings(steps: &[[[f64; 2]; 2]]) -> Vec<(usize, usize)> {
+pub(super) fn crossings(steps: &[[[f64; 2]; 2]]) -> Vec<(usize, usize)> {
     let long = |[from, to]: &[[f64; 2]; 2]| distance(*from, *to);
     let mean = steps.iter().map(long).sum::<f64>() / steps.len().max(1) as f64;
     let side = (1.5 * mean).max(1.0);
@@ -423,11 +423,6 @@ fn cross([a, b]: [[f64; 2]; 2], [c, d]: [[f64; 2]; 2]) -> bool {
         (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
     };
     side([a, b], c) * side([a, b], d) < 0.0 && side([c, d], a) * side([c, d], b) < 0.0
-}
-
-/// Whether any of these steps cross each other.
-pub(super) fn touches(steps: &[[[f64; 2]; 2]]) -> bool {
-    !crossings(steps).is_empty()
 }
 
 /// Ways through the birds, on a grid of cells. The outline is cheap, so that a line that must go somewhere
@@ -604,7 +599,7 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), count);
         let steps = Vec::from_iter(points.windows(2).map(|step| [step[0], step[1]]));
-        assert!(!touches(&steps));
+        assert!(crossings(&steps).is_empty());
     }
 
     #[test]

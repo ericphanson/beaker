@@ -259,8 +259,9 @@ The numbers are the share of the votes for the new version, where "equal" counts
 
 - **"Engraving" has the new eyes.** The pupil is measured in the photo and drawn in its size. There is none where the photo doesn't
   show one, which means that nothing lighter surrounds it, and the detector's confidence is below 0.75.
-- **"One line" keeps the old ones.** Among its winding lines, a small eye is hard to find, and the judges miss it. They prefer a large eye
-  even in birds whose photo shows none.
+- **"One line" has them, too, although it did not pass.** Among its winding lines, a small eye is hard to find, and the judges miss it.
+  They prefer a large eye even in birds whose photo shows none. The author of beaker, who had found the old prints not faithful to the
+  photos, saw seven random pairs of the third test beside the photos, and chose the new version.
 - **The first version left out too many eyes.** It drew one only if its surroundings were much lighter. A black eye in a dark head has
   little contrast, but people see it, and so does the detector.
 - In groups of six birds, the new engravings were truer in 75% of 35 pairs, but nicer only in 43% (29 to 59).

@@ -177,7 +177,7 @@ impl<F: Fn(Point, f32) -> (f32, f32) + Sync> Plate<F> {
 /// Rings that fill a disc.
 fn filled(pupil: &Pupil) -> impl Iterator<Item = (Point, f32)> {
     const STEP: f32 = 0.6;
-    let Pupil { at, radius } = *pupil;
+    let Pupil { at, radius, .. } = *pupil;
     let rings = (0..).map(|ring| STEP * ring as f32);
     let rings = rings.take_while(move |ring| *ring < radius - 0.9);
     rings.flat_map(move |radius| {
