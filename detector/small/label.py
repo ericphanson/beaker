@@ -33,10 +33,9 @@ from teachers import LEAST, QUARTERS, WHOLE, distinct, iou, shared
 # Everything about birds comes from photos with birds, and CUB has only one per photo.
 EMPTY = ("nonbirds", "coco-nobird")
 FLOCKS = ("inat-flocks", "inat-flocks-2", "openimages")
-SURE, MAYBE = (
-    0.7,
-    0.2,
-)  # the teachers' mean score of a box that counts as a bird, and of one that is ignored
+# The teachers' mean score of a box that counts as a bird, and of one that is ignored: in flocks and Open Images, where many
+# birds have no label, and in the sources where people were asked to label all of them.
+SURE, MAYBE, UNLIKELY = 0.7, 0.2, 0.35
 CLOSE, MARGIN, MOST, SMALLEST = 448, 1.25, 12, 24
 # The least score of a head, an eye and a beak in a close-up. A weaker one, down to PART_MAYBE, is ignored.
 PARTS, PART_MAYBE = (0.5, 0.42, 0.36, 0.25), 0.1
@@ -379,7 +378,7 @@ def bird_labels(table: pd.DataFrame, data: Path) -> dict[int, tuple[np.ndarray, 
             else skipped
         )
         sure = new & adds & (score >= SURE) & (~skipped | single)
-        maybe = new & ~sure & ~skipped & (score >= MAYBE)
+        maybe = new & ~sure & ~skipped & (score >= (MAYBE if adds else UNLIKELY))
         labels[i] = (
             np.concatenate([birds, boxes[sure]]),
             np.concatenate([np.ones(len(birds)), score[sure]]),
@@ -561,6 +560,14 @@ def join(args) -> None:
                 body = g[g.kind == BIRD]
                 angles[body.bird] = body.angle
                 some = g[(g.kind > 0) & g.sure]
+                # A head can be in the close-ups of two birds.
+                once = [
+                    np.flatnonzero(some.kind == kind)[
+                        distinct(p[CORNERS].to_numpy(float), p.score.to_numpy(), 0.5)
+                    ]
+                    for kind, p in some.groupby("kind")
+                ]
+                some = some.iloc[np.sort(np.concatenate(once))] if once else some
                 rest = g[(g.kind > 0) & ~g.sure]
                 boxes = np.concatenate([boxes, some[CORNERS].to_numpy(float)])
                 kinds = [*kinds, *some.kind]

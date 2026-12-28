@@ -143,7 +143,6 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
     torch.set_float32_matmul_precision("high")
-    torch.backends.cudnn.benchmark = True
 
     if args.init:
         model = build(args.dfine)
@@ -211,8 +210,8 @@ def main() -> None:
         print(entry, flush=True)
 
     write({"args": {k: str(v) for k, v in vars(args).items()}, "photos": len(pack)})
-    model.net.backbone.compile()
-    model.net.encoder.compile()
+    for part in (model.net.backbone, model.net.encoder):
+        part.compile(dynamic=False)  # once for each size
     totals, count, waited, since, before = {}, 0, 0.0, time.time(), seen
     ready = time.time()
     for photos, targets in loader:
