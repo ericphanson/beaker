@@ -2,7 +2,7 @@
 
 `beaker collage` and the Collages page of the GUI leave out birds that are cut off, torn into pieces, blurred, too small, or without a
 head. The limits were set by eye. Two AI judges looked at 618 birds and decided for each whether they would keep it in a collage. We
-chose better limits on a validation set, wrote down pass criteria, and used the test set once. The questions and criteria are in
+wrote down pass criteria, chose new limits on a validation set, and used the test set once. The questions and criteria are in
 [PLAN.md](PLAN.md), [OPENED.md](OPENED.md) records the use of the test set, and [results/](results/) has the full tables. The results
 are from 28 December 2026.
 
@@ -10,8 +10,10 @@ are from 28 December 2026.
 
 - **The rules are much better than none.** For every 100 birds in ordinary photos, somebody has to put back or take out 12. Without the
   rules, it would be 28.
-- **They rarely leave out a good bird**: 7% of the birds that the judges want in ordinary photos. But they keep 31% of those that the
+- **In ordinary photos, they rarely leave out a good bird**: 7% of those that the judges want. But they keep 31% of the birds that the
   judges don't want. Most of these are blurry, or behind branches that don't tear them apart.
+- **In the other photos, it is the other way round**: they leave out 25% of the good birds and keep only 7% of the bad ones. These
+  photos come from general datasets such as COCO, and most are smaller: the longer side has 759 pixels in the median, compared to 2,048.
 - **Every rule is right more often than not.** The most reliable ones are those for torn birds and for birds without a head.
 - **The new limits did not pass, so beaker keeps the old ones.** They needed fewer corrections on both sets, but in ordinary photos the
   test was too small to rule out chance.
