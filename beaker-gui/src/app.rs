@@ -1196,6 +1196,8 @@ impl App {
                 let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);
                 if frame::message(ui, &mut cx, place, message) {
                     self.message = None;
+                    // Photos that were left are deleted in the next frame.
+                    ui.ctx().request_repaint();
                 }
             }
             if cx.nav.over == Some(Over::Collage) {

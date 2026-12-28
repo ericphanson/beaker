@@ -72,7 +72,7 @@ async fn make(plan: &Plan, shots: &[Shot], options: &Options, watch: &Watch<'_>)
             until(|state| (state.tiles.is_empty() && state.large.is_empty()).then_some(())).await;
             breathe().await;
             if watch.is_stopped() {
-                return Err(anyhow!("it was stopped"));
+                return Err(anyhow!("Stopped. No files were made."));
             }
             match add(plan, shot, &names, cutter.as_ref(), &mut zip).await {
                 Ok(()) => written.push(shot.clone()),

@@ -234,7 +234,7 @@ All coordinates are in pixels, after applying the EXIF orientation.
 
 ## GUI
 
-[`beaker-gui`](./beaker-gui/) shows your best photo of each species, sorted by family, and all photos of a species when you click on it. You can filter the photos, and go through each series along with the choices of `beaker cull` to decide for yourself which shots to keep. It is not part of the releases yet, so you need to build it from a clone of this repository:
+[`beaker-gui`](./beaker-gui/) shows your best photo of each species, sorted by family, and all photos of a species when you click on it. You can filter the photos, and go through each series along with the choices of `beaker cull` to decide for yourself which shots to keep. It saves photos, crops, cutouts, names and ratings, and shows the command that does the same. It is not part of the releases yet, so you need to build it from a clone of this repository:
 
 ```bash
 cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
