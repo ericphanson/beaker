@@ -105,7 +105,8 @@ Use the widgets in `widgets.rs` instead of styling egui's own, so that everythin
 | `Grid` | `show` handles scrolling, the keyboard cursor and selection, only draws the visible tiles, and returns what the user did as a `Did`. On a touch screen, a long touch begins a selection, sliding extends it, and two fingers change the size. `index` draws the list on the right, which is also the scroll bar |
 | `view::tiles_of` | The place of a grid, and of its index if the list is long enough for one: two screens on a computer, three on a phone |
 | `Icon` | The icons of the places and of "Find". They always stand with a word |
-| `flag`, `kept_frame`, `rejected_cross`, `proposed_frame` | Marks on tiles |
+| `Fate`, `flag` | Marks on tiles. `Fate` is the same everywhere: a round sign for a kept photo, blue if the user has decided it, and a pale tile with a cross for a rejected one |
+| `scroll` | Everything that scrolls and isn't a `Grid`, such as lists, sheets and drawers. Its content is where the finger is in the same frame, which it isn't in a `ScrollArea` |
 | `Slider`, `stars` | A value on a line with a handle that says what it is, and five stars to touch |
 | `Film` | The shots of a series. A finger that slides along it flips through them, and holding selects |
 | `knob` | A round knob for a number. A finger that moves up or to the right turns it, and a double click returns to the usual value. `Turned` says whether it is still being turned |
@@ -139,23 +140,27 @@ Everything that can be touched is at least 44 points high on a phone, and within
 
 `web/page.js` has everything that only the browser can do: files, the web worker, the history, the on-screen keyboard and the parts of the screen that a phone covers. `src/web.rs` declares its functions. Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing.
 
+If eframe is busy when the browser wants a frame, it never draws again. This happened in WebKit when a link opened a new tab, so `page.js` wakes it up afterwards. If the screen stands still while the address changes, look for something similar.
+
 ### The web worker
 
 Nothing slow runs on the page. `web/worker.js` starts a second instance of the same program in a web worker, where `work/web/worker.rs` decodes and measures the photos, makes all pictures and runs the models. Each model has a worker of its own ([web.md](web.md)), so pictures are made while a model runs.
 
 - **Messages:** `work/web.rs` sends an `Order` and gets `Answer`s, which it turns into `News`. To add something slow, add a variant to both, and handle the order in `take_order`. If it needs an answer, send it with `Page::ask`, so that it survives a change of the worker.
-- **Order of the work:** pictures first, then the photos on the screen, then the others. Each photo is searched for birds, then the birds are named, then the photo is scored. Phones have one model open at a time, so they do this in batches, which grow from 8 to 64 photos.
+- **Before anything is decoded**, `photo::glance` reads the date and the shape of all photos from the first 256 kB of each file. Otherwise photos would move to another place in the list one by one.
+- **Models are downloaded** after the user has agreed once, except for the cutout model, which has less than 3 MB and is downloaded when the first bird is cut out. The question comes when the first 8 photos can be seen. Until it is answered, `Status::needs_models` is set and the button at the top is "Find birds".
+- **Order of the work:** pictures first, then the photos on the screen, then the others. Each photo is searched for birds, then the birds are named, then the photo is scored. Phones have one model open at a time, so they do this in batches, which grow from 8 to 64 photos. Cutouts wait until all of that is done. With one open model at a time, a phone could not do both, and the collage starts with round pieces of the photos anyway.
 - **Memory:** one photo is decoded at a time, and the decoder waits until the photos in use leave enough room (30 megapixels on phones, 120 elsewhere, or a single larger one). WebAssembly never returns memory, so `page.js` replaces a large worker after 5 idle seconds. It also replaces a worker that has crashed, and doesn't open the photo again on which that happened, or on which a phone has closed the page twice.
 - **Photos at 100%** stay in the worker. `Full::close` returns the blocks of 512 pixels that are there, and requests the others.
 - **Storage:** the browser's private file system has `photos.jsonl`, `records.jsonl`, `decisions.jsonl`, `originals/` and `copies/` in `beaker/gui/`. The photos themselves are stored until the site uses half of its quota or 10 GB. After a reload, the program opens them again and continues where it stopped. A photo is recognized by its name and size, because phones give a new date to every copy.
-- **What views can call:** `work::own()` returns the stored photos and their size, `Action::StartOver` forgets them, which can be undone until something else is opened or a few seconds have passed, `work::missing(role)` returns the size of a model that has to be downloaded, and `work::unavailable(role)` returns the reason why a model can't be used on this device, as a sentence.
+- **What views can call:** `work::own()` returns the stored photos and their size, `Action::StartOver` forgets them, which can be undone until something else is opened or a few seconds have passed, and `work::missing(role)` returns the size of a model that has to be downloaded.
 
 ### Scrolling
 
 egui draws everything again in every frame, so nothing in a frame may be slow. Measured in Chromium with an NVIDIA RTX 2000 Ada at its lowest clock and a processor slowed 6 times, at 1170 x 2532 pixels, before and after 28 December 2026:
 
 - **Drawing:** 2.2 ms per frame, now 0.5 ms (3.4 and 1.0 ms at 2880 x 1800). The canvas has one sample per pixel instead of four, the background is the clear color instead of a rectangle, and there is no dithering. Don't fill the whole screen in a view.
-- **Delay behind the finger:** one frame, now none, in WebKit too. A `ScrollArea` moves its content only in the next frame, so `Grid::follow_finger` sets the offset itself. Fast movements on a trackpad were also spread over 100 ms, see `web::follow_trackpad`.
+- **Delay behind the finger:** one frame, now none, in WebKit too. A `ScrollArea` moves its content only in the next frame, so `widgets/follow.rs` sets the offset itself, for `Grid` and for `scroll`. Fast movements on a trackpad were also spread over 100 ms, see `web::follow_trackpad`.
 - **beaker's own work:** 2.3 ms per frame, as before, and 0.6 ms in WebKit without slowing. The worst frame took 9 ms.
 - **Tiles:** up to two uploads per frame on a phone, now one while the list moves. Their pixels are copied once instead of three times.
 - **The birds of the opening** rest while the page moves.
@@ -173,6 +178,19 @@ The website opens with the photos in `examples/`. They are all in the public dom
 - **On a computer**, four threads write the files. Files from an earlier time are replaced only if beaker wrote the same ones, and others get a number.
 - **In a browser**, the worker makes the files, and `page.js` hands them over: a single file as it is, several files as a zip, which `zip.rs` describes and which is made of parts of files, so that it never is in memory.
 - **On a phone**, files can go to the share sheet, but only right after a touch and only if they exist already. That is why up to 40 photos are made ready as soon as the sheet opens, and why the button says "Prepare" for anything that takes longer. A share sheet takes no folders and at most 100 files.
+
+### Options of the command
+
+The GUI can do almost everything that the command can. These options have no place in it:
+
+| Option | Reason |
+|---|---|
+| `--any-subject` | Everything in the GUI is about the birds that were found |
+| `--sheet` | The page "Series" shows the same |
+| `--recursive` | The GUI always includes subdirectories |
+| `--only` | The filters do this |
+| `--permissive` | The GUI always continues, and lists the photos that failed |
+| `--model-path`, `--model-url`, `--model-checksum` | These are for the development of models |
 
 ## Files
 
@@ -207,6 +225,9 @@ cargo test --release -- --nocapture thousands
 - **Saving** in a browser makes copies at the size of the original. There is no choice of a smaller size yet, and none in the command either.
 - **Models** cannot be deleted one by one, and the settings do not say how large they are once they are downloaded.
 - **Series:** a computer has no list of the other series beside the film.
+- **The eye at 100%** is three touches away from the list of species: the species, its photo, and "Eye".
 - **Filters** have nothing for photos without birds, photos that failed, or the technical quality.
 - **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
-- Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.
+- **Memory on a computer** is not limited while the models run on many cores: with 3,000 photos of 12 megapixels and a collage, it took 4 GB on 16 cores.
+- **WebKit crashes** if a model runs on more than two threads ([web.md](web.md#how-the-library-runs-a-model)). Two are enough to go from ten photos to a saved collage and saved cutouts at 390 x 844, 9 times out of 9. Nobody knows about Safari.
+- Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780: 200 photos of 12 megapixels, HEIC files and damaged ones, no network, a reload in the middle, and two tabs.

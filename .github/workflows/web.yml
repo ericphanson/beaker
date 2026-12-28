@@ -86,3 +86,6 @@ jobs:
           path: target/site
           retention-days: 90
           if-no-files-found: error
+
+      # After the upload, because it puts the models into the site
+      - run: just web-test-photos

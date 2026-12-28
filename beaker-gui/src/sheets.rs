@@ -15,8 +15,8 @@ pub mod view;
 pub mod work;
 
 use egui::{
-    pos2, vec2, Align2, Area, Color32, CornerRadius, Id, Order, Rect, Role, ScrollArea, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
+    pos2, vec2, Align2, Area, Color32, CornerRadius, Id, Order, Rect, Role, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, WidgetInfo,
 };
 
 use crate::collection::Item;
@@ -284,9 +284,10 @@ fn body(
         pos2(rect.left(), head.bottom()),
         pos2(rect.right(), rect.bottom() - foot_height),
     );
+    // The title may change while the sheet is open.
+    let name = format!("{:?}", cx.nav.over);
     let content = within(ui, middle, "sheet body", |ui| {
-        let area = ScrollArea::vertical().auto_shrink(false).id_salt(&title);
-        let inner = area.show(ui, |ui| {
+        widgets::scroll(ui, &name, None, true, |ui, _| {
             let margin = egui::Margin {
                 left: MARGIN as i8,
                 right: MARGIN as i8,
@@ -298,8 +299,7 @@ fn body(
                 ui.spacing_mut().item_spacing.y = 0.0;
                 sheet.body(ui, cx);
             });
-        });
-        inner.content_size.y
+        })
     });
     if !foot.is_empty() {
         let foot_rect = rect.with_min_y(rect.bottom() - FOOT);

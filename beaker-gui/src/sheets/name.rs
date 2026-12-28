@@ -52,7 +52,11 @@ impl Sheet for Names {
         let typed = self.text.trim();
         if typed.is_empty() {
             for guess in guesses {
-                let share = format!("{:.0}%", (100.0 * guess.probability).floor());
+                let share = (100.0 * guess.probability).floor();
+                let share = match share {
+                    1.0.. => format!("{share:.0}%"),
+                    _ => String::new(),
+                };
                 choose(ui, cx, item, guess, &share, false);
             }
             let first = guesses.first().map(|guess| relatives(&guess.scientific));

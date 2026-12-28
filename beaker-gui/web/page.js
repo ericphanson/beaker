@@ -291,6 +291,14 @@ async function stayAwake(isWanted) {
 }
 document.addEventListener('visibilitychange', () => { if (isWorking && !document.hidden) stayAwake(true); });
 
+// WebKit runs a frame while a link opens a new tab. eframe is busy at that moment, and never draws again. It starts anew
+// when it hears that the page was hidden or shown.
+const { open } = window;
+window.open = (...link) => {
+  setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 100);
+  return open.apply(window, link);
+};
+
 // ── Settings ───────────────────────────────────────────────────────────────
 
 function quietly(act) {

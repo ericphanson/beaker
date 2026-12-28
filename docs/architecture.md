@@ -59,7 +59,7 @@ ONNX Runtime can run every model on every computer. `beaker/src/engines` contain
 
 ### Core ML
 
-On Macs with Apple silicon and macOS 15 or newer, the detector, the cutout model and the species model run on the GPU through Core ML. ONNX Runtime also has a Core ML backend, but it only runs parts of these models on Core ML, which was slower than using the CPU.
+On Macs with Apple silicon and macOS 15 or newer, the detector, the species model and BiRefNet_lite, the model of `cutout --any-subject`, run on the GPU through Core ML. The cutout model for birds has no plan yet and runs on the CPU, where it is fast enough. ONNX Runtime also has a Core ML backend, but it only runs parts of these models on Core ML, which was slower than using the CPU.
 
 - **Plans.** `tools/coreml.py` converts a released ONNX file to a *plan*: a compiled Core ML model without its weights, along with the position of each weight in the ONNX file. The plans are embedded in the binary and take up 0.4 MB in total. Models without a plan, for example those passed with `--model-path`, run in ONNX Runtime.
 - **First use.** When a model is used for the first time, `engines/coreml.rs` combines the plan and the weights in the user's cache directory and verifies the checksum. It then compares the output for a test image with that of ONNX Runtime. If the results differ, beaker uses the CPU on this Mac until macOS or beaker is updated.

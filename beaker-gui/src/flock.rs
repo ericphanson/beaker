@@ -65,6 +65,19 @@ pub struct Flock {
     corner: Pos2,
     rests: f64,
     poses: Vec<Pose>,
+    /// How far the birds are to the side of the middle of the canvas, once they look at the button.
+    aside: f32,
+}
+
+/// The corners of the picture of a bird on the canvas.
+fn corners(bird: &Bird, pose: &Pose) -> [(Pos2, Point); 4] {
+    let (width, height) = bird.pixels.dimensions();
+    let frame = pose.place.frame();
+    [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| {
+        let mut own = bird.to_units(Point::new(x * width as f32, y * height as f32));
+        own.x *= pose.width;
+        (pos2(x, y), frame.to_canvas(own))
+    })
 }
 
 /// Paints one of the birds in the middle of `rect`: the one that was cut out of this photo, if it is among them.
@@ -106,10 +119,11 @@ impl Flock {
         let canvas = &canvases[nearest];
         let size = vec2(canvas.size[0] as f32, canvas.size[1] as f32);
         let scale = (rect.size() / size).min_elem();
-        let corner = rect.center() - size * scale / 2.0;
+        let corner = |aside: f32| rect.center() - size * scale / 2.0 - vec2(aside * scale, 0.0);
+        let mut place = corner(self.aside);
 
         let (time, target) = self.target(ui, goal);
-        let target = (target - corner) / scale;
+        let target = (target - place) / scale;
         let look = Look::At(Point::new(target.x, target.y));
         let aiming = Aiming {
             max_turn: TURN,
@@ -124,8 +138,7 @@ impl Flock {
         }
         let (_, motion) = self.motion.as_mut().expect("it was just made");
         let target = Some((look, aiming));
-        let moves = !is_new && corner != self.corner;
-        self.corner = corner;
+        let moves = !is_new && place != self.corner;
         if moves {
             (self.rests, self.seen) = (time + CALM, None);
         }
@@ -137,6 +150,15 @@ impl Flock {
                 }
             }
             self.poses = motion.step(&ready.birds, target, seconds);
+            if is_new {
+                let poses = self.poses.iter();
+                let all = poses.flat_map(|pose| corners(&ready.birds[pose.place.bird], pose));
+                let all = all.map(|(_, at)| at.x);
+                let (left, right) =
+                    all.fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)));
+                self.aside = (left + right - size.x) / 2.0;
+                place = corner(self.aside);
+            }
             if !motion.is_still() {
                 ui.ctx().request_repaint();
             }
@@ -144,22 +166,12 @@ impl Flock {
             let left = std::time::Duration::from_secs_f64(self.rests - time + 0.01);
             ui.ctx().request_repaint_after(left);
         }
+        self.corner = place;
         for pose in &self.poses {
-            let (bird, frame) = (&ready.birds[pose.place.bird], pose.place.frame());
-            let (width, height) = bird.pixels.dimensions();
             let mut mesh = Mesh::with_texture(ready.pictures[pose.place.bird].id());
-            for uv in [
-                pos2(0.0, 0.0),
-                pos2(1.0, 0.0),
-                pos2(1.0, 1.0),
-                pos2(0.0, 1.0),
-            ] {
-                let pixel = Point::new(uv.x * width as f32, uv.y * height as f32);
-                let mut own = bird.to_units(pixel);
-                own.x *= pose.width;
-                let at = frame.to_canvas(own);
+            for (uv, at) in corners(&ready.birds[pose.place.bird], pose) {
                 mesh.vertices.push(Vertex {
-                    pos: corner + vec2(at.x, at.y) * scale,
+                    pos: place + vec2(at.x, at.y) * scale,
                     uv,
                     color: Color32::WHITE,
                 });

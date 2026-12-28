@@ -26,6 +26,10 @@ the cutout model once for each bird (14 in these photos) instead of once for eac
 cutouts are better: with the old model, or with a single pass over the photo, more of them are unusable
 ([results](../cutout/RESULTS.md)).
 
+This table is from before beaker had its own small model for cutouts. With that model, `cutout` on 12 photos takes only
+1.30 times as long as `detect`, and needs 0.65 GB of memory. We measured this on 28 December 2026 on the same type of server,
+which others were using, so that all times were about three times as long as in the table.
+
 ## The memory arena of ONNX Runtime
 
 If its memory arena is turned on, ONNX Runtime keeps the memory of one prediction for the next one instead of returning it
@@ -41,5 +45,19 @@ and with an arena that is released after each prediction. The ratios are relativ
 | `cutout` | 1 | 1.81 | 1.49 | 0.85 (0.82 to 0.88) | 1.49 | 0.82 (0.81 to 0.86) |
 | `cutout` | 12 | 12.72 | 10.28 | 0.82 (0.77 to 0.85) | 12.21 | 0.99 (0.94 to 1.04) |
 
-Beaker now uses the arena, because `cutout` takes 18% less time with it and no command gets slower. In exchange, beaker
-needs more memory: on 12 photos, the peak goes up from 2.2 to 2.7 GB for `cutout`, and from 0.58 to 0.67 GB for `detect`.
+Beaker used the arena for a day, because `cutout` took 18% less time with it. In exchange, it needed more memory: on 12
+photos, the peak went up from 2.2 to 2.7 GB for `cutout`, and from 0.58 to 0.67 GB for `detect`.
+
+**Beaker no longer uses the arena**, since the small model for cutouts gains less from it. On 28 December 2026, in 9 rounds
+with the small model, these were the ratios of the time without the arena to the time with it:
+
+| Command | Photos | Time without the arena, relative | Memory with arena | Memory without |
+|---|---|---|---|---|
+| `detect` | 1 | 1.03 (0.94 to 1.14) | 0.46 GB | 0.46 GB |
+| `detect` | 12 | 1.03 (0.94 to 1.14) | 0.66 GB | 0.60 GB |
+| `identify` | 1 | 1.01 (0.92 to 1.06) | 0.59 GB | 0.57 GB |
+| `identify` | 12 | 1.07 (0.98 to 1.08) | 0.85 GB | 0.82 GB |
+| `cutout` | 1 | 1.02 (0.98 to 1.07) | 0.56 GB | 0.47 GB |
+| `cutout` | 12 | 1.06 (0.98 to 1.09) | 0.83 GB | 0.65 GB |
+
+The server was busy, so a difference of a few percent is possible.

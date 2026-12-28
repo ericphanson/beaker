@@ -296,7 +296,12 @@ impl Collage {
             ..Style::of(Layout::Packed)
         };
         let arranged = arrange(&self.birds, size, &style, &|_| true).map_err(told)?;
-        let picture = arranged.picture(&self.birds, &Finish::default());
+        // Transparent, like the picture of the native program that `evaluation/web/whole.mjs` compares it with
+        let finish = Finish {
+            ground: None,
+            ..Finish::default()
+        };
+        let picture = arranged.picture(&self.birds, &finish);
         Ok(DynamicImage::from(picture).into())
     }
 }

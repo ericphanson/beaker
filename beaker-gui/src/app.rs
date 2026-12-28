@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
-use beaker::photo::{is_photo, Found};
+use beaker::photo::{is_photo, Found, Why};
 use beaker::watch::Stage;
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
@@ -71,6 +71,9 @@ impl Default for Open {
     }
 }
 
+/// When so many photos can be seen, beaker asks for its models.
+const ENOUGH: usize = 8;
+
 pub struct App {
     /// What was opened. Nothing if the first screen is shown.
     paths: Vec<PathBuf>,
@@ -82,6 +85,9 @@ pub struct App {
     filter: Filter,
     /// Whether the photos are the examples of the site.
     has_examples: bool,
+    /// Whether beaker has asked for the models that these photos need, and how many photos it has read since the start.
+    has_asked: bool,
+    read: usize,
     /// Whether touching a tile selects it.
     is_selecting: bool,
     /// The first photos of the series that the owner is done with.
@@ -148,6 +154,8 @@ impl App {
             nav: Nav::default(),
             filter: Filter::default(),
             has_examples: false,
+            has_asked: false,
+            read: 0,
             is_selecting: false,
             passed: HashSet::new(),
             shown: Shown::default(),
@@ -278,6 +286,8 @@ impl App {
 
     fn start(&mut self) {
         self.status.begin();
+        self.status.needs_models = work::ASKS && !self.has_agreed() && self.missing() > 0;
+        (self.has_asked, self.read) = (false, 0);
         let (kept, diary, options) = (
             self.kept.clone(),
             self.diary.clone(),
@@ -295,6 +305,7 @@ impl App {
     /// Analyzes the photos that are left, or asks for the models that this needs.
     fn go_on(&mut self) {
         if work::ASKS && !self.has_agreed() && self.missing() > 0 {
+            self.has_asked = true;
             self.nav.open(Over::Models);
             return;
         }
@@ -401,10 +412,26 @@ impl App {
                 self.collection.set_rules(self.settings.rules);
                 let problem = |(path, error): &(String, _)| format!("{path}: {error:#}");
                 self.status.lost = found.problems.iter().map(problem).collect();
+                // Others were left out for a reason that nobody needs to know, such as a RAW file beside its JPEG.
+                let unreadable = found.left_out.iter();
+                let unreadable = unreadable.filter(|(_, why)| **why == Why::Unreadable);
+                let unreadable = unreadable.map(|(path, why)| (path.clone(), *why)).collect();
+                self.status
+                    .lost
+                    .extend(beaker::photo::left_out(&unreadable));
                 self.found = Some(found);
             }
             News::Known(known) => self.know(known),
-            News::Read(photo, record) => self.collection.note(photo, record),
+            News::Glanced(all) => self.collection.note_glances(all),
+            News::Read(photo, record) => {
+                self.collection.note(photo, record);
+                self.read += 1;
+                // Nobody should wait for the question until all of many photos have been read.
+                let is_time = self.read >= ENOUGH.min(self.collection.photos.len());
+                if self.status.needs_models && !self.has_asked && is_time {
+                    self.go_on();
+                }
+            }
             News::Analyzed(photo, Ok(record)) => {
                 self.collection.note(photo, record);
                 let own = kept::own(&self.collection, [photo], &self.entries);
@@ -428,7 +455,8 @@ impl App {
                 // In a browser, the photos can be seen before the models are there.
                 let is_waiting = work::ASKS && self.status.state == State::Idle && was_idle;
                 let is_own = !self.has_examples;
-                if is_waiting && is_own && self.missing() > 0 && self.is_unfinished() {
+                let is_new = !self.has_asked || self.has_agreed();
+                if is_waiting && is_own && is_new && self.missing() > 0 && self.is_unfinished() {
                     self.go_on();
                 }
             }
@@ -748,7 +776,13 @@ impl App {
                 self.passed.insert(series);
                 self.end_selecting();
                 match next {
-                    Step::End => self.nav.visit(Place::Series, vec![Step::End]),
+                    Step::End => {
+                        self.nav.visit(Place::Series, vec![Step::End]);
+                        let mut photos = 0..self.collection.photos.len();
+                        if photos.any(|photo| self.collection.keeps(photo)) {
+                            self.nav.open(Over::Save);
+                        }
+                    }
                     next => self.nav.enter(next),
                 }
             }
@@ -807,7 +841,13 @@ impl App {
                 ctx.copy_text(text);
                 self.say(ctx, "Copied".into(), false);
             }
-            Action::StopSaving => self.saving = None,
+            Action::StopSaving => {
+                self.saving = None;
+                // On a computer, `News::Saved` still says how much there is. A browser has no files before the end.
+                if cfg!(target_arch = "wasm32") {
+                    self.status.saving = None;
+                }
+            }
             Action::Dismiss => {
                 self.status.saved = None;
                 self.nav.close();

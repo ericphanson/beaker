@@ -118,23 +118,20 @@ The detector's features are fast and have the best edges on the validation set, 
 the detector again (0.6 to 0.9 s in a browser) whenever somebody cuts out a bird later. It would also need another output in every version
 of the detector, and a new cutout model whenever the detector changes.
 
+## How beaker uses it
+
+The file is `bird-cutout-768.onnx` (2,556,792 bytes, MD5 `f67809ebe33d592aea3d6ba982b127a1`) in the release `beaker-cutout-model-v4`. The
+same file works for the command and in browsers, on the CPU and with WebGPU.
+
+- **`Cutter` in `beaker/src/cutout.rs`** passes the second input, `box`: the bounding box in whole pixels as a fraction of the view, which
+  includes the margin (see `crops.inside`). The image stays between 0 and 1, because the model normalizes it itself. Everything outside the
+  bounding box is removed, and the views are joined. The output needs no sharpening.
+- **`--any-subject`** still uses BiRefNet_lite, because this model only knows birds. If you pass the whole photo as the bounding box, it often
+  finds a bird, but it also leaves pieces of the background.
+- **New versions:** enter the name, size and checksums in both tables of `beaker/src/models.rs` and in `beaker-gui/web/models.md5`, and run
+  `tools/web_models.py --out DIR masks`, which saves the masks that beaker compares the output of a GPU with. Then run `just web-compare`.
+
 ## What is left to do
 
-Beaker does not use the model yet. The file is `bird-cutout-768.onnx` (2,556,792 bytes, MD5 `f67809ebe33d592aea3d6ba982b127a1`), which will be in the
-release `beaker-cutout-model-v4`. The same file works for the command and in browsers.
-
-- **`beaker/src/models.rs`:** replace the entries for `Role::Cutout`, both the one for the command and the one for the web.
-- **`beaker/src/cutout.rs`:** `Cutter` has to pass the second input, `box`. It is `region`, the bounding box in whole
-  pixels, as a fraction of `view`, which includes the margin (see `crops.inside`). The image stays between 0 and 1, and the model normalizes it itself. The metadata has
-  `beaker.mean` 0 and `beaker.sd` 1 for this reason. The rest stays as it is: the margin of 25%, bilinear resizing, removing everything
-  outside the box, and joining the views. The output needs no sharpening.
-- **Check:** with the program, the failure rate on the validation photos should be 11.1% (`evaluation/cutout/score.py`). `evaluate.py` gives the
-  same number for the file.
-- **`--any-subject`** runs the cutout model on the whole photo, without a bounding box. The new model only knows birds, and we have not tested
-  it on anything else. Either keep BiRefNet_lite for this option, or test a box of `[0, 0, 1, 1]` first.
-- **Browsers:** WebAssembly is fast enough, so a GPU isn't needed. We have not tried the file with WebGPU. The web app hides cutouts on phones
-  because of the memory that BiRefNet needs, and this restriction can go after a test on a real phone.
-- **Core ML:** `tools/coreml.py` and the engine for Apple silicon are built around BiRefNet_lite. On a Mac, the new model can run on the CPU.
-- **Documentation:** the README, NOTICE and `docs/web.md` still describe BiRefNet_lite. The new model is for non-commercial use only, so its
-  license note belongs next to that of the detector.
+- **Core ML:** `tools/coreml.py` has no plan for this model, so it runs on the CPU of a Mac.
 - **Detector:** most of the remaining failures are birds that the detector misses, often with a confidence just below its threshold.

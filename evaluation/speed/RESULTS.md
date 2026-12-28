@@ -325,8 +325,8 @@ and the peak memory:
 | `identify` | 0.36 | 3.58 | 3.52 | 1.94 GB | 1.72 GB |
 | `cutout` | 2.56 | 25.8 | 25.9 | 9.3 GB | 8.9 GB |
 
-- **The arena doesn't change the time on this Mac**, and uses 4 to 13% more memory. On Linux, it makes `cutout` 18%
-  faster.
+- **The arena doesn't change the time on this Mac**, and uses 4 to 13% more memory. On Linux, it made `cutout` 18%
+  faster with the model that these tables are about. Beaker no longer uses the arena.
 - **The CPU takes about 10 times as long as the GPU.** `cutout` took longer here on both devices than in the tables
   above, probably because the runs on the CPU heat up the computer.
 

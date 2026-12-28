@@ -576,37 +576,51 @@ mod tests {
         assert_eq!(within(&view, &view), [0.0, 0.0, 1.0, 1.0]);
     }
 
+    /// A cutter, the photo of a magpie, and its box.
+    fn magpie(file: Result<crate::models::ModelFile>) -> (Cutter, Photo, BBox) {
+        let model = Model::open(&file.unwrap(), Default::default(), &Default::default()).unwrap();
+        let photo = crate::photo::read("../example.jpg".as_ref()).unwrap();
+        let magpie = BBox::new(360.0, 380.0, 1010.0, 780.0);
+        (Cutter::new(model).unwrap(), photo, magpie)
+    }
+
+    fn is_around(mask: &GrayImage, bird: &BBox) -> bool {
+        let found = bounds(mask, HALF).unwrap();
+        let [x, y] = [found.x, found.y].map(|edge| edge as f32);
+        let (right, bottom) = (x + found.width as f32, y + found.height as f32);
+        BBox::new(x, y, right, bottom).iou(bird) > 0.85
+    }
+
     #[test]
     #[ignore = "needs the model"]
-    fn the_model_finds_the_magpie_and_nothing_in_noise() {
+    fn the_model_finds_the_magpie() {
         use crate::models::{locate, Choice, Role};
-        use crate::watch::Watch;
 
-        let watch = Watch::default();
-        let file = locate(Role::Cutout, &Choice::from_env(Role::Cutout), &watch).unwrap();
-        let model = Model::open(&file, Default::default(), &watch).unwrap();
-        let cutter = Cutter::new(model).unwrap();
-        let mut photo = crate::photo::read("../example.jpg".as_ref()).unwrap();
-        let magpie = BBox::new(360.0, 380.0, 1010.0, 780.0);
+        let choice = Choice::from_env(Role::Cutout);
+        let file = locate(Role::Cutout, &choice, &Default::default());
+        let (cutter, photo, magpie) = magpie(file);
         let mask = cutter.mask(&photo, Some(&[magpie])).unwrap();
-        let bounds = |mask: &GrayImage| bounds(mask, HALF);
-        let found = bounds(&mask).unwrap();
-        let found = BBox::new(
-            found.x as f32,
-            found.y as f32,
-            (found.x + found.width) as f32,
-            (found.y + found.height) as f32,
-        );
-        assert!(found.iou(&magpie) > 0.85, "{found:?}");
+        assert!(is_around(&mask, &magpie));
         // If there are no birds, the mask is empty and does not show the main subject.
-        assert_eq!(bounds(&cutter.mask(&photo, Some(&[])).unwrap()), None);
+        let mask = cutter.mask(&photo, Some(&[])).unwrap();
+        assert_eq!(bounds(&mask, HALF), None);
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn the_model_for_any_subject_needs_no_box_and_finds_nothing_in_noise() {
+        use crate::models::{fetch, Choice, ANY_SUBJECT};
+
+        let file = fetch(&ANY_SUBJECT, &Choice::default(), &Default::default());
+        let (cutter, mut photo, magpie) = magpie(file);
+        assert!(is_around(&cutter.mask(&photo, None).unwrap(), &magpie));
 
         let mut state = 1_u32;
         photo.pixels = RgbImage::from_fn(400, 300, |_, _| {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             Rgb([(state >> 24) as u8; 3])
         });
-        assert_eq!(bounds(&cutter.mask(&photo, None).unwrap()), None);
+        assert_eq!(bounds(&cutter.mask(&photo, None).unwrap(), HALF), None);
     }
 
     /// `cargo test --release --lib cutout::tests::speed -- --ignored --nocapture`

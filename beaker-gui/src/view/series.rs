@@ -1,7 +1,7 @@
 //! One series: the shots at the same place and size, with the eye always at one point, so that only what differs changes.
 
 use beaker::sharpness::Verdict;
-use egui::{pos2, vec2, Color32, Key, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
+use egui::{pos2, vec2, Key, Rect, Sense, Ui, WidgetInfo};
 
 use super::photo::{controls, go_with_keys, ground, next, ways};
 use super::{Action, Aside, Cx, Title, Verb, View};
@@ -342,7 +342,11 @@ impl View for OneSeries {
         };
         let decide = super::decide(cx, photo);
         let to = after(cx, &rows, Some(k));
-        let text = if to == Step::End { "Finish" } else { "Next" };
+        let text = match to {
+            Step::End if cx.frame.is_desk() => "Save the best",
+            Step::End => "Save",
+            _ => "Next",
+        };
         let next = Verb::new(text, Action::Done(row.first, to))
             .look(Look::Main)
             .key(Key::Enter, "↵");
@@ -383,30 +387,18 @@ fn reference(cx: &Cx, photo: usize) -> Option<usize> {
     ranked.iter().copied().find(|other| *other != photo)
 }
 
-/// What is decided about a shot, at its corner and around it. It leads to the page of the photo.
+/// What is decided about a shot, at its corner. It leads to the page of the photo.
 fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_current: bool) {
     let one = &cx.collection.photos[photo];
     let decision = cx.collection.decision(photo);
     let is_kept = cx.collection.keeps(photo);
     let painter = ui.painter().with_clip_rect(view);
-    let frame = |width: f32, color: Color32| {
-        painter.rect_stroke(view, 0.0, Stroke::new(width, color), StrokeKind::Inside);
-    };
     let (text, color) = match decision {
         Some(true) => ("you keep it", blue()),
         Some(false) => ("you reject it", red()),
         None if is_kept => ("beaker keeps it", ink()),
         None => ("", ink()),
     };
-    match decision {
-        Some(true) => frame(5.0, blue()),
-        Some(false) => frame(5.0, red()),
-        None if is_kept => {
-            frame(4.0, Color32::WHITE);
-            widgets::proposed_frame(&painter, view.shrink(2.0));
-        }
-        None => {}
-    }
     let verdict = match beaker::detector::best(one.birds()).and_then(|bird| bird.sharpness) {
         Some(judged) if judged.verdict == Verdict::NoHead => "head hidden".into(),
         Some(judged) => judged.verdict.to_string(),
@@ -450,13 +442,13 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_curre
 /// The button at the right that puts the best shot beside the one in front.
 fn two(ui: &mut Ui, area: Rect, has_two: bool, own: &mut Option<bool>) {
     let place = Rect::from_min_max(
-        pos2(area.right() - 110.0, area.bottom() - 54.0),
+        pos2(area.right() - 130.0, area.bottom() - 54.0),
         pos2(area.right() - 10.0, area.bottom() - 10.0),
     );
     let builder = egui::UiBuilder::new().max_rect(place).id_salt("two");
     let layout = egui::Layout::right_to_left(egui::Align::Center);
     ui.scope_builder(builder.layout(layout), |ui| {
-        let button = Button::new("Two").height(44.0).on(has_two);
+        let button = Button::new("Compare").height(44.0).on(has_two);
         let button = button.name("Compare with the best shot");
         if button.show(ui).clicked() || widgets::pressed(ui, Key::T) {
             *own = Some(!has_two);

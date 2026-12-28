@@ -106,7 +106,7 @@ async fn add(
     match plan.what {
         What::Photos => {
             let (path, id) = (shot.path.to_string_lossy(), id(&shot.path));
-            let bytes = read_photo(&path, &id).await.map_err(failed)?;
+            let bytes = read_photo(&path, &id, None).await.map_err(failed)?;
             let start = zip.next(&names[0], taken, &Uint8Array::new(&bytes).to_vec());
             add_original(&names[0], &start, &path, &id)
                 .await

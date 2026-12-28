@@ -2,12 +2,12 @@
 // the time goes. Each browser visits the page twice, and finds the models from the first visit in its storage the second
 // time. Exits with status 1 if the results differ by more than rounding.
 //
-//   node whole.mjs PKG_DIR MODEL_DIR ORT_DIR PHOTO_DIR NATIVE_BEAKER [HOW_MANY] [DEVICE] [BROWSERS] [nocollage]
+//   node whole.mjs PKG_DIR MODEL_DIR ORT_DIR PHOTO_DIR NATIVE_BEAKER [HOW_MANY] [DEVICE] [BROWSERS]
 //
 // PKG_DIR is made by build.sh. MODEL_DIR contains the models for browsers as <release>/<file>, as the site does. DEVICE is
-// webgpu, threads (the default: ONNX Runtime uses half of the cores, but at most 4) or thread. Without `threads`, the
-// server does not turn on cross-origin isolation. BROWSER_ARGS has arguments for the browsers, separated by spaces: Chromium
-// needs some for WebGPU on Linux.
+// webgpu, threads (the default: ONNX Runtime uses half of the cores, but at most 4, and in WebKit 2) or thread. Without
+// `threads`, the server does not turn on cross-origin isolation. BROWSER_ARGS has arguments for the browsers, separated by
+// spaces: Chromium needs some for WebGPU on Linux.
 
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { serve } from './serve.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
-const [pkg, models, ort, photos, native, count = '12', device = 'threads', browsers = 'chromium,firefox,webkit', nocollage] = process.argv.slice(2);
+const [pkg, models, ort, photos, native, count = '12', device = 'threads', browsers = 'chromium,firefox,webkit'] = process.argv.slice(2);
 const names = readdirSync(photos).filter(name => /\.jpg$/.test(name)).sort().slice(0, Number(count));
 const paths = names.map(name => join(photos, name));
 const SIZE = [1500, 1000];
@@ -37,7 +37,7 @@ writeFileSync(at('birds'), timed('detect', () => execFileSync(native, ['detect',
 writeFileSync(at('named'), timed('identify', () => execFileSync(native, ['identify', '--json', '--device', 'cpu', ...limit, at('birds')], options)));
 const scores = records(timed('quality', () => execFileSync(native, ['quality', '--json', '--device', 'cpu', ...limit, ...paths], options)));
 const there = records(execFileSync(native, ['cull', '--json', at('named')], options));
-if (!nocollage) timed('collage', () => execFileSync(native, ['collage', '--device', 'cpu', ...limit, '--size', SIZE.join('x'), '--background', 'transparent', '-o', at('collage.png'), at('birds')], options));
+timed('collage', () => execFileSync(native, ['collage', '--device', 'cpu', ...limit, '--size', SIZE.join('x'), '--layout', 'packed', '--background', 'transparent', '-o', at('collage.png'), at('birds')], options));
 
 const median = values => [...values].sort((a, b) => a - b)[values.length >> 1];
 const server = await serve({ '/': import.meta.dirname, '/pkg/': pkg, '/models/': models, '/ort/': ort, '/photos/': photos, '/out/': folder }, { isolated: device !== 'thread' });
@@ -82,7 +82,7 @@ async function compare(browser, visit, context) {
     answer.png = canvas.toDataURL('image/png');
     answer.picture = same;
     return answer;
-  }, { names, device: device === 'webgpu' ? 'webgpu' : 'cpu', size: SIZE, collage: !nocollage });
+  }, { names, device: device === 'webgpu' ? 'webgpu' : 'cpu', size: SIZE });
   await page.close();
   if (result.error) {
     console.log(`${browser}, ${visit} visit: ${result.error}`);

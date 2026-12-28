@@ -112,6 +112,9 @@ use faces::uncover;
 use geometry::median;
 use layouts::{class, flock, group, packed, pairs, plate, repeat, ring, shape, stare, wires, Task};
 
+/// The longer side of the canvas in pixels, below which birds may be enlarged to twice their size.
+const LEAST: f32 = 2000.0;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Layout {
@@ -428,10 +431,13 @@ pub fn arrange_with(
     }
     uncover(birds, &mut places);
 
-    // No bird is enlarged, except those that were not good enough in the first place.
+    // No bird is enlarged, except those that were not good enough in the first place. A picture that would be small on any
+    // screen is the exception: there, twice the size looks better than a sharp stamp.
     let sound = places.iter().filter(|place| flaws[place.bird].is_none());
     let scale = sound.map(|place| birds[place.bird].unit / place.size);
     let scale = scale.fold(1.0, f32::min);
+    let least = (LEAST / width.max(height)).min(1.0);
+    let scale = scale.max(least.min(2.0 * scale));
     let flawed = chosen.iter().filter_map(|&k| Some((k, flaws[k]?)));
     let arrangement = Arrangement {
         size,
@@ -456,7 +462,7 @@ fn one_way(gaze: Gaze, birds: &[&Bird]) -> Gaze {
 }
 
 impl Arrangement {
-    /// The same arrangement on a larger or smaller canvas. [`arrange`] never enlarges birds, but in a print, the dots and
+    /// The same arrangement on a larger or smaller canvas. [`arrange`] hardly enlarges birds, but in a print, the dots and
     /// lines hide the pixels.
     pub fn scaled(mut self, times: f32) -> Self {
         self.size = self
@@ -558,7 +564,8 @@ mod tests {
                             is_in
                         };
                         assert!(is_fine, "{layout:?} {count} {size:?}: {bounds:?}");
-                        assert!(place.size <= 1.001 * bird.unit);
+                        // Canvases of this size may enlarge birds, but not more than to twice their size.
+                        assert!(place.size <= 2.001 * bird.unit);
                     }
                     let hidden = faces::hidden(&birds, &found.places);
                     let most = if is_cut_off { 0.25 } else { 0.05 };
@@ -672,7 +679,7 @@ mod tests {
         birds.iter_mut().for_each(|bird| bird.shrink(4.0));
         for layout in Layout::ALL {
             let found = arranged(&birds, [6000, 4000], &Style::of(layout.clone()));
-            assert!(found.size[0] < 2000, "{layout:?} {:?}", found.size);
+            assert!(found.size[0] <= 2001, "{layout:?} {:?}", found.size);
             let ratio = found.size[0] as f32 / found.size[1] as f32;
             assert!((ratio - 1.5).abs() < 0.01);
             let twice = found.clone().scaled(2.0);

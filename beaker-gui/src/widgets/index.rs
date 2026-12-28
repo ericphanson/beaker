@@ -180,6 +180,8 @@ fn names(
     // The line is where a scroll bar has its handle.
     painter.rect_filled(whole.with_max_x(whole.left() + 1.0), 0.0, hair());
     let seen = seen(&list, layout, visible);
+    // Several days of a month: then the month alone would not say where one is.
+    let has_days = list.windows(2).any(|two| two[0].short == two[1].short);
     painter.rect_filled(view.with_max_x(view.left() + 3.0), 0.0, ink());
     for (k, group) in list.iter().enumerate() {
         let y = whole.top() + (k as f32 + 0.5) * row;
@@ -192,7 +194,8 @@ fn names(
         let count = beaker::watch::grouped(group.len as u64);
         let count = painter.layout_no_wrap(count, sans(SMALL), pencil());
         let room = whole.width() - 30.0 - count.size().x;
-        let text = elided(&painter, &group.short, font, color, room);
+        let day = group.title.split(',').next().filter(|_| has_days);
+        let text = elided(&painter, day.unwrap_or(&group.short), font, color, room);
         let half = text.size().y / 2.0;
         painter.galley(pos2(whole.left() + 12.0, y - half), text, color);
         let x = whole.right() - 14.0 - count.size().x;

@@ -1,9 +1,11 @@
 //! The film of a series: the shots beside each other, with a bar for the detail of each. A finger that slides along it
 //! flips through the shots.
 
+use std::ops::RangeInclusive;
+
 use egui::{pos2, vec2, Align2, CursorIcon, Key, Pos2, Rect, Role, Sense, Ui, WidgetInfo};
 
-use super::{focus_ring, kept_frame, proposed_frame, rejected_cross, steps};
+use super::{focus_ring, steps, Fate};
 use crate::collection::around;
 use crate::frame;
 use crate::sheets::rules::MOST;
@@ -184,10 +186,12 @@ impl Film {
             }
         }
 
-        // The bars, compared with the sharpest shot.
+        // The bars show how the shots differ, so they do not start at 0. If the shots hardly differ, neither do the bars.
         let details = shots.iter().filter_map(|shot| shot.detail);
-        let top = details.chain(limit).fold(1.0_f32, f32::max) * 1.12;
-        let y = |detail: f32| bars.bottom() - bars.height() * (detail / top).min(1.0);
+        let most = details.clone().fold(1.0, f32::max);
+        let least = details.fold(most, f32::min);
+        let scale = (most - 1.3 * (most - least).max(0.3 * most))..=(most + 0.05 * most);
+        let y = |detail: f32| egui::remap_clamp(detail, scale.clone(), bars.bottom()..=bars.top());
         let clip = Rect::from_x_y_ranges(area.x_range(), area.y_range());
         let clip = if far > 0.0 {
             clip.with_min_x(inner.left() - 6.0)
@@ -219,11 +223,8 @@ impl Film {
                 ui.set_clip_rect(clip.intersect(ui.clip_rect()));
                 cx.paint(ui, picture, shot.photo, part);
             });
-            match shot.decision {
-                Some(true) => kept_frame(&painter, picture),
-                Some(false) => rejected_cross(&painter, picture),
-                None if shot.is_kept => proposed_frame(&painter, picture.shrink(1.0)),
-                None => {}
+            if let Some(fate) = Fate::of(shot.decision, shot.is_kept) {
+                fate.draw(&painter, picture);
             }
             let number = Rect::from_min_size(
                 pos2(column.left(), pictures.bottom() + 3.0),
@@ -249,7 +250,7 @@ impl Film {
             one.widget_info(|| WidgetInfo::selected(Role::Button, true, is_current, &shot.name));
         }
         if is_desk {
-            let handle = self.limit(ui, area.left() + margin, bars, top, limit);
+            let handle = self.limit(ui, area.left() + margin, bars, scale.clone(), limit);
             did = did.or(handle);
         }
         if let Some(limit) = limit.filter(|_| bars.height() > 0.0) {
@@ -268,11 +269,12 @@ impl Film {
         ui: &mut Ui,
         left: f32,
         bars: Rect,
-        top: f32,
+        scale: RangeInclusive<f32>,
         limit: Option<f32>,
     ) -> Option<Did> {
         let high = 30.0;
-        let y = bars.bottom() - bars.height() * (limit.unwrap_or(0.0) / top).min(1.0);
+        let heights = bars.bottom()..=bars.top();
+        let y = egui::remap_clamp(limit.unwrap_or(0.0), scale.clone(), heights.clone());
         let middle = y.clamp(bars.top() + high / 2.0 - 4.0, bars.bottom() + 6.0);
         let rect = Rect::from_min_max(
             pos2(left, middle - high / 2.0),
@@ -287,8 +289,8 @@ impl Film {
         let painter = ui.painter();
         painter.rect_filled(rect, CORNER, fill);
         let text = match limit {
-            Some(limit) => format!("From {limit:.0}"),
-            None => "Any detail".into(),
+            Some(_) => "Keep above",
+            None => "Sharpness",
         };
         let center = Align2::CENTER_CENTER;
         painter.text(rect.center(), center, text, medium(BODY), color);
@@ -306,18 +308,19 @@ impl Film {
             [Key::ArrowUp, Key::ArrowRight],
         );
         let new = if by != 0.0 {
-            Some((limit.unwrap_or(0.0) + by, false))
+            Some((limit.unwrap_or(0.0).max(*scale.start()) + by, false))
         } else {
             let at = response
                 .interact_pointer_pos()
                 .filter(|_| response.dragged());
-            at.map(|at| ((bars.bottom() - at.y) / bars.height() * top, true))
+            at.map(|at| (egui::remap_clamp(at.y, heights, scale.clone()), true))
         };
         response
             .on_hover_and_drag_cursor(CursorIcon::ResizeVertical)
-            .on_hover_text("Drag it up: heads with less detail are not kept");
+            .on_hover_text("Drag it up: beaker keeps no shot below the line");
         let (new, is_held) = new?;
         let new = new.round().min(MOST);
-        Some(Did::Limit(Some(new).filter(|new| *new >= 1.0), is_held))
+        let least = scale.start().max(1.0);
+        Some(Did::Limit(Some(new).filter(|new| *new >= least), is_held))
     }
 }

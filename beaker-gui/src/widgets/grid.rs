@@ -2,13 +2,13 @@
 
 use std::ops::Range;
 
-use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource, State};
+use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
 use egui::{
-    pos2, Id, IdSalt, Key, Modifiers, PointerButton, Pos2, Rect, Role, ScrollArea, Sense, Stroke,
-    Ui, WidgetInfo,
+    pos2, Id, Key, Modifiers, PointerButton, Pos2, Rect, Role, ScrollArea, Sense, Stroke, Ui,
+    WidgetInfo,
 };
 
-use super::{empty_flag, flag, flag_place, focus_ring, Index};
+use super::{empty_flag, flag, flag_place, focus_ring, Follow, Index};
 use crate::collection::Group;
 use crate::style::blue;
 use crate::view::{Action, Cx};
@@ -254,10 +254,7 @@ pub struct Grid {
     foot: f32,
     /// By how much two fingers have moved apart.
     zoom: f32,
-    /// Where the content is while it follows a finger or a wheel. See `follow_finger`.
-    offset: Option<f32>,
-    /// How far one can scroll.
-    most: f32,
+    follow: Follow,
     index: Index,
 }
 
@@ -365,8 +362,8 @@ impl Grid {
             // At the first tile one also sees what is above it.
             let goal = if goal > 0.0 { goal + self.head } else { 0.0 };
             area = area.vertical_scroll_offset(goal.min(most));
-            self.offset = None;
-        } else if let Some(offset) = self.follow_finger(ui, id, view) {
+            self.follow.forget();
+        } else if let Some(offset) = self.follow.next(ui, id, view) {
             area = area.vertical_scroll_offset(offset);
         }
         let output = area.show_viewport(ui, |ui, visible| {
@@ -463,7 +460,7 @@ impl Grid {
                 );
             }
         });
-        self.most = (output.content_size.y - output.inner_rect.height()).max(0.0);
+        self.follow.most = (output.content_size.y - output.inner_rect.height()).max(0.0);
         if !ui.input(|input| input.pointer.primary_down()) {
             self.press = None;
         }
@@ -471,33 +468,6 @@ impl Grid {
             self.cursor_key = key(cursor);
         }
         did
-    }
-
-    /// Where to scroll to in this frame. `ScrollArea` moves its content by the way of a finger or a wheel only in the
-    /// next frame, so the content would be one frame more behind the finger than necessary. This does it at once, and
-    /// leaves the momentum and what is beyond the edges to `ScrollArea`.
-    fn follow_finger(&mut self, ui: &Ui, id: Id, view: Rect) -> Option<f32> {
-        let id = ui.make_persistent_id(IdSalt::new(id));
-        let is_dragged = ui.ctx().is_being_dragged(id.with("area"));
-        let by = if is_dragged {
-            ui.input(|input| input.pointer.delta().y)
-        } else if ui.ctx().dragged_id().is_none() && ui.rect_contains_pointer(view) {
-            ui.input(|input| input.smooth_scroll_delta().y)
-        } else {
-            0.0
-        };
-        // What `ScrollArea` has kept includes the way of the last frame for a second time.
-        let last = self.offset.take();
-        if by == 0.0 && !is_dragged {
-            return last;
-        }
-        let known = || Some(State::load(ui.ctx(), id)?.unclamped_offset().y);
-        let offset = last.or_else(known)? - by;
-        if (0.0..=self.most).contains(&offset) {
-            self.offset = Some(offset);
-            return self.offset;
-        }
-        last
     }
 
     /// Two fingers, or Ctrl and the wheel, make the tiles larger or smaller.

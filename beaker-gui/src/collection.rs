@@ -9,7 +9,7 @@ use std::path::Path;
 
 use beaker::detector::{best, Bird, Class, Worth};
 use beaker::geometry::{BBox, PixelRect};
-use beaker::photo::Source;
+use beaker::photo::{Glance, Source};
 use beaker::record::Record;
 use beaker::series::{rank, Place, Shot, GAP, KEEP};
 use beaker::species::{words, Family, Name, Rank};
@@ -224,6 +224,20 @@ impl Collection {
         one.record = record;
         one.problem = None;
         self.mark(photo);
+        self.change();
+    }
+
+    /// Notes sizes and times, so that the photos have their places before they are read.
+    pub fn note_glances(&mut self, all: Vec<(usize, Glance)>) {
+        for (photo, Glance { size, taken }) in all {
+            let one = &mut self.photos[photo];
+            if one.record.width.is_none() {
+                let [width, height] = [0, 1].map(|side| size.map(|size| size[side]));
+                (one.record.width, one.record.height) = (width, height);
+                one.record.taken = one.record.taken.or(taken);
+                one.shot = Shot::new(&one.source.path, one.record.taken, None, &[]);
+            }
+        }
         self.change();
     }
 

@@ -563,11 +563,23 @@ fn group<T>(list: &[T], group: impl Fn(&T) -> [String; 3]) -> Vec<Group> {
     groups
 }
 
-/// Merges neighbors until at most `most` groups are left: always the two that are smallest together, and those with
-/// the same parent first. A merged group is called after its largest part.
+/// Merges neighbors until at most `most` groups are left: first those with the same short name, which are the days of a
+/// month, and then always the two that are smallest together, and those with the same parent before others. A merged
+/// group is called after its largest part.
 pub fn merged(groups: &[Group], most: usize) -> Vec<Group> {
+    if groups.len() <= most {
+        return groups.to_vec();
+    }
     // The size of the part that gave each group its name goes with it.
-    let mut groups = Vec::from_iter(groups.iter().map(|group| (group.clone(), group.len)));
+    let same = groups.chunk_by(|a, b| a.short == b.short);
+    let mut groups = Vec::from_iter(same.map(|same| {
+        let len = same.iter().map(|group| group.len).sum();
+        let group = Group {
+            len,
+            ..same[0].clone()
+        };
+        (group, len)
+    }));
     while groups.len() > most.max(1) {
         let cost = |pair: &[(Group, usize)]| {
             let (a, b) = (&pair[0].0, &pair[1].0);

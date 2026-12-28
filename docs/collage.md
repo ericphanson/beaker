@@ -14,7 +14,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
 | `motion` | Birds that follow the pointer and glide to a new arrangement |
 
-`Design` is a layout or a pattern, and `Design::of` is the default for a number of birds. `arrange` leaves out bad birds, calls the layout, brings covered faces to the front, and shrinks the canvas until no bird is enlarged. `Style::covered` estimates how large the birds of a layout will be, so that birds with few pixels are left out or get smaller beforehand. If a new layout often shrinks the canvas, check that number first.
+`Design` is a layout or a pattern, and `Design::of` is the default for a number of birds. `arrange` leaves out bad birds, calls the layout, brings covered faces to the front, and shrinks the canvas until no bird is enlarged. Only if the longer side would be less than 2,000 pixels, birds are enlarged up to twice, because a collage of a few small birds would otherwise be a stamp. `Style::covered` estimates how large the birds of a layout will be, so that birds with few pixels are left out or get smaller beforehand. If a new layout often shrinks the canvas, check that number first.
 
 Birds that the detector reports as flying have `About::is_flying`. They may be turned twice as far as others, `Plate` puts them above the line on which the others stand, and `Pairs` avoids putting them next to a bird that isn't flying.
 
@@ -47,7 +47,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 
 - **Two studios** run at a time: `live` for the large picture and for files, and `side` for the small ones, with fewer birds and small cutouts. In browsers they start one after the other, because WebKit refuses to import the program for two workers at once.
 - **While a knob turns**, patterns and prints are rough, with half as many pixels from side to side. When it is let go, a sharp one follows. `Order::Show::stays` keeps the arrangement if only the cutouts have changed.
-- **Birds join.** The collage starts with round pieces of the photos and the cutouts in the cache. Each new cutout replaces its round piece where it is. When all are cut out, the birds are arranged once more. If the model has to be downloaded, a line on the picture asks for it. To use a smaller model for phones, only `Role::Cutout` has to know it.
+- **Birds join.** The collage starts with round pieces of the photos and the cutouts in the cache. Each new cutout replaces its round piece where it is. When all are cut out, the birds are arranged once more. The model for this has less than 3 MB, so it is downloaded without asking.
 - **Which birds:** the selected ones when Collages is opened, otherwise the best bird of each species that is shown, and with fewer than five species, the best bird of each series. At most 40 are taken, or 24 on a phone.
 - **To add a design,** add a `Kind` with its name, its knobs, and its `Design`. `every_design_has_a_name_and_a_command_that_works` checks the rest. To add a knob, add a `Knob` and say in `Tuning` what it changes.
 - **Patterns and prints** are pictures without separate birds, so nobody can touch a bird in them. To make a pattern of one certain bird, touch it under Birds and choose "Use it".
@@ -58,6 +58,8 @@ What is missing:
 - A collage is not stored as such. Only the recipe is, so moved birds are forgotten when the GUI is closed.
 - Flowers and kaleidoscopes use the cutout on a plain color. `beaker::collage::from_photo` would look better, but the studio does not have the photos.
 - `Format::size` has the size of the files, about 3,000 pixels. They get smaller if the birds have few pixels. Posters need the command that the page copies.
+- Birds behind twigs come out in pieces, because the cutout model removes what is in front of them. The round piece of the photo might look better for these. The model also loses thin legs and claws, or keeps them apart from the bird.
+- The birds of the opening and of the example photos were cut out with BiRefNet_lite. `just examples` makes those of the photos again.
 - It has been tested with emulated touches and without a GPU, not on a real phone.
 
 ## How to judge a change
