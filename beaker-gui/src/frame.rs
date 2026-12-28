@@ -55,6 +55,8 @@ const STRIP: f32 = 54.0;
 const TABS: f32 = 54.0;
 const CONTENT: f32 = 172.0;
 const LOW: f32 = 136.0;
+/// The height of the tabs beside a view, which can be in several rows.
+const ROW: f32 = 50.0;
 
 /// Where each part of the frame is.
 pub struct Parts {
@@ -708,9 +710,11 @@ pub fn drawer(
     } else {
         widgets::line(&painter, rect.left(), rect.right(), rect.top(), hair());
     }
-    let open_tab = open.filter(|&open| open < tabs.len());
+    // A single tab can take the place of the usual ones for a while. It is open if one of those is.
+    let last = tabs.len().checked_sub(1);
+    let open_tab = open.zip(last).map(|(open, last)| open.min(last));
     let bar_height = if is_column {
-        46.0 * tabs.len().div_ceil(3) as f32
+        ROW * tabs.len().div_ceil(3) as f32
     } else {
         TABS
     };
@@ -721,9 +725,11 @@ pub fn drawer(
             let inner = bar.shrink2(vec2(8.0, 0.0));
             let width = inner.width() / tabs.len().min(3) as f32;
             for (k, tab) in tabs.iter().enumerate() {
-                let min = inner.min + vec2((k % 3) as f32 * width, (k / 3) as f32 * 46.0);
-                let place = Rect::from_min_size(min, vec2(width, 46.0));
-                drawer_tab(ui, place, tab, k, open);
+                let min = inner.min + vec2((k % 3) as f32 * width, (k / 3) as f32 * ROW);
+                let place = Rect::from_min_size(min, vec2(width, ROW));
+                if drawer_tab(ui, place, tab, k, open_tab == Some(k)) {
+                    *open = (open_tab != Some(k)).then_some(k);
+                }
             }
         } else {
             let area = ScrollArea::horizontal()
@@ -736,7 +742,9 @@ pub fn drawer(
                     for (k, (tab, width)) in tabs.iter().zip(widths).enumerate() {
                         let size = vec2(width, TABS);
                         let (place, _) = ui.allocate_exact_size(size, Sense::hover());
-                        drawer_tab(ui, place, tab, k, open);
+                        if drawer_tab(ui, place, tab, k, open_tab == Some(k)) {
+                            *open = (open_tab != Some(k)).then_some(k);
+                        }
                     }
                     ui.add_space(4.0);
                 });
@@ -785,8 +793,8 @@ fn tab_widths(ui: &Ui, tabs: &[Tab], room: f32) -> Vec<f32> {
     widths.collect()
 }
 
-fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, open: &mut Option<usize>) {
-    let is_open = *open == Some(k);
+/// Returns whether it was touched.
+fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, is_open: bool) -> bool {
     let response = ui.interact(rect, ui.scope_id().with(("tab", k)), Sense::click());
     let painter = ui.painter();
     let inner = rect.shrink2(vec2(12.0, 0.0));
@@ -816,9 +824,9 @@ fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, open: &mut Option<us
     };
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, &name));
     if response.clicked() {
-        *open = (!is_open).then_some(k);
         response.scroll_to_me(None);
     }
+    response.clicked()
 }
 
 /// A short message above the strip.

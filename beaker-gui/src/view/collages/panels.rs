@@ -62,7 +62,7 @@ const PORTRAIT: f32 = 56.0;
 
 impl Drawer for Collages {
     fn tabs(&self, cx: &Cx) -> Vec<Tab> {
-        if self.is_alone(cx) {
+        if self.shows_others(cx) {
             return self.other_photos_tab(cx).into_iter().collect();
         }
         let tabs = Panel::all(cx).iter().map(|panel| Tab {
@@ -76,7 +76,7 @@ impl Drawer for Collages {
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(3.0);
-        if self.is_alone(cx) {
+        if self.shows_others(cx) {
             return self.other_photos(ui, cx);
         }
         let Some(panel) = Panel::all(cx).get(tab) else {
@@ -95,14 +95,14 @@ impl Drawer for Collages {
     fn is_low(&self) -> bool {
         true
     }
-
-    /// While a bird is held, a phone shows the other photos of it here. A computer has room for them below the picture.
-    fn is_alone(&self, cx: &Cx) -> bool {
-        self.held.is_some() && !cx.frame.is_desk()
-    }
 }
 
 impl Collages {
+    /// While a bird is held, a phone shows the other photos of it here. A computer has room for them below the picture.
+    fn shows_others(&self, cx: &Cx) -> bool {
+        self.held.is_some() && !cx.frame.is_desk()
+    }
+
     pub fn designs(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let side = if cx.frame.is_desk() {
             TILE_ON_DESK

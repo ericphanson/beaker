@@ -79,8 +79,6 @@ pub struct Collages {
     /// Whether the browser leaves so little room that a square is larger than an upright picture. This does not change
     /// while the collage is open.
     is_short: bool,
-    /// For how many seconds a mouse has moved over the picture.
-    flown: f32,
     cast: Cast,
     choice: Choice,
     past: Vec<Choice>,
@@ -96,6 +94,8 @@ pub struct Collages {
     touch: Option<Touch>,
     fresh: Option<Fresh>,
     chooser: Chooser,
+    /// While birds are chosen, the first one is shown as it is, and not as a pattern.
+    is_first_plain: bool,
 
     /// One works on what is shown and saved, the other on previews.
     live: Option<Desk>,
@@ -184,6 +184,7 @@ impl View for Collages {
         self.screen = [screen.x.round() as u32, screen.y.round() as u32];
         self.hear(ui.ctx());
         self.look(cx);
+        self.is_first_plain = is_choosing(cx);
         let area = ui.available_rect_before_wrap();
         if self.list().is_empty() {
             self.stage.clear();
@@ -247,7 +248,7 @@ impl View for Collages {
                 verbs.push(make("−", Make::Grow(1.0 / 1.15)).key(Key::Minus, "−"));
                 verbs.push(make("+", Make::Grow(1.15)).key(Key::Plus, "+"));
             }
-            // On a phone, there is no room for it, and the message after a swap has it.
+            // On a phone, there is no room for it. The photo before is among the others.
             if cx.frame != Frame::Hand {
                 verbs.push(undo);
             }
@@ -488,7 +489,13 @@ impl Collages {
     }
 
     fn kind(&self) -> Kind {
-        self.choice.recipe.kind(self.count())
+        let recipe = &self.choice.recipe;
+        match recipe.kind(self.count()) {
+            kind if self.is_first_plain && kind.is_of_one() && recipe.kind != Some(kind) => {
+                Kind::Page
+            }
+            kind => kind,
+        }
     }
 
     /// Whether birds can be moved by hand.
@@ -556,20 +563,30 @@ impl Collages {
     /// Puts birds in, whatever they look like.
     fn put_in(&mut self, birds: Vec<u32>) {
         let seats = self.seats();
+        let mut taken = BTreeSet::new();
         // One that beaker has left out gets its seat, and so does another photo of it.
-        let seats = birds.iter().map(|&bird| {
+        let birds = birds.into_iter().map(|bird| {
             let is_its = |seat: &&Seat| seat.bird == bird || self.cast.is_empty_for(seat, bird);
-            let mut its = seats.iter().filter(is_its).map(|seat| seat.id);
-            (bird, its.next())
+            let seat = seats.iter().find(is_its).map(|seat| seat.id);
+            (bird, seat.filter(|seat| taken.insert(*seat)))
         });
-        let seats = Vec::from_iter(seats);
+        self.seat(birds.collect());
+    }
+
+    /// Gives birds the seats of others, or new ones.
+    fn seat(&mut self, birds: Vec<(u32, Option<u32>)>) {
+        let seats = self.seats();
         self.change_birds(|choice| {
-            for (bird, seat) in seats {
-                let list = choice.seats.get_or_insert_default();
-                match seat.filter(|seat| list.contains(seat)) {
+            for (bird, seat) in birds {
+                // Beaker can have given the seat that was meant for this bird to another one, which stays.
+                let other = seats.iter().find(|one| one.id == bird && one.bird != bird);
+                if let Some(other) = other.filter(|_| seat != Some(bird)) {
+                    choice.replace(bird, other.bird);
+                }
+                match seat {
                     Some(seat) => choice.replace(seat, bird),
                     None => {
-                        list.push(bird);
+                        choice.seats.get_or_insert_default().push(bird);
                         choice.want(bird);
                     }
                 }
@@ -617,7 +634,7 @@ impl Collages {
         let area = last.map(|fresh| fresh.area).or(area);
         self.fresh = area.map(|area| Fresh { bird, area });
         self.cast.swap(seat.shown.unwrap_or(seat.bird), bird);
-        self.change_birds(|choice| choice.replace(seat.id, bird));
+        self.seat(vec![(bird, Some(seat.id))]);
         self.held = Some(bird);
     }
 
@@ -783,15 +800,20 @@ impl Collages {
             .interact_pointer_pos()
             .filter(|_| response.clicked())
         {
-            let seat = self.seat_at(Some(at));
-            self.chooser.goal = seat.map(|seat| self.cast.item(seat));
+            let bird = self.stage.bird_at(&self.cast.birds, at);
+            self.chooser.goal = bird.map(|bird| self.cast.item(bird));
         }
         if self.stage.is_whole() && kind.pattern().is_some() {
             self.stage.leave_birds();
         }
 
         let pointer = response.hover_pos().or(response.interact_pointer_pos());
-        let is_carrying = matches!(self.touch, Some(Touch::Carry(..)));
+        let follows = match self.touch {
+            Some(Touch::Fly) => true,
+            Some(Touch::Carry(..)) => false,
+            // Nothing covers the bird that somebody looks at.
+            None => self.held.is_none(),
+        };
         let (look, aiming) = self.aim();
         let grown = match (self.turning, &self.ordered) {
             // The birds answer at once, and are arranged a moment later.
@@ -818,7 +840,7 @@ impl Collages {
         let wish = Wish {
             look,
             aiming,
-            follows: kind.pattern().is_none() && !is_carrying && self.turning.is_none(),
+            follows: follows && kind.pattern().is_none() && self.turning.is_none(),
             hands: &hands,
             grown,
             held: held.filter(|_| self.can_move() && self.fresh.is_none()),
@@ -912,12 +934,7 @@ impl Collages {
             }
             _ => {}
         }
-        if !is_touch && response.hovered() {
-            let is_moving = ui.input(|input| input.pointer.is_moving());
-            self.flown += ui.input(|input| input.stable_dt) * f32::from(is_moving);
-        }
-        let has_seen = response.clicked() || response.drag_stopped() || self.flown > 2.0;
-        if has_seen && !cx.settings.knows_collages {
+        if self.held.is_some() && !cx.settings.knows_collages {
             // The hint is not needed any more.
             let mut settings = cx.settings.clone();
             settings.knows_collages = true;
@@ -1015,9 +1032,9 @@ impl Collages {
         }
         if !cx.settings.knows_collages && kind.pattern().is_none() {
             let text = if cx.frame.is_desk() {
-                "The birds follow your pointer"
+                "Click a bird to change it"
             } else {
-                "Put a finger on the picture"
+                "Touch a bird to change it"
             };
             pill(ui, canvas, text, None);
         }
@@ -1025,6 +1042,9 @@ impl Collages {
 
     /// The page without a bird.
     fn empty(&self, ui: &mut Ui, cx: &mut Cx, area: Rect) {
+        if cx.shown.kinds.is_empty() && !cx.query.filter.is_empty() {
+            return super::nothing(ui, cx);
+        }
         let margin = vec2(cx.frame.margin(), 0.0);
         let inner = Rect::from_min_max(area.min + margin, area.max - margin);
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
@@ -1059,11 +1079,6 @@ impl Collages {
             );
             super::note(ui, inner.width(), title, text, None);
         });
-    }
-
-    /// The plan of a design for these birds.
-    fn plan(&self, kind: Kind, birds: &[(u32, u32)], size: [u32; 2]) -> Plan {
-        self.choice.plan(kind, birds, size)
     }
 
     /// Whether a bird has no picture yet.
@@ -1108,7 +1123,8 @@ impl Collages {
             && !ready.iter().any(|one| is_own(one) && !there.contains(one));
         let birds = if is_joining { there } else { ready };
         let kind = self.kind();
-        let mut plan = self.plan(kind, &birds, self.format(frame).size(self.screen));
+        let size = self.format(frame).size(self.screen);
+        let mut plan = self.choice.plan(kind, &birds, size);
         if matches!(self.touch, Some(Touch::Carry(..))) {
             // It is under the finger already.
             if let Some((.., asked)) = &self.ordered {

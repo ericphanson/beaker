@@ -412,10 +412,6 @@ pub trait Drawer {
     fn is_low(&self) -> bool {
         false
     }
-    /// Whether the only tab stands in for the usual ones for a while. It is open if one of those is.
-    fn is_alone(&self, _: &Cx) -> bool {
-        false
-    }
 }
 
 /// A view fills the area between the first line and the strip.

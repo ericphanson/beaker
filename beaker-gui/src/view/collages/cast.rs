@@ -591,6 +591,7 @@ pub fn is_at_edge(collection: &Collection, item: Item) -> bool {
 mod tests {
     use beaker::collage::made_up;
 
+    use super::super::Collages;
     use super::*;
     use crate::collage::Choice;
     use crate::collection::tests::day;
@@ -725,6 +726,50 @@ mod tests {
         let egret = table.seats()[0];
         assert_eq!((egret.shown, egret.out), (Some(0), None));
         assert!(table.ask().is_empty());
+    }
+
+    #[test]
+    fn a_bird_that_a_person_adds_does_not_replace_the_one_in_its_seat() {
+        let mut table = Table::new();
+        table.ask();
+        table.end(&[(0, true), (3, false)]);
+        table.ask();
+        table.end(&[(1, false)]);
+        let mut collage = Collages {
+            cast: table.cast,
+            ..Collages::default()
+        };
+        let birds = |collage: &Collages| {
+            let seats = collage.seats();
+            Vec::from_iter(seats.iter().map(|seat| seat.bird))
+        };
+        assert_eq!((collage.list(), birds(&collage)), (&[0, 3][..], vec![1, 3]));
+        collage.put_in(vec![0]);
+        assert_eq!(birds(&collage), [1, 3, 0]);
+        collage.undo();
+        // Nor does one that comes for another bird.
+        collage.held = Some(3);
+        collage.swap(collage.cast.item(0));
+        assert_eq!(birds(&collage), [1, 0]);
+    }
+
+    #[test]
+    fn several_photos_of_a_bird_that_was_left_out_can_be_added_at_once() {
+        let mut table = Table::new();
+        for birds in [&[0, 3][..], &[1], &[2]] {
+            table.ask();
+            table.end(&Vec::from_iter(
+                birds.iter().map(|bird| (*bird, *bird != 3)),
+            ));
+        }
+        table.ask();
+        let mut collage = Collages {
+            cast: table.cast,
+            ..Collages::default()
+        };
+        assert!(collage.seats()[0].out.is_some());
+        collage.put_in(vec![0, 1]);
+        assert_eq!(collage.list(), [0, 3, 1]);
     }
 
     #[test]

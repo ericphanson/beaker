@@ -755,8 +755,8 @@ impl App {
                     }
                 }
             }
-            Action::Undo if self.is_collage() => self.apply(Action::Make(Make::Undo), ctx),
-            Action::Redo if self.is_collage() => self.apply(Action::Make(Make::Redo), ctx),
+            Action::Undo if self.is_collage() => self.views.collages.undo(),
+            Action::Redo if self.is_collage() => self.views.collages.redo(),
             Action::Name(names) => {
                 let photos = Vec::from_iter(names.iter().map(|(item, _)| item.photo));
                 let edit = Edit {
@@ -829,19 +829,7 @@ impl App {
                     self.end_selecting();
                     self.nav.go(Place::Collages);
                 }
-                // Only a phone has no room for "Undo" in the strip while a bird is touched.
-                let is_phone = Frame::of(ctx.content_rect().size()) == Frame::Hand;
-                let is_swap = is_phone && matches!(make, Make::Swap(_));
                 self.views.collages.make(make, &self.collection);
-                if is_swap {
-                    self.say(ctx, SWAPPED.into(), true);
-                } else if self
-                    .message
-                    .as_ref()
-                    .is_some_and(|message| message.text == SWAPPED)
-                {
-                    self.message = None;
-                }
             }
             Action::Cut(cuts) => {
                 // This stops the work before it.
@@ -1260,15 +1248,7 @@ impl App {
                 } else {
                     &mut self.open.view
                 };
-                if drawer.is_alone(&cx) {
-                    let mut alone = open.map(|_| 0);
-                    frame::drawer(ui, &mut cx, parts.drawer, drawer, &mut alone);
-                    if alone.is_some() != open.is_some() {
-                        *open = alone;
-                    }
-                } else {
-                    frame::drawer(ui, &mut cx, parts.drawer, drawer, open);
-                }
+                frame::drawer(ui, &mut cx, parts.drawer, drawer, open);
             }
             if let Some(message) = &self.message {
                 let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);
@@ -1339,9 +1319,6 @@ impl eframe::App for App {
         unsafe { libc::_exit(0) }
     }
 }
-
-/// What a message says after a bird of a collage has come from another photo.
-const SWAPPED: &str = "Photo swapped";
 
 /// What a message says after an edit was taken back, or made again.
 fn changed(photos: &[usize], how: &str) -> String {

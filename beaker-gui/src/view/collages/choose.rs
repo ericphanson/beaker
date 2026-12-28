@@ -29,8 +29,9 @@ const LINE: f32 = 18.0;
 const SHARE: f32 = 0.38;
 /// Room for the three ways to begin, below each other.
 const WAYS: [f32; 2] = [176.0, 148.0];
-/// The side of the other photos of a bird.
-const TILE: f32 = 84.0;
+/// The side of the other photos of a bird, on a computer and on a phone. There, the last one that fits is cut off, so that
+/// people see that there are more.
+const TILE: [f32; 2] = [84.0, 96.0];
 
 /// All birds of the photos that are shown.
 #[derive(Default)]
@@ -46,7 +47,7 @@ pub struct Chooser {
     groups: Vec<Group>,
     /// A bird to scroll to.
     pub goal: Option<Item>,
-    /// The bird that was held when its other photos were scrolled.
+    /// The bird whose other photos are shown.
     held: Option<u32>,
 }
 
@@ -352,6 +353,7 @@ impl Collages {
         }
         let title = title(cx.collection, held);
         let count = others.len();
+        let side = TILE[usize::from(!cx.frame.is_desk())];
         let area = ScrollArea::horizontal().id_salt("other photos");
         let area = area.auto_shrink([false, true]);
         let area = area.scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
@@ -365,16 +367,16 @@ impl Collages {
                     let flaw = number.and_then(|number| self.cast.flaw(number));
                     let is_at_edge = is_at_edge(cx.collection, item);
                     let note = flaw.or(is_at_edge.then_some("At the edge")).unwrap_or("");
-                    let size = vec2(TILE, TILE + 22.0);
+                    let size = vec2(side, side + 22.0);
                     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-                    let place = Rect::from_min_size(rect.min, vec2(TILE, TILE));
+                    let place = Rect::from_min_size(rect.min, vec2(side, side));
                     if ui.is_rect_visible(rect) {
                         let part = part_of(cx.collection, item);
                         cx.paint(ui, place, item.photo, part);
                         if is_it {
                             widgets::flag(ui.painter(), place);
                         }
-                        let text = widgets::elided(ui.painter(), note, sans(SMALL), pencil(), TILE);
+                        let text = widgets::elided(ui.painter(), note, sans(SMALL), pencil(), side);
                         let at = pos2(place.left(), place.bottom() + 3.0);
                         ui.painter().galley(at, text, pencil());
                     }
@@ -391,6 +393,9 @@ impl Collages {
                     }
                     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                     if response.clicked() && !is_it {
+                        // They stay where they are, so that the next touch finds the one that is meant.
+                        self.chooser.held = Some(self.cast.number(item));
+                        response.scroll_to_me(None);
                         cx.act(Action::Make(crate::collage::Make::Swap(item)));
                     }
                 }

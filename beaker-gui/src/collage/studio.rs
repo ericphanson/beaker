@@ -23,7 +23,7 @@ use beaker::collage::draw::Sticker;
 use beaker::collage::pattern::{Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
-    arrange_with, ground, Arrangement, Bird, Design, Finish, Flaw, Look, Place, Point, Style,
+    arrange_with, ground, Arrangement, Bird, Design, Finish, Flaw, Look, Place, Point, Rect, Style,
 };
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageFormat, RgbaImage};
@@ -188,7 +188,7 @@ pub struct Studio {
     previews: VecDeque<(u32, Plan)>,
     saves: VecDeque<(Plan, Kind)>,
     /// The last arrangements, because moving a bird by hand does not change them, and "Undo" goes back to one of them.
-    lately: VecDeque<Known>,
+    lately: VecDeque<Rc<Known>>,
     made: BTreeMap<u32, Made>,
 }
 
@@ -196,8 +196,8 @@ pub struct Studio {
 struct Known {
     task: Task,
     arrangement: Arrangement,
-    /// Whether it was made for other cutouts or other birds.
-    is_adapted: bool,
+    /// The one that this was made from, if only cutouts or a few birds are other ones.
+    first: Option<Rc<Known>>,
 }
 
 /// What an arrangement depends on.
@@ -334,11 +334,11 @@ impl Studio {
             None => {
                 let wanted = Vec::from_iter(plan.wanted.iter().filter_map(position));
                 let progress = |_: f32| is_wanted();
-                Known {
+                Rc::new(Known {
                     arrangement: arrange_with(&birds, &wanted, task.size, &task.style, &progress)?,
                     task,
-                    is_adapted: false,
-                }
+                    first: None,
+                })
             }
         };
         let arrangement = known.arrangement.clone();
@@ -382,25 +382,20 @@ impl Studio {
     }
 
     /// An arrangement that was made before and still suits these birds.
-    fn known(&mut self, task: &Task, birds: &[Bird], stays: bool) -> Option<Known> {
-        let is_it = |known: &Known| known.task == *task && (stays || !known.is_adapted);
+    fn known(&mut self, task: &Task, birds: &[Bird], stays: bool) -> Option<Rc<Known>> {
+        let is_it = |known: &Rc<Known>| known.task == *task && (stays || known.first.is_none());
         if let Some(k) = self.lately.iter().rposition(is_it) {
             return self.lately.remove(k);
         }
         let last = self.lately.back().filter(|_| stays)?;
-        let is_same = Task {
-            versions: task.versions.clone(),
-            ..last.task.clone()
-        } == *task;
-        let arrangement = match is_same {
-            true => last.arrangement.clone(),
-            false => self.with_others(last, task, birds)?,
-        };
-        Some(Known {
+        // Always the first one, because a bird would get smaller each time that somebody tries another photo of it.
+        let first = last.first.as_ref().unwrap_or(last);
+        let known = Known {
             task: task.clone(),
-            arrangement,
-            is_adapted: true,
-        })
+            arrangement: self.with_others(first, task, birds)?,
+            first: Some(first.clone()),
+        };
+        Some(known.into())
     }
 
     /// The same arrangement after some birds have come in the place of others. `None` if the others have to move, too.
@@ -440,7 +435,12 @@ impl Studio {
             if has_captions && before.about.names != after.about.names {
                 return None;
             }
-            *place = in_place_of(before, after, *place, &task.style, stands);
+            let new = in_place_of(before, after, *place, &task.style, stands);
+            let push = into_picture(place.bounds(before), new.bounds(after), arrangement.size);
+            *place = Place {
+                at: new.at + push,
+                ..new
+            };
         }
         Some(arrangement)
     }
@@ -722,6 +722,19 @@ fn in_place_of(before: &Bird, after: &Bird, place: Place, style: &Style, stands:
     new
 }
 
+/// How far to move a bird, so that no part of it is outside of the picture. If a part of the bird before was, so may this.
+fn into_picture(old: Rect, new: Rect, size: [u32; 2]) -> Point {
+    let edge = 0.02 * size[0].min(size[1]) as f32;
+    let push = |old: [f32; 2], new: [f32; 2], side: u32| {
+        let room = [old[0].min(edge), old[1].max(side as f32 - edge)];
+        (room[0] - new[0]).max(0.0) + (room[1] - new[1]).min(0.0)
+    };
+    Point::new(
+        push([old.left, old.right], [new.left, new.right], size[0]),
+        push([old.top, old.bottom], [new.top, new.bottom], size[1]),
+    )
+}
+
 /// The lines of a print of a pattern start in its middle.
 fn in_the_middle(picture: RgbaImage) -> Scene {
     let (width, height) = picture.dimensions();
@@ -788,18 +801,58 @@ mod tests {
             swapped.wanted = vec![8];
             let after = places(&mut studio, &swapped, true);
             let others = |places: &BTreeMap<u32, Place>| {
-                let others = places.iter().filter(|(bird, _)| ![2, 8].contains(*bird));
+                let others = places
+                    .iter()
+                    .filter(|(bird, _)| ![2, 6, 7, 8].contains(*bird));
                 Vec::from_iter(others.map(|(bird, place)| (*bird, *place)))
             };
             assert_eq!(others(&before), others(&after), "{design:?}");
             let away = (before[&2].at - after[&8].at).length();
             assert!(away < before[&2].size, "{design:?}: {away}");
-            // And back again.
-            let last = places(&mut studio, &plan(design, &[0, 1, 2, 3, 4, 5]), true);
-            assert_eq!(before, last);
+            // However many are tried, they do not get smaller, and the first one comes back to where it was.
+            for bird in [6, 7, 8, 7, 2] {
+                let mut next = plan(design, &[0, 1, bird, 3, 4, 5]);
+                next.wanted = vec![bird, 100];
+                let places = places(&mut studio, &next, true);
+                match bird {
+                    8 => assert_eq!(places, after, "{design:?}"),
+                    2 => assert_eq!(places, before, "{design:?}"),
+                    _ => assert_eq!(others(&places), others(&before), "{design:?}"),
+                }
+            }
             // When all are arranged anew, nothing of this is left.
             let new = places(&mut studio, &swapped, false);
             assert_ne!(others(&new), others(&after), "{design:?}");
+        }
+    }
+
+    #[test]
+    fn a_bird_that_comes_for_another_one_is_not_cut_off_by_the_edge() {
+        let mut studio = studio(9);
+        let birds = [0, 1, 2, 3, 4, 5];
+        for (seat, bird) in (0..6).flat_map(|seat| (6..9).map(move |bird| (seat, bird))) {
+            studio
+                .arranged(&plan(Design::Page, &birds), true, &|| true)
+                .unwrap();
+            let mut others = birds;
+            others[seat] = bird;
+            let found = studio
+                .arranged(&plan(Design::Page, &others), true, &|| true)
+                .unwrap();
+            let mut places = found.arrangement.places.iter();
+            let place = places.find(|place| place.bird == seat).unwrap();
+            let bounds = place.bounds(&found.birds[seat]);
+            let [width, height] = found.arrangement.size.map(|side| side as f32);
+            let room = [
+                bounds.left,
+                bounds.top,
+                width - bounds.right,
+                height - bounds.bottom,
+            ];
+            assert!(
+                room.iter().all(|room| *room >= 0.0),
+                "{bird} for {seat}: {room:?}"
+            );
         }
     }
 

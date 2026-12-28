@@ -228,6 +228,21 @@ fn filters_are_words_that_can_be_taken_away() {
 }
 
 #[test]
+fn arrow_keys_go_on_from_the_tile_that_has_the_focus() {
+    let mut gui = analyzed();
+    let focused = |gui: &Gui| {
+        let tiles = gui.query_all_by_role(egui::accesskit::Role::ListBoxOption);
+        Vec::from_iter(tiles.map(|tile| tile.accesskit_node().is_focused()))
+    };
+    let tiles = gui.query_all_by_role(egui::accesskit::Role::ListBoxOption);
+    tiles.into_iter().next().unwrap().focus();
+    step(&mut gui);
+    assert!(focused(&gui)[0]);
+    press(&mut gui, Key::ArrowRight);
+    assert!(focused(&gui)[1]);
+}
+
+#[test]
 fn ratings_are_undone_and_redone() {
     let mut gui = analyzed();
     click_first(&mut gui, "Great Egret");
@@ -623,9 +638,10 @@ fn birds_are_chosen_beside_the_collage() {
         settle(&mut gui);
         assert!(places(&gui).is_empty());
         assert_sees(&gui, &["No birds yet"]);
-        for bird in ["Killdeer, 1 of 9", "Killdeer, 2 of 9"] {
-            click_first(&mut gui, bird);
-        }
+        click(&mut gui, "Killdeer, 1 of 9");
+        settle(&mut gui);
+        assert_sees(&gui, &["Side by side: 1 bird"]);
+        click(&mut gui, "Killdeer, 2 of 9");
         settle(&mut gui);
         assert_eq!(places(&gui).len(), 2);
         click(&mut gui, "Done");
@@ -662,10 +678,12 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         click_first(&mut gui, "Killdeer");
         assert_sees(&gui, &["Other photos of", "Take out"]);
         let before = places(&gui);
-        click_first(&mut gui, "Photo 3 of 9 of Killdeer");
-        assert_sees(&gui, &["Undo"]);
-        assert_eq!(sees(&gui, "Photo swapped"), size[0] < 500.0);
+        let third = "Photo 3 of 9 of Killdeer";
+        let place = |gui: &Gui| gui.get_by_label(third).rect();
+        let row = place(&gui);
+        click(&mut gui, third);
         settle(&mut gui);
+        assert_eq!(row, place(&gui), "the photos move under the finger");
         let after = places(&gui);
         assert_eq!(before.len(), after.len());
         let gone = Vec::from_iter(before.keys().filter(|bird| !after.contains_key(bird)));
@@ -682,9 +700,11 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         settle(&mut gui);
         assert!(places(&gui).keys().eq(before.keys()));
         // It stays when another bird is taken out.
-        click_first(&mut gui, "Photo 3 of 9 of Killdeer");
+        click(&mut gui, third);
         settle(&mut gui);
         click(&mut gui, "Done");
+        // The tab that was open before is open again.
+        assert!(sees(&gui, "Choose birds"));
         click_first(&mut gui, "African Oystercatcher");
         click(&mut gui, "Take out");
         settle(&mut gui);
@@ -711,6 +731,26 @@ fn a_bird_without_another_photo_says_so() {
     click(&mut gui, "Birds");
     click_first(&mut gui, "Brown Pelican");
     assert_sees(&gui, &["No other photo of: Brown Pelican"]);
+}
+
+#[test]
+fn a_collage_without_birds_because_of_filters_says_so() {
+    let mut gui = gui([390.0, 844.0], Vec::new(), Folders::default());
+    let ctx = gui.ctx.clone();
+    gui.state_mut().show_examples();
+    gui.step();
+    let filter = Filter {
+        text: "ostrich".into(),
+        ..Filter::default()
+    };
+    let app = gui.state_mut();
+    app.apply(Action::Filter(filter), &ctx);
+    app.apply(Action::Go(Place::Collages), &ctx);
+    settle(&mut gui);
+    assert_sees(&gui, &["Nothing matches these filters"]);
+    click_first(&mut gui, "Remove all filters");
+    settle(&mut gui);
+    assert_sees(&gui, &["Side by side"]);
 }
 
 #[test]
