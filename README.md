@@ -39,7 +39,7 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (32 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 46 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (32 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading from version 0.6, note that many options have changed. [Upgrading from 0.6](./docs/reference.md#upgrading-from-06) lists the new ones.
 
@@ -113,7 +113,7 @@ beaker cutout --background white --trim photo.jpg           # white background, 
 curl -s "$url" | beaker cutout -o - > bird.png              # read from stdin, write to stdout
 ```
 
-Crops are square, and each bird or part gets its own file. A cutout contains all the birds in the photo. `beaker cutout --any-subject` also works for photos of something other than birds.
+Crops are square, and each bird or part gets its own file. A cutout contains all the birds in the photo. `beaker cutout --any-subject` also works for photos of something other than birds. It uses a more general model, which has 46 MB and takes about 20 times as long.
 
 ### Culling
 
@@ -298,7 +298,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 
 **Cutouts** ([evaluation](./evaluation/cutout/RESULTS.md))
 
-- About 1 in 5 cutouts has a serious error: more than 10% of the bird is missing, a similar amount of background is left, or one of several birds is missing. The error rate depends on the photo. It is 11% if the bird fills most of the frame, about 36% if there are several birds or something is in front of the bird, and 50% if all birds are shorter than a tenth of the photo's longer side. Beaker can't tell which cutouts are affected, so check them yourself.
+- About 1 in 5 cutouts has a serious error: more than 10% of the bird is missing, a similar amount of background is left, or one of several birds is missing. The error rate depends on the photo. It is 8% if the bird fills most of the frame, about 35% if there are several birds or something is in front of the bird, and 53% if all birds are shorter than a tenth of the photo's longer side. Beaker can't tell which cutouts are affected, so check them yourself.
 - If a bird is missing from a cutout, it is usually because the detector didn't find it. Occasionally, this happens to a large bird with a confidence just below 0.5. In that case, try again with a lower `--confidence`.
 - Everything outside the detected bounding box is removed, so toes, a tail or a wing that stick out of the box are cut off. Things that touch the bird inside the box, such as a branch, may remain.
 
@@ -361,9 +361,16 @@ With the default setting of `--sure 98`, beaker reports a species for 85% of the
 
 ### Cutout model
 
-`cutout` and `collage` use [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet), an off-the-shelf model with about 45M parameters. It has not been finetuned, only converted to 8-bit weights (46 MB). Its input is 768x768 pixels, cropped around the birds.
+`cutout` and `collage` use a small model that we trained for beaker. [`cutout-model/`](./cutout-model/README.md) contains the training code and more details.
 
-On 1,347 test photos, 21.8% of the cutouts have a serious error (19.4 to 24.3%), as defined under [Limitations](#limitations). With ISNet, the model that beaker 0.6 used, the error rate is 16.1 percentage points higher. In photos without birds, beaker produces a cutout in 1.6% of the cases (0.9 to 2.4%).
+- **Architecture:** a small convolutional network with an [HGNetV2](https://github.com/huggingface/pytorch-image-models) encoder (2.3M parameters in total)
+- **Training data:** 30,000 birds from the photos that the detector was trained on, and from other public datasets. The masks come from two much larger models, BiRefNet and SAM 2.1
+- **Input:** 768x768 pixels, cropped around the bird, and the bounding box of the bird
+- **File size:** 2.6 MB, with weights quantized to 8 bits
+
+On 1,340 test photos, 20.0% of the cutouts have a serious error (17.6 to 22.5%), as defined under [Limitations](#limitations). In more than half of these photos, the detector missed a bird. On the same photos, the error rate is 25.1% with [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet), a much larger off-the-shelf model, and 40.4% with ISNet, which beaker 0.6 used.
+
+`cutout --any-subject` still uses BiRefNet_lite, because our model has only seen birds.
 
 ### Quality model
 
@@ -375,8 +382,8 @@ The code is licensed under the [Apache License 2.0](./LICENSE). The models have 
 
 | Model | Terms |
 |---|---|
-| Detector, species model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
-| BiRefNet_lite, PaQ-2-PiQ | MIT |
+| Detector, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
+| BiRefNet_lite (`cutout --any-subject`), PaQ-2-PiQ | MIT |
 
 The models are provided as is, without any warranty. The evaluation uses labels from several public datasets, some of which are also limited to non-commercial use ([list](./evaluation/detector/PLAN.md#photos)).
 
@@ -393,9 +400,9 @@ just ci          # all checks and tests, as in CI
 | [`beaker/`](./beaker/) | The Rust library ([architecture](./docs/architecture.md)) |
 | [`beaker-cli/`](./beaker-cli/) | The command-line tool |
 | [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/window.md)) |
-| [`detector/`](./detector/), [`identify/`](./identify/) | Data preparation, training and evaluation of the detector and the species model |
+| [`detector/`](./detector/), [`identify/`](./identify/), [`cutout-model/`](./cutout-model/) | Data preparation, training and evaluation of the detector, the species model and the cutout model |
 | [`detect_rfdetr/`](./detect_rfdetr/) | The fork of RF-DETR that adds orientations, and the training code of the first detector |
-| [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Export of the other two models |
+| [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Export of the quality model and of BiRefNet_lite |
 | [`evaluation/`](./evaluation/) | Tests of the hand-written rules |
 
 See [`.github/copilot-instructions.md`](./.github/copilot-instructions.md) for more on the development workflow.

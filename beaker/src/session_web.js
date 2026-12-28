@@ -305,7 +305,7 @@ async function openOnCpu(content, path, way) {
   if (way === 'threads' && !crossOriginIsolated) throw new Error('this page may not use threads');
   const ort = await import(`${path}ort.wasm.min.mjs`);
   ort.env.wasm.wasmPaths = path;
-  // By default half of the cores, but at most 4. With 3 or 4, all of 8 test pages in Playwright's WebKit on Linux crashed
+  // By default half of the cores, but at most 4. With 3 or 4, all of 9 test pages in Playwright's WebKit on Linux crashed
   // after a few models. With 2, none of 5 did.
   if (way === 'thread') ort.env.wasm.numThreads = 1;
   else if (IS_WEBKIT) ort.env.wasm.numThreads = 2;

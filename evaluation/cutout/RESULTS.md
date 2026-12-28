@@ -38,7 +38,8 @@ The numbers in parentheses are 95% confidence intervals.
 - **BiRefNet_lite is much better than ISNet.** With ISNet, the failure rate on the test set is 16.1 points higher.
   [MODELS.md](./MODELS.md) compares about 30 other models on the validation set, and finds much smaller and faster ones.
 - **Our own small model is better than BiRefNet_lite.** With a download of 2.6 MB, its failure rate is 5 points lower on new test
-  photos ([details](#the-small-cutout-model)). Beaker does not use it yet.
+  photos ([details](#the-small-cutout-model)). Beaker has used it since 28 December 2026. The numbers in the other sections are
+  from before that, with BiRefNet_lite.
 - **The color correction at soft edges failed its original criterion**, which was for very narrow edges. It is still
   better than both alternatives there.
 
@@ -247,9 +248,10 @@ BiRefNet_lite is too large and too slow for phones, and for browsers without Web
 [MODELS.md](./MODELS.md). For this we opened the second part of the test set, `sealed-2`, which nobody had used before. The questions
 and criteria were written down first ([PLAN-small-model.md](./PLAN-small-model.md)).
 
-**Beaker should use the new model with an input of 768 pixels everywhere:** in browsers, on phones and in the command. Its failure rate
-is 5 points lower than that of BiRefNet_lite and half that of ISNet. Its edges are about as good as those of BiRefNet_lite, it is a
-download of 2.6 MB instead of 46 MB, and it takes 0.07 s per bird in WebAssembly with four threads.
+**Beaker now uses the new model with an input of 768 pixels everywhere:** in browsers, on phones and in the command. Its
+failure rate is 5 points lower than that of BiRefNet_lite and half that of ISNet. Its edges are about as good as those of
+BiRefNet_lite, it is a download of 2.6 MB instead of 46 MB, and it takes 0.07 s per bird in WebAssembly with four threads.
+`cutout --any-subject` still uses BiRefNet_lite, because the new model only knows birds and needs a bounding box.
 
 Test set, 1,340 photos with birds:
 
@@ -308,8 +310,9 @@ birds are large and easy to see, such as a barn owl in its hole. The detector's 
 - One AI judge checked the labels, and not two as for `sealed-1`. On `sealed-1`, the failure rate is about 1 point higher with only one of
   the judges. We left out 152 of the 758 photos, and the judge answered
   48 of 49 control questions correctly.
-- A script made the cutouts with the steps of the program, because beaker can't pass the bounding box to a model yet. On the validation
-  set, such a script agrees with the program to within 0.1 points.
+- A script made the cutouts with the steps of the program, because beaker could not pass the bounding box to a model then.
+  The program itself was only run on the validation set, once it could. There, 11.1% of its cutouts fail (9.7 to 12.6%), as
+  many as with the script.
 - The photos without birds were not used. Whether beaker finds a bird in them depends on the detector and not on the cutout model.
 - We haven't timed the model on a phone yet.
 

@@ -61,17 +61,20 @@ copies the latter into the package, so a page has nothing to add but the files o
   page](#threads-and-github-pages)), and wasm with one thread. `ModelRun` says which device it was. If a way fails while the
   model is running, beaker opens the model again and repeats the photo, first in the same way and then in the next one. It
   logs a warning when it does that.
+- **WebKit gets two threads** instead of up to four. In Playwright's WebKit 27.2 on Linux, a page that opens the models one
+  after the other, as on a phone, crashed in all of 9 attempts with three or four threads, and in none of 5 with two. The crash
+  comes in the first run of any of the models. We do not know whether Safari has the same bug.
 - **A GPU is only used if its answers are right.** The model files contain the released model's outputs for two different
-  photos. Beaker compares them with the outputs on the GPU, with the same tolerance as for its engines on Macs (`agree.rs`).
-  It remembers the result for this model, browser version, GPU and version of ONNX Runtime, so later visits skip the check.
+  photos. For the cutout model, the outputs are part of beaker instead (`engines/check-masks.png`). Beaker compares them
+  with the outputs on the GPU, with the same tolerance as for its engines on Macs (`agree.rs`). It remembers the result for
+  this model, browser version, GPU and version of ONNX Runtime, so later visits skip the check.
 - **Downloads** go into the origin private file system. An interrupted download continues where it stopped, on the next visit
   if necessary. The SHA-256 is checked whenever a model is opened, and a damaged file is downloaded again. In a private window
   without storage, the model is only kept in memory. The `Watch` receives the progress. `session::missing(role)` returns the
   size of a model that still has to be downloaded, so that the page can ask first, for example on a phone. `session::download` only downloads a model, while another one runs.
 - **On devices with 4 GB of memory or less, and on phones that do not tell, only one model is open at a time.** Opening the
   species model then closes the detector, which is opened again for the next photo that needs it. It is therefore faster to
-  detect the birds in all photos first and then to name them. The cutout model needs too much memory for such devices, so
-  `Model::open` returns an error, and `session::fits(Role::Cutout)` is false.
+  detect the birds in all photos first and then to name them.
 
 Rust cannot block until a promise is resolved, so everything that runs a model is an `async` function: `find_async`,
 `name_async`, `mask_async`, `score_async` and `cut_out_async`. Native programs call the same functions without `_async`,
@@ -256,12 +259,11 @@ small HTML page for phones, for example one that makes a collage of a few photos
    `beaker-gui/src/work.rs` does. Treat a photo's path as a name: in a browser, a photo has a relative path at most, and
    nothing can be looked up beside it. Run `just web-check` in CI, which finds what no longer compiles. `Instant`, `std::fs`
    and threads compile but fail when they are used, so also open the GUI in a browser from time to time.
-2. **Add cutouts to the web worker** in `beaker-gui/src/work/web/worker.rs`, which already does everything else.
-3. **Split `session.rs`.** `session_web.rs` contains about 110 lines copied from it, because ONNX Runtime and the preprocessing
+2. **Split `session.rs`.** `session_web.rs` contains about 110 lines copied from it, because ONNX Runtime and the preprocessing
    of images are in the same file. With ONNX Runtime in `engines/onnx.rs`, both versions could share `Model`, `Device` and
    `image_input`.
-4. **Write the missing parts**: saving and the accessibility plugin.
-5. **Try it on real phones and in Safari** before adding more: text input, scrolling, memory with photos of 24 and 48
+3. **Write the missing parts**: saving and the accessibility plugin.
+4. **Try it on real phones and in Safari** before adding more: text input, scrolling, memory with photos of 24 and 48
    megapixels, and the service worker on GitHub Pages.
 
 ## The models
@@ -284,13 +286,14 @@ the same answers as the native program. The scripts are in [evaluation/web/model
 ### The files for browsers
 
 [tools/web_models.py](../tools/web_models.py) makes them from the released models, and checks that both give the same answers.
-They belong into the release `beaker-web-models-v1`:
+They are in the release `beaker-web-models-v1`. The cutout model needs no changes for browsers, so they download the same file
+as the command, from the release `beaker-cutout-model-v4`:
 
 | | Released file | For browsers | Brotli |
 |---|---|---|---|
 | Detector | 31.6 MB | 31.4 MB | 27.8 MB |
 | Species | 29.8 MB | 29.7 MB | 26.3 MB |
-| Cutout | 46.4 MB | 47.6 MB | 40.5 MB |
+| Cutout | 2.6 MB | the same file | CUTBR |
 | Quality | 11.8 MB | 11.8 MB | 7.1 MB |
 | ONNX Runtime Web 1.31.1 | | 14.8 MB (`wasm`, CPU only), 17.9 MB (`jspi`) or 28.7 MB (`asyncify`) | from jsDelivr 3.3 MB (`jspi`) or 6.0 MB (`asyncify`) |
 
@@ -303,7 +306,7 @@ second table in `beaker/src/models.rs` and into `beaker-gui/web/models.md5`, and
 none.
 
 The files store 8-bit weights and compute in 32 bits, which every GPU supports. One set of files is enough for the GPU and the
-CPU. [Computing in 16 bits](#on-the-gpu) saves 23% of the time for the cutout and 12% for the detector on an RTX A4000, but the
+CPU. [Computing in 16 bits](#on-the-gpu) saves 12% of the time for the detector on an RTX A4000, but the
 browser must support `shader-f16`, and we have only compared its answers on 10 photos. Evaluate it with beaker's own test sets
 before you ship it.
 
@@ -314,7 +317,6 @@ These are the differences from the released files. The rest of the library does 
 | Species | One bird per run | `Model::ask` runs the birds of a batch one after the other |
 | Species | Unknown values of the place are -9999 instead of NaN, which shaders cannot test for | `Model::ask` replaces them |
 | Quality | One score instead of 421 | Beaker only reads the first one |
-| Cutout | The largest convolution is computed in parts | nothing to do. It reduces the memory on the CPU from 2.1 to 1.7 GB |
 
 **The released quality model does not open in a browser**, because it declares wrong shapes for some intermediate values.
 Native ONNX Runtime only logs a warning. The rewritten file does not have them.
