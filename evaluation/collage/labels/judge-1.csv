@@ -1,0 +1,659 @@
+number,verdict,reason
+1,leave out,hidden
+2,keep,
+3,keep,
+4,leave out,hidden
+5,keep,
+6,keep,
+7,keep,
+8,leave out,blurred
+9,keep,
+10,unsure,hidden
+11,unsure,cut off
+12,keep,
+13,leave out,too small
+14,keep,
+15,leave out,cut off
+16,keep,
+17,leave out,hidden
+18,leave out,too small
+19,leave out,no bird
+20,keep,
+21,unsure,blurred
+22,unsure,hidden
+23,leave out,hidden
+24,leave out,too small
+25,keep,
+26,unsure,hidden
+27,unsure,hidden
+28,leave out,hidden
+29,unsure,too small
+30,leave out,cut off
+31,leave out,hidden
+32,unsure,bad cutout
+33,leave out,too small
+34,keep,
+35,leave out,bad cutout
+36,leave out,hidden
+37,unsure,hidden
+38,leave out,too small
+39,leave out,hidden
+40,leave out,hidden
+41,unsure,too small
+42,keep,
+43,unsure,hidden
+44,leave out,cut off
+45,unsure,too small
+46,leave out,cut off
+47,leave out,hidden
+48,keep,
+49,leave out,hidden
+50,leave out,cut off
+51,keep,
+52,unsure,hidden
+53,keep,
+54,keep,
+55,leave out,hidden
+56,keep,
+57,keep,
+58,keep,
+59,leave out,too small
+60,leave out,too small
+61,keep,
+62,leave out,blurred
+63,keep,
+64,keep,
+65,unsure,hidden
+66,leave out,hidden
+67,keep,
+68,leave out,hidden
+69,keep,
+70,leave out,blurred
+71,keep,
+72,keep,
+73,keep,
+74,keep,
+75,keep,
+76,unsure,blurred
+77,unsure,blurred
+78,leave out,hidden
+79,keep,
+80,keep,
+81,keep,
+82,leave out,too small
+83,leave out,blurred
+84,unsure,too small
+85,unsure,bad cutout
+86,leave out,too small
+87,unsure,blurred
+88,unsure,blurred
+89,keep,
+90,keep,
+91,unsure,bad cutout
+92,keep,
+93,keep,
+94,keep,
+95,unsure,blurred
+96,leave out,blurred
+97,unsure,blurred
+98,unsure,hidden
+99,leave out,hidden
+100,keep,
+101,keep,
+102,leave out,too small
+103,leave out,bad cutout
+104,unsure,too small
+105,leave out,hidden
+106,unsure,hidden
+107,leave out,too small
+108,unsure,too small
+109,unsure,hidden
+110,leave out,no bird
+111,keep,
+112,keep,
+113,unsure,blurred
+114,keep,
+115,keep,
+116,keep,
+117,keep,
+118,keep,
+119,leave out,hidden
+120,unsure,hidden
+121,leave out,no bird
+122,leave out,blurred
+123,leave out,blurred
+124,leave out,blurred
+125,leave out,hidden
+126,leave out,no bird
+127,keep,
+128,keep,
+129,unsure,bad cutout
+130,keep,
+131,keep,
+132,unsure,cut off
+133,keep,
+134,keep,
+135,keep,
+136,keep,
+137,unsure,cut off
+138,unsure,hidden
+139,unsure,too small
+140,keep,
+141,leave out,hidden
+142,leave out,too small
+143,keep,
+144,unsure,hidden
+145,leave out,too small
+146,keep,
+147,leave out,hidden
+148,unsure,cut off
+149,unsure,hidden
+150,keep,
+151,leave out,blurred
+152,unsure,too small
+153,keep,
+154,keep,
+155,keep,
+156,unsure,bad cutout
+157,leave out,hidden
+158,keep,
+159,keep,
+160,leave out,no bird
+161,unsure,hidden
+162,keep,
+163,leave out,hidden
+164,leave out,hidden
+165,keep,
+166,keep,
+167,leave out,too small
+168,leave out,too small
+169,leave out,too small
+170,unsure,blurred
+171,keep,
+172,leave out,no bird
+173,leave out,hidden
+174,keep,
+175,unsure,blurred
+176,keep,
+177,leave out,hidden
+178,leave out,bad cutout
+179,keep,
+180,leave out,too small
+181,keep,
+182,keep,
+183,keep,
+184,keep,
+185,keep,
+186,keep,
+187,leave out,hidden
+188,keep,
+189,unsure,bad cutout
+190,leave out,too small
+191,leave out,cut off
+192,leave out,hidden
+193,unsure,hidden
+194,keep,
+195,keep,
+196,unsure,too small
+197,leave out,no bird
+198,unsure,cut off
+199,leave out,hidden
+200,keep,
+201,leave out,hidden
+202,keep,
+203,unsure,cut off
+204,keep,
+205,unsure,hidden
+206,keep,
+207,leave out,blurred
+208,leave out,blurred
+209,leave out,blurred
+210,keep,
+211,unsure,hidden
+212,unsure,hidden
+213,leave out,blurred
+214,unsure,too small
+215,leave out,bad cutout
+216,unsure,hidden
+217,unsure,blurred
+218,keep,
+219,leave out,no bird
+220,keep,
+221,leave out,blurred
+222,keep,
+223,unsure,hidden
+224,unsure,blurred
+225,leave out,cut off
+226,keep,
+227,keep,
+228,unsure,blurred
+229,leave out,cut off
+230,keep,
+231,keep,
+232,leave out,hidden
+233,leave out,hidden
+234,keep,
+235,keep,
+236,leave out,too small
+237,leave out,hidden
+238,leave out,cut off
+239,unsure,too small
+240,keep,
+241,leave out,cut off
+242,unsure,hidden
+243,leave out,blurred
+244,keep,
+245,keep,
+246,unsure,blurred
+247,leave out,hidden
+248,keep,
+249,leave out,hidden
+250,leave out,hidden
+251,keep,
+252,keep,
+253,unsure,too small
+254,keep,
+255,keep,
+256,leave out,too small
+257,unsure,hidden
+258,keep,
+259,leave out,hidden
+260,leave out,no bird
+261,unsure,too small
+262,keep,
+263,keep,
+264,unsure,too small
+265,leave out,bad cutout
+266,leave out,blurred
+267,leave out,hidden
+268,unsure,hidden
+269,unsure,hidden
+270,keep,
+271,keep,
+272,leave out,no bird
+273,leave out,hidden
+274,unsure,hidden
+275,unsure,hidden
+276,keep,
+277,leave out,hidden
+278,leave out,no bird
+279,keep,
+280,leave out,hidden
+281,leave out,blurred
+282,keep,
+283,leave out,blurred
+284,keep,
+285,leave out,hidden
+286,keep,
+287,leave out,hidden
+288,leave out,hidden
+289,keep,
+290,keep,
+291,leave out,too small
+292,leave out,blurred
+293,keep,
+294,leave out,no bird
+295,leave out,hidden
+296,leave out,blurred
+297,leave out,hidden
+298,keep,
+299,leave out,bad cutout
+300,keep,
+301,keep,
+302,unsure,hidden
+303,leave out,hidden
+304,leave out,blurred
+305,leave out,blurred
+306,leave out,cut off
+307,leave out,hidden
+308,keep,
+309,leave out,cut off
+310,keep,
+311,unsure,too small
+312,unsure,cut off
+313,leave out,blurred
+314,keep,
+315,keep,
+316,keep,
+317,keep,
+318,keep,
+319,leave out,hidden
+320,leave out,hidden
+321,leave out,too small
+322,leave out,too small
+323,unsure,cut off
+324,unsure,bad cutout
+325,keep,
+326,keep,
+327,leave out,too small
+328,keep,
+329,unsure,blurred
+330,keep,
+331,leave out,cut off
+332,unsure,too small
+333,unsure,bad cutout
+334,keep,
+335,unsure,cut off
+336,keep,
+337,leave out,too small
+338,leave out,hidden
+339,leave out,hidden
+340,leave out,too small
+341,leave out,hidden
+342,keep,
+343,leave out,blurred
+344,unsure,bad cutout
+345,keep,
+346,unsure,cut off
+347,keep,
+348,unsure,too small
+349,keep,
+350,keep,
+351,keep,
+352,keep,
+353,unsure,blurred
+354,keep,
+355,keep,
+356,leave out,too small
+357,leave out,hidden
+358,leave out,hidden
+359,keep,
+360,unsure,hidden
+361,leave out,hidden
+362,keep,
+363,unsure,blurred
+364,leave out,too small
+365,keep,
+366,leave out,hidden
+367,leave out,blurred
+368,keep,
+369,leave out,hidden
+370,keep,
+371,unsure,bad cutout
+372,unsure,hidden
+373,leave out,hidden
+374,keep,
+375,unsure,hidden
+376,leave out,too small
+377,keep,
+378,keep,
+379,keep,
+380,keep,
+381,leave out,hidden
+382,unsure,too small
+383,unsure,too small
+384,leave out,no bird
+385,keep,
+386,leave out,blurred
+387,unsure,hidden
+388,keep,
+389,leave out,blurred
+390,keep,
+391,unsure,bad cutout
+392,unsure,too small
+393,unsure,hidden
+394,leave out,blurred
+395,keep,
+396,leave out,hidden
+397,keep,
+398,keep,
+399,keep,
+400,keep,
+401,leave out,bad cutout
+402,leave out,too small
+403,leave out,hidden
+404,unsure,blurred
+405,leave out,no bird
+406,keep,
+407,leave out,too small
+408,leave out,hidden
+409,keep,
+410,leave out,too small
+411,keep,
+412,leave out,blurred
+413,unsure,hidden
+414,leave out,hidden
+415,keep,
+416,unsure,too small
+417,keep,
+418,keep,
+419,leave out,hidden
+420,keep,
+421,keep,
+422,keep,
+423,keep,
+424,unsure,hidden
+425,leave out,cut off
+426,leave out,cut off
+427,unsure,blurred
+428,keep,
+429,keep,
+430,keep,
+431,unsure,too small
+432,unsure,cut off
+433,unsure,hidden
+434,keep,
+435,keep,
+436,keep,
+437,unsure,too small
+438,keep,
+439,keep,
+440,leave out,too small
+441,leave out,blurred
+442,leave out,too small
+443,keep,
+444,keep,
+445,leave out,blurred
+446,unsure,too small
+447,unsure,cut off
+448,unsure,hidden
+449,leave out,blurred
+450,keep,
+451,leave out,hidden
+452,unsure,hidden
+453,unsure,too small
+454,unsure,blurred
+455,leave out,no bird
+456,unsure,blurred
+457,keep,
+458,leave out,hidden
+459,keep,
+460,keep,
+461,leave out,blurred
+462,keep,
+463,unsure,hidden
+464,keep,
+465,leave out,blurred
+466,keep,
+467,leave out,hidden
+468,leave out,too small
+469,keep,
+470,leave out,no bird
+471,keep,
+472,keep,
+473,keep,
+474,keep,
+475,keep,
+476,unsure,blurred
+477,leave out,too small
+478,keep,
+479,keep,
+480,unsure,blurred
+481,keep,
+482,keep,
+483,leave out,hidden
+484,keep,
+485,keep,
+486,keep,
+487,keep,
+488,keep,
+489,leave out,hidden
+490,keep,
+491,unsure,hidden
+492,leave out,blurred
+493,keep,
+494,unsure,hidden
+495,keep,
+496,keep,
+497,leave out,blurred
+498,unsure,hidden
+499,leave out,cut off
+500,unsure,cut off
+501,keep,
+502,keep,
+503,leave out,too small
+504,keep,
+505,keep,
+506,leave out,hidden
+507,keep,
+508,leave out,blurred
+509,leave out,too small
+510,leave out,hidden
+511,keep,
+512,keep,
+513,unsure,bad cutout
+514,keep,
+515,keep,
+516,unsure,blurred
+517,unsure,blurred
+518,leave out,blurred
+519,unsure,cut off
+520,keep,
+521,leave out,too small
+522,unsure,too small
+523,keep,
+524,keep,
+525,leave out,cut off
+526,unsure,blurred
+527,keep,
+528,keep,
+529,unsure,too small
+530,unsure,cut off
+531,unsure,hidden
+532,keep,
+533,unsure,blurred
+534,unsure,hidden
+535,unsure,hidden
+536,keep,
+537,unsure,hidden
+538,leave out,too small
+539,leave out,hidden
+540,keep,
+541,unsure,blurred
+542,keep,
+543,keep,
+544,leave out,too small
+545,leave out,too small
+546,keep,
+547,unsure,bad cutout
+548,leave out,cut off
+549,keep,
+550,keep,
+551,keep,
+552,keep,
+553,unsure,cut off
+554,keep,
+555,keep,
+556,leave out,hidden
+557,keep,
+558,keep,
+559,unsure,too small
+560,keep,
+561,keep,
+562,keep,
+563,leave out,blurred
+564,keep,
+565,leave out,too small
+566,leave out,too small
+567,leave out,bad cutout
+568,leave out,too small
+569,leave out,hidden
+570,keep,
+571,keep,
+572,leave out,too small
+573,leave out,too small
+574,leave out,too small
+575,unsure,too small
+576,keep,
+577,unsure,bad cutout
+578,keep,
+579,unsure,blurred
+580,unsure,hidden
+581,leave out,blurred
+582,leave out,no bird
+583,keep,
+584,unsure,hidden
+585,leave out,too small
+586,leave out,cut off
+587,unsure,hidden
+588,keep,
+589,keep,
+590,keep,
+591,keep,
+592,keep,
+593,leave out,hidden
+594,unsure,hidden
+595,keep,
+596,leave out,too small
+597,keep,
+598,leave out,hidden
+599,keep,
+600,keep,
+601,keep,
+602,unsure,hidden
+603,leave out,too small
+604,keep,
+605,unsure,blurred
+606,leave out,blurred
+607,leave out,blurred
+608,unsure,hidden
+609,leave out,no bird
+610,leave out,no bird
+611,keep,
+612,leave out,hidden
+613,leave out,blurred
+614,leave out,too small
+615,keep,
+616,leave out,too small
+617,leave out,hidden
+618,keep,
+619,leave out,too small
+620,unsure,hidden
+621,keep,
+622,leave out,too small
+623,keep,
+624,leave out,no bird
+625,keep,
+626,keep,
+627,keep,
+628,keep,
+629,keep,
+630,unsure,too small
+631,unsure,blurred
+632,keep,
+633,keep,
+634,leave out,blurred
+635,leave out,blurred
+636,unsure,cut off
+637,leave out,hidden
+638,keep,
+639,keep,
+640,keep,
+641,unsure,blurred
+642,unsure,hidden
+643,keep,
+644,unsure,blurred
+645,keep,
+646,leave out,cut off
+647,unsure,bad cutout
+648,leave out,blurred
+649,unsure,hidden
+650,keep,
+651,leave out,too small
+652,unsure,blurred
+653,keep,
+654,unsure,hidden
+655,leave out,cut off
+656,keep,
+657,leave out,too small
+658,unsure,cut off

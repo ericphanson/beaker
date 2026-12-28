@@ -332,7 +332,7 @@ def program(part: str) -> None:
             same = (rules.left_out(sample.birds) == rows[title.split("'")[0].lower()]).sum()
             print(f"{title} rules, from beaker's numbers, which agree with the program on {same} of {len(chosen)} birds:\n")
             by_rule(sample, rules.flaws(sample.birds))
-        by_reason(sample, chosen)
+            by_reason(sample, rules.left_out(sample.birds))
 
 
 def main() -> None:

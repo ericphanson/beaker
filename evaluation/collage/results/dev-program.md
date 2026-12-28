@@ -20,6 +20,15 @@ Today's rules, from beaker's numbers, which agree with the program on 175 of 175
 | no head | 16 | 2 | 11 | 68.8 (43.8 to 87.5) | 12.5 (0.0 to 31.2) | 4: 2 / 2 | +0.0 (-2.3 to +2.3) |
 | cut off | 31 | 9 | 15 | 57.7 (38.2 to 74.5) | 18.5 (8.8 to 31.7) | 17: 8 / 5 | -0.2 (-1.6 to +1.3) |
 
+| Reason of a judge | Unwanted birds | Left out, % |
+| --- | --- | --- |
+| cut off | 5 | 100.0 (100.0 to 100.0) |
+| hidden | 23 | 66.2 (49.0 to 86.8) |
+| blurred | 22 | 52.5 (33.5 to 73.1) |
+| too small | 18 | 92.9 (78.1 to 100.0) |
+| bad cutout | 2 | 44.8 (0.0 to 100.0) |
+| no bird | 1 | 0.0 (0.0 to 0.0) |
+
 Chosen rules, from beaker's numbers, which agree with the program on 175 of 175 birds:
 
 | Rule | Birds | Wanted | Unwanted | Unwanted, % | Wanted, % | Alone: wanted / unwanted | Without it |
@@ -61,6 +70,15 @@ Today's rules, from beaker's numbers, which agree with the program on 136 of 136
 | no head | 16 | 1 | 15 | 93.8 (81.2 to 100.0) | 6.2 (0.0 to 18.8) | 3: 1 / 2 | +0.8 (-1.7 to +3.4) |
 | cut off | 42 | 7 | 26 | 61.7 (47.4 to 74.9) | 15.3 (4.8 to 27.0) | 19: 4 / 8 | +3.7 (-2.7 to +10.1) |
 
+| Reason of a judge | Unwanted birds | Left out, % |
+| --- | --- | --- |
+| cut off | 7 | 100.0 (100.0 to 100.0) |
+| hidden | 15 | 86.0 (63.1 to 100.0) |
+| blurred | 5 | 100.0 (100.0 to 100.0) |
+| too small | 19 | 100.0 (100.0 to 100.0) |
+| bad cutout | 2 | 100.0 (100.0 to 100.0) |
+| no bird | 6 | 76.9 (26.2 to 100.0) |
+
 Chosen rules, from beaker's numbers, which agree with the program on 136 of 136 birds:
 
 | Rule | Birds | Wanted | Unwanted | Unwanted, % | Wanted, % | Alone: wanted / unwanted | Without it |
@@ -101,6 +119,15 @@ Today's rules, from beaker's numbers, which agree with the program on 311 of 311
 | torn | 32 | 0 | 22 | 74.9 (57.8 to 88.9) | 0.0 (0.0 to 0.0) | 30: 0 / 21 | +4.0 (+3.1 to +4.8) |
 | no head | 32 | 3 | 26 | 83.4 (70.9 to 94.8) | 8.8 (0.0 to 19.8) | 7: 3 / 4 | +0.4 (-1.4 to +2.2) |
 | cut off | 73 | 16 | 41 | 60.7 (49.2 to 71.9) | 16.0 (7.9 to 25.6) | 36: 12 / 13 | +1.7 (-1.4 to +4.7) |
+
+| Reason of a judge | Unwanted birds | Left out, % |
+| --- | --- | --- |
+| cut off | 12 | 100.0 (100.0 to 100.0) |
+| hidden | 38 | 72.5 (57.9 to 87.8) |
+| blurred | 27 | 62.1 (44.3 to 80.0) |
+| too small | 37 | 97.1 (90.6 to 100.0) |
+| bad cutout | 4 | 71.1 (0.0 to 100.0) |
+| no bird | 7 | 63.0 (15.3 to 100.0) |
 
 Chosen rules, from beaker's numbers, which agree with the program on 311 of 311 birds:
 

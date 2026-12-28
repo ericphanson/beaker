@@ -1,21 +1,22 @@
 //! Which birds would spoil a picture.
 //!
-//! `evaluation/collage/RESULTS.md` describes how these limits were chosen, and how often people would disagree with them.
+//! The limits were set by eye, and tested later: `evaluation/collage/RESULTS.md` describes how often two judges agreed with them,
+//! and a set of limits that looked better, but did not pass the test.
 
 use serde::{Deserialize, Serialize};
 
 use crate::bird::Bird;
 
-/// A bird that would have to be shown at less than this fraction of the usual size is too small.
-pub(crate) const SMALL: f32 = 0.25;
-/// A bird is blurred if it only looks sharp at less than this fraction of the size at which most others do, or of its own size
-/// if that is less.
-const BLURRED: f32 = 0.5;
-/// A bird is torn, for example by a branch, if its largest piece has less than this fraction of it.
-pub(crate) const WHOLE: f32 = 0.85;
-/// A bird is cut off if it touches the edge of the photo over more than this fraction of its length. Less is only the end of
-/// a tail or of a wing.
-pub(crate) const CUT: f32 = 0.15;
+/// A bird is left out if it would have to be shown at less than this fraction of the usual size, or only looks sharp at less
+/// than this fraction of the size at which most others do.
+pub(crate) const SMALLEST: f32 = 0.4;
+/// The largest piece of an intact cutout has at least this fraction of its area. In others, a branch or a leaf in front of the
+/// bird is missing.
+pub(crate) const WHOLE: f32 = 0.8;
+/// At the edge of the photo, a bird is cut off if it touches the edge over more than this fraction of its length.
+pub(crate) const CUT_AT_EDGE: f32 = 0.05;
+/// Elsewhere, a straight side of this fraction is needed: the cutout model did not see the rest.
+pub(crate) const CUT_ELSEWHERE: f32 = 0.35;
 /// Birds with a flaw are shown anyway if fewer than this many, or than half of all, would remain.
 const FEW: usize = 6;
 
@@ -48,8 +49,8 @@ pub(crate) fn of(bird: &Bird, usual: f32, crisp: f32, has_heads: bool) -> Option
     // Several birds in one cutout have no common head.
     let is_headless = has_heads && bird.head.is_none() && bird.about.others == 0;
     let flaws = [
-        (Flaw::TooSmall, bird.unit < SMALL * usual),
-        (Flaw::Blurred, bird.crisp() < BLURRED * crisp.min(bird.unit)),
+        (Flaw::TooSmall, bird.unit < SMALLEST * usual),
+        (Flaw::Blurred, bird.crisp() < SMALLEST * crisp),
         (Flaw::Torn, bird.is_torn()),
         (Flaw::Headless, is_headless),
     ];
@@ -94,15 +95,17 @@ mod tests {
     }
 
     #[test]
-    fn only_the_edge_of_the_photo_cuts_birds_off() {
-        assert_eq!(bird(20, 300, true).is_cut, [false; 4], "the end of a tail");
-        assert_eq!(bird(60, 300, true).is_cut, [false, false, false, true]);
-        assert_eq!(bird(200, 300, false).is_cut, [false; 4], "it is swimming");
+    fn a_short_line_at_the_edge_of_the_photo_cuts_a_bird_off() {
+        let cut_below = [false, false, false, true];
+        assert_eq!(bird(5, 300, true).is_cut, [false; 4]);
+        assert_eq!(bird(20, 300, true).is_cut, cut_below);
+        assert_eq!(bird(20, 300, false).is_cut, [false; 4]);
+        assert_eq!(bird(100, 300, false).is_cut, cut_below);
     }
 
     #[test]
     fn a_bird_is_torn_if_a_large_piece_is_apart() {
-        assert!(bird(200, 150, false).is_torn());
-        assert!(!bird(200, 180, false).is_torn());
+        assert!(bird(0, 140, false).is_torn());
+        assert!(!bird(0, 180, false).is_torn());
     }
 }

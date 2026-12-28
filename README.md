@@ -302,6 +302,10 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 - If a bird is missing from a cutout, it is usually because the detector didn't find it. Occasionally, this happens to a large bird with a confidence just below 0.5. In that case, try again with a lower `--confidence`.
 - Everything outside the detected bounding box is removed, so toes, a tail or a wing that stick out of the box are cut off. Things that touch the bird inside the box, such as a branch, may remain.
 
+**Collages** ([evaluation](./evaluation/collage/RESULTS.md))
+
+- Beaker leaves some good birds out of a collage, and keeps some bad ones. In our test with ordinary photos, it left out 7% of the birds that two AI judges wanted, and kept 31% of those that they didn't want, mostly because they were blurry or partly hidden. In the GUI, you can put a bird back or take it out with one click.
+
 See [Culling](#culling) for the limitations of `beaker cull`.
 
 ## Models

@@ -388,7 +388,7 @@ pub fn arrange_with(
     // Birds with more detail can be a little larger. Those with few pixels have to be smaller.
     let weight = |&k: &usize| {
         let detailed = libm::powf(birds[k].crisp() / crisp, 0.35).clamp(0.72, 1.12);
-        detailed.min(birds[k].unit / usual).max(flaw::SMALL)
+        detailed.min(birds[k].unit / usual).max(flaw::SMALLEST)
     };
     let enlarged = room / usual;
     let task = Task {
@@ -686,7 +686,6 @@ mod tests {
     #[test]
     fn bad_birds_are_left_out_while_there_are_enough_others() {
         let mut birds = made_up::birds(12);
-        birds[2].shrink(3.0);
         birds[4].shrink(20.0);
         birds[7].is_cut = [true, false, true, false];
         let style = Style::of(Layout::Packed);

@@ -377,7 +377,12 @@ fn cut_sides(pixels: &RgbaImage, at_edge: [bool; 4]) -> [bool; 4] {
         let (x, y, width, height) = lines[side];
         let line = crop_imm(pixels, x, y, width, height).to_image();
         let solid = line.pixels().filter(|p| p.0[3] >= 128).count() as f32;
-        at_edge[side] && solid > longest * flaw::CUT
+        let least = if at_edge[side] {
+            flaw::CUT_AT_EDGE
+        } else {
+            flaw::CUT_ELSEWHERE
+        };
+        solid > longest * least
     })
 }
 
