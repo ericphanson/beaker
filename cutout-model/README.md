@@ -50,7 +50,8 @@ in `evaluation/` is among them, nor any other photo by the same photographers, a
 the bounding box and finds the right bird, but its edges are coarse. The label combines them: the bird from SAM, or from a person's
 outline if there is one, and the edges from BiRefNet. Pixels on which they contradict each other are ignored in training, and crops on
 which they don't agree at all are dropped. We labeled 34,000 crops and kept 30,000, which show birds of 28 to 1,600 pixels. Almost half
-of the crops contain more than one bird.
+of the crops contain more than one bird. For the first 14,000 labels, the measured agreement was lost when we stopped the run early, so
+we dropped the crops whose label doesn't fill the bounding box (intersection over union below 0.8) instead.
 
 The photos remain under their own licenses. Several sources only allow non-commercial research, so beaker does not redistribute any of the
 photos.
