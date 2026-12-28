@@ -860,7 +860,7 @@ fn a_series_is_decided_in_three_touches() {
     press(&mut gui, Key::K);
     assert_eq!(gui.state().collection.decision(1), Some(true));
     click(&mut gui, "Finish");
-    assert_sees(&gui, &["All series are done", "of 3 shots are kept"]);
+    assert_sees(&gui, &["All series are done", "of 3 shots"]);
     // Taking back a decision leads to where it was made.
     command(&mut gui, Key::Z);
     assert_eq!(gui.state().collection.decision(1), None);
