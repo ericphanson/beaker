@@ -8,6 +8,9 @@ const RAW = '.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
+// With ?frames, a line says how smoothly the last scroll went.
+const frames = new URLSearchParams(location.search).has('frames') ? await import('./frames.js') : null;
+
 // ── Files ──────────────────────────────────────────────────────────────────
 
 // The sizes of the owner's photos, by the paths that beaker knows them by. The worker has the files.
@@ -247,7 +250,7 @@ export const beaker = {
   // Starts the worker with the compiled program. `program` has the functions that beaker-gui exports, once `ready` is
   // resolved.
   begin: (compiled, program, ready) => {
-    [module, app] = [compiled, program];
+    [module, app] = [compiled, frames?.watch(canvas, program) ?? program];
     isReady = ready.then(() => { isRunning = true; });
     startWorker();
   },
@@ -257,6 +260,7 @@ export const beaker = {
   append: (name, lines) => send('append', name, lines),
   back: () => history.back(),
   hasNotches: () => hasNotches,
+  report: () => frames?.report(),
   dropped: () => dropped.splice(0),
   covered: () => safe,
   canPickFolders: () => !isTouch && 'webkitdirectory' in HTMLInputElement.prototype,
