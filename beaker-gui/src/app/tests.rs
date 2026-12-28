@@ -620,6 +620,16 @@ fn birds(gui: &Gui) -> Vec<Pose> {
     poses.map(pose).collect()
 }
 
+/// How many birds are not where they were. The others can be in front of other ones now.
+fn moved(before: &[Pose], now: &[Pose]) -> usize {
+    let is_same = |one: &Pose, other: &Pose| {
+        let is_near = (one.1 - other.1).length() < 0.5 && (one.2 - other.2).abs() < 0.5;
+        (one.0, one.3) == (other.0, other.3) && is_near
+    };
+    let has_moved = |one: &&Pose| !now.iter().any(|other| is_same(one, other));
+    before.iter().filter(has_moved).count()
+}
+
 /// Waits until the birds of the collage are still.
 fn rest(gui: &mut Gui) {
     settle(gui);
@@ -698,7 +708,7 @@ fn a_finger_moves_a_bird_and_nothing_else() {
     let at = gui.state().views.collages.a_bird();
     let by = inward(&gui, at, [40.0, 100.0]);
     drag(&mut gui, at, by, false);
-    let moved = birds(&gui);
+    let second = birds(&gui);
     // Then it is held. To let go of it takes a touch.
     let at = [at[0] + by[0], at[1] + by[1]];
     let by = inward(&gui, at, [30.0, 20.0]);
@@ -708,13 +718,10 @@ fn a_finger_moves_a_bird_and_nothing_else() {
     touch(&mut gui, End, at);
     assert!(!sees(&gui, "Take out"));
     // Each movement is undone alone.
-    for before in [moved, first] {
+    for before in [second, first] {
         click(&mut gui, "Undo");
         rest(&mut gui);
-        for bird in birds(&gui) {
-            let known = before.iter().find(|known| known.0 == bird.0).unwrap();
-            assert!((bird.1 - known.1).length() < 0.5, "{bird:?} was {known:?}");
-        }
+        assert_eq!(moved(&before, &birds(&gui)), 0);
     }
     let at = gui.state().views.collages.a_bird();
     let by = inward(&gui, at, [0.0, 60.0]);
@@ -740,13 +747,6 @@ fn what_a_person_has_moved_is_not_arranged_anew() {
     gui.state_mut().views.collages.cut_anew();
     rest(&mut gui);
     let second = birds(&gui);
-    // Another arrangement can leave out other birds.
-    let moved = |a: &[Pose], b: &[Pose]| {
-        let is_same =
-            |one: &Pose, other: &Pose| one.0 == other.0 && (one.1 - other.1).length() < 0.5;
-        let is_still = |one: &&Pose| b.iter().any(|other| is_same(one, other));
-        a.len() - a.iter().filter(is_still).count()
-    };
     assert!(moved(&first, &second) > 6);
     // It has been ordered, but is not on the screen when the finger comes.
     gui.state_mut().views.collages.cut_anew();
@@ -792,9 +792,7 @@ fn birds_look_at_a_finger_beside_them() {
     touch(&mut gui, End, other);
     gui.run_steps(70);
     rest(&mut gui);
-    for (now, first) in birds(&gui).iter().zip(&first) {
-        assert!((now.1 - first.1).length() < 0.5 && (now.2 - first.2).abs() < 0.5);
-    }
+    assert_eq!(moved(&first, &birds(&gui)), 0);
 }
 
 #[test]
