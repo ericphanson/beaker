@@ -185,4 +185,5 @@ cargo test --release -- --nocapture thousands
 - **Series:** a computer has no list of the other series beside the film.
 - **Filters** have no "kept" and "rejected" yet, so the page after the last series is the only list of the photos that are kept.
 - **Collages** only say that the command line makes them. The examples already have cutouts, in `examples/cutouts/`.
+- **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
 - Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.

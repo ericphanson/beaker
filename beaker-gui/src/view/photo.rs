@@ -266,7 +266,9 @@ pub fn controls(
             if let Some(k) = Segmented::new(&names, here).tall().show(ui) {
                 picture.go(ways[k].0);
             }
-            let Some(sides) = sides else {
+            // A finger slides to the next photo, too.
+            let has_room = ui.available_width() > 110.0;
+            let Some(sides) = sides.filter(|_| has_room) else {
                 return;
             };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

@@ -694,7 +694,7 @@ pub fn drawer(
     }
     let open_tab = open.filter(|&open| open < tabs.len());
     let bar_height = if is_column {
-        46.0 * tabs.len().div_ceil(4) as f32
+        46.0 * tabs.len().div_ceil(3) as f32
     } else {
         TABS
     };
@@ -703,9 +703,9 @@ pub fn drawer(
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         if is_column {
             let inner = bar.shrink2(vec2(8.0, 0.0));
-            let width = inner.width() / 4.0;
+            let width = inner.width() / 3.0;
             for (k, tab) in tabs.iter().enumerate() {
-                let min = inner.min + vec2((k % 4) as f32 * width, (k / 4) as f32 * 46.0);
+                let min = inner.min + vec2((k % 3) as f32 * width, (k / 3) as f32 * 46.0);
                 let place = Rect::from_min_size(min, vec2(width, 46.0));
                 drawer_tab(ui, place, tab, k, open);
             }

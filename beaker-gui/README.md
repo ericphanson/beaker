@@ -14,7 +14,9 @@ You can also start it without arguments and open or drop folders and photos. Sub
 
 The GUI also runs in browsers, on phones as well as on computers. It opens with example photos there, and your own photos stay on your device. It cannot save files in a browser yet.
 
-![The species, the filters and one species on a phone](docs/phone.jpg)
+![A phone: the opening, the head of a bird, and a series](docs/phone.jpg)
+
+![A computer: a photo with what beaker found in it](docs/photo.jpg)
 
 There are four tabs:
 

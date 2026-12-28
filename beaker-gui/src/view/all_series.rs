@@ -133,8 +133,10 @@ impl View for AllSeries {
         }
         if !rows.is_empty() {
             let text = match (begun, open) {
+                // Beside a phone on its side, buttons are narrow.
+                (false, _) if cx.frame == Frame::Side => "Begin",
                 (false, _) => "Go through them",
-                (_, 0) => "See the result",
+                (_, 0) => "Result",
                 _ => "Go on",
             };
             let verb = Verb::new(text, go(after(cx, &rows, None))).look(Look::Main);
