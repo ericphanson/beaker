@@ -89,6 +89,8 @@ pub struct App {
     message: Option<Message>,
     /// How far the view was scrolled in the last frame.
     scrolled: f32,
+    /// Whether it has scrolled since the frame before.
+    is_moving: bool,
     away: Away,
     /// The place and the level for which `away` holds.
     away_at: (Place, usize),
@@ -143,6 +145,7 @@ impl App {
             open: Open::default(),
             message: None,
             scrolled: 0.0,
+            is_moving: false,
             away: Away::default(),
             away_at: (Place::LifeList, 0),
             flights: Flights::default(),
@@ -314,8 +317,8 @@ impl App {
             ctx.request_repaint();
             return;
         }
-        // Uploading many pictures at once would stop the scrolling.
-        let mut room = 400;
+        // Uploading many pictures at once would stop the scrolling. While the view moves, one large tile fills the room.
+        let mut room = if self.is_moving { 50 } else { 400 };
         let mut has_changed = false;
         while room > 0 {
             let Ok(news) = self.news.try_recv() else {
@@ -989,6 +992,7 @@ impl App {
                 ui.label("It closes as soon as that is done.");
             });
         }
+        self.is_moving = cx.scrolled != self.scrolled;
         self.scrolled = cx.scrolled;
         let actions = cx.actions;
         (self.views, self.sheets) = (views, sheets);
