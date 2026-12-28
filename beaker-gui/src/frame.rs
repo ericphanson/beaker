@@ -498,8 +498,10 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, away: &Away)
                 match &title.aside {
                     Aside::Nothing => {}
                     Aside::Text(text) => drop(widgets::note(ui, text)),
-                    // On a phone it is in the strip.
-                    Aside::Menu(text, over) if cx.frame.is_desk() => {
+                    // On a phone, "View" is in the strip.
+                    Aside::Menu(text, over)
+                        if cx.frame.is_desk() || *over == Over::Rules && is_first_level =>
+                    {
                         let button = Button::new(text).look(Look::Bare).menu();
                         let response = button.show(ui);
                         crate::sheets::note_button(ui, *over, response.rect);

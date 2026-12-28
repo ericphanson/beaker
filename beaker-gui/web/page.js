@@ -106,6 +106,7 @@ function startWorker() {
 }
 
 function hear(data) {
+  if (data.made) made = data.made;
   if (data.text) app.hear(data.text, data.pixels);
   if (data.own) app.hear_own(data.own);
   if ('holds' in data) store(HOLDS, JSON.stringify(data.holds ? { path: data.holds, times: reloads + 1 } : {}));
@@ -128,6 +129,33 @@ function fail({ failed, held }) {
   else app.give_up(failed);
 }
 
+// ── Finished files ─────────────────────────────────────────────────────────
+
+let made; // The files that the worker has made, and an archive of them
+const MOST_TO_SHARE = 100;
+
+// Browsers only share files right after a touch, so the file has to be there before.
+function canShare(name, type) {
+  return isTouch && !!quietly(() => navigator.canShare?.({ files: [new File(['x'], name, { type })] }));
+}
+
+const canShareFiles = () => isTouch && made?.files.length <= MOST_TO_SHARE && !!quietly(() => navigator.canShare?.({ files: made.files }));
+
+function handOver(isShared) {
+  if (!made?.files.length) return;
+  const { files, archive } = made;
+  if (isShared) {
+    navigator.share({ files }).catch(() => {}); // Closed by somebody
+    return;
+  }
+  const file = files.length > 1 ? archive : files[0];
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 // The paths of the photos that are stored, as JSON for `work::web::Own`. The worker counts their sizes later.
 async function own() {
   try {
@@ -144,11 +172,13 @@ async function own() {
   return JSON.stringify({ paths: [...known.keys()].sort(), bytes: 0, without_original: 0 });
 }
 
-function removeOwn() {
-  known.clear();
-  given.length = avoid.length = 0;
+function removeOwn(kept) {
+  for (const path of known.keys()) if (!kept.includes(path)) known.delete(path);
+  given.splice(0, given.length, ...given.filter(([path]) => kept.includes(path)));
+  avoid.length = 0;
   store(AVOID, '[]');
   send('removeOwn');
+  if (given.length) send('files', given);
 }
 
 // ── The history ────────────────────────────────────────────────────────────
@@ -254,6 +284,7 @@ export const beaker = {
     isReady = ready.then(() => { isRunning = true; });
     startWorker();
   },
+  canShare, canShareFiles, handOver,
   models: () => MODELS.href,
   runtime: () => ORT,
   order: text => send('order', text),

@@ -68,7 +68,7 @@ pub struct Sheets {
     models: models::Models,
     name: name::Names,
     rules: rules::Choosing,
-    save: save::Save,
+    pub save: save::Save,
     settings: settings::Page,
     view: view::Arrange,
     work: work::Work,
@@ -107,6 +107,7 @@ impl Sheets {
             match open {
                 Some(Over::Find) => self.find = find::Find::default(),
                 Some(Over::Name) => self.name = name::Names::default(),
+                Some(Over::Save) => self.save.begin(cx),
                 Some(Over::Settings) => self.settings = settings::Page::default(),
                 _ => {}
             }

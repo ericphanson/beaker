@@ -26,7 +26,7 @@ extern "C" {
     /// What is stored of the owner's photos, as JSON for `work::web::Own`.
     pub async fn own() -> JsValue;
     #[wasm_bindgen(js_name = removeOwn)]
-    pub fn remove_own();
+    pub fn remove_own(kept: Vec<String>);
     /// Sends an order to the worker. See `work::web`.
     pub fn order(text: &str);
     /// Adds lines to a file that is stored about the photos.
@@ -58,6 +58,15 @@ extern "C" {
     pub fn buzz(milliseconds: u32);
     /// Where a button is that opens a text field, for the on-screen keyboard.
     pub fn typing(left: f32, top: f32, right: f32, bottom: f32);
+    /// Whether the phone has a share sheet that takes files like this one.
+    #[wasm_bindgen(js_name = canShare)]
+    pub fn can_share(name: &str, mime: &str) -> bool;
+    /// Whether it takes all the files that the worker has made.
+    #[wasm_bindgen(js_name = canShareFiles)]
+    pub fn can_share_files() -> bool;
+    /// Opens the share sheet with these files, which has to be right after a touch, or downloads them.
+    #[wasm_bindgen(js_name = handOver)]
+    pub fn hand_over(is_shared: bool);
     pub fn stored(key: &str) -> Option<String>;
     pub fn store(key: &str, text: &str);
 }

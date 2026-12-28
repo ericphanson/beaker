@@ -14,7 +14,7 @@ use beaker::record::Record;
 use beaker::series::{rank, Place, Shot, GAP, KEEP};
 use beaker::species::{words, Family, Name, Rank};
 
-pub use filter::{direction, Clause, Doing, Filter, NameClass, When, Yours, MONTHS};
+pub use filter::{direction, Clause, Doing, Filter, NameClass, When, Yours, HABITATS, MONTHS};
 pub use shown::{
     family_title, merged, short, title_of, Group, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
@@ -388,7 +388,20 @@ impl Collection {
         self.stars(photo).map(|stars| stars >= 3)
     }
 
+    /// Whether the model has said what any of the birds is doing. Older results do not have this.
+    pub fn has_poses(&self) -> bool {
+        let mut marks = self.photos.iter().flat_map(|photo| &photo.marks);
+        marks.any(|mark| mark.doing != Doing::Unclear)
+    }
+
+    pub fn has_habitats(&self) -> bool {
+        self.photos
+            .iter()
+            .any(|photo| photo.record.habitat.is_some())
+    }
+
     /// How many photos have stars that are not in their XMP files yet.
+    #[cfg(test)]
     pub fn unsaved_stars(&self) -> usize {
         self.own.stars.len()
     }

@@ -212,7 +212,7 @@ fn a_species_is_found_by_its_name() {
 fn filters_are_words_that_can_be_taken_away() {
     let mut gui = analyzed();
     press(&mut gui, Key::F);
-    assert_sees(&gui, &["Name", "Head", "Doing", "Looks", "When", "Yours"]);
+    assert_sees(&gui, &["Name", "Sharpness", "Looks", "Choice", "When"]);
     let filter = Filter {
         text: "magpie".into(),
         blur: Some(40.0),
@@ -338,11 +338,18 @@ fn ratings_are_saved_and_known_when_the_photos_are_opened_again() {
     let app = first.state_mut();
     app.apply(Action::Rate(vec![0, 3], Some(4)), &ctx);
     app.apply(Action::Rate(vec![1], Some(2)), &ctx);
-    app.apply(Action::SaveStars, &ctx);
+    let own = |photo| crate::collection::Item::bird(photo, 0);
+    let ratings = Plan {
+        what: What::Ratings,
+        ..Plan::default()
+    };
+    let save = Action::Save(Box::new(ratings), vec![own(0), own(1), own(3)]);
+    app.apply(save, &ctx);
     // While files are written, the GUI stays open.
     assert!(app.saving.is_some());
     wait_for_end(&mut first);
-    assert_sees(&first, &["Saved files", "3 photos"]);
+    let saved = first.state().status.saved.as_ref().unwrap();
+    assert_eq!(saved.as_ref().unwrap().text, "Saved 3 XMP files.");
     assert_eq!(first.state().collection.unsaved_stars(), 0);
     let xmp = fs::read_to_string(day.join("0.xmp")).unwrap();
     assert!(xmp.contains("Rating"), "{xmp}");
@@ -738,10 +745,15 @@ fn the_gui_saves_what_cull_does() {
     gui.state_mut().settings.options = options;
     gui.state_mut().open(vec![at("gui")]);
     wait_for_end(&mut gui);
-    for target in [Target::Stars, Target::Folder(at("best of gui"))] {
-        let collection = &gui.state().collection;
-        let fates = (0..4).filter_map(|photo| collection.fate(photo)).collect();
-        gui.state_mut().save(fates, target);
+    for (what, folder) in [(What::Ratings, None), (What::Photos, Some("best of gui"))] {
+        let plan = Plan {
+            what,
+            is_best: true,
+            ..Plan::default()
+        };
+        let items = (0..4).flat_map(|photo| gui.state().collection.items(photo));
+        gui.state_mut().wanted = Some((plan, items.collect()));
+        gui.state_mut().save(folder.map(at));
         wait_for_end(&mut gui);
     }
     let files = |folder: &str| {
@@ -947,8 +959,7 @@ fn photos_are_shown_until_the_first_bird_has_a_name() {
 fn the_opening_is_gone_while_filtering_and_with_own_photos() {
     let folder = tempfile::tempdir().unwrap();
     let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
-    let ctx = gui.ctx.clone();
-    gui.state_mut().apply(Action::Examples, &ctx);
+    gui.state_mut().show_examples();
     let headline = "Have fun with your bird photos";
     wait_until(&mut gui, |gui| sees(gui, "17 species"));
     assert_sees(&gui, &[headline, "in 25 example photos"]);
@@ -965,8 +976,7 @@ fn the_opening_is_gone_while_filtering_and_with_own_photos() {
 fn the_list_ends_with_its_last_tile() {
     let folder = tempfile::tempdir().unwrap();
     let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
-    let ctx = gui.ctx.clone();
-    gui.state_mut().apply(Action::Examples, &ctx);
+    gui.state_mut().show_examples();
     wait_until(&mut gui, |gui| sees(gui, "17 species"));
     gui.hover_at(egui::pos2(200.0, 400.0));
     for _ in 0..60 {

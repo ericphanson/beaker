@@ -170,9 +170,7 @@ impl View for OnePhoto {
             let text = format!("{} shots", series.len());
             verbs.push(Verb::new(text, Action::Visit(Place::Series, step)).icon(Icon::Series));
         }
-        if super::can_save() {
-            verbs.push(Verb::new("Save…", Action::Show(Over::Save)));
-        }
+        verbs.push(Verb::new("Save", Action::Show(Over::Save)));
         verbs
     }
 

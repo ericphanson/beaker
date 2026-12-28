@@ -67,6 +67,21 @@ pub struct Flock {
     poses: Vec<Pose>,
 }
 
+/// Paints one of the birds in the middle of `rect`: the one that was cut out of this photo, if it is among them.
+pub fn one(ui: &Ui, rect: Rect, photo: &str) {
+    READY.with_borrow_mut(|ready| {
+        let ready = ready.get_or_insert_with(|| Ready::new(ui.ctx()));
+        let bird = BIRDS.iter().position(|(name, _)| *name == photo);
+        let picture = &ready.pictures[bird.unwrap_or(2)];
+        let size = picture.resolution_vec2();
+        let size = size * (rect.size() / size).min_elem();
+        let place = Rect::from_center_size(rect.center(), size);
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        ui.painter()
+            .image(picture.id(), place, whole, Color32::WHITE);
+    });
+}
+
 impl Flock {
     /// Shows the birds in the middle of `rect`. Unless something else moves, they look at `goal`.
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, goal: Pos2) {

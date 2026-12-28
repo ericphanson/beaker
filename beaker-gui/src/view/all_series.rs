@@ -127,12 +127,14 @@ impl View for AllSeries {
         // Whoever has begun has settled on the rules.
         if begun {
             verbs.extend(accept(cx, &rows, None));
-        } else if !cx.frame.is_desk() {
-            verbs.push(Verb::new("Rules", Action::Show(Over::Rules)).look(Look::Bare));
         }
         verbs.push(Verb::Space);
-        if super::can_save() && cx.frame.is_desk() {
-            verbs.push(Verb::new("Save…", Action::Show(Over::Save)));
+        if !rows.is_empty() {
+            let text = match cx.frame.is_desk() {
+                true => "Save the best",
+                false => "Save",
+            };
+            verbs.push(Verb::new(text, Action::Show(Over::Save)));
         }
         if !rows.is_empty() {
             let text = match (begun, open) {
@@ -372,9 +374,10 @@ impl View for End {
             false => Look::Off,
         });
         let mut verbs = vec![undo, Verb::Space];
-        if super::can_save() {
-            let kept = beaker::count(kept(cx).len(), "photo");
-            let save = Verb::new(format!("Save the {kept}…"), Action::Show(Over::Save));
+        let kept = kept(cx).len();
+        if kept > 0 {
+            let kept = beaker::count(kept, "photo");
+            let save = Verb::new(format!("Save the {kept}"), Action::Show(Over::Save));
             verbs.push(save.look(Look::Main));
         }
         verbs

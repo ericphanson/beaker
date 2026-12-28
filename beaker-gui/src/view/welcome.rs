@@ -1,16 +1,20 @@
 //! What somebody sees first when the site opens with the examples: a few birds that look at the button that adds photos.
 
-use egui::{pos2, vec2, Rect, RichText, Ui, UiBuilder};
+use beaker::models::Role;
+use egui::{pos2, vec2, Align2, Rect, RichText, Sense, Ui, UiBuilder, WidgetInfo};
 
 use super::{Action, Cx, Pick};
 use crate::flock::Flock;
 use crate::frame::Frame;
+use crate::nav::Place;
+use crate::save::What;
 use crate::style::{ink, medium, pencil, sans, serif, BODY, HEADLINE, TITLE};
-use crate::widgets::{Button, Look};
+use crate::widgets::{self, Button, Icon, Look};
+use crate::work;
 
 /// The height of the text and the button on a phone, and of what is above the birds. The name of the program is there, but
 /// the birds may reach up beside it.
-const TEXT: f32 = 224.0;
+const TEXT: f32 = 268.0;
 const TOP: f32 = 26.0;
 
 #[derive(Default)]
@@ -31,7 +35,8 @@ pub fn height(frame: Frame, area: Rect) -> f32 {
 }
 
 impl Welcome {
-    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect) {
+    /// Returns whether to go to the first of the birds below.
+    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect) -> bool {
         let margin = cx.frame.margin();
         let inner = area.shrink2(vec2(margin, 0.0));
         let (birds, text) = if cx.frame == Frame::Hand {
@@ -49,12 +54,12 @@ impl Welcome {
             (
                 Rect::from_min_max(pos2(split, area.top() + 12.0), inner.max - vec2(0.0, 12.0)),
                 Rect::from_min_max(
-                    pos2(inner.left(), middle - 118.0),
+                    pos2(inner.left(), middle - 164.0),
                     pos2(split - 24.0, area.bottom()),
                 ),
             )
         };
-        let goal = words(&mut ui.new_child(UiBuilder::new().max_rect(text)), cx);
+        let (goal, wants_names) = words(&mut ui.new_child(UiBuilder::new().max_rect(text)), cx);
         self.flock.show(ui, birds, goal);
         if cx.frame == Frame::Hand {
             let at = pos2(inner.left(), area.top() + 10.0);
@@ -63,11 +68,13 @@ impl Welcome {
                 .layout_no_wrap("beaker".into(), serif(TITLE), ink());
             ui.painter().galley(at, name, ink());
         }
+        wants_names
     }
 }
 
-/// Returns the middle of the button, where the birds look.
-fn words(ui: &mut Ui, cx: &mut Cx) -> egui::Pos2 {
+/// Shows the text and the buttons. Returns the middle of the main button, where the birds look, and whether somebody wants
+/// to see the names of the birds.
+fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
     let is_desk = cx.frame == Frame::Desk;
     ui.spacing_mut().item_spacing.y = 0.0;
     let (size, line) = if is_desk {
@@ -77,13 +84,10 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> egui::Pos2 {
     };
     let headline = RichText::new("Have fun with your bird photos").font(serif(size));
     ui.add(egui::Label::new(headline.line_height(Some(line))).wrap());
-    ui.add_space(if is_desk { 14.0 } else { 9.0 });
-    let text =
-        "Make a collage, name the species, pick the sharpest shots, or cut the birds out. Your \
-                photos stay on this device.";
-    let text = RichText::new(text).font(sans(BODY)).color(pencil());
-    ui.add(egui::Label::new(text.line_height(Some(22.0))).wrap());
-    ui.add_space(if is_desk { 22.0 } else { 14.0 });
+    ui.add_space(if is_desk { 14.0 } else { 8.0 });
+    let text = RichText::new("They stay on this device.").font(sans(BODY));
+    ui.label(text.color(pencil()).line_height(Some(22.0)));
+    ui.add_space(if is_desk { 20.0 } else { 12.0 });
     let button = Button::new("Add photos").look(Look::Main).height(50.0);
     // On a phone, either thumb reaches it.
     let width = if cx.frame == Frame::Hand {
@@ -95,5 +99,46 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> egui::Pos2 {
     if response.clicked() {
         cx.act(Action::Ask(Pick::Files));
     }
-    response.rect.center()
+    ui.add_space(if is_desk { 14.0 } else { 6.0 });
+    (response.rect.center(), ways(ui, cx))
+}
+
+/// What one can do, shown with the examples. Returns whether somebody wants to see the names, which are on the same page.
+fn ways(ui: &mut Ui, cx: &mut Cx) -> bool {
+    let mut ways = vec![
+        (Icon::Collages, "Make a collage"),
+        (Icon::Species, "Name the birds"),
+        (Icon::Series, "Pick the best shots"),
+    ];
+    if work::unavailable(Role::Cutout).is_none() {
+        ways.push((Icon::Scissors, "Cut out birds"));
+    }
+    let width = (ui.available_width() / 2.0).min(200.0);
+    let mut wants_names = false;
+    for pair in ways.chunks(2) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for &(icon, text) in pair {
+                let (rect, response) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
+                let painter = ui.painter();
+                let color = if response.hovered() { ink() } else { pencil() };
+                let at = pos2(rect.left() + Icon::SIDE / 2.0, rect.center().y);
+                icon.paint(painter, at, color, false);
+                let at = pos2(rect.left() + Icon::SIDE + 9.0, rect.center().y);
+                painter.text(at, Align2::LEFT_CENTER, text, medium(BODY), ink());
+                widgets::focus_ring(ui, &response, rect.shrink(4.0));
+                response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, text));
+                if !response.clicked() {
+                    continue;
+                }
+                match icon {
+                    Icon::Collages => cx.act(Action::Go(Place::Collages)),
+                    Icon::Series => cx.act(Action::Go(Place::Series)),
+                    Icon::Scissors => cx.act(Action::ShowSave(What::Cutouts)),
+                    _ => wants_names = true,
+                }
+            }
+        });
+    }
+    wants_names
 }

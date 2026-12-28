@@ -18,6 +18,7 @@ mod nav;
 mod parts;
 mod picture;
 mod recent;
+mod save;
 mod settings;
 mod sheets;
 mod status;
@@ -30,6 +31,8 @@ mod work;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod zip;
 
 /// Buzzes for this many milliseconds, if this device can.
 fn buzz(milliseconds: u32) {

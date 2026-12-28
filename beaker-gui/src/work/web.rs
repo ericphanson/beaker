@@ -23,9 +23,9 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::{Known, News, Options, Post, Target, Want};
-use crate::collection::Fate;
+use super::{Job, Known, News, Options, Post, Saved, Want};
 use crate::kept::{Diary, Entry, Kept};
+use crate::save::{Plan, Shot};
 use crate::view::Pick;
 use crate::web;
 
@@ -64,6 +64,13 @@ enum Order {
     /// The whole photo, so that its longest side has this many pixels.
     Full(usize, PathBuf, u32),
     Block(usize, PathBuf, [u32; 2]),
+    /// Makes files of photos, instead of those that are being made.
+    Save {
+        plan: Plan,
+        shots: Vec<Shot>,
+        options: Options,
+    },
+    StopSaving,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -79,6 +86,8 @@ enum Answer {
     /// The size of the photo and that of the picture.
     Full(usize, Result<([u32; 2], [usize; 2]), String>),
     Block(usize, [u32; 2], [usize; 2]),
+    Saving(Event),
+    Saved(Result<Saved, String>),
 }
 
 /// The state of this side.
@@ -165,13 +174,15 @@ pub fn own() -> Own {
     with(|page| page.own.clone())
 }
 
-/// Deletes the owner's photos and everything about them from this browser. The models stay.
-pub fn remove_own() {
+/// Deletes the owner's photos and everything about them from this browser, except for `new` ones that were just chosen. The
+/// models stay.
+pub fn remove_own(new: &[PathBuf]) {
     with(|page| {
         page.own = Own::default();
         page.open = None;
     });
-    web::remove_own();
+    let new = new.iter().map(|path| path.to_string_lossy().into_owned());
+    web::remove_own(new.collect());
 }
 
 /// Why a model cannot be used on this device, as a sentence. The rest of the program works without it.
@@ -196,11 +207,23 @@ pub fn model_name(role: Role) -> String {
 }
 
 /// Work goes on until it is done or this is dropped.
-pub struct Handle(u32);
+pub enum Handle {
+    Run(u32),
+    Saving,
+}
 
 impl Drop for Handle {
     fn drop(&mut self) {
-        with(|page| page.send(&Order::Stop(self.0)));
+        with(|page| match self {
+            Handle::Run(run) => page.send(&Order::Stop(*run)),
+            Handle::Saving => {
+                let is_it = |order: &Order| matches!(order, Order::Save { .. });
+                if page.unanswered.iter().any(is_it) {
+                    page.is_answered(is_it);
+                    page.send(&Order::StopSaving);
+                }
+            }
+        });
     }
 }
 
@@ -221,7 +244,7 @@ fn begin(paths: Vec<PathBuf>, options: Options, is_first: bool) -> Handle {
             is_first,
             run,
         });
-        Handle(run)
+        Handle::Run(run)
     })
 }
 
@@ -441,6 +464,11 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 });
                 News::Full(photo, full)
             }
+            Answer::Saving(event) => News::Saving(event),
+            Answer::Saved(saved) => {
+                page.is_answered(|order| matches!(order, Order::Save { .. }));
+                News::Saved(saved)
+            }
             Answer::Block(photo, block, size) => {
                 page.is_answered(
                     |order| matches!(order, Order::Block(i, _, at) if (*i, *at) == (photo, block)),
@@ -498,14 +526,25 @@ pub fn keep(_: Arc<Diary>, entries: Vec<Entry>, _: Post) {
     web::append("decisions.jsonl", &Vec::from_iter(lines).join("\n"));
 }
 
-pub fn save(_: Vec<Source>, _: Vec<Fate>, _: Target, post: Post) -> Handle {
-    post.send(News::Saved(Err(
-        "Beaker cannot save files in a browser yet.".into(),
-    )));
-    Handle(0)
+/// Makes the files. The page has them when `News::Saved` arrives, and `web::hand_over` gives them to the owner.
+pub fn save(job: Job, _: Option<PathBuf>, _: Post) -> Handle {
+    let Job {
+        plan,
+        shots,
+        options,
+        ..
+    } = job;
+    with(|page| {
+        page.ask(Order::Save {
+            plan,
+            shots,
+            options,
+        })
+    });
+    Handle::Saving
 }
 
-/// The page's file dialog. Browsers cannot ask where to save, so `Target` opens the one for folders.
+/// The page's file dialog. Browsers cannot ask where to save, so `Target` never comes here.
 pub fn ask(ctx: &egui::Context, pick: Pick, _: Option<PathBuf>) -> Receiver<Vec<PathBuf>> {
     let (answer, dialog) = channel();
     let ctx = ctx.clone();

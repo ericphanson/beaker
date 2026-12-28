@@ -10,9 +10,10 @@ All paths are relative to `beaker-gui/src/`.
 |---|---|
 | `app.rs` | `App`, which owns all state. It receives results from the background, draws the frame, the view and the open sheet, and applies their actions |
 | `frame.rs` | Where everything goes on a phone, on a phone on its side, and on a computer: the places, the buttons, the first line, the drawer and the messages |
-| `sheets.rs`, `sheets/` | What comes from below on a phone, and is a dialog on a computer: settings, search, progress, models, licenses |
+| `sheets.rs`, `sheets/` | What comes from below on a phone, and is a dialog on a computer: settings, search, saving, progress, models, licenses |
 | `collection.rs`, `collection/` | The photos and everything beaker has found out about them, plus ratings, corrected names, series, selection, undo, filtering and sorting. Plain data without egui, threads or files |
 | `work.rs`, `work/native.rs`, `work/web.rs`, `work/web/worker.rs` | Everything slow: finding and analyzing photos, making thumbnails, file dialogs, saving. The same functions exist for threads and for browsers, where a web worker does the work |
+| `save.rs`, `zip.rs` | What can be saved, under which names, and as which command, see [Saving](#saving) |
 | `kept.rs` | The cache of records and thumbnails, and the log of ratings and names |
 | `tiles.rs` | Thumbnails of photos and crops as textures, using at most 200 MB |
 | `full.rs` | Photos at full resolution, for pages that show a single photo. It holds at most 200 megapixels |
@@ -145,7 +146,7 @@ Nothing slow runs on the page. `web/worker.js` starts a second instance of the s
 - **Memory:** one photo is decoded at a time, and the decoder waits until the photos in use leave enough room (30 megapixels on phones, 120 elsewhere, or a single larger one). WebAssembly never returns memory, so `page.js` replaces a large worker after 5 idle seconds. It also replaces a worker that has crashed, and doesn't open the photo again on which that happened, or on which a phone has closed the page twice.
 - **Photos at 100%** stay in the worker. `Full::close` returns the blocks of 512 pixels that are there, and requests the others.
 - **Storage:** the browser's private file system has `photos.jsonl`, `records.jsonl`, `decisions.jsonl`, `originals/` and `copies/` in `beaker/gui/`. The photos themselves are stored until the site uses half of its quota or 10 GB. After a reload, the program opens them again and continues where it stopped. A photo is recognized by its name and size, because phones give a new date to every copy.
-- **What views can call:** `work::own()` returns the stored photos and their size, `Action::RemoveOwn` deletes them, `work::missing(role)` returns the size of a model that has to be downloaded, and `work::unavailable(role)` returns the reason why a model can't be used on this device, as a sentence.
+- **What views can call:** `work::own()` returns the stored photos and their size, `Action::StartOver` forgets them, which can be undone until something else is opened or a few seconds have passed, `work::missing(role)` returns the size of a model that has to be downloaded, and `work::unavailable(role)` returns the reason why a model can't be used on this device, as a sentence.
 
 ### Scrolling
 
@@ -162,6 +163,14 @@ The address with `?frames` shows how the last scroll went on any device, and cop
 ### The example photos
 
 The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file.
+
+## Saving
+
+`save.rs` knows nothing of the screen: a `Plan` says what to save (photos, birds, heads, cutouts, boxes, names, ratings or data) and how. `Plan::names` returns the names of all files before anything is written, with the same functions as the command, `Plan::bytes` estimates their size, and `Plan::command` returns the command that does the same, if there is one. `sheets/save.rs` shows this, and `Save::begin` chooses the defaults for each page. To add something to save, add a variant to `What`, and handle it in `save.rs`, `work/native/save.rs` and `work/web/worker/save.rs`.
+
+- **On a computer**, four threads write the files. Files from an earlier time are replaced only if beaker wrote the same ones, and others get a number.
+- **In a browser**, the worker makes the files, and `page.js` hands them over: a single file as it is, several files as a zip, which `zip.rs` describes and which is made of parts of files, so that it never is in memory.
+- **On a phone**, files can go to the share sheet, but only right after a touch and only if they exist already. That is why up to 40 photos are made ready as soon as the sheet opens, and why the button says "Prepare" for anything that takes longer. A share sheet takes no folders and at most 100 files.
 
 ## Files
 
@@ -193,9 +202,10 @@ cargo test --release -- --nocapture thousands
 
 ## What is missing
 
-- **In browsers:** cutouts, saving and sharing. The worker has all it needs for them: the photos, their records and `Model::open`.
+- **Saving** in a browser makes copies at the size of the original. There is no choice of a smaller size yet, and none in the command either.
+- **Models** cannot be deleted one by one, and the settings do not say how large they are once they are downloaded.
 - **Series:** a computer has no list of the other series beside the film.
-- **Filters** have no "kept" and "rejected" yet, so the page after the last series is the only list of the photos that are kept.
+- **Filters** have nothing for photos without birds, photos that failed, or the technical quality.
 - **Collages** only say that the command line makes them. The examples already have cutouts, in `examples/cutouts/`.
 - **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
 - Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780.

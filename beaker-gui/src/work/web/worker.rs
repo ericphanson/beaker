@@ -38,6 +38,8 @@ use crate::collection::portrait;
 use crate::kept::{id, Entry, Line};
 use crate::web;
 
+mod save;
+
 /// What `web/worker.js` does.
 #[wasm_bindgen(js_namespace = beaker)]
 extern "C" {
@@ -56,7 +58,8 @@ extern "C" {
     /// A file about the photos, or nothing.
     async fn load(name: &str) -> JsValue;
     /// Returns whether it was stored.
-    async fn save(name: &str, bytes: &[u8]) -> JsValue;
+    #[wasm_bindgen(js_name = save)]
+    async fn store(name: &str, bytes: &[u8]) -> JsValue;
     async fn append(name: &str, text: &str);
     /// Whether what is found out about a photo is stored. The examples come with the site.
     #[wasm_bindgen(js_name = isOwn)]
@@ -85,6 +88,8 @@ const PORTRAITS: usize = 4;
 struct State {
     collection: u32,
     run: Option<Rc<Run>>,
+    /// Stops the saving.
+    saving: Option<Rc<AtomicBool>>,
     /// Most urgent last.
     tiles: Vec<(Want, PathBuf)>,
     /// Pictures of whole photos and blocks of them.
@@ -167,7 +172,11 @@ pub fn start() {
 }
 
 fn rest_if_idle() {
-    if with(|state| state.run.is_none() && state.tiles.is_empty() && state.large.is_empty()) {
+    let is_idle = |state: &mut State| {
+        let has_pictures = !state.tiles.is_empty() || !state.large.is_empty();
+        state.run.is_none() && state.saving.is_none() && !has_pictures
+    };
+    if with(is_idle) {
         rest();
     }
 }
@@ -180,6 +189,7 @@ pub fn take_order(text: &str) {
         if collection != state.collection {
             state.collection = collection;
             state.stop(|_| true);
+            state.stop_saving();
             state.tiles.clear();
             state.large.clear();
         }
@@ -208,6 +218,18 @@ pub fn take_order(text: &str) {
             }
             Order::Stop(number) => state.stop(|run| run.number == number),
             Order::Tiles { wants, seen } => (state.tiles, state.seen) = (wants, seen),
+            Order::Save {
+                plan,
+                shots,
+                options,
+            } => {
+                state.stop_saving();
+                spawn_local(async move {
+                    save::save(collection, plan, shots, options).await;
+                    rest_if_idle();
+                });
+            }
+            Order::StopSaving => state.stop_saving(),
             order => state.large.push_back(order),
         }
     });
@@ -219,6 +241,12 @@ impl State {
     fn stop(&self, which: impl Fn(&Run) -> bool) {
         if let Some(run) = self.run.as_ref().filter(|run| which(run)) {
             run.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn stop_saving(&mut self) {
+        if let Some(saving) = self.saving.take() {
+            saving.store(true, Ordering::Relaxed);
         }
     }
 
@@ -414,8 +442,8 @@ async fn keep_copy(path: &Path, id: &str, want: Want, level: u32, photo: &Photo)
     let Some(jpeg) = copy(&photo.pixels, want.part, level) else {
         return;
     };
-    let is_stored =
-        is_own(&path.to_string_lossy()) && save(&format!("copies/{name}"), &jpeg).await.is_truthy();
+    let is_stored = is_own(&path.to_string_lossy())
+        && store(&format!("copies/{name}"), &jpeg).await.is_truthy();
     if !is_stored {
         with(|state| {
             let bytes: usize = state.copies.values().map(Vec::len).sum();
@@ -509,7 +537,7 @@ impl Run {
                 .values()
                 .filter_map(|line| serde_json::to_string(line).ok());
             let text = Vec::from_iter(lines).join("\n") + "\n";
-            save(RECORDS, text.as_bytes()).await;
+            store(RECORDS, text.as_bytes()).await;
         }
         let line = |path: &PathBuf| {
             let source = Source {

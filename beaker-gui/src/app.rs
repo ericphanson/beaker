@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
-use beaker::photo::Found;
+use beaker::photo::{is_photo, Found};
 use beaker::watch::Stage;
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
-use crate::collection::{title, Collection, Edit, Fate, Filter, Query, Shown, Within};
+use crate::collection::{title, Collection, Edit, Filter, Item, Query, Shown, Within};
 use crate::examples;
 use crate::flight::Flights;
 use crate::frame::{self, Away, DrawerSize, Frame, Message};
@@ -18,6 +18,7 @@ use crate::full::FullPhotos;
 use crate::kept::{self, Diary, Entry, Kept};
 use crate::nav::{Nav, Over, Place, Step};
 use crate::recent::Recent;
+use crate::save::{self, Plan, What};
 use crate::settings::Settings;
 use crate::sheets::Sheets;
 use crate::status::{State, Status};
@@ -25,7 +26,7 @@ use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
 use crate::view::{self, facets::Filters, Action, Cx, Drawer, Pick, View};
 use crate::widgets;
-use crate::work::{self, Handle, Known, News, Post, Saved, Target};
+use crate::work::{self, Handle, Job, Known, News, Post, Saved};
 
 /// The folders for beaker's own files. In a browser and in tests there are none, and then nothing is kept.
 #[derive(Default)]
@@ -91,6 +92,8 @@ pub struct App {
     sheets: Sheets,
     open: Open,
     message: Option<Message>,
+    /// The photos that were open before somebody started over, as long as that can be undone.
+    left: Option<Vec<PathBuf>>,
     /// How far the view was scrolled in the last frame.
     scrolled: f32,
     /// Whether it has scrolled since the frame before.
@@ -113,7 +116,7 @@ pub struct App {
     work: Option<Handle>,
     saving: Option<Handle>,
     /// What is being written.
-    fates: Vec<Fate>,
+    wanted: Option<(Plan, Vec<Item>)>,
     dialog: Option<(Pick, Receiver<Vec<PathBuf>>)>,
     news: Receiver<News>,
     post: Post,
@@ -149,6 +152,7 @@ impl App {
             sheets: Sheets::default(),
             open: Open::default(),
             message: None,
+            left: None,
             scrolled: 0.0,
             is_moving: false,
             away: Away::default(),
@@ -166,7 +170,7 @@ impl App {
             status: Status::default(),
             work: None,
             saving: None,
-            fates: Vec::new(),
+            wanted: None,
             dialog: None,
             news,
             post,
@@ -190,6 +194,10 @@ impl App {
             if paths.is_empty() {
                 return;
             }
+            #[cfg(target_arch = "wasm32")]
+            if self.left.take().is_some() {
+                work::remove_own(&paths);
+            }
             paths.extend(self.paths.iter().cloned());
             // Those that this browser has kept, if the examples were shown.
             #[cfg(target_arch = "wasm32")]
@@ -202,12 +210,13 @@ impl App {
         // The list is a convenience, so failing to write it is no reason to stop.
         let _ = self.recent.add(paths.clone());
         // An address that was opened stays, but the examples lead nowhere in other photos.
+        // Whoever adds photos to make a collage goes on with that.
         if !self.paths.is_empty() || self.has_examples {
-            self.nav.restart(Place::default());
+            self.nav.restart(self.nav.place);
         }
         self.close();
         self.filter = Filter::default();
-        (self.paths, self.has_examples) = (paths, false);
+        (self.paths, self.has_examples, self.left) = (paths, false, None);
         self.start();
     }
 
@@ -220,6 +229,26 @@ impl App {
         self.filter = Filter::default();
         (self.paths, self.has_examples) = (Vec::new(), true);
         examples::open(&self.post);
+    }
+
+    fn start_over(&mut self, ctx: &egui::Context) {
+        let left = std::mem::take(&mut self.paths);
+        self.nav.restart(Place::default());
+        self.close();
+        self.filter = Filter::default();
+        if work::HAS_EXAMPLES {
+            self.show_examples();
+        }
+        self.left = Some(left);
+        self.say(ctx, "Started over".into(), true);
+    }
+
+    /// Once "Undo" is gone, a browser deletes the photos that were left.
+    #[cfg(target_arch = "wasm32")]
+    fn forget_left(&mut self) {
+        if self.message.is_none() && self.left.take().is_some() {
+            work::remove_own(&[]);
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -422,43 +451,55 @@ impl App {
         self.collection.note_own(own);
     }
 
-    fn save(&mut self, fates: Vec<Fate>, target: Target) {
-        if self.saving.is_some() || fates.is_empty() {
+    /// Saves what is wanted, instead of what is being saved. Everything but XMP files goes into the folder.
+    fn save(&mut self, folder: Option<PathBuf>) {
+        let Some((plan, items)) = self.wanted.clone() else {
+            return;
+        };
+        let shots = save::shots(&self.collection, &items, &plan);
+        if shots.is_empty() {
             return;
         }
-        let photos = self
-            .collection
-            .photos
-            .iter()
-            .map(|photo| photo.source.clone());
-        self.fates = fates.clone();
+        let photos = self.collection.photos.iter();
+        let job = Job {
+            shots,
+            options: self.settings.options.clone(),
+            photos: photos.map(|photo| photo.source.clone()).collect(),
+            plan,
+        };
         self.status.saving = Some(Stage::default());
         self.status.saved = None;
-        self.nav.open(Over::Work);
-        self.saving = Some(work::save(
-            photos.collect(),
-            fates,
-            target,
-            self.post.clone(),
-        ));
+        self.status.saved_what = self.wanted.clone();
+        // The one before stops first.
+        self.saving = None;
+        self.saving = Some(work::save(job, folder, self.post.clone()));
     }
 
     fn saved(&mut self, result: Result<Saved, String>) {
         (self.saving, self.status.saving) = (None, None);
         if let Ok(saved) = &result {
-            let is_written = |fate: &&Fate| saved.written.contains(&fate.photo);
-            let written = self.fates.iter().filter(is_written);
             // Only stars of the owner's are read back.
-            let stars = written.map(|fate| (fate.photo, fate.stars.filter(|_| fate.is_decided)));
+            let decided = |photo: usize| {
+                let fate = self.collection.fate(photo)?;
+                fate.stars.filter(|_| fate.is_decided)
+            };
+            let stars = saved.written.iter().map(|&photo| (photo, decided(photo)));
             self.collection.note_saved_stars(&Vec::from_iter(stars));
             self.write_down(&saved.written);
         }
-        let is_fine = matches!(&result, Ok(saved) if saved.errors.is_empty());
-        if !is_fine {
+        #[cfg(target_arch = "wasm32")]
+        if let (Ok(_), Some((plan, _))) = (&result, &self.status.saved_what) {
+            // A share sheet opens only after a touch.
+            if !crate::sheets::save::shares(plan) {
+                crate::web::hand_over(false);
+            }
+        }
+        // The sheet in which somebody saves says what became of it.
+        self.status.is_seen = self.nav.over == Some(Over::Save);
+        if result.is_err() && !self.status.is_seen {
             self.nav.open(Over::Work);
         }
         self.status.saved = Some(result);
-        self.status.is_seen = false;
     }
 
     /// Writes what the owner decided about these photos into the diary.
@@ -539,6 +580,10 @@ impl App {
             Action::Visit(place, step) => self.nav.visit(place, vec![step]),
             Action::Show(over) if self.nav.over == Some(over) => self.nav.close(),
             Action::Show(over) => self.nav.open(over),
+            Action::ShowSave(what) => {
+                self.sheets.save.wanted = Some(what);
+                self.nav.open(Over::Save);
+            }
             Action::Close => self.nav.close(),
             Action::Beside(by) => self.go_beside(by),
             Action::Choose(item) => self.nav.enter(Step::Photo(item)),
@@ -549,7 +594,7 @@ impl App {
 
             Action::Ask(pick) => self.ask(pick, ctx),
             Action::Open(paths) => self.open(paths),
-            Action::Examples => self.show_examples(),
+            Action::StartOver => self.start_over(ctx),
             Action::Download(is_wanted) => {
                 self.nav.close();
                 if is_wanted {
@@ -674,6 +719,10 @@ impl App {
                     next => self.nav.enter(next),
                 }
             }
+            Action::Undo if self.left.is_some() => {
+                let left = self.left.take().unwrap_or_default();
+                self.open(left);
+            }
             Action::Undo => {
                 if let Some(photos) = self.collection.undo() {
                     self.write_down(&photos);
@@ -688,16 +737,20 @@ impl App {
                 }
             }
 
-            Action::SaveStars => {
-                let photos = self.collection.own().stars.keys();
-                let fate = |&photo: &usize| self.collection.fate(photo);
-                let fates = photos.filter_map(fate).collect();
-                self.save(fates, Target::Stars);
+            Action::Save(plan, items) => {
+                let is_folder = plan.what != What::Ratings && !cfg!(target_arch = "wasm32");
+                self.wanted = Some((*plan, items));
+                if is_folder {
+                    self.ask(Pick::Target, ctx);
+                } else {
+                    self.save(None);
+                }
             }
-            Action::WriteStars(fates) => self.save(fates, Target::Stars),
-            Action::Copy(fates) => {
-                self.fates = fates;
-                self.ask(Pick::Target, ctx);
+            #[cfg(target_arch = "wasm32")]
+            Action::HandOver(is_shared) => crate::web::hand_over(is_shared),
+            Action::CopyText(text) => {
+                ctx.copy_text(text);
+                self.say(ctx, "Copied".into(), false);
             }
             Action::StopSaving => self.saving = None,
             Action::Dismiss => {
@@ -705,11 +758,6 @@ impl App {
                 self.nav.close();
             }
             Action::DeleteKept => self.kept.shrink(0),
-            #[cfg(target_arch = "wasm32")]
-            Action::RemoveOwn => {
-                work::remove_own();
-                self.show_examples();
-            }
         }
     }
 
@@ -822,10 +870,7 @@ impl App {
         self.dialog = None;
         match (pick, paths.first()) {
             (_, None) => {}
-            (Pick::Target, Some(folder)) => {
-                let fates = std::mem::take(&mut self.fates);
-                self.save(fates, Target::Folder(folder.clone()));
-            }
+            (Pick::Target, Some(folder)) => self.save(Some(folder.clone())),
             _ => self.open(paths),
         }
     }
@@ -862,7 +907,7 @@ impl App {
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;
         for (modifiers, key, action) in [
             (Modifiers::COMMAND, Key::O, Action::Ask(Pick::Folder)),
-            (Modifiers::COMMAND, Key::S, Action::SaveStars),
+            (Modifiers::COMMAND, Key::S, Action::Show(Over::Save)),
         ]
         .into_iter()
         .chain(frame::keys().map(|(key, place)| (Modifiers::COMMAND, key, Action::Go(place))))
@@ -925,6 +970,8 @@ impl App {
         if is_other && before != (self.nav.place, self.nav.steps().to_vec()) {
             self.message = None;
         }
+        #[cfg(target_arch = "wasm32")]
+        self.forget_left();
         self.update();
         let actions = self.draw(ui);
         self.tiles.end_frame(&self.collection);
@@ -949,7 +996,7 @@ impl App {
         self.status.is_seen |= self.nav.over == Some(Over::Work) && !self.status.is_working();
         let area = ui.ctx().content_rect();
         let frame = Frame::of(area.size());
-        style::follow(ui.ctx());
+        style::follow(ui.ctx(), self.settings.is_dark);
         let mut views = std::mem::take(&mut self.views);
         let mut sheets = std::mem::take(&mut self.sheets);
         let is_empty = self.is_empty();
@@ -977,6 +1024,10 @@ impl App {
             recent: &self.recent,
             kept: &self.kept,
             name: &name,
+            folder: match &self.paths[..] {
+                [folder] if !is_photo(folder) => Some(folder),
+                _ => None,
+            },
             has_examples: self.has_examples,
             is_selecting: self.is_selecting,
             passed: &self.passed,

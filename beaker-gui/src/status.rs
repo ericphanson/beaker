@@ -3,7 +3,8 @@
 use beaker::models::Role;
 use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
 
-use crate::collection::{Collection, Photo};
+use crate::collection::{Collection, Item, Photo};
+use crate::save::Plan;
 use crate::work::Saved;
 
 #[derive(Debug, Default, PartialEq)]
@@ -61,6 +62,8 @@ pub struct Status {
     pub nameless: Option<String>,
     pub saving: Option<Stage>,
     pub saved: Option<Result<Saved, String>>,
+    /// What is being saved, or was saved last.
+    pub saved_what: Option<(Plan, Vec<Item>)>,
     /// Something that could not be written.
     pub trouble: Option<String>,
     /// What was opened but has no photos, with the reasons.

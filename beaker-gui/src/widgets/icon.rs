@@ -11,6 +11,7 @@ pub enum Icon {
     Find,
     More,
     Back,
+    Scissors,
 }
 
 impl Icon {
@@ -85,6 +86,12 @@ impl Icon {
             Icon::More => {
                 for x in [-6.5, 0.0, 6.5] {
                     painter.circle_filled(at(x, 0.0), 1.9, color);
+                }
+            }
+            Icon::Scissors => {
+                for x in [-5.0, 5.0] {
+                    painter.circle_stroke(at(x, 6.0), 3.0, stroke);
+                    line(&[at(0.75 * x, 3.6), at(-0.9 * x, -9.0)]);
                 }
             }
             Icon::Back => {

@@ -6,22 +6,22 @@
 pub mod all_series;
 pub mod collages;
 pub mod facets;
-pub mod species;
 pub mod photo;
 pub mod photos;
 pub mod series;
+pub mod species;
 pub mod start;
 pub mod welcome;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use beaker::count;
 use beaker::geometry::PixelRect;
 use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, TextureId, Ui, UiBuilder};
 
 use crate::collection::{
-    self, short, Collection, Fate, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
+    self, short, Collection, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
 use crate::flight::Painted;
 use crate::frame::Frame;
@@ -29,6 +29,7 @@ use crate::full::FullPhotos;
 use crate::kept::Kept;
 use crate::nav::{Nav, Over, Place, Step};
 use crate::recent::Recent;
+use crate::save::{Plan, What};
 use crate::settings::{Settings, Size};
 use crate::status::Status;
 use crate::style::{field, pencil, sans, serif, BODY, INDEX, SMALL, TITLE};
@@ -58,6 +59,8 @@ pub enum Action {
     Visit(Place, Step),
     /// Opens the filters or a sheet, or closes it if it is open.
     Show(Over),
+    /// Opens the sheet that saves this.
+    ShowSave(What),
     Close,
     /// To the photo or species before (-1) or after (1).
     Beside(i32),
@@ -69,9 +72,8 @@ pub enum Action {
     /// Asks for photos to open.
     Ask(Pick),
     Open(Vec<PathBuf>),
-    /// Goes back to the example photos.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    Examples,
+    /// Closes the photos and forgets them, which can be undone. The website shows its examples again.
+    StartOver,
     /// Downloads the models for the photos that wait for them, or forgets these photos.
     Download(bool),
     Stop,
@@ -103,19 +105,18 @@ pub enum Action {
     Undo,
     Redo,
 
-    /// Writes the owner's new stars to XMP files.
-    SaveStars,
-    /// Writes stars for these photos, the owner's or else beaker's.
-    WriteStars(Vec<Fate>),
-    /// Copies photos to a folder, after asking which one.
-    Copy(Vec<Fate>),
+    /// Saves something of these photos: natively in a folder, after asking which one. In a browser this only makes the
+    /// files.
+    Save(Box<Plan>, Vec<Item>),
+    /// Gives the files that a browser has made to the owner: with the share sheet of the phone, or as a download.
+    #[cfg(target_arch = "wasm32")]
+    HandOver(bool),
+    /// Copies a text.
+    CopyText(String),
     StopSaving,
     /// Closes the message about what was saved.
     Dismiss,
     DeleteKept,
-    /// Deletes the owner's photos and everything about them from this browser.
-    #[cfg(target_arch = "wasm32")]
-    RemoveOwn,
 }
 
 /// What a view can read, and the actions that it wants.
@@ -131,6 +132,8 @@ pub struct Cx<'a> {
     pub kept: &'a Kept,
     /// What is open, for the title of its menu.
     pub name: &'a str,
+    /// The folder that was opened, if it is only one.
+    pub folder: Option<&'a Path>,
     /// Whether the photos are the examples of the site.
     pub has_examples: bool,
     /// Whether touching a tile selects it.
@@ -248,7 +251,11 @@ impl Cx<'_> {
             Some(kind) => kind.title().into(),
             None => {
                 let title = self.collection.title(key);
-                title.unwrap_or(collection::title_of(beaker::species::Rank::Bird, None, false))
+                title.unwrap_or(collection::title_of(
+                    beaker::species::Rank::Bird,
+                    None,
+                    false,
+                ))
             }
         }
     }
@@ -469,8 +476,8 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
         let rate = |text, stars| Verb::new(text, Action::Rate(photos.clone(), Some(stars)));
         verbs.extend([rate("Reject", 1), rate("Keep", 5)]);
     }
-    if can_save() {
-        verbs.push(Verb::new("Save…", Action::Show(Over::Save)));
+    if !cx.shown.photos.is_empty() {
+        verbs.push(Verb::new("Save", Action::Show(Over::Save)));
     }
     verbs
 }
@@ -484,11 +491,6 @@ pub fn filter_verbs(cx: &Cx) -> Vec<Verb> {
         Verb::Say(count(cx.shown.photos.len(), "photo")),
         Verb::new("Done", Action::Close).look(Look::Main),
     ]
-}
-
-/// Browsers cannot save anything yet.
-pub fn can_save() -> bool {
-    !cfg!(target_arch = "wasm32")
 }
 
 /// The steps before the last one, as links, for the first line on a computer.

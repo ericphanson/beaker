@@ -31,7 +31,7 @@ pub use histogram::histogram;
 pub use icon::Icon;
 pub use index::Index;
 pub use slider::Slider;
-pub use stars::stars;
+pub use stars::{star, stars};
 
 /// Whether keys are for the view: nobody is typing, and no menu or dialog is open.
 pub fn has_keys(ctx: &egui::Context) -> bool {

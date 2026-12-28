@@ -675,6 +675,7 @@ dependencies = [
  "chrono",
  "clap",
  "console_error_panic_hook",
+ "crc32fast",
  "dirs",
  "eframe",
  "egui",

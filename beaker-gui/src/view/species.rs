@@ -156,17 +156,23 @@ impl View for Species {
                 paint(ui, cx, tile, !with_headings);
             };
             let (welcome, above) = (&mut self.welcome, cx.above);
+            let mut wants_names = false;
             let head = |ui: &mut Ui, cx: &mut Cx| {
                 if above > 0.0 {
                     let min = ui.cursor().min;
                     let place =
                         Rect::from_min_size(pos2(area.left(), min.y), vec2(area.width(), above));
-                    welcome.show(ui, cx, place);
+                    wants_names |= welcome.show(ui, cx, place);
                     ui.add_space(above);
                 }
                 super::heading(ui, cx);
             };
-            self.grid.show(ui, cx, &layout, id, &tiles, head, paint)
+            let did = self.grid.show(ui, cx, &layout, id, &tiles, head, paint);
+            if wants_names {
+                self.grid.scroll_to(above);
+                ui.ctx().request_repaint();
+            }
+            did
         });
         if let Some(index) = index {
             self.grid.index(ui, index, &shown.kind_groups, &layout);
