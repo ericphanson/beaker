@@ -1,0 +1,150 @@
+# A smaller detector: plan
+
+The detector is an RF-DETR Medium: 31 MB, 440 MB of WebAssembly memory, and 0.75 s or more per photo in a browser without a GPU, which is most of
+the time a photo takes on a phone. **Can a network of at most 10 MB replace it, at least 2.5 times as fast and about as good?** This was written on
+28 December 2026, before anything was trained. The [protocol](../README.md) applies.
+
+**Decision: go on.** Networks of 4 to 9 MB are 3 to 5 times as fast. Whether they can be as good is open, so a pilot decides early.
+
+## Speed
+
+Untrained networks are as fast as trained ones, so we exported candidates with 8-bit weights and timed them (`detector/small/candidates.py`,
+`speed.mjs`, `speed.py`, `webgpu.mjs`): onnxruntime-web 1.31.1 on an EPYC 9575F, WebGPU with graph capture in Chromium on an RTX A4500, in ms.
+[speed.csv](small/speed.csv) has all files. The last column shows how many birds the published COCO weights find ([below](#the-teacher)).
+
+| Network, input | File | wasm 1 / 2 / 4 threads | Memory | Native, 4 | WebGPU | Faster (2 threads) | Birds, COCO weights |
+|---|---|---|---|---|---|---|---|
+| **Present, 576** | 31.4 MB | 2064 / 1108 / 755 | 440 MB | 132 | 30 | | 76% (trained: 89%) |
+| RF-DETR Nano, 384 | 27.8 MB | 781 / 442 / 315 | 335 MB | 81 | 21 | 2.5 | 70% |
+| **D-FINE-S, 640** | 8.6 MB | 641 / 351 / 258 | 151 MB | 49 | 21 | **3.2** | 67% |
+| D-FINE-S, 768 | 8.8 MB | 865 / 487 / 343 | 181 MB | 105 | 24 | 2.3 | 68% |
+| D-FINE-N, 640 | 3.8 MB | 204 / 131 / 95 | 87 MB | 29 | 22 | 8.5 | 60% |
+| **D-FINE-N with a stride of 8, 768** | 4.3 MB | 404 / 233 / 167 | 105 MB | 55 | 24 | **4.8** | no weights |
+| LW-DETR tiny, 640 | 11.2 MB | 656 / 366 / 286 | 248 MB | 74 | 20 | 3.0 | not measured |
+| Dense head on HGNetV2 b1, 768 | 2.8 MB | 346 / 216 / 111 | 108 MB | 44 | 23 | 5.1 | no weights |
+| Dense head on HGNetV2 b1, 1024 | 2.8 MB | 608 / 385 / 263 | 178 MB | 84 | 31 | 2.9 | no weights |
+| One bird's close-up: HGNetV2 b0, 256 | 2.2 MB | 30 / 21 / 17 | 42 MB | 10 | 11 | | |
+
+- **D-FINE-M** is only 1.4 times as fast. **ECDet-S** (10 million weights) finds more birds with its COCO weights (72% at 512 px), but is 2.4 times
+  as fast at 512 px and 1.2 times at 640, because it is a transformer. Its license, like those of DEIMv2 and H2-DETR, excludes commercial use, while
+  D-FINE is under Apache 2.0.
+- **A dense head** is no faster than D-FINE at the same input size. It has no weights from a detection dataset, and in another project such a head
+  scored large birds too low.
+- **WebGPU** runs everything except `Tile` and `Unsqueeze` of 64-bit integers in D-FINE's decoder. `tools/web_models.py` already replaces such steps
+  in the present model. `GridSample` runs on the GPU in opset 17.
+- **No change in Rust:** beaker accepts any number of candidate boxes, removes duplicates itself, and reads input size, classes and thresholds from
+  the file. The Metal and Core ML engines only know the present network, so Macs keep it until they are ported.
+
+## What beaker needs
+
+| Output | Used by | Must stay as good |
+|---|---|---|
+| Birds | everything; more than half of the failed cutouts are missed birds | yes: found, false and double birds, and box edges. `identify` and `cutout` only need the box |
+| Heads | `cull` measures sharpness and detail in the inner 60% of the box; `crop`; a collage leaves out birds without a head | yes, including the size of the box |
+| Eyes, beaks | `crop`; a collage uses them to see where a bird looks and whether it looks at us | nearly |
+| Direction of the head, of the body | a collage turns birds by it; series can be split by posture | nearly: 5° do not matter, 30° do |
+| Pose, habitat | filters in the GUI; how far a collage may turn a flying bird | pose nearly, habitat is nice to have |
+| Confidence | order of birds, "doubtful" below 0.7, `--small-birds`, `--close-ups` | thresholds are chosen again on dev |
+
+## The teacher
+
+`small/teachers.py` compared detectors on 5,374 development photos: `dev` of this directory without Commons, the validation split of the training
+set, and 396 flock photos of a private project, whose boxes were proposed by D-FINE-X and RF-DETR Large and checked by other models. The threshold
+of each gives 0.158 false boxes per photo, which is what the present detector has at 0.5.
+
+
+| Birds found (%) | all | size < 5% | 5–10% | 10–20% | > 20% | in groups of 5+ | animals with a "bird" | hard photos without birds |
+|---|---|---|---|---|---|---|---|---|
+| Present, 576 | 88.6 | 71.3 | 91.3 | 94.1 | 95.8 | 85.8 | 2.9 | 21.5 |
+| Present, 704 | 89.9 | 75.2 | 92.1 | 94.7 | 96.1 | 87.7 | 2.9 | 22.9 |
+| Present, 576 and quarters | 89.7 | 76.9 | 92.2 | 93.7 | 94.8 | 87.8 | 1.6 | 19.4 |
+| D-FINE-X, 640 | 82.3 | 57.9 | 80.0 | 92.4 | 97.0 | 74.9 | 8.3 | 20.4 |
+| D-FINE-X, 640 and quarters | 86.7 | 67.8 | 86.9 | 93.7 | 96.5 | 81.9 | 6.7 | 22.4 |
+| RF-DETR Large, 704 | 77.6 | 51.4 | 73.1 | 88.7 | 95.3 | 69.0 | 15.9 | 22.7 |
+| RF-DETR Medium tuned on flocks (private project) | 85.5 | 64.2 | 87.3 | 92.6 | 96.0 | 80.4 | 12.8 | 36.5 |
+| **Present with quarters, and D-FINE-X** | **91.0** | **77.4** | **92.7** | **95.5** | **97.2** | **88.7** | 3.1 | 20.2 |
+
+**No public detector is a better teacher than the present one. The mean of its scores (whole photo and quarters) with those of D-FINE-X is**,
+because D-FINE-X finds more large birds and the present one more small ones. This is our teacher for birds.
+
+For parts, `small/parts.py` compared the whole photo with a close-up of each bird, both seen by the present detector (1,002 birds):
+
+| Right (%), whole photo → close-up | heads | eyes | beaks | direction of the head (median error) |
+|---|---|---|---|---|
+| CUB and Birdsnap as they are | 100 → 100 | 95 → 97 | 97 → 98 | 2.9° → 2.8° |
+| the same birds, shrunk to 8% of the photo | 77 → 99 | 6 → 92 | 29 → 96 | 10° → 3.5° |
+
+So we label parts and directions in close-ups. A second small network for close-ups would also see more of small birds than the present detector.
+
+## Data
+
+| Photos | Number | Labels |
+|---|---|---|
+| Training set of the present detector (`detector/README.md`), 24.6 GB, already packed | 114,728 | birds by people for most, parts by the first teacher |
+| More flock photos from iNaturalist, up to 1,600 pixels | 12,564 | all by the new teacher |
+
+- Validation photos stay out, and so do 57 old and 163 new flock photos by their photographers. The photographers of Open Images in `evaluation/`
+  were already left out. iNaturalist 2017 was not split by photographer, so its validation photos are watched but not used to choose.
+- Labels by people stay. A box of the teacher without a label is ignored by the loss where people labeled every bird. In flocks and Open Images it
+  counts as a bird from a score of 0.7 and is ignored from 0.2 to 0.7. `pack.py`'s ignored regions stay.
+- The teacher's score is the target for its own boxes. Directions of body and head come from close-ups, poses and habitats from version 2.1.0, as
+  probabilities.
+
+## Training
+
+**D-FINE-S** starts from weights trained on Objects365 and COCO, with layers for direction, pose and habitat added, and learns at 512 to 768 px.
+Mosaics and shrunken photos give more small birds, as before. **D-FINE-N with a stride of 8** (768 px) is the alternative. We measured 52 photos/s
+for D-FINE-S at 640 px and 59 for D-FINE-N at 768 on an RTX A4500 ($0.19/h). The network takes about 85% of a step and the loss 15%. Decoding takes
+8 ms per photo and core on average, so 8 cores read far more than the GPU can use, and the GPU is the limit. Check that on the machine before the
+pilot, and use a faster GPU if it costs less per photo.
+
+| Step | Work | Cost |
+|---|---|---|
+| Pack and label | 290,000 views and 360,000 close-ups | $0.35 |
+| Pilots | 250,000 samples each | $0.50 |
+| Final training of the better one | 1.5 million samples, 12 times through the data, 8 hours | $1.55 |
+| Network for close-ups, only if needed (see below) | 600,000 close-ups of 256 px | $0.20 |
+| Export, validation, test | | $0.30 |
+| **Sum** (limit: $3.00) | | **$2.90** |
+
+- **Gate after the pilots:** the better one must find at least 78% of the birds at 0.158 false boxes per photo, half the way from its COCO weights
+  (67%) to the present detector. If not, we stop and report. D-FINE-N is chosen if it is within 1 point of D-FINE-S.
+- **Choice on dev:** the mean of the birds found, at 0.158 false boxes per photo, of three groups: birds in `dev` below and above 10% of the photo,
+  and the private flocks. Input size (576, 640 or 704), checkpoint and the four thresholds are chosen there.
+- **Close-ups:** if heads, eyes, beaks or directions miss their criterion on dev, we train an HGNetV2 b0 for close-ups of at most eight birds per
+  photo. Its time counts: 21 ms per bird with two threads.
+
+## Test
+
+The present and the small detector run once on the same photos, through `beaker detect`, with the thresholds of their files. Everything is paired by
+photo, with 95% intervals from drawing groups (photographers, places) again. **`test2` is opened, `test3` stays sealed.** The second test is three
+sets of iNaturalist photos from 2026 of a private project: 597 flock photos (about 9,600 birds) and 400 of one bird. Beaker has never used them, and
+none of their photographers took any of our training photos of iNaturalist birds, by login and name. (Check the photos of other animals first.) The
+labels were made by models, partly from boxes of D-FINE-X, which may favor the small detector a little. The sets have been used to choose models of
+the other project, but none of ours. We expect intervals of ±2 points for all birds, ±4.5 for small ones in `test2` and ±2 for flocks.
+
+| | Question | Photos | Passes if the difference to the present detector is |
+|---|---|---|---|
+| S | Speed | the machine above, three runs in turn | file ≤ 10 MB; ≥ 2.5 times as fast with 2 threads; not slower on WebGPU; memory ≤ 220 MB |
+| B1 | Birds found | `test2` | ≥ −2 points, interval above −4 |
+| B2 | Birds found, per photo | 597 flock photos | ≥ −2, above −4 |
+| B3 | Birds under 10% of the photo found | `test2` and flocks | ≥ −2, above −5 |
+| F1 | Photos without birds with a box | `test2`; 2,000 of other animals and 3,000 of COCO (used before for v2) | ≤ +1, below +5 in `test2`; ≤ +0.5, below +1 in the others |
+| F2 | False and double birds per 100 photos | `test2`; 400 photos of one bird | ≤ +1, below +4 |
+| P1 | Heads right; box size within 20% | `test2` | ≥ −1, above −3 |
+| P2 | Eyes right; beaks right | `test2` | ≥ −2, above −5 |
+| P3 | Directions of head and body | CUB (test) | medians ≤ 4° and ≤ 3°; over 30° off: ≤ +1 point |
+| P4 | Poses and habitats that are shown and right | test photos of `pose/` | ≥ −3, above −6 |
+| D1 | `cull`: pairs of shots ranked as people did | opened parts of `series/` and `cull/` | ≥ −1, above −3 |
+| D2 | `collage`: birds left out or kept as people did | dev and test of `collage/` | ≥ −2, above −5 |
+| D3 | Failed cutouts, with the boxes of each detector | validation photos of `cutout/` | ≤ +1, below +2.5 |
+| D4 | `identify`: same species as with the present box | `test2`, birds found by both | ≥ 97% |
+
+The photos of D1 to D3 have been opened for other questions, but not for a detector. If only the estimate passes, a criterion is undecided.
+
+| Outcome | What we do |
+|---|---|
+| All pass, at most B3 and P2 undecided | The small detector is the default, except on Macs until their engines are ported. The present one stays available with `--model-path` |
+| S, F1, F2 and D1 to D3 pass, B1 ≥ −4, but small birds or flocks fail | Default on phones and in browsers without WebGPU only, where time and memory matter most; the GUI says that small birds may be missed |
+| Birds pass, but parts or decisions fail | With the network for close-ups, if it was not part of the test: validate on dev, then test on `test3`. Otherwise the row above |
+| F1, F2, or B1 below −4 | Not used. We report the numbers and keep the present detector |
