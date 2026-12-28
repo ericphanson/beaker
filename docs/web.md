@@ -4,13 +4,15 @@ Beaker can run entirely in a browser: a static site downloads the program and th
 computer. This document is for the people who build that site. It says what was tried in December 2026, what works, how long
 it takes, and what is missing. The [last chapter](#the-site-on-github-pages) describes how the site is built and published.
 
-## The library and the window
+## The library and the GUI
 
 **In short**
 
 - The library compiles to WebAssembly and gives the same results as the native build. It is a download of 1 MB.
-- The window compiles too, and today's version finds birds and proposes what to keep in Chromium, Firefox and WebKit, at
-  desktop and phone size. We recommend one egui code base for the native window and the site, not a second front end in HTML.
+- The GUI compiles too, and today's version finds birds and proposes what to keep in Chromium, Firefox and WebKit, at
+  desktop and phone size. We recommend one egui code base for the native GUI and the site, not a second front end in HTML.
+- The library downloads, stores and runs the models by itself, on the GPU if the browser supports WebGPU. A page only needs to
+  host the files.
 - Nearly all of the time is spent in the models. Without a GPU, they need several threads, and a host such as GitHub Pages
   needs a small service worker for that.
 - Before there can be a site, decoding has to move to a web worker, and saving, dropping files and accessibility have to be
@@ -21,9 +23,10 @@ it takes, and what is missing. The [last chapter](#the-site-on-github-pages) des
 | Command | Result |
 |---|---|
 | `bash evaluation/web/setup.sh; . ~/web-tools/env.sh` | installs wasm-bindgen, wasm-opt, Node and the browsers of Playwright on an Ubuntu machine |
-| `just web-check` | checks that the bindings and the window compile for browsers |
+| `just web-check` | checks that the bindings and the GUI compile for browsers |
+| `just web-compare` | tests how browsers download and open the models, and compares the results for the example photos with the native program; CI runs it, too |
 | `bash evaluation/web/build.sh beaker-web beaker_web OUT` | the library with JavaScript bindings |
-| `bash evaluation/web/build.sh beaker-gui beaker-gui OUT` | the window; `just web` builds the complete site with it (see [below](#the-site-on-github-pages)) |
+| `bash evaluation/web/build.sh beaker-gui beaker-gui OUT` | the GUI; `just web` builds the complete site with it (see [below](#the-site-on-github-pages)) |
 
 The other scripts in `evaluation/web` made the measurements below, and start with a comment on how to run them. The version
 of the crate `wasm-bindgen` in `Cargo.lock` has to be exactly the version of the tool that `setup.sh` installs.
@@ -38,9 +41,37 @@ of the crate `wasm-bindgen` in `Cargo.lock` has to be exactly the version of the
 
 ### How the library runs a model
 
-The page runs the models, for example with ONNX Runtime Web, because that needs JavaScript in any case. It passes beaker a
-function that takes the inputs and returns a promise of the outputs. In Rust, this function is an `Engine` in
-`session_web.rs`, which replaces `session.rs` in a browser.
+In a browser, a model is opened by its role. `Model::open` downloads and stores it, chooses how to run it, and checks it:
+
+```rust
+let options = session::Options {
+    models: "https://example.org/beaker/models/".into(), // contains <release>/<file>
+    runtime: "https://example.org/beaker/ort-1.31.1/".into(), // contains ONNX Runtime Web
+    ..Default::default()
+};
+let detector = Detector::new(Model::open(Role::Detect, &options, &watch).await?)?;
+let found = detector.find_async(&photo, detector::Options::default()).await?;
+```
+
+The Rust part is `session_web.rs`, which replaces `session.rs`, and the JavaScript part is `session_web.js`. wasm-bindgen
+copies the latter into the package, so a page has nothing to add but the files of ONNX Runtime Web and the models.
+
+- **Each open model has its own web worker**, so the page never freezes, and dropping the `Model` returns all of its memory.
+- **Three ways to run a model** are tried in this order: WebGPU, wasm with several threads (only on a [cross-origin isolated
+  page](#threads-and-github-pages)), and wasm with one thread. `ModelRun` says which device it was. If a way fails while the
+  model is running, beaker opens the model again and repeats the photo, first in the same way and then in the next one. It
+  logs a warning when it does that.
+- **A GPU is only used if its answers are right.** The model files contain the released model's outputs for two different
+  photos. Beaker compares them with the outputs on the GPU, with the same tolerance as for its engines on Macs (`agree.rs`).
+  It remembers the result for this model, browser version, GPU and version of ONNX Runtime, so later visits skip the check.
+- **Downloads** go into the origin private file system. An interrupted download continues where it stopped, on the next visit
+  if necessary. The SHA-256 is checked whenever a model is opened, and a damaged file is downloaded again. In a private window
+  without storage, the model is only kept in memory. The `Watch` receives the progress. `session::missing(role)` returns the
+  size of a model that still has to be downloaded, so that the page can ask first, for example on a phone.
+- **On devices with 4 GB of memory or less, and on phones that do not tell, only one model is open at a time.** Opening the
+  species model then closes the detector, which is opened again for the next photo that needs it. It is therefore faster to
+  detect the birds in all photos first and then to name them. The cutout model needs too much memory for such devices, so
+  `Model::open` returns an error, and `session::fits(Role::Cutout)` is false.
 
 Rust cannot block until a promise is resolved, so everything that runs a model is an `async` function: `find_async`,
 `name_async`, `mask_async`, `score_async` and `cut_out_async`. Native programs call the same functions without `_async`,
@@ -50,7 +81,7 @@ These parts of the library do not work in a browser:
 
 | What | Why | Instead |
 |---|---|---|
-| `models` | no HTTP client and no cache folder | the page downloads the models |
+| `models::locate` | no HTTP client and no cache folder | `Model::open`, as above |
 | `photo::find`, `outputs::Outputs`, `sidecar`, and everything else that takes a path | there is no file system; `std::fs` compiles, but every call fails | `photo::decode` and `outputs::encode`, which work on bytes |
 | `pipeline::run`, `Watch::wait` | they start threads, which fails | a loop in a web worker |
 | `std::time::Instant::now` | it compiles, but panics | the crate `web-time`, which `beaker` already uses |
@@ -62,8 +93,7 @@ We tried three alternatives:
 - **The backend `ort-web` of the crate `ort`** would keep more of `session.rs`. It opened and ran the detector in all three
   browsers, but only on the page itself: in a web worker it fails with "window is not defined". It cannot read the metadata
   of a model, which beaker needs. Running a model is `async` there as well. By default it loads ONNX Runtime from
-  cdn.pyke.io, and its source sends a usage event to pyke.io from any page that is not local. Our own binding takes about 50
-  lines and has none of these problems.
+  cdn.pyke.io, and its source sends a usage event to pyke.io from any page that is not local. Our own binding has none of these problems.
 - **The backend `ort-tract`** uses tract, a runtime in Rust, in place of ONNX Runtime. We did not try it here.
 - **JavaScript Promise Integration** lets ordinary Rust functions wait for a promise, so `ask.rs` and all the `_async`
   functions could go. An experiment with 4 photos gave the same results in Chromium 161, Firefox 162 and WebKit 27.2. But it
@@ -122,6 +152,27 @@ on an NVIDIA RTX A4000, and with rewritten model files, the detector took 32 ms,
 167 ms per photo. That was a different machine, so the times cannot be compared directly with the table. The first photo
 there took about 6 s, because the browser first has to start the runtime, open the model and compile its shaders.
 
+**A complete visit**, measured with `evaluation/web/whole.mjs` in Chromium 161. The browser got the files from the same
+machine, so add the time for the download: 73 MB take 12 s at 50 Mbit/s. The first two rows are the sum for the detector, the
+species model and the quality model:
+
+| | RTX 4090, WebGPU | RTX 3090, WebGPU | EPYC, 4 threads |
+|---|---|---|---|
+| Open the models on the first visit, including the check of the GPU | 1.9–2.8 s | 5.1 s | 1.5 s |
+| The same on later visits | 1.6 s | 4.9 s | 1.4 s |
+| Find the birds in a photo | 0.02 s | 0.04–0.07 s | 0.6–0.8 s |
+| Name them | 0.01 s | 0.05 s | 0.3 s |
+| Quality score | 0.01 s | 0.01 s | 0.06 s |
+| Open the cutout model, first and later visits | 1.8 s, 1.0 s | 3.1 s, 2.2 s | 1.6 s |
+| Cut out all birds of a photo | 0.2–0.3 s | 0.5–0.6 s | 5–14 s |
+
+On the 4090 and the EPYC, the times for photos are medians of 40 photos of 3 megapixels, except for the cutouts, for which we
+only used the two example photos. The first photo after opening a model takes up to 0.3 s longer on a GPU. With one thread, the
+detector takes 2.1 s, the species model 0.9 s per bird, and the cutouts about 20 s per photo.
+
+On the 4090 and the EPYC, the 40 photos had the same birds, species, poses, habitats, verdicts and suggestions as in the
+native program. The boxes of the 49 birds differed by less than 0.01 pixels.
+
 **Memory:** beaker's wasm memory grew to 28 MB for photos of 3 megapixels, 59 MB for 12, 116 MB for 24 and 228 MB for 48, not
 counting the models. Wasm memory never shrinks, so a worker that has read one huge photo keeps that much until it is ended.
 
@@ -148,9 +199,9 @@ Each time is the fastest of six runs. We saw no reason for the last value; other
 Chromium, from 14 to 7 ms in WebKit), and decoding did not. Threads would also need a nightly compiler, and a second build
 for pages that are not isolated. To use more cores, read several photos in several web workers.
 
-### The window
+### The GUI
 
-Today's window (egui 0.30) runs in a browser as a trial. You can open photos, look at them, and it finds the birds and
+Today's GUI (egui 0.30) runs in a browser as a trial. You can open photos, look at them, and it finds the birds and
 proposes which photos to keep. Of its 3,800 lines, 210 are in files only for browsers (`web.rs`, `work/web.rs`) and 540 in
 the one only for native programs (`work/native.rs`); almost everything else is shared.
 
@@ -166,13 +217,13 @@ thread. With 24 megapixels, each photo would stop the page for more than 0.1 s.
 
 **What does not work yet:**
 
-- **Accessibility.** The window is a single canvas, and a screen reader sees only one empty text field. The crate
+- **Accessibility.** The GUI is a single canvas, and a screen reader sees only one empty text field. The crate
   [egui-web-accesskit](https://crates.io/crates/egui-web-accesskit) adds hidden HTML elements for all texts, fields and
   buttons. In a small test with egui 0.38, a script could then find the button by its name and press it, in Chromium and
   WebKit. The crate is new and has few users, so pin its version. We did not try a real screen reader.
 - **Saving, and naming birds.** Neither is written. The names only need the same few lines as the detector. For saving, only
   Chromium can write into a folder; the other browsers can download single files or a ZIP file.
-- **Dropping photos** on the window does nothing in a browser, because the window looks for their paths. The button "Open a
+- **Dropping photos** on the GUI does nothing in a browser, because the GUI looks for their paths. The button "Open a
   folder…" opens a dialog, but was not tested further.
 - **Browsers without WebGL** show an empty page. The page should say what is wrong.
 - **What people expect of a web page**, such as searching or selecting its text, does not work on a canvas.
@@ -180,35 +231,35 @@ thread. With 24 megapixels, each photo would stop the page for more than 0.1 s.
 Text input works: in egui 0.38, typed text, accents and a Japanese character arrived correctly in all three browsers, and
 buttons can be reached with Tab and pressed with Enter.
 
-We could not test real phones, on-screen keyboards, Safari itself, or how smoothly a GPU draws the window. Playwright's own
+We could not test real phones, on-screen keyboards, Safari itself, or how smoothly a GPU draws the GUI. Playwright's own
 phone emulation is misleading in Chromium: it reports a wrong size for the canvas, and everything appears 2.6 times too
-large. With a real scale factor (`--force-device-scale-factor`, see `window.mjs`), the window looks right.
+large. With a real scale factor (`--force-device-scale-factor`, see `window.mjs`), the GUI looks right.
 
 ### egui or HTML?
 
 We recommend one code base in egui, with a phone layout, for these reasons:
 
 - It works. Everything except files, dialogs and background work compiled without changes.
-- The new window has a library, filters, a view for culling and a live collage maker. In HTML, all of this would have to be
+- The new GUI has a library, filters, a view for culling and a live collage maker. In HTML, all of this would have to be
   written, tested and kept up to date a second time, in another language.
 - The cost is a download of 2 MB, against more than 100 MB for the three models, and a start of 0.1 s.
 
 HTML would be better at accessibility, text, scrolling on phones, and everything else that browsers do by themselves. Keep it
-for the page around the window: the progress of the download, a message when WebGL is missing, and the statement that photos
-stay on the computer. If the window turns out to be awkward on real phones, the bindings in `beaker-web` are enough for a
+for the page around the GUI: the progress of the download, a message when WebGL is missing, and the statement that photos
+stay on the computer. If the GUI turns out to be awkward on real phones, the bindings in `beaker-web` are enough for a
 small HTML page for phones, for example one that makes a collage of a few photos.
 
 ### What to do next
 
-1. **Keep the window ready for browsers.** Use threads, `std::fs`, `rfd`, `dirs` and `Instant` only in files that are
+1. **Keep the GUI ready for browsers.** Use threads, `std::fs`, `rfd`, `dirs` and `Instant` only in files that are
    compiled for native programs, and do everything slow behind functions that return at once and report later, as
    `beaker-gui/src/work.rs` does. Treat a photo's path as a name: in a browser, a photo has a relative path at most, and
    nothing can be looked up beside it. Run `just web-check` in CI, which finds what no longer compiles. `Instant`, `std::fs`
-   and threads compile but fail when they are used, so also open the window in a browser from time to time.
+   and threads compile but fail when they are used, so also open the GUI in a browser from time to time.
 2. **Move the work to a web worker**: decoding, thumbnails, sharpness, models, cutouts. `whole-worker.js` already runs the
    whole pipeline in one, with `beaker-web`. Send records as JSON, and pixels as transferable buffers. Only `work/web.rs`
-   should have to change in the window.
-3. **Split `session.rs`.** `session_web.rs` contains about 110 lines copied from it, because ONNX Runtime and the preparation
+   should have to change in the GUI.
+3. **Split `session.rs`.** `session_web.rs` contains about 110 lines copied from it, because ONNX Runtime and the preprocessing
    of images are in the same file. With ONNX Runtime in `engines/onnx.rs`, both versions could share `Model`, `Device` and
    `image_input`.
 4. **Write the missing parts**: names, dropped files, saving, the accessibility plugin, a message without WebGL.
@@ -222,36 +273,53 @@ the same answers as the native program. The scripts are in [evaluation/web/model
 
 - **With WebGPU, everything is fast enough for an app**: 32 ms for the detector, 15 ms per bird for the species, 167 ms per
   cutout and 6 ms for the quality score on an NVIDIA RTX A4000. This needs rewritten model files, which
-  [webgpu_graphs.py](../evaluation/web/models/webgpu_graphs.py) makes. With the released files, the cutout takes 3.4 s and
+  [tools/web_models.py](../tools/web_models.py) makes. With the released files, the cutout takes 3.4 s and
   the quality model does not open.
 - **Without WebGPU, the detector, species and quality models are usable on the CPU** (0.6 to 0.9 s, 0.3 s and under 0.1 s
   with 4 threads). The cutout is not: it takes 3 to 4 s with 4 threads and 10 s with one, and needs 1.6 GB of memory, which
   is probably too much for a phone.
-- **The first visit downloads about 77 MB** for the detector, species and quality models and the runtime, and another 62 MB
-  for cutouts.
+- **The first visit downloads 73 MB** for the detector, species and quality models, and another 48 MB for cutouts. ONNX
+  Runtime adds 15 to 29 MB before compression. Each model is only downloaded when it is needed.
 - **Do not write our own shaders or kernels yet.** Changing the model files brought factors of 2 to 20 on the GPU.
   Hand-written shaders could bring another factor of 2 at most on the card we measured.
 
-### Which files to ship
+### The files for browsers
 
-| | Released file | For WebGPU (`gpu-f32`) | With `shader-f16` (`gpu-f16`) | Brotli, any of them |
-|---|---|---|---|---|
-| Detector | 31.4 MB | 31.7 MB | 31.2 MB | 27.8 MB |
-| Species | 29.8 MB | 29.9 MB | 29.7 MB | 26.3 MB |
-| Cutout | 46.4 MB | 61.6 MB | 53.8 MB | 40.5 MB |
-| Quality | 11.8 MB | 11.8 MB | 11.7 MB | 7.1 MB |
-| ONNX Runtime Web 1.31.1 | 14.8 MB (CPU only) | 28.7 MB (`asyncify`) or 17.9 MB (`jspi`) | | from jsDelivr 6.0 MB (`asyncify`) or 3.3 MB (`jspi`) |
+[tools/web_models.py](../tools/web_models.py) makes them from the released models, and checks that both give the same answers.
+They belong into the release `beaker-web-models-v1`:
 
-All of these files store 8-bit weights. `gpu-f32` computes in 32 bits and is the version that every GPU can open. `gpu-f16`
-computes in 16 bits, which saves 23% of the time for the cutout and 12% for the detector on the RTX A4000, but the browser
-must support `shader-f16`, and we have only compared its answers on 10 photos. Evaluate it with beaker's own test sets before
-you ship it.
+| | Released file | For browsers | Brotli |
+|---|---|---|---|
+| Detector | 31.6 MB | 31.4 MB | 27.8 MB |
+| Species | 29.8 MB | 29.7 MB | 26.3 MB |
+| Cutout | 46.4 MB | 47.6 MB | 40.5 MB |
+| Quality | 11.8 MB | 11.8 MB | 7.1 MB |
+| ONNX Runtime Web 1.31.1 | | 14.8 MB (`wasm`, CPU only), 17.9 MB (`jspi`) or 28.7 MB (`asyncify`) | from jsDelivr 3.3 MB (`jspi`) or 6.0 MB (`asyncify`) |
 
-The WebGPU files also run on the CPU, so one set of files is enough. For the cutout this costs time and memory, though: 4.8
-instead of 3.1 to 3.9 s with 4 threads, and 2.0 instead of 1.6 GB.
+A visitor needs one of the three builds of ONNX Runtime: `jspi` or `asyncify` for WebGPU, depending on the browser, and
+`wasm` without it.
+
+To release a new model, run `tools/web_models.py --out DIR`, enter the names, sizes and checksums that it prints into the
+second table in `beaker/src/models.rs` and into `beaker-gui/web/models.md5`, and publish the files with
+`tools/release_model.sh`. Then run `just web-compare`, and `evaluation/web/whole.mjs` on a computer with a GPU, because CI has
+none.
+
+The files store 8-bit weights and compute in 32 bits, which every GPU supports. One set of files is enough for the GPU and the
+CPU. [Computing in 16 bits](#on-the-gpu) saves 23% of the time for the cutout and 12% for the detector on an RTX A4000, but the
+browser must support `shader-f16`, and we have only compared its answers on 10 photos. Evaluate it with beaker's own test sets
+before you ship it.
+
+These are the differences from the released files. The rest of the library does not have to know about them:
+
+| Model | Difference | Handled by |
+|---|---|---|
+| Species | One bird per run | `Model::ask` runs the birds of a batch one after the other |
+| Species | Unknown values of the place are -9999 instead of NaN, which shaders cannot test for | `Model::ask` replaces them |
+| Quality | One score instead of 421 | Beaker only reads the first one |
+| Cutout | The largest convolution is computed in parts | nothing to do. It reduces the memory on the CPU from 2.1 to 1.7 GB |
 
 **The released quality model does not open in a browser**, because it declares wrong shapes for some intermediate values.
-Native ONNX Runtime only logs a warning. `fix_quality.py` removes the declarations; the WebGPU version does not have them.
+Native ONNX Runtime only logs a warning. The rewritten file does not have them.
 
 ### On the CPU
 
@@ -284,8 +352,8 @@ AMD EPYC 9575F, with onnxruntime-web 1.31.1:
 | Cutout | 1.6 GB | 1.7 to 2.0 GB |
 | Quality | 45 MB | 0.3 to 0.4 GB |
 
-Run each model in its own worker, and terminate the worker when you need the memory for something else. Phones close pages
-that use too much. We had no phone to find out where that limit is.
+The files for browsers need about the same, except for the cutout model, whose process takes 1.7 GB. Phones close pages that
+use too much memory. We had no phone to find out where that limit is.
 
 **Threads** need the service worker that is [described above](#threads-and-github-pages). The benchmark page has one too.
 
@@ -315,34 +383,25 @@ These times say little about other GPUs. The following does not depend on the GP
 - **Graph capture** (`enableGraphCapture: true`) records the GPU commands of the first run and replays them. It requires that
   all operators run on the GPU, fixed input sizes, and input and output buffers that the page creates. Without it, ONNX
   Runtime prepares hundreds of commands again for every photo, which took 6 to 140 ms on this machine.
+- **The cutout model needs 2.4 to 3.6 GB of GPU memory**, the detector 0.5 GB, and the other two 0.2 GB or less (as reported
+  by `nvidia-smi`, including 0.1 GB for the browser). None of the settings of ONNX Runtime Web for its buffers reduced that.
+  Phones share their memory between the CPU and the GPU, so this is the second reason why beaker does not cut out birds
+  there.
 - **The first run compiles the shaders.** Together with starting the runtime, a first visitor waits about 6 s for the first
   detection after the download, and 3 to 4 s on later visits. Open the sessions while the user chooses photos.
 
-Some combinations returned **wrong answers without an error**, so the page should run two built-in photos when it opens a
-model on a GPU, compare the answers with stored ones, and use the CPU if they differ:
+Some combinations returned **wrong answers without an error**, which is why beaker [checks each GPU](#how-the-library-runs-a-model)
+with two photos:
 
 - With graph capture, a graph that ends in a Reshape returns the answer of the first photo for all later ones.
-  `webgpu_graphs.py` removes that Reshape.
+  `web_models.py` moves or removes it.
 - Graph capture with `preferredLayout: 'NCHW'` gave wrong quality scores. Use the default.
 - The older JSEP build (`ort.all.min.mjs`) gave wrong answers with 16-bit graphs. Use `ort.webgpu.min.mjs` or
   `ort.jspi.min.mjs`.
 
 With graph capture, 9 of 56 sessions failed in the second run, because ONNX Runtime Web 1.31.1 releases the page's buffers
-too early. The benchmark page has a workaround (`hold` in [benchmark.html](../evaluation/web/models/benchmark.html)), with
-which 48 of 48 sessions worked. It uses internals of this version, so check it again after each update of ONNX Runtime.
-
-### Connecting the files to the library
-
-The rewritten files have the same metadata as the released ones, but slightly different inputs and outputs. `Detector::new`
-and `Namer::new` check the number of inputs and outputs, so they reject these files at the moment. `session_web.rs` is the
-right place to translate, because the rest of the library then does not have to know about WebGPU:
-
-| Model | Difference | Translation |
-|---|---|---|
-| Detector | One output of [1, 300, 10] instead of three | Split the last axis into boxes (4), logits (4) and directions (2) |
-| Species | A third input `known` of [1, 3] | 1 where the place or day is a number and 0 where it is NaN. Replace NaN with 0 in `place` |
-| Species | One bird per run | Run the birds of a batch one after the other |
-| Quality | [1, 1] instead of [1, 421] | None. Beaker only reads the first score |
+too early. With a workaround in `session_web.js` (`hold` on the benchmark page), 48 of 48 sessions worked. It uses internals of this
+version, so check it again after each update of ONNX Runtime.
 
 ### Smaller files
 
@@ -393,8 +452,8 @@ The best candidate is **a mask head on our own detector**. The detector is an RF
 network with a small head on the same features. In RF-DETR Seg, the masks take 17 to 24% of the time, natively on one thread.
 So one network could find the birds and cut them out, without a second download. This needs training on masks of birds, for
 which BiRefNet's masks that pass a check could serve, and it should run on a crop of the bird: on the whole photo, the median
-IoU fell from 0.94 to 0.89, because the mask has too few pixels per bird. Until then, offer cutouts in the browser only with
-WebGPU.
+IoU fell from 0.94 to 0.89, because the mask has too few pixels per bird. Until then, there are no cutouts on
+phones.
 
 ### Writing our own kernels
 
@@ -500,19 +559,20 @@ repository and everything comes from one origin ([below](#previews-and-deploymen
 would be reached at about 800 new visitors. If there are that many, put the models on Hugging Face. The species model and the
 detector are for non-commercial use, so say so in the model card.
 
-Consider splitting the files into parts of less than 10 MB, which the benchmark page can read. A failed download then only
-repeats one part.
-
-To work offline, store the files in the Cache API, one entry per part, under a name with the checksum:
+Beaker stores the models in the origin private file system. It can append to a file there, so a download continues where it
+stopped, and reading a file takes no more memory than its size. The alternative is the Cache API:
 
 | 120 MB in 12 parts, ms | Chromium | Firefox | WebKit |
 |---|---|---|---|
 | Write to the Cache API | 643 | 621 | 224 |
 | Read from the Cache API | 142 | 92 | 125 |
-| Write to the origin private file system | 402 | 125 | failed |
-| Read from it | 106 | 193 | failed |
+| Write to the origin private file system | 402 | 125 | failed* |
+| Read from it | 106 | 193 | failed* |
 | SHA-256 of all parts | 113 | 159 | 63 |
 | Unpack 10 MB with gzip | 46 | 20 | 41 |
+
+\* The benchmark page writes from the page itself. Beaker writes in a worker, with `createSyncAccessHandle`, and that works in
+WebKit, too.
 
 With the service worker of the benchmark page, all three browsers ran a model on the second visit after we had stopped the
 server. Safari deletes the stored files of a site after 7 days of browsing without a visit to it, so the app must be able to
@@ -528,7 +588,7 @@ page for lack of memory, it says during which model.
 ### Not measured
 
 - Any real Mac, phone or integrated GPU, and Safari itself: WebKit here is Playwright's build for Linux.
-- Memory on the GPU, several models at once, and the effect on the battery.
+- Several models on the GPU at once, and the effect on the battery.
 - Times on a quiet physical machine. Our virtual machines had their cores to themselves, but other customers were using the
   same host.
 - The accuracy of the 16-bit and dynamically quantized models on beaker's own test sets.
@@ -544,7 +604,7 @@ WebKit.
 | File in the site | Comes from |
 |---|---|
 | `index.html`, `sw.js` | `beaker-gui/web` |
-| `app-<hash>/` | the window, compiled to wasm |
+| `app-<hash>/` | the GUI, compiled to wasm |
 | `ort-<version>/` | the npm package `onnxruntime-web`, pinned in `beaker-gui/web/package-lock.json` |
 | `models.md5` | `beaker-gui/web`; lists the models that the page uses, as `MD5  RELEASE/FILE` |
 | `models/<release>/<file>` | the releases of this repository; `scripts/pages.py` downloads them and checks the MD5 |
@@ -574,7 +634,7 @@ WebKit.
 Two workflows publish the site:
 
 1. **Web** (`web.yml`) builds and tests it, on pushes to `eph/ultra` and `main` and on every pull request that changes the
-   library, the window or the site. It has no secrets and no write access. The result is the artifact `site`.
+   library, the GUI or the site. It has no secrets and no write access. The result is the artifact `site`.
 2. **Pages** (`pages.yml`) runs after it, always in the version on `main`. It downloads the newest build of the main site
    (`main` if it has one, otherwise `eph/ultra`) and of each open pull request, adds the models, and publishes everything
    together. Previews are at `https://ericphanson.github.io/beaker/pr/<number>/`, and a comment on the pull request has the

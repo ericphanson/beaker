@@ -31,7 +31,7 @@ Beaker consists of three packages:
 | `watch` | Progress events with their descriptions, cancellation, speed and remaining time | names of steps and models |
 | `pipeline` | Processing several photos in parallel while keeping them in order, handling errors and cancellation | `watch` |
 | `models` | Selecting, downloading and verifying model files | `watch` |
-| `session` | Running a model on a device, with ONNX Runtime or one of the `engines`; [in a browser](web.md), the page runs it instead (`session_web.rs`) | `engines`, `watch` |
+| `session` | Running a model on a device, with ONNX Runtime or one of the `engines`; [in a browser](web.md), with ONNX Runtime Web (`session_web.rs`) | `engines`, `watch` |
 | `engines` | Faster ways to run beaker's own models on Macs, and checking that their output is correct | plans created by `tools/coreml.py`, `watch` |
 | `sharpness` | Measuring the sharpness of a region, and deciding whether a head is sharp | |
 | `detector` | Detecting birds and their parts, and measuring their sharpness | `session`, `scene`, `sharpness`, types from `photo` and `species` |
