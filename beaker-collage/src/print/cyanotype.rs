@@ -1,11 +1,14 @@
 //! The birds in Prussian blue, on paper that was brushed by hand.
 
-use image::RgbImage;
+use image::imageops::replace;
+use image::{RgbImage, Rgba, RgbaImage};
 use rayon::prelude::*;
 
 use super::color::{lab, lab_of_light, light, Palette};
+use super::scene::visible;
 use super::{Print, Printed, Scene};
-use crate::geometry::Dice;
+use crate::bird::resized;
+use crate::geometry::{Dice, Rect};
 
 /// The colors from bare paper to the deepest blue, and the exposure at which each is reached.
 const BLUES: [(f32, [f32; 3]); 6] = [
@@ -27,7 +30,7 @@ const ROUGH: f32 = 0.9;
 const HEIGHT: f32 = 1200.0;
 
 pub(super) fn print(scene: &Scene, print: &Print) -> Printed {
-    let pixels = scene.prepared([255; 3], 0.5);
+    let pixels = framed(scene.prepared([255; 3], 0.5));
     let palette = Palette::of(&pixels);
     let (low, high) = (palette.low, palette.high.max(palette.low + 0.2));
     let mut blues = BLUES;
@@ -66,6 +69,50 @@ pub(super) fn print(scene: &Scene, print: &Print) -> Printed {
         inks: vec![deepest],
         lines: Vec::new(),
     }
+}
+
+/// Moves the picture, or makes it a little smaller, if the ragged edge would cut off birds. Those that are cut off
+/// by the edge of the picture stay there.
+fn framed(pixels: RgbaImage) -> RgbaImage {
+    /// A side of the picture cuts something off if more than this fraction of its pixels are opaque.
+    const CUT: f32 = 0.02;
+    let (width, height) = pixels.dimensions();
+    let Some(birds) = visible(&pixels) else {
+        return pixels;
+    };
+    let is_cut = |line: &mut dyn Iterator<Item = &Rgba<u8>>, length: u32| {
+        line.filter(|pixel| pixel.0[3] > 128).count() as f32 > CUT * length as f32
+    };
+    // A bird that is cut off does not reach the edge to the pixel.
+    let near = width.min(height) / 250;
+    let column = |x: u32| is_cut(&mut (0..height).map(|y| pixels.get_pixel(x, y)), height);
+    let row = |y: u32| is_cut(&mut (0..width).map(|x| pixels.get_pixel(x, y)), width);
+    // The brush leaves out almost twice the margin in some places.
+    let margin = 1.8 * MARGIN * width.min(height) as f32;
+    let blue = Rect {
+        left: if column(near) { 0.0 } else { margin },
+        top: if row(near) { 0.0 } else { margin },
+        right: width as f32
+            - if column(width - 1 - near) {
+                0.0
+            } else {
+                margin
+            },
+        bottom: height as f32 - if row(height - 1 - near) { 0.0 } else { margin },
+    };
+    let (size, room) = (birds.size(), blue.size());
+    let scale = (room.x / size.x).min(room.y / size.y).min(1.0);
+    let [columns, rows] = [width, height].map(|side| ((side as f32 * scale).round() as u32).max(1));
+    // As near to where they were as the edges allow.
+    let place = |low: f32, high: f32, from: f32, to: f32| {
+        let moved = ((low + high) * (1.0 - scale) / 2.0).max(from - low * scale);
+        moved.min(to - high * scale).round() as i64
+    };
+    let left = place(birds.left, birds.right, blue.left, blue.right);
+    let top = place(birds.top, birds.bottom, blue.top, blue.bottom);
+    let mut framed = RgbaImage::new(width, height);
+    replace(&mut framed, &resized(&pixels, columns, rows), left, top);
+    framed
 }
 
 fn exposed(blues: &[(f32, [f32; 3]); 6], amount: f32) -> [f32; 3] {
@@ -149,5 +196,37 @@ impl Clouds {
         };
         let row = |dy: i32| value(0, dy) + (value(1, dy) - value(0, dy)) * right;
         row(0) + (row(1) - row(0)) * down
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn birds_are_inside_the_blue_unless_the_picture_cuts_them_off() {
+        let printed = |birds: Rect| {
+            let is_bird = |x: u32, y: u32| {
+                let (x, y) = (x as f32, y as f32);
+                x >= birds.left && x < birds.right && y >= birds.top && y < birds.bottom
+            };
+            let picture = RgbaImage::from_fn(300, 200, |x, y| {
+                Rgba([0, 0, 0, 255 * u8::from(is_bird(x, y))])
+            });
+            visible(&framed(picture)).unwrap()
+        };
+        let rect = |left, top, right, bottom| Rect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let high = printed(rect(100.0, 3.0, 200.0, 197.0));
+        assert!(high.top > 15.0 && high.bottom < 185.0, "{high:?}");
+        assert!((high.center().x - 150.0).abs() < 2.0, "{high:?}");
+        let group = printed(rect(50.0, 40.0, 295.0, 200.0));
+        assert!(group.bottom > 199.0 && group.right < 285.0, "{group:?}");
+        let small = rect(100.0, 60.0, 200.0, 120.0);
+        assert_eq!(printed(small), small);
     }
 }

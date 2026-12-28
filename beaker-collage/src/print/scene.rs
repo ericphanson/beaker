@@ -218,7 +218,7 @@ fn breadth([width, height]: [u32; 2]) -> f32 {
 }
 
 /// The box around everything that can be seen.
-fn visible(pixels: &RgbaImage) -> Option<Rect> {
+pub(super) fn visible(pixels: &RgbaImage) -> Option<Rect> {
     let seen = pixels.enumerate_pixels().filter(|(.., p)| p.0[3] > 128);
     let mut corners = seen.map(|(x, y, _)| (x as f32, y as f32)).peekable();
     corners.peek()?;
