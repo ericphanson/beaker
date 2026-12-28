@@ -4,10 +4,13 @@
     python label.py poses --data DIR --now NOW.onnx        birds, poses and habitats in the whole photo, by the present detector
     python label.py birds --data DIR --checkpoint final.pth --dfine D-FINE      birds by D-FINE-X, and in quarters of flock photos
     python label.py parts --data DIR --checkpoint final.pth                     heads, eyes, beaks and directions in close-ups
-    python label.py join --data DIR                                             writes small.parquet
+    python label.py nobird --data DIR --open-images DIR --left-out left-out.json      adds photos that people checked for birds
+    python label.py others --data DIR --dfine D-FINE      other animals, people and things, by D-FINE-X
+    python label.py join --data DIR [--out small.parquet]
 
 DIR has `train.bin` and `train-parts.parquet` of the present detector (see ../README.md). `poses` and `birds` can run at the
-same time. The new columns of small.parquet are, for each object, `trust` (the score of the teacher, or 1 for labels by
+same time. `nobird` needs bird.csv, the lines about birds (/m/015p6) of Open Images' human image labels for training, and
+photos.csv, the lines of its image_ids_and_rotation.csv about these photos. The new columns of small.parquet are, for each object, `trust` (the score of the teacher, or 1 for labels by
 people) and `pose` (six probabilities or NaN), and for each photo `habitat` (ten probabilities or NaN).
 """
 
@@ -15,7 +18,8 @@ import argparse
 import json
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor
+import urllib.request
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -27,11 +31,12 @@ sys.path[:0] = [
     str(HERE.parent),
     str(HERE.parents[1] / "evaluation" / "detector" / "small"),
 ]
-from data import BIRD, HEAD, Pack, decode
+from data import ANY, BIRD, HEAD, Pack, decode
+from kinds import ANIMAL, PERSON, THING
 from teachers import LEAST, QUARTERS, WHOLE, distinct, iou, shared
 
 # Everything about birds comes from photos with birds, and CUB has only one per photo.
-EMPTY = ("nonbirds", "coco-nobird")
+EMPTY = ("nonbirds", "coco-nobird", "openimages-nobird")
 FLOCKS = ("inat-flocks", "inat-flocks-2", "openimages")
 # The teachers' mean score of a box that counts as a bird, and of one that is ignored: in flocks and Open Images, where many
 # birds have no label, and in the sources where people were asked to label all of them.
@@ -39,6 +44,10 @@ SURE, MAYBE, UNLIKELY = 0.7, 0.2, 0.35
 CLOSE, MARGIN, MOST, SMALLEST = 448, 1.25, 12, 24
 # The least score of a head, an eye and a beak in a close-up. A weaker one, down to PART_MAYBE, is ignored.
 PARTS, PART_MAYBE = (0.5, 0.42, 0.36, 0.25), 0.1
+# The least score of D-FINE-X for something else than a bird, and of the one animal in a photo of another animal.
+OTHER, ALONE = 0.3, 0.15
+MOST_OTHERS = 30
+COCO_PERSON, COCO_BIRD, COCO_ANIMALS = 0, 14, range(15, 24)
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 CORNERS = ["x0", "y0", "x1", "y1"]
 
@@ -103,6 +112,58 @@ def pack(args) -> None:
     table = pd.concat([old, *tables], ignore_index=True)
     table.to_parquet(args.data / "train-all.parquet")
     print(table.groupby(["source", "split"]).size())
+
+
+def verified(folder: Path, left_out: set[str], each: int = 2) -> pd.DataFrame:
+    """The photos of Open Images in which people looked for birds and found none, at most two per photographer."""
+    said = pd.read_csv(folder / "bird.csv", names=["photo", "source", "label", "yes"])
+    birds = set(said.photo[said.yes > 0])
+    empty = set(said.photo[(said.yes == 0) & (said.source == "verification")]) - birds
+    photos = pd.read_csv(folder / "photos.csv")
+    photos = photos[photos.ImageID.isin(empty) & photos.Thumbnail300KURL.notna()]
+    photos = photos[
+        photos.AuthorProfileURL.notna() & ~photos.AuthorProfileURL.isin(left_out)
+    ]
+    return photos.sample(frac=1, random_state=0).groupby("AuthorProfileURL").head(each)
+
+
+def fetched(url: str) -> bytes | None:
+    for wait in (1, 5, 0):
+        try:
+            with urllib.request.urlopen(url, timeout=20) as answer:
+                jpeg = answer.read()
+                return jpeg if jpeg[:2] == b"\xff\xd8" else None
+        except urllib.error.HTTPError as problem:
+            if problem.code in (404, 410):
+                return None
+        except OSError:
+            pass
+        time.sleep(wait)
+    return None
+
+
+def nobird(args) -> None:
+    from pack import row, shrink
+
+    table = pd.read_parquet(args.data / "train-all.parquet")
+    chosen = verified(args.open_images, set(json.loads(args.left_out.read_text())))
+    rows, since = [], time.time()
+    with (
+        (args.data / "train.bin").open("ab") as out,
+        ThreadPoolExecutor(args.batch) as pool,
+    ):
+        for n, (key, jpeg) in enumerate(
+            zip(chosen.ImageID, pool.map(fetched, chosen.Thumbnail300KURL), strict=True)
+        ):
+            one = row(f"oi-{key}", "openimages-nobird", "train", 0b1111)
+            if jpeg and (done := shrink(one, jpeg, 1600)):
+                rows.append(done[0] | {"offset": out.tell(), "size": len(done[1])})
+                out.write(done[1])
+            if n % 2000 == 1999:
+                report(n + 1, len(chosen), since)
+    print(len(rows), "of", len(chosen), "photos")
+    table = pd.concat([table, pd.DataFrame(rows)], ignore_index=True)
+    table.to_parquet(args.data / "train-all.parquet")
 
 
 # --- the teachers -------------------------------------------------------------------------------------------------------
@@ -287,6 +348,40 @@ def birds(args) -> None:
         pd.DataFrame(found[name], columns=["row", *CORNERS, "score"]).to_parquet(
             args.data / f"{file}.parquet"
         )
+
+
+def others(args) -> None:
+    """Everything that D-FINE-X sees, with the class of COCO."""
+    import torch
+    from teachers import network
+
+    pack = Pack(args.data / "train-all.parquet")
+    ask = network("dfine-x@640", args, every=True)[0]
+    found, since = [], time.time()
+
+    def whole(pack, i):
+        photo = decode(pack.jpeg(i), 640, pack.shape(i))
+        height, width = photo.shape[:2]
+        return (view(photo, (0, 0, width, height), 640),)
+
+    rows = np.arange(len(pack.table))
+    for n, batch in enumerate(loader(pack, rows, whole, args.workers, args.batch)):
+        photos = torch.from_numpy(np.stack([v for _, v in batch])).cuda()
+        scores, boxes = ask(photos.permute(0, 3, 1, 2).float() / 255)
+        scores, classes = (v.cpu().numpy() for v in scores.max(-1))
+        boxes = boxes.cpu().numpy()
+        boxes = np.concatenate(
+            [boxes[..., :2] - boxes[..., 2:] / 2, boxes[..., :2] + boxes[..., 2:] / 2],
+            -1,
+        ).clip(0, 1)
+        for (i, _), s, c, b in zip(batch, scores, classes, boxes, strict=True):
+            for k in np.flatnonzero(s >= ALONE):
+                found.append((i, *b[k], s[k], c[k]))
+        if n % 200 == 199:
+            report(args.batch * (n + 1), len(rows), since)
+    pd.DataFrame(found, columns=["row", *CORNERS, "score", "class"]).to_parquet(
+        args.data / "others.parquet"
+    )
 
 
 # --- joining ------------------------------------------------------------------------------------------------------------
@@ -527,6 +622,32 @@ def read_close_up(i, k, bird, region, scores, boxes, turned) -> list[tuple]:
     return rows
 
 
+def not_birds(source: str, seen: np.ndarray, birds: np.ndarray) -> tuple:
+    """What a photo shows besides `birds` (boxes and ignored regions): boxes, kinds, trust; and regions to ignore.
+
+    The other animals that D-FINE-X takes for birds in photos of other animals are animals. In other photos without birds
+    these are often decoys and drawings, which teach little, so they are ignored."""
+    order = np.argsort(-seen[:, 4])
+    seen = seen[order[distinct(seen[order, :4], seen[order, 4], 0.7)]]
+    score, coco = seen[:, 4], seen[:, 5]
+    kind = np.full(len(seen), THING)
+    kind[np.isin(coco, COCO_ANIMALS)] = ANIMAL
+    kind[coco == COCO_PERSON] = PERSON
+    bird = coco == COCO_BIRD
+    good, ignored = score >= OTHER, np.zeros(len(seen), bool)
+    if source == "nonbirds":
+        kind[bird] = ANIMAL
+        good |= score == score.max(initial=0)
+    else:
+        good &= ~bird
+        ignored = bird & (score >= 0.5) & (source in EMPTY)
+    if len(birds) and len(seen):
+        good &= iou(seen[:, :4], birds).max(1) < 0.5
+    good = np.flatnonzero(good)
+    good = good[np.argsort(-score[good])][:MOST_OTHERS]
+    return seen[good, :4], kind[good], score[good], seen[ignored, :4]
+
+
 def join(args) -> None:
     table = pd.read_parquet(args.data / "train-all.parquet")
     labels = bird_labels(table, args.data)
@@ -536,6 +657,8 @@ def join(args) -> None:
     whole = grouped(args.data / "now-whole.parquet", [f"p{k}" for k in range(6)])
     habitat = pd.read_parquet(args.data / "habitat.parquet").set_index("row")
     places = dict(zip(habitat.index, habitat.to_numpy(np.float32), strict=True))
+    seen = args.data / "others.parquet"
+    seen = grouped(seen, ["class"]) if seen.exists() else {}
     new, counts = [], {}
     for i, r in enumerate(table.itertuples()):
         size = np.array([r.width, r.height] * 2, float)
@@ -587,6 +710,28 @@ def join(args) -> None:
                 "ignore_classes": skipped[:, 4],
             }
             trust = trust[good]
+        if i in seen:
+            boxes = np.reshape(columns["boxes"], (-1, 4)).astype(float)
+            regions = np.reshape(columns["ignore"], (-1, 4)).astype(float)
+            birds = np.concatenate(
+                [
+                    boxes[np.asarray(columns["classes"]) == BIRD],
+                    regions[np.isin(columns["ignore_classes"], (BIRD, -1))],
+                ]
+            )
+            more, kinds, score, ignore = not_birds(r.source, seen[i], birds / size)
+            columns = {
+                "boxes": np.concatenate([boxes, more * size]),
+                "classes": np.concatenate([columns["classes"], kinds]),
+                "orient": np.concatenate(
+                    [columns["orient"], np.full(len(more), np.nan)]
+                ),
+                "ignore": np.concatenate([regions, ignore * size]),
+                "ignore_classes": np.concatenate(
+                    [columns["ignore_classes"], np.full(len(ignore), ANY)]
+                ),
+            }
+            trust = np.concatenate([trust, score])
         pose = np.full((len(trust), 6), np.nan, np.float32)
         is_bird = np.flatnonzero(np.asarray(columns["classes"]) == BIRD)
         if i in whole and len(is_bird):
@@ -597,7 +742,7 @@ def join(args) -> None:
             best = fit.argmax(1)
             good = fit[np.arange(len(best)), best] >= 0.5
             pose[is_bird[good]] = mine[best[good], 5:]
-        tally = counts.setdefault(r.source, np.zeros(7, int))
+        tally = counts.setdefault(r.source, np.zeros(10, int))
         kinds = np.asarray(columns["classes"])
         turned = np.isfinite(np.asarray(columns["orient"], float))
         tally += [
@@ -605,6 +750,7 @@ def join(args) -> None:
             int((turned & (kinds == 0)).sum()),
             int((turned & (kinds == 1)).sum()),
             int(np.isfinite(pose[:, 0]).sum()),
+            *(int((kinds == k).sum()) for k in (PERSON, ANIMAL, THING)),
         ]
         new.append(
             {
@@ -622,9 +768,10 @@ def join(args) -> None:
         )
     new = pd.DataFrame(new)
     table = table.drop(columns=new.columns.intersection(table.columns)).join(new)
-    table.to_parquet(args.data / "small.parquet")
-    if not (args.data / "small.bin").exists():  # the photos stay in train.bin
-        (args.data / "small.bin").symlink_to("train.bin")
+    table.to_parquet(args.data / args.out)
+    photos = (args.data / args.out).with_suffix(".bin")
+    if not photos.exists():  # the photos stay in train.bin
+        photos.symlink_to("train.bin")
     print(
         pd.DataFrame(
             counts,
@@ -636,6 +783,9 @@ def join(args) -> None:
                 "bodies turned",
                 "heads turned",
                 "poses",
+                "people",
+                "animals",
+                "things",
             ],
         ).T
     )
@@ -645,7 +795,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("what", choices=("pack", "poses", "birds", "parts", "join"))
+    steps = {f.__name__: f for f in (pack, poses, birds, parts, nobird, others, join)}
+    parser.add_argument("what", choices=steps)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument(
         "--flocks",
@@ -655,7 +806,7 @@ def main() -> None:
     parser.add_argument(
         "--left-out",
         type=Path,
-        help="JSON list of photos by photographers of a validation or test photo",
+        help="JSON list of photos by photographers of a validation or test photo, or of these photographers for nobird",
     )
     parser.add_argument(
         "--now", help="ONNX file of the present detector, version 2.1.0"
@@ -666,6 +817,8 @@ def main() -> None:
     parser.add_argument(
         "--dfine", type=Path, help="clone of D-FINE, with dfine_x_obj2coco.pth in it"
     )
+    parser.add_argument("--open-images", type=Path, help="with bird.csv and photos.csv")
+    parser.add_argument("--out", default="small.parquet")
     parser.add_argument("--batch", type=int, default=32)
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
@@ -675,12 +828,11 @@ def main() -> None:
         "checkpoint",
         "dfine",
         "left_out",
+        "open_images",
     ):  # D-FINE changes the working directory
         if getattr(args, name):
             setattr(args, name, getattr(args, name).resolve())
-    {"pack": pack, "poses": poses, "birds": birds, "parts": parts, "join": join}[
-        args.what
-    ](args)
+    steps[args.what](args)
 
 
 if __name__ == "__main__":

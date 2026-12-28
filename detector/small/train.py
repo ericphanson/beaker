@@ -21,17 +21,18 @@ from torch.utils.data import DataLoader
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import data
 import dev
-from network import DENOISED, Criterion, Small, build, published
+from network import DENOISED, Criterion, Small, load, published
 
 # The share of each source in the training samples.
 SHARES = {
-    "cub": 0.11,
-    "inat17": 0.34,
+    "cub": 0.09,
+    "inat17": 0.30,
     "openimages": 0.12,
-    "inat-flocks": 0.10,
-    "inat-flocks-2": 0.16,
+    "inat-flocks": 0.09,
+    "inat-flocks-2": 0.15,
     "coco-bird": 0.02,
-    "coco-nobird": 0.07,
+    "coco-nobird": 0.05,
+    "openimages-nobird": 0.10,
     "nonbirds": 0.08,
 }
 data.WEIGHTS.clear()
@@ -144,11 +145,9 @@ def main() -> None:
     torch.manual_seed(args.seed)
     torch.set_float32_matmul_precision("high")
 
+    model = published(args.dfine)
     if args.init:
-        model = build(args.dfine)
-        model.load_state_dict(torch.load(args.init, map_location="cpu")["ema"])
-    else:
-        model = published(args.dfine)
+        load(model, torch.load(args.init, map_location="cpu")["ema"])
     model.cuda().train().to(memory_format=torch.channels_last)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     ema = Small.hooked(ema)

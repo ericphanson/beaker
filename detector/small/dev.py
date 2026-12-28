@@ -23,7 +23,7 @@ sys.path[:0] = [
 ]
 import metrics
 import teachers
-from data import BIRD, Labels
+from data import BIRD, CLASSES, Labels
 from teachers import distinct
 
 LEAST, FALSE = 0.05, 0.158
@@ -44,7 +44,7 @@ class Network:
             out = self.model(batch.to(memory_format=torch.channels_last))
         found = (
             out["pred_boxes"],
-            out["pred_logits"].float().sigmoid(),
+            out["pred_logits"][..., : len(CLASSES)].float().sigmoid(),
             out["pred_direction"],
             out["pred_pose"].float().softmax(-1),
         )
@@ -133,7 +133,7 @@ class Photos:
 
 
 def predict(
-    network, folder: Path, ids: list[str], workers: int = 8, batch: int = 32
+    network, folder: Path, ids: list[str], workers: int = 4, batch: int = 16
 ) -> pd.DataFrame:
     """One row for each object: photo, class, box in shares of the photo, score, direction (radians) and pose."""
     from torch.utils.data import DataLoader
@@ -287,10 +287,10 @@ def opened(path: str, dfine: Path):
     state = torch.load(path, map_location="cpu", weights_only=False)["ema"]
     if "net.decoder.up" not in state:
         return Present(path, int(side or 576))
-    from network import build
+    from network import build, load
 
     model = build(dfine)
-    model.load_state_dict(state)
+    load(model, state)
     return Network(model.cuda().eval(), int(side or 640))
 
 

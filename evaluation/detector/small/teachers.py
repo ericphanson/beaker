@@ -174,8 +174,9 @@ def distinct(boxes: np.ndarray, scores: np.ndarray, most: float) -> np.ndarray:
 # --- the detectors -----------------------------------------------------------------------------------------------------
 
 
-def network(name: str, args):
-    """A function from a batch of RGB photos (0 to 1) to bird scores and boxes (cx, cy, w, h), and its input size."""
+def network(name: str, args, every: bool = False):
+    """A function from a batch of RGB photos (0 to 1) to bird scores (or, with `every`, those of all classes) and boxes
+    (cx, cy, w, h), and its input size."""
     import torch
 
     mean = torch.tensor([0.485, 0.456, 0.406], device="cuda").view(1, 3, 1, 1)
@@ -256,9 +257,8 @@ def network(name: str, args):
     def ask(batch):
         with torch.inference_mode(), torch.autocast("cuda", torch.bfloat16):
             out = model(scale(batch))
-        return out["pred_logits"].float().sigmoid()[..., bird], out[
-            "pred_boxes"
-        ].float()
+        scores = out["pred_logits"].float().sigmoid()
+        return scores if every else scores[..., bird], out["pred_boxes"].float()
 
     return ask, side
 

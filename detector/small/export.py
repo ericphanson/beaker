@@ -45,7 +45,7 @@ class Exported(torch.nn.Module):
         poses, habitat = out["pred_pose"].softmax(-1), out["pred_habitat"].softmax(-1)
         return (
             out["pred_boxes"],
-            out["pred_logits"],
+            out["pred_logits"][..., : len(CLASSES)],
             out["pred_direction"],
             poses,
             habitat,
@@ -63,6 +63,7 @@ def main() -> None:
     )
     parser.add_argument("--dfine", type=Path, required=True)
     parser.add_argument("--side", type=int, default=640)
+    parser.add_argument("--bits", default="8", help="of the weights in the small file")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument(
@@ -134,7 +135,9 @@ def main() -> None:
         saved.metadata_props.add(key=f"beaker.{key}", value=value)
     onnx.save(saved, full)
     subprocess.run(
-        [sys.executable, SHRINK, full, "--out", small, "--keep", "anchors"], check=True
+        [sys.executable, SHRINK, full, "--out", small, "--bits", args.bits]
+        + ["--keep", "anchors"],
+        check=True,
     )
     for path in (full, small):
         session = onnxruntime.InferenceSession(

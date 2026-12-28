@@ -16,11 +16,10 @@ from scipy.optimize import linear_sum_assignment
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from data import ANY, CLASSES
+from data import ANY
+from kinds import COCO, KINDS
 
 POSES, HABITATS = 6, 10
-# D-FINE's order of the 80 classes of COCO. Heads, eyes and beaks start from the weights of "bird" too.
-COCO_BIRD = 14
 # Weights of the loss as in D-FINE, then ours.
 WEIGHTS = {
     "vfl": 1.0,
@@ -47,14 +46,14 @@ def build(clone: Path, size: str = "s", side: int | None = None) -> "Small":
         / "objects365"
         / f"dfine_hgnetv2_{size}_obj2coco.yml"
     )
-    settings = {"num_classes": len(CLASSES), "eval_spatial_size": side and [side, side]}
+    settings = {"num_classes": len(KINDS), "eval_spatial_size": side and [side, side]}
     cfg = YAMLConfig(str(config), **settings)
     cfg.yaml_cfg["HGNetv2"]["pretrained"] = False
     return Small(cfg.model)
 
 
 def published(clone: Path, size: str = "s") -> "Small":
-    """The network with the weights from Objects365 and COCO. All four classes start from COCO's birds."""
+    """The network with the weights from Objects365 and COCO. Heads, eyes and beaks start from COCO's birds, too."""
     model = build(clone, size)
     state = torch.load(
         clone / f"dfine_{size}_obj2coco.pth", map_location="cpu", weights_only=False
@@ -64,15 +63,29 @@ def published(clone: Path, size: str = "s") -> "Small":
         model.net.state_dict(),
     )
     for name, value in state.items():
-        if "score_head" in name:
-            state[name] = value[[COCO_BIRD] * len(CLASSES)]
-        elif name == "decoder.denoising_class_embed.weight":
-            state[name] = value[[COCO_BIRD] * len(CLASSES) + [-1]]
+        if "score_head" in name or name == "decoder.denoising_class_embed.weight":
+            rows = [value[COCO[kind]].mean(0) for kind in KINDS]
+            state[name] = torch.stack(rows + [*value[80:]])
     missing = model.net.load_state_dict(
         {k: v for k, v in state.items() if k in own}, strict=False
     )
     print("without published weights:", missing.missing_keys)
     return model
+
+
+def load(model: "Small", state: dict) -> None:
+    """Weights of a checkpoint. If it knows fewer kinds, the others keep the weights that they have."""
+    own = model.state_dict()
+    for name, value in state.items():
+        if value.shape != own[name].shape:
+            padding = "denoising" in name  # its last row stands for no object
+            kinds = len(value) - padding
+            full = own[name].clone()
+            full[:kinds] = value[:kinds]
+            if padding:
+                full[-1] = value[-1]
+            state[name] = full
+    model.load_state_dict(state)
 
 
 class Small(nn.Module):
@@ -339,12 +352,12 @@ class Criterion:
             targets["ignore_classes"],
             targets["ignore_photo"],
         )
-        taught = torch.ones(*boxes.shape[:3], len(CLASSES), device=boxes.device)
+        taught = torch.ones(*boxes.shape[:3], len(KINDS), device=boxes.device)
         if len(regions):
             own = corners(boxes)[:, photo]  # stage, region, query, 4
             size = (own[..., 2:] - own[..., :2]).prod(-1).clamp(min=1e-9)
             covered = shared(own, regions[:, None]) / size > 0.5
-            for c in range(len(CLASSES)):
+            for c in range(len(KINDS)):
                 applies = (classes == c) | (classes == ANY)
                 hits = torch.zeros(boxes.shape[:3], device=boxes.device)
                 hits.index_add_(1, photo, (covered & applies[:, None]).float())

@@ -3,13 +3,14 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2", "onnx>=1.19"]
 # ///
-"""Reduce the size of an ONNX model by storing its weights with 8 or 16 bits.
+"""Reduce the size of an ONNX model by storing its weights with 5, 8 or 16 bits.
 
     tools/shrink.py model.onnx --bits 8 --out model-small.onnx
 
 ONNX Runtime converts the weights back to 32 bits when it loads the file, so the model is as fast as before. With 8 bits,
 each row or column of a matrix (or each channel of a convolution) has its own scale. The script uses rows or columns,
-depending on which results in the smaller error. Small tensors are not changed.
+depending on which results in the smaller error. Small tensors are not changed. With 5 bits, three weights of a large tensor,
+each with one of 40 values, share 16 bits; the other tensors get 8.
 
 The output of the model changes slightly, so evaluate the result before you use it.
 """
@@ -20,6 +21,8 @@ from pathlib import Path
 import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
+
+LARGE = 16384  # weights of a tensor that is worth the nodes that unpack it
 
 
 def widen(model: onnx.ModelProto) -> None:
@@ -48,6 +51,11 @@ def shrink(model: onnx.ModelProto, bits: int, keep: tuple[str, ...] = ()) -> Non
         name, values = tensor.name, numpy_helper.to_array(tensor)
         if bits == 16 or values.ndim < 2:
             whole, scale = values.astype(np.float16), None
+        elif bits == 5 and values.size >= LARGE:
+            more_tensors, more_nodes = in_thirds(name, values)
+            tensors += more_tensors
+            nodes += more_nodes
+            continue
         else:
             whole, scale = in_8_bits(values)
         tensors.append(numpy_helper.from_array(whole, name + ".small"))
@@ -65,14 +73,75 @@ def shrink(model: onnx.ModelProto, bits: int, keep: tuple[str, ...] = ()) -> Non
 
 
 def in_8_bits(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    whole, scale = rounded(values, 127, (1,))
+    return whole.astype(np.int8), scale
+
+
+def in_thirds(name: str, values: np.ndarray) -> tuple[list, list]:
+    """Three weights in 16 bits: the digits of a number with the base 40."""
+    whole, scale = rounded(values, 19, np.linspace(0.4, 1, 25))
+    digits = np.pad(whole.ravel() + 19, (0, -values.size % 3)).reshape(-1, 3)
+    packed = (digits @ [1600, 40, 1]).astype(np.uint16)[:, None]
+    names = [f"{name}.{k}" for k in ("small", "whole", "shifted", "digits", "flat")]
+    small, long, shifted, digit, flat = names
+    parts = {
+        small: packed,
+        f"{name}.scale": scale,
+        f"{name}.places": np.int32([1600, 40, 1]),
+        f"{name}.base": np.int32([40]),
+        f"{name}.shape": np.int64(values.shape),
+        f"{name}.zero": np.float32([19]),
+    }
+    nodes = [
+        helper.make_node("Cast", [small], [long], to=TensorProto.INT32),
+        helper.make_node("Div", [long, f"{name}.places"], [shifted]),
+        helper.make_node("Mod", [shifted, f"{name}.base"], [digit]),
+        helper.make_node("Cast", [digit], [flat], to=TensorProto.FLOAT),
+    ]
+    if values.size % 3:
+        parts |= {
+            f"{name}.{k}": np.int64([v])
+            for k, v in (("start", 0), ("end", values.size))
+        }
+        parts[f"{name}.row"] = np.int64([-1])
+        nodes += [
+            helper.make_node("Reshape", [flat, f"{name}.row"], [f"{name}.long"]),
+            helper.make_node(
+                "Slice",
+                [f"{name}.long", f"{name}.start", f"{name}.end"],
+                [f"{name}.cut"],
+            ),
+        ]
+        flat = f"{name}.cut"
+    nodes += [
+        helper.make_node("Reshape", [flat, f"{name}.shape"], [f"{name}.shaped"]),
+        helper.make_node("Sub", [f"{name}.shaped", f"{name}.zero"], [f"{name}.wide"]),
+        helper.make_node("Mul", [f"{name}.wide", f"{name}.scale"], [name]),
+    ]
+    return [numpy_helper.from_array(v, k) for k, v in parts.items()], nodes
+
+
+def rounded(values: np.ndarray, most: int, shares) -> tuple[np.ndarray, np.ndarray]:
+    """Integers from -most to most, and the scale of each row or column. The largest integer stands for the
+    share of the largest weight that gives the smallest error; larger weights are cut off."""
     tries = []
     for axis in (0, 1):
         others = tuple(k for k in range(values.ndim) if k != axis)
-        scale = np.maximum(abs(values).max(others, keepdims=True) / 127, 1e-12)
-        whole = np.round(values / scale).astype(np.int8)
-        tries.append((np.square(whole * scale - values).sum(), whole, scale))
+        largest = np.maximum(abs(values).max(others, keepdims=True), 1e-12)
+        best = least = None
+        for share in shares:
+            scale = (largest * share / most).astype(np.float32)
+            whole = np.round(values / scale).clip(-most, most)
+            error = np.square(whole * scale - values).sum(others, keepdims=True)
+            if best is None:
+                best, least = scale, error
+            else:
+                best = np.where(error < least, scale, best)
+                least = np.minimum(error, least)
+        whole = np.round(values / best).clip(-most, most).astype(np.int32)
+        tries.append((least.sum(), whole, best))
     _, whole, scale = min(tries, key=lambda t: t[0])
-    return whole, scale.astype(np.float32)
+    return whole, scale
 
 
 def main() -> None:
@@ -80,7 +149,7 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("model", type=Path)
-    parser.add_argument("--bits", type=int, choices=(8, 16), default=8)
+    parser.add_argument("--bits", type=int, choices=(5, 8, 16), default=8)
     parser.add_argument(
         "--keep",
         nargs="+",
