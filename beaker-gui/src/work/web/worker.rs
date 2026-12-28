@@ -894,7 +894,7 @@ impl Run {
         let place = namer.name_async(&full, record.taken, &mut birds, near, anywhere);
         let place = place.await?;
         let line = &mut self.lines.borrow_mut()[photo];
-        (line.record.birds, line.record.place) = (Some(birds), Some(place));
+        (line.record.birds, line.record.location_source) = (Some(birds), Some(place));
         line.named_by = self.made_by[1].clone();
         Ok(())
     }
