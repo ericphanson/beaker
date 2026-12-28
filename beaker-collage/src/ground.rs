@@ -1,6 +1,7 @@
 //! Background colors that suit the birds.
 
 use image::imageops::{resize, FilterType};
+use image::RgbaImage;
 use rayon::prelude::*;
 
 use crate::bird::Bird;
@@ -100,6 +101,34 @@ pub fn ink(on: [u8; 3]) -> [u8; 3] {
     INKS[usize::from(lightness < DARK)]
 }
 
+/// How much there is to see in a picture, from 0, all gray or all black, to 1, colorful or with strong contrasts.
+/// Transparent pixels do not count.
+pub(crate) fn liveliness(pixels: &RgbaImage) -> f32 {
+    /// The mean chroma and the standard deviation of the lightness that are enough on their own.
+    const ENOUGH: [f32; 2] = [40.0, 32.0];
+    let (width, height) = pixels.dimensions();
+    let step = width.max(height).div_ceil(SIDE as u32).max(1);
+    let (mut count, mut colorful, mut sum, mut squares) = (0.0, 0.0, 0.0, 0.0);
+    for y in (0..height).step_by(step as usize) {
+        for x in (0..width).step_by(step as usize) {
+            let [r, g, b, opacity] = pixels.get_pixel(x, y).0;
+            if opacity > 128 {
+                let color = lab([r, g, b]);
+                count += 1.0;
+                colorful += chroma(color);
+                sum += color[0];
+                squares += color[0] * color[0];
+            }
+        }
+    }
+    let count = f32::max(count, 1.0);
+    let contrast = (squares / count - (sum / count) * (sum / count))
+        .max(0.0)
+        .sqrt();
+    let [colorful, contrast] = [colorful / count / ENOUGH[0], contrast / ENOUGH[1]];
+    (colorful * colorful + contrast * contrast).sqrt().min(1.0)
+}
+
 /// The colors of a bird.
 struct Look {
     /// Along its outline.
@@ -115,7 +144,7 @@ impl Look {
         let (width, height) = bird.pixels.dimensions();
         let share = (SIDE / width.max(height) as f32).min(1.0);
         let [width, height] = [width, height].map(|side| ((side as f32 * share) as u32).max(1));
-        let small = resize(&bird.pixels, width, height, FilterType::Triangle);
+        let small = resize(&*bird.pixels, width, height, FilterType::Triangle);
         let is_in = |x: i64, y: i64| {
             let inside = x >= 0 && y >= 0 && x < width.into() && y < height.into();
             inside && small.get_pixel(x as u32, y as u32).0[3] > 128
