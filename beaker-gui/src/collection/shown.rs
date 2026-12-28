@@ -100,7 +100,7 @@ pub struct Kind {
     title: String,
     /// The birds that pass the filter.
     pub items: Vec<Item>,
-    /// The one to show on the life list.
+    /// The one to show in the list of species.
     pub best: Item,
     /// How many photos pass the filter, and how many there are.
     pub photos: usize,

@@ -6,7 +6,7 @@
 pub mod all_series;
 pub mod collages;
 pub mod facets;
-pub mod life;
+pub mod species;
 pub mod photo;
 pub mod photos;
 pub mod series;
@@ -18,7 +18,6 @@ use std::path::PathBuf;
 
 use beaker::count;
 use beaker::geometry::PixelRect;
-use beaker::species;
 use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, TextureId, Ui, UiBuilder};
 
 use crate::collection::{
@@ -94,7 +93,7 @@ pub enum Action {
     /// The owner's stars for photos. `None` leaves the choice to beaker.
     Rate(Vec<usize>, Option<u8>),
     /// The owner's names for birds. `None` leaves the name to beaker.
-    Name(Vec<(Item, Option<species::Name>)>),
+    Name(Vec<(Item, Option<beaker::species::Name>)>),
     /// Keeps this shot, and rejects the others of its series.
     Only(usize),
     /// The owner is done with the series that begins with this photo, and goes on to another one or to the end.
@@ -249,7 +248,7 @@ impl Cx<'_> {
             Some(kind) => kind.title().into(),
             None => {
                 let title = self.collection.title(key);
-                title.unwrap_or(collection::title_of(species::Rank::Bird, None, false))
+                title.unwrap_or(collection::title_of(beaker::species::Rank::Bird, None, false))
             }
         }
     }
@@ -507,7 +506,7 @@ pub fn path(ui: &mut Ui, cx: &mut Cx, here: &str) {
         if let Step::Kind(key) = step {
             let family = cx.collection.family(key);
             let is_new = k == 0 || !matches!(steps[k - 1], Step::Family(_));
-            if let Some(family) = family.filter(|_| is_new && cx.nav.place == Place::LifeList) {
+            if let Some(family) = family.filter(|_| is_new && cx.nav.place == Place::Species) {
                 if widgets::crumb(ui, &short(&collection::family_title(family))).clicked() {
                     let step = Step::Family(family.scientific.into());
                     cx.act(Action::BackTo(k, Some(step)));
@@ -653,12 +652,12 @@ pub fn empty(ui: &mut Ui, title: &str, text: &str) {
     });
 }
 
-/// Whether there is a grid of photos. The life list is one, too, until the first bird has a name: whoever has just
+/// Whether there is a grid of photos. The list of species is one, too, until the first bird has a name: whoever has just
 /// added photos wants to see that they are there.
 pub fn shows_photos(cx: &Cx) -> bool {
     match cx.nav.steps().last() {
         Some(step) => matches!(step, Step::Kind(_)),
-        None if cx.nav.place == Place::LifeList => {
+        None if cx.nav.place == Place::Species => {
             let has_name = |kind: &Kind| kind.name.is_some();
             !cx.shown.photos.is_empty() && !cx.shown.kinds.iter().any(has_name)
         }

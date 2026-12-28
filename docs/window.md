@@ -69,7 +69,7 @@ To change something, a view calls `cx.act(Action::...)`. Its own struct only hol
 
 ## Locations and the back button
 
-Every location has an address, such as `#life/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead.
+Every location has an address, such as `#species/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead.
 
 ## Adding a view
 

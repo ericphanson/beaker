@@ -482,7 +482,7 @@ fn in_line(
     (response, text)
 }
 
-/// One step of the path, such as `Life list /`. A click goes back there.
+/// One step of the path, such as `Species /`. A click goes back there.
 pub fn crumb(ui: &mut Ui, text: &str) -> Response {
     let spacing = ui.spacing().item_spacing.x;
     ui.spacing_mut().item_spacing.x = 8.0;

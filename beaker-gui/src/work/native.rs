@@ -324,7 +324,7 @@ fn analyze_all(
     let [_, named_by, _] = made_by(options);
     let named_by = &named_by;
     // The merit of the best bird so far of each species. When a better one comes, its portrait is kept, because that is
-    // what the life list shows, and the photo is in memory now.
+    // what the list of species shows, and the photo is in memory now.
     let best = Mutex::new(HashMap::new());
 
     let analyze = |job: &Job, photo: &Photo, record: &mut Record| -> Result<Line> {

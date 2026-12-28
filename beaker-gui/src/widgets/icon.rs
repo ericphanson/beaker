@@ -4,7 +4,7 @@ use egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
-    LifeList,
+    Species,
     Photos,
     Series,
     Collages,
@@ -36,7 +36,7 @@ impl Icon {
             painter.add(Shape::line(points.to_vec(), stroke));
         };
         match self {
-            Icon::LifeList => {
+            Icon::Species => {
                 for y in [-4.5, 4.5] {
                     let picture = Rect::from_center_size(at(-5.0, y), vec2(6.0, 6.0));
                     frame(picture, is_filled);

@@ -99,13 +99,13 @@ impl Sheet for Find {
                 End::Text(&count.to_string()),
             ) {
                 let step = Step::Family(family.scientific.into());
-                cx.act(Action::Visit(Place::LifeList, step));
+                cx.act(Action::Visit(Place::Species, step));
             }
         }
         for kind in found.iter().take(MOST) {
             if species(ui, cx, kind) || is_done && found.len() == 1 {
                 let step = Step::Kind(kind.key().into());
-                cx.act(Action::Visit(Place::LifeList, step));
+                cx.act(Action::Visit(Place::Species, step));
             }
         }
         if found.len() > MOST {

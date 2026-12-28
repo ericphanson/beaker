@@ -321,7 +321,7 @@ fn place_tab(ui: &mut Ui, cx: &mut Cx, place: Place, rect: Rect) {
     press(ui, &response, rect.shrink(4.0));
     let (painter, center) = (ui.painter(), rect.center());
     let icon = match place {
-        Place::LifeList => Icon::LifeList,
+        Place::Species => Icon::Species,
         Place::Photos => Icon::Photos,
         Place::Series => Icon::Series,
         Place::Collages => Icon::Collages,
@@ -492,7 +492,7 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, away: &Away)
                 // While the examples welcome somebody, the button is there.
                 if !cx.frame.is_desk() && is_first_level && is_at_top {
                     // One photo at a time is no place to begin something else.
-                    let has_add = matches!(cx.nav.place, Place::LifeList | Place::Photos);
+                    let has_add = matches!(cx.nav.place, Place::Species | Place::Photos);
                     doing(ui, cx, has_add);
                 }
                 match &title.aside {
@@ -848,7 +848,7 @@ pub fn progress(ui: &mut Ui, share: f32) -> egui::Response {
 /// Keys that lead back or to a place.
 pub fn keys() -> [(Key, Place); 4] {
     [
-        (Key::Num1, Place::LifeList),
+        (Key::Num1, Place::Species),
         (Key::Num2, Place::Photos),
         (Key::Num3, Place::Series),
         (Key::Num4, Place::Collages),

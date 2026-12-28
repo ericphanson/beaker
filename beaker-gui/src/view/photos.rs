@@ -508,7 +508,7 @@ fn about(ui: &mut Ui, cx: &mut Cx, kind: &Kind) {
     };
     if widgets::link(ui, &family_title(family)).clicked() {
         let step = Step::Family(family.scientific.into());
-        cx.act(Action::Visit(Place::LifeList, step));
+        cx.act(Action::Visit(Place::Species, step));
     }
     // Birds that may be of this species, too.
     if !kind.is_species() {

@@ -670,7 +670,7 @@ pub fn photos_of(items: impl IntoIterator<Item = Item>) -> Vec<usize> {
     photos
 }
 
-/// Width by height of the tiles of the life list, and how far down in them the eyes are.
+/// Width by height of the tiles of species, and how far down in them the eyes are.
 pub const TILE: f32 = 150.0 / 164.0;
 pub const EYE: f32 = 0.36;
 /// No tile shows less of a photo than this many pixels from side to side.
@@ -792,7 +792,7 @@ pub fn grid_shape(size: Option<[u32; 2]>) -> (f32, Option<PixelRect>) {
     (fitting, Some(part))
 }
 
-/// Decides which photo of a species is shown on the life list: the one with the most stars from the owner, then one
+/// Decides which photo of a species is shown for it in the list: the one with the most stars from the owner, then one
 /// that is certainly a bird, then the one that `beaker cull` would rank first. Without the owner's stars, a photo is
 /// between those with 2 stars, which are rejected, and those with 3.
 pub fn merit(stars: Option<u8>, bird: &Bird) -> (u8, bool, Option<Worth>) {

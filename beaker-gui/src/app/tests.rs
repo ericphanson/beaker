@@ -204,7 +204,7 @@ fn a_species_is_found_by_its_name() {
     type_text(&mut gui, "pica");
     press(&mut gui, Key::Enter);
     // One found: Enter opens it.
-    assert_eq!(gui.state().nav.address(), "#life/s-Pica_pica");
+    assert_eq!(gui.state().nav.address(), "#species/s-Pica_pica");
     assert!(gui.state().filter.is_empty());
 }
 
@@ -664,12 +664,12 @@ fn a_sheet_goes_away_and_leads_back() {
     let mut gui = analyzed();
     click_first(&mut gui, "Great Egret");
     click(&mut gui, "Settings");
-    assert_eq!(gui.state().nav.address(), "#life/s-Ardea_alba!settings");
+    assert_eq!(gui.state().nav.address(), "#species/s-Ardea_alba!settings");
     click(&mut gui, "Done");
-    assert_eq!(gui.state().nav.address(), "#life/s-Ardea_alba");
+    assert_eq!(gui.state().nav.address(), "#species/s-Ardea_alba");
     click(&mut gui, "Settings");
     press(&mut gui, Key::Escape);
-    assert_eq!(gui.state().nav.address(), "#life/s-Ardea_alba");
+    assert_eq!(gui.state().nav.address(), "#species/s-Ardea_alba");
 }
 
 #[test]
@@ -790,7 +790,7 @@ fn thousands_of_photos_are_scrolled_smoothly() {
     app.collection = crate::collection::tests::many(3000);
     app.status.state = State::Idle;
     step(&mut gui);
-    for place in [Place::LifeList, Place::Photos] {
+    for place in [Place::Species, Place::Photos] {
         let ctx = gui.ctx.clone();
         gui.state_mut().apply(Action::Go(place), &ctx);
         step(&mut gui);

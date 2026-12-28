@@ -45,7 +45,7 @@ struct Ready {
 }
 
 thread_local! {
-    // The start and the opening of the life list show the same birds.
+    // The start and the opening of the website show the same birds.
     static READY: RefCell<Option<Ready>> = const { RefCell::new(None) };
 }
 

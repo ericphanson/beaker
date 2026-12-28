@@ -152,7 +152,7 @@ function removeOwn() {
 
 const VIA = ['in', 'tab'];
 
-const address = () => location.hash || '#life';
+const address = () => location.hash || '#species';
 const via = () => Math.max(0, VIA.indexOf(history.state?.via ?? 'tab'));
 const push = (address, via) => history.pushState({ via: VIA[via] }, '', address);
 const replace = (address, via) => history.replaceState({ via: VIA[via] }, '', address);

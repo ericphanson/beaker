@@ -41,7 +41,7 @@ pub struct Folders {
 #[derive(Default)]
 struct Views {
     start: view::start::Start,
-    life: view::life::LifeList,
+    species: view::species::Species,
     photos: view::photos::Photos,
     photo: view::photo::OnePhoto,
     all_series: view::all_series::AllSeries,
@@ -149,7 +149,7 @@ impl App {
             message: None,
             scrolled: 0.0,
             away: Away::default(),
-            away_at: (Place::LifeList, 0),
+            away_at: (Place::Species, 0),
             flights: Flights::default(),
             tiles: Tiles::default(),
             full: FullPhotos::new(post.clone()),
@@ -517,7 +517,7 @@ impl App {
                     }
                 } else {
                     // A touch on the tab that is open leads to the top.
-                    self.views.life.scroll_to_top();
+                    self.views.species.scroll_to_top();
                     self.views.photos.scroll_to_top();
                     self.views.all_series.scroll_to_top();
                 }
@@ -998,7 +998,7 @@ impl App {
                 (_, Some(Step::Photo(_))) => &mut views.photo,
                 _ if view::shows_photos(&cx) => &mut views.photos,
                 (Place::Photos, _) => &mut views.photos,
-                (Place::LifeList, _) => &mut views.life,
+                (Place::Species, _) => &mut views.species,
                 (Place::Series, Some(Step::Series(..))) => &mut views.series,
                 (Place::Series, Some(Step::End)) => &mut views.end,
                 (Place::Series, _) => &mut views.all_series,
