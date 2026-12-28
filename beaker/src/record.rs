@@ -229,7 +229,7 @@ impl Record {
             height: None,
             birds: None,
             habitat: None,
-            place: None,
+            location_source: None,
             cull: None,
             boxes: None,
             cutout: None,

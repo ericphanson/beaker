@@ -226,7 +226,7 @@ impl Names {
         let place = self
             .0
             .name_async(&photo.photo, taken, &mut birds, None, false);
-        photo.record.place = Some(place.await.map_err(told)?);
+        photo.record.location_source = Some(place.await.map_err(told)?);
         photo.record.birds = Some(birds);
         Ok(photo.record.line())
     }

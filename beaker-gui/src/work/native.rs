@@ -371,7 +371,7 @@ fn analyze_all(
                     .and_then(|[latitude, longitude]| Place::new(latitude, longitude));
                 let birds = record.birds.as_deref_mut().unwrap_or_default();
                 let place = namer.name(photo, record.taken, birds, near, options.anywhere)?;
-                record.place = Some(place);
+                record.location_source = Some(place);
                 line.named_by = named_by.clone();
             }
         }

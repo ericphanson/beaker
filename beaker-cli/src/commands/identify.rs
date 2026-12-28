@@ -96,7 +96,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     }
     let mut end = Vec::from_iter(seen.line());
     let unplaced = unplaced.into_inner();
-    if unplaced > 0 && !args.anywhere {
+    if unplaced > 0 && !args.ignore_location {
         let have = if unplaced == 1 { "has" } else { "have" };
         end.push(format!(
             "{} {have} no location data; use --location to set the location and get more accurate names",
