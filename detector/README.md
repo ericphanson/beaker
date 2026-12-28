@@ -21,7 +21,7 @@ This directory contains the training code for the model behind `beaker detect`, 
 | `cub/CUB_200_2011` | [CUB-200-2011](https://www.vision.caltech.edu/datasets/cub_200_2011/) | by people, along with 15 keypoints |
 | `inat17` | [iNaturalist 2017](https://github.com/visipedia/inat_comp/tree/master/2017): photos with small or several birds, and a sample of the others | by people |
 | `openimages` | [Open Images V7](https://storage.googleapis.com/openimages/web/index.html): photos with several birds | by people |
-| `inat-flocks`, `flocks-test` | iNaturalist open data: photos with several birds | proposed by two large detectors trained on COCO, then checked individually |
+| `inat-flocks`, `flocks-test` | iNaturalist open data: photos with several birds | proposed by two large detectors trained on COCO, then each box checked by an AI agent (Claude) |
 | `coco` | [COCO 2017](https://cocodataset.org) | by people |
 | `nonbirds-train`, `nonbirds-test` | iNaturalist open data: photos of other organisms | none, since there are no birds |
 
