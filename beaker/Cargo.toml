@@ -64,3 +64,7 @@ tempfile = "3.8"
 [[example]]
 name = "choose"
 path = "../evaluation/collage/choose.rs"
+
+[[example]]
+name = "eyes"
+path = "../evaluation/collage/eyes.rs"

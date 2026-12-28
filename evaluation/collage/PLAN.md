@@ -290,3 +290,27 @@ report, without criteria, the first question for collages with fewer than six sp
   to choose from.
 - The judges only see up to four birds of a species. A species whose only whole bird would have been the fifth is not counted as lost.
 - Beaker did not identify the birds. If a photo also shows other species, one of them can be chosen here.
+
+# Eyes in prints
+
+"One line" and "Engraving" drew each detected eye again, because it would get lost between the lines: a pupil with a fixed size and a
+white ring. A person who used beaker found that weird and not faithful to the photos. The new version measures the pupil in the photo,
+draws it in its real size, and draws nothing if nothing lighter surrounds it. The rules were chosen on the 82 birds of dev with a
+detected eye. Written before anybody looked at the birds of test.
+
+[`eyes.rs`](eyes.rs) prints the ordinary birds of test that a collage does not leave out: every second one alone, the others in groups of
+six. [`eyes.py`](eyes.py) puts the head in the photo beside both versions, in random order. Two AI judges answer independently, without
+knowing which version is which or what has changed:
+
+- **Truer**: in which drawing is the eye more like in the photo?
+- **Nicer**: which drawing would you rather have?
+
+Both can be answered with "equal", which counts half for each version. Intervals resample the birds.
+
+| # | Question | Passes if |
+|---|---|---|
+| 1 | Are the eyes more faithful? | for each print, the new version's share of "truer" is above 50%, and so is its interval |
+| 2 | Are the prints still nice to look at? | for each print, the new version's share of "nicer" is at least 50% |
+
+If a print passes both, it keeps the new version. If it fails one, it gets the old one back. These birds have been used
+[twice](OPENED.md), but for questions that have nothing to do with prints, and nobody has seen prints of them.

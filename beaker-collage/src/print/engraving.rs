@@ -9,6 +9,7 @@ use rayon::prelude::*;
 use super::color::Palette;
 use super::field::{blurred, field, Field, Levels};
 use super::press::Table;
+use super::scene::Pupil;
 use super::{covered, overprinted, Print, Printed, Scene, CREAM};
 use crate::geometry::Point;
 
@@ -44,7 +45,10 @@ pub(super) fn print(scene: &Scene, print: &Print) -> Printed {
         pitch,
         height: height(&pixels, scene.length),
         bulge: BULGE * scene.length,
-        pupils: pupils(scene, &levels, &table, 0.7 * pitch),
+        pupils: scene
+            .pupils()
+            .filter(|pupil| pupil.radius > 0.7 * pitch)
+            .collect(),
         darkness: |at: Point, side: f32| {
             let sample = levels.sample(at, side);
             (table.amounts(sample)[0] * sample[3], sample[3])
@@ -53,7 +57,7 @@ pub(super) fn print(scene: &Scene, print: &Print) -> Printed {
     let axis = scene.axis.unwrap_or(UPRIGHT);
     let mut spots = plate.hoops(axis + SETS[0], false);
     spots.extend(plate.hoops(axis + SETS[1], true));
-    spots.extend(plate.pupils.iter().flat_map(Pupil::spots));
+    spots.extend(plate.pupils.iter().flat_map(filled));
     if scene.pale_rim() > PALE {
         spots.extend(sky(&pixels, pitch));
     }
@@ -133,7 +137,9 @@ impl<F: Fn(Point, f32) -> (f32, f32) + Sync> Plate<F> {
         let moved = |at: Point| self.height_at(at) * bulge;
         let at = base + along * moved(base);
         let (darkness, alpha) = (self.darkness)(at, 0.6 * self.pitch);
-        if alpha < 0.45 || self.pupils.iter().any(|pupil| pupil.is_near(at)) {
+        // A thin gap sets off a pupil in a dark head.
+        let is_near = |pupil: &Pupil| (at - pupil.at).length() < pupil.radius + 0.6 * self.pitch;
+        if alpha < 0.45 || self.pupils.iter().any(is_near) {
             return None;
         }
         let mut cover = darkness;
@@ -165,58 +171,17 @@ impl<F: Fn(Point, f32) -> (f32, f32) + Sync> Plate<F> {
     }
 }
 
-/// A dark eye in a dark head would drown. It gets a white ring and a glint, as engravers do.
-struct Pupil {
-    at: Point,
-    radius: f32,
-}
-
-/// Eyes in heads that are darker than this need help.
-const DROWNED: f32 = 0.42;
-
-/// Those with a radius of at least `least` pixels, as others cannot be drawn.
-fn pupils(scene: &Scene, levels: &Levels, table: &Table, least: f32) -> Vec<Pupil> {
-    let pupil = |eye: &super::scene::Eye| Pupil {
-        at: eye.at,
-        radius: (0.27 * eye.size).min(0.12 * eye.head),
-    };
-    let is_drowned = |pupil: &Pupil| {
-        let around = (0..24).map(|k| {
-            let angle = k as f32 * 360.0 / 24.0;
-            levels.sample(pupil.at + Point::toward(angle) * (1.4 * pupil.radius), 2.0)
-        });
-        let around = Vec::from_iter(around.filter(|sample| sample[3] > 0.5));
-        let dark = around.iter().map(|sample| table.amounts(*sample)[0]);
-        dark.sum::<f32>() > DROWNED * around.len() as f32
-    };
-    let pupils = scene.eyes.iter().map(pupil);
-    pupils
-        .filter(|pupil| pupil.radius > least && is_drowned(pupil))
-        .collect()
-}
-
-impl Pupil {
-    fn is_near(&self, at: Point) -> bool {
-        (at - self.at).length() < 1.55 * self.radius
-    }
-
-    fn spots(&self) -> Vec<(Point, f32)> {
-        let glint = self.at + Point::new(-0.3, -0.34) * self.radius;
-        let mut spots = Vec::new();
-        let rings = (self.radius / 0.6) as i32;
-        for ring in 0..rings {
-            let radius = 0.6 * ring as f32;
-            let count = (TAU * radius / 0.6).ceil().max(1.0) as i32;
-            for k in 0..count {
-                let angle = k as f32 * 360.0 / count as f32;
-                let at = self.at + Point::toward(angle) * radius;
-                if radius < self.radius - 0.9 && (at - glint).length() > 0.26 * self.radius + 0.9 {
-                    spots.push((at, 1.0));
-                }
-            }
-        }
-        spots
-    }
+/// Rings that fill a disc.
+fn filled(pupil: &Pupil) -> impl Iterator<Item = (Point, f32)> {
+    const STEP: f32 = 0.6;
+    let Pupil { at, radius } = *pupil;
+    let rings = (0..).map(|ring| STEP * ring as f32);
+    let rings = rings.take_while(move |ring| *ring < radius - 0.9);
+    rings.flat_map(move |radius| {
+        let count = (TAU * radius / STEP).ceil().max(1.0) as i32;
+        let angles = (0..count).map(move |k| k as f32 * 360.0 / count as f32);
+        angles.map(move |angle| (at + Point::toward(angle) * radius, 1.0))
+    })
 }
 
 /// Thin level lines that stop just before the birds.

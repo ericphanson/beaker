@@ -3,7 +3,7 @@
 use image::{DynamicImage, Rgba, RgbaImage};
 
 use super::color::Palette;
-use super::field::strengthen;
+use super::field::{gray, strengthen};
 use super::{written, Printed};
 use crate::bird::{resized, Bird};
 use crate::draw::{draw_apart, over, Finish};
@@ -30,7 +30,7 @@ pub struct Scene {
     pub pixels: RgbaImage,
     /// The point from which the print unrolls.
     pub center: Point,
-    /// The eyes that can be seen. Lines and engravings draw them again, because they would get lost.
+    /// The eyes that no other bird covers.
     pub eyes: Vec<Eye>,
     /// Where a bird that is alone looks: the center of its head and the direction. Lines start there.
     pub gaze: Option<(Point, f32)>,
@@ -48,9 +48,15 @@ pub struct Scene {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Eye {
     pub at: Point,
-    /// The size of the eye and that of the head, in pixels.
+    /// The side of the detected box in pixels, several times as large as the pupil.
     pub size: f32,
-    pub head: f32,
+}
+
+/// A dark disc in an eye: the pupil, or all of an eye that is dark.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Pupil {
+    pub at: Point,
+    pub radius: f32,
 }
 
 impl Scene {
@@ -132,13 +138,18 @@ impl Scene {
             eyes: Vec::from_iter(self.eyes.iter().map(|eye| Eye {
                 at: eye.at * times,
                 size: eye.size * times,
-                head: eye.head * times,
             })),
             gaze: self.gaze.map(|(head, angle)| (head * times, angle)),
             length: self.length * times,
             setting,
             ..*self
         }
+    }
+
+    /// The pupils that stand out in the photo. Lines and engravings draw them again, because they would get lost. An
+    /// eye that the photo hardly shows would look added.
+    pub(super) fn pupils(&self) -> impl Iterator<Item = Pupil> + '_ {
+        self.eyes.iter().filter_map(|eye| pupil(&self.pixels, eye))
     }
 
     /// The picture with wires in this color and stronger feathers.
@@ -177,7 +188,7 @@ impl Scene {
         for (pixel, _) in self.rim(step) {
             all += 1.0;
             let [r, g, b, _] = pixel.0;
-            pale += f32::from(super::field::gray([r, g, b]) > PALE);
+            pale += f32::from(gray([r, g, b]) > PALE);
         }
         pale / f32::max(all, 1.0)
     }
@@ -227,6 +238,59 @@ pub(super) fn visible(pixels: &RgbaImage) -> Option<Rect> {
     })))
 }
 
+/// The disc near the middle of an eye that differs most from what is around it, if that is much.
+fn pupil(pixels: &RgbaImage, eye: &Eye) -> Option<Pupil> {
+    /// By how much what surrounds a pupil is lighter, from 0 to 255.
+    const APART: f32 = 25.0;
+    /// The width of a ring in sizes of the eye. The disc has 3 to 10 rings, and its center is at most 5 rings away.
+    const RING: f32 = 0.025;
+    const LEAST: usize = 3;
+    const MOST: usize = 10;
+    const AWAY: i32 = 5;
+    const POINTS: usize = 24;
+    let width = RING * eye.size;
+    let light = |at: Point| {
+        let [x, y] = [at.x, at.y].map(|value| value.max(0.0) as u32);
+        match pixels.get_pixel_checked(x, y) {
+            Some(&Rgba([r, g, b, alpha])) if alpha >= 128 => gray([r, g, b]),
+            _ => 255.0,
+        }
+    };
+    let mut best = (0.0, None);
+    for (dx, dy) in (-AWAY..=AWAY).flat_map(|x| (-AWAY..=AWAY).map(move |y| (x, y))) {
+        let at = eye.at + Point::new(dx as f32, dy as f32) * width;
+        let rings = Vec::from_iter((0..MOST + 6).map(|ring| {
+            let angles = (0..POINTS).map(|k| k as f32 * 360.0 / POINTS as f32);
+            let radius = (ring as f32 + 0.5) * width;
+            let mut ring =
+                Vec::from_iter(angles.map(|angle| light(at + Point::toward(angle) * radius)));
+            ring.sort_by(f32::total_cmp);
+            ring
+        }));
+        let (mut sum, mut area) = (0.0, 0.0);
+        for (k, ring) in rings[..MOST].iter().enumerate() {
+            let share = k as f32 + 0.5;
+            sum += share * ring.iter().sum::<f32>() / POINTS as f32;
+            area += share;
+            let count = k + 1;
+            if count < LEAST {
+                continue;
+            }
+            // The edge is soft. Beyond it, a ring has to be lighter on three of four sides.
+            let around = rings[count..count + 3 + k / 3].iter();
+            let around = around.map(|ring| ring[POINTS / 4]).fold(0.0, f32::max);
+            let apart = around - sum / area;
+            // Many discs fit into a sharp one. The largest in the middle is meant.
+            let value = apart + count as f32 - 0.24 * (dx * dx + dy * dy) as f32;
+            if apart > APART && value > best.0 {
+                let radius = count as f32 * width;
+                best = (value, Some(Pupil { at, radius }));
+            }
+        }
+    }
+    best.1
+}
+
 /// The eyes that no other bird covers.
 fn eyes(birds: &[Bird], places: &[Place]) -> Vec<Eye> {
     let mut eyes = Vec::new();
@@ -253,7 +317,6 @@ fn eyes(birds: &[Bird], places: &[Place]) -> Vec<Eye> {
                 eyes.push(Eye {
                     at,
                     size: size.min(EYE * 1.5 * head),
-                    head,
                 });
             }
         }
@@ -276,6 +339,27 @@ mod tests {
         let half = scene.scaled(0.5);
         assert!((half.center * 2.0 - scene.center).length() < 1e-3);
         assert_eq!(half.pixels.width(), scene.pixels.width().div_ceil(2));
+    }
+
+    #[test]
+    fn only_a_pupil_that_stands_out_is_found() {
+        let eye = Eye {
+            at: Point::new(52.0, 49.0),
+            size: 40.0,
+        };
+        let found = |face: u8, pupil: u8| {
+            let picture = RgbaImage::from_fn(100, 100, |x, y| {
+                let far =
+                    (Point::new(x as f32 + 0.5, y as f32 + 0.5) - Point::new(50.0, 50.0)).length();
+                let gray = if far < 6.0 { pupil } else { face };
+                Rgba([gray, gray, gray, 255])
+            });
+            super::pupil(&picture, &eye)
+        };
+        let Pupil { at, radius } = found(180, 20).unwrap();
+        assert!((at - Point::new(50.0, 50.0)).length() < 1.5 && (radius - 6.0).abs() < 1.5);
+        assert_eq!(found(30, 20), None);
+        assert_eq!(found(20, 180), None);
     }
 
     #[test]
