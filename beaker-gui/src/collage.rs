@@ -948,6 +948,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_pattern_of_one_bird_uses_the_chosen_one() {
+        let choice = Choice {
+            star: Some(3),
+            ..Choice::default()
+        };
+        for kind in Kind::ALL {
+            let birds = choice.plan(kind, &[1, 2, 3, 4], [300, 200]).birds;
+            let is_alone = birds == [3];
+            assert_eq!(is_alone, kind.is_of_one(), "{kind:?}: {birds:?}");
+        }
+    }
+
     /// As a shell takes a command apart.
     fn shell_words(command: &str) -> Vec<String> {
         let (mut words, mut is_quoted, mut is_escaped) = (vec![String::new()], false, false);

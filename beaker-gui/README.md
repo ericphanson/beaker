@@ -12,7 +12,7 @@ cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 
 You can also start it without arguments and open or drop folders and photos. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
 
-The GUI also runs in browsers, on phones as well as on computers. It opens with example photos there, and your own photos stay on your device. It cannot save files in a browser yet.
+The GUI also runs in browsers, on phones as well as on computers. It opens with example photos there, and your own photos stay on your device. Browsers download the files that you save, and phones can also share them.
 
 ![A phone: the opening, the head of a bird, and a series](docs/phone.jpg)
 
@@ -23,7 +23,9 @@ There are four tabs:
 - **Species** shows the best photo of each species, sorted by family, name, date or number of photos. Click on a species to see all photos of it.
 - **Photos** shows all photos. A slider goes from the whole photos to the birds and to their heads, for all of them at once. Open a photo to see what beaker found in it, to zoom to the eye, and to correct the name.
 - **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. The eye of the bird stays in the same place on the screen as you go from shot to shot, or compare each shot with the best one. "Rules" sets how many shots of a series beaker keeps, and how much detail a head needs.
-- **Collages** is not finished yet. Use `beaker collage` on the command line instead.
+- **Collages** opens with a collage of your birds, one of each species, or of the photos you have selected. The birds look at your pointer or finger. Choose one of 20 designs, a print such as a blueprint or an engraving, the paper and the format, and shuffle until you like it. Drag a bird to move it, or touch it to flip it, enlarge it or take it out. Save the picture, or copy the command that makes the same collage.
+
+  ![A computer and a phone: a collage of 17 birds, birds that join as they are cut out, and one that was touched](docs/collage.jpg)
 
 You can search for species and families, including scientific names, and for names of folders and files. "Find" filters by how certain the identification is, how sharp the head is, what the bird is doing, the direction in which it looks, the date, and your ratings.
 
@@ -41,6 +43,7 @@ You can search for species and families, including scientific names, and for nam
 | B | Show or hide what beaker found |
 | Left, right, up, down | In a series, go to the next shot or to the next series |
 | T, O, Enter | In a series, compare two shots, keep only this shot, go on |
+| S, Backspace | In a collage, shuffle, or take out the bird you have touched |
 | Ctrl+1 to Ctrl+4 | Switch tabs |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+S | Save your ratings |
