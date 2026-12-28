@@ -149,7 +149,8 @@ fn wait_for_end(gui: &mut Gui) {
 #[test]
 fn a_species_is_opened_and_left_again() {
     let mut gui = analyzed();
-    assert_sees(&gui, &["2 species in 7 photos", "Herons", "Crows"]);
+    let tiles = ["Great Egret, Herons, 3 photos", "Eurasian Magpie, Crows"];
+    assert_sees(&gui, &["2 species in 7 photos", tiles[0], tiles[1]]);
     click_first(&mut gui, "Great Egret");
     assert_sees(&gui, &["Ardea alba", "3 photos", "The best photo of"]);
     assert_eq!(gui.state().shown.photos.len(), 3);
@@ -444,7 +445,7 @@ fn what_is_dropped_is_opened_and_can_be_opened_again() {
     let folder = tempfile::tempdir().unwrap();
     let paths = photos_with_lines(folder.path());
     let mut gui = gui([1280.0, 800.0], Vec::new(), folders(folder.path()));
-    assert_sees(&gui, &["Start your life list", "Open a folder"]);
+    assert_sees(&gui, &["Find the birds in your photos", "Open a folder"]);
     let ctx = gui.ctx.clone();
     for path in paths {
         gui.input_mut().dropped_files.push(Arc::new(Dropped(path)));

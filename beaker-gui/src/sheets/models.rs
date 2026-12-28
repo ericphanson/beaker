@@ -24,24 +24,39 @@ pub fn missing(cx: &Cx) -> u64 {
 
 impl Sheet for Models {
     fn title(&self, cx: &Cx) -> String {
-        match needed(cx)
-            .iter()
-            .filter(|(_, bytes)| bytes.is_some())
-            .count()
-        {
+        match missing(cx) {
             0 => "The models are here".into(),
-            1 => "Beaker needs a model".into(),
-            _ => "Beaker needs two models".into(),
+            _ => "Find the birds".into(),
         }
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let photos = cx.collection.photos.len();
+        let of = match photos {
+            _ if cx.has_examples => "your photos".into(),
+            0 | 1 => "your photo".into(),
+            _ => format!("your {}", beaker::count(photos, "photo")),
+        };
+        let needed = needed(cx);
+        let size = match missing(cx) {
+            0 => "Beaker keeps its models in this browser, so it works offline.".into(),
+            bytes => format!(
+                "For that, it downloads {} MB once. After that it works offline.",
+                megabytes(bytes)
+            ),
+        };
+        let does = if ROLES.contains(&Role::Identify) {
+            "finds and names the birds"
+        } else {
+            "finds the birds"
+        };
         say(
             ui,
-            "Models are downloaded once and kept in this browser. After that beaker works offline. It looks at your \
-             photos on this device and sends them nowhere.",
+            &format!(
+                "Beaker {does} in {of} and checks which of them are sharp. {size} Your photos stay on this device."
+            ),
         );
-        for (role, bytes) in needed(cx) {
+        for (role, bytes) in needed.into_iter().filter(|_| ROLES.len() > 1) {
             let (title, note) = match role {
                 Role::Detect => ("Finding birds", "Also heads, directions and sharpness"),
                 Role::Identify => ("Naming species", "Most species of the world"),
@@ -55,11 +70,10 @@ impl Sheet for Models {
             line(ui, title, note, End::Text(&end));
         }
         if !ROLES.contains(&Role::Identify) {
-            ui.add_space(10.0);
             super::quiet(
                 ui,
                 "Beaker cannot name species in a browser yet.",
-                crate::style::PENCIL,
+                crate::style::pencil(),
             );
         }
     }

@@ -5,7 +5,7 @@ use egui::{vec2, RichText, Ui};
 use super::{Action, Cx, Drawer, Tab, Tone};
 use crate::collection::{direction, Clause, Doing, Filter, NameClass, Yours};
 use crate::nav::Over;
-use crate::style::{sans, PENCIL};
+use crate::style::{pencil, sans, BODY, SMALL};
 use crate::widgets::{self, Button};
 use beaker::sharpness;
 
@@ -80,7 +80,7 @@ fn names(ui: &mut Ui, cx: &mut Cx) {
         format!("“{text}”")
     };
     let width = ui.available_width();
-    let button = Button::new(&shown).font(sans(15.0)).wide(Some(width));
+    let button = Button::new(&shown).font(sans(BODY)).wide(Some(width));
     let button = button.name("Find by name").show(ui);
     #[cfg(target_arch = "wasm32")]
     if matches!(cx.nav.over, None | Some(Over::Filter)) {
@@ -125,7 +125,7 @@ fn yours(ui: &mut Ui, cx: &mut Cx) {
     }
     let text = "The best shots are those that you keep, and what beaker suggests for the rest.";
     ui.add_space(6.0);
-    ui.add(egui::Label::new(RichText::new(text).font(sans(14.0)).color(PENCIL)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).font(sans(SMALL)).color(pencil())).wrap());
 }
 
 fn looks(ui: &mut Ui, cx: &mut Cx) {
@@ -160,7 +160,7 @@ fn looks(ui: &mut Ui, cx: &mut Cx) {
                 }
                 _ => "Or turn the dial. It shows where the birds look.".into(),
             };
-            let text = RichText::new(text).font(sans(14.0)).color(PENCIL);
+            let text = RichText::new(text).font(sans(SMALL)).color(pencil());
             ui.add(egui::Label::new(text).wrap());
         });
     });
@@ -183,9 +183,7 @@ fn head(ui: &mut Ui, cx: &mut Cx) {
     ];
     let clauses = cx.query.filter.clauses();
     let own = clauses.iter().find(|(one, _)| *one == Clause::Blur);
-    let text = own.map_or("All of them".into(), |(_, text)| {
-        super::photo::capital(text.trim_start_matches("head "))
-    });
+    let text = own.map_or("All heads".into(), |(_, text)| super::photo::capital(text));
     let counts = &cx.shown.facets.blur;
     let name = "Maximum blur of the head";
     if widgets::histogram(ui, name, counts, &mut blur, &words, &text) {

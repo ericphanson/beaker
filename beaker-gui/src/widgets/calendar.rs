@@ -6,7 +6,7 @@ use egui::{pos2, vec2, Align2, Role, ScrollArea, Sense, Ui, WidgetInfo};
 
 use super::focus_ring;
 use crate::collection::{When, MONTHS};
-use crate::style::{bold, sans, BLUE, INK, PENCIL, RAIL};
+use crate::style::{blue, bold, ink, pencil, rail, sans, SMALL};
 
 const ROW: f32 = 58.0;
 
@@ -105,13 +105,13 @@ fn dot(
         1.5
     };
     let color = match (is_own, is_in && share > 0.0) {
-        (true, _) => BLUE,
-        (false, true) => INK,
-        (false, false) => RAIL,
+        (true, _) => blue(),
+        (false, true) => ink(),
+        (false, false) => rail(),
     };
     painter.circle_filled(center, radius, color);
-    let font = if is_own { bold(14.0) } else { sans(14.0) };
-    let color = if is_own { BLUE } else { PENCIL };
+    let font = if is_own { bold(SMALL) } else { sans(SMALL) };
+    let color = if is_own { blue() } else { pencil() };
     let at = pos2(rect.center().x, rect.bottom() - 11.0);
     painter.text(at, Align2::CENTER_CENTER, label, font, color);
     focus_ring(ui, &response, rect.shrink(1.0));

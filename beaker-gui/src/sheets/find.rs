@@ -5,7 +5,7 @@ use egui::{pos2, vec2, Id, Rect, RichText, Ui};
 use super::{line, line_with, End, Sheet};
 use crate::collection::{around, family_title, Kind, Query, Shown};
 use crate::nav::{Place, Step};
-use crate::style::{sans, PENCIL};
+use crate::style::{pencil, sans, BODY};
 use crate::view::{Action, Cx};
 use crate::widgets;
 
@@ -111,7 +111,7 @@ impl Sheet for Find {
         if found.len() > MOST {
             let text = format!("and {} more", found.len() - MOST);
             ui.add_space(10.0);
-            ui.label(RichText::new(text).font(sans(15.0)).color(PENCIL));
+            ui.label(RichText::new(text).font(sans(BODY)).color(pencil()));
         }
     }
 }

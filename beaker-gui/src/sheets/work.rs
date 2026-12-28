@@ -8,7 +8,7 @@ use super::{bar, line, main, quiet, say, End, Sheet};
 use crate::collection::Item;
 use crate::nav::Step;
 use crate::status::State;
-use crate::style::{medium, sans, PENCIL, RED};
+use crate::style::{field, medium, pencil, red, sans, BODY};
 use crate::view::{Action, Cx, Verb};
 use crate::widgets::Button;
 
@@ -57,14 +57,14 @@ impl Sheet for Work {
     }
 }
 
-fn red(ui: &mut Ui, text: &str) {
-    let text = RichText::new(text).font(sans(15.0)).color(RED);
+fn failed(ui: &mut Ui, text: &str) {
+    let text = RichText::new(text).font(sans(BODY)).color(red());
     ui.add(egui::Label::new(text.line_height(Some(20.0))).wrap());
 }
 
 fn small_button(ui: &mut Ui, text: &str, name: &str) -> bool {
     ui.add_space(8.0);
-    let button = Button::new(text).fill(super::FILL).name(name);
+    let button = Button::new(text).fill(field()).name(name);
     let is_clicked = button.show(ui).clicked();
     ui.add_space(8.0);
     is_clicked
@@ -82,7 +82,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
             say(ui, &text);
         }
         State::Stopping => say(ui, "Beaker finishes the photos it has started."),
-        State::Failed(problem) => red(ui, problem),
+        State::Failed(problem) => failed(ui, problem),
         State::Stopped | State::Idle => {}
     }
     if status.is_working() {
@@ -107,8 +107,8 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
     }
     if let Some(problem) = &status.nameless {
         ui.add_space(10.0);
-        red(ui, "Species are not named");
-        quiet(ui, problem, PENCIL);
+        failed(ui, "Species are not named");
+        quiet(ui, problem, pencil());
         let can_retry = !status.is_working() && !cfg!(target_arch = "wasm32");
         if can_retry && small_button(ui, "Try again", "Try to name them again") {
             cx.act(Action::GoOn);
@@ -135,10 +135,10 @@ fn saving(ui: &mut Ui, cx: &mut Cx) {
         Ok(saved) => {
             say(ui, &saved.text);
             for error in &saved.errors {
-                red(ui, error);
+                failed(ui, error);
             }
         }
-        Err(problem) => red(ui, problem),
+        Err(problem) => failed(ui, problem),
     }
     if small_button(ui, "Dismiss", "Dismiss") {
         cx.act(Action::Dismiss);
@@ -148,7 +148,7 @@ fn saving(ui: &mut Ui, cx: &mut Cx) {
 fn problems(ui: &mut Ui, cx: &mut Cx) {
     for trouble in cx.status.trouble.iter().chain(&cx.status.lost) {
         ui.add_space(10.0);
-        red(ui, trouble);
+        failed(ui, trouble);
     }
     let failed = cx.status.failed;
     if failed == 0 {
@@ -156,7 +156,7 @@ fn problems(ui: &mut Ui, cx: &mut Cx) {
     }
     ui.add_space(12.0);
     let title = format!("{} could not be read", count(failed, "photo"));
-    ui.label(RichText::new(title).color(RED).font(medium(16.0)));
+    ui.label(RichText::new(title).color(red()).font(medium(BODY)));
     ui.add_space(4.0);
     // Nobody reads hundreds of them, and each takes time to draw.
     const MOST: usize = 100;
@@ -168,11 +168,11 @@ fn problems(ui: &mut Ui, cx: &mut Cx) {
     }
     if failed > MOST {
         let text = format!("and {} more", grouped((failed - MOST) as u64));
-        quiet(ui, &text, PENCIL);
+        quiet(ui, &text, pencil());
     }
     let name = "Read the failed photos again";
     if !cx.status.is_working() && small_button(ui, "Try again", name) {
         cx.act(Action::TryAgain);
     }
-    quiet(ui, "Beaker never changes your photos.", PENCIL);
+    quiet(ui, "Beaker never changes your photos.", pencil());
 }

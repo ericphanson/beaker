@@ -3,7 +3,7 @@
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Key, Rect, Sense, Ui, WidgetInfo};
 
 use super::{focus_ring, steps};
-use crate::style::{medium, sans, BLUE, CORNER, INK, PENCIL, RAIL};
+use crate::style::{blue, ink, medium, pencil, rail, sans, BODY, CORNER, SMALL};
 
 const BARS: f32 = 70.0;
 const HANDLE: f32 = 36.0;
@@ -54,9 +54,9 @@ pub fn histogram(
         );
         let middle = (k as f32 + 0.5) * 100.0 / counts.len() as f32;
         let is_in = limit.is_none_or(|limit| middle <= limit);
-        painter.rect_filled(bar, 0.0, if is_in { INK } else { RAIL });
+        painter.rect_filled(bar, 0.0, if is_in { ink() } else { rail() });
     }
-    super::line(painter, bars.left(), bars.right(), bars.bottom(), INK);
+    super::line(painter, bars.left(), bars.right(), bars.bottom(), ink());
     for &(value, word) in words {
         let align = if value < 5.0 {
             Align2::LEFT_TOP
@@ -64,13 +64,13 @@ pub fn histogram(
             Align2::CENTER_TOP
         };
         let at = pos2(x(value), bars.bottom() + 3.0);
-        painter.text(at, align, word, sans(14.0), PENCIL);
+        painter.text(at, align, word, sans(SMALL), pencil());
     }
     // Without a limit, the handle waits at the right edge.
     let at = x(limit.unwrap_or(100.0));
     // Blue is only for what the owner has chosen.
-    let color = if limit.is_some() { BLUE } else { INK };
-    let text = painter.layout_no_wrap(text.into(), medium(15.0), Color32::WHITE);
+    let color = if limit.is_some() { blue() } else { ink() };
+    let text = painter.layout_no_wrap(text.into(), medium(BODY), Color32::WHITE);
     let width = (text.size().x + 28.0).max(64.0);
     let left = (at - width / 2.0).clamp(rect.left(), rect.right() - width);
     let min = pos2(left, rect.bottom() - HANDLE);

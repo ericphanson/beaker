@@ -10,7 +10,7 @@ use egui::{
 
 use super::{empty_flag, flag, flag_place, focus_ring, Index};
 use crate::collection::Group;
-use crate::style::BLUE;
+use crate::style::blue;
 use crate::view::{Action, Cx};
 
 /// The place of a picture in the content of a grid. Captions are painted around it.
@@ -88,7 +88,9 @@ pub fn columns(
     }
 }
 
-/// Rows of pictures with their own shapes, scaled so that each row fills the width. `shapes` are width by height.
+/// Rows of pictures with their own shapes, scaled so that each row fills the width. `shapes` are width by height, and
+/// `target` is about how high the rows are. The breaks are chosen for all rows together, so that no picture is left alone
+/// in the last row.
 pub fn justified(
     shapes: impl Iterator<Item = f32>,
     width: f32,
@@ -97,37 +99,55 @@ pub fn justified(
     above: f32,
     below: f32,
 ) -> Layout {
-    let (mut cells, mut row, mut top) = (Vec::new(), Vec::new(), 0.0);
-    let mut rows = 0;
-    let mut end_row = |row: &mut Vec<f32>, is_full: bool| {
-        let room = width - gap * (row.len() as f32 - 1.0);
-        let fitting = room / row.iter().sum::<f32>();
-        let height = if is_full {
-            fitting
-        } else {
-            fitting.min(target)
-        };
+    /// How high and how low a row may be, compared with the target, and what it costs to leave the last row open.
+    const HIGHEST: f32 = 2.0;
+    const LOWEST: f32 = 0.55;
+    const OPEN: f32 = 1.0;
+    let shapes = Vec::from_iter(shapes);
+    let count = shapes.len();
+    // The least cost of all rows up to each picture, where the last of them begins, and its height.
+    let mut best = vec![(0.0_f32, 0, target)];
+    for end in 1..=count {
+        let (mut row, mut found) = (0.0, (f32::INFINITY, end - 1, target));
+        for start in (0..end).rev() {
+            row += shapes[start];
+            let height = (width - gap * (end - start - 1) as f32) / row;
+            let is_low = height < LOWEST * target;
+            if is_low && start + 1 < end {
+                break;
+            }
+            let off = (height / target).ln();
+            let (cost, height) = if height <= HIGHEST * target {
+                (off * off, height)
+            } else {
+                (if end == count { OPEN } else { 9.0 }, target)
+            };
+            let cost = best[start].0 + cost;
+            if cost < found.0 {
+                found = (cost, start, height);
+            }
+        }
+        best.push(found);
+    }
+    let mut rows = Vec::new();
+    let mut end = count;
+    while end > 0 {
+        let (_, start, height) = best[end];
+        rows.push((start..end, height));
+        end = start;
+    }
+    let (mut cells, mut top) = (Vec::with_capacity(count), 0.0);
+    for (row, (range, height)) in rows.into_iter().rev().enumerate() {
         let mut left = 0.0;
-        for shape in row.drain(..) {
+        for shape in &shapes[range] {
             let right = left + shape * height;
             let min = pos2(f32::round(left), top + above);
-            cells.push(Cell {
-                rect: Rect::from_min_max(min, pos2(right.round(), min.y + height.round())),
-                row: rows,
-            });
+            let max = pos2(f32::round(right), min.y + height.round());
+            let rect = Rect::from_min_max(min, max);
+            cells.push(Cell { rect, row });
             left = right + gap;
         }
-        rows += 1;
         top += above + height.round() + below;
-    };
-    for shape in shapes {
-        row.push(shape);
-        if row.iter().sum::<f32>() * target + gap * (row.len() as f32 - 1.0) >= width {
-            end_row(&mut row, true);
-        }
-    }
-    if !row.is_empty() {
-        end_row(&mut row, false);
     }
     Layout {
         cells,
@@ -226,8 +246,12 @@ pub struct Grid {
     /// The corner from which tiles are being selected with the mouse, in the content.
     drag: Option<Pos2>,
     press: Option<Press>,
-    /// The height of what is above the tiles.
+    /// Whether the last touch came from a finger, not from a mouse.
+    has_finger: Option<bool>,
+    /// The height of what is above the tiles, and how much of the view lies behind the first line and behind the strip.
     head: f32,
+    room: f32,
+    foot: f32,
     /// By how much two fingers have moved apart.
     zoom: f32,
     index: Index,
@@ -242,8 +266,8 @@ impl Grid {
     /// they are touched. Call it after `show`.
     pub fn index(&mut self, ui: &mut Ui, rect: Rect, groups: &[Group], layout: &Layout) {
         let goal = self.index.show(ui, rect, groups, layout, &self.visible);
-        if goal.is_some() {
-            self.goal = goal;
+        if let Some(goal) = goal {
+            self.goal = Some((goal - self.room).max(0.1));
             ui.request_repaint();
         }
     }
@@ -259,10 +283,10 @@ impl Grid {
             cell.rect.bottom() + layout.below,
         );
         let height = self.visible.end - self.visible.start;
-        if top < self.visible.start {
-            self.goal = Some(top);
-        } else if bottom > self.visible.end {
-            self.goal = Some(bottom - height);
+        if top < self.visible.start + self.room {
+            self.goal = Some(top - self.room);
+        } else if bottom > self.visible.end - self.foot {
+            self.goal = Some(bottom + self.foot - height);
         }
     }
 
@@ -310,6 +334,7 @@ impl Grid {
             name,
         } = tiles;
         let view = ui.available_rect_before_wrap();
+        (self.room, self.foot) = (cx.room, cx.foot);
         self.visible.end = self.visible.start + view.height();
         self.follow(layout, key);
         let mut did = self.keys(ui, layout, id, key, is_selected);
@@ -317,21 +342,22 @@ impl Grid {
         let has_two_fingers = ui.input(|input| input.multi_touch().is_some());
         let is_sliding = |press: &Press| press.is_held || press.slid_to.is_some();
         let is_still = has_two_fingers || self.press.as_ref().is_some_and(is_sliding);
+        let has_finger = self.has_finger(ui, cx);
         let mut area = ScrollArea::vertical()
             .id_salt(id)
             .auto_shrink(false)
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .scroll_source(ScrollSource {
                 scroll_bar: false,
-                drag: if is_still {
-                    DragScroll::Never
+                drag: if has_finger && !is_still {
+                    DragScroll::Always
                 } else {
-                    DragScroll::OnTouch
+                    DragScroll::Never
                 },
                 ..ScrollSource::default()
             });
         if let Some(goal) = self.goal.take() {
-            let most = (self.head + layout.height - view.height()).max(0.0);
+            let most = (self.head + layout.height + self.foot - view.height()).max(0.0);
             // At the first tile one also sees what is above it.
             let goal = if goal > 0.0 { goal + self.head } else { 0.0 };
             area = area.vertical_scroll_offset(goal.min(most));
@@ -339,11 +365,16 @@ impl Grid {
         area.show_viewport(ui, |ui, visible| {
             ui.set_width(view.width());
             let top = ui.max_rect().min;
-            // Behind the head and the tiles, which take clicks. Touching the content scrolls instead.
-            let ground = ui.interact(ui.clip_rect(), id.with("ground"), Sense::DRAG);
+            // Behind the head and the tiles, which take clicks. A mouse selects there, and a finger scrolls.
+            let sense = if has_finger {
+                Sense::hover()
+            } else {
+                Sense::DRAG
+            };
+            let ground = ui.interact(ui.clip_rect(), id.with("ground"), sense);
             let above = ui.scope(|ui| head(ui, cx)).response.rect;
             self.head = above.height().max(0.0);
-            ui.set_min_height(self.head + layout.height);
+            ui.set_min_height(self.head + layout.height + self.foot);
             cx.scrolled = visible.min.y;
             let visible = visible.translate(egui::vec2(0.0, -self.head));
             self.visible = visible.min.y..visible.max.y;
@@ -414,11 +445,11 @@ impl Grid {
             }
             if let Some(area) = dragged {
                 let area = area.translate(origin.to_vec2());
-                let stroke = Stroke::new(1.0_f32, BLUE);
+                let stroke = Stroke::new(1.0_f32, blue());
                 ui.painter().rect(
                     area,
                     0.0,
-                    BLUE.gamma_multiply(0.12),
+                    blue().gamma_multiply(0.12),
                     stroke,
                     egui::StrokeKind::Inside,
                 );
@@ -576,6 +607,21 @@ impl Grid {
         } else {
             Did::Open(index)
         }
+    }
+
+    /// Whether a finger touches the tiles, or did so last, before the first touch as far as the system knows.
+    fn has_finger(&mut self, ui: &Ui, cx: &Cx) -> bool {
+        let is_touch = |event: &egui::Event| matches!(event, egui::Event::Touch { .. });
+        let (is_touch, has_moved) = ui.input(|input| {
+            let is_touch = input.any_touches() || input.events.iter().any(is_touch);
+            (is_touch, input.pointer.is_moving())
+        });
+        let has_finger = self
+            .has_finger
+            .unwrap_or_else(|| !cx.frame.is_desk() || crate::has_finger());
+        let has_finger = is_touch || has_finger && !has_moved;
+        self.has_finger = Some(has_finger);
+        has_finger
     }
 
     /// The area in which tiles are being selected with the mouse, in the content.
@@ -743,7 +789,7 @@ mod tests {
         let row = |row| Vec::from_iter(layout.cells.iter().filter(move |cell| cell.row == row));
         assert_eq!(row(0).last().unwrap().rect.right(), 1000.0);
         let last = row(layout.cells[4].row);
-        assert!(last[0].rect.height() <= 232.0);
+        assert!(last[0].rect.height() <= 464.0);
         assert_eq!(layout.height, last[0].rect.bottom() + 20.0);
     }
 

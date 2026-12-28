@@ -10,6 +10,7 @@ pub mod photo;
 pub mod photos;
 pub mod series;
 pub mod start;
+pub mod welcome;
 
 use std::path::PathBuf;
 
@@ -20,6 +21,7 @@ use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, Ui, UiBu
 use crate::collection::{
     self, short, Collection, Fate, Filter, Item, KindOrder, PhotoOrder, Query, Shown, Within,
 };
+use crate::flight::Painted;
 use crate::frame::Frame;
 use crate::full::FullPhotos;
 use crate::kept::Kept;
@@ -27,9 +29,9 @@ use crate::nav::{Nav, Over, Place, Step};
 use crate::recent::Recent;
 use crate::settings::{Settings, Size};
 use crate::status::Status;
-use crate::style::{sans, serif, CORNER, EMPTY, LABEL, PENCIL};
+use crate::style::{field, pencil, sans, serif, BODY, INDEX, SMALL, TITLE};
 use crate::tiles::{Picture, Tiles};
-use crate::widgets::{self, Button, Look};
+use crate::widgets::{self, Button, Icon, Layout, Look};
 use crate::work::Want;
 
 /// What to choose in a dialog.
@@ -65,8 +67,6 @@ pub enum Action {
     Open(Vec<PathBuf>),
     /// Goes back to the example photos.
     Examples,
-    /// Closes the note about the example photos.
-    Understood,
     /// Downloads the models for the photos that wait for them, or forgets these photos.
     Download(bool),
     Stop,
@@ -119,12 +119,18 @@ pub struct Cx<'a> {
     pub has_examples: bool,
     /// Whether touching a tile selects it.
     pub is_selecting: bool,
-    /// Room that a view has to leave free at the top of what it scrolls. See `View::scrolls`.
+    /// Room that a view has to leave free in what it scrolls, for the first line at the top and for the strip at the
+    /// bottom. See `View::scrolls`.
     pub room: f32,
+    pub foot: f32,
+    /// The height of what the view shows above the first line.
+    pub above: f32,
     /// How far the view is scrolled.
     pub scrolled: f32,
     pub tiles: &'a mut Tiles,
     pub full: &'a mut FullPhotos,
+    /// The pictures in this frame.
+    pub painted: Vec<Painted>,
     pub actions: Vec<Action>,
 }
 
@@ -135,19 +141,47 @@ impl Cx<'_> {
 
     /// Paints a photo, or a part of it, in exactly the pixels of `rect`, or something like it until that is ready.
     pub fn paint(&mut self, ui: &Ui, rect: Rect, photo: usize, part: Option<PixelRect>) {
-        ui.painter().rect_filled(rect, 0.0, EMPTY);
-        match self.picture(ui, rect.size(), photo, part) {
+        ui.painter().rect_filled(rect, 0.0, field());
+        let picture = self.picture(ui, rect.size(), photo, part);
+        self.note(photo, rect, part, picture);
+        match picture {
             Some(Picture { texture, uv }) => {
                 ui.painter().image(texture, rect, uv, Color32::WHITE);
             }
             None if self.collection.photos[photo].problem.is_some() => {
                 let painter = ui.painter();
                 let width = rect.width();
-                let text = widgets::elided(painter, "Failed", sans(13.5), PENCIL, width);
-                painter.galley(rect.center() - text.size() / 2.0, text, PENCIL);
+                let text = widgets::elided(painter, "Failed", sans(SMALL), pencil(), width);
+                painter.galley(rect.center() - text.size() / 2.0, text, pencil());
             }
             None => {}
         }
+    }
+
+    /// Notes that a picture is on the screen, so that it can move from here to the next page.
+    pub fn note(
+        &mut self,
+        photo: usize,
+        rect: Rect,
+        part: Option<PixelRect>,
+        picture: Option<Picture>,
+    ) {
+        let size = self.collection.photos[photo].size();
+        let part = part.zip(size).map(|(part, [width, height])| {
+            let size = vec2(width as f32, height as f32);
+            let min = vec2(part.x as f32, part.y as f32) / size;
+            Rect::from_min_size(
+                min.to_pos2(),
+                vec2(part.width as f32, part.height as f32) / size,
+            )
+        });
+        let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        self.painted.push(Painted {
+            photo,
+            rect,
+            part: part.unwrap_or(all),
+            picture,
+        });
     }
 
     /// The picture that `paint` paints.
@@ -204,6 +238,8 @@ pub enum Aside {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Title {
     pub text: String,
+    /// Quieter words behind the text, which are left out if there is no room.
+    pub note: String,
     pub aside: Aside,
 }
 
@@ -219,6 +255,9 @@ pub enum Verb {
         key: Option<(Key, &'static str)>,
         /// A blue number behind the text, if it is not 0.
         count: usize,
+        icon: Option<widgets::Icon>,
+        /// On a phone, it is as wide as the others leave room for.
+        fills: bool,
     },
     /// A choice between three, such as `Reject Leave Keep`.
     Choose {
@@ -240,7 +279,24 @@ impl Verb {
             look: Look::Plain,
             key: None,
             count: 0,
+            icon: None,
+            fills: false,
         }
+    }
+
+    pub fn icon(mut self, new: widgets::Icon) -> Self {
+        if let Self::Do { icon, .. } = &mut self {
+            *icon = Some(new);
+        }
+        self
+    }
+
+    /// Makes it look like a search field on a phone, as wide as the other buttons leave room for.
+    pub fn fills(mut self) -> Self {
+        if let Self::Do { fills, .. } = &mut self {
+            *fills = true;
+        }
+        self
     }
 
     pub fn look(mut self, new: Look) -> Self {
@@ -315,6 +371,11 @@ pub trait View {
     /// What the buttons act on if nothing is selected.
     fn all(&self, cx: &Cx) -> Vec<Item>;
 
+    /// How high the picture is that a view which scrolls shows above its first line, at the full width of `area`.
+    fn above(&self, _: &Cx, _area: Rect) -> f32 {
+        0.0
+    }
+
     /// Whether the main area is a list that begins with `heading` and sets `cx.scrolled`. Then the line with the
     /// collection scrolls away with it.
     fn scrolls(&self) -> bool {
@@ -331,19 +392,29 @@ pub trait View {
 pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
     let filters = cx.query.filter.clauses().len();
     let find = Verb::new("Find", Action::Show(Over::Filter)).key(Key::F, "F");
-    let find = find.count(filters);
+    let find = find.count(filters).icon(Icon::Find).fills();
     let selected = cx.collection.selected_photos();
     let mut verbs = if cx.is_selecting {
         let text = format!("{} selected ×", beaker::watch::grouped(selected as u64));
         vec![
             Verb::new(text, Action::Selecting(false)).look(Look::Own),
-            Verb::new("All", Action::Select(all())),
+            Verb::new("All", Action::Select(all())).look(Look::Bare),
         ]
     } else {
-        let select = Verb::new("Select", Action::Selecting(true));
-        vec![find, select.enabled(!cx.shown.photos.is_empty())]
+        let select = Verb::new("Select", Action::Selecting(true)).look(Look::Bare);
+        let select = (!cx.shown.photos.is_empty()).then_some(select);
+        let view = Verb::new("View", Action::Show(Over::View)).look(Look::Bare);
+        match cx.frame.is_desk() {
+            true => Vec::from_iter([find].into_iter().chain(select)),
+            false => {
+                let rare = [Some(view), select].into_iter().flatten();
+                Vec::from_iter([find, Verb::Space].into_iter().chain(rare))
+            }
+        }
     };
-    verbs.push(Verb::Space);
+    if !verbs.contains(&Verb::Space) {
+        verbs.push(Verb::Space);
+    }
     if cx.is_selecting && selected > 0 {
         let photos = collection::photos_of(cx.collection.selection.iter().copied());
         let rate = |text, stars| Verb::new(text, Action::Rate(photos.clone(), Some(stars)));
@@ -416,7 +487,6 @@ pub fn title_of_family(cx: &Cx, key: &str) -> String {
 
 /// The top of a list: the room for the lines above it, the active filters, and notes.
 pub fn heading(ui: &mut Ui, cx: &mut Cx) {
-    let width = ui.available_width();
     ui.spacing_mut().item_spacing.y = 0.0;
     ui.add_space(cx.room);
     let clauses = cx.query.filter.clauses();
@@ -446,35 +516,9 @@ pub fn heading(ui: &mut Ui, cx: &mut Cx) {
             });
         ui.add_space(8.0);
     }
-    let is_first = cx.nav.steps().is_empty() && !cx.is_selecting && cx.nav.over.is_none();
-    if cx.has_examples && !cx.settings.knows_examples && is_first {
-        let text = "All of them are in the public domain. Add your own to see your birds here. Beaker works in this \
-                    browser, so your photos stay on your device.";
-        let mut buttons = |ui: &mut Ui| {
-            if Button::new("Add photos")
-                .look(Look::Main)
-                .show(ui)
-                .clicked()
-            {
-                cx.act(Action::Ask(Pick::Files));
-            }
-            let later = Button::new("Look around first").look(Look::Bare);
-            if later.show(ui).clicked() {
-                cx.act(Action::Understood);
-            }
-        };
-        note(
-            ui,
-            width,
-            "These are example photos",
-            text,
-            Some(&mut buttons),
-        );
-        ui.add_space(10.0);
-    }
 }
 
-/// A card that explains something, with at most two buttons.
+/// Says why there is nothing here, or what to do next, with at most two buttons.
 pub fn note(
     ui: &mut Ui,
     width: f32,
@@ -482,15 +526,16 @@ pub fn note(
     text: &str,
     buttons: Option<&mut dyn FnMut(&mut Ui)>,
 ) {
-    let card = egui::Frame::NONE.fill(LABEL).corner_radius(CORNER);
-    card.inner_margin(14.0).show(ui, |ui| {
-        ui.set_width((width - 28.0).min(560.0));
-        ui.spacing_mut().item_spacing.y = 4.0;
-        ui.label(RichText::new(title).font(serif(17.0)));
-        let text = RichText::new(text).font(sans(16.0)).line_height(Some(21.0));
-        ui.add(egui::Label::new(text).wrap());
+    ui.add_space((0.16 * ui.ctx().content_rect().height()).min(140.0));
+    ui.scope(|ui| {
+        ui.set_width(width.min(480.0));
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let title = RichText::new(title).font(serif(TITLE));
+        ui.add(egui::Label::new(title.line_height(Some(29.0))).wrap());
+        let text = RichText::new(text).font(sans(BODY)).color(pencil());
+        ui.add(egui::Label::new(text.line_height(Some(22.0))).wrap());
         if let Some(buttons) = buttons {
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             ui.horizontal(buttons);
         }
     });
@@ -541,9 +586,9 @@ pub fn empty(ui: &mut Ui, title: &str, text: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() * 0.36);
         ui.set_max_width((ui.available_width() - 32.0).min(520.0));
-        ui.label(RichText::new(title).font(serif(23.0)));
+        ui.label(RichText::new(title).font(serif(TITLE)));
         ui.add_space(4.0);
-        ui.label(RichText::new(text).color(PENCIL));
+        ui.label(RichText::new(text).color(pencil()));
     });
 }
 
@@ -596,22 +641,34 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
     });
 }
 
-/// The area for the tiles of a list, and that for its index.
-pub fn columns_of(area: Rect, frame: Frame, has_index: bool) -> (Rect, Option<Rect>) {
-    use crate::style::INDEX;
-    let margin = frame.margin();
-    let right = match frame {
-        _ if !has_index => margin,
-        Frame::Desk => INDEX + 16.0,
-        _ => 30.0,
-    };
-    let tiles = Rect::from_min_max(area.min + vec2(margin, 0.0), area.max - vec2(right, 0.0));
-    let width = if frame == Frame::Desk { INDEX } else { 30.0 };
+/// Lays out the tiles of a list, given the width that they have. Returns the area for them, their layout, and the area for
+/// the index if the list is long enough to need one.
+pub fn tiles_of(
+    area: Rect,
+    cx: &Cx,
+    has_groups: bool,
+    layout: impl Fn(f32) -> Layout,
+) -> (Rect, Layout, Option<Rect>) {
+    let tiles = area.shrink2(vec2(cx.frame.margin(), 0.0));
+    let of_all = layout(tiles.width());
+    // So many screens are scrolled faster than anything is found in an index.
+    let screens = if cx.frame.is_desk() { 2.0 } else { 3.0 };
+    if !has_groups || of_all.height < screens * area.height() {
+        return (tiles, of_all, None);
+    }
     let index = Rect::from_min_max(
-        pos2(area.right() - width, area.top()),
-        area.max - vec2(0.0, 8.0),
+        area.min + vec2(0.0, cx.room),
+        area.max - vec2(0.0, cx.foot + 8.0),
     );
-    (tiles, has_index.then_some(index))
+    if !cx.frame.is_desk() {
+        // It lies on the tiles, and only while they are scrolled.
+        return (tiles, of_all, Some(index));
+    }
+    let tiles = tiles.with_max_x(area.right() - INDEX - 24.0);
+    let index = index.with_min_x(area.right() - INDEX);
+    // It does not go up and down with what is above the first line.
+    let index = (cx.scrolled >= cx.above).then_some(index);
+    (tiles, layout(tiles.width()), index)
 }
 
 /// Text at both ends of a line, for drawers and sheets.

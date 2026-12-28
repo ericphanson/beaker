@@ -6,7 +6,7 @@ use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
 use crate::collection::{direction, Doing, Item};
 use crate::nav::Over;
 use crate::picture::Picture;
-use crate::style::{bold, italic, sans, serif, INK, PENCIL, RED, STAGES, WELL_IN_SHEET};
+use crate::style::{bold, ink, italic, pencil, red, sans, serif, BODY, NAME, STAGES, TITLE};
 use crate::widgets::{self, Button, Look, Segmented};
 
 /// How many photos before and after the one that is shown are decoded ahead. A phone has less memory.
@@ -24,6 +24,7 @@ impl View for OnePhoto {
         let Some(item) = cx.nav.photo() else {
             return Title {
                 text: String::new(),
+                note: String::new(),
                 aside: Aside::Nothing,
             };
         };
@@ -32,12 +33,16 @@ impl View for OnePhoto {
         let file = || cx.collection.photos[item.photo].file_name();
         let photos = &cx.shown.photos;
         let here = photos.iter().position(|&photo| photo == item.photo);
-        let of = beaker::watch::grouped(photos.len() as u64);
+        let place = |here: usize| {
+            let of = beaker::watch::grouped(photos.len() as u64);
+            Aside::Text(format!("{} of {of}", here + 1))
+        };
         Title {
             text: name.cloned().unwrap_or_else(file),
-            aside: here.map_or(Aside::Nothing, |here| {
-                Aside::Text(format!("{} of {of}", here + 1))
-            }),
+            note: String::new(),
+            aside: here
+                .filter(|_| photos.len() > 1)
+                .map_or(Aside::Nothing, place),
         }
     }
 
@@ -129,7 +134,10 @@ pub fn stage(ui: &mut Ui, cx: &mut Cx, picture: &mut Picture, photo: usize) {
         }
         full => {
             let full = full.and_then(|full| full.as_deref().ok());
-            picture.show(ui, photo, one, focus, tile, full);
+            let place = picture.show(ui, photo, one, focus, tile, full);
+            if let Some(tile) = tile.filter(|_| !picture.is_close) {
+                cx.note(photo, place, None, Some(tile));
+            }
         }
     }
 }
@@ -169,7 +177,7 @@ pub fn controls(
                     ("←", "Previous photo", -1, has_before),
                 ];
                 for (text, name, by, is_there) in buttons {
-                    let button = Button::new(text).height(40.0).font(bold(18.0));
+                    let button = Button::new(text).height(40.0).font(bold(BODY));
                     if button.name(name).enabled(is_there).show(ui).clicked() {
                         cx.act(Action::Beside(by));
                     }
@@ -245,7 +253,7 @@ pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
         say(
             ui,
             &format!("This photo could not be analyzed: {problem}"),
-            RED,
+            red(),
         );
         return;
     }
@@ -255,7 +263,7 @@ pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
         Some(_) => None,
     };
     if let Some(missing) = missing.filter(|_| tab < 4) {
-        say(ui, missing, PENCIL);
+        say(ui, missing, pencil());
         return;
     }
     match (tab, bird) {
@@ -265,7 +273,7 @@ pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
                 let titles = Vec::from_iter((1..=birds.min(6)).map(|k| format!("Bird {k}")));
                 let titles = Vec::from_iter(titles.iter().map(String::as_str));
                 let chosen = item.bird.unwrap_or(0);
-                let choice = Segmented::new(&titles, chosen).dark(WELL_IN_SHEET);
+                let choice = Segmented::new(&titles, chosen);
                 let width = ui.available_width();
                 if let Some(bird) = choice.fill(width).show(ui).filter(|k| *k != chosen) {
                     let photo = item.photo;
@@ -278,10 +286,10 @@ pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
             match name {
                 Some(name) => {
                     let title = name.english.as_ref().unwrap_or(&name.scientific);
-                    ui.label(RichText::new(title).font(serif(18.0)));
-                    ui.label(RichText::new(&name.scientific).font(italic(16.0)));
+                    ui.label(RichText::new(title).font(serif(TITLE)));
+                    ui.label(RichText::new(&name.scientific).font(italic(NAME)));
                 }
-                None => drop(ui.label(RichText::new("No name").font(serif(18.0)))),
+                None => drop(ui.label(RichText::new("No name").font(serif(TITLE)))),
             }
             let own = name.map(|name| &name.scientific);
             let guesses = bird.species.iter().flat_map(|answer| &answer.guesses);
@@ -290,31 +298,31 @@ pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
                 let title = guess.english.as_ref().unwrap_or(&guess.scientific);
                 super::ends(
                     ui,
-                    RichText::new(title).font(sans(15.0)),
-                    RichText::new(format!("{:.0}%", 100.0 * guess.probability)).color(PENCIL),
+                    RichText::new(title).font(sans(BODY)),
+                    RichText::new(format!("{:.0}%", 100.0 * guess.probability)).color(pencil()),
                 );
             }
         }
         (1, Some(bird)) => match bird.sharpness {
             Some(judged) => {
                 let sharpness = judged.sharpness;
-                say(ui, &capital(&judged.verdict.to_string()), INK);
+                say(ui, &capital(&judged.verdict.to_string()), ink());
                 let blur = format!("Blur {:.0} of 100", sharpness.blur);
-                say(ui, &blur, PENCIL);
+                say(ui, &blur, pencil());
                 if let Some(detail) = sharpness.detail {
                     let text =
                         format!("Detail {detail:.1}. This only compares the shots of one series.");
-                    say(ui, &text, PENCIL);
+                    say(ui, &text, pencil());
                 }
             }
-            None => say(ui, "Beaker could not measure how sharp it is.", PENCIL),
+            None => say(ui, "Beaker could not measure how sharp it is.", pencil()),
         },
         (2, Some(bird)) => {
             let text = match bird.head.and_then(|head| head.angle_degrees) {
                 Some(angle) => format!("The bird looks {}.", direction(angle)),
                 None => "The head cannot be seen well enough.".into(),
             };
-            say(ui, &text, INK);
+            say(ui, &text, ink());
         }
         (3, Some(bird)) => {
             let sure = |confidence: f32| format!("{:.0}% sure", 100.0 * confidence);
@@ -322,10 +330,10 @@ pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
             let line = pose.map_or("What it is doing is not clear.".into(), |pose| {
                 format!("The bird is {} ({}).", pose.name, sure(pose.confidence))
             });
-            say(ui, &line, INK);
+            say(ui, &line, ink());
             if let Some(habitat) = one.record.habitat {
                 let text = format!("Habitat: {} ({}).", habitat.name, sure(habitat.confidence));
-                say(ui, &text, INK);
+                say(ui, &text, ink());
             }
         }
         (4, _) => {
@@ -343,7 +351,7 @@ pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
                     .quality
                     .map(|quality| format!("Technical quality {quality:.0} of 100")),
             );
-            lines.iter().for_each(|line| say(ui, line, INK));
+            lines.iter().for_each(|line| say(ui, line, ink()));
         }
         _ => {
             let own = cx.collection.stars(item.photo);
@@ -360,7 +368,7 @@ pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
                         Look::Plain
                     };
                     let name = beaker::count(k.into(), "star");
-                    let button = Button::new(text).font(sans(20.0)).look(look).name(&name);
+                    let button = Button::new(text).font(sans(BODY)).look(look).name(&name);
                     if button.wide(Some(width)).show(ui).clicked() {
                         cx.act(Action::Rate(vec![item.photo], Some(k)));
                     }
@@ -376,7 +384,7 @@ pub fn fact(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
 }
 
 fn say(ui: &mut Ui, text: &str, color: egui::Color32) {
-    let text = RichText::new(text).font(sans(15.0)).color(color);
+    let text = RichText::new(text).font(sans(BODY)).color(color);
     ui.add(egui::Label::new(text.line_height(Some(21.0))).wrap());
 }
 

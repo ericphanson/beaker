@@ -2,18 +2,16 @@
 //! and messages. This is the only module that knows how large the screen is. A view returns its title, its buttons and
 //! its drawer, and this puts them where a thumb or a mouse reaches them best.
 
-use egui::{
-    pos2, vec2, Align2, Color32, CornerRadius, Key, Rect, Role, ScrollArea, Sense, Ui, UiBuilder,
-    WidgetInfo,
-};
+use egui::{pos2, vec2, Align2, Key, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo};
 
 use crate::nav::{Over, Place};
 use crate::status::State;
 use crate::style::{
-    bold, medium, sans, serif, BAND, BLUE, INK, LABEL, MARGIN, PAGE, PENCIL, RAIL, RED,
+    blue, bold, field, ground, hair, ink, medium, paper, pencil, rail, red, sans, serif, BODY,
+    CORNER, MARGIN, SMALL,
 };
 use crate::view::{self, Action, Aside, Cx, Drawer, Pick, Tab, Title, Tone, Verb};
-use crate::widgets::{self, Button, Look, Segmented};
+use crate::widgets::{self, Button, Icon, Look, Segmented};
 
 /// Where things go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,25 +51,26 @@ impl Frame {
 }
 
 const LINE: f32 = 48.0;
-const TABS: f32 = 52.0;
-const CONTENT: f32 = 160.0;
+const STRIP: f32 = 54.0;
+const TABS: f32 = 54.0;
+const CONTENT: f32 = 172.0;
 
 /// Where each part of the frame is.
 pub struct Parts {
     pub band: Rect,
+    /// The first line when everything above it has scrolled away.
     pub line: Rect,
+    /// A view that scrolls also lies behind the first line, and on a phone behind the strip.
     pub body: Rect,
     pub drawer: Rect,
     pub strip: Rect,
-    /// How much of the first line and the line above it scrolls away.
-    pub room: f32,
 }
 
 /// Divides `area`, the screen without the parts that a phone covers.
 pub fn parts(
     frame: Frame,
     area: Rect,
-    is_first_level: bool,
+    scrolls: bool,
     has_strip: bool,
     drawer: DrawerSize,
 ) -> Parts {
@@ -101,8 +100,8 @@ pub fn parts(
     let of = |is_there: bool, size: f32| if is_there { size } else { 0.0 };
     let (band, strip, drawer) = match frame {
         Frame::Hand => (
-            cut(Edge::Bottom, 50.0),
-            cut(Edge::Bottom, of(has_strip, 56.0)),
+            cut(Edge::Bottom, 52.0),
+            cut(Edge::Bottom, of(has_strip, STRIP)),
             cut(
                 Edge::Bottom,
                 match drawer {
@@ -114,11 +113,11 @@ pub fn parts(
         ),
         Frame::Side => (
             cut(Edge::Left, 78.0),
-            cut(Edge::Right, of(has_strip, 104.0)),
+            cut(Edge::Right, of(has_strip, 112.0)),
             cut(Edge::Right, of(drawer != DrawerSize::None, 320.0)),
         ),
         Frame::Desk => {
-            let band = cut(Edge::Top, 52.0);
+            let band = cut(Edge::Top, 56.0);
             let strip = cut(Edge::Bottom, of(has_strip, 60.0));
             let edge = if drawer == DrawerSize::Left {
                 Edge::Left
@@ -132,14 +131,45 @@ pub fn parts(
             )
         }
     };
-    let line = cut(Edge::Top, if frame.is_desk() { 62.0 } else { LINE });
+    let line = cut(Edge::Top, if frame.is_desk() { 60.0 } else { LINE });
+    if scrolls {
+        rest.min.y = line.min.y;
+        if frame == Frame::Hand {
+            rest.max.y = strip.max.y - drawer.height();
+        }
+    }
     Parts {
         band,
         line,
         body: rest,
         drawer,
         strip,
-        room: of(frame == Frame::Hand && is_first_level, LINE),
+    }
+}
+
+/// On a phone, the first line and the strip get out of the way while a list scrolls down, and come back when it scrolls up.
+#[derive(Debug, Default)]
+pub struct Away {
+    /// From 0, where they are there, to 1.
+    pub share: f32,
+}
+
+impl Away {
+    /// `by` is how far the list has scrolled since the last frame, and `past` how far the first line is from its place in
+    /// the list.
+    pub fn follow(&mut self, ui: &Ui, by: f32, past: f32) {
+        if past < LINE {
+            self.share = self.share.min((past / LINE).max(0.0));
+        }
+        self.share = (self.share + by / LINE).clamp(0.0, 1.0);
+        let is_between = self.share > 0.0 && self.share < 1.0;
+        if is_between && by == 0.0 && !ui.input(|input| input.pointer.any_down()) {
+            let step = ui.input(|input| input.stable_dt.min(0.05)) / 0.12;
+            let step = if crate::is_calm() { 1.0 } else { step };
+            let is_near = self.share > 0.5 && past >= LINE;
+            self.share = (self.share + if is_near { step } else { -step }).clamp(0.0, 1.0);
+            ui.ctx().request_repaint();
+        }
     }
 }
 
@@ -173,46 +203,47 @@ pub fn within<R>(ui: &mut Ui, rect: Rect, name: &str, content: impl FnOnce(&mut 
 /// The places, and the way back.
 pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect) {
     let screen = ui.ctx().viewport_rect();
-    let ground = match cx.frame {
+    let place = match cx.frame {
         Frame::Hand => Rect::from_min_max(pos2(screen.left(), rect.top()), screen.max),
         Frame::Side => Rect::from_min_max(screen.min, pos2(rect.right(), screen.bottom())),
         Frame::Desk => Rect::from_min_max(screen.min, pos2(screen.right(), rect.bottom())),
     };
-    ui.painter().rect_filled(ground, 0.0, BAND);
+    ui.painter().rect_filled(place, 0.0, ground());
+    let edge = match cx.frame {
+        Frame::Hand => place.with_max_y(place.top()),
+        Frame::Side => place.with_min_x(place.right()),
+        Frame::Desk => place.with_min_y(place.bottom()),
+    };
+    if cx.frame == Frame::Side {
+        let line = edge.with_max_x(edge.left() + 1.0);
+        ui.painter().rect_filled(line, 0.0, hair());
+    } else {
+        widgets::line(ui.painter(), edge.left(), edge.right(), edge.top(), hair());
+    }
     match cx.frame {
         Frame::Desk => {
-            return within(ui, rect.shrink2(vec2(10.0, 0.0)), "band", |ui| {
+            within(ui, rect.shrink2(vec2(14.0, 0.0)), "band", |ui| {
                 desk_band(ui, cx)
-            })
+            });
         }
         Frame::Hand => {
-            let (back, tabs) = rect.split_left_right_at_x(rect.left() + 48.0);
-            back_button(ui, cx, back);
-            let width = tabs.width() / 4.0;
+            let width = rect.width() / 5.0;
+            let (back, tabs) = rect.split_left_right_at_x(rect.left() + width);
+            back_or_more(ui, cx, back);
             for (k, place) in Place::ALL.into_iter().enumerate() {
                 let min = tabs.min + vec2(k as f32 * width, 0.0);
-                let round = CornerRadius {
-                    sw: 4,
-                    se: 4,
-                    ..CornerRadius::ZERO
-                };
                 let tab = Rect::from_min_size(min, vec2(width, rect.height()));
-                place_tab(ui, cx, place, tab, tab.with_max_y(tab.top() + 44.0), round);
+                place_tab(ui, cx, place, tab);
             }
         }
         Frame::Side => {
             let (back, tabs) = rect.split_top_bottom_at_y(rect.top() + 52.0);
-            back_button(ui, cx, back);
+            back_or_more(ui, cx, back);
             let height = tabs.height() / 4.0;
             for (k, place) in Place::ALL.into_iter().enumerate() {
                 let min = tabs.min + vec2(0.0, k as f32 * height);
-                let round = CornerRadius {
-                    nw: 4,
-                    sw: 4,
-                    ..CornerRadius::ZERO
-                };
                 let tab = Rect::from_min_size(min, vec2(rect.width(), height));
-                place_tab(ui, cx, place, tab, tab.with_min_x(tab.left() + 6.0), round);
+                place_tab(ui, cx, place, tab);
             }
         }
     }
@@ -224,9 +255,13 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect) {
                 pos2(rect.right() - 3.0, rect.bottom() - share * rect.height()),
                 rect.max,
             ),
-            _ => Rect::from_min_size(rect.min, vec2(share * rect.width(), 3.0)),
+            Frame::Hand => Rect::from_min_size(rect.min, vec2(share * rect.width(), 3.0)),
+            Frame::Desk => Rect::from_min_size(
+                rect.left_bottom() - vec2(0.0, 3.0),
+                vec2(share * rect.width(), 3.0),
+            ),
         };
-        ui.painter().rect_filled(line, 0.0, INK);
+        ui.painter().rect_filled(line, 0.0, ink());
     }
 }
 
@@ -235,39 +270,82 @@ fn has_back(cx: &Cx) -> bool {
     cx.nav.over.is_some() || cx.is_selecting || !cx.nav.steps().is_empty()
 }
 
-/// The way back. At the first level its place is empty, so that the tabs do not move.
-fn back_button(ui: &mut Ui, cx: &mut Cx, rect: Rect) {
-    if !has_back(cx) {
+/// The way back. At the first level there is the menu instead, so that the tabs do not move.
+fn back_or_more(ui: &mut Ui, cx: &mut Cx, rect: Rect) {
+    let name = format!("{}. Open something else", cx.name);
+    let (icon, text, name, action) = if has_back(cx) {
+        (Icon::Back, "Back", "Back", Action::Up)
+    } else if cx.frame.is_desk() {
         return;
-    }
+    } else {
+        let menu = Action::Show(Over::Menu);
+        (Icon::More, "More", name.as_str(), menu)
+    };
     let response = ui.interact(rect, ui.scope_id().with("back"), Sense::click());
-    let center = rect.center();
-    let points = [vec2(4.0, -8.0), vec2(-4.0, 0.0), vec2(4.0, 8.0)].map(|corner| center + corner);
-    let stroke = egui::Stroke::new(2.4_f32, INK);
-    ui.painter().line(points.into(), stroke);
+    press(ui, &response, rect.shrink(4.0));
+    if cx.frame.is_desk() {
+        icon.paint(ui.painter(), rect.center(), ink(), false);
+    } else {
+        labeled(ui, rect, icon, text, false);
+    }
     widgets::focus_ring(ui, &response, rect.shrink(6.0));
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Back"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     if response.clicked() {
-        cx.act(Action::Up);
+        cx.act(action);
     }
 }
 
-/// `rect` takes the touch, and `card` is what is painted if the place is open.
-fn place_tab(ui: &mut Ui, cx: &mut Cx, place: Place, rect: Rect, card: Rect, round: CornerRadius) {
+/// The ground of something bare under a finger or the pointer.
+fn press(ui: &Ui, response: &egui::Response, rect: Rect) {
+    if response.is_pointer_button_down_on() || response.hovered() && !widgets::is_phone(ui) {
+        ui.painter().rect_filled(rect, CORNER, field());
+    }
+}
+
+/// An icon with a word below it.
+fn labeled(ui: &Ui, rect: Rect, icon: Icon, text: &str, is_open: bool) {
+    let (font, color) = if is_open {
+        (bold(SMALL), ink())
+    } else {
+        (medium(SMALL), pencil())
+    };
+    let (painter, center) = (ui.painter(), rect.center());
+    icon.paint(painter, center - vec2(0.0, 9.0), color, is_open);
+    let at = center + vec2(0.0, 13.0);
+    painter.text(at, Align2::CENTER_CENTER, text, font, color);
+}
+
+fn place_tab(ui: &mut Ui, cx: &mut Cx, place: Place, rect: Rect) {
     let is_open = cx.nav.place == place;
     let response = ui.interact(rect, ui.scope_id().with(place.title()), Sense::click());
-    if is_open {
-        ui.painter().rect_filled(card, round, LABEL);
-    } else if response.hovered() {
-        ui.painter()
-            .rect_filled(card, round, Color32::from_white_alpha(50));
+    press(ui, &response, rect.shrink(4.0));
+    let (painter, center) = (ui.painter(), rect.center());
+    let icon = match place {
+        Place::LifeList => Icon::LifeList,
+        Place::Photos => Icon::Photos,
+        Place::Series => Icon::Series,
+        Place::Collages => Icon::Collages,
+    };
+    if cx.frame.is_desk() {
+        let (font, color) = if is_open {
+            (bold(BODY), ink())
+        } else {
+            (medium(BODY), pencil())
+        };
+        let text = painter.layout_no_wrap(place.title().into(), font, color);
+        let left = center.x - text.size().x / 2.0;
+        let right = left + text.size().x;
+        let at = pos2(left, center.y - text.size().y / 2.0);
+        painter.galley(at, text, color);
+        if is_open {
+            let line =
+                Rect::from_min_max(pos2(left, rect.bottom() - 3.0), pos2(right, rect.bottom()));
+            painter.rect_filled(line, 0.0, ink());
+        }
+    } else {
+        labeled(ui, rect, icon, place.title(), is_open);
     }
-    let size = if rect.width() < 82.0 { 15.0 } else { 16.0 };
-    let font = if is_open { bold(size) } else { medium(size) };
-    let center = Align2::CENTER_CENTER;
-    ui.painter()
-        .text(card.center(), center, place.title(), font, INK);
-    widgets::focus_ring(ui, &response, card.shrink(3.0));
+    widgets::focus_ring(ui, &response, rect.shrink(4.0));
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, place.title()));
     if response.clicked() {
         cx.act(Action::Go(place));
@@ -284,27 +362,20 @@ fn desk_band(ui: &mut Ui, cx: &mut Cx) {
     };
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        collection(ui, cx, 260.0);
-        ui.add_space(4.0);
-        let back = middle(ui, 40.0);
-        back_button(ui, cx, back);
+        collection(ui, cx, 240.0);
+        let back = middle(ui, 44.0);
+        back_or_more(ui, cx, back);
         ui.spacing_mut().item_spacing.x = 0.0;
         for place in Place::ALL {
-            let tab = middle(ui, if rect.width() < 900.0 { 84.0 } else { 104.0 });
-            let card = tab.with_min_y(tab.top() + 7.0);
-            let round = CornerRadius {
-                nw: 4,
-                ne: 4,
-                ..CornerRadius::ZERO
-            };
-            place_tab(ui, cx, place, tab, card, round);
+            let tab = middle(ui, if rect.width() < 900.0 { 88.0 } else { 100.0 });
+            place_tab(ui, cx, place, tab);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             if Button::new("Settings").look(Look::Bare).show(ui).clicked() {
                 cx.act(Action::Show(Over::Settings));
             }
-            doing(ui, cx);
+            doing(ui, cx, !cx.has_examples);
         });
     });
 }
@@ -312,17 +383,19 @@ fn desk_band(ui: &mut Ui, cx: &mut Cx) {
 /// The name of what is open, which opens the menu.
 fn collection(ui: &mut Ui, cx: &mut Cx, width: f32) {
     let font = serif(if cx.frame.is_desk() { 16.0 } else { 18.0 });
-    let name = widgets::elided(ui.painter(), cx.name, font.clone(), INK, width - 32.0);
+    let name = widgets::elided(ui.painter(), cx.name, font.clone(), ink(), width - 32.0);
     let label = format!("{}. Open something else", cx.name);
     let shown: String = name.rows.iter().map(|row| row.text()).collect();
     let button = Button::new(&shown).font(font).look(Look::Bare).name(&label);
-    if button.menu().show(ui).clicked() {
+    let response = button.menu().show(ui);
+    crate::sheets::note_button(ui, Over::Menu, response.rect);
+    if response.clicked() {
         cx.act(Action::Show(Over::Menu));
     }
 }
 
 /// "Add photos", or what beaker is doing. That opens the sheet with the rest.
-fn doing(ui: &mut Ui, cx: &mut Cx) {
+fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
     let status = cx.status;
     let look = if cx.frame.is_desk() {
         Look::Bare
@@ -347,7 +420,7 @@ fn doing(ui: &mut Ui, cx: &mut Cx) {
         } else {
             "Open photos"
         };
-        if Button::new(text).look(look).show(ui).clicked() {
+        if has_add && Button::new(text).look(look).show(ui).clicked() {
             cx.act(Action::Ask(Pick::Files));
         }
         return;
@@ -370,7 +443,7 @@ fn doing(ui: &mut Ui, cx: &mut Cx) {
         State::Idle if status.nameless.is_some() => ("No names".into(), true),
         State::Idle => ("Saved".into(), false),
     };
-    let color = if is_bad { RED } else { INK };
+    let color = if is_bad { red() } else { ink() };
     let button = Button::new(&text).look(look).color(color);
     if button
         .show(ui)
@@ -381,59 +454,65 @@ fn doing(ui: &mut Ui, cx: &mut Cx) {
     }
 }
 
-/// The first line, and on a phone the line with the collection. Both scroll with the view until the first line is at the
-/// top.
-pub fn lines(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, is_first_level: bool) {
-    let away = cx.scrolled.clamp(0.0, parts.room);
-    let rect = parts.line.translate(vec2(0.0, parts.room - away));
-    ui.painter().rect_filled(rect, 0.0, PAGE);
-    if parts.room > 0.0 {
-        let line = parts.line.translate(vec2(0.0, -away));
-        let line = line.shrink2(vec2(6.0, 0.0)).with_max_x(line.right() - 12.0);
-        let builder = UiBuilder::new().max_rect(line).id_salt("collection");
-        ui.scope_builder(builder, |ui| {
-            ui.set_clip_rect(
-                ui.clip_rect()
-                    .intersect(parts.line.expand2(vec2(20.0, 0.0))),
+/// The first line. It is a part of the list until it reaches the top, and stays there.
+pub fn line(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, away: &Away) {
+    let above = cx.above;
+    let down = (above - cx.scrolled).max(0.0);
+    let rect = parts.line.translate(vec2(0.0, down));
+    let is_first_level = cx.nav.steps().is_empty();
+    let is_at_top = down == 0.0;
+    // It moves behind the edge of the screen.
+    let clip = parts
+        .line
+        .with_max_y(parts.body.bottom().max(parts.line.bottom()));
+    let rect = rect.translate(vec2(0.0, -away.share * rect.height()));
+    let id = ui.scope_id().with("line");
+    let builder = UiBuilder::new().max_rect(rect).id_salt(id);
+    ui.scope_builder(builder, |ui| {
+        ui.shrink_clip_rect(clip);
+        // It takes the touches, so that nothing below it is hit.
+        ui.interact(rect, id, Sense::click());
+        ui.painter().rect_filled(rect, 0.0, ground());
+        if is_at_top && cx.scrolled > above {
+            widgets::line(
+                ui.painter(),
+                rect.left(),
+                rect.right(),
+                rect.bottom(),
+                hair(),
             );
-            ui.horizontal_centered(|ui| {
-                collection(ui, cx, line.width() - 150.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    doing(ui, cx)
-                });
-            });
-        });
-    }
-    let margin = cx.frame.margin();
-    let right = if cx.frame.is_desk() { 16.0 } else { 14.0 };
-    let inner = Rect::from_min_max(rect.min + vec2(margin, 0.0), rect.max - vec2(right, 0.0));
-    within(ui, inner.expand2(vec2(4.0, 0.0)), "first line", |ui| {
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // Beside an open drawer there is only room for the title.
-                if cx.frame == Frame::Side && is_first_level && rect.width() > 480.0 {
-                    doing(ui, cx);
-                    let width = (0.4 * ui.available_width()).min(200.0);
-                    collection(ui, cx, width);
+        }
+        let margin = cx.frame.margin();
+        let inner = rect.shrink2(vec2(margin, 0.0));
+        let builder = UiBuilder::new().max_rect(inner);
+        ui.scope_builder(builder, |ui| {
+            let right = egui::Layout::right_to_left(egui::Align::Center);
+            ui.with_layout(right, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                // While the examples welcome somebody, the button is there.
+                if !cx.frame.is_desk() && is_first_level && is_at_top {
+                    doing(ui, cx, true);
                 }
                 match &title.aside {
                     Aside::Nothing => {}
                     Aside::Text(text) => drop(widgets::note(ui, text)),
-                    Aside::Menu(text, over) => {
+                    // On a phone it is in the strip.
+                    Aside::Menu(text, over) if cx.frame.is_desk() => {
                         let button = Button::new(text).look(Look::Bare).menu();
-                        if button.show(ui).clicked() {
+                        let response = button.show(ui);
+                        crate::sheets::note_button(ui, *over, response.rect);
+                        if response.clicked() {
                             cx.act(Action::Show(*over));
                         }
                     }
+                    Aside::Menu(..) => {}
                 }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add_space(4.0);
+                let left = egui::Layout::left_to_right(egui::Align::Center);
+                ui.with_layout(left, |ui| {
                     if cx.frame.is_desk() {
                         view::path(ui, cx);
                     }
-                    let size = if cx.frame.is_desk() { 23.0 } else { 20.0 };
-                    widgets::said(ui, &title.text, size);
+                    widgets::said(ui, &title.text, &title.note);
                 });
             });
         });
@@ -441,23 +520,31 @@ pub fn lines(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, is_first_le
 }
 
 /// What can be done.
-pub fn strip(ui: &mut Ui, cx: &mut Cx, rect: Rect, verbs: Vec<Verb>) {
+pub fn strip(ui: &mut Ui, cx: &mut Cx, rect: Rect, verbs: Vec<Verb>, away: &Away) {
     let is_column = cx.frame == Frame::Side;
     let screen = ui.ctx().viewport_rect();
-    let (ground, color) = match cx.frame {
-        Frame::Hand => (rect.with_max_x(screen.right()), LABEL),
-        Frame::Side => (
-            Rect::from_min_max(pos2(rect.left(), screen.top()), screen.max),
-            LABEL,
-        ),
-        Frame::Desk => (rect, BAND),
+    // It goes down behind the places.
+    let clip = Rect::from_min_max(
+        pos2(screen.left(), rect.top()),
+        pos2(screen.right(), rect.bottom()),
+    );
+    let rect = rect.translate(vec2(0.0, away.share * rect.height()));
+    let place = match cx.frame {
+        Frame::Side => Rect::from_min_max(pos2(rect.left(), screen.top()), screen.max),
+        _ => rect.with_min_x(screen.left()).with_max_x(screen.right()),
     };
-    let ground = if is_column {
-        ground
+    let painter = ui.painter().clone();
+    let painter = if is_column {
+        painter
     } else {
-        ground.with_min_x(screen.left()).with_max_x(screen.right())
+        painter.with_clip_rect(clip)
     };
-    ui.painter().rect_filled(ground, 0.0, color);
+    painter.rect_filled(place, 0.0, ground());
+    if is_column {
+        painter.rect_filled(place.with_max_x(place.left() + 1.0), 0.0, hair());
+    } else {
+        widgets::line(&painter, place.left(), place.right(), place.top(), hair());
+    }
     // Narrow phones have less space between the buttons.
     let is_tight = rect.width() < 380.0;
     let (margin, gap) = match cx.frame {
@@ -467,49 +554,50 @@ pub fn strip(ui: &mut Ui, cx: &mut Cx, rect: Rect, verbs: Vec<Verb>) {
         Frame::Hand => (12.0, 8.0),
     };
     let inner = rect.shrink2(vec2(margin, if is_column { 8.0 } else { 0.0 }));
-    within(ui, inner.expand(3.0), "strip", |ui| {
+    let builder = UiBuilder::new()
+        .max_rect(inner.expand(3.0))
+        .id_salt("strip");
+    ui.scope_builder(builder, |ui| {
+        ui.shrink_clip_rect(clip);
+        // It takes the touches, so that nothing below it is hit.
+        ui.interact(rect, ui.scope_id().with("ground"), Sense::click());
         let (mut first, mut last) = (verbs, Vec::new());
         if let Some(k) = first.iter().position(|verb| *verb == Verb::Space) {
             last = first.split_off(k + 1);
             first.pop();
         }
         last.reverse();
-        let wide = is_column.then_some(inner.width());
-        let mut show = |ui: &mut Ui, verbs: Vec<Verb>| {
-            for verb in verbs {
-                show_verb(ui, cx, verb, wide);
-            }
-        };
+        let center = egui::Align::Center;
         let (forth, back) = if is_column {
-            let center = egui::Align::Center;
             (
                 egui::Layout::top_down(center),
                 egui::Layout::bottom_up(center),
             )
         } else {
-            let center = egui::Align::Center;
             (
                 egui::Layout::left_to_right(center),
                 egui::Layout::right_to_left(center),
             )
         };
-        let area = ui.max_rect().shrink(3.0);
-        for (layout, verbs, name) in [(forth, first, "first"), (back, last, "last")] {
+        let mut area = inner;
+        // What is at the end has its place first, and the first button may fill the rest.
+        for (layout, verbs, name) in [(back, last, "last"), (forth, first, "first")] {
             let builder = UiBuilder::new().max_rect(area).layout(layout).id_salt(name);
-            ui.scope_builder(builder, |ui| {
+            let used = ui.scope_builder(builder, |ui| {
                 ui.spacing_mut().item_spacing = vec2(gap, gap);
-                show(ui, verbs);
+                for verb in verbs {
+                    show_verb(ui, cx, verb, is_column.then_some(inner.width()));
+                }
             });
+            let used = used.response.rect;
+            if name == "last" && !is_column && used.width() > 1.0 {
+                area.max.x = used.left() - gap;
+            }
         }
     });
 }
 
 fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
-    let fill = if cx.frame.is_desk() {
-        LABEL
-    } else {
-        Color32::from_gray(0xd4)
-    };
     match verb {
         Verb::Do {
             text,
@@ -517,9 +605,15 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
             look,
             key,
             count,
+            icon,
+            fills,
         } => {
-            let mut button = Button::new(&text).look(look).fill(fill).count(count);
-            button = button.height(40.0).font(medium(16.0)).wide(wide);
+            let height = if cx.frame.is_desk() { 38.0 } else { 44.0 };
+            let mut button = Button::new(&text).look(look).count(count).icon(icon);
+            button = button.height(height).font(medium(BODY)).wide(wide);
+            if fills && wide.is_none() && !cx.frame.is_desk() {
+                button = button.field().wide(Some(ui.available_width()));
+            }
             if let Some((_, name)) = key {
                 button = button.key(name);
             }
@@ -543,7 +637,7 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
             }
         }
         Verb::Say(text) => {
-            let text = egui::RichText::new(text).font(sans(14.0)).color(PENCIL);
+            let text = egui::RichText::new(text).font(sans(SMALL)).color(pencil());
             ui.add(egui::Label::new(text).wrap_mode(match wide {
                 Some(_) => egui::TextWrapMode::Wrap,
                 None => egui::TextWrapMode::Extend,
@@ -562,7 +656,7 @@ pub fn drawer(
     open: &mut Option<usize>,
 ) {
     let tabs = drawer.tabs(cx);
-    ui.painter().rect_filled(rect, 0.0, PAGE);
+    ui.painter().rect_filled(rect, 0.0, ground());
     if cx.frame.is_desk() {
         return within(ui, rect, "drawer", |ui| {
             let area = ScrollArea::vertical().auto_shrink(false);
@@ -584,9 +678,9 @@ pub fn drawer(
     let is_column = cx.frame == Frame::Side;
     if is_column {
         let line = rect.with_max_x(rect.left() + 1.0);
-        painter.rect_filled(line, 0.0, INK);
+        painter.rect_filled(line, 0.0, hair());
     } else {
-        widgets::line(&painter, rect.left(), rect.right(), rect.top(), INK);
+        widgets::line(&painter, rect.left(), rect.right(), rect.top(), hair());
     }
     let open_tab = open.filter(|&open| open < tabs.len());
     let bar_height = if is_column {
@@ -643,32 +737,38 @@ pub fn drawer(
 
 fn tab_width(ui: &Ui, tab: &Tab) -> f32 {
     let painter = ui.painter();
-    let name = painter.layout_no_wrap(tab.name.into(), sans(12.5), PENCIL);
-    let value = painter.layout_no_wrap(tab.value.clone(), bold(15.0), INK);
-    // A value can be long, such as a name.
-    (name.size().x.max(value.size().x) + 20.0).clamp(44.0, 170.0)
+    let width = |text: &str, font| painter.layout_no_wrap(text.into(), font, ink()).size().x;
+    let width = match tab.tone {
+        Tone::Any => width(tab.name, medium(BODY)),
+        // A value can be long, such as a name.
+        _ => width(tab.name, sans(SMALL)).max(width(&tab.value, bold(BODY))),
+    };
+    (width + 24.0).clamp(44.0, 170.0)
 }
 
 fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, open: &mut Option<usize>) {
     let is_open = *open == Some(k);
     let response = ui.interact(rect, ui.scope_id().with(("tab", k)), Sense::click());
     let painter = ui.painter();
-    let inner = rect.shrink2(vec2(10.0, 0.0));
-    let (font, color) = match tab.tone {
-        Tone::Any => (sans(15.0), PENCIL),
-        Tone::Set => (bold(15.0), INK),
-        Tone::Own => (bold(15.0), BLUE),
-    };
-    let name = widgets::elided(painter, tab.name, sans(12.5), PENCIL, inner.width());
-    painter.galley(inner.min + vec2(0.0, 7.0), name, PENCIL);
-    let value = widgets::elided(painter, &tab.value, font, color, inner.width() + 6.0);
-    painter.galley(inner.min + vec2(0.0, 23.0), value, color);
+    let inner = rect.shrink2(vec2(12.0, 0.0));
+    let color = if tab.tone == Tone::Own { blue() } else { ink() };
+    if tab.tone == Tone::Any {
+        // Nothing is chosen, which takes no words.
+        let color = if is_open { ink() } else { pencil() };
+        let font = if is_open { bold(BODY) } else { medium(BODY) };
+        painter.text(rect.center(), Align2::CENTER_CENTER, tab.name, font, color);
+    } else {
+        let name = widgets::elided(painter, tab.name, sans(SMALL), pencil(), inner.width());
+        painter.galley(inner.min + vec2(0.0, 7.0), name, pencil());
+        let value = widgets::elided(painter, &tab.value, bold(BODY), color, inner.width() + 6.0);
+        painter.galley(inner.min + vec2(0.0, 23.0), value, color);
+    }
     if is_open {
         let line = Rect::from_min_max(
             pos2(inner.left(), rect.bottom() - 6.0),
             pos2(inner.right(), rect.bottom() - 3.0),
         );
-        painter.rect_filled(line, 0.0, INK);
+        painter.rect_filled(line, 0.0, ink());
     }
     widgets::focus_ring(ui, &response, rect.shrink(3.0));
     let name = format!("{}: {}", tab.name, tab.value);
@@ -700,10 +800,10 @@ pub fn message(ui: &mut Ui, cx: &mut Cx, body: Rect, message: &Message) -> bool 
     let rect = Rect::from_min_size(min, vec2(width, 46.0));
     // It takes the touches, so that nothing below it is hit.
     ui.interact(rect, ui.scope_id().with("message"), Sense::click());
-    ui.painter().rect_filled(rect, 3.0, INK);
+    ui.painter().rect_filled(rect, CORNER, ink());
     let room = width - if message.can_undo { 100.0 } else { 28.0 };
-    let color = Color32::WHITE;
-    let text = widgets::elided(ui.painter(), &message.text, sans(15.0), color, room);
+    let color = paper();
+    let text = widgets::elided(ui.painter(), &message.text, sans(BODY), color, room);
     let at = pos2(rect.left() + 14.0, rect.center().y - text.size().y / 2.0);
     ui.painter().galley(at, text, color);
     let label = Rect::from_min_size(rect.min, vec2(room, 46.0));
@@ -714,7 +814,7 @@ pub fn message(ui: &mut Ui, cx: &mut Cx, body: Rect, message: &Message) -> bool 
         let response = ui.interact(undo, ui.scope_id().with("undo"), Sense::click());
         let center = Align2::CENTER_CENTER;
         ui.painter()
-            .text(undo.center(), center, "Undo", bold(15.0), color);
+            .text(undo.center(), center, "Undo", bold(BODY), color);
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Undo"));
         if response.clicked() {
             cx.act(Action::Undo);
@@ -729,9 +829,9 @@ pub fn progress(ui: &mut Ui, share: f32) -> egui::Response {
     let size = vec2(ui.available_width(), 5.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter()
-        .rect_filled(rect, 0.0, RAIL.gamma_multiply(0.5));
+        .rect_filled(rect, 0.0, rail().gamma_multiply(0.5));
     let done = rect.with_max_x(rect.left() + rect.width() * share.clamp(0.0, 1.0));
-    ui.painter().rect_filled(done, 0.0, INK);
+    ui.painter().rect_filled(done, 0.0, ink());
     response
 }
 

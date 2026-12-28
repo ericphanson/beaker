@@ -5,7 +5,7 @@ use egui::{OpenUrl, Ui};
 use super::{line, line_with, quiet, say, section, End, Sheet};
 use crate::collection::around;
 use crate::examples;
-use crate::style::PENCIL;
+use crate::style::pencil;
 use crate::view::Cx;
 
 #[derive(Default)]
@@ -93,7 +93,7 @@ impl Sheet for Licenses {
         quiet(
             ui,
             "Beaker itself is open source, under the Apache License 2.0.",
-            PENCIL,
+            pencil(),
         );
     }
 }

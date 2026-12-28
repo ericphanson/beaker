@@ -4,7 +4,7 @@ use egui::{vec2, Key, Pos2, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo};
 
 use super::{focus_ring, steps};
 use crate::collection::direction;
-use crate::style::{BLUE, INK, RAIL};
+use crate::style::{blue, field, ink, rail};
 
 /// Half of the angle that is chosen.
 const HALF: f32 = 45.0;
@@ -55,12 +55,7 @@ pub fn dial(
 
     let painter = ui.painter();
     let at = |angle: f32, radius: f32| center + Vec2::angled(angle.to_radians()) * radius;
-    painter.circle(
-        center,
-        radius,
-        egui::Color32::from_gray(0xdc),
-        Stroke::new(1.5_f32, INK),
-    );
+    painter.circle(center, radius, field(), Stroke::NONE);
     if let Some([from, to]) = *range {
         let width = (to - from).rem_euclid(360.0);
         let step = |k: i32| at(from + width * k as f32 / 12.0, radius);
@@ -69,12 +64,12 @@ pub fn dial(
             let piece = vec![center, step(k), step(k + 1)];
             painter.add(Shape::convex_polygon(
                 piece,
-                BLUE.gamma_multiply(0.22),
+                blue().gamma_multiply(0.22),
                 Stroke::NONE,
             ));
         }
         for angle in [from, to] {
-            painter.line_segment([center, at(angle, radius)], Stroke::new(1.5_f32, BLUE));
+            painter.line_segment([center, at(angle, radius)], Stroke::new(1.5_f32, blue()));
         }
     }
     for k in 0..24 {
@@ -82,7 +77,7 @@ pub fn dial(
         let angle = 15.0 * k as f32;
         painter.line_segment(
             [at(angle, radius), at(angle, radius - inner)],
-            Stroke::new(1.0_f32, INK),
+            Stroke::new(1.0_f32, ink()),
         );
     }
     let most = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
@@ -93,8 +88,8 @@ pub fn dial(
             0.84 * radius * (count as f32 / most).sqrt(),
         );
         let color = match *range {
-            Some(range) if !is_in(range, middle) => RAIL,
-            _ => INK,
+            Some(range) if !is_in(range, middle) => rail(),
+            _ => ink(),
         };
         let half = 0.45 * step;
         let points = vec![center, at(middle - half, length), at(middle + half, length)];
