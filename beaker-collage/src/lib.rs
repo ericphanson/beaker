@@ -84,6 +84,7 @@ pub mod ground;
 mod layouts;
 #[doc(hidden)]
 pub mod made_up;
+pub mod missing;
 pub mod motion;
 mod packing;
 pub mod pattern;

@@ -22,13 +22,13 @@ use crate::place::Place;
 /// Opacity that counts as part of a bird. A tenth can hardly be seen.
 const VISIBLE: u8 = 25;
 /// Cells along the longer side of a bird in its [`Outline`], and around the bird on each side.
-const CELLS: f32 = 128.0;
+pub(crate) const CELLS: f32 = 128.0;
 const MARGIN: usize = 24;
 /// The same for a square canvas.
 const CANVAS_CELLS: f32 = 400.0;
 /// A cell belongs to the bird if the bird covers at least this fraction, so that legs and bills,
 /// which are thinner than a cell, are not lost.
-const COVERED: f32 = 0.4;
+pub(crate) const COVERED: f32 = 0.4;
 /// Points on the outline that stand for all of it when the distance between birds is measured.
 const RIM: usize = 56;
 /// Directions in which the outermost point of a bird is known exactly.
@@ -336,7 +336,7 @@ fn trimmed(pixels: RgbaImage, mut about: About) -> Option<(RgbaImage, About)> {
 }
 
 /// How much of each cell the bird covers, row by row, and the number of columns.
-fn coverage(pixels: &RgbaImage) -> (Vec<f32>, usize) {
+pub(crate) fn coverage(pixels: &RgbaImage) -> (Vec<f32>, usize) {
     let (width, height) = pixels.dimensions();
     let share = (CELLS / width.max(height) as f32).min(1.0);
     let [columns, rows] =
@@ -370,6 +370,19 @@ fn average_color(pixels: &RgbaImage) -> [f32; 3] {
 
 /// The sides on which a part of the bird is missing.
 fn cut_sides(pixels: &RgbaImage, at_edge: [bool; 4]) -> [bool; 4] {
+    let share = cut_share(pixels);
+    std::array::from_fn(|side| {
+        let least = if at_edge[side] {
+            flaw::CUT_AT_EDGE
+        } else {
+            flaw::CUT_ELSEWHERE
+        };
+        share[side] > least
+    })
+}
+
+/// How much of each side of the picture the bird touches, as a fraction of the longer side.
+pub(crate) fn cut_share(pixels: &RgbaImage) -> [f32; 4] {
     let (width, height) = pixels.dimensions();
     let longest = width.max(height) as f32;
     // A line along each side, a little inside, because the outermost pixels may be soft.
@@ -379,16 +392,10 @@ fn cut_sides(pixels: &RgbaImage, at_edge: [bool; 4]) -> [bool; 4] {
         (width.saturating_sub(3), 0, 1, height),
         (0, height.saturating_sub(3), width, 1),
     ];
-    std::array::from_fn(|side| {
-        let (x, y, width, height) = lines[side];
+    lines.map(|(x, y, width, height)| {
         let line = crop_imm(pixels, x, y, width, height).to_image();
-        let solid = line.pixels().filter(|p| p.0[3] >= 128).count() as f32;
-        let least = if at_edge[side] {
-            flaw::CUT_AT_EDGE
-        } else {
-            flaw::CUT_ELSEWHERE
-        };
-        solid > longest * least
+        let solid = line.pixels().filter(|p| p.0[3] >= 128).count();
+        solid as f32 / longest
     })
 }
 
