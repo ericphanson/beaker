@@ -235,7 +235,8 @@ impl egui::Widget for Button<'_> {
             _ if is_phone(ui) => 16.0,
             _ => 13.0,
         };
-        let icon_width = self.icon.map_or(0.0, |_| Icon::SIDE + 6.0);
+        let gap = if self.text.is_empty() { 0.0 } else { 6.0 };
+        let icon_width = self.icon.map_or(0.0, |_| Icon::SIDE + gap);
         let content = icon_width + text.size().x + count_width + key_width + menu_width;
         // Short words such as "All" are still wide enough for a finger.
         let least = if is_phone(ui) { 44.0 } else { 0.0 };

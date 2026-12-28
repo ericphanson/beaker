@@ -51,7 +51,12 @@ pub enum Order {
     },
     /// Small square pictures, the most urgent first. They replace those that are not made yet.
     Previews(Vec<(u32, Plan)>),
-    Save(Box<Plan>, Kind),
+    /// It replaces the last one if that is not made yet.
+    Save {
+        number: u64,
+        plan: Box<Plan>,
+        kind: Kind,
+    },
 }
 
 /// The kind of file.
@@ -123,11 +128,11 @@ pub enum Answer {
     },
     /// `None` if there can be none, for example without an eye in the middle of a flower.
     Preview(u32, Option<[u32; 2]>),
-    /// A finished file comes beside it.
-    Saved([u32; 2]),
+    /// The size of a finished file, which comes beside it, or why there is none.
+    Saved(u64, Result<[u32; 2], String>),
+    /// The large picture does not work.
     Failed {
-        /// The number of the picture, or `None` for a file.
-        number: Option<u64>,
+        number: u64,
         problem: String,
     },
     /// The studio has to be opened again. This only happens in browsers.
@@ -184,7 +189,7 @@ pub struct Studio {
     birds: BTreeMap<u32, Member>,
     show: Option<Show>,
     previews: VecDeque<(u32, Plan)>,
-    saves: VecDeque<(Plan, Kind)>,
+    save: Option<(u64, Plan, Kind)>,
     /// The last arrangement and what it was made for, because moving a bird by hand does not change it.
     last: Option<(Task, Arrangement)>,
     made: BTreeMap<u32, Made>,
@@ -233,7 +238,7 @@ impl Studio {
                 });
             }
             Order::Previews(plans) => self.previews = plans.into(),
-            Order::Save(plan, kind) => self.saves.push_back((*plan, kind)),
+            Order::Save { number, plan, kind } => self.save = Some((number, *plan, kind)),
         }
     }
 
@@ -256,7 +261,6 @@ impl Studio {
                 }
                 Err(error) => {
                     let problem = format!("{error:#}");
-                    let number = Some(number);
                     return Some(vec![(Answer::Failed { number, problem }, None)]);
                 }
             }
@@ -265,14 +269,10 @@ impl Studio {
     }
 
     fn rest(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
-        if let Some((plan, kind)) = self.saves.pop_front() {
+        if let Some((number, plan, kind)) = self.save.take() {
             return Some(vec![match self.file(&plan, kind, is_wanted) {
-                Ok((bytes, size)) => (Answer::Saved(size), Some(bytes)),
-                Err(error) => {
-                    let problem = format!("{error:#}");
-                    let number = None;
-                    (Answer::Failed { number, problem }, None)
-                }
+                Ok((bytes, size)) => (Answer::Saved(number, Ok(size)), Some(bytes)),
+                Err(error) => (Answer::Saved(number, Err(format!("{error:#}"))), None),
             }]);
         }
         let (id, plan) = self.previews.pop_front()?;
@@ -353,12 +353,23 @@ impl Studio {
             let Some(mut place) = at.map(|at| found.places.remove(at)) else {
                 continue;
             };
+            let foot = |place: &Place| {
+                let bounds = place.bounds(&birds[bird]);
+                Point::new(bounds.center().x, bounds.bottom)
+            };
+            let before = foot(&place);
             if let Some(at) = hand.at {
                 place.at = Point::new(at.x * width, at.y * height);
             }
             place.size *= hand.grown;
             if hand.is_flipped {
                 (place.is_mirrored, place.turn) = (!place.is_mirrored, -place.turn);
+            }
+            // Its name comes along.
+            let by = foot(&place) - before;
+            let captions = found.setting.captions.iter_mut();
+            for caption in captions.filter(|caption| caption.bird == Some(bird)) {
+                caption.at += by;
             }
             // Whoever moves a bird wants to see it.
             found.places.push(place);
@@ -664,6 +675,36 @@ mod tests {
     use super::super::{Choice, Kind as Design};
     use super::*;
 
+    #[test]
+    fn a_name_goes_with_the_bird_that_is_moved() {
+        let mut studio = Studio::default();
+        for (number, mut bird) in made_up::birds(6).into_iter().enumerate() {
+            bird.about.names = Some(beaker::collage::Names {
+                english: Some(format!("Bird {number}")),
+                scientific: String::new(),
+            });
+            studio.add(10 + number as u32, bird);
+        }
+        let mut choice = Choice::default();
+        let numbers = Vec::from_iter(10..16);
+        let mut captions = |choice: &Choice| {
+            let plan = choice.plan(Design::Guide, &numbers, [600, 400]);
+            let found = studio.arranged(&plan, false, &|| true).unwrap();
+            let captions = found.arrangement.setting.captions.into_iter();
+            std::collections::BTreeMap::from_iter(captions.map(|one| (one.text, one.at)))
+        };
+        choice.recipe.kind = Some(Design::Guide);
+        let before = captions(&choice);
+        choice.hand(12).at = Some(Point::new(0.5, 0.5));
+        let once = captions(&choice);
+        choice.hand(12).at = Some(Point::new(0.6, 0.75));
+        let twice = captions(&choice);
+        let by = twice["Bird 2"] - once["Bird 2"];
+        assert!((by - Point::new(60.0, 100.0)).length() < 0.1, "{by:?}");
+        assert_ne!(once["Bird 2"], before["Bird 2"]);
+        assert_eq!(twice["Bird 3"], before["Bird 3"]);
+    }
+
     /// In a word, a few birds have several places of different sizes.
     #[test]
     fn everything_is_done_at_some_point() {
@@ -680,11 +721,15 @@ mod tests {
                 is_rough: false,
                 stays: false,
             });
-            studio.take(Order::Save(plan.into(), Kind::Png));
+            studio.take(Order::Save {
+                number: 1,
+                plan: plan.into(),
+                kind: Kind::Png,
+            });
             let told = std::iter::from_fn(|| studio.step(&|| true)).take(30);
             let told = Vec::from_iter(told.flatten().map(|(answer, _)| answer));
             assert!(told.len() < 30, "{design:?}: {}", told.len());
-            let saved = |answer: &Answer| matches!(answer, Answer::Saved([600, 400]));
+            let saved = |answer: &Answer| matches!(answer, Answer::Saved(1, Ok([600, 400])));
             assert!(told.iter().any(saved), "{design:?}: {}", told.len());
         }
     }

@@ -7,14 +7,17 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::UNIX_EPOCH;
 use std::{fs, io};
 
+use beaker::detector::Bird;
 use beaker::geometry::BBox;
 use beaker::photo::{real, Source};
 use beaker::record::Record;
 use beaker::species::Name;
+use chrono::NaiveDateTime;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::collection::{Collection, Item, Own};
@@ -60,6 +63,12 @@ pub fn id(photo: &Path) -> String {
 fn hash(bytes: &[u8]) -> u64 {
     let step = |hash: u64, &byte: &u8| (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, step)
+}
+
+/// The lines of a file, without those that were cut off by a crash, which can happen in the middle of a letter.
+fn lines_of<T: DeserializeOwned>(text: &[u8]) -> impl Iterator<Item = T> + '_ {
+    let lines = text.split(|&byte| byte == b'\n');
+    lines.filter_map(|line| serde_json::from_slice(line).ok())
 }
 
 /// Writes a file so that nobody ever sees half of it.
@@ -111,14 +120,12 @@ impl Kept {
         let files: HashSet<PathBuf> = files.collect();
         let mut records = HashMap::new();
         for file in files {
-            let text = fs::read_to_string(&file).unwrap_or_default();
-            // A line that was cut off by a crash is skipped.
-            let lines = text
-                .lines()
-                .filter_map(|line| serde_json::from_str::<Line>(line).ok());
+            let text = fs::read(&file).unwrap_or_default();
+            let lines = lines_of::<Line>(&text);
             let own: HashMap<String, Line> = lines.map(|line| (line.id.clone(), line)).collect();
             // Photos that were analyzed again leave their old lines behind.
-            if text.lines().filter(|line| !line.is_empty()).count() > 200 + 2 * own.len() {
+            let lines = text.split(|&byte| byte == b'\n');
+            if lines.filter(|line| !line.is_empty()).count() > 200 + 2 * own.len() {
                 let lines = own
                     .values()
                     .filter_map(|line| serde_json::to_string(line).ok());
@@ -243,11 +250,21 @@ pub struct Diary {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub photo: PathBuf,
+    /// Tells it from other photos with the same path: cameras start their numbers again, and cards have the same path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    taken: Option<NaiveDateTime>,
     /// 0 if the owner left the choice to beaker again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stars: Option<u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     names: Vec<Corrected>,
+}
+
+impl Entry {
+    pub fn is_of_another(&self, photo: &Record) -> bool {
+        let times = self.taken.zip(photo.taken);
+        times.is_some_and(|(this, other)| this != other)
+    }
 }
 
 /// A bird is known by its box, because its number can be another one after the next analysis.
@@ -267,41 +284,51 @@ impl Diary {
     }
 
     pub fn entries(&self) -> HashMap<PathBuf, Entry> {
-        let text = self
-            .file
-            .as_ref()
-            .and_then(|file| fs::read_to_string(file).ok());
+        let text = self.file.as_ref().and_then(|file| fs::read(file).ok());
         let text = text.unwrap_or_default();
-        let entries = text
-            .lines()
-            .filter_map(|line| serde_json::from_str::<Entry>(line).ok());
+        let entries = lines_of::<Entry>(&text);
         entries.map(|entry| (entry.photo.clone(), entry)).collect()
     }
 
-    pub fn add(&self, entries: Vec<Entry>) {
-        self.waiting
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(entries);
+    fn waiting(&self) -> MutexGuard<'_, Vec<Entry>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Writes the entries that wait. Whoever calls it first writes first.
+    pub fn add(&self, entries: Vec<Entry>) {
+        self.waiting().extend(entries);
+    }
+
+    /// Writes the entries that wait. Whoever calls it first writes first. If it fails, they wait for the next time.
     pub fn write(&self) -> io::Result<()> {
         let _turn = self.writing.lock();
-        let waiting =
-            std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
-        let lines = waiting
+        let entries = std::mem::take(&mut *self.waiting());
+        let Some(file) = self.file.as_ref().filter(|_| !entries.is_empty()) else {
+            return Ok(());
+        };
+        let lines = entries
             .iter()
             .map(|entry| serde_json::to_string(entry).unwrap_or_default());
-        match &self.file {
-            Some(file) if !waiting.is_empty() => append(file, &Vec::from_iter(lines).join("\n")),
-            _ => Ok(()),
-        }
+        append(file, &Vec::from_iter(lines).join("\n")).inspect_err(|_| {
+            self.waiting().splice(..0, entries);
+        })
     }
 }
 
-/// What the diary has to say about these photos now.
-pub fn entries(collection: &Collection, photos: &[usize]) -> Vec<Entry> {
+/// The bird that had this name in an earlier analysis.
+fn find(birds: &[Bird], corrected: &Corrected) -> Option<usize> {
+    let same = |bird: &Bird| bird.body.bbox.iou(&corrected.bbox);
+    let birds = birds.iter().map(same).enumerate();
+    let best = birds.max_by(|a, b| a.1.total_cmp(&b.1));
+    best.filter(|&(_, same)| same > 0.5).map(|(k, _)| k)
+}
+
+/// What the diary has to say about these photos now. Names in the entries `before` stay if their birds are not known
+/// now, for example because the photo waits for another analysis.
+pub fn entries(
+    collection: &Collection,
+    photos: &[usize],
+    before: &HashMap<PathBuf, Entry>,
+) -> Vec<Entry> {
     let own = collection.own();
     let entry = |&photo: &usize| {
         let one = &collection.photos[photo];
@@ -316,10 +343,16 @@ pub fn entries(collection: &Collection, photos: &[usize]) -> Vec<Entry> {
                 name: name.clone(),
             })
         });
+        let path = real(&one.source.path);
+        let before = before.get(&path);
+        let before = before.filter(|entry| !entry.is_of_another(&one.record));
+        let before = before.into_iter().flat_map(|entry| &entry.names);
+        let unknown = before.filter(|corrected| find(one.birds(), corrected).is_none());
         Entry {
-            photo: real(&one.source.path),
+            taken: one.record.taken,
             stars: own.stars.get(&photo).map(|stars| stars.unwrap_or(0)),
-            names: names.collect(),
+            names: names.chain(unknown.cloned()).collect(),
+            photo: path,
         }
     };
     photos.iter().map(entry).collect()
@@ -338,17 +371,15 @@ pub fn own(
     }
     for i in photos {
         let photo = &collection.photos[i];
-        let Some(entry) = entries.get(&real(&photo.source.path)) else {
+        let entry = entries.get(&real(&photo.source.path));
+        let Some(entry) = entry.filter(|entry| !entry.is_of_another(&photo.record)) else {
             continue;
         };
         if let Some(stars) = entry.stars {
             own.stars.insert(i, Some(stars).filter(|&stars| stars > 0));
         }
         for corrected in &entry.names {
-            let same = |bird: &beaker::detector::Bird| bird.body.bbox.iou(&corrected.bbox);
-            let birds = photo.birds().iter().map(same).enumerate();
-            let best = birds.max_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((k, _)) = best.filter(|&(_, same)| same > 0.5) {
+            if let Some(k) = find(photo.birds(), corrected) {
                 own.names.insert(Item::bird(i, k), corrected.name.clone());
             }
         }
@@ -427,13 +458,83 @@ mod tests {
             stars: vec![(0, Some(5)), (1, Some(2))],
             names: vec![(Item::bird(2, 0), Some(name))],
         });
-        diary.add(entries(&collection, &[0, 1, 2]));
+        diary.add(entries_of(&collection, &[0, 1, 2]));
         diary.write().unwrap();
         assert_eq!(own(&day(), 0..7, &diary.entries()), *collection.own());
         // What is taken back is forgotten.
         collection.undo();
-        diary.add(entries(&collection, &[0, 1, 2]));
+        diary.add(entries_of(&collection, &[0, 1, 2]));
         diary.write().unwrap();
         assert_eq!(own(&day(), 0..7, &diary.entries()), Own::default());
+    }
+
+    #[test]
+    fn what_could_not_be_written_is_written_later() {
+        let folder = tempfile::tempdir().unwrap();
+        let own = folder.path().join("own");
+        let diary = Diary::new(Some(own.join("diary.jsonl")));
+        fs::write(&own, "no folder").unwrap();
+        let mut collection = day();
+        for (photo, stars) in [(0, 5), (0, 4)] {
+            collection.edit(Edit {
+                stars: vec![(photo, Some(stars))],
+                ..Edit::default()
+            });
+            diary.add(entries_of(&collection, &[photo]));
+            assert!(diary.write().is_err());
+        }
+        fs::remove_file(&own).unwrap();
+        diary.write().unwrap();
+        let known = super::own(&day(), 0..7, &diary.entries());
+        assert_eq!(known.stars[&0], Some(4));
+    }
+
+    #[test]
+    fn half_a_letter_spoils_only_its_line() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("diary.jsonl");
+        let diary = Diary::new(Some(file.clone()));
+        let mut collection = day();
+        collection.edit(Edit {
+            stars: vec![(0, Some(5)), (1, Some(2))],
+            ..Edit::default()
+        });
+        diary.add(entries_of(&collection, &[0]));
+        diary.write().unwrap();
+        let cut_off = &"{\"photo\":\"/home/jörg".as_bytes()[..18];
+        let mut bytes = fs::read(&file).unwrap();
+        bytes.extend(cut_off);
+        assert!(std::str::from_utf8(&bytes).is_err());
+        fs::write(&file, bytes).unwrap();
+        diary.add(entries_of(&collection, &[1]));
+        diary.write().unwrap();
+        assert_eq!(own(&day(), 0..7, &diary.entries()), *collection.own());
+    }
+
+    #[test]
+    fn a_photo_that_was_taken_at_another_time_is_another_photo() {
+        let mut collection = day();
+        collection.edit(Edit {
+            stars: vec![(0, Some(1)), (1, Some(1)), (2, Some(1))],
+            ..Edit::default()
+        });
+        let entries = entries_of(&collection, &[0, 1, 2]);
+        let entries = entries
+            .into_iter()
+            .map(|entry| (entry.photo.clone(), entry));
+        let mut others = day();
+        for (photo, taken) in [(0, day().photos[4].record.taken), (1, None)] {
+            let record = Record {
+                taken,
+                ..others.photos[photo].record.clone()
+            };
+            others.note(photo, record);
+        }
+        let own = own(&others, 0..7, &entries.collect());
+        assert_eq!(Vec::from_iter(own.stars.into_keys()), [1, 2]);
+    }
+
+    fn entries_of(collection: &Collection, photos: &[usize]) -> Vec<Entry> {
+        entries(collection, photos, &HashMap::new())
     }
 }

@@ -25,7 +25,7 @@ function assemble(title) {
   }
   return site;
 }
-const versions = [assemble('one'), assemble('two')];
+const versions = ['one', 'two', 'three'].map(assemble);
 
 for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',')) {
   describe(name, () => {
@@ -67,9 +67,36 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.equal(await open('pr/12'), 'one preview');
     });
 
-    test('a new version is there on the next visit, and the old files are gone', async () => {
+    // The page tells the service worker that it has started, and that takes a moment.
+    const keeps = async expected => {
+      let kept;
+      for (let wait = 0; wait < 5000; wait += 100) {
+        kept = (await directories()).filter(name => name.startsWith('app-'));
+        if (kept.join() === expected.join()) return;
+        await page.waitForTimeout(100);
+      }
+      assert.deepEqual(kept, expected);
+    };
+
+    test('a version that does not arrive is not used without a network', async () => {
       assert.equal(await open(''), 'one');
       await page.waitForFunction(() => window.started);
+      await keeps(['app-one', 'app-onepreview']);
+      // The connection breaks after index.html.
+      site = path => (path.includes('app-two') ? null : versions[1]);
+      await page.waitForTimeout(5000); // See `fresh` in sw.js
+      assert.equal(await open(''), 'two');
+      await page.waitForFunction(() => document.getElementById('loading')?.textContent.includes('cannot start'));
+      site = () => null;
+      assert.equal(await open(''), 'one');
+      await page.waitForFunction(() => window.started);
+      site = () => versions[0];
+      await page.waitForTimeout(5000);
+    });
+
+    test('a new version is there on the next visit, and the old one stays for other tabs', async () => {
+      const other = await context.newPage();
+      await other.goto(server.address);
       // The first request for each file reaches a server that does not have the new version yet
       const asked = new Set();
       site = path => versions[path.includes('app-two') && asked.size < asked.add(path).size ? 0 : 1];
@@ -81,15 +108,26 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.equal(loads.length, 1);
       assert.equal(await open('pr/12/'), 'two preview');
       await page.waitForFunction(() => window.started);
-      const kept = (await directories()).filter(name => name.startsWith('app-'));
-      assert.deepEqual(kept, ['app-two', 'app-twopreview']);
+      const both = ['app-one', 'app-onepreview', 'app-two', 'app-twopreview'];
+      await keeps(both);
+      await open('');
+      await page.waitForFunction(() => window.started);
+      await keeps(both);
+      site = () => versions[2];
+      await page.waitForTimeout(5000);
+      for (const [path, title] of [['', 'three'], ['pr/12/', 'three preview']]) {
+        assert.equal(await open(path), title);
+        await page.waitForFunction(() => window.started);
+      }
+      await keeps(['app-three', 'app-threepreview', 'app-two', 'app-twopreview']);
+      await other.close();
     });
 
     test('without a network the site still starts', async () => {
       server.close();
-      assert.equal(await open(''), 'two');
+      assert.equal(await open(''), 'three');
       await page.waitForFunction(() => window.started);
-      assert.equal(await open('pr/12/'), 'two preview');
+      assert.equal(await open('pr/12/'), 'three preview');
     });
   });
 

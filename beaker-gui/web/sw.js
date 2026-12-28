@@ -4,12 +4,16 @@
 // index.html comes from the network whenever there is one, so a new version appears on the next visit. The other files are
 // in directories named after their version (just web-build), so they never change and come from the cache.
 //
+// A new index.html is only used offline once the page has said that it has started, because the connection can break
+// before its files have arrived. The files of the version before stay, because another tab may still run it.
+//
 // GitHub's CDN can answer with an old copy for ten minutes, even after a deployment, and also keeps "not found" that long.
 // Its servers switch to a new version one after the other, in about a minute. See `fresh`.
 //
 // This leaves everything else alone: previews in pr/ have a service worker of their own, and the page keeps the models.
 
 const CACHE = `site ${registration.scope}`;
+const [NEXT, LAST] = ['next', 'last'].map(name => `${registration.scope}${name}.html`); // Beside the present index.html
 
 addEventListener('install', () => skipWaiting());
 addEventListener('activate', event => event.waitUntil(clients.claim()));
@@ -27,7 +31,7 @@ async function page(event) {
   if (!answer) return await cache.match(registration.scope) ?? Response.error(); // Offline
   const response = isolated(answer);
   response.headers.set('Cache-Control', 'no-cache'); // Or Safari can show an old page without asking this worker
-  if (response.ok) event.waitUntil(update(cache, response.clone()));
+  if (response.ok) event.waitUntil(cache.put(NEXT, response.clone()));
   return response;
 }
 
@@ -52,13 +56,22 @@ function fresh(path) {
   return fetch(registration.scope + slashes + path, { cache: 'no-store' });
 }
 
-// Keeps the page, and drops the files of older versions.
-async function update(cache, response) {
-  await cache.put(registration.scope, response.clone());
-  const html = await response.text();
+// The page of the version whose files are in this directory has started. Drops all versions but this one and the last.
+addEventListener('message', event => event.waitUntil(update(event.data.started)));
+
+async function update(directory) {
+  const cache = await caches.open(CACHE);
+  const html = async url => (await cache.match(url))?.text();
+  const [next, now] = [await html(NEXT), await html(registration.scope)];
+  if (!next?.includes(directory)) return;
+  if (now !== next) {
+    if (now) await cache.put(LAST, await cache.match(registration.scope));
+    await cache.put(registration.scope, await cache.match(NEXT));
+  }
+  const used = next + (await html(LAST) ?? '');
   for (const { url } of await cache.keys()) {
-    const [directory] = url.slice(registration.scope.length).split('/');
-    if (!html.includes(directory)) await cache.delete(url);
+    const [directory, file] = url.slice(registration.scope.length).split('/');
+    if (file && !used.includes(directory)) await cache.delete(url);
   }
 }
 

@@ -5,19 +5,27 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use beaker::models::Role;
+use beaker::photo::Glance;
 use beaker::record::Record;
 use beaker::watch::Event as Doing;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use super::*;
+use crate::collage::Kind;
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
 
 type Gui<'a> = Harness<'a, App>;
 
 fn gui(size: [f32; 2], paths: Vec<PathBuf>, folders: Folders) -> Gui<'static> {
+    gui_at(4.0, size, paths, folders)
+}
+
+/// With so many frames in a second.
+fn gui_at(frames: f32, size: [f32; 2], paths: Vec<PathBuf>, folders: Folders) -> Gui<'static> {
     let builder = Harness::builder().with_size(size).with_max_steps(20);
+    let builder = builder.with_step_dt(1.0 / frames);
     // Names of folders for tests can have letters that the fonts of beaker lack.
     let mut gui = builder
         .allow_missing_glyphs()
@@ -375,8 +383,7 @@ fn a_closed_gui_ends_only_after_everything_is_saved() {
     let mut gui = gui([1280.0, 800.0], paths, Folders::default());
     wait_for(&mut gui, "2 species in 6 photos");
     wait_for_end(&mut gui);
-    let stop = work::Stop::default();
-    gui.state_mut().saving = Some(Handle(stop));
+    gui.state_mut().saving = Some(saving());
     let id = gui.input().viewport_id;
     let close = |gui: &mut Gui| {
         let viewport = gui.input_mut().viewports.get_mut(&id).unwrap();
@@ -500,7 +507,11 @@ fn another_setting_reads_the_photos_again_and_stays() {
 /// Every size from a small phone to a large monitor, with everything open that can be open.
 /// The place for collages with the example photos.
 fn collages(size: [f32; 2]) -> Gui<'static> {
-    let mut gui = gui(size, Vec::new(), Folders::default());
+    collages_at(4.0, size)
+}
+
+fn collages_at(frames: f32, size: [f32; 2]) -> Gui<'static> {
+    let mut gui = gui_at(frames, size, Vec::new(), Folders::default());
     let ctx = gui.ctx.clone();
     gui.state_mut().show_examples();
     gui.step();
@@ -587,6 +598,174 @@ fn a_bird_can_be_taken_out_and_put_back() {
     step(&mut gui);
     assert!(!sees(&gui, "Take out"));
     assert_eq!(gui.state().nav.place, Place::Collages);
+}
+
+/// Where each bird of the collage is, how far it is turned, and whether it is mirrored, from back to front.
+fn birds(gui: &Gui) -> Vec<(usize, egui::Pos2, f32, bool)> {
+    let poses = gui.state().views.collages.poses().into_iter();
+    let pose =
+        |(at, place): (_, beaker::collage::Place)| (place.bird, at, place.turn, place.is_mirrored);
+    poses.map(pose).collect()
+}
+
+/// Waits until the birds of the collage are still.
+fn rest(gui: &mut Gui) {
+    settle(gui);
+    loop {
+        let before = birds(gui);
+        gui.run_steps(5);
+        if before == birds(gui) {
+            return;
+        }
+    }
+}
+
+/// Moves a bird by some points with a finger, and checks in each frame that it is under the finger, and that the others
+/// do nothing.
+fn drag(gui: &mut Gui, at: [f32; 2], by: [f32; 2], is_held: bool) {
+    use egui::TouchPhase::{End, Move, Start};
+    let first = birds(gui);
+    let others = |bird: usize, all: Vec<(usize, egui::Pos2, f32, bool)>| {
+        let mut others = Vec::from_iter(all.into_iter().filter(|one| one.0 != bird));
+        others.sort_by_key(|one| one.0);
+        others
+    };
+    touch(gui, Start, at);
+    if is_held {
+        gui.run_steps(60);
+        assert_sees(gui, &["Take out"]);
+    }
+    let mut off = None;
+    for k in 1..=20 {
+        let part = k as f32 / 20.0;
+        let finger = [at[0] + part * by[0], at[1] + part * by[1]];
+        touch(gui, Move, finger);
+        let now = birds(gui);
+        let (bird, pos, ..) = *now.last().unwrap();
+        // The first points could still be a touch without a movement.
+        if (part * by[0]).hypot(part * by[1]) > 7.0 || is_held {
+            let own = pos - egui::Pos2::from(finger);
+            let known = *off.get_or_insert(own);
+            assert!((own - known).length() < 0.1, "{own:?} instead of {known:?}");
+            // It begins to move a little after the finger, and then does not jump to it.
+            let start = first.iter().find(|one| one.0 == bird).unwrap().1;
+            let late = own - (start - egui::Pos2::from(at));
+            assert!(late.length() < 12.0, "it is {late:?} behind the finger");
+        }
+        if off.is_some() {
+            assert_eq!(others(bird, now), others(bird, first.clone()));
+        } else {
+            assert_eq!(now, first);
+        }
+    }
+    let last = birds(gui);
+    touch(gui, End, [at[0] + by[0], at[1] + by[1]]);
+    for _ in 0..90 {
+        gui.step();
+        let now = birds(gui);
+        assert_eq!(now.len(), last.len());
+        for (now, last) in now.iter().zip(&last) {
+            assert_eq!((now.0, now.3), (last.0, last.3));
+            assert!((now.1 - last.1).length() < 0.1 && (now.2 - last.2).abs() < 0.1);
+        }
+    }
+}
+
+#[test]
+fn a_finger_moves_a_bird_and_nothing_else() {
+    use egui::TouchPhase::{End, Start};
+    let mut gui = collages_at(60.0, [390.0, 664.0]);
+    rest(&mut gui);
+    let first = birds(&gui);
+    let at = gui.state().views.collages.a_bird();
+    drag(&mut gui, at, [40.0, 100.0], false);
+    let moved = birds(&gui);
+    // Then it is held. To let go of it takes a touch.
+    let at = [at[0] + 40.0, at[1] + 100.0];
+    drag(&mut gui, at, [-30.0, 20.0], false);
+    touch(&mut gui, Start, [at[0] - 30.0, at[1] + 20.0]);
+    touch(&mut gui, End, [at[0] - 30.0, at[1] + 20.0]);
+    assert!(!sees(&gui, "Take out"));
+    // Each movement is undone alone.
+    for before in [moved, first] {
+        click(&mut gui, "Undo");
+        rest(&mut gui);
+        for bird in birds(&gui) {
+            let known = before.iter().find(|known| known.0 == bird.0).unwrap();
+            assert!((bird.1 - known.1).length() < 0.5, "{bird:?} was {known:?}");
+        }
+    }
+    let at = gui.state().views.collages.a_bird();
+    drag(&mut gui, at, [0.0, 60.0], true);
+    // Another one that is moved comes to the front.
+    touch(&mut gui, Start, [at[0], at[1] + 60.0]);
+    touch(&mut gui, End, [at[0], at[1] + 60.0]);
+    let front = birds(&gui).last().unwrap().0;
+    let at = gui.state().views.collages.a_bird_but(Some(front as u32));
+    drag(&mut gui, at, [20.0, 20.0], false);
+    assert_ne!(birds(&gui).last().unwrap().0, front);
+}
+
+#[test]
+fn birds_look_at_a_finger_beside_them() {
+    use egui::TouchPhase::{End, Start};
+    let mut gui = collages_at(60.0, [390.0, 664.0]);
+    rest(&mut gui);
+    let first = birds(&gui);
+    let at = gui.state().views.collages.a_gap();
+    touch(&mut gui, Start, at);
+    gui.run_steps(30);
+    let looking = birds(&gui);
+    assert_ne!(looking, first);
+    // They still do after a while.
+    gui.run_steps(60);
+    let other = [390.0 - at[0], 300.0];
+    touch(&mut gui, egui::TouchPhase::Move, other);
+    gui.run_steps(30);
+    assert_ne!(birds(&gui), looking);
+    touch(&mut gui, End, other);
+    gui.run_steps(70);
+    rest(&mut gui);
+    for (now, first) in birds(&gui).iter().zip(&first) {
+        assert!((now.1 - first.1).length() < 0.5 && (now.2 - first.2).abs() < 0.5);
+    }
+}
+
+#[test]
+fn a_finger_that_the_system_takes_away_is_lifted() {
+    let pos = egui::pos2(10.0, 20.0);
+    let cancel = Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase: egui::TouchPhase::Cancel,
+        pos,
+        force: None,
+    };
+    let mut events = vec![Event::PointerMoved(pos), cancel, button(pos, true)];
+    super::lift_cancelled(&mut events);
+    let is_up = |event: &Event| matches!(event, Event::PointerButton { pressed: false, .. });
+    assert_eq!(events.iter().position(is_up), Some(3));
+    assert_eq!(events.last(), Some(&button(pos, true)));
+    // It is no click.
+    let mut gui = opened([390.0, 844.0]);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    let place = gui.get_all_by_label_contains(".jpg").next().unwrap();
+    let at = place.rect().center();
+    touch(&mut gui, egui::TouchPhase::Start, at.into());
+    let mut events = vec![Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase: egui::TouchPhase::Cancel,
+        pos: at,
+        force: None,
+    }];
+    super::lift_cancelled(&mut events);
+    events.into_iter().for_each(|event| gui.event(event));
+    step(&mut gui);
+    assert!(gui.state().nav.photo().is_none());
+    assert!(!gui.ctx.input(|input| input.pointer.any_down()));
 }
 
 #[test]
@@ -1143,4 +1322,360 @@ fn the_list_ends_with_its_last_tile() {
     let tiles = gui.get_all_by_role(egui::Role::ListBoxOption);
     let end = tiles.map(|tile| tile.rect().bottom()).fold(0.0, f32::max);
     assert!(end > 600.0, "nothing is below {end}");
+}
+
+/// Opens a photo with a bird.
+fn open_a_bird(gui: &mut Gui) {
+    let photos = &gui.state().collection.photos;
+    let with_bird = photos.iter().find(|photo| !photo.birds().is_empty());
+    let name = with_bird.unwrap().file_name();
+    click_first(gui, &name);
+}
+
+#[test]
+fn boxes_and_directions_are_shown_and_hidden() {
+    let mut gui = opened([390.0, 844.0]);
+    let answers = answers().into_iter().enumerate();
+    let news = answers.map(|(photo, answer)| News::Analyzed(photo, answer));
+    send(&mut gui, news.chain([News::Ended(Ok(()))]));
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    open_a_bird(&mut gui);
+    let chosen = |gui: &Gui| (gui.state().settings.boxes, gui.state().settings.directions);
+    assert_eq!(chosen(&gui), (None, None));
+    click(&mut gui, "Boxes");
+    assert_eq!(chosen(&gui), (Some(true), None));
+    click(&mut gui, "Direction");
+    click(&mut gui, "Boxes");
+    assert_eq!(chosen(&gui), (Some(false), Some(true)));
+    // On a computer, a single photo has them until somebody hides them.
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    open_a_bird(&mut gui);
+    press(&mut gui, Key::D);
+    press(&mut gui, Key::B);
+    assert_eq!(chosen(&gui), (Some(false), Some(false)));
+}
+
+/// Files that are being written.
+fn saving() -> Saving {
+    Saving {
+        handle: Some(Handle(work::Stop::default())),
+        news: channel().1,
+        is_past: false,
+    }
+}
+
+fn ratings() -> Plan {
+    Plan {
+        what: What::Ratings,
+        ..Plan::default()
+    }
+}
+
+#[test]
+fn a_save_goes_on_while_other_photos_are_opened() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths = photos_with_lines(folder.path());
+    let mut gui = gui([1280.0, 800.0], paths, folders(folder.path()));
+    wait_for(&mut gui, "2 species in 6 photos");
+    wait_for_end(&mut gui);
+    let empty = folder.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    let items = Vec::from_iter((0..5).map(|photo| Item::bird(photo, 0)));
+    app.apply(Action::Rate(vec![0], Some(4)), &ctx);
+    app.apply(Action::Save(Box::new(ratings()), items), &ctx);
+    app.apply(Action::Open(vec![empty]), &ctx);
+    wait_for_end(&mut gui);
+    let saved = gui.state().status.saved.as_ref();
+    let saved = saved.expect("the end of the save was heard").as_ref();
+    assert_eq!(saved.unwrap().text, "Saved 5 XMP files.");
+}
+
+#[test]
+fn a_second_save_does_not_end_the_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths = photos_with_lines(folder.path());
+    let day = paths[0].clone();
+    let mut gui = gui([1280.0, 800.0], paths, folders(folder.path()));
+    wait_for(&mut gui, "2 species in 6 photos");
+    wait_for_end(&mut gui);
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    let items = Vec::from_iter((0..5).map(|photo| Item::bird(photo, 0)));
+    app.apply(Action::Save(Box::new(ratings()), items.clone()), &ctx);
+    app.apply(Action::Save(Box::new(ratings()), items[..1].to_vec()), &ctx);
+    wait_for_end(&mut gui);
+    let files = fs::read_dir(day).unwrap().flatten();
+    let is_xmp = |file: &fs::DirEntry| file.path().extension().is_some_and(|end| end == "xmp");
+    assert_eq!(files.filter(is_xmp).count(), 5);
+
+    // So the sheet does not offer it.
+    let app = gui.state_mut();
+    app.saving = Some(saving());
+    app.status.saving = Some(Default::default());
+    app.status.saved_what = Some((ratings(), items));
+    app.apply(Action::Show(Over::Save), &ctx);
+    step(&mut gui);
+    assert_sees(&gui, &["Stop"]);
+    assert!(!sees(&gui, "Save 6 photos…"), "{}", all(&gui));
+}
+
+#[test]
+fn a_rating_that_changes_during_the_save_is_not_lost() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths = photos_with_lines(folder.path());
+    let mut gui = gui([1280.0, 800.0], paths, folders(folder.path()));
+    wait_for(&mut gui, "2 species in 6 photos");
+    wait_for_end(&mut gui);
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    app.apply(Action::Rate(vec![0], Some(5)), &ctx);
+    app.apply(Action::Rate(vec![1], Some(5)), &ctx);
+    let items = Vec::from_iter((0..3).map(|photo| Item::bird(photo, 0)));
+    app.apply(Action::Save(Box::new(ratings()), items), &ctx);
+    app.collection.undo();
+    app.apply(Action::Rate(vec![0], Some(1)), &ctx);
+    wait_for_end(&mut gui);
+    let app = gui.state();
+    let stars = Vec::from_iter((0..3).map(|photo| app.collection.stars(photo)));
+    assert_eq!(stars, [Some(1), None, None]);
+    assert_eq!(app.collection.unsaved_stars(), 2);
+}
+
+/// A folder is opened again, and its photos have to be analyzed again.
+#[test]
+fn a_rating_before_the_analysis_keeps_the_names() {
+    let mut gui = analyzed();
+    let item = Item::bird(0, 0);
+    let ctx = gui.ctx.clone();
+    let heron = crate::collection::tests::name(HERON, 1.0);
+    gui.state_mut()
+        .apply(Action::Name(vec![(item, Some(heron))]), &ctx);
+    let diary = gui.state().entries.clone();
+    let found = Found {
+        photos: sources(),
+        ..Found::default()
+    };
+    let known = Known {
+        diary,
+        ..Known::default()
+    };
+    let news = [News::Found(Arc::new(found)), News::Known(known)];
+    send(&mut gui, news);
+    let app = gui.state_mut();
+    app.apply(Action::Rate(vec![0], Some(5)), &ctx);
+    let answer = answers().swap_remove(0);
+    send(&mut gui, [News::Analyzed(0, answer)]);
+    let name = gui.state().collection.name(item).1.unwrap();
+    assert_eq!(name.scientific, HERON.0);
+}
+
+/// Cameras start their numbers again, and all cards have the same path.
+#[test]
+fn a_new_photo_does_not_inherit_the_rating_of_an_old_one() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    app.apply(Action::Rate(vec![0, 1, 2], Some(1)), &ctx);
+    let diary = app.entries.clone();
+    let taken = app.collection.photos[1].record.taken;
+    let found = Found {
+        photos: sources(),
+        ..Found::default()
+    };
+    let known = Known {
+        diary,
+        ..Known::default()
+    };
+    let glance = |taken| Glance {
+        size: Some([600, 400]),
+        taken,
+    };
+    let next_day = taken.map(|taken| taken + chrono::Days::new(1));
+    let news = [
+        News::Found(Arc::new(found)),
+        News::Known(known),
+        News::Glanced(vec![(0, glance(next_day)), (1, glance(taken))]),
+    ];
+    send(&mut gui, news);
+    let app = gui.state_mut();
+    let stars = Vec::from_iter((0..3).map(|photo| app.collection.stars(photo)));
+    // It is not known yet when the third one was taken.
+    assert_eq!(stars, [None, Some(1), Some(1)]);
+    app.apply(Action::Rate(vec![0], Some(2)), &ctx);
+    let answer = answers().swap_remove(1);
+    let answer = answer.map(|record| Record {
+        taken: next_day,
+        ..record
+    });
+    send(&mut gui, [News::Analyzed(0, answer)]);
+    assert_eq!(gui.state().collection.stars(0), Some(2));
+}
+
+#[test]
+fn birds_can_be_saved_while_they_are_named_again() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    app.collection.selection.insert(Item::bird(0, 0));
+    app.apply(Action::Show(Over::Save), &ctx);
+    step(&mut gui);
+    let answer = answers().swap_remove(0).unwrap();
+    let seen = Record {
+        birds: None,
+        ..answer
+    };
+    send(&mut gui, [News::Read(0, seen)]);
+    assert_eq!(gui.state().collection.photos[0].birds().len(), 1);
+}
+
+/// The file of the collage, once it is there.
+fn file(gui: &mut Gui) -> crate::collage::Offer {
+    let start = Instant::now();
+    loop {
+        gui.step();
+        let app = gui.state();
+        let offer = app.views.collages.offer(&app.collection);
+        if offer.file.is_some() || offer.problem.is_some() {
+            return offer;
+        }
+        assert!(start.elapsed().as_secs() < 120, "there is no file");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_collage_is_saved_with_the_cutouts_that_came_last() {
+    let mut gui = collages([390.0, 844.0]);
+    click(&mut gui, "Save");
+    let before = file(&mut gui).file.unwrap();
+    gui.state_mut().views.collages.cut_better();
+    settle(&mut gui);
+    let after = file(&mut gui).file.unwrap();
+    assert!(!Arc::ptr_eq(&before, &after));
+}
+
+#[test]
+fn a_collage_is_saved_as_what_was_chosen_last() {
+    let mut gui = collages([390.0, 844.0]);
+    let ctx = gui.ctx.clone();
+    let app = gui.state_mut();
+    app.apply(Action::Show(Over::Collage), &ctx);
+    gui.step();
+    let png = Action::Make(Make::File(crate::collage::studio::Kind::Png));
+    gui.state_mut().apply(png, &ctx);
+    let offer = file(&mut gui);
+    assert!(offer.name.ends_with(".png"), "{}", offer.name);
+    let format = image::guess_format(&offer.file.unwrap()).unwrap();
+    assert_eq!(format, image::ImageFormat::Png);
+}
+
+/// In these, a bird can have several places, and only one of them would move.
+#[test]
+fn birds_that_are_repeated_cannot_be_moved() {
+    for design in [Kind::Word, Kind::Wrapping] {
+        let mut gui = collages([390.0, 844.0]);
+        gui.state_mut().views.collages.choose_design(design);
+        settle(&mut gui);
+        gui.run_steps(100); // Until the birds have arrived
+        let at = gui.state().views.collages.a_bird();
+        touch(&mut gui, egui::TouchPhase::Start, at);
+        touch(&mut gui, egui::TouchPhase::End, at);
+        assert_sees(&gui, &["Take out", "Done"]);
+        assert!(!sees(&gui, "Flip"), "{design:?}");
+        press(&mut gui, Key::Equals);
+        touch(&mut gui, egui::TouchPhase::Start, at);
+        for x in [20.0, 40.0] {
+            touch(&mut gui, egui::TouchPhase::Move, [at[0] + x, at[1]]);
+        }
+        touch(&mut gui, egui::TouchPhase::End, [at[0] + 40.0, at[1]]);
+        assert_eq!(gui.state().views.collages.hands(), 0, "{design:?}");
+    }
+}
+
+#[test]
+fn a_collage_that_breaks_twice_is_not_tried_again() {
+    let mut gui = collages([390.0, 844.0]);
+    for _ in 0..2 {
+        wait_until(&mut gui, |gui| gui.state().views.collages.has_studio());
+        gui.state_mut().views.collages.break_down();
+        gui.step();
+    }
+    wait_for(&mut gui, "This does not work");
+    assert!(!gui.state().views.collages.has_studio());
+    // Another design can work.
+    click(&mut gui, "Circle");
+    settle(&mut gui);
+    assert!(!sees(&gui, "This does not work"));
+}
+
+#[test]
+fn the_last_bird_cannot_be_taken_out() {
+    let mut gui = collages([390.0, 844.0]);
+    let ctx = gui.ctx.clone();
+    let of = Action::Make(Make::Of(vec![Item::bird(0, 0)]));
+    gui.state_mut().apply(of, &ctx);
+    gui.state_mut().views.collages.choose_design(Kind::Guide);
+    settle(&mut gui);
+    let at = gui.state().views.collages.a_bird();
+    touch(&mut gui, egui::TouchPhase::Start, at);
+    touch(&mut gui, egui::TouchPhase::End, at);
+    assert_sees(&gui, &["Done"]);
+    assert!(!sees(&gui, "Take out"));
+    press(&mut gui, Key::Backspace);
+    settle(&mut gui);
+    assert_eq!(gui.state().views.collages.birds(), 1);
+}
+
+#[test]
+fn the_command_of_a_collage_leaves_out_what_was_taken_out() {
+    let mut gui = collages([1280.0, 800.0]);
+    click(&mut gui, "Save");
+    let before = file(&mut gui).command;
+    press(&mut gui, Key::Escape);
+    let at = gui.state().views.collages.a_bird();
+    gui.event(Event::PointerMoved(at.into()));
+    gui.event(button(at.into(), true));
+    gui.event(button(at.into(), false));
+    step(&mut gui);
+    click(&mut gui, "Take out");
+    settle(&mut gui);
+    click(&mut gui, "Save");
+    let after = file(&mut gui).command;
+    let photos = |command: &str| command.matches(".webp").count();
+    assert_eq!(photos(&after), photos(&before) - 1, "{after}");
+}
+
+/// The command knows neither ratings that are not in XMP files nor corrected names.
+#[test]
+fn the_command_is_only_offered_if_it_does_the_same() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Series), &ctx);
+    step(&mut gui);
+    let offers = |gui: &mut Gui| {
+        [What::Photos, What::Ratings, What::Names].map(|what| {
+            gui.state_mut().sheets.save.wanted = Some(what);
+            gui.state_mut().apply(Action::Show(Over::Save), &ctx);
+            step(gui);
+            let is_there = sees(gui, "Copy as a command");
+            press(gui, Key::Escape);
+            is_there
+        })
+    };
+    assert_eq!(offers(&mut gui), [true, true, true]);
+    let rate = Action::Rate(vec![0], Some(1));
+    gui.state_mut().apply(rate, &ctx);
+    assert_eq!(offers(&mut gui), [false, false, true]);
+    command(&mut gui, Key::Z);
+    let heron = crate::collection::tests::name(HERON, 1.0);
+    let name = Action::Name(vec![(Item::bird(0, 0), Some(heron))]);
+    gui.state_mut().apply(name, &ctx);
+    assert_eq!(offers(&mut gui), [true, false, false]);
 }

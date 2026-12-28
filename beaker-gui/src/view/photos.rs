@@ -248,9 +248,7 @@ impl View for Photos {
         if let Some((photo, at, pointer)) = magnified {
             Magnifier::show(ui, cx, photo, at, pointer);
         }
-        if widgets::pressed(ui, egui::Key::B) {
-            cx.act(super::toggle_parts(cx));
-        }
+        super::mark_with_keys(ui, cx, false);
         let items = |k: usize| items(cx, shown.photos[k]);
         match did.inner {
             Some(Did::Open(k)) => cx.act(Action::Enter(Step::Photo(items(k)[0]))),
@@ -344,12 +342,12 @@ fn paint(
             scale,
         )
     });
-    if let Some((place, scale)) = place.filter(|_| cx.settings.parts) {
+    let what = super::marks(cx, false);
+    if let Some((place, scale)) = place.filter(|_| what != Parts::default()) {
         let painter = painter.with_clip_rect(rect.intersect(ui.clip_rect()));
         let what = Parts {
-            body: true,
-            head: near >= 0.5,
-            looks: false,
+            head: what.head && near >= 0.5,
+            ..what
         };
         for bird in one.birds() {
             parts::draw(&painter, place, scale, bird, what);

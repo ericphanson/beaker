@@ -89,7 +89,7 @@ Both pages show photos with `Picture` in `picture.rs`. It has four steps, `Near:
 - **Series:** `Collection::sight_in_series` follows the bird by which the best shot is judged, and shows it at the same scale in every shot. The eye is always at the same point, so that only what differs changes. `widgets/film.rs` draws the shots with their detail.
 - **Poses:** with "Split series by pose" in the rules (`Rules::by_pose`), each pose is a series of its own, as in `beaker cull --by-pose`, and not a group within the film. A series is always a set of shots of which you need one, so the rank, "2 of 5 kept", the comparison with the best shot, and "Next" mean the same with and without the option. The poses of a series follow each other in the list. The shots of a pose need not be neighbors: if the bird looks away and back, the shots before and after are in the same film.
 - **Decisions about a series** are the user's stars, as everywhere else. `App::passed` additionally remembers, until the photos are closed, which series the user has left with "Next".
-- **`parts::draw`** marks what beaker found on any picture, given the place of the whole photo. A tab of the photo page is a note about some of these parts; `OnePhoto::draw_parts` draws them while the tab is open. On a computer, all of them are drawn, with lines to the notes.
+- **`parts::draw`** marks what beaker found on any picture, given the place of the whole photo. A tab of the photo page is a note about some of these parts; `OnePhoto::draw_parts` draws them while the tab is open. Two switches on the photo, "Boxes" and "Direction", show them on every photo, also in the grid and in series (`view::marks`). Until one of them is used, only a single photo on a computer has them, with lines to the notes.
 - **Names:** `names.rs` searches the 7,306 species of the species model. Its list, `assets/species.txt`, has to be made again if a new model has other species.
 - **`photos::near`** is the slider for how close the tiles are. While it is dragged, tiles are cut out of the thumbnails that are there (`Cx::paint_roughly`), and the exact ones are made when it stops.
 
@@ -153,7 +153,7 @@ Nothing slow runs on the page. `web/worker.js` starts a second instance of the s
 - **Order of the work:** pictures first, then the photos on the screen, then the others. Each photo is searched for birds, then the birds are named, then the photo is scored. Phones have one model open at a time, so they do this in batches, which grow from 8 to 64 photos. Cutouts wait until all of that is done. With one open model at a time, a phone could not do both, and the collage starts with round pieces of the photos anyway.
 - **Memory:** one photo is decoded at a time, and the decoder waits until the photos in use leave enough room (30 megapixels on phones, 120 elsewhere, or a single larger one). WebAssembly never returns memory, so `page.js` replaces a large worker after 5 idle seconds. It also replaces a worker that has crashed, and doesn't open the photo again on which that happened, or on which a phone has closed the page twice.
 - **Photos at 100%** stay in the worker. `Full::close` returns the blocks of 512 pixels that are there, and requests the others.
-- **Storage:** the browser's private file system has `photos.jsonl`, `records.jsonl`, `decisions.jsonl`, `originals/` and `copies/` in `beaker/gui/`. The photos themselves are stored until the site uses half of its quota or 10 GB. After a reload, the program opens them again and continues where it stopped. A photo is recognized by its name and size, because phones give a new date to every copy.
+- **Storage:** the browser's private file system has `photos.jsonl`, `records.jsonl`, `decisions.jsonl`, `originals/` and `copies/` in `beaker/gui/`. The photos themselves are stored until the site uses half of its quota or 10 GB. After a reload, the program opens them again and continues where it stopped. A photo is recognized by its name and size, because phones give a new date to every copy. Photos are copied one after the other in a queue of their own (`copying` in `worker.js`), and a copy counts only if it has the size of the photo. A browser without storage, such as WebKit in a private window, keeps the lines of the files in the page (`lines` in `page.js`), which gives them to each new worker.
 - **What views can call:** `work::own()` returns the stored photos and their size, `Action::StartOver` forgets them, which can be undone until something else is opened or a few seconds have passed, and `work::missing(role)` returns the size of a model that has to be downloaded.
 
 ### Scrolling
@@ -176,7 +176,7 @@ The website opens with the photos in `examples/`. They are all in the public dom
 
 `save.rs` knows nothing of the screen: a `Plan` says what to save (photos, birds, heads, cutouts, boxes, names, ratings or data) and how. `Plan::names` returns the names of all files before anything is written, with the same functions as the command, `Plan::bytes` estimates their size, and `Plan::command` returns the command that does the same, if there is one. `sheets/save.rs` shows this, and `Save::begin` chooses the defaults for each page. To add something to save, add a variant to `What`, and handle it in `save.rs`, `work/native/save.rs` and `work/web/worker/save.rs`.
 
-- **On a computer**, four threads write the files. Files from an earlier time are replaced only if beaker wrote the same ones, and others get a number.
+- **On a computer**, a save has a channel of its own (`Saving` in `app.rs`), so it goes on when other photos are opened, and only one runs at a time. Four threads write the files. Files from an earlier time are replaced only if beaker wrote the same ones, and others get a number.
 - **In a browser**, the worker makes the files, and `page.js` hands them over: a single file as it is, several files as a zip, which `zip.rs` describes and which is made of parts of files, so that it never is in memory.
 - **On a phone**, files can go to the share sheet, but only right after a touch and only if they exist already. That is why up to 40 photos are made ready as soon as the sheet opens, and why the button says "Prepare" for anything that takes longer. A share sheet takes no folders and at most 100 files.
 
@@ -215,6 +215,8 @@ just web-check   # clippy for browsers
 
 `just web-check` only finds code that doesn't compile. To see whether the GUI works in Chromium, Firefox and WebKit, install the tools with `evaluation/web/setup.sh`, build it with `just web-build`, and run `evaluation/web/window.mjs`. It adds photos at desktop and phone size, reloads the page while it works, measures the time between frames, and saves screenshots and errors.
 
+A test can also give orders to the web worker directly, without the page: `web/orders.mjs` has the functions for this, and `web/storage.mjs` uses them for what goes wrong only at certain moments, such as a photo that was copied by half. `just web-test-photos` runs the models as well, also in a private window.
+
 To print how long it takes to filter and draw 3,000 photos, run:
 
 ```bash
@@ -223,6 +225,7 @@ cargo test --release -- --nocapture thousands
 
 ## What is missing
 
+- **Opening other photos** in a browser ends a save that is running. On a computer, it goes on.
 - **Saving** in a browser makes copies at the size of the original. There is no choice of a smaller size yet, and none in the command either.
 - **Models** cannot be deleted one by one, and the settings do not say how large they are once they are downloaded.
 - **Series:** a computer has no list of the other series beside the film.

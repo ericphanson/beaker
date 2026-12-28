@@ -6,7 +6,7 @@ use super::{choice, line, quiet, End, Sheet};
 use crate::collection::{KindOrder, PhotoOrder};
 use crate::settings::Size;
 use crate::style::{bold, pencil, SMALL};
-use crate::view::{photos, shows_photos, toggle_parts, Action, Cx};
+use crate::view::{marks, photos, shows_photos, toggle_boxes, toggle_directions, Action, Cx};
 use crate::widgets;
 
 #[derive(Default)]
@@ -47,9 +47,12 @@ impl Sheet for Arrange {
             cx.act(Action::SortPhotos(PhotoOrder::ALL[k]));
         }
         ui.add_space(8.0);
-        let title = "Mark the birds and their heads";
-        if line(ui, title, "", End::Check(cx.settings.parts)) {
-            cx.act(toggle_parts(cx));
+        let what = marks(cx, false);
+        if line(ui, "Boxes around birds and heads", "", End::Check(what.body)) {
+            cx.act(toggle_boxes(cx, false));
+        }
+        if line(ui, "Direction of head and body", "", End::Check(what.looks)) {
+            cx.act(toggle_directions(cx, false));
         }
         if cx.frame.is_desk() {
             ui.add_space(8.0);

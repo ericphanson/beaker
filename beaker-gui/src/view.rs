@@ -31,6 +31,7 @@ use crate::frame::Frame;
 use crate::full::FullPhotos;
 use crate::kept::Kept;
 use crate::nav::{Nav, Over, Place, Step};
+use crate::parts::Parts;
 use crate::recent::Recent;
 use crate::save::{Plan, What};
 use crate::settings::{Settings, Size};
@@ -640,11 +641,65 @@ pub fn decide(cx: &Cx, photo: usize) -> Verb {
     Verb::Decide(photo, cx.collection.decision(photo))
 }
 
-/// Draws what beaker found on all photos, or no longer.
-pub fn toggle_parts(cx: &Cx) -> Action {
+/// What to draw on photos of what beaker found. `usual` is for whoever has not chosen.
+pub fn marks(cx: &Cx, usual: bool) -> Parts {
+    let boxes = cx.settings.boxes.unwrap_or(usual);
+    Parts {
+        body: boxes,
+        head: boxes,
+        looks: cx.settings.directions.unwrap_or(usual),
+    }
+}
+
+/// Shows or hides the boxes around birds and heads.
+pub fn toggle_boxes(cx: &Cx, usual: bool) -> Action {
     let mut settings = cx.settings.clone();
-    settings.parts = !settings.parts;
+    settings.boxes = Some(!marks(cx, usual).body);
     Action::Set(Box::new(settings))
+}
+
+/// Shows or hides the arrows for where head and body point.
+pub fn toggle_directions(cx: &Cx, usual: bool) -> Action {
+    let mut settings = cx.settings.clone();
+    settings.directions = Some(!marks(cx, usual).looks);
+    Action::Set(Box::new(settings))
+}
+
+pub fn mark_with_keys(ui: &Ui, cx: &mut Cx, usual: bool) {
+    if widgets::pressed(ui, Key::B) {
+        cx.act(toggle_boxes(cx, usual));
+    }
+    if widgets::pressed(ui, Key::D) {
+        cx.act(toggle_directions(cx, usual));
+    }
+}
+
+/// The switches for both, in the upper right corner of a large photo.
+pub fn mark_with_buttons(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) {
+    let what = marks(cx, usual);
+    let place = Rect::from_min_max(
+        pos2(area.center().x, area.top() + 10.0),
+        pos2(area.right() - 10.0, area.top() + 54.0),
+    );
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    let builder = UiBuilder::new().max_rect(place).id_salt("marks");
+    ui.scope_builder(builder.layout(layout), |ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let is_desk = cx.frame.is_desk();
+        let switch = |ui: &mut Ui, name: &str, key: &str, icon: Icon, is_on: bool| {
+            let button = match is_desk {
+                true => Button::new(name).key(key),
+                false => Button::new("").icon(Some(icon)).wide(Some(44.0)),
+            };
+            button.height(44.0).name(name).on(is_on).show(ui).clicked()
+        };
+        if switch(ui, "Direction", "D", Icon::Direction, what.looks) {
+            cx.act(toggle_directions(cx, usual));
+        }
+        if switch(ui, "Boxes", "B", Icon::Boxes, what.body) {
+            cx.act(toggle_boxes(cx, usual));
+        }
+    });
 }
 
 /// Whether it is not known yet which photos there are.

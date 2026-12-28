@@ -8,7 +8,7 @@
 //              originals/        the photos, as far as there is room
 //              copies/           small pictures of photos and birds
 
-import init, { take_order } from './beaker-gui.js';
+import init, { forget_photos, take_order } from './beaker-gui.js';
 
 const PART = 4 << 20;
 // Browsers allow a site up to half of the disk or more. This leaves room for others.
@@ -24,9 +24,9 @@ const files = new Map(); // What was chosen since the page was loaded, by the pa
 
 const own = new Map(); // The sizes of the owner's photos, by path
 const sizes = new Map(); // The sizes of the files, by name. The page shows their sum
-const originals = new Set(); // The ids of the photos that are stored
 const ids = new Map();
-let root; // Undefined if this browser stores nothing, for example in a private window
+// Undefined if this browser stores nothing, for example in a private window. Then the page keeps the lines of the files.
+let root;
 
 async function begin() {
   const beaker = await (await navigator.storage.getDirectory()).getDirectoryHandle('beaker', { create: true });
@@ -61,6 +61,7 @@ async function open(name, isNew) {
 }
 
 async function load(name) {
+  if (!root) return site.lines[name] && new TextEncoder().encode(site.lines[name]);
   try {
     return new Uint8Array(await (await open(name, false)).arrayBuffer());
   } catch {
@@ -94,7 +95,14 @@ const save = (name, bytes) => {
 };
 
 // A line break comes first, too, for a last line that was cut off.
-const append = (name, lines) => inTurn(async () => {
+const append = (name, lines) => (root ? store(name, lines) : keepLines(name, lines));
+
+function keepLines(name, lines) {
+  site.lines[name] = `${site.lines[name] ?? ''}${lines}\n`;
+  postMessage({ lines: [name, lines] });
+}
+
+const store = (name, lines) => inTurn(async () => {
   const file = await open(name, true);
   try {
     file.write(new TextEncoder().encode(`\n${lines}\n`), { at: file.getSize() });
@@ -106,18 +114,25 @@ const append = (name, lines) => inTurn(async () => {
 });
 
 async function addPhotos(paths, newIds) {
-  if (!root) return;
   paths.forEach((path, i) => ids.set(path, newIds[i]));
   const added = paths.filter(path => files.has(path) && !own.has(path));
   const lines = added.map(path => JSON.stringify({ path, size: files.get(path).size }));
   added.forEach(path => own.set(path, files.get(path).size));
+  if (!root) return;
   if (lines.length) await append('photos.jsonl', lines.join('\n'));
-  // Also those that did not fit before and were added again
+  // Also those that did not fit before, or not completely, and were added again
   countAll().then(() => {
-    const open = paths.filter(path => files.has(path) && !originals.has(ids.get(path)));
-    open.forEach(path => inTurn(() => keep(path)));
+    const open = paths.filter(path => files.has(path) && !isStored(path));
+    copying = copying.then(async () => {
+      for (const path of open) if (!hasFailed) await keep(path).catch(() => {});
+    });
   });
 }
+
+const isStored = path => sizes.get(`originals/${ids.get(path)}`) === own.get(path);
+
+// Photos are large, so nothing else waits for them.
+let copying = Promise.resolve();
 
 // Copies a photo, unless there is too little room.
 async function keep(path) {
@@ -130,7 +145,6 @@ async function keep(path) {
     for (let at = 0; at < file.size; at += PART) {
       copy.write(new Uint8Array(await file.slice(at, at + PART).arrayBuffer()), { at });
     }
-    originals.add(name);
     note(`originals/${name}`, file.size);
   } catch {
     copy.truncate(0); // The disk is full
@@ -143,13 +157,14 @@ async function fileOf(path, id) {
   if (site.avoid.includes(path)) {
     throw new Error('it needs more memory than this browser has. Add it again in a smaller size');
   }
-  const file = files.get(path);
-  if (file) return file;
   if (own.has(path)) {
+    // The file that was chosen can be on a card that is gone by now.
     const stored = await open(`originals/${id}`, false).catch(() => {});
     if (stored?.size === own.get(path)) return stored;
-    throw new Error('this browser had no room to keep it. Add it again to see it in full');
   }
+  const file = files.get(path);
+  if (file) return file;
+  if (own.has(path)) throw new Error('this browser had no room to keep it. Add it again to see it in full');
   // One of the example photos
   const answer = await fetch(new URL(path.replace(/^examples/, '.'), site.examples));
   if (!answer.ok) throw new Error(`it could not be loaded (${answer.status})`);
@@ -169,11 +184,11 @@ const TYPES = {
 };
 let made = { files: [], parts: [] };
 
-function add(name, start, content) {
+function add(to, name, start, content) {
   const type = TYPES[name.split('.').pop().toLowerCase()] ?? 'application/octet-stream';
   const file = new File([content], name.split('/').pop(), { type });
-  made.files.push(file);
-  made.parts.push(start, file);
+  to.files.push(file);
+  to.parts.push(start, file);
 }
 
 function giveFiles(name, end) {
@@ -190,7 +205,6 @@ function countAll() {
         if (file.kind !== 'file') continue;
         const { size } = await file.getFile();
         sizes.set(directory ? `${directory}/${name}` : name, size);
-        if (directory === 'originals' && size) originals.add(name);
       }
     }
     tellOwn();
@@ -208,7 +222,7 @@ function tellOwn() {
   clearTimeout(telling);
   telling = undefined;
   const bytes = [...sizes.values()].reduce((sum, size) => sum + size, 0);
-  const without = [...own.keys()].filter(path => ids.has(path) && !originals.has(ids.get(path)));
+  const without = [...own.keys()].filter(path => ids.has(path) && !isStored(path));
   postMessage({ own: JSON.stringify({ paths: [...own.keys()].sort(), bytes, without_original: without.length }) });
 }
 
@@ -223,10 +237,10 @@ globalThis.beaker = {
   load, save, append, addPhotos, readPhoto, giveFiles,
   beginFiles: () => { made = { files: [], parts: [] }; },
   // The memory of the program may move, so everything is copied before anything else happens.
-  addFile: (name, start, bytes) => add(name, start.slice(), bytes.slice()),
+  addFile: (name, start, bytes) => add(made, name, start.slice(), bytes.slice()),
   addOriginal: (name, start, path, id) => {
-    const copy = start.slice();
-    return fileOf(path, id).then(file => add(name, copy, file));
+    const [to, copy] = [made, start.slice()]; // Other files may be made by then
+    return fileOf(path, id).then(file => add(to, name, copy, file));
   },
   isOwn: path => own.has(path),
   density: () => site.density,
@@ -244,7 +258,7 @@ globalThis.beaker = {
   rest: () => {
     clearTimeout(resting);
     resting = setTimeout(async () => {
-      await writing;
+      await Promise.all([writing, copying]);
       postMessage({ rests: received, bytes: memory.buffer.byteLength });
     }, 5000);
   },
@@ -259,7 +273,7 @@ for (const type of ['error', 'unhandledrejection']) {
     hasFailed = true;
     event.preventDefault();
     const { message } = event.reason ?? event.error ?? event;
-    await writing;
+    await Promise.all([writing, copying]);
     postMessage({ failed: String(message), held });
   });
 }
@@ -277,8 +291,13 @@ const answers = {
   order: text => (isStarted ? take_order(text) : inbox.push(text)),
   append,
   removeOwn: () => {
-    [own, ids, sizes, originals, files].forEach(all => all.clear());
+    [own, ids, sizes, files].forEach(all => all.clear());
+    [site.avoid, site.lines] = [[], {}];
+    // The next photo can have the same name.
+    if (isStarted) forget_photos();
+    const copied = copying;
     inTurn(async () => {
+      await copied;
       for (const [directory, handle] of Object.entries(root)) {
         for await (const [name, { kind }] of handle.entries()) {
           if (kind === 'file') await handle.removeEntry(name).catch(() => {});

@@ -592,7 +592,7 @@ fn copy_of(source: &Source, copies: &Outputs) -> PathBuf {
         .join(source.path.file_name().unwrap_or_default())
 }
 
-fn is_copy(from: &Path, to: &Path) -> io::Result<bool> {
+pub fn is_copy(from: &Path, to: &Path) -> io::Result<bool> {
     Ok(fs::metadata(from)?.len() == fs::metadata(to)?.len() && fs::read(from)? == fs::read(to)?)
 }
 

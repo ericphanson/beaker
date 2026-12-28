@@ -21,9 +21,9 @@ The GUI also runs in browsers, on phones as well as on computers. It opens with 
 There are four tabs:
 
 - **Species** shows the best photo of each species, sorted by family, name, date or number of photos. Click on a species to see all photos of it.
-- **Photos** shows all photos. A slider goes from the whole photos to the birds and to their heads, for all of them at once. Open a photo to see what beaker found in it, to zoom to the eye, and to correct the name.
+- **Photos** shows all photos. A slider goes from the whole photos to the birds and to their heads, for all of them at once. Open a photo to see what beaker found in it, to zoom to the eye, and to correct the name. Switches on the photo show or hide the boxes around birds and heads, and the direction in which they point.
 - **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. The eye of the bird stays in the same place on the screen as you go from shot to shot, or compare each shot with the best one. "Rules" sets how many shots of a series beaker keeps, whether each pose of the bird is a series of its own, and how much detail a head needs.
-- **Collages** opens with a collage of your birds, one of each species, or of the photos you have selected. The birds look at your pointer or finger. Choose one of 20 designs, a print such as a blueprint or an engraving, the paper and the format, and shuffle until you like it. Drag a bird to move it, or touch it to flip it, enlarge it or take it out. Save the picture, or copy the command that makes the same collage.
+- **Collages** opens with a collage of your birds, one of each species, or of the photos you have selected. The birds look at your pointer, or at a finger beside them. Choose one of 20 designs, a print such as a blueprint or an engraving, the paper and the format, and shuffle until you like it. Drag a bird to move it, or touch it to flip it, enlarge it or take it out. Save the picture, or copy the command that makes the same collage.
 
   ![A computer and a phone: a collage of 17 birds, the same one printed with dots, and a bird that was touched](docs/collage.jpg)
 
@@ -40,7 +40,7 @@ You can search for species and families, including scientific names, and for nam
 | [ ] | Previous and next species |
 | K, X, U | Keep, reject, or leave the choice to beaker |
 | 1 to 5 | Set a star rating |
-| B | Show or hide what beaker found |
+| B, D | Show or hide the boxes around birds and heads, and the direction in which they point |
 | Left, right, up, down | In a series, go to the next shot or to the next series |
 | T, O, Enter | In a series, compare two shots, keep only this shot, go on |
 | S, Backspace | In a collage, shuffle, or take out the bird you have touched |
