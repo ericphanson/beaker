@@ -797,9 +797,8 @@ impl Choice {
             ..Print::of(technique)
         });
         let is_layout = kind.pattern().is_none();
-        let has_hands = is_layout && kind == recipe.kind(birds.len());
         let hand = |(seat, bird): &(u32, u32)| {
-            let hand = self.hands.get(seat).filter(|_| has_hands)?;
+            let hand = self.hands.get(seat).filter(|_| is_layout)?;
             Some((*bird, *hand))
         };
         let mut hands = Vec::from_iter(birds.iter().filter_map(hand));

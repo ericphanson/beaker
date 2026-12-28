@@ -814,8 +814,19 @@ fn what_a_person_has_moved_is_not_arranged_anew() {
 /// Birds that are cut out after a person has moved one would move all the others.
 #[test]
 fn late_birds_wait_until_they_are_asked_for() {
+    for is_selected in [false, true] {
+        late_birds_wait(is_selected);
+    }
+}
+
+fn late_birds_wait(is_selected: bool) {
     use egui::TouchPhase::{End, Start};
     let mut gui = collages_at(60.0, [390.0, 664.0]);
+    if is_selected {
+        let of = Make::Of(places(&gui).into_keys().collect());
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Make(of), &ctx);
+    }
     rest(&mut gui);
     let all = birds(&gui).len();
     gui.state_mut().views.collages.come(all - 4);
@@ -832,22 +843,32 @@ fn late_birds_wait_until_they_are_asked_for() {
     click(&mut gui, "Done");
     assert_sees(&gui, &["4 birds not in it yet"]);
     click(&mut gui, "Add");
+    // The birds would look at a mouse that stays there.
+    gui.event(Event::PointerGone);
     rest(&mut gui);
     assert!(!sees(&gui, "not in it yet"));
     let after = birds(&gui);
     assert_eq!(after.len(), all);
-    // The one that was moved is still there.
-    let own = &before[before.len() - 1..];
-    assert_eq!(moved(own, &after), 0);
+    // The one that was moved is still there, but the new arrangement can turn it a little.
+    let own = *before.last().unwrap();
+    let now = *after.iter().find(|one| one.0 == own.0).unwrap();
+    assert!((now.1 - own.1).length() < 0.5, "{own:?} {now:?}");
     // A bird that is taken out leaves a gap.
-    let at = gui.state().views.collages.a_bird_but(Some(own[0].0 as u32));
+    let at = gui.state().views.collages.a_bird_but(Some(own.0 as u32));
     touch(&mut gui, Start, at);
     touch(&mut gui, End, at);
     click(&mut gui, "Take out");
     wait_until(&mut gui, |gui| birds(gui).len() == all - 1);
     rest(&mut gui);
     assert_eq!(moved(&after, &birds(&gui)), 1);
-    click(&mut gui, "Undo");
+    // Whoever is quick does not wait for the pictures between.
+    for is_undo in [true, false, true] {
+        match is_undo {
+            true => gui.state_mut().views.collages.undo(),
+            false => gui.state_mut().views.collages.redo(),
+        }
+        gui.step();
+    }
     rest(&mut gui);
     assert_eq!(birds(&gui).len(), all);
     assert_eq!(moved(&after, &birds(&gui)), 0);

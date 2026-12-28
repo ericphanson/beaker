@@ -103,8 +103,10 @@ pub struct Collages {
     before: Option<(Choice, Shown)>,
     /// What is on the screen.
     shown: Shown,
-    /// What "Undo" or "Redo" goes back to, until that is ordered.
-    back: Option<Shown>,
+    /// What "Undo" or "Redo" goes back to, until it is on the screen, and the number of the order for this, or 0.
+    back: Option<(Shown, u64)>,
+    /// Birds that a person has put in while the collage was open. They do not wait for others.
+    called: BTreeSet<u32>,
     turning: Option<Knob>,
     is_typing: bool,
     /// Whether the knobs that matter less are there, too.
@@ -398,7 +400,7 @@ impl Collages {
         let place = |seat: u32| self.list().iter().position(|one| *one == seat);
         let place = self.held.and_then(place);
         let now = self.now();
-        (self.choice, self.back) = (choice, Some(shown));
+        (self.choice, self.back) = (choice, Some((shown, 0)));
         self.held = place.and_then(|place| self.list().get(place).copied());
         self.fresh = None;
         now
@@ -573,7 +575,7 @@ impl Collages {
 
     /// The picture in which the birds have the places that they should keep.
     fn base(&self) -> &Shown {
-        self.back.as_ref().unwrap_or(&self.shown)
+        self.back.as_ref().map_or(&self.shown, |(shown, _)| shown)
     }
 
     fn now(&self) -> (Choice, Shown) {
@@ -647,6 +649,7 @@ impl Collages {
     /// Gives birds the seats of others, or new ones.
     fn seat(&mut self, birds: Vec<(u32, Option<u32>)>) {
         let seats = self.seats();
+        self.called.extend(birds.iter().map(|(bird, _)| *bird));
         self.change_birds(|choice| {
             for (bird, seat) in birds {
                 // Beaker can have given the seat that was meant for this bird to another one, which stays.
@@ -806,6 +809,7 @@ impl Collages {
                 number: *number,
                 seats: asked.seats.clone(),
             };
+            self.back.take_if(|(_, by)| *by == self.shown.number);
         }
         while let Some(told) = self.side.as_ref().and_then(Desk::answer) {
             match told {
@@ -1202,18 +1206,21 @@ impl Collages {
         });
     }
 
-    /// Whether a bird has or gets its place in the picture without moving the others, or because a person wants it.
+    /// Whether a bird has its place in the picture, or a person has just asked for it.
     fn is_in(&self, seat: u32) -> bool {
-        self.base().seats.contains(&seat) || self.choice.wanted.contains(&seat)
+        self.base().seats.contains(&seat) || self.called.contains(&seat)
+    }
+
+    /// Whether a person has moved, enlarged or flipped a bird. Then nothing moves by itself any more.
+    fn is_arranged(&self) -> bool {
+        self.has_birds() && !self.choice.hands.is_empty()
     }
 
     /// How many birds were cut out after a person had arranged the others, and wait until they are asked for.
     fn late(&self) -> usize {
-        let is_settled = |(number, _, asked): &&(u64, f64, Asked)| {
-            *number == self.stage.shown && !asked.plan.hands.is_empty()
-        };
+        let is_settled = |(number, ..): &(u64, f64, Asked)| *number == self.stage.shown;
         let has_all = !self.is_waiting() && !self.takes_new && self.back.is_none();
-        if !has_all || !self.ordered.as_ref().is_some_and(|one| is_settled(&one)) {
+        if !has_all || !self.is_arranged() || !self.ordered.as_ref().is_some_and(is_settled) {
             return 0;
         }
         self.ready()
@@ -1262,8 +1269,7 @@ impl Collages {
         let is_in = |(seat, _): &(u32, u32)| self.is_in(*seat);
         let (mut birds, new): (Vec<_>, Vec<_>) = ready.iter().copied().partition(is_in);
         let takes_new = self.takes_new && (is_waiting_for_birds || !new.is_empty());
-        let hand = |(seat, _): &(u32, u32)| self.choice.hands.contains_key(seat);
-        let waits = if takes_new || !birds.iter().any(hand) {
+        let waits = if takes_new || !self.is_arranged() {
             // Until many have come, so that the others are not moved all the time.
             is_waiting_for_birds && birds.len() == base.seats.len() && 2 * new.len() < birds.len()
         } else {
@@ -1286,23 +1292,24 @@ impl Collages {
         if is_new && !is_waiting && !birds.is_empty() {
             let number = self.ordered.as_ref().map_or(0, |(number, ..)| *number);
             let number = number.max(self.stage.shown) + 1;
-            // What a person has changed is not arranged anew by itself.
-            let stays = self.back.is_some()
-                || last.is_some_and(|last| last.round == asked.round)
-                || !asked.plan.hands.is_empty();
+            let is_same_round = last.is_some_and(|last| last.round == asked.round);
+            let stays = self.back.is_some() || self.is_arranged() || is_same_round;
             live.order(Order::Show {
                 number,
                 plan: asked.plan.clone().into(),
                 view,
                 is_rough: asked.is_rough,
-                stays: stays.then_some(base.number),
+                stays: stays.then_some((base.number, self.is_arranged())),
             });
             self.ordered = Some((number, time, asked));
-            (self.back, self.takes_new) = (None, takes_new);
+            self.takes_new = takes_new;
+            if let Some((_, by)) = &mut self.back {
+                *by = number;
+            }
             return;
         }
         self.takes_new = takes_new;
-        if !is_new {
+        if !is_new && !is_waiting {
             self.back = None;
         }
         self.has_moved &= is_waiting;

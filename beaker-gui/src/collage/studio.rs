@@ -38,7 +38,7 @@ const STALE: f32 = 1.2;
 const QUALITY: u8 = 93;
 /// How many pictures are remembered, and how many arrangements.
 const PICTURES: usize = 100;
-const ARRANGEMENTS: usize = 8;
+const ARRANGEMENTS: usize = 16;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Order {
@@ -50,8 +50,8 @@ pub enum Order {
         /// While a knob is turned, half of the pixels are enough.
         is_rough: bool,
         /// The birds stay where they are in the picture with this number if only their cutouts have become better, or if
-        /// one has come for another.
-        stays: Option<u64>,
+        /// one has come for another. With `true`, they also stay if some are not there any more.
+        stays: Option<(u64, bool)>,
     },
     /// Small square pictures, the most urgent first. They replace those that are not made yet.
     Previews(Vec<(u32, Plan)>),
@@ -172,7 +172,7 @@ struct Show {
     plan: Plan,
     view: [u32; 2],
     is_rough: bool,
-    stays: Option<u64>,
+    stays: Option<(u64, bool)>,
     /// What is left to do.
     steps: VecDeque<Step>,
     found: Option<Rc<Found>>,
@@ -210,6 +210,8 @@ pub struct Studio {
     /// The arrangements of the last pictures, with their numbers. Moving a bird by hand does not change them, "Undo" goes
     /// back to one of them, and a person can move a bird before the newest is on the screen.
     pictures: VecDeque<(u64, Rc<Known>)>,
+    /// The numbers of the last rough ones. Each has another arrangement, and nobody goes back to it.
+    rough: VecDeque<u64>,
     made: BTreeMap<u32, Made>,
 }
 
@@ -296,6 +298,14 @@ impl Studio {
                 is_rough,
                 stays,
             } => {
+                if is_rough {
+                    self.rough.push_back(number);
+                }
+                // The last two can still be on the screen.
+                if self.rough.len() > 2 {
+                    let old = self.rough.pop_front();
+                    self.pictures.retain(|(number, _)| Some(*number) != old);
+                }
                 let steps = match plan.design {
                     Design::Pattern(_) => vec![Step::Whole],
                     Design::Layout(_) if plan.print.is_some() => vec![Step::Arrange, Step::Whole],
@@ -376,7 +386,7 @@ impl Studio {
         &mut self,
         plan: &Plan,
         number: u64,
-        stays: Option<u64>,
+        stays: Option<(u64, bool)>,
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<Found> {
         let (numbers, birds) = self.birds_of(plan);
@@ -394,7 +404,7 @@ impl Studio {
             size: [width, height - (room as u32).min(height / 2)],
         };
         let position = |number: &u32| numbers.iter().position(|known| known == number);
-        let known = match self.known(&task, &birds, stays, !plan.hands.is_empty()) {
+        let known = match self.known(&task, &birds, stays) {
             Some(known) => known,
             None => {
                 let wanted = Vec::from_iter(plan.wanted.iter().filter_map(position));
@@ -457,17 +467,11 @@ impl Studio {
         })
     }
 
-    /// An arrangement for this task that is known, or can be made from the one of picture `stays`. `may_have_gaps` says
-    /// whether the others also stay if some birds are not there any more.
-    fn known(
-        &self,
-        task: &Task,
-        birds: &[Bird],
-        stays: Option<u64>,
-        may_have_gaps: bool,
-    ) -> Option<Rc<Known>> {
+    /// An arrangement for this task that is known, or can be made from the one of picture `stays`.
+    fn known(&self, task: &Task, birds: &[Bird], stays: Option<(u64, bool)>) -> Option<Rc<Known>> {
         // What is on the screen comes before what was made for the same cutouts.
         let mut pictures = self.pictures.iter();
+        let (stays, may_have_gaps) = stays.unzip();
         let shown = pictures.find(|(number, _)| Some(*number) == stays);
         let shown = shown.map(|(_, known)| known);
         if let Some(shown) = shown.filter(|shown| shown.task == *task) {
@@ -476,7 +480,7 @@ impl Studio {
         let from_shown = || {
             let shown = shown?;
             let gaps = gaps(&shown.task.birds, &task.birds)?;
-            if !gaps.is_empty() && !may_have_gaps {
+            if !gaps.is_empty() && may_have_gaps != Some(true) {
                 return None;
             }
             // Always from the first one, because a bird would get smaller each time that somebody tries another photo of it.
@@ -648,7 +652,7 @@ impl Studio {
                 } else {
                     *view
                 };
-                let (picture, full) = self.picture(plan, view, Some(number), is_wanted)?;
+                let (picture, full) = self.picture(plan, view, Some((number, false)), is_wanted)?;
                 let size = picture.dimensions().into();
                 let answer = Answer::Whole { number, size, full };
                 Ok(vec![(answer, Some(premultiplied(picture)))])
@@ -714,7 +718,7 @@ impl Studio {
         &mut self,
         plan: &Plan,
         size: [u32; 2],
-        stays: Option<u64>,
+        stays: Option<(u64, bool)>,
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<(RgbaImage, [u32; 2])> {
         let (scene, picture, full) = self.unprinted(plan, Some(size), stays, is_wanted)?;
@@ -732,7 +736,7 @@ impl Studio {
         &mut self,
         plan: &Plan,
         size: Option<[u32; 2]>,
-        stays: Option<u64>,
+        stays: Option<(u64, bool)>,
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<(Option<Scene>, RgbaImage, [u32; 2])> {
         if let Design::Pattern(pattern) = plan.design {
@@ -784,7 +788,7 @@ impl Studio {
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<(Vec<u8>, [u32; 2])> {
         // As on the screen, although better cutouts may have come since.
-        let stays = self.pictures.back().map(|(number, _)| *number);
+        let stays = self.pictures.back().map(|(number, _)| (*number, false));
         let (scene, picture, _) = self.unprinted(plan, None, stays, is_wanted)?;
         let picture = match &plan.print {
             Some(how) => {
@@ -939,7 +943,7 @@ mod tests {
     /// The next picture. The birds stay where they are in the last one, or not.
     fn arranged(studio: &mut Studio, plan: &Plan, stays: bool) -> Found {
         let last = studio.pictures.back().map_or(0, |(number, _)| *number);
-        let stays = stays.then_some(last);
+        let stays = stays.then_some((last, !plan.hands.is_empty()));
         studio.arranged(plan, last + 1, stays, &|| true).unwrap()
     }
 
@@ -1088,11 +1092,38 @@ mod tests {
         let next = at(studio.arranged(&plan, 2, None, &|| true).unwrap());
         assert_ne!(shown, next);
         let mut places = |number: u64, stays: Option<u64>| {
+            let stays = stays.map(|number| (number, false));
             at(studio.arranged(&plan, number, stays, &|| true).unwrap())
         };
         assert_eq!(places(3, Some(1)), shown);
         assert_eq!(places(4, Some(3)), shown);
         assert_eq!(places(5, None), next);
+    }
+
+    #[test]
+    fn a_knob_that_turns_does_not_push_out_what_undo_needs() {
+        let mut studio = studio(6);
+        let all = plan(Design::Page, &[0, 1, 2, 3, 4, 5]);
+        let mut fewer = plan(Design::Page, &[0, 1, 2, 3, 5]);
+        fewer.hands = vec![(3, Hand::default())];
+        arranged(&mut studio, &all, false);
+        let before = places(&mut studio, &fewer, true);
+        for number in 3..40 {
+            let mut plan = fewer.clone();
+            plan.style.spacing = 0.002 * number as f32;
+            studio.take(Order::Show {
+                number,
+                plan: plan.into(),
+                view: [30, 20],
+                is_rough: true,
+                stays: Some((number - 1, true)),
+            });
+            while studio.step(&|| true).is_some() {}
+        }
+        let found = studio.arranged(&fewer, 40, Some((2, true)), &|| true);
+        for place in found.unwrap().arrangement.places {
+            assert_eq!(before[&fewer.birds[place.bird]], place);
+        }
     }
 
     /// In a word, a few birds have several places of different sizes.
