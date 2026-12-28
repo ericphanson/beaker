@@ -1,8 +1,8 @@
 # Beaker GUI
 
-A life list of the birds in your photos. When you open a folder, beaker detects the birds, identifies the species, measures how sharp they are, and shows your best photo of each species, sorted by family.
+The GUI makes beaker easy to use without the command line: add some photos, and name the birds, pick the best shots, cut the birds out, or make a collage. Beaker detects the birds, identifies the species and measures how sharp they are, and shows the best photo of each species.
 
-![The website's opening, with the first species of the life list below it](docs/life-list.jpg)
+![The website's opening, with the first species below it](docs/species.jpg)
 
 (The photos are in the public domain, from [iNaturalist](https://www.inaturalist.org/).)
 
@@ -12,13 +12,13 @@ cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 
 You can also start it without arguments and open or drop folders and photos. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
 
-The GUI also runs in browsers, on phones as well as on computers. It opens with example photos there, and your own photos stay on your device. Browsers cannot identify species, save files or remember your ratings yet.
+The GUI also runs in browsers, on phones as well as on computers. It opens with example photos there, and your own photos stay on your device. It cannot save files in a browser yet.
 
-![The life list, the filters and a species on a phone](docs/phone.jpg)
+![The species, the filters and one species on a phone](docs/phone.jpg)
 
 There are four tabs:
 
-- **Life list** shows the species, sorted by family, name, date or number of photos. Click on a species to see all photos of it, and when you saw it.
+- **Species** shows the best photo of each species, sorted by family, name, date or number of photos. Click on a species to see all photos of it.
 - **Photos** shows all photos.
 - **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. At 100%, the head of the bird stays in the same position on the screen as you go from shot to shot, which makes them easy to compare.
 - **Collages** is not finished yet. Use `beaker collage` on the command line instead.
