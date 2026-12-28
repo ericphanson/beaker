@@ -1,0 +1,146 @@
+"""Label the crops of prepare.py with two large models, and with the outlines that people drew.
+
+    python label.py DIR [--part 0/2]
+
+BiRefNet has fine, soft edges, but does not know which object is meant. SAM 2.1 gets the box and finds the right object,
+with coarse edges. The label takes its edges from BiRefNet, and the bird from a person's outline or else from SAM. Where
+they contradict each other, the label is UNKNOWN and does not count in training, and a crop on which they do not agree
+at all is left out. Writes DIR/labels.bin with a PNG for each crop, and DIR/labels.parquet.
+"""
+
+import argparse
+import io
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+import torch
+from PIL import Image
+from torch.utils.data import DataLoader, Dataset
+
+SOLID, UNKNOWN = 250, 255  # 0 to 250 is the opacity
+AGREE = 0.80
+
+
+class Crops(Dataset):
+    def __init__(self, folder: Path, table: pd.DataFrame):
+        self.path, self.rows = folder / "crops.bin", table.to_dict("records")
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, k: int):
+        row = self.rows[k]
+        with self.path.open("rb") as file:
+            file.seek(row["offset"])
+            picture = np.asarray(Image.open(io.BytesIO(file.read(row["size"]))))
+            drawn = file.read(row["outline"])
+        return torch.from_numpy(picture.copy()), torch.from_numpy(row["box"].copy()), k, drawn
+
+
+def together(batch):
+    pictures, boxes, numbers, drawn = zip(*batch)
+    return torch.stack(pictures), torch.stack(boxes), numbers, drawn
+
+
+def disk(reach: int) -> np.ndarray:
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1))
+
+
+def iou(one: np.ndarray, other: np.ndarray) -> float:
+    return float((one & other).sum() / max((one | other).sum(), 1))
+
+
+def merge(edges: np.ndarray, sam: np.ndarray, drawn: bytes, box, reach: int):
+    """The label, and how well the three agree. `edges` and `sam` have values from 0 to 255."""
+    a, s = edges > 127, sam > 127
+    person = cv2.imdecode(np.frombuffer(drawn, np.uint8), 0) > 127 if drawn else None
+    bird = s if person is None else person
+    area = int(bird.sum())
+    near = cv2.dilate(bird.astype(np.uint8), disk(reach)) > 0
+    core = cv2.erode(bird.astype(np.uint8), disk(reach)) > 0
+    clean = a & near
+    facts = dict(area=area / bird.size, agree=iou(clean, bird), sam=iou(s, bird), all=iou(a, bird))
+    label = (edges.astype(np.float32) * (SOLID / 255)).round().astype(np.uint8)
+    holes = core & ~a
+    label[holes] = UNKNOWN if person is None else np.where(s, SOLID, UNKNOWN)[holes]
+    if facts["agree"] < 0.9:  # the edges are not to be trusted either, unless they are close to the outline
+        thin = cv2.erode(bird.astype(np.uint8), disk(3)) > 0
+        wide = cv2.dilate(bird.astype(np.uint8), disk(3)) > 0
+        label[(near & ~core) & ((thin & ~a) | (~wide & a))] = UNKNOWN
+    beyond = a & ~near
+    label[~near] = 0
+    if beyond.any() and area:
+        # Legs and the tips of feathers are often missing in the outline. Larger pieces are something else.
+        high, wide = bird.shape
+        rows, columns = np.ogrid[:high, :wide]
+        slack = 0.02
+        within = (
+            (columns >= (box[0] - slack) * wide) & (columns <= (box[2] + slack) * wide)
+            & (rows >= (box[1] - slack) * high) & (rows <= (box[3] + slack) * high)
+        )  # fmt: skip
+        count, numbers, stats, _ = cv2.connectedComponentsWithStats(beyond.astype(np.uint8))
+        sizes = stats[:, cv2.CC_STAT_AREA] / area
+        small, medium = sizes < 0.015, sizes < 0.05
+        small[0] = medium[0] = False
+        soft = cv2.dilate((small[numbers]).astype(np.uint8), disk(3)) > 0
+        keep = within & soft & ~near
+        label[keep] = (edges[keep] * (SOLID / 255)).round().astype(np.uint8)
+        label[within & medium[numbers] & ~small[numbers]] = UNKNOWN
+        if person is not None:
+            label[beyond & s & ~keep] = UNKNOWN
+    facts["unknown"] = float((label == UNKNOWN).sum() / max(area, 1))
+    return cv2.imencode(".png", label, [cv2.IMWRITE_PNG_COMPRESSION, 4])[1].tobytes(), facts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--part", default="0/1")
+    parser.add_argument("--batch", type=int, default=8)
+    parser.add_argument("--jobs", type=int, default=12)
+    parser.add_argument("--limit", type=int)
+    args = parser.parse_args()
+    from teachers import birefnet, sam
+
+    part, parts = map(int, args.part.split("/"))
+    table = pd.read_parquet(args.folder / "crops.parquet").iloc[part::parts][: args.limit]
+    find_edges, find_bird = birefnet("ZhengPeng7/BiRefNet"), sam("facebook/sam2.1-hiera-large")
+    loader = DataLoader(
+        Crops(args.folder, table), args.batch, num_workers=4, collate_fn=together, pin_memory=True
+    )
+    name = f"labels-{part}" if parts > 1 else "labels"
+    rows, waiting = [], []
+    with (args.folder / f"{name}.bin").open("wb") as out, ProcessPoolExecutor(args.jobs) as pool:
+
+        def collect(least: int):
+            while len(waiting) > least:
+                k, future = waiting.pop(0)
+                png, facts = future.result()
+                rows.append(dict(crop=int(table.index[k]), at=out.tell(), length=len(png)) | facts)
+                out.write(png)
+                if len(rows) % 2000 == 0:
+                    print(len(rows), "of", len(table), flush=True)
+
+        for pictures, boxes, numbers, drawn in loader:
+            pictures, boxes = pictures.cuda(non_blocking=True), boxes.cuda()
+            maps = [
+                (find(pictures, boxes).float() * 255).round().byte().cpu().numpy()
+                for find in (find_edges, find_bird)
+            ]
+            for edges, bird, k, box, lines in zip(*maps, numbers, boxes.cpu().numpy(), drawn):
+                row = table.iloc[k]
+                # An outline of COCO is a few pixels of the photo off
+                scale = 1024 / max(row["view"][2] - row["view"][0], 1)
+                reach = int(np.clip(3 * scale, 10, 40)) if row["source"] == "coco-bird" else 10
+                waiting.append((k, pool.submit(merge, edges, bird, lines, box, reach)))
+            collect(20 * args.batch)
+        collect(0)
+    pd.DataFrame(rows).to_parquet(args.folder / f"{name}.parquet")
+    print("done", len(rows))
+
+
+if __name__ == "__main__":
+    main()

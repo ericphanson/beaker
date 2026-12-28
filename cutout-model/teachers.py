@@ -1,0 +1,88 @@
+"""The large models that label the crops, behind one interface: `predict(pictures, boxes)`."""
+
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+
+IMAGENET = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+
+
+def normalized(pictures: torch.Tensor) -> torch.Tensor:
+    """8-bit [n, h, w, 3] to [n, 3, h, w]."""
+    mean, sd = (torch.tensor(v, device=pictures.device) for v in IMAGENET)
+    return ((pictures / 255 - mean) / sd).permute(0, 3, 1, 2)
+
+
+def birefnet(name: str):
+    from transformers import AutoModelForImageSegmentation
+
+    model = AutoModelForImageSegmentation.from_pretrained(name, trust_remote_code=True)
+    model = model.cuda().eval().half()
+
+    @torch.inference_mode()
+    def predict(pictures, boxes):
+        # 16 GB hold no more than four pictures of 1024 pixels in the decoder
+        some = normalized(pictures).half().split(4)
+        return torch.cat([model(x)[-1].sigmoid()[:, 0] for x in some])
+
+    return predict
+
+
+def sam(name: str):
+    from transformers import Sam2Model
+
+    model = Sam2Model.from_pretrained(name).cuda().eval()
+
+    @torch.inference_mode()
+    def predict(pictures, boxes):
+        size = pictures.shape[1]
+        with torch.autocast("cuda", torch.bfloat16):
+            found = model(
+                pixel_values=normalized(pictures),
+                input_boxes=(boxes * size)[:, None],
+                multimask_output=False,
+            )
+        masks = found.pred_masks.float().flatten(0, 1)[:, :1]
+        masks = F.interpolate(masks, (size, size), mode="bilinear")[:, 0]
+        return masks.sigmoid()
+
+    return predict
+
+
+def grown(masks: torch.Tensor, reach: int) -> torch.Tensor:
+    return F.max_pool2d(masks[:, None], 2 * reach + 1, 1, reach)[:, 0]
+
+
+def agreement(one: torch.Tensor, other: torch.Tensor) -> torch.Tensor:
+    one, other = one > 0.5, other > 0.5
+    both = (one & other).flatten(1).sum(1)
+    return both / (one | other).flatten(1).sum(1).clamp(min=1)
+
+
+def fuse(edges: torch.Tensor, bird: torch.Tensor, least: float = 0.85):
+    """`bird` says what belongs to the bird, and `edges` has the better edges. Returns the opacity, and their IoU after
+    everything that is not near `bird` is removed from `edges`."""
+    near = grown((bird > 0.5).float(), round(0.015 * bird.shape[-1]))
+    clean = edges * near
+    iou = agreement(clean, bird)
+    return torch.where((iou >= least)[:, None, None], clean, bird), iou
+
+
+def load(name: str):
+    """A function for evaluate.py, the size of its input, and the name for its results."""
+    if name.endswith(".pt"):
+        from model import predictor
+
+        predict, size = predictor(Path(name))
+        return predict, size, Path(name).stem if Path(name).stem != "last" else Path(name).parent.name
+    if name == "birefnet-lite":
+        return birefnet("ZhengPeng7/BiRefNet_lite"), 768, name
+    if name.startswith("birefnet"):
+        return birefnet("ZhengPeng7/BiRefNet" + name[8:]), 1024, name
+    if name.startswith("sam"):
+        return sam(f"facebook/sam2.1-hiera-{name[4:]}"), 1024, name
+    if name.startswith("fused"):
+        one, other = birefnet("ZhengPeng7/BiRefNet"), sam("facebook/sam2.1-hiera-large")
+        return lambda p, b: fuse(one(p, b), other(p, b))[0], 1024, name
+    raise SystemExit(f"unknown model {name}")
