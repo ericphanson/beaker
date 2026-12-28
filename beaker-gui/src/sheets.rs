@@ -157,7 +157,10 @@ impl Sheets {
                 if button.is_some() {
                     ui.multiply_opacity(there);
                 } else {
-                    let dim = dim().gamma_multiply(there);
+                    // Photos that beaker works on stay clear behind what it says about them.
+                    let is_about_photos = matches!(over, Over::Models | Over::Work);
+                    let share = if is_about_photos { 0.3 } else { 1.0 };
+                    let dim = dim().gamma_multiply(share * there);
                     ui.painter().rect_filled(screen, 0.0, dim);
                 }
                 if behind.clicked() {

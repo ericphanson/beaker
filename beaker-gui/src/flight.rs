@@ -139,3 +139,35 @@ fn between(from: Rect, to: Rect, share: f32) -> Rect {
     };
     Rect::from_min_max(mix(from.min, to.min), mix(from.max, to.max))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::vec2;
+
+    #[test]
+    fn a_picture_flies_when_one_step_was_entered_or_left() {
+        let kind = |key: &str| Step::Kind(key.into());
+        let (heron, crow) = ([kind("heron")], [kind("crow")]);
+        assert_eq!(step_between(&[], &heron), Some(&heron[0]));
+        assert_eq!(step_between(&heron, &[]), Some(&heron[0]));
+        assert_eq!(step_between(&heron, &crow), None);
+        assert_eq!(step_between(&heron, &heron), None);
+    }
+
+    #[test]
+    fn it_begins_at_the_picture_that_was_touched() {
+        let all = [(3, 40.0, 0.0), (3, 90.0, 100.0), (5, 300.0, 200.0)];
+        let all = all.map(|(photo, side, top)| Painted {
+            photo,
+            rect: Rect::from_min_size(pos2(0.0, top), vec2(side, side)),
+            part: Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            picture: None,
+        });
+        let found = |touched| find(&all, 3, touched).unwrap().rect.width();
+        assert_eq!(found(Some(pos2(10.0, 10.0))), 40.0);
+        // With the keyboard, at the largest one.
+        assert_eq!(found(None), 90.0);
+        assert!(find(&all, 4, None).is_none());
+    }
+}

@@ -126,6 +126,7 @@ fn all(gui: &Gui) -> String {
     Vec::from_iter(labels).join(" | ")
 }
 
+#[track_caller]
 fn wait_until(gui: &mut Gui, is_there: impl Fn(&Gui) -> bool) {
     let start = Instant::now();
     while !is_there(gui) {
@@ -133,8 +134,11 @@ fn wait_until(gui: &mut Gui, is_there: impl Fn(&Gui) -> bool) {
         std::thread::sleep(Duration::from_millis(10));
         step(gui);
     }
+    // What has just appeared can still move, and a click would miss it.
+    step(gui);
 }
 
+#[track_caller]
 fn wait_for(gui: &mut Gui, label: &str) {
     wait_until(gui, |gui| sees(gui, label));
 }
@@ -818,4 +822,22 @@ fn series_can_show_only_the_photos_to_keep() {
     assert_eq!(shown(&gui), kept - 1);
     press(&mut gui, Key::V);
     assert_eq!(shown(&gui), all);
+}
+
+#[test]
+fn the_opening_is_gone_while_filtering_and_with_own_photos() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Examples, &ctx);
+    let headline = "Find the birds in your photos";
+    wait_until(&mut gui, |gui| sees(gui, "17 species"));
+    assert_sees(&gui, &[headline, "in 25 example photos"]);
+    click(&mut gui, "Find");
+    assert!(!sees(&gui, headline));
+    click(&mut gui, "Done");
+    assert_sees(&gui, &[headline]);
+    let gui = analyzed();
+    assert_sees(&gui, &["2 species in 7 photos"]);
+    assert!(!sees(&gui, headline));
 }

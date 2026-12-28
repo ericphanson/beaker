@@ -41,7 +41,7 @@ impl Sheet for Models {
         let size = match missing(cx) {
             0 => "Beaker keeps its models in this browser, so it works offline.".into(),
             bytes => format!(
-                "For that, it downloads {} MB once. After that it works offline.",
+                "For that, it downloads {}\u{a0}MB once. After that it works offline.",
                 megabytes(bytes)
             ),
         };

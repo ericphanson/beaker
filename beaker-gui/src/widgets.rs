@@ -17,7 +17,7 @@ use std::sync::Arc;
 use crate::frame::Frame;
 use crate::style::{
     blue, bold, field, hover, ink, medium, paper, pencil, rail, raised, red, sans, serif, BODY,
-    BUTTON, CORNER, NAME, SMALL, TITLE,
+    BUTTON, CORNER, SMALL, TITLE,
 };
 
 pub use calendar::calendar;
@@ -498,14 +498,16 @@ pub fn crumb(ui: &mut Ui, text: &str) -> Response {
 
 /// A part of the filter, in words. A click removes it.
 pub fn word(ui: &mut Ui, text: &str) -> Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), serif(NAME), ink());
-    let size = vec2(galley.size().x + 40.0, touch_height(ui).min(38.0));
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.into(), medium(BODY), blue());
+    let size = vec2(galley.size().x + 42.0, touch_height(ui));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let fill = if response.hovered() { hover() } else { field() };
     ui.painter().rect_filled(rect, CORNER, fill);
-    let at = pos2(rect.left() + 9.0, rect.center().y - galley.size().y / 2.0);
-    ui.painter().galley(at, galley, ink());
-    let center = pos2(rect.right() - 13.5, rect.center().y + 0.5);
+    let at = pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, blue());
+    let center = pos2(rect.right() - 15.0, rect.center().y + 0.5);
     let color = if response.hovered() { ink() } else { pencil() };
     cross(ui.painter(), center, 3.6, color);
     focus_ring(ui, &response, rect);
