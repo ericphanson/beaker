@@ -34,18 +34,27 @@ SCENES = {
 class Exported(torch.nn.Module):
     """Takes photos as beaker prepares them for the present detector, which D-FINE's weights don't expect."""
 
-    def __init__(self, model):
+    def __init__(self, model, others: float, birds: list[float]):
         super().__init__()
-        self.model = model
+        self.model, self.others = model, others
+        low, high = np.log(birds) - np.log1p(-np.array(birds))
+        goal = np.log([0.5 / 0.5, 0.7 / 0.3])
+        self.slope = float((goal[1] - goal[0]) / (high - low))
+        self.shift = float(goal[0] - self.slope * low)
         self.register_buffer("mean", torch.tensor(MEAN).view(1, 3, 1, 1))
         self.register_buffer("std", torch.tensor(STD).view(1, 3, 1, 1))
 
     def forward(self, photo):
         out = self.model(photo * self.std + self.mean)
         poses, habitat = out["pred_pose"].softmax(-1), out["pred_habitat"].softmax(-1)
+        logits = out["pred_logits"]
+        bird, parts = logits[..., :1].sigmoid(), logits[..., 1 : len(CLASSES)]
+        other = logits[..., len(CLASSES) :].sigmoid().amax(-1, keepdim=True)
+        bird = (bird * (1 - self.others * other)).clamp(1e-6, 1 - 1e-6)
+        bird = self.slope * (bird.log() - (1 - bird).log()) + self.shift
         return (
             out["pred_boxes"],
-            out["pred_logits"][..., : len(CLASSES)],
+            torch.cat([bird, parts], -1),
             out["pred_direction"],
             poses,
             habitat,
@@ -63,6 +72,19 @@ def main() -> None:
     )
     parser.add_argument("--dfine", type=Path, required=True)
     parser.add_argument("--side", type=int, default=640)
+    parser.add_argument(
+        "--others",
+        type=float,
+        default=0.0,
+        help="lower the score of a bird by this fraction of its score as a person, another animal or a thing",
+    )
+    parser.add_argument(
+        "--birds",
+        type=float,
+        nargs=2,
+        default=[0.5, 0.7],
+        help="the scores that become 0.5 and 0.7, beaker's limits for birds and for sure birds",
+    )
     parser.add_argument("--most", default="9.9", help="megabytes of the small file")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--name", required=True)
@@ -97,7 +119,7 @@ def main() -> None:
     model.net.deploy()
     # Places at the edge of the photo have infinite anchors, which not every shader handles. 1e4 has the same effect.
     model.net.decoder.anchors = model.net.decoder.anchors.clamp(max=1e4)
-    network = Exported(model).eval()
+    network = Exported(model, args.others, args.birds).eval()
     photo = torch.randn(1, 3, args.side, args.side)
     with torch.inference_mode():
         truth = [x.numpy() for x in network(photo)]

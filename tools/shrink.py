@@ -3,15 +3,15 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2", "onnx>=1.19"]
 # ///
-"""Reduce the size of an ONNX model by storing its weights with 8 or 16 bits, or some with 6.
+"""Reduce the size of an ONNX model by storing its weights with 8 or 16 bits, or some with 5.
 
     tools/shrink.py model.onnx --bits 8 --out model-small.onnx
 
 ONNX Runtime converts the weights back to 32 bits when it loads the file, so the model is as fast as before. With 8 bits,
 each row or column of a matrix (or each channel of a convolution) has its own scale. The script uses rows or columns,
-depending on which results in the smaller error. Small tensors are not changed. If the file must not be larger than --most
-megabytes, some of the large tensors get 6 bits, those first that change the least: five weights, each with one of 83
-values, share 32 bits.
+depending on which results in the smaller error. Small tensors are not changed. With --most, the
+file is at most that many megabytes: the names inside the graph become short, and if that is not enough, some large tensors
+get 5 bits, those first that change the least. Three weights, each with one of 39 values, then share 16 bits.
 
 The output of the model changes slightly, so evaluate the result before you use it.
 """
@@ -25,6 +25,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 LARGE = 16384  # weights of a tensor that is worth the nodes that unpack it
 SHARES = np.linspace(0.4, 1, 25)
+TABLE = "digits of three"
 
 
 def widen(model: onnx.ModelProto) -> None:
@@ -55,15 +56,15 @@ def unfold(model: onnx.ModelProto) -> None:
 
 
 def steadiest(model: onnx.ModelProto, bytes: float, keep: tuple[str, ...]) -> set[str]:
-    """The large tensors that change the least with 6 bits, enough of them to save so many bytes."""
+    """The large tensors that change the least with 5 bits, enough of them to save so many bytes."""
     errors = {}
     for tensor in model.graph.initializer:
         large = np.prod(tensor.dims) >= LARGE and len(tensor.dims) > 1
         if large and tensor.data_type == TensorProto.FLOAT and not tensor.name.endswith(keep):  # fmt: skip
             values = numpy_helper.to_array(tensor)
-            whole, scale = rounded(values, 41, SHARES)
+            whole, scale = rounded(values, 19, SHARES)
             error = np.square(whole * scale - values).sum() / np.square(values).sum()
-            errors[tensor.name] = error, values.size * 0.2 - 700  # less the new nodes
+            errors[tensor.name] = error, values.size / 3 - 500  # less the new nodes
     chosen = set()
     for name, (_, saved) in sorted(errors.items(), key=lambda e: e[1]):
         if bytes > 0:
@@ -75,7 +76,7 @@ def steadiest(model: onnx.ModelProto, bytes: float, keep: tuple[str, ...]) -> se
 def shrink(
     model: onnx.ModelProto, bits: int, keep: tuple[str, ...] = (), fewer=frozenset()
 ) -> None:
-    tensors, nodes = [], []
+    tensors, nodes = table() if fewer else ([], [])
     for tensor in model.graph.initializer:
         small = np.prod(tensor.dims) < 1024
         if small or tensor.data_type != TensorProto.FLOAT or tensor.name.endswith(keep):
@@ -85,7 +86,7 @@ def shrink(
         if bits == 16 or values.ndim < 2:
             whole, scale = values.astype(np.float16), None
         elif name in fewer:
-            more_tensors, more_nodes = in_fifths(name, values)
+            more_tensors, more_nodes = in_thirds(name, values)
             tensors += more_tensors
             nodes += more_nodes
             continue
@@ -110,49 +111,67 @@ def in_8_bits(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return whole.astype(np.int8), scale
 
 
-def in_fifths(name: str, values: np.ndarray) -> tuple[list, list]:
-    """Five weights in 32 bits: the digits of a number with the base 84."""
-    whole, scale = rounded(values, 41, SHARES)
-    places = 84 ** np.arange(4, -1, -1, dtype=np.int64)
-    digits = np.pad(whole.ravel() + 41, (0, -values.size % 5)).reshape(-1, 5)
-    packed = (digits @ places).astype(np.uint32)[:, None]
-    names = [f"{name}.{k}" for k in ("small", "whole", "shifted", "digits", "flat")]
-    small, long, shifted, digit, flat = names
+def in_thirds(name: str, values: np.ndarray) -> tuple[list, list]:
+    """Three weights in 16 bits: the digits of a number with the base 40, which TABLE translates."""
+    whole, scale = rounded(values, 19, SHARES)
+    rows = whole.reshape(len(whole), -1) + 19
+    padded = np.pad(rows, ((0, 0), (0, -rows.shape[1] % 3))).reshape(len(rows), -1, 3)
     parts = {
-        small: packed,
+        f"{name}.small": (padded @ [1600, 40, 1]).astype(np.uint16),
         f"{name}.scale": scale,
-        f"{name}.places": places,
-        f"{name}.base": np.int64([84]),
+        f"{name}.row": np.int64([len(rows), -1]),
+        f"{name}.end": np.int64([rows.shape[1]]),
         f"{name}.shape": np.int64(values.shape),
-        f"{name}.zero": np.float32([41]),
     }
-    nodes = [
-        helper.make_node("Cast", [small], [long], to=TensorProto.INT64),
-        helper.make_node("Div", [long, f"{name}.places"], [shifted]),
-        helper.make_node("Mod", [shifted, f"{name}.base"], [digit]),
-        helper.make_node("Cast", [digit], [flat], to=TensorProto.FLOAT),
+    steps = [
+        ("Cast", [f"{name}.small"], {"to": TensorProto.INT32}),
+        ("Gather", [TABLE], {}),
+        ("Reshape", [f"{name}.row"], {}),
+        ("Slice", [f"{TABLE}.start", f"{name}.end", f"{TABLE}.axis"], {}),
+        ("Reshape", [f"{name}.shape"], {}),
+        ("Mul", [f"{name}.scale"], {}),
     ]
-    if values.size % 5:
-        parts |= {
-            f"{name}.{k}": np.int64([v])
-            for k, v in (("start", 0), ("end", values.size))
-        }
-        parts[f"{name}.row"] = np.int64([-1])
-        nodes += [
-            helper.make_node("Reshape", [flat, f"{name}.row"], [f"{name}.long"]),
-            helper.make_node(
-                "Slice",
-                [f"{name}.long", f"{name}.start", f"{name}.end"],
-                [f"{name}.cut"],
-            ),
-        ]
-        flat = f"{name}.cut"
-    nodes += [
-        helper.make_node("Reshape", [flat, f"{name}.shape"], [f"{name}.shaped"]),
-        helper.make_node("Sub", [f"{name}.shaped", f"{name}.zero"], [f"{name}.wide"]),
-        helper.make_node("Mul", [f"{name}.wide", f"{name}.scale"], [name]),
-    ]
+    if values.ndim == 2:
+        del steps[4], parts[f"{name}.shape"]
+    nodes, last = [], ""
+    for k, (kind, given, more) in enumerate(steps):
+        given = (
+            [*given, last] if kind == "Gather" else [last, *given] if last else given
+        )
+        last = name if kind == "Mul" else f"{name}.{k}"
+        nodes.append(helper.make_node(kind, given, [last], **more))
     return [numpy_helper.from_array(v, k) for k, v in parts.items()], nodes
+
+
+def table() -> tuple[list, list]:
+    """The three values of each number below 40 x 40 x 40."""
+    values = np.arange(40, dtype=np.float32) - 19
+    parts = {f"{TABLE}.start": np.int64([0]), f"{TABLE}.axis": np.int64([1])}
+    parts |= {f"{TABLE}.all": np.int64([40, 40, 40, 1]), f"{TABLE}.flat": np.int64([64000, 3])}  # fmt: skip
+    nodes = []
+    for k in range(3):
+        shape = [40 if axis == k else 1 for axis in range(4)]
+        parts[f"{TABLE}.{k}"] = values.reshape(shape)
+        nodes.append(helper.make_node("Expand", [f"{TABLE}.{k}", f"{TABLE}.all"], [f"{TABLE}.digit.{k}"]))  # fmt: skip
+    digits = [f"{TABLE}.digit.{k}" for k in range(3)]
+    nodes.append(helper.make_node("Concat", digits, [f"{TABLE}.digits"], axis=3))
+    nodes.append(helper.make_node("Reshape", [f"{TABLE}.digits", f"{TABLE}.flat"], [TABLE]))  # fmt: skip
+    return [numpy_helper.from_array(v, k) for k, v in parts.items()], nodes
+
+
+def rename(model: onnx.ModelProto) -> None:
+    """Gives the values inside the graph short names, and the nodes none."""
+    graph = model.graph
+    names = {v.name: v.name for v in [*graph.input, *graph.output]} | {"": ""}
+    for tensor in graph.initializer:
+        tensor.name = names.setdefault(tensor.name, f"{len(names):x}")
+    for node in graph.node:
+        node.ClearField("name")
+        for field in (node.input, node.output):
+            short = [names.setdefault(v, f"{len(names):x}") for v in field]
+            del field[:]
+            field.extend(short)
+    del graph.value_info[:]
 
 
 def rounded(values: np.ndarray, most: int, shares) -> tuple[np.ndarray, np.ndarray]:
@@ -199,10 +218,13 @@ def main() -> None:
     keep, small = tuple(args.keep), onnx.ModelProto()
     small.CopyFrom(model)
     shrink(small, args.bits, keep)
+    if args.most:
+        rename(small)
     if args.most and (over := small.ByteSize() - args.most * 1e6) > 0:
         fewer = steadiest(model, over, keep)
         shrink(small := model, args.bits, keep, fewer)
-        print(len(fewer), "tensors with 6 bits")
+        rename(small)
+        print(len(fewer), "tensors with 5 bits")
     onnx.save(small, args.out)
     before, after = (path.stat().st_size / 1e6 for path in (args.model, args.out))
     print(f"{before:.1f} MB to {after:.1f} MB")
