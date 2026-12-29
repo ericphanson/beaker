@@ -21,6 +21,9 @@ const REACH: f32 = 8.0;
 const FADE: f64 = 0.22;
 /// Birds move on a canvas whose sides have this product, so that a picture with more pixels changes nothing.
 const AREA: f32 = 1000.0 * 1000.0;
+/// The handle that turns a bird: how far it is from the bird, and its radius, in points.
+const STEM: f32 = 26.0;
+pub const HANDLE: f32 = 15.0;
 
 struct Sticker {
     texture: TextureHandle,
@@ -102,6 +105,10 @@ pub struct Wish<'a> {
     /// Compared with the size that they have.
     pub grown: f32,
     pub held: Option<u32>,
+    /// The side of the held bird on which the handle is, in degrees from where the bird points when it is upright.
+    pub handle: Option<f32>,
+    /// A bird that fingers turn and enlarge, and the size that it would have if nobody had changed it.
+    pub turning: Option<(u32, f32)>,
     /// A bird that is not painted, because another one is about to take its place.
     pub hidden: Option<u32>,
     /// A point that they look at, in fractions of the canvas.
@@ -237,6 +244,34 @@ impl Stage {
         Some(Rect::from_points(&points))
     }
 
+    /// Where the stem of a bird's handle begins on the screen, where the handle is, and whether there is room for it beside
+    /// the bird. It turns with the bird.
+    pub fn handle(&self, birds: &[Bird], number: u32, side: f32) -> Option<(Pos2, Pos2, bool)> {
+        let (canvas, place) = (self.canvas?, self.place(number)?);
+        let scale = canvas.width() / self.size(canvas).x;
+        let out = Point::toward(place.turn + side);
+        let rim = birds[place.bird].outline.rim(0.0).into_iter();
+        let far = rim.map(|own| (place.frame().to_canvas(own) - place.at).dot(out));
+        let far = far.fold(0.0, f32::max) * scale;
+        let middle = self.to_screen(canvas, place.at);
+        let at = |away: f32| middle + vec2(out.x, out.y) * away;
+        // For a bird that is as large as the picture, it lies on the bird.
+        let room = canvas.shrink(HANDLE + 2.0);
+        let until = |out: f32, middle: f32, [least, most]: [f32; 2]| match out {
+            out if out > 0.01 => (most - middle) / out,
+            out if out < -0.01 => (least - middle) / out,
+            _ => f32::INFINITY,
+        };
+        let most = f32::min(
+            until(out.x, middle.x, [room.min.x, room.max.x]),
+            until(out.y, middle.y, [room.min.y, room.max.y]),
+        );
+        let away = (far + STEM).min(most.max(2.0 * HANDLE));
+        let handle = at(away).clamp(room.min, room.max);
+        let from = at((far + 4.0).min(away - HANDLE));
+        Some((from, handle, handle == at(far + STEM)))
+    }
+
     /// Whether a bird has come into the picture and is about as large as it will be.
     pub fn has_come(&self, number: u32) -> bool {
         let places = self.arranged.iter().flat_map(|arranged| &arranged.places);
@@ -248,6 +283,12 @@ impl Stage {
     pub fn place(&self, number: u32) -> Option<Place> {
         let is_it = |place: &&Place| place.bird == number as usize;
         self.poses.iter().find(is_it).copied()
+    }
+
+    /// Where a bird belongs in the arrangement.
+    pub fn home(&self, number: u32) -> Option<Place> {
+        let mut places = self.arranged.iter().flat_map(|arranged| &arranged.places);
+        places.find(|place| place.bird == number as usize).copied()
     }
 
     #[cfg(test)]
@@ -312,6 +353,11 @@ impl Stage {
             ui.ctx().request_repaint();
         }
         self.whole.paint(&painter, canvas, self.cover);
+        if let Some((held, side)) = wish.held.zip(wish.handle) {
+            if let Some((from, to, _)) = self.handle(birds, held, side) {
+                paint_handle(&painter, from, to);
+            }
+        }
         if let Some(place) = wish.held.and_then(|held| self.place(held)) {
             let rim = birds[place.bird].outline.rim(-0.08);
             let rim = rim.into_iter().map(|own| place.frame().to_canvas(own));
@@ -344,6 +390,17 @@ impl Stage {
         seconds: f32,
     ) {
         let target = wish.look.map(|look| (look, wish.aiming));
+        let turned = wish.hands.iter();
+        let turned = turned.filter_map(|(bird, hand)| Some((*bird as usize, hand.stance?)));
+        self.motion.turned = turned.collect();
+        if let Some((bird, size)) = wish.turning {
+            if let Some(hand) = wish.hands.get(&bird) {
+                let bird = bird as usize;
+                if let Some(stance) = hand.stance {
+                    self.motion.follow(bird, stance, size * hand.grown);
+                }
+            }
+        }
         if crate::is_calm() {
             for _ in 0..4 {
                 self.motion.step(birds, target, 1.0);
@@ -365,7 +422,9 @@ impl Stage {
             }
             pose.place.size *= wish.grown;
             let hand = wish.hands.get(&number);
-            if hand.is_none_or(|hand| hand.at.is_none() && hand.grown == 1.0) {
+            let is_as_arranged =
+                |hand: &Hand| hand.at.is_none() && hand.grown == 1.0 && hand.stance.is_none();
+            if hand.is_none_or(is_as_arranged) {
                 pose.place = self.in_row(&birds[pose.place.bird], pose.place);
             }
             self.poses.push(pose.place);
@@ -425,7 +484,8 @@ impl Stage {
             return 0;
         };
         let places = self.arranged.iter().flat_map(|arranged| &arranged.places);
-        let misses = places.filter(|place| {
+        let others = places.filter(|place| !self.motion.turned.contains_key(&place.bird));
+        let misses = others.filter(|place| {
             let aimed = aiming.aim(&birds[place.bird], **place, at, 0.0);
             aimed.miss.abs() > 25.0
         });
@@ -457,6 +517,32 @@ pub fn checkers(painter: &Painter, rect: Rect) {
         }
     }
     painter.add(mesh);
+}
+
+/// A knob on a stem, with an arrow along the circle on which it goes around the bird.
+fn paint_handle(painter: &Painter, from: Pos2, to: Pos2) {
+    let out = (to - from).normalized();
+    let edge = to - out * HANDLE;
+    for (width, color) in [(4.0, paper()), (2.0, blue())] {
+        painter.line_segment([from, edge], Stroke::new(width, color));
+    }
+    painter.circle_filled(to, HANDLE + 1.5, paper());
+    painter.circle_filled(to, HANDLE, blue());
+    // The middle of the arrow's circle is on the side of the bird.
+    let radius = 13.0;
+    let middle = to - out * (radius - 2.0);
+    let at = |degrees: f32| middle + Vec2::angled(out.angle() + degrees.to_radians()) * radius;
+    let stroke = Stroke::new(2.0_f32, paper());
+    let arc = Vec::from_iter((-4..=4).map(|k| at(9.0 * k as f32)));
+    painter.line(arc, stroke);
+    for side in [-1.0, 1.0] {
+        let tip = at(side * 42.0);
+        let back = (at(side * 24.0) - tip).normalized();
+        for turn in [-0.7, 0.7] {
+            let barb = Vec2::angled(back.angle() + turn) * 5.0;
+            painter.line_segment([tip, tip + barb], stroke);
+        }
+    }
 }
 
 #[cfg(test)]

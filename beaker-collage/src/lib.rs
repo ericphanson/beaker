@@ -107,7 +107,7 @@ pub use draw::{draw, Finish};
 pub use flaw::Flaw;
 pub use geometry::{Point, Rect};
 pub use pattern::Pattern;
-pub use place::Place;
+pub use place::{Place, Stance};
 pub use setting::Setting;
 
 use image::{Rgba, RgbaImage};

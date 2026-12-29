@@ -931,6 +931,240 @@ fn a_finger_moves_a_bird_and_nothing_else() {
     assert_ne!(birds(&gui).last().unwrap().0, front);
 }
 
+/// Touches a bird, so that it is held, and returns it and where its handle is.
+fn hold(gui: &mut Gui, but: Option<u32>) -> (usize, egui::Pos2) {
+    use egui::TouchPhase::{End, Start};
+    let at = gui.state().views.collages.a_bird_but(but);
+    touch(gui, Start, at);
+    touch(gui, End, at);
+    gui.run_steps(4);
+    assert_sees(gui, &["Take out", "Turn the bird"]);
+    let is_it = |one: &Pose| (one.1 - egui::Pos2::from(at)).length() < 1.0;
+    let bird = birds(gui).iter().rfind(|one| is_it(one)).unwrap().0;
+    (bird, gui.get_by_label("Turn the bird").rect().center())
+}
+
+fn pose(gui: &Gui, bird: usize) -> Pose {
+    let all = birds(gui);
+    *all.iter().find(|one| one.0 == bird).unwrap()
+}
+
+/// Goes around the middle of a bird with a finger or the mouse, by so many degrees.
+fn go_around(gui: &mut Gui, middle: egui::Pos2, from: egui::Pos2, degrees: f32, is_mouse: bool) {
+    use egui::TouchPhase::{End, Move, Start};
+    let at = |part: f32| {
+        let away = from - middle;
+        let angle = away.angle() + (part * degrees).to_radians();
+        middle + egui::Vec2::angled(angle) * away.length()
+    };
+    match is_mouse {
+        true => {
+            gui.hover_at(from);
+            gui.step();
+            gui.drag_at(from);
+        }
+        false => touch(gui, Start, from.into()),
+    }
+    gui.step();
+    for k in 1..=30 {
+        let at = at(k as f32 / 30.0);
+        match is_mouse {
+            true => gui.hover_at(at),
+            false => touch(gui, Move, at.into()),
+        }
+        gui.step();
+    }
+    match is_mouse {
+        true => gui.drop_at(at(1.0)),
+        false => touch(gui, End, at(1.0).into()),
+    }
+    gui.step();
+}
+
+#[test]
+fn a_handle_turns_a_bird_and_nothing_else() {
+    for (size, is_mouse) in [([390.0, 664.0], false), ([1280.0, 800.0], true)] {
+        let mut gui = collages_at(60.0, size);
+        rest(&mut gui);
+        let first = birds(&gui);
+        let (bird, handle) = hold(&mut gui, None);
+        let before = pose(&gui, bird);
+        go_around(&mut gui, before.1, handle, 50.0, is_mouse);
+        // It follows at once, and may have snapped to a right angle.
+        let turned = pose(&gui, bird);
+        assert!(
+            (turned.2 - before.2 - 50.0).abs() < 3.5,
+            "{before:?} {turned:?}"
+        );
+        rest(&mut gui);
+        let after = birds(&gui);
+        assert_eq!(moved(&first, &after), 1);
+        assert_eq!(moved(&[turned], &[pose(&gui, bird)]), 0);
+        assert_eq!(turned.3, before.3);
+        assert!((turned.1 - before.1).length() < 0.5);
+        assert_sees(&gui, &["Take out"]);
+        // Flipped, it leans to the other side.
+        click(&mut gui, "Flip");
+        rest(&mut gui);
+        let flipped = pose(&gui, bird);
+        assert_eq!(flipped.3, !turned.3);
+        assert!((flipped.2 + turned.2).abs() < 0.1, "{flipped:?}");
+        click(&mut gui, "Done");
+        for before in [&after, &first] {
+            click(&mut gui, "Undo");
+            rest(&mut gui);
+            assert_eq!(moved(before, &birds(&gui)), 0);
+        }
+    }
+}
+
+#[test]
+fn a_finger_that_rests_on_the_handle_turns_nothing() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = collages_at(60.0, [390.0, 664.0]);
+    rest(&mut gui);
+    let first = birds(&gui);
+    let (bird, handle) = hold(&mut gui, None);
+    let before = pose(&gui, bird);
+    touch(&mut gui, Start, handle.into());
+    gui.run_steps(90);
+    assert_eq!(moved(&first, &birds(&gui)), 0);
+    touch(&mut gui, End, handle.into());
+    rest(&mut gui);
+    assert_eq!(birds(&gui), first);
+    assert_sees(&gui, &["Take out"]);
+    // After a while, it can still begin to turn the bird.
+    touch(&mut gui, Start, handle.into());
+    gui.run_steps(90);
+    let away = handle - before.1;
+    let at = before.1 + egui::emath::Rot2::from_angle(1.0) * away;
+    for part in [0.3, 0.6, 1.0] {
+        touch(&mut gui, Move, (handle + (at - handle) * part).into());
+    }
+    touch(&mut gui, End, at.into());
+    rest(&mut gui);
+    assert_eq!(moved(&first, &birds(&gui)), 1);
+    assert!((pose(&gui, bird).2 - before.2 - 1_f32.to_degrees()).abs() < 3.5);
+    // One step back is enough, so the first touch was none.
+    click(&mut gui, "Done");
+    click(&mut gui, "Undo");
+    rest(&mut gui);
+    assert_eq!(moved(&first, &birds(&gui)), 0);
+    assert!(gui.state().views.collages.is_new());
+}
+
+#[test]
+fn a_bird_that_was_turned_does_not_look_at_the_circle() {
+    let mut gui = collages_at(60.0, [390.0, 664.0]);
+    rest(&mut gui);
+    let (bird, handle) = hold(&mut gui, None);
+    let before = pose(&gui, bird);
+    go_around(&mut gui, before.1, handle, 60.0, false);
+    let handle = gui.get_by_label("Turn the bird").rect().center();
+    // Close to upright, it is upright.
+    let back = pose(&gui, bird).2 - 2.0;
+    go_around(&mut gui, before.1, handle, -back, false);
+    rest(&mut gui);
+    let turned = pose(&gui, bird);
+    assert_eq!(turned.2, 0.0, "{back}");
+    click(&mut gui, "Flip");
+    rest(&mut gui);
+    let own = pose(&gui, bird);
+    assert_ne!(own.3, turned.3);
+    let first = birds(&gui);
+    click(&mut gui, "Done");
+    click(&mut gui, "Adjust");
+    gui.get_by_label("Where I point").click_accesskit();
+    rest(&mut gui);
+    assert!(moved(&first, &birds(&gui)) > 6);
+    assert_eq!(moved(&[own], &[pose(&gui, bird)]), 0);
+}
+
+#[test]
+fn every_handle_can_be_reached() {
+    for size in [[390.0, 664.0], [664.0, 390.0], [1280.0, 800.0]] {
+        let mut gui = collages_at(60.0, size);
+        rest(&mut gui);
+        let canvas = gui.state().views.collages.canvas_on_screen();
+        for seat in gui.state().views.collages.chosen() {
+            gui.state_mut().views.collages.hold(seat);
+            gui.run_steps(3);
+            let Some(handle) = gui.query_by_label("Turn the bird") else {
+                // It is not in the collage.
+                assert!(gui.state().views.collages.is_out(seat), "{seat}");
+                continue;
+            };
+            let handle = handle.rect();
+            assert!(canvas.contains(handle.center()), "{size:?} {handle:?}");
+            assert!(handle.width() > 43.5 && handle.height() > 43.5);
+        }
+    }
+}
+
+#[test]
+fn two_fingers_turn_enlarge_and_move_a_bird() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = collages_at(60.0, [390.0, 664.0]);
+    rest(&mut gui);
+    let first = birds(&gui);
+    let (bird, _) = hold(&mut gui, None);
+    let before = pose(&gui, bird);
+    let size = |gui: &Gui| {
+        let poses = gui.state().views.collages.poses().into_iter();
+        let mut own = poses.filter(|(_, place)| place.bird == bird);
+        own.next().unwrap().1.size
+    };
+    let large = size(&gui);
+    let second = |gui: &mut Gui, phase, at: egui::Pos2| {
+        gui.event(Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(1),
+            phase,
+            pos: at,
+            force: None,
+        });
+        gui.step();
+    };
+    let by = inward(&gui, before.1.into(), [20.0, 30.0]);
+    // They go around each other by 40 degrees and get 1.5 times as far from each other.
+    let at = |part: f32, side: f32| {
+        let angle = (40.0 * part).to_radians();
+        let away = egui::Vec2::angled(angle) * 40.0 * (1.0 + 0.5 * part) * side;
+        before.1 + egui::Vec2::from(by) * part + away
+    };
+    touch(&mut gui, Start, at(0.0, -1.0).into());
+    second(&mut gui, Start, at(0.0, 1.0));
+    for k in 1..=20 {
+        let part = k as f32 / 20.0;
+        touch(&mut gui, Move, at(part, -1.0).into());
+        second(&mut gui, Move, at(part, 1.0));
+    }
+    second(&mut gui, End, at(1.0, 1.0));
+    touch(&mut gui, End, at(1.0, -1.0).into());
+    let after = pose(&gui, bird);
+    assert!(
+        (after.2 - before.2 - 40.0).abs() < 4.0,
+        "{before:?} {after:?}"
+    );
+    assert!(
+        (size(&gui) / large - 1.5).abs() < 0.1,
+        "{}",
+        size(&gui) / large
+    );
+    let way = after.1 - before.1 - egui::Vec2::from(by);
+    assert!(way.length() < 6.0, "{before:?} {after:?} {by:?}");
+    rest(&mut gui);
+    let end = pose(&gui, bird);
+    assert!((end.1 - after.1).length() < 0.5 && (end.2 - after.2).abs() < 0.5);
+    assert!((size(&gui) / large - 1.5).abs() < 0.1);
+    assert_sees(&gui, &["Take out"]);
+    assert_eq!(moved(&first, &birds(&gui)), 1);
+    click(&mut gui, "Done");
+    click(&mut gui, "Undo");
+    rest(&mut gui);
+    assert_eq!(moved(&first, &birds(&gui)), 0);
+}
+
 /// The last cutouts can come while a person moves a bird. Before that, they make a new arrangement.
 #[test]
 fn what_a_person_has_moved_is_not_arranged_anew() {
