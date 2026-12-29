@@ -322,6 +322,8 @@ See [Culling](#culling) for the limitations of `beaker cull`.
 
 ## Models
 
+We trained all of beaker's models ourselves, except for the quality model and BiRefNet_lite. [docs/models.md](./docs/models.md) explains how they were made, how well the training went, and how far you can trust them.
+
 ### Detector
 
 All commands except `quality` use this model. We trained it specifically for beaker. [`detector/`](./detector/README.md) contains the training code and more details.
@@ -418,7 +420,7 @@ just ci          # all checks and tests, as in CI
 | [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/window.md)) |
 | [`detector/`](./detector/), [`identify/`](./identify/), [`cutout-model/`](./cutout-model/) | Data preparation, training and evaluation of the detector, the species model and the cutout model |
 | [`detect_rfdetr/`](./detect_rfdetr/) | The fork of RF-DETR that adds orientations, and the training code of the first detector |
-| [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Export of the quality model and of BiRefNet_lite |
+| [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Export of BiRefNet_lite and of the quality model |
 | [`evaluation/`](./evaluation/) | Tests of the hand-written rules |
 
 See [`.github/copilot-instructions.md`](./.github/copilot-instructions.md) for more on the development workflow.
