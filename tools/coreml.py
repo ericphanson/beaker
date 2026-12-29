@@ -54,15 +54,10 @@ TARGET = ct.target.macOS15  # the first version with `scaled_dot_product_attenti
 # tools/shrink.py may shorten the names.
 DELICATE = "delicate"
 MODELS = {
-    # A preview of the next detector, so pass the file with `--model`
-    "small_detect": ("small-detector-preview-672.onnx", None, DELICATE),
     "detect": (
-        "bird-orientation-detector-v2.1.0-1320f5f27b3682a1837531ac303c54ea.onnx",
+        "bird-orientation-detector-v3.0.0-66be2e328a101abbcda009b87d947df4.onnx",
         None,
-        r"^/transformer/[A-Z]|^/[A-Z]\w*$|^boxes$|/embeddings/"
-        r"|cross_attn/(Add|Mul|Sub|Div|Slice|Unsq|Gather|Transpose_1_|Reshape_4_)"
-        # The pose and the habitat, which are averages over 1296 patches
-        r"|^heads/",
+        DELICATE,
     ),
     "cutout": (
         "bird-cutout-768-f67809ebe33d592aea3d6ba982b127a1.onnx",
