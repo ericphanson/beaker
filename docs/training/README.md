@@ -2,14 +2,14 @@
 
 [docs/models.md](../models.md) describes how well beaker's models work. The pages here explain how we got there: why we chose a network, which photos we used and how many, how long we trained, what we expected, what the risks were, and what went wrong.
 
-| Model | Network | Photos | Samples | GPU time | Cost |
-|---|---|---|---|---|---|
-| [Detector](detector.md) | RF-DETR Medium | 115,000 | 0.86 million | 4 hours for the last run | $7 |
-| [Species](species.md) | DINOv2 ViT-S/14 | 779,000 | 10.9 million | 2.2 hours | $3.20 |
-| [Cutouts](cutouts.md) | HGNetV2 b0 | 30,000 | 1.4 million | 1.8 hours | $2.50 |
-| [Quality](quality.md) | HGNetV2 b0 | 121,000 | 9 million | 1.3 hours | $0.65 |
+| Model | Network | Photos | Cost |
+|---|---|---|---|
+| [Detector](detector.md) | RF-DETR Medium | 115,000 | $7 |
+| [Species](species.md) | DINOv2 ViT-S/14 | 779,000 | $3.20 |
+| [Cutouts](cutouts.md) | HGNetV2 b0 | 30,000 | $2.50 |
+| [Quality](quality.md) | HGNetV2 b0 | 121,000 | $0.65 |
 
-A sample is one photo that is shown to the network once. The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. We are training a smaller detector and a smaller species model for version 0.8, and will add pages about them when their tests are done.
+The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. We are training a smaller detector and a smaller species model for version 0.8, and will add pages about them when their tests are done.
 
 Claude, an AI model, made most of these decisions between 25 and 29 December 2026. The author of beaker set the goals and the budget, and changed the direction several times. The pages say where. They are based on the plans, logs and notes from that time. If we found no record of a reason, the page says so instead of making one up.
 
@@ -29,12 +29,14 @@ Claude, an AI model, made most of these decisions between 25 and 29 December 202
 
 We rarely recorded why a training had a certain length. The budget set the limit, and we never stopped a final training because the model had stopped improving. We can only tell afterwards whether it was enough:
 
-| Model | Passes through the photos | Was it enough? |
-|---|---|---|
-| Detector | 6.5 in the last run | Not entirely, the loss was still falling slightly |
-| Species | 11.5 and 2.4 | We don't know. After 3.8 of the 9 million samples in the first run, it still improved by 2.2 points |
-| Cutouts | 47 | Probably, it hardly improved in the last third |
-| Quality | 74 | Yes, the last third was nearly useless |
+| Model | Samples | GPU time | Was it enough? |
+|---|---|---|---|
+| Detector | 750,000 (6.5 passes) in the last run | 4 hours | Not entirely, the loss was still falling slightly |
+| Species | 9 million (11.5 passes), then 1.9 million | 2.2 hours | We don't know. After 3.8 million samples, it still improved by 2.2 points |
+| Cutouts | 1.4 million (47 passes) | 1.8 hours | Probably, it hardly improved in the last third |
+| Quality | 9 million (74 passes) | 1.3 hours | Yes, the last third was nearly useless |
+
+A sample is one photo that is shown to the network once, and a pass is as many samples as there are photos.
 
 Only the quality model had a rule for when to give up.
 
