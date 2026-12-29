@@ -78,10 +78,10 @@ const watch = () => {
           first('tile');
           if (wanted.delete(JSON.stringify(value[0])) && !wanted.size) tell('tiles');
         }
-        const birds = kind === 'Analyzed' && value[1].Ok?.birds;
-        if (birds?.length) first('boxes');
-        if (birds?.some(bird => bird.species)) first('name');
-        if (['Ended', 'AllCut', 'Known'].includes(kind)) tell(kind);
+        const birds = (kind === 'Analyzed' && value[1].Ok?.birds) || [];
+        if (birds.length) first('boxes');
+        if (birds.some(bird => bird.species)) first('name');
+        if (['Ended', 'AllCut'].includes(kind)) tell(kind);
       });
     }
     postMessage(message, ...others) {
@@ -144,6 +144,8 @@ async function run(name, size, line, slower) {
   let most = [0, 0];
   const watching = setInterval(() => { most = memory(profile).map((size, k) => Math.max(size, most[k])); }, 1000);
   try {
+    const megabytes = () => log.reduce((sum, { bytes }) => sum + bytes, 0) / 1e6;
+    const files = since => log.map(({ start, end, ...file }) => ({ ...file, start: (start - since) / 1000, end: (end - since) / 1000 }));
     // Opens the site, goes to the list of the photos as soon as that is possible, and waits until they are there.
     const visit = async () => {
       page = await context.newPage();
@@ -161,40 +163,12 @@ async function run(name, size, line, slower) {
       times.photos = since(notes.findLast(({ what }) => what === 'tiles').at);
       times.task = Math.max(0, ...notes.filter(({ what }) => what === 'task').map(({ value }) => value)) / 1000;
       await sleep(1000);
-      times.MB = log.reduce((sum, { bytes }) => sum + bytes, 0) / 1e6;
-      times.files = log.map(({ path, start, end, bytes, status }) => ({ path, start: since(start), end: since(end), bytes, status }));
-      return [times, since];
+      return { ...times, MB: megabytes(), files: files(start) };
     };
-    let since;
-    [result.first, since] = await visit();
+    result.first = await visit();
     result.loop = await loop(page);
-    if (examples.length) {
-      const folder = join(profile, 'photos');
-      const own = examples.map(name => join(folder, name));
-      own.forEach((file, k) => cpSync(join(EXAMPLES, examples[k]), file));
-      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
-      [notes, log.length] = [[], 0];
-      const added = Date.now();
-      const after = async what => (await heard(what) - added) / 1000;
-      const takesFolder = await chooser.element().evaluate(input => input.webkitdirectory);
-      await chooser.setFiles(takesFolder ? folder : own);
-      await heard('Ended'); // Each photo was looked at, and the question is there
-      const looked = await after('Ended');
-      await sleep(1500);
-      notes = [];
-      const agreed = Date.now();
-      const passed = async what => (await heard(what) - agreed) / 1000;
-      await page.mouse.click(...DOWNLOAD[size]);
-      result.own = { looked, boxes: await passed('boxes'), name: await passed('name'), all: await passed('Ended') };
-      await page.evaluate(() => { location.hash = '#collages'; });
-      const asked = Date.now();
-      result.own.collage = (await heard('AllCut') - asked) / 1000;
-      result.own.MB = log.reduce((sum, { bytes }) => sum + bytes, 0) / 1e6;
-      result.own.files = log.map(({ path, start, end, bytes, status }) => ({ path, start: since(start), end: since(end), bytes, status }));
-      [result.own.process, result.own.browser] = most;
-    }
     await page.close();
-    [result.second] = await visit();
+    result.second = await visit();
     [result.second.process, result.second.browser] = memory(profile);
     await page.close();
     // Scrolls down and up again. A line at the top would say how smoothly that went; see beaker-gui/web/frames.js.
@@ -210,6 +184,29 @@ async function run(name, size, line, slower) {
     await page.waitForFunction(() => beaker.report().frames);
     const { perSecond, work, gap } = await page.evaluate(() => beaker.report());
     result.scroll = { perSecond, median: work.median, worst: work.worst, gap: gap.worst };
+    if (examples.length) {
+      const folder = join(profile, 'photos');
+      const own = examples.map(name => join(folder, name));
+      own.forEach((file, k) => cpSync(join(EXAMPLES, examples[k]), file));
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+      [notes, log.length] = [[], 0];
+      let start = Date.now();
+      const after = async what => (await heard(what) - start) / 1000;
+      const takesFolder = await chooser.element().evaluate(input => input.webkitdirectory);
+      await chooser.setFiles(takesFolder ? folder : own);
+      const looked = await after('Ended'); // Then the question comes
+      notes = [];
+      await sleep(2000 * slower);
+      start = Date.now();
+      await page.mouse.click(...DOWNLOAD[size]);
+      result.own = { looked, boxes: await after('boxes'), name: await after('name'), all: await after('Ended') };
+      result.own.files = files(start);
+      start = Date.now();
+      await page.evaluate(() => { location.hash = '#collages'; });
+      result.own.collage = await after('AllCut');
+      result.own.MB = megabytes();
+      [result.own.process, result.own.browser] = most;
+    }
   } finally {
     clearInterval(watching);
     await context.close();
