@@ -373,6 +373,25 @@ the CPU, on 400 development photos with 1,911 detections above a score of 0.3 (b
 - **In beaker, the two devices agree.** With the preview, the CPU finds 558 birds and Core ML the same ones and one more,
   in a photo of a flock. Two runs on the GPU gave identical output.
 
+## The small species model
+
+On 29 December 2026, we compared version 2.0.0 of the species model on the GPU, through Core ML, with version 1.0.0. It has
+8 blocks instead of 12, and an input of 280 x 280 pixels instead of 336 x 336. Both versions find the birds with the engine
+for the M5. Total time in seconds for `identify` on the large photos, as the median of 11 rounds, and of 5 for the first run:
+
+| Photos | Version 1 | Version 2 | Ratio, 95% CI |
+|---|---|---|---|
+| 1 | 0.157 | 0.144 | 0.91 (0.87 to 0.97) |
+| 24 | 0.419 | 0.344 | 0.84 (0.76 to 0.88) |
+| 1, first run | 0.950 | 0.782 | 0.82 (0.80 to 0.88) |
+
+- **Measurement error:** version 1 under a second name had a ratio of 1.02 (0.99 to 1.14) for 1 photo and 0.97 (0.89 to
+  1.10) for 24. Other programs were using the computer, so we repeated runs as for the cutout model.
+- **A single prediction** takes 1.4 ms instead of 2.3 ms.
+- **The names are the same as on the CPU.** We compared both devices on the 504 birds in 400 development photos, with the
+  same boxes. The most likely species and the reported name were the same for all of them, and the probabilities differed by
+  at most 0.005.
+
 ## CPU and memory arena on the same Mac
 
 We measured `--device cpu` on 27 December 2026, on 24 large photos in 4 rounds, with the memory arena of ONNX Runtime
