@@ -384,6 +384,9 @@ fn analyze_all(
                 let place = namer.name(photo, record.taken, birds, near, options.anywhere)?;
                 record.location_source = Some(place);
                 line.named_by = named_by.clone();
+            } else {
+                // If there is no model because of a stop, the old names are not the new ones.
+                watch.check()?;
             }
         }
         if options.quality && record.quality.is_none() {
