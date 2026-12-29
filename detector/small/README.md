@@ -87,9 +87,57 @@ We looked at 60 photos in which the detectors differ. The small one misses birds
 distant birds in photos from camera traps. Sometimes it leaves out a long tail. It finds more of the birds that cover each other in flocks. Among its
 false birds are a monkey, a sea slug, a reflection, statues and people swimming.
 
-## What could help
+## Second attempt: what limits the detector
 
-The scores seem to be the limit, not the boxes: with a much lower threshold, the network finds as many large birds as the present detector, but also reports a
-bird in 44% of the photos without one. The training set has many photos by naturalists, but few everyday photos of single birds (906 from COCO).
-Open Images and COCO have more of these, with boxes by people. We would add them, and photos of groups of other animals, and train for another 0.9 to 1.5
-million samples. We estimate three to four hours and $0.50 to $0.80 on the same GPU, and have not tested whether it is enough.
+All results are on dev, at the present detector's rate of false positives (0.142 per photo at a score of 0.5), with 95% intervals from resampling
+photographers. Five photos of flowers have half of all false positives, which makes a single threshold a noisy measure. To compare trainings, we therefore
+use the **mean recall** (`compare.py`) at eight rates from 0.05 to 0.3, counting at most five false positives per photo.
+
+**The comparison was fair.** We judged 226 boxes and photos on which the detectors disagreed and that nobody had judged before, without showing which
+detector a box came from (`evaluation/detector/disagree.py`, which also works for test2). F2 falls from 22.0 to 20.0 for the present detector and from 26.9 to
+24.9 for the small one, F1 from 20.8 to 20.4 and from 16.8 to 16.3; the differences in F2 (+4.9) and recall (B1, −3.0) stay. There was one judge, not the two and a
+third for disputes that [PLAN.md](../../evaluation/detector/PLAN.md) requires. All 11 control questions were right and all 24 repeats the same, but the judge recognized some repeats.
+
+**The small detector finds the birds, but its scores are too low** (`lost.py`, 672 pixels):
+
+| | Birds | Present (%) | Small (%) |
+|---|---|---|---|
+| Naturalists' photos / everyday photos (Open Images, VOC) | 5,350 / 2,131 | 92.9 / 89.1 | 90.2 / 85.1 |
+| Camera traps (Doñana) / flocks | 475 / 3,954 | 60.8 / 85.7 | 53.9 / 85.7 |
+| Under 5% of the photo / 10% or larger | 2,749 / 5,929 | 71.3 / 95.1 | 71.7 / 92.0 |
+
+- It has a box for 95% of the 582 birds that only the present detector finds. For 67%, the score is within one logit of the threshold.
+- It underfits on birds: recall is 89.2% on its training photos from iNaturalist 2017 and 87.8% on dev photos from the same source (CUB: 99.3% and 99.5%).
+- It overfits on photos without birds: 4.5% of the Open Images photos of this kind in the training set have a false positive, but 14.6% of those in dev. If half
+  of these dev photos had none, recall at the same rate would be 1.1 points higher.
+- 91% of its false positives are in photos without birds or away from the labeled birds. Second boxes and parts of birds are rare.
+
+**Experiments.** Each training starts from the weights of the first attempt (640 pixels) and follows the same schedule for 300,000 samples; the ones marked with * were
+stopped at 200,000. The table shows the change in mean recall in points. "Evaluation photos" leaves out the training sources and the flocks.
+
+| | Evaluation photos | Flocks |
+|---|---|---|
+| For comparison: the present detector | +3.8 [+2.6, +5.1] | 0.0 [−1.6, +1.6] |
+| Same recipe, 300,000 more samples | +0.1 [−0.1, +0.5] | +0.3 [−0.1, +0.7] |
+| Same recipe, 500,000 more samples (second schedule of 200,000) | +0.3 [0.0, +0.6] | +0.1 [−0.4, +0.4] |
+| Distillation: soft labels and backbone features of the present detector (`--teacher`) | +0.7 [+0.2, +1.1] | −2.7 [−3.8, −1.8] |
+| * The same, without soft labels in photos with more than four birds (`--crowd 4`) | +0.2 [0.0, +0.6] | −0.6 [−1.2, −0.1] |
+| * Features only, and the matchability-aware loss of DEIM | +0.2 [0.0, +0.5] | −0.7 [−1.1, −0.2] |
+| Matchability-aware loss (`--matchability`) | +0.2 [0.0, +0.6] | −0.4 [−0.8, 0.0] |
+| * More everyday photos and photos without birds, fewer from CUB (`--shares`) | +0.2 [−0.1, +0.5] | −0.2 [−0.6, +0.2] |
+| * `--shares`, `--teacher` and `--crowd 4` | +0.4 [0.0, +0.8] | −0.7 [−1.3, −0.1] |
+| Average of the weights of five trainings | +0.1 [−0.1, +0.4] | −0.1 [−0.5, +0.2] |
+
+- **No mosaics** (`--mosaic 0`) made no difference after 100,000 samples (86.0% and 85.9%), so we stopped.
+- **Second look** (`second.py`): an HGNetV2-B0 on close-ups of uncertain birds lowers recall on the evaluation photos by 1.7 points [0.5, 3.0]. Averaged with the
+  detector's score, the change is −0.2 [−1.0, +0.6], and +2.3 in flocks.
+- **Rescoring** with 14 numbers that the detector already reports, cross-validated on dev: +1.1 [0.0, +2.1], but +0.2 [−0.8, +1.0] when at most five false
+  positives per photo count.
+
+**Speed of training**: an RTX 3090 ($0.22 per hour) processed 130 photos per second in the first attempt, 95 to 100 on a slow Xeon Gold 6138, where the CPU is the
+limit, and 73 with the teacher. An RTX 4090 ($0.34) reached 151, and 116 with the teacher; memory bandwidth is its limit. The 3090 with a fast CPU is therefore the
+cheapest: 2.1 million samples per dollar, 6.6 million in 14 hours. We found no free machine with an RTX 5090 or two GPUs that worked.
+
+**Next step.** No recipe above comes close to the 2 points that are missing. Two things are untested: one long schedule, and more varied photos of everyday scenes and
+of places without birds. We would train on such photos with `--shares`, `--teacher` and `--crowd 4` for 2 million samples first (about $1.50), and continue
+only if mean recall on the evaluation photos rises by at least 1.5 points while flocks lose at most 1. We expect 1 to 2 points in total, and put the chance of 2 or more at about one in five.
