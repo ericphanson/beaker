@@ -18,6 +18,7 @@ import csv
 import json
 import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -191,7 +192,7 @@ def of_2026(tables: Path, names: tuple[str, ...]) -> dict[str, dict]:
             if rows is not None:
                 at = rows[["x0", "y0", "x1", "y1"]].to_numpy(float)
                 bird = rows["class"].isin(["bird", "context_bird"]).to_numpy()
-                bird &= rows.px.to_numpy() >= 24
+                bird = bird & (rows.px.to_numpy() >= 24)
                 other = ~rows["class"].isin(["nonbird"]).to_numpy() & ~bird
                 photo |= {"birds": at[bird], "skip": at[other]}
             found[r.item_id] = photo
@@ -286,7 +287,8 @@ def directions(out: Rows, records: Path, tables: Path) -> None:
                 if angle is None:
                     off[k].append(np.nan)
                     continue
-                gap = np.radians(angle) - r.orient[at[0]]
+                # The label of a body points from the crown to the tail, and beaker says the opposite (docs/json.md).
+                gap = np.radians(angle + 180 * (kind == 0)) - r.orient[at[0]]
                 off[k].append(abs(np.degrees(np.arctan2(np.sin(gap), np.cos(gap)))))
         off = np.array(off)
         middle = np.nanmedian(off, 1)
@@ -350,21 +352,36 @@ def culling(out: Rows, records: Path, beaker: Path) -> None:
         rows = read(records / f"{name}-series.jsonl")
         given = ""
         for key, f in files.iterrows():
-            row = rows[key] | {"photo": f"/series/{f.source}/{f.one}/{key}.jpg"}
+            row = rows[key] | {"photo": f"{f.source}/{f.one}/{key}.jpg"}
             given += json.dumps(row) + "\n"
-        command = [str(beaker), "cull", "--json", "--quiet", "--gap", "100000000", "-"]
-        told = subprocess.run(command, input=given, capture_output=True, text=True)
-        rows = map(json.loads, told.stdout.splitlines())
+        command = [str(beaker), "cull", "--json", "--quiet", "--gap", "100000000"]
+        with tempfile.TemporaryDirectory() as folder:
+            # `cull` needs only the records, but the photos have to exist; empty files are enough.
+            for line in given.splitlines():
+                photo = Path(folder) / json.loads(line)["photo"]
+                photo.parent.mkdir(parents=True, exist_ok=True)
+                photo.touch()
+            lines = Path(folder) / "series.jsonl"
+            lines.write_text(given)
+            told = subprocess.run(
+                [*command, str(lines)], capture_output=True, text=True
+            )
+        rows = list(map(json.loads, told.stdout.splitlines()))
         found[name] = {Path(r["photo"]).stem: r["cull"] for r in rows}
         assert set(found[name]) == set(files.index), told.stderr[-300:]
+    # As in evaluation/series/score.py: beaker starts another series where the focal length changes, whatever the detector
+    # finds, and each series with a kept and another shot counts once.
+    made = {name: [found[name][key]["series"] for key in files.index] for name in NAMES}
+    assert made[NAMES[0]] == made[NAMES[1]]
     wins, tries, who, source = defaultdict(list), [], [], []
-    for one, some in files.groupby("one"):
+    for (one, _), some in files.groupby(
+        ["one", pd.Series(made[NAMES[0]], files.index)]
+    ):
         kept, other = some.index[some.kept == True], some.index[some.kept == False]  # noqa: E712
         if not len(kept) or not len(other):
             continue
         for name in NAMES:
             order = found[name]
-            assert len({order[k]["series"] for k in some.index}) == 1
             pairs = [order[a]["rank"] < order[b]["rank"] for a in kept for b in other]
             wins[name].append(np.mean(pairs))
         tries.append(1)

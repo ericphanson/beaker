@@ -334,3 +334,69 @@ photographers (or of places, series or photos, where the photographer is unknown
 - Before that, we judged 55 disputed boxes and photos without showing which detector they came from. 11 of 12 controls were right, and all 6 repeats got the same answers.
 - B1 is above −3 points, and neither the interval of F1 nor that of F2 is completely above +1. So **we open the test**, with the file and the thresholds above. All records were made by the same program on the same machine.
 - Speed passes on the CPU: 2.9 times as fast with 2 threads (1,022 and 358 ms), with 181 instead of 440 MB of memory.
+
+**Results of the test** (29 December 2026, 17:35 UTC). All numbers of the sealed photos are in [small/test.csv](small/test.csv), and speed is measured in [detector/small/results/speed-640.jsonl](../../detector/small/results/speed-640.jsonl).
+Differences are small minus present, with 95% intervals.
+
+| | Criterion | n | Present | Small | Difference | |
+|---|---|---|---|---|---|---|
+| S | File (MB) | | 31.6 | 9.8 | limit 10 | passes |
+| S | WebAssembly, 2 threads (ms) | 3 runs | 1,022 | 358 | 2.9 times as fast, limit 2.5 | passes |
+| S | WebAssembly, memory with 2 threads (MB) | 3 runs | 440 | 181 | limit 220 | passes |
+| S | WebGPU | | 28.9 ms | **cannot be opened** | not slower | **fails** |
+| B1 | Birds found, `test2` (%) | 1,277 | 89.1 | 89.7 | +0.6 [−1.0, +2.5] | passes |
+| B2 | Birds found per photo, flocks (%) | 589 photos | 82.5 | 85.2 | +2.7 [+1.5, +4.0] | passes |
+| B3 | Birds under 10% of the photo found, `test2` (%) | 356 | 68.8 | 72.8 | +3.9 [−0.6, +9.7] | passes |
+| B3 | The same, flocks (%) | 8,738 | 65.1 | 75.7 | +10.6 [+8.2, +13.1] | passes |
+| F1 | Photos without birds with a box, `test2` (%) | 285 | 23.5 | 17.2 | −6.3 [−11.1, −1.4] | passes |
+| F1 | The same, other animals (%) | 2,000 | 1.65 | 1.45 | −0.20 [−0.80, +0.40] | passes |
+| F1 | The same, COCO (%) | 3,000 | 0.47 | 0.83 | +0.37 [0.00, +0.77] | passes |
+| F2 | False and double birds per 100 photos, `test2` | 906 | 22.4 | 23.7 | +1.3 [−6.1, +10.5] | **fails** |
+| F2 | The same, photos of one bird | 400 | 3.8 | 3.5 | −0.3 [−2.0, +1.5] | passes |
+| P1 | Heads right (%) | 459 | 91.5 | 93.7 | +2.2 [+0.2, +4.4] | passes |
+| P1 | Box within 20% of the label's width and height (%) | 1,277 | 78.5 | 77.6 | −0.9 [−2.7, +0.6] | passes |
+| P2 | Eyes right (%) | 384 | 92.4 | 94.5 | +2.1 [0.0, +4.2] | passes |
+| P2 | Beaks right (%) | 429 | 90.0 | 86.5 | −3.5 [−6.0, −0.9] | **fails** |
+| P3 | Head direction, median error (°) | 5,611 | 2.9 | 2.8 | limit 4 | passes |
+| P3 | Head over 30° off or missing (%) | 5,611 | 1.8 | 1.7 | −0.1 [−0.4, +0.1] | passes |
+| P3 | Body direction, median error (°) | 5,301 | 2.3 | 2.8 | limit 3 | passes |
+| P3 | Body over 30° off or missing (%) | 5,301 | 1.1 | 1.4 | +0.2 [−0.1, +0.5] | passes |
+| P4 | Pose shown and right (%) | 1,525 | 84.5 | 85.0 | +0.5 [−0.9, +2.0] | passes |
+| P4 | Habitat shown and right (%) | 1,525 | 65.5 | 62.1 | −3.4 [−5.4, −1.4] | **fails** |
+| D1 | `cull`: marked shots above others (%) | 494 series | 61.5 | 59.7 | −1.8 [−4.1, +0.5] | **fails** |
+| D2 | `collage`: birds left out or kept as people did (%) | 618 | 86.6 | 86.2 | −0.4 [−1.9, +1.1] | passes |
+| D3 | Spoiled cutouts (%) | 2,450 | 11.1 | 10.7 | −0.5 [−1.5, +0.4] | passes |
+| D4 | `identify`: same species as with the labeled box (%) | 1,062 | 94.1 | 93.9 | −0.2 [−1.5, +1.0] | passes |
+
+A criterion with several rows passes only if all of them pass, so **S, F2, P2, P4 and D1 fail, and B1, B2, B3, F1, P1, P3, D2, D3 and D4 pass.** By the table of outcomes above, a detector that fails F2 isn't used. The author's decision
+of 13:45 UTC replaces this: the small detector is used unless the test shows something clearly worse than the validation results, or clearly more false birds. It shows neither. Recall is higher than on the validation photos (compared to the
+present detector), fewer photos without birds get a box, and the interval of F2 includes zero. But the file has to be stored differently before a browser can use it with WebGPU.
+
+- **F2.** The small detector has 215 false or double birds in 906 photos, and the present one 203. They are in 84 and 87 photos. One photo of a beach with dozens of seals accounts for 28 more boxes (44 instead of 16), and one of swimmers for 10 more;
+  another photo has 14 fewer. We found this after the test, and it doesn't change the verdict.
+- **Habitat.** The small detector is right as often as the present one when it reports a habitat (88.6% and 88.0%), but it reports one less often (70% and 74% of the photos), because its score is more often below the limit in beaker.
+- **Cull.** The rules of `cull` were developed on some of these series with the heads of the present detector, which may favor it. The interval is also compatible with no difference.
+- **WebGPU.** ONNX Runtime Web 1.31.1 can't open files with weights in our 5-bit format, because the WebGPU engine has no conversion from 16-bit to 32-bit integers. If the same weights are stored as single bytes, the file opens, has 9.80 MB and
+  gives identical results on the CPU. It takes 30.2 ms on an RTX 3090, and the present detector 28.9 ms (medians of 4 and 6 runs), so it would still fail this criterion, by 4%.
+- **Judging.** The same judge answered the 148 disputed boxes and photos twice, in different random orders and without seeing the detector: the kind of object was the same for 144 (97%), and the complete answer for 141. The 7 others
+  got a third look. All 10 controls were right in both rounds, and so were all 16 repeats. A second judge would be independent, and this one isn't.
+
+**What we changed in `test.py` after the test was opened.** The records of both detectors stayed the same, and we saw the results of the first part (`test2`) before these corrections:
+
+- It stopped in B2 because an array was read-only, in D1 because `cull` needs the photo files, and in D2 because a package was missing. None of this changes a definition.
+- P3 for bodies had the wrong sign. Our labels point from the head to the tail, and beaker reports the opposite, so both detectors were about 177° off. Now 180° are added for both.
+- D1 assumed that `cull` keeps each known series together, but it starts another one when the focal length changes. We now count the series that `cull` makes, as `evaluation/series/score.py` does. They are the same for both detectors. If the focal
+  length is ignored instead, the difference is −1.5 [−3.7, +0.9], which also fails.
+
+**Coarser weights of the present detector.** It ran on the same photos and isn't part of the criteria. This isn't exactly the file from `PLAN-smaller-models.md`, whose step sizes were lost: we made it with `coarsen.py --levels 6`, and it has
+20.25 MB with gzip instead of 20.1. Differences to the present detector:
+
+| | `dev` | `test2` |
+|---|---|---|
+| Birds found (%) | −0.4 [−0.8, +0.1] | −0.7 [−1.3, −0.1] |
+| Birds under 10% of the photo found (%) | −0.3 [−1.4, +0.9] | −2.0 [−3.8, −0.4] |
+| Photos without birds with a box (%) | −0.5 [−2.2, +1.2] | +0.7 [−1.1, +2.7] |
+| False and double birds per 100 photos | −0.6 [−1.8, +0.5] | +1.3 [−0.9, +4.3] |
+| Heads right (%) | −0.3 [−0.9, +0.2] | −0.2 [−1.2, +0.7] |
+| Eyes right (%) | −1.1 [−2.1, −0.2] | +0.3 [−0.8, +1.5] |
+| Beaks right (%) | −0.3 [−1.2, +0.4] | −0.7 [−1.7, +0.2] |
