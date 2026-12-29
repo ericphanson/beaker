@@ -67,6 +67,8 @@ photos.
 
 ## Training
 
+[How the cutout model was trained](../docs/training/cutouts.md) explains why we trained it like this.
+
     python prepare.py open-images --pack PACK --out DIR
     python prepare.py crops --pack PACK --out DIR --cub SEGMENTATIONS --cub-names images.txt
     python label.py DIR

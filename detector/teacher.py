@@ -6,8 +6,8 @@ use two other models, the "teachers", to fill these gaps:
     # Crop the birds in CUB's training photos, and save them as `crops.bin` and `crops.parquet`
     python teacher.py crops --data DIR
     # Train a detector for heads, eyes and beaks on these crops
-    python train.py --data DIR --labels crops.parquet --out DIR/teacher --photos 250000 \\
-        --sizes 384 448 512 --mosaic 0
+    python train.py --data DIR --labels crops.parquet --out DIR/teacher --photos 160000 \\
+        --batch 16 --sizes 384 448 512 --mosaic 0
     # Add the missing labels, and write `train-parts.parquet`
     python teacher.py label --data DIR --teacher DIR/teacher/final.pth
 

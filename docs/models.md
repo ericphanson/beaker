@@ -1,6 +1,6 @@
 # Models
 
-This page explains how beaker's models were made, how well their training went, and how far you can trust their results. We trained all of them for beaker. The README of each model has the details.
+This page explains how beaker's models were made, how well their training went, and how far you can trust their results. We trained all of them for beaker. The README of each model has the details, and [Training](training/README.md) explains the decisions behind them: why we chose a network, the photos and the length of the training, what we expected, and what went wrong.
 
 | | [Detector](../detector/README.md) | [Poses and habitats](../detector/README.md#pose-and-habitat) | [Species](../identify/README.md) | [Cutouts](../cutout-model/README.md) | [Quality](../quality_model/small/README.md) |
 |---|---|---|---|---|---|
@@ -19,7 +19,7 @@ The percentages in parentheses are 95% confidence intervals. We haven't computed
 
 All commands that work on birds start by detecting them, so their results depend on the detector. The detector of beaker 0.6 missed most of the birds in flocks, and reported birds in most photos of other animals. It was only trained on CUB-200-2011, which has mostly large birds.
 
-**Labels.** We added photos from iNaturalist 2017, Open Images and COCO, in which people have drawn the bounding boxes, and 41,000 photos without birds. For additional photos of flocks, two existing detectors proposed the boxes, and an AI agent (Claude) checked each of them. Only CUB-200-2011 has labels for heads, eyes, beaks and orientations. We trained a second detector on them, the "teacher", which labeled the other photos.
+**Labels.** We added photos from iNaturalist 2017, Open Images and COCO, in which people have drawn the bounding boxes, and 41,000 photos without birds. For additional photos of flocks, two existing detectors proposed the boxes, and a classifier confirmed that they show birds. Only CUB-200-2011 has labels for heads, eyes, beaks and orientations. We trained a second detector on them, the "teacher", which labeled the other photos.
 
 **Training.** We trained the detector in three consecutive runs, the last of which took four hours on an RTX 4090.
 
@@ -67,7 +67,7 @@ The species model distinguishes 7,306 species. If the location and date of the p
 
 Only a part of the logs was kept, so there are gaps between the points. Each blue point is an average over 200 steps. At the end of the first run, the network identified 93% of the training photos but only 87.5% of the validation photos, which means that it [memorized some of the training photos](../identify/README.md#training-curves).
 
-**Results.** By default, beaker only reports a species if about 98% of such answers are correct. Otherwise, it reports the genus, the family, or no name at all. The dots in this plot are the three settings of `--accuracy`:
+**Results.** By default, beaker only reports a species if about 98% of such answers are correct. Otherwise, it reports the genus, the family, or no name at all. The dots in this plot are targets of 90%, 95% and 98%. `--accuracy` offers the last two:
 
 ![Left: the more photos get a species name, the fewer of the names are correct. Without location, 98% of the names are correct if 70% of the photos get one, and 87% if all of them do. With location, 98% are correct if 85% of the photos get a name, and 94% if all do. Right: the share of photos of species that the model doesn't cover that get a wrong species name. It increases from about 10% at the default setting to 54% at the 90% setting without location, and to 99% with location.](models/species-thresholds.svg)
 
@@ -129,8 +129,8 @@ Some results on this page don't meet all of these standards:
 
 ## What we would do differently
 
-- **Keep all logs.** Only the detector's are complete. We recovered 27 of 178 lines for the species model from terminal output, and nine for the cutout model. We have no logs of the teacher, the location network, or the classifiers for poses and habitats.
-- **Evaluate on validation photos during training.** We only did this for the cutout model, so we can't tell when the others stopped improving.
+- **Keep all logs.** Only those of the detector and the quality model are complete. We recovered 27 of 178 lines for the species model from terminal output, and nine for the cutout model. We have no logs of the teacher, the location network, or the classifiers for poses and habitats.
+- **Evaluate on validation photos during training.** We only did this for the cutout and quality models, so we can't tell when the others stopped improving.
 - **Always split photos by photographer**, as we did for the species model.
 - **Set aside more test photos.** All three parts of the test set for cutouts have been used, so the next version needs new photos.
 
