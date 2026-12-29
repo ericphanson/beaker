@@ -343,7 +343,7 @@ largest one in the photo. This limit was set by eye and never tested. With versi
 `example-2-birds.jpg`, because the box of the first one now includes its long tail. **Which birds belong in a cutout of the main
 birds?** Written on 29 December 2026, before anybody looked at the birds below.
 
-- **Photos:** `dev` of [`../detector`](../detector/README.md) and the photos of `dev` above that don't come from iNaturalist. All of them
+- **Photos:** `dev` of [`../detector`](../detector/PLAN.md) and the photos of `dev` above that don't come from iNaturalist. All of them
   are validation photos. There is no test set, because this only decides between a few simple limits.
 - **Birds:** found by version 3 of the detector with its default thresholds, in photos with at least two birds, with 10 to 40% of the area
   of the largest box. We draw 80 photos at random, and one such bird from each.
