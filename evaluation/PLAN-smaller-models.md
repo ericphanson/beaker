@@ -183,6 +183,31 @@ We checked this part of the plan on 29 December 2026, before the training:
 - **S2** uses `balanced`, with 8,167 photos of these species. `natural` has only 51.
 - **S3** applies to `natural` and `balanced`, without and with location. "Wrong" means the fraction of the species names that are wrong.
 
+### Pilots
+
+None of the test photos have been looked at. "Behind" means the difference to the teacher in right answers on the balanced validation photos, for the image network alone (teacher: 88.4%).
+
+| Network, input | Samples | Behind | WebAssembly, 2 threads | Memory |
+|---|---|---|---|---|
+| Present network | | | 643 ms | 352 MB |
+| MobileNetV4 medium, 320 | 1,500,000 | 6.8 points | 81 ms | 236 MB |
+| TinyViT 11M, 224 | 512,000 (from 256,000 views) | 11.2 points | not measured | not measured |
+| 8 of the 12 present blocks, 280 | 390,000 | **4.2 points** | 278 ms | 275 MB |
+
+- **MobileNetV4** fails, because it is more than 3 points behind. A longer training would probably end about 2.8 points behind. Its pilot had only 680,000 of the
+  804,839 photos, because we started it while the others were being downloaded.
+- **TinyViT** was so far behind MobileNetV4 and the 8 blocks after a third of the samples that we didn't run the full pilot.
+- **The 8 blocks** are the only candidate left. We skipped the rest of their pilot as well: 4.2 points after 390,000 samples correspond to 2.4 after 1.5 million, which
+  is within the limit of 2.5, and to about 1.0 after 12 million. So S1 is within reach, but not by much. The long run started on 29 December at 7:30 UTC.
+- **Which blocks to keep matters a lot.** We removed them one by one, each time the one that changed the answers least. Without any training, blocks 1, 3, 4, 6, 7, 9,
+  10 and 12 get 73.7% of 6,000 validation photos right, and the first 8 blocks 0.5%.
+- **The classifier has 192 inputs**, not 384 as we wrote above. With 384, the file needs 288 MB of memory (82%), so it would have failed S5. The 192 directions are the
+  ones that matter most for the teacher's classifier.
+- **Learning the teacher's features** helped, in short runs of MobileNetV4 with 150,000 samples: 57.3% right with it and 54.6% without. Starting the new layer with a
+  linear fit added another 3.9 points. Using each view twice, to save time for the teacher, didn't help.
+
+The times are from the rented machine on which we also trained, so only their ratios mean something.
+
 ### Test
 
 The test photos of [identify/](../identify/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They

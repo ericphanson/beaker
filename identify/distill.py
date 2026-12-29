@@ -5,7 +5,8 @@
 
 Both networks look at the same view of each bird, and the student learns to predict the probabilities of the teacher. A
 quarter of the loss is the label of the photo. The student also learns to predict the last layer of features of the teacher,
-because it uses a copy of its classifier. `--model teacher` with `--depth 8` starts from the first 8 blocks of the teacher.
+because it uses a copy of its classifier. `--model teacher` with `--blocks 0 1 2 3` starts from these blocks of the teacher.
+Without `--blocks`, it is the whole teacher.
 
 The output directory has the same files as the one of train.py, and evaluate.py and export.py read both.
 """
@@ -88,9 +89,14 @@ def main() -> None:
     parser.add_argument(
         "--model", required=True, help="name of a pretrained model in timm, or teacher"
     )
-    parser.add_argument("--depth", type=int, help="only the first blocks, with teacher")
+    parser.add_argument(
+        "--blocks", type=int, nargs="+", help="blocks to keep, with teacher"
+    )
     parser.add_argument(
         "--init", type=Path, help="final.pth of a shorter run to start from"
+    )
+    parser.add_argument(
+        "--width", type=int, help="inputs of the classifier (default: as the teacher)"
     )
     parser.add_argument("--side", type=int, required=True)
     parser.add_argument(
@@ -137,13 +143,17 @@ def main() -> None:
     dev = dev.reset_index(drop=True)
 
     teacher, big = load_picture(args.teacher)
-    model = Student(
-        args.model, teacher.num_classes, teacher.num_features, args.side,
-        depth=args.depth, drop=args.drop_path,
-    )  # fmt: skip
-    model.copy_classifier(teacher)
+    blocks = None
     if args.model == "teacher":
-        model.copy_body(teacher)
+        blocks = args.blocks or list(range(len(teacher.blocks)))
+    depth = blocks and len(blocks)
+    model = Student(
+        args.model, teacher.num_classes, args.width or teacher.num_features, args.side,
+        depth=depth, drop=args.drop_path,
+    )  # fmt: skip
+    basis = model.copy_classifier(teacher).cuda()
+    if blocks:
+        model.copy_body(teacher, blocks)
     if args.init:
         model.load_state_dict(torch.load(args.init, map_location="cpu")["ema"])
     teacher.cuda().requires_grad_(False)
@@ -174,12 +184,17 @@ def main() -> None:
 
     def save(name: str) -> None:
         state = {"ema": ema.state_dict(), "model": args.model, "side": args.side}
-        state |= {"labels": model.labels, "width": model.width, "depth": args.depth}
+        state |= {"labels": model.labels, "width": model.width, "depth": depth}
         if name == "last":
             state |= {"model": model.state_dict(), "step": step}
             state |= {"optimiser": optimiser.state_dict()}
         torch.save(state, args.out / f"{name}.tmp")
         (args.out / f"{name}.tmp").rename(args.out / f"{name}.pth")
+
+    def check() -> dict:
+        # The batches of the validation photos have to fit into memory along with those for training.
+        logits = predict(ema, path, dev, args.side, args.workers, args.batch)
+        return accuracy(logits, dev.label.to_numpy())
 
     tell(
         {
@@ -200,7 +215,7 @@ def main() -> None:
             goal = look(seen)
             wanted = teacher.head(goal)
         view = view.to(memory_format=torch.channels_last)
-        return view, goal.float(), wanted.float().log_softmax(-1)
+        return view, goal.float() @ basis.T, wanted.float().log_softmax(-1)
 
     if step == 0 and args.fit and args.model != "teacher" and not args.init:
         first = loader(path, train, batches[-args.fit :], args.workers)
@@ -210,6 +225,7 @@ def main() -> None:
     fast = torch.compile(model.both)
     names = ("loss", "teacher", "label", "features", "right", "teacher_right", "same")
     total, count, waited = torch.zeros(len(names), device="cuda"), 0, 0.0
+
     since = ready = time.time()
     model.train()
     for photos, truth in loader(path, train, batches[step:], args.workers):
@@ -251,13 +267,12 @@ def main() -> None:
             total.zero_()
             count, waited, since = 0, 0.0, time.time()
         if step % max(1, steps // args.checks) == 0 and step < steps:
-            found = accuracy(predict(ema, path, dev, args.side), dev.label.to_numpy())
-            tell({"step": step, "dev": found})
+            tell({"step": step, "dev": check()})
             save("last")
             since = time.time()
         ready = time.time()
     save("final")
-    tell({"dev": accuracy(predict(ema, path, dev, args.side), dev.label.to_numpy())})
+    tell({"dev": check()})
 
 
 if __name__ == "__main__":

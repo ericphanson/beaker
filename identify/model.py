@@ -24,7 +24,7 @@ class Student(nn.Module):
     """A smaller image network, trained by distill.py to imitate a larger one.
 
     `bridge` maps the features of a pretrained network from timm to those of the teacher, so that the student can start
-    with a copy of the teacher's classifier. If the name is `teacher`, the body is the first `depth` blocks of the teacher.
+    with a copy of the teacher's classifier. If the name is `teacher`, the body is a part of the teacher, with `depth` blocks.
     """
 
     def __init__(
@@ -53,16 +53,33 @@ class Student(nn.Module):
         with torch.no_grad():
             first.weight *= (torch.tensor(STD) / torch.tensor(own)).view(1, 3, 1, 1)
 
-    def copy_classifier(self, teacher: nn.Module) -> None:
-        self.head.load_state_dict(teacher.head.state_dict())
-        if self.bridge.in_features == self.width:
-            with torch.no_grad():
-                self.bridge.weight.copy_(torch.eye(self.width))
-                self.bridge.bias.zero_()
+    @torch.no_grad()
+    def copy_classifier(self, teacher: nn.Module) -> torch.Tensor:
+        """Copies the classifier of the teacher. If the student has fewer features, they are the directions that matter
+        most for the classifier. Returns the matrix that maps the features of the teacher to them."""
+        weight = teacher.head.weight
+        if self.width == weight.shape[1]:
+            basis = torch.eye(self.width, device=weight.device)
+        else:
+            basis = torch.linalg.svd(weight, full_matrices=False).Vh[: self.width]
+        self.head.weight.copy_(weight @ basis.T)
+        self.head.bias.copy_(teacher.head.bias)
+        if self.bridge.in_features == weight.shape[1]:
+            self.bridge.weight.copy_(basis)
+            self.bridge.bias.zero_()
+        return basis
 
-    def copy_body(self, teacher: nn.Module) -> None:
-        own = self.body.state_dict()
-        weights = {k: v for k, v in teacher.state_dict().items() if k in own}
+    def copy_body(self, teacher: nn.Module, blocks: list[int]) -> None:
+        """Copies the weights of the teacher, with only some of its blocks."""
+        own, weights = self.body.state_dict(), {}
+        for name, value in teacher.state_dict().items():
+            if name.startswith("blocks."):
+                _, block, rest = name.split(".", 2)
+                if int(block) not in blocks:
+                    continue
+                name = f"blocks.{blocks.index(int(block))}.{rest}"
+            if name in own:
+                weights[name] = value
         size, old = self.body.patch_embed.grid_size, weights["pos_embed"]
         prefix = own["pos_embed"].shape[1] - size[0] * size[1]
         weights["pos_embed"] = resample_abs_pos_embed(
