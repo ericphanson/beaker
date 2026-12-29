@@ -270,12 +270,22 @@ impl Nav {
         }
     }
 
-    /// Goes back from the pages of photos in all places, because their numbers have changed.
-    pub fn leave_photos(&mut self) {
+    /// Closes the pages of photos in all places until the photos are known again. The one that was open stays in the
+    /// history, so `follow` opens it again.
+    pub fn hide_photos(&mut self) {
         for steps in &mut self.steps {
             steps.retain(|step| matches!(step, Step::Family(_) | Step::Kind(_)));
         }
-        if self.known != self.address() {
+        self.known = self.address();
+    }
+
+    /// Goes back from the page of a photo, because the photos have other numbers now.
+    pub fn leave_photos(&mut self) {
+        self.hide_photos();
+        let (address, _) = self.history.here();
+        // A sheet can have been closed since then.
+        self.over.take_if(|_| !address.contains('!'));
+        if address != self.address() {
             self.replace(Via::Tab);
         }
     }

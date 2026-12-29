@@ -467,6 +467,44 @@ fn photos_can_be_seen_while_a_server_is_silent() {
     assert_eq!(gui.state().status.failed, 0);
 }
 
+#[test]
+fn birds_keep_their_names_until_they_have_others() {
+    if !is_alone("app::tests::birds_keep_their_names_until_they_have_others") {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/names.onnx", server.local_addr().unwrap());
+    std::env::set_var("ONNX_MODEL_CACHE_DIR", folder.path().join("models"));
+    std::env::set_var("BEAKER_IDENTIFY_MODEL_URL", url);
+    let day = photos_with_lines(folder.path()).swap_remove(0);
+    fs::remove_file(day.join("birds.jsonl")).unwrap();
+    let folders = folders(folder.path());
+    let cache = Kept::new(folders.cache.clone());
+    let [found_by, _, scored_by] = work::made_by(&Options::default());
+    for (k, record) in answers().into_iter().flatten().enumerate() {
+        let photo = day.join(format!("{k}.png"));
+        let line = kept::Line {
+            id: kept::id(&photo),
+            found_by: found_by.clone(),
+            named_by: "without a place".into(),
+            scored_by: scored_by.clone(),
+            record,
+        };
+        cache.keep_record(&photo, &line);
+    }
+    let mut gui = gui([1280.0, 800.0], vec![day], folders);
+    // One photo has no bird.
+    wait_for(&mut gui, "Names in 1 of 6");
+    assert_sees(&gui, &["2 species in 6 photos", "Great Egret"]);
+    click_first(&mut gui, "Names in 1 of 6");
+    wait_for(&mut gui, "Model for names");
+    click(&mut gui, "Stop");
+    wait_for(&mut gui, "Stopped");
+    click(&mut gui, "Go on");
+    wait_for(&mut gui, "Model for names");
+}
+
 #[derive(Debug)]
 struct Dropped(PathBuf);
 
@@ -2305,7 +2343,13 @@ fn the_page_of_a_photo_opens_at_its_top() {
         }
     };
     scroll(&mut gui);
-    assert!(top(&gui) < first - 50.0, "it cannot be scrolled");
+    let scrolled = top(&gui);
+    assert!(scrolled < first - 50.0, "it cannot be scrolled");
+    // Whoever compares the notes of several photos does not scroll for each of them.
+    press(&mut gui, Key::ArrowLeft);
+    assert_eq!(gui.state().nav.photo(), Some(Item::bird(1, 0)));
+    assert!(is_near(&gui, scrolled), "{} {scrolled}", top(&gui));
+    press(&mut gui, Key::Escape);
     open(&mut gui, 1);
     assert!(is_near(&gui, first), "{} {first}", top(&gui));
     // The filters are in the same place.
@@ -2316,6 +2360,115 @@ fn the_page_of_a_photo_opens_at_its_top() {
     scroll(&mut gui);
     open(&mut gui, 0);
     assert!(is_near(&gui, first), "{} {first}", top(&gui));
+}
+
+/// Says where the photos were taken, so that their birds are named again. Nobody hears what becomes of it, because there
+/// are no such files.
+fn say_where(gui: &mut Gui) {
+    let ctx = gui.ctx.clone();
+    let mut settings = gui.state().settings.clone();
+    settings.options.near = Some([52.4, 4.9]);
+    let app = gui.state_mut();
+    app.apply(Action::Set(Box::new(settings)), &ctx);
+    (app.post.news, app.news) = channel();
+}
+
+#[test]
+fn a_photo_stays_open_while_its_birds_are_named_again() {
+    let mut records = Vec::from_iter(answers().into_iter().flatten());
+    let mut photos = sources();
+    for (is_same, address) in [
+        (true, "#species/s-Ardea_alba/p-1.0"),
+        (false, "#species/s-Ardea_alba"),
+    ] {
+        let mut gui = analyzed_at(PHONE);
+        let ctx = gui.ctx.clone();
+        for act in [
+            Action::Visit(Place::Species, Step::Kind(EGRET.0.into())),
+            Action::Enter(Step::Photo(Item::bird(1, 0))),
+            Action::Show(Over::Settings),
+        ] {
+            gui.state_mut().apply(act, &ctx);
+            step(&mut gui);
+        }
+        say_where(&mut gui);
+        gui.state_mut().apply(Action::Close, &ctx);
+        step(&mut gui);
+        if !is_same {
+            // The folder has lost its first photo in the meantime.
+            photos.remove(0);
+            records.remove(0);
+        }
+        let found = Found {
+            photos: photos.clone(),
+            ..Found::default()
+        };
+        let known = Known {
+            records: records.iter().cloned().enumerate().collect(),
+            outdated: (0..records.len()).collect(),
+            ..Known::default()
+        };
+        send(
+            &mut gui,
+            [News::Found(Arc::new(found)), News::Known(known)],
+        );
+        assert_eq!(gui.state().nav.address(), address);
+    }
+}
+
+#[test]
+fn a_collage_stays_while_its_birds_are_named_again() {
+    let mut gui = collages(PHONE);
+    let all = chosen(&gui).len();
+    click(&mut gui, "Birds");
+    click_first(&mut gui, "Killdeer");
+    click(&mut gui, "Take out");
+    settle(&mut gui);
+    let left = chosen(&gui);
+    assert_eq!(left.len(), all - 1);
+    gui.state_mut().paths = vec!["/birds/marsh".into()];
+    say_where(&mut gui);
+    examples::open(&gui.state().post);
+    settle(&mut gui);
+    assert_eq!(chosen(&gui), left);
+    click(&mut gui, "Undo");
+    settle(&mut gui);
+    assert_eq!(chosen(&gui).len(), all);
+}
+
+/// The designs for one bird begin with those that show it once.
+#[test]
+fn the_designs_for_one_bird_are_in_sight() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        let left = |gui: &Gui, kind: Kind, birds| {
+            let tile = gui.get_all_by_label(kind.title(birds)).next().unwrap();
+            tile.rect().left()
+        };
+        let first = left(&gui, Kind::Rosette, 2);
+        let tile = gui.get_all_by_label(Kind::Rosette.title(2)).next().unwrap();
+        gui.hover_at(egui::pos2(300.0, tile.rect().center().y));
+        for _ in 0..5 {
+            gui.event(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                source: egui::MouseWheelSource::Wheel,
+                delta: egui::vec2(-200.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            });
+            gui.step();
+        }
+        settle(&mut gui);
+        assert!(left(&gui, Kind::Rosette, 2) < first - 50.0, "nothing moved");
+        let bird = *places(&gui).keys().next().unwrap();
+        let ctx = gui.ctx.clone();
+        let make = Action::Make(crate::collage::Make::Of(vec![bird]));
+        gui.state_mut().apply(make, &ctx);
+        settle(&mut gui);
+        let shown = [Kind::Rosette, Kind::Guide].map(|kind| left(&gui, kind, 1));
+        assert!(0.0 <= shown[0] && shown[0] < shown[1], "{shown:?}");
+        assert!(shown[1] < size[0] / 2.0, "{shown:?}");
+    }
 }
 
 #[test]
@@ -2354,7 +2507,13 @@ fn files_for_a_share_sheet_are_only_prepared() {
     show(&mut gui, Action::Show(Over::Save));
     click(&mut gui, "Download 7 photos");
     assert_eq!(gui.state().status.handed, Some("Downloaded"));
+    // Whoever has read that in the sheet can go on.
+    show(&mut gui, Action::Close);
+    assert_sees(&gui, &["Open photos"]);
+    gui.state_mut().status.is_seen = false;
+    step(&mut gui);
     assert_sees(&gui, &["Saved"]);
+    show(&mut gui, Action::Show(Over::Save));
     let status = &mut gui.state_mut().status;
     (status.handed, status.saved) = (None, Some(Err("the disk is full".into())));
     step(&mut gui);
@@ -2448,6 +2607,12 @@ fn whoever_keeps_another_shot_can_keep_only_that() {
     };
     let mut gui = keep_another(PHONE);
     assert_sees(&gui, &["2 of 3 kept"]);
+    // The film and the buttons over the picture can still be used.
+    let message = gui.get_by_label("Only this").rect();
+    for below in ["Shot 1 of 3, sharp, kept", "Bird"] {
+        let top = gui.get_by_label(below).rect().top();
+        assert!(message.bottom() < top, "{below} is covered");
+    }
     click(&mut gui, "Only this");
     let kept = [0, 1, 2].map(|shot| gui.state().collection.keeps(shot));
     assert_eq!(kept, [true, false, false]);

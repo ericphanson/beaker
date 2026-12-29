@@ -453,7 +453,7 @@ impl Save {
             }
             What::Names => {
                 let texts = ["Table", "List of species"];
-                if let Some(k) = choice(ui, "", &texts, usize::from(plan.is_text)) {
+                if let Some(k) = choice(ui, "Format", &texts, usize::from(plan.is_text)) {
                     plan.is_text = k == 1;
                 }
             }

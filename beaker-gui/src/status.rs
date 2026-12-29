@@ -75,7 +75,7 @@ pub struct Status {
     pub trouble: Option<String>,
     /// What was opened but has no photos, with the reasons.
     pub lost: Vec<String>,
-    /// Whether the owner has seen what failed since the work began.
+    /// Whether the owner has seen what was saved and what failed since the work began.
     pub is_seen: bool,
     /// Whether beaker only reads the photos, because it needs models that the owner has not agreed to download.
     pub needs_models: bool,
@@ -256,8 +256,9 @@ impl Status {
         let is_fine = self.failed == 0
             && self.nameless.is_none()
             && self.trouble.is_none()
-            && self.lost.is_empty();
-        is_idle && (is_fine || self.is_seen) && self.saving.is_none() && !self.has_saved()
+            && self.lost.is_empty()
+            && !self.has_saved();
+        is_idle && (is_fine || self.is_seen) && self.saving.is_none()
     }
 }
 

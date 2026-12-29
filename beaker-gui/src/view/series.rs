@@ -181,6 +181,8 @@ impl View for OneSeries {
 
         let area = ui.available_rect_before_wrap();
         let above = area.with_max_y(area.bottom() - film::height(cx.frame));
+        // Whoever keeps a shot goes on with the film while a message is there.
+        cx.foot = film::height(cx.frame) + 54.0;
         ground(ui, cx, above);
         // The controls belong to the series and not to a shot, so that they stay the same.
         let ranked = cx

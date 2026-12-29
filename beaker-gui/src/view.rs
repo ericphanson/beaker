@@ -152,10 +152,11 @@ pub struct Cx<'a> {
     pub is_selecting: bool,
     /// The first photos of the series that the owner is done with.
     pub passed: &'a HashSet<usize>,
-    /// Goes up with every page that is opened, so that what belongs to a page can begin anew.
+    /// Goes up with every page that is opened, so that what belongs to a page can begin anew. The next photo is on the
+    /// same page.
     pub visit: u64,
     /// Room that a view has to leave free in what it scrolls, for the first line at the top and for the strip at the
-    /// bottom. See `View::scrolls`.
+    /// bottom. See `View::scrolls`. Messages stay above `foot`, so other views can keep them away from their buttons.
     pub room: f32,
     pub foot: f32,
     /// The height of what the view shows above the first line.

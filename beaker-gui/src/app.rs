@@ -27,7 +27,7 @@ use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
 use crate::view::{self, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View};
 use crate::widgets;
-use crate::work::{self, Handle, Job, Known, News, Post, Saved};
+use crate::work::{self, Handle, Job, Known, News, Options, Post, Saved};
 
 /// The folders for beaker's own files. In a browser and in tests there are none, and then nothing is kept.
 #[derive(Default)]
@@ -384,19 +384,14 @@ impl App {
             self.start();
             return;
         };
-        let has_names = |photo: usize| {
-            self.collection.photos[photo]
-                .birds()
-                .iter()
-                .all(|bird| bird.species.is_some())
+        let was_nameless = self.status.nameless.take().is_some();
+        let needs_names = |photo: &usize| {
+            let mut birds = self.collection.photos[*photo].birds().iter();
+            self.status.outdated.contains(photo)
+                || was_nameless && birds.any(|bird| bird.species.is_none())
         };
         let mut photos = self.collection.unanalyzed();
-        if self.status.nameless.take().is_some() {
-            let all = 0..self.collection.photos.len();
-            let nameless =
-                |&photo: &usize| self.collection.photos[photo].is_analyzed() && !has_names(photo);
-            photos.extend(all.filter(nameless));
-        }
+        photos.extend((0..self.collection.photos.len()).filter(needs_names));
         self.status.begin();
         let (options, kept) = (self.settings.options.clone(), self.kept.clone());
         self.work = Some(work::analyze(
@@ -460,6 +455,10 @@ impl App {
                 self.collection.set_rules(self.settings.rules);
                 if let Some((collage, paths)) = self.last_collage.take() {
                     self.views.collages = collage.move_to(&paths, &self.collection);
+                    let now = self.collection.photos.iter();
+                    if !now.map(|photo| &photo.source.path).eq(&paths) {
+                        self.nav.leave_photos();
+                    }
                 }
                 let problem = |(path, error): &(String, _)| format!("{path}: {error:#}");
                 self.status.lost = found.problems.iter().map(problem).collect();
@@ -792,12 +791,12 @@ impl App {
             Action::SortPhotos(order) => self.set(|settings| settings.photos = order),
             Action::Resize(size) => self.set(|settings| settings.size = size),
             Action::Set(settings) => {
-                let has_other_options = settings.options != self.settings.options;
+                let before = self.settings.options.clone();
                 self.set(|own| *own = *settings);
                 self.collection.set_rules(self.settings.rules);
-                if has_other_options && !self.paths.is_empty() {
+                if self.settings.options != before && !self.paths.is_empty() {
                     // The parts that were made in the same way are kept, so this can be over at once.
-                    self.reopen();
+                    self.reopen(&before);
                 }
             }
 
@@ -934,6 +933,7 @@ impl App {
                 if !is_shared {
                     self.status.handed = Some("Downloaded");
                 }
+                self.status.is_seen = true;
             }
             Action::CopyText(text) => {
                 ctx.copy_text(text);
@@ -1052,11 +1052,15 @@ impl App {
         }
     }
 
-    /// Starts the work again with other options, without going anywhere else.
-    fn reopen(&mut self) {
+    /// Starts the work again with other options than `before`, without going anywhere else.
+    fn reopen(&mut self, before: &Options) {
+        let [found_by, _, _] = work::made_by(before);
+        // Another search for birds gives them other numbers.
+        let has_same_birds = work::made_by(&self.settings.options)[0] == found_by;
+        let collage = self.collage().filter(|_| has_same_birds);
         self.close();
-        // The numbers of photos can be other ones after the search.
-        self.nav.leave_photos();
+        self.last_collage = collage;
+        self.nav.hide_photos();
         self.start();
     }
 
@@ -1226,7 +1230,15 @@ impl App {
         };
         let page = (self.nav.place, self.nav.steps().to_vec());
         if self.page != page {
-            (self.page, self.visit) = (page, self.visit + 1);
+            // The next photo is on the same page.
+            let of_photo = |(place, steps): &(Place, Vec<Step>)| match steps.last() {
+                Some(Step::Photo(_)) => Some((*place, steps.len())),
+                _ => None,
+            };
+            if of_photo(&page).is_none_or(|here| of_photo(&self.page) != Some(here)) {
+                self.visit += 1;
+            }
+            self.page = page;
             // "This" is another shot now.
             let is_past = |message: &mut Message| matches!(message.act, Some((_, Action::Only(_))));
             self.message.take_if(is_past);

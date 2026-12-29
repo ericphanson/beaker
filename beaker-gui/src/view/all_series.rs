@@ -412,8 +412,12 @@ impl View for End {
         let mut verbs = vec![undo, Verb::Space];
         let kept = kept(cx).len();
         if kept > 0 {
-            let kept = beaker::count(kept, "photo");
-            let save = Verb::new(format!("Save the {kept}"), Action::Show(Over::Save));
+            let text = match cx.frame {
+                // Beside a phone on its side, buttons are narrow.
+                Frame::Side => "Save".into(),
+                _ => format!("Save the {}", beaker::count(kept, "photo")),
+            };
+            let save = Verb::new(text, Action::Show(Over::Save));
             verbs.push(save.look(Look::Main));
         }
         verbs
