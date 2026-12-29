@@ -6,6 +6,7 @@
 
     uv run evaluation/detector/disagree.py make --data DIR --part dev NAME NAME [--limit 6]
     uv run evaluation/detector/disagree.py collect --data DIR --part dev ANSWERS.csv [SECOND.csv [THIRD.csv]]
+    uv run evaluation/detector/disagree.py again --data DIR --part dev ORDER [ANSWERS.csv SECOND.csv]
 
 NAME is a run of score.py. `make` draws sheets with question 3 of INSTRUCTIONS.md about all photos in which one of the runs has
 a false bird and which nobody has judged. The runs are mixed, and nothing shows which one drew an outline. A tenth of the
@@ -13,6 +14,9 @@ items comes twice, and there are controls. The questions are:
 
 photo   (Open Images) as in sheets.py: the labeled bird, or one false box of a photo without birds, is outlined
 extra   (PASCAL VOC, Doñana) one false box is outlined: at most three of a photo
+
+`again` draws the same items in another random order, or only those on which two files of answers differ. It is for a judge who
+answers twice. `collect` takes such answers as ANSWERS.csv:ORDER.
 
 `collect` adds the answers to judged.csv. A photo with a living bird that has no label no longer counts for false birds, for
 any detector.
@@ -119,12 +123,17 @@ def make(args) -> None:
             items.append(item)
     again = chance.sample(items, round(TWICE * len(items)))
     items += [Item(**asdict(item) | {"copy": 1}) for item in again]
+    folder, key = folder_of(args)
+    draw(args, items, "places", folder, key)
+    print(f"{len(again)} of the items twice")
+
+
+def draw(args, items: list[Item], order: str, folder: Path, key: Path) -> None:
     rows = [[] for _ in range(-(-len(items) // ITEMS["photo"]))]
-    for item in shuffled(items, "places"):
+    for item in shuffled(items, order):
         free = [r for r in rows if len(r) < ITEMS["photo"]]
         apart = [r for r in free if all(o.id != item.id for o in r)]
         min(apart or free, key=len).append(item)
-    folder, key = folder_of(args)
     folder.mkdir(parents=True, exist_ok=True)
     told = []
     for number, row in enumerate(rows, 1):
@@ -138,14 +147,49 @@ def make(args) -> None:
             item.sheet, item.item = sheet, n
             told.append(asdict(item))
     key.write_text(json.dumps(told, indent=0))
-    print(
-        f"{folder}: {len(rows)} sheets, {len(told)} items, {len(again)} of them twice"
-    )
+    print(f"{folder}: {len(rows)} sheets, {len(told)} items")
+
+
+def same(k: dict) -> tuple:
+    return k["question"], k["id"], str(k["boxes"]), k["copy"]
+
+
+def judges_of(args, key: list[dict]) -> list[dict]:
+    """The answers of each judge, by the places of the first order."""
+    judges = []
+    for n, name in enumerate(args.answers):
+        path, _, order = name.partition(":")
+        if not order:
+            judges.append(read_answers(Path(path), key, n > 1))
+            continue
+        other = json.loads((args.data / f"key-{args.part}-{order}.json").read_text())
+        said = read_answers(Path(path), other)
+        said = {same(k): said[k["sheet"], k["item"]] for k in other}
+        judges.append(
+            {(k["sheet"], k["item"]): said[same(k)] for k in key if same(k) in said}
+        )
+    return judges
+
+
+def again(args) -> None:
+    key = json.loads((args.data / f"key-{args.part}.json").read_text())
+    judges = judges_of(args, key)
+    if judges:
+        places = [(k["sheet"], k["item"]) for k in key]
+        differ = [majority([j[p] for j in judges]) is None for p in places]
+        key = [
+            k
+            for k, no in zip(key, differ, strict=True)
+            if no and not k["copy"] and not k["truth"]
+        ]
+    folder = args.data / "sheets" / f"{args.part}-{args.order}"
+    told = args.data / f"key-{args.part}-{args.order}.json"
+    draw(args, [Item(**k) for k in key], args.order, folder, told)
 
 
 def collect(args) -> None:
     key = json.loads((args.data / f"key-{args.part}.json").read_text())
-    judges = [read_answers(path, key, n > 1) for n, path in enumerate(args.answers)]
+    judges = judges_of(args, key)
     known = [k for k in key if k["truth"]]
     for n, judge in enumerate(judges[:2], 1):
         good = sum(right(k, judge[k["sheet"], k["item"]]) for k in known)
@@ -158,6 +202,15 @@ def collect(args) -> None:
             f"judge {n}: {good} of {len(known)} controls right; of {len(pairs)} items"
         )
         print(f"    twice, {same[0]} got the same kind and {same[1]} the same number")
+    if len(judges) > 1:
+        places = [
+            (k["sheet"], k["item"]) for k in key if not k["truth"] and not k["copy"]
+        ]
+        pairs = [(judges[0][p], judges[1][p]) for p in places]
+        kinds = sum(a[0] == b[0] for a, b in pairs)
+        print(
+            f"both: the same kind for {kinds} of {len(pairs)}, everything for {sum(a == b for a, b in pairs)}"
+        )
     rows, open_ = [], []
     for k in key:
         if k["truth"] or k["copy"]:
@@ -193,15 +246,18 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    draw, take = commands.add_parser("make"), commands.add_parser("collect")
-    draw.add_argument("runs", nargs="+")
-    take.add_argument("answers", nargs="+", type=Path)
-    for command in (draw, take):
+    first, take = commands.add_parser("make"), commands.add_parser("collect")
+    more = commands.add_parser("again")
+    first.add_argument("runs", nargs="+")
+    more.add_argument("order")
+    for command, count in ((take, "+"), (more, "*")):
+        command.add_argument("answers", nargs=count, metavar="ANSWERS.csv[:ORDER]")
+    for command in (first, take, more):
         command.add_argument("--data", type=Path, required=True)
         command.add_argument("--part", required=True)
         command.add_argument("--judged", type=Path, default=HERE / "judged.csv")
     args = parser.parse_args()
-    {"make": make, "collect": collect}[args.command](args)
+    {"make": make, "collect": collect, "again": again}[args.command](args)
 
 
 if __name__ == "__main__":

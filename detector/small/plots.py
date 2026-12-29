@@ -16,8 +16,8 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parents[1] / "tools"))
-import plots  # noqa: E402
-from plots import AQUA, BLUE, GRAY, ORANGE, figure, label, plot, running_median  # noqa: E402
+import plots
+from plots import AQUA, BLUE, GRAY, ORANGE, figure, label, plot, running_median
 
 LOSSES = {
     "vfl": ("Loss for the scores", (3.85, 5.1)),
