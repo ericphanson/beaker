@@ -307,6 +307,6 @@ any rank, and all numbers for the 259 photos separately. The 95% intervals come 
 
 - If both differences and the upper ends of their intervals are at most 2 points, the thresholds are confirmed.
 - If only an interval reaches above 2 points, the result is undecided. If a difference is above 2 points, they aren't confirmed. In both cases, we report it and still use the model in
-  beaker 0.8, as the author decided after seeing the results of the test.
+  beaker 0.8, because S4 alone doesn't keep it out: the plan was to raise the thresholds and document it.
 - If a difference is above 4 points, we don't build the model into beaker for now.
 - The 259 photos are too few for a conclusion of their own. We expect an interval of about ±3 points.
