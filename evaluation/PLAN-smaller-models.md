@@ -73,6 +73,27 @@ switching the score off by default. Coarser weights only save 1.4 MB here, at a 
   is at least 3 times as fast. Choices use the training photos of other photographers, so each test runs once.
 - **Cost:** $0.50, at most $1.00. If Q1 fails, HGNetV2 b0 gets one attempt. Layers on the detector's features would need a new training for each new detector.
 
+### Corrections before the training
+
+We checked this part of the plan on 29 December 2026, before the training and before anyone compared the new network with the present one:
+
+- **Training photos.** The 142,000 photos included some by photographers of the evaluation sets, and photos from COCO and CUB-200-2011, which don't
+  name their photographers. The new list leaves them out. It has 80,126 photos from Open Images that the detector wasn't trained on, and 61,874 from
+  the detector's training set (iNaturalist and Open Images). As before, the total is 142,000.
+- **Validation photos.** iNaturalist 2017 and the older photos from Open Images aren't split by photographer. We use the 1,648 photos of the small
+  detector's second validation set instead, whose photographers have no other photo in the list.
+- **HGNetV2 b0** can only replace MobileNetV4 because of the validation photos. If we tried it after a failed test, the test would run twice.
+- **The present score** is what `beaker quality` prints with the released model, and the test runs the same program with the new file. "Mean
+  difference" means the mean absolute difference.
+- **Intervals.** Q1 and Q2 had none. In addition to the criteria above, the 95% interval over photographers must stay above 0.96 for the rank
+  correlation, below 1.1 points for the mean difference, and above 87% for the order of the pairs. For SPAQ, which names no photographers, we resample
+  groups of ten photos with consecutive numbers.
+- **Speed** was measured with untrained weights. Q4 uses the trained file: at least 3 times as fast as the present web file in WebAssembly with one and
+  two threads, and as the present file in ONNX Runtime with one and four threads. WebAssembly memory must be at most half.
+- **On the validation photos** we compute the same measures: rank correlation and mean difference; the order of two crops of the same photo that differ
+  by 1 point or more; and the rank correlation with people on the validation photos of `sharpness/` from BID and SPAQ. If the best of two training runs
+  has a rank correlation below 0.965, we stop without the test.
+
 ## Species model
 
 **Why train, if coarser weights halve the download already?** They change neither the time nor the memory. Networks with convolutions are 3 to 8 times as fast with one
