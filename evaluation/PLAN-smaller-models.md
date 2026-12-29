@@ -36,8 +36,8 @@ points, and 1.0 ± 0.7 with location.
 
 - **The coarser detector** also reports 1.4 fewer false birds per 100 photos, but misses 1.0 point more beaks [+0.2, +1.9]. We chose it on these photos.
 - **All models together** are a download of 65 MB in a browser now, and 44 MB without training (20.1 + 14.9 + 6.4 for quality + 2.2 for cutouts).
-- **Speed, memory and the time to open a file don't change** in WebAssembly, and native ONNX Runtime opens the files. We didn't try them with WebGPU, but the graph is the
-  same.
+- **Speed, memory and the time to open a file don't change** in WebAssembly (measured with a coarser detector). Native ONNX Runtime runs the files. We tried neither the
+  species model in WebAssembly nor any of them with WebGPU, but the graphs are the same.
 - **Fewer bits per weight** (three weights in 16 bits, as `tools/shrink.py --most` can do) are not better. The detector's file is as small to download (20.3 MB), but
   WebAssembly memory grows from 440 to 678 MB, and from 352 to 669 MB for the species model, because it doesn't shrink after the weights are unpacked. With 4 bits, the
   species model loses 3 to 4 points. The engines for Macs can't read either format.
