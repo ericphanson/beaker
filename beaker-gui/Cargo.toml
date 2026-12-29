@@ -50,3 +50,13 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = "debuginfo"
+opt-level = "s"
+
+# What takes the most time stays fast.
+[profile.web.package]
+beaker.opt-level = 3
+beaker-collage.opt-level = 3
+fast_image_resize.opt-level = 3
+image.opt-level = 3
+image-webp.opt-level = 3
+zune-jpeg.opt-level = 3

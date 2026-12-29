@@ -55,7 +55,7 @@ web-build:
     npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
     mkdir -p "$site"
     rm -rf "${site:?}"/app* "${site:?}"/ort* "${site:?}"/examples*
-    wasm-bindgen --target web --no-typescript --out-dir "$site/app" "$wasm"
+    wasm-bindgen --target web --no-typescript --remove-name-section --out-dir "$site/app" "$wasm"
     # Directories are named after their version, because browsers and sw.js keep the files in them
     version() { find "$1" -type f | sort | xargs cat | git hash-object --stdin | cut -c1-12; }
     runtime=beaker-gui/web/node_modules/onnxruntime-web
