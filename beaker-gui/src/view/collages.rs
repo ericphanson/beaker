@@ -1037,10 +1037,12 @@ impl Collages {
         } else if self.touch.is_none() {
             let (begins, is_long) = (response.drag_started(), response.long_touched());
             let seat = self.seat_at(origin.filter(|_| begins || is_long));
-            match (seat, self.pin().zip(at)) {
+            match (seat, self.pin().zip(origin)) {
                 // The circle lies on the birds. Beside them, it comes to the finger.
-                (seat, Some((pin, at))) if (begins || is_long) && (is_on_pin || seat.is_none()) => {
-                    let off = pin - fraction(canvas, at);
+                (seat, Some((pin, origin)))
+                    if (begins || is_long) && (is_on_pin || seat.is_none()) =>
+                {
+                    let off = pin - fraction(canvas, origin);
                     self.touch = Some(Touch::Aim(if is_on_pin { off } else { Point::default() }));
                 }
                 (Some(seat), _) if begins && self.can_move() || is_long => {
