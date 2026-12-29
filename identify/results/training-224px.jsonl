@@ -1,0 +1,25 @@
+{"step": 400, "of": 23437, "loss": 7.749, "right": 0.021, "photos_per_s": 1454, "waiting_for_data": 0.001, "gpu_gb": 19.6}
+{"step": 1600, "of": 23437, "loss": 3.559, "right": 0.485, "photos_per_s": 1715, "waiting_for_data": 0.001, "gpu_gb": 19.6}
+{"step": 2200, "of": 23437, "loss": 3.187, "right": 0.567, "photos_per_s": 1719, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 2400, "of": 23437, "loss": 3.146, "right": 0.573, "photos_per_s": 1715, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 2600, "of": 23437, "loss": 3.105, "right": 0.581, "photos_per_s": 1710, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 3000, "of": 23437, "loss": 3.034, "right": 0.597, "photos_per_s": 1691, "waiting_for_data": 0.001, "gpu_gb": 19.6}
+{"step": 3200, "of": 23437, "loss": 2.979, "right": 0.611, "photos_per_s": 1689, "waiting_for_data": 0.001, "gpu_gb": 19.6}
+{"step": 11400, "of": 23437, "loss": 2.132, "right": 0.811, "photos_per_s": 1720, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 11600, "of": 23437, "loss": 2.134, "right": 0.809, "photos_per_s": 1720, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 12200, "of": 23437, "loss": 2.109, "right": 0.818, "photos_per_s": 1703, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 12400, "of": 23437, "loss": 1.993, "right": 0.85, "photos_per_s": 1697, "waiting_for_data": 0.001, "gpu_gb": 19.6}
+{"step": 12600, "of": 23437, "loss": 1.997, "right": 0.848, "photos_per_s": 1695, "waiting_for_data": 0.001, "gpu_gb": 19.6}
+{"step": 12800, "of": 23437, "loss": 2.006, "right": 0.844, "photos_per_s": 1678, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 13200, "of": 23437, "loss": 2.013, "right": 0.842, "photos_per_s": 1710, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 13600, "of": 23437, "loss": 2.004, "right": 0.844, "photos_per_s": 1716, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 13800, "of": 23437, "loss": 2.001, "right": 0.844, "photos_per_s": 1611, "waiting_for_data": 0.001, "gpu_gb": 19.6}
+{"step": 14000, "of": 23437, "loss": 1.998, "right": 0.845, "photos_per_s": 1603, "waiting_for_data": 0.003, "gpu_gb": 19.6}
+{"step": 14200, "of": 23437, "loss": 1.989, "right": 0.847, "photos_per_s": 1412, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 15200, "of": 23437, "loss": 1.893, "right": 0.874, "photos_per_s": 1189, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 15600, "of": 23437, "loss": 1.894, "right": 0.875, "photos_per_s": 1721, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 17000, "of": 23437, "loss": 1.798, "right": 0.9, "photos_per_s": 1721, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 19400, "of": 23437, "loss": 1.739, "right": 0.916, "photos_per_s": 1720, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 23200, "of": 23437, "loss": 1.681, "right": 0.932, "photos_per_s": 1720, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"step": 23400, "of": 23437, "loss": 1.677, "right": 0.933, "photos_per_s": 1721, "waiting_for_data": 0.0, "gpu_gb": 19.6}
+{"dev": {"top1": 0.875, "top5": 0.9625}}
