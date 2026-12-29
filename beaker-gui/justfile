@@ -60,7 +60,7 @@ web-build:
     npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
     mkdir -p "$site"
     rm -rf "${site:?}"/app* "${site:?}"/ort* "${site:?}"/examples*
-    wasm-bindgen --target web --no-typescript --out-dir "$site/app" "$wasm"
+    wasm-bindgen --target web --no-typescript --remove-name-section --out-dir "$site/app" "$wasm"
     # Directories are named after their version, because browsers and sw.js keep the files in them
     version() { find "$1" -type f | sort | xargs cat | git hash-object --stdin | cut -c1-12; }
     runtime=beaker-gui/web/node_modules/onnxruntime-web
@@ -69,16 +69,20 @@ web-build:
     # Three builds: for the CPU, and for WebGPU in browsers with and without JSPI. A visitor downloads one of them
     cp "$runtime"/dist/{ort.{wasm,jspi,webgpu}.min.mjs,ort-wasm-simd-threaded{,.jspi,.asyncify}.{mjs,wasm}} "$site/$ort"
     mkdir "$site/examples"
-    cp -r beaker-gui/examples/{*.webp,cutouts} "$site/examples"
+    cp -r beaker-gui/examples/{*.webp,small,cutouts} "$site/examples"
     examples=examples-$(version "$site/examples")
     mv "$site/examples" "$site/$examples"
     sed "s|\./ort/|./$ort/|g; s|\./examples|./$examples|g" beaker-gui/web/page.js > "$site/app/page.js"
     cp beaker-gui/web/{worker,frames,studio}.js "$site/app"
     app=app-$(version "$site/app")
     mv "$site/app" "$site/$app"
+    session=$(cd "$site/$app" && echo snippets/*/src/session_web.js)
     # sw.js drops the directories that the page does not name
-    sed "s|\./app/|./$app/|g; s|</html>|<!-- $ort $examples -->\n</html>|" beaker-gui/web/index.html > "$site/index.html"
-    cp beaker-gui/web/{sw.js,models.md5} LICENSE NOTICE "$site"
+    sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|</html>|<!-- $ort $examples -->\n</html>|" \
+        beaker-gui/web/index.html > "$site/index.html"
+    cat beaker-gui/web/node_modules/fzstd/umd/index.js beaker-gui/web/sw.js > "$site/sw.js"
+    node beaker-gui/web/pack.mjs "$site"/*/*.wasm
+    cp beaker-gui/web/models.md5 LICENSE NOTICE "$site"
     du -h "$site"/*
 
 # Add the licenses of everything in target/site to it, as for each published version. Needs cargo-about and a network
@@ -89,6 +93,10 @@ web-licenses:
 web port="8080": web-build
     python3 scripts/pages.py models target/site
     node beaker-gui/web/serve.mjs target/site {{ port }}
+
+# Measure visits to the website in target/site on slow connections and processors (options: evaluation/web/visit.mjs)
+web-visit *options:
+    node evaluation/web/visit.mjs target/site {{ options }}
 
 # Test how the website in target/site loads and what it stores. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
 web-test:

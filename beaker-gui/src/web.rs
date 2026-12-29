@@ -32,6 +32,9 @@ extern "C" {
     /// Adds lines to a file that is stored about the photos.
     pub fn append(name: &str, text: &str);
 
+    /// The file with this cutout of an example. The first call loads it, and there is a new frame when it has arrived.
+    pub fn cutout(name: &str) -> Option<Vec<u8>>;
+
     /// Keeps the screen on, or no longer.
     #[wasm_bindgen(js_name = stayAwake)]
     pub async fn stay_awake(is_wanted: bool);

@@ -10,6 +10,9 @@
 // GitHub's CDN can answer with an old copy for ten minutes, even after a deployment, and also keeps "not found" that long.
 // Its servers switch to a new version one after the other, in about a minute. See `fresh`.
 //
+// Programs are downloaded in Zstandard, which takes a quarter to a third less than the gzip of GitHub Pages. The build adds
+// the library `fzstd` to the top of this file, because browsers do not unpack Zstandard for scripts.
+//
 // This leaves everything else alone: previews in pr/ have a service worker of their own, and the page keeps the models.
 
 const CACHE = `site ${registration.scope}`;
@@ -18,11 +21,33 @@ const [NEXT, LAST] = ['next', 'last'].map(name => `${registration.scope}${name}.
 addEventListener('install', () => skipWaiting());
 addEventListener('activate', event => event.waitUntil(clients.claim()));
 addEventListener('fetch', event => {
-  const { url, method } = event.request;
+  const { method } = event.request;
+  const url = event.request.url.replace(/[?#].*/, '');
   if (method !== 'GET' || !url.startsWith(registration.scope)) return;
-  const path = url.slice(registration.scope.length).replace(/[?#].*/, '');
-  if (path === '' || path === 'index.html') event.respondWith(page(event));
-  if (/^(app|ort|examples)-[^/]+\//.test(path)) event.respondWith(file(event, path));
+  const answer = coming.get(url) ?? find(url, event);
+  coming.delete(url);
+  if (answer) event.respondWith(answer);
+});
+
+// Returns nothing for what this file leaves alone. `event` keeps the service worker alive.
+function find(url, event) {
+  const path = url.slice(registration.scope.length);
+  if (path === '' || path === 'index.html') return page(event);
+  if (/^(app|ort|examples)-[^/]+\//.test(path)) return file(url, event, path);
+}
+
+// On the first visit the page loads a second time, and tells before what it is going to need. So the downloads begin at
+// once and all together. Each answer can be used once.
+const coming = new Map();
+
+addEventListener('message', event => {
+  const { soon = [], started } = event.data;
+  for (const url of soon) {
+    const answer = find(url, event);
+    coming.set(url, answer);
+    event.waitUntil(answer.catch(() => {}));
+  }
+  if (started) event.waitUntil(update(started));
 });
 
 async function page(event) {
@@ -35,18 +60,40 @@ async function page(event) {
   return response;
 }
 
-async function file(event, path) {
+async function file(url, event, path) {
   const cache = await caches.open(CACHE);
-  const kept = await cache.match(event.request);
+  const kept = await cache.match(url);
   if (kept) return kept;
-  let answer = await fetch(event.request);
+  let answer = await (path.endsWith('.wasm') && unpacked(url)) || await fetch(url);
   for (let wait = 1000; answer.status === 404 && wait < 60_000; wait *= 2) {
     await new Promise(resolve => setTimeout(resolve, wait));
     answer = await fresh(path);
   }
   const response = isolated(answer);
-  if (response.ok) event.waitUntil(cache.put(event.request, response.clone()));
+  if (response.ok) event.waitUntil(cache.put(url, response.clone()));
   return response;
+}
+
+// Returns nothing if the smaller file is not there. Tells the pages how much of it has arrived.
+async function unpacked(url) {
+  const answer = await fetch(`${url}.zst`).catch(() => null);
+  if (!answer?.ok) return;
+  const size = answer.headers.get('Content-Length');
+  let zstd, bytes = 0;
+  const unpack = new TransformStream({
+    start: out => { zstd = new fzstd.Decompress(part => part.length && out.enqueue(part)); },
+    transform(part) {
+      bytes += part.length;
+      if (size) tell({ loaded: Math.min(bytes / size, 1) });
+      zstd.push(part);
+    },
+    flush: () => zstd.push(new Uint8Array(), true),
+  });
+  return new Response(answer.body.pipeThrough(unpack), { headers: { 'Content-Type': 'application/wasm' } });
+}
+
+async function tell(message) {
+  for (const page of await clients.matchAll({ includeUncontrolled: true })) page.postMessage(message);
 }
 
 // Loads a file past the CDN, which ignores queries but takes a path with more slashes for another file. Their number
@@ -57,8 +104,6 @@ function fresh(path) {
 }
 
 // The page of the version whose files are in this directory has started. Drops all versions but this one and the last.
-addEventListener('message', event => event.waitUntil(update(event.data.started)));
-
 async function update(directory) {
   const cache = await caches.open(CACHE);
   const html = async url => (await cache.match(url))?.text();

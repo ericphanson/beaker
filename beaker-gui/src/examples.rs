@@ -60,8 +60,12 @@ pub fn birds() -> Vec<(&'static str, &'static PixelRect, Bird)> {
         .collect()
 }
 
-/// The folder on the site.
+/// The folder on the site, and that of the smaller versions in it.
 pub const FOLDER: &str = "examples";
+pub const SMALL: &str = "small";
+/// The longest sides of the photos and of the smaller versions.
+pub const SIDE: u32 = 1400;
+pub const SMALL_SIDE: u32 = 640;
 
 /// Opens the photos with everything that is known about them.
 pub fn open(post: &Post) {
@@ -98,7 +102,10 @@ mod tests {
         assert_eq!(list().len(), results.records.len());
         assert!(list().is_sorted_by_key(|example| &example.file));
         for (example, record) in list().iter().zip(results.records) {
-            assert!(folder.join(&example.file).exists(), "{}", example.file);
+            for (folder, side) in [(folder.clone(), SIDE), (folder.join(SMALL), SMALL_SIDE)] {
+                let (width, height) = image::image_dimensions(folder.join(&example.file)).unwrap();
+                assert_eq!(width.max(height), side, "{}", example.file);
+            }
             assert!(example.source.starts_with("https://"));
             assert_eq!(record.photo, example.file);
             assert!(record.birds.is_some_and(|birds| !birds.is_empty()));
