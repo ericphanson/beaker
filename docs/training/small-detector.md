@@ -1,6 +1,6 @@
 # Training a smaller detector
 
-This page explains how we are trying to replace the detector of beaker 0.7 with a much smaller one, and why. The code and all measurements are in [detector/small/README.md](../../detector/small/README.md), and the criteria are in the [plan](../../evaluation/detector/PLAN-small.md).
+This page explains how we trained a much smaller replacement for the detector of beaker 0.7, and why it took two attempts. The code and all measurements are in [detector/small/README.md](../../detector/small/README.md), and the criteria are in the [plan](../../evaluation/detector/PLAN-small.md).
 
 Claude, an AI model, made almost all of the decisions, on 28 and 29 December 2026. The author of beaker asked for a smaller detector, provided the budget, and asked for more training after the first attempt had failed.
 
@@ -11,12 +11,12 @@ Claude, an AI model, made almost all of the decisions, on 28 and 29 December 202
 | Network | D-FINE-S, 10.2 million weights | the same |
 | Starts from | Objects365 and COCO weights | the first attempt and 300,000 more samples |
 | Photos | 125,600, later 28,404 more | 410,237 |
-| Samples | 0.6 + 1.5 million | 8.5 million (planned) |
-| GPU | RTX 3090, about 7 hours | RTX 5090, about 11.5 hours |
-| Cost | about $2 | about $14 with all experiments (estimate) |
-| Result | 2.6 times as fast, but not good enough | [see below](#result) |
+| Samples | 0.6 + 1.5 million | 7.6 million, and 1.3 million that were [lost](#the-overflow) |
+| GPU | RTX 3090, about 7 hours | RTX 5090, about 12 hours |
+| Cost | about $2 | about $15 with all experiments and the test (estimate) |
+| Result | 2.6 times as fast, but not good enough | 2.9 times as fast, and finds at least as many birds; [details](#result) |
 
-We fixed the criteria before the first training. The small detector failed two of them, so beaker doesn't use it.
+We fixed 14 criteria before the first training. The first detector failed two of them on the validation photos, so we never used it. The second one passed 9 in the final test and failed 5, but the author had decided before the test that a small difference to the present detector is acceptable.
 
 ## The problem
 
@@ -135,28 +135,63 @@ After 7.1 million samples, the training broke, and we only noticed it more than 
 
 **The fix.** We stopped the training at 8.1 million samples. Then we trained for 800,000 more samples from the average after 6.8 million, which was intact, with the attention in 32 bits and the learning rate that the schedule had at that point. The program now also stops if the factor becomes too small.
 
-The large scores don't even have a purpose. Nearly all of their size comes from a bias in the keys of the attention that adds the same number to all scores of a query, and the softmax cancels it. The exported file doesn't have this bias anymore, so the largest score is 312 instead of 60,200, and engines that use 16-bit numbers on GPUs are safe, too.
+The large scores don't even have a purpose. Nearly all of their size comes from a bias in the keys of the attention that adds the same number to all scores of a query, and the softmax cancels it. The exported file doesn't have this bias anymore, so the largest score in this layer is a few hundred instead of 60,200. This doesn't mean that engines with 16-bit numbers are safe: when we checked the finished file, one step of the decoder, a division by a very small number, reached 100,000. We haven't tested such an engine.
 
 **The cost.** About $1.80 and two and a half hours for the broken part and its replacement. The result hardly suffered, because it had almost stopped rising: the last 800,000 samples added 0.1 points.
 
 ## What gave us confidence, and what were the risks
 
-Before the first attempt, we knew that D-FINE-S was fast, and the small network for cutouts had shown what good labels can do. Whether the quality would be enough was open. Our main hope for the second attempt is that the first one was still improving after 2.1 million samples, while D-FINE's own recipe uses 15 million. But in the experiments, 500,000 more samples only brought 0.3 points.
+Before the first attempt, we knew that D-FINE-S was fast, and the small network for cutouts had shown what good labels can do. Whether the quality would be enough was open. Our main hope for the second attempt was that the first one was still improving after 2.1 million samples, while D-FINE's own recipe uses 15 million. But in the experiments, 500,000 more samples only brought 0.3 points.
 
 | Risk | What we did | What happened |
 |---|---|---|
 | Fast, but never good enough | a check after 250,000 samples | passed, but the final criteria failed |
 | A long training for nothing | short experiments first, and the check at 40% | average recall rose from 85.2% to 87.4% by then, so it went on |
 | Training photos too close to validation or test photos | compared pictures and photographers | 4,381 copies left out, and 40 photos in a last check |
-| Choices fit the validation photos too well | 1,947 new validation photos | the first detector is behind there, too (94.1% and 97.2%) |
+| Choices fit the validation photos too well | 1,947 new validation photos | the first detector is behind there, too (94.1% and 97.2%); the final test agrees with the validation of the second one |
+| A failure at night, with nobody watching | the training ends if the loss isn't a number or the results fall twice | neither happened when the training [broke](#the-overflow), which cost more than an hour |
+| The small file is worse than the trained network | both possible files compared with the 32-bit weights | recall on one of three validation sets is almost a point lower, and we don't know why |
+| The file doesn't run everywhere | speed measured in WebAssembly, natively and with WebGPU | WebGPU can't open it, which we only noticed in the last measurement |
 
 ## What we would do differently
 
 - Compare the length with the published recipe before the first training, not after it.
 - Use a second validation set from the start. We chose the input size and the thresholds of the first detector on the same photos that we used to judge it.
 
-Even if the second attempt works, we won't know which change helped, because the budget only allowed one long training, and we changed the photos, the length and the teacher at the same time.
+- Open the packed file with every engine before the training. A file of the first attempt would have shown the problem with WebGPU a day earlier.
+- Record the largest values inside the network during a long training with 16-bit numbers.
+
+The second attempt worked, but we don't know which change helped. The budget only allowed one long training, and we changed the photos, the length and the teacher at the same time.
 
 ## Result
 
-The training is still running.
+**A decision before the test.** After 7.4 million samples, the author of beaker looked at the validation results: the small detector found 87.6% of the birds in our validation photos, and the present one 88.9%. In flocks it was 88.4% and 85.2%, and on the second validation set 97.9% and 97.2%. The author decided that a difference of this size doesn't keep the small detector out of beaker, even if one of our criteria fails. We didn't change the criteria. The small detector would only have been rejected if the test had shown something clearly worse, or clearly more false positives.
+
+**The test.** Then we ran both detectors once on photos that we had kept aside. We judged the 148 boxes and photos on which they disagreed without knowing which detector had drawn a box. The last column shows the 95% interval of the difference:
+
+| | Present | Small | Difference |
+|---|---|---|---|
+| Birds found | 89.1% | 89.7% | −1.0 to +2.5 points |
+| Birds found in photos of flocks | 82.5% | 85.2% | +1.5 to +4.0 |
+| Photos without birds that get one | 23.5% | 17.2% | −11.1 to −1.4 |
+| False positives per 100 photos | 22.4 | 23.7 | −6.1 to +10.5 |
+| Heads right | 91.5% | 93.7% | +0.2 to +4.4 |
+| Beaks right | 90.0% | 86.5% | −6.0 to −0.9 |
+| Time per photo in WebAssembly, 2 threads | 1,022 ms | 358 ms | 2.9 times as fast |
+| File, compressed for the download | 28.4 MB | 8.5 MB | |
+
+Most of the photos without birds in this test are difficult on purpose: they show things that resemble birds.
+
+**What failed.** Five of the 14 criteria:
+
+- **False positives.** The limit was 1 more per 100 photos, and the small detector has 1.3 more. The interval is wide, because a single photo can decide: on one beach, it mistakes 44 seals for birds, and the present detector 16.
+- **Beaks.** It misses 3.5 points more of them. The limit was 2.
+- **Habitats.** It reports one less often, but it isn't wrong more often when it does.
+- **Culling.** `beaker cull` puts the shots that people preferred above others in 59.7% of the comparisons instead of 61.5%. The limit was 1 point, and the interval includes no difference.
+- **WebGPU.** The file can't be opened with it, because the engine is missing one conversion that our 5-bit weights need. With the weights stored in another way, the file opens, but it takes 30.2 ms instead of 28.9.
+
+So the small detector mainly helps phones and computers without a fast GPU, and it makes the download smaller. It doesn't make beaker faster where WebGPU works.
+
+**Did the prediction hold?** Before the start, we put the chance of at least 2 points more recall at one in five, and expected 1 to 2. On the validation photos, the average recall rose from 85.2% to 87.6%, or 86.7% in the packed file. So the long training on more varied photos did more than our short experiments had suggested. We had also put the chance that both failed criteria would pass at one in four. Recall passed, but false positives didn't.
+
+All rows of the test are in the [plan](../../evaluation/detector/PLAN-small.md), and the file, its export and its limitations are described in [detector/small/README.md](../../detector/small/README.md#second-attempt).
