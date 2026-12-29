@@ -13,16 +13,16 @@
 // The local server shares the line among all requests, including those of workers and of the service worker, which the
 // throttling of DevTools does not do. It opens no connections and has no slow start, so real lines are a little slower.
 
-import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { cpSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '../../beaker-gui/web/serve.mjs';
+import { LINES, processes, sleep } from './slow.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
-const LINES = { poor: { bits: 1.6e6, trip: 150 }, '4g': { bits: 9e6, trip: 60 }, wifi: { bits: 50e6, trip: 10 } };
 const SIZES = { phone: { width: 390, height: 844, density: 3 }, desktop: { width: 1440, height: 900, density: 1 } };
 // The last button of the question whether to download the models. Elements on a canvas cannot be found by their names.
 const DOWNLOAD = { phone: [285, 812], desktop: [835, 610] };
@@ -39,7 +39,18 @@ const { positionals: [site], values } = parseArgs({
 });
 const list = name => values[name].split(',');
 const examples = readdirSync(EXAMPLES).filter(name => name.endsWith('.webp')).slice(0, Number(values.photos));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Comes after session_web.js and tells the page how long each request to a model takes
+const TELLS = `
+const steps = new BroadcastChannel('steps');
+const { ask } = Helper.prototype;
+Helper.prototype.ask = async function (question, ...others) {
+  const role = question[1]?.role ?? this.model?.file.role, start = performance.now();
+  const answer = await ask.call(this, question, ...others);
+  steps.postMessage([role + ' ' + question[0], performance.now() - start]);
+  return answer;
+};
+`;
 
 // Runs in the page before anything else, and calls `note` with what happens and when.
 const watch = () => {
@@ -52,6 +63,7 @@ const watch = () => {
       new PerformanceObserver(all => all.getEntries().forEach(act)).observe({ type, buffered: true });
     } catch {} // Not in this browser
   };
+  new BroadcastChannel('steps').onmessage = ({ data: [step, duration] }) => tell('step', now(), { step, duration });
   observe('paint', ({ name, startTime }) => name === 'first-contentful-paint' && first('paint', performance.timeOrigin + startTime));
   observe('longtask', ({ startTime, duration }) => tell('task', performance.timeOrigin + startTime, duration));
   const { drawElements } = WebGL2RenderingContext.prototype;
@@ -106,14 +118,7 @@ const loop = page => page.evaluate(() => {
 
 // The memory of the largest process of the browser with this profile and of all of them, in MB
 const memory = profile => {
-  const lines = execFileSync('ps', ['-eo', 'pid,ppid,rss,args'], { maxBuffer: 1e8 }).toString().split('\n').slice(1);
-  const all = lines.map(line => line.trim().match(/^(\d+) +(\d+) +(\d+) (.*)/)).filter(Boolean);
-  const ours = new Set(all.filter(([, , , , args]) => args.includes(profile)).map(([, pid]) => pid));
-  for (let count = 0; count !== ours.size;) {
-    count = ours.size;
-    for (const [, pid, parent] of all) if (ours.has(parent)) ours.add(pid);
-  }
-  const sizes = all.filter(([, pid, , , args]) => ours.has(pid) && !args.includes('--type=gpu-process')).map(([, , , size]) => size / 1024);
+  const sizes = processes(profile).map(({ size }) => size);
   return [Math.max(0, ...sizes), sizes.reduce((sum, size) => sum + size, 0)];
 };
 
@@ -121,7 +126,12 @@ async function run(name, size, line, slower) {
   const { width, height, density } = SIZES[size];
   const profile = mkdtempSync(join(tmpdir(), 'visit-'));
   const log = [], connection = {};
-  const server = await serve(() => site, 0, { line: connection, log });
+  const patched = join(profile, 'site');
+  for (const file of globSync('app*/snippets/*/src/session_web.js', { cwd: site })) {
+    mkdirSync(join(patched, dirname(file)), { recursive: true });
+    writeFileSync(join(patched, file), readFileSync(join(site, file)) + TELLS);
+  }
+  const server = await serve(path => (path.endsWith('/session_web.js') ? patched : site), 0, { line: connection, log });
   const context = await playwright[name].launchPersistentContext(profile, name === 'chromium' ? {
     // Playwright's own scale factor would tell eframe a wrong size of the canvas.
     args: ['--enable-unsafe-swiftshader', `--force-device-scale-factor=${density}`, `--window-size=${width},${height}`],
@@ -156,7 +166,7 @@ async function run(name, size, line, slower) {
       const times = { paint: since(await heard('paint')), gui: since(await heard('gui')) };
       while (!notes.some(({ what }) => what === 'answer')) await page.keyboard.press('Control+2');
       times.answer = since(await heard('answer'));
-      const after = notes.length;
+      const after = notes.findIndex(({ what }) => what === 'answer');
       await sleep(500); // The orders for the tiles of the first page may still be there
       while (!notes.slice(after).some(({ what }) => what === 'tiles')) await sleep(20);
       times.tile = since(await heard('tile'));
@@ -196,15 +206,20 @@ async function run(name, size, line, slower) {
       await chooser.setFiles(takesFolder ? folder : own);
       const looked = await after('Ended'); // Then the question comes
       notes = [];
-      await sleep(2000 * slower);
-      start = Date.now();
-      await page.mouse.click(...DOWNLOAD[size]);
+      do { // Until the question is there and hears it
+        await sleep(2000 * slower);
+        start = Date.now();
+        await page.mouse.click(...DOWNLOAD[size]);
+        await heard('step', 2000 * slower).catch(() => {});
+      } while (!notes.some(({ what }) => what === 'step'));
       result.own = { looked, boxes: await after('boxes'), name: await after('name'), all: await after('Ended') };
       result.own.files = files(start);
       start = Date.now();
       await page.evaluate(() => { location.hash = '#collages'; });
       result.own.collage = await after('AllCut');
       result.own.MB = megabytes();
+      result.steps = {}; // In milliseconds
+      for (const { value: { step, duration } } of notes.filter(({ what }) => what === 'step')) (result.steps[step] ??= []).push(duration);
       [result.own.process, result.own.browser] = most;
     }
   } finally {
