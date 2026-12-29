@@ -222,5 +222,9 @@ All comparisons are photo by photo with the present model, with 95% intervals ov
 | S4 | Birds of `unlisted` species that get a name: at most 2 points more |
 | S5 | Download at most 13 MB, at least twice as fast with one and two threads and natively, at most 80% of the memory, not slower with WebGPU |
 
+We leave out 36 test photos in all comparisons, because a training photo with the same label shows almost the same picture (the correlation of their thumbnails with
+16 x 16 gray pixels is at least 0.985). They are listed in [left-out.csv](species/left-out.csv). We also report the results with them. This was decided on 29 December,
+during the training, and without looking at any answers for these photos.
+
 If S1, S2, S3 or S5 fails, beaker doesn't use the network. If only S4 fails, we raise the thresholds on the validation photos and document it. Macs keep the present network
 until their engines support the new one.
