@@ -124,8 +124,9 @@ def measure(args):
     jobs = [
         (row, str(labels / f"{row['id']}.png"),
          [str(folder / "masks" / f"{row['id']}.png") for folder in folders],
-         boxes.get(row["id"], []))
+         boxes[row["id"]])
         for row in thin.photos(args.data, args.part).to_dicts()
+        if boxes.get(row["id"])  # Without a bird, beaker writes no cutout.
     ]  # fmt: skip
     with ProcessPoolExecutor(args.jobs) as pool:
         found = pool.map(measure_one, jobs, chunksize=8)
