@@ -5,7 +5,7 @@
 # ///
 """Make the model files that beaker uses in a browser.
 
-    tools/web_models.py --out DIR [detect] [identify] [quality] [masks]
+    tools/web_models.py --out DIR [detect] [identify] [masks]
 
 They are the released models with the same weights, still stored in 8 bits, and the same arithmetic. Some steps are
 rewritten because ONNX Runtime Web has no WebGPU shader for them: it would run them on the CPU and copy the data back
@@ -15,13 +15,12 @@ replayed ("graph capture"), which is the fastest way to run it.
 - detect: `Gather` instead of `Tile` and `GatherElements` of 64-bit integers. No `Reshape` at the end, because ONNX Runtime
   Web does not record one there, and every later photo would get the output of the first.
 - identify: one bird at a time. Unknown values of the place are -9999 instead of NaN, which shaders cannot test for.
-- quality: ordinary convolutions instead of integer ones, which leaves out the rounding of the activations. It scores
-  only the whole photo, not the 400 blocks that beaker does not use.
 
 Each file also contains the outputs of the released model for the two photos in `beaker/src/engines/`. Beaker compares
 them with the outputs in the browser before it uses a GPU.
 
-The cutout model works in browsers as it is, so it needs no other file. `masks` saves its outputs for these photos as
+The cutout model and the quality model work in browsers as they are, so they need no other files. The file of the quality
+model already contains its outputs for these photos. `masks` saves those of the cutout model as
 `beaker/src/engines/check-masks.png`, which is part of beaker.
 
 The script compares the new files with the released ones, on these photos and on the example photos. It needs the
@@ -32,7 +31,6 @@ import argparse
 import hashlib
 import tempfile
 import zlib
-from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -222,50 +220,6 @@ def identify(model: ModelProto) -> ModelProto:
     )
 
 
-def quality(model: ModelProto) -> ModelProto:
-    maker = {output: n for n in model.graph.node for output in n.output}
-    users = defaultdict(list)
-    for n in model.graph.node:
-        for name in n.input:
-            users[name].append(n)
-    new = []
-    for n in model.graph.node:
-        if n.op_type in ("ConvInteger", "MatMulInteger"):
-            # DynamicQuantizeLinear, ConvInteger, Cast, Mul -> Conv
-            rounded = maker[n.input[0]]
-            (cast,) = users[n.output[0]]
-            (scaled,) = users[cast.output[0]]
-            _, weight, _, zero = n.input
-            scale = maker[scaled.input[1]].input[1]
-            step = node(
-                n.op_type.removesuffix("Integer"),
-                [rounded.input[0], f"{weight}.wide"],
-                scaled.output,
-            )
-            step.attribute.extend(n.attribute)
-            new += [
-                node("Cast", [weight], [f"{weight}.32"], to=TensorProto.FLOAT),
-                node("Cast", [zero], [f"{zero}.32"], to=TensorProto.FLOAT),
-                node("Sub", [f"{weight}.32", f"{zero}.32"], [f"{weight}.centered"]),
-                node("Mul", [f"{weight}.centered", scale], [f"{weight}.wide"]),
-                step,
-            ]
-        elif n.op_type == "MaxRoiPool":
-            # The first region is the whole photo: 7 x 7 places, of which rows 0 to 3 and 4 to 6 are taken together
-            pool = {"kernel_shape": [4, 4], "strides": [4, 4], "pads": [0, 0, 1, 1]}
-            new.append(node("MaxPool", [n.input[0]], n.output, **pool))
-    model = replace(model, *new)
-    # The last step is a Reshape, as in the detector. The shape is right without it.
-    score = maker["output"].input[0]
-    set_nodes(model, [n for n in model.graph.node if n.output[0] != "output"])
-    for n in model.graph.node:
-        if n.output[0] == score:
-            n.output[0] = "output"
-    shape = model.graph.output[0].type.tensor_type.shape.dim
-    shape[0].dim_value = shape[1].dim_value = 1
-    return prune(model)
-
-
 # Answers --------------------------------------------------------------------------------------------------------------
 
 
@@ -335,14 +289,6 @@ MODELS = {
         336,
         {"photo": [1, 3, 336, 336], "place": [1, 3]},
     ),
-    "quality": Model(
-        "quality-model-v1-8691fda05ee55c8552c412e5e62551cb",
-        "quality-model-v1-web",
-        quality,
-        224,
-        {"input": [1, 3, 224, 224]},
-        [[0, 0, 0], [1, 1, 1]],
-    ),
 }
 
 
@@ -352,14 +298,10 @@ def make(role: str, folder: Path) -> None:
     released = session(path)
 
     def expected(photos: list[Path], noise: int = 0) -> list[list[np.ndarray]]:
-        theirs = answers(model, released, photos, noise=noise)
-        if role == "quality":
-            return [[scores[:, :1]] for (scores,) in theirs]
-        return theirs
+        return answers(model, released, photos, noise=noise)
 
     rewritten = onnx.load(path)
     metadata = {p.key: p.value for p in rewritten.metadata_props}
-    del rewritten.graph.value_info[:]  # those of the quality model are wrong
     rewritten = model.rewrite(fold(rewritten, model.shapes))
     first, second = stored = expected(CHECK_PHOTOS)
     assert not is_same(first, second), "the photos are too similar to find errors"

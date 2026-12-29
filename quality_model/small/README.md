@@ -1,9 +1,9 @@
 # The small quality model
 
-A small network that copies the scores of PaQ-2-PiQ, the model behind `beaker quality`. It is much faster and smaller to download, which matters
+The model behind `beaker quality`: a small network that copies the scores of [PaQ-2-PiQ](../README.md), which beaker used until version 0.7. It is much faster and smaller to download, which matters
 in browsers and on phones.
 
-| | PaQ-2-PiQ (now) | this model |
+| | PaQ-2-PiQ | This model |
 |---|---|---|
 | Download (compressed by the server) | 11.8 MB (7.8 MB) | **2.0 MB** (1.7 MB) |
 | WebAssembly, 1 / 2 / 4 threads | 165 / 97 / 64 ms | **35 / 25 / 17 ms** |
@@ -19,7 +19,7 @@ Times are for one photo of 224 × 224 pixels, without opening and resizing it, o
 - **Encoder:** HGNetV2 b0 with weights from ImageNet (Apache 2.0, from [timm](https://github.com/huggingface/pytorch-image-models)), without its last,
   wide layer. The average and the maximum of its features go into one linear layer.
 
-The same file works natively and in browsers. PaQ-2-PiQ needs a second version for browsers, which [web_models.py](../../tools/web_models.py) makes.
+The same file works natively and in browsers. PaQ-2-PiQ needed a second version for browsers.
 
 ## Training
 
@@ -28,10 +28,10 @@ has 121,454 photos under CC BY or CC0: 103,941 from Open Images and 17,513 from 
 `evaluation/`, as far as we know their names. We missed 43 photographers of `series/`, so the test leaves out [their photos](../../evaluation/quality/left-out.csv) instead.
 
 `train.py` shows both networks the same picture and trains the small one to return the same score (smooth L1 loss). It also has to predict the features of
-the present model's last layer, which is only needed for training. 30% of the pictures are crops, and half of the pictures are made worse on the GPU: blurred,
+PaQ-2-PiQ's last layer, which is only needed for training. 30% of the pictures are crops, and half of the pictures are made worse on the GPU: blurred,
 enlarged, noisy, compressed, too dark or too bright. Without them, most of the scores would lie between 70 and 80.
 
-| Run | Network | Photos | Samples | Rank correlation with the present score | Mean difference |
+| Run | Network | Photos | Samples | Rank correlation with PaQ-2-PiQ | Mean difference |
 |---|---|---|---|---|---|
 | Pilot | MobileNetV4 small | 121,454 | 0.5 million | 0.959 | 0.73 |
 | Pilot, 25% instead of 50% made worse | MobileNetV4 small | 121,454 | 0.5 million | 0.959 | 0.72 |

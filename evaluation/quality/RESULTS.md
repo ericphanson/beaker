@@ -1,6 +1,6 @@
 # The small quality model
 
-`beaker quality` and the GUI show a score for the technical quality of a photo, which comes from PaQ-2-PiQ. We trained [a small network](../../quality_model/small/README.md)
+`beaker quality` and the GUI show a score for the technical quality of a photo, which came from PaQ-2-PiQ until version 0.7. We trained [a small network](../../quality_model/small/README.md)
 to copy this score, because browsers download the model by default. Can it replace PaQ-2-PiQ?
 
 **Yes.** It passed all criteria. The file is a sixth of the size, and the model is about four times as fast in browsers and six times as fast natively. In browsers, it needs 35 MB
@@ -65,19 +65,10 @@ more in quality than those of `detector/`: the standard deviation of the present
 
 ## Using it in beaker
 
-We recommend the small model everywhere, natively and in browsers. PaQ-2-PiQ needs a separate file for each, while the new model is one file for both. This would have to change:
+Beaker uses the small model everywhere since version 0.8. PaQ-2-PiQ needed one file for native programs and another one for browsers, while `quality-model-v2.onnx` works in
+both. It contains the scores of two photos, which beaker compares before it uses a GPU. The GUI computes saved scores again, because it stores the name of the model with them.
 
-- **Release:** publish `quality-model-v2.onnx` (1,982,558 bytes, MD5 `b32cb822362984afa60a2b42c072dc73`).
-- **`beaker/src/models.rs`:** the entries for `Role::Quality` in both lists of models, with the same file.
-- **`tools/web_models.py`:** `quality()` and its entry in `MODELS` can go, since the file works in browsers as it is. It already has the scores of the two check photos in
-  `beaker.check`, which `is_right` in `beaker/src/session_web.rs` compares before it uses a GPU.
-- **`beaker/src/quality.rs`:** no change to `Scorer`. The comments and the expected score in `agrees_with_the_python_reference` change (75.1 instead of 74.6 for `example.jpg`).
-- **Documentation:** the README, `docs/models.md`, `docs/web.md` (sizes and times), `NOTICE` and `beaker-gui/src/sheets/licenses.rs`.
-
-The GUI computes saved scores again, because `beaker-gui/src/work.rs` stores the name of the model with them.
-
-We tried the file with beaker 0.7.0 and in ONNX Runtime Web on
-the CPU, where the scores of 100 photos were the same as natively (to 0.00001 points). It should be tried with WebGPU before the release.
+In ONNX Runtime Web on the CPU, the scores of 100 photos were the same as natively (to 0.00001 points).
 
 ## Files
 

@@ -1,17 +1,17 @@
 # Models
 
-This page explains how beaker's models were made, how well their training went, and how far you can trust their results. We trained all of them for beaker except for the quality model. The README of each model has the details.
+This page explains how beaker's models were made, how well their training went, and how far you can trust their results. We trained all of them for beaker. The README of each model has the details.
 
-| | [Detector](../detector/README.md) | [Poses and habitats](../detector/README.md#pose-and-habitat) | [Species](../identify/README.md) | [Cutouts](../cutout-model/README.md) | [Quality](../quality_model/README.md) |
+| | [Detector](../detector/README.md) | [Poses and habitats](../detector/README.md#pose-and-habitat) | [Species](../identify/README.md) | [Cutouts](../cutout-model/README.md) | [Quality](../quality_model/small/README.md) |
 |---|---|---|---|---|---|
 | **Purpose** | Find birds, heads, eyes and beaks, and which way the birds are facing | Predict what each bird is doing or sitting on, and the habitat | Identify the species | Remove the background | Score the technical quality of a photo |
-| **Architecture** | RF-DETR Medium | Two small classifiers on features of the detector | DINOv2 ViT-S/14 and a location network | HGNetV2 b0 with a small decoder | PaQ-2-PiQ (ResNet-18) |
+| **Architecture** | RF-DETR Medium | Two small classifiers on features of the detector | DINOv2 ViT-S/14 and a location network | HGNetV2 b0 with a small decoder | HGNetV2 b0 |
 | **Parameters** | 30 million | 57,000 | 29 million | 2.3 million | 12 million |
 | **Input (pixels)** | Photo, 576×576 | Same as the detector | Bird, 336×336, and location and date if known | Bird, 768×768, and its bounding box | Photo, 224×224 |
-| **File size** | 32 MB | 0.2 MB of the detector's file | 30 MB | 2.6 MB | 12 MB |
-| **Training data** | 115,000 photos | 28,000 photos | 779,000 photos, and 29 million observations for the location | 30,000 birds | 40,000 photos and 120,000 parts of photos |
-| **Result on test photos** | Finds 89% of the birds (80 to 95%), and 97% (96 to 98%) of those that span at least a tenth of the photo | 94% of the reported poses (92 to 95%) and 88% of the habitats (86 to 90%) are correct | 87.3% correct, or 93.6% with location and date | 20.0% have a serious error (17.6 to 22.5%) | [Not tested as a quality score](#quality) |
-| **License** | Non-commercial | Non-commercial | Non-commercial | Non-commercial | MIT |
+| **File size** | 32 MB | 0.2 MB of the detector's file | 30 MB | 2.6 MB | 2.0 MB |
+| **Training data** | 115,000 photos | 28,000 photos | 779,000 photos, and 29 million observations for the location | 30,000 birds | 121,000 photos, scored by a larger model |
+| **Result on test photos** | Finds 89% of the birds (80 to 95%), and 97% (96 to 98%) of those that span at least a tenth of the photo | 94% of the reported poses (92 to 95%) and 88% of the habitats (86 to 90%) are correct | 87.3% correct, or 93.6% with location and date | 20.0% have a serious error (17.6 to 22.5%) | Same score as the larger model to within 0.6 points on average, but [not tested as a quality score for birds](#quality) |
+| **License** | Non-commercial | Non-commercial | Non-commercial | Non-commercial | Apache 2.0 |
 
 The percentages in parentheses are 95% confidence intervals. We haven't computed any for the species model. "Non-commercial" means that you may only use the model for non-commercial research and education, because of the [licenses of the training photos](../README.md#license). We are working on smaller versions of some models for a later release.
 
@@ -101,9 +101,15 @@ Our model fails less often than the larger ones. The times come from two differe
 
 ## Quality
 
-`beaker quality` uses [PaQ-2-PiQ](https://github.com/baidut/paq2piq). Its authors trained it on a dataset with about 4 million ratings by people ([paper](https://arxiv.org/abs/1912.10088)). We only converted it to ONNX and quantized it to 8 bits.
+The model behind `beaker quality` is a copy of [PaQ-2-PiQ](https://github.com/baidut/paq2piq), whose authors trained it on a dataset with about 4 million ratings by people ([paper](https://arxiv.org/abs/1912.10088)). Beaker used the original until version 0.7. The copy has a sixth of its size and is about four times as fast in browsers.
 
-The model isn't specific to birds, and we haven't tested how well its score matches people's opinion of bird photos. We tried to use it to choose the best shot of a series, but it was [not clearly better](../evaluation/series/RESULTS.md#which-shot-is-kept) than measuring the sharpness of the head, so `beaker cull` doesn't use it.
+**Training.** The model learned to give the same scores as PaQ-2-PiQ on 121,000 photos from Open Images and iNaturalist. We made half of the pictures worse on purpose, for example with blur or noise, because good photos have very similar scores. Training took 75 minutes on one GPU.
+
+![Loss, rank correlation and mean difference during the training of the quality model](./models/quality-training.svg)
+
+**How well it went.** On 2,921 test photos, the rank correlation with PaQ-2-PiQ is 0.978 (0.975 to 0.980), and the scores differ by 0.6 points on average. That is less than the 1.1 points by which PaQ-2-PiQ's own score changes if a photo is mirrored. On 10,794 photos that people have rated, the copy agrees with them slightly better (rank correlation 0.768 instead of 0.763). [Results](../evaluation/quality/RESULTS.md)
+
+**Weaknesses.** The score isn't specific to birds, and we haven't tested how well it matches people's opinion of bird photos. We tried to use PaQ-2-PiQ to choose the best shot of a series, but it was [not clearly better](../evaluation/series/RESULTS.md#which-shot-is-kept) than measuring the sharpness of the head, so `beaker cull` doesn't use the score.
 
 ## How the models are tested
 

@@ -40,7 +40,7 @@ Beaker consists of four packages:
 | `detector` | Detecting birds and their parts, and measuring their sharpness | `session`, `scene`, `sharpness`, types from `photo` and `species` |
 | `scene` | The poses and habitats, and choosing the one to report from the output of the detector | |
 | `species` | Identifying the species, genus or family of a bird from the image, location and date | `families`, `session`, types from `photo` and `detector` |
-| `quality` | PaQ-2-PiQ score of a whole photo | `session` |
+| `quality` | Score for the technical quality of a whole photo | `session` |
 | `cutout` | Computing a mask from a photo and its bounding boxes, and removing the background color from the edges | `session`, types from `photo` |
 | `families` | The family and order of each species, and the taxonomic sequence, from a table in the library | nothing |
 | `series` | Grouping photos into series, optionally splitting the series by pose, ranking the shots by how much the bird's head shows, and optionally rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |

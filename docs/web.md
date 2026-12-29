@@ -167,7 +167,7 @@ on an NVIDIA RTX A4000, the detector took 32 ms, the species model 15 ms and the
 different machine, so the times cannot be compared directly with the table. The first photo there took about 6 s, because the browser first has to start the runtime, open the model and compile its shaders.
 
 **A complete visit**, measured with `evaluation/web/whole.mjs` in Chromium 161. The browser got the files from the same
-machine, so add the time for the download: 73 MB take 12 s at 50 Mbit/s. The first two rows are the sum for the detector, the
+machine, so add the time for the download: 63 MB take 10 s at 50 Mbit/s. The first two rows are the sum for the detector, the
 species model and the quality model:
 
 | | RTX 4090, WebGPU | RTX 3090, WebGPU | EPYC, 4 threads |
@@ -292,27 +292,30 @@ All four of beaker's models run in a browser with [ONNX Runtime Web](https://onn
 the same answers as the native program. The scripts are in [evaluation/web/models](../evaluation/web/models/README.md).
 
 - **With WebGPU, everything is fast enough for an app**: 32 ms for the detector, 15 ms per bird for the species, 40 ms per
-  cutout and 6 ms for the quality score on an NVIDIA RTX A4000. Except for the cutout model, this needs rewritten model files,
-  which [tools/web_models.py](../tools/web_models.py) makes. The released quality model does not open.
+  cutout on an NVIDIA RTX A4000. The detector and the species model need rewritten files for this, which
+  [tools/web_models.py](../tools/web_models.py) makes.
 - **Without WebGPU, all models are usable on the CPU**: with 4 threads, the detector takes 0.6 to 0.9 s, the species model 0.3 s
   and the others 0.1 s.
-- **The first visit downloads 73 MB** for the detector, species and quality models, and another 2.6 MB for cutouts. ONNX
+- **The first visit downloads 63 MB** for the detector, species and quality models, and another 2.6 MB for cutouts. ONNX
   Runtime adds 15 to 29 MB before compression. Each model is only downloaded when it is needed.
+- **The times and memory of the quality model on this page are for PaQ-2-PiQ**, which beaker used until version 0.7. The present
+  model takes about a quarter of the time in WebAssembly and needs less memory
+  ([comparison](../evaluation/quality/RESULTS.md)).
 - **Do not write our own shaders or kernels yet.** Changing the model files brought factors of 2 to 20 on the GPU.
   Hand-written shaders could bring another factor of 2 at most on the card we measured.
 
 ### The files for browsers
 
 [tools/web_models.py](../tools/web_models.py) makes them from the released models, and checks that both give the same answers.
-They are in the release `beaker-web-models-v1`. The cutout model needs no changes for browsers, so they download the same file
-as the command, from the release `beaker-cutout-model-v4`:
+They are in the release `beaker-web-models-v1`. The cutout model and the quality model need no changes for browsers, so they
+download the same files as the command, from the releases `beaker-cutout-model-v4` and `quality-model-v2`:
 
 | | Released file | For browsers | Brotli |
 |---|---|---|---|
 | Detector | 31.6 MB | 31.4 MB | 27.8 MB |
 | Species | 29.8 MB | 29.7 MB | 26.3 MB |
 | Cutout | 2.6 MB | the same file | 2.2 MB |
-| Quality | 11.8 MB | 11.8 MB | 7.1 MB |
+| Quality | 2.0 MB | the same file | 1.7 MB |
 | ONNX Runtime Web 1.31.1 | | 14.8 MB (`wasm`, CPU only), 17.9 MB (`jspi`) or 28.7 MB (`asyncify`) | from jsDelivr 3.3 MB (`jspi`) or 6.0 MB (`asyncify`) |
 
 A visitor needs one of the three builds of ONNX Runtime: `jspi` or `asyncify` for WebGPU, depending on the browser, and
@@ -334,10 +337,6 @@ These are the differences from the released files. The rest of the library does 
 |---|---|---|
 | Species | One bird per run | `Model::ask` runs the birds of a batch one after the other |
 | Species | Unknown values of the place are -9999 instead of NaN, which shaders cannot test for | `Model::ask` replaces them |
-| Quality | One score instead of 421 | Beaker only reads the first one |
-
-**The released quality model does not open in a browser**, because it declares wrong shapes for some intermediate values.
-Native ONNX Runtime only logs a warning. The rewritten file does not have them.
 
 ### On the CPU
 
@@ -400,7 +399,7 @@ The cutout model was made later. Its released file takes 40 ms with graph captur
 These times say little about other GPUs. The following does not depend on the GPU:
 
 - **Why the graphs had to be rewritten.** ONNX Runtime Web runs an operator on the CPU if its WebGPU backend does not support
-  it, and copies the data back and forth. This happens to MaxRoiPool in the quality model, to Tile on 64-bit integers in the
+  it, and copies the data back and forth. This happened to MaxRoiPool in PaQ-2-PiQ, and it happens to Tile on 64-bit integers in the
   detector, and to 125 small operators that compute shapes in the species model. GridSample is only supported in opsets 16
   to 19. Our cutout model only has operators that run on the GPU, so it needs no other file.
 - **8-bit weights are no problem, but do not help the GPU.** ONNX Runtime unpacks them to 32-bit floats when it opens the
@@ -428,7 +427,7 @@ version, so check it again after each update of ONNX Runtime.
 
 ### Smaller files
 
-Brotli saves 11 to 13% on 8-bit weights, and 40% for the quality model. Fewer bits per weight save more, at a cost. We
+Brotli saves 11 to 15% on 8-bit weights. Fewer bits per weight save more, at a cost. We
 compared the answers on 100 photos with those of the 32-bit models. The cutout model in this table is BiRefNet_lite, which
 browsers do not use any more:
 
