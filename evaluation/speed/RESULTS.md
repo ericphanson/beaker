@@ -337,6 +337,42 @@ Total time in seconds for a run on the large photos, as the median of 9 rounds:
   one half. The largest difference in opacity is 65 of 255, and the median of the largest difference per photo is 5.
 - **The output is reproducible.** Two runs on these photos gave the same masks, byte for byte.
 
+## The small detector (preview)
+
+The next detector is a D-FINE-S with an input of 672 x 672 pixels. On 29 December 2026, before its weights were final, we
+converted a preview (`small-detector-preview-672.onnx`, MD5 61345b128df7d422c80fa78f9ea4efd7) to Core ML, to find out
+whether it runs on the GPU, and with which precision. The numbers have to be measured again with the final weights.
+
+Core ML runs all operations on the GPU. Total time in seconds for `detect` on the large photos, as the median of 11 rounds.
+All four versions got their model with `--model-path`, for which beaker computes a checksum first:
+
+| Photos | Present detector, Core ML | Small detector, Core ML | Ratio, 95% CI | Present detector, own engine | Small detector, CPU |
+|---|---|---|---|---|---|
+| 1 | 0.274 | 0.212 | 0.80 (0.77 to 0.81) | 0.137 | 0.207 |
+| 24 | 0.454 | 0.370 | 0.82 (0.79 to 0.84) | 0.253 | 1.263 |
+
+With 16 bits everywhere, some boxes moved more than with the present detector. We compared Core ML with ONNX Runtime on
+the CPU, on 400 development photos with 1,911 detections above a score of 0.3 (birds, heads, eyes and beaks), and with the
+32-bit file. The box differences are in pixels of the input:
+
+| Operations with 32 bits | Time of a prediction | Box, median | Box, 95% | Box, 99% |
+|---|---|---|---|---|
+| Coordinates only | 4.8 ms | 0.021 | 0.24 | 0.76 |
+| Decoder and attention | 5.0 ms | 0.020 | 0.22 | 0.78 |
+| Also the first layers, up to 1/4 of the resolution | 5.2 ms | 0.008 | 0.10 | 0.32 |
+| Also the rest of the backbone | 5.8 ms | 0.005 | 0.05 | 0.15 |
+| All | 7.8 ms | 0.00004 | 0.0002 | 0.0004 |
+
+- **We chose the third version.** Most of the difference comes from the first layers, whose rounding errors affect all
+  others. More precision has little use, because storing the weights in 8 bits or fewer moves the boxes much more: by
+  0.4 pixels (median) and 24 pixels (99%) between the 32-bit file and the preview.
+- **The attention needs 32 bits for another reason.** Its scores were up to 20,000 in the encoder on other photos, and
+  16-bit floats are 16 apart there. In the last layer of the decoder they came close to 65,504, the largest 16-bit float.
+  That was due to the bias of the keys, which adds the same number to all scores of a row and therefore has no effect after
+  the softmax. The export now removes it.
+- **In beaker, the two devices agree.** With the preview, the CPU finds 558 birds and Core ML the same ones and one more,
+  in a photo of a flock. Two runs on the GPU gave identical output.
+
 ## CPU and memory arena on the same Mac
 
 We measured `--device cpu` on 27 December 2026, on 24 large photos in 4 rounds, with the memory arena of ONNX Runtime
