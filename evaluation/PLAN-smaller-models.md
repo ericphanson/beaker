@@ -51,6 +51,8 @@ false birds.
 
 ## Quality model
 
+**Result:** the small model passed all criteria ([results](quality/RESULTS.md)). It uses HGNetV2 b0 instead of MobileNetV4 small.
+
 **Only the number itself needs it:** `beaker quality`, one line and one sort order in the GUI. `cull`, collages and series use the sharpness of the head instead. Adding the
 score doesn't measurably improve the choice of the best shot. In 389 `dev` series of `series/` for which the judges agree on it, sharpness ranks this shot first in 52%, the
 score in 58%, and both combined in 53 to 56%, depending on the weight (largest gain: +3.1 points [−2.3, +8.5]). Some of these series were selected because two measures of

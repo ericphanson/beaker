@@ -37,7 +37,11 @@ def read(url: str, start: int, length: int) -> bytes | None:
             link = links.pop(parts.netloc, None) or http.client.HTTPSConnection(
                 parts.netloc, timeout=30, context=ssl.create_default_context()
             )
-            link.request("GET", parts.path + "?" * bool(parts.query) + parts.query, headers=headers)
+            link.request(
+                "GET",
+                parts.path + "?" * bool(parts.query) + parts.query,
+                headers=headers,
+            )
             answer = link.getresponse()
             data = answer.read()
             links[parts.netloc] = link
@@ -57,7 +61,10 @@ def crop(photo: Image.Image, key: str) -> tuple[float, float, float, float]:
     area, shape = rng.uniform(0.15, 1), np.exp(rng.uniform(-0.3, 0.3))
     width = min(np.sqrt(area * shape), 1) * photo.width
     height = min(np.sqrt(area / shape), 1) * photo.height
-    left, top = rng.uniform(0, photo.width - width), rng.uniform(0, photo.height - height)
+    left, top = (
+        rng.uniform(0, photo.width - width),
+        rng.uniform(0, photo.height - height),
+    )
     return left, top, left + width, top + height
 
 
@@ -66,7 +73,9 @@ def pictures(job: tuple) -> np.ndarray | None:
     for url in urls:
         data = read(url, start, length)
         try:
-            photo = ImageOps.exif_transpose(Image.open(io.BytesIO(data or b""))).convert("RGB")
+            photo = ImageOps.exif_transpose(
+                Image.open(io.BytesIO(data or b""))
+            ).convert("RGB")
             size, smooth = (SIDE, SIDE), Image.Resampling.BILINEAR
             whole = photo.resize(size, smooth)
             part = photo.resize(size, smooth, box=crop(photo, key))
@@ -81,7 +90,9 @@ def main():
     parser.add_argument("photos", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--split", default="train")
-    parser.add_argument("--processes", type=int, default=4 * multiprocessing.cpu_count())
+    parser.add_argument(
+        "--processes", type=int, default=4 * multiprocessing.cpu_count()
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     table = pd.read_parquet(args.photos)
@@ -93,7 +104,9 @@ def main():
             urls.insert(0, OPEN_IMAGES.format(row.id[3:]))
         jobs.append((row.id, list(dict.fromkeys(urls)), row.start, row.length))
     shape = (len(jobs), 2, SIDE, SIDE, 3)
-    store = np.lib.format.open_memmap(args.out / f"{args.split}.npy", "w+", np.uint8, shape)
+    store = np.lib.format.open_memmap(
+        args.out / f"{args.split}.npy", "w+", np.uint8, shape
+    )
     kept, began = [], time.time()
     with multiprocessing.Pool(args.processes) as pool:
         for k, both in enumerate(pool.imap(pictures, jobs, chunksize=8)):
@@ -101,9 +114,26 @@ def main():
                 store[len(kept)] = both
                 kept.append(k)
             if (k + 1) % 5000 == 0:
-                print(k + 1, "of", len(jobs), len(kept), "kept", round(time.time() - began), "s", flush=True)
-    table.iloc[kept][["id", "source", "split"]].to_parquet(args.out / f"{args.split}.parquet")
-    print("done", len(kept), "of", len(jobs), table.iloc[kept].source.value_counts().to_dict())
+                print(
+                    k + 1,
+                    "of",
+                    len(jobs),
+                    len(kept),
+                    "kept",
+                    round(time.time() - began),
+                    "s",
+                    flush=True,
+                )
+    table.iloc[kept][["id", "source", "split"]].to_parquet(
+        args.out / f"{args.split}.parquet"
+    )
+    print(
+        "done",
+        len(kept),
+        "of",
+        len(jobs),
+        table.iloc[kept].source.value_counts().to_dict(),
+    )
 
 
 if __name__ == "__main__":

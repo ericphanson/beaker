@@ -34,12 +34,20 @@ def main():
     args = parser.parse_args()
     (args.out / "photos").mkdir(parents=True, exist_ok=True)
     web = client()
-    notes = big_file(web, BASE + "Annotations-20230923T014400Z-001.zip", args.out / "annotations.zip")
+    notes = big_file(
+        web, BASE + "Annotations-20230923T014400Z-001.zip", args.out / "annotations.zip"
+    )
     with zipfile.ZipFile(notes) as file:
-        table = pl.read_excel(file.read("Annotations/MOS and Image attribute scores.xlsx"))
-    used = pl.read_parquet(SHARPNESS / "files.parquet").filter(pl.col("source") == "spaq")
+        table = pl.read_excel(
+            file.read("Annotations/MOS and Image attribute scores.xlsx")
+        )
+    used = pl.read_parquet(SHARPNESS / "files.parquet").filter(
+        pl.col("source") == "spaq"
+    )
     table = table.filter(~pl.col("Image name").is_in(used["member"].to_list()))
-    index = zip_index(web, [f"{BASE}SPAQ.z{i:02}" for i in range(1, 7)] + [BASE + "SPAQ.zip"])
+    index = zip_index(
+        web, [f"{BASE}SPAQ.z{i:02}" for i in range(1, 7)] + [BASE + "SPAQ.zip"]
+    )
 
     def fetch(name: str) -> bool:
         path = args.out / "photos" / name

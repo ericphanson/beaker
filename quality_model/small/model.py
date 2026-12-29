@@ -15,15 +15,23 @@ MIDDLE, SPREAD = 72.0, 6.0  # of the scores
 class Small(nn.Module):
     """Photos with values from 0 to 1 and 224 x 224 pixels to scores from about 0 to 100."""
 
-    def __init__(self, encoder: str = "mobilenetv4_conv_small.e2400_r224_in1k", pretrained: bool = True):
+    def __init__(
+        self,
+        encoder: str = "mobilenetv4_conv_small.e2400_r224_in1k",
+        pretrained: bool = True,
+    ):
         super().__init__()
         self.about = dict(encoder=encoder)
-        self.encoder = timm.create_model(encoder, pretrained=pretrained, features_only=True, out_indices=(-1,))
+        self.encoder = timm.create_model(
+            encoder, pretrained=pretrained, features_only=True, out_indices=(-1,)
+        )
         width = self.encoder.feature_info.channels()[-1]
         self.score = nn.Linear(2 * width, 1)
         nn.init.zeros_(self.score.weight)
         nn.init.zeros_(self.score.bias)
-        self.register_buffer("mean", torch.tensor(MEAN).view(1, 3, 1, 1), persistent=False)
+        self.register_buffer(
+            "mean", torch.tensor(MEAN).view(1, 3, 1, 1), persistent=False
+        )
         self.register_buffer("sd", torch.tensor(SD).view(1, 3, 1, 1), persistent=False)
 
     def features(self, x):
@@ -44,7 +52,10 @@ class Present(nn.Module):
         super().__init__()
         graph = onnx.load(path).graph
         self.known = nn.ParameterDict()
-        values = {t.name: torch.from_numpy(numpy_helper.to_array(t).copy()) for t in graph.initializer}
+        values = {
+            t.name: torch.from_numpy(numpy_helper.to_array(t).copy())
+            for t in graph.initializer
+        }
         self.steps = []
         for n in graph.node:
             given = {a.name: onnx.helper.get_attribute_value(a) for a in n.attribute}
@@ -58,24 +69,35 @@ class Present(nn.Module):
             else:
                 self.steps.append((n.op_type, list(n.input), n.output[0], given))
         used = {i for _, inputs, _, _ in self.steps for i in inputs}
-        self.places = {name: str(k) for k, name in enumerate(sorted(used & set(values)))}
+        self.places = {
+            name: str(k) for k, name in enumerate(sorted(used & set(values)))
+        }
         for name, place in self.places.items():
             self.known[place] = nn.Parameter(values[name].float(), requires_grad=False)
 
     def forward(self, x):
         seen = {"input": x}
         for kind, inputs, output, given in self.steps:
-            one = [self.known[self.places[i]] if i in self.places else seen[i] for i in inputs]
+            one = [
+                self.known[self.places[i]] if i in self.places else seen[i]
+                for i in inputs
+            ]
             pads = given.get("pads", [0, 0, 0, 0])
             if kind == "Conv":
-                out = F.conv2d(one[0], one[1], stride=given["strides"], padding=pads[:2])
+                out = F.conv2d(
+                    one[0], one[1], stride=given["strides"], padding=pads[:2]
+                )
             elif kind == "MaxPool":
-                padded = F.pad(one[0], (pads[1], pads[3], pads[0], pads[2]), value=float("-inf"))
+                padded = F.pad(
+                    one[0], (pads[1], pads[3], pads[0], pads[2]), value=float("-inf")
+                )
                 out = F.max_pool2d(padded, given["kernel_shape"], given["strides"])
                 if given["kernel_shape"] == [4, 4]:
                     last = one[0]
             elif kind == "BatchNormalization":
-                out = F.batch_norm(one[0], one[3], one[4], one[1], one[2], False, 0, given["epsilon"])
+                out = F.batch_norm(
+                    one[0], one[3], one[4], one[1], one[2], False, 0, given["epsilon"]
+                )
             elif kind == "Add":
                 out = one[0] + one[1]
             elif kind == "MatMul":
