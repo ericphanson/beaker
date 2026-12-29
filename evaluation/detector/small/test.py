@@ -10,7 +10,7 @@ DIR/now-SET.jsonl and DIR/small-SET.jsonl are the records of `beaker detect --js
 The sets are test2 (or dev), flocks, one, nonbirds, coco-nobird, cub, pose, series, collage and cutout. The records of
 `identify` are ident-{label,now,small}-test2.jsonl and those of `collage` ring-{now,small}-collage/. The tables hold the
 labels that aren't in the repository: test.parquet, the boxes of the sets of 2026, pose-labels.parquet, and the table that
-cutout/score.py measured. A sealed part is only shown with --open, and score.py notes that in OPENED.md.
+cutout/score.py measured. A sealed part is only shown with --open; add a line to OPENED.md first.
 """
 
 import argparse

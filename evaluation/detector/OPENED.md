@@ -5,6 +5,7 @@ A part is opened once, for all questions of [PLAN.md](PLAN.md) together. Failure
 | Date | Part | Commit of beaker | Commit of the plan | Rule | Result |
 |---|---|---|---|---|---|
 | 2026-12-26 | test1 | dd8e043 | ff45f3e | all | 7 rules of 16 passed, 8 are undecided, and the bird threshold failed: 21% [16, 26] of the photos without birds get one. The third judge had evaluated dev; it answered its 15 items before the opening. [Results](RESULTS.md) |
+| 2026-12-29 | test2, with the flock photos, the photos of one bird, 2,000 other animals and 3,000 COCO photos of [PLAN-small.md](PLAN-small.md) | 0.7.0 | 4be80bf | present detector, small detector, coarser weights of the present one | |
 
 Changed since, with test2 and test3 shut:
 
