@@ -5,11 +5,12 @@
 | Model | Network | Photos | Cost |
 |---|---|---|---|
 | [Detector](detector.md) | RF-DETR Medium | 115,000 | $7 |
-| [Species](species.md) | DINOv2 ViT-S/14 | 779,000 | $3.20 |
+| [Species](species.md), version 1 | DINOv2 ViT-S/14 | 779,000 | $3.20 |
+| [Species, version 2](small-species.md) | 8 of the 12 blocks of version 1 | 1,439,000 | $3.50 |
 | [Cutouts](cutouts.md) | HGNetV2 b0 | 30,000 | $2.50 |
 | [Quality](quality.md) | HGNetV2 b0 | 121,000 | $0.65 |
 
-The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. We are training a smaller detector and a smaller species model for version 0.8, and will add pages about them when their tests are done.
+The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. Version 2 of the species model is smaller. Beaker uses it since version 0.8, except on Macs, which still use version 1. We are also training a smaller detector, and will add a page about it when its test is done.
 
 Claude, an AI model, made most of these decisions between 25 and 29 December 2026. The author of beaker set the goals and the budget, and changed the direction several times. The pages say where. They are based on the plans, logs and notes from that time. If we found no record of a reason, the page says so instead of making one up.
 
@@ -21,9 +22,9 @@ Claude, an AI model, made most of these decisions between 25 and 29 December 202
 
 **Larger models made many of the labels.** People have labeled which bird a photo shows, and often where it is, but rarely where its eye is or its exact outline. So we let a larger or more specialized model label the photos, and trained a small one on the result. The risk is that the small model learns the mistakes of the large one. We looked at samples of the labels, ignored the places where a model was unsure or where two models disagreed, and tested against labels by people where they existed.
 
-**Later, we measured the speed before the training.** The speed of a network doesn't depend on its training, so for the cutout and quality models, we timed untrained networks first, and only trained those that were fast enough. For the species model, we had only measured the speed of native code, and noticed later that other networks are much faster in browsers.
+**Later, we measured the speed before the training.** The speed of a network doesn't depend on its training, so for the cutout and quality models, we timed untrained networks first, and only trained those that were fast enough. For version 1 of the species model, we had only measured the speed of native code, and noticed later that other networks are much faster in browsers. For version 2, we tried two of these networks, but they were not accurate enough.
 
-**Pilots decided between networks,** except for the detector, for which we didn't compare any. A pilot is a short training of each candidate with the same settings. For the cutout model, each took 4 to 7 minutes. Pilots are good at finding candidates that don't work. They are less reliable for small differences, because we ran each comparison only once: the advantage that decided for the network of the quality model had mostly disappeared at the end of its long training.
+**Pilots decided between networks,** except for the detector, for which we didn't compare any. A pilot is a short training of each candidate with the same settings. For the cutout model, each took 4 to 7 minutes. Pilots are good at finding candidates that don't work. They are less reliable for small differences, because we ran each comparison only once: the advantage that decided for the network of the quality model had mostly disappeared at the end of its long training. They also don't predict well how much a long training closes the gap to a larger model: for version 2 of the species model, we expected a gap of 1 point, and there was none.
 
 ## How long we trained
 
@@ -33,6 +34,7 @@ We rarely recorded why a training had a certain length. The budget set the limit
 |---|---|---|---|
 | Detector | 750,000 (6.5 passes) in the last run | 4 hours | Not entirely, the loss was still falling slightly |
 | Species | 9 million (11.5 passes), then 1.9 million | 2.2 hours | We don't know. After 3.8 million samples, it still improved by 2.2 points |
+| Species, version 2 | 12 million (8.3 passes) | 4.7 hours | Yes, it gained less than 0.1 points between the last checks |
 | Cutouts | 1.4 million (47 passes) | 1.8 hours | Probably, it hardly improved in the last third |
 | Quality | 9 million (74 passes) | 1.3 hours | Yes, the last third was nearly useless |
 
@@ -48,6 +50,7 @@ Only the quality model had a rule for when to give up.
 |---|---|---|
 | Detector | No numbers | 76% instead of 23% of the birds in flocks, but too many false positives in difficult photos |
 | Species | No numbers | 87% correct without and 93% with location |
+| Species, version 2 | 1 point fewer correct names than version 1 | Up to 1.2 points more. But it named more birds of unknown species, so it failed one of five criteria until we raised its thresholds |
 | Cutouts | No more failures than ISNet, perhaps more than BiRefNet_lite | Fewer than both |
 | Cutouts, version 2 | Fewer lost legs | Fewer, but it narrowly failed two of four criteria, so beaker doesn't use it |
 | Quality | "A fair chance" to pass the test | Passed |
@@ -58,7 +61,7 @@ For the first two models, we didn't write down any expectation or criteria. That
 
 - **Mistakes in the labels of the teacher.** The first labels for heads, eyes and beaks were bad, although their number looked right. We only noticed it when we looked at samples.
 - **Rare kinds of photos.** The detector rarely reports a bird in ordinary photos without one. But it does so in 20.6% of the photos that had fooled another classifier.
-- **Unknown species.** If the species model doesn't know a bird, it still names a wrong species in about 10% of the photos.
+- **Unknown species.** If the species model doesn't know a bird, it still names a wrong species in about 10% of the photos. Version 2 did this more often in its test, although it identified more of the other birds correctly.
 - **Errors that our measure didn't show.** The cutout model passed its test, although a quarter of the birds with thin legs lose part of one. A leg is too small to count as a failure.
 - **Licenses.** Only during the first run of the quality model did we notice that many of the photos came from collections for non-commercial use. We replaced them for the final run.
 - **Lost logs.** We didn't copy all logs from the rented machines or lost them later, so the curves of the species and cutout models have gaps.

@@ -1,6 +1,8 @@
 # Species model
 
-This directory contains the training code for the model behind `beaker identify`, from data preparation to evaluation and ONNX export. The model combines an image classifier with a second network that predicts which species are likely at the location and time of year where the photo was taken. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models.
+This directory contains the training code for the models behind `beaker identify`, from data preparation to evaluation and ONNX export. There are two versions. Most of this page is about version 1, which beaker used everywhere until version 0.7. Since version 0.8, browsers, Linux and Windows use version 2, a [smaller model](#small-model) that learned from it. Macs keep version 1 until beaker's code for Core ML supports the new one.
+
+Both combine an image classifier with a second network that predicts which species are likely at the location and time of year where the photo was taken. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models.
 
 | File | Purpose |
 |---|---|
@@ -14,7 +16,7 @@ This directory contains the training code for the model behind `beaker identify`
 | `export.py`, `check.py` | Export to ONNX, and check the complete pipeline on full-size photos on the CPU |
 | `reference.py` | Evaluate BioCLIP 2 on the same test photos, for comparison |
 | `curves.py` | Compute the accuracy at every confidence threshold from the output of `evaluate.py` |
-| `more.py`, `distill.py`, `rebalance.py`, `coarsen.py`, `unknown.py`, `compare.py` | Select more photos for the [small model](#small-model), train it, correct it for rare species, round its weights, raise its thresholds, and compare it with the present one |
+| `more.py`, `distill.py`, `rebalance.py`, `coarsen.py`, `unknown.py`, `compare.py` | Select more photos for the [small model](#small-model), train it, correct it for rare species, round its weights, raise its thresholds, and compare it with version 1 |
 | `test_identify.py` | Tests for errors that would otherwise go unnoticed |
 | `results/` | Test results and the parts of the training logs that we still have, which [`tools/plots.py`](../tools/plots.py) uses for the plots on this page |
 
@@ -44,7 +46,7 @@ The probability of a genus or family is the sum of the probabilities of its spec
 
 ## Results
 
-All numbers are from [`results/`](results). The photos are by observers who are not in the training or validation set, and were cropped by the detector. "With location" means that the model gets the place and the date of the photo.
+These are the results of version 1. Those of [version 2](#small-model) are slightly better. All numbers are from [`results/`](results). The photos are by observers who are not in the training or validation set, and were cropped by the detector. "With location" means that the model gets the place and the date of the photo.
 
 | Test photos | | Species | Species in top 5 | Genus | Family |
 |---|---|---|---|---|---|
@@ -129,7 +131,7 @@ We made these comparisons on the validation set, except for the last one, which 
 
 | | Name | Shape | Contents |
 |---|---|---|---|
-| Input | `photo` | birds, 3, 336, 336 | RGB image, normalized as `(value / 255 - mean) / std` |
+| Input | `photo` | birds, 3, `input_size`, `input_size` | RGB image, normalized as `(value / 255 - mean) / std`. The size is 336 px for version 1 and 280 px for version 2 |
 | Input | `place` | birds, 3 | latitude, longitude, and day of the year (1 to 366). NaN if unknown |
 | Output | `species` | birds, 7306 | probabilities that add up to 1, in the order of the `beaker.species` metadata |
 
@@ -151,7 +153,7 @@ The file contains the following metadata. All keys start with `beaker.`:
 
 To decide which name to report, start with the most likely species. If its probability is below the first threshold, add up the probabilities by genus and compare the highest sum with the second threshold. If that is also too low, do the same for the families with the third threshold. If that fails as well, the answer is just "bird".
 
-Note that the genus threshold in `thresholds_95_place` is 1, which means that beaker never reports a genus at this setting. If the location is known, only about 3% of the photos are below the species threshold, and for these photos, no genus threshold reaches an accuracy of 95%.
+Note that the genus threshold in `thresholds_95_place` of version 1 is 1, which means that beaker never reports a genus at this setting. If the location is known, only about 3% of the photos are below the species threshold, and for these photos, no genus threshold reaches an accuracy of 95%.
 
 ## Families
 
@@ -246,9 +248,9 @@ This doesn't mean that the last passes were useless. After 3.8 of the 9 million 
 
 ## Small model
 
-This is a smaller version of the image network, which learned to give the same answers as the present one. The location network is the same. On the test photos, it identifies as many species correctly as the present model or up to 1.2 percentage points more, and it is 2.3 times as fast ([results](../evaluation/species/RESULTS.md)). Beaker doesn't use it yet.
+Version 2 has a smaller image network, which learned to give the same answers as that of version 1. The location network is the same. On the test photos, it identifies as many species correctly as version 1 or up to 1.2 percentage points more, and it is 2.3 times as fast ([results](../evaluation/species/RESULTS.md)).
 
-| | Present model | Small model |
+| | Version 1 | Version 2 |
 |---|---|---|
 | Image network | 12 blocks of DINOv2 ViT-S/14, 336 px | 8 of these blocks, 280 px |
 | Parameters, with the location network | 28.7 million | 20.2 million |
@@ -260,25 +262,38 @@ This is a smaller version of the image network, which learned to give the same a
 
 Times are for one bird, without decoding the photo and without the detector, on an AMD EPYC 9554.
 
+This table shows how often version 2 reports each rank for the natural test photos, and how many of these answers are correct:
+
+| Target accuracy | Species | correct | Genus | correct | Family | correct | Only "bird" |
+|---|---|---|---|---|---|---|---|
+| 90%, without location | 94.1% | 92.0% | 1.4% | 92.1% | 1.5% | 91.6% | 2.9% |
+| 95%, without location | 82.9% | 96.4% | 8.0% | 96.2% | 3.4% | 95.5% | 5.6% |
+| 98%, without location | 66.0% | 98.5% | 18.0% | 97.9% | 4.8% | 98.0% | 11.2% |
+| 90%, with location | 100% | 94.0% | | | | | 0.0% |
+| 95%, with location | 96.4% | 96.1% | 0.3% | 97.0% | 0.5% | 96.7% | 2.8% |
+| 98%, with location | 84.0% | 98.5% | 4.4% | 97.9% | 3.9% | 98.0% | 7.6% |
+
+The species names are more often correct than the target, because we [raised the thresholds](#after-the-training). In return, fewer birds get a species name than with [version 1](#confidence-thresholds).
+
 ### How it was trained
 
-The network starts with 8 of the 12 blocks of the present one. Both see the same random view of a bird, and the small network learns to predict the probabilities of the present one (3/4 of the loss), the label of the photo (1/4), and the last layer of features. The classifier has 192 inputs instead of 384. [How the small species model was trained, and why](../docs/training/small-species.md) explains these choices and the pilots with other networks.
+The network starts with 8 of the 12 blocks of version 1. Both see the same random view of a bird, and the small network learns to predict the probabilities of version 1 (3/4 of the loss), the label of the photo (1/4), and the last layer of features. The classifier has 192 inputs instead of 384. [How the small species model was trained, and why](../docs/training/small-species.md) explains these choices and the pilots with other networks.
 
-It was trained with 1,439,112 photos: the 792,196 of the present model and 646,916 new ones, which raise the limit from 130 to 300 photos per species. The new photos are by photographers without photos in the validation and test sets. The run had 12 million samples, or 8.3 passes through the photos, and took 4 hours and 40 minutes on an RTX 5080.
+It was trained with 1,439,112 photos: the 792,196 of version 1 and 646,916 new ones, which raise the limit from 130 to 300 photos per species. The new photos are by photographers without photos in the validation and test sets. The run had 12 million samples, or 8.3 passes through the photos, and took 4 hours and 40 minutes on an RTX 5080.
 
-![Accuracy and loss during the training. On the validation photos, the small network gets 83.5% right after 0.8 million samples and 88.6% at the end. It passes the present network, which has 88.4%, after 9 million samples. On the training photos, it rises to 91%, slightly more than the present network with 90.7%. The loss for the label, the answers and the features of the present network falls until the end.](../docs/models/species-small-training.svg)
+![Accuracy and loss during the training. On the validation photos, the small network gets 83.5% right after 0.8 million samples and 88.6% at the end. It passes the network of version 1, which has 88.4%, after 9 million samples. On the training photos, it rises to 91%, slightly more than version 1 with 90.7%. The loss for the label, the answers and the features of version 1 falls until the end.](../docs/models/species-small-training.svg)
 
-The top plot shows the accuracy of the image networks alone, without the location network. The training photos are cropped, rotated, blurred and recolored at random, so they are more difficult than the validation photos. The vertical lines are the starts of new passes through the photos. The accuracy on the training photos rises there, so the network memorizes some of them. The accuracy on the validation photos still improved slowly at the end (88.51%, 88.56% and 88.58% in the last three checks), so a longer training would hardly have helped. The logs of the long run and of all pilots are in [`results/small`](results/small).
+The top plot shows the accuracy of the image networks alone, without the location network. "Present network" means version 1. The training photos are cropped, rotated, blurred and recolored at random, so they are more difficult than the validation photos. The vertical lines are the starts of new passes through the photos. The accuracy on the training photos rises there, so the network memorizes some of them. The accuracy on the validation photos still improved slowly at the end (88.51%, 88.56% and 88.58% in the last three checks), so a longer training would hardly have helped. The logs of the long run and of all pilots are in [`results/small`](results/small).
 
 ### After the training
 
-- **Rare species.** There were hardly any new photos of rare species, so common species were about 2.3 times as frequent as in the training of the present network, and the small network preferred them. On 4,027 validation photos of species with fewer than 100 observations, it was 2.0 points worse than the present model without location. `rebalance.py` corrects the bias of each species by the logarithm of this ratio. With it, the small model is 0.1 points better than the present one on these photos, and it also improves slightly on the balanced photos as a whole. In return, it is 0.7 points worse than the present one for species with 300 to 1,000 observations if the location is unknown ([test photos](../evaluation/species/RESULTS.md#groups-of-birds)).
+- **Rare species.** There were hardly any new photos of rare species, so common species were about 2.3 times as frequent as in the training of version 1, and the small network preferred them. On 4,027 validation photos of species with fewer than 100 observations, it was 2.0 points worse than version 1 without location. `rebalance.py` corrects the bias of each species by the logarithm of this ratio. With it, the small model is 0.1 points better than version 1 on these photos, and it also improves slightly on the balanced photos as a whole. In return, it is 0.7 points worse than version 1 for species with 300 to 1,000 observations if the location is unknown ([test photos](../evaluation/species/RESULTS.md#groups-of-birds)).
 - **Coarser weights.** `coarsen.py` rounds the weights to fewer different values, so that a web server can compress the file better: from 18.8 to 12.7 MB. It corrects the rounding errors with 768 validation photos (GPTQ). This costs at most 0.2 points on the natural and the balanced validation photos, and 0.5 points for rare species without location.
-- **Temperature and thresholds** are fitted on the validation photos as for the present model, after rounding.
-- **Higher thresholds.** In the test, the small model gave a species name to more birds of species that it doesn't cover than the present one. So `unknown.py` raises the thresholds until it reports a species at most as often as the present model if the correct species is removed from the list of answers. The [plan](../evaluation/PLAN-smaller-models.md#after-the-test-higher-thresholds) has the details.
+- **Temperature and thresholds** are fitted on the validation photos as for version 1, after rounding.
+- **Higher thresholds.** In the test, the small model gave a species name to more birds of species that it doesn't cover than version 1. So `unknown.py` raises the thresholds until it reports a species at most as often as version 1 if the correct species is removed from the list of answers. The [plan](../evaluation/PLAN-smaller-models.md#after-the-test-higher-thresholds) has the details. [New photos](../evaluation/species/RESULTS.md#new-photos) of such species confirm the new thresholds.
 
 ```sh
-# More photos, up to 300 per species. `data` is the directory of the present model, after names.py (see above)
+# More photos, up to 300 per species. `data` is the directory of version 1, after names.py (see above)
 python more.py select --tables tables --data data --most 300 --out more.parquet
 python pack.py --photos more.parquet --detector DETECTOR.pth --out more
 python more.py join data/crops more/crops --out both
