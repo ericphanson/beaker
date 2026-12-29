@@ -281,3 +281,32 @@ We wrote this section before applying the new thresholds to the test photos.
   (with location, 81.8% instead of 82.1%).
 - **This is not a second test.** The weights and the most likely species don't change, so S1, S2 and S5 stay as they are. We apply the thresholds once to the
   answers from the test and report the result, but S4 counts as failed. A real test would need new photos of species that the model doesn't cover.
+
+### Confirmation with new photos
+
+Written on 29 December 2026, before anyone looked at these photos or ran a model on them. The higher thresholds were only checked on the photos of the test that had made them necessary, so we
+check them on new ones. S4 still counts as failed, whatever the result is.
+
+**Photos:** 3,222 photos of 1,266 species that the models don't cover, by 2,165 people ([list](species/new-photos.csv)). [`new_photos.py`](species/new_photos.py) chose them at random from
+all research-grade observations of these species on iNaturalist with a location and a license of CC0, CC BY or CC BY-NC. It takes the first photo of an observation, at most 3 photos per person,
+and at most 10 per species.
+
+- **Photographers.** None of them has a photo in the validation or test sets, including `unlisted`. We wanted people without photos in the training sets as well, but there are only 235 of
+  them with 259 usable photos, because nearly everyone who photographs rare birds is in the training sets. These photos are all included. The other 1,930 people have training photos of other
+  species, like 81% of the `unlisted` photos in the test.
+- **No photos from 2026,** because the sealed test sets of the detector have photos from that year.
+- **Crops** are made by `pack.py` with the same detector as before, but on a CPU. Photos in which it finds no bird are left out.
+
+**Models:** `bird-species-model-v1.0.0-web.onnx` (MD5 `5dc3c508016858c61633f890ac523579`) and `bird-species-model-v2.0.0-web.onnx` (`becfc1af0286b0212b44b2c77a2e11fa`), the file that we want
+to release. `compare.py` runs each once.
+
+**Numbers:** how many of these birds get a species name, which is always wrong, with each model, without and with location, at all three settings. We also report how many get a wrong name of
+any rank, and all numbers for the 259 photos separately. The 95% intervals come from resampling photographers.
+
+**Expectation:** at the default setting (98%), the small model gives a species name to at most 2 points more of these birds than the present model, both without and with location.
+
+- If both differences and the upper ends of their intervals are at most 2 points, the thresholds are confirmed.
+- If only an interval reaches above 2 points, the result is undecided. If a difference is above 2 points, they aren't confirmed. In both cases, we report it and still use the model in
+  beaker 0.8, as the author decided after seeing the results of the test.
+- If a difference is above 4 points, we don't build the model into beaker for now.
+- The 259 photos are too few for a conclusion of their own. We expect an interval of about ±3 points.

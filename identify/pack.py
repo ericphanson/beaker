@@ -9,6 +9,7 @@ beaker uses, to leave room for random crops during training. Areas outside the p
 
 The worker processes download, decode, crop and save the photos, and the main process runs the detector on the GPU. This
 script needs the Python environment of ../detector. An RTX 4090 with 16 CPU cores processes about 600 photos per second.
+Without a GPU, the detector runs on the CPU, which is only practical for a few thousand photos.
 """
 
 import argparse
@@ -147,7 +148,8 @@ def detect(checkpoint: Path, slots: np.ndarray, shared: dict, workers: int) -> N
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "detector"))
     from model import load, normalise
 
-    model = load(checkpoint).cuda().eval()
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = load(checkpoint).to(device).eval()
     model.export()
     while workers:
         asked = shared["ask"].get()
@@ -155,8 +157,9 @@ def detect(checkpoint: Path, slots: np.ndarray, shared: dict, workers: int) -> N
             workers -= 1
             continue
         k, count = asked
-        with torch.inference_mode(), torch.autocast("cuda", torch.bfloat16):
-            pixels = torch.from_numpy(slots[k, :count]).cuda().permute(0, 3, 1, 2)
+        half = torch.autocast(device, torch.bfloat16, enabled=device == "cuda")
+        with torch.inference_mode(), half:
+            pixels = torch.from_numpy(slots[k, :count]).to(device).permute(0, 3, 1, 2)
             boxes, logits, _ = model(normalise(pixels))
             scores, best = logits[..., 0].float().sigmoid().topk(20, dim=1)
             boxes = boxes.float().gather(1, best[..., None].expand(-1, -1, 4))

@@ -29,6 +29,7 @@ RARE = 100
 # Files for browsers have a fixed batch size of one, and stand for an unknown location with this number instead of NaN.
 UNKNOWN = -9999
 THREADS = 6
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
 def answer_all(
@@ -81,7 +82,7 @@ def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
     for (photos, _), chosen in zip(
         loader(data / "crops.bin", table, rows, 14), rows, strict=True
     ):
-        photos = as_run(photos.cuda(), side).cpu().numpy()
+        photos = as_run(photos.to(DEVICE), side).cpu().numpy()
         for kind in KINDS:
             where = (
                 place[chosen]
@@ -89,17 +90,17 @@ def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
                 else np.full_like(place[chosen], np.nan)
             )
             chance = torch.from_numpy(answer_all(session, photos, where))
-            chance = chance.cuda()
+            chance = chance.to(DEVICE)
             top = chance.topk(5, 1)
             answer = {
                 "species_sure": top.values[:, 0],
                 "species_best": top.indices[:, 0],
             }
-            truth = torch.from_numpy(table.label.to_numpy(np.int64)[chosen]).cuda()
+            truth = torch.from_numpy(table.label.to_numpy(np.int64)[chosen]).to(DEVICE)
             answer["top5"] = (top.indices == truth[:, None]).any(1)
             for level, (index, _) in groups.items():
                 summed = chance.new_zeros(len(chosen), index.max() + 1)
-                summed.index_add_(1, torch.from_numpy(index).cuda(), chance)
+                summed.index_add_(1, torch.from_numpy(index).to(DEVICE), chance)
                 answer[f"{level}_sure"], answer[f"{level}_best"] = summed.max(1)
             found[kind].append(
                 pd.DataFrame({k: v.cpu().numpy() for k, v in answer.items()})
@@ -175,6 +176,8 @@ def report(
     for kind in KINDS:
         name = "with location" if kind == "place" else "without location"
         for sample in ("natural", "balanced"):
+            if not (a["sample"] == sample).any():
+                continue
             rows = (a["sample"] == sample).to_numpy() & listed
             for level in ("species", "genus", "family"):
                 own = change(
@@ -207,6 +210,16 @@ def report(
                 sure = [(t[f"{kind}_rank_{target}"][rows] == "species") for t in (a, b)]
                 found[f"gets a species at {target}%, {part}, {name}"] = change(
                     a.observer[rows], *sure
+                )
+                # Every species name is wrong here, but the genus or the family can be right.
+                wrong = [
+                    (t[f"{kind}_rank_{target}"] == level) & ~t[f"{kind}_{level}_right"]
+                    for t in (a, b)
+                    for level in LEVELS
+                ]
+                wrong = [np.any([w[rows] for w in wrong[k : k + 3]], 0) for k in (0, 3)]
+                found[f"gets a wrong name at {target}%, {part}, {name}"] = change(
+                    a.observer[rows], *wrong
                 )
     for key, value in found.items():
         print(
