@@ -28,7 +28,7 @@ Untrained networks are as fast as trained ones, so we exported candidates with 8
 - **D-FINE-M** is only 1.4 times as fast. **ECDet-S** (10 million weights) finds more birds with its COCO weights (72% at 512 px), but is 2.4 times
   as fast at 512 px and 1.2 times at 640, because it is a transformer. Its license, like those of DEIMv2 and H2-DETR, excludes commercial use, while
   D-FINE is under Apache 2.0.
-- **A dense head** is no faster than D-FINE at the same input size. It has no weights from a detection dataset, and in another project such a head
+- **A dense head** is no faster than D-FINE-N at the same input size. It has no weights from a detection dataset, and in another project such a head
   scored large birds too low.
 - **WebGPU** runs everything except `Tile` and `Unsqueeze` of 64-bit integers in D-FINE's decoder. `tools/web_models.py` already replaces such steps
   in the present model. `GridSample` runs on the GPU in opset 17.
