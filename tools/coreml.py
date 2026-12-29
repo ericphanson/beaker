@@ -50,12 +50,12 @@ CACHE = Path.home() / "Library/Caches/onnx-models"
 TARGET = ct.target.macOS15  # the first version with `scaled_dot_product_attention`
 
 # The released file, the shapes of inputs with a variable size, and the operations that need 32 bits, which are identified
-# by the name of their first output. Without such a pattern, 32 bits are used for what a detector computes for its queries,
-# except for their features: values that depend on a `TopK` and have at most SMALL numbers.
-SMALL = 60_000
+# by the name of their first output. DELICATE stands for those that `Converter.is_delicate` finds without names, because
+# tools/shrink.py may shorten the names.
+DELICATE = "delicate"
 MODELS = {
     # A preview of the next detector, so pass the file with `--model`
-    "small_detect": ("small-detector-preview-672.onnx", None, None),
+    "small_detect": ("small-detector-preview-672.onnx", None, DELICATE),
     "detect": (
         "bird-orientation-detector-v2.1.0-1320f5f27b3682a1837531ac303c54ea.onnx",
         None,
@@ -118,8 +118,10 @@ class Converter:
         self.weights = {t.name: numpy_helper.to_array(t) for t in graph.initializer}
         self.inputs = [v for v in graph.input if v.name not in self.weights]
         self.maker = {output: node for node in graph.node for output in node.output}
-        self.after_choice = set()  # names of the values that depend on a `TopK`
-        self.small = set()  # those of them with at most SMALL numbers, such as boxes
+        self.chosen = set()  # names of the values that depend on a `TopK`
+        self.delicate = (
+            set()
+        )  # the first outputs of the operations for which `is_delicate`
         self.origin = {}  # name of a Core ML operation -> first output of the ONNX operation that it comes from
 
     def program(self):
@@ -163,10 +165,22 @@ class Converter:
         if not isinstance(outputs, (list, tuple)):
             outputs = [outputs]
         self.values |= dict(zip(node.output, outputs))
-        if node.op_type == "TopK" or self.after_choice & set(node.input):
-            self.after_choice |= set(node.output)
-            if np.prod(outputs[0].shape) <= SMALL:
-                self.small.add(node.output[0])
+        if node.op_type == "TopK" or self.chosen & set(node.input):
+            self.chosen |= set(node.output)
+        if self.is_delicate(node, outputs[0], list(block.operations)[before:]):
+            self.delicate.add(node.output[0])
+
+    def is_delicate(self, node, output, operations) -> bool:
+        """Whether 16 bits would noticeably change the results of a detector like D-FINE. `evaluation/speed/` has numbers."""
+        # Boxes, and everything else that is computed for the chosen queries
+        if node.output[0] in self.chosen:
+            return True
+        # The scores can reach 20,000, where 16-bit floats are 16 apart
+        if any(o.op_type == "scaled_dot_product_attention" for o in operations):
+            return True
+        # The first layers, whose errors affect all others. Their maps have at least 1/4 of the photo's resolution
+        width = self.inputs[0].type.tensor_type.shape.dim[-1].dim_value
+        return len(output.shape) == 4 and output.shape[-1] * 4 >= width
 
     # Arithmetic ---------------------------------------------------------------------------------------
 
@@ -831,7 +845,9 @@ def main() -> None:
         origin = converter.origin.get(step.name, step.name)
         if step.name.startswith("exact_"):
             return True
-        return bool(re.search(exact, origin)) if exact else origin in converter.small
+        if exact == DELICATE:
+            return origin in converter.delicate
+        return bool(exact and re.search(exact, origin))
 
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
