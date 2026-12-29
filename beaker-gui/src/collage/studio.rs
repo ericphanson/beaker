@@ -23,7 +23,8 @@ use beaker::collage::draw::Sticker;
 use beaker::collage::pattern::{Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
-    arrange_with, ground, Arrangement, Bird, Design, Finish, Flaw, Look, Place, Point, Rect, Style,
+    arrange_with, ground, Arrangement, Bird, Design, Finish, Flaw, Look, Names, Place, Point, Rect,
+    Style,
 };
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageFormat, RgbaImage};
@@ -235,6 +236,7 @@ impl Known {
         let left = Vec::from_iter((0..task.birds.len()).filter(|k| !gone.contains(k)));
         task.birds = left.iter().map(|&k| task.birds[k]).collect();
         task.versions = left.iter().map(|&k| task.versions[k]).collect();
+        task.names = left.iter().map(|&k| task.names[k].clone()).collect();
         task.wanted.retain(|bird| task.birds.contains(bird));
         let has = |bird: &mut usize| {
             let now = left.iter().position(|k| k == bird);
@@ -277,6 +279,7 @@ struct Task {
     birds: Vec<u32>,
     /// Which cutout there is of each bird.
     versions: Vec<u32>,
+    names: Vec<Option<Names>>,
     wanted: Vec<u32>,
     style: Style,
     size: [u32; 2],
@@ -375,9 +378,14 @@ impl Studio {
 
     /// The birds of a plan that are here, and their numbers.
     fn birds_of(&self, plan: &Plan) -> (Vec<u32>, Vec<Bird>) {
-        let known = plan.birds.iter();
-        let known =
-            known.filter_map(|number| Some((*number, self.birds.get(number)?.bird.clone())));
+        let known = plan.birds.iter().enumerate();
+        let known = known.filter_map(|(k, number)| {
+            let mut bird = self.birds.get(number)?.bird.clone();
+            if let Some(names) = plan.names.get(k) {
+                bird.about.names.clone_from(names);
+            }
+            Some((*number, bird))
+        });
         known.unzip()
     }
 
@@ -399,6 +407,7 @@ impl Studio {
                 .iter()
                 .map(|number| self.birds[number].version)
                 .collect(),
+            names: birds.iter().map(|bird| bird.about.names.clone()).collect(),
             wanted: plan.wanted.clone(),
             style: plan.style.clone(),
             size: [width, height - (room as u32).min(height / 2)],
@@ -545,15 +554,15 @@ impl Studio {
         }
         let setting = &arrangement.setting;
         let has_captions = !setting.captions.is_empty();
+        if has_captions && old.names != task.names {
+            return None;
+        }
         let stands = has_captions || !setting.wires.is_empty();
         for place in &mut arrangement.places {
             let Some((before, _)) = others.get(&place.bird) else {
                 continue;
             };
             let (before, after) = (&self.birds.get(before)?.bird, &birds[place.bird]);
-            if has_captions && before.about.names != after.about.names {
-                return None;
-            }
             let new = in_place_of(before, after, *place, &task.style, stands);
             let push = into_picture(place.bounds(before), new.bounds(after), arrangement.size);
             *place = Place {
@@ -886,7 +895,7 @@ fn premultiplied(mut picture: RgbaImage) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use beaker::collage::{made_up, Names};
+    use beaker::collage::made_up;
 
     use super::super::{Choice, Hand, Kind as Design};
     use super::*;
@@ -924,6 +933,38 @@ mod tests {
         assert!((by - Point::new(60.0, 100.0)).length() < 0.1, "{by:?}");
         assert_ne!(once["Bird 2"], before["Bird 2"]);
         assert_eq!(twice["Bird 3"], before["Bird 3"]);
+    }
+
+    #[test]
+    fn a_name_that_changes_does_not_move_the_birds() {
+        let mut studio = Studio::default();
+        let named = |text: &str| {
+            Some(Names {
+                english: Some(text.into()),
+                scientific: String::new(),
+            })
+        };
+        for (number, mut bird) in made_up::birds(4).into_iter().enumerate() {
+            bird.about.names = named("Goose");
+            studio.add(number as u32, bird);
+        }
+        let mut plan = plan(Design::Guide, &[0, 1, 2, 3]);
+        let mut found = |plan: &Plan, number, stays| {
+            let found = studio.arranged(plan, number, stays, &|| true);
+            let found = found.unwrap().arrangement;
+            let captions = found.setting.captions.into_iter();
+            (found.places, Vec::from_iter(captions.map(|one| one.text)))
+        };
+        let (places, before) = found(&plan, 1, None);
+        assert_eq!(before, ["Goose"; 4]);
+        plan.names = ["Goose", "Heron", "Goose", "Goose"].map(named).to_vec();
+        let (now, mut captions) = found(&plan, 2, Some((1, true)));
+        captions.sort();
+        assert_eq!(captions, ["Goose", "Goose", "Goose", "Heron"]);
+        assert_eq!(now, places);
+        // Without a name, there is nothing below it.
+        plan.names[1] = None;
+        assert_eq!(found(&plan, 3, Some((2, true))).1, ["Goose"; 3]);
     }
 
     /// The birds with these numbers, in seats of their own.

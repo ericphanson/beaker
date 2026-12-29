@@ -56,7 +56,7 @@ A view implements the trait `View`. It only says what there is, and the frame de
 | `scrolls`, `has_filters` | Whether the content scrolls, and whether there are filters. A view that scrolls has the whole area: its content also lies behind the first line and, on a phone, behind the buttons, which both go away while one scrolls down |
 | `above` | The height of a picture above the first line, such as the best photo of a species on a phone. The first line stays at the top once it gets there |
 
-A sheet implements `Sheet`, with a `title`, a `body` and up to two buttons in `foot`. There is no "Cancel": what somebody does in a sheet happens at once. `Over` in `nav.rs` lists the sheets.
+A sheet implements `Sheet`, with a `title`, a `body` and up to two buttons in `foot`. There is no "Cancel": what somebody does in a sheet happens at once. `Over` in `nav.rs` lists the sheets. On a phone, a sheet stands at the bottom, so everything in it moves when its height changes. If its content depends on what is chosen, `fixed` or `is_tall` gives it a height of its own.
 
 Every method gets a `Cx`, which has everything a view can read:
 
@@ -64,14 +64,14 @@ Every method gets a `Cx`, which has everything a view can read:
 - **`shown`** has what is left after filtering, already sorted. `photos` and `kinds` are lists, `photo_groups` and `kind_groups` divide them for the headings and the index, and `facets` has the number of photos that each filter option would leave.
 - **`query`, `nav`, `settings`, `status`** are the current filters and sorting, the location, the settings and the progress. **`frame`** is `Hand`, `Side` or `Desk`. Use it to choose sizes, not to leave something out.
 - **`cx.paint(ui, rect, photo, part)`** draws a photo, or a crop of it, into `rect`. If the thumbnail isn't ready, it draws the best one available and requests the right one. The view is redrawn when it arrives. A view that draws a photo in another way calls `cx.note`, so that a picture can grow into it.
-- **`cx.room` and `cx.foot`** are the parts of a scrolling view that lie behind the first line and the buttons. `Grid` leaves them free. A view that scrolls without `Grid` has to do that itself, and sets `cx.scrolled`.
+- **`cx.room` and `cx.foot`** are the parts of a scrolling view that lie behind the first line and the buttons. `Grid` leaves them free. A view that scrolls without `Grid` has to do that itself, and sets `cx.scrolled`. Messages stay above `cx.foot`, so a view that does not scroll can use it to keep them away from its buttons.
 - **`cx.full`** loads photos at full resolution. Call `cx.full.want(photos)` in every frame with the photos you need, most urgent first. `cx.full.get(photo)` returns a photo once it is loaded.
 
-To change something, a view calls `cx.act(Action::...)`. Its own struct only holds state that nothing else needs, such as the scroll position. `App::close` resets the views when the user opens other photos.
+To change something, a view calls `cx.act(Action::...)`. Its own struct only holds state that nothing else needs, such as the scroll position. What belongs to one page and not to the next has `cx.visit` in its name, as the scroll position of the drawer does. The next photo is on the same page. `App::close` resets the views when the user opens other photos.
 
 ## Locations and the back button
 
-Every location has an address, such as `#species/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead.
+Every location has an address, such as `#species/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead. A species has no page anymore once its last bird has another name: `Nav::follow` goes on to the page before it. Whoever changes an option stays on the same page, and the collage stays too, unless beaker looks for the birds in another way.
 
 ## Adding a view
 
@@ -174,11 +174,11 @@ The website opens with the photos in `examples/`. They are all in the public dom
 
 ## Saving
 
-`save.rs` knows nothing of the screen: a `Plan` says what to save (photos, birds, heads, cutouts, boxes, names, ratings or data) and how. `Plan::names` returns the names of all files before anything is written, with the same functions as the command, `Plan::bytes` estimates their size, and `Plan::command` returns the command that does the same, if there is one. `sheets/save.rs` shows this, and `Save::begin` chooses the defaults for each page. To add something to save, add a variant to `What`, and handle it in `save.rs`, `work/native/save.rs` and `work/web/worker/save.rs`.
+`save.rs` knows nothing of the screen: a `Plan` says what to save (photos, birds, heads, cutouts, boxes, names, ratings or data) and how. `Plan::names` returns the names of all files before anything is written, with the same functions as the command, `Plan::bytes` estimates their size, and `Plan::command` returns the command that does the same, if there is one. `sheets/save.rs` shows this, and `Save::begin` chooses the defaults for each page. `Part` says whether to save all photos, the best or the others; names, ratings and data are for all, unless somebody has chosen. To add something to save, add a variant to `What`, and handle it in `save.rs`, `work/native/save.rs` and `work/web/worker/save.rs`.
 
 - **On a computer**, a save has a channel of its own (`Saving` in `app.rs`), so it goes on when other photos are opened, and only one runs at a time. Four threads write the files. Files from an earlier time are replaced only if beaker wrote the same ones, and others get a number.
 - **In a browser**, the worker makes the files, and `page.js` hands them over: a single file as it is, several files as a zip, which `zip.rs` describes and which is made of parts of files, so that it never is in memory.
-- **On a phone**, files can go to the share sheet, but only right after a touch and only if they exist already. That is why up to 40 photos are made ready as soon as the sheet opens, and why the button says "Prepare" for anything that takes longer. A share sheet takes no folders and at most 100 files.
+- **On a phone**, files can go to the share sheet, but only right after a touch and only if they exist already. That is why up to 40 photos are made ready as soon as the sheet opens, and why the button says "Prepare" for anything that takes longer. Until somebody downloads or shares them, `Status::handed` is `None`, and the GUI only says "Preparing". A share sheet takes no folders and at most 100 files.
 
 ### Options of the command
 

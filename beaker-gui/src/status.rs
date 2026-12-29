@@ -1,5 +1,7 @@
 //! What beaker is doing in the background, for the views to show.
 
+use std::collections::HashSet;
+
 use beaker::models::Role;
 use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
 
@@ -58,17 +60,22 @@ pub struct Status {
     pub failed: usize,
     /// How many of those that are analyzed have birds that nobody has tried to name. In a browser, names come later.
     pub unnamed: usize,
+    /// Photos whose birds have names, but get other ones.
+    pub outdated: HashSet<usize>,
     /// Why birds get no names.
     pub nameless: Option<String>,
     pub saving: Option<Stage>,
     pub saved: Option<Result<Saved, String>>,
+    /// How the owner got the files that were made, for example "Downloaded". Until then, they are only prepared: a phone
+    /// shares only files that exist already.
+    pub handed: Option<&'static str>,
     /// What is being saved, or was saved last.
     pub saved_what: Option<(Plan, Vec<Item>)>,
     /// Something that could not be written.
     pub trouble: Option<String>,
     /// What was opened but has no photos, with the reasons.
     pub lost: Vec<String>,
-    /// Whether the owner has seen what failed since the work began.
+    /// Whether the owner has seen what was saved and what failed since the work began.
     pub is_seen: bool,
     /// Whether beaker only reads the photos, because it needs models that the owner has not agreed to download.
     pub needs_models: bool,
@@ -141,11 +148,11 @@ impl Status {
     /// Counts the photos after a change.
     pub fn count(&mut self, collection: &Collection, with_names: bool) {
         self.all = collection.photos.len();
-        let is_unnamed = |photo: &&Photo| {
+        let is_unnamed = |(number, photo): &(usize, &Photo)| {
             let mut birds = photo.birds().iter();
-            birds.any(|bird| bird.species.is_none())
+            self.outdated.contains(number) || birds.any(|bird| bird.species.is_none())
         };
-        let unnamed = collection.photos.iter().filter(is_unnamed);
+        let unnamed = collection.photos.iter().enumerate().filter(is_unnamed);
         self.unnamed = if with_names { unnamed.count() } else { 0 };
         self.failed = collection.failed().count();
         let done = self.all - collection.unanalyzed().len();
@@ -166,8 +173,13 @@ impl Status {
         self.needs_models = false;
     }
 
+    /// How much of what `short_numbers` counts is done.
     pub fn share(&self) -> f32 {
-        self.done as f32 / self.all.max(1) as f32
+        let done = match self.done < self.all {
+            true => self.done,
+            false => self.all - self.unnamed,
+        };
+        done as f32 / self.all.max(1) as f32
     }
 
     /// `Birds in 412 of 1,204`, and once these are found, `Names in 30 of 1,204`
@@ -210,14 +222,43 @@ impl Status {
         (is_idle || self.needs_models) && self.done < self.all
     }
 
+    /// `Saving: 2 of 8`, and how much of it is done.
+    pub fn progress(&self) -> Option<(String, f32)> {
+        let text = self.saving.as_ref()?.text();
+        let (text, share) = text.unwrap_or(("Saving".into(), None));
+        let text = match self.handed {
+            Some(_) => text,
+            None => text.replacen("Saving", "Preparing", 1),
+        };
+        Some((text, share.unwrap_or(0.0)))
+    }
+
+    /// `Downloaded 8 photos.`, once the owner has them.
+    pub fn outcome(&self) -> Option<String> {
+        let (saved, how) = (self.saved.as_ref()?.as_ref().ok()?, self.handed?);
+        (!saved.text.is_empty()).then(|| match cfg!(target_arch = "wasm32") {
+            true => format!("{how} {}.", saved.text),
+            false => saved.text.clone(),
+        })
+    }
+
+    /// Whether files were saved, or could not be saved.
+    pub fn has_saved(&self) -> bool {
+        match &self.saved {
+            Some(Ok(saved)) => self.handed.is_some() || !saved.errors.is_empty(),
+            saved => saved.is_some(),
+        }
+    }
+
     /// Whether there is anything to say about it.
     pub fn is_quiet(&self) -> bool {
         let is_idle = matches!(self.state, State::Idle);
         let is_fine = self.failed == 0
             && self.nameless.is_none()
             && self.trouble.is_none()
-            && self.lost.is_empty();
-        is_idle && (is_fine || self.is_seen) && self.saving.is_none() && self.saved.is_none()
+            && self.lost.is_empty()
+            && !self.has_saved();
+        is_idle && (is_fine || self.is_seen) && self.saving.is_none()
     }
 }
 

@@ -552,8 +552,11 @@ impl Run {
             let lines = self.lines.borrow();
             let known = lines.iter().enumerate();
             let known = known.filter(|(_, line)| line.record.birds.is_some());
+            let is_old = |line: &Line| line.needs_names(&self.options);
+            let old = known.clone().filter(|(_, line)| is_old(line));
+            let old = old.map(|(photo, _)| photo).collect();
             let known = known.map(|(photo, line)| (photo, line.record.clone()));
-            self.tell(Answer::Known(known.collect(), entries.collect()));
+            self.tell(Answer::Known(known.collect(), entries.collect(), old));
         }
         let result = self.clone().analyze(may_download).await;
         let result = match result {

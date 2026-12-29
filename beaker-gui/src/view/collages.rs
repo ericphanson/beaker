@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use beaker::collage::print::Technique;
-use beaker::collage::{Aiming, Look, Point, Style};
+use beaker::collage::{Aiming, Look, Names, Point, Style};
 use beaker::count;
 use egui::{
     pos2, vec2, Align2, Context, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder, Vec2,
@@ -195,10 +195,10 @@ impl View for Collages {
         }
         let [cut, all] = self.cast.cut(&seats);
         Title {
-            text: kind.title().into(),
+            text: kind.title(self.count()).into(),
             note: if self.cast.is_busy() && cut < all {
                 format!("{cut} of {all} cut out")
-            } else if kind.is_of_one() {
+            } else if kind.is_of_one() || self.count() < 2 {
                 String::new()
             } else {
                 birds
@@ -255,7 +255,7 @@ impl View for Collages {
                     }
                 });
             }
-            self.order(ui, canvas);
+            self.order(ui, cx.collection, canvas);
         }
         self.make_files(cx);
     }
@@ -457,6 +457,10 @@ impl Collages {
         let mut photos = Vec::from_iter(photos);
         photos.sort();
         photos.dedup();
+        let own = &collection.own().names;
+        let is_own = |number: &u32| own.contains_key(&self.cast.item(*number));
+        let has_names = plan.is_some_and(|plan| !plan.names.is_empty());
+        let is_corrected = has_names && birds.iter().any(is_own);
         Offer {
             kinds,
             kind,
@@ -475,13 +479,17 @@ impl Collages {
             name: format!(
                 "{}.{}",
                 self.kind()
-                    .title()
+                    .title(self.count())
                     .to_lowercase()
                     .replace([' ', ','], "-")
                     .replace("--", "-"),
                 kind.extension()
             ),
-            command: plan.map(|plan| plan.command(&photos)).unwrap_or_default(),
+            // It does not know the names that somebody has corrected.
+            command: plan
+                .filter(|_| !is_corrected)
+                .map(|plan| plan.command(&photos))
+                .unwrap_or_default(),
             has_hands: plan.is_some_and(|plan| !plan.hands.is_empty()),
         }
     }
@@ -494,7 +502,13 @@ impl Collages {
     }
 
     fn seats(&self) -> Vec<Seat> {
-        self.cast.seats(self.list(), &self.choice.wanted)
+        let mut seats = self.cast.seats(self.list(), &self.choice.wanted);
+        for seat in &mut seats {
+            if let Some(&why) = self.choice.empty.get(&seat.id) {
+                (seat.shown, seat.out) = (None, Some(why));
+            }
+        }
+        seats
     }
 
     fn held_seat(&self) -> Option<Seat> {
@@ -528,7 +542,7 @@ impl Collages {
         let left_out = self.stage.left_out();
         let out = seats.iter().filter_map(|seat| {
             let flaw = left_out.iter().find(|(bird, _)| Some(*bird) == seat.shown);
-            let flaw = flaw.filter(|_| !self.choice.wanted.contains(&seat.id));
+            let flaw = flaw.filter(|_| !self.choice.stays(seat.id));
             let why = seat.out.or(flaw.map(|(_, flaw)| reason(*flaw)))?;
             Some((seat.bird, why))
         });
@@ -671,18 +685,29 @@ impl Collages {
     }
 
     fn take_out(&mut self, birds: Vec<u32>) {
-        let seats = self.seats().into_iter();
-        let seats = Vec::from_iter(seats.filter(|seat| birds.contains(&seat.bird)));
-        if seats.is_empty() {
+        let seats = self.seats();
+        if !seats.iter().any(|seat| birds.contains(&seat.bird)) {
             return;
         }
+        // Without this bird, others could be too small or too blurred, or not any more.
+        let left_out = self.left_out(&seats);
+        let there = self.base().seats.clone();
         self.change_birds(|choice| {
             for Seat { id, bird, .. } in seats {
+                if !birds.contains(&bird) {
+                    match left_out.iter().find(|(other, _)| *other == bird) {
+                        Some((_, why)) => _ = choice.empty.insert(id, why),
+                        None => choice.kept.extend(there.contains(&id).then_some(id)),
+                    }
+                    continue;
+                }
                 choice
                     .seats
                     .iter_mut()
                     .for_each(|all| all.retain(|one| *one != id));
                 choice.wanted.remove(&id);
+                choice.kept.remove(&id);
+                choice.empty.remove(&id);
                 choice.out.push(bird);
                 choice.star = choice.star.filter(|star| *star != id);
             }
@@ -881,7 +906,7 @@ impl Collages {
         let kind = self.kind();
         let name = format!(
             "{}: {}",
-            kind.title(),
+            kind.title(self.count()),
             count(
                 self.stage
                     .arranged
@@ -1242,7 +1267,7 @@ impl Collages {
     }
 
     /// Orders what is not up to date.
-    fn order(&mut self, ui: &Ui, canvas: Rect) {
+    fn order(&mut self, ui: &Ui, collection: &Collection, canvas: Rect) {
         if self.is_carrying() {
             return;
         }
@@ -1269,7 +1294,20 @@ impl Collages {
             .as_ref()
             .is_some_and(|(number, ..)| *number > self.stage.shown.max(self.outdated));
         let kind = self.kind();
-        let plan = |birds: &[(u32, u32)]| self.choice.plan(kind, birds, self.size);
+        let named = |mut plan: Plan, kind: Kind| {
+            let names = |bird: &u32| {
+                let name = collection.name(self.cast.item(*bird)).1?;
+                Some(Names {
+                    english: name.english.clone(),
+                    scientific: name.scientific.clone(),
+                })
+            };
+            if kind.has_names() && plan.style.has_names {
+                plan.names = plan.birds.iter().map(names).collect();
+            }
+            plan
+        };
+        let plan = |birds: &[(u32, u32)]| named(self.choice.plan(kind, birds, self.size), kind);
         let last = self.ordered.as_ref().map(|(.., asked)| asked);
         let base = self.base();
         let is_in = |(seat, _): &(u32, u32)| self.is_in(*seat);
@@ -1353,7 +1391,7 @@ impl Collages {
                 }
             }
             choice.recipe.format = None;
-            choice.plan(kind, &few, size)
+            named(choice.plan(kind, &few, size), kind)
         };
         self.film.order(side, self.cast.round, plan);
     }
@@ -1538,6 +1576,43 @@ impl Collages {
             live.add(number, &cutout);
         }
         self.cast.round += 1;
+    }
+
+    /// Only discs with these diameters are left.
+    pub fn resize(&mut self, sides: &[u32]) {
+        self.cast.offered.truncate(sides.len());
+        for ((_, number), &side) in self.ready().into_iter().zip(sides) {
+            let middle = side as f32 / 2.0;
+            let pixels = image::RgbaImage::from_fn(side, side, |x, y| {
+                let off = vec2(x as f32 + 0.5 - middle, y as f32 + 0.5 - middle);
+                let is_in = off.length() < middle - 1.0;
+                image::Rgba([90, 130, 170, if is_in { 255 } else { 0 }])
+            });
+            let cutout = Cutout {
+                pixels,
+                about: beaker::collage::About::default(),
+                is_round: false,
+            };
+            self.cast.birds[number as usize] = cutout.small().expect("there is a bird");
+            let live = self.live.as_mut().expect("there is a studio");
+            live.add(number, &cutout);
+        }
+        self.cast.round += 1;
+    }
+
+    /// Takes the bird at this place in the list out.
+    pub fn remove(&mut self, place: usize) {
+        let bird = self.ready()[place].1;
+        self.take_out(vec![bird]);
+    }
+
+    /// The names below the birds of the picture and of its file.
+    pub fn names(&self) -> Vec<String> {
+        let plan = self.ordered.as_ref().map(|(.., asked)| &asked.plan);
+        let names = plan
+            .into_iter()
+            .flat_map(|plan| plan.names.iter().flatten());
+        names.map(|names| names.scientific.clone()).collect()
     }
 
     /// How many birds were moved, enlarged or flipped by hand.

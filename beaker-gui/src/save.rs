@@ -99,14 +99,27 @@ pub enum Called {
     InFolders,
 }
 
+/// Which of the photos that are shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Part {
+    #[default]
+    All,
+    /// Those that the owner keeps, and those that beaker suggests for the rest.
+    Best,
+    Others,
+}
+
+impl Part {
+    pub const ALL: [Part; 3] = [Part::All, Part::Best, Part::Others];
+}
+
 /// How to save.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Plan {
     pub what: What,
     pub called: Called,
-    /// Only the photos that the owner keeps, and those that beaker suggests for the rest.
-    pub is_best: bool,
+    pub part: Part,
     /// The margin around birds and heads, as a fraction of the longer side.
     pub margin: f32,
     /// What is behind a cutout. `None` is transparent.
@@ -126,7 +139,7 @@ impl Default for Plan {
         Self {
             what: What::Photos,
             called: Called::AsBefore,
-            is_best: false,
+            part: Part::All,
             margin: 0.25,
             background: None,
             is_trimmed: true,
@@ -203,8 +216,7 @@ pub fn shots(collection: &Collection, items: &[Item], plan: &Plan) -> Vec<Shot> 
     let shot = |(photo, mut birds): (usize, Vec<usize>)| {
         let one = &collection.photos[photo];
         let fate = collection.fate(photo);
-        if plan.is_best && plan.what == What::Photos && !fate.as_ref().is_some_and(|fate| fate.keep)
-        {
+        if plan.part != Part::All && collection.keeps(photo) != (plan.part == Part::Best) {
             return None;
         }
         let mut record = one.record.clone();
@@ -472,13 +484,18 @@ impl Plan {
                 [stars, keywords].map(|plan| plan.command(paths, options, rules));
             return Some(format!("{} && {}", stars?, keywords?));
         }
+        // The command chooses among photos only to copy them, and then it copies the best.
+        let is_all = self.part == Part::All;
+        if is_all == (self.what == What::Photos) || self.part == Part::Others {
+            return None;
+        }
         let to = self.what.folder();
         let mut words: Vec<String> = Vec::new();
         let mut say = |text: &str| words.extend(text.split(' ').map(String::from));
         let mut names = false;
         match self.what {
-            // The command copies nothing but the best shots, and does not name copies after birds.
-            What::Photos if !self.is_best || self.called != Called::AsBefore => return None,
+            // It does not name copies after birds.
+            What::Photos if self.called != Called::AsBefore => return None,
             What::Photos => say("beaker cull -o best"),
             What::Birds | What::Heads => {
                 let part = [Class::Bird, Class::Head][usize::from(self.what == What::Heads)];
@@ -659,6 +676,7 @@ fn list(shots: &[Shot]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collection::Edit;
 
     fn collection() -> Collection {
         let source = |name: &str| Source {
@@ -746,6 +764,26 @@ mod tests {
     }
 
     #[test]
+    fn the_best_and_the_others_are_all_photos() {
+        let mut collection = collection();
+        collection.edit(Edit {
+            stars: vec![(0, Some(5)), (3, Some(4)), (1, Some(1))],
+            ..Edit::default()
+        });
+        let photos = |part| {
+            let plan = Plan {
+                part,
+                ..Plan::default()
+            };
+            let shots = shots(&collection, &all(&collection), &plan);
+            Vec::from_iter(shots.iter().map(|shot| shot.photo))
+        };
+        assert_eq!(photos(Part::Best), [0, 3]);
+        assert_eq!(photos(Part::Others), [1, 2]);
+        assert_eq!(photos(Part::All), [0, 1, 2, 3]);
+    }
+
+    #[test]
     fn names_are_a_table_or_a_list() {
         let collection = collection();
         let plan = Plan {
@@ -792,7 +830,7 @@ mod tests {
             r"beaker crop --part head -o heads --padding 0 --small-birds a.jpg 'it'\''s, two.jpg'"
         );
         let best = Plan {
-            is_best: true,
+            part: Part::Best,
             ..Plan::default()
         };
         assert_eq!(
@@ -800,6 +838,13 @@ mod tests {
             "beaker cull -o best --small-birds a"
         );
         assert_eq!(command(Plan::default(), &["a.jpg"]), None);
+        let names = |part| Plan {
+            what: What::Names,
+            part,
+            ..Plan::default()
+        };
+        assert_eq!(command(names(Part::Best), &["a"]), None);
+        assert!(command(names(Part::All), &["a"]).is_some());
         let rules = Rules {
             gap: 30.0,
             by_pose: true,
@@ -837,7 +882,7 @@ mod tests {
         };
         let folder = tempfile::tempdir().unwrap();
         let best = Plan {
-            is_best: true,
+            part: Part::Best,
             ..Plan::default()
         };
         let path = folder.path().display();

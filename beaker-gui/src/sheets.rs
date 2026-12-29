@@ -45,6 +45,12 @@ pub trait Sheet {
         false
     }
 
+    /// How high its content is on a phone, if that does not depend on the content. A sheet that grew there would move
+    /// everything in it under the finger.
+    fn fixed(&self, _width: f32) -> Option<f32> {
+        None
+    }
+
     /// The word that closes it.
     fn close(&self) -> &'static str {
         "Close"
@@ -71,7 +77,7 @@ pub struct Sheets {
     name: name::Names,
     rules: rules::Choosing,
     pub save: save::Save,
-    settings: settings::Page,
+    pub settings: settings::Page,
     view: view::Arrange,
     work: work::Work,
     /// The sheet that is on the screen, also while it goes away.
@@ -111,7 +117,7 @@ impl Sheets {
                 Some(Over::Find) => self.find = find::Find::default(),
                 Some(Over::Name) => self.name = name::Names::default(),
                 Some(Over::Save) => self.save.begin(cx),
-                Some(Over::Settings) => self.settings = settings::Page::default(),
+                Some(Over::Settings) => self.settings.begin(),
                 _ => {}
             }
         }
@@ -137,7 +143,13 @@ impl Sheets {
         let button = button_of(ui, over).filter(|_| is_desk);
         let most = area.height() - if is_desk { 96.0 } else { 36.0 };
         let head = if button.is_some() { PAD } else { HEAD };
-        let wanted = head + content + foot_height;
+        let left = if cx.frame == Frame::Side { 78.0 } else { 0.0 };
+        let width = (area.width() - left).min(620.0);
+        let fixed = sheet.fixed(width - 2.0 * MARGIN).filter(|_| !is_desk);
+        let wanted = match fixed {
+            Some(content) => head + content + FOOT,
+            None => head + content + foot_height,
+        };
         let height = if sheet.is_tall() {
             most
         } else {
@@ -152,10 +164,9 @@ impl Sheets {
             let rise = (1.0 - there) * 40.0;
             Rect::from_center_size(area.center() + vec2(0.0, rise), vec2(WIDE, height))
         } else {
-            let left = if cx.frame == Frame::Side { 78.0 } else { 0.0 };
             let down = (1.0 - there) * height + pulled;
             let min = pos2(area.left() + left, area.bottom() - height + down);
-            Rect::from_min_size(min, vec2((area.width() - left).min(620.0), height))
+            Rect::from_min_size(min, vec2(width, height))
         };
         let mut results = (content, pulled, false);
         let response = Area::new(id)

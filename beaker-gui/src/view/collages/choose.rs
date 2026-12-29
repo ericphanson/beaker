@@ -149,7 +149,7 @@ impl Collages {
             return canvas;
         }
         self.canvas(ui, cx, canvas);
-        self.order(ui, canvas);
+        self.order(ui, cx.collection, canvas);
         canvas
     }
 

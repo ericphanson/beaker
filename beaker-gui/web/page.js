@@ -197,7 +197,7 @@ const canShareFiles = () => isTouch && made?.files.length <= MOST_TO_SHARE && !!
 function handOver(isShared) {
   if (!made?.files.length) return;
   const { files, archive } = made;
-  if (isShared) navigator.share({ files }).catch(() => {}); // Closed by somebody
+  if (isShared) navigator.share({ files }).then(() => app.shared(), () => {}); // Closed by somebody
   else give(files.length > 1 ? archive : files[0]);
 }
 

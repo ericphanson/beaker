@@ -9,12 +9,10 @@ use super::{bar, choice, line, main, quiet, End, Sheet};
 use crate::collection::{around, photos_of, Item, Within};
 use crate::flock;
 use crate::nav::Place;
-use crate::save::{shots, Called, Plan, What};
+use crate::save::{shots, Called, Part, Plan, What};
 use crate::style::{blue, bold, field, ink, medium, pencil, red, sans, serif, SMALL};
 use crate::view::{Action, Cx, Verb};
-#[cfg(target_arch = "wasm32")]
-use crate::widgets::Look;
-use crate::widgets::{self, link};
+use crate::widgets::{self, link, Look};
 
 const COLUMNS: usize = 4;
 const GAP: f32 = 8.0;
@@ -41,10 +39,12 @@ pub struct Save {
     /// What to begin with, if the button that opened the sheet has said so.
     pub wanted: Option<What>,
     plan: Plan,
+    /// The photos that somebody has chosen, and otherwise those that the page suggests.
+    part: Option<Part>,
+    usual: Part,
     /// On the page of species: the best photo of each instead of all.
     is_one_each: bool,
     is_more: bool,
-    was_saving: bool,
     known: Option<Known>,
 }
 
@@ -84,12 +84,15 @@ impl Save {
         *self = Self {
             plan: Plan {
                 what: self.wanted.take().unwrap_or(what),
-                is_best: is_series && one.is_none(),
                 called: match is_species && one.is_none() {
                     true => Called::BySpecies,
                     false => Called::AsBefore,
                 },
                 ..plan
+            },
+            usual: match is_series && one.is_none() {
+                true => Part::Best,
+                false => Part::All,
             },
             ..Self::default()
         };
@@ -104,6 +107,14 @@ impl Save {
 
     fn look(&mut self, cx: &Cx) {
         let items = self.chosen(cx);
+        let all = photos_of(items.iter().copied());
+        let best = all.iter().filter(|&&photo| cx.collection.keeps(photo));
+        let best = [best.count(), all.len()];
+        self.plan.part = self.part.unwrap_or(match self.plan.what {
+            // Whoever wants to know which photos are bad needs a list of all.
+            what if best[0] == 0 || !what.is_picture() => Part::All,
+            _ => self.usual,
+        });
         let version = cx.collection.version();
         let is_known = |known: &Known| {
             known.version == version && known.plan == self.plan && known.items == items
@@ -113,8 +124,6 @@ impl Save {
         }
         let shots = shots(cx.collection, &items, &self.plan);
         let names = Vec::from_iter(self.plan.names(&shots).into_iter().flatten());
-        let all = photos_of(items.iter().copied());
-        let best = all.iter().filter(|&&photo| cx.collection.keeps(photo));
         let is_all = all.len() == cx.collection.photos.len();
         let folder = cx
             .folder
@@ -148,7 +157,7 @@ impl Save {
                 String::from_utf8_lossy(&text).into()
             }),
             sample: sample(cx, &items),
-            best: [best.count(), all.len()],
+            best,
             has_species: items
                 .iter()
                 .any(|&item| cx.collection.name(item).1.is_some()),
@@ -210,11 +219,10 @@ impl Sheet for Save {
         } else {
             "selected "
         };
-        let best = self.known.as_ref().map(|known| known.best[0]);
-        let is_best = self.plan.what == What::Photos && self.plan.is_best && !has_species_page(cx);
-        let photos = match best.filter(|best| is_best && *best > 0) {
-            Some(best) => best,
-            None => photos_of(items).len(),
+        let photos = match (&self.known, self.plan.part) {
+            (Some(known), Part::Best) => known.best[0],
+            (Some(known), Part::Others) => known.best[1] - known.best[0],
+            _ => photos_of(items).len(),
         };
         format!("Save {}", count(photos, &format!("{selected}photo")))
     }
@@ -225,7 +233,7 @@ impl Sheet for Save {
         ui.add_space(6.0);
         self.kinds(ui, cx);
         self.which(ui, cx);
-        self.options(ui, has_species_page(cx));
+        self.options(ui);
         self.look(cx);
         self.result(ui, cx);
         if self.plan != before {
@@ -238,19 +246,30 @@ impl Sheet for Save {
         self.make_ahead(ui, cx);
     }
 
+    /// Two rows of pictures, two choices below them, and which files that makes.
+    fn fixed(&self, width: f32) -> Option<f32> {
+        Some(0.4 * width + 390.0)
+    }
+
     fn foot(&self, cx: &Cx) -> Vec<Verb> {
         let Some(known) = &self.known else {
             return Vec::new();
         };
-        if is_busy(cx) || self.is_mine(cx) && cx.status.saving.is_some() {
-            return vec![Verb::new("Stop", Action::StopSaving)];
+        let is_mine = self.is_mine(cx);
+        let progress = cx.status.progress().filter(|_| is_busy(cx) || is_mine);
+        if let Some((text, _)) = progress {
+            let mut verbs = vec![Verb::new("Stop", Action::StopSaving)];
+            if !cx.frame.is_desk() {
+                verbs.push(Verb::new(short(&text), Action::StopSaving).look(Look::Off));
+            }
+            return verbs;
         }
-        #[cfg(target_arch = "wasm32")]
-        if self.is_mine(cx) && matches!(&cx.status.saved, Some(Ok(saved)) if !saved.text.is_empty())
-        {
+        let is_there = matches!(&cx.status.saved, Some(Ok(saved)) if !saved.text.is_empty());
+        let is_kept = cfg!(target_arch = "wasm32") || cx.status.handed.is_none();
+        if is_mine && is_there && is_kept {
             let count = &known.count;
             let download = Verb::new(format!("Download {count}"), Action::HandOver(false));
-            return match crate::web::can_share_files() {
+            return match can_share_files() {
                 true => vec![
                     Verb::new("Download", Action::HandOver(false)),
                     main(format!("Share {count}"), Action::HandOver(true)),
@@ -274,6 +293,21 @@ impl Sheet for Save {
 /// On a computer, one save follows the other. In a browser, a new one takes the place of the last.
 fn is_busy(cx: &Cx) -> bool {
     !cfg!(target_arch = "wasm32") && cx.status.saving.is_some()
+}
+
+/// `Preparing 2 of 8`, for a button.
+fn short(text: &str) -> String {
+    let (doing, numbers) = text.split_once(": ").unwrap_or((text, ""));
+    let [doing, numbers] = [(doing, " "), (numbers, ", ")]
+        .map(|(text, end)| text.split(end).next().unwrap_or_default());
+    format!("{doing} {numbers}").trim_end().into()
+}
+
+fn can_share_files() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::can_share_files();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
 }
 
 /// Whether the files go to the share sheet of a phone.
@@ -361,47 +395,44 @@ impl Save {
     }
 
     fn which(&mut self, ui: &mut Ui, cx: &Cx) {
-        if !has_species_page(cx) || !cx.collection.selection.is_empty() {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let title = "Which photos";
+        let number = |start: &str, photos: usize| format!("{start} {}", grouped(photos as u64));
+        if !has_species_page(cx) {
+            let [best, all] = self.known.as_ref().map_or([0; 2], |known| known.best);
+            if best > 0 && best < all {
+                let texts = [
+                    number("All", all),
+                    number("The best", best),
+                    number("The other", all - best),
+                ];
+                let texts = texts.each_ref().map(String::as_str);
+                let chosen = Part::ALL.iter().position(|part| *part == self.plan.part);
+                if let Some(k) = choice(ui, title, &texts, chosen.unwrap_or(0)) {
+                    self.part = Some(Part::ALL[k]);
+                }
+            }
             return;
         }
-        ui.spacing_mut().item_spacing.y = 4.0;
+        if !cx.collection.selection.is_empty() {
+            return;
+        }
         let [one_each, all] =
             [&self.items, &all_of(cx)].map(|items| photos_of(items.iter().copied()).len());
         if one_each < all {
-            let texts = [
-                format!("All {}", grouped(all as u64)),
-                "The best of each".into(),
-            ];
-            let texts = texts.each_ref().map(String::as_str);
-            let title = "Which photos";
+            let texts = [&number("All", all), "The best of each"];
             if let Some(k) = choice(ui, title, &texts, usize::from(self.is_one_each)) {
                 self.is_one_each = k == 1;
             }
         }
     }
 
-    fn options(&mut self, ui: &mut Ui, is_species: bool) {
-        let (best, has_species) = match &self.known {
-            Some(known) => (known.best, known.has_species),
-            None => ([0; 2], false),
-        };
+    fn options(&mut self, ui: &mut Ui) {
+        let has_species = self.known.as_ref().is_some_and(|known| known.has_species);
         let plan = &mut self.plan;
         let place = |found: Option<usize>| found.unwrap_or(usize::MAX);
         ui.spacing_mut().item_spacing.y = 4.0;
         match plan.what {
-            What::Photos => {
-                let [some, all] = best;
-                if some > 0 && some < all && !is_species {
-                    let texts = [
-                        format!("All {}", grouped(all as u64)),
-                        format!("The best {some}"),
-                    ];
-                    let texts = texts.each_ref().map(String::as_str);
-                    if let Some(k) = choice(ui, "Which photos", &texts, usize::from(plan.is_best)) {
-                        plan.is_best = k == 1;
-                    }
-                }
-            }
             What::Birds | What::Heads => {
                 let chosen = MARGINS
                     .iter()
@@ -422,13 +453,17 @@ impl Save {
             }
             What::Names => {
                 let texts = ["Table", "List of species"];
-                if let Some(k) = choice(ui, "", &texts, usize::from(plan.is_text)) {
+                if let Some(k) = choice(ui, "Format", &texts, usize::from(plan.is_text)) {
                     plan.is_text = k == 1;
                 }
             }
             What::Ratings => {
                 ui.add_space(6.0);
-                let note = "5 for the photos to keep, 1 for the others";
+                let note = match plan.part {
+                    Part::All => "5 for the photos to keep, 1 for the others",
+                    Part::Best => "5, because you keep these photos",
+                    Part::Others => "1, because you do not keep these photos",
+                };
                 if line(ui, "Stars", note, End::Check(plan.stars)) {
                     plan.stars = !plan.stars;
                 }
@@ -437,7 +472,7 @@ impl Save {
                     plan.keywords = !plan.keywords;
                 }
             }
-            What::Boxes | What::Data => {}
+            What::Photos | What::Boxes | What::Data => {}
         }
         if !plan.what.is_picture() {
             return;
@@ -500,7 +535,12 @@ impl Save {
                     1 => capital(&size),
                     files => format!("and {}, {size}", count(files - 1, "more file")),
                 };
-                quiet(ui, &text, pencil());
+                // On a phone there may be no room below it, and nothing should move.
+                let is_done = is_mine && !cx.frame.is_desk();
+                match cx.status.outcome().filter(|_| is_done) {
+                    Some(text) => quiet(ui, &text, ink()),
+                    None => quiet(ui, &text, pencil()),
+                }
             }
             (None, _) => {
                 let text = match plan.what {
@@ -510,6 +550,9 @@ impl Save {
                 };
                 quiet(ui, text, pencil());
             }
+        }
+        if is_mine || is_busy(cx) {
+            outcome(ui, cx);
         }
         let note = match plan.what {
             What::Names if !plan.is_text => "For Excel, Numbers and other spreadsheets.",
@@ -527,22 +570,14 @@ impl Save {
         if !note.is_empty() {
             quiet(ui, note, pencil());
         }
-        if is_mine || is_busy(cx) {
-            outcome(ui, cx);
-            // On a phone, the bar would be below the edge.
-            let is_saving = cx.status.saving.is_some();
-            if is_saving && !self.was_saving {
-                ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
-            }
-            self.was_saving = is_saving;
-        }
         let mut copy = None;
         if !known.text.is_empty() {
             copy = link(ui, "Copy the list")
                 .clicked()
                 .then(|| known.text.clone());
         }
-        if let Some(command) = &known.command {
+        // Nobody has a terminal on a phone.
+        if let Some(command) = known.command.as_ref().filter(|_| cx.frame.is_desk()) {
             ui.add_space(4.0);
             if link(ui, "Copy as a command").clicked() {
                 copy = Some(command.clone());
@@ -562,29 +597,18 @@ fn capital(text: &str) -> String {
 /// The progress, and what failed.
 fn outcome(ui: &mut Ui, cx: &mut Cx) {
     let status = cx.status;
-    let is_shared = status
-        .saved_what
-        .as_ref()
-        .is_some_and(|(plan, _)| shares(plan));
-    if let Some(stage) = &status.saving {
-        let (text, share) = stage.text().unwrap_or(("Saving".into(), None));
-        bar(ui, &text, "", share.unwrap_or(0.0));
+    // On a phone, the button and the line above say it.
+    if cx.frame.is_desk() {
+        if let Some((text, share)) = status.progress() {
+            bar(ui, &text, "", share);
+        }
+        if let Some(text) = status.outcome() {
+            ui.add_space(6.0);
+            super::say(ui, &text);
+        }
     }
     let errors = match &status.saved {
-        Some(Ok(saved)) => {
-            // Nothing is saved until somebody has chosen where to share it.
-            if !is_shared && !saved.text.is_empty() {
-                ui.add_space(6.0);
-                super::say(
-                    ui,
-                    &match cfg!(target_arch = "wasm32") {
-                        true => format!("Downloaded {}.", saved.text),
-                        false => saved.text.clone(),
-                    },
-                );
-            }
-            &saved.errors[..]
-        }
+        Some(Ok(saved)) => &saved.errors[..],
         Some(Err(problem)) => std::slice::from_ref(problem),
         None => &[],
     };

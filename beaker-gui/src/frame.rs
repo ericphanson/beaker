@@ -435,6 +435,7 @@ fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
         return;
     }
     let (text, is_bad) = match &status.state {
+        _ if status.saving.is_some() && status.handed.is_none() => ("Preparing".into(), false),
         _ if status.saving.is_some() => ("Saving".into(), false),
         State::Failed(_) => ("Stopped by an error".into(), true),
         State::Stopping => ("Stopping".into(), false),
@@ -450,6 +451,7 @@ fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
             (format!("{failed} failed"), true)
         }
         State::Idle if status.nameless.is_some() => ("No names".into(), true),
+        State::Idle if status.outcome().is_none() => ("Not saved".into(), true),
         State::Idle => ("Saved".into(), false),
     };
     let color = if is_bad { red() } else { ink() };
@@ -682,9 +684,11 @@ pub fn drawer(
 ) {
     let tabs = drawer.tabs(cx);
     ui.painter().rect_filled(rect, 0.0, ground());
+    // Every page begins at the top of its drawer, and the filters do not move it.
+    let name = format!("{} {}", tabs.first().map_or("", |tab| tab.name), cx.visit);
     if cx.frame.is_desk() {
         return within(ui, rect, "drawer", |ui| {
-            widgets::scroll(ui, "notes", None, true, |ui, _| {
+            widgets::scroll(ui, &name, None, true, |ui, _| {
                 let margin = egui::Margin::symmetric(20, 14);
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     ui.set_width(rect.width() - 40.0);
@@ -757,7 +761,7 @@ pub fn drawer(
     let content = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
     let content = content.shrink2(vec2(14.0, 6.0));
     within(ui, content.expand2(vec2(6.0, 0.0)), "content", |ui| {
-        widgets::scroll(ui, &format!("tab {tab}"), None, false, |ui, _| {
+        widgets::scroll(ui, &format!("{name} {tab}"), None, false, |ui, _| {
             let margin = egui::Margin::symmetric(6, 0);
             egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                 ui.set_width(content.width());
@@ -832,7 +836,8 @@ fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, is_open: bool) -> bo
 /// A short message above the strip.
 pub struct Message {
     pub text: String,
-    pub can_undo: bool,
+    /// What one can do about it, and the word for that.
+    pub act: Option<(&'static str, Action)>,
     /// When it goes away.
     pub until: f64,
 }
@@ -848,26 +853,34 @@ pub fn message(ui: &mut Ui, cx: &mut Cx, body: Rect, message: &Message) -> bool 
     let width = (body.width() - 24.0).min(460.0);
     let min = pos2(body.center().x - width / 2.0, body.bottom() - 58.0);
     let rect = Rect::from_min_size(min, vec2(width, 46.0));
-    // It takes the touches, so that nothing below it is hit.
-    ui.interact(rect, ui.scope_id().with("message"), Sense::click());
+    // It takes the touches, so that nothing below it is hit, such as the film of a series, which can also be dragged.
+    let sense = Sense::click_and_drag();
+    ui.interact(rect, ui.scope_id().with("message"), sense);
     ui.painter().rect_filled(rect, CORNER, ink());
-    let room = width - if message.can_undo { 100.0 } else { 28.0 };
     let color = paper();
+    let act = message.act.as_ref().map(|(word, act)| {
+        let shown = ui
+            .painter()
+            .layout_no_wrap((*word).into(), bold(BODY), color);
+        (*word, act, shown)
+    });
+    // The word is larger for a finger than it looks.
+    let side = act.as_ref().map(|(_, _, shown)| shown.size().x + 28.0);
+    let room = width - side.map_or(28.0, |side| side + 14.0);
     let text = widgets::elided(ui.painter(), &message.text, sans(BODY), color, room);
     let at = pos2(rect.left() + 14.0, rect.center().y - text.size().y / 2.0);
     ui.painter().galley(at, text, color);
     let label = Rect::from_min_size(rect.min, vec2(room, 46.0));
     ui.interact(label, ui.scope_id().with("message text"), Sense::hover())
         .widget_info(|| WidgetInfo::labeled(Role::Label, true, &message.text));
-    if message.can_undo {
-        let undo = rect.with_min_x(rect.right() - 74.0);
-        let response = ui.interact(undo, ui.scope_id().with("undo"), Sense::click());
-        let center = Align2::CENTER_CENTER;
-        ui.painter()
-            .text(undo.center(), center, "Undo", bold(BODY), color);
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Undo"));
+    if let Some(((word, act, shown), side)) = act.zip(side) {
+        let button = rect.with_min_x(rect.right() - side);
+        let response = ui.interact(button, ui.scope_id().with("act"), sense);
+        let at = button.center() - shown.size() / 2.0;
+        ui.painter().galley(at, shown, color);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, word));
         if response.clicked() {
-            cx.act(Action::Undo);
+            cx.act(act.clone());
             return true;
         }
     }
