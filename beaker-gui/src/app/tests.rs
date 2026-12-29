@@ -953,7 +953,8 @@ fn late_birds_wait(is_selected: bool) {
     assert_eq!(birds(&gui).len(), before.len());
     assert_eq!(moved(&before, &birds(&gui)), 0);
     click(&mut gui, "Done");
-    assert_sees(&gui, &["4 birds not in it yet"]);
+    // Nothing is said as long as birds are being cut out.
+    wait_for(&mut gui, "4 birds not in it yet");
     click(&mut gui, "Add");
     rest(&mut gui);
     assert!(!sees(&gui, "not in it yet"));
