@@ -835,14 +835,14 @@ fn late_birds_wait(is_selected: bool) {
     }
     rest(&mut gui);
     let all = birds(&gui).len();
-    gui.state_mut().views.collages.come(all - 4);
+    gui.state_mut().views.collages.hold_back(4);
     wait_until(&mut gui, |gui| birds(gui).len() == all - 4);
     be_still(&mut gui);
     let at = gui.state().views.collages.a_bird();
     let by = inward(&gui, at, [40.0, 100.0]);
     drag(&mut gui, at, by, false);
     let before = birds(&gui);
-    gui.state_mut().views.collages.come(all);
+    gui.state_mut().views.collages.hold_back(0);
     rest(&mut gui);
     assert_eq!(birds(&gui).len(), before.len());
     assert_eq!(moved(&before, &birds(&gui)), 0);
@@ -887,12 +887,12 @@ fn birds_that_come_while_one_is_moved_wait() {
     let mut gui = collages_at(60.0, [390.0, 664.0]);
     rest(&mut gui);
     let all = birds(&gui).len();
-    gui.state_mut().views.collages.come(all - 4);
+    gui.state_mut().views.collages.hold_back(4);
     wait_until(&mut gui, |gui| birds(gui).len() == all - 4);
     be_still(&mut gui);
     let before = birds(&gui);
     let at = gui.state().views.collages.a_bird();
-    gui.state_mut().views.collages.come(all);
+    gui.state_mut().views.collages.hold_back(0);
     gui.step();
     touch(&mut gui, Start, at);
     // They are arranged before egui knows that this is a drag. On a fast computer, that happens without a pause, too.

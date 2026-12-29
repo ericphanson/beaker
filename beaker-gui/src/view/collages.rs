@@ -1500,10 +1500,13 @@ impl Collages {
         self.cast.keep_cutouts();
     }
 
-    /// Only the first birds have a picture so far.
-    pub fn come(&mut self, birds: usize) {
-        let seats = self.list().to_vec();
-        self.cast.come(&seats[..birds], &seats[birds..]);
+    /// The last birds in the collage are not cut out yet. With 0, all are.
+    pub fn hold_back(&mut self, birds: usize) {
+        let left_out = |bird: &u32| self.stage.left_out().iter().any(|(out, _)| out == bird);
+        let shown = self.ready().into_iter().map(|(_, bird)| bird);
+        let mut shown = Vec::from_iter(shown.filter(|bird| !left_out(bird)));
+        let held_back = shown.split_off(shown.len() - birds);
+        self.cast.hold_back(held_back);
     }
 
     pub fn add(&mut self, bird: Item) {
