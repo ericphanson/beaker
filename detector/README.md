@@ -172,6 +172,20 @@ The metadata of the ONNX file lists the classes in this order (`beaker.pose`, `b
 
 On the test photos, 90% of the birds get a pose and 94% of those are right. 75% of the photos get a habitat and 88% of those are right. The model is less reliable on photos from sites other than iNaturalist, where 84% of the poses shown are right. [`evaluation/pose`](../evaluation/pose/RESULTS.md) has the details.
 
+The next two plots show which classes are confused. Each row contains the test photos with one label, and the numbers are the percentages of them that get each answer. "No answer" means that no bird was detected, that the probability is below the threshold, or that the most likely class is hidden. The classes below the gap are always hidden.
+
+![Confusion matrix of the poses for 1,525 test photos. 94% of the flying birds, 85% of those in water, 85% of those on the ground, 88% of those in vegetation and 66% of those on a structure get the right answer. The largest confusion is that 16% of the birds on a structure are called in vegetation.](../docs/models/pose-confusion.svg)
+
+**Poses.** Of the 86 wrong answers, 35 confuse `on_structure` and `in_vegetation`, for example when a bird sits on a wire or fence in front of plants. Another 18 confuse `on_ground` and `in_water`. Many of these are borderline cases, such as waders on wet sand or in very shallow water.
+
+![Confusion matrix of the habitats for 1,525 test photos. Open water is recognized in 87% of the photos, forest in 79%, shore and town or garden in 69%, open land in 60%, wetland in 51%, and rock or snow in 46%. Among these habitats, the largest confusions are open land called forest and wetland called open land, with 16% each, and wetland called open water with 12%.](../docs/models/habitat-confusion.svg)
+
+**Habitats.** The model mostly confuses habitats that blend into each other. The most common case is open land, which includes scrub, that is called `forest` (40 photos). Wetland is often called `open_land` or `open_water`. The plot only uses the labeler's first choice, but in the results above, the second choice also counts as right. This applies to 95 of the 233 answers that differ from the first choice, and to 19 of the 40 photos of open land that are called `forest`.
+
+[`confusion.csv`](../evaluation/pose/confusion.csv) has the numbers of photos.
+
+There are no training curves for the two classifiers, because we didn't log their loss. The habitat classifier is a logistic regression, fitted with L-BFGS in up to 100 iterations. The pose classifier has one hidden layer with 32 units, and was trained with AdamW for about 12 passes over the training data.
+
 The detector itself wasn't trained again. Its existing nodes and weights are the same as in version 2.0.0, so `boxes`, `logits` and `directions` are bit-identical, and it takes about 0.5% longer to run. Beaker accepts files with and without the two new outputs, but builds from before they were added reject this one.
 
 | File | Purpose |

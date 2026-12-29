@@ -19,6 +19,13 @@ photo on the test set, this model fails on 5.1 points fewer than BiRefNet_lite (
 ISNet (18.2 to 22.7). In 158 of the 268 photos that still fail, the detector misses a bird, which no cutout model can repair.
 [RESULTS.md](../evaluation/cutout/RESULTS.md#the-small-cutout-model) has all the results.
 
+![Failures on the test photos against download size and time per bird, with 95% intervals. This model fails on 20.0% of the photos with 2.6 MB and 0.07 s, MobileNetV4 on 20.2% with 1.9 MB and 0.03 s, EdgeTAM on 22.6% with 9.8 MB and 0.15 s, BiRefNet_lite on 25.1% with 46 MB and 2.9 s, and ISNet on 40.4% with 179 MB and 2.2 s.](../docs/models/cutout-comparison.svg)
+
+In this comparison, larger models don't cut out birds better. A likely reason is that the three existing models are made for any subject,
+while ours only have to learn birds. MobileNetV4 is the smaller network that we [trained as well](#choosing-the-network). The lines are 95%
+intervals. All models ran on the same photos, so the differences between them are more certain than the intervals suggest: this model fails
+on 2.6 points fewer than EdgeTAM (1.3 to 3.9). [`results/test.csv`](results/test.csv) contains the data.
+
 Times for this model were measured with onnxruntime-web in Node.js on an AMD EPYC 9554, without preparing the photo or writing the
 result. Those for the other two are from Chromium on a different machine and come from our comparison of existing models
 ([MODELS.md](../evaluation/cutout/MODELS.md)).
@@ -70,10 +77,35 @@ photos.
     python sheets.py photos --data DATA --out sheet.jpg --runs birefnet-lite RUN --ids ID ...
 
 PACK is the training set of the detector (`detector/pack.py`), and DATA is the folder that `evaluation/cutout/score.py` uses. Labeling took about
-90 minutes on two consumer GPUs (an RTX 5080 and an RTX 3090), and training took 40 minutes on the RTX 5080.
+90 minutes on two consumer GPUs (an RTX 5080 and an RTX 3090), and training took about 1 hour and 45 minutes on the RTX 3090.
 
 Training varies the crops on the GPU: imprecise bounding boxes, other margins, birds cut off by the edge of the photo, colors, blur, noise,
 and a second bird pasted in front of or behind the first one.
+
+## Training curves
+
+![Training losses and validation results against the number of crops seen. All three losses fall quickly over the first 120,000 crops and then slowly until the end. On validation photos, the failure rate stays between 9.6 and 10%, hazy photos go down from 11.6 to 6.4%, and the error at the outline from 0.225 to 0.200.](../docs/models/cutout-training.svg)
+
+The complete log of this training run was not kept. The blue points are the nine lines of it that we had printed to the terminal while the
+training was running ([`results/training.jsonl`](results/training.jsonl)). Each one is an average over 200 steps, or 6,400 crops. The orange
+points also come from terminal output: we evaluated four checkpoints on a quarter of the validation photos, which are 613
+([`results/checkpoints.csv`](results/checkpoints.csv)).
+
+- The **cross-entropy** compares the opacity of each pixel with the label. Pixels along the outline count five times as much.
+- The **overlap loss** is 1 minus the intersection over union of the bird and its label.
+- The **edge loss** is the mean difference in opacity along the outline.
+- The total loss, which is also in the log, has two more terms: one for the sharpness of the edges and one for the coarse masks inside the
+  decoder. It falls from 0.96 to 0.33.
+
+**The failure rate hardly changes after the first 160,000 crops:** 61, 60, 60 and 59 of the 613 photos fail. A cutout only fails if a large
+part is wrong, and most of the failures on the test set are photos in which the detector missed a bird. More training mostly improved the
+edges and removed haze from the background. The plot shows the haze in the direct output of the network. The released model also sets
+opacities below 0.1 to 0. With this step, haze is left in 0.3% of the photos instead of 6.4% (`hazy_released` in the file, which we didn't
+measure for the third checkpoint).
+
+**There is no sign of overfitting.** The network saw each crop about 47 times on average, with different variations each time, and the
+validation results didn't get worse. They stayed about the same after 960,000 crops, although the training losses still fell by 5 to 6%
+between 1.0 and 1.3 million, so a longer training would probably not have helped much.
 
 ## Version 2: fewer lost legs
 
