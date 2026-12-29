@@ -151,6 +151,8 @@ pub struct Cx<'a> {
     pub is_selecting: bool,
     /// The first photos of the series that the owner is done with.
     pub passed: &'a HashSet<usize>,
+    /// Goes up with every page that is opened, so that what belongs to a page can begin anew.
+    pub visit: u64,
     /// Room that a view has to leave free in what it scrolls, for the first line at the top and for the strip at the
     /// bottom. See `View::scrolls`.
     pub room: f32,

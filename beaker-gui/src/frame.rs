@@ -682,9 +682,11 @@ pub fn drawer(
 ) {
     let tabs = drawer.tabs(cx);
     ui.painter().rect_filled(rect, 0.0, ground());
+    // Every page begins at the top of its drawer, and the filters do not move it.
+    let name = format!("{} {}", tabs.first().map_or("", |tab| tab.name), cx.visit);
     if cx.frame.is_desk() {
         return within(ui, rect, "drawer", |ui| {
-            widgets::scroll(ui, "notes", None, true, |ui, _| {
+            widgets::scroll(ui, &name, None, true, |ui, _| {
                 let margin = egui::Margin::symmetric(20, 14);
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     ui.set_width(rect.width() - 40.0);
@@ -757,7 +759,7 @@ pub fn drawer(
     let content = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
     let content = content.shrink2(vec2(14.0, 6.0));
     within(ui, content.expand2(vec2(6.0, 0.0)), "content", |ui| {
-        widgets::scroll(ui, &format!("tab {tab}"), None, false, |ui, _| {
+        widgets::scroll(ui, &format!("{name} {tab}"), None, false, |ui, _| {
             let margin = egui::Margin::symmetric(6, 0);
             egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                 ui.set_width(content.width());

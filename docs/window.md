@@ -67,7 +67,7 @@ Every method gets a `Cx`, which has everything a view can read:
 - **`cx.room` and `cx.foot`** are the parts of a scrolling view that lie behind the first line and the buttons. `Grid` leaves them free. A view that scrolls without `Grid` has to do that itself, and sets `cx.scrolled`.
 - **`cx.full`** loads photos at full resolution. Call `cx.full.want(photos)` in every frame with the photos you need, most urgent first. `cx.full.get(photo)` returns a photo once it is loaded.
 
-To change something, a view calls `cx.act(Action::...)`. Its own struct only holds state that nothing else needs, such as the scroll position. `App::close` resets the views when the user opens other photos.
+To change something, a view calls `cx.act(Action::...)`. Its own struct only holds state that nothing else needs, such as the scroll position. What belongs to one page and not to the next has `cx.visit` in its name, as the scroll position of the drawer does. `App::close` resets the views when the user opens other photos.
 
 ## Locations and the back button
 

@@ -112,6 +112,9 @@ pub struct App {
     away: Away,
     /// The place and the level for which `away` holds.
     away_at: (Place, usize),
+    /// The page that is open, and how many there were before.
+    page: (Place, Vec<Step>),
+    visit: u64,
     flights: Flights,
     tiles: Tiles,
     full: FullPhotos,
@@ -183,6 +186,8 @@ impl App {
             is_moving: false,
             away: Away::default(),
             away_at: (Place::Species, 0),
+            page: (Place::Species, Vec::new()),
+            visit: 0,
             flights: Flights::default(),
             tiles: Tiles::default(),
             full: FullPhotos::new(post.clone()),
@@ -1188,6 +1193,10 @@ impl App {
                 _ => title(&self.paths),
             }
         };
+        let page = (self.nav.place, self.nav.steps().to_vec());
+        if self.page != page {
+            (self.page, self.visit) = (page, self.visit + 1);
+        }
         let mut cx = Cx {
             frame,
             collection: &self.collection,
@@ -1210,6 +1219,7 @@ impl App {
             has_examples: self.has_examples,
             is_selecting: self.is_selecting,
             passed: &self.passed,
+            visit: self.visit,
             room: 0.0,
             foot: 0.0,
             above: 0.0,

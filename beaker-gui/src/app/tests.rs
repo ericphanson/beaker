@@ -2119,6 +2119,47 @@ fn back_never_leads_to_a_species_without_birds() {
     assert_sees(&gui, &["There is nothing here anymore"]);
 }
 
+#[test]
+fn the_page_of_a_photo_opens_at_its_top() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let open = |gui: &mut Gui, photo| {
+        let page = Action::Visit(Place::Photos, Step::Photo(Item::bird(photo, 0)));
+        gui.state_mut().apply(page, &ctx);
+        step(gui);
+    };
+    // The names of the birds are not equally high.
+    let top = |gui: &Gui| gui.get_by_label("Another name…").rect().top();
+    let is_near = |gui: &Gui, first: f32| (top(gui) - first).abs() < 20.0;
+    open(&mut gui, 0);
+    let first = top(&gui);
+    let scroll = |gui: &mut Gui| {
+        gui.hover_at(egui::pos2(1200.0, 600.0));
+        for _ in 0..5 {
+            gui.event(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                source: egui::MouseWheelSource::Wheel,
+                delta: egui::vec2(0.0, -60.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            });
+            gui.step();
+        }
+    };
+    scroll(&mut gui);
+    assert!(top(&gui) < first - 50.0, "it cannot be scrolled");
+    open(&mut gui, 1);
+    assert!(is_near(&gui, first), "{} {first}", top(&gui));
+    // The filters are in the same place.
+    gui.state_mut().apply(Action::Home(Place::Photos), &ctx);
+    gui.state_mut().apply(Action::Show(Over::Filter), &ctx);
+    step(&mut gui);
+    gui.hover_at(egui::pos2(100.0, 600.0));
+    scroll(&mut gui);
+    open(&mut gui, 0);
+    assert!(is_near(&gui, first), "{} {first}", top(&gui));
+}
+
 /// The command knows neither ratings that are not in XMP files nor corrected names.
 #[test]
 fn the_command_is_only_offered_if_it_does_the_same() {
