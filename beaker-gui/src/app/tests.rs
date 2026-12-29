@@ -2367,6 +2367,47 @@ fn nothing_moves_under_the_finger_in_the_sheet_for_saving() {
 }
 
 #[test]
+fn whoever_keeps_another_shot_can_keep_only_that() {
+    // Beaker keeps the last one of the three.
+    let visit = |gui: &mut Gui, shot| {
+        let ctx = gui.ctx.clone();
+        let page = Action::Visit(Place::Series, Step::Series(0, shot));
+        gui.state_mut().apply(page, &ctx);
+        step(gui);
+    };
+    let keep_another = |size: [f32; 2]| {
+        let mut gui = analyzed_at(size);
+        visit(&mut gui, 0);
+        let ctx = gui.ctx.clone();
+        let keep = Action::Rate(vec![0], Some(5));
+        gui.state_mut().apply(keep, &ctx);
+        step(&mut gui);
+        gui
+    };
+    let mut gui = keep_another(PHONE);
+    assert_sees(&gui, &["2 of 3 kept"]);
+    click(&mut gui, "Only this");
+    let kept = [0, 1, 2].map(|shot| gui.state().collection.keeps(shot));
+    assert_eq!(kept, [true, false, false]);
+    // The film below the message was not touched.
+    assert_sees(&gui, &["Shot 1, sharp, you keep it"]);
+    assert!(!sees(&gui, "Only this"));
+    // "This" is the shot that is shown.
+    let mut gui = keep_another(PHONE);
+    visit(&mut gui, 1);
+    assert!(!sees(&gui, "Only this"));
+    // Beaker's own shot is the only one.
+    let mut gui = analyzed_at(PHONE);
+    visit(&mut gui, 2);
+    click(&mut gui, "Keep");
+    assert!(!sees(&gui, "Only this"));
+    // A computer has a button for it.
+    let gui = keep_another([1280.0, 800.0]);
+    assert!(!sees(&gui, "Only this"));
+    assert_sees(&gui, &["Keep only this"]);
+}
+
+#[test]
 fn the_photos_that_are_not_kept_can_be_saved_too() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = analyzed_at(size);

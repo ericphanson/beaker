@@ -74,6 +74,8 @@ impl Default for Open {
 /// When so many photos can be seen, beaker asks for its models.
 const ENOUGH: usize = 8;
 
+const UNDO: Option<(&str, Action)> = Some(("Undo", Action::Undo));
+
 pub struct App {
     /// What was opened. Nothing if the first screen is shown.
     paths: Vec<PathBuf>,
@@ -274,7 +276,7 @@ impl App {
             self.show_examples();
         }
         self.left = Some(left);
-        self.say(ctx, "Started over".into(), true);
+        self.say(ctx, "Started over".into(), UNDO);
     }
 
     /// Once "Undo" is gone, a browser deletes the photos that were left.
@@ -535,7 +537,7 @@ impl App {
                 self.cutting = None;
                 self.views.collages.end(result);
             }
-            News::Given(Ok(name)) => self.say(ctx, format!("Saved {name}"), false),
+            News::Given(Ok(name)) => self.say(ctx, format!("Saved {name}"), None),
             News::Given(Err(problem)) => {
                 (self.status.trouble, self.status.is_seen) = (Some(problem), false);
                 self.nav.open(Over::Work);
@@ -809,6 +811,9 @@ impl App {
                     if is_series {
                         self.message = None;
                         self.end_selecting();
+                        if let ([photo], Some(5)) = (&photos[..], stars) {
+                            self.offer_only(ctx, *photo);
+                        }
                     } else if self.is_selecting {
                         let photos = beaker::count(photos.len(), "photo");
                         let text = match stars {
@@ -817,7 +822,7 @@ impl App {
                             _ => format!("{photos} rated"),
                         };
                         self.end_selecting();
-                        self.say(ctx, text, true);
+                        self.say(ctx, text, UNDO);
                     }
                 }
             }
@@ -834,7 +839,7 @@ impl App {
                     self.write_down(&photos);
                     if let Some((item, _)) = new {
                         let title = self.collection.title_of(item);
-                        self.say(ctx, format!("Named {title}"), true);
+                        self.say(ctx, format!("Named {title}"), UNDO);
                     }
                 }
             }
@@ -880,13 +885,13 @@ impl App {
                 if let Some(photos) = self.collection.undo() {
                     self.write_down(&photos);
                     self.go_to_series(&photos);
-                    self.say(ctx, changed(&photos, "undone"), false);
+                    self.say(ctx, changed(&photos, "undone"), None);
                 }
             }
             Action::Redo => {
                 if let Some(photos) = self.collection.redo() {
                     self.write_down(&photos);
-                    self.say(ctx, changed(&photos, "redone"), false);
+                    self.say(ctx, changed(&photos, "redone"), None);
                 }
             }
 
@@ -930,7 +935,7 @@ impl App {
             }
             Action::CopyText(text) => {
                 ctx.copy_text(text);
-                self.say(ctx, "Copied".into(), false);
+                self.say(ctx, "Copied".into(), None);
             }
             Action::StopSaving => {
                 // On a computer, `News::Saved` still says how much there is. A browser has no files before the end.
@@ -958,14 +963,28 @@ impl App {
     }
 
     /// Shows a message for a few seconds.
-    fn say(&mut self, ctx: &egui::Context, text: String, can_undo: bool) {
+    fn say(&mut self, ctx: &egui::Context, text: String, act: Option<(&'static str, Action)>) {
         let now = ctx.input(|input| input.time);
-        let until = now + if can_undo { 6.0 } else { 3.0 };
-        self.message = Some(Message {
-            text,
-            can_undo,
-            until,
-        });
+        let until = now + if act.is_some() { 6.0 } else { 3.0 };
+        self.message = Some(Message { text, act, until });
+    }
+
+    /// Whoever keeps another shot than beaker's may want only that one. On a computer, there is a button for it.
+    fn offer_only(&mut self, ctx: &egui::Context, photo: usize) {
+        let is_beakers = |place: &beaker::series::Place| place.keep;
+        let shots = self
+            .collection
+            .series_of(photo)
+            .map_or(&[][..], |shots| shots);
+        let kept = shots
+            .iter()
+            .filter(|&&shot| self.collection.keeps(shot))
+            .count();
+        let is_own = !self.collection.place(photo).is_some_and(is_beakers);
+        if is_own && kept > 1 && !Frame::of(ctx.viewport_rect().size()).is_desk() {
+            let text = format!("{kept} of {} kept", shots.len());
+            self.say(ctx, text, Some(("Only this", Action::Only(photo))));
+        }
     }
 
     /// Whoever takes back a decision about a series sees it.
@@ -1206,6 +1225,9 @@ impl App {
         let page = (self.nav.place, self.nav.steps().to_vec());
         if self.page != page {
             (self.page, self.visit) = (page, self.visit + 1);
+            // "This" is another shot now.
+            let is_past = |message: &mut Message| matches!(message.act, Some((_, Action::Only(_))));
+            self.message.take_if(is_past);
         }
         let mut cx = Cx {
             frame,
