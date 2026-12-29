@@ -23,6 +23,8 @@ The same file works natively and in browsers. PaQ-2-PiQ needed a second version 
 
 ## Training
 
+[How the quality model was trained](../../docs/training/quality.md) explains why we trained it like this.
+
 `prepare.py` downloads the photos of a list and stores each of them as a square of 224 pixels, together with a random crop. The list for the chosen model
 has 121,454 photos under CC BY or CC0: 103,941 from Open Images and 17,513 from iNaturalist. We left out photographers with photos in
 `evaluation/`, as far as we know their names. We missed 43 photographers of `series/`, so the test leaves out [their photos](../../evaluation/quality/left-out.csv) instead.
@@ -33,13 +35,13 @@ enlarged, noisy, compressed, too dark or too bright. Without them, most of the s
 
 | Run | Network | Photos | Samples | Rank correlation with PaQ-2-PiQ | Mean difference |
 |---|---|---|---|---|---|
+| 1 | MobileNetV4 small | 142,000 | 3 million | 0.968 | 0.64 |
 | Pilot | MobileNetV4 small | 121,454 | 0.5 million | 0.959 | 0.73 |
 | Pilot, 25% instead of 50% made worse | MobileNetV4 small | 121,454 | 0.5 million | 0.959 | 0.72 |
 | Pilot | HGNetV2 b0 | 121,454 | 0.5 million | 0.960 | 0.72 |
-| 1 | MobileNetV4 small | 142,000 | 3 million | 0.968 | 0.64 |
 | **2 (chosen)** | HGNetV2 b0 | 121,454 | 9 million | **0.975** | **0.56** |
 
-The results are for 1,648 validation photos by other photographers.
+The rows are in the order of the training. The results are for 1,648 validation photos by other photographers.
 
 ![Training curves](../../docs/models/quality-training.svg)
 

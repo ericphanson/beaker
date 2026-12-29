@@ -1,0 +1,71 @@
+# How we trained the models, and why
+
+[docs/models.md](../models.md) describes how well beaker's models work. The pages here explain how we got there: why we chose a network, which photos we used and how many, how long we trained, what we expected, what the risks were, and what went wrong.
+
+| Model | Network | Photos | Samples | GPU time | Cost |
+|---|---|---|---|---|---|
+| [Detector](detector.md) | RF-DETR Medium | 115,000 | 0.86 million | 4 hours for the last run | $7 |
+| [Species](species.md) | DINOv2 ViT-S/14 | 779,000 | 10.9 million | 2.2 hours | $3.20 |
+| [Cutouts](cutouts.md) | HGNetV2 b0 | 30,000 | 1.4 million | 1.8 hours | $2.50 |
+| [Quality](quality.md) | HGNetV2 b0 | 121,000 | 9 million | 1.3 hours | $0.65 |
+
+A sample is one photo that is shown to the network once. The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. We are training a smaller detector and a smaller species model for version 0.8, and will add pages about them when their tests are done.
+
+Claude, an AI model, made most of these decisions between 25 and 29 December 2026. The author of beaker set the goals and the budget, and changed the direction several times. The pages say where. They are based on the plans, logs and notes from that time. If we found no record of a reason, the page says so instead of making one up.
+
+## What the trainings have in common
+
+**We measured existing models first.** For the detector, we built a test set with a source of photos for each kind of failure. It showed that the same network worked much better with its original weights than after the training for beaker 0.6, so we changed the photos. For the cutouts, we compared more than 30 existing models and variants.
+
+**All networks started from published weights.** This limited the choice to networks with pretrained weights under a suitable license. The exceptions are small parts, such as the decoder of the cutout model and the network for locations.
+
+**Larger models made many of the labels.** People have labeled which bird a photo shows, and often where it is, but rarely where its eye is or its exact outline. So we let a larger or more specialized model label the photos, and trained a small one on the result. The risk is that the small model learns the mistakes of the large one. We looked at samples of the labels, ignored the places where a model was unsure or where two models disagreed, and tested against labels by people where they existed.
+
+**Later, we measured the speed before the training.** The speed of a network doesn't depend on its training, so for the cutout and quality models, we timed untrained networks first, and only trained those that were fast enough. For the species model, we had only measured the speed of native code, and noticed later that other networks are much faster in browsers.
+
+**Pilots decided between networks,** except for the detector, for which we didn't compare any. A pilot is a short training of each candidate with the same settings. For the cutout model, each took 4 to 7 minutes. Pilots are good at finding candidates that don't work. They are less reliable for small differences, because we ran each comparison only once: the advantage that decided for the network of the quality model had mostly disappeared at the end of its long training.
+
+## How long we trained
+
+We rarely recorded why a training had a certain length. The budget set the limit, and we never stopped a final training because the model had stopped improving. We can only tell afterwards whether it was enough:
+
+| Model | Passes through the photos | Was it enough? |
+|---|---|---|
+| Detector | 6.5 in the last run | Not entirely, the loss was still falling slightly |
+| Species | 11.5 and 2.4 | We don't know. After 3.8 of the 9 million samples in the first run, it still improved by 2.2 points |
+| Cutouts | 47 | Probably, it hardly improved in the last third |
+| Quality | 74 | Yes, the last third was nearly useless |
+
+Only the quality model had a rule for when to give up.
+
+**Machines.** We rented single GPUs, an RTX 3090 or 4090, by the second. Cheap offers were often broken: several machines never started, or their GPU didn't work. Before the last run of the detector, we made the training almost twice as fast (53 instead of 28 photos per second), so it cost about half as much.
+
+## What we expected, and what happened
+
+| | Expected | Result |
+|---|---|---|
+| Detector | No numbers | 76% instead of 23% of the birds in flocks, but too many false positives in difficult photos |
+| Species | No numbers | 87% correct without and 93% with location |
+| Cutouts | No more failures than ISNet, perhaps more than BiRefNet_lite | Fewer than both |
+| Cutouts, version 2 | Fewer lost legs | Fewer, but it narrowly failed two of four criteria, so beaker doesn't use it |
+| Quality | "A fair chance" to pass the test | Passed |
+
+For the first two models, we didn't write down any expectation or criteria. That was a mistake, because without them, a model can't fail. All later models had criteria before the test.
+
+## Which risks became real
+
+- **Mistakes in the labels of the teacher.** The first labels for heads, eyes and beaks were bad, although their number looked right. We only noticed it when we looked at samples.
+- **Rare kinds of photos.** The detector rarely reports a bird in ordinary photos without one. But it does so in 20.6% of the photos that had fooled another classifier.
+- **Unknown species.** If the species model doesn't know a bird, it still names a wrong species in about 10% of the photos.
+- **Errors that our measure didn't show.** The cutout model passed its test, although a quarter of the birds with thin legs lose part of one. A leg is too small to count as a failure.
+- **Licenses.** Only during the first run of the quality model did we notice that many of the photos came from collections for non-commercial use. We replaced them for the final run.
+- **Lost logs.** We didn't copy all logs from the rented machines or lost them later, so the curves of the species and cutout models have gaps.
+
+## What we would do differently
+
+1. Write down the goal, the criteria and what we expect before any training, even for a first version.
+2. Check licenses, and who took the photos, before the first run and not during it.
+3. Measure validation photos regularly, and decide in advance when to stop.
+4. Copy the complete log during the training.
+5. Change one thing at a time if the budget allows it. When we changed the network, the photos and the length together, we couldn't tell which of them had helped.
+6. Look at samples early, and not only at numbers. This is how we found the bad labels and the missing legs.
