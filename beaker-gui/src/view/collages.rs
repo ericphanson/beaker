@@ -1480,7 +1480,7 @@ impl Collages {
         if is_waiting || is_rough || birds.is_empty() {
             return;
         }
-        if let (Some((photo, _)), Some(piece)) = (its, asked.plan.piece()) {
+        if let (true, Some((photo, _)), Some(piece)) = (is_from_photo, its, asked.plan.piece()) {
             // The file needs more pixels than the screen.
             let is_saving = cx.nav.over == Some(Over::Collage);
             let size = if is_saving { self.size } else { view };
@@ -1566,8 +1566,7 @@ impl Collages {
                 == (kind, asked.round, asked.fits, &asked.plan)
         };
         // For a piece of a photo, more of its pixels may be on their way.
-        let has_all =
-            !asked.plan.is_from_photo || self.original.has_all(&asked.plan, asked.plan.size);
+        let has_all = self.original.has_all(&asked.plan, asked.plan.size);
         if has_all && !self.file.as_ref().is_some_and(is_known) {
             let number = self.file.as_ref().map_or(0, |file| file.number) + 1;
             live.order(Order::Save {

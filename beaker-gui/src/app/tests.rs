@@ -1466,6 +1466,25 @@ fn a_touch_brings_the_piece_and_knobs_shape_it() {
 }
 
 #[test]
+fn a_flower_of_another_bird_begins_with_its_own_piece() {
+    let mut gui = flower([1440.0, 900.0]);
+    let photo = "The piece of the photo that is repeated";
+    let mut pieces = Vec::new();
+    for bird in ["Killdeer", "Red Kite", "Killdeer"] {
+        gui.get_by_label(bird).click_accesskit();
+        step(&mut gui);
+        click(&mut gui, "Use it");
+        settle(&mut gui);
+        pieces.push(gui.state().views.collages.piece());
+        gui.get_by_label(photo).click();
+        settle(&mut gui);
+        assert!(gui.state().views.collages.piece() != *pieces.last().unwrap());
+    }
+    assert!(pieces[0].is_some() && pieces[0] != pieces[1]);
+    assert_eq!(pieces[0], pieces[2]);
+}
+
+#[test]
 fn the_command_of_a_flower_has_its_piece_and_its_photo() {
     let mut gui = flower([1440.0, 900.0]);
     click(&mut gui, "Save");
