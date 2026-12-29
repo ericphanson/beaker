@@ -31,6 +31,7 @@ beaker/*.webp
 beaker/*.tiff
 beaker/*.tif
 *.png
+!beaker-gui/assets/*.png
 *_boxes.*
 *_crop-*.*
 *_cutout.*
