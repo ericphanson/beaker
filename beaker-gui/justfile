@@ -64,7 +64,7 @@ web-build:
     # Three builds: for the CPU, and for WebGPU in browsers with and without JSPI. A visitor downloads one of them
     cp "$runtime"/dist/{ort.{wasm,jspi,webgpu}.min.mjs,ort-wasm-simd-threaded{,.jspi,.asyncify}.{mjs,wasm}} "$site/$ort"
     mkdir "$site/examples"
-    cp -r beaker-gui/examples/{*.webp,cutouts} "$site/examples"
+    cp -r beaker-gui/examples/{*.webp,small,cutouts} "$site/examples"
     examples=examples-$(version "$site/examples")
     mv "$site/examples" "$site/$examples"
     sed "s|\./ort/|./$ort/|g; s|\./examples|./$examples|g" beaker-gui/web/page.js > "$site/app/page.js"
