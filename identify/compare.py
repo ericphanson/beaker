@@ -1,11 +1,12 @@
 """Compare two species models photo by photo, as the ONNX files that beaker uses.
 
     python compare.py run bird-species.onnx --data DIR --split dev --out present.parquet
+    python compare.py thresholds other-thresholds.onnx --answers new.parquet --out other.parquet
     python compare.py report --present present.parquet --new new.parquet --out compare.json
 
 `run` identifies the bird in each crop from pack.py twice, without and with the location. It accepts the files for browsers as
-well, which take one bird at a time. `report` computes the criteria of evaluation/PLAN-smaller-models.md. The intervals contain
-95% of 2,000 random samples of observers.
+well, which take one bird at a time. `thresholds` applies other thresholds to the same answers. `report` computes the criteria
+of evaluation/PLAN-smaller-models.md. The intervals contain 95% of 2,000 random samples of observers.
 """
 
 import argparse
@@ -15,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+import onnx
 import onnxruntime
 import pandas as pd
 import torch
@@ -43,6 +45,17 @@ def answer_all(
         return np.concatenate(
             [a[0] for a in pool.map(lambda f: session.run(None, f), feeds)]
         )
+
+
+def add_ranks(result: pd.DataFrame, facts: dict, kind: str, prefix: str = "") -> None:
+    """The rank of the name that beaker reports with each setting of `--accuracy`."""
+    for target in TARGETS:
+        key = f"beaker.thresholds_{target}" + ("_place" if kind == "place" else "")
+        cuts = [float(cut) for cut in facts[key].split(",")]
+        rank = np.full(len(result), "bird", dtype=object)
+        for level, cut in reversed(list(zip(LEVELS, cuts, strict=True))):
+            rank = np.where(result[f"{prefix}{level}_sure"] >= cut, level, rank)
+        result[f"{prefix}rank_{target}"] = rank
 
 
 def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
@@ -96,13 +109,7 @@ def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
         result["species_right"] = result.species_best == own.label
         for level, (_, values) in groups.items():
             result[f"{level}_right"] = values[result[f"{level}_best"]] == table[level]
-        for target in TARGETS:
-            key = f"beaker.thresholds_{target}" + ("_place" if kind == "place" else "")
-            cuts = [float(cut) for cut in facts[key].split(",")]
-            rank = np.full(len(result), "bird")
-            for level, cut in reversed(list(zip(LEVELS, cuts, strict=True))):
-                rank = np.where(result[f"{level}_sure"] >= cut, level, rank)
-            result[f"rank_{target}"] = rank
+        add_ranks(result, facts, kind)
         own = own.join(result.add_prefix(f"{kind}_"))
     own.to_parquet(out)
     print(
@@ -110,6 +117,15 @@ def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
         len(own),
         {k: round(float(own[f"{k}_species_right"].mean()), 4) for k in KINDS},
     )
+
+
+def use_thresholds(file: Path, answers: Path, out: Path) -> None:
+    """Applies the thresholds of a file to the answers of another one with the same weights."""
+    facts = {p.key: p.value for p in onnx.load(file).metadata_props}
+    result = pd.read_parquet(answers)
+    for kind in KINDS:
+        add_ranks(result, facts, kind, f"{kind}_")
+    result.to_parquet(out)
 
 
 def interval(who: np.ndarray, top: list, bottom: list) -> list[float]:
@@ -211,6 +227,10 @@ def main() -> None:
     one.add_argument("--split", required=True, choices=["dev", "test"])
     one.add_argument("--out", type=Path, required=True)
     one.add_argument("--batch", type=int, default=64)
+    three = commands.add_parser("thresholds")
+    three.add_argument("file", type=Path)
+    three.add_argument("--answers", type=Path, required=True)
+    three.add_argument("--out", type=Path, required=True)
     two = commands.add_parser("report")
     two.add_argument("--present", type=Path, required=True)
     two.add_argument("--new", type=Path, required=True)
@@ -222,6 +242,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "run":
         run(args.file, args.data, args.split, args.out, args.batch)
+    elif args.command == "thresholds":
+        use_thresholds(args.file, args.answers, args.out)
     else:
         report(args.present, args.new, args.known, args.left_out, args.out)
 

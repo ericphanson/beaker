@@ -14,6 +14,7 @@ This directory contains the training code for the model behind `beaker identify`
 | `export.py`, `check.py` | Export to ONNX, and check the complete pipeline on full-size photos on the CPU |
 | `reference.py` | Evaluate BioCLIP 2 on the same test photos, for comparison |
 | `curves.py` | Compute the accuracy at every confidence threshold from the output of `evaluate.py` |
+| `more.py`, `distill.py`, `rebalance.py`, `coarsen.py`, `unknown.py`, `compare.py` | Select more photos for the [small model](#small-model), train it, correct it for rare species, round its weights, raise its thresholds, and compare it with the present one |
 | `test_identify.py` | Tests for errors that would otherwise go unnoticed |
 | `results/` | Test results and the parts of the training logs that we still have, which [`tools/plots.py`](../tools/plots.py) uses for the plots on this page |
 
@@ -240,3 +241,58 @@ Each blue point is an average over 200 steps, which are 76,800 photos in the fir
 This doesn't mean that the last passes were useless, since the validation accuracy can still increase while the network memorizes photos. We don't know whether it did, because `train.py` only evaluates the network at the end of a run.
 
 **The second run increased the validation accuracy by 0.9 percentage points.** We can't tell how much of that is due to the higher resolution and how much to the additional training, because we didn't continue at 224 px for comparison. The accuracy on the training photos drops at the start of this run, probably because the network has to adapt to the new input size, and because the learning rate goes up again.
+
+## Small model
+
+This is a smaller version of the image network, which learned to give the same answers as the present one. The location network is the same. On the test photos, it identifies as many species correctly as the present model or up to 1.3 percentage points more, and it is 2.3 times as fast ([results](../evaluation/species/RESULTS.md)). Beaker doesn't use it yet.
+
+| | Present model | Small model |
+|---|---|---|
+| Image network | 12 blocks of DINOv2 ViT-S/14, 336 px | 8 of these blocks, 280 px |
+| Parameters, with the location network | 28.7 million | 20.2 million |
+| File (download, compressed by the server) | 29.7 MB (26.6 MB) | 21.1 MB (12.7 MB) |
+| WebAssembly, 1 / 2 / 4 threads | 1,168 / 633 / 375 ms | 511 / 278 / 166 ms |
+| WebAssembly memory with 2 threads | 352 MB | 275 MB |
+| ONNX Runtime on the CPU, 1 / 4 threads | 299 / 134 ms | 131 / 58 ms |
+| WebGPU, RTX 5080 | 6.7 ms | 5.6 ms |
+
+Times are for one bird, without decoding the photo and without the detector, on an AMD EPYC 9554.
+
+### How it was trained
+
+The network starts with 8 of the 12 blocks of the present one. Both see the same random view of a bird, and the small network learns to predict the probabilities of the present one (3/4 of the loss), the label of the photo (1/4), and the last layer of features. The classifier has 192 inputs instead of 384. [How the small species model was trained, and why](../docs/training/small-species.md) explains these choices and the pilots with other networks.
+
+It was trained with 1,439,112 photos: the 792,196 of the present model and 646,916 new ones, which raise the limit from 130 to 300 photos per species. The new photos are by photographers without photos in the validation and test sets. The run had 12 million samples, or 8.3 passes through the photos, and took 4 hours and 40 minutes on an RTX 5080.
+
+![Accuracy and loss during the training. On the validation photos, the small network gets 83.5% right after 0.8 million samples and 88.6% at the end. It passes the present network, which has 88.4%, after 9 million samples. On the training photos, it rises to 91%, slightly more than the present network with 90.6%. The loss for the label, the answers and the features of the present network falls until the end.](../docs/models/species-small-training.svg)
+
+The top plot shows the accuracy of the image networks alone, without the location network. The training photos are cropped, rotated, blurred and recolored at random, so they are more difficult than the validation photos. The vertical lines are the starts of new passes through the photos. The accuracy on the training photos rises there, so the network memorizes some of them. The accuracy on the validation photos still improved slowly at the end (88.51%, 88.56% and 88.58% in the last three checks), so a longer training would hardly have helped. The logs of the long run and of all pilots are in [`results/small`](results/small).
+
+### After the training
+
+- **Rare species.** There were no new photos of rare species, so common species were up to 2.3 times as frequent as in the training of the present network, and the small network preferred them. On 4,027 validation photos of species with fewer than 100 observations, it was 2.0 points worse than the present model without location. `rebalance.py` corrects the bias of each species by the logarithm of this ratio. With it, the small model is 0.2 points better than the present one on these photos, and it also improves slightly on the balanced photos as a whole.
+- **Coarser weights.** `coarsen.py` rounds the weights to fewer different values, so that a web server can compress the file better: from 18.8 to 12.7 MB. It corrects the rounding errors with 768 validation photos (GPTQ). This costs at most 0.2 points on the validation photos, for natural and balanced photos.
+- **Temperature and thresholds** are fitted on the validation photos as for the present model, after rounding.
+- **Higher thresholds.** In the test, the small model gave a species name to more birds of species that it doesn't cover than the present one. So `unknown.py` raises the thresholds until it reports a species at most as often as the present model if the correct species is removed from the list of answers. The [plan](../evaluation/PLAN-smaller-models.md#after-the-test-higher-thresholds) has the details.
+
+```sh
+# More photos, up to 300 per species. `data` is the directory of the present model
+python more.py select --tables tables --data data --most 300 --out more.parquet
+python pack.py --photos more.parquet --detector DETECTOR.pth --out more
+python more.py join data/crops more/crops --out both
+
+python distill.py --data both --teacher picture-336.pth --out small --model teacher --blocks 0 2 3 5 6 8 9 11 \
+    --side 280 --width 192 --photos 12000000 --batch 192 --lr 5e-4 --warmup 1000 --checks 15
+
+python rebalance.py apply small/final.pth --photos results/small/photos-per-species.csv --out balanced.pth
+python evaluate.py --dev-only --data data --picture balanced.pth --place place.pth --out eval-small
+python coarsen.py round --data data --picture balanced.pth --place place.pth --answer eval-small/answer.pt --levels 4 --out coarse
+python evaluate.py --dev-only --data data --picture coarse/picture.pth --place coarse/place.pth --out coarse
+python evaluate.py --dev-only --data data --picture picture-336.pth --place place.pth --out eval-present
+python unknown.py --data data --present eval-present --present-place place.pth --new coarse --new-place coarse/place.pth \
+    --out coarse/answer-raised.pt
+python export.py --data data --picture coarse/picture.pth --place coarse/place.pth --answer coarse/answer-raised.pt \
+    --version 2.0.0 --out small-32-bit.onnx
+../tools/shrink.py small-32-bit.onnx --out small-8-bit.onnx
+python coarsen.py store small-8-bit.onnx --steps coarse/steps.pt --out bird-species-model-v2.0.0.onnx
+```
