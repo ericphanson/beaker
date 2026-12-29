@@ -20,18 +20,19 @@
 //! ```
 
 use anyhow::Result;
-use image::imageops::{crop_imm, thumbnail};
-use image::{GrayImage, RgbaImage};
+use image::imageops::crop_imm;
+use image::{GrayImage, RgbImage, RgbaImage};
 use moxcms::{CmsError, ColorProfile, Layout as Channels, TransformOptions};
 
 pub use beaker_collage::*;
 
-use beaker_collage::pattern::kaleidoscope::{Head, Kaleidoscope, Source};
+use beaker_collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker_collage::pattern::Choices;
 
 use crate::cutout::{bounds, cut, Cutter};
 use crate::detector::{self, Found};
 use crate::geometry::PixelRect;
+use crate::overlay::resized;
 use crate::photo::Photo;
 use crate::scene::Pose;
 
@@ -125,6 +126,7 @@ async fn cut_group(
     // The edges of a trimmed cutout say nothing about the photo.
     let is_trimmed = photo.alpha.is_some() && at_edge == [true; 4];
     let about = About {
+        part: Some(part(&bounds, width)),
         at_edge: at_edge.map(|at_edge| at_edge && !is_trimmed),
         surroundings: photo
             .alpha
@@ -136,11 +138,17 @@ async fn cut_group(
     Ok(Bird::new(pixels, about))
 }
 
-/// A bird whose cutout was saved before. `bounds` is the part of the photo that the cutout shows. The cutout may have been
-/// scaled down. `None` if nothing in it is visible.
-pub fn from_cutout(pixels: RgbaImage, bounds: &PixelRect, bird: &detector::Bird) -> Option<Bird> {
+/// A bird whose cutout was saved before. `bounds` is the part that the cutout shows of the photo, which has this `width`.
+/// The cutout may have been scaled down. `None` if nothing in it is visible.
+pub fn from_cutout(
+    pixels: RgbaImage,
+    bounds: &PixelRect,
+    width: u32,
+    bird: &detector::Bird,
+) -> Option<Bird> {
     let scale = pixels.width() as f32 / bounds.width.max(1) as f32;
     let mut about = about(&[bird], [bounds.x as f32, bounds.y as f32]);
+    about.part = Some(part(bounds, width));
     let parts = about.head.iter_mut().chain(&mut about.bill);
     for part in parts.chain(&mut about.eyes) {
         let area = &mut part.area;
@@ -154,6 +162,13 @@ pub fn from_cutout(pixels: RgbaImage, bounds: &PixelRect, bird: &detector::Bird)
         }
     }
     Bird::new(pixels, about)
+}
+
+/// A part of a photo of this width, in widths of the photo.
+fn part(bounds: &PixelRect, width: u32) -> Rect {
+    let corner = Point::new(bounds.x as f32, bounds.y as f32);
+    let size = Point::new(bounds.width as f32, bounds.height as f32);
+    Rect::around([corner, corner + size].map(|point| point / width as f32))
 }
 
 /// What the models know about a bird, in a crop that starts at this corner. Of birds that overlap, no
@@ -230,62 +245,94 @@ fn colors_to_srgb(photo: &Photo, pixels: &mut [u8], channels: Channels, profile:
     }
 }
 
-/// A flower or wallpaper from a photo. It is drawn with `source.picture(&kaleidoscope, size)`.
+/// Where the head of a bird is in its photo, which has this width in pixels, or where it could be if the eye or the bill
+/// was not found.
+pub fn head_in_photo(bird: &detector::Bird, width: u32) -> Head {
+    let bbox = bird.body.bbox;
+    let corners = [(bbox.x1, bbox.y1), (bbox.x2, bbox.y2)];
+    let body = Rect::around(corners.map(|(x, y)| Point::new(x, y)));
+    let head = Head::guess(&about(&[bird], [0.0; 2]), body);
+    head.moved(Point::default(), 1.0 / width as f32)
+}
+
+/// How well a bird shows its head, from 0 to 1. Flowers and wallpaper are cut from the photo that shows it best.
+pub fn shows_head(bird: &detector::Bird) -> f32 {
+    /// A head with this many sharp pixels from side to side is large enough for a poster.
+    const CRISP: f32 = 300.0;
+    let about = about(&[bird], [0.0; 2]);
+    let head = about.head.map_or(0.0, |head| head.area.side());
+    // The detail is the size of the head divided by the width of edges.
+    let sharp = about.detail.map_or(head, |detail| head.min(1.4 * detail));
+    let shape = match Head::of(&about) {
+        None => 0.1,
+        // Seen from the front, the bill is not at the edge of the head, and the petals have no shape.
+        Some(_) if about.looks_at_us() => 0.4,
+        Some(_) => 1.0,
+    };
+    (sharp / CRISP).min(1.0) * shape
+}
+
+/// The pixels of a part of a photo in sRGB, and which part it is, for a [`Layer`]. There are at most `density` pixels per
+/// width of the photo. Where the area reaches beyond an edge, it is what is mirrored there.
+pub fn part_of(photo: &Photo, area: Rect, density: f32) -> (RgbImage, Rect) {
+    let (width, height) = photo.pixels.dimensions();
+    let area = area.folded(Point::new(1.0, height as f32 / width as f32));
+    let bounds = |low: f32, high: f32, side: u32| {
+        let first = ((low * width as f32) as u32).min(side - 1);
+        let end = ((high * width as f32).ceil() as u32).clamp(first + 1, side);
+        (first, end - first)
+    };
+    let (across, down) = (
+        bounds(area.left, area.right, width),
+        bounds(area.top, area.bottom, height),
+    );
+    let bounds = PixelRect {
+        x: across.0,
+        y: down.0,
+        width: across.1,
+        height: down.1,
+    };
+    let scale = (density / width as f32).min(1.0);
+    let [wide, high] = [across.1, down.1].map(|side| ((side as f32 * scale).round() as u32).max(1));
+    let mut pixels = resized(&photo.pixels, bounds, wide, high);
+    if let Some(profile) = &photo.icc_profile {
+        colors_to_srgb(photo, &mut pixels, Channels::Rgb, profile);
+    }
+    (pixels, part(&bounds, width))
+}
+
+/// A flower or wallpaper from a photo. It is drawn with `source.picture(&piece, size)`.
 pub struct FromPhoto {
     pub source: Source,
-    pub kaleidoscope: Kaleidoscope,
+    pub piece: Kaleidoscope,
     /// From 0 to 1, for choosing the best of several photos.
     pub score: f32,
 }
 
-/// Cuts a flower ([`Pattern::Flower`]) or wallpaper ([`Pattern::Tiles`]) from a photo itself, with leaves and sky, of
-/// the bird with the largest and sharpest head. It needs no cutout. `None` if no bird shows its eye and its bill.
+/// Cuts a flower ([`Pattern::Flower`]) or wallpaper ([`Pattern::Tiles`]) of this size from a photo itself, with leaves and
+/// sky, of the bird that shows its head best. It needs no cutout. `None` without a bird.
 pub fn from_photo(
     photo: &Photo,
     birds: &[detector::Bird],
     pattern: Pattern,
+    size: [u32; 2],
     choices: &Choices,
 ) -> Option<FromPhoto> {
-    /// A head with this many sharp pixels from side to side is large enough for a poster.
-    const CRISP: f32 = 300.0;
-    /// Pixels between the eye and the tip of the bill. More would only cost time.
-    const MOST: f32 = 500.0;
-    let quality = |about: &About| {
-        let head = about.head.map_or(0.0, |head| head.area.side());
-        // The detail is the size of the head divided by the width of edges.
-        let sharp = about.detail.map_or(head, |detail| head.min(1.4 * detail));
-        // Seen from the front, the bill is not at the edge of the head, and the petals have no shape.
-        let is_frontal = about.looks_at_us();
-        (sharp / CRISP).min(1.0) * if is_frontal { 0.4 } else { 1.0 }
+    /// Pixels between the eye and the tip of the bill for finding a good piece.
+    const ENOUGH: f32 = 200.0;
+    let all = birds.iter().map(|bird| (shows_head(bird), bird));
+    let (quality, bird) = all.max_by(|a, b| a.0.total_cmp(&b.0))?;
+    let head = head_in_photo(bird, photo.pixels.width());
+    let source = |area: Rect, density: f32| {
+        let (pixels, area) = part_of(photo, area, density);
+        Source::new(vec![Layer::new(pixels, area).into()], head)
     };
-    let heads = birds.iter().filter_map(|bird| {
-        let about = about(&[bird], [0.0; 2]);
-        Some((quality(&about), Head::of(&about)?))
-    });
-    let (quality, head) = heads.max_by(|a, b| a.0.total_cmp(&b.0))?;
-
-    let (width, height) = photo.pixels.dimensions();
-    let area = head.surroundings();
-    let to = |at: f32, side: u32| (at.max(0.0) as u32).min(side);
-    let [left, right] = [area.left, area.right].map(|at| to(at, width));
-    let [top, bottom] = [area.top, area.bottom].map(|at| to(at, height));
-    let mut pixels = crop_imm(&photo.pixels, left, top, right - left, bottom - top).to_image();
-    let scale = (MOST / head.reach).min(1.0);
-    if scale < 1.0 {
-        let [width, height] = [pixels.width(), pixels.height()]
-            .map(|side| ((side as f32 * scale).round() as u32).max(1));
-        pixels = thumbnail(&pixels, width, height);
-    }
-    if let Some(profile) = &photo.icc_profile {
-        colors_to_srgb(photo, &mut pixels, Channels::Rgb, profile);
-    }
-    let head = head.moved(-Point::new(left as f32, top as f32), scale);
-    let source = Source::new(pixels, head);
-    let (kaleidoscope, score) = source.pattern(pattern == Pattern::Tiles, choices);
+    let near = source(head.surroundings(), ENOUGH / head.reach);
+    let piece = near.piece(pattern == Pattern::Tiles, choices);
     Some(FromPhoto {
-        source,
-        kaleidoscope,
-        score: score * quality,
+        source: source(piece.area(size), piece.density(size)),
+        score: near.score(&piece) * quality,
+        piece,
     })
 }
 

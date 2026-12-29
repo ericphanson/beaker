@@ -8,6 +8,7 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
 use anyhow::{ensure, Result};
+use beaker::collage::Rect;
 use beaker::geometry::PixelRect;
 use beaker::models::Role;
 use beaker::overlay::resized;
@@ -22,6 +23,7 @@ use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::{Closeness, Detail};
 use crate::kept::Line;
 use crate::save::{Plan, Shot};
 
@@ -39,7 +41,7 @@ use web::model_name;
 pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    analyze, ask, can_pick_folders, cut, give, keep, make_tiles, missing, open, own, read,
+    analyze, ask, can_pick_folders, cut, excerpt, give, keep, make_tiles, missing, open, own, read,
     remove_own, save, Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
 
@@ -77,8 +79,19 @@ pub enum News {
     Cutting(Event),
     /// No more birds come, for this reason if there is one.
     AllCut(Result<(), String>),
+    /// A part of the photo of a bird, by its number, or why it cannot be read.
+    Excerpt(u32, Closeness, Result<Detail, String>),
     /// The name of a file that `give` has written, or why it has not.
     Given(Result<String, String>),
+}
+
+/// Parts of the photo of a bird, by its number. Each comes with its area in widths of the photo, and how many pixels per
+/// width of the photo it needs at most.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Excerpt {
+    pub bird: u32,
+    pub path: PathBuf,
+    pub parts: Vec<(Closeness, Rect, f32)>,
 }
 
 /// What earlier sessions left behind about the photos.
@@ -224,7 +237,7 @@ const NO_OUTLINE: &str = "it has no clear outline";
 fn cutout_name(cut: &Cut) -> String {
     let model = model_name(Role::Cutout);
     let model = &model[..model.len().min(8)];
-    format!("{}-{}-3-{model}", crate::kept::id(&cut.path), cut.index)
+    format!("{}-{}-4-{model}", crate::kept::id(&cut.path), cut.index)
 }
 
 /// Makes a picture from a copy that was kept as JPEG.

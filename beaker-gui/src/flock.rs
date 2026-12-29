@@ -228,7 +228,7 @@ fn birds() -> Vec<Bird> {
     let bird = |(file, bytes): &(&str, &[u8])| {
         let (_, bounds, bird) = known.iter().find(|(name, ..)| name == file)?;
         let pixels = image::load_from_memory(bytes).ok()?.into_rgba8();
-        from_cutout(pixels, bounds, bird)
+        from_cutout(pixels, bounds, 1400, bird)
     };
     let birds = BIRDS.iter().map(bird);
     birds.map(|bird| bird.expect("all are there")).collect()

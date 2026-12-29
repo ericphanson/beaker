@@ -133,6 +133,53 @@ impl Rect {
         points.into_iter().fold(empty, join)
     }
 
+    /// From the origin.
+    pub const fn of_size(size: Point) -> Self {
+        Self {
+            left: 0.0,
+            top: 0.0,
+            right: size.x,
+            bottom: size.y,
+        }
+    }
+
+    /// With this much more on each side.
+    pub fn grown(&self, by: f32) -> Self {
+        Self {
+            left: self.left - by,
+            top: self.top - by,
+            right: self.right + by,
+            bottom: self.bottom + by,
+        }
+    }
+
+    pub fn contains(&self, point: Point) -> bool {
+        (self.left..=self.right).contains(&point.x) && (self.top..=self.bottom).contains(&point.y)
+    }
+
+    /// What a box shows of a photo of this size that is mirrored at its edges.
+    pub fn folded(&self, size: Point) -> Self {
+        let fold = |low: f32, high: f32, long: f32| {
+            let (first, last) = ((low / long).floor(), (high / long).floor());
+            let (a, b) = (mirrored(low, long), mirrored(high, long));
+            match (last - first) as i32 {
+                0 => (a.min(b), a.max(b)),
+                // One edge is inside of the box.
+                1 if last % 2.0 == 0.0 => (0.0, a.max(b)),
+                1 => (a.min(b), long),
+                _ => (0.0, long),
+            }
+        };
+        let (left, right) = fold(self.left, self.right, size.x);
+        let (top, bottom) = fold(self.top, self.bottom, size.y);
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
     pub fn size(&self) -> Point {
         Point::new(self.right - self.left, self.bottom - self.top)
     }
@@ -162,6 +209,12 @@ impl Rect {
             f(Point::new(self.right, self.bottom)),
         ])
     }
+}
+
+/// Where a point beyond an edge is in a picture of this size that is mirrored at its edges.
+pub(crate) fn mirrored(at: f32, size: f32) -> f32 {
+    let at = at.rem_euclid(2.0 * size);
+    at.min(2.0 * size - at)
 }
 
 /// Random numbers that only depend on the seed (SplitMix64).
@@ -233,6 +286,26 @@ mod tests {
             assert!(elevation(angle) * up >= 0.0, "{angle}");
         }
         assert!((Point::toward(130.0).angle() - 130.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn boxes_are_folded_at_the_edges_of_a_photo() {
+        let folded = |left: f32, right: f32| {
+            let whole = Rect {
+                left,
+                top: 0.1,
+                right,
+                bottom: 0.2,
+            };
+            let Rect { left, right, .. } = whole.folded(Point::new(1.0, 0.5));
+            [left, right].map(|side| (side * 100.0).round() / 100.0)
+        };
+        assert_eq!(folded(0.2, 0.4), [0.2, 0.4]);
+        assert_eq!(folded(-0.2, 0.1), [0.0, 0.2]);
+        assert_eq!(folded(0.7, 1.4), [0.6, 1.0]);
+        assert_eq!(folded(-0.4, -0.3), [0.3, 0.4]);
+        assert_eq!(folded(1.9, 2.3), [0.0, 0.3]);
+        assert_eq!(folded(-0.5, 1.5), [0.0, 1.0]);
     }
 
     #[test]

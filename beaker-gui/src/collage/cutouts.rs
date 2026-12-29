@@ -26,6 +26,8 @@ const SMALL: u32 = 220;
 pub struct Cut {
     pub number: u32,
     pub path: PathBuf,
+    /// The width of the photo.
+    pub width: u32,
     /// Its position among the birds of the photo.
     pub index: usize,
     pub bird: detector::Bird,
@@ -56,11 +58,16 @@ impl Cutout {
         }
     }
 
-    /// A cutout that was stored without what is known about the bird, as those of the examples are.
+    /// A cutout of a photo of this width that was stored without what is known about the bird, as those of the examples are.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    pub fn stored(file: &[u8], bounds: &PixelRect, bird: &detector::Bird) -> Result<Self> {
+    pub fn stored(
+        file: &[u8],
+        bounds: &PixelRect,
+        width: u32,
+        bird: &detector::Bird,
+    ) -> Result<Self> {
         let pixels = image::load_from_memory(file)?.into_rgba8();
-        let bird = from_cutout(pixels, bounds, bird).context("the cutout is empty")?;
+        let bird = from_cutout(pixels, bounds, width, bird).context("the cutout is empty")?;
         Ok(Self::new(&bird, false))
     }
 
@@ -90,7 +97,7 @@ impl Cutout {
             let inside = (1.0 - x.hypot(y)) * middle[0].min(middle[1]);
             Rgba([r, g, b, (inside.clamp(0.0, 1.0) * 255.0) as u8])
         });
-        Some(Self::new(&from_cutout(pixels, &part, bird)?, true))
+        Some(Self::new(&from_cutout(pixels, &part, width, bird)?, true))
     }
 
     /// A copy with at most so many pixels from side to side.
@@ -162,7 +169,7 @@ mod tests {
         assert_eq!(round.pixels.get_pixel(0, 0).0[3], 0);
         let bytes = std::fs::read(folder.join("cutouts").join(file)).unwrap();
         let (_, bounds, _) = examples::birds().remove(0);
-        let cutout = Cutout::stored(&bytes, bounds, &bird).unwrap();
+        let cutout = Cutout::stored(&bytes, bounds, photo.width(), &bird).unwrap();
         let [round, cutout] = [round, cutout].map(|cutout| cutout.bird().unwrap());
         assert_eq!(round.gaze, cutout.gaze);
     }
@@ -182,7 +189,7 @@ mod tests {
         }
         for (file, bounds, bird) in examples::birds() {
             let cutout = std::fs::read(folder.join(file)).unwrap();
-            let cutout = Cutout::stored(&cutout, bounds, &bird).unwrap();
+            let cutout = Cutout::stored(&cutout, bounds, 1400, &bird).unwrap();
             for eye in &cutout.about.eyes {
                 let at = eye.area.center();
                 let alpha = cutout.pixels.get_pixel(at.x as u32, at.y as u32).0[3];
@@ -196,7 +203,7 @@ mod tests {
         let (file, bounds, bird) = examples::birds().remove(3);
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/cutouts");
         let file = std::fs::read(folder.join(file)).unwrap();
-        let cutout = Cutout::stored(&file, bounds, &bird).unwrap();
+        let cutout = Cutout::stored(&file, bounds, 1400, &bird).unwrap();
         let known = Cutout::read(&cutout.file().unwrap()).unwrap();
         assert_eq!(
             (&known.pixels, &known.about),

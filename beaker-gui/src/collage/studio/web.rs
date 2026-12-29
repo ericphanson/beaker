@@ -3,14 +3,16 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
-use beaker::collage::About;
-use image::RgbaImage;
+use beaker::collage::pattern::kaleidoscope::{Head, Layer};
+use beaker::collage::{About, Rect};
+use image::{RgbImage, RgbaImage};
 use js_sys::Uint8Array;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 use super::{Order, Studio, Told};
 use crate::collage::cutouts::Cutout;
+use crate::collage::{Closeness, Detail};
 
 #[wasm_bindgen(js_namespace = beaker)]
 extern "C" {
@@ -30,6 +32,7 @@ extern "C" {
 #[derive(Serialize, Deserialize)]
 enum Message {
     Bird(u32, Box<About>, [u32; 2]),
+    Photo(u32, Head, Closeness, Rect, [u32; 2]),
     Order(Order),
 }
 
@@ -84,6 +87,13 @@ impl Desk {
         self.send(&message, Some(Uint8Array::from(&*cutout.pixels)));
     }
 
+    /// Pixels of the photo of a bird, from which pieces are cut.
+    pub fn show(&self, bird: u32, head: Head, closeness: Closeness, detail: &Detail) {
+        let size = detail.pixels.dimensions().into();
+        let message = Message::Photo(bird, head, closeness, detail.area, size);
+        self.send(&message, Some(Uint8Array::from(&*detail.pixels)));
+    }
+
     pub fn order(&self, order: Order) {
         self.send(&Message::Order(order), None);
     }
@@ -126,6 +136,12 @@ pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
             });
             if let Some(bird) = cutout.and_then(Cutout::bird) {
                 studio.add(number, bird);
+            }
+        }
+        Message::Photo(bird, head, closeness, area, [width, height]) => {
+            let pixels = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
+            if let Some(pixels) = RgbImage::from_raw(width, height, pixels) {
+                studio.see(bird, head, closeness, Layer::new(pixels, area));
             }
         }
         Message::Order(order) => studio.take(order),

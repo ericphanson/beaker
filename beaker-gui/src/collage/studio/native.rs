@@ -5,11 +5,15 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 
+use beaker::collage::pattern::kaleidoscope::{Head, Layer};
+
 use super::{Order, Studio, Told};
 use crate::collage::cutouts::Cutout;
+use crate::collage::{Closeness, Detail};
 
 enum Message {
     Bird(u32, Box<Cutout>),
+    Photo(u32, Head, Closeness, Detail),
     Order(Order),
 }
 
@@ -58,6 +62,12 @@ impl Desk {
             .send(Message::Bird(number, cutout.clone().into()));
     }
 
+    /// Pixels of the photo of a bird, from which pieces are cut.
+    pub fn show(&self, bird: u32, head: Head, closeness: Closeness, detail: &Detail) {
+        let message = Message::Photo(bird, head, closeness, detail.clone());
+        let _ = self.orders.send(message);
+    }
+
     pub fn order(&self, order: Order) {
         let _ = self.orders.send(Message::Order(order));
     }
@@ -90,6 +100,9 @@ fn work(
                     if let Some(bird) = cutout.bird() {
                         studio.add(number, bird);
                     }
+                }
+                Message::Photo(bird, head, closeness, Detail { pixels, area }) => {
+                    studio.see(bird, head, closeness, Layer::new(pixels, area));
                 }
                 Message::Order(order) => studio.take(order),
             }

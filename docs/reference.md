@@ -101,6 +101,24 @@ The pose of a bird is reported if its confidence is at least 0.589, or 0.61 for 
 
 The [evaluation of the detector](../evaluation/detector/RESULTS.md) explains how we chose these rules and how well they work.
 
+## Flowers and wallpaper
+
+`beaker collage` with `--layout flower` or `--layout tiles` repeats one triangular piece of a photo. By default, beaker looks for a piece around the head of the bird. Use `--piece X,Y,SIZE,ANGLE` to choose it yourself:
+
+```bash
+beaker collage bird.jpg --layout flower --piece 0.4,0.25,0.15,180
+```
+
+- `X,Y` is the point of the photo that becomes the center of the flower, measured from the top left corner of the photo.
+- `SIZE` is the length of a petal in the photo.
+- `ANGLE` is the direction in which the petal lies in the photo, starting at `X,Y`. As for [birds](#detections), 0 is right and 90 is down.
+
+`X`, `Y` and `SIZE` are fractions of the width of the photo, also for `Y`, so in a photo with an aspect ratio of 3:2, the bottom edge is at 0.667. If the piece extends beyond the edge of the photo, the photo is mirrored there. The coordinates stay the same with a `--background` color, where only the bird is repeated, without the rest of the photo.
+
+For `tiles`, you can add the symmetry of the pattern as a fifth value, for example `--piece 0.4,0.25,0.15,180,p4m`. The names are those of the [wallpaper groups](https://en.wikipedia.org/wiki/Wallpaper_group): p6m (the default), p6, p4m, p3m1, p4g, p31m, p4, p3, cmm and pmm.
+
+The option needs exactly one photo. In the GUI, you can drag the piece around on the photo, and the command that it shows for a collage includes the piece.
+
 ## Exit status
 
 | Status | Meaning |

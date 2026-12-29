@@ -424,7 +424,7 @@ impl App {
             room -= match &news {
                 News::Tile(_, Ok(picture)) => 25 + (picture.pixels().len() / 5000) as i32,
                 News::Tile(..) | News::Full(..) => 25,
-                News::Cut(..) => 100,
+                News::Cut(..) | News::Excerpt(..) => 100,
                 _ => 1,
             };
             has_changed |= !matches!(
@@ -434,6 +434,7 @@ impl App {
                     | News::Doing(_)
                     | News::Saving(_)
                     | News::Cut(..)
+                    | News::Excerpt(..)
                     | News::Cutting(_)
             );
             self.take(ctx, news);
@@ -532,6 +533,9 @@ impl App {
             News::Saved(result) => self.saved(result),
             News::Shared => self.status.handed = Some("Shared"),
             News::Cut(number, cutout) => self.views.collages.put(ctx, number, cutout),
+            News::Excerpt(bird, closeness, detail) => {
+                self.views.collages.see(ctx, bird, closeness, detail);
+            }
             News::Cutting(event) => self.status.hear(event),
             News::AllCut(result) => {
                 self.cutting = None;
@@ -912,6 +916,7 @@ impl App {
                     self.post.clone(),
                 ));
             }
+            Action::Excerpt(excerpt) => work::excerpt(excerpt, self.post.clone()),
             Action::Give(name, mime, bytes, is_shared) => {
                 self.nav.close();
                 work::give(name, mime, bytes.to_vec(), is_shared, self.post.clone());

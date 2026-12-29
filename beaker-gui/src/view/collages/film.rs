@@ -6,6 +6,7 @@ use egui::{
     pos2, vec2, Color32, ColorImage, Context, Rect, Role, Sense, TextureHandle, Ui, WidgetInfo,
 };
 
+use super::piece::Original;
 use crate::collage::studio::{Answer, Desk, Order, Told, PREVIEW};
 use crate::collage::Plan;
 use crate::style::{blue, field, ink, pencil, sans, SMALL};
@@ -31,14 +32,17 @@ pub struct Film {
 }
 
 impl Film {
-    pub fn take(&mut self, ctx: &Context, (answer, bytes): Told) {
-        let Answer::Preview(id, size) = answer else {
+    pub fn take(&mut self, ctx: &Context, original: &mut Original, (answer, bytes): Told) {
+        let Answer::Preview(id, size, piece) = answer else {
             return;
         };
         let Some(k) = self.ordered.iter().position(|(ordered, ..)| *ordered == id) else {
             return;
         };
-        let (_, plan, round) = self.ordered.remove(k);
+        let (_, mut plan, round) = self.ordered.remove(k);
+        if let Some(piece) = piece {
+            original.find(&mut plan, piece);
+        }
         let texture = size.zip(bytes).map(|([width, height], bytes)| {
             let size = [width as usize, height as usize];
             let image = ColorImage::from_rgba_premultiplied(size, &bytes);
@@ -64,14 +68,21 @@ impl Film {
             .is_some_and(|picture| picture.texture.is_none())
     }
 
-    /// Orders the pictures that are on the screen and out of date.
-    pub fn order(&mut self, desk: &Desk, round: u32, plan: impl Fn(u32) -> Plan) {
+    /// Whether a picture is on the screen.
+    pub fn shows(&self, id: u32) -> bool {
+        self.seen.contains(&id)
+    }
+
+    /// Orders the pictures that are on the screen and out of date. There can be no plan yet.
+    pub fn order(&mut self, desk: &Desk, round: u32, plan: impl Fn(u32) -> Option<Plan>) {
         let seen = std::mem::take(&mut self.seen);
         if !self.ordered.is_empty() {
             return;
         }
         for id in seen {
-            let plan = plan(id);
+            let Some(plan) = plan(id) else {
+                continue;
+            };
             let is_fine = self
                 .pictures
                 .get(&id)

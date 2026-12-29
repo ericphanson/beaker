@@ -17,9 +17,11 @@ pub use web::Desk;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Cursor;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use anyhow::{ensure, Context, Result};
 use beaker::collage::draw::Sticker;
+use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
@@ -30,7 +32,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use serde::{Deserialize, Serialize};
 
-use super::{Paper, Plan};
+use super::{Closeness, Paper, Plan};
 
 /// Pixels of a preview from side to side.
 pub const PREVIEW: u32 = 256;
@@ -132,9 +134,18 @@ pub enum Answer {
         size: [u32; 2],
         /// The size of the picture that would be saved.
         full: [u32; 2],
+        is_rough: bool,
+        /// The piece of the photo that it repeats.
+        piece: Option<Kaleidoscope>,
     },
-    /// `None` if there can be none, for example without an eye in the middle of a flower.
-    Preview(u32, Option<[u32; 2]>),
+    /// The size of the picture, or `None` if there can be none, and the piece of the photo that it repeats.
+    Preview(u32, Option<[u32; 2]>, Option<Kaleidoscope>),
+    /// The bird from which the pattern was cut, without the photo, and which part of the photo it is.
+    Cutout {
+        bird: u32,
+        area: Rect,
+        size: [u32; 2],
+    },
     /// The size of a finished file, which comes beside it, or why there is none.
     Saved(u64, Result<[u32; 2], String>),
     /// The large picture does not work.
@@ -192,6 +203,7 @@ enum Step {
     Below,
     Above,
     Whole,
+    Cutout,
 }
 
 /// How the texture of a bird was made.
@@ -214,6 +226,24 @@ pub struct Studio {
     /// The numbers of the last rough ones. Each has another arrangement, and nobody goes back to it.
     rough: VecDeque<u64>,
     made: BTreeMap<u32, Made>,
+    /// The photo from which pieces are cut. One at a time, because photos take much memory.
+    photo: Option<Photo>,
+    /// The last bird from which pieces were cut on a color, so that a piece can be dragged without delay.
+    on_plain: Option<(OnColor, Source)>,
+    /// The piece in the last picture.
+    piece: Option<Kaleidoscope>,
+    /// The last bird that was sent as an `Answer::Cutout`, and its version.
+    told: Option<(u32, u32)>,
+}
+
+/// The number of a bird, its version, and a color.
+type OnColor = (u32, u32, [u8; 3]);
+
+/// The photo of a bird.
+struct Photo {
+    bird: u32,
+    head: Head,
+    layers: BTreeMap<Closeness, Arc<Layer>>,
 }
 
 /// An arrangement, and what it was made for.
@@ -292,6 +322,14 @@ impl Studio {
         self.birds.insert(number, Member { bird, version });
     }
 
+    /// Pixels of the photo of a bird. They replace those of another bird.
+    pub fn see(&mut self, bird: u32, head: Head, closeness: Closeness, layer: Layer) {
+        let same = self.photo.take().filter(|photo| photo.bird == bird);
+        let mut layers = same.map_or(BTreeMap::new(), |photo| photo.layers);
+        layers.insert(closeness, layer.into());
+        self.photo = Some(Photo { bird, head, layers });
+    }
+
     pub fn take(&mut self, order: Order) {
         match order {
             Order::Show {
@@ -309,7 +347,14 @@ impl Studio {
                     let old = self.rough.pop_front();
                     self.pictures.retain(|(number, _)| Some(*number) != old);
                 }
+                // The page knows that this frees the memory.
+                if !plan.is_from_photo {
+                    self.photo = None;
+                }
                 let steps = match plan.design {
+                    Design::Pattern(pattern) if pattern.is_from_photo() && !plan.is_from_photo => {
+                        vec![Step::Whole, Step::Cutout]
+                    }
                     Design::Pattern(_) => vec![Step::Whole],
                     Design::Layout(_) if plan.print.is_some() => vec![Step::Arrange, Step::Whole],
                     Design::Layout(_) => vec![Step::Arrange, Step::Below, Step::Above],
@@ -364,15 +409,14 @@ impl Studio {
         }
         let (id, plan) = self.previews.pop_front()?;
         let picture = self.picture(&plan, [PREVIEW; 2], None, is_wanted);
+        let piece = self.piece.take();
         Some(vec![match picture {
             Ok((picture, _)) => {
                 let size = picture.dimensions().into();
-                (
-                    Answer::Preview(id, Some(size)),
-                    Some(premultiplied(picture)),
-                )
+                let answer = Answer::Preview(id, Some(size), piece);
+                (answer, Some(premultiplied(picture)))
             }
-            Err(_) => (Answer::Preview(id, None), None),
+            Err(_) => (Answer::Preview(id, None, None), None),
         }])
     }
 
@@ -662,9 +706,31 @@ impl Studio {
                     *view
                 };
                 let (picture, full) = self.picture(plan, view, Some((number, false)), is_wanted)?;
-                let size = picture.dimensions().into();
-                let answer = Answer::Whole { number, size, full };
+                let answer = Answer::Whole {
+                    number,
+                    size: picture.dimensions().into(),
+                    full,
+                    is_rough: show.is_rough,
+                    piece: self.piece.take(),
+                };
                 Ok(vec![(answer, Some(premultiplied(picture)))])
+            }
+            Step::Cutout => {
+                let bird = plan
+                    .birds
+                    .first()
+                    .and_then(|bird| self.birds.get_key_value(bird));
+                let (&number, Member { bird, version }) = bird.context("there is no bird")?;
+                if self.told.replace((number, *version)) == Some((number, *version)) {
+                    return Ok(Vec::new());
+                }
+                let answer = Answer::Cutout {
+                    bird: number,
+                    area: bird.part(),
+                    size: bird.pixels.dimensions().into(),
+                };
+                let pixels = RgbaImage::clone(&bird.pixels);
+                Ok(vec![(answer, Some(premultiplied(pixels)))])
             }
         }
     }
@@ -771,22 +837,48 @@ impl Studio {
     }
 
     fn pattern(
-        &self,
+        &mut self,
         plan: &Plan,
         pattern: Pattern,
         size: [u32; 2],
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<RgbaImage> {
+        if pattern.is_from_photo() {
+            let source = self.source(plan)?;
+            let piece = source.piece(pattern == Pattern::Tiles, &plan.choices);
+            self.piece = Some(piece);
+            return Ok(source.picture(&piece, size));
+        }
         let (_, birds) = self.birds_of(plan);
-        let choices = match (pattern.is_from_photo(), plan.choices.ground) {
-            (true, Ground::Transparent) => beaker::collage::pattern::Choices {
-                ground: Ground::Suiting,
-                ..plan.choices
-            },
-            _ => plan.choices,
-        };
-        let drawn = pattern.picture(&birds, size, &choices, &|_| is_wanted())?;
+        let drawn = pattern.picture(&birds, size, &plan.choices, &|_| is_wanted())?;
         Ok(drawn.picture)
+    }
+
+    /// The photo of the bird from which a piece is cut, or the bird on a color.
+    fn source(&mut self, plan: &Plan) -> Result<Source> {
+        let bird = plan.birds.first().context("there are no birds")?;
+        if plan.is_from_photo {
+            let photo = self.photo.as_ref().filter(|photo| photo.bird == *bird);
+            let photo = photo.context("the photo is not there")?;
+            return Ok(Source::new(
+                photo.layers.values().cloned().collect(),
+                photo.head,
+            ));
+        }
+        let member = self.birds.get(bird).context("there are no birds")?;
+        let suiting = || ground::suiting(&[&member.bird]).first().copied();
+        let color = match plan.choices.ground {
+            Ground::Plain(color) => color,
+            _ => suiting().unwrap_or(ground::PAPER),
+        };
+        let key = (*bird, member.version, color);
+        let known = self.on_plain.take().filter(|(known, _)| *known == key);
+        let source = known.map_or_else(
+            || Source::on_plain(&member.bird, color),
+            |(_, source)| source,
+        );
+        self.on_plain = Some((key, source.clone()));
+        Ok(source)
     }
 
     /// A finished file and its size in pixels.

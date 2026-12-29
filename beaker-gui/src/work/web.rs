@@ -12,21 +12,22 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 use anyhow::anyhow;
-use beaker::collage::About;
+use beaker::collage::{About, Rect as Area};
 use beaker::models::{self, Role};
 use beaker::photo::{is_photo, Found, Glance, Source};
 use beaker::record::Record;
 use beaker::session;
 use beaker::watch::Event;
 use egui::{pos2, vec2, Color32, ColorImage, Rect, TextureHandle, TextureOptions};
-use image::RgbaImage;
+use image::{RgbImage, RgbaImage};
 use js_sys::{Array, Uint8Array};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::{Job, Known, News, Options, Post, Saved, Want};
+use super::{Excerpt, Job, Known, News, Options, Post, Saved, Want};
 use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::{Closeness, Detail};
 use crate::kept::{Diary, Entry, Kept};
 use crate::save::{Plan, Shot};
 use crate::view::Pick;
@@ -79,6 +80,7 @@ enum Order {
         options: Options,
     },
     StopSaving,
+    Excerpt(Excerpt),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -105,6 +107,8 @@ enum Answer {
     AllCut(Result<(), String>),
     Saving(Event),
     Saved(Result<Saved, String>),
+    /// The area of a part of a photo, and its size in pixels.
+    Excerpt(u32, Closeness, Result<(Area, [u32; 2]), String>),
 }
 
 /// The state of this side.
@@ -448,6 +452,11 @@ impl Full {
     }
 }
 
+/// Reads parts of a photo.
+pub fn excerpt(excerpt: Excerpt, _: Post) {
+    with(|page| page.ask(Order::Excerpt(excerpt)));
+}
+
 /// Reads one photo.
 pub fn read(photo: usize, path: PathBuf, post: Post) {
     let (screen, most) = post.ctx.input(|input| {
@@ -582,6 +591,22 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                     }))
                 });
                 News::Cut(number, cutout)
+            }
+            Answer::Excerpt(bird, closeness, result) => {
+                page.unanswered.retain_mut(|order| match order {
+                    Order::Excerpt(excerpt) if excerpt.bird == bird => {
+                        excerpt.parts.retain(|part| part.0 != closeness);
+                        !excerpt.parts.is_empty()
+                    }
+                    _ => true,
+                });
+                let detail = result.and_then(|(area, [width, height])| {
+                    let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
+                    let pixels = RgbImage::from_raw(width, height, pixels);
+                    let pixels = pixels.ok_or("the picture is incomplete")?;
+                    Ok(Detail { pixels, area })
+                });
+                News::Excerpt(bird, closeness, detail)
             }
             Answer::Cutting(event) => News::Cutting(event),
             Answer::AllCut(result) => {

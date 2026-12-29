@@ -6,6 +6,7 @@ mod cast;
 mod choose;
 mod film;
 mod panels;
+mod piece;
 mod stage;
 
 use std::collections::{BTreeSet, HashMap};
@@ -23,12 +24,14 @@ use egui::{
 use self::cast::{Cast, Seat};
 use self::choose::Chooser;
 use self::film::Film;
+use self::piece::{Original, Place};
 use self::stage::{Stage, Wish};
 use super::{Aside, Cx, Drawer, Title, Verb, View};
 use crate::collage::cutouts::Cutout;
 use crate::collage::studio::{self, Answer, Desk, Order};
 use crate::collage::{
-    reason, Choice, Format, Hand, Kind, Knob, Looks, Make, Offer, Paper, Plan, Recipe, Source,
+    reason, Choice, Closeness, Detail, Format, Hand, Kind, Knob, Looks, Make, Offer, Paper, Plan,
+    Recipe, Source,
 };
 use crate::collection::{Collection, Item};
 use crate::frame::Frame;
@@ -121,6 +124,10 @@ pub struct Collages {
     /// Whether birds that were cut out later may move the ones that a person has arranged.
     takes_new: bool,
     fresh: Option<Fresh>,
+    /// The photo that flowers and kaleidoscopes are cut from.
+    original: Original,
+    /// Whether a finger or the mouse moves the piece of it.
+    is_dragging: bool,
     chooser: Chooser,
     /// While birds are chosen, the first one is shown as it is, and not as a pattern.
     is_first_plain: bool,
@@ -153,6 +160,8 @@ struct Asked {
     seats: Vec<u32>,
     view: [u32; 2],
     is_rough: bool,
+    /// Whether the studio has all the pixels of the photo that this needs.
+    is_sharp: bool,
     /// See `Cast`.
     round: u32,
     fits: u32,
@@ -163,7 +172,7 @@ impl View for Collages {
         let kind = self.kind();
         if let Some(knob) = self.turning {
             // The finger may lie on the knob.
-            let (value, _) = self.choice.recipe.value(knob, kind, self.size);
+            let (value, _) = self.knob_value(knob);
             return Title {
                 text: format!("{} {}", knob.title(kind), knob.text(value)),
                 note: String::new(),
@@ -224,6 +233,13 @@ impl View for Collages {
         self.size = self.format(cx.frame).size(self.screen);
         self.hear(ui.ctx());
         self.look(cx);
+        let is_over =
+            |input: &egui::InputState| !input.pointer.any_down() && !input.pointer.any_released();
+        if self.is_dragging && ui.input(is_over) {
+            // The picker was closed under the finger.
+            self.is_dragging = false;
+            self.commit(|_| {});
+        }
         self.is_first_plain = is_choosing(cx);
         let area = ui.available_rect_before_wrap();
         if self.list().is_empty() {
@@ -255,7 +271,7 @@ impl View for Collages {
                     }
                 });
             }
-            self.order(ui, cx.collection, canvas);
+            self.order(ui, cx, canvas);
         }
         self.make_files(cx);
     }
@@ -337,7 +353,10 @@ impl Collages {
             Make::Swap(item) => self.swap(item),
             Make::Shuffle => {
                 let kind = self.kind();
-                self.commit(|choice| choice.recipe.tune(kind).seed += 1);
+                self.commit(|choice| {
+                    choice.recipe.tune(kind).seed += 1;
+                    choice.pieces.remove(&kind);
+                });
             }
             Make::Undo => self.undo(),
             Make::Redo => self.redo(),
@@ -351,7 +370,10 @@ impl Collages {
             }
             Make::Star => {
                 if let Some(held) = self.held.take() {
-                    self.commit(|choice| choice.star = Some(held));
+                    self.commit(|choice| {
+                        choice.star = Some(held);
+                        choice.pieces.clear();
+                    });
                 }
             }
             Make::Flip => self.handle(|hand| hand.is_flipped = !hand.is_flipped),
@@ -441,6 +463,18 @@ impl Collages {
         self.side
             .get_or_insert_with(|| Desk::open(ctx))
             .add(number, &cutout.at_most(SMALL_CUTOUT));
+    }
+
+    /// Takes a part of a photo from `work::excerpt`.
+    pub fn see(
+        &mut self,
+        ctx: &Context,
+        bird: u32,
+        closeness: Closeness,
+        detail: Result<Detail, String>,
+    ) {
+        let live = self.live.as_ref();
+        self.original.take(ctx, bird, closeness, detail, live);
     }
 
     /// No more pictures of birds come.
@@ -743,22 +777,31 @@ impl Collages {
         self.held = Some(bird);
     }
 
+    /// The value of a knob, and whether somebody has set it.
+    fn knob_value(&self, knob: Knob) -> (f32, bool) {
+        match knob {
+            Knob::Piece | Knob::Angle => self.piece_value(knob),
+            _ => self.choice.recipe.value(knob, self.kind(), self.size),
+        }
+    }
+
     fn turn(&mut self, knob: Knob, turned: Turned) {
-        let kind = self.kind();
-        match turned {
-            Turned::To(value) => {
-                self.begin();
-                self.turning = Some(knob);
-                self.choice.recipe.turn(knob, kind, Some(value));
+        let (value, is_done) = match turned {
+            Turned::To(value) => (Some(value), false),
+            Turned::Done(value) => (Some(value), true),
+            Turned::Reset => (None, true),
+        };
+        self.begin();
+        self.turning = (!is_done).then_some(knob);
+        match knob {
+            Knob::Piece | Knob::Angle => self.shape_piece(knob, value),
+            _ => {
+                let kind = self.kind();
+                self.choice.recipe.turn(knob, kind, value);
             }
-            Turned::Done(value) => {
-                self.turning = None;
-                self.commit(|choice| choice.recipe.turn(knob, kind, Some(value)));
-            }
-            Turned::Reset => {
-                self.turning = None;
-                self.commit(|choice| choice.recipe.turn(knob, kind, None));
-            }
+        }
+        if is_done {
+            self.commit(|_| {});
         }
     }
 
@@ -833,7 +876,24 @@ impl Collages {
                     }
                 }
                 (told, _) if told.number().is_some_and(|number| number <= self.outdated) => {}
-                told => self.stage.take(ctx, self.cast.birds.len(), told),
+                (Answer::Cutout { bird, area, size }, Some(bytes)) => {
+                    if let Some(known) = self.cast.birds.get(bird as usize) {
+                        let original = &mut self.original;
+                        original.take_cutout(ctx, known, bird, area, size, &bytes);
+                    }
+                }
+                (answer, bytes) => {
+                    if let (Answer::Whole { number, piece, .. }, Some((ordered, _, asked))) =
+                        (&answer, &mut self.ordered)
+                    {
+                        if let Some(piece) = piece.filter(|_| number == ordered) {
+                            self.original.find(&mut asked.plan, piece);
+                            asked.is_sharp |=
+                                !asked.is_rough && self.original.has_all(&asked.plan, asked.view);
+                        }
+                    }
+                    self.stage.take(ctx, self.cast.birds.len(), (answer, bytes));
+                }
             }
         }
         let ordered = self.ordered.as_ref();
@@ -848,7 +908,7 @@ impl Collages {
         while let Some(told) = self.side.as_ref().and_then(Desk::answer) {
             match told {
                 (Answer::Broken, _) => is_broken = true,
-                told => self.film.take(ctx, told),
+                told => self.film.take(ctx, &mut self.original, told),
             }
         }
         if is_broken {
@@ -856,6 +916,7 @@ impl Collages {
             (self.ordered, self.file, self.back) = (None, None, None);
             self.outdated = 0;
             self.film.forget();
+            self.original.forget_studios();
             self.cast.forget();
             let before = self.broken.take();
             let before = before.filter(|(choice, _)| *choice == self.choice);
@@ -1140,7 +1201,8 @@ impl Collages {
         let shown = self.stage.shown;
         let waits =
             |(number, since, _): &(u64, f64, Asked)| (*number > shown).then_some(time - since);
-        let waiting = self.ordered.as_ref().and_then(waits);
+        let since = self.original.since().map(|since| time - since);
+        let waiting = self.ordered.as_ref().and_then(waits).or(since);
         let stopped = self.gives_up().then(|| STOPPED.into());
         if let Some(problem) = stopped.or(self.stage.problem.clone()) {
             let problem = format!("This does not work: {problem}");
@@ -1169,8 +1231,8 @@ impl Collages {
         if let Some(since) = waiting {
             busy(ui, canvas, since);
         }
-        let is_quiet = self.turning.is_some() || self.touch.is_some() || self.held.is_some();
-        if is_quiet || is_choosing(cx) {
+        let is_changing = self.turning.is_some() || self.touch.is_some() || self.is_dragging;
+        if is_changing || self.held.is_some() || is_choosing(cx) {
             return;
         }
         let kind = self.kind();
@@ -1291,12 +1353,31 @@ impl Collages {
     }
 
     /// Orders what is not up to date.
-    fn order(&mut self, ui: &Ui, collection: &Collection, canvas: Rect) {
+    fn order(&mut self, ui: &Ui, cx: &mut Cx, canvas: Rect) {
         if self.touch.is_some() {
             return;
         }
+        let collection = cx.collection;
         let ready = self.ready();
         let is_waiting_for_birds = self.is_waiting();
+        let is_wanted = |kind: Kind| kind == self.kind() || self.film.shows(kind as u32);
+        let is_wanted = Kind::ALL
+            .iter()
+            .any(|kind| kind.is_from_photo() && is_wanted(*kind));
+        // Its photo and its cutout belong together.
+        let mut its = None;
+        if is_wanted {
+            let known = &self.cast.birds;
+            self.original
+                .choose(&self.choice, &ready, known, is_waiting_for_birds);
+            its = self.original.bird().map(|bird| {
+                let photo = &collection.photos[self.cast.item(bird).photo];
+                (photo, &known[bird as usize])
+            });
+        }
+        if let Some((photo, known)) = its {
+            self.original.look_at(photo, known);
+        }
         let enough = match self.stage.is_empty() {
             true => FIRST.min(self.count()),
             // After a browser has stopped the studio, the picture stays until all birds are there again.
@@ -1331,15 +1412,20 @@ impl Collages {
             }
             plan
         };
-        let plan = |birds: &[(u32, u32)]| named(self.choice.plan(kind, birds, self.size), kind);
+        let plan = |birds: &[(u32, u32)]| {
+            let plan = self.original.plan(&self.choice, kind, birds, self.size);
+            named(plan, kind)
+        };
         let last = self.ordered.as_ref().map(|(.., asked)| asked);
-        let base = self.base();
+        let base = self.base().number;
         let is_in = |(seat, _): &(u32, u32)| self.is_in(*seat);
         let (mut birds, new): (Vec<_>, Vec<_>) = ready.iter().copied().partition(is_in);
         let takes_new = self.takes_new && (is_waiting_for_birds || !new.is_empty());
         let waits = if takes_new || !self.is_arranged() {
             // Until many have come, so that the others are not moved all the time.
-            is_waiting_for_birds && birds.len() == base.seats.len() && 2 * new.len() < birds.len()
+            is_waiting_for_birds
+                && birds.len() == self.base().seats.len()
+                && 2 * new.len() < birds.len()
         } else {
             // What a person has arranged stays until they ask for them, or for something that moves all birds anyway.
             let is_like = |last: &Asked| last.plan.is_like(&plan(&birds));
@@ -1348,11 +1434,20 @@ impl Collages {
         if !waits {
             birds = ready;
         }
+        let plan = plan(&birds);
+        let is_from_photo = plan.is_from_photo;
+        if is_from_photo && !self.original.is_ready() {
+            let excerpt = its.and_then(|(photo, known)| self.original.read(photo, known, time));
+            cx.actions.extend(excerpt.map(Action::Excerpt));
+            return;
+        }
+        let is_rough = self.turning.is_some() || self.is_typing || self.is_dragging;
         let asked = Asked {
-            plan: plan(&birds),
+            is_sharp: !is_rough && self.original.has_all(&plan, view),
+            plan,
             seats: birds.iter().map(|(seat, _)| *seat).collect(),
             view,
-            is_rough: self.turning.is_some() || self.is_typing,
+            is_rough,
             round: self.cast.round,
             fits: self.cast.fits,
         };
@@ -1362,12 +1457,13 @@ impl Collages {
             let number = number.max(self.stage.shown) + 1;
             let is_same_round = last.is_some_and(|last| last.round == asked.round);
             let stays = self.back.is_some() || self.is_arranged() || is_same_round;
+            self.original.bring(live, Place::Large, is_from_photo);
             live.order(Order::Show {
                 number,
                 plan: asked.plan.clone().into(),
                 view,
                 is_rough: asked.is_rough,
-                stays: stays.then_some((base.number, self.is_arranged())),
+                stays: stays.then_some((base, self.is_arranged())),
             });
             self.ordered = Some((number, time, asked));
             self.takes_new = takes_new;
@@ -1381,10 +1477,27 @@ impl Collages {
             self.back = None;
         }
         self.has_moved &= is_waiting;
-        let is_quiet = self.turning.is_none() && self.touch.is_none() && !self.is_typing;
-        if is_waiting || !is_quiet || is_waiting_for_birds || birds.is_empty() {
+        if is_waiting || is_rough || birds.is_empty() {
             return;
         }
+        if let (Some((photo, _)), Some(piece)) = (its, asked.plan.piece()) {
+            // The file needs more pixels than the screen.
+            let is_saving = cx.nav.over == Some(Over::Collage);
+            let size = if is_saving { self.size } else { view };
+            let excerpt = self.original.sharpen(photo, &piece, size, time);
+            cx.actions.extend(excerpt.map(Action::Excerpt));
+        }
+        if is_waiting_for_birds {
+            return;
+        }
+        if is_wanted && self.choice.recipe.paper.is_of_photo() {
+            let excerpt = its.and_then(|(photo, known)| self.original.read(photo, known, time));
+            cx.actions.extend(excerpt.map(Action::Excerpt));
+            if self.original.is_ready() {
+                self.original.bring(side, Place::Previews, true);
+            }
+        }
+        let is_ready = self.original.is_ready();
         let (star, others): (Vec<_>, Vec<_>) = birds
             .iter()
             .partition(|(seat, _)| Some(*seat) == self.choice.star);
@@ -1415,8 +1528,10 @@ impl Collages {
                 }
             }
             choice.recipe.format = None;
-            named(choice.plan(kind, &few, size), kind)
+            let birds = if kind.is_from_photo() { &birds } else { &few };
+            named(self.original.plan(&choice, kind, birds, size), kind)
         };
+        let plan = |id: u32| Some(plan(id)).filter(|plan| !plan.is_from_photo || is_ready);
         self.film.order(side, self.cast.round, plan);
     }
 
@@ -1450,7 +1565,10 @@ impl Collages {
             (file.kind, file.round, file.fits, &file.plan)
                 == (kind, asked.round, asked.fits, &asked.plan)
         };
-        if !self.file.as_ref().is_some_and(is_known) {
+        // For a piece of a photo, more of its pixels may be on their way.
+        let has_all =
+            !asked.plan.is_from_photo || self.original.has_all(&asked.plan, asked.plan.size);
+        if has_all && !self.file.as_ref().is_some_and(is_known) {
             let number = self.file.as_ref().map_or(0, |file| file.number) + 1;
             live.order(Order::Save {
                 number,
@@ -1477,6 +1595,9 @@ impl Collages {
         if self.list().is_empty() {
             return self.stage.is_empty();
         }
+        if self.original.is_waiting() {
+            return false;
+        }
         let is_whole = self.stage.is_whole() || !self.stage.poses().is_empty();
         !self.is_waiting() && self.ordered.as_ref().is_some_and(is_shown) && is_whole
     }
@@ -1485,7 +1606,13 @@ impl Collages {
         let ordered = self.ordered.as_ref().map(|(number, ..)| number);
         let is_whole = (self.stage.is_whole(), self.stage.poses().len());
         let [shown, outdated] = [self.stage.shown, self.outdated];
-        format!("ordered {ordered:?}, shown {shown}, outdated {outdated}, whole {is_whole:?}")
+        let problem = &self.stage.problem;
+        format!("ordered {ordered:?}, shown {shown}, outdated {outdated}, whole {is_whole:?}, {problem:?}")
+    }
+
+    /// The piece of the photo that is repeated.
+    pub fn piece(&self) -> Option<beaker::collage::pattern::kaleidoscope::Kaleidoscope> {
+        self.piece_now().map(|(_, piece, _)| piece)
     }
 
     pub fn choose_design(&mut self, kind: Kind) {

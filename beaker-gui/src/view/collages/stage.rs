@@ -167,11 +167,19 @@ impl Stage {
                     self.stickers.insert(bird, Sticker { texture, area });
                 }
             }
-            Answer::Whole { number, size, full } => {
+            Answer::Whole {
+                number,
+                size,
+                full,
+                is_rough,
+                ..
+            } => {
                 self.shown = number;
                 self.problem = None;
                 self.full = Some(full);
-                self.whole.put(texture("collage", size, bytes), time);
+                // One rough picture follows the other without a pause.
+                let since = if is_rough { f64::NEG_INFINITY } else { time };
+                self.whole.put(texture("collage", size, bytes), since);
                 (self.is_whole, self.cover) = (true, 1.0);
             }
             Answer::Failed { number, problem } => {
