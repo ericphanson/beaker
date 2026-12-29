@@ -50,8 +50,11 @@ CACHE = Path.home() / "Library/Caches/onnx-models"
 TARGET = ct.target.macOS15  # the first version with `scaled_dot_product_attention`
 
 # The released file, the shapes of inputs with a variable size, and the operations that need 32 bits, which are identified
-# by the name of their first output.
+# by the name of their first output. Without such a pattern, 32 bits are used for what a detector computes for its queries,
+# except for their features: values that depend on a `TopK` and have at most SMALL numbers.
+SMALL = 60_000
 MODELS = {
+    "small_detect": ("small-detector-preview-672.onnx", None, None),
     "detect": (
         "bird-orientation-detector-v2.1.0-1320f5f27b3682a1837531ac303c54ea.onnx",
         None,
@@ -114,6 +117,8 @@ class Converter:
         self.weights = {t.name: numpy_helper.to_array(t) for t in graph.initializer}
         self.inputs = [v for v in graph.input if v.name not in self.weights]
         self.maker = {output: node for node in graph.node for output in node.output}
+        self.after_choice = set()  # names of the values that depend on a `TopK`
+        self.small = set()  # those of them with at most SMALL numbers, such as boxes
         self.origin = {}  # name of a Core ML operation -> first output of the ONNX operation that it comes from
 
     def program(self):
@@ -157,6 +162,10 @@ class Converter:
         if not isinstance(outputs, (list, tuple)):
             outputs = [outputs]
         self.values |= dict(zip(node.output, outputs))
+        if node.op_type == "TopK" or self.after_choice & set(node.input):
+            self.after_choice |= set(node.output)
+            if np.prod(outputs[0].shape) <= SMALL:
+                self.small.add(node.output[0])
 
     # Arithmetic ---------------------------------------------------------------------------------------
 
@@ -200,15 +209,18 @@ class Converter:
     Erf = _one(mb.erf)
     Relu = _one(mb.relu)
     Sigmoid = _one(mb.sigmoid)
+    Abs = _one(mb.abs, np.abs)
 
     def Pow(self, x, y):
         if is_known(x, y):
             return np.asarray(np.power(x, y).astype(x.dtype))
         return mb.square(x=x) if float(y) == 2 else mb.pow(x=x, y=constant(y))
 
-    def Clip(self, x, low, high):
-        if is_known(x, low, high):
+    def Clip(self, x, low=None, high=None):
+        if is_known(x):
             return np.clip(x, low, high)
+        if high is None:
+            return mb.maximum(x=x, y=constant(low))
         return mb.clip(x=x, alpha=float(low), beta=float(high))
 
     def Log(self, x):
@@ -270,6 +282,9 @@ class Converter:
         whole = self._attention()
         if whole is not None:
             return whole
+        if is_known(y) and y.ndim == 1:
+            sums = mb.linear(x=x, weight=y[None].astype(np.float32))
+            return mb.squeeze(x=sums, axes=[-1])
         if is_known(y) and y.ndim == 2:
             return mb.linear(x=x, weight=y.T.astype(np.float32).copy())
         return mb.matmul(x=constant(x), y=constant(y))
@@ -328,7 +343,7 @@ class Converter:
         value = constant(self.values[self.node.input[1]])
         value = mb.const(val=value) if is_known(value) else value
         extra = {} if bias is None else {"attn_mask": bias.astype(np.float32)}
-        key = mb.transpose(x=key, perm=[0, 1, 3, 2])
+        key = mb.transpose(x=key, perm=[*range(len(key.shape) - 2), -1, -2])
         return mb.scaled_dot_product_attention(
             query=query, key=key, value=value, **extra
         )
@@ -515,6 +530,17 @@ class Converter:
         return mb.pixel_shuffle(x=x, upscale_factor=blocksize)
 
     def Resize(self, x, _roi, scales, sizes=None, **how):
+        if how["mode"] == b"nearest":
+            assert how["coordinate_transformation_mode"] == b"asymmetric"
+            assert how["nearest_mode"] == b"floor"
+            rows, columns = (
+                (int(s) for s in scales[2:])
+                if sizes is None
+                else (int(s) // n for s, n in zip(sizes[2:], x.shape[2:]))
+            )
+            return mb.upsample_nearest_neighbor(
+                x=x, scale_factor_height=rows, scale_factor_width=columns
+            )
         assert how["mode"] == b"linear"
         if how["coordinate_transformation_mode"] == b"half_pixel":
             assert sizes is None and (scales == [1, 1, 2, 2]).all()
@@ -641,11 +667,17 @@ def compiled(program, exact, folder: Path, package: Path) -> dict[str, bytes]:
     }
 
 
+def unpacked(values: np.ndarray, columns: int) -> np.ndarray:
+    """The integers that `in_thirds` in tools/shrink.py has stored as digits of numbers with the base 40."""
+    digits = values.astype(np.int32)[..., None] // [1600, 40, 1] % 40 - 19
+    return digits.reshape(len(values), -1)[:, :columns].astype(np.float32)
+
+
 def tensors(model: onnx.ModelProto, file: bytes):
     """Returns the weights of the ONNX file and their positions. tools/shrink.py stores most of them as 8-bit integers with
-    scales."""
+    scales, and some as three integers from -19 to 19 in 16 bits."""
     stored = {t.name: t for t in model.graph.initializer}
-    kinds = {1: "f32", 3: "i8", 10: "f16"}
+    kinds = {1: "f32", 3: "i8", 4: "thirds", 10: "f16"}
 
     def place(name):
         raw = stored[name].raw_data
@@ -661,9 +693,16 @@ def tensors(model: onnx.ModelProto, file: bytes):
         values = numpy_helper.to_array(tensor)
         source = {"from": place(name), "type": kinds[tensor.data_type]}
         wide = values.astype(np.float32)
-        if tensor.data_type == 3:
-            (cast,) = uses[name]
-            (times,) = uses[cast.output[0]]
+        if tensor.data_type in (3, 4):
+            (times,) = uses[name]
+            while times.op_type != "Mul":
+                if times.op_type == "Slice":
+                    wide = unpacked(
+                        values, *numpy_helper.to_array(stored[times.input[2]])
+                    )
+                if times.op_type == "Reshape":
+                    wide = wide.reshape(numpy_helper.to_array(stored[times.input[1]]))
+                (times,) = uses[times.output[0]]
             scale = numpy_helper.to_array(stored[times.input[1]])
             wide = wide * scale
             source["scales"] = place(times.input[1])
@@ -788,9 +827,9 @@ def main() -> None:
 
     def is_exact(step) -> bool:
         origin = converter.origin.get(step.name, step.name)
-        return step.name.startswith("exact_") or bool(
-            exact and re.search(exact, origin)
-        )
+        if step.name.startswith("exact_"):
+            return True
+        return bool(re.search(exact, origin)) if exact else origin in converter.small
 
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
