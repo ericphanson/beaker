@@ -1,6 +1,6 @@
 # Species model
 
-This directory contains the training code for the models behind `beaker identify`, from data preparation to evaluation and ONNX export. There are two versions. Most of this page is about version 1, which beaker used everywhere until version 0.7. Since version 0.8, browsers, Linux and Windows use version 2, a [smaller model](#small-model) that learned from it. Macs keep version 1 until beaker's code for Core ML supports the new one.
+This directory contains the training code for the models behind `beaker identify`, from data preparation to evaluation and ONNX export. There are two versions. Most of this page is about version 1, which beaker 0.7 used. Since version 0.8, beaker has used version 2, a [smaller model](#small-model) that learned from it.
 
 Both combine an image classifier with a second network that predicts which species are likely at the location and time of year where the photo was taken. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models.
 
@@ -279,7 +279,7 @@ The species names are more often correct than the target, because we [raised the
 
 The network starts with 8 of the 12 blocks of version 1. Both see the same random view of a bird, and the small network learns to predict the probabilities of version 1 (3/4 of the loss), the label of the photo (1/4), and the last layer of features. The classifier has 192 inputs instead of 384. [How the small species model was trained, and why](../docs/training/small-species.md) explains these choices and the pilots with other networks.
 
-It was trained with 1,439,112 photos: the 792,196 of version 1 and 646,916 new ones, which raise the limit from 130 to 300 photos per species. The new photos are by photographers without photos in the validation and test sets. The run had 12 million samples, or 8.3 passes through the photos, and took 4 hours and 40 minutes on an RTX 5080.
+It was trained with 1,439,112 photos. 792,196 of them are from the selection for version 1, which was itself trained with 779,386 photos from it. The other 646,916 are new and raise the limit from 130 to 300 photos per species. The new photos are by photographers without photos in the validation and test sets. The run had 12 million samples, or 8.3 passes through the photos, and took 4 hours and 40 minutes on an RTX 5080.
 
 ![Accuracy and loss during the training. On the validation photos, the small network gets 83.5% right after 0.8 million samples and 88.6% at the end. It passes the network of version 1, which has 88.4%, after 9 million samples. On the training photos, it rises to 91%, slightly more than version 1 with 90.7%. The loss for the label, the answers and the features of version 1 falls until the end.](../docs/models/species-small-training.svg)
 

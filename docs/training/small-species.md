@@ -1,6 +1,6 @@
 # How the small species model was trained, and why
 
-Since version 0.8, beaker uses a smaller species model in browsers and on Linux and Windows. We trained it by distillation: a small network (the student) learns to reproduce the answers of a larger one (the teacher), which is the model of beaker 0.7. This chapter explains our decisions, what we expected before the test, and [what happened](#result). See the [plan](../../evaluation/PLAN-smaller-models.md#species-model) for all measurements and [`distill.py`](../../identify/distill.py) for the training code.
+Since version 0.8, beaker has used a smaller species model. We trained it by distillation: a small network (the student) learns to reproduce the answers of a larger one (the teacher), which is the model of beaker 0.7. This chapter explains our decisions, what we expected before the test, and [what happened](#result). See the [plan](../../evaluation/PLAN-smaller-models.md#species-model) for all measurements and [`distill.py`](../../identify/distill.py) for the training code.
 
 Claude, an AI model, made these decisions on 29 December 2026. The author wanted smaller models for 0.8 where feasible. We had $8 for this one and a small quality model together.
 
@@ -12,8 +12,8 @@ Claude, an AI model, made these decisions on 29 December 2026. The author wanted
 | Teacher and starting weights | the larger model (336 px) |
 | Photos | 1,439,112 of 7,306 species |
 | Training | 62,500 steps, 12 million samples |
-| GPU and time | RTX 5080, about 4 hours and 45 minutes |
-| Cost | about $3.50: $3 for the preparation, the pilots and the training, and $0.50 for the export and the test |
+| GPU and time | RTX 5080, 4 hours and 40 minutes |
+| Cost | $3.80 for the rented machine: about $3.20 for the preparation, the pilots and the training, and $0.60 for the export and the test |
 | Result | 2.3 times as fast, 12.7 instead of 26.6 MB to download, and slightly more correct names (88.3% instead of 87.3%, or 94.1% instead of 93.6% with location). It failed one of five criteria, so we raised its confidence thresholds |
 
 The most important decision was to test the candidates in short pilots. By speed alone, we would have chosen a network with convolutions, but in the pilots, these were too far behind.
@@ -34,7 +34,7 @@ We set the criteria before the training. If S1, S2, S3 or S5 failed, beaker woul
 | S4 | At most 2 points more of the birds of unknown species get a name (otherwise, we would raise the thresholds) |
 | S5 | At most 13 MB to download, at least twice as fast on CPUs, not slower with WebGPU, at most 80% of the memory |
 
-We didn't record why we chose 1.5 points. The limit for the memory was two thirds at first. We raised it before the training, because we had forgotten the 43 MB of the location network, which stays the same. Macs keep the larger model until beaker's code for Apple hardware supports the small one.
+We didn't record why we chose 1.5 points. The limit for the memory was two thirds at first. We raised it before the training, because we had forgotten the 43 MB of the location network, which stays the same.
 
 ## Which networks we compared
 
@@ -109,7 +109,7 @@ All new photos are by photographers who have no photos in the validation or test
 
 12 million samples are 62,500 steps with 192 photos each, or 8.3 passes through the photos. We didn't compare other lengths or record why it is 12 million. It fit into the budget, and the rule predicted a small enough gap. Batches of 256 didn't fit into the 16 GB of memory while another program was using the GPU, so we took 192.
 
-The plan estimated $2.10 for everything including the test, and at most $4.00. Without the test, it was about $3, partly because we used an RTX 5080 at twice the price of the planned RTX 4070 Ti.
+The plan estimated $2.10 for everything including the test, and at most $4.00. It was $3.80, partly because we used an RTX 5080 at twice the price of the planned RTX 4070 Ti.
 
 The script measures the accuracy on validation photos 15 times during the training, but we didn't define when to stop early.
 
@@ -152,7 +152,7 @@ We hadn't thought of two other risks. The small network was worse on rare specie
 
 "Version 1" is the larger model.
 
-We ran the test once, on 29 December 2026, 45 minutes after the training. [All results](../../evaluation/species/RESULTS.md)
+We ran the test once, on 29 December 2026, less than an hour after the training. [All results](../../evaluation/species/RESULTS.md)
 
 | | Allowed | Result | |
 |---|---|---|---|
@@ -169,5 +169,3 @@ We ran the test once, on 29 December 2026, 45 minutes after the training. [All r
 **New photos confirm this.** The test photos were no longer independent, because we had raised the thresholds after seeing the result. So we collected 3,121 new photos of 1,249 unknown species, and wrote down what we expected before looking at them: at most 2 points more birds with a name. The small model named 8.6% of these birds and the larger one 9.7%. With location, it was 12.1% and 11.9%, a difference of 0.3 points (−0.6 to 1.1). Most of these photos are by people who also have photos of other species in the training set, because there are hardly any others: only 244 photos are by new people, which is too few to tell.
 
 S4 still counts as failed. We could have found the problem before the test, because the simulation on the validation photos shows it, too. We only tried that afterwards.
-
-Beaker uses the small model since version 0.8 in browsers and on Linux and Windows.

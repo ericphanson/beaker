@@ -264,7 +264,7 @@ We leave out 36 test photos in all comparisons, because a training photo with th
 during the training, and without looking at any answers for these photos.
 
 If S1, S2, S3 or S5 fails, beaker doesn't use the network. If only S4 fails, we raise the thresholds on the validation photos and document it. Macs keep the present network
-until their engines support the new one.
+until their engines support the new one. (Added afterwards: Core ML has supported it since the same day, so all devices use the small network.)
 
 ### After the test: higher thresholds
 

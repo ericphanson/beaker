@@ -39,7 +39,7 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (32 MB) is used by every command except `quality`. `identify` needs another 21 MB (30 MB on a Mac), `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 2 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (32 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 2 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading from version 0.6, note that many options have changed. [Upgrading from 0.6](./docs/reference.md#upgrading-from-06) lists the new ones.
 
@@ -287,7 +287,9 @@ On Macs with Apple silicon and macOS 15 or newer, beaker runs its larger models 
 <!-- metal_detect: this paragraph, and the table -->
 Beaker has a faster implementation of the detector for Macs with an M5 or newer and macOS 26 or newer, which was used for these measurements. Other Macs use Core ML instead, which takes 0.2, 0.4 and 1.6 seconds for `detect` on the same MacBook. We have only measured an M5 Max with 40 GPU cores.
 
-On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about 10 times as long as its GPU. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect` and 2.3 seconds with `identify`. We measured `identify` with the larger species model of beaker 0.7. The present one takes less than half as long per bird. `cutout` takes about 30% longer than `detect`. [More on speed and devices](./docs/reference.md#speed-and-devices)
+On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about 10 times as long as its GPU. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect` and 2.3 seconds with `identify`. `cutout` takes about 30% longer than `detect`. [More on speed and devices](./docs/reference.md#speed-and-devices)
+
+We measured the times of `identify` with the larger species model of beaker 0.7. With the present one, it takes 9% less time for 1 photo and 16% less for 24 photos on the same MacBook. On a CPU, the present model takes less than half as long per bird.
 
 ## Limitations
 
@@ -379,8 +381,6 @@ Some photos fit two habitats, so the labels include a second choice, which also 
 - **Classes:** 7,306 species, with their genera and families
 - **Input size:** 280x280 pixels, cropped around the bird
 - **File size:** 21 MB, with weights quantized to 8 bits
-
-Macs still use the larger model of beaker 0.7 (30 MB, 336x336 pixels), because beaker's code for Core ML doesn't support the new one yet. Its results are nearly the same.
 
 The test photos are a random sample of 19,343 iNaturalist photos, by people whose photos were not used for training:
 

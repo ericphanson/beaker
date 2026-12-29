@@ -6,11 +6,11 @@
 |---|---|---|---|
 | [Detector](detector.md) | RF-DETR Medium | 115,000 | $7 |
 | [Species](species.md), version 1 | DINOv2 ViT-S/14 | 779,000 | $3.20 |
-| [Species, version 2](small-species.md) | 8 of the 12 blocks of version 1 | 1,439,000 | $3.50 |
+| [Species, version 2](small-species.md) | 8 of the 12 blocks of version 1 | 1,439,000 | $3.80 |
 | [Cutouts](cutouts.md) | HGNetV2 b0 | 30,000 | $2.50 |
 | [Quality](quality.md) | HGNetV2 b0 | 121,000 | $0.65 |
 
-The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. Version 2 of the species model is smaller. Beaker uses it since version 0.8, except on Macs, which still use version 1. We are also training a smaller detector, and will add a page about it when its test is done.
+The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. Version 2 of the species model is smaller, and beaker has used it since version 0.8. We are also training a smaller detector, and will add a page about it when its test is done.
 
 Claude, an AI model, made most of these decisions between 25 and 29 December 2026. The author of beaker set the goals and the budget, and changed the direction several times. The pages say where. They are based on the plans, logs and notes from that time. If we found no record of a reason, the page says so instead of making one up.
 

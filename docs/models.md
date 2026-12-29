@@ -13,7 +13,7 @@ This page explains how beaker's models were made, how well their training went, 
 | **Result on test photos** | Finds 89% of the birds (80 to 95%), and 97% (96 to 98%) of those that span at least a tenth of the photo | 94% of the reported poses (92 to 95%) and 88% of the habitats (86 to 90%) are correct | 88.3% correct (87.7 to 88.8%), or 94.1% with location and date (93.7 to 94.5%) | 20.0% have a serious error (17.6 to 22.5%) | Same score as the larger model to within 0.6 points on average, but [not tested as a quality score for birds](#quality) |
 | **License** | Non-commercial | Non-commercial | Non-commercial | Non-commercial | Apache 2.0 |
 
-The percentages in parentheses are 95% confidence intervals. The table shows the species model that beaker uses in browsers and on Linux and Windows. [Macs use a larger one](#species). "Non-commercial" means that you may only use the model for non-commercial research and education, because of the [licenses of the training photos](../README.md#license). We are working on a smaller detector for a later release.
+The percentages in parentheses are 95% confidence intervals. "Non-commercial" means that you may only use the model for non-commercial research and education, because of the [licenses of the training photos](../README.md#license). We are working on a smaller detector for a later release.
 
 ## Detector
 
@@ -59,7 +59,7 @@ There is a [similar plot for the habitats](../detector/README.md#pose-and-habita
 
 The species model distinguishes 7,306 species. If the location and date of the photo are known, a second network predicts how common each species is there at that time of year.
 
-There are two versions. Beaker 0.7 used version 1. Version 2 has a smaller image network that learned to give the same answers. It needs less than half the time, and browsers download 12.7 MB instead of 26.6 MB. Browsers, Linux and Windows use it. Macs keep version 1 until beaker's code for Core ML supports the new one.
+This is version 2 of the model. Its image network is smaller than that of version 1, which beaker 0.7 used, and learned to give the same answers. On a CPU, it needs less than half the time, and browsers download 12.7 MB instead of 26.6 MB.
 
 **Labels.** The photos are from iNaturalist, whose users confirmed all identifications. We used 30 to 130 photos per species for version 1, and up to 300 for version 2. The photos for training, validation and testing were taken by different people.
 

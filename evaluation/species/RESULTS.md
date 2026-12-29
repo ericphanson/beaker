@@ -9,8 +9,7 @@ larger model. But it failed one of the five criteria: it gave a wrong species na
 With them, it names about as many of these birds as the larger model. [New photos](#new-photos) of 1,249 such species, which neither model had seen, confirm this:
 the small model named 8.6% of these birds and the larger one 9.7%, or 12.1% and 11.9% with location.
 
-Since version 0.8, beaker uses the small model with the higher thresholds in browsers and on Linux and Windows. Macs keep the larger model until beaker's code for Core ML supports the
-small one.
+Since version 0.8, beaker has used the small model with the higher thresholds on all devices.
 
 The [plan](../PLAN-smaller-models.md#species-model) set the criteria before the test, and the test ran once ([log](OPENED.md)). 95% confidence intervals are in brackets. They come from
 resampling photographers. The test photos are by photographers without photos in the training or validation set, except for most of the `unlisted` ones ([see below](#species-that-the-model-doesnt-cover)).
@@ -136,8 +135,8 @@ small model failed it with its original thresholds.
 If we also count wrong genera and families, the small model gives a wrong name to 10.0% instead of 10.3% of the birds without location (−0.3 [−1.2, +0.7]), and to 12.8% instead of 12.3% with location
 (+0.5 [−0.4, +1.4]).
 
-**Few of the photos are by new people.** We wanted 3,000 photos by people who are in none of our sets, but such photos hardly exist, because nearly everyone who photographs rare birds is in the training
-sets with other species. Only 244 of the photos are by such people (222 of them). For these, the differences at the default setting are 0.0 [−2.8, +2.8] without and +0.8 [−1.7, +3.3] with location.
+**Few of the photos are by new people.** We wanted 3,000 photos by people who have no photos in any of our sets, but such photos hardly exist, because nearly everyone who photographs rare birds is in the
+training sets with other species. Only 244 of the photos are by such people (222 of them, and the location network was trained on observations of other species by 67 of these). For these photos, the differences at the default setting are 0.0 [−2.8, +2.8] without and +0.8 [−1.7, +3.3] with location.
 That agrees with the other photos, but is too few for a conclusion of its own.
 
 ## Speed
@@ -175,7 +174,7 @@ including the interval. It is as slow as before and downloads 14.9 MB, so it wou
 - **We should have found this weakness earlier.** On the validation photos, the simulation shows the same weakness as the test. We only tried it afterwards.
 - **Crops instead of whole photos.** The test ran files for browsers on crops made by `pack.py`, and not the program itself. We only ran the
   program on the 25 example photos of the website. No bird got a wrong name. One kingfisher gets its family instead of its species, and two chicks of a Killdeer get a more precise name than with the larger model.
-- **Macs.** We didn't try the small model with the engines for Core ML and Metal.
+- **Macs.** The test didn't run on a Mac. We later compared Core ML with the CPU on 504 birds, and all of them [got the same name](../speed/RESULTS.md#the-small-species-model).
 - **One machine.** On phones and other processors, the factor may differ from 2.3.
 - **The same test photos were used before**, for the [results of the larger model](../../identify/README.md#results), but not for choices.
 - The limitations of the [larger model](../../identify/README.md#limitations) also apply to the small one, for example the errors in the labels.
