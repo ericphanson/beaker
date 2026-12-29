@@ -461,6 +461,11 @@ pub trait View {
     fn has_filters(&self) -> bool {
         false
     }
+
+    /// How much is done of what the view waits for, from 0 to 1, if it waits.
+    fn progress(&self, _now: f64) -> Option<f32> {
+        None
+    }
 }
 
 /// The verbs of a list.

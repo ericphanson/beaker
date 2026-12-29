@@ -240,6 +240,17 @@ impl View for Collages {
         }
     }
 
+    /// Birds that are being cut out, or a picture that takes longer than a moment.
+    fn progress(&self, now: f64) -> Option<f32> {
+        let [cut, all] = self.cast.cut(&self.seats());
+        if self.cast.is_busy() && cut < all {
+            return Some(cut as f32 / all as f32);
+        }
+        let (number, since, _) = self.ordered.as_ref()?;
+        let is_missing = *number > self.stage.shown.max(self.outdated);
+        (is_missing && now - since >= widgets::ALIVE.as_secs_f64()).then_some(0.0)
+    }
+
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if !self.is_open {
             // It can have been changed already, if somebody has selected birds for a collage.
@@ -1650,6 +1661,7 @@ impl Collages {
                 stays: stays.then_some((base, self.is_arranged())),
             });
             self.ordered = Some((number, time, asked));
+            ui.ctx().request_repaint_after(widgets::ALIVE);
             self.takes_new = takes_new;
             if let Some((_, by)) = &mut self.back {
                 *by = number;

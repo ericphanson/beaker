@@ -207,7 +207,7 @@ pub fn within<R>(ui: &mut Ui, rect: Rect, name: &str, content: impl FnOnce(&mut 
 }
 
 /// The places, and the way back.
-pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect) {
+pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
     let screen = ui.ctx().viewport_rect();
     let place = match cx.frame {
         Frame::Hand => Rect::from_min_max(pos2(screen.left(), rect.top()), screen.max),
@@ -253,14 +253,18 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect) {
             }
         }
     }
-    if cx.status.is_working() {
+    let progress = match cx.status.is_working() {
+        true => Some(cx.status.share()),
+        false => progress,
+    };
+    if let Some(share) = progress {
         // The line grows along the edge towards the view.
         let line = match cx.frame {
             Frame::Side => rect.with_min_x(rect.right() - 3.0),
             Frame::Hand => rect.with_max_y(rect.top() + 3.0),
             Frame::Desk => rect.with_min_y(rect.bottom() - 3.0),
         };
-        widgets::progress(ui, line, cx.status.share());
+        widgets::progress(ui, line, share);
     }
 }
 
