@@ -1,6 +1,6 @@
 # Training a smaller detector
 
-This page explains how we are trying to replace the detector of beaker 0.7 with a much smaller one, and the reasons for each decision. The code and all measurements are in [detector/small/README.md](../../detector/small/README.md), and the criteria are in the [plan](../../evaluation/detector/PLAN-small.md).
+This page explains how we are trying to replace the detector of beaker 0.7 with a much smaller one, and why. The code and all measurements are in [detector/small/README.md](../../detector/small/README.md), and the criteria are in the [plan](../../evaluation/detector/PLAN-small.md).
 
 Claude, an AI model, made almost all of the decisions, on 28 and 29 December 2026. The author of beaker asked for a smaller detector, provided the budget, and asked for more training after the first attempt had failed.
 
@@ -79,7 +79,7 @@ The present detector labels heads, eyes, beaks and directions, but on close-ups.
 
 The median error of the body's direction was 3.2°, also slightly above the limit of 3°. We skipped several other criteria, because the result was clear.
 
-A single photo of a sumac bush caused 83 of the 522 false positives. The plan had no exception for such a case, so we didn't use the detector and left the test photos unopened.
+A single photo of a sumac bush caused 83 of the 522 false positives. The plan had no exception for this, so we didn't use the detector and left the test photos unopened.
 
 ## Looking for the cause
 
@@ -93,7 +93,7 @@ We ruled out the last one. We judged 226 disputed boxes and photos without knowi
 
 The small detector does find the birds, but its scores are too low. It has a box for 95% of the birds that only the present detector reports. It misses about as many birds in its training photos as in new ones, but it has more false positives in new photos.
 
-Then we ran nine short trainings, most of them with 200,000 or 300,000 samples. The table shows the change in recall in percentage points, averaged over eight rates of false positives. "Evaluation photos" are the validation photos without flocks and without those from the training sources. The present detector is 3.8 points ahead there.
+Then we ran nine short trainings, mostly with 200,000 or 300,000 samples. The table shows the change in recall in percentage points, averaged over eight rates of false positives. "Evaluation photos" are the validation photos without flocks and without those from the training sources. The present detector is 3.8 points ahead there.
 
 | Change | Evaluation photos | Flocks |
 |---|---|---|
@@ -112,7 +112,7 @@ Only the +0.7 is clearly larger than the noise, and it cost 2.7 points in flocks
 ## The second attempt
 
 - **Photos.** We added 261,817 photos, chosen against the known mistakes: everyday scenes, camera traps, and many photos of other animals, statues and toys. 28.5% of the samples have no bird, and 40% come from photos on which the first small detector made a mistake. In a check of about 170 labeled birds, one wasn't a bird and four were drawings or ornaments.
-- **Length.** 8.5 million samples, or 21 passes, are what we could train for $9 and within 14 hours. An RTX 3090 is cheaper per sample, but too slow for this. We had stored the photos on a rented network drive, but the machine that we chose couldn't use it, so we had to pack them again.
+- **Length.** 8.5 million samples, or 21 passes, are what we could train for $9 and within 14 hours. An RTX 3090 is cheaper per sample, but too slow for this. We had stored the photos on a rented network drive, but the chosen machine couldn't use it, so we packed them again.
 - **Teacher.** During the training, the network now also learns the scores of the present detector, except in photos without birds or with more than four. We never tested this exact combination.
 
 After 40% of the training, the result has to be better than at the start, or the training ends. We had first proposed a stricter check, 1.5 points after 2 million samples. We changed it because the learning rate is still high at that point.
@@ -121,7 +121,7 @@ After 40% of the training, the result has to be better than at the start, or the
 
 ## What gave us confidence, and what were the risks
 
-Before the first attempt, we knew that D-FINE-S was fast enough, and the small network for cutouts had shown what good labels can do. Whether the quality would be enough was open. Our main hope for the second attempt is that the first one was still improving after 2.1 million samples, while D-FINE's own recipe uses 15 million. But in the experiments, 500,000 more samples only brought 0.3 points.
+Before the first attempt, we knew that D-FINE-S was fast, and the small network for cutouts had shown what good labels can do. Whether the quality would be enough was open. Our main hope for the second attempt is that the first one was still improving after 2.1 million samples, while D-FINE's own recipe uses 15 million. But in the experiments, 500,000 more samples only brought 0.3 points.
 
 | Risk | What we did | What happened |
 |---|---|---|
