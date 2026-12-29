@@ -283,6 +283,15 @@ pub fn default_model(role: Role) -> &'static Known {
         .expect("every role has a model")
 }
 
+/// Identifies the model that made a result: the name of a model from [`known`], even if the file has another name, or the
+/// file name and the checksum of any other model.
+pub fn id(name: &str, md5: &str) -> String {
+    match KNOWN.iter().find(|known| known.md5 == md5) {
+        Some(known) => known.name.into(),
+        None => format!("{name}-{md5}"),
+    }
+}
+
 /// Returns the model file for `role`, downloading it first if it is not in the cache.
 ///
 /// A file that was downloaded without a checksum is reused, even if the file at the URL has changed since.

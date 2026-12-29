@@ -203,6 +203,8 @@ impl Finder {
         };
         let found = self.detector.find_async(&photo.photo, options).await;
         photo.record.set_detections(found.map_err(told)?);
+        let model = &self.detector.model.run;
+        photo.record.set_made_by("detect", model, options);
         Ok(photo.record.line())
     }
 }
@@ -228,6 +230,7 @@ impl Names {
             .name_async(&photo.photo, taken, &mut birds, None, false);
         photo.record.location_source = Some(place.await.map_err(told)?);
         photo.record.birds = Some(birds);
+        photo.record.set_made_by("identify", &self.0.model.run, ());
         Ok(photo.record.line())
     }
 }
@@ -251,6 +254,7 @@ impl Quality {
     pub async fn score(&self, photo: &mut Photo) -> Answered<String> {
         let score = self.0.score_async(&photo.photo.pixels).await;
         photo.record.quality = Some(score.map_err(told)?);
+        photo.record.set_made_by("quality", &self.0.model.run, ());
         Ok(photo.record.line())
     }
 }
