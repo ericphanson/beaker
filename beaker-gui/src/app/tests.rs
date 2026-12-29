@@ -889,6 +889,9 @@ fn birds_that_come_while_one_is_moved_wait() {
     gui.state_mut().views.collages.come(all);
     gui.step();
     touch(&mut gui, Start, at);
+    // They are arranged before egui knows that this is a drag. On a fast computer, that happens without a pause, too.
+    std::thread::sleep(Duration::from_secs(1));
+    gui.step();
     for k in 1..=30 {
         touch(&mut gui, Move, [at[0], at[1] + 2.0 * k as f32]);
         std::thread::sleep(Duration::from_millis(20));
