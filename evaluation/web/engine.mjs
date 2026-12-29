@@ -177,14 +177,15 @@ const tests = {
     room = 0;
     assert.match(await page.evaluate(score, QUALITY), /out of memory/i);
   },
+  // The species model is large enough that it is not open yet
   async 'closing a model stops what it is doing'(open) {
     const page = await open();
     const errors = await page.evaluate(async file => {
       const model = new WebModel(...file, 'thread', new URL('ort/', location).href);
       const opened = model.open().catch(error => error.message);
-      setTimeout(() => model.close(), 200);
+      setTimeout(() => model.close(), 100);
       return [await opened, await model.run([]).catch(error => error.message), model.isInMemory];
-    }, QUALITY);
+    }, SPECIES);
     assert.deepEqual(errors, ['the model was closed', 'the model was closed', false]);
   },
 };

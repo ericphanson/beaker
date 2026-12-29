@@ -1613,9 +1613,11 @@ impl Collages {
     /// The names below the birds of the picture and of its file.
     pub fn names(&self) -> Vec<String> {
         let plan = self.ordered.as_ref().map(|(.., asked)| &asked.plan);
-        let names = plan
+        let birds = plan
             .into_iter()
-            .flat_map(|plan| plan.names.iter().flatten());
+            .flat_map(|plan| plan.birds.iter().zip(&plan.names));
+        let is_there = |bird: &u32| self.stage.left_out().iter().all(|(out, _)| out != bird);
+        let names = birds.filter_map(|(bird, names)| names.as_ref().filter(|_| is_there(bird)));
         names.map(|names| names.scientific.clone()).collect()
     }
 
