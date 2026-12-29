@@ -2431,4 +2431,13 @@ fn the_command_is_only_offered_if_it_does_the_same() {
     let name = Action::Name(vec![(Item::bird(0, 0), Some(heron))]);
     gui.state_mut().apply(name, &ctx);
     assert_eq!(offers(&mut gui), [true, false, false]);
+    // A phone has no terminal.
+    let mut gui = analyzed_at(PHONE);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Series), &ctx);
+    step(&mut gui);
+    gui.state_mut().apply(Action::Show(Over::Save), &ctx);
+    step(&mut gui);
+    assert_sees(&gui, &["The best 3"]);
+    assert!(!sees(&gui, "Copy as a command"));
 }

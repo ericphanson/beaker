@@ -576,7 +576,8 @@ impl Save {
                 .clicked()
                 .then(|| known.text.clone());
         }
-        if let Some(command) = &known.command {
+        // Nobody has a terminal on a phone.
+        if let Some(command) = known.command.as_ref().filter(|_| cx.frame.is_desk()) {
             ui.add_space(4.0);
             if link(ui, "Copy as a command").clicked() {
                 copy = Some(command.clone());
