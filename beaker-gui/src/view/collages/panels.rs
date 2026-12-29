@@ -114,7 +114,11 @@ impl Collages {
         let count = self.count();
         let kinds = Kind::suiting(count);
         // One bird has other designs, which begin at the left.
-        let name = if count < 2 { "designs of one" } else { "designs" };
+        let name = if count < 2 {
+            "designs of one"
+        } else {
+            "designs"
+        };
         let tiles = |ui: &mut Ui| {
             for kind in kinds {
                 let id = kind as u32;

@@ -2464,10 +2464,7 @@ fn a_photo_stays_open_while_its_birds_are_named_again() {
             outdated: (0..records.len()).collect(),
             ..Known::default()
         };
-        send(
-            &mut gui,
-            [News::Found(Arc::new(found)), News::Known(known)],
-        );
+        send(&mut gui, [News::Found(Arc::new(found)), News::Known(known)]);
         assert_eq!(gui.state().nav.address(), address);
     }
 }
