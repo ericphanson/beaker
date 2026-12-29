@@ -437,13 +437,13 @@ It also looked for kinds of photos in which the small detector is worse, on `dev
 
 # Thresholds for poses and habitats
 
-Written on 29 December 2026, 18:15 UTC, after the test and before the small detector ran on any of the photos below. The thresholds in the tested file (0.589 for a pose, 0.61 for `flying`, 0.464 for a habitat) were chosen for the present detector. The test
+Written on 29 December 2026, 18:10 UTC, after the test and before the small detector ran on any of the photos below. The thresholds in the tested file (0.589 for a pose, 0.61 for `flying`, 0.464 for a habitat) were chosen for the present detector. The test
 showed that the small detector is as often right as the present one when it reports a habitat, but reports one less often. So we choose the thresholds again, for the small detector.
 
 - **Rule:** the one of version 2.1.0 ([pose/PLAN.md](../pose/PLAN.md#what-is-compared)). Each threshold is the lowest probability at which the answers above it are right often enough: 94% for poses, 96% for `flying`, and 87% for habitats. A hidden class counts as
   no answer, and the threshold for `flying` is at least the one for poses. We round to three decimals.
 - **Photos:** part R of the development half of [pose/](../pose/PLAN.md#data), 1,475 photos. None of them is a training photo of the small detector, but 605 are by photographers who also took training photos. They share no photographer with the test half.
-- **Answers:** `beaker detect` 0.7.0 with a copy of the released file in which all three thresholds are 0 and no class is hidden, so that it reports the most likely class with its probability. We use the most confident bird of each photo, if there is one.
+- **Answers:** `beaker detect` 0.7.0 with a copy of the file in which all three thresholds are 0, so that it reports the most likely class with its probability, or nothing if this class is hidden. We use the most confident bird of each photo, if there is one.
 - **Difference to version 2.1.0:** its probabilities came from cross-validation, because its two classifiers had learned from these photos. The small detector hasn't seen them. But its labels for poses and habitats were the answers of version 2.1.0,
   so it may do a little better on them than on other photos.
 - **Report:** the three thresholds, and how often answers are shown and right, with the old and the new ones, also without the 605 photos. The new thresholds go into the file, whatever they are. Nothing else in it changes, except for the version in its name.
