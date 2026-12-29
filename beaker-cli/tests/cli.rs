@@ -6,11 +6,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use beaker::models::{default_model, locate, Choice, Role};
 use beaker::outputs::Outputs;
 use beaker::photo::Source;
 use beaker::sidecar;
+use beaker::watch::Watch;
 use image::GenericImageView;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tempfile::TempDir;
 
 /// A temporary directory with copies of the example photos, which is the current directory of the runs.
@@ -671,6 +673,11 @@ fn models_and_version_need_no_photo() {
             assert!(text.contains(role), "{text}");
         }
     }
+    let mut run = folder.command(&["version"]);
+    let output = run.env("BEAKER_CUTOUT_MODEL_PATH", "mine.onnx").output();
+    let text = String::from_utf8(output.unwrap().stdout).unwrap();
+    let cutout = Vec::from_iter(text.lines().filter(|line| line.starts_with("cutout")));
+    assert_eq!(cutout, ["cutout   mine.onnx"], "{text}");
 }
 
 #[test]
@@ -858,6 +865,25 @@ fn cull_can_ask_for_a_minimum_of_detail() {
                 (&out.into(), &(!out).into())
             );
         }
+    }
+}
+
+#[test]
+fn cull_can_keep_all_shots_with_enough_detail() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg"), (ONE, "c.jpg")]);
+    let kept = |arguments: &[&str]| {
+        let all = folder.json(&[&["cull", "."], arguments].concat());
+        assert!(all.iter().all(|shot| shot["cull"]["of"] == 3));
+        all.iter()
+            .filter(|shot| shot["cull"]["keep"] == true)
+            .count()
+    };
+    assert_eq!(kept(&[]), 1);
+    assert_eq!(kept(&["--keep=all"]), 3);
+    assert_eq!(kept(&["--keep=all", "--min-detail=1"]), 3);
+    assert_eq!(kept(&["--keep=all", "--min-detail=1000"]), 0);
+    for wrong in ["--keep=0", "--keep=some"] {
+        assert_eq!(folder.beaker(&["cull", ".", wrong]).status.code(), Some(2));
     }
 }
 
@@ -1412,35 +1438,74 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
     assert_eq!(folder.files(), ["a.jpg", "b.jpg", "sky.png"]);
 }
 
+/// The file of beaker's own model for `role`.
+fn own_model(role: Role) -> String {
+    let file = locate(role, &Choice::from_env(role), &Watch::default()).unwrap();
+    file.path.to_str().unwrap().to_string()
+}
+
 #[test]
 fn a_model_for_another_job_is_refused() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
-    let list = folder.beaker(&["models", "--download"]).stdout;
-    let list = String::from_utf8(list).unwrap();
-    let place = list.lines().find_map(|l| l.strip_prefix("cache    "));
-    let files = fs::read_dir(place.unwrap()).unwrap();
-    let models: Vec<PathBuf> = files.map(|file| file.unwrap().path()).collect();
-    let model = |role: &str| {
-        let line = list.lines().find(|l| l.starts_with(role)).unwrap();
-        let name = line.split_whitespace().nth(1).unwrap();
-        let is_it = |p: &&PathBuf| {
-            let file = p.file_name().unwrap().to_str().unwrap();
-            file.starts_with(name) && file.ends_with(".onnx")
-        };
-        models.iter().find(is_it).unwrap().to_str().unwrap()
-    };
     for (command, other) in [
-        ("quality", "detect"),
-        ("quality", "cutout"),
-        ("detect", "quality"),
-        ("cutout", "detect"),
-        ("identify", "detect"),
-        ("identify", "quality"),
+        ("quality", Role::Detect),
+        ("quality", Role::Cutout),
+        ("detect", Role::Quality),
+        ("cutout", Role::Detect),
+        ("identify", Role::Detect),
+        ("identify", Role::Quality),
     ] {
-        let output = folder.beaker(&[command, "--model-path", model(other), "a.jpg"]);
-        assert!(!output.status.success(), "{command} took the {other} model");
+        let output = folder.beaker(&[command, "--model-path", &own_model(other), "a.jpg"]);
+        assert!(!output.status.success(), "{command} took {other:?}");
         assert!(output.stdout.is_empty());
     }
+}
+
+#[test]
+fn records_say_how_their_results_were_computed() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let own = fs::read(own_model(Role::Quality)).unwrap();
+    fs::write(folder.path("renamed.onnx"), &own).unwrap();
+    // The same model with one more entry in its metadata
+    let entry = b"\x72\x06\x0a\x01x\x12\x01y";
+    fs::write(folder.path("mine.onnx"), [&own, &entry[..]].concat()).unwrap();
+    let with = |model: &str| json!({ "version": env!("CARGO_PKG_VERSION"), "model": model });
+    let own = |role: Role| with(default_model(role).name);
+
+    let expected = json!({ "quality": own(Role::Quality) });
+    let renamed = &folder.json(&["quality", "--model-path=renamed.onnx", "a.jpg"])[0];
+    assert_eq!(renamed["made_by"], expected, "it is the same model");
+
+    // Each command only changes its own entry.
+    let steps: [&[&str]; 5] = [
+        &["detect", "--confidence=0.3", "--small-birds", "a.jpg"],
+        &["quality", "--model-path=mine.onnx"],
+        &["collage", "-o", "collage.png"],
+        &["quality"],
+        &["identify", "--accuracy=95"],
+    ];
+    let (mut all, mut record) = (Vec::new(), Vec::new());
+    for step in steps {
+        let output = fed(&folder, &[step, &["--json"]].concat(), &record);
+        assert!(output.status.success(), "{}", errors(&output));
+        all.push(lines(&output)[0]["made_by"].clone());
+        record = output.stdout;
+    }
+    let mut expected = json!({ "detect": own(Role::Detect) });
+    expected["detect"]["confidence"] = json!(0.3);
+    expected["detect"]["small_birds"] = json!(true);
+    assert_eq!(all[0], expected);
+    let mine = all[1]["quality"]["model"].as_str().unwrap();
+    let md5 = mine.strip_prefix("mine-").unwrap();
+    assert!(md5.len() == 32 && !own_model(Role::Quality).contains(md5));
+    expected["quality"] = with(mine);
+    expected["collage"] = own(Role::Cutout);
+    assert_eq!(all[2], expected);
+    expected["quality"] = own(Role::Quality);
+    assert_eq!(all[3], expected);
+    expected["identify"] = own(Role::Identify);
+    expected["identify"]["accuracy"] = json!("95");
+    assert_eq!(all[4], expected);
 }
 
 /// The paths of all fields in `value`, such as `.birds[].bbox.x1`.

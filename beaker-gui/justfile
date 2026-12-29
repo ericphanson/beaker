@@ -24,9 +24,9 @@ gui-fmt-check:
 gui-lint:
     cd beaker-gui && cargo clippy --all-targets -- -D warnings
 
-# Open the window with an example
+# Open the GUI
 gui-run:
-    cd beaker-gui && cargo run --release -- ../example.jpg
+    cd beaker-gui && cargo run --release
 
 # Full GUI CI workflow
 gui-ci:
@@ -45,7 +45,12 @@ examples:
 
 # ── Website ──────────────────────────────────────────────────
 
-# Build the website into target/site. Needs npm, and wasm-bindgen in the version of beaker-gui/Cargo.lock
+# Install the tools that compile Rust for browsers
+web-setup:
+    rustup target add wasm32-unknown-unknown
+    cargo install wasm-bindgen-cli --locked --version "$(grep -A 1 '^name = "wasm-bindgen"$' beaker-gui/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')"
+
+# Build the website into target/site. Needs npm and the tools of web-setup
 web-build:
     #!/usr/bin/env bash
     set -euo pipefail

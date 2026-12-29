@@ -3,14 +3,19 @@
 use std::process::ExitCode;
 
 use anyhow::Result;
-use beaker::models::known;
+use beaker::models::{known, Choice};
 
 use super::print_all;
 
 pub fn run() -> Result<ExitCode> {
     let mut lines = vec![format!("beaker {}", env!("CARGO_PKG_VERSION"))];
-    let models = known().iter();
-    lines.extend(models.map(|model| format!("{:<8} {}", model.role.name(), model.name)));
+    lines.extend(known().iter().map(|model| {
+        let choice = Choice::from_env(model.role);
+        let path = choice.path.map(|path| path.display().to_string());
+        let name = path.or(choice.url).unwrap_or(model.name.into());
+        format!("{:<8} {name}", model.role.name())
+    }));
+    lines.dedup(); // A custom cutout model replaces both of beaker's.
     lines.push(env!("CARGO_PKG_REPOSITORY").into());
     // Environment variables that change which models are used.
     for (name, value) in std::env::vars_os() {

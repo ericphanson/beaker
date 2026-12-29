@@ -225,20 +225,16 @@ impl Collages {
             _ => Looks::At(self.middle()),
         };
         let choices = [
+            ("As in the photo", Looks::Photo),
             ("To the middle", Looks::Middle),
             ("Outward", Looks::Outward),
             ("All one way", Looks::OneWay),
-            ("As in the photo", Looks::Photo),
             ("Where I point", pinned),
         ];
         let mut chosen = None;
         row(ui, "looks", cx, 6.0, |ui, _| {
             for (text, looks) in choices {
-                let is_on = match looks {
-                    Looks::OneWay => matches!(now, Looks::OneWay | Looks::Left | Looks::Right),
-                    _ => looks == now,
-                };
-                if chip(ui, text, is_on) {
+                if chip(ui, text, looks == now) {
                     chosen = Some(looks);
                 }
             }

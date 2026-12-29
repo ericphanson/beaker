@@ -155,7 +155,7 @@ impl Kind {
         }
     }
 
-    fn style(self) -> Style {
+    pub fn style(self) -> Style {
         Style::of(self.layout(WORD, None))
     }
 
@@ -285,44 +285,26 @@ impl Knob {
     }
 }
 
-/// Where the birds look, if nobody points at something.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// Where the birds look.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub enum Looks {
+    #[default]
+    Photo,
     Middle,
     Outward,
     OneWay,
-    Left,
-    Right,
-    Along,
-    Photo,
     /// At this point, in fractions of the width and height.
     At(Point),
 }
 
 impl Looks {
-    fn of(kind: Kind) -> Self {
-        match kind.style().gaze {
-            Gaze::In => Self::Middle,
-            Gaze::Out => Self::Outward,
-            Gaze::Left => Self::Left,
-            Gaze::Right => Self::Right,
-            Gaze::Around => Self::Along,
-            Gaze::AsPhotographed => Self::Photo,
-            Gaze::OneWay | Gaze::At(_) => Self::OneWay,
-        }
-    }
-
-    fn gaze(self, kind: Kind) -> Gaze {
+    fn gaze(self) -> Gaze {
         match self {
+            // Birds only turn to look at the point, because it must not move them.
+            Self::Photo | Self::At(_) => Gaze::AsPhotographed,
             Self::Middle => Gaze::In,
             Self::Outward => Gaze::Out,
             Self::OneWay => Gaze::OneWay,
-            Self::Left => Gaze::Left,
-            Self::Right => Gaze::Right,
-            Self::Along => Gaze::Around,
-            Self::Photo => Gaze::AsPhotographed,
-            // They only turn, because a finger must not move them.
-            Self::At(_) => kind.style().gaze,
         }
     }
 }
@@ -475,7 +457,7 @@ impl Recipe {
     }
 
     pub fn looks(&self, kind: Kind) -> Looks {
-        self.tuning(kind).looks.unwrap_or(Looks::of(kind))
+        self.tuning(kind).looks.unwrap_or_default()
     }
 
     pub fn max_turn(&self, kind: Kind) -> f32 {
@@ -551,6 +533,9 @@ impl Recipe {
     /// The knobs of a design with its print: those that matter, and the others.
     pub fn knobs(&self, kind: Kind) -> (Vec<Knob>, Vec<Knob>) {
         let mut first = kind.knobs().to_vec();
+        if kind.pattern().is_none() && self.looks(kind) == Looks::Photo {
+            first.retain(|knob| *knob != Knob::Turn);
+        }
         match self.print {
             Some(Technique::Cyanotype) => first.push(Knob::Coarse),
             Some(Technique::Engraving) => first.push(Knob::Coarse),
@@ -776,7 +761,7 @@ impl Choice {
         let layout = kind.layout(&recipe.letters(), star);
         let usual = Style::of(layout.clone());
         let style = Style {
-            gaze: recipe.looks(kind).gaze(kind),
+            gaze: recipe.looks(kind).gaze(),
             max_turn: tuning.turn.unwrap_or(usual.max_turn),
             may_mirror: !recipe.is_never_mirrored,
             spacing: tuning.space.unwrap_or(usual.spacing),
@@ -1069,7 +1054,7 @@ mod tests {
                 }
                 choice.recipe.print = print;
                 choice.recipe.inks = print.map(|_| 2);
-                choice.recipe.tune(kind).looks = Some(Looks::Left);
+                choice.recipe.tune(kind).looks = Some(Looks::Outward);
                 let plan = choice.plan(kind, &seats(0..7), size);
                 let command = plan.command(&["a bird.jpg".into()]);
                 let words = shell_words(&command);

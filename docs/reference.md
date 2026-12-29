@@ -139,7 +139,7 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 
 The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
 
-The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. [`identify/README.md`](../identify/README.md#onnx-file) documents them for the species model. `beaker version` shows which models and environment variables are in use.
+The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. [`identify/README.md`](../identify/README.md#onnx-file) documents them for the species model. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
 
 ## Upgrading from 0.6
 
