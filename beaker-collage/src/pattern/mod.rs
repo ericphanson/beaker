@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use self::border::Borders;
 use self::fit::{Fit, Look};
-use self::kaleidoscope::{Head, Source};
+use self::kaleidoscope::{Head, Kaleidoscope, Source};
 use self::mosaic::Mosaic;
 use self::rosette::Rosette;
 use crate::bird::Bird;
@@ -84,6 +84,8 @@ pub struct Choices {
     pub shadow: f32,
     /// Position of the bird whose flower it is, or of the large one that is made of the others.
     pub star: Option<usize>,
+    /// The piece of the photo that the flower or the tiles repeat. The number of `copies` is not taken from here.
+    pub piece: Option<Kaleidoscope>,
     /// Another number gives another picture, but the first is the best guess.
     pub seed: u64,
 }
@@ -95,6 +97,7 @@ impl Default for Choices {
             copies: None,
             spacing: None,
             star: None,
+            piece: None,
             max_turn: None,
             may_mirror: true,
             border: 0.0,
@@ -176,17 +179,16 @@ impl Pattern {
                 (rosette.picture(birds, size, &finish(&chosen)), chosen)
             }
             Self::Flower | Self::Tiles => {
-                let has_head = |bird: &usize| Head::of(&birds[*bird].about).is_some();
-                let own = choices.star.filter(|star| *star < birds.len());
-                let all = own.into_iter().chain(best(birds, birds.len()));
-                let bird = all.into_iter().find(has_head);
-                let bird = bird.context("there is no bird whose eye and bill are visible")?;
+                let bird = choices.star.filter(|star| *star < birds.len());
+                let bird = bird.unwrap_or_else(|| match choices.piece {
+                    Some(piece) => nearest(birds, piece.at),
+                    None => best_head(birds),
+                });
                 let ground = finish(&[bird]).ground;
                 let ground = ground.context("flowers and tiles cannot be transparent")?;
                 let source = Source::on_plain(&birds[bird], ground);
-                let source = source.context("the eye and the bill are not visible")?;
-                let (kaleidoscope, _) = source.pattern(self == Self::Tiles, choices);
-                (source.picture(&kaleidoscope, size), vec![bird])
+                let piece = source.piece(self == Self::Tiles, choices);
+                (source.picture(&piece, size), vec![bird])
             }
             Self::Fit | Self::Escher => {
                 let (mut fit, mut look) = if self == Self::Escher {
@@ -238,6 +240,21 @@ impl Pattern {
             birds: chosen,
         })
     }
+}
+
+/// The bird that is nearest to a point of its photo.
+fn nearest(birds: &[Bird], at: Point) -> usize {
+    let far = |bird: &Bird| {
+        let part = bird.part();
+        let near = Point::new(
+            at.x.clamp(part.left, part.right),
+            at.y.clamp(part.top, part.bottom),
+        );
+        (at - near).length()
+    };
+    let all = birds.iter().map(far).enumerate();
+    let nearest = all.min_by(|a, b| a.1.total_cmp(&b.1));
+    nearest.map_or(0, |(bird, _)| bird)
 }
 
 /// The distance between points that stand for a bird, in units.
@@ -303,6 +320,14 @@ pub fn best(birds: &[Bird], count: usize) -> Vec<usize> {
     chosen
 }
 
+/// The bird that suits [`Pattern::Flower`] and [`Pattern::Tiles`] best: one with an eye and a bill, if there is one.
+/// There must be a bird.
+pub fn best_head(birds: &[Bird]) -> usize {
+    let has_head = |bird: &usize| Head::of(&birds[*bird].about).is_some();
+    let best = best(birds, birds.len());
+    best.iter().copied().find(has_head).unwrap_or(best[0])
+}
+
 /// A canvas with the background of a finish.
 fn canvas([width, height]: [u32; 2], finish: &Finish) -> RgbaImage {
     let color = finish.ground.map(|[r, g, b]| Rgba([r, g, b, 255]));
@@ -311,6 +336,7 @@ fn canvas([width, height]: [u32; 2], finish: &Finish) -> RgbaImage {
 
 #[cfg(test)]
 mod tests {
+    use super::kaleidoscope::Way;
     use super::*;
     use crate::made_up;
 
@@ -367,13 +393,44 @@ mod tests {
     }
 
     #[test]
-    fn impossible_patterns_are_errors() {
+    fn every_pattern_needs_a_bird_but_no_head() {
         let choices = Choices::default();
         for pattern in Pattern::ALL {
             assert!(pattern.picture(&[], SIZE, &choices, &|_| true).is_err());
-            // A disc has no head, so it has no petals.
             let drawn = pattern.picture(&[made_up::disc(20.0)], SIZE, &choices, &|_| true);
-            assert_eq!(drawn.is_err(), pattern.is_from_photo(), "{pattern:?}");
+            assert!(drawn.is_ok(), "{pattern:?}");
         }
+    }
+
+    #[test]
+    fn a_piece_can_be_chosen_by_hand() -> Result<()> {
+        let birds = made_up::birds(3);
+        for (pattern, way) in [(Pattern::Flower, Way::Flower(5)), (Pattern::Tiles, Way::P4)] {
+            let draw = |piece| {
+                let choices = Choices {
+                    ground: Ground::Plain([250, 240, 230]),
+                    star: Some(1),
+                    piece,
+                    ..Choices::default()
+                };
+                pattern.picture(&birds, SIZE, &choices, &|_| true)
+            };
+            let piece = Kaleidoscope {
+                way,
+                at: Head::in_photo(&birds[1]).eye,
+                side: 0.4,
+                angle: 90.0,
+                scale: 1.0,
+            };
+            let moved = Kaleidoscope {
+                at: piece.at + Point::new(0.1, 0.0),
+                ..piece
+            };
+            let pictures = [None, Some(piece), Some(moved)].map(draw);
+            let [first, own, other] = pictures;
+            let (first, own, other) = (first?.picture, own?.picture, other?.picture);
+            assert!(first != own && own != other, "{pattern:?}");
+        }
+        Ok(())
     }
 }

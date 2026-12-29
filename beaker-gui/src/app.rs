@@ -91,7 +91,9 @@ pub struct App {
     /// Whether beaker has asked for the models that these photos need, and how many photos it has read since the start.
     has_asked: bool,
     read: usize,
-    /// Whether the models were to be downloaded ahead since the page was loaded, and since when nothing else goes on.
+    /// Whether the detector, or all models, were to be downloaded ahead since the page was loaded, and since when nothing
+    /// else goes on.
+    has_fetched_first: bool,
     has_fetched: bool,
     quiet_since: Option<f64>,
     /// Whether touching a tile selects it.
@@ -177,6 +179,7 @@ impl App {
             has_examples: false,
             has_asked: false,
             read: 0,
+            has_fetched_first: false,
             has_fetched: false,
             quiet_since: None,
             is_selecting: false,
@@ -359,10 +362,8 @@ impl App {
             self.post.clone(),
         ));
         if self.status.is_fetching {
-            let text = format!(
-                "Downloading models ({} MB)",
-                megabytes(self.missing_in_all())
-            );
+            let missing = self.missing_models().into_iter().filter_map(work::missing);
+            let text = format!("Downloading models ({} MB)", megabytes(missing.sum()));
             self.say(&self.post.ctx.clone(), text, Some(("Stop", Action::Stop)));
         }
     }
@@ -402,17 +403,22 @@ impl App {
     /// Downloads the models that are missing, also while somebody still chooses photos, unless they do not want that.
     fn fetch(&mut self) {
         self.has_fetched = true;
-        if work::ASKS && self.may_download() && self.missing_in_all() > 0 {
+        self.fetch_only(self.missing_models());
+    }
+
+    fn fetch_only(&mut self, models: Vec<Role>) {
+        if work::ASKS && self.may_download() && !models.is_empty() {
             (self.status.is_fetching, self.status.unfetched) = (true, None);
-            work::fetch(self.settings.options.clone());
+            work::fetch(self.settings.options.clone(), models);
         }
     }
 
-    /// On a good connection, the models come as soon as the page rests, so that they are there before the first photo.
+    /// On a good connection, the detector comes as soon as the page rests, so that it is there before the first photo. The
+    /// other models wait until somebody wants to add photos, because many only look at the examples.
     fn fetch_if_quiet(&mut self, ctx: &egui::Context) {
         /// Seconds
         const REST: f64 = 3.0;
-        if self.has_fetched || !work::is_fast() {
+        if self.has_fetched || self.has_fetched_first || !work::is_fast() {
             return;
         }
         let is_working =
@@ -426,10 +432,13 @@ impl App {
         if left > 0.0 {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
         } else {
-            if self.has_examples && self.missing_in_all() > 0 {
+            self.has_fetched_first = true;
+            let mut models = self.missing_models();
+            models.retain(|role| *role == Role::Detect);
+            if self.has_examples && !models.is_empty() {
                 work::look_ahead();
             }
-            self.fetch();
+            self.fetch_only(models);
         }
     }
 
@@ -439,9 +448,14 @@ impl App {
         needed.into_iter().filter_map(work::missing).sum()
     }
 
-    /// The same with the model for cutouts, which only collages need.
-    fn missing_in_all(&self) -> u64 {
-        self.missing() + work::missing(Role::Cutout).unwrap_or(0)
+    /// The models that have to be downloaded, in the order in which their results are wanted. Only collages need the one for
+    /// cutouts.
+    fn missing_models(&self) -> Vec<Role> {
+        let needed = self.settings.options.roles();
+        let mut all = vec![Role::Detect, Role::Identify, Role::Cutout, Role::Quality];
+        all.retain(|role| *role == Role::Cutout || needed.contains(role));
+        all.retain(|role| work::missing(*role).is_some());
+        all
     }
 
     /// Whether the owner has agreed to download the models of this version of beaker. If the page was closed during the
@@ -510,7 +524,7 @@ impl App {
             room -= match &news {
                 News::Tile(_, Ok(picture)) => 25 + (picture.pixels().len() / 5000) as i32,
                 News::Tile(..) | News::Full(..) => 25,
-                News::Cut(..) => 100,
+                News::Cut(..) | News::Excerpt(..) => 100,
                 _ => 1,
             };
             has_changed |= !matches!(
@@ -520,6 +534,7 @@ impl App {
                     | News::Doing(_)
                     | News::Saving(_)
                     | News::Cut(..)
+                    | News::Excerpt(..)
                     | News::Cutting(_)
             );
             self.take(ctx, news);
@@ -636,6 +651,9 @@ impl App {
             News::Saved(result) => self.saved(result),
             News::Shared => self.status.handed = Some("Shared"),
             News::Cut(number, cutout) => self.views.collages.put(ctx, number, cutout),
+            News::Excerpt(bird, closeness, detail) => {
+                self.views.collages.see(ctx, bird, closeness, detail);
+            }
             News::Cutting(event) => self.status.hear(event),
             News::AllCut(result) => {
                 self.cutting = None;
@@ -1024,6 +1042,7 @@ impl App {
                     self.post.clone(),
                 ));
             }
+            Action::Excerpt(excerpt) => work::excerpt(excerpt, self.post.clone()),
             Action::Give(name, mime, bytes, is_shared) => {
                 self.nav.close();
                 work::give(name, mime, bytes.to_vec(), is_shared, self.post.clone());

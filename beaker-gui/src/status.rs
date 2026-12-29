@@ -36,7 +36,7 @@ pub struct Load {
 }
 
 impl Load {
-    /// `24 of 61 MB`
+    /// `24 of 52 MB`
     pub fn numbers(&self) -> String {
         match self.total {
             Some(all) if self.is_downloading() => {
@@ -153,7 +153,7 @@ impl Status {
         }
     }
 
-    /// The model that is being downloaded, `Models 24 of 31 MB`, if the photos wait for it or if there are none.
+    /// The model that is being downloaded, `Models 24 of 52 MB`, if the photos wait for it or if there are none.
     pub fn short(&self) -> Option<String> {
         let load = |role| self.loads.iter().find(|load| load.role == role);
         // Birds appear while the names are still on their way.

@@ -21,6 +21,8 @@ Birds that the detector reports as flying have `About::is_flying`. They may be t
 ## Patterns and prints
 
 - Flowers and tiles need the photo, not the cutout. `beaker::collage::from_photo` crops the photo around the head and scores the result, so that the caller can keep the best of many photos. `Pattern::picture` draws them on a plain color instead.
+- A `Kaleidoscope` is the piece that they repeat. `Choices::piece` is one that a person has chosen. Its coordinates are fractions of the width of the photo, so it stays the same with another resolution, and also on a plain color (`About::part` is the part of the photo that a cutout shows). `Source::piece` returns the piece that would be drawn. `Kaleidoscope::area` and `density` tell which part of the photo a picture needs, and how many pixels of it, so a program only has to keep that part. A `Source` can have several `Layer`s, such as the whole photo with few pixels and a small part of it with many.
+- A bird without a visible eye or bill can become a flower, too. `Head::guess` starts from the middle of its head or its body instead.
 - A print starts from a `Scene`. `Scene::of` draws an arrangement for it, with a narrow gap where birds overlap. The inks and the paper are chosen from the colors of the birds and of what was around them in the photo (`About::surroundings`, which `cut_out` fills in). `Lines` and `Spiral` can also be saved as SVG.
 
 ## In a GUI
@@ -42,6 +44,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 | `view/collages.rs` | The page: the picture, the gestures, the history, and one line of hints |
 | `view/collages/cast.rs` | The birds that beaker chooses, which are left out and why, and which cutouts are missing |
 | `view/collages/choose.rs` | Choosing birds beside the collage, and the other photos of the bird that is touched |
+| `view/collages/piece.rs` | The photo that flowers and kaleidoscopes are cut from, on its way to the studio, and the picture on which a person drags the piece |
 | `view/collages/stage.rs` | Moves and paints the birds, as textures on meshes |
 | `view/collages/film.rs`, `panels.rs` | The small pictures, and the tabs under the picture (on a computer, the panel beside it) |
 | `sheets/collage.rs` | Saving |
@@ -59,6 +62,9 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 - **Seats.** Each bird in the collage has a seat, which is a number, and whatever was done to the bird belongs to its seat. When a bird is touched, the other photos of the same species are offered, or those of the same series if the collage has one bird of each. The new bird takes the seat of the old one (`Choice::replace`), and the studio puts it where the other one was without moving the rest (`with_others`). It always starts from the arrangement before the first swap, because a bird would otherwise get smaller with each photo that somebody tries. Captions with another name, and birds that had no place, need a new arrangement.
 - **Moving a bird.** A finger or a mouse that drags a bird moves it, and nothing else changes: `live` gets no orders and its answers wait until the bird is let go. The bird that was changed last is in front (`Hand::raised`), and its name goes with it (`Caption::bird`). "Where I point" works in the same way: a finger or a mouse drags the circle, or any place beside the birds, and only then do the birds turn to follow it.
 - **What a person has arranged stays.** Once a bird was moved, enlarged or flipped, better cutouts and other photos do not move the rest, and a bird that is taken out leaves a gap. Birds that are cut out later wait until the person touches "Add". Shuffle, another design or another shape arranges all birds anew.
+- **Flowers and kaleidoscopes** repeat a piece of a photo, which a person can drag around under Adjust while the picture follows. Beaker's piece is only where it starts. `Choice::pieces` has the pieces that a person has chosen, and `Original::found` those that the studio has found, so that a piece stays the same on another paper and with a better cutout. Shuffle and "Use it" discard the person's piece. The two knobs "Piece" and "Turn" are not in the recipe, because a piece belongs to one photo.
+- **The photo of a piece** is read by the same worker as all other photos, and only parts of it go to the page and to the studios (`work::Excerpt`): what is around the bird with at most 1,400 pixels on the longer side, and if the bird is small, the whole photo with 640. This is enough for dragging. When the piece rests, or before a file is made, `Original::sharpen` asks for the part that the picture shows, with as many pixels as it needs. The studio only has the photo of one bird, and forgets it when another design is drawn. If the photo can't be read, for example because the browser had no room to store it, the bird is shown on a color instead.
+- **With a color as paper,** the piece is cut from the bird on that color, without its photo.
 - **Undo** brings back the places, too. Each choice is remembered with the number and the seats of the picture that showed it (`Shown`), and `stays` names that picture.
 - **When photos are added,** the collage keeps its birds. When all photos are other ones, it is a new collage.
 - **To add a design,** add a `Kind` with its name, its knobs, and its `Design`. `every_design_has_a_name_and_a_command_that_works` checks the rest. To add a knob, add a `Knob` and say in `Tuning` what it changes.
@@ -70,7 +76,7 @@ What is missing:
 - A bird that comes in the place of another one can overlap its neighbors a little, until Shuffle arranges all of them anew.
 - The four control points of a flock, and any other shape than the ones of the library, cannot be drawn by hand.
 - A collage is not stored as such. Only the recipe is, so moved birds are forgotten when the GUI is closed.
-- Flowers and kaleidoscopes use the cutout on a plain color. `beaker::collage::from_photo` would look better, but the studio does not have the photos.
+- A person can drag the piece of a kaleidoscope, enlarge it and turn it, but not choose another symmetry. Shuffle does.
 - `Format::size` has the size of the files, about 3,000 pixels. They get smaller if the birds have few pixels. Posters need the command that the page copies.
 - Birds behind twigs come out in pieces, because the cutout model removes what is in front of them. The round piece of the photo might look better for these. The model also loses thin legs and claws, or keeps them apart from the bird.
 - Collages have no rule of their own for loose pieces. `beaker::cutout` removes those below 0.5% of the bird ([test](../evaluation/cutout/RESULTS.md#small-separate-pieces)). Larger pieces of leaves can remain, and about 1% of the photos have a faint haze next to the bird.

@@ -35,7 +35,7 @@ pub use grid::{columns, justified, sections, Did, Grid, Layout, Tile, Tiles};
 pub use histogram::histogram;
 pub use icon::Icon;
 pub use index::Index;
-pub use knob::{knob, Turned};
+pub use knob::{knob, Turned, SIZE as KNOB};
 pub use slider::Slider;
 pub use stars::{star, stars};
 

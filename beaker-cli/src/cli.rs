@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
 use beaker::collage::{Design, Gaze, Layout, Pattern, Point, Shape};
 use beaker::detector::Class;
@@ -522,6 +523,14 @@ pub struct Collage {
     #[arg(long, value_name = "N", value_parser = value_parser!(u16).range(1..=5000))]
     pub copies: Option<u16>,
 
+    /// The piece of the photo that --layout flower and tiles repeat. X,Y is the point that becomes the middle of a
+    /// flower, and SIZE the length of a petal, all as fractions of the width of the photo, from its top left corner.
+    /// ANGLE is the direction of the petal in the photo: 0 is right and 90 down. For example, 0.4,0.25,0.15,180. The
+    /// symmetry of tiles can follow: p6m, the default, p6, p4m, p3m1, p4g, p31m, p4, p3, cmm or pmm. Without this option,
+    /// beaker chooses the piece
+    #[arg(long, value_name = "X,Y,SIZE,ANGLE", allow_hyphen_values = true, value_parser = piece)]
+    pub piece: Option<Kaleidoscope>,
+
     /// Width of the white border around each bird, in percent of its size; 0 for none. [default: 2.2, or 0 in patterns]
     #[arg(long, value_name = "PERCENT", value_parser = border)]
     pub border: Option<f32>,
@@ -828,6 +837,31 @@ fn gaze(text: &str) -> Result<Gaze, String> {
             Gaze::At(point.ok_or(expected)?)
         }
     })
+}
+
+fn piece(text: &str) -> Result<Kaleidoscope, String> {
+    let parts = Vec::from_iter(text.split(',').map(str::trim));
+    let (numbers, way) = match parts[..] {
+        [x, y, side, angle] => ([x, y, side, angle], Some(Way::P6m)),
+        [x, y, side, angle, name] => {
+            let way = Way::WALLPAPER.into_iter().find(|way| way.name() == name);
+            ([x, y, side, angle], way)
+        }
+        _ => ([""; 4], None),
+    };
+    let [x, y, side, angle] =
+        numbers.map(|number| number.parse().ok().filter(|n: &f32| n.is_finite()));
+    let piece = || {
+        Some(Kaleidoscope {
+            way: way?,
+            at: Point::new(x?, y?),
+            side: side.filter(|side| (0.001..=10.0).contains(side))?,
+            angle: angle?,
+            scale: 1.0,
+        })
+    };
+    let expected = "expected four numbers such as 0.4,0.25,0.15,180, and for tiles perhaps a symmetry such as p4m";
+    piece().ok_or_else(|| expected.to_string())
 }
 
 fn number(text: &str, least: f32, most: f32) -> Result<f32, String> {

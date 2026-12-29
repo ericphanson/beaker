@@ -1,0 +1,382 @@
+{
+ "species right, natural, without location": {
+  "photos": 19350,
+  "present": 87.52,
+  "new": 87.06,
+  "change": -0.46,
+  "interval": [
+   -0.67,
+   -0.24
+  ]
+ },
+ "genus right, natural, without location": {
+  "photos": 19350,
+  "present": 93.25,
+  "new": 93.14,
+  "change": -0.11,
+  "interval": [
+   -0.25,
+   0.03
+  ]
+ },
+ "family right, natural, without location": {
+  "photos": 19350,
+  "present": 96.27,
+  "new": 96.27,
+  "change": 0.0,
+  "interval": [
+   -0.11,
+   0.11
+  ]
+ },
+ "wrong species names at 90%, natural, without location": {
+  "photos": 19375,
+  "present": 9.97,
+  "new": 10.27,
+  "change": 0.31,
+  "interval": [
+   0.07,
+   0.54
+  ]
+ },
+ "gets a species at 90%, natural, without location": {
+  "photos": 19375,
+  "present": 96.0,
+  "new": 95.79,
+  "change": -0.21,
+  "interval": [
+   -0.42,
+   0.02
+  ]
+ },
+ "wrong species names at 95%, natural, without location": {
+  "photos": 19375,
+  "present": 4.83,
+  "new": 4.88,
+  "change": 0.05,
+  "interval": [
+   -0.14,
+   0.24
+  ]
+ },
+ "gets a species at 95%, natural, without location": {
+  "photos": 19375,
+  "present": 84.79,
+  "new": 84.11,
+  "change": -0.68,
+  "interval": [
+   -0.97,
+   -0.39
+  ]
+ },
+ "wrong species names at 98%, natural, without location": {
+  "photos": 19375,
+  "present": 1.99,
+  "new": 2.05,
+  "change": 0.06,
+  "interval": [
+   -0.07,
+   0.19
+  ]
+ },
+ "gets a species at 98%, natural, without location": {
+  "photos": 19375,
+  "present": 69.34,
+  "new": 68.57,
+  "change": -0.76,
+  "interval": [
+   -1.04,
+   -0.48
+  ]
+ },
+ "species right, balanced, without location": {
+  "photos": 36404,
+  "present": 87.47,
+  "new": 86.91,
+  "change": -0.56,
+  "interval": [
+   -0.72,
+   -0.42
+  ]
+ },
+ "genus right, balanced, without location": {
+  "photos": 36404,
+  "present": 94.5,
+  "new": 94.27,
+  "change": -0.22,
+  "interval": [
+   -0.34,
+   -0.12
+  ]
+ },
+ "family right, balanced, without location": {
+  "photos": 36404,
+  "present": 97.08,
+  "new": 96.89,
+  "change": -0.18,
+  "interval": [
+   -0.27,
+   -0.1
+  ]
+ },
+ "species right, rare, without location": {
+  "photos": 4027,
+  "present": 83.78,
+  "new": 83.11,
+  "change": -0.67,
+  "interval": [
+   -1.25,
+   -0.18
+  ]
+ },
+ "wrong species names at 90%, balanced, without location": {
+  "photos": 36404,
+  "present": 9.78,
+  "new": 10.22,
+  "change": 0.44,
+  "interval": [
+   0.26,
+   0.6
+  ]
+ },
+ "gets a species at 90%, balanced, without location": {
+  "photos": 36404,
+  "present": 95.76,
+  "new": 95.55,
+  "change": -0.21,
+  "interval": [
+   -0.36,
+   -0.06
+  ]
+ },
+ "wrong species names at 95%, balanced, without location": {
+  "photos": 36404,
+  "present": 5.0,
+  "new": 5.18,
+  "change": 0.18,
+  "interval": [
+   0.06,
+   0.31
+  ]
+ },
+ "gets a species at 95%, balanced, without location": {
+  "photos": 36404,
+  "present": 84.12,
+  "new": 83.66,
+  "change": -0.46,
+  "interval": [
+   -0.65,
+   -0.26
+  ]
+ },
+ "wrong species names at 98%, balanced, without location": {
+  "photos": 36404,
+  "present": 1.99,
+  "new": 2.08,
+  "change": 0.09,
+  "interval": [
+   -0.01,
+   0.2
+  ]
+ },
+ "gets a species at 98%, balanced, without location": {
+  "photos": 36404,
+  "present": 66.48,
+  "new": 65.9,
+  "change": -0.59,
+  "interval": [
+   -0.8,
+   -0.38
+  ]
+ },
+ "species right, natural, with location": {
+  "photos": 19350,
+  "present": 93.65,
+  "new": 93.34,
+  "change": -0.31,
+  "interval": [
+   -0.46,
+   -0.16
+  ]
+ },
+ "genus right, natural, with location": {
+  "photos": 19350,
+  "present": 95.36,
+  "new": 95.25,
+  "change": -0.12,
+  "interval": [
+   -0.25,
+   0.01
+  ]
+ },
+ "family right, natural, with location": {
+  "photos": 19350,
+  "present": 97.29,
+  "new": 97.16,
+  "change": -0.13,
+  "interval": [
+   -0.24,
+   -0.04
+  ]
+ },
+ "wrong species names at 90%, natural, with location": {
+  "photos": 19375,
+  "present": 6.47,
+  "new": 6.78,
+  "change": 0.31,
+  "interval": [
+   0.16,
+   0.46
+  ]
+ },
+ "gets a species at 90%, natural, with location": {
+  "photos": 19375,
+  "present": 100.0,
+  "new": 100.0,
+  "change": 0.0,
+  "interval": [
+   0.0,
+   0.0
+  ]
+ },
+ "wrong species names at 95%, natural, with location": {
+  "photos": 19375,
+  "present": 4.44,
+  "new": 4.75,
+  "change": 0.32,
+  "interval": [
+   0.17,
+   0.47
+  ]
+ },
+ "gets a species at 95%, natural, with location": {
+  "photos": 19375,
+  "present": 97.01,
+  "new": 96.84,
+  "change": -0.17,
+  "interval": [
+   -0.34,
+   0.0
+  ]
+ },
+ "wrong species names at 98%, natural, with location": {
+  "photos": 19375,
+  "present": 1.79,
+  "new": 1.79,
+  "change": 0.0,
+  "interval": [
+   -0.08,
+   0.09
+  ]
+ },
+ "gets a species at 98%, natural, with location": {
+  "photos": 19375,
+  "present": 85.4,
+  "new": 84.59,
+  "change": -0.81,
+  "interval": [
+   -1.02,
+   -0.59
+  ]
+ },
+ "species right, balanced, with location": {
+  "photos": 36404,
+  "present": 93.13,
+  "new": 92.95,
+  "change": -0.18,
+  "interval": [
+   -0.3,
+   -0.08
+  ]
+ },
+ "genus right, balanced, with location": {
+  "photos": 36404,
+  "present": 96.29,
+  "new": 96.19,
+  "change": -0.1,
+  "interval": [
+   -0.18,
+   -0.01
+  ]
+ },
+ "family right, balanced, with location": {
+  "photos": 36404,
+  "present": 98.07,
+  "new": 97.98,
+  "change": -0.09,
+  "interval": [
+   -0.15,
+   -0.02
+  ]
+ },
+ "species right, rare, with location": {
+  "photos": 4027,
+  "present": 89.35,
+  "new": 88.75,
+  "change": -0.6,
+  "interval": [
+   -0.98,
+   -0.16
+  ]
+ },
+ "wrong species names at 90%, balanced, with location": {
+  "photos": 36404,
+  "present": 6.86,
+  "new": 7.05,
+  "change": 0.18,
+  "interval": [
+   0.07,
+   0.3
+  ]
+ },
+ "gets a species at 90%, balanced, with location": {
+  "photos": 36404,
+  "present": 100.0,
+  "new": 100.0,
+  "change": 0.0,
+  "interval": [
+   -0.01,
+   0.01
+  ]
+ },
+ "wrong species names at 95%, balanced, with location": {
+  "photos": 36404,
+  "present": 5.07,
+  "new": 5.09,
+  "change": 0.03,
+  "interval": [
+   -0.07,
+   0.14
+  ]
+ },
+ "gets a species at 95%, balanced, with location": {
+  "photos": 36404,
+  "present": 96.96,
+  "new": 96.67,
+  "change": -0.29,
+  "interval": [
+   -0.4,
+   -0.17
+  ]
+ },
+ "wrong species names at 98%, balanced, with location": {
+  "photos": 36404,
+  "present": 2.0,
+  "new": 1.96,
+  "change": -0.05,
+  "interval": [
+   -0.1,
+   0.01
+  ]
+ },
+ "gets a species at 98%, balanced, with location": {
+  "photos": 36404,
+  "present": 82.42,
+  "new": 81.77,
+  "change": -0.65,
+  "interval": [
+   -0.84,
+   -0.47
+  ]
+ }
+}

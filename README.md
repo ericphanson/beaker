@@ -39,7 +39,7 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (32 MB) is used by every command except `quality`. `identify` needs another 30 MB, `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 12 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (32 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 2 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading from version 0.6, note that many options have changed. [Upgrading from 0.6](./docs/reference.md#upgrading-from-06) lists the new ones.
 
@@ -91,7 +91,7 @@ beaker identify --only osprey,larus photos/    # only list photos of ospreys, or
 beaker identify --xmp photos/                  # save the names as keywords in XMP sidecar files
 ```
 
-If the photo's metadata contains the location and date, beaker uses them to narrow down the species. In our tests, this increased the accuracy from 87% to 94%, so it is worth adding `--location` if your camera doesn't record the location.
+If the photo's metadata contains the location and date, beaker uses them to narrow down the species. In our tests, this increased the accuracy from 88% to 94%, so it is worth adding `--location` if your camera doesn't record the location.
 
 By default, beaker is cautious: its confidence threshold is chosen so that about 98% of the species it reports are correct. If it is less certain than that, it only reports the genus or the family, or leaves the bird unidentified if even the family is uncertain:
 
@@ -99,7 +99,7 @@ By default, beaker is cautious: its confidence threshold is chosen so that about
 $ beaker identify example.jpg
 example.jpg: genus Pica (True Magpies) 99%, species uncertain
 $ beaker identify --location 52.37,4.9 example.jpg
-example.jpg: Eurasian Magpie (Pica pica) 98%
+example.jpg: Eurasian Magpie (Pica pica) 97%
 ```
 
 Use `--accuracy 95` to get more species names, of which about 95% are correct. For photos from zoos and aviaries, use `--ignore-location`.
@@ -177,7 +177,7 @@ Beaker cuts the birds out of all photos and arranges them in one picture by thei
 
 There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, everybody looks at one bird, and in `pairs`, two birds at a time touch bills. `group` is like a band photo, and `class` like a school photo, with the names in rows underneath. `wires` puts the birds on wires. In `heart`, `text` and `silhouette`, they fill a shape. The silhouette is that of a bird in the first photo, or of the clearest bird if you pass a directory. `repeat` makes a tile for wrapping paper. In `flock`, small birds far away become large ones nearby. `class` and `plate` identify the birds, unless you use `--no-names` or the input already has names from `beaker identify --json`.
 
-There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. In `fit`, birds interlock, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
+There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
 
 With `--print`, a collage looks as if it was printed by hand: in overlapping dots of two to four inks, as one unbroken line for each color, as a spiral, as a cyanotype or as an engraving. Beaker chooses the inks and the paper to suit the birds, or you can choose them with `--inks yellow,medium-blue` and `--background`. Lines and spirals can also be saved as `.svg`, for example for a pen plotter.
 
@@ -289,6 +289,8 @@ Beaker has a faster implementation of the detector for Macs with an M5 or newer 
 
 On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about 10 times as long as its GPU. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect` and 2.3 seconds with `identify`. `cutout` takes about 30% longer than `detect`. [More on speed and devices](./docs/reference.md#speed-and-devices)
 
+We measured the times of `identify` with the larger species model of beaker 0.7. With the present one, it takes 9% less time for 1 photo and 16% less for 24 photos on the same MacBook. On a CPU, the present model takes less than half as long per bird.
+
 ## Limitations
 
 We evaluate beaker's models, and the hand-written rules around them, on photos that were not used for development. Where no suitable labels existed, two AI judges labeled the photos independently. Both are instances of the same model and may make the same mistakes, so treat those results as provisional. [`evaluation/`](./evaluation/README.md) describes the method and has all results.
@@ -310,7 +312,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 
 **Species** ([evaluation](./identify/README.md#results))
 
-- The model covers 7,306 species, about two thirds of all bird species. Its training data contains hardly any pets or poultry. If a bird belongs to a species that is not covered, beaker reports a wrong species in about 10% of the cases. Otherwise, it falls back to a genus or a family, or leaves the bird unidentified.
+- The model covers 7,306 species, about two thirds of all bird species. Its training data contains hardly any pets or poultry. If a bird belongs to a species that is not covered, beaker reports a wrong species in about 10% of the cases, or 12% if the location is known. Otherwise, it falls back to a genus or a family, or leaves the bird unidentified.
 - A wrong location is worse than no location, so use `--ignore-location` if the bird is not in the wild.
 
 **Sharpness** ([evaluation](./evaluation/sharpness/RESULTS.md))
@@ -374,20 +376,20 @@ Some photos fit two habitats, so the labels include a second choice, which also 
 
 `identify` uses this model, which we also trained for beaker. [`identify/`](./identify/README.md) contains the training code and more details.
 
-- **Architecture:** a [DINOv2](https://github.com/facebookresearch/dinov2) ViT-S/14 for the image (about 25M parameters), and a small network that predicts how common each species is at a given location and time of year (about 4M parameters)
-- **Training data:** iNaturalist photos with confirmed identifications, 30 to 130 per species, and 29 million observations for the location network
+- **Architecture:** 8 blocks of a [DINOv2](https://github.com/facebookresearch/dinov2) ViT-S/14 for the image (about 16M parameters), and a small network that predicts how common each species is at a given location and time of year (about 4M parameters)
+- **Training data:** 1.4 million iNaturalist photos with confirmed identifications, up to 300 per species, and 29 million observations for the location network. The model also learned from the answers of a larger one
 - **Classes:** 7,306 species, with their genera and families
-- **Input size:** 336x336 pixels, cropped around the bird
-- **File size:** 30 MB, with weights quantized to 8 bits
+- **Input size:** 280x280 pixels, cropped around the bird
+- **File size:** 21 MB, with weights quantized to 8 bits
 
-The test photos are a random sample of 19,344 iNaturalist photos, by people whose photos were not used for training:
+The test photos are a random sample of 19,343 iNaturalist photos, by people whose photos were not used for training:
 
 | | Species | Species in top 5 | Genus | Family |
 |---|---|---|---|---|
-| Without location and date | 87.3% | 95.8% | 93.4% | 96.4% |
-| With location and date | 93.6% | 97.7% | 95.4% | 97.4% |
+| Without location and date | 88.3% | 96.2% | 93.6% | 96.5% |
+| With location and date | 94.1% | 97.9% | 95.8% | 97.5% |
 
-With the default setting of `--accuracy 98`, beaker reports a species for 85% of these photos, a genus or a family for 6%, and leaves 8% unidentified. Without a location and date, it reports a species for 70%, a genus or a family for 18%, and leaves 12% unidentified.
+With the default setting of `--accuracy 98`, beaker reports a species for 84% of these photos, a genus or a family for 8%, and leaves 8% unidentified. Without a location and date, it reports a species for 66%, a genus or a family for 23%, and leaves 11% unidentified.
 
 ### Cutout model
 

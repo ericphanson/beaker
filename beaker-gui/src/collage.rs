@@ -8,11 +8,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use beaker::collage::pattern::border::Borders;
+use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::{
-    ground, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Shape, Style,
+    ground, part_of, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect, Shape, Style,
 };
+use beaker::photo::Photo;
+use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Item;
@@ -136,6 +139,11 @@ impl Kind {
         })
     }
 
+    /// Whether it repeats a piece of a photo.
+    pub fn is_from_photo(self) -> bool {
+        self.pattern().is_some_and(Pattern::is_from_photo)
+    }
+
     /// `star` is the position of the bird in the middle, or of the one that lends its shape.
     fn layout(self, word: &str, star: Option<usize>) -> Layout {
         match self {
@@ -230,12 +238,20 @@ pub enum Knob {
     Shadow,
     Coarse,
     Inks,
+    /// The size of the piece of the photo that a pattern repeats: how often `SMALLEST` was doubled.
+    Piece,
+    /// How far the piece is turned from where beaker found it. This goes round.
+    Angle,
 }
+
+/// The smallest piece of a photo, as a fraction of its width.
+pub const SMALLEST: f32 = 0.01;
 
 impl Knob {
     pub fn title(self, kind: Kind) -> &'static str {
         match self {
-            Self::Turn => "Turn",
+            Self::Turn | Self::Angle => "Turn",
+            Self::Piece => "Piece",
             Self::Space => "Space",
             Self::Copies => match kind {
                 Kind::Flower => "Petals",
@@ -272,13 +288,22 @@ impl Knob {
             Self::Shadow => [0.0, 100.0, 10.0],
             Self::Coarse => [40.0, 300.0, 20.0],
             Self::Inks => [1.0, 4.0, 1.0],
+            Self::Piece => [0.0, -SMALLEST.log2(), 0.1],
+            Self::Angle => [-180.0, 180.0, 5.0],
         }
     }
 
     pub fn text(self, value: f32) -> String {
+        if self == Self::Piece {
+            let percent = 100.0 * SMALLEST * value.exp2();
+            return match percent {
+                ..9.5 => format!("{percent:.1}%"),
+                _ => format!("{percent:.0}%"),
+            };
+        }
         let value = value.round_ties_even();
         match self {
-            Self::Turn => format!("{value:.0}°"),
+            Self::Turn | Self::Angle => format!("{value:.0}°"),
             Self::Copies | Self::Inks => format!("{value:.0}"),
             _ => format!("{value:.0}%"),
         }
@@ -317,6 +342,13 @@ pub enum Paper {
     Auto,
     Transparent,
     Color([u8; 3]),
+}
+
+impl Paper {
+    /// Whether flowers are cut from the photo itself, and not from the bird on a color.
+    pub fn is_of_photo(self) -> bool {
+        !matches!(self, Self::Color(_))
+    }
 }
 
 /// The shape and the size of the picture. The pixels of `Screen` are those of the screen in front of the person.
@@ -511,6 +543,8 @@ impl Recipe {
                 100.0,
             ),
             Knob::Inks => (self.inks.map(|inks| inks as f32), 3.0),
+            // The piece belongs to one photo, and not to the recipe: see `view::collages::piece`.
+            Knob::Piece | Knob::Angle => (None, 0.0),
         };
         (own.unwrap_or(usual), own.is_some())
     }
@@ -527,6 +561,7 @@ impl Recipe {
             Knob::Shadow => self.shadow = part,
             Knob::Coarse => self.coarseness = part.unwrap_or(1.0),
             Knob::Inks => self.inks = count,
+            Knob::Piece | Knob::Angle => {}
         }
     }
 
@@ -624,6 +659,8 @@ pub struct Choice {
     pub hands: BTreeMap<u32, Hand>,
     /// The bird in the middle.
     pub star: Option<u32>,
+    /// The pieces of a photo that the person has chosen, and the number of the bird in that photo.
+    pub pieces: BTreeMap<Kind, (u32, Kaleidoscope)>,
 }
 
 impl Choice {
@@ -659,6 +696,7 @@ impl Choice {
         self.empty.retain(|bird, _| !gone.contains(bird));
         self.hands.retain(|bird, _| !gone.contains(bird));
         self.star = self.star.filter(|star| !gone.contains(star));
+        self.pieces.retain(|_, (bird, _)| !gone.contains(bird));
     }
 
     pub fn want(&mut self, bird: u32) {
@@ -723,6 +761,8 @@ pub struct Plan {
     pub design: Design,
     pub style: Style,
     pub choices: Choices,
+    /// Whether a piece is cut from the photo itself, and not from the cutout on a color.
+    pub is_from_photo: bool,
     /// The size at which it is arranged and saved, in pixels.
     pub size: [u32; 2],
     pub paper: Paper,
@@ -753,8 +793,10 @@ impl Choice {
     pub fn plan(&self, kind: Kind, birds: &[(u32, u32)], size: [u32; 2]) -> Plan {
         let recipe = &self.recipe;
         let tuning = recipe.tuning(kind);
+        let own = self.pieces.get(&kind);
+        let its = own.and_then(|(own, _)| birds.iter().position(|(_, bird)| bird == own));
         let place = |star: u32| birds.iter().position(|(seat, _)| *seat == star);
-        let (birds, star) = match self.star.and_then(place) {
+        let (birds, star) = match its.or(self.star.and_then(place)) {
             Some(star) if kind.is_of_one() => (&birds[star..=star], Some(0)),
             star => (birds, star),
         };
@@ -790,7 +832,13 @@ impl Choice {
             border: recipe.border.unwrap_or(0.0),
             shadow: recipe.shadow.unwrap_or(0.0),
             star,
+            piece: own.filter(|_| its.is_some()).map(|(_, piece)| *piece),
             seed: tuning.seed,
+        };
+        let paper = match recipe.paper {
+            // The paper is a part of the print, and flowers fill the picture.
+            Paper::Transparent if recipe.print.is_some() || kind.is_from_photo() => Paper::Auto,
+            paper => paper,
         };
         let finish = Finish {
             border: recipe.border.unwrap_or(Finish::default().border),
@@ -824,16 +872,9 @@ impl Choice {
             design,
             style,
             choices,
+            is_from_photo: kind.is_from_photo() && paper == Paper::Auto,
             size,
-            paper: match recipe.paper {
-                // The paper is a part of the print, and flowers fill the picture.
-                Paper::Transparent
-                    if print.is_some() || matches!(kind, Kind::Flower | Kind::Kaleidoscope) =>
-                {
-                    Paper::Auto
-                }
-                paper => paper,
-            },
+            paper,
             finish,
             print,
             title: match is_layout {
@@ -851,6 +892,17 @@ impl Choice {
 }
 
 impl Plan {
+    /// Whether a piece of a photo is repeated as wallpaper, and not as a flower.
+    pub fn is_wallpaper(&self) -> bool {
+        self.design == Design::Pattern(Pattern::Tiles)
+    }
+
+    /// The piece of a photo that is repeated, if it is known.
+    pub fn piece(&self) -> Option<Kaleidoscope> {
+        let choices = &self.choices;
+        Some(choices.piece?.repeated(self.is_wallpaper(), choices.copies))
+    }
+
     /// Whether the birds of both can have the same places.
     pub fn is_like(&self, other: &Self) -> bool {
         let key = |plan: &Self| {
@@ -938,6 +990,22 @@ impl Plan {
                 if let Some(copies) = self.choices.copies {
                     add(format!("--copies {copies}"));
                 }
+                if let Some(piece) = &self.choices.piece {
+                    let Kaleidoscope { at, side, .. } = piece;
+                    let angle = piece.angle.rem_euclid(360.0);
+                    let way = match piece.way {
+                        Way::Flower(_) | Way::P6m => String::new(),
+                        way => format!(",{}", way.name()),
+                    };
+                    add(format!(
+                        "--piece {:.4},{:.4},{side:.4},{angle:.1}{way}",
+                        at.x, at.y
+                    ));
+                    // It is only for finding a piece, and for the print.
+                    if self.print.is_none() {
+                        seed = 0;
+                    }
+                }
                 if let Some(spacing) = self.choices.spacing {
                     add(format!("--spacing {:.0}", percent(spacing)));
                 }
@@ -984,6 +1052,36 @@ fn quoted(text: &str) -> String {
         text.into()
     } else {
         format!("'{}'", text.replace('\'', r"'\''"))
+    }
+}
+
+/// How closely a picture shows a photo from which a piece is cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Closeness {
+    /// All of it, with few pixels.
+    Whole,
+    /// The bird and what is around it, as large as the picture on which a person drags the piece.
+    Near,
+    /// What the finished picture shows, with all the pixels that it needs.
+    Sharp,
+}
+
+/// A part of a photo, in sRGB. The area is in widths of the photo.
+#[derive(Debug, Clone)]
+pub struct Detail {
+    pub pixels: RgbImage,
+    pub area: Rect,
+}
+
+impl Detail {
+    pub fn of(photo: &Photo, area: Rect, density: f32) -> Self {
+        let (pixels, area) = part_of(photo, area, density);
+        Self { pixels, area }
+    }
+
+    /// Pixels per width of the photo.
+    pub fn density(&self) -> f32 {
+        self.pixels.width() as f32 / self.area.size().x
     }
 }
 
@@ -1046,6 +1144,16 @@ mod tests {
             choice.recipe.kind = Some(kind);
             choice.recipe.word = "It's 2026".into();
             choice.recipe.paper = Paper::Color([1, 2, 3]);
+            let piece = Kaleidoscope {
+                way: Way::P4m,
+                at: Point::new(0.25, 0.5),
+                side: 0.125,
+                angle: -90.0,
+                scale: 1.0,
+            };
+            if kind.is_from_photo() {
+                choice.pieces.insert(kind, (3, piece));
+            }
             for (part, print) in [(0.0, None), (0.7, None), (1.0, Some(Technique::Lines))] {
                 for knob in kind.knobs() {
                     let [least, most, _] = knob.range(kind);
@@ -1064,6 +1172,8 @@ mod tests {
                 };
                 assert_eq!(args.size, size);
                 assert_eq!(args.print, print);
+                let is_it = |own: Kaleidoscope| own.at == piece.at && own.angle == 270.0;
+                assert_eq!(args.piece.is_some_and(is_it), kind.is_from_photo());
                 match args.text {
                     Some(text) => assert_eq!((text.as_str(), kind), ("It's 2026", Kind::Word)),
                     None => assert_eq!(args.layout, Some(plan.design)),

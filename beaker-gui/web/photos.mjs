@@ -20,6 +20,13 @@ async function add(page, photos) {
   await chooser.setFiles(photos);
 }
 
+// Also after a test that failed: node does not end while a browser is open.
+const closeAfter = (context, browser, server, profile) => context.after(async () => {
+  await browser.close();
+  server.close();
+  if (profile) rmSync(profile, { recursive: true });
+});
+
 // What the site has stored about each photo; the last line about a photo counts
 const records = page => page.evaluate(async () => {
   try {
@@ -34,11 +41,12 @@ const records = page => page.evaluate(async () => {
 });
 
 for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
-  test(`${name} names the birds in all photos`, async () => {
+  test(`${name} names the birds in all photos`, async context => {
     // Without a profile, WebKit is in private mode and stores no files
     const profile = mkdtempSync(join(tmpdir(), 'profile-'));
     const browser = await playwright[name].launchPersistentContext(profile, { viewport: { width: 390, height: 844 } });
     const server = await serve(() => SITE);
+    closeAfter(context, browser, server, profile);
     const [page] = browser.pages();
     await page.goto(`${server.address}#photos`);
     await page.waitForFunction(() => crossOriginIsolated && window.started);
@@ -52,16 +60,15 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
     }
     const undone = photos.length - found.filter(isDone).length;
     if (undone) await page.screenshot({ path: join(SITE, `../photos-${name}.png`) });
-    await browser.close();
-    server.close();
-    rmSync(profile, { recursive: true });
     assert.equal(undone, 0, `${undone} of ${photos.length} photos without an answer`);
   });
 }
 
 // In a private window, WebKit stores neither photos nor models.
-test('a private window finds the birds in photos that are added later, too', async () => {
+test('a private window finds the birds in photos that are added later, too', async context => {
   const browser = await playwright.webkit.launch();
+  const server = await serve(() => SITE);
+  closeAfter(context, browser, server);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const crashes = [];
   page.on('console', message => {
@@ -80,7 +87,6 @@ test('a private window finds the birds in photos that are added later, too', asy
       }
     };
   });
-  const server = await serve(() => SITE);
   await page.goto(`${server.address}#photos`);
   await page.waitForFunction(() => crossOriginIsolated && window.started);
   const counts = [];
@@ -97,8 +103,6 @@ test('a private window finds the birds in photos that are added later, too', asy
     counts.push(count);
   }
   if (counts[1] < 12) await page.screenshot({ path: join(SITE, '../photos-private.png') });
-  await browser.close();
-  server.close();
   assert.deepEqual(crashes, []);
   assert.deepEqual(counts, [6, 12]);
 });
@@ -108,10 +112,7 @@ for (const what of ['Save', 'Cut']) {
   test(`a photo that waits for memory is shown after the order ${what}`, async context => {
     const browser = await playwright.chromium.launch();
     const server = await serve(() => SITE);
-    context.after(async () => {
-      await browser.close();
-      server.close();
-    });
+    closeAfter(context, browser, server);
     const page = await empty(await browser.newContext(), server.address, { hasLittleMemory: true });
     await begin(page);
     await page.evaluate(async () => {
@@ -127,7 +128,7 @@ for (const what of ['Save', 'Cut']) {
       photo: 0, path, relative: path, record: { photo: path, width: 6000, height: 4000, birds: [bird] }, birds: [0],
       stars: null, is_decided: false, species: null,
     });
-    const cut = (path, number) => ({ number, path, index: 0, bird, has_round: false });
+    const cut = (path, number) => ({ number, path, width: 6000, index: 0, bird, has_round: false });
     const paths = ['first.jpg', 'third.jpg'];
     const orders = {
       Save: { plan: { what: 'Cutouts' }, shots: paths.map(shot), options: {} },

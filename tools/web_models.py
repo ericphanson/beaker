@@ -282,11 +282,11 @@ MODELS = {
         576,
     ),
     "identify": Model(
-        "bird-species-model-v1.0.0-d21f1df4a77821702f722920355fee03",
-        "bird-species-model-v1.0.0-web",
+        "bird-species-model-v2.0.0-7db2d82d47cedc5852911bd2816bf9f9",
+        "bird-species-model-v2.0.0-web",
         identify,
-        336,
-        {"photo": [1, 3, 336, 336], "place": [1, 3]},
+        280,
+        {"photo": [1, 3, 280, 280], "place": [1, 3]},
     ),
 }
 

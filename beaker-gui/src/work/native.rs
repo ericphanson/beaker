@@ -29,9 +29,10 @@ use image::RgbImage;
 
 use super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
-    Known, News, Options, Post, Want, LEVELS, NO_OUTLINE,
+    Excerpt, Known, News, Options, Post, Want, LEVELS, NO_OUTLINE,
 };
 use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::Detail;
 use crate::collection::{merit, portrait};
 use crate::kept::{id, Diary, Entry, Kept, Line, MOST_BYTES};
 use crate::view::Pick;
@@ -155,7 +156,7 @@ pub fn is_fast() -> bool {
 }
 
 /// Only a browser downloads models before they are needed, because the first photos wait for that there.
-pub fn fetch(_: Options) {}
+pub fn fetch(_: Options, _: Vec<Role>) {}
 pub fn look_ahead() {}
 pub fn stop_fetching() {}
 
@@ -583,6 +584,18 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
             })
         });
         post.send(News::Full(i, full.map_err(|error| format!("{error:#}"))));
+    });
+}
+
+/// Reads parts of a photo.
+pub fn excerpt(Excerpt { bird, path, parts }: Excerpt, post: Post) {
+    thread::spawn(move || {
+        let photo = photo::read(&path).map_err(|error| format!("{error:#}"));
+        for (closeness, area, density) in parts {
+            let detail = photo.as_ref().map(|photo| Detail::of(photo, area, density));
+            let detail = detail.map_err(String::clone);
+            post.send(News::Excerpt(bird, closeness, detail));
+        }
     });
 }
 

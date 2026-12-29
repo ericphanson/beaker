@@ -84,15 +84,20 @@ test('the models are downloaded while somebody still chooses photos, in the orde
   assert.equal(await page.evaluate(() => location.hash), '#photos', 'there is no question');
 });
 
-test('on a good connection the models come after the examples', async context => {
-  const { log, asked, heard } = await visit(context, { connection: FAST });
+test('on a good connection the detector comes after the examples, and the others when somebody adds photos', async context => {
+  const { page, log, asked, heard, choose, wait } = await visit(context, { connection: FAST });
   await heard('Fetched');
-  assert.deepEqual(asked(), ALL);
+  await wait(4000);
+  assert.deepEqual(asked(), ['detector']);
   const isModel = ({ path }) => path.startsWith('models/');
   const small = readdirSync(join(PHOTOS, 'small')).filter(name => log.some(({ path }) => path.endsWith(`small/${name}`)));
   assert.deepEqual(small, readdirSync(join(PHOTOS, 'small')), 'so that no tile waits beside the models');
   const examples = log.filter(({ path }) => path.startsWith('examples'));
   assert.ok(Math.max(...examples.map(({ end }) => end)) < log.find(isModel).start);
+  await page.evaluate(() => { heard.length = 0; });
+  await choose();
+  await heard('Fetched');
+  assert.deepEqual(asked(), ALL);
 });
 
 for (const connection of [{ ...FAST, saveData: true }, { ...FAST, type: 'cellular' }]) {

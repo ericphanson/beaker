@@ -351,6 +351,7 @@ impl Cast {
             Some(Cut {
                 number,
                 path: photo.source.path.clone(),
+                width: photo.size()?[0],
                 index: item.bird?,
                 bird: photo.birds().get(item.bird?)?.clone(),
                 has_round: *picture == Picture::Round,
@@ -411,16 +412,6 @@ impl Cast {
         }
         self.birds[number as usize] = bird;
         true
-    }
-
-    /// Takes no better cutouts, which would come in the middle of a test.
-    #[cfg(test)]
-    pub fn keep_cutouts(&mut self) {
-        let is_round = |member: &&mut Member| member.picture == Picture::Round;
-        for member in self.members.iter_mut().filter(is_round) {
-            (member.picture, member.known) = (Picture::Cut, Known::Cut(None));
-        }
-        self.has_better = false;
     }
 
     /// These birds have no picture until the next call, which gives it back to them.
