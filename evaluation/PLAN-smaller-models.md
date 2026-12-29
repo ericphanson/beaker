@@ -1,0 +1,125 @@
+# Smaller models for 0.8: plan
+
+The cutout model shrank from 46 to 2.6 MB. Can the others shrink as well? This plan covers the species model, the quality model, and how the weights of all models are
+stored. The smaller detector has a plan of its own. Written on 29 December 2026, before anything was trained. The [protocol](README.md) applies.
+
+| Model | Now | Decision | Goal |
+|---|---|---|---|
+| Species | 29.7 MB, 428 ms per bird, 352 MB of memory | store the weights more coarsely, and **train** a smaller network | 15 MB to download without training; about 8 MB, 80 ms and 200 MB with it |
+| Quality | 11.8 MB, 55 ms, 192 MB of memory | **train** a small network that copies its scores | 1.3 MB, 9 ms, 29 MB |
+| Detector | 31.4 MB | store the weights more coarsely, unless a smaller detector replaces it | 20 MB to download |
+| Cutout | 2.6 MB | leave | |
+
+Times are for ONNX Runtime Web 1.31.1 with two threads, as in Safari, on an EPYC 9655P in Node.js. WebGPU was measured in Chromium on an RTX 4070 Ti.
+
+## Coarser weights, without training
+
+The files store each weight in 8 bits. GitHub Pages compresses ONNX files with gzip (checked on another site), so browsers download only 28.4 MB for the detector, 26.6 MB
+for the species model and 7.8 MB for the quality model. If we round the weights to fewer different values, but still store each one in a byte, **the format stays the same,
+and gzip makes the download smaller**. Each tensor has its own step size, which is finer where rounding changes the answers most. For the species model, correcting for the
+rounding errors (GPTQ, with 768 photos and without training) allows coarser steps.
+
+| Species model, right answers | Download | natural | with location | balanced | with location |
+|---|---|---|---|---|---|
+| Now | 26.6 MB | 87.40% | 93.51% | 87.30% | 93.02% |
+| Coarser | 16.5 MB | −0.27 [−0.46, −0.08] | −0.06 [−0.19, +0.06] | −0.24 [−0.44, −0.04] | −0.17 [−0.35, −0.02] |
+| **Coarser and corrected** | **14.9 MB** | −0.44 [−0.67, −0.20] | −0.29 [−0.45, −0.14] | −0.36 [−0.59, −0.14] | −0.21 [−0.38, −0.03] |
+
+These are 19,375 natural and 15,000 balanced validation photos, with 95% intervals over observers. The step sizes were chosen on some of them. "Sure" answers are wrong
+about as often as before (2.04% instead of 1.97%, with location 1.77% as before). On 1,675 photos of species with fewer than 100 observations, the last row loses 0.2 ± 0.8
+points, and 1.0 ± 0.7 with location.
+
+| Detector, `beaker detect` on all 2,925 `dev` photos | Download | Birds missed | Photos without birds that get one | Right head | Right eye |
+|---|---|---|---|---|---|
+| Now | 28.4 MB | 11.3% | 20.8% | 92.8% | 91.8% |
+| **Coarser** | **20.1 MB** | +0.2 [−0.2, +0.5] | −0.2 [−1.7, +1.5] | −0.4 [−1.0, +0.0] | +0.1 [−0.5, +0.8] |
+
+The coarser detector reports 1.4 fewer false birds per 100 photos, but misses 1.0 point more beaks [+0.2, +1.9]. We chose it on these photos.
+
+- **All models together** are a download of 65 MB in a browser now, and 44 MB without training (20.1 + 14.9 + 6.4 for quality + 2.2 for cutouts).
+- **Speed, memory and the time to open a file don't change** in WebAssembly, and native ONNX Runtime opens the files. We didn't try them with WebGPU, but the graph is the
+  same.
+- **Fewer bits per weight** (three weights in 16 bits, as `tools/shrink.py --most` can do) are not better. The detector's file is as small to download (20.3 MB), but
+  WebAssembly memory grows from 440 to 678 MB, and from 352 to 669 MB for the species model, because it doesn't shrink after the weights are unpacked. With 4 bits, the
+  species model loses 3 to 4 points. The engines for Macs can't read either format.
+- **What has to change:** nothing in the browser. GitHub releases aren't compressed, so to save anything, the command would have to download a `.gz` file and unpack it,
+  which is a small change in `models.rs`. On a Mac, the tensors are where they were, in the same format. But the Core ML plans contain a checksum of the weights, and the
+  Metal engine only accepts files that it knows, so both need an update and a comparison on a Mac.
+
+**Test:** the species file is compared with the present one on the test photos [below](#test), and passes if it loses at most 1 point, including the interval. The detector
+file runs in the same opening of `test2` as the smaller detector. It passes if it misses at most 1 point more birds, heads and eyes (no interval above 2), and has no more
+false birds.
+
+## Quality model
+
+**Only the number itself needs it:** `beaker quality`, one line and one sort order in the GUI. `cull`, collages and series use the sharpness of the head instead. Adding the
+score doesn't measurably improve the choice of the best shot. In 389 `dev` series of `series/` for which the judges agree on it, sharpness ranks this shot first in 52%, the
+score in 58%, and both combined in 53 to 56%, depending on the weight (largest gain: +3.1 points [−2.3, +8.5]). Some of these series were selected because two measures of
+sharpness disagree.
+
+But the score is on by default in browsers, so every visitor downloads the model. A small copy costs less than a dollar and keeps the feature. If it fails, we recommend
+switching the score off by default. Coarser weights only save 1.4 MB here, at a rank correlation of 0.983 (655 photos).
+
+| Network, weights in 8 bits | File | wasm, 1 / 2 / 4 threads | Memory | WebGPU |
+|---|---|---|---|---|
+| Present (ResNet-18) | 11.8 MB | 97 / 55 / 44 ms | 192 MB | 6 ms |
+| **MobileNetV4 small** | 1.3 MB | 13 / 9 / 7 ms | 29 MB | 5 ms |
+| HGNetV2 b0 | 1.9 MB | 20 / 12 / 10 ms | 35 MB | 5 ms |
+
+- **Training:** 3 million samples at 224 pixels from 142,000 whole photos of the detector's training data, scored by the present model. Half of them are made worse at
+  random (blur, noise, JPEG, exposure, crops), because good photos have similar scores (standard deviation 3.5).
+- **Test:** (Q1) On the `dev` photos of `detector/`, the rank correlation with the present score is at least 0.97, and the mean difference at most 1 point. (Q2) Within
+  series, two shots that differ by 1 point or more are in the same order in at least 90% of the pairs. (Q3) On the photos of SPAQ that `sharpness/` doesn't use (about
+  10,800 with ratings by people, new to beaker), the rank correlation with people is at most 0.01 lower, with no interval below −0.02. (Q4) The file has at most 3 MB, and
+  is at least 3 times as fast. Choices use the training photos of other photographers, so each test runs once.
+- **Not chosen:** layers on the detector's features, which would need a new training for each new detector.
+- **Cost:** $0.50, at most $1.00. If Q1 fails, HGNetV2 b0 gets one attempt.
+
+## Species model
+
+**Why train, if coarser weights halve the download already?** They change neither the time nor the memory. Networks with convolutions are 3 to 8 times as fast with one
+thread as the present vision transformer, and need about 60% of the memory:
+
+| Network, input | File¹ | wasm, 1 / 2 / 4 threads | Memory | Native, 4 | WebGPU |
+|---|---|---|---|---|---|
+| Present: DINOv2 ViT-S/14, 336 | 29.7 MB | 842 / 427 / 247 ms | 352 MB | 75 ms | 13 ms |
+| the same, 280 | 29.7 MB | 546 / 282 / 217 ms | 352 MB | 46 ms | |
+| **8 of its 12 blocks, 280** | 20 MB | 365 / 187 / 147 ms | 276 MB | 31 ms | 8 ms |
+| **TinyViT 11M, 224** | 17 MB | 148 / 77 / 61 ms | 213 MB | 13 ms | 11 ms |
+| **MobileNetV4 medium, 320** | 15 MB | 106 / 61 / 44 ms | 196 MB | 7 ms | 7 ms |
+| HGNetV2 b2 / b4, 288 | 16 / 24 MB | 104 / 60 / 44, 243 / 126 / 101 ms | 203 / 312 MB | 9 / 18 ms | 7 / 8 ms |
+| ConvNeXt nano, 288 | 21 MB | 281 / 156 / 101 ms | 244 MB | 19 ms | 7 ms |
+| EVA-02 tiny, 336 / ViT-Tiny, 384 | 13 / 11 MB | 270 / 159 / 114, 273 / 148 / 113 ms | 168 / 148 MB | 36 / 23 ms | 18 ms / |
+
+¹ In 8 bits. File and memory include the location network (4 and 43 MB). Coarser weights halve the download. The new networks have a classifier with 192 or 256 values
+before the 7,306 species. EfficientViT b1 and RepViT are as fast, but only trained on ImageNet-1k. FastViT's weights are under Apple's license.
+
+**Changes without training lose too much.** Without and with location, 280 pixels lose 1.0 and 0.3 points, 252 pixels 1.3 and 0.5, a single block less 2 to 3 and 1, a
+classifier with 256 values 0.6 to 1.1 and 0.2 to 0.8, and arithmetic in 8 bits 1.5 and 0.8 (simulated).
+
+- **Teacher:** the present model, for the same view of each bird (3/4 of the loss; the label is the rest). Without training, BioCLIP 2 is worse on our photos (84.6%).
+- **Data:** the 804,839 training photos of the present model, 30 to 130 of each species, split by observer as before. The crops have to be made again (27 GB).
+- **Pilot:** the three networks in bold, 1.5 million samples each. In a similar training, the gap to the teacher shrank with the number of samples to the power of −0.43,
+  and more slowly after some millions. That is a factor of 0.41 from 1.5 to 12 million. We continue with the fastest network that is at most **3 points** behind the teacher
+  on balanced validation photos without location. If there is none, we stop, and 0.8 has the present network with coarser weights.
+- **Training:** 12 million samples (15 per photo), then coarser weights, and a new temperature and thresholds from the validation photos. An RTX 4070 Ti labels 1,500 photos
+  per second and trains MobileNetV4 on 970, so together 590: 5.7 hours at $0.19.
+- **Expected:** 1 to 2.5 points fewer right answers without location, 0.5 to 1.3 with it. This is a guess until the pilot.
+- **Cost:** data $0.30, pilots $0.40, training $1.00, tests $0.40: about $2.10, at most $4.00.
+
+### Test
+
+The test photos of [identify/](../identify/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They
+were used once, for the results of the present model, and not for choices. We open them once more, for the present model with coarser weights and the new network together.
+All comparisons are photo by photo with the present model, with 95% intervals over observers.
+
+| | Criterion |
+|---|---|
+| S1 | Right species on `natural` and `balanced`, without and with location: at most 1.5 points fewer, and no interval below −2.0 |
+| S2 | The same for species with fewer than 100 observations: at most 1.5 points fewer, and no interval below −2.5 |
+| S3 | "Sure" answers (98%, the default) that are wrong: at most 0.3 points more. At most 5 points fewer birds get a species |
+| S4 | Birds of `unlisted` species that get a name: at most 2 points more |
+| S5 | Download at most 13 MB, at least twice as fast with one and two threads and natively, at most 80% of the memory, not slower with WebGPU |
+
+If S1, S2, S3 or S5 fails, beaker doesn't use the network. If only S4 fails, we raise the thresholds on the validation photos and document it. Macs keep the present network
+until their engines support the new one.
