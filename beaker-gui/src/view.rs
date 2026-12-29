@@ -494,9 +494,11 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
     if cx.is_selecting && selected > 0 {
         let photos = collection::photos_of(cx.collection.selection.iter().copied());
         let rate = |text, stars| Verb::new(text, Action::Rate(photos.clone(), Some(stars)));
-        verbs.extend([rate("Reject", 1), rate("Keep", 5)]);
-        // A phone has no room for it, but the tab does the same.
-        if cx.frame != Frame::Hand {
+        // A phone has no room for all of them. Whoever selects species does not cull.
+        if cx.frame.is_desk() || shows_photos(cx) {
+            verbs.extend([rate("Reject", 1), rate("Keep", 5)]);
+        }
+        if cx.frame != Frame::Hand || !shows_photos(cx) {
             verbs.push(Verb::new("Collage", Action::Go(Place::Collages)));
         }
     }

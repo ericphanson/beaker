@@ -2079,6 +2079,32 @@ fn the_command_of_a_collage_leaves_out_what_was_taken_out() {
 }
 
 #[test]
+fn a_selection_of_species_becomes_a_collage() {
+    let offers = |gui: &Gui| ["Collage", "Reject", "Keep", "Save"].map(|verb| sees(gui, verb));
+    let select = |gui: &mut Gui, place| {
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Go(place), &ctx);
+        let all = Action::Select(vec![Item::bird(0, 0), Item::bird(3, 0)]);
+        gui.state_mut().apply(all, &ctx);
+        step(gui);
+    };
+    let mut phone = analyzed_at(PHONE);
+    // "Collages" is also the name of a place.
+    select(&mut phone, Place::Species);
+    assert_eq!(offers(&phone), [true, false, false, true]);
+    phone.get_by_label("Collage").click();
+    step(&mut phone);
+    assert_eq!(phone.state().nav.place, Place::Collages);
+    select(&mut phone, Place::Photos);
+    assert!(phone.query_by_label("Collage").is_none());
+    assert_eq!(offers(&phone)[1..], [true; 3]);
+    let mut desk = analyzed();
+    select(&mut desk, Place::Species);
+    desk.get_by_label("Collage");
+    assert_eq!(offers(&desk)[1..], [true; 3]);
+}
+
+#[test]
 fn back_never_leads_to_a_species_without_birds() {
     let rename = |gui: &mut Gui, birds: &[Item]| {
         let ctx = gui.ctx.clone();
