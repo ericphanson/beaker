@@ -15,10 +15,10 @@
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; -webkit-tap-highlight-color: transparent }
   @media (prefers-color-scheme: dark) { html, body { background: #1e1e1e; color: #f0f0f0 } }
   #safe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
-  #loading { position: fixed; z-index: 1; inset: 0; background: inherit; display: grid; place-content: center; gap: 16px; font: 17px/1.4 system-ui, sans-serif; color: #454545; text-align: center; padding: 24px; animation: appear 0.2s 0.3s backwards }
+  #loading { position: fixed; z-index: 1; inset: 0; background: inherit; display: grid; place-content: center; gap: 16px; font: 17px/1.4 system-ui, sans-serif; color: #454545; text-align: center; padding: 24px; animation: appear 0s 0.3s backwards }
   @media (prefers-color-scheme: dark) { #loading { color: #c8c8c8 } }
   progress { width: 200px; accent-color: currentcolor }
-  @keyframes appear { from { opacity: 0 } }
+  @keyframes appear { from { visibility: hidden } }
 </style>
 <div id="safe"></div>
 <div id="loading">Loading beaker<progress hidden></progress></div>
