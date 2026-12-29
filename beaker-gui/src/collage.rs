@@ -68,8 +68,10 @@ impl Kind {
         Self::Wrapping,
     ];
 
-    pub fn title(self) -> &'static str {
+    /// The name of the design for so many birds.
+    pub fn title(self, count: usize) -> &'static str {
         match self {
+            Self::Guide if count < 2 => "One bird",
             Self::Page => "Side by side",
             Self::Circle => "Circle",
             Self::Group => "Group photo",
@@ -107,10 +109,15 @@ impl Kind {
     pub fn suiting(count: usize) -> Vec<Self> {
         let fits = Self::ALL.into_iter().filter(|kind| kind.least() <= count);
         let mut fits = Vec::from_iter(fits);
-        fits.sort_by_key(|kind| {
-            // For one bird, one that shows it once would not be a collage.
-            count < 2 && matches!(kind, Self::Guide | Self::Wrapping)
-        });
+        if count < 2 {
+            // One that shows it once would not be a collage, but it is what many want.
+            fits.sort_by_key(|kind| match kind {
+                Self::Rosette => 0,
+                Self::Guide => 1,
+                Self::Wrapping => 3,
+                _ => 2,
+            });
+        }
         fits
     }
 
@@ -1057,6 +1064,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_single_bird_is_a_pattern_or_plain() {
+        let first = Vec::from_iter(Kind::suiting(1).into_iter().take(2));
+        assert_eq!(first, [Kind::Rosette, Kind::Guide]);
+        assert_eq!(first[0], Recipe::default().kind(1));
+        assert_eq!(
+            [1, 2].map(|count| first[1].title(count)),
+            ["One bird", "Field guide"]
+        );
     }
 
     #[test]

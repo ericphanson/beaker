@@ -195,10 +195,10 @@ impl View for Collages {
         }
         let [cut, all] = self.cast.cut(&seats);
         Title {
-            text: kind.title().into(),
+            text: kind.title(self.count()).into(),
             note: if self.cast.is_busy() && cut < all {
                 format!("{cut} of {all} cut out")
-            } else if kind.is_of_one() {
+            } else if kind.is_of_one() || self.count() < 2 {
                 String::new()
             } else {
                 birds
@@ -475,7 +475,7 @@ impl Collages {
             name: format!(
                 "{}.{}",
                 self.kind()
-                    .title()
+                    .title(self.count())
                     .to_lowercase()
                     .replace([' ', ','], "-")
                     .replace("--", "-"),
@@ -881,7 +881,7 @@ impl Collages {
         let kind = self.kind();
         let name = format!(
             "{}: {}",
-            kind.title(),
+            kind.title(self.count()),
             count(
                 self.stage
                     .arranged

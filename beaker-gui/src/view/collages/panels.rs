@@ -111,14 +111,15 @@ impl Collages {
         };
         let now = self.kind();
         let mut chosen = None;
-        let kinds = Kind::suiting(self.count());
+        let count = self.count();
+        let kinds = Kind::suiting(count);
         let tiles = |ui: &mut Ui| {
             for kind in kinds {
                 let id = kind as u32;
                 if kind != now && self.film.is_impossible(id) {
                     continue;
                 }
-                if self.film.tile(ui, id, kind.title(), side, kind == now) {
+                if self.film.tile(ui, id, kind.title(count), side, kind == now) {
                     chosen = Some(kind);
                 }
             }
