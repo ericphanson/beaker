@@ -340,23 +340,65 @@ Total time in seconds for a run on the large photos, as the median of 9 rounds:
   one half. The largest difference in opacity is 65 of 255, and the median of the largest difference per photo is 5.
 - **The output is reproducible.** Two runs on these photos gave the same masks, byte for byte.
 
-## The small detector (preview)
+## The small detector
 
-The next detector is a D-FINE-S with an input of 672 x 672 pixels. On 29 December 2026, before its weights were final, we
-converted a preview (`small-detector-preview-672.onnx`, MD5 61345b128df7d422c80fa78f9ea4efd7) to Core ML, to find out
-whether it runs on the GPU, and with which precision. The numbers have to be measured again with the final weights.
+Version 3 of the detector is a D-FINE-S with an input of 640 x 640 pixels. On 29 December 2026, we converted the released
+file (MD5 66be2e328a101abbcda009b87d947df4) to Core ML, which runs all operations on the GPU, and compared commit 40c52f8
+with commit 47c2a64, which has version 2. Both have the small species model and the small cutout model.
 
-Core ML runs all operations on the GPU. Total time in seconds for `detect` on the large photos, as the median of 11 rounds.
-All four versions got their model with `--model-path`, for which beaker computes a checksum first:
+Median of the total time in seconds on the large photos, from 11 rounds for 1 and 24 photos and 5 for 192. The ratio is
+version 3 to version 2, both with Core ML:
 
-| Photos | Present detector, Core ML | Small detector, Core ML | Ratio, 95% CI | Present detector, own engine | Small detector, CPU |
-|---|---|---|---|---|---|
-| 1 | 0.274 | 0.212 | 0.80 (0.77 to 0.81) | 0.137 | 0.207 |
-| 24 | 0.454 | 0.370 | 0.82 (0.79 to 0.84) | 0.253 | 1.263 |
+| Command | Photos | Version 2, Core ML | Version 3, Core ML | Ratio, 95% CI | Version 2, own engine | Version 3, CPU |
+|---|---|---|---|---|---|---|
+| `detect` | 1 | 0.226 | 0.202 | 0.88 (0.86 to 0.92) | 0.096 | 0.190 |
+| `detect` | 24 | 0.402 | 0.337 | 0.85 (0.80 to 0.88) | 0.205 | 1.14 |
+| `detect` | 192 | 2.07 | 1.63 | 0.74 (0.67 to 0.89) | 1.21 | 10.2 |
+| `cull` | 1 | 0.225 | 0.198 | 0.90 (0.87 to 0.92) | 0.096 | 0.189 |
+| `cull` | 24 | 0.399 | 0.336 | 0.85 (0.84 to 0.86) | 0.206 | 1.13 |
+| `cull` | 192 | 2.50 | 2.09 | 0.83 (0.80 to 0.85) | 1.42 | 13.0 |
+| `identify` | 1 | 0.235 | 0.207 | 0.89 (0.88 to 0.91) | 0.142 | 0.275 |
+| `identify` | 24 | 0.446 | 0.401 | 0.90 (0.88 to 0.91) | 0.321 | 1.81 |
+| `identify` | 192 | 3.29 | 2.89 | 0.96 (0.73 to 1.30) | 2.88 | 16.2 |
+| `cutout` | 1 | 0.269 | 0.244 | 0.90 (0.89 to 0.91) | 0.168 | 0.272 |
+| `cutout` | 24 | 0.636 | 0.601 | 0.95 (0.93 to 0.97) | 0.559 | 2.07 |
+| `cutout` | 192 | 7.30 | 5.48 | 0.90 (0.75 to 0.91) | 6.31 | 22.8 |
 
-With 16 bits everywhere, some boxes moved more than with the present detector. We compared Core ML with ONNX Runtime on
-the CPU, on 400 development photos with 1,911 detections above a score of 0.3 (birds, heads, eyes and beaks), and with the
-32-bit file. The box differences are in pixels of the input:
+- **On an M5 with macOS 26, `detect` is slower than in beaker 0.7**, which had its own engine for version 2: it takes 2.1
+  times as long for 1 photo and 1.6 times as long for 24.
+- **For a single photo, the CPU is as fast as the GPU.** Opening the model in Core ML takes longer than a prediction.
+- **A single prediction** takes 4.6 ms instead of 7.5 ms, as the median of 11 rounds.
+- **The first run** on one photo takes 0.63 s instead of 0.83 s, as the median of 5 rounds.
+- **Measurement error:** version 2 under a second name had ratios of 1.00 to 1.02 for 1 and 24 photos, but 0.96 to 1.17
+  for 192. Other programs were using the computer, so we repeated runs as for the cutout model.
+
+### Accuracy of the small detector
+
+We compared Core ML with ONNX Runtime on the CPU, on 7,090 development photos with 8,941 birds on each device. Box differences
+are in pixels of the input:
+
+| Birds | Pairs | Only on one device | Box, median | Box, 99% | Score, 99% | Angle, 99% | Other pose |
+|---|---|---|---|---|---|---|---|
+| All | 8,938 | 6 | 0.009 | 0.43 | 0.008 | 0.67° | 11 |
+| In photos with 5 birds or more | 2,967 | 3 | 0.006 | 0.15 | 0.008 | 0.72° | 2 |
+| In photos with 10 birds or more | 1,886 | 2 | 0.005 | 0.14 | 0.010 | 0.70° | 2 |
+| Narrower than 5% of the photo | 1,967 | not counted | 0.004 | 0.06 | 0.009 | 0.58° | 2 |
+
+- **The two devices agree better than with version 2.** On the 4,165 of these photos that we also gave to version 2, 16 birds
+  were only found on one device, and now 3.
+- **What differs is close to a threshold.** The 6 birds have scores of 0.501 to 0.508, with a threshold of 0.5, and the 11
+  poses have scores of 0.502 to 0.506, with a threshold of 0.502. The habitat differs in 4 photos.
+- **Parts of the birds:** the CPU finds 7,033 heads, 4,864 eyes and 3,949 beaks, and Core ML 7,036, 4,861 and 3,947.
+- **One box differs by 130 pixels.** The model has two boxes for that bird, with scores of 0.63 and 0.55 on our own resized
+  copy of the photo, and beaker reports another one of them on each device. The next largest difference is 6 pixels.
+- **The output is reproducible.** Two runs on these photos gave the same output, byte for byte.
+
+### Precision of the small detector
+
+We chose the precision with a preview of this model, which had an input of 672 x 672 pixels (MD5
+61345b128df7d422c80fa78f9ea4efd7). With 16 bits everywhere, some boxes moved more than with version 2. We compared Core
+ML with ONNX Runtime on the CPU, on 400 development photos with 1,911 detections above a score of 0.3 (birds, heads, eyes
+and beaks), and with the 32-bit file. The box differences are in pixels of the input:
 
 | Operations with 32 bits | Time of a prediction | Box, median | Box, 95% | Box, 99% |
 |---|---|---|---|---|
@@ -373,8 +415,9 @@ the CPU, on 400 development photos with 1,911 detections above a score of 0.3 (b
   16-bit floats are 16 apart there. In the last layer of the decoder they came close to 65,504, the largest 16-bit float.
   That was due to the bias of the keys, which adds the same number to all scores of a row and therefore has no effect after
   the softmax. The export now removes it.
-- **In beaker, the two devices agree.** With the preview, the CPU finds 558 birds and Core ML the same ones and one more,
-  in a photo of a flock. Two runs on the GPU gave identical output.
+- **In the released file, no value comes near the limit.** On 203 development photos, among them those with the most birds,
+  the largest value in an operation with 16 bits is 914. The scores of the attention reach 15,795 and a division in the
+  decoder reaches 100,000, but both have 32 bits.
 
 ## The small species model
 
