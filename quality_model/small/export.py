@@ -18,7 +18,7 @@ import onnxruntime
 import onnxslim
 import torch
 
-from model import Small, folded, pixels
+from model import Small, pixels
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.append(str(TOOLS))
@@ -36,7 +36,7 @@ def main():
     model.eval()
     whole = args.out.with_name(f"{args.out.stem}-32-bit.onnx")
     torch.onnx.export(
-        folded(model), torch.rand(1, 3, 224, 224), str(whole), input_names=["input"], output_names=["output"],
+        model, torch.rand(1, 3, 224, 224), str(whole), input_names=["input"], output_names=["output"],
         opset_version=17, dynamo=False,
     )  # fmt: skip
     made = onnxslim.slim(onnx.load(whole))

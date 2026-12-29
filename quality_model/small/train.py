@@ -107,8 +107,7 @@ def batches(places: list, size: int, count: int, crops: float, seed: int = 0, re
 
 @torch.no_grad()
 def scores(model, photos: np.ndarray) -> np.ndarray:
-    some = [pixels(photos[k : k + 256]).cuda() for k in range(0, len(photos), 256)]
-    given = [model(x) for x in some]
+    given = [model(pixels(photos[k : k + 256]).cuda()) for k in range(0, len(photos), 256)]
     return torch.cat([g[0] if isinstance(g, tuple) else g for g in given]).flatten().float().cpu().numpy()
 
 
@@ -165,7 +164,7 @@ def main():
     plan = torch.optim.lr_scheduler.LambdaLR(
         optimizer, lambda k: min((k + 1) / 500, 1) * (0.005 + 0.995 * (1 + math.cos(math.pi * k / steps)) / 2)
     )
-    see, know = torch.compile(model.features), present.to(memory_format=torch.channels_last)
+    see, know = torch.compile(model.features), torch.compile(present.half().to(memory_format=torch.channels_last))
     log, start, waited, seen, before = (args.out / "log.jsonl").open("a"), time.time(), 0.0, {}, time.time()
     print(json.dumps(vars(args) | dict(photos=len(places)), default=str), file=log, flush=True)
 
@@ -177,8 +176,8 @@ def main():
         with torch.no_grad(), torch.autocast("cuda", torch.bfloat16):
             x = photos.cuda(non_blocking=True).permute(0, 3, 1, 2).float() / 255
             x = vary(x, args.worse).contiguous(memory_format=torch.channels_last)
-        with torch.no_grad(), torch.autocast("cuda", torch.float16):
-            score, last = know(x)
+        with torch.no_grad():
+            score, last = know(x.half())
         with torch.autocast("cuda", torch.bfloat16):
             features = see(x)
             alike = guess(features)

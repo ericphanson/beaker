@@ -94,11 +94,21 @@ We checked this part of the plan on 29 December 2026, before the training and be
   by 1 point or more; and the rank correlation with people on the validation photos of `sharpness/` from BID and SPAQ. If the best of two training runs
   has a rank correlation below 0.965, we stop without the test.
 
-**Second training run,** decided on the validation photos and before the test: the first run (3 million samples) reached a rank correlation of 0.967 and
-a mean difference of 0.64 points, and was still improving. The second run is three times as long (9 million samples). It also uses other photos, for
-a reason that has nothing to do with validation: the present model has an MIT license, but 56,167 of the training photos were from iNaturalist
-collections that include photos for non-commercial use. A model trained on them would have to carry this restriction. The new list only has photos
-under CC BY or CC0: 103,941 from Open Images and 17,513 from iNaturalist, again without the photographers in `evaluation/`.
+**Second training run,** decided on the validation photos and before the test:
+
+- **What the first run showed.** With 3 million samples, MobileNetV4 small reached a rank correlation of 0.967 and a mean difference of 0.64 points on the
+  validation photos, and was still improving. The present model itself doesn't do better if the photo is mirrored: the rank correlation of the two scores
+  is 0.910, and they differ by 1.1 points on average. So a part of what Q1 asks for is copying arbitrary details of the present model.
+- **Agreement with people** (Q3) can be measured on more validation photos than planned: 10,073 from KonIQ-10k and 1,169 from LIVE in the Wild, which
+  have ratings by people. The first run changed the rank correlation with people by −0.002 [−0.006, +0.002] and −0.020 [−0.031, −0.007].
+- **HGNetV2 b0 instead of MobileNetV4 small.** In short runs of 512,000 samples, both copied the scores equally well (0.960 and 0.959), but HGNetV2 b0 agreed
+  better with people: +0.014 [+0.009, +0.018] and +0.003 [−0.010, +0.017], compared to +0.004 [−0.000, +0.010] and −0.013 [−0.026, +0.000].
+- **Three times as many samples** (9 million).
+- **Photos with permissive licenses.** This has nothing to do with validation. The present model has an MIT license, but 56,167 of the training photos were from
+  iNaturalist collections that include photos for non-commercial use, and a model trained on them would have to carry this restriction. The new list only
+  has photos under CC BY or CC0: 103,941 from Open Images and 17,513 from iNaturalist, again without the photographers in `evaluation/`.
+
+The criteria stay as they are.
 
 ## Species model
 

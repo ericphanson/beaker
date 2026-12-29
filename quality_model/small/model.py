@@ -1,7 +1,5 @@
 """The small network that copies the scores of the quality model, and the quality model itself for training."""
 
-import copy
-
 import numpy as np
 import onnx
 import timm
@@ -37,20 +35,6 @@ class Small(nn.Module):
 
     def forward(self, x):
         return self.read(self.features(x))
-
-
-def folded(model: Small) -> Small:
-    """The same function, with the normalization of the input as part of the first convolution."""
-    model = copy.deepcopy(model).cpu().eval()
-    first = next(m for m in model.modules() if isinstance(m, nn.Conv2d))
-    with torch.no_grad():
-        moved = -(first.weight * (model.mean / model.sd)).sum((1, 2, 3))
-        first.weight /= model.sd
-        first.bias = nn.Parameter(moved if first.bias is None else first.bias + moved)
-    model.mean.zero_()
-    model.sd.fill_(1)
-    model.features = lambda x: model.encoder(x)[-1]
-    return model
 
 
 class Present(nn.Module):
