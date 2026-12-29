@@ -62,9 +62,16 @@ copies the latter into the package, so a page has nothing to add but the files o
   page](#threads-and-github-pages)), and wasm with one thread. `ModelRun` says which device it was. If a way fails while the
   model is running, beaker opens the model again and repeats the photo, first in the same way and then in the next one. It
   logs a warning when it does that.
-- **WebKit gets two threads** instead of up to four. In Playwright's WebKit 27.2 on Linux, a page that opens the models one
-  after the other, as on a phone, crashed in all of 9 attempts with three or four threads, and in none of 5 with two. The crash
-  comes in the first run of any of the models. We do not know whether Safari has the same bug.
+- **WebKit gets one thread**, because it sometimes crashes with more, almost always in the first run of a model. We ran the
+  detector in Playwright's WebKit 27.2 on GitHub's machines, 60 times each in a new browser (`evaluation/web/crashes.mjs` repeats
+  this with a newer version). Safari itself was not tested:
+
+  | Threads | Crashes on macOS | One run | Crashes on Linux | One run |
+  |---|---|---|---|---|
+  | 1 | 0 | 0.90 s | 0 | 0.76 s |
+  | 2, until version 0.7 | 4 | 0.51 s | 0 | 0.40 s |
+  | 4 | 26 | 0.76 s | 9 | 0.31 s |
+
 - **A GPU is only used if its answers are right.** The model files contain the released model's outputs for two different
   photos. For the cutout model, the outputs are part of beaker instead (`engines/check-masks.png`). Beaker compares them
   with the outputs on the GPU, with the same tolerance as for its engines on Macs (`agree.rs`). It remembers the result for
@@ -162,8 +169,8 @@ With the models in ONNX Runtime Web on 4 threads (median of 8 photos of 3 megapi
 | Cut them out (12 photos, measured later) | 241 | | 266 | about half |
 | Arrange 10 birds in a collage of 1500 × 1000 | 446 | 415 | 438 | none |
 
-WebKit had four threads for the first two rows. With the two that it has now, the detector and the species model take about 1.4
-times as long as in Chromium.
+WebKit had four threads for the first two rows. It now has one, so the two models take about three times as long there as with four
+([times per model](#on-the-cpu)).
 
 So beaker's own code is fast enough, and the models are what matters. A GPU makes them much faster: with WebGPU in Chromium
 on an NVIDIA RTX A4000, the detector took 32 ms, the species model 15 ms and the cutout model 40 ms per photo. That was a
@@ -188,8 +195,8 @@ On the 4090 and the EPYC, the times for photos are medians of 40 photos of 3 meg
 takes up to 0.3 s longer on a GPU. With one thread, the detector takes 2.1 s and the species model 0.9 s per bird.
 
 We measured the cutouts later, when beaker had its own cutout model, on 12 photos with 13 birds. This EPYC was shared with
-others and about a third slower than before. In WebKit, with two threads, all birds of a photo take 0.27 to 0.30 s. With one
-thread, they take 0.35 to 0.39 s in both browsers. On an RTX A4000 with WebGPU, they take 0.22 s, and the cutout model opens in 1.6 s
+others and about a third slower than before. In WebKit, which had two threads then, all birds of a photo took 0.27 to 0.30 s. With
+one thread, they take 0.35 to 0.39 s in both browsers. On an RTX A4000 with WebGPU, they take 0.22 s, and the cutout model opens in 1.6 s
 on the first visit and in 0.7 s later. Only 0.04 s of the 0.22 s are spent in the model. The rest is beaker's own code, which
 enlarges the masks and cleans the colors at the edges. It has become faster since then, because it now cleans only the part of the
 photo where the bird is. For one bird in a photo of 5 megapixels in Chromium, with one thread on a busy server, it takes 0.09 s instead of

@@ -5,7 +5,7 @@
 //   node whole.mjs PKG_DIR MODEL_DIR ORT_DIR PHOTO_DIR NATIVE_BEAKER [HOW_MANY] [DEVICE] [BROWSERS]
 //
 // PKG_DIR is made by build.sh. MODEL_DIR contains the models for browsers as <release>/<file>, as the site does. DEVICE is
-// webgpu, threads (the default: ONNX Runtime uses half of the cores, but at most 4, and in WebKit 2) or thread. Without
+// webgpu, threads (the default: ONNX Runtime uses half of the cores, but at most 4, and in WebKit 1) or thread. Without
 // `threads`, the server does not turn on cross-origin isolation. BROWSER_ARGS has arguments for the browsers, separated by
 // spaces: Chromium needs some for WebGPU on Linux.
 
