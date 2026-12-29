@@ -7,6 +7,8 @@ Beaker consists of four packages:
 - **`beaker-cli/`** is the command-line tool `beaker`. It handles arguments, text output and the progress bar, and has one file per command.
 - **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [window.md](window.md) describes how it is built.
 
+[models.md](models.md) describes the models that the library runs, how we trained them, and how accurate they are.
+
 ## Design principles
 
 1. **Never overwrite the user's files.** Beaker never writes to one of the input photos, and only replaces a file if beaker created it and nobody has edited it since. The file also has to be from the same photo, unless the user specified the file name with `-o`. To check this, beaker adds a mark to its images that contains the name of the photo and a checksum of the rest of the file. Outputs are written to a temporary file, which is then renamed.

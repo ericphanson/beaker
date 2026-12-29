@@ -1,6 +1,6 @@
 # Species model
 
-This directory contains the training code for the model behind `beaker identify`, from data preparation to evaluation and ONNX export. The model combines an image classifier with a second network that predicts which species are likely at the location and time of year where the photo was taken. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one.
+This directory contains the training code for the model behind `beaker identify`, from data preparation to evaluation and ONNX export. The model combines an image classifier with a second network that predicts which species are likely at the location and time of year where the photo was taken. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models.
 
 | File | Purpose |
 |---|---|

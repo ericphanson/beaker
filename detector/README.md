@@ -1,6 +1,6 @@
 # Detector
 
-This directory contains the training code for the model behind `beaker detect`, from data preparation to evaluation and ONNX export. The model is an RF-DETR Medium with four classes (bird, head, eye and beak) that also predicts the orientation of birds and heads. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one.
+This directory contains the training code for the model behind `beaker detect`, from data preparation to evaluation and ONNX export. The model is an RF-DETR Medium with four classes (bird, head, eye and beak) that also predicts the orientation of birds and heads. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one.
 
 | File | Purpose |
 |---|---|
@@ -80,6 +80,8 @@ The curves show how precision and recall depend on the confidence threshold. The
 
 - **Birds:** 977 photos from PASCAL VOC, Open Images, Wikimedia Commons and camera traps, in which all 1,009 birds are labeled. Of these photos, 281 have no birds. They are harder than typical photos without birds, since another classifier had wrongly detected one in them, and they cause two thirds of the false positives.
 - **Heads, eyes and beaks:** 433 photos of birds from Birdsnap and PASCAL VOC. Most of the birds are large.
+
+At beaker's threshold, the recall for all 1,401 labeled birds of the test set is higher than in the plot, namely 89%. The curves for birds leave out photos in which not every bird is labeled. Most of these are from Birdsnap and IBERBIRDS and show single large birds. Beaker finds 98% of the labeled birds in these two sources.
 
 A lower threshold for birds doesn't help much: at 0.3 instead of 0.5, the detector finds 89% of the birds instead of 85%, but 32% of its detections are wrong instead of 15%. It gives 7% of the birds a confidence below 0.05 or misses them completely.
 

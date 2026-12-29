@@ -2,7 +2,7 @@
 
 A small convolutional network that cuts one bird out of a photo. It gets the view around a detected bird and the bird's bounding box,
 and returns the opacity of every pixel. We trained it on birds alone, with masks from much larger models as labels, so that beaker can
-cut out birds quickly on a phone.
+cut out birds quickly on a phone. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models.
 
 | | ISNet (beaker 0.6) | BiRefNet_lite | this model |
 |---|---|---|---|
