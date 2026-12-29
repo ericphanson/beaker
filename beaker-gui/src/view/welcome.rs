@@ -86,7 +86,7 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
     ui.horizontal(|ui| {
         let text = RichText::new("They stay on this device.").font(sans(BODY));
         ui.label(text.color(pencil()).line_height(Some(22.0)));
-        let models = cx.status.short().filter(|_| cx.status.is_fetching);
+        let models = cx.status.short().filter(|_| cx.status.is_fetching());
         if let Some(text) = models {
             ui.add_space(14.0);
             // Lower than a link, so that nothing moves when it comes and goes.

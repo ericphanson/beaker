@@ -22,7 +22,7 @@ impl Sheet for Work {
         let photos = count(status.all, "photo");
         let left = status.all - status.done;
         match &status.state {
-            State::Idle if status.is_fetching => "Downloading models".into(),
+            State::Idle if status.is_fetching() => "Downloading models".into(),
             State::Idle if status.unfetched.is_some() => "The models are missing".into(),
             State::Working if status.all == 0 => "Looking for photos".into(),
             State::Working => format!("Finding birds in {photos}"),
@@ -42,7 +42,7 @@ impl Sheet for Work {
         saving(ui, cx);
         problems(ui, cx);
         let status = cx.status;
-        let is_open = status.is_fetching || status.unfetched.is_some();
+        let is_open = status.is_fetching() || status.unfetched.is_some();
         let is_done = status.state == State::Idle && !status.has_rest() && !is_open;
         if is_done && status.failed + status.lost.len() == 0 {
             say(
@@ -62,7 +62,7 @@ impl Sheet for Work {
         let has_rest = cx.status.has_rest();
         match &cx.status.state {
             State::Working => vec![Verb::new("Stop", Action::Stop), look],
-            State::Idle if cx.status.is_fetching => vec![Verb::new("Stop", Action::Stop)],
+            State::Idle if cx.status.is_fetching() => vec![Verb::new("Stop", Action::Stop)],
             State::Idle if cx.status.unfetched.is_some() => {
                 vec![main("Try again", Action::Download(true))]
             }
@@ -111,7 +111,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         State::Failed(problem) => failed(ui, problem),
         State::Stopped | State::Idle => {}
     }
-    if status.is_working() || status.is_fetching {
+    if status.is_working() || status.is_fetching() {
         models(ui, status);
     } else if let Some(problem) = &status.unfetched {
         failed(ui, problem);
@@ -163,10 +163,7 @@ fn models(ui: &mut Ui, status: &Status) {
     if status.loads.iter().any(Load::is_stuck) {
         quiet(ui, "No data arrives. What has arrived is kept.", pencil());
     }
-    if !status.is_fetching {
-        return;
-    }
-    for role in [Role::Detect, Role::Identify, Role::Cutout, Role::Quality] {
+    for &role in &status.fetching {
         let is_loading = status.loads.iter().any(|load| load.role == role);
         if let Some(bytes) = work::missing(role).filter(|_| !is_loading) {
             fact(ui, title(role), &format!("{} MB", megabytes(bytes)));

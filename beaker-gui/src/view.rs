@@ -748,7 +748,7 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
                 "Nothing matches these filters",
                 "Remove one of them, or all.",
             )
-        } else if cx.status.is_working() && cx.status.is_fetching && !is_gone {
+        } else if cx.status.is_working() && cx.status.is_fetching() && !is_gone {
             (
                 "No birds yet",
                 "Beaker downloads its models first. You can already look at your photos.",

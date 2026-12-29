@@ -325,7 +325,7 @@ impl App {
         let progress = self.status.saving.take();
         let before = std::mem::take(&mut self.status);
         // A download goes on without photos.
-        (self.status.is_fetching, self.status.loads) = (before.is_fetching, before.loads);
+        (self.status.fetching, self.status.loads) = (before.fetching, before.loads);
         (self.work, self.found) = (None, None);
         if let Some(saving) = &mut self.saving {
             saving.is_past = true;
@@ -361,7 +361,7 @@ impl App {
             diary,
             self.post.clone(),
         ));
-        if self.status.is_fetching {
+        if self.status.is_fetching() {
             let missing = self.missing_models().into_iter().filter_map(work::missing);
             let text = format!("Downloading models ({} MB)", megabytes(missing.sum()));
             self.say(&self.post.ctx.clone(), text, Some(("Stop", Action::Stop)));
@@ -408,7 +408,7 @@ impl App {
 
     fn fetch_only(&mut self, models: Vec<Role>) {
         if work::ASKS && self.may_download() && !models.is_empty() {
-            (self.status.is_fetching, self.status.unfetched) = (true, None);
+            (self.status.fetching, self.status.unfetched) = (models.clone(), None);
             work::fetch(self.settings.options.clone(), models);
         }
     }
@@ -559,14 +559,14 @@ impl App {
                         ..
                     }
                 );
-                if has_detector && !self.status.is_fetching {
+                if has_detector && !self.status.is_fetching() {
                     self.fetch();
                 }
                 self.status.hear(event);
             }
             News::Here(role) => self.status.loads.retain(|load| load.role != role),
             News::Fetched(result) => {
-                self.status.is_fetching = false;
+                self.status.fetching.clear();
                 // Photos that wait for a model try again now, and say what is wrong.
                 if !self.status.is_working() {
                     self.status.loads.clear();
@@ -875,7 +875,8 @@ impl App {
                 }
             }
             Action::Stop => {
-                if std::mem::take(&mut self.status.is_fetching) {
+                if self.status.is_fetching() {
+                    self.status.fetching.clear();
                     self.agree(false);
                     work::stop_fetching();
                     self.status.loads.clear();

@@ -288,7 +288,7 @@ fn models(ui: &mut Ui, cx: &mut Cx) {
         }
         line(ui, title, note, End::Text(&end));
     }
-    if cx.status.is_fetching {
+    if cx.status.is_fetching() {
         ui.add_space(8.0);
         let stop = Button::new("Stop").name("Stop the download").fill(field());
         if stop.show(ui).clicked() {

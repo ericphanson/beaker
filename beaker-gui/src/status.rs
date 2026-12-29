@@ -68,8 +68,8 @@ pub struct Status {
     /// Finding photos, or downloading and opening models.
     pub stage: Stage,
     pub loads: Vec<Load>,
-    /// Whether models are being downloaded, also without photos that need them. If that did not work, this is why.
-    pub is_fetching: bool,
+    /// The models that are being downloaded, also without photos that need them. If that did not work, this is why.
+    pub fetching: Vec<Role>,
     pub unfetched: Option<String>,
     is_loading_detector: bool,
     pace: Pace,
@@ -186,11 +186,15 @@ impl Status {
         self.done = done;
     }
 
+    pub fn is_fetching(&self) -> bool {
+        !self.fetching.is_empty()
+    }
+
     /// The numbers restart when work begins.
     pub fn begin(&mut self) {
         self.state = State::Working;
         self.stage = Stage::default();
-        if !self.is_fetching {
+        if !self.is_fetching() {
             self.loads.clear();
         }
         self.is_loading_detector = false;
