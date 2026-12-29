@@ -107,6 +107,8 @@ enum Kind {
     I8,
     F16,
     F32,
+    /// Three numbers from -19 to 19 in 16 bits, as digits with the base 40. Each row starts anew.
+    Thirds,
 }
 
 struct Plan {
@@ -425,6 +427,18 @@ impl Part {
                 values.map(f16::to_f32).collect()
             }
             Kind::F32 => floats(self.from, count)?,
+            Kind::Thirds => {
+                let across = columns * depth;
+                let stored = across.div_ceil(3);
+                let (values, _) = bytes(self.from, rows * stored, 2)?.as_chunks();
+                let row = |row: &[[u8; 2]]| {
+                    let values = row.iter().map(|&value| u16::from_le_bytes(value));
+                    let digits = values.flat_map(|v| [v / 1600, v / 40 % 40, v % 40]);
+                    let digits = digits.take(across).map(|digit| f32::from(digit) - 19.0);
+                    digits.collect::<Vec<_>>()
+                };
+                values.chunks_exact(stored).flat_map(row).collect()
+            }
         };
         if let Some(from) = self.scales {
             let scales = floats(from, if self.by_column { columns } else { rows })?;
@@ -605,6 +619,22 @@ mod tests {
         assert_eq!(copied(by_column), [0.5, -20.0, 1.5, 40.0]);
         assert_eq!(copied(r#", "turned": true"#), [1.0, 3.0, -2.0, 4.0]);
         assert_eq!(copied(r#", "factors": [2, 3]"#), [2.0, -4.0, 9.0, 12.0]);
+    }
+
+    #[test]
+    fn three_numbers_can_share_16_bits() {
+        // 2 x 2 numbers; the third of each row is only there to fill it
+        let packed = |[a, b, c]: [i16; 3]| ((a + 19) * 40 + b + 19) as u16 * 40 + (c + 19) as u16;
+        let mut file = vec![9];
+        file.extend(
+            [[-19, 19, 0], [3, -4, 0]]
+                .map(packed)
+                .map(u16::to_le_bytes)
+                .concat(),
+        );
+        file.extend([0.5_f32, 10.0].map(f32::to_le_bytes).concat());
+        let part = r#""type": "thirds", "rows": 2, "bits": 16, "scales": 5"#;
+        assert_eq!(copied_by(part, &file), [-9.5, 9.5, 30.0, -40.0]);
     }
 
     #[test]
