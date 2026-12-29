@@ -6,7 +6,7 @@ import numpy as np
 import onnx.reference
 import pytest
 from onnx import TensorProto, helper, numpy_helper
-from shrink import in_8_bits, shrink, widen
+from shrink import in_8_bits, rename, shrink, widen
 
 
 @pytest.mark.parametrize("shape", [(64, 32), (8, 32, 3, 3)])
@@ -39,3 +39,21 @@ def test_levels_make_the_download_smaller():
         gaps.append(np.sqrt(np.square(whole * scale - values).mean()))
     assert sizes[0] > sizes[1] > sizes[2]
     assert gaps[1] == pytest.approx(1 / 8 / 12**0.5, rel=0.05)
+
+
+@pytest.mark.parametrize("shape", [(64, 32), (8, 32, 3, 3)])
+def test_three_weights_share_two_bytes(shape):
+    values = np.random.default_rng(0).normal(size=shape).astype(np.float32)
+    node = helper.make_node("Identity", ["w"], ["y"])
+    out = helper.make_tensor_value_info("y", TensorProto.FLOAT, shape)
+    tensors = [numpy_helper.from_array(values, "w")]
+    graph = helper.make_graph([node], "g", [], [out], tensors)
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    shrink(model, 8, fewer={"w"})
+    rename(model)
+    found = onnx.reference.ReferenceEvaluator(model).run(None, {})[0]
+    assert np.sqrt(np.square(found - values).mean()) < 0.07
+    # WebGPU can't convert UINT16.
+    assert TensorProto.UINT16 not in {t.data_type for t in model.graph.initializer}
+    size = sum(np.prod(t.dims) for t in model.graph.initializer if t.data_type == TensorProto.UINT8)  # fmt: skip
+    assert size < 0.7 * values.size
