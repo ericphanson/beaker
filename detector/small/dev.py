@@ -368,14 +368,20 @@ def parts(found: pd.DataFrame, data: Path) -> dict:
 
 
 def summary(
-    network, data: Path, workers: int = 8, false: float = FALSE
+    network,
+    data: Path,
+    workers: int = 8,
+    false: float = FALSE,
+    save: Path | None = None,
 ) -> tuple[dict, dict]:
-    """What the network finds on the first validation set, and its levels on both."""
+    """What the network finds on the first validation set, and its levels on both. `save` is for the boxes on the second."""
     chosen, more = teachers.photos(data), second(data / "val2")
     found, other = (
         predict(network, folder / "photos", [p["id"] for p in photos], workers)
         for folder, photos in ((data, chosen), (data / "val2", more))
     )
+    if save:
+        other.to_parquet(save)
     line = birds(found, chosen, false)[0] | parts(found, data)
     return line, levels(found, chosen) | levels(other, more)
 
@@ -421,7 +427,9 @@ def main() -> None:
         for detector in args.detectors:
             name, path = detector.split("=", 1)
             network = opened(path, args.dfine and args.dfine.resolve())
-            print(name, json.dumps(summary(network, data, args.workers)), flush=True)
+            save = data / f"val2-{name}.parquet"
+            line = summary(network, data, args.workers, save=save)
+            print(name, json.dumps(line), flush=True)
         return
     chosen, lines, first = teachers.photos(data), {}, None
     false = tuple(args.false) if args.false else None

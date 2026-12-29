@@ -1,7 +1,7 @@
 """Evaluates the last weights of a training on both validation sets: python finish.py OUT
 
 The present and the first small detector are measured in the same way for comparison, once. If the training ended early,
-the weights with the best second validation set take the place of the last ones. The results are printed, and the boxes on `dev` go to OUT.
+the weights with the best second validation set take the place of the last ones. The results are printed, and the boxes on both sets go to OUT.
 """
 
 import json
@@ -39,6 +39,7 @@ for script, more in (
     print("==", script, flush=True)
     subprocess.run([sys.executable, str(HERE / script), *more], check=False)
 for name in detectors:
-    saved = WORK / "data" / f"dev-{name}.parquet"
-    if saved.exists():
-        shutil.copy(saved, out)
+    for part in ("dev", "val2"):
+        saved = WORK / "data" / f"{part}-{name}.parquet"
+        if saved.exists():
+            shutil.copy(saved, out)

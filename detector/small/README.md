@@ -9,6 +9,8 @@ meet them on the validation photos ("dev"), so beaker does not use it.** The sea
 | `label.py` | Pack the photos, and label them with two larger detectors |
 | `kinds.py`, `network.py` | The network and its loss |
 | `train.py`, `dev.py` | Training, and evaluation on dev |
+| `follow.py` | Evaluation on both validation sets during the training, which it ends if the results fall |
+| `pod/supervise.sh` | A training on a rented machine that nobody watches: restarts, status, final evaluation |
 | `export.py` | Export to ONNX, with the inputs, outputs and metadata of the present detector |
 | `candidates.py`, `speed.mjs`, `speed.py`, `webgpu.mjs` | Speed of possible networks, measured before the training |
 
@@ -141,3 +143,8 @@ cheapest: 2.1 million samples per dollar, 6.6 million in 14 hours. We found no f
 **Next step.** No recipe above comes close to the 2 points that are missing. Two things are untested: one long schedule, and more varied photos of everyday scenes and
 of places without birds. We would train on such photos with `--shares`, `--teacher` and `--crowd 4` for 2 million samples first (about $1.50), and continue
 only if mean recall on the evaluation photos rises by at least 1.5 points while flocks lose at most 1. We expect 1 to 2 points in total, and put the chance of 2 or more at about one in five.
+
+**Decision.** We train once more, for 8.5 million samples and on 410,000 photos ([DATA.md](DATA.md)), and check the result after 40% instead of 2 million samples,
+because the learning rate is still high at that point. The [plan](../../evaluation/detector/PLAN-small.md#second-attempt) has the details. An RTX 5090 ($0.69 per
+hour) processes 207 photos per second without compiling, with soft labels from the present detector and batches of 56. Batches of 40 reach 187. On an RTX 4090 in a machine whose
+processor was busy with the work of others, it was 50 to 97.
