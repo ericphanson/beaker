@@ -29,6 +29,9 @@ detectors = {
     "first": f"{WORK / 'ck/run2-final.pth'}@672",
     **{f"new{side}": f"{weights}@{side}" for side in (576, 640, 672, 704)},
 }
+for name in detectors:  # dev.py reuses these files, but they may be from other weights
+    if name.startswith("new"):
+        (WORK / "data" / f"dev-{name}.parquet").unlink(missing_ok=True)
 common = ["--data", str(WORK / "data"), "--dfine", str(WORK / "D-FINE")]
 names = [f"{name}={path}" for name, path in detectors.items()]
 for script, more in (

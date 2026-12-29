@@ -252,3 +252,16 @@ bits. At the end, that factor was 5e-29, all gradients were 0, and the weights d
 - **5 or 8 bits.** To stay below 10 MB, some tensors get 5 bits. With the weights after 6.8 million samples, this file (9.8 MB) finds 382 birds in these photos, and a file with 8 bits everywhere (10.8 MB) finds 394, at the same threshold.
   These photos are from the training, and the comparison is with the 32-bit file, not with labels. So we compare both files on `dev` and the second validation set, each with its own threshold. We take the larger one if it finds at least 0.3
   points more on the second validation set. It would miss the limit of 10 MB, and we would report that.
+
+**Choices** (29 December 2026, 16:00 UTC, by the rules above, before the test):
+
+| Weights, at 640 px | Second validation set | `dev` | Flocks |
+|---|---|---|---|
+| Average after 6.8 million samples | 97.78 | 87.58 | 88.46 |
+| **End of the 800,000 samples** | **97.87** | 87.64 | 88.33 |
+| Present detector | 97.19 | 88.84 | 85.19 |
+
+- **Weights:** the end of the new part. The gain of 0.09 points is noise, but the rule decides.
+- **Input size:** 640 pixels. The second validation set has 97.47 for 576, 97.87 for 640 and 97.82 for 672 (and 98.12 for 704, which is too slow).
+- The run had no overflow. The numbers are the average recall over eight rates of false boxes, from the 32-bit weights.
+- `finish.py` also printed a comparison with intervals (`compare.py`) and a table at one threshold that are wrong: they used stored boxes of older weights. We fixed the script, and the comparison has to be computed again.
