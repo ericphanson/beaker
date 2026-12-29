@@ -179,10 +179,10 @@ same file works for the command and in browsers, on the CPU and with WebGPU.
   finds a bird, but it also leaves pieces of the background.
 - **New versions:** enter the name, size and checksums in both tables of `beaker/src/models.rs` and in `beaker-gui/web/models.md5`, and run
   `tools/web_models.py --out DIR masks`, which saves the masks that beaker compares the output of a GPU with. Then run `just web-compare`.
+  For the GPU of a Mac, change the file name in `tools/coreml.py` and run `tools/coreml.py cutout`.
 
 ## What is left to do
 
-- **Core ML:** `tools/coreml.py` has no plan for this model, so it runs on the CPU of a Mac.
 - **Legs:** a third version would have to keep the legs of the second one with less background. It needs new test photos, because all
   parts of the test set have been used.
 - **Detector:** most of the remaining failures are birds that the detector misses, often with a confidence just below its threshold.

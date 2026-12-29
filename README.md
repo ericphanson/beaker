@@ -270,9 +270,10 @@ On Macs with Apple silicon and macOS 15 or newer, beaker runs its larger models 
 |---|---|---|---|
 | `detect`, `cull` | 0.1 s | 0.2 s | 1.2 s |
 | `identify` | 0.2 s | 0.4 s | 2.2 s |
+| `cutout` | 0.2 s | 0.5 s | 4.4 s |
 
 <!-- metal_detect: this paragraph, and the table -->
-Beaker has a faster implementation of the detector for Macs with an M5 or newer and macOS 26 or newer, which was used for these measurements. Other Macs use Core ML instead, which takes 0.2, 0.4 and 1.6 seconds for `detect` on the same MacBook. We have only measured an M5 Max with 40 GPU cores. `cutout` finds the birds in the same way, but its own model is small and runs on the CPU. We have not measured it on a Mac yet.
+Beaker has a faster implementation of the detector for Macs with an M5 or newer and macOS 26 or newer, which was used for these measurements. Other Macs use Core ML instead, which takes 0.2, 0.4 and 1.6 seconds for `detect` on the same MacBook. We have only measured an M5 Max with 40 GPU cores.
 
 On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about 10 times as long as its GPU. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect` and 2.3 seconds with `identify`. `cutout` takes about 30% longer than `detect`. [More on speed and devices](./docs/reference.md#speed-and-devices)
 
