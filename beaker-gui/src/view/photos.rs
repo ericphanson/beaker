@@ -249,7 +249,7 @@ impl View for Photos {
         if let Some((photo, at, pointer)) = magnified {
             Magnifier::show(ui, cx, photo, at, pointer);
         }
-        super::mark_with_keys(ui, cx, false);
+        super::mark_with_key(ui, cx, false);
         let items = |k: usize| items(cx, shown.photos[k]);
         match did.inner {
             Some(Did::Open(k)) => cx.act(Action::Enter(Step::Photo(items(k)[0]))),
@@ -343,12 +343,11 @@ fn paint(
             scale,
         )
     });
-    let what = super::marks(cx, false);
-    if let Some((place, scale)) = place.filter(|_| what != Parts::default()) {
+    if let Some((place, scale)) = place.filter(|_| super::is_marked(cx, false)) {
         let painter = painter.with_clip_rect(rect.intersect(ui.clip_rect()));
         let what = Parts {
-            head: what.head && near >= 0.5,
-            ..what
+            head: near >= 0.5,
+            ..Parts::ALL
         };
         for bird in one.birds() {
             parts::draw(&painter, place, scale, bird, what);

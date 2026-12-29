@@ -88,7 +88,7 @@ impl View for OnePhoto {
             }
         }
         super::rate_with_keys(ui, cx, &[photo]);
-        super::mark_with_keys(ui, cx, self.is_marked(cx));
+        super::mark_with_key(ui, cx, self.is_marked(cx));
 
         // A note that opens leads to what it is about.
         let open = self.open.take().filter(|_| !cx.frame.is_desk());
@@ -147,7 +147,7 @@ impl View for OnePhoto {
 
         self.draw_parts(ui, cx, area, item, open, &seen);
         if !one.birds().is_empty() {
-            super::mark_with_buttons(ui, cx, area, self.is_marked(cx));
+            super::mark_with_button(ui, cx, area, self.is_marked(cx));
         }
         let line = controls(ui, cx, area, &mut self.picture, ways, Some(sides));
         if one.birds().len() > 1 {
@@ -355,12 +355,12 @@ impl OnePhoto {
         if !seen.is_at_rest {
             return;
         }
-        let own = super::marks(cx, self.is_marked(cx));
+        let is_marked = super::is_marked(cx, self.is_marked(cx));
         // A note that is open shows what it is about.
         let what = Parts {
-            body: own.body || matches!(open, Some(0 | 3)),
-            head: own.head || open == Some(1),
-            looks: own.looks || open == Some(2),
+            body: is_marked || matches!(open, Some(0 | 3)),
+            head: is_marked || open == Some(1),
+            looks: is_marked || open == Some(2),
         };
         let scale = seen.place.width() / size[0] as f32;
         let painter = ui.painter().with_clip_rect(area);
@@ -370,9 +370,9 @@ impl OnePhoto {
                 true => what,
                 // A note is not about the others, but one sees that they are there.
                 false => Parts {
-                    body: what.body || what.head || what.looks && !own.looks,
+                    body: what != Parts::default(),
                     head: false,
-                    looks: own.looks,
+                    looks: is_marked,
                 },
             };
             let ends = parts::draw(&painter, seen.place, scale, bird, what);

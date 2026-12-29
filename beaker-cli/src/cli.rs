@@ -394,8 +394,8 @@ pub struct Cull {
     #[arg(long)]
     pub by_pose: bool,
 
-    /// Number of shots to keep from each series, best first
-    #[arg(long, value_name = "N", default_value_t = series::KEEP, value_parser = clap::value_parser!(u16).range(1..))]
+    /// Number of shots to keep from each series, best first. With `all`, only --min-detail limits which ones are kept
+    #[arg(long, value_name = "N|all", default_value_t = series::KEEP, value_parser = number_to_keep)]
     pub keep: u16,
 
     /// Reject shots in which no head has at least this much detail, even if nothing is left of the series.
@@ -635,6 +635,14 @@ fn parts(text: &str) -> Result<Parts, String> {
         .find(|class| class.name() == text)
         .map(Parts::One)
         .ok_or_else(|| "expected bird, head, eye, beak or all".to_string())
+}
+
+fn number_to_keep(text: &str) -> Result<u16, String> {
+    match text.parse() {
+        _ if text == "all" => Ok(u16::MAX),
+        Ok(number) if number > 0 => Ok(number),
+        _ => Err("expected a number, or all".to_string()),
+    }
 }
 
 fn bird_name(text: &str) -> Result<String, String> {

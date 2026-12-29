@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::collection::{KindOrder, PhotoOrder, Rules};
 use crate::save::Plan;
+use crate::sheets::rules::with_limit;
 use crate::work::Options;
 
 /// The size of tiles.
@@ -63,7 +64,6 @@ pub struct Settings {
     /// Whether boxes around birds and heads, and arrows for where they point, are drawn on photos. Until somebody has
     /// chosen, only a single photo on a computer has them.
     pub boxes: Option<bool>,
-    pub directions: Option<bool>,
     /// Whether the GUI is always light (`false`) or dark, or follows the system.
     pub is_dark: Option<bool>,
     /// Which gray is behind single photos, an index into `style::STAGES`.
@@ -86,13 +86,20 @@ impl Settings {
     pub fn load(file: Option<PathBuf>) -> Self {
         let text = file.as_ref().and_then(|file| fs::read_to_string(file).ok());
         let known: Self = serde_json::from_str(&text.unwrap_or_default()).unwrap_or_default();
-        Self { file, ..known }
+        let rules = with_limit(known.rules, known.rules.detail);
+        Self {
+            file,
+            rules,
+            ..known
+        }
     }
 
     #[cfg(target_arch = "wasm32")]
     pub fn load(_: Option<PathBuf>) -> Self {
         let text = crate::web::stored(KEY).unwrap_or_default();
-        serde_json::from_str(&text).unwrap_or_default()
+        let known: Self = serde_json::from_str(&text).unwrap_or_default();
+        let rules = with_limit(known.rules, known.rules.detail);
+        Self { rules, ..known }
     }
 
     #[cfg(not(target_arch = "wasm32"))]

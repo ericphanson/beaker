@@ -9,9 +9,10 @@ use crate::style::{bold, pencil, SMALL};
 use crate::view::{Action, Cx};
 use crate::widgets::Slider;
 
-/// Seconds between two shots, and how many of a series are kept.
+/// Seconds between two shots.
 const GAPS: [(f64, &str); 4] = [(1.0, "1 s"), (2.0, "2 s"), (5.0, "5 s"), (30.0, "30 s")];
-const KEEPS: [(u16, &str); 4] = [(1, "1"), (2, "2"), (3, "3"), (u16::MAX, "All")];
+/// The first limit for the detail. `evaluation/cull/RESULTS.md` says how many good and blurry shots it rejects.
+const LIMIT: f32 = 11.5;
 /// The highest limit for the detail.
 pub const MOST: f32 = 30.0;
 
@@ -19,6 +20,16 @@ pub const MOST: f32 = 30.0;
 pub struct Choosing {
     /// The limit while the finger holds it.
     detail: Option<f32>,
+}
+
+/// Keeps all shots with at least this much detail, or only the best shot of each series if there is no limit.
+pub fn with_limit(rules: Rules, detail: Option<f32>) -> Rules {
+    let keep = detail.map_or(KEEP, |_| u16::MAX);
+    Rules {
+        keep,
+        detail,
+        ..rules
+    }
 }
 
 /// Changes the rules at once, which moves nothing but beaker's proposals.
@@ -61,40 +72,42 @@ impl Sheet for Choosing {
             let by_pose = !rules.by_pose;
             set(cx, Rules { by_pose, ..rules });
         }
-        let own = KEEPS.iter().position(|(keep, _)| *keep == rules.keep);
-        let title = "Of each series beaker keeps at most";
-        if let Some(k) = choice(ui, title, &KEEPS.map(|k| k.1), own.unwrap_or(KEEP as usize)) {
-            let keep = KEEPS[k].0;
-            set(cx, Rules { keep, ..rules });
+        self.keep(ui, cx);
+    }
+}
+
+impl Choosing {
+    /// Which shots of a series beaker keeps.
+    pub fn keep(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let rules = cx.settings.rules;
+        let title = "Of each series beaker keeps";
+        let names = ["The best shot", "All sharp ones"];
+        if let Some(k) = choice(ui, title, &names, rules.detail.is_some().into()) {
+            set(cx, with_limit(rules, (k == 1).then_some(LIMIT)));
         }
-        ui.add_space(14.0);
-        ui.label(RichText::new("Least detail").font(bold(SMALL)));
-        let own = self.detail.or(rules.detail).unwrap_or(0.0);
-        let text = if own > 0.0 {
-            format!("{own:.0}")
-        } else {
-            "Any".into()
+        let Some(own) = self.detail.or(rules.detail) else {
+            return;
         };
-        let share = own / MOST;
+        ui.add_space(14.0);
+        ui.label(RichText::new("Least sharpness").font(bold(SMALL)));
         let slider = Slider {
-            name: "Least detail",
-            value: share,
-            text: &text,
-            is_own: own > 0.0,
+            name: "Least sharpness",
+            value: own / MOST,
+            text: &own.to_string(),
+            is_own: true,
             step: 1.0 / MOST,
             ends: ["", "30"],
         };
         let new = slider.show(ui);
         if let Some((share, is_held)) = new {
-            let detail = (share * MOST).round();
+            let detail = (share * MOST).round().max(1.0);
             self.detail = is_held.then_some(detail);
-            let detail = Some(detail).filter(|detail| *detail > 0.0);
-            if detail != rules.detail {
-                set(cx, Rules { detail, ..rules });
+            if Some(detail) != rules.detail {
+                set(cx, with_limit(rules, Some(detail)));
             }
         }
         ui.add_space(4.0);
-        let text = "Shots whose heads show less detail are not kept, even if they are the best of their series. Birds that are far away show less.";
+        let text = "Beaker keeps every shot whose head shows this much detail, and no other. Birds that are far away show less.";
         quiet(ui, text, pencil());
     }
 }
