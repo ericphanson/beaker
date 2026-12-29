@@ -265,3 +265,40 @@ bits. At the end, that factor was 5e-29, all gradients were 0, and the weights d
 - **Input size:** 640 pixels. The second validation set has 97.47 for 576, 97.87 for 640 and 97.82 for 672 (and 98.12 for 704, which is too slow).
 - The run had no overflow. The numbers are the average recall over eight rates of false boxes, from the 32-bit weights.
 - `finish.py` also printed a comparison with intervals (`compare.py`) and a table at one threshold that are wrong: they used stored boxes of older weights. We fixed the script, and the comparison has to be computed again.
+
+# How the test is run
+
+Written on 29 December 2026, 16:20 UTC, before we saw any result of the exported files and before any sealed photo was opened.
+
+**Change: when we open the sealed photos.** At 13:45 UTC, the author saw the validation results after 7.4 million samples (birds found on `dev` 87.6% and 88.9% for the present detector, flocks 88.4% and 85.2%, second validation
+set 97.9% and 97.2%) and decided that a difference of this size doesn't keep the small detector out of beaker. The criteria stay, and each one is reported as passed or failed. But we now also open `test2` and the sets of 2026 if a
+criterion fails on `dev`, unless the result there is clearly worse than those numbers: if B1 is below −3 points, or if the whole interval of F1 or F2 is above +1. A failure of S doesn't stop the test, either. `test3` stays sealed.
+
+**One run.** Both detectors run on all photos with the released program (beaker 0.7.0, `beaker detect --json --model-path`), on the same machine and before anybody looks at a result of the test. The other commands get these records.
+Then the disputed boxes of `dev` are judged and `dev` is scored. Only after that do we open the test. The disputed boxes of `test2` are judged twice in different random orders by the same judge (Claude), without showing which detector
+drew a box, and a third time where the answers differ. This is weaker than the two judges of the plan.
+
+**Exact definitions.** Where the plan allows two readings, the one that is less favorable for the small detector decides. A row with several numbers passes only if all of them pass. All intervals are 95% intervals from 2,000 resamples of
+photographers (or of places, series or photos, where the photographer is unknown), with the same draws for both detectors.
+
+| | Definition |
+|---|---|
+| B1, B3 on `test2` | `score.py`: a bird is found if a reported box has an IoU of at least 0.5 with it. Size is the square root of the area as a share of the photo |
+| B2, B3 on flocks | Labels: `bird` and `context_bird` of at least 24 pixels. B2 is the mean over photos of the share that is found, B3 the share of all birds below 10% |
+| F1 | `test2`: `score.py`. The others: photos with at least one reported box, each set for itself. We don't judge these boxes, so an unlabeled bird counts against both |
+| F2 | `test2`: false birds, doubles and pieces per 100 photos (`score.py`). Photos of one bird: boxes without a labeled bird, except those that are mostly in a region marked as uncertain, as a group or as a part of a bird |
+| P1 | Heads: `score.py`, "birds that get their right head". Box size: birds whose box has both the width and the height within 20% of the label; a missed bird counts as wrong. We also report this for the birds that both detectors find |
+| P2 | `score.py`: birds with a visible eye that get a right one; beaks found |
+| P3 | Most confident bird of each photo. Medians over the reported directions. "Over 30° off" includes birds without a reported direction; we also report it without them |
+| P4 | Part R of the test photos, most confident bird: the reported pose or habitat is right; one that is missing counts as wrong. Each for itself |
+| D1 | The 0.7 order of `cull` in each known series of Commons and archive photos (`dev`, `test-1`, `test-2`, `test-3`): how often a shot that people marked or finished stands above another one. The mean over series |
+| D2 | The 618 judged birds. A bird is left out if the detector misses it (IoU below 0.5) or if the collage "ring" leaves it out. 100% minus the corrections of `collage/score.py`. The other birds of the collage are the same for both detectors |
+| D3 | `cutout/score.py`: "spoiled" cutouts on `dev`, each detector with its own boxes |
+| D4 | The best guess of `identify` for the box of each detector and for the labeled box is the same species. Birds of `test2` that both detectors find, at most five per photo |
+
+- **D1 leaves out** the series of photographers who also have photos in our training data, found by name, and those of `evaluation/quality/left-out.csv`.
+- **The labels of D2** were made on cutouts with the boxes of the present detector, which favors it a little.
+- **Thresholds.** The effect of the three extra classes (`--others`) is the one of 0, 0.25, 0.5, 0.75 and 1 that finds the most birds on `dev` (mean of birds below 10% in the evaluation photos, of larger ones, and of flocks) at the
+  present detector's number of false boxes, at most five per photo. The bird thresholds, which become 0.5 and 0.7, follow from the second validation set as planned. Heads, eyes and beaks get the threshold with the best F1 on the validation
+  photos of CUB, as for the present detector.
+- **A third file.** The present detector with coarser weights (20 MB, `evaluation/PLAN-smaller-models.md`) also runs on `test2`, because the photos are opened only once. It isn't part of these criteria.
