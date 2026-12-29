@@ -1411,18 +1411,15 @@ fn birds_look_only_at_the_circle() {
     let pin = gui.state().views.collages.pin_on_screen().unwrap();
     assert!((egui::Pos2::from(pin) - egui::Pos2::from(to)).length() < 1.0);
     rest(&mut gui);
-    // The picture is what was seen, with two exceptions. A bird for which both sides are about as good can end on the other
-    // one, because it does not turn over all the time while the circle moves. And a bird with the circle on its head only
-    // turns to it when the circle is released.
+    // The picture is what was seen. Only a bird for which both sides are about as good can end on the other one, because it
+    // does not turn over all the time while the circle moves.
     let end = birds(&gui);
     let is_there = |one: &&Pose| {
         end.iter()
             .any(|other| one.0 == other.0 && (one.1 - other.1).length() < 0.5)
     };
     assert_eq!(turned.iter().filter(is_there).count(), end.len());
-    let under = gui.state().views.collages.bird_under_pin();
-    let others = Vec::from_iter(turned.iter().copied().filter(|one| Some(one.0) != under));
-    assert!(moved(&others, &end) <= 1, "{turned:?}\n{end:?}");
+    assert!(moved(&turned, &end) <= 1, "{turned:?}\n{end:?}");
     assert!(!sees(&gui, "Take out"));
     gui.state_mut().views.collages.undo();
     rest(&mut gui);
