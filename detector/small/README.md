@@ -3,7 +3,7 @@
 Can a 10 MB network replace the 31 MB detector of `beaker detect`, so that beaker runs faster on phones and in browsers? The
 [plan](../../evaluation/detector/PLAN-small.md) has the criteria, and [docs/training/small-detector.md](../../docs/training/small-detector.md) tells the story of the training.
 
-**The second attempt finds at least as many birds as the present detector on photos that neither of them had seen, and it is 2.9 times as fast in WebAssembly.** It passes 9 of the 14 criteria that we had fixed before the training. It is worse at beaks and
+**The second attempt finds about as many birds as the present detector, and more in flocks, on photos that neither of them had seen. It is 2.9 times as fast in WebAssembly.** It passes 9 of the 14 criteria that we had fixed before the training. It is worse at beaks and
 habitats, and its file can't be opened with WebGPU yet. The first attempt wasn't good enough, so we never used it.
 
 | | Present detector | Small detector |

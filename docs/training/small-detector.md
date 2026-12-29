@@ -14,7 +14,7 @@ Claude, an AI model, made almost all of the decisions, on 28 and 29 December 202
 | Samples | 0.6 + 1.5 million | 7.6 million, and 1.3 million that were [lost](#the-overflow) |
 | GPU | RTX 3090, about 7 hours | RTX 5090, about 12 hours |
 | Cost | about $2 | about $15 with all experiments and the test (estimate) |
-| Result | 2.6 times as fast, but not good enough | 2.9 times as fast, and finds at least as many birds; [details](#result) |
+| Result | 2.6 times as fast, but not good enough | 2.9 times as fast, and finds about as many birds, or more in flocks; [details](#result) |
 
 We fixed 14 criteria before the first training. The first detector failed two of them on the validation photos, so we never used it. The second one passed 9 in the final test and failed 5, but the author had decided before the test that a small difference to the present detector is acceptable.
 
