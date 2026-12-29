@@ -112,12 +112,32 @@ Only the +0.7 is clearly larger than the noise, and it cost 2.7 points in flocks
 ## The second attempt
 
 - **Photos.** We added 261,817 photos, chosen against the known mistakes: everyday scenes, camera traps, and many photos of other animals, statues and toys. 28.5% of the samples have no bird, and 40% come from photos on which the first small detector made a mistake. In a check of about 170 labeled birds, one wasn't a bird and four were drawings or ornaments.
-- **Length.** 8.5 million samples, or 21 passes, are what we could train for $9 and within 14 hours. An RTX 3090 is cheaper per sample, but too slow for this. We had stored the photos on a rented network drive, but the chosen machine couldn't use it, so we packed them again.
+- **Length.** We planned 8.5 million samples, or 21 passes, which is what we could train for $9 and within 14 hours. Because of the [overflow](#the-overflow), 7.6 million of them count. An RTX 3090 is cheaper per sample, but too slow for this. We had stored the photos on a rented network drive, but the chosen machine couldn't use it, so we packed them again.
 - **Teacher.** During the training, the network now also learns the scores of the present detector, except in photos without birds or with more than four. We never tested this exact combination.
 
 After 40% of the training, the result has to be better than at the start, or the training ends. We had first proposed a stricter check, 1.5 points after 2 million samples. We changed it because the learning rate is still high at that point.
 
 **What we expected.** After the experiments, we expected 1 to 2 points more recall, and put the chance of at least 2 points at one in five. Before the start, we put the chance that both failed criteria pass at one in four.
+
+![Losses and recall of all trainings. In the first attempt, recall rises from 78% to 86% and stays below the 88.6% of the present detector. In the second attempt, the losses fall slowly until 7.1 million samples, where all of them jump. The new end from 6.8 million samples continues the old curves. Recall on the second validation set exceeds that of the present detector after 2 million samples, recall in flocks does so from the start, and recall on the evaluation photos stays 1.2 points below.](../models/small-detector-training.svg)
+
+The faint lines are the values in the log, and the strong lines are running medians. The two attempts have different photos and losses, so only the shapes of their curves can be compared, not the values.
+
+### The overflow
+
+After 7.1 million samples, the training broke, and we only noticed it more than an hour later.
+
+**What we saw.** The recall in flocks fell from 88% to 85% and then to 81%, while the other results hardly changed. At first, we took this for a normal effect of the end of the schedule: D-FINE's own recipe has a last phase with other augmentations, after which results can dip. But our recipe has no such phase. Then we looked at the loss. At 7.1 million samples it had jumped to 3.6 times its value and stayed there.
+
+**The cause.** To save time, we train with 16-bit numbers, the largest of which is 65,504. The attention scores in the last layer of the decoder were already at 61,700 in the first small detector and grew by a few percent during the long training, until some of them became infinite. The training skips a step whose loss isn't a number, and also halves the factor by which the loss is multiplied to keep small gradients above zero. After many skipped steps, this factor was so small that all gradients became zero. From then on, the network didn't learn anything, and its weights drifted.
+
+**Why nothing stopped it.** The training was supposed to end by itself if the loss wasn't a number, or if the results fell by 3 points twice in a row. But the loss of the steps that weren't skipped was a number, just a large one, and the results fell slowly, because we evaluate a running average of the weights.
+
+**The fix.** We stopped the training at 8.1 million samples. Then we trained for 800,000 more samples from the average after 6.8 million, which was intact, with the attention in 32 bits and the learning rate that the schedule had at that point. The program now also stops if the factor becomes too small.
+
+The large scores don't even have a purpose. Nearly all of their size comes from a bias in the keys of the attention that adds the same number to all scores of a query, and the softmax cancels it. The exported file doesn't have this bias anymore, so the largest score is 312 instead of 60,200, and engines that use 16-bit numbers on GPUs are safe, too.
+
+**The cost.** About $1.80 and two and a half hours for the broken part and its replacement. The result hardly suffered, because it had almost stopped rising: the last 800,000 samples added 0.1 points.
 
 ## What gave us confidence, and what were the risks
 

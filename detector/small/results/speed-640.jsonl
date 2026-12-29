@@ -1,0 +1,36 @@
+{"name":"now-web-576","threads":2,"ms":1020,"least":1011,"mb":440,"size":31.4}
+{"name":"small-640","threads":2,"ms":353,"least":352,"mb":181,"size":9.8}
+{"name":"other-640","threads":2,"ms":357,"least":355,"mb":183,"size":10.8}
+{"name":"now-web-576","threads":1,"ms":1945,"least":1930,"mb":438,"size":31.4}
+{"name":"small-640","threads":1,"ms":639,"least":637,"mb":181,"size":9.8}
+{"name":"other-640","threads":1,"ms":655,"least":651,"mb":182,"size":10.8}
+{"name":"now-web-576","threads":4,"ms":608,"least":543,"mb":444,"size":31.4}
+{"name":"small-640","threads":4,"ms":259,"least":258,"mb":217,"size":9.8}
+{"name":"other-640","threads":4,"ms":260,"least":258,"mb":187,"size":10.8}
+{"name": "now-576", "threads": 4, "ms": 124.5, "mb": 545}
+{"name": "small-640", "threads": 4, "ms": 79.1, "mb": 322}
+{"name": "other-640", "threads": 4, "ms": 110.3, "mb": 310}
+{"name":"now-web-576","threads":2,"ms":1022,"least":1017,"mb":440,"size":31.4}
+{"name":"small-640","threads":2,"ms":358,"least":353,"mb":181,"size":9.8}
+{"name":"other-640","threads":2,"ms":364,"least":358,"mb":183,"size":10.8}
+{"name":"now-web-576","threads":1,"ms":1997,"least":1963,"mb":438,"size":31.4}
+{"name":"small-640","threads":1,"ms":666,"least":661,"mb":181,"size":9.8}
+{"name":"other-640","threads":1,"ms":675,"least":648,"mb":182,"size":10.8}
+{"name":"now-web-576","threads":4,"ms":549,"least":543,"mb":444,"size":31.4}
+{"name":"small-640","threads":4,"ms":198,"least":198,"mb":217,"size":9.8}
+{"name":"other-640","threads":4,"ms":264,"least":261,"mb":155,"size":10.8}
+{"name": "now-576", "threads": 4, "ms": 129.0, "mb": 543}
+{"name": "small-640", "threads": 4, "ms": 82.3, "mb": 336}
+{"name": "other-640", "threads": 4, "ms": 79.8, "mb": 312}
+{"name":"now-web-576","threads":2,"ms":1023,"least":1008,"mb":440,"size":31.4}
+{"name":"small-640","threads":2,"ms":364,"least":361,"mb":181,"size":9.8}
+{"name":"other-640","threads":2,"ms":358,"least":357,"mb":183,"size":10.8}
+{"name":"now-web-576","threads":1,"ms":1990,"least":1980,"mb":438,"size":31.4}
+{"name":"small-640","threads":1,"ms":665,"least":663,"mb":181,"size":9.8}
+{"name":"other-640","threads":1,"ms":663,"least":660,"mb":182,"size":10.8}
+{"name":"now-web-576","threads":4,"ms":750,"least":742,"mb":444,"size":31.4}
+{"name":"small-640","threads":4,"ms":258,"least":258,"mb":217,"size":9.8}
+{"name":"other-640","threads":4,"ms":255,"least":255,"mb":155,"size":10.8}
+{"name": "now-576", "threads": 4, "ms": 126.6, "mb": 544}
+{"name": "small-640", "threads": 4, "ms": 79.6, "mb": 332}
+{"name": "other-640", "threads": 4, "ms": 81.5, "mb": 308}

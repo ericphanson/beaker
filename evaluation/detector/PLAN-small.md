@@ -317,3 +317,20 @@ photographers (or of places, series or photos, where the photographer is unknown
 - **Thresholds:** `--others 0 --birds 0.526 0.635 --thresholds 0.5 0.38 0.44 0.48`, from `detector/small/choose.py`. So the three extra classes no longer lower the score of a bird: the network has learned this difference by itself.
 - **Expected problem:** on `dev`, the raw threshold for the present detector's number of false boxes is 0.634, not 0.526. With the threshold that the plan prescribes, the small detector will therefore have more false boxes on `dev` than the
   present one, and find more birds.
+
+**Results on `dev`, and the decision to open the test** (29 December 2026, 16:55 UTC). [small/dev.csv](small/dev.csv) has all numbers:
+
+| | Criterion on `dev` | Present | Small | Difference | |
+|---|---|---|---|---|---|
+| B1 | Birds found (%) | 88.8 | 89.1 | +0.3 [−0.7, +1.2] | passes |
+| B3 | Birds under 10% of the photo found (%) | 68.5 | 69.5 | +1.1 [−1.9, +3.8] | passes |
+| F1 | Photos without birds with a box (%) | 20.4 | 20.2 | −0.2 [−3.8, +3.3] | passes |
+| F2 | False and double birds per 100 photos | 20.1 | 16.7 | −3.4 [−17.0, +5.1] | undecided |
+| P1 | Heads right (%) | 92.8 | 94.3 | +1.5 [+0.4, +2.6] | passes |
+| P1 | Box within 20% of the label's width and height (%) | 79.4 | 78.1 | −1.2 [−2.4, −0.1] | fails |
+| P2 | Eyes right (%) | 91.8 | 94.3 | +2.6 [+1.3, +4.0] | passes |
+| P2 | Beaks right (%) | 90.7 | 86.7 | −4.0 [−5.7, −2.3] | fails |
+
+- Before that, we judged 55 disputed boxes and photos without showing which detector they came from. 11 of 12 controls were right, and all 6 repeats got the same answers.
+- B1 is above −3 points, and neither the interval of F1 nor that of F2 is completely above +1. So **we open the test**, with the file and the thresholds above. All records were made by the same program on the same machine.
+- Speed passes on the CPU: 2.9 times as fast with 2 threads (1,022 and 358 ms), with 181 instead of 440 MB of memory.

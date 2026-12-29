@@ -10,6 +10,7 @@ dev,donana-64d1a87e,extra,,"[[495.2, 548.4, 728.7, 859.8]]",neither,1
 dev,donana-65faeef7,extra,,"[[2204.4, 279.3, 2236.8, 298.2]]",living,3
 dev,donana-65faeef7,extra,,"[[2310.2, 248.4, 2348.4, 270.2]]",living,3
 dev,donana-65faeef7,extra,,"[[2093.2, 336.6, 2140.2, 371.6]]",living,3
+dev,donana-6df38321,extra,,"[[1324.6, 818.8, 1370.1, 842.1]]",neither,0
 dev,donana-76e0e81f,extra,,"[[1024.3, 844.7, 1066.3, 870.4]]",neither,1
 dev,donana-76e0e81f,extra,,"[[366.4, 921.0, 406.2, 958.1]]",neither,1
 dev,donana-76e0e81f,extra,,"[[1932.4, 773.5, 1964.1, 796.9]]",neither,1
@@ -19,6 +20,7 @@ dev,donana-baaf068e,extra,,"[[1577.2, 1063.0, 1665.0, 1127.4]]",neither,1
 dev,donana-c14b7beb,extra,,"[[940.5, 563.1, 956.0, 576.6]]",living,1
 dev,donana-c14b7beb,extra,,"[[1474.7, 475.9, 1494.2, 483.9]]",living,2
 dev,donana-ce2ad520,extra,,"[[1581.4, 1067.2, 1669.0, 1129.6]]",neither,1
+dev,donana-d99f975b,extra,,"[[1325.3, 818.6, 1369.5, 842.1]]",neither,unsure
 dev,donana-e349b4b1,extra,,"[[496.4, 549.6, 726.6, 854.4]]",neither,1
 dev,voc07-000964,extra,,"[[163.3, 0.0, 235.1, 39.6]]",living,3
 dev,voc07-000964,extra,,"[[233.0, 0.1, 271.5, 36.7]]",living,3
@@ -33,6 +35,7 @@ dev,voc07-002621,extra,,"[[160.7, 58.6, 303.8, 304.8]]",living,1
 dev,voc07-002630,extra,,"[[413.6, 99.0, 499.7, 334.4]]",living,2
 dev,voc07-002892,extra,,"[[449.3, 220.4, 500.0, 311.8]]",living,1
 dev,voc07-002892,extra,,"[[188.0, 187.8, 246.8, 234.0]]",living,1
+dev,voc07-003273,extra,,"[[159.8, 303.7, 264.3, 349.9]]",neither,1
 dev,voc07-003316,extra,,"[[116.1, 0.3, 182.8, 44.5]]",unsure,3
 dev,voc07-003330,extra,,"[[277.7, 99.0, 318.3, 205.1]]",living,1
 dev,voc07-003416,extra,,"[[281.7, 197.8, 327.2, 238.2]]",living,3
@@ -45,19 +48,30 @@ dev,voc07-005485,extra,,"[[105.3, 247.4, 128.9, 266.1]]",neither,3
 dev,voc07-005485,extra,,"[[365.4, 138.2, 379.8, 146.1]]",living,3
 dev,voc07-005854,extra,,"[[315.2, 183.1, 360.6, 211.4]]",living,2
 dev,voc07-005854,extra,,"[[421.6, 300.5, 471.2, 374.0]]",neither,3
+dev,voc07-006076,extra,,"[[89.9, 206.1, 212.3, 350.6]]",living,0
 dev,voc07-006367,extra,,"[[245.8, 168.3, 397.6, 332.6]]",living,1
 dev,voc07-006367,extra,,"[[176.3, 0.4, 307.5, 146.6]]",living,1
 dev,voc07-006367,extra,,"[[114.1, 123.7, 380.4, 239.1]]",living,1
+dev,voc07-006800,extra,,"[[145.0, 161.5, 176.0, 264.7]]",living,1
+dev,voc07-006865,extra,,"[[21.2, 0.8, 498.9, 331.2]]",living,0
+dev,voc07-007000,extra,,"[[216.3, 217.8, 366.7, 372.8]]",living,0
 dev,voc07-007431,extra,,"[[288.4, 43.5, 325.4, 67.0]]",unsure,3
 dev,voc07-008297,extra,,"[[98.8, 87.3, 358.7, 374.7]]",living,0
 dev,voc07-008588,extra,,"[[244.6, 201.7, 279.0, 223.1]]",living,2
+dev,voc07-008640,extra,,"[[384.7, 201.9, 461.8, 267.2]]",neither,1
+dev,voc07-008926,extra,,"[[228.9, 95.5, 443.6, 390.3]]",living,0
+dev,voc07-008984,extra,,"[[15.4, 128.7, 27.9, 137.7]]",unsure,2
 dev,voc07-009616,extra,,"[[188.1, 95.2, 324.9, 284.6]]",living,0
 dev,voc12-2008_002207,extra,,"[[244.0, 176.4, 305.4, 251.2]]",living,3
 dev,voc12-2008_003694,extra,,"[[94.7, 282.2, 170.5, 355.1]]",living,2
+dev,voc12-2008_004087,extra,,"[[0.0, 39.6, 35.7, 182.2]]",neither,3
 dev,voc12-2008_004103,extra,,"[[152.4, 291.7, 193.8, 338.0]]",living,3
 dev,voc12-2008_004103,extra,,"[[147.1, 270.2, 181.3, 311.3]]",living,3
 dev,voc12-2008_004384,extra,,"[[0.0, 241.1, 18.0, 283.4]]",living,1
+dev,voc12-2008_006566,extra,,"[[4.2, 244.2, 28.5, 260.1]]",unsure,1
+dev,voc12-2008_006997,extra,,"[[98.7, 170.5, 127.1, 194.8]]",living,3
 dev,voc12-2008_007477,extra,,"[[272.2, 197.1, 290.3, 205.3]]",neither,2
+dev,voc12-2008_007730,extra,,"[[303.3, 150.3, 346.7, 181.9]]",neither,1
 dev,voc12-2008_008073,extra,,"[[128.9, 183.1, 198.2, 270.0]]",living,0
 dev,voc12-2008_008185,extra,,"[[493.2, 229.8, 500.0, 252.2]]",unsure,2
 dev,voc12-2008_008387,extra,,"[[365.0, 220.7, 499.3, 332.2]]",likeness,1
@@ -65,11 +79,15 @@ dev,voc12-2009_000317,extra,,"[[294.4, 152.0, 499.9, 327.9]]",living,0
 dev,voc12-2009_002809,extra,,"[[18.2, 28.2, 148.0, 406.7]]",living,0
 dev,voc12-2009_003911,extra,,"[[314.1, 148.5, 373.5, 185.5]]",living,2
 dev,voc12-2009_004568,extra,,"[[113.9, 209.8, 144.7, 226.5]]",neither,3
+dev,voc12-2009_004713,extra,,"[[335.4, 53.9, 341.7, 58.0]]",living,3
 dev,voc12-2009_004959,extra,,"[[135.9, 283.0, 322.5, 422.9]]",living,0
 dev,voc12-2010_001599,extra,,"[[131.5, 181.6, 201.4, 224.6]]",living,3
 dev,voc12-2010_003743,extra,,"[[462.6, 139.7, 499.9, 250.8]]",living,1
 dev,voc12-2010_004071,extra,,"[[286.2, 120.3, 305.4, 142.7]]",living,3
 dev,voc12-2010_004071,extra,,"[[43.7, 220.2, 79.5, 243.8]]",living,3
+dev,voc12-2010_004431,extra,,"[[315.8, 95.6, 330.3, 104.6]]",living,3
+dev,voc12-2010_004657,extra,,"[[298.9, 182.2, 364.6, 253.3]]",neither,0
+dev,voc12-2010_005511,extra,,"[[284.9, 188.9, 332.9, 302.2]]",living,3
 dev,voc12-2010_005608,extra,,"[[327.7, 0.2, 499.3, 102.8]]",living,3
 dev,voc12-2010_005608,extra,,"[[321.0, 6.9, 499.7, 222.0]]",living,3
 dev,voc12-2011_000548,extra,,"[[70.4, 145.7, 107.1, 168.3]]",living,3
@@ -290,6 +308,7 @@ dev,oi-0013993f8e4d01c8,photo,,"[[451.3, 638.5, 474.2, 649.3]]",neither,0
 dev,oi-001efa9e9adb51ed,photo,,"[[272.0, 391.0, 560.0, 822.0]]",living,0
 dev,oi-0023df72be39e35e,photo,,"[[454.2, 315.0, 510.6, 349.6]]",neither,0
 dev,oi-00396bcc36855dc5,photo,,"[[221.5, 465.5, 231.7, 480.6]]",neither,0
+dev,oi-005f7d55311f615a,photo,,"[[329.6, 471.8, 431.8, 535.0]]",neither,0
 dev,oi-006918fd9644b03d,photo,,"[[454.4, 428.0, 532.6, 538.8]]",neither,0
 dev,oi-006c3f6acf194968,photo,,[],-,1
 dev,oi-00a44af11bcb3a87,photo,,"[[148.1, 189.6, 403.8, 626.9]]",neither,0
@@ -301,10 +320,12 @@ dev,oi-018e84cff57e512d,photo,,"[[571.0, 260.6, 823.8, 408.7]]",neither,0
 dev,oi-021308fcd9c9f98a,photo,,"[[265.5, 294.1, 281.8, 312.6]]",neither,0
 dev,oi-0295e2fdbdf74486,photo,,"[[239.6, 230.3, 296.2, 376.8]]",neither,0
 dev,oi-031e37f95fdea74c,photo,,"[[298.2, 711.0, 442.9, 828.2]]",neither,0
+dev,oi-036a67a52cb5ce34,photo,,"[[390.7, 55.4, 908.2, 644.7]]",likeness,0
 dev,oi-03866adfb348ada1,photo,,"[[724.1, 529.9, 809.9, 696.4]]",neither,0
 dev,oi-046178b88502dc6e,photo,,"[[33.3, 217.6, 417.6, 803.8]]",living,1
 dev,oi-04672079ef8c83ff,photo,,"[[627.2, 319.1, 646.8, 343.9]]",living,2
 dev,oi-04eaf727fa96031d,photo,,"[[288.0, 383.4, 330.2, 424.3]]",living,0
+dev,oi-05ee0cf762fa5936,photo,,"[[88.8, 74.0, 669.3, 964.3]]",likeness,0
 dev,oi-06cd4aed249f8bed,photo,,"[[156.2, 318.1, 389.1, 796.8]]",likeness,0
 dev,oi-06ff3890b060c50f,photo,,"[[168.3, 162.3, 865.6, 561.1]]",neither,0
 dev,oi-07b74b8a3d95b09e,photo,,"[[142.0, 338.8, 280.0, 473.9]]",living,1
@@ -327,15 +348,18 @@ dev,oi-12254efd761899a2,photo,,"[[99.0, 123.9, 308.5, 319.0]]",neither,0
 dev,oi-132905b65abc92ba,photo,,"[[503.1, 253.0, 583.0, 449.9]]",neither,0
 dev,oi-1346486d4039a456,photo,,"[[652.0, 224.3, 695.7, 240.9]]",neither,0
 dev,oi-13849acee7a54a90,photo,,"[[148.5, 486.9, 223.4, 608.0]]",living,2
+dev,oi-14cdd25d0feaa773,photo,,"[[258.2, 319.2, 524.5, 684.0]]",living,0
 dev,oi-153a6eb2b88a0c52,photo,,"[[307.5, 273.3, 380.4, 557.0]]",neither,0
 dev,oi-15c0a9e4fa21c47c,photo,,"[[543.1, 718.5, 664.5, 793.6]]",neither,0
 dev,oi-16a22858e8d633ed,photo,,"[[508.3, 311.2, 564.1, 350.0]]",neither,0
 dev,oi-17c3915cc4e2ae3f,photo,,"[[751.9, 309.8, 1023.9, 682.0]]",neither,0
+dev,oi-1a121ac909c38e24,photo,,"[[642.2, 201.8, 781.4, 368.3]]",neither,0
 dev,oi-1a2a44a4b6bd5607,photo,,"[[895.4, 607.0, 915.6, 627.7]]",neither,0
 dev,oi-1a487bba3e23bb58,photo,,"[[2.6, 0.0, 1019.7, 678.9]]",living,0
 dev,oi-1bf79f2bda829327,photo,,"[[82.3, 215.7, 575.5, 577.3]]",neither,0
 dev,oi-1c7eca7aaa4189f3,photo,,"[[173.5, 496.5, 345.6, 625.0]]",neither,0
 dev,oi-1d6f4f93f7f526f1,photo,,"[[57.0, 141.5, 612.8, 1010.5]]",neither,0
+dev,oi-1e3fafcff88d355c,photo,,"[[245.7, 70.1, 812.6, 637.4]]",neither,0
 dev,oi-1e5365cb59d12651,photo,,"[[296.3, 343.3, 389.8, 471.4]]",living,0
 dev,oi-2513df60367faeb5,photo,,"[[469.7, 2.1, 1022.2, 681.5]]",living,0
 dev,oi-27c35f8b6aa42895,photo,,"[[58.2, 532.7, 358.0, 642.5]]",neither,0
@@ -343,6 +367,7 @@ dev,oi-28abd7ce039e2764,photo,,"[[376.4, 262.1, 548.9, 348.9]]",living,unsure
 dev,oi-2929b8cba6ccab5f,photo,,"[[451.8, 293.2, 801.5, 551.9]]",neither,0
 dev,oi-29bc2a13b2f389cf,photo,,"[[134.8, 0.0, 682.4, 714.8]]",neither,0
 dev,oi-29f6e23aa8618a81,photo,,"[[381.2, 257.9, 422.8, 296.3]]",living,0
+dev,oi-2a140649c0d6eda2,photo,,"[[423.1, 707.8, 501.3, 787.6]]",neither,0
 dev,oi-2a66188d746ae366,photo,,"[[187.5, 179.3, 651.1, 532.3]]",likeness,0
 dev,oi-2bcd87df5c89f411,photo,,"[[763.5, 126.8, 861.4, 185.7]]",living,0
 dev,oi-2d08adca16b8c81d,photo,,"[[55.0, 574.5, 76.7, 607.9]]",neither,0
@@ -354,15 +379,19 @@ dev,oi-3149417e2222d3af,photo,,"[[795.5, 95.9, 876.0, 220.0]]",neither,0
 dev,oi-32cc92bdc228a75c,photo,,"[[466.8, 2.3, 736.3, 122.9]]",neither,0
 dev,oi-3316200e52e1e4f3,photo,,"[[327.2, 414.2, 440.5, 487.8]]",neither,0
 dev,oi-3351d2956e7d19d7,photo,,"[[556.2, 365.5, 619.5, 503.7]]",living,0
+dev,oi-341e9aab18cbdd4f,photo,,"[[609.9, 606.8, 699.8, 692.7]]",neither,0
 dev,oi-3435cb595a332948,photo,,"[[729.6, 193.8, 809.8, 268.1]]",living,0
+dev,oi-347d5b8bdff18dc9,photo,,"[[107.1, 76.3, 950.7, 622.9]]",neither,0
 dev,oi-348418330b60b246,photo,,"[[668.8, 169.0, 868.5, 461.7]]",living,1
 dev,oi-3675aae5c85b8c07,photo,,"[[740.1, 577.2, 1022.9, 767.6]]",neither,0
+dev,oi-36824a855a6f49af,photo,,"[[57.4, 7.6, 794.4, 629.5]]",living,1
 dev,oi-3721c0cdadfcf52a,photo,,"[[419.1, 144.0, 511.0, 265.1]]",neither,0
 dev,oi-37263baf47002373,photo,,"[[102.4, 227.8, 899.8, 583.5]]",living,0
 dev,oi-3779f98ff67aa7a0,photo,,"[[629.3, 326.9, 642.5, 337.2]]",neither,0
 dev,oi-39e3580d6d4c6bcd,photo,,"[[227.2, 272.0, 374.4, 460.9]]",living,3
 dev,oi-3ac7a2d6e994a0d4,photo,,[],-,0
 dev,oi-3cca02e5465db19e,photo,,"[[3.9, 136.4, 1022.7, 781.8]]",neither,0
+dev,oi-3e5c00647b236d01,photo,,"[[38.1, 34.0, 791.3, 1009.9]]",neither,0
 dev,oi-3e88ae5c0de2872d,photo,,"[[234.2, 222.9, 615.4, 637.9]]",living,0
 dev,oi-3f0b342639bef8d8,photo,,"[[20.6, 435.0, 241.0, 582.7]]",neither,0
 dev,oi-3f39259eb79d1638,photo,,"[[202.5, 201.9, 277.0, 262.0]]",neither,0
@@ -382,11 +411,15 @@ dev,oi-49155dd6a204be2c,photo,,"[[397.0, 160.0, 796.0, 636.0]]",living,3
 dev,oi-498d15d4a5530c8c,photo,,"[[418.1, 346.9, 548.8, 447.5]]",neither,0
 dev,oi-4a5c8e3359e0099c,photo,,"[[325.1, 319.9, 659.2, 557.9]]",living,1
 dev,oi-4a7bf9db624352a7,photo,,"[[196.3, 151.7, 617.3, 433.3]]",neither,0
+dev,oi-4a8bdae17ea17996,photo,,"[[343.6, 209.8, 499.0, 330.7]]",neither,0
+dev,oi-4b8b332bf8ffff3a,photo,,"[[171.0, 111.5, 658.2, 702.4]]",neither,0
 dev,oi-4b90c890c50ebd26,photo,,[],-,0
 dev,oi-4c849cc2d3c94522,photo,,"[[569.0, 289.0, 796.0, 407.0]]",living,0
+dev,oi-4e7814bf22111cc2,photo,,"[[374.8, 753.9, 614.4, 917.8]]",living,0
 dev,oi-4e80cb9f3b681f2e,photo,,[],-,0
 dev,oi-4f5079778865fe02,photo,,"[[103.0, 267.8, 425.0, 516.4]]",living,0
 dev,oi-5472aedd687f57a2,photo,,"[[642.8, 0.1, 839.2, 86.4]]",likeness,0
+dev,oi-54d7b687b0c8f552,photo,,"[[215.6, 38.0, 935.2, 761.2]]",neither,0
 dev,oi-5567a0c9450e6994,photo,,"[[454.7, 385.3, 611.2, 469.7]]",neither,0
 dev,oi-55715dce1f7e6590,photo,,"[[3.7, 1.8, 332.6, 678.3]]",neither,0
 dev,oi-56262fb5d681c113,photo,,"[[99.8, 195.4, 465.9, 513.9]]",living,0
@@ -394,14 +427,17 @@ dev,oi-5628ad78c4cacc7c,photo,,"[[461.5, 300.5, 567.6, 613.3]]",living,0
 dev,oi-5741b92c4c12ced6,photo,,"[[144.4, 278.8, 455.5, 469.4]]",neither,0
 dev,oi-574343e171cb4347,photo,,"[[266.5, 322.6, 464.3, 671.6]]",neither,0
 dev,oi-5819a90d4fdadd27,photo,,"[[58.9, 384.9, 307.8, 571.2]]",living,0
+dev,oi-5858194aa7fee8ea,photo,,"[[389.2, 56.3, 1007.0, 375.3]]",neither,0
 dev,oi-5882d40f6ce9a5d9,photo,,"[[457.2, 264.3, 520.7, 331.2]]",neither,0
 dev,oi-58f4d925ea9a6bd5,photo,,"[[581.6, 415.1, 854.7, 633.6]]",unsure,0
 dev,oi-5966ead9c6e9ecaf,photo,,"[[122.1, 80.6, 423.2, 613.2]]",neither,0
 dev,oi-59b0e36aa1c11c07,photo,,"[[24.6, 247.8, 115.9, 438.0]]",neither,0
+dev,oi-5a1e8aa4d5fcf46a,photo,,"[[374.4, 221.0, 675.2, 414.5]]",living,0
 dev,oi-5b18f16e9e0d715b,photo,,"[[453.1, 262.8, 529.7, 355.7]]",neither,0
 dev,oi-5d70d9fccaec616c,photo,,"[[362.9, 376.7, 406.7, 468.1]]",living,1
 dev,oi-5dc37c5c095c60b1,photo,,"[[196.0, 524.9, 245.8, 551.1]]",neither,0
 dev,oi-5dc7461703a2af50,photo,,"[[388.0, 331.9, 524.7, 486.1]]",neither,0
+dev,oi-5f18c3951a638e72,photo,,"[[66.7, 92.0, 353.6, 406.8]]",neither,0
 dev,oi-604594883572205d,photo,,[],-,0
 dev,oi-60d9653cf5a9dcd8,photo,,"[[450.1, 803.8, 621.7, 972.6]]",neither,0
 dev,oi-6197e8aea63867fa,photo,,"[[444.6, 319.6, 716.1, 471.3]]",neither,0
@@ -412,7 +448,9 @@ dev,oi-632cbecd6c0c59f2,photo,,"[[308.3, 183.8, 374.1, 329.6]]",neither,0
 dev,oi-637f563d8e1d60f3,photo,,"[[293.3, 694.2, 670.6, 921.8]]",neither,0
 dev,oi-639415d9fdba1e9b,photo,,"[[128.9, 544.7, 235.6, 601.3]]",neither,0
 dev,oi-63e9ffd9c95a2ed7,photo,,"[[732.4, 684.0, 992.1, 980.3]]",neither,0
+dev,oi-64dc5d63356d3297,photo,,"[[107.9, 139.4, 651.4, 1015.9]]",likeness,0
 dev,oi-653bc25df118899e,photo,,"[[241.4, 135.2, 338.2, 239.1]]",neither,0
+dev,oi-65e544c3c9a7d03c,photo,,"[[249.9, 0.8, 855.1, 568.8]]",neither,0
 dev,oi-660b1ff9ac618f34,photo,,"[[288.0, 130.8, 524.7, 676.7]]",neither,0
 dev,oi-666055b86f8885dc,photo,,"[[471.2, 234.6, 519.7, 271.8]]",neither,0
 dev,oi-6795e4db06d245c9,photo,,"[[432.5, 184.9, 620.1, 614.6]]",living,0
@@ -422,6 +460,7 @@ dev,oi-69a3bdbe98845c04,photo,,"[[464.6, 387.8, 519.7, 448.6]]",living,0
 dev,oi-6a5d21f4c3d79af7,photo,,"[[0.3, 312.2, 141.9, 462.9]]",likeness,0
 dev,oi-6e38f3c76a1b5fb2,photo,,"[[711.2, 480.3, 831.9, 571.8]]",neither,0
 dev,oi-6e46a462fbc634f0,photo,,"[[332.7, 351.8, 377.5, 393.4]]",neither,0
+dev,oi-70782506328fd533,photo,,"[[369.1, 0.8, 816.8, 678.4]]",likeness,0
 dev,oi-710bfa28d5f77ab2,photo,,[],-,0
 dev,oi-7203dde318769e70,photo,,"[[736.0, 273.6, 910.7, 408.1]]",living,0
 dev,oi-72ad18812405135f,photo,,"[[392.8, 303.4, 600.8, 520.2]]",neither,0
@@ -436,6 +475,7 @@ dev,oi-7f6544bbbc8c3fca,photo,,"[[412.2, 377.0, 853.0, 704.3]]",neither,0
 dev,oi-7fd6c2b3b05eddbc,photo,,"[[653.1, 123.2, 873.9, 377.6]]",neither,0
 dev,oi-7fdfa9f6c3c4a286,photo,,"[[918.1, 434.5, 971.7, 511.5]]",living,0
 dev,oi-804cd55e20d4a001,photo,,"[[141.9, 811.3, 681.0, 954.6]]",neither,0
+dev,oi-811cbc2e3394e99d,photo,,"[[29.8, 7.8, 913.8, 760.7]]",neither,0
 dev,oi-8154e2a20d5d0cb6,photo,,"[[153.2, 156.2, 441.2, 589.6]]",neither,0
 dev,oi-8369707ffe2f553d,photo,,"[[460.1, 273.0, 611.9, 432.2]]",neither,0
 dev,oi-84cbf55c403dfe2c,photo,,"[[399.8, 202.4, 615.1, 354.9]]",neither,0
@@ -449,6 +489,7 @@ dev,oi-8e4dc59ce5efee61,photo,,"[[174.7, 220.7, 736.0, 462.9]]",neither,0
 dev,oi-8f8b3690bc8e52a4,photo,,"[[37.7, 55.4, 722.6, 954.3]]",neither,0
 dev,oi-8fbe1df200aa50e0,photo,,"[[438.1, 269.6, 761.2, 439.3]]",neither,0
 dev,oi-92180982b904e47f,photo,,"[[444.9, 336.2, 1022.6, 681.8]]",neither,0
+dev,oi-9275a98d27712ee2,photo,,"[[413.1, 24.9, 846.1, 310.9]]",likeness,0
 dev,oi-93e39be088e99cab,photo,,"[[267.4, 158.8, 318.9, 197.2]]",neither,0
 dev,oi-949d7a575afdd67e,photo,,"[[697.1, 143.5, 1016.0, 504.1]]",neither,0
 dev,oi-9633b59bec4f3067,photo,,"[[534.6, 356.7, 585.4, 416.6]]",living,0
@@ -477,8 +518,10 @@ dev,oi-a4a0ae45199b00fc,photo,,"[[728.3, 393.2, 985.4, 514.9]]",neither,0
 dev,oi-a58eab17283fe1b9,photo,,"[[504.0, 337.0, 546.0, 397.0]]",living,0
 dev,oi-a68e04f594960858,photo,,"[[831.4, 448.4, 871.8, 493.8]]",neither,0
 dev,oi-a75aa31e5a9eb849,photo,,"[[351.4, 157.0, 634.9, 410.1]]",living,0
+dev,oi-a8d32841f5a73770,photo,,"[[0.0, 13.9, 621.7, 765.1]]",neither,0
 dev,oi-a97d65d7d9dd6ea1,photo,,"[[324.9, 272.2, 596.1, 709.5]]",living,2
 dev,oi-aadea51641b52052,photo,,"[[472.6, 461.0, 551.2, 572.6]]",neither,0
+dev,oi-adb66499f76fba9f,photo,,"[[423.0, 300.2, 682.9, 391.0]]",living,0
 dev,oi-adfece8d6a5fbe4b,photo,,"[[315.1, 74.1, 991.1, 705.0]]",neither,0
 dev,oi-ae072ed2040f07f1,photo,,"[[681.0, 496.6, 704.6, 516.4]]",living,3
 dev,oi-afae146e35c85149,photo,,"[[3.4, 0.6, 1022.2, 563.5]]",neither,0
@@ -489,17 +532,20 @@ dev,oi-b27d2fea2f32f26d,photo,,"[[439.5, 155.3, 929.4, 754.4]]",neither,0
 dev,oi-b311b8d6f92d4444,photo,,"[[365.6, 139.6, 484.1, 344.6]]",neither,0
 dev,oi-b3ad0d87a387cfbd,photo,,"[[219.7, 24.6, 663.2, 456.0]]",living,0
 dev,oi-b45eefa162c13cbb,photo,,[],-,0
+dev,oi-b5d3fa23220a58b1,photo,,"[[5.1, 0.5, 1012.9, 681.9]]",neither,0
 dev,oi-b63e1a2e33f5b5a1,photo,,[],-,0
 dev,oi-b6b1ba0236e94f54,photo,,"[[329.0, 268.1, 844.8, 554.8]]",living,1
 dev,oi-b77c8394f5663130,photo,,"[[183.7, 229.7, 208.0, 269.3]]",living,0
 dev,oi-b87b7c35387a6e96,photo,,"[[423.3, 294.4, 566.6, 504.3]]",living,0
 dev,oi-b8845a0aee3f5d58,photo,,"[[441.6, 311.7, 521.2, 393.6]]",neither,0
 dev,oi-b8cb69a1d60cd9fd,photo,,"[[469.5, 369.7, 600.7, 500.9]]",living,0
+dev,oi-ba8e846647143726,photo,,"[[22.0, 54.4, 1018.1, 692.9]]",neither,0
 dev,oi-bb0cfdbdbe3fad47,photo,,"[[75.0, 88.6, 889.2, 833.9]]",neither,0
 dev,oi-bcfddd90a952862d,photo,,"[[782.9, 93.1, 898.0, 237.7]]",neither,0
 dev,oi-bdb6c180c6157180,photo,,"[[261.8, 475.7, 377.6, 540.4]]",living,1
 dev,oi-bfd98a19be74a5a1,photo,,"[[280.2, 563.2, 326.3, 632.7]]",living,0
 dev,oi-c28394c00b8dcba7,photo,,"[[206.9, 0.0, 400.6, 321.6]]",neither,0
+dev,oi-c33c51019209747b,photo,,"[[380.6, 284.2, 457.5, 409.6]]",living,0
 dev,oi-c58c22e0d77ddbfa,photo,,"[[872.1, 256.3, 933.7, 299.3]]",neither,0
 dev,oi-c58ca292c44a9ec5,photo,,[],-,0
 dev,oi-c5ac0bd11698d603,photo,,"[[401.7, 286.4, 593.9, 424.1]]",neither,0
@@ -508,14 +554,17 @@ dev,oi-c8b6a9a1e1f0e414,photo,,"[[464.9, 296.2, 548.9, 402.4]]",neither,0
 dev,oi-c9a0abfdd1de8cb5,photo,,"[[480.6, 306.2, 564.5, 410.0]]",living,0
 dev,oi-c9b83c800b39edb5,photo,,"[[267.3, 484.2, 347.5, 544.3]]",neither,0
 dev,oi-ca26ea037c7ebf7d,photo,,"[[308.4, 314.0, 405.2, 366.5]]",neither,0
+dev,oi-cabfd628f9a1b0c1,photo,,"[[328.8, 15.1, 1024.0, 465.1]]",living,1
 dev,oi-cb660ec54ca95f29,photo,,"[[399.9, 87.9, 459.9, 192.6]]",neither,0
 dev,oi-cc8efd1cbabc6993,photo,,"[[0.2, 415.2, 619.3, 765.1]]",neither,0
 dev,oi-cc9cffe5cd17c6b7,photo,,"[[155.4, 24.9, 283.8, 208.9]]",neither,0
 dev,oi-cce29609cb3b1dfe,photo,,"[[256.6, 183.7, 644.5, 444.2]]",living,0
+dev,oi-ccf8396c2b6e1d9b,photo,,"[[188.3, 54.8, 271.1, 100.5]]",likeness,0
 dev,oi-cd7c8c4b72e7a579,photo,,"[[483.3, 357.5, 564.4, 459.1]]",neither,0
 dev,oi-cde63e161c96abcf,photo,,[],-,0
 dev,oi-cdf1db0532afeaac,photo,,"[[362.1, 317.7, 651.9, 407.4]]",neither,0
 dev,oi-ce3334e206e1adb8,photo,,"[[431.7, 849.3, 472.7, 890.6]]",neither,0
+dev,oi-cecb4867005422d5,photo,,"[[485.1, 270.7, 595.8, 323.8]]",living,0
 dev,oi-cefed405f04174fa,photo,,"[[721.9, 131.3, 789.1, 158.9]]",living,0
 dev,oi-d3c0c5224f6e761c,photo,,"[[439.9, 138.7, 651.2, 366.9]]",likeness,0
 dev,oi-d4b7c7902547d88d,photo,,"[[261.9, 286.9, 326.8, 370.3]]",neither,0
@@ -541,6 +590,8 @@ dev,oi-dfc41907cf043515,photo,,"[[433.9, 305.6, 544.0, 378.0]]",living,0
 dev,oi-e09049b6c0a4e057,photo,,"[[49.3, 177.3, 710.0, 472.8]]",neither,0
 dev,oi-e1ced8d7f5af58a7,photo,,"[[122.4, 323.7, 295.8, 409.4]]",neither,0
 dev,oi-e1dab93ddabd7894,photo,,"[[456.6, 297.9, 519.2, 447.1]]",neither,0
+dev,oi-e22363d7a7086ac9,photo,,"[[670.1, 315.7, 804.8, 422.9]]",neither,0
+dev,oi-e234b38b41827bb0,photo,,"[[431.4, 185.0, 575.4, 324.5]]",living,0
 dev,oi-e409cf761c96854a,photo,,"[[658.0, 28.5, 827.4, 202.5]]",neither,0
 dev,oi-e4522fee1a852e06,photo,,"[[70.3, 84.4, 902.5, 918.3]]",neither,0
 dev,oi-e6fc3202096f3ac2,photo,,"[[260.8, 652.8, 281.6, 688.0]]",unsure,unsure
@@ -549,12 +600,16 @@ dev,oi-e8406faf1ec02a06,photo,,"[[521.9, 57.7, 796.0, 399.9]]",likeness,0
 dev,oi-e8afcb9d7006b917,photo,,"[[19.2, 14.5, 658.0, 555.5]]",neither,0
 dev,oi-e938e8f297e34c07,photo,,"[[763.4, 485.9, 805.8, 588.0]]",neither,0
 dev,oi-ea84dbd9c02dc07d,photo,,"[[381.9, 259.6, 732.8, 901.1]]",living,0
+dev,oi-ed899ea2c04ba043,photo,,"[[38.6, 71.3, 733.1, 714.7]]",neither,0
 dev,oi-ed8a96cd9ab3d47f,photo,,"[[277.5, 299.8, 596.6, 506.6]]",neither,0
 dev,oi-ee0db0d391f51380,photo,,"[[403.2, 353.6, 478.4, 510.4]]",neither,0
 dev,oi-f306c4e8fca6aa07,photo,,"[[326.4, 406.9, 373.5, 453.5]]",neither,0
 dev,oi-f32ad317d83b907f,photo,,"[[728.3, 240.6, 778.2, 357.8]]",living,1
+dev,oi-f3c9ccfab0b9aa8a,photo,,"[[528.2, 384.7, 628.0, 439.3]]",neither,0
 dev,oi-f546eff826c5ce07,photo,,"[[168.8, 337.3, 808.2, 497.6]]",neither,0
 dev,oi-f673e73aa22a2fa5,photo,,[],-,0
+dev,oi-f6d8eb68f3aa8717,photo,,"[[542.7, 237.7, 754.6, 344.1]]",living,0
+dev,oi-f7adc54adb86901b,photo,,"[[685.8, 347.2, 986.2, 487.0]]",living,0
 dev,oi-f7f99b0ce317b1e4,photo,,"[[98.4, 206.8, 900.3, 849.9]]",neither,0
 dev,oi-fa8afcdd781eca37,photo,,"[[25.1, 366.1, 400.9, 501.6]]",neither,0
 dev,oi-fb57e7983db84185,photo,,"[[111.1, 52.1, 994.7, 766.5]]",neither,0
