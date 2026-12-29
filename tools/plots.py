@@ -542,10 +542,10 @@ def species_small_training() -> Figure:
     return fig
 
 
-def read_species_curves() -> dict[tuple[str, str], np.ndarray]:
+def read_species_curves(folder: str = "") -> dict[tuple[str, str], np.ndarray]:
     """For each kind of test photo and `with` or `without` location: threshold, photos, named, correct, expected."""
     curves = {}
-    with (ROOT / "identify" / "results" / "curves.csv").open() as file:
+    with (ROOT / "identify" / "results" / folder / "curves.csv").open() as file:
         for sample, location, *numbers in list(csv.reader(file))[1:]:
             curves.setdefault((sample, location), []).append([*map(float, numbers)])
     return {key: np.array(rows).T for key, rows in curves.items()}
@@ -582,10 +582,10 @@ def species_confidence() -> Figure:
     return fig
 
 
-@plot
-def species_thresholds() -> Figure:
-    """What different confidence thresholds mean for species that the model covers and for others."""
-    curves, results = read_species_curves(), read_species_results()
+def plot_thresholds(curves: dict, settings: dict, start: int = 50) -> Figure:
+    """What different confidence thresholds mean for species that the model covers and for others. `settings` has the
+    percentages for the three settings of `--accuracy`: photos that get a species name, how many of the names are
+    correct, and photos of other species that get one. `start` is the left end of the x-axis."""
     fig, (known, unknown) = figure(1, 2, height=4.8, sharex=True)
     for location, color in (("without", ORANGE), ("with", BLUE)):
         _, photos, named, correct, _ = curves["natural", location]
@@ -594,12 +594,9 @@ def species_thresholds() -> Figure:
         x = 100 * named / photos
         known.plot(x, 100 * correct / named, color=color, label=name)
         unknown.plot(x, 100 * wrong / others, color=color, label=name)
-        test = results[f"test, {location} place"]
         for target in ("90%", "95%", "98%"):
-            answer = test["natural"]["answers"][target]["species"]
-            other = test["species without a label"]["answers"][target]["species"]
-            for axes, y in ((known, answer["right"]), (unknown, other["named"])):
-                x, y = 100 * answer["named"], 100 * y
+            x, right, other = settings[location, target]
+            for axes, y in ((known, right), (unknown, other)):
                 dot(axes, x, y, color)
                 text = target
                 if axes == known and target == "98%":
@@ -612,12 +609,45 @@ def species_thresholds() -> Figure:
     unknown.set_title("Other species that get a wrong name (%)")
     for axes in (known, unknown):
         axes.set_xlabel("Photos that get a species name (%)")
-    known.set_xlim(50, 109)
-    known.set_xticks(range(50, 101, 10))
+    known.set_xlim(start, 109)
+    known.set_xticks(range(start, 101, 10))
     known.set_ylim(86, 100)
     unknown.set_ylim(0, 101)
     known.legend(loc="lower left")
     return fig
+
+
+@plot
+def species_thresholds() -> Figure:
+    """The thresholds of the larger species model."""
+    results, settings = read_species_results(), {}
+    for location in ("without", "with"):
+        test = results[f"test, {location} place"]
+        for target in ("90%", "95%", "98%"):
+            answer = test["natural"]["answers"][target]["species"]
+            other = test["species without a label"]["answers"][target]["species"]
+            values = answer["named"], answer["right"], other["named"]
+            settings[location, target] = [100 * value for value in values]
+    return plot_thresholds(read_species_curves(), settings)
+
+
+@plot
+def species_small_thresholds() -> Figure:
+    """The thresholds of the small species model, after they were raised."""
+    path = ROOT / "evaluation" / "species" / "results" / "test-small-raised.json"
+    results, settings = json.loads(path.read_text()), {}
+    for location in ("without", "with"):
+        for target in ("90%", "95%", "98%"):
+            named, wrong, other = (
+                results[f"{question} at {target}, {photos}, {location} location"]["new"]
+                for question, photos in (
+                    ("gets a species", "natural"),
+                    ("wrong species names", "natural"),
+                    ("gets a species", "unlisted"),
+                )
+            )
+            settings[location, target] = named, 100 - wrong, other
+    return plot_thresholds(read_species_curves("small"), settings, start=40)
 
 
 @plot

@@ -12,6 +12,7 @@ of evaluation/PLAN-smaller-models.md. The intervals contain 95% of 2,000 random 
 import argparse
 import json
 import math
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -28,8 +29,9 @@ TARGETS = (90, 95, 98)
 RARE = 100
 # Files for browsers have a fixed batch size of one, and stand for an unknown location with this number instead of NaN.
 UNKNOWN = -9999
-THREADS = 6
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+# Files for browsers identify this many birds at a time. On the CPU, each gets one thread.
+THREADS = 6 if DEVICE == "cuda" else len(os.sched_getaffinity(0))
 
 
 def answer_all(
@@ -61,7 +63,10 @@ def add_ranks(result: pd.DataFrame, facts: dict, kind: str, prefix: str = "") ->
 
 def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
     providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-    session = onnxruntime.InferenceSession(file, providers=providers)
+    options = onnxruntime.SessionOptions()
+    if DEVICE == "cpu":
+        options.intra_op_num_threads = 1
+    session = onnxruntime.InferenceSession(file, options, providers=providers)
     facts = session.get_modelmeta().custom_metadata_map
     side = int(facts["beaker.input_size"])
     names = [line.split("\t") for line in facts["beaker.species"].split("\n")]
