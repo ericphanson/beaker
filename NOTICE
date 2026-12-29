@@ -49,6 +49,11 @@ SOFTWARE.
 
 ------------------------------------------------------------------------------
 
+beaker's quality model was trained on scores that PaQ-2-PiQ (https://github.com/baidut/paq2piq) made, whose terms are
+the same MIT License as above, with this notice: Copyright (c) 2024 Zhenqiang Ying
+
+------------------------------------------------------------------------------
+
 The table of bird families (beaker/src/families.txt) is derived from AviList: AviList Core Team. 2025. AviList:
 The Global Avian Checklist, v2025. https://doi.org/10.2173/avilist.v2025. It is licensed under the Creative
 Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/. Changes: only the
