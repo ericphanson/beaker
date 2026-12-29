@@ -30,11 +30,12 @@ const versions = ['one', 'two', 'three'].map(assemble);
 for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',')) {
   describe(name, () => {
     let browser, context, page, server, site;
+    const log = [];
     before(async () => {
       browser = await playwright[name].launch();
       context = await browser.newContext();
       site = () => versions[0];
-      server = await serve(path => site(path));
+      server = await serve(path => site(path), 0, { log });
       page = await context.newPage();
     });
     after(async () => {
@@ -58,6 +59,21 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     test('the first visit gets threads', async () => {
       assert.equal(await open(''), 'one');
       assert.equal(await page.evaluate(() => new SharedArrayBuffer(8).byteLength), 8);
+    });
+
+    test('the program is downloaded once, in the smaller file', async () => {
+      await page.waitForFunction(() => window.started);
+      const programs = log.map(({ path }) => path).filter(path => path.includes('.wasm'));
+      assert.deepEqual(programs, ['app-one/beaker-gui_bg.wasm.zst']);
+    });
+
+    test('the program is found without the smaller file, too', async () => {
+      const server = await serve(path => (path.endsWith('.zst') ? temporary : versions[0]));
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(server.address);
+      await page.waitForFunction(() => crossOriginIsolated && window.started);
+      await page.context().close();
+      server.close();
     });
 
     test('a preview has its own service worker', async () => {

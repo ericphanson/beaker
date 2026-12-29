@@ -339,8 +339,20 @@ function store(key, text) {
   quietly(() => localStorage.setItem(key, text));
 }
 
+const cutouts = new Map();
+function cutout(name) {
+  if (!cutouts.has(name)) {
+    cutouts.set(name, undefined);
+    fetch(`${EXAMPLES}cutouts/${name}`).then(async answer => {
+      if (answer.ok) cutouts.set(name, new Uint8Array(await answer.arrayBuffer()));
+      beaker.wake();
+    }).catch(() => {}); // Then its place stays empty
+  }
+  return cutouts.get(name);
+}
+
 export const beaker = {
-  keep, pick, own, removeOwn, address, via, push, replace, stayAwake, stored, store,
+  keep, pick, own, cutout, removeOwn, address, via, push, replace, stayAwake, stored, store,
   // Starts the worker with the compiled program. `program` has the functions that beaker-gui exports, once `ready` is
   // resolved.
   begin: (compiled, program, ready) => {

@@ -15,21 +15,27 @@
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; -webkit-tap-highlight-color: transparent }
   @media (prefers-color-scheme: dark) { html, body { background: #1e1e1e; color: #f0f0f0 } }
   #safe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
-  #loading { position: fixed; inset: 0; display: grid; place-content: center; font: 17px/1.4 system-ui, sans-serif; color: #454545; text-align: center; padding: 24px }
+  #loading { position: fixed; z-index: 1; inset: 0; background: inherit; display: grid; place-content: center; gap: 16px; font: 17px/1.4 system-ui, sans-serif; color: #454545; text-align: center; padding: 24px; animation: appear 0s 0.3s backwards }
+  @media (prefers-color-scheme: dark) { #loading { color: #c8c8c8 } }
+  progress { width: 200px; accent-color: currentcolor }
+  @keyframes appear { from { visibility: hidden } }
 </style>
 <div id="safe"></div>
-<div id="loading"></div>
+<div id="loading">Loading beaker<progress hidden></progress></div>
 <canvas id="beaker"></canvas>
 <script type="module">
   const loading = document.getElementById('loading');
-  setTimeout(() => { loading.textContent ||= 'Loading beaker'; }, 700);
+  const program = './app/beaker-gui_bg.wasm';
   // Threads need headers that only the service worker adds here, so the first visit loads the page a second time.
   const isolate = async () => {
+    navigator.serviceWorker.onmessage = ({ data }) => Object.assign(loading.lastChild, { hidden: false, value: data.loaded });
     const reloaded = `reloaded ${location.pathname}`;
     if (crossOriginIsolated) return sessionStorage.removeItem(reloaded);
     const { installing, waiting, active } = await navigator.serviceWorker.register('sw.js');
     if (sessionStorage.getItem(reloaded)) return; // It did not help, so go on without threads
     const worker = installing ?? waiting ?? active;
+    const soon = ['./', program, './app/page.js', './app/beaker-gui.js', './app/session_web.js', './app/worker.js'];
+    worker.postMessage({ soon: soon.map(file => new URL(file, location).href) });
     while (!['activated', 'redundant'].includes(worker.state)) {
       await new Promise(resolve => worker.addEventListener('statechange', resolve, { once: true }));
     }
@@ -40,19 +46,18 @@
   await isolate().catch(error => console.warn('No threads:', error));
 
   try {
-    const { beaker } = await import('./app/page.js');
-    window.beaker = beaker;
     const start = performance.now();
     // The page and its worker run the same program.
-    const compiling = WebAssembly.compileStreaming(fetch('./app/beaker-gui_bg.wasm'));
-    const program = await import('./app/beaker-gui.js');
+    const compiling = WebAssembly.compileStreaming(fetch(program));
+    const [{ beaker }, app] = await Promise.all([import('./app/page.js'), import('./app/beaker-gui.js')]);
+    window.beaker = beaker;
     const compiled = await compiling;
-    const ready = program.default({ module_or_path: compiled });
-    beaker.wake = program.wake;
-    beaker.begin(compiled, program, ready);
+    const ready = app.default({ module_or_path: compiled });
+    beaker.wake = app.wake;
+    beaker.begin(compiled, app, ready);
     await ready;
     window.started = performance.now() - start;
-    loading.remove();
+    requestAnimationFrame(() => loading.remove()); // After the first picture, which beaker has asked for before
     navigator.serviceWorker?.controller?.postMessage({ started: './app/' });
   } catch (error) {
     loading.textContent = 'Beaker cannot start in this browser. It needs WebAssembly and WebGL 2.';
