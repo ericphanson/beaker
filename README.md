@@ -280,15 +280,14 @@ On Macs with Apple silicon and macOS 15 or newer, beaker runs its larger models 
 
 | | 1 photo | 24 photos | 192 photos |
 |---|---|---|---|
-| `detect`, `cull` | 0.1 s | 0.2 s | 1.2 s |
-| `identify` | 0.2 s | 0.4 s | 2.2 s |
-| `cutout` | 0.2 s | 0.5 s | 4.4 s |
+| `detect` | 0.2 s | 0.3 s | 1.6 s |
+| `cull` | 0.2 s | 0.3 s | 2.1 s |
+| `identify` | 0.2 s | 0.4 s | 2.9 s |
+| `cutout` | 0.2 s | 0.6 s | 5.5 s |
 
-We measured these times with beaker 0.7, which had a larger detector and its own implementation of it for this GPU. The present one uses Core ML, and hasn't been measured on this MacBook yet.
+`detect` is slower here than in beaker 0.7 (0.1 s for 1 photo, 0.2 s for 24), which had its own implementation of the larger detector for this GPU.
 
-On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about 10 times as long as its GPU. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect` and 2.3 seconds with `identify` of beaker 0.7. `cutout` took about 30% longer than `detect`. On another server, one run of the present detector takes 80 ms with 4 threads instead of 127 ms. [More on speed and devices](./docs/reference.md#speed-and-devices)
-
-We measured the times of `identify` with the larger species model of beaker 0.7. With the present one, it takes 9% less time for 1 photo and 16% less for 24 photos on the same MacBook. On a CPU, the present model takes less than half as long per bird.
+On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about as long as its GPU for 1 photo, and 3 to 6 times as long for 24 and 192 photos. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect` and 2.3 seconds with `identify` of beaker 0.7. `cutout` took about 30% longer than `detect`. On another server, one run of the present detector takes 80 ms with 4 threads instead of 127 ms. [More on speed and devices](./docs/reference.md#speed-and-devices)
 
 ## Limitations
 
