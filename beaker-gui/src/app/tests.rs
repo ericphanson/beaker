@@ -2446,6 +2446,23 @@ fn the_end_says_what_happened_to_photos_without_birds() {
     assert!(!sees(&gui, "without a bird"), "{}", all(&gui));
 }
 
+#[test]
+fn names_that_change_are_not_finished() {
+    let mut gui = opened(PHONE);
+    let records = answers().into_iter().flatten().enumerate();
+    let known = Known {
+        records: records.collect(),
+        outdated: [0, 1].into(),
+        ..Known::default()
+    };
+    let failed = News::Analyzed(6, Err("it is cut short".into()));
+    send(&mut gui, [News::Known(known), failed]);
+    assert_sees(&gui, &["Names in 5 of 7"]);
+    assert_eq!(gui.state().status.share(), 5.0 / 7.0);
+    send(&mut gui, [News::Analyzed(0, answers().swap_remove(0))]);
+    assert_sees(&gui, &["Names in 6 of 7"]);
+}
+
 /// The command knows neither ratings that are not in XMP files nor corrected names.
 #[test]
 fn the_command_is_only_offered_if_it_does_the_same() {

@@ -492,6 +492,7 @@ impl App {
                 }
             }
             News::Analyzed(photo, Ok(record)) => {
+                self.status.outdated.remove(&photo);
                 self.collection.note(photo, record);
                 self.forget_others([photo]);
                 let own = kept::own(&self.collection, [photo], &self.entries);
@@ -551,6 +552,7 @@ impl App {
 
     fn know(&mut self, known: Known) {
         self.is_known = true;
+        self.status.outdated = known.outdated;
         for (photo, record) in known.records {
             self.collection.note(photo, record);
         }

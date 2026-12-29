@@ -2,7 +2,7 @@
 //! same few functions. Results come back as `News` through one channel, and work that takes long stops when its
 //! `Handle` is dropped.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -85,6 +85,8 @@ pub enum News {
 #[derive(Default)]
 pub struct Known {
     pub records: Vec<(usize, Record)>,
+    /// The photos among them whose birds get other names, because these were made with other options.
+    pub outdated: HashSet<usize>,
     /// The owner's stars in XMP files.
     pub stars: Vec<(usize, Option<u8>)>,
     pub diary: HashMap<PathBuf, crate::kept::Entry>,

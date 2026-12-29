@@ -111,7 +111,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         let of = [named, status.all]
             .map(|count| grouped(count as u64))
             .join(" of ");
-        bar(ui, "Naming birds", &of, named as f32 / status.all as f32);
+        bar(ui, "Naming birds", &of, status.share());
     }
     if let Some(problem) = &status.nameless {
         ui.add_space(10.0);

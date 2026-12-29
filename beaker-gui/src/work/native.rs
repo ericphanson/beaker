@@ -181,6 +181,8 @@ pub fn open(
                 .enumerate()
                 .filter(|(_, stars)| stars.is_some())
                 .collect(),
+            // Birds with old names are not among them.
+            outdated: Default::default(),
             diary: diary.entries(),
         }));
         let is_new = |photo: &&usize| lines[**photo].record.width.is_none();

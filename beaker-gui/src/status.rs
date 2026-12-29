@@ -1,5 +1,7 @@
 //! What beaker is doing in the background, for the views to show.
 
+use std::collections::HashSet;
+
 use beaker::models::Role;
 use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
 
@@ -58,6 +60,8 @@ pub struct Status {
     pub failed: usize,
     /// How many of those that are analyzed have birds that nobody has tried to name. In a browser, names come later.
     pub unnamed: usize,
+    /// Photos whose birds have names, but get other ones.
+    pub outdated: HashSet<usize>,
     /// Why birds get no names.
     pub nameless: Option<String>,
     pub saving: Option<Stage>,
@@ -144,11 +148,11 @@ impl Status {
     /// Counts the photos after a change.
     pub fn count(&mut self, collection: &Collection, with_names: bool) {
         self.all = collection.photos.len();
-        let is_unnamed = |photo: &&Photo| {
+        let is_unnamed = |(number, photo): &(usize, &Photo)| {
             let mut birds = photo.birds().iter();
-            birds.any(|bird| bird.species.is_none())
+            self.outdated.contains(number) || birds.any(|bird| bird.species.is_none())
         };
-        let unnamed = collection.photos.iter().filter(is_unnamed);
+        let unnamed = collection.photos.iter().enumerate().filter(is_unnamed);
         self.unnamed = if with_names { unnamed.count() } else { 0 };
         self.failed = collection.failed().count();
         let done = self.all - collection.unanalyzed().len();
@@ -169,8 +173,13 @@ impl Status {
         self.needs_models = false;
     }
 
+    /// How much of what `short_numbers` counts is done.
     pub fn share(&self) -> f32 {
-        self.done as f32 / self.all.max(1) as f32
+        let done = match self.done < self.all {
+            true => self.done,
+            false => self.all - self.unnamed,
+        };
+        done as f32 / self.all.max(1) as f32
     }
 
     /// `Birds in 412 of 1,204`, and once these are found, `Names in 30 of 1,204`
