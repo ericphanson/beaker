@@ -9,7 +9,7 @@ You need Rust 1.93 or newer (`rustup update`), `just` and `cargo-nextest`. Both 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
 curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin   # latest/mac on macOS
-just models   # download the models for the end-to-end tests, about 120 MB
+just models   # download the models for the end-to-end tests, about 100 MB
 ```
 
 ## Commands

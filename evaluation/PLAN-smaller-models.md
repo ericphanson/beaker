@@ -208,6 +208,43 @@ None of the test photos have been looked at. "Behind" means the difference to th
 
 The times are from the rented machine on which we also trained, so only their ratios mean something.
 
+### Choice of the files for the test
+
+The training ended on 29 December at 12:10 UTC, after 12 million samples. We chose everything in this section with the validation photos, before opening the test photos.
+
+- **The image network alone** gets 88.6% of the balanced validation photos right, and the present one 88.4%. The gap that we expected to be 1.0 point is gone.
+- **A correction for rare species.** The first version of the file would probably have failed S2: for species with fewer than 100 observations, it lost 2.0 points
+  without location [−2.8, −1.2] and 1.0 with it [−1.6, −0.4]. We had raised the limit from 130 to 300 photos per species, but there are no more photos of
+  rare species. So common species were up to 2.3 times as frequent as in the training of the present network, and the new network preferred them. We
+  subtract the logarithm of this ratio from the bias of each species ([`rebalance.py`](../identify/rebalance.py)). This undoes the change of the
+  frequencies and has no parameter to choose. Half of the correction helped half as much, and one and a half times as much would have helped rare species a little more,
+  but we kept the exact one.
+- **Coarser weights:** 4 levels (the root mean square of the weights in rounding steps), with [`coarsen.py`](../identify/coarsen.py). This is the finest rounding
+  below the limit of 13 MB. With 3 levels (11.9 MB), the results are almost the same. The present network has 2 levels, as decided
+  [above](#coarser-weights-without-training).
+- **The temperature and the thresholds** of the small network are fitted again after rounding, as in `evaluate.py`. The present network with coarser weights keeps its old ones.
+
+| Validation photos, species right | Download | natural | with location | balanced | with location | rare | with location |
+|---|---|---|---|---|---|---|---|
+| Present file | 26.6 MB | 87.5% | 93.7% | 87.5% | 93.1% | 83.8% | 89.4% |
+| Present, coarser weights | 14.9 MB | −0.5 | −0.3 | −0.6 | −0.2 | −0.7 | −0.6 |
+| Small, without the correction | 12.7 MB | +0.7 | +0.4 | −0.2 | −0.1 | **−2.0** | −1.0 |
+| **Small** | **12.7 MB** | +0.8 [+0.4, +1.1] | +0.5 [+0.2, +0.7] | +0.1 [−0.1, +0.3] | +0.4 [+0.2, +0.6] | +0.2 [−0.6, +0.8] | +0.9 [+0.2, +1.7] |
+
+These are 19,350 natural and 36,404 balanced photos, 4,027 of them of species with fewer than 100 observations. The small network's "sure" answers are wrong in 1.8 to 2.0% of the
+cases, as before (at most +0.12 points), and 0.8 to 3.6 points more birds get a species.
+
+The small network is 2.3 times as fast as the present one with one and two threads in WebAssembly and natively, needs 78% of the memory (275 instead of 352 MB), and takes 5.5 instead of 6.7 ms with WebGPU.
+So it meets S1, S2, S3 and S5 on the validation photos, and we open the test photos.
+
+**Files of the test**, run by `compare.py` in ONNX Runtime on a GPU:
+
+| | File | MD5 |
+|---|---|---|
+| Present | `bird-species-model-v1.0.0-web.onnx` | `5dc3c508016858c61633f890ac523579` |
+| Small | `balanced-c4-web.onnx` | `ff106e5db84fa35fa48a44fc0b0be5a4` |
+| Present, coarser weights | `species-c2-336.onnx` | `0090b73996f482e16c26a05e0b7355bb` |
+
 ### Test
 
 The test photos of [identify/](../identify/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They
@@ -222,5 +259,56 @@ All comparisons are photo by photo with the present model, with 95% intervals ov
 | S4 | Birds of `unlisted` species that get a name: at most 2 points more |
 | S5 | Download at most 13 MB, at least twice as fast with one and two threads and natively, at most 80% of the memory, not slower with WebGPU |
 
+We leave out 36 test photos in all comparisons, because a training photo with the same label shows almost the same picture (the correlation of their thumbnails with
+16 x 16 gray pixels is at least 0.985). They are listed in [left-out.csv](species/left-out.csv). We also report the results with them. This was decided on 29 December,
+during the training, and without looking at any answers for these photos.
+
 If S1, S2, S3 or S5 fails, beaker doesn't use the network. If only S4 fails, we raise the thresholds on the validation photos and document it. Macs keep the present network
-until their engines support the new one.
+until their engines support the new one. (Added afterwards: Core ML has supported it since the same day, so all devices use the small network.)
+
+### After the test: higher thresholds
+
+The test ran on 29 December ([log](species/OPENED.md), [results](species/RESULTS.md)). The small model passed all criteria except S4, so we raise its thresholds, as planned above.
+We wrote this section before applying the new thresholds to the test photos.
+
+- **Rule:** the validation photos have hardly any species that the model doesn't cover, so we simulate them. For each photo, we remove the correct species
+  from the list of answers, so that every species name is wrong. We raise the threshold for the species until this happens at most as often as with the present model, for the natural and
+  for the balanced photos. The thresholds for the genus and the family are chosen again for the remaining photos, as before
+  ([`unknown.py`](../identify/unknown.py)). This only uses validation photos, and the same rule applies to all six settings.
+- **On the validation photos**, the simulation shows the same weakness as the test: at the default setting, the small model named 8.0% of the simulated unknown species instead of 5.8% (balanced,
+  without location), and 10.4% instead of 7.0% with location. We could have found this before the test. With the new thresholds, it names 5.8% and 7.0%. The species
+  names that it gives for known species are wrong in 1.6% of the cases instead of 2.0%, and 63.4% of the balanced photos get a species instead of 66.4% with the present model
+  (with location, 81.8% instead of 82.1%).
+- **This is not a second test.** The weights and the most likely species don't change, so S1, S2 and S5 stay as they are. We apply the thresholds once to the
+  answers from the test and report the result, but S4 counts as failed. A real test would need new photos of species that the model doesn't cover.
+
+### Confirmation with new photos
+
+Written on 29 December 2026, before anyone looked at these photos or ran a model on them. The higher thresholds were only checked on the photos of the test that had made them necessary, so we
+check them on new ones. S4 still counts as failed, whatever the result is.
+
+**Photos:** 3,222 photos of 1,266 species that the models don't cover, by 2,165 people ([list](species/new-photos.csv)). [`new_photos.py`](species/new_photos.py) chose them at random from
+all research-grade observations of these species on iNaturalist with a location and a license of CC0, CC BY or CC BY-NC. It takes the first photo of an observation, at most 3 photos per person,
+and at most 10 per species.
+
+- **Photographers.** None of them has a photo in the validation or test sets, including `unlisted`. We wanted people without photos in the training sets as well, but there are only 235 of
+  them with 259 usable photos, because nearly everyone who photographs rare birds is in the training sets. These photos are all included. The other 1,930 people have training photos of other
+  species, like 81% of the `unlisted` photos in the test.
+- **No photos from 2026,** because the sealed test sets of the detector have photos from that year.
+- **Crops** are made by `pack.py` with the same detector as before, but on a CPU. Photos in which it finds no bird are left out.
+
+**Models:** `bird-species-model-v1.0.0-web.onnx` (MD5 `5dc3c508016858c61633f890ac523579`) and `bird-species-model-v2.0.0-web.onnx` (`becfc1af0286b0212b44b2c77a2e11fa`), the file that we want
+to release. `compare.py` runs each once.
+
+**Numbers:** how many of these birds get a species name, which is always wrong, with each model, without and with location, at all three settings. We also report how many get a wrong name of
+any rank, and all numbers for the 259 photos separately. The 95% intervals come from resampling photographers.
+
+**Expectation:** at the default setting (98%), the small model gives a species name to at most 2 points more of these birds than the present model, both without and with location.
+
+- If both differences and the upper ends of their intervals are at most 2 points, the thresholds are confirmed.
+- If only an interval reaches above 2 points, the result is undecided. If a difference is above 2 points, they aren't confirmed. In both cases, we report it and still use the model in
+  beaker 0.8, because S4 alone doesn't keep it out: the plan was to raise the thresholds and document it.
+- If a difference is above 4 points, we don't build the model into beaker for now.
+- The 259 photos are too few for a conclusion of their own. We expect an interval of about ±3 points.
+
+**Result** (added afterwards): the thresholds are confirmed. The differences are −1.1 points [−1.9, −0.2] without and +0.3 [−0.6, +1.1] with location ([results](species/RESULTS.md#new-photos)).

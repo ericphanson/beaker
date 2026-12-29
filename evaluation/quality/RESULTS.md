@@ -57,8 +57,9 @@ more in quality than those of `detector/`: the standard deviation of the present
 ## Limitations
 
 - **The score itself is no better than before.** This test only shows that the copy is as good as PaQ-2-PiQ. How well either of them rates photos of birds is still unknown.
-- **WebGPU and Macs.** We didn't run the trained file with WebGPU or on a Mac. An untrained network of the same kind took 5 ms with WebGPU, compared to 6 ms for the present
-  model. On Macs, beaker runs the quality model on the CPU with ONNX Runtime, as on Linux.
+- **WebGPU.** The small model is no faster than PaQ-2-PiQ if the browser has a fast GPU. On an RTX 5080 in Chromium, it takes 4.3 ms, and the browser version of PaQ-2-PiQ 3.4 ms
+  (4.6 and 4.0 ms without graph capture). The scores of 50 photos are the same as with WebAssembly, to 0.00002 points.
+- **Macs.** We didn't run the trained file on a Mac. On Macs, beaker runs the quality model on the CPU with ONNX Runtime, as on Linux.
 - **Photographers.** 43 photographers of the validation set of `series/` and four of `detector/` also took training photos. Their photos are left out
   ([list](left-out.csv)). VOC 2012 and Birdsnap don't name photographers, so some of them may remain.
 - **Quantization.** Storing the weights in 8 bits changes the score by 0.08 points on average and by up to 0.37 points (100 photos).

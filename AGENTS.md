@@ -202,7 +202,7 @@ Contact your network administrator to allowlist the required URLs.
 
 ### Test Failures
 - **Check test images**: Ensure `example.jpg`, `example-2-birds.jpg` are present
-- **Check the models**: `beaker models` lists them; `just models` downloads them (~120 MB)
+- **Check the models**: `beaker models` lists them; `just models` downloads them (~100 MB)
 - **Verify environment**: Check `ONNX_MODEL_CACHE_DIR` if set
 
 ### Pre-commit Issues
