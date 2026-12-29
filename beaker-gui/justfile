@@ -85,6 +85,10 @@ web port="8080": web-build
     python3 scripts/pages.py models target/site
     node beaker-gui/web/serve.mjs target/site {{ port }}
 
+# Measure visits to the website in target/site on slow connections and processors (options: evaluation/web/visit.mjs)
+web-visit *options:
+    node evaluation/web/visit.mjs target/site {{ options }}
+
 # Test how the website in target/site loads and what it stores. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
 web-test:
     node --test --test-concurrency=1 beaker-gui/web/test.mjs beaker-gui/web/storage.mjs

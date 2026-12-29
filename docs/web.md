@@ -625,7 +625,8 @@ on the CPU of a phone. If the browser closes the page for lack of memory, it say
 behind a cache, and without the headers for shared memory. You need npm, `rustup target add wasm32-unknown-unknown`,
 and the wasm-bindgen version from `beaker-gui/Cargo.lock` (`cargo install wasm-bindgen-cli --version ... --locked`).
 `just web-build` only builds, into `target/site`, and `just web-test` checks how the result loads in Chromium, Firefox and
-WebKit (`test.mjs`), and that it stores photos and decisions correctly (`storage.mjs`).
+WebKit (`test.mjs`), and that it stores photos and decisions correctly (`storage.mjs`). `just web-visit` measures how long
+visitors wait on slow connections and slow processors.
 
 | File in the site | Comes from |
 |---|---|
