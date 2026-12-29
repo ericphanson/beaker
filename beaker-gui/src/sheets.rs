@@ -71,7 +71,7 @@ pub struct Sheets {
     name: name::Names,
     rules: rules::Choosing,
     pub save: save::Save,
-    settings: settings::Page,
+    pub settings: settings::Page,
     view: view::Arrange,
     work: work::Work,
     /// The sheet that is on the screen, also while it goes away.
@@ -111,7 +111,7 @@ impl Sheets {
                 Some(Over::Find) => self.find = find::Find::default(),
                 Some(Over::Name) => self.name = name::Names::default(),
                 Some(Over::Save) => self.save.begin(cx),
-                Some(Over::Settings) => self.settings = settings::Page::default(),
+                Some(Over::Settings) => self.settings.begin(),
                 _ => {}
             }
         }

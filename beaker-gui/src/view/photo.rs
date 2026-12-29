@@ -2,6 +2,7 @@
 
 use beaker::detector::{Bird, Class};
 use beaker::sharpness;
+use beaker::species::{LocationSource, Name, Rank};
 use egui::{pos2, vec2, Align2, Color32, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use egui::{UiBuilder, WidgetInfo};
 
@@ -458,10 +459,12 @@ fn tabs(cx: &Cx, item: Item) -> Vec<Tab> {
     let set = |text: String| (text, Tone::Set);
     let stars = |stars: u8| "★".repeat(stars.into());
     let values = [
-        match cx.collection.name(item).1 {
-            Some(_) if cx.collection.own().names.contains_key(&item) => ("Yours".into(), Tone::Own),
-            Some(name) => set(format!("{} sure", percent(name.probability))),
-            None => none(),
+        match cx.collection.name(item) {
+            _ if cx.collection.own().names.contains_key(&item) => ("Yours".into(), Tone::Own),
+            (Rank::Species, Some(name)) => set(format!("{} sure", percent(name.probability))),
+            // How sure beaker is of the genus says nothing about the species.
+            _ if bird.is_some_and(|bird| bird.species.is_some()) => set("Unsure".into()),
+            _ => none(),
         },
         bird.and_then(|bird| bird.sharpness)
             .map_or_else(none, |judged| set(capital(&judged.verdict.to_string()))),
@@ -554,7 +557,7 @@ fn names(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
             let family = name.family().map(crate::collection::family_title);
             let note = match (is_own, rank) {
                 (true, _) => "named by you".into(),
-                (_, beaker::species::Rank::Species) => {
+                (_, Rank::Species) => {
                     format!("{} sure", percent(name.probability))
                 }
                 _ => family.unwrap_or_default(),
@@ -568,15 +571,13 @@ fn names(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
         ui.add_space(6.0);
     }
     let known = name.map(|name| name.scientific.as_str());
-    let guesses = bird.species.iter().flat_map(|answer| &answer.guesses);
-    let guesses = guesses.filter(|guess| guess.probability >= 0.01).take(4);
-    let others = Vec::from_iter(guesses.filter(|guess| {
+    let others = Vec::from_iter(guesses(bird).take(4).filter(|guess| {
         // On a computer, the name stands above them already.
         !cx.frame.is_desk() || Some(guess.scientific.as_str()) != known
     }));
     for guess in &others {
         let is_it = known == Some(guess.scientific.as_str());
-        let title = title_of(beaker::species::Rank::Species, Some(guess), true);
+        let title = title_of(Rank::Species, Some(guess), true);
         let share = percent(guess.probability);
         if candidate(ui, &title, &share, is_it, is_own) && !is_it {
             let mut name = (*guess).clone();
@@ -593,6 +594,19 @@ fn names(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
             cx.act(Action::Name(vec![(item, None)]));
         }
     });
+    // The place decides between species that look alike.
+    let place = cx.collection.photos[item.photo].record.location_source;
+    let is_placeless = place == Some(LocationSource::Unknown) && !cx.has_examples;
+    let may_help = is_placeless && !cx.settings.options.anywhere;
+    if rank != Rank::Species && may_help && widgets::link(ui, "Say where it was taken").clicked() {
+        cx.act(Action::ShowPlace);
+    }
+}
+
+/// The species that the bird may be, the most likely first.
+pub fn guesses(bird: &Bird) -> impl Iterator<Item = &Name> {
+    let guesses = bird.species.iter().flat_map(|answer| &answer.guesses);
+    guesses.filter(|guess| guess.probability >= 0.01)
 }
 
 /// A name to choose. Returns whether it was touched.

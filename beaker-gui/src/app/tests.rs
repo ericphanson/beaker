@@ -2119,6 +2119,73 @@ fn back_never_leads_to_a_species_without_birds() {
     assert_sees(&gui, &["There is nothing here anymore"]);
 }
 
+/// The birds are of this genus, and nobody knows where the photos were taken.
+fn unsure(count: usize) -> Vec<(usize, Record)> {
+    use beaker::species::{Answer, LocationSource, Rank};
+    let name = crate::collection::tests::name;
+    let mut answers = answers();
+    let record = |photo: usize| {
+        let mut record = answers.remove(0).unwrap();
+        record.birds.as_mut().unwrap()[0].species = Some(Answer {
+            rank: Rank::Genus,
+            name: Some(name(("Ardea", "Ardea"), 0.98)),
+            guesses: vec![name(EGRET, 0.6), name(HERON, 0.38)],
+        });
+        record.location_source = Some(LocationSource::Unknown);
+        (photo, record)
+    };
+    (0..count).map(record).collect()
+}
+
+#[test]
+fn an_unsure_species_comes_with_the_best_guess() {
+    for (count, guess) in [
+        (1, "genus. Best guess: Great Egret, 60%."),
+        (3, "genus. Best guess for this photo: Great Egret, 60%."),
+    ] {
+        let mut gui = analyzed_at(PHONE);
+        let news = unsure(count).into_iter();
+        send(
+            &mut gui,
+            news.map(|(photo, record)| News::Analyzed(photo, Ok(record))),
+        );
+        let ctx = gui.ctx.clone();
+        let page = Step::Kind("Ardea".into());
+        gui.state_mut().apply(Action::Enter(page), &ctx);
+        step(&mut gui);
+        assert_sees(&gui, &[guess]);
+        gui.state_mut()
+            .apply(Action::Enter(Step::Photo(Item::bird(0, 0))), &ctx);
+        step(&mut gui);
+        // That it is sure of the genus is not said beside a species.
+        assert_sees(&gui, &["Name: Unsure"]);
+        assert!(!sees(&gui, "98%"), "{}", all(&gui));
+    }
+}
+
+#[test]
+fn a_bird_without_a_species_asks_for_the_place() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = analyzed_at(size);
+        let ctx = gui.ctx.clone();
+        let link = "Say where it was taken";
+        let photo = Action::Visit(Place::Photos, Step::Photo(Item::bird(0, 0)));
+        gui.state_mut().apply(photo, &ctx);
+        gui.state_mut().open.view = Some(0);
+        step(&mut gui);
+        assert!(!sees(&gui, link));
+        let (photo, record) = unsure(1).remove(0);
+        send(&mut gui, [News::Analyzed(photo, Ok(record))]);
+        click(&mut gui, link);
+        gui.run_steps(8);
+        assert_eq!(gui.state().nav.over, Some(Over::Settings));
+        // In the middle, so that a keyboard does not cover the field.
+        let place = gui.get_by_label("Place of photos without one").rect();
+        let middle = 0.25 * size[1]..0.75 * size[1];
+        assert!(middle.contains(&place.center().y), "{place:?}");
+    }
+}
+
 #[test]
 fn the_page_of_a_photo_opens_at_its_top() {
     let mut gui = analyzed();

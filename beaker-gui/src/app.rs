@@ -725,6 +725,10 @@ impl App {
                 self.sheets.save.wanted = Some(what);
                 self.nav.open(Over::Save);
             }
+            Action::ShowPlace => {
+                self.sheets.settings.wants_place = true;
+                self.nav.open(Over::Settings);
+            }
             Action::Close => self.nav.close(),
             Action::Beside(by) => self.go_beside(by),
             Action::Choose(item) => self.nav.enter(Step::Photo(item)),

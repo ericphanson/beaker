@@ -65,6 +65,8 @@ pub enum Action {
     Show(Over),
     /// Opens the sheet that saves this.
     ShowSave(What),
+    /// Opens the settings at the place of the photos.
+    ShowPlace,
     Close,
     /// To the photo or species before (-1) or after (1).
     Beside(i32),
