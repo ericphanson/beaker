@@ -136,8 +136,8 @@ If we also count wrong genera and families, the small model gives a wrong name t
 (+0.5 [−0.4, +1.4]).
 
 **Few of the photos are by new people.** We wanted 3,000 photos by people who have no photos in any of our sets, but such photos hardly exist, because nearly everyone who photographs rare birds is in the
-training sets with other species. Only 244 of the photos are by such people (222 of them, and the location network was trained on observations of other species by 67 of these). For these photos, the differences at the default setting are 0.0 [−2.8, +2.8] without and +0.8 [−1.7, +3.3] with location.
-That agrees with the other photos, but is too few for a conclusion of its own.
+training sets with other species. Only 244 of the photos are by such people (222 of them, and the location network was trained on observations of other species by 67 of these). For these photos, the differences at the default
+setting are 0.0 [−2.8, +2.8] without and +0.8 [−1.7, +3.3] with location. That agrees with the other photos, but is too few for a conclusion of its own.
 
 ## Speed
 
@@ -172,8 +172,10 @@ including the interval. It is as slow as before and downloads 14.9 MB, so it wou
 
 - **S4 failed in the test.** The higher thresholds solve the problem, also [on new photos](#new-photos). But most of these new photos are by people whose photos of other species were used for training.
 - **We should have found this weakness earlier.** On the validation photos, the simulation shows the same weakness as the test. We only tried it afterwards.
-- **Crops instead of whole photos.** The test ran files for browsers on crops made by `pack.py`, and not the program itself. We only ran the
-  program on the 25 example photos of the website. No bird got a wrong name. One kingfisher gets its family instead of its species, and two chicks of a Killdeer get a more precise name than with the larger model.
+- **Crops instead of whole photos.** The test ran files for browsers on crops made by `pack.py`, and not the program itself. We ran the program on two small sets:
+  - 200 random validation photos, half natural and half balanced. In 194 of them, the program found the same bird as `pack.py`. The small model then gave the same most likely species as for the crop to 192 of
+    them with location and to 189 without. All species names that it reported were correct (162 and 124). The larger model reported 172 and 129, and 2 of those with location were wrong.
+  - The 25 example photos of the website. No bird got a wrong name. One kingfisher gets its family instead of its species, and two chicks of a Killdeer get a more precise name than with the larger model.
 - **Macs.** The test didn't run on a Mac. We later compared Core ML with the CPU on 504 birds, and all of them [got the same name](../speed/RESULTS.md#the-small-species-model).
 - **One machine.** On phones and other processors, the factor may differ from 2.3.
 - **The same test photos were used before**, for the [results of the larger model](../../identify/README.md#results), but not for choices.
