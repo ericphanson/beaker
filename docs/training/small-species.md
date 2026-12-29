@@ -148,6 +148,10 @@ We hadn't thought of two other risks. The small network was worse on rare specie
 
 **The training went better than expected.** The image network alone got 88.6% of the balanced validation photos right, and its teacher 88.4%. We had expected it to be 1 point behind. It passed its teacher after 9 million of the 12 million samples, and hardly improved at the end.
 
+![Accuracy and loss during the training. On the validation photos, the small network gets 83.5% right after 0.8 million samples and 88.6% at the end. It passes the network of version 1, its teacher, which has 88.4%, after 9 million samples. On the training photos, it rises to 91%, slightly more than version 1 with 90.7%. The loss for the label, the answers and the features of version 1 falls until the end.](../models/species-small-training.svg)
+
+"Version 1" is the larger model.
+
 We ran the test once, on 29 December 2026, 45 minutes after the training. [All results](../../evaluation/species/RESULTS.md)
 
 | | Allowed | Result | |

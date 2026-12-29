@@ -67,7 +67,7 @@ There are two versions. Beaker 0.7 used version 1. Version 2 has a smaller image
 
 ![Accuracy and loss of version 2 during the training. On the validation photos, the small network gets 83.5% right after 0.8 million samples and 88.6% at the end. It passes the network of version 1, which has 88.4%, after 9 million samples. On the training photos, it rises to 91%, slightly more than version 1 with 90.7%. The loss for the label, the answers and the features of version 1 falls until the end.](models/species-small-training.svg)
 
-"Present network" means version 1. The accuracy on the validation photos hardly rose at the end, so a longer training wouldn't have helped much. For version 1, [only a part of the logs was kept](../identify/README.md#training-curves).
+The accuracy on the validation photos hardly rose at the end, so a longer training wouldn't have helped much. For version 1, [only a part of the logs was kept](../identify/README.md#training-curves).
 
 **Results.** Version 2 identifies slightly more of the test photos correctly than version 1: 88.3% instead of 87.3% without location and date, and 94.1% instead of 93.6% with them. By default, beaker only reports a species if about 98% of such answers are correct. Otherwise, it reports the genus, the family, or no name at all. The dots in this plot are the settings for 90%, 95% and 98%. `--accuracy` offers the last two:
 

@@ -310,3 +310,5 @@ any rank, and all numbers for the 259 photos separately. The 95% intervals come 
   beaker 0.8, because S4 alone doesn't keep it out: the plan was to raise the thresholds and document it.
 - If a difference is above 4 points, we don't build the model into beaker for now.
 - The 259 photos are too few for a conclusion of their own. We expect an interval of about ±3 points.
+
+**Result** (added afterwards): the thresholds are confirmed. The differences are −1.1 points [−1.9, −0.2] without and +0.3 [−0.6, +1.1] with location ([results](species/RESULTS.md#new-photos)).

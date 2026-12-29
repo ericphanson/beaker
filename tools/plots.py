@@ -491,7 +491,7 @@ def species_training() -> Figure:
 
 @plot
 def species_small_training() -> Figure:
-    """The training of the smaller image network, which imitates the present one."""
+    """The training of the smaller image network, which imitates that of version 1."""
     path = ROOT / "identify" / "results" / "small" / "training.jsonl"
     about, *rows = map(json.loads, path.read_text().splitlines())
     batch = int(about["args"]["batch"])
@@ -499,10 +499,10 @@ def species_small_training() -> Figure:
     checks = [row for row in rows if "dev" in row and "step" in row]
     # Each value is the average over the 200 steps before it, so it belongs to the middle of them.
     seen = np.array([row["step"] - 100 for row in log]) * batch / 1e6
-    present = 88.4  # the present network on the same validation photos, see identify/README.md
+    version_1 = 88.4  # version 1 on the same validation photos, see identify/README.md
     fig, (right, loss) = figure(2, 1, height=7.2, sharex=True)
     for key, color, name in (
-        ("teacher_right", LIGHT_BLUE, "present network, training photos"),
+        ("teacher_right", LIGHT_BLUE, "version 1, training photos"),
         ("right", BLUE, "small network, training photos"),
     ):
         values = running_median(np.array([100 * row[key] for row in log]), 5)
@@ -512,14 +512,14 @@ def species_small_training() -> Figure:
     right.plot(ends, scores, color=ORANGE)
     dot(right, ends, scores, ORANGE, size=7, label="small network, validation photos")
     label(right, ends[-1], scores[-1], f"{scores[-1]:.1f}%", dx=-4, dy=-12, ha="center")
-    right.axhline(present, color=GRAY, linewidth=1, linestyle=(0, (5, 4)))
-    text = f"present network, validation photos: {present}%"
-    label(right, 0.2, present, text, dx=0, dy=8, color=GRAY)
+    right.axhline(version_1, color=GRAY, linewidth=1, linestyle=(0, (5, 4)))
+    text = f"version 1, validation photos: {version_1}%"
+    label(right, 0.2, version_1, text, dx=0, dy=8, color=GRAY)
     for (key, name), color in zip(
         (
             ("label", "label of the photo"),
-            ("teacher", "answers of the present network"),
-            ("features", "features of the present network"),
+            ("teacher", "answers of version 1"),
+            ("features", "features of version 1"),
         ),
         (AQUA, BLUE, YELLOW),
         strict=True,
