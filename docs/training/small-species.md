@@ -139,10 +139,31 @@ We hadn't thought of two other risks. The small network was worse on rare specie
 
 ## What we would do differently
 
+- Simulate unknown species on the validation photos before the test, for every criterion that the validation set can't measure directly.
 - Prepare all photos before the pilots, and give every candidate the same photos and number of samples.
 - Choose the blocks with training photos and keep the validation photos for the comparison.
 - Check the rule for the gap on our own data before relying on it.
 
 ## Result
 
-@@RESULT@@
+**The training went better than expected.** The image network alone got 88.6% of the balanced validation photos right, and its teacher 88.4%. We had expected it to be 1 point behind. It passed its teacher after 9 million of the 12 million samples, and hardly improved at the end.
+
+We ran the test once, on 29 December 2026, 45 minutes after the training. [All results](../../evaluation/species/RESULTS.md)
+
+| | Allowed | Result | |
+|---|---|---|---|
+| S1: correct species | 1.5 points fewer | 0.1 to 1.0 points more | passed |
+| S2: the same for rare species | 1.5 points fewer | 0.0 to 1.2 points more | passed |
+| S3: wrong species names | 0.3 points more | 0.2 points fewer to 0.1 more | passed |
+| S4: birds of unknown species that get a name | 2 points more | 2.8 points more without location, 4.9 with it | **failed** |
+| S5: download, speed, memory | 13 MB, twice as fast, 80% | 12.7 MB, 2.3 times as fast, 78% | passed |
+
+**S4 failed.** The small network is more confident than its teacher when it sees a species that neither of them knows. The model gave a wrong species name to 12.2% of these birds instead of 9.4%, and with location to 16.1% instead of 11.1%. We don't know why.
+
+**What we did about it.** The plan said that we would raise the thresholds in this case. We simulated unknown species with the validation photos, by removing the correct species from the list of answers, and raised the thresholds until the small model named as few of them as the larger one. With these thresholds, 9.5% and 11.7% of the unknown birds in the test get a name. The price is that fewer of the other birds get a species name, too: 66.0% instead of 69.6% without location, and 84.0% instead of 85.2% with it.
+
+**New photos confirm this.** The test photos were no longer independent, because we had raised the thresholds after seeing the result. So we collected 3,121 new photos of 1,249 unknown species, and wrote down what we expected before looking at them: at most 2 points more birds with a name. The small model named 8.6% of these birds and the larger one 9.7%. With location, it was 12.1% and 11.9%, a difference of 0.3 points (−0.6 to 1.1). Most of these photos are by people who also have photos of other species in the training set, because there are hardly any others: only 244 photos are by new people, which is too few to tell.
+
+S4 still counts as failed. We could have found the problem before the test, because the simulation on the validation photos shows it, too. We only tried that afterwards.
+
+Beaker uses the small model since version 0.8 in browsers and on Linux and Windows.
