@@ -502,7 +502,13 @@ impl Collages {
     }
 
     fn seats(&self) -> Vec<Seat> {
-        self.cast.seats(self.list(), &self.choice.wanted)
+        let mut seats = self.cast.seats(self.list(), &self.choice.wanted);
+        for seat in &mut seats {
+            if let Some(&why) = self.choice.empty.get(&seat.id) {
+                (seat.shown, seat.out) = (None, Some(why));
+            }
+        }
+        seats
     }
 
     fn held_seat(&self) -> Option<Seat> {
@@ -536,7 +542,7 @@ impl Collages {
         let left_out = self.stage.left_out();
         let out = seats.iter().filter_map(|seat| {
             let flaw = left_out.iter().find(|(bird, _)| Some(*bird) == seat.shown);
-            let flaw = flaw.filter(|_| !self.choice.wanted.contains(&seat.id));
+            let flaw = flaw.filter(|_| !self.choice.stays(seat.id));
             let why = seat.out.or(flaw.map(|(_, flaw)| reason(*flaw)))?;
             Some((seat.bird, why))
         });
@@ -679,18 +685,29 @@ impl Collages {
     }
 
     fn take_out(&mut self, birds: Vec<u32>) {
-        let seats = self.seats().into_iter();
-        let seats = Vec::from_iter(seats.filter(|seat| birds.contains(&seat.bird)));
-        if seats.is_empty() {
+        let seats = self.seats();
+        if !seats.iter().any(|seat| birds.contains(&seat.bird)) {
             return;
         }
+        // Without this bird, others could be too small or too blurred, or not any more.
+        let left_out = self.left_out(&seats);
+        let there = self.base().seats.clone();
         self.change_birds(|choice| {
             for Seat { id, bird, .. } in seats {
+                if !birds.contains(&bird) {
+                    match left_out.iter().find(|(other, _)| *other == bird) {
+                        Some((_, why)) => _ = choice.empty.insert(id, why),
+                        None => choice.kept.extend(there.contains(&id).then_some(id)),
+                    }
+                    continue;
+                }
                 choice
                     .seats
                     .iter_mut()
                     .for_each(|all| all.retain(|one| *one != id));
                 choice.wanted.remove(&id);
+                choice.kept.remove(&id);
+                choice.empty.remove(&id);
                 choice.out.push(bird);
                 choice.star = choice.star.filter(|star| *star != id);
             }
@@ -1556,6 +1573,34 @@ impl Collages {
             live.add(number, &cutout);
         }
         self.cast.round += 1;
+    }
+
+    /// Only discs with these diameters are left.
+    pub fn resize(&mut self, sides: &[u32]) {
+        self.cast.offered.truncate(sides.len());
+        for ((_, number), &side) in self.ready().into_iter().zip(sides) {
+            let middle = side as f32 / 2.0;
+            let pixels = image::RgbaImage::from_fn(side, side, |x, y| {
+                let off = vec2(x as f32 + 0.5 - middle, y as f32 + 0.5 - middle);
+                let is_in = off.length() < middle - 1.0;
+                image::Rgba([90, 130, 170, if is_in { 255 } else { 0 }])
+            });
+            let cutout = Cutout {
+                pixels,
+                about: beaker::collage::About::default(),
+                is_round: false,
+            };
+            self.cast.birds[number as usize] = cutout.small().expect("there is a bird");
+            let live = self.live.as_mut().expect("there is a studio");
+            live.add(number, &cutout);
+        }
+        self.cast.round += 1;
+    }
+
+    /// Takes the bird at this place in the list out.
+    pub fn remove(&mut self, place: usize) {
+        let bird = self.ready()[place].1;
+        self.take_out(vec![bird]);
     }
 
     /// The names below the birds of the picture and of its file.

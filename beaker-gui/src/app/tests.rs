@@ -642,6 +642,40 @@ fn a_bird_can_be_taken_out_and_put_back() {
     assert_eq!(gui.state().nav.place, Place::Collages);
 }
 
+/// Which birds are too small depends on the others.
+#[test]
+fn taking_out_one_bird_takes_out_one_bird() {
+    let shown = |gui: &Gui| gui.state().views.collages.birds();
+    // Without one of the birds that are not large, most others are, and the smallest one would be too small.
+    let sizes = [110, 200, 200, 200, 200, 400, 400, 400, 400];
+    // Without one of the large ones, there would be room for the small one.
+    let filled = [400, 400, 400, 400, 400, 400, 110];
+    for (sizes, before, back) in [
+        (&sizes[..], 9, "left out: Taken out"),
+        (&filled, 6, "left out: Too small"),
+    ] {
+        let mut gui = collages([390.0, 844.0]);
+        gui.state_mut().views.collages.resize(sizes);
+        settle(&mut gui);
+        assert_eq!(shown(&gui), before);
+        gui.state_mut().views.collages.remove(1);
+        settle(&mut gui);
+        assert_eq!(shown(&gui), before - 1);
+        // Every bird can come back, and "Undo" brings back what was there.
+        click(&mut gui, "Birds");
+        assert_sees(&gui, &[back]);
+        click_first(&mut gui, back);
+        settle(&mut gui);
+        assert_eq!(shown(&gui), before);
+        let ctx = gui.ctx.clone();
+        for birds in [before - 1, before] {
+            gui.state_mut().apply(Action::Undo, &ctx);
+            settle(&mut gui);
+            assert_eq!(shown(&gui), birds);
+        }
+    }
+}
+
 #[test]
 fn a_corrected_name_is_below_the_bird_at_once() {
     let mut gui = collages([1280.0, 800.0]);

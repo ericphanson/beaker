@@ -629,6 +629,11 @@ pub struct Choice {
     pub seats: Option<Vec<u32>>,
     /// The seats of birds that the person has chosen. They stay whatever they look like.
     pub wanted: BTreeSet<u32>,
+    /// The seats of birds that were in the collage when the person took another one out. They stay, although small and
+    /// blurred birds are judged by the others, of which there are fewer now.
+    pub kept: BTreeSet<u32>,
+    /// The seats that beaker had left empty by then, and why. They stay empty until somebody touches their birds.
+    pub empty: BTreeMap<u32, &'static str>,
     /// Birds that the person has taken out.
     pub out: Vec<u32>,
     pub hands: BTreeMap<u32, Hand>,
@@ -645,6 +650,8 @@ impl Choice {
             }
         }
         self.wanted.remove(&seat);
+        self.kept.remove(&seat);
+        self.empty.remove(&seat);
         self.want(bird);
         if seat != bird {
             if let Some(hand) = self.hands.remove(&seat) {
@@ -661,7 +668,10 @@ impl Choice {
         for birds in self.seats.iter_mut().chain([&mut self.out]) {
             birds.retain(|bird| !gone.contains(bird));
         }
-        self.wanted.retain(|bird| !gone.contains(bird));
+        for birds in [&mut self.wanted, &mut self.kept] {
+            birds.retain(|bird| !gone.contains(bird));
+        }
+        self.empty.retain(|bird, _| !gone.contains(bird));
         self.hands.retain(|bird, _| !gone.contains(bird));
         self.star = self.star.filter(|star| !gone.contains(star));
     }
@@ -669,6 +679,11 @@ impl Choice {
     pub fn want(&mut self, bird: u32) {
         self.wanted.insert(bird);
         self.out.retain(|out| *out != bird);
+    }
+
+    /// Whether the bird of a seat is shown whatever it looks like beside the others.
+    pub fn stays(&self, seat: u32) -> bool {
+        self.wanted.contains(&seat) || self.kept.contains(&seat)
     }
 }
 
@@ -815,7 +830,7 @@ impl Choice {
         };
         let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
         hands.sort_by_key(|(_, hand)| hand.raised);
-        let wanted = birds.iter().filter(|(seat, _)| self.wanted.contains(seat));
+        let wanted = birds.iter().filter(|(seat, _)| self.stays(*seat));
         Plan {
             wanted: wanted.map(|(_, bird)| *bird).collect(),
             names: Vec::new(),
