@@ -168,6 +168,19 @@ def parameter_groups(
     ]
 
 
+def widen_attention(model: torch.nn.Module) -> None:
+    """Computes the decoder's self-attention in 32 bits. In 16 bits, its scores can overflow, because the published weights of
+    the last layer have a bias of 159. This ended the first long training after 7.1 million samples."""
+    for part in model.modules():
+        if isinstance(part, torch.nn.MultiheadAttention):
+
+            def wide(query, key, value, forward=part.forward, **more):
+                with torch.autocast("cuda", enabled=False):
+                    return forward(query.float(), key.float(), value.float(), **more)
+
+            part.forward = wide
+
+
 def average(parameters: list[torch.Tensor], world: int) -> None:
     """Replaces the gradients of each GPU by their mean."""
     for p in parameters:
@@ -288,6 +301,7 @@ def main() -> None:
         )
         if not a.is_floating_point()
     ]
+    widen_attention(model)
     loss_of = Criterion(matchability=args.matchability)
     teacher = args.teacher and Teacher(args.teacher, model, args.learn, args.crowd)
     optimizer = torch.optim.AdamW(
@@ -446,6 +460,7 @@ def main() -> None:
             entry |= {
                 "waiting_for_data": round(waited / seconds, 3),
                 "gpu_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1),
+                "scale": scaler.get_scale(),
             }
             write(entry)
             totals, count, waited, since, before = {}, 0, 0.0, time.time(), seen
@@ -454,6 +469,10 @@ def main() -> None:
             broken = not all(v.isfinite().all() for v in averages)
             if broken or int(lost) > 50:
                 stop("the loss is not a number")
+            # Every step with an overflow halves the scale. If it sinks this far, the gradients become 0 in 16 bits, and the
+            # weights drift.
+            if scaler.get_scale() < 1:
+                stop("too many steps overflow")
             lost = torch.zeros((), dtype=torch.int64, device="cuda")
         if crossed(args.save_every) and not rank:
             state = {

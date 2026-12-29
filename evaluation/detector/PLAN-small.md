@@ -231,3 +231,16 @@ then.
   do not open them.
 
 **Expectation:** 1 to 2 points more recall on `dev` at the same false boxes. We put the chance that B1 and F2 both pass at one in four.
+
+## The end of the second training (29 December 2026, 14:40 UTC, before any result of the new part)
+
+The training went wrong after 7.1 million of 8.5 million samples, and we stopped it at 8.13 million. The scores of the self-attention in the decoder's last layer are computed in 16 bits, where the largest number is 65,504. They were
+at 61,748 in the first small detector, at 63,858 after 6.8 million samples, and at 65,612 in the damaged weights. A step whose loss isn't a number is skipped, but it also halves the factor that keeps small gradients above 0 in 16
+bits. At the end, that factor was 5e-29, all gradients were 0, and the weights drifted. The average after 7.2 million samples already contains some of these steps.
+
+- **New end:** 800,000 samples from the average after 6.8 million, with the learning rate that the schedule had there (3.41e-5, and 1.705e-5 for the backbone), falling to 2% of it. Everything else stays the same, except for another
+  order of the photos and the self-attention, which is now computed in 32 bits.
+- **Weights:** the average at the end of these 800,000 samples, or the average after 6.8 million if that has the better second validation set. The average after 7.2 million is out, although its second set is the best so far (97.87 and 97.78).
+- **Unchanged:** the choices of the input size and thresholds, the criteria, and the use of the sealed photos.
+
+**Expectation:** at most 0.3 points more on both validation sets. The results had almost stopped rising, but the last part of a schedule usually helps a little.
