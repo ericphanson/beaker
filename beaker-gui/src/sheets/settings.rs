@@ -321,7 +321,7 @@ fn models(ui: &mut Ui, cx: &mut Cx) {
 fn devices() -> Vec<(Device, &'static str)> {
     let mut devices = vec![(Device::Auto, "The fastest"), (Device::Cpu, "CPU")];
     if cfg!(target_os = "macos") {
-        devices.extend([(Device::Coreml, "CoreML"), (Device::Metal, "Metal")]);
+        devices.push((Device::Coreml, "CoreML"));
     }
     devices
 }

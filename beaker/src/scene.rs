@@ -84,13 +84,11 @@ pub struct Label<T> {
 pub(crate) struct Classes<T>(Vec<Option<(T, f32)>>);
 
 impl<T: Copy + DeserializeOwned> Classes<T> {
-    /// Reads the classes for `output` from the metadata of the model. Returns `None` if the model does not have this
-    /// output.
-    pub fn new(output: &str, metadata: impl Fn(&str) -> Option<String>) -> Result<Option<Self>> {
+    /// Reads the classes for `output` from the metadata of the model.
+    pub fn new(output: &str, metadata: impl Fn(&str) -> Option<String>) -> Result<Self> {
         let value = |suffix: &str| metadata(&format!("beaker.{output}{suffix}"));
-        let Some(names) = value("") else {
-            return Ok(None);
-        };
+        let names = value("")
+            .with_context(|| format!("the model has no beaker.{output} in its metadata"))?;
         let hidden = value("_hidden").unwrap_or_default();
         let class = |name: &str| {
             if hidden.split(',').any(|hidden| hidden == name) {
@@ -108,8 +106,7 @@ impl<T: Copy + DeserializeOwned> Classes<T> {
                 ),
             }
         };
-        let classes = names.split(',').map(class).collect::<Result<_>>()?;
-        Ok(Some(Self(classes)))
+        Ok(Self(names.split(',').map(class).collect::<Result<_>>()?))
     }
 
     pub fn len(&self) -> usize {
@@ -130,7 +127,7 @@ impl<T: Copy + DeserializeOwned> Classes<T> {
 mod tests {
     use super::*;
 
-    fn classes(change: (&str, &str)) -> Result<Option<Classes<Pose>>> {
+    fn classes(change: (&str, &str)) -> Result<Classes<Pose>> {
         let metadata = [
             ("beaker.pose", "flying,in_water,in_hand"),
             ("beaker.pose_hidden", "in_hand"),
@@ -146,7 +143,7 @@ mod tests {
 
     #[test]
     fn only_the_most_likely_class_is_reported_if_it_is_likely_enough() {
-        let classes = classes(("", "")).unwrap().unwrap();
+        let classes = classes(("", "")).unwrap();
         let best = |probabilities: [f32; 3]| {
             let label = classes.best(probabilities.into_iter());
             label.map(|label| (label.name, label.confidence))
@@ -162,10 +159,8 @@ mod tests {
     }
 
     #[test]
-    fn a_model_can_do_without_this_output_but_not_describe_it_wrongly() {
-        assert!(Classes::<Habitat>::new("habitat", |_| None)
-            .unwrap()
-            .is_none());
+    fn a_model_has_to_describe_this_output() {
+        assert!(Classes::<Habitat>::new("habitat", |_| None).is_err());
         for change in [
             ("beaker.pose", "flying,in_water,upside_down"),
             ("beaker.pose_threshold", ""),
