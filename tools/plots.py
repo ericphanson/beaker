@@ -433,7 +433,7 @@ def species_training() -> Figure:
     fig, (loss, accuracy, rate) = figure(
         3, 1, height=8.4, sharex=True, height_ratios=(5, 5, 3)
     )
-    top, start = 3.75, 0.0
+    top, start = 4.0, 0.0
     for side, steps, batch, warmup, peak in stages:
         path = ROOT / "identify" / "results" / f"training-{side}px.jsonl"
         *rows, last = map(json.loads, path.read_text().splitlines())
@@ -443,22 +443,27 @@ def species_training() -> Figure:
         for axes in (loss, accuracy, rate):
             for x in np.arange(start, end, photos / 1e6)[1:]:
                 axes.axvline(x, color=GRID, linewidth=1, zorder=0)
-            axes.axvline(start, color=GRAY, linewidth=1, linestyle=(0, (5, 4)))
-        dot(loss, seen, [row["loss"] for row in rows], BLUE, size=8)
+            if start:
+                axes.axvline(start, color=GRAY, linewidth=1, linestyle=(0, (5, 4)))
+        dot(loss, seen, [row["loss"] for row in rows], BLUE, size=7)
         right = [100 * row["right"] for row in rows]
-        dot(accuracy, seen, right, BLUE, size=8, label="training photos")
+        dot(accuracy, seen, right, BLUE, size=7, label="training photos")
         score = 100 * last["dev"]["top1"]
         dot(accuracy, end, score, ORANGE, size=10, label="validation photos")
-        label(accuracy, end, score, f"{score:.1f}%", dx=0, dy=-15, ha="center")
+        label(accuracy, end, score, f"{score:.1f}%", dx=-8, dy=-9)
         step = np.arange(steps)
         factor = 0.01 + 0.99 * 0.5 * (1 + np.cos(np.pi * step / steps))
         factor *= np.minimum(1, (step + 1) / warmup)
         rate.plot(start + step * batch / 1e6, factor * peak * 1000, color=BLUE)
         label(loss, start, top, f"{side} px", dy=-2, color=GRAY, va="top")
-        if rows[0]["loss"] > top:
-            text = f"↑ {rows[0]['loss']:.1f}"
-            label(loss, seen[0], top, text, dx=-3, dy=-24, va="top", ha="left")
+        if (
+            rows[0]["loss"] > top
+        ):  # the first value would hide the changes of the others
+            label(loss, seen[0], 3.72, f"↑ {rows[0]['loss']:.1f}", dx=0)
+            label(accuracy, seen[0], 43, f"↓ {right[0]:.0f}", dx=0)
         start = end
+    text = "Vertical lines: another pass through\nall training photos begins"
+    label(loss, 4.75, 3.3, text, dx=0, color=GRAY)
     for axes, title in (
         (loss, "Loss"),
         (accuracy, "Species correct (%)"),
@@ -467,7 +472,7 @@ def species_training() -> Figure:
         axes.set_title(title)
         axes.grid(axis="x", visible=False)
     loss.set_ylim(1.5, top)
-    accuracy.set_ylim(0, 100)
+    accuracy.set_ylim(40, 100)
     rate.set_ylim(0, 1.05)
     rate.set_xlim(0, start + 0.25)
     rate.set_xticks(range(0, 11, 2))
@@ -501,14 +506,15 @@ def species_confidence() -> Figure:
         x, y = 100 * expected[some] / named[some], 100 * correct[some] / named[some]
         name = f"{location} location"
         dot(right, x, y, color, linestyle="-", label=name)
-        often.bar(
-            edges + 3 + 4 * i, 100 * named / photos[0], 3.6, color=color, label=name
-        )
-    label(right, 88, 88, "perfect", dx=-14, dy=18, color=GRAY, ha="center")
+        share = 100 * named / photos[0]
+        often.bar(edges + 3 + 4 * i, share, 3.6, color=color, label=name)
+        side = "left" if i else "right"
+        label(often, 95, share[-1], f"{share[-1]:.0f}", 0, 8, ha=side)
+    label(right, 62, 62, "confidence\n= accuracy", dx=9, dy=-26, color=GRAY)
     right.set_title("Species correct (%)")
     often.set_title("Photos with this confidence (%)")
     for axes in (right, often):
-        axes.set_xlabel("Confidence of beaker (%)")
+        axes.set_xlabel("Confidence (%)")
         axes.set_xlim(0, 101)
         axes.set_ylim(0, 101)
         axes.legend(loc="upper left")
@@ -535,12 +541,19 @@ def species_thresholds() -> Figure:
             for axes, y in ((known, answer["right"]), (unknown, other["named"])):
                 x, y = 100 * answer["named"], 100 * y
                 dot(axes, x, y, color)
-                label(axes, x, y, target, dx=-8, dy=-9)
+                text = target
+                if axes == known and target == "98%":
+                    text += " (default)"
+                # The labels are on the side on which the other curve isn't.
+                side = 1 if location == "with" else -1
+                up = side if axes == known else -side
+                label(axes, x, y, text, dx=8 * side, dy=8 * up)
     known.set_title("Species names that are correct (%)")
-    unknown.set_title("Uncovered species with a wrong name (%)")
+    unknown.set_title("Other species that get a wrong name (%)")
     for axes in (known, unknown):
         axes.set_xlabel("Photos that get a species name (%)")
-    known.set_xlim(50, 101)
+    known.set_xlim(50, 109)
+    known.set_xticks(range(50, 101, 10))
     known.set_ylim(86, 100)
     unknown.set_ylim(0, 101)
     known.legend(loc="lower left")
@@ -552,8 +565,8 @@ def species_difficulty() -> Figure:
     """The accuracy for different kinds of birds and photos, without and with the location."""
     results = read_species_results()
     groups = {
-        "Longer side of the bird": (
-            ("under 60 pixels", "0-60 px"),
+        "Longer side of the bird (pixels)": (
+            ("under 60", "0-60 px"),
             ("60 to 120", "60-120 px"),
             ("120 to 240", "120-240 px"),
             ("240 to 480", "240-480 px"),
@@ -598,8 +611,8 @@ def species_difficulty() -> Figure:
             )
             dot(axes, without, y, ORANGE, size=10, label="without location")
             dot(axes, with_location, y, BLUE, size=10, label="with location")
-            label(axes, without, y, f"{without:.0f}", dx=-9)
-            label(axes, with_location, y, f"{with_location:.0f}", dx=9)
+            label(axes, without, y, f"{without:.1f}", dx=-9)
+            label(axes, with_location, y, f"{with_location:.1f}", dx=9)
     axes.set_xlim(50, 100)
     axes.set_xlabel("Species correct (%)")
     handles, names = axes.get_legend_handles_labels()

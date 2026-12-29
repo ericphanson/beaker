@@ -13,7 +13,9 @@ This directory contains the training code for the model behind `beaker identify`
 | `evaluate.py` | Choose the temperature, the weight of the location and the thresholds on the validation set, and compute the metrics on the test set |
 | `export.py`, `check.py` | Export to ONNX, and check the complete pipeline on full-size photos on the CPU |
 | `reference.py` | Evaluate BioCLIP 2 on the same test photos, for comparison |
+| `curves.py` | Compute the accuracy at every confidence threshold from the output of `evaluate.py` |
 | `test_identify.py` | Tests for errors that would otherwise go unnoticed |
+| `results/` | Test results and what we have of the training logs, which [`tools/plots.py`](../tools/plots.py) uses for the plots on this page |
 
 ## Data
 
@@ -50,15 +52,17 @@ All numbers are from [`results/`](results). The photos are by observers who are 
 | balanced (63,391) | without location | 87.2% | 96.2% | 94.5% | 97.0% |
 | | with location | 92.8% | 98.0% | 96.3% | 98.0% |
 
-The accuracy is lowest for species with few observations:
+![Dot plot of the accuracy in different groups of photos, without and with location. For birds under 60 pixels, it is 55.1% and 73.9%, and for birds of 480 pixels or more, 90.4% and 94.6%. With one bird in the photo, it is 88.5% and 93.8%, and with five or more, 62.2% and 72.3%. For species with 30 to 100 observations, it is 81.7% and 86.3%, and for species with more, 86.9 to 88.8% and 92.9 to 94.1%.](../docs/models/species-difficulty.svg)
 
-| Observations worldwide (balanced photos) | Without location | With location |
-|---|---|---|
-| 30 to 100 | 81.7% | 86.3% |
-| 100 to 300 | 88.8% | 93.2% |
-| 300 to 1,000 | 88.8% | 94.1% |
-| 1,000 to 10,000 | 86.9% | 93.9% |
-| more than 10,000 | 87.1% | 92.9% |
+Small birds and flocks are the most difficult, and the location helps the most with small birds. The number of observations of a species matters less: only species with fewer than 100 observations have a clearly lower accuracy. The plot shows the balanced photos. The size of the bird is measured in the photo as we downloaded it from iNaturalist, where the longer side has at most 1,024 pixels.
+
+### Confidence
+
+![Left: accuracy against confidence in steps of 10 percentage points. All points are within 8 points of the diagonal, on which the confidence equals the accuracy. Right: how often each confidence occurs. It is 90% or more for 69% of the photos without location and for 84% with location.](../docs/models/species-confidence.svg)
+
+The confidence of a species is a good estimate of the probability that it is correct. For example, for natural test photos with a confidence between 70% and 80%, the species is correct in 79% of the cases without and 81% with a location. The average difference between confidence and accuracy is 0.8 percentage points without and 1.2 with a location (`calibration_error` in [`results.json`](results/results.json)). The left plot leaves out confidences below 10%, which only 31 photos have without and 16 with a location.
+
+This is only true for species that the model covers. For other species, any species name is wrong, but the confidence is still 90% or more in about 10% of the photos.
 
 ### Confidence thresholds
 
@@ -73,7 +77,7 @@ Beaker only reports a species if its probability is above a threshold, and other
 | 95%, with location | 97.1% | 95.3% | | | 0.7% | 97.1% | 2.2% |
 | 98%, with location | 85.2% | 98.3% | 3.8% | 97.6% | 2.6% | 97.8% | 8.4% |
 
-On the balanced photos, the accuracy is within 0.4 percentage points of the target.
+On the balanced photos, the accuracy of the species names is within 0.4 percentage points of the target, except for the target of 90% with a location. In that case, beaker reports a species for every photo, and 92.8% of them are correct.
 
 **Unknown species.** We also tested 8,956 photos of 3,356 species that the model doesn't cover. Any species that it reports for them is wrong. This table shows how often that happens:
 
@@ -82,6 +86,12 @@ On the balanced photos, the accuracy is within 0.4 percentage points of the targ
 | 90% | 54% | 99% |
 | 95% | 26% | 43% |
 | 98% (default) | 9% | 11% |
+
+![Left: the more photos get a species name, the fewer of the names are correct. Without location, 98% of the names are correct if 70% of the photos get one, and 87% if all of them do. With location, 98% are correct if 85% of the photos get a name, and 94% if all do. Right: the share of photos of species that the model doesn't cover that get a wrong species name. It increases from about 10% at the default setting to 54% at the 90% setting without location, and to 99% with location.](../docs/models/species-thresholds.svg)
+
+The curves show the results for all possible thresholds for the species, and the dots are the three settings of `--accuracy`. The horizontal axis is the same in both plots, namely how many of the natural test photos get a species name. The left plot shows how many of these names are correct, and the right one how many of the photos of unknown species also get a name, which is always wrong. If beaker knows the location, it makes fewer errors of both kinds for the same number of names.
+
+[`curves.py`](curves.py) computes the data for the last two plots, [`results/curves.csv`](results/curves.csv), from the test photos. The thresholds themselves were chosen on the validation set.
 
 ### Comparison with BioCLIP 2
 
@@ -202,4 +212,31 @@ python evaluate.py --data data --picture fine/final.pth --place place.pth --out 
 python export.py --data data --picture fine/final.pth --place place.pth \
     --answer eval/answer.pt --out bird-species-32-bit.onnx
 ../tools/shrink.py bird-species-32-bit.onnx --out bird-species.onnx
+
+# Compute the data for the plots
+python curves.py --eval eval
+../tools/plots.py
 ```
+
+## Training curves
+
+The image network was trained in two runs on an RTX 4090. The second one continues with the weights of the first one at a higher resolution and with a lower learning rate.
+
+| Run | Input size | Photos seen | Passes through the training photos | Batch size | Photos per second | Time |
+|---|---|---|---|---|---|---|
+| 1 | 224 px | 9,000,000 | 11.5 | 384 | 1,700 | 90 minutes |
+| 2 | 336 px | 1,900,000 | 2.4 | 160 | 790 | 40 minutes |
+
+The training set has 779,386 photos in which the detector found a bird. The time is computed from the logged speed.
+
+![Loss, accuracy and learning rate during the two runs. The accuracy on the training photos rises from 2% to 61% within the first 1.2 million photos and to 93% after 9 million. It drops to 88% early in the second run and is back at 91% in the middle of it. On the validation photos, it is 87.5% after the first run and 88.4% after the second.](../docs/models/species-training.svg)
+
+**The logs are incomplete.** We didn't keep the files, so the blue points are only the progress lines that we could recover from the terminal output: 24 of 118 lines of the first run, and 3 of 60 of the second. There are none between 1.2 and 4.3 million photos, for example. [`results/training-224px.jsonl`](results/training-224px.jsonl) and [`results/training-336px.jsonl`](results/training-336px.jsonl) contain these lines and the validation results. We have no log of the location network. The learning rate is not from a log, but computed as in `train.py`. It is the one of the last layer, and earlier layers have lower ones.
+
+Each blue point is an average over 200 steps, which are 76,800 photos in the first run and 32,000 in the second. The first ones are outside of the plots, where the arrows are. The loss is the cross-entropy with label smoothing, so it can't fall below 1.21. The orange points are the accuracy on the 36,404 balanced validation photos, without the location network.
+
+**The network memorizes some of the training photos.** The loss falls in steps, at the start of a new pass through the training photos. For example, it is 2.11 at the end of the sixth pass and 1.99 at the start of the seventh, and then stays between 1.99 and 2.01 until the end of that pass. If the network only learned what birds of a species have in common, it wouldn't matter whether it has seen a photo before. At the end of the first run, it identifies 93% of the training photos, but only 87.5% of the validation photos. The real difference is probably larger, because the training photos are cropped, rotated, blurred and recolored at random, which makes them harder, and the validation photos aren't.
+
+This doesn't mean that the last passes were useless, since the validation accuracy can still increase while the network memorizes photos. We don't know whether it did, because `train.py` only evaluates the network at the end of a run.
+
+**The higher resolution helps.** The accuracy on the training photos drops at the start of the second run, probably because the network has to adapt to the new input size, and because the learning rate goes up again. By the end, the validation accuracy is 0.9 percentage points higher than before. Some of that may be due to the additional training and not to the resolution.
