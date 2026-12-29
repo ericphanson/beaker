@@ -17,8 +17,8 @@ use crate::session::{image_input, Model};
 use crate::sharpness::{measure, Sharpness, Verdict};
 use crate::species::Answer;
 
-/// Birds with a lower confidence are reported as doubtful. In photos with birds, about a third of the detections below
-/// this value are wrong, compared to about 2% of those above it.
+/// Birds with a lower confidence are reported as doubtful. In photos with birds, about half of the detections below this
+/// value are wrong, compared to about 5% of those above it.
 const SURE: f32 = 0.7;
 
 // Mean and standard deviation of ImageNet, by which the input is normalized.

@@ -51,12 +51,12 @@ Cutouts, collages and species are about as good as before.
 **Weaknesses.**
 
 - **Beaks:** it misses 14% of the visible beaks instead of 10%.
-- **Mistakes with a high confidence:** in photos with birds, 5% of the birds with a confidence of 0.7 or more are false positives, and 2% with version 2. So beaker marks fewer of its mistakes as doubtful.
-- **Large birds right in front of a camera trap** are often blurred or cut off. It finds 56 of 77, and version 2 found 69.
+- **Mistakes with a high confidence:** in the validation and test photos with birds, 5% of the birds with a confidence of 0.7 or more are false positives, and 2% with version 2. So beaker marks fewer of its mistakes as doubtful.
+- **Large birds right in front of a camera trap** are often blurred or cut off. It finds 56 of 77, and version 2 found 69. In photos from camera traps, it also finds fewer of the birds that span 5 to 10% of the photo: 133 instead of 149 of 172. Since it finds more of the smaller ones, the total is about the same.
 - **Second boxes:** 2.2 of 100 large birds get another box, usually around a part of the bird, instead of 1.0.
 - **Groups of other animals** can result in dozens of false positives. On a beach with seals, it reports 44 birds, and version 2 reported 16.
 - **Long tails:** a collage leaves out birds in the background, whose box has less than a quarter of the area of the largest one in the photo. Version 3 more often includes a long tail in the box, so in our photo of two parakeets, the second one is now left out. On other photos, this happened as often with one version as with the other.
-- **Small birds** are still often missed. Of those shorter than 5% of the photo's side, it finds 72% in photos of flocks and 49% in photos from camera traps. Version 2 found 59% and 42% on the same photos.
+- **Small birds** are still often missed. Of those shorter than 5% of the photo's side, it finds 72% in photos of flocks and 49% in photos from camera traps. Version 2 found 59% and 42% on the same photos. We haven't measured version 3 on small birds in everyday scenes, of which version 2 found 36%.
 - **Culling:** `beaker cull` agrees with the choices of photographers in 59.7% instead of 61.5% of the comparisons, which may be chance.
 
 We haven't tested the detector on photos taken at night, with phones or with long lenses. [How version 2 was made](training/detector.md)

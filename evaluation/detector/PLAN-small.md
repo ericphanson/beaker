@@ -419,7 +419,9 @@ It also looked for kinds of photos in which the small detector is worse, on `dev
 | | COCO | 3,000 | 0.03 | 0.27 | +0.23 [+0.07, +0.40] |
 
 - **Camera traps.** Large birds in these photos are close to the camera. The 14 that only the present detector finds are blurred by motion, cut off by the edge of the photo, in fog, or lit by infrared light. The small detector has a box for nearly
-  all of them, but with a score that is too low.
+  all of them, but with a score that is too low. A later check found the same for birds of 5 to 10% of the photo in Doñana: 84.3% and 74.8% of 115 in `dev`
+  (−9.6 [−15.9, −4.7]), and 91.2% and 82.5% of 57 in `test2` (−8.8 [−22.2, −3.1]). In the other sources together, it finds more birds of this size. Over all sizes, it finds as many birds in Doñana as the present one, 62.5% instead of 62.9% of 765,
+  because it finds more of those below 5%.
 - **Scores.** The small detector is more confident than the present one, for birds and for its mistakes. Beaker marks birds below 0.7 as doubtful, so users will see fewer of its false positives marked.
 
 **Coarser weights of the present detector.** It ran on the same photos and isn't part of the criteria. This isn't exactly the file from `PLAN-smaller-models.md`, whose step sizes were lost: we made it with `coarsen.py --levels 6`, and it has
