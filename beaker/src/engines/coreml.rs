@@ -41,9 +41,10 @@ use super::check::{Check, Verdict, WRONG};
 use super::metadata::metadata;
 use super::{Answer, Engine, Opened, Other};
 
-const PLANS: [&[u8]; 3] = [
+const PLANS: [&[u8]; 4] = [
     include_bytes!("coreml/detect.plan"),
     include_bytes!("coreml/cutout.plan"),
+    include_bytes!("coreml/any_subject.plan"),
     include_bytes!("coreml/identify.plan"),
 ];
 /// The first line of a plan.
@@ -58,6 +59,13 @@ struct Head {
     /// Names, and how many dimensions they have.
     inputs: Vec<(String, usize)>,
     outputs: Vec<(String, usize)>,
+}
+
+impl Head {
+    /// The name of the second input, if there is one.
+    fn second(&self) -> Option<&str> {
+        self.inputs.get(1).map(|(name, _)| &**name)
+    }
 }
 
 /// The second line.
@@ -292,7 +300,7 @@ impl Files {
         let model = load(&self.model)?;
         let head = &plan.head;
         let ours = |image, facts| predict_one(&model, head, image, facts);
-        let is_right = (self.check).is_right(head.shape, head.inputs.len(), ours, other)?;
+        let is_right = (self.check).is_right(head.shape, head.second(), ours, other)?;
         Ok(is_right.then_some(model))
     }
 }
@@ -697,7 +705,7 @@ mod tests {
         use crate::session::{Device, Model, Options};
         use crate::watch::Watch;
 
-        let models = [Role::Detect, Role::Identify].map(default_model);
+        let models = [Role::Detect, Role::Cutout, Role::Identify].map(default_model);
         for known in models.into_iter().chain([&ANY_SUBJECT]) {
             let file = fetch(known, &Choice::default(), &Watch::default()).unwrap();
             let folder = tempfile::tempdir().unwrap();
@@ -714,13 +722,13 @@ mod tests {
                 let ours = metadata(&file.path).unwrap().remove(key);
                 assert_eq!(ours, model.metadata(key));
             }
-            let (shape, inputs) = (plan.head.shape, plan.head.inputs.len());
-            let ours = answers(shape, inputs, |image, facts| {
+            let (shape, second) = (plan.head.shape, plan.head.second());
+            let ours = answers(shape, second, |image, facts| {
                 predict_one(&engine, &plan.head, image, facts)
             })
             .unwrap();
             let theirs = |image, facts| model.infer(image, facts);
-            let theirs = answers(shape, inputs, theirs).unwrap();
+            let theirs = answers(shape, second, theirs).unwrap();
             let mut pairs = ours.iter().zip(&theirs);
             assert!(pairs.all(|(a, b)| agree(a, b)), "{}", file.name);
         }

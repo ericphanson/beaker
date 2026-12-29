@@ -5,7 +5,7 @@
 # ///
 """Convert beaker's released models to Core ML "plans", which beaker uses to run them on the GPU of a Mac.
 
-    tools/coreml.py detect|cutout|identify [--model FILE.onnx] [--package FOLDER]
+    tools/coreml.py detect|cutout|any_subject|identify [--model FILE.onnx] [--package FOLDER]
 
 This writes `beaker/src/engines/coreml/MODEL.plan`, which is embedded in the binary. A plan is a compiled Core ML model
 without its weights. It contains the position of each weight in the released ONNX file instead, so that users don't have
@@ -60,8 +60,13 @@ MODELS = {
         # The pose and the habitat, which are averages over 1296 patches
         r"|^heads/",
     ),
-    # Only for `cutout --any-subject`. The cutout model for birds runs on the CPU
     "cutout": (
+        "bird-cutout-768-f67809ebe33d592aea3d6ba982b127a1.onnx",
+        None,
+        # The bounding box, which 16 bits would move by up to 1/5 of a pixel
+        r"^/model/(Unsqueeze|Split|Sub_[1-5]_|Min_|Mul_|Add_(1_)?output|Clip_)",
+    ),
+    "any_subject": (
         "birefnet-lite-768-8-bit-466128ea8a8ad1c282b6338b65ef0d05.onnx",
         None,
         None,
@@ -481,8 +486,45 @@ class Converter:
             **extra,
         )
 
-    def Resize(self, x, _roi, _scales, sizes, **how):
+    @staticmethod
+    def _pool(step, x, how, **extra):
+        assert how.get("dilations", [1, 1]) == [1, 1]
+        pads, kernel, strides = how["pads"], how["kernel_shape"], how["strides"]
+        for k in (0, 1):  # Otherwise `ceil_mode` changes the size of the output
+            assert (x.shape[2 + k] + pads[k] + pads[2 + k] - kernel[k]) % strides[
+                k
+            ] == 0
+        return step(
+            x=x,
+            kernel_sizes=kernel,
+            strides=strides,
+            pad_type="custom",
+            pad=[pads[0], pads[2], pads[1], pads[3]],
+            **extra,
+        )
+
+    def MaxPool(self, x, **how):
+        return self._pool(mb.max_pool, x, how)
+
+    def AveragePool(self, x, **how):
+        assert not any(how["pads"])
+        return self._pool(mb.avg_pool, x, how)
+
+    def DepthToSpace(self, x, blocksize, mode):
+        assert mode == b"CRD"
+        return mb.pixel_shuffle(x=x, upscale_factor=blocksize)
+
+    def Resize(self, x, _roi, scales, sizes=None, **how):
         assert how["mode"] == b"linear"
+        if how["coordinate_transformation_mode"] == b"half_pixel":
+            assert sizes is None and (scales == [1, 1, 2, 2]).all()
+            return mb.upsample_bilinear(
+                x=x,
+                scale_factor_height=2,
+                scale_factor_width=2,
+                align_corners=False,
+                half_pixel_centers=True,
+            )
         assert how["coordinate_transformation_mode"] == b"align_corners"
         rows, columns = (int(s) for s in sizes[2:])
         _, _, height, width = x.shape
