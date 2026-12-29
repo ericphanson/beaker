@@ -173,8 +173,8 @@ including the interval. It is as slow as before and downloads 14.9 MB, so it wou
 
 - **S4 failed in the test.** The higher thresholds solve the problem, also [on new photos](#new-photos). But most of these new photos are by people whose photos of other species were used for training.
 - **We should have found this weakness earlier.** On the validation photos, the simulation shows the same weakness as the test. We only tried it afterwards.
-- **Crops instead of whole photos.** The test ran files for browsers on crops made by `pack.py`, and not the program itself. We tried the
-  file in beaker on 18 photos, where it works without changes to the program.
+- **Crops instead of whole photos.** The test ran files for browsers on crops made by `pack.py`, and not the program itself. We only ran the
+  program on the 25 example photos of the website. No bird got a wrong name. One kingfisher gets its family instead of its species, and two chicks of a Killdeer get a more precise name than with the larger model.
 - **Macs.** We didn't try the small model with the engines for Core ML and Metal.
 - **One machine.** On phones and other processors, the factor may differ from 2.3.
 - **The same test photos were used before**, for the [results of the larger model](../../identify/README.md#results), but not for choices.

@@ -99,7 +99,7 @@ By default, beaker is cautious: its confidence threshold is chosen so that about
 $ beaker identify example.jpg
 example.jpg: genus Pica (True Magpies) 99%, species uncertain
 $ beaker identify --location 52.37,4.9 example.jpg
-example.jpg: Eurasian Magpie (Pica pica) 98%
+example.jpg: Eurasian Magpie (Pica pica) 97%
 ```
 
 Use `--accuracy 95` to get more species names, of which about 95% are correct. For photos from zoos and aviaries, use `--ignore-location`.
