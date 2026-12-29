@@ -246,7 +246,13 @@ All coordinates are in pixels, after applying the EXIF orientation.
 
 **Try it in your browser: [ericphanson.github.io/beaker](https://ericphanson.github.io/beaker/).** It works on phones as well as on computers, opens with example photos, and your own photos stay on your device.
 
-It also runs as a normal program on your computer, which is faster for many photos. The releases don't include it yet, so you need to build it with [Rust](https://rustup.rs) from a clone of this repository:
+It also runs as a normal program on your computer, which is faster for many photos. From version 0.8 on, you can download it from the [releases](https://github.com/ericphanson/beaker/releases/latest):
+
+- **Mac with Apple silicon:** extract `beaker-gui-mac.zip` and move Beaker to your applications. Apple has not notarized it, so macOS refuses to open it the first time. In System Settings, go to "Privacy & Security" and click on "Open Anyway".
+- **Windows:** extract `beaker-gui-windows.zip` and open `Beaker.exe`. If Windows says that it protected your PC, click on "More info" and then on "Run anyway".
+- **Linux:** extract `beaker-gui-linux.tar.gz` and run `beaker-gui`.
+
+Or build it with [Rust](https://rustup.rs) from a clone of this repository:
 
 ```bash
 cargo run --release --manifest-path beaker-gui/Cargo.toml

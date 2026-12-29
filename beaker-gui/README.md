@@ -6,13 +6,13 @@ The GUI makes beaker easy to use without the command line: add some photos, and 
 
 (The photos are in the public domain, from [iNaturalist](https://www.inaturalist.org/).)
 
-To start it, run this in a clone of the repository:
+You can [download it](../README.md#gui) for a Mac, Windows or Linux, or run this in a clone of the repository:
 
 ```bash
 cargo run --release --manifest-path beaker-gui/Cargo.toml
 ```
 
-Then open folders or photos, or drop them on it. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
+Once it runs, open folders or photos, or drop them on it. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
 
 The GUI also runs in browsers, on phones as well as on computers. [Open it](https://ericphanson.github.io/beaker/), or [run it on your own computer](../README.md#gui). It opens with example photos there, and your own photos stay on your device. Browsers download the files that you save, and phones can also share them.
 

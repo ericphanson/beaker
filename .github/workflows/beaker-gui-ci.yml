@@ -10,6 +10,8 @@ on:
       - 'beaker-cli/**'
       - 'Cargo.toml'
       - '.github/workflows/beaker-gui-ci.yml'
+      - '.github/workflows/gui-pack.yml'
+      - 'scripts/licences/**'
   pull_request:
     branches: [ main ]
     paths:
@@ -19,6 +21,8 @@ on:
       - 'beaker-cli/**'
       - 'Cargo.toml'
       - '.github/workflows/beaker-gui-ci.yml'
+      - '.github/workflows/gui-pack.yml'
+      - 'scripts/licences/**'
   workflow_dispatch:
 
 # Cancel old runs when new commits are pushed to the same PR/branch
@@ -52,13 +56,12 @@ jobs:
           shared-key: "beaker-gui"
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Build
-        working-directory: beaker-gui
-        run: cargo build --release
-
       - name: Test
         working-directory: beaker-gui
         run: cargo test --verbose -- --include-ignored
+
+  pack:
+    uses: ./.github/workflows/gui-pack.yml
 
   lint:
     runs-on: ubuntu-latest

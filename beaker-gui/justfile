@@ -43,6 +43,48 @@ examples:
     uv run scripts/examples.py beaker-gui/examples --beaker "${CARGO_TARGET_DIR:-target}/release/beaker"
     cd beaker-gui && BEAKER_WRITE_EXAMPLES=1 cargo test --release beaker_still_finds_the_same -- --include-ignored
 
+# Make the icons of the GUI and the website from one of the example photos
+icon:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    folder=$(mktemp -d)
+    cargo run --release --bin beaker -- cutout --trim -o "$folder" beaker-gui/examples/green-backed-kingfisher-477467504.webp
+    uv run scripts/icon.py "$folder"/*.png beaker-gui/assets
+
+# Pack the GUI for a release: target/beaker-gui-mac.zip, -windows.zip or -linux.tar.gz. Needs cargo-about and a network
+gui-pack target:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --release --locked --target {{ target }} --manifest-path beaker-gui/Cargo.toml
+    built="${CARGO_TARGET_DIR:-beaker-gui/target}/{{ target }}/release"
+    pack=target/gui-pack
+    rm -rf "$pack"
+    mkdir -p "$pack"
+    cp LICENSE NOTICE "$pack"
+    bash scripts/licences/collect.sh gui > "$pack/THIRD-PARTY.txt"
+    case {{ target }} in
+    *-darwin)
+        contents="$pack/Beaker.app/Contents"
+        mkdir -p "$contents"/{MacOS,Resources}
+        cp "$built/beaker-gui" "$contents/MacOS"
+        cp beaker-gui/assets/icon.icns "$contents/Resources"
+        version=$(sed -n 's/^version = "\(.*\)"$/\1/p' beaker-gui/Cargo.toml)
+        sed "s/VERSION/$version/" beaker-gui/assets/Info.plist > "$contents/Info.plist"
+        codesign --force --sign - "$pack/Beaker.app" # Without any signature, no Mac with Apple silicon starts it
+        "$contents/MacOS/beaker-gui" --version
+        rm -f target/beaker-gui-mac.zip
+        ditto -c -k "$pack" target/beaker-gui-mac.zip ;;
+    *-windows-*)
+        cp "$built/beaker-gui.exe" "$pack/Beaker.exe"
+        "$pack/Beaker.exe" --version
+        rm -f target/beaker-gui-windows.zip
+        (cd "$pack" && 7z a -bso0 ../beaker-gui-windows.zip .) ;;
+    *)
+        cp "$built/beaker-gui" "$pack"
+        "$pack/beaker-gui" --version
+        tar -czf target/beaker-gui-linux.tar.gz -C "$pack" . ;;
+    esac
+
 # ── Website ──────────────────────────────────────────────────
 
 # Install the tools that compile Rust for browsers
@@ -83,6 +125,7 @@ web-build:
     cat beaker-gui/web/node_modules/fzstd/umd/index.js beaker-gui/web/sw.js > "$site/sw.js"
     node beaker-gui/web/pack.mjs "$site"/*/*.wasm
     cp beaker-gui/web/models.md5 LICENSE NOTICE "$site"
+    cp beaker-gui/assets/icon-site.png "$site/icon.png"
     du -h "$site"/*
 
 # Add the licenses of everything in target/site to it, as for each published version. Needs cargo-about and a network
