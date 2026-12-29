@@ -72,7 +72,9 @@ copies the latter into the package, so a page has nothing to add but the files o
 - **Downloads** go into the origin private file system. An interrupted download continues where it stopped, on the next visit
   if necessary. The SHA-256 is checked whenever a model is opened, and a damaged file is downloaded again. In a private window
   without storage, the model is only kept in memory. The `Watch` receives the progress. `session::missing(role)` returns the
-  size of a model that still has to be downloaded, so that the page can ask first, for example on a phone. `session::download` only downloads a model, while another one runs.
+  size of a model that still has to be downloaded, so that the page can ask first, for example on mobile data.
+  `session::download` only stores a model, for example while another one runs, and `session::download_runtime` does the same
+  for ONNX Runtime. If two workers or tabs want the same model, one of them downloads it and the other one waits.
 - **On devices with 4 GB of memory or less, and on phones that do not tell, only one model is open at a time.** Opening the
   species model then closes the detector, which is opened again for the next photo that needs it. It is therefore faster to
   detect the birds in all photos first and then to name them. The models take turns in the same worker, so that ONNX Runtime
@@ -719,6 +721,47 @@ What is left, with what we expect from it:
 | Load the list of species (`species.txt`) only when somebody corrects a name | 75 kB, 0.4 s on a poor connection | the search has to wait for it |
 | Show the last version at once on later visits, and load the new `index.html` meanwhile | one round trip | a new version appears one visit later |
 | Leave out the characters of the fonts that beaker's own texts do not use | 117 kB, 0.6 s on a poor connection | names of photos and places in other alphabets become boxes |
+
+### Waiting
+
+`just web-waits` goes through every step of a visit that can take a while. It measures how long each step takes, and the longest
+time in which nothing on the screen changes. We ran it on December 29, 2026, in Chromium at the size of a phone, on a simulated
+processor 4 times slower than the test machine, with six photos and the models of that day (31 MB for the detector, 30 MB for
+species). The last column compares the site before and after the changes in this section, on the poor connection.
+
+| Step | Poor connection | 4G | What the screen shows | Longest time without a change |
+|---|---|---|---|---|
+| First visit, until the GUI appears | 16 s | 3.2 s | "1.2 of 2.9 MB" and a progress bar | 0.3 → 0.4 s |
+| Photos on the first page | 2.1 s | 1.2 s | a moving line in each empty tile | 1.2 → 0.6 s |
+| Later visit | 0.5 s | 0.8 s | "Loading beaker" after 0.3 s | 0.2 → 0.2 s |
+| Adding photos, until the first one appears | 0.5 s | 0.4 s | empty tiles | 0.4 → 0.3 s |
+| Until the first bird is found | 168 s | 30 s | "Models 12 of 31 MB", then "Loading the models" | 8.9 → 0.5 s |
+| Then until the first name | 132 s | 32 s | "Birds in 3 of 6", then "Models 12 of 30 MB" | 4.7 → 0.5 s |
+| Then until all photos have names and scores | 11 s | 13 s | "Names in 3 of 6" | 3.6 → 0.5 s |
+| First birds in a collage | 0.9 s | 0.9 s | an empty sheet | 0.5 → 0.5 s |
+| Then until all six are cut out | 4.4 s | 4.1 s | "3 of 6 cut out" | 0.9 → 1.1 s |
+| Switching to another collage | 0.6 s | 0.5 s | the previous collage | 0.4 → 0.4 s |
+| Saving six cutouts | 5.3 s | 5.8 s | "Saving 3 of 6" and a progress bar | 1.2 → 0.3 s (on 4G) |
+
+These are single runs. The old and the new site ran at the same time, each on 4 threads of an otherwise idle machine.
+
+- **Models are downloaded ahead of time**, as soon as somebody opens the file dialog or drags files onto the page, so choosing
+  photos and downloading happen in parallel. The detector and ONNX Runtime come first, then the models for species, cutouts and
+  quality.
+- **On a good connection, the detector and ONNX Runtime are downloaded even earlier**, once the page has been idle for 3
+  seconds. A connection counts as good if `navigator.connection` reports an `effectiveType` of `4g`, at least 5 Mbit/s, no
+  `saveData` and no mobile data. Safari and Firefox don't have this API. The other models still wait for the file dialog,
+  because many visitors only look at the examples.
+- **Beaker only asks before the download on mobile data or if `saveData` is on.** Otherwise it shows the size and the progress,
+  and a button to stop. A stopped download resumes where it left off. If the connection drops, beaker retries for about 30
+  seconds, and again when photos need a model.
+- **Downloading ahead has little effect on the page.** Beaker first stores the small versions of all examples, so that most tiles
+  don't compete with the models for bandwidth. We scrolled through the examples on 4G with the slower processor. The median tile
+  appeared after 0.14 s, compared with 0.26 s without the download, but the slowest one took 0.8 to 1.0 s instead of 0.7 to
+  0.8 s. The page drew 26 to 27 frames per second instead of 27 to 28. There were two visits with the download and three without.
+- **Models are only stored ahead of time, not opened.** Opening the detector as well would save about 1 s, or 4 s on the slower
+  processor. But it would use a lot of memory while the file dialog is open, which is when phones tend to close pages.
+- **Browsers that can't store files**, such as WebKit in a private window, download nothing ahead of time.
 
 ### Previews and deployment
 

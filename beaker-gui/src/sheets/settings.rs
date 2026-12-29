@@ -276,18 +276,25 @@ fn models(ui: &mut Ui, cx: &mut Cx) {
     for role in roles {
         let (title, note) = super::models::about(role);
         let bytes = work::missing(role);
-        let is_loading = cx.status.loads.iter().any(|load| load.role == role);
-        let end = match bytes {
-            None => "Downloaded".into(),
-            Some(_) if is_loading => "Downloading".into(),
-            Some(bytes) => format!("{} MB", megabytes(bytes)),
+        let load = cx.status.loads.iter().find(|load| load.role == role);
+        let end = match (bytes, load) {
+            (None, _) => "Downloaded".into(),
+            (_, Some(load)) => load.numbers(),
+            (Some(bytes), _) => format!("{} MB", megabytes(bytes)),
         };
-        if cx.settings.options.roles().contains(&role) {
+        // A browser downloads all of them.
+        if work::ASKS || cx.settings.options.roles().contains(&role) {
             missing += bytes.unwrap_or(0);
         }
         line(ui, title, note, End::Text(&end));
     }
-    if missing > 0 && !cx.status.is_working() && !cx.has_examples {
+    if cx.status.is_fetching() {
+        ui.add_space(8.0);
+        let stop = Button::new("Stop").name("Stop the download").fill(field());
+        if stop.show(ui).clicked() {
+            cx.act(Action::Stop);
+        }
+    } else if missing > 0 && !cx.status.is_working() {
         ui.add_space(8.0);
         let text = format!("Download {} MB", megabytes(missing));
         if Button::new(&text).fill(field()).show(ui).clicked() {

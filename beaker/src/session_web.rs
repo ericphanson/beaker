@@ -107,6 +107,8 @@ extern "C" {
     fn close(this: &WebModel);
 
     async fn stored(role: &str, name: &str) -> JsValue;
+    #[wasm_bindgen(catch, js_name = fetchRuntime)]
+    async fn fetch_runtime(ways: &str, ort: &str) -> Result<JsValue, JsValue>;
     /// Whether only one model is open at a time, on devices with 4 GB of memory or less.
     #[wasm_bindgen(js_name = hasLittleMemory)]
     pub fn has_little_memory() -> bool;
@@ -119,6 +121,14 @@ fn error(error: JsValue) -> anyhow::Error {
     }
 }
 
+fn ways(device: Device) -> &'static str {
+    match device {
+        Device::Auto => "webgpu threads thread",
+        Device::Cpu => "threads thread",
+        Device::Webgpu => "webgpu",
+    }
+}
+
 /// Ends the worker.
 struct Engine(WebModel);
 
@@ -126,11 +136,6 @@ impl Engine {
     /// Downloads the file unless it is stored.
     async fn load(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
         let known = default_model(role);
-        let ways = match options.device {
-            Device::Auto => "webgpu threads thread",
-            Device::Cpu => "threads thread",
-            Device::Webgpu => "webgpu",
-        };
         let mut address = known.url.rsplit('/');
         let (file, release) = (address.next(), address.next());
         let engine = Self(WebModel::new(
@@ -145,7 +150,7 @@ impl Engine {
             .concat(),
             known.bytes as f64,
             known.sha256,
-            ways,
+            ways(options.device),
             &options.runtime,
         ));
         while let Some(done) = engine
@@ -196,9 +201,15 @@ pub async fn missing(role: Role) -> Option<u64> {
 }
 
 /// Downloads beaker's model for `role` without opening it, so that `Model::open` finds it in the storage of the browser.
-/// Another model can run meanwhile. If the browser stores nothing, this has no effect.
+/// Another model can run meanwhile, and `Model::open` can wait for it. If the browser stores nothing, this has no effect.
 pub async fn download(role: Role, options: &Options, watch: &Watch<'_>) -> Result<()> {
     Engine::load(role, options, watch).await.map(drop)
+}
+
+/// Downloads ONNX Runtime Web for later. This only helps if a service worker or the browser's cache keeps it.
+pub async fn download_runtime(options: &Options) -> Result<()> {
+    let result = fetch_runtime(ways(options.device), &options.runtime).await;
+    result.map(drop).map_err(error)
 }
 
 fn file_name(role: Role) -> String {

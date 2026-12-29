@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
+use beaker::models::Role;
 use beaker::photo::{is_photo, real, Found, Why};
-use beaker::watch::Stage;
+use beaker::watch::{self, megabytes, Stage};
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
 use crate::collage::Make;
@@ -90,6 +91,11 @@ pub struct App {
     /// Whether beaker has asked for the models that these photos need, and how many photos it has read since the start.
     has_asked: bool,
     read: usize,
+    /// Whether the detector, or all models, were to be downloaded ahead since the page was loaded, and since when nothing
+    /// else goes on.
+    has_fetched_first: bool,
+    has_fetched: bool,
+    quiet_since: Option<f64>,
     /// Whether touching a tile selects it.
     is_selecting: bool,
     /// The first photos of the series that the owner is done with.
@@ -173,6 +179,9 @@ impl App {
             has_examples: false,
             has_asked: false,
             read: 0,
+            has_fetched_first: false,
+            has_fetched: false,
+            quiet_since: None,
             is_selecting: false,
             passed: HashSet::new(),
             shown: Shown::default(),
@@ -314,7 +323,10 @@ impl App {
             self.saving = None;
         }
         let progress = self.status.saving.take();
-        (self.work, self.found, self.status) = (None, None, Status::default());
+        let before = std::mem::take(&mut self.status);
+        // A download goes on without photos.
+        (self.status.fetching, self.status.loads) = (before.fetching, before.loads);
+        (self.work, self.found) = (None, None);
         if let Some(saving) = &mut self.saving {
             saving.is_past = true;
             self.status.saving = progress;
@@ -332,7 +344,9 @@ impl App {
 
     fn start(&mut self) {
         self.status.begin();
-        self.status.needs_models = work::ASKS && !self.has_agreed() && self.missing() > 0;
+        self.fetch();
+        let may_download = self.may_download();
+        self.status.needs_models = !may_download && self.missing() > 0;
         (self.has_asked, self.read) = (false, 0);
         let (kept, diary, options) = (
             self.kept.clone(),
@@ -342,20 +356,90 @@ impl App {
         self.work = Some(work::open(
             self.paths.clone(),
             options,
+            may_download,
             kept,
             diary,
             self.post.clone(),
         ));
+        if self.status.is_fetching() {
+            let missing = self.missing_models().into_iter().filter_map(work::missing);
+            let text = format!("Downloading models ({} MB)", megabytes(missing.sum()));
+            self.say(&self.post.ctx.clone(), text, Some(("Stop", Action::Stop)));
+        }
     }
 
     /// Analyzes the photos that are left, or asks for the models that this needs.
     fn go_on(&mut self) {
-        if work::ASKS && !self.has_agreed() && self.missing() > 0 {
+        let is_costly = work::is_costly() && !self.has_agreed();
+        if is_costly && self.missing() > 0 {
             self.has_asked = true;
             self.nav.open(Over::Models);
             return;
         }
+        self.agree(true);
         self.analyze();
+    }
+
+    /// Notes whether beaker may download its models.
+    fn agree(&mut self, may_download: bool) {
+        let agreed_to = match may_download {
+            true => work::made_by(&Default::default()),
+            false => Default::default(),
+        };
+        let own = &self.settings;
+        if work::ASKS && (own.has_declined == may_download || own.agreed_to != agreed_to) {
+            self.set(|settings| {
+                (settings.agreed_to, settings.has_declined) = (agreed_to, !may_download)
+            });
+        }
+    }
+
+    /// Whether beaker may download its models without a question.
+    fn may_download(&self) -> bool {
+        let is_fine = self.has_agreed() || !work::is_costly();
+        !work::ASKS || !self.settings.has_declined && is_fine
+    }
+
+    /// Downloads the models that are missing, also while somebody still chooses photos, unless they do not want that.
+    fn fetch(&mut self) {
+        self.has_fetched = true;
+        self.fetch_only(self.missing_models());
+    }
+
+    fn fetch_only(&mut self, models: Vec<Role>) {
+        if work::ASKS && self.may_download() && !models.is_empty() {
+            (self.status.fetching, self.status.unfetched) = (models.clone(), None);
+            work::fetch(self.settings.options.clone(), models);
+        }
+    }
+
+    /// On a good connection, the detector comes as soon as the page rests, so that it is there before the first photo. The
+    /// other models wait until somebody wants to add photos, because many only look at the examples.
+    fn fetch_if_quiet(&mut self, ctx: &egui::Context) {
+        /// Seconds
+        const REST: f64 = 3.0;
+        if self.has_fetched || self.has_fetched_first || !work::is_fast() {
+            return;
+        }
+        let is_working =
+            self.status.is_working() || self.saving.is_some() || self.cutting.is_some();
+        if is_working || self.is_moving || !self.tiles.is_complete() {
+            self.quiet_since = None;
+            return;
+        }
+        let now = ctx.input(|input| input.time);
+        let left = REST - (now - *self.quiet_since.get_or_insert(now));
+        if left > 0.0 {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+        } else {
+            self.has_fetched_first = true;
+            let mut models = self.missing_models();
+            models.retain(|role| *role == Role::Detect);
+            if self.has_examples && !models.is_empty() {
+                work::look_ahead();
+            }
+            self.fetch_only(models);
+        }
     }
 
     /// How many bytes have to be downloaded for the present settings.
@@ -364,10 +448,25 @@ impl App {
         needed.into_iter().filter_map(work::missing).sum()
     }
 
+    /// The models that have to be downloaded, in the order in which their results are wanted. Only collages need the one for
+    /// cutouts.
+    fn missing_models(&self) -> Vec<Role> {
+        let needed = self.settings.options.roles();
+        let mut all = vec![Role::Detect, Role::Identify, Role::Cutout, Role::Quality];
+        all.retain(|role| *role == Role::Cutout || needed.contains(role));
+        all.retain(|role| work::missing(*role).is_some());
+        all
+    }
+
     /// Whether the owner has agreed to download the models of this version of beaker. If the page was closed during the
     /// download, it goes on without asking again.
     fn has_agreed(&self) -> bool {
         self.settings.agreed_to == work::made_by(&Default::default())
+    }
+
+    /// Whether these photos wait for a question that has not been asked yet.
+    fn is_to_ask(&self) -> bool {
+        self.status.needs_models && !self.has_asked && !self.settings.has_declined
     }
 
     /// Whether a photo has not been searched for birds, or has birds that nobody has tried to name.
@@ -393,6 +492,7 @@ impl App {
         let mut photos = self.collection.unanalyzed();
         photos.extend((0..self.collection.photos.len()).filter(needs_names));
         self.status.begin();
+        self.fetch();
         let (options, kept) = (self.settings.options.clone(), self.kept.clone());
         self.work = Some(work::analyze(
             found,
@@ -450,7 +550,29 @@ impl App {
 
     fn take(&mut self, ctx: &egui::Context, news: News) {
         match news {
-            News::Doing(event) => self.status.hear(event),
+            News::Doing(event) => {
+                // If the download ahead broke, the other models follow as soon as the connection is back.
+                let has_detector = matches!(
+                    event,
+                    watch::Event::Opened {
+                        role: Role::Detect,
+                        ..
+                    }
+                );
+                if has_detector && !self.status.is_fetching() {
+                    self.fetch();
+                }
+                self.status.hear(event);
+            }
+            News::Here(role) => self.status.loads.retain(|load| load.role != role),
+            News::Fetched(result) => {
+                self.status.fetching.clear();
+                // Photos that wait for a model try again now, and say what is wrong.
+                if !self.status.is_working() {
+                    self.status.loads.clear();
+                    self.status.unfetched = result.err();
+                }
+            }
             News::Found(found) => {
                 self.collection = Collection::new(found.photos.clone());
                 self.collection.set_rules(self.settings.rules);
@@ -487,7 +609,7 @@ impl App {
                 self.read += 1;
                 // Nobody should wait for the question until all of many photos have been read.
                 let is_time = self.read >= ENOUGH.min(self.collection.photos.len());
-                if self.status.needs_models && !self.has_asked && is_time {
+                if self.is_to_ask() && is_time {
                     self.go_on();
                 }
             }
@@ -504,7 +626,6 @@ impl App {
             News::Nameless(problem) => self.status.nameless = Some(problem),
             News::Ended(result) => {
                 self.work = None;
-                let was_idle = self.status.nameless.is_none() && self.status.is_working();
                 self.status.state = match result {
                     _ if self.status.state == State::Stopping => State::Stopped,
                     Err(problem) => {
@@ -513,11 +634,8 @@ impl App {
                     }
                     Ok(()) => State::Idle,
                 };
-                // In a browser, the photos can be seen before the models are there.
-                let is_waiting = work::ASKS && self.status.state == State::Idle && was_idle;
-                let is_own = !self.has_examples;
-                let is_new = !self.has_asked || self.has_agreed();
-                if is_waiting && is_own && is_new && self.missing() > 0 && self.is_unfinished() {
+                let is_idle = self.status.state == State::Idle;
+                if is_idle && self.is_to_ask() && self.is_unfinished() {
                     self.go_on();
                 }
             }
@@ -749,16 +867,25 @@ impl App {
             Action::StartOver => self.start_over(ctx),
             Action::Download(is_wanted) => {
                 self.nav.close();
-                if is_wanted {
-                    let agreed_to = work::made_by(&Default::default());
-                    self.set(|settings| settings.agreed_to = agreed_to);
+                self.agree(is_wanted);
+                if is_wanted && self.paths.is_empty() {
+                    self.fetch();
+                } else if is_wanted {
                     self.analyze();
                 }
             }
             Action::Stop => {
-                // Dropping it stops the work.
-                self.work = None;
-                self.status.state = State::Stopping;
+                if self.status.is_fetching() {
+                    self.status.fetching.clear();
+                    self.agree(false);
+                    work::stop_fetching();
+                    self.status.loads.clear();
+                }
+                if self.work.take().is_some() {
+                    self.status.state = State::Stopping;
+                } else if self.nav.over == Some(Over::Work) {
+                    self.nav.close();
+                }
             }
             Action::GoOn => self.go_on(),
             Action::TryAgain => {
@@ -1071,6 +1198,9 @@ impl App {
 
     fn ask(&mut self, pick: Pick, ctx: &egui::Context) {
         if self.dialog.is_none() {
+            if pick != Pick::Target {
+                self.fetch();
+            }
             let start = self
                 .paths
                 .first()
@@ -1215,11 +1345,17 @@ impl App {
             ctx.request_repaint();
         } else if self.status.is_working() || self.saving.is_some() {
             // The time left changes also while there are no news.
-            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+            ctx.request_repaint_after(widgets::ALIVE);
+        } else if !self.tiles.is_complete() || self.full.is_reading() {
+            ctx.request_repaint_after(crate::tiles::PATIENCE);
         }
         if can_drop() && ctx.input(|input| !input.raw.hovered_files.is_empty()) {
             drop_here(&ctx);
+            if !self.has_fetched {
+                self.fetch();
+            }
         }
+        self.fetch_if_quiet(&ctx);
     }
 
     fn draw(&mut self, ui: &mut Ui) -> Vec<Action> {

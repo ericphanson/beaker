@@ -483,15 +483,7 @@ pub fn choice(ui: &mut Ui, title: &str, of: &[&str], chosen: usize) -> Option<us
 
 /// How far something is, with the numbers at the right.
 pub fn bar(ui: &mut Ui, text: &str, numbers: &str, share: f32) {
-    ui.add_space(8.0);
-    crate::view::ends(
-        ui,
-        egui::RichText::new(text).font(sans(BODY)),
-        egui::RichText::new(numbers)
-            .font(sans(BODY))
-            .color(pencil()),
-    );
-    ui.add_space(4.0);
+    fact(ui, text, numbers);
     let response = crate::frame::progress(ui, share);
     let percent = f64::from(100.0 * share).round();
     response.widget_info(|| {
@@ -501,6 +493,14 @@ pub fn bar(ui: &mut Ui, text: &str, numbers: &str, share: f32) {
             ..info
         }
     });
+    ui.add_space(4.0);
+}
+
+/// Something that nobody can touch, and a number.
+pub fn fact(ui: &mut Ui, text: &str, number: &str) {
+    ui.add_space(8.0);
+    let [text, number] = [text, number].map(|text| egui::RichText::new(text).font(sans(BODY)));
+    crate::view::ends(ui, text, number.color(pencil()));
     ui.add_space(4.0);
 }
 

@@ -14,7 +14,7 @@ cargo run --release --manifest-path beaker-gui/Cargo.toml
 
 Then open folders or photos, or drop them on it. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
 
-The GUI also runs in browsers, on phones as well as on computers. [Open it](https://ericphanson.github.io/beaker/), or [run it on your own computer](../README.md#gui). It opens with example photos there, and your own photos stay on your device. Browsers download the files that you save, and phones can also share them.
+The GUI also runs in browsers, on phones as well as on computers. [Open it](https://ericphanson.github.io/beaker/), or [run it on your own computer](../README.md#gui). It opens with example photos there, and your own photos stay on your device. Beaker downloads its models as soon as you add photos, and the first one before that if your browser says that the connection is good. On mobile data, or if your browser saves data, it asks first. Browsers download the files that you save, and phones can also share them.
 
 ![A phone: the opening, the head of a bird, and a series](docs/phone.jpg)
 

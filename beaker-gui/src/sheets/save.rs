@@ -597,11 +597,12 @@ fn capital(text: &str) -> String {
 /// The progress, and what failed.
 fn outcome(ui: &mut Ui, cx: &mut Cx) {
     let status = cx.status;
-    // On a phone, the button and the line above say it.
+    match status.progress() {
+        Some((text, share)) if cx.frame.is_desk() => bar(ui, &text, "", share),
+        Some((_, share)) => drop(crate::frame::progress(ui, share)), // The button has the numbers
+        None => {}
+    }
     if cx.frame.is_desk() {
-        if let Some((text, share)) = status.progress() {
-            bar(ui, &text, "", share);
-        }
         if let Some(text) = status.outcome() {
             ui.add_space(6.0);
             super::say(ui, &text);

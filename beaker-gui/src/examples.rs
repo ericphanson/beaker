@@ -125,7 +125,7 @@ mod tests {
         };
         let options = Options::default();
         let (kept, diary) = (Arc::new(Kept::new(None)), Arc::new(Diary::new(None)));
-        let _work = work::open(paths.collect(), options.clone(), kept, diary, post);
+        let _work = work::open(paths.collect(), options.clone(), true, kept, diary, post);
         let (mut found, mut records) = (Arc::new(Found::default()), Vec::new());
         loop {
             match news.recv().expect("it says when it has ended") {

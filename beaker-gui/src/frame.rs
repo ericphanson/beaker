@@ -255,19 +255,12 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect) {
     }
     if cx.status.is_working() {
         // The line grows along the edge towards the view.
-        let share = cx.status.share();
         let line = match cx.frame {
-            Frame::Side => Rect::from_min_max(
-                pos2(rect.right() - 3.0, rect.bottom() - share * rect.height()),
-                rect.max,
-            ),
-            Frame::Hand => Rect::from_min_size(rect.min, vec2(share * rect.width(), 3.0)),
-            Frame::Desk => Rect::from_min_size(
-                rect.left_bottom() - vec2(0.0, 3.0),
-                vec2(share * rect.width(), 3.0),
-            ),
+            Frame::Side => rect.with_min_x(rect.right() - 3.0),
+            Frame::Hand => rect.with_max_y(rect.top() + 3.0),
+            Frame::Desk => rect.with_min_y(rect.bottom() - 3.0),
         };
-        ui.painter().rect_filled(line, 0.0, ink());
+        widgets::progress(ui, line, cx.status.share());
     }
 }
 
@@ -893,8 +886,7 @@ pub fn progress(ui: &mut Ui, share: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter()
         .rect_filled(rect, 0.0, rail().gamma_multiply(0.5));
-    let done = rect.with_max_x(rect.left() + rect.width() * share.clamp(0.0, 1.0));
-    ui.painter().rect_filled(done, 0.0, ink());
+    widgets::progress(ui, rect, share);
     response
 }
 
