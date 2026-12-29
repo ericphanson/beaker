@@ -27,7 +27,7 @@ All commands that work on birds start by detecting them, so their results depend
 
 The faint lines are the values in the log, and the strong lines are running medians. The losses jump after 7.1 million samples because the attention scores became too large for 16-bit numbers. We [repeated the end of the training](training/small-detector.md#the-overflow) with 32-bit attention.
 
-**Results.** We compared both versions once on photos that hadn't been used before:
+**Results.** We compared both versions once on test photos that we hadn't used while we developed version 3:
 
 | | Version 2 | Version 3 | Difference (95% interval) |
 |---|---|---|---|
@@ -55,8 +55,9 @@ Cutouts, collages and species are about as good as before.
 - **Large birds right in front of a camera trap** are often blurred or cut off. It finds 56 of 77, and version 2 found 69.
 - **Second boxes:** 2.2 of 100 large birds get another box, usually around a part of the bird, instead of 1.0.
 - **Groups of other animals** can result in dozens of false positives. On a beach with seals, it reports 44 birds, and version 2 reported 16.
+- **Long tails:** a collage leaves out birds in the background, whose box has less than a quarter of the area of the largest one in the photo. Version 3 more often includes a long tail in the box, so in our photo of two parakeets, the second one is now left out. On other photos, this happened as often with one version as with the other.
 - **Small birds** are still often missed. Of those shorter than 5% of the photo's side, it finds 72% in photos of flocks and 49% in photos from camera traps. Version 2 found 59% and 42% on the same photos.
-- **Culling:** `beaker cull` agrees with the choices of photographers in 60% instead of 61% of the comparisons, which may be chance.
+- **Culling:** `beaker cull` agrees with the choices of photographers in 59.7% instead of 61.5% of the comparisons, which may be chance.
 
 We haven't tested the detector on photos taken at night, with phones or with long lenses. [How version 2 was made](training/detector.md)
 

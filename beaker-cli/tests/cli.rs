@@ -1186,7 +1186,7 @@ fn stars_go_with_the_bird_but_those_of_the_photographer_stay() {
     let read = || fs::read_to_string(folder.path("a.xmp")).unwrap();
     folder.json(&["cull", "--xmp", "a.jpg"]);
     assert!(read().contains("xmp:Rating=\"5\""), "{}", read());
-    folder.json(&["cull", "--xmp", "--confidence=0.99", "a.jpg"]);
+    folder.json(&["cull", "--xmp", "--confidence=1", "a.jpg"]);
     assert!(!read().contains("xmp:Rating"), "{}", read());
 
     let photo = Source {

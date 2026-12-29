@@ -60,18 +60,18 @@ This repository has two example photos, one of a magpie and one of two parakeets
 
 ```console
 $ beaker detect example.jpg example-2-birds.jpg
-example.jpg: 1 bird on the ground, head soft (blur 44, detail 8.2), habitat: town or garden
-example-2-birds.jpg: 2 birds, 1 on the ground, best head soft (blur 47, detail 10.8), habitat: town or garden
+example.jpg: 1 bird on the ground, head soft (blur 43, detail 8.7), habitat: town or garden
+example-2-birds.jpg: 2 birds on the ground, best head soft (blur 44, detail 11.5), habitat: town or garden
 Found 3 birds in 2 of 2 photos
 ```
 
-Each line shows the number of birds and their poses, how sharp the head is that shows the most detail, and the habitat. Poses and habitats are left out if they are uncertain, as for the second parakeet. [What the results mean](#what-the-results-mean) explains the poses, the label ("soft"), the blur score and the detail.
+Each line shows the number of birds and their poses, how sharp the head is that shows the most detail, and the habitat. Poses and habitats are left out if they are uncertain. [What the results mean](#what-the-results-mean) explains the poses, the label ("soft"), the blur score and the detail.
 
 The next two commands create the pictures below. The one at the top of this page was made with `beaker boxes example.jpg`.
 
 ```console
 $ beaker crop --part head example.jpg
-example.jpg: 1 bird on the ground, head soft (blur 44, detail 8.2), saved 1 crop
+example.jpg: 1 bird on the ground, head soft (blur 43, detail 8.7), saved 1 crop
 $ beaker cutout --trim example.jpg
 example.jpg: 1 bird cut out, saved example_cutout.png
 ```
@@ -99,7 +99,7 @@ By default, beaker is cautious: its confidence threshold is chosen so that about
 $ beaker identify example.jpg
 example.jpg: genus Pica (True Magpies) 99%, species uncertain
 $ beaker identify --location 52.37,4.9 example.jpg
-example.jpg: Eurasian Magpie (Pica pica) 97%
+example.jpg: Eurasian Magpie (Pica pica) 98%
 ```
 
 Use `--accuracy 95` to get more species names, of which about 95% are correct. For photos from zoos and aviaries, use `--ignore-location`.
@@ -146,7 +146,7 @@ If you want to keep every pose of a bird, and not only the best shot, use `--by-
 
 If you photograph one bird at a time, try `--by-pose --gap 30`, which missed 15 poses and kept 280 photos. This only worked for that photographer. For other people's photos, 31% of the pairs of shots that these settings put into the same series showed different things, compared to 14% with the default settings.
 
-Look at the `--sheet` before you delete anything, because the choices are far from perfect. In our [evaluation](./evaluation/series/RESULTS.md), we compared them with the choices of photographers and of two AI judges:
+Look at the `--sheet` before you delete anything, because the choices are far from perfect. In our [evaluation](./evaluation/series/RESULTS.md), we compared them with the choices of photographers and of two AI judges. All numbers in this section are from beaker 0.7. With the present detector, `cull` ranked a shot that the photographer had marked or edited above another one in 59.7% of the comparisons instead of 61.5%, which may be chance:
 
 - **Shots in the same series can show different things**, because beaker groups them by time and focal length and not by content. In about 15% of the pairs of consecutive shots in a series, each shot shows something that the other one doesn't. A shorter `--gap` of 1 second does not improve this. On the other hand, beaker only groups about a quarter of the consecutive shots that do belong together.
 - **The ranking is better than chance, but far from perfect.** Given two shots of the same series, beaker preferred the one that the photographer had chosen to edit in 69% of the cases, and the one that had been marked as one of the best on Wikimedia Commons in 61%. For 108 bursts by one photographer, its first choice was the photographer's own choice 28 times, compared to 14 times by chance.
@@ -229,9 +229,9 @@ beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .pose.name == "flyin
 
 ## What the results mean
 
-- **Confidence** goes from 0 to 1. Birds below 0.5 are not reported, and birds below 0.7 are marked as "doubtful". In photos with birds, about a third of the doubtful birds are false positives, compared to 2% of the others. Use `--confidence 0.7` to leave out the doubtful ones, but note that most of them are real birds.
-- **Pose** is what a bird is doing or where it is: flying, in water, on the ground, in vegetation, or on a structure such as a wire, a post or a feeder. In our tests, 90% of the birds got a pose. For the others, it was uncertain, or the bird was not detected.
-- **Habitat** describes the surroundings of the birds: open water, wetland, shore, forest, open land, rock or snow, or town or garden. It is only reported for photos with birds. About a quarter of the photos have no habitat, either because it is uncertain or because the photo only shows the sky.
+- **Confidence** goes from 0 to 1. Birds below 0.5 are not reported, and birds below 0.7 are marked as "doubtful". In photos with birds, about half of the doubtful birds are false positives, compared to 5% of the others. Use `--confidence 0.7` to leave out the doubtful ones, but note that the other half are real birds. The detector is more confident than that of beaker 0.7, so about 8% of the birds are doubtful now instead of 14%.
+- **Pose** is what a bird is doing or where it is: flying, in water, on the ground, in vegetation, or on a structure such as a wire, a post or a feeder. In our tests, 93% of the birds got a pose. For the others, it was uncertain, or the bird was not detected.
+- **Habitat** describes the surroundings of the birds: open water, wetland, shore, forest, open land, rock or snow, or town or garden. It is only reported for photos with birds. About a fifth of the photos have no habitat, either because it is uncertain or because the photo only shows the sky.
 - **Blur** goes from 0 (sharp) to 100 (very blurry). It is measured at full resolution on the center of the head, and is fairly insensitive to contrast and noise. A blur of up to 43 is labeled "sharp", 63 or more "blurred", and anything in between "soft". Heads smaller than about 55 pixels get no label, and neither do birds whose head is not visible. Since the same blur is less noticeable on a large head, heads over 200 pixels are scored as if they were scaled down to 200 pixels. [How it works](./docs/blur-score/README.md)
 - **Detail** is the square root of the head's size divided by the width of its edges, both in pixels. It is low if the head is blurry, but also if it is small. A head that is four times as large has the same detail if its edges are twice as wide. `cull --min-detail` uses it to reject blurry shots.
 - **Quality** goes from 0 to 100, where higher is better. It is a model's estimate of how people would rate the technical quality of the photo as a whole, and has nothing to do with birds.
@@ -372,7 +372,7 @@ We tested the poses and habitats on 1,525 other iNaturalist photos:
 | Pose | 93.3% (92.0 to 94.5) | 93.4% (92.1 to 94.6) |
 | Habitat | 79.7% (77.6 to 81.7) | 85.3% (83.3 to 87.3) |
 
-Some photos fit two habitats, so the labels include a second choice, which also counts as correct. If only the first choice counts, 76.7% are correct.
+Some photos fit two habitats, so the labels include a second choice, which also counts as correct. If only the first choice counts, 76.7% are correct. These numbers are from a second look at the test photos. In the test itself, version 3 reported a habitat too rarely, so we chose new thresholds on other photos. Compared with version 2, beaker now reports a habitat for more photos (80% instead of 74%), but fewer of them are correct (85% instead of 88%).
 
 ### Species model
 
