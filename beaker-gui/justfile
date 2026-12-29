@@ -71,9 +71,13 @@ web-build:
     cp beaker-gui/web/{worker,frames,studio}.js "$site/app"
     app=app-$(version "$site/app")
     mv "$site/app" "$site/$app"
+    session=$(cd "$site/$app" && echo snippets/*/src/session_web.js)
     # sw.js drops the directories that the page does not name
-    sed "s|\./app/|./$app/|g; s|</html>|<!-- $ort $examples -->\n</html>|" beaker-gui/web/index.html > "$site/index.html"
-    cp beaker-gui/web/{sw.js,models.md5} LICENSE NOTICE "$site"
+    sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|</html>|<!-- $ort $examples -->\n</html>|" \
+        beaker-gui/web/index.html > "$site/index.html"
+    cat beaker-gui/web/node_modules/fzstd/umd/index.js beaker-gui/web/sw.js > "$site/sw.js"
+    node beaker-gui/web/pack.mjs "$site"/*/*.wasm
+    cp beaker-gui/web/models.md5 LICENSE NOTICE "$site"
     du -h "$site"/*
 
 # Add the licenses of everything in target/site to it, as for each published version. Needs cargo-about and a network

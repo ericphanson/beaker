@@ -16,6 +16,8 @@ if [ "${1:-}" = web ]; then
     crates --manifest-path beaker-gui/Cargo.toml --target wasm32-unknown-unknown
     heading "The fonts Literata and Source Sans 3"
     cat beaker-gui/fonts/README.md <(echo) beaker-gui/fonts/OFL.txt
+    heading "fzstd"
+    fetch 101arrowz/fzstd/master/LICENSE
     heading "PaQ-2-PiQ, the model that scores the technical quality of photos"
     fetch baidut/paq2piq/48c91e844e9f7a768f6ddcfc744dddfdd1160fea/LICENSE.md
 else
