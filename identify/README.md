@@ -244,7 +244,7 @@ This doesn't mean that the last passes were useless, since the validation accura
 
 ## Small model
 
-This is a smaller version of the image network, which learned to give the same answers as the present one. The location network is the same. On the test photos, it identifies as many species correctly as the present model or up to 1.3 percentage points more, and it is 2.3 times as fast ([results](../evaluation/species/RESULTS.md)). Beaker doesn't use it yet.
+This is a smaller version of the image network, which learned to give the same answers as the present one. The location network is the same. On the test photos, it identifies as many species correctly as the present model or up to 1.2 percentage points more, and it is 2.3 times as fast ([results](../evaluation/species/RESULTS.md)). Beaker doesn't use it yet.
 
 | | Present model | Small model |
 |---|---|---|
@@ -264,19 +264,19 @@ The network starts with 8 of the 12 blocks of the present one. Both see the same
 
 It was trained with 1,439,112 photos: the 792,196 of the present model and 646,916 new ones, which raise the limit from 130 to 300 photos per species. The new photos are by photographers without photos in the validation and test sets. The run had 12 million samples, or 8.3 passes through the photos, and took 4 hours and 40 minutes on an RTX 5080.
 
-![Accuracy and loss during the training. On the validation photos, the small network gets 83.5% right after 0.8 million samples and 88.6% at the end. It passes the present network, which has 88.4%, after 9 million samples. On the training photos, it rises to 91%, slightly more than the present network with 90.6%. The loss for the label, the answers and the features of the present network falls until the end.](../docs/models/species-small-training.svg)
+![Accuracy and loss during the training. On the validation photos, the small network gets 83.5% right after 0.8 million samples and 88.6% at the end. It passes the present network, which has 88.4%, after 9 million samples. On the training photos, it rises to 91%, slightly more than the present network with 90.7%. The loss for the label, the answers and the features of the present network falls until the end.](../docs/models/species-small-training.svg)
 
 The top plot shows the accuracy of the image networks alone, without the location network. The training photos are cropped, rotated, blurred and recolored at random, so they are more difficult than the validation photos. The vertical lines are the starts of new passes through the photos. The accuracy on the training photos rises there, so the network memorizes some of them. The accuracy on the validation photos still improved slowly at the end (88.51%, 88.56% and 88.58% in the last three checks), so a longer training would hardly have helped. The logs of the long run and of all pilots are in [`results/small`](results/small).
 
 ### After the training
 
-- **Rare species.** There were no new photos of rare species, so common species were up to 2.3 times as frequent as in the training of the present network, and the small network preferred them. On 4,027 validation photos of species with fewer than 100 observations, it was 2.0 points worse than the present model without location. `rebalance.py` corrects the bias of each species by the logarithm of this ratio. With it, the small model is 0.2 points better than the present one on these photos, and it also improves slightly on the balanced photos as a whole.
-- **Coarser weights.** `coarsen.py` rounds the weights to fewer different values, so that a web server can compress the file better: from 18.8 to 12.7 MB. It corrects the rounding errors with 768 validation photos (GPTQ). This costs at most 0.2 points on the validation photos, for natural and balanced photos.
+- **Rare species.** There were hardly any new photos of rare species, so common species were about 2.3 times as frequent as in the training of the present network, and the small network preferred them. On 4,027 validation photos of species with fewer than 100 observations, it was 2.0 points worse than the present model without location. `rebalance.py` corrects the bias of each species by the logarithm of this ratio. With it, the small model is 0.1 points better than the present one on these photos, and it also improves slightly on the balanced photos as a whole. In return, it is 0.7 points worse than the present one for species with 300 to 1,000 observations if the location is unknown ([test photos](../evaluation/species/RESULTS.md#groups-of-birds)).
+- **Coarser weights.** `coarsen.py` rounds the weights to fewer different values, so that a web server can compress the file better: from 18.8 to 12.7 MB. It corrects the rounding errors with 768 validation photos (GPTQ). This costs at most 0.2 points on the natural and the balanced validation photos, and 0.5 points for rare species without location.
 - **Temperature and thresholds** are fitted on the validation photos as for the present model, after rounding.
 - **Higher thresholds.** In the test, the small model gave a species name to more birds of species that it doesn't cover than the present one. So `unknown.py` raises the thresholds until it reports a species at most as often as the present model if the correct species is removed from the list of answers. The [plan](../evaluation/PLAN-smaller-models.md#after-the-test-higher-thresholds) has the details.
 
 ```sh
-# More photos, up to 300 per species. `data` is the directory of the present model
+# More photos, up to 300 per species. `data` is the directory of the present model, after names.py (see above)
 python more.py select --tables tables --data data --most 300 --out more.parquet
 python pack.py --photos more.parquet --detector DETECTOR.pth --out more
 python more.py join data/crops more/crops --out both
