@@ -23,6 +23,7 @@ def select(tables: Path, data: Path, most: int, out: Path) -> None:
     work = out.parent / "work"
     work.mkdir(parents=True, exist_ok=True)
     db = duckdb.connect(str(work / "more.db"))
+    db.execute("SET memory_limit = '16GB'; SET threads = 8")
     if not (work / "bird.parquet").exists():
         taxa(db, tables)
         db.execute(f"COPY bird TO '{work / 'bird.parquet'}'")
@@ -76,7 +77,7 @@ def join(sources: list[Path], out: Path) -> None:
     whole = pd.concat(tables, ignore_index=True)
     whole.to_parquet(out / "crops.parquet")
     people = whole.groupby("split").observer.unique()
-    shared = set(people["train"]) & set(people.get("dev", []))
+    shared = set(people.get("train", [])) & set(people.get("dev", []))
     print(whole.groupby(["split", "sample"]).size(), f"{end / 1e9:.1f} GB")
     print(f"observers in both sets: {len(shared)}")
 

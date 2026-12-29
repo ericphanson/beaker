@@ -51,6 +51,33 @@ def groups_of(model: Student, args: argparse.Namespace) -> list[dict]:
     return groups
 
 
+@torch.no_grad()
+def fit_bridge(model: Student, pairs, damp: float = 0.01) -> float:
+    """Starts the new layer with the linear map from the pretrained features to those of the teacher that has the smallest
+    squared error. With random values, the first steps would destroy much of what the pretrained network knows."""
+    wide = model.bridge.in_features + 1
+    square = torch.zeros(wide, wide, device="cuda", dtype=torch.float64)
+    cross = torch.zeros(wide, model.width, device="cuda", dtype=torch.float64)
+    total = 0.0
+    model.eval()
+    for view, goal in pairs:
+        with torch.autocast("cuda", torch.bfloat16):
+            own = model.body(view)
+        own = F.pad(own.double(), (0, 1), value=1.0)
+        square += own.T @ own
+        cross += own.T @ goal.double()
+        total += (goal.double() - goal.double().mean(0)).square().sum().item()
+    ridge = damp * square.diagonal().mean() * torch.eye(wide, device="cuda")
+    ridge[-1, -1] = 0
+    found = torch.linalg.solve(square + ridge, cross)
+    model.bridge.weight.copy_(found[:-1].T)
+    model.bridge.bias.copy_(found[-1])
+    # The part of the variance that the map explains, without the constant and the ridge.
+    explained = 2 * (found * cross).sum() - (found * (square @ found)).sum()
+    constant = cross[-1].square().sum() / square[-1, -1]
+    return float((explained - constant) / total)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -81,6 +108,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--features", type=float, default=1.0, help="weight of the features in the loss"
+    )
+    parser.add_argument(
+        "--fit", type=int, default=200, help="batches for the first bridge, or 0"
     )
     parser.add_argument("--drop-path", type=float, default=0.0)
     parser.add_argument("--smallest", type=float, default=0.35)
@@ -129,7 +159,7 @@ def main() -> None:
         ema.load_state_dict(saved["ema"])
         optimiser.load_state_dict(saved["optimiser"])
         step = saved["step"]
-    batches = epochs(len(train), args.batch, args.photos, args.seed)[step:]
+    batches = epochs(len(train), args.batch, args.photos, args.seed)
     log = (args.out / "log.jsonl").open("a")
 
     def tell(entry: dict) -> None:
@@ -155,28 +185,38 @@ def main() -> None:
         }
     )
     look = torch.compile(lambda x: teacher.forward_features(x)[:, 0])
+
+    @torch.no_grad()
+    def lesson(photos: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """A view for the student, and the features and log probabilities of the teacher."""
+        photos = photos.cuda(non_blocking=True)
+        seen, view = views(photos, big, args.side, args.smallest)
+        with torch.autocast("cuda", torch.bfloat16):
+            goal = look(seen)
+            wanted = teacher.head(goal)
+        view = view.to(memory_format=torch.channels_last)
+        return view, goal.float(), wanted.float().log_softmax(-1)
+
+    if step == 0 and args.model != "teacher" and args.fit:
+        first = loader(path, train, batches[-args.fit :], args.workers)
+        explained = fit_bridge(model, (lesson(photos)[:2] for photos, _ in first))
+        ema.load_state_dict(model.state_dict())
+        tell({"bridge_explains": round(explained, 3)})
     fast = torch.compile(model.both)
     names = ("loss", "teacher", "label", "features", "right", "teacher_right", "same")
     total, count, waited = torch.zeros(len(names), device="cuda"), 0, 0.0
     since = ready = time.time()
     model.train()
-    for photos, truth in loader(path, train, batches, args.workers):
+    for photos, truth in loader(path, train, batches[step:], args.workers):
         waited += time.time() - ready
         rate = min(1.0, (step + 1) / args.warmup)
         rate *= 0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * step / steps))
         for group, base in zip(optimiser.param_groups, rates, strict=True):
             group["lr"] = base * rate
         truth = truth.cuda(non_blocking=True)
-        with torch.no_grad():
-            seen, view = views(
-                photos.cuda(non_blocking=True), big, args.side, args.smallest
-            )
-            with torch.autocast("cuda", torch.bfloat16):
-                goal = look(seen)
-                wanted = teacher.head(goal)
-            goal, wanted = goal.float(), wanted.float().log_softmax(-1)
+        view, goal, wanted = lesson(photos)
         with torch.autocast("cuda", torch.bfloat16):
-            found, logits = fast(view.to(memory_format=torch.channels_last))
+            found, logits = fast(view)
         logs = logits.float().log_softmax(-1)
         copied = F.kl_div(logs, wanted, reduction="batchmean", log_target=True)
         label = F.nll_loss(logs, truth)
