@@ -72,7 +72,6 @@ What is missing:
 - Flowers and kaleidoscopes use the cutout on a plain color. `beaker::collage::from_photo` would look better, but the studio does not have the photos.
 - `Format::size` has the size of the files, about 3,000 pixels. They get smaller if the birds have few pixels. Posters need the command that the page copies.
 - Birds behind twigs come out in pieces, because the cutout model removes what is in front of them. The round piece of the photo might look better for these. The model also loses thin legs and claws, or keeps them apart from the bird.
-- The birds of the opening and of the example photos were cut out with BiRefNet_lite. `just examples` makes those of the photos again.
 - It has been tested with emulated touches and without a GPU, not on a real phone.
 
 ## How to judge a change

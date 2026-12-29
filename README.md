@@ -344,7 +344,7 @@ These are the results of `beaker detect` with its default settings on the held-o
 
 The precision for birds was measured only on photos that contain birds. The model also predicts an orientation: from the tail to the head for a bird, and from the eye to the beak for a head. The median error is 2.2° for birds and 2.9° for heads, measured on CUB-200-2011.
 
-The detector of beaker 0.6 was only trained on CUB-200-2011, which has mostly large birds and no photos without birds. The new one finds 92% of the birds in field photos (up from 62%), 76% in photos of flocks (up from 23%), and 63% in everyday scenes (up from 29%). It also has far fewer false positives: it reports a bird in 1.8% of the photos of other animals, down from 87%. [`detector/README.md`](./detector/README.md#results) has the full comparison, including the average precision.
+The detector of beaker 0.6 was only trained on CUB-200-2011, which has mostly large birds and no photos without birds. The new one finds 92% of the birds in field photos (up from 62%), 76% in photos of flocks (up from 23%), and 63% in everyday scenes (up from 29%). It also has far fewer false positives: it reports a bird in 1.8% of the photos of other animals, down from 86%. [`detector/README.md`](./detector/README.md#results) has the full comparison, including the average precision.
 
 We tested the poses and habitats on 1,525 other iNaturalist photos, by people whose photos were not used to train the classifiers:
 
