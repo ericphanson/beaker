@@ -154,6 +154,17 @@ async function keep(path) {
   }
 }
 
+// Downloads of the example photos that beaker needs next. One after the other, each would wait for its answer first.
+const ahead = new Map();
+const fetchExample = path => fetch(new URL(path.replace(/^examples/, '.'), site.examples));
+
+function lookAhead(paths) {
+  for (const path of paths.filter(path => !ahead.has(path))) {
+    ahead.set(path, fetchExample(path));
+    ahead.get(path).catch(() => {}); // `fileOf` reports it
+  }
+}
+
 async function fileOf(path, id) {
   if (site.avoid.includes(path)) {
     throw new Error('it needs more memory than this browser has. Add it again in a smaller size');
@@ -167,7 +178,9 @@ async function fileOf(path, id) {
   if (file) return file;
   if (own.has(path)) throw new Error('this browser had no room to keep it. Add it again to see it in full');
   // One of the example photos
-  const answer = await fetch(new URL(path.replace(/^examples/, '.'), site.examples));
+  const early = ahead.get(path);
+  ahead.delete(path);
+  const answer = await (early ?? fetchExample(path));
   if (!answer.ok) throw new Error(`it could not be loaded (${answer.status})`);
   return answer.blob();
 }
@@ -235,7 +248,7 @@ const breaths = [];
 port1.onmessage = () => breaths.shift()();
 
 globalThis.beaker = {
-  load, save, append, addPhotos, readPhoto, giveFiles,
+  load, save, append, addPhotos, readPhoto, lookAhead, giveFiles,
   beginFiles: () => { made = { files: [], parts: [] }; },
   // The memory of the program may move, so everything is copied before anything else happens.
   addFile: (name, start, bytes) => add(made, name, start.slice(), bytes.slice()),

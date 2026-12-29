@@ -49,7 +49,7 @@ SHOTS = [197056271, 197056456, 197056477, 197056497, 197056501, 197056506]
 
 SIDE = 1400
 QUALITY = 72
-CUTOUT_SIDE = 640
+CUTOUT_SIDE = SMALL_SIDE = 640
 AGENT = {"User-Agent": "bird-photo-examples/1.0"}
 
 
@@ -114,6 +114,16 @@ def example(folder, observation, number, second=None):
     }
 
 
+def shrink(folder):
+    """Writes smaller versions of the photos to small/, for the tiles."""
+    target = folder / "small"
+    target.mkdir(exist_ok=True)
+    for file in folder.glob("*.webp"):
+        image = Image.open(file).convert("RGB")
+        image.thumbnail((SMALL_SIDE, SMALL_SIDE), Image.Resampling.LANCZOS)
+        image.save(target / file.name, quality=QUALITY, method=6)
+
+
 def with_margin(bounds, size):
     """The part of a photo that its cutout shows. The faint edges of a bird can be outside of its bounds."""
     margin = max(bounds["width"], bounds["height"]) // 20
@@ -150,7 +160,7 @@ def main():
     parser.add_argument("--beaker", help="the program that cuts out the birds")
     arguments = parser.parse_args()
     folder = arguments.folder
-    for old in [*folder.glob("*.webp"), *folder.glob("cutouts/*.webp")]:
+    for old in folder.rglob("*.webp"):
         old.unlink()
     numbers = ",".join(map(str, [*SINGLES, SERIES]))
     answer = get(f"https://api.inaturalist.org/v1/observations/{numbers}?per_page=100")
@@ -159,6 +169,7 @@ def main():
     series = observations[SERIES]
     photos += [example(folder, series, shot, k) for k, shot in enumerate(SHOTS)]
     photos.sort(key=lambda photo: photo["file"])
+    shrink(folder)
     if arguments.beaker:
         cut_out(folder, arguments.beaker, photos)
     text = json.dumps(photos, indent=1, ensure_ascii=False)

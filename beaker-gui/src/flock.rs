@@ -10,12 +10,24 @@ use egui::epaint::{Mesh, Vertex};
 use egui::{pos2, vec2, Color32, Pos2, Rect, Sense, TextureHandle, TextureOptions, Ui, WidgetInfo};
 use serde::{Deserialize, Serialize};
 
+// On the website, the program is there before the cutouts, which are files of their own.
+#[cfg(target_arch = "wasm32")]
+use crate::web::cutout as file;
+
 macro_rules! birds {
     ($($name:literal),* $(,)?) => {
-        [$(($name, include_bytes!(concat!("../examples/cutouts/", $name)) as &[u8])),*]
+        const BIRDS: &[&str] = &[$($name),*];
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn file(name: &str) -> Option<Vec<u8>> {
+            match name {
+                $($name => Some(include_bytes!(concat!("../examples/cutouts/", $name)).to_vec()),)*
+                _ => None,
+            }
+        }
     };
 }
-const BIRDS: [(&str, &[u8]); 8] = birds![
+birds![
     "black-necked-woodpecker-316563191.webp",
     "green-backed-kingfisher-477467504.webp",
     "javan-banded-pitta-740805620.webp",
@@ -44,6 +56,8 @@ struct Canvas {
     places: Vec<Place>,
 }
 
+/// The birds that are decoded, in the order of `BIRDS`.
+#[derive(Default)]
 struct Ready {
     birds: Vec<Bird>,
     pictures: Vec<TextureHandle>,
@@ -51,7 +65,7 @@ struct Ready {
 
 thread_local! {
     // The start and the opening of the website show the same birds.
-    static READY: RefCell<Option<Ready>> = const { RefCell::new(None) };
+    static READY: RefCell<Ready> = RefCell::default();
 }
 
 #[derive(Default)]
@@ -83,8 +97,10 @@ fn corners(bird: &Bird, pose: &Pose) -> [(Pos2, Point); 4] {
 /// Paints one of the birds in the middle of `rect`: the one that was cut out of this photo, if it is among them.
 pub fn one(ui: &Ui, rect: Rect, photo: &str) {
     READY.with_borrow_mut(|ready| {
-        let ready = ready.get_or_insert_with(|| Ready::new(ui.ctx()));
-        let bird = BIRDS.iter().position(|(name, _)| *name == photo);
+        if !ready.decode_next(ui.ctx()) {
+            return;
+        }
+        let bird = BIRDS.iter().position(|name| *name == photo);
         let picture = &ready.pictures[bird.unwrap_or(2)];
         let size = picture.resolution_vec2();
         let size = size * (rect.size() / size).min_elem();
@@ -105,8 +121,9 @@ impl Flock {
         let name = "Eight birds that were cut out of the example photos";
         response.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, name));
         READY.with_borrow_mut(|ready| {
-            let ready = ready.get_or_insert_with(|| Ready::new(ui.ctx()));
-            self.paint(ui, rect, goal, ready);
+            if ready.decode_next(ui.ctx()) {
+                self.paint(ui, rect, goal, ready);
+            }
         });
     }
 
@@ -207,31 +224,36 @@ impl Flock {
 }
 
 impl Ready {
-    fn new(ctx: &egui::Context) -> Self {
+    /// Decodes one more bird, unless all of them are there, which it returns. Decoding all at once would delay the first
+    /// frame, on an old phone by more than a second.
+    fn decode_next(&mut self, ctx: &egui::Context) -> bool {
+        let Some(name) = BIRDS.get(self.birds.len()) else {
+            return true;
+        };
+        if self.birds.is_empty() {
+            BIRDS.iter().map(|name| file(name)).for_each(drop); // The website loads all of them at once
+        }
+        let Some(bird) = file(name).and_then(|bytes| bird(name, &bytes)) else {
+            return false; // There is another frame when it has arrived
+        };
+        ctx.request_repaint();
         let options = TextureOptions {
             mipmap_mode: Some(egui::TextureFilter::Linear),
             ..TextureOptions::LINEAR
         };
-        let picture = |bird: &Bird| {
-            let size = [bird.pixels.width() as usize, bird.pixels.height() as usize];
-            let image = egui::ColorImage::from_rgba_unmultiplied(size, &bird.pixels);
-            ctx.load_texture("bird", image, options)
-        };
-        let birds = birds();
-        let pictures = birds.iter().map(picture).collect();
-        Self { birds, pictures }
+        let size = [bird.pixels.width() as usize, bird.pixels.height() as usize];
+        let image = egui::ColorImage::from_rgba_unmultiplied(size, &bird.pixels);
+        self.pictures.push(ctx.load_texture("bird", image, options));
+        self.birds.push(bird);
+        false
     }
 }
 
-fn birds() -> Vec<Bird> {
+fn bird(name: &str, bytes: &[u8]) -> Option<Bird> {
     let known = crate::examples::birds();
-    let bird = |(file, bytes): &(&str, &[u8])| {
-        let (_, bounds, bird) = known.iter().find(|(name, ..)| name == file)?;
-        let pixels = image::load_from_memory(bytes).ok()?.into_rgba8();
-        from_cutout(pixels, bounds, bird)
-    };
-    let birds = BIRDS.iter().map(bird);
-    birds.map(|bird| bird.expect("all are there")).collect()
+    let (_, bounds, bird) = known.iter().find(|(file, ..)| *file == name)?;
+    let pixels = image::load_from_memory(bytes).ok()?.into_rgba8();
+    from_cutout(pixels, bounds, bird)
 }
 
 fn canvases() -> &'static [Canvas] {
@@ -246,6 +268,11 @@ fn canvases() -> &'static [Canvas] {
 mod tests {
     use super::*;
     use beaker::collage::{arrange, Finish, Gaze, Layout, Style};
+
+    fn birds() -> Vec<Bird> {
+        let birds = BIRDS.iter().map(|name| bird(name, &file(name)?));
+        birds.collect::<Option<_>>().expect("all are there")
+    }
 
     #[test]
     fn every_bird_is_in_every_canvas() {

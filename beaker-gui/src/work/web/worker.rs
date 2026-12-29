@@ -26,7 +26,7 @@ use beaker::session::{self, Model};
 use beaker::species::Namer;
 use beaker::watch::Watch;
 use egui::ColorImage;
-use image::ImageReader;
+use image::{ImageReader, RgbImage};
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -38,7 +38,7 @@ use super::super::{
 use super::{Answer, Order, BLOCK};
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::collection::portrait;
-use crate::examples;
+use crate::examples::{self, Example};
 use crate::kept::{id, Entry, Line};
 use crate::web;
 
@@ -57,6 +57,9 @@ extern "C" {
     /// The file of a photo, or only its first bytes.
     #[wasm_bindgen(catch, js_name = readPhoto)]
     async fn read_photo(path: &str, id: &str, most: Option<f64>) -> Result<JsValue, JsValue>;
+    /// Begins to download these example photos.
+    #[wasm_bindgen(js_name = lookAhead)]
+    fn look_ahead(paths: Vec<String>);
     /// Which photo is being worked on, and whether it needs a lot of memory, in case that ends the worker or the page.
     fn holds(path: Option<String>, is_large: bool);
     /// A file about the photos, or nothing.
@@ -85,6 +88,8 @@ const MOST_COPIES: usize = 60_000_000;
 /// more follow in larger and larger batches.
 const FIRST: usize = 8;
 const MOST_IN_BATCH: usize = 64;
+/// How many example photos to download while beaker still works on another.
+const AHEAD: usize = 3;
 /// Of how many birds in a photo the pictures for the lists are made while the photo is in memory.
 const PORTRAITS: usize = 4;
 
@@ -442,6 +447,9 @@ async fn make_tile(want: Want, path: &Path) -> Result<ColorImage> {
             return Ok(tile);
         }
     }
+    if let Some(tile) = tile_from_example(want, path).await {
+        return Ok(tile);
+    }
     let photo = match photo_at(path).await {
         Ok(photo) => photo,
         // Better a blurred picture than none, if the photo itself did not fit into this browser
@@ -463,6 +471,35 @@ async fn tile_from_any_copy(want: Want, path: &Path, id: &str) -> Option<ColorIm
     }
     let copy = image::load_from_memory(&copy?).ok()?.into_rgb8();
     let scale = f64::from(copy.width()) / f64::from(width);
+    Some(tile_from_smaller(want, &copy, scale))
+}
+
+/// A tile from the smaller version of an example, which takes a third of the time to download and a fifth to decode.
+async fn tile_from_example(want: Want, path: &Path) -> Option<ColorImage> {
+    let file = small_example(want, path)?;
+    let next = with(|state| {
+        let next = state.tiles.iter().rev().take(AHEAD);
+        Vec::from_iter(next.filter_map(|(want, path)| small_example(*want, path)))
+    });
+    look_ahead([vec![file.clone()], next].concat());
+    let small = example_file(&file).await?;
+    let small = image::load_from_memory(&small).ok()?.into_rgb8();
+    let scale = f64::from(examples::SMALL_SIDE) / f64::from(examples::SIDE);
+    Some(tile_from_smaller(want, &small, scale))
+}
+
+/// The smaller version of the example at this path, unless the tile would look blurred.
+fn small_example(want: Want, path: &Path) -> Option<String> {
+    let example = example(path)?;
+    let whole = examples::SIDE;
+    let part = want.part.map_or(whole, |part| part.width.max(part.height));
+    let pixels = part * examples::SMALL_SIDE / whole;
+    let is_sharp = pixels * 4 >= want.width.max(want.height) * 3;
+    is_sharp.then(|| format!("{}/{}/{}", examples::FOLDER, examples::SMALL, example.file))
+}
+
+/// `scale` is the size of `copy`, compared with the photo.
+fn tile_from_smaller(want: Want, copy: &RgbImage, scale: f64) -> ColorImage {
     let part = want.part.map(|part| {
         let least = |side: u32, most: u32| ((f64::from(side) * scale) as u32).min(most - 1);
         let (x, y) = (least(part.x, copy.width()), least(part.y, copy.height()));
@@ -473,7 +510,19 @@ async fn tile_from_any_copy(want: Want, path: &Path, id: &str) -> Option<ColorIm
             height: least(part.height, copy.height() - y + 1).max(1),
         }
     });
-    Some(tile(&copy, part, want))
+    tile(copy, part, want)
+}
+
+/// The example photo at this path.
+fn example(path: &Path) -> Option<&'static Example> {
+    let is_example = !is_own(&path.to_string_lossy());
+    let mut examples = examples::list().iter();
+    examples.find(|example| is_example && path.ends_with(&example.file))
+}
+
+async fn example_file(path: &str) -> Option<Vec<u8>> {
+    let file = read_photo(path, "", None).await.ok()?;
+    Some(Uint8Array::new(&file).to_vec())
 }
 
 async fn kept_copy(name: &str) -> Option<Vec<u8>> {
@@ -1042,18 +1091,9 @@ async fn known(cut: &Cut) -> Result<Cutout> {
         }
     }
     // The examples come with theirs.
-    let example = examples::list().iter().find(|example| {
-        !is_own(&cut.path.to_string_lossy()) && cut.path.ends_with(&example.file) && cut.index == 0
-    });
-    if let Some(example) = example {
-        let path = PathBuf::from(examples::FOLDER)
-            .join("cutouts")
-            .join(&example.file);
-        let file = read_photo(&path.to_string_lossy(), "", None)
-            .await
-            .map_err(failed);
-        if let Ok(file) = file {
-            let file = Uint8Array::new(&file).to_vec();
+    if let Some(example) = example(&cut.path).filter(|_| cut.index == 0) {
+        let file = format!("{}/cutouts/{}", examples::FOLDER, example.file);
+        if let Some(file) = example_file(&file).await {
             return Cutout::stored(&file, &example.cutout, &cut.bird);
         }
     }

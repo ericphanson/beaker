@@ -631,7 +631,8 @@ on the CPU of a phone. If the browser closes the page for lack of memory, it say
 behind a cache, and without the headers for shared memory. You need npm and Python, and `just web-setup` installs the other
 tools: Rust's target for wasm, and wasm-bindgen in the version of `beaker-gui/Cargo.lock`.
 `just web-build` only builds, into `target/site`, and `just web-test` checks how the result loads in Chromium, Firefox and
-WebKit (`test.mjs`), and that it stores photos and decisions correctly (`storage.mjs`).
+WebKit (`test.mjs`), and that it stores photos and decisions correctly (`storage.mjs`). `just web-visit` measures how long
+visitors wait on slow connections and slow processors.
 
 | File in the site | Comes from |
 |---|---|
@@ -663,6 +664,55 @@ WebKit (`test.mjs`), and that it stores photos and decisions correctly (`storage
   failed.
 - **The content security policy in `index.html` allows no other host.** Photos cannot leave the computer by accident, and
   scripts, fonts and models have to be part of the site.
+
+### Fast on slow connections
+
+`just web-visit` opens the site twice with an empty profile and reports how long each step takes. It imitates a poor connection
+(1.6 Mbit/s, 150 ms), 4G (9 Mbit/s, 60 ms) and good Wi-Fi (50 Mbit/s, 10 ms), and processors that are 4 and 6 times slower.
+
+This is what the changes below brought in Chromium at the size of a phone, before and after:
+
+| Connection, processor | Something is visible | GUI reacts | All example photos | Later visit: GUI reacts | All example photos |
+|---|---|---|---|---|---|
+| Poor | 1.5 → 0.6 s | 28 → 16 s | 37 → 20 s | 1.6 → 0.8 s | 3.8 → 2.3 s |
+| Poor, 4 times slower | 1.6 → 0.7 s | 31 → 18 s | 41 → 23 s | 3.8 → 1.0 s | 8.0 → 2.9 s |
+| Poor, 6 times slower | 1.7 → 0.8 s | 30 → 17 s | 40 → 22 s | 2.7 → 2.5 s | 7.7 → 4.6 s |
+| 4G | 1.1 → 0.6 s | 6.1 → 3.1 s | 9.1 → 3.9 s | 0.7 → 0.5 s | 1.4 → 0.8 s |
+| 4G, 4 times slower | 1.3 → 0.9 s | 7.4 → 4.5 s | 12 → 6.6 s | 1.6 → 1.3 s | 4.3 → 2.3 s |
+| 4G, 6 times slower | 1.6 → 0.7 s | 9.0 → 4.9 s | 16 → 6.9 s | 2.6 → 2.3 s | 6.7 → 3.9 s |
+
+These are medians of three runs on a server that was busy with other work, in turn with the old and the new version. The first
+visit downloads 3.6 instead of 6.1 MB, the second one 0.1 MB. The page's largest process needs 190 instead of 230 MB on the
+second visit. We measured neither real phones nor Safari.
+
+What makes the difference on a poor connection is the size of the program, because nothing else can start before it is there:
+
+| Part of `beaker-gui_bg.wasm` | December 29, 2026 | Now |
+|---|---|---|
+| Transferred in all | 4.97 MB (gzip) | 2.93 MB (Zstandard) |
+| Fonts | 0.74 MB | 0.39 MB |
+| Names of functions, for debuggers | 0.25 MB | 0 |
+| Cutouts on the first page | 0.18 MB | loaded after the program |
+
+- **The programs are downloaded in Zstandard.** GitHub Pages only compresses with gzip, and at a low level. `pack.mjs` writes a
+  `.zst` file next to each `.wasm` file, and `sw.js` unpacks it with [fzstd](https://github.com/101arrowz/fzstd), 8 kB of
+  JavaScript, in less than 0.1 s. Brotli would be 8% smaller, but only Firefox and new versions of Safari can unpack it in a
+  script, and a decoder takes 200 kB. The models would only get 2% smaller, so they stay as they are.
+- **The first visit loads the page twice, but waits only once.** Before the reload, the page tells the service worker which files
+  it is going to need, so their download has begun by then.
+- **The program is compiled for size** (`[profile.web]` in `beaker-gui/Cargo.toml`), except for the parts that decode and
+  scale photos, work with the outputs of the models and arrange collages. `wasm-opt` makes the file smaller, but not the download.
+- **The tiles of the examples come from smaller files** (`examples/small`), and the next three are downloaded while beaker still
+  works on one.
+
+What is left, with what we expect from it:
+
+| Change | Gain | Cost |
+|---|---|---|
+| A program for the page without the code that reads photos and arranges collages, and one for the worker without the GUI | up to 40% of the download before the GUI appears (estimated) | two builds, and more to download in all |
+| Load the list of species (`species.txt`) only when somebody corrects a name | 75 kB, 0.4 s on a poor connection | the search has to wait for it |
+| Show the last version at once on later visits, and load the new `index.html` meanwhile | one round trip | a new version appears one visit later |
+| Leave out the characters of the fonts that beaker's own texts do not use | 117 kB, 0.6 s on a poor connection | names of photos and places in other alphabets become boxes |
 
 ### Previews and deployment
 
