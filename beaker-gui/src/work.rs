@@ -66,6 +66,9 @@ pub enum News {
     /// How many files are saved.
     Saving(Event),
     Saved(Result<Saved, String>),
+    /// The files went through the share sheet of a phone.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    Shared,
     /// Something could not be written that the owner did not ask for just now.
     Trouble(String),
     /// A bird for a collage, by its number. First it can be a round piece of its photo.

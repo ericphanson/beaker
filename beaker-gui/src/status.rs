@@ -62,6 +62,9 @@ pub struct Status {
     pub nameless: Option<String>,
     pub saving: Option<Stage>,
     pub saved: Option<Result<Saved, String>>,
+    /// How the owner got the files that were made, for example "Downloaded". Until then, they are only prepared: a phone
+    /// shares only files that exist already.
+    pub handed: Option<&'static str>,
     /// What is being saved, or was saved last.
     pub saved_what: Option<(Plan, Vec<Item>)>,
     /// Something that could not be written.
@@ -210,6 +213,34 @@ impl Status {
         (is_idle || self.needs_models) && self.done < self.all
     }
 
+    /// `Saving: 2 of 8`, and how much of it is done.
+    pub fn progress(&self) -> Option<(String, f32)> {
+        let text = self.saving.as_ref()?.text();
+        let (text, share) = text.unwrap_or(("Saving".into(), None));
+        let text = match self.handed {
+            Some(_) => text,
+            None => text.replacen("Saving", "Preparing", 1),
+        };
+        Some((text, share.unwrap_or(0.0)))
+    }
+
+    /// `Downloaded 8 photos.`, once the owner has them.
+    pub fn outcome(&self) -> Option<String> {
+        let (saved, how) = (self.saved.as_ref()?.as_ref().ok()?, self.handed?);
+        (!saved.text.is_empty()).then(|| match cfg!(target_arch = "wasm32") {
+            true => format!("{how} {}.", saved.text),
+            false => saved.text.clone(),
+        })
+    }
+
+    /// Whether files were saved, or could not be saved.
+    pub fn has_saved(&self) -> bool {
+        match &self.saved {
+            Some(Ok(saved)) => self.handed.is_some() || !saved.errors.is_empty(),
+            saved => saved.is_some(),
+        }
+    }
+
     /// Whether there is anything to say about it.
     pub fn is_quiet(&self) -> bool {
         let is_idle = matches!(self.state, State::Idle);
@@ -217,7 +248,7 @@ impl Status {
             && self.nameless.is_none()
             && self.trouble.is_none()
             && self.lost.is_empty();
-        is_idle && (is_fine || self.is_seen) && self.saving.is_none() && self.saved.is_none()
+        is_idle && (is_fine || self.is_seen) && self.saving.is_none() && !self.has_saved()
     }
 }
 

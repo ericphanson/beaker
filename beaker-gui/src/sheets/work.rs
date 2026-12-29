@@ -126,22 +126,23 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
 
 fn saving(ui: &mut Ui, cx: &mut Cx) {
     let status = cx.status;
-    if let Some(stage) = &status.saving {
-        let (text, share) = stage.text().unwrap_or(("Saving".into(), None));
+    if let Some((text, share)) = status.progress() {
         ui.add_space(8.0);
-        bar(ui, &text, "", share.unwrap_or(0.0));
+        bar(ui, &text, "", share);
         if small_button(ui, "Stop", "Stop saving") {
             cx.act(Action::StopSaving);
         }
     }
-    let Some(saved) = &status.saved else {
+    let Some(saved) = status.saved.as_ref().filter(|_| status.has_saved()) else {
         return;
     };
     super::section(ui, "Saved files");
     ui.add_space(6.0);
     match saved {
         Ok(saved) => {
-            say(ui, &saved.text);
+            if let Some(text) = status.outcome() {
+                say(ui, &text);
+            }
             for error in &saved.errors {
                 failed(ui, error);
             }

@@ -56,7 +56,7 @@ A view implements the trait `View`. It only says what there is, and the frame de
 | `scrolls`, `has_filters` | Whether the content scrolls, and whether there are filters. A view that scrolls has the whole area: its content also lies behind the first line and, on a phone, behind the buttons, which both go away while one scrolls down |
 | `above` | The height of a picture above the first line, such as the best photo of a species on a phone. The first line stays at the top once it gets there |
 
-A sheet implements `Sheet`, with a `title`, a `body` and up to two buttons in `foot`. There is no "Cancel": what somebody does in a sheet happens at once. `Over` in `nav.rs` lists the sheets.
+A sheet implements `Sheet`, with a `title`, a `body` and up to two buttons in `foot`. There is no "Cancel": what somebody does in a sheet happens at once. `Over` in `nav.rs` lists the sheets. On a phone, a sheet stands at the bottom, so everything in it moves when its height changes. If its content depends on what is chosen, `fixed` or `is_tall` gives it a height of its own.
 
 Every method gets a `Cx`, which has everything a view can read:
 
@@ -178,7 +178,7 @@ The website opens with the photos in `examples/`. They are all in the public dom
 
 - **On a computer**, a save has a channel of its own (`Saving` in `app.rs`), so it goes on when other photos are opened, and only one runs at a time. Four threads write the files. Files from an earlier time are replaced only if beaker wrote the same ones, and others get a number.
 - **In a browser**, the worker makes the files, and `page.js` hands them over: a single file as it is, several files as a zip, which `zip.rs` describes and which is made of parts of files, so that it never is in memory.
-- **On a phone**, files can go to the share sheet, but only right after a touch and only if they exist already. That is why up to 40 photos are made ready as soon as the sheet opens, and why the button says "Prepare" for anything that takes longer. A share sheet takes no folders and at most 100 files.
+- **On a phone**, files can go to the share sheet, but only right after a touch and only if they exist already. That is why up to 40 photos are made ready as soon as the sheet opens, and why the button says "Prepare" for anything that takes longer. Until somebody downloads or shares them, `Status::handed` is `None`, and the GUI only says "Preparing". A share sheet takes no folders and at most 100 files.
 
 ### Options of the command
 

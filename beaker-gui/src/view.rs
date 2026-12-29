@@ -122,7 +122,6 @@ pub enum Action {
     /// files.
     Save(Box<Plan>, Vec<Item>),
     /// Gives the files that a browser has made to the owner: with the share sheet of the phone, or as a download.
-    #[cfg(target_arch = "wasm32")]
     HandOver(bool),
     /// Copies a text.
     CopyText(String),

@@ -12,9 +12,7 @@ use crate::nav::Place;
 use crate::save::{shots, Called, Plan, What};
 use crate::style::{blue, bold, field, ink, medium, pencil, red, sans, serif, SMALL};
 use crate::view::{Action, Cx, Verb};
-#[cfg(target_arch = "wasm32")]
-use crate::widgets::Look;
-use crate::widgets::{self, link};
+use crate::widgets::{self, link, Look};
 
 const COLUMNS: usize = 4;
 const GAP: f32 = 8.0;
@@ -44,7 +42,6 @@ pub struct Save {
     /// On the page of species: the best photo of each instead of all.
     is_one_each: bool,
     is_more: bool,
-    was_saving: bool,
     known: Option<Known>,
 }
 
@@ -238,19 +235,30 @@ impl Sheet for Save {
         self.make_ahead(ui, cx);
     }
 
+    /// Two rows of pictures, two choices below them, and which files that makes.
+    fn fixed(&self, width: f32) -> Option<f32> {
+        Some(0.4 * width + 390.0)
+    }
+
     fn foot(&self, cx: &Cx) -> Vec<Verb> {
         let Some(known) = &self.known else {
             return Vec::new();
         };
-        if is_busy(cx) || self.is_mine(cx) && cx.status.saving.is_some() {
-            return vec![Verb::new("Stop", Action::StopSaving)];
+        let is_mine = self.is_mine(cx);
+        let progress = cx.status.progress().filter(|_| is_busy(cx) || is_mine);
+        if let Some((text, _)) = progress {
+            let mut verbs = vec![Verb::new("Stop", Action::StopSaving)];
+            if !cx.frame.is_desk() {
+                verbs.push(Verb::new(short(&text), Action::StopSaving).look(Look::Off));
+            }
+            return verbs;
         }
-        #[cfg(target_arch = "wasm32")]
-        if self.is_mine(cx) && matches!(&cx.status.saved, Some(Ok(saved)) if !saved.text.is_empty())
-        {
+        let is_there = matches!(&cx.status.saved, Some(Ok(saved)) if !saved.text.is_empty());
+        let is_kept = cfg!(target_arch = "wasm32") || cx.status.handed.is_none();
+        if is_mine && is_there && is_kept {
             let count = &known.count;
             let download = Verb::new(format!("Download {count}"), Action::HandOver(false));
-            return match crate::web::can_share_files() {
+            return match can_share_files() {
                 true => vec![
                     Verb::new("Download", Action::HandOver(false)),
                     main(format!("Share {count}"), Action::HandOver(true)),
@@ -274,6 +282,21 @@ impl Sheet for Save {
 /// On a computer, one save follows the other. In a browser, a new one takes the place of the last.
 fn is_busy(cx: &Cx) -> bool {
     !cfg!(target_arch = "wasm32") && cx.status.saving.is_some()
+}
+
+/// `Preparing 2 of 8`, for a button.
+fn short(text: &str) -> String {
+    let (doing, numbers) = text.split_once(": ").unwrap_or((text, ""));
+    let [doing, numbers] = [(doing, " "), (numbers, ", ")]
+        .map(|(text, end)| text.split(end).next().unwrap_or_default());
+    format!("{doing} {numbers}").trim_end().into()
+}
+
+fn can_share_files() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::can_share_files();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
 }
 
 /// Whether the files go to the share sheet of a phone.
@@ -500,7 +523,12 @@ impl Save {
                     1 => capital(&size),
                     files => format!("and {}, {size}", count(files - 1, "more file")),
                 };
-                quiet(ui, &text, pencil());
+                // On a phone there may be no room below it, and nothing should move.
+                let is_done = is_mine && !cx.frame.is_desk();
+                match cx.status.outcome().filter(|_| is_done) {
+                    Some(text) => quiet(ui, &text, ink()),
+                    None => quiet(ui, &text, pencil()),
+                }
             }
             (None, _) => {
                 let text = match plan.what {
@@ -510,6 +538,9 @@ impl Save {
                 };
                 quiet(ui, text, pencil());
             }
+        }
+        if is_mine || is_busy(cx) {
+            outcome(ui, cx);
         }
         let note = match plan.what {
             What::Names if !plan.is_text => "For Excel, Numbers and other spreadsheets.",
@@ -526,15 +557,6 @@ impl Save {
         };
         if !note.is_empty() {
             quiet(ui, note, pencil());
-        }
-        if is_mine || is_busy(cx) {
-            outcome(ui, cx);
-            // On a phone, the bar would be below the edge.
-            let is_saving = cx.status.saving.is_some();
-            if is_saving && !self.was_saving {
-                ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
-            }
-            self.was_saving = is_saving;
         }
         let mut copy = None;
         if !known.text.is_empty() {
@@ -562,29 +584,18 @@ fn capital(text: &str) -> String {
 /// The progress, and what failed.
 fn outcome(ui: &mut Ui, cx: &mut Cx) {
     let status = cx.status;
-    let is_shared = status
-        .saved_what
-        .as_ref()
-        .is_some_and(|(plan, _)| shares(plan));
-    if let Some(stage) = &status.saving {
-        let (text, share) = stage.text().unwrap_or(("Saving".into(), None));
-        bar(ui, &text, "", share.unwrap_or(0.0));
+    // On a phone, the button and the line above say it.
+    if cx.frame.is_desk() {
+        if let Some((text, share)) = status.progress() {
+            bar(ui, &text, "", share);
+        }
+        if let Some(text) = status.outcome() {
+            ui.add_space(6.0);
+            super::say(ui, &text);
+        }
     }
     let errors = match &status.saved {
-        Some(Ok(saved)) => {
-            // Nothing is saved until somebody has chosen where to share it.
-            if !is_shared && !saved.text.is_empty() {
-                ui.add_space(6.0);
-                super::say(
-                    ui,
-                    &match cfg!(target_arch = "wasm32") {
-                        true => format!("Downloaded {}.", saved.text),
-                        false => saved.text.clone(),
-                    },
-                );
-            }
-            &saved.errors[..]
-        }
+        Some(Ok(saved)) => &saved.errors[..],
         Some(Err(problem)) => std::slice::from_ref(problem),
         None => &[],
     };

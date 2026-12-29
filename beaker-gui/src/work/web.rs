@@ -612,6 +612,12 @@ pub fn resume() {
     });
 }
 
+/// Somebody has shared the files, and not closed the share sheet.
+#[wasm_bindgen]
+pub fn shared() {
+    with(|page| page.news(News::Shared));
+}
+
 /// The worker fails again and again.
 #[wasm_bindgen]
 pub fn give_up(problem: &str) {

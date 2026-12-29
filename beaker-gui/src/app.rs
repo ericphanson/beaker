@@ -528,6 +528,7 @@ impl App {
             }
             News::Saving(event) => self.status.saving.get_or_insert_default().hear(event),
             News::Saved(result) => self.saved(result),
+            News::Shared => self.status.handed = Some("Shared"),
             News::Cut(number, cutout) => self.views.collages.put(ctx, number, cutout),
             News::Cutting(event) => self.status.hear(event),
             News::AllCut(result) => {
@@ -597,6 +598,8 @@ impl App {
         };
         self.status.saving = Some(Stage::default());
         self.status.saved = None;
+        // A share sheet opens only after a touch.
+        self.status.handed = (!crate::sheets::save::shares(&job.plan)).then_some("Downloaded");
         self.status.saved_what = self.wanted.clone();
         // The one before stops first.
         self.saving = None;
@@ -621,11 +624,8 @@ impl App {
             self.write_down(&Vec::from_iter(photos));
         }
         #[cfg(target_arch = "wasm32")]
-        if let (Ok(_), Some((plan, _))) = (&result, &self.status.saved_what) {
-            // A share sheet opens only after a touch.
-            if !crate::sheets::save::shares(plan) {
-                crate::web::hand_over(false);
-            }
+        if result.is_ok() && self.status.handed.is_some() {
+            crate::web::hand_over(false);
         }
         // The sheet in which somebody saves says what became of it.
         self.status.is_seen = self.nav.over == Some(Over::Save);
@@ -920,8 +920,14 @@ impl App {
                     self.save(None);
                 }
             }
-            #[cfg(target_arch = "wasm32")]
-            Action::HandOver(is_shared) => crate::web::hand_over(is_shared),
+            Action::HandOver(is_shared) => {
+                #[cfg(target_arch = "wasm32")]
+                crate::web::hand_over(is_shared);
+                // Whoever closes the share sheet has shared nothing.
+                if !is_shared {
+                    self.status.handed = Some("Downloaded");
+                }
+            }
             Action::CopyText(text) => {
                 ctx.copy_text(text);
                 self.say(ctx, "Copied".into(), false);

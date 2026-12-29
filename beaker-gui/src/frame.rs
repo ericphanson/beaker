@@ -435,6 +435,7 @@ fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
         return;
     }
     let (text, is_bad) = match &status.state {
+        _ if status.saving.is_some() && status.handed.is_none() => ("Preparing".into(), false),
         _ if status.saving.is_some() => ("Saving".into(), false),
         State::Failed(_) => ("Stopped by an error".into(), true),
         State::Stopping => ("Stopping".into(), false),
@@ -450,6 +451,7 @@ fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
             (format!("{failed} failed"), true)
         }
         State::Idle if status.nameless.is_some() => ("No names".into(), true),
+        State::Idle if status.outcome().is_none() => ("Not saved".into(), true),
         State::Idle => ("Saved".into(), false),
     };
     let color = if is_bad { red() } else { ink() };

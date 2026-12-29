@@ -2253,6 +2253,116 @@ fn the_page_of_a_photo_opens_at_its_top() {
     assert!(is_near(&gui, first), "{} {first}", top(&gui));
 }
 
+#[test]
+fn files_for_a_share_sheet_are_only_prepared() {
+    use beaker::watch::Event::Saving;
+    let mut gui = analyzed_at(PHONE);
+    // Without a photo that failed, which is more important.
+    send(&mut gui, [News::Analyzed(6, answers().swap_remove(5))]);
+    let ctx = gui.ctx.clone();
+    let show = |gui: &mut Gui, act| {
+        gui.state_mut().apply(act, &ctx);
+        step(gui);
+    };
+    show(&mut gui, Action::Home(Place::Photos));
+    show(&mut gui, Action::Show(Over::Save));
+    let app = gui.state_mut();
+    let what = (Plan::default(), app.sheets.save.items.clone());
+    (app.status.saved_what, app.status.handed) = (Some(what), None);
+    send(&mut gui, [News::Saving(Saving { done: 2, all: 7 })]);
+    assert_sees(&gui, &["Preparing 2 of 7", "Stop"]);
+    show(&mut gui, Action::Close);
+    assert_sees(&gui, &["Preparing"]);
+    assert!(!sees(&gui, "Saving"), "{}", all(&gui));
+    // They are there, but nobody has them yet.
+    let saved = Saved {
+        text: "7 photos".into(),
+        errors: Vec::new(),
+        written: Vec::new(),
+    };
+    send(&mut gui, [News::Saved(Ok(saved))]);
+    assert_eq!(gui.state().status.outcome(), None);
+    gui.state_mut().status.is_seen = true;
+    step(&mut gui);
+    assert_sees(&gui, &["Open photos"]);
+    assert!(!sees(&gui, "Saved"), "{}", all(&gui));
+    show(&mut gui, Action::Show(Over::Save));
+    click(&mut gui, "Download 7 photos");
+    assert_eq!(gui.state().status.handed, Some("Downloaded"));
+    assert_sees(&gui, &["Saved"]);
+    let status = &mut gui.state_mut().status;
+    (status.handed, status.saved) = (None, Some(Err("the disk is full".into())));
+    step(&mut gui);
+    assert_sees(&gui, &["Not saved", "the disk is full"]);
+}
+
+#[test]
+fn a_phone_says_in_sight_what_was_saved() {
+    for what in [What::Photos, What::Cutouts, What::Ratings] {
+        let mut gui = analyzed_at(PHONE);
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+        gui.state_mut().apply(Action::ShowSave(what), &ctx);
+        step(&mut gui);
+        let app = gui.state_mut();
+        let plan = Plan {
+            what,
+            ..Plan::default()
+        };
+        app.status.saved_what = Some((plan, app.sheets.save.items.clone()));
+        let saved = Saved {
+            text: "Copied 7 files".into(),
+            errors: Vec::new(),
+            written: Vec::new(),
+        };
+        app.status.handed = Some("Downloaded");
+        let top = |gui: &Gui| gui.get_by_label("Close").rect().top();
+        let before = top(&gui);
+        send(&mut gui, [News::Saved(Ok(saved))]);
+        let text = gui.get_by_label("Copied 7 files").rect();
+        let tabs = gui.get_by_label("Collages").rect();
+        assert!(text.bottom() < tabs.top() - 10.0, "{what:?}: {text:?}");
+        assert_eq!(top(&gui), before);
+    }
+}
+
+#[test]
+fn nothing_moves_under_the_finger_in_the_sheet_for_saving() {
+    use beaker::watch::Event::Saving;
+    let mut gui = analyzed_at(PHONE);
+    let ctx = gui.ctx.clone();
+    for act in [Action::Home(Place::Photos), Action::Show(Over::Save)] {
+        gui.state_mut().apply(act, &ctx);
+        step(&mut gui);
+    }
+    gui.run_steps(20);
+    let places = |gui: &Gui| {
+        [
+            "Close", "Birds", "Heads", "Cutouts", "Boxes", "Ratings", "Data",
+        ]
+        .map(|tile| gui.get_by_label(tile).rect())
+    };
+    let before = places(&gui);
+    for tile in ["Ratings", "Data", "Cutouts", "Names", "Boxes"] {
+        click(&mut gui, tile);
+        gui.run_steps(3);
+        assert_eq!(places(&gui), before, "{tile}");
+    }
+    click(&mut gui, "Cutouts");
+    click(&mut gui, "More options");
+    let app = gui.state_mut();
+    let plan = Plan {
+        what: What::Cutouts,
+        ..Plan::default()
+    };
+    (app.status.saved_what, app.status.handed) =
+        (Some((plan, app.sheets.save.items.clone())), None);
+    send(&mut gui, [News::Saving(Saving { done: 2, all: 7 })]);
+    gui.run_steps(3);
+    assert_sees(&gui, &["Preparing 2 of 7"]);
+    assert_eq!(places(&gui), before);
+}
+
 /// The command knows neither ratings that are not in XMP files nor corrected names.
 #[test]
 fn the_command_is_only_offered_if_it_does_the_same() {
