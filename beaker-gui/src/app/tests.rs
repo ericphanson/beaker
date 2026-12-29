@@ -2893,9 +2893,10 @@ fn names_that_change_are_not_finished() {
     let failed = News::Analyzed(6, Err("it is cut short".into()));
     send(&mut gui, [News::Known(known), failed]);
     assert_sees(&gui, &["Names in 5 of 7"]);
-    assert_eq!(gui.state().status.share(), 5.0 / 7.0);
+    let share = gui.state().status.share();
     send(&mut gui, [News::Analyzed(0, answers().swap_remove(0))]);
     assert_sees(&gui, &["Names in 6 of 7"]);
+    assert!(gui.state().status.share() > share);
     // The program for the names can break, and then the rest is still to be done.
     send(&mut gui, [News::Ended(Ok(()))]);
     let ctx = gui.ctx.clone();

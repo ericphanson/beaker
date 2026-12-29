@@ -46,9 +46,10 @@ impl Load {
         }
     }
 
+    /// Nobody knows how long it takes to open a model, so that begins at 0 again, and something only moves.
     pub fn share(&self) -> f32 {
-        self.total
-            .map_or(0.0, |all| self.done as f32 / all.max(1) as f32)
+        let all = self.total.filter(|_| self.is_downloading());
+        all.map_or(0.0, |all| self.done as f32 / all as f32)
     }
 
     /// Whether the connection seems to be gone.
@@ -198,19 +199,19 @@ impl Status {
         self.needs_models = false;
     }
 
-    /// How much of what `short_numbers` counts is done.
+    /// How much is done, with the names. It never goes back, and stays below 1 because photos are scored at the end.
     pub fn share(&self) -> f32 {
-        let done = match self.done < self.all {
-            true => self.done,
-            false => self.all - self.unnamed,
-        };
-        done as f32 / self.all.max(1) as f32
+        let named = self.done - self.unnamed.min(self.done);
+        0.475 * (self.done + named) as f32 / self.all.max(1) as f32
     }
 
     /// `Birds in 412 of 1,204`, and once these are found, `Names in 30 of 1,204`
     pub fn short_numbers(&self) -> String {
-        if self.done < self.all || self.unnamed == 0 {
+        if self.done < self.all {
             return format!("Birds in {}", self.numbers());
+        }
+        if self.unnamed == 0 {
+            return "Almost done".into();
         }
         let (done, all) = (self.all - self.unnamed, self.all);
         format!(
@@ -292,6 +293,21 @@ mod tests {
     use beaker::session::Device;
 
     use super::*;
+
+    #[test]
+    fn the_line_never_goes_back_and_is_not_full_before_the_end() {
+        let mut status = Status {
+            all: 3,
+            ..Status::default()
+        };
+        let mut before = -1.0;
+        // Birds and then names, in batches
+        for (done, unnamed) in [(0, 0), (1, 1), (2, 2), (2, 1), (2, 0), (3, 1), (3, 0)] {
+            (status.done, status.unnamed) = (done, unnamed);
+            assert!((before..1.0).contains(&status.share()), "{done}, {unnamed}");
+            before = status.share();
+        }
+    }
 
     #[test]
     fn the_detector_is_shown_while_other_models_are_loading() {

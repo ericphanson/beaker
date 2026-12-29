@@ -4,7 +4,7 @@ use beaker::watch::{grouped, megabytes};
 use beaker::{count, models::Role};
 use egui::{RichText, Ui};
 
-use super::{bar, line, main, quiet, say, End, Sheet};
+use super::{bar, fact, line, main, quiet, say, End, Sheet};
 use crate::collection::Item;
 use crate::nav::Step;
 use crate::status::{Load, State, Status};
@@ -126,9 +126,9 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         };
         // A bar moves, which would say that something happens there.
         if status.is_working() && !is_waiting {
-            bar(ui, title, &numbers, status.share());
+            bar(ui, title, &numbers, status.done as f32 / status.all as f32);
         } else {
-            line(ui, title, "", End::Text(&numbers));
+            fact(ui, title, &numbers);
         }
     }
     if status.is_working() && status.done == status.all && status.unnamed > 0 {
@@ -136,7 +136,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         let of = [named, status.all]
             .map(|count| grouped(count as u64))
             .join(" of ");
-        bar(ui, "Naming birds", &of, status.share());
+        bar(ui, "Naming birds", &of, named as f32 / status.all as f32);
     }
     if let Some(problem) = &status.nameless {
         ui.add_space(10.0);
@@ -169,8 +169,7 @@ fn models(ui: &mut Ui, status: &Status) {
     for role in [Role::Detect, Role::Identify, Role::Cutout, Role::Quality] {
         let is_loading = status.loads.iter().any(|load| load.role == role);
         if let Some(bytes) = work::missing(role).filter(|_| !is_loading) {
-            let size = format!("{} MB", megabytes(bytes));
-            line(ui, title(role), "", End::Text(&size));
+            fact(ui, title(role), &format!("{} MB", megabytes(bytes)));
         }
     }
 }

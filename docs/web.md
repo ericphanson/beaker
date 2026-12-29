@@ -710,6 +710,40 @@ What is left, with what we expect from it:
 | Show the last version at once on later visits, and load the new `index.html` meanwhile | one round trip | a new version appears one visit later |
 | Leave out the characters of the fonts that beaker's own texts do not use | 117 kB, 0.6 s on a poor connection | names of photos and places in other alphabets become boxes |
 
+### Waiting
+
+`just web-waits` does everything that a visitor may wait for, and measures how long each wait is and the longest time in which
+nothing on the screen changes. These are the results of December 29, 2026 for Chromium at the size of a phone, with a processor
+that was 4 times slower, six photos, and the detector of 31 MB. The still time is given before and after the changes in this
+section.
+
+| Wait | Poor connection | 4G | What the screen shows | Nothing changed, poor connection |
+|---|---|---|---|---|
+| The first visit, until the GUI is there | 16 s | 3.2 s | "1.2 of 2.9 MB" and a bar | 0.3 → 0.4 s |
+| Then the photos of the first page | 2.1 s | 1.2 s | a moving line in each empty tile | 1.2 → 0.6 s |
+| A later visit | 0.5 s | 0.8 s | "Loading beaker" after 0.3 s | 0.2 → 0.2 s |
+| Own photos are added, until the first one is shown | 0.5 s | 0.4 s | their places | 0.4 → 0.3 s |
+| Until the first bird is found | 168 s | 30 s | "Models 12 of 31 MB", then "Loading the models" | 8.9 → 0.5 s |
+| Then until the first name | 132 s | 32 s | "Birds in 3 of 6", then "Models 12 of 30 MB" | 4.7 → 0.5 s |
+| Then until all photos have names and scores | 11 s | 13 s | "Names in 3 of 6" | 3.6 → 0.5 s |
+| The first birds in a collage | 0.9 s | 0.9 s | an empty sheet of paper | 0.5 → 0.5 s |
+| Then until all six are cut out | 4.4 s | 4.1 s | "3 of 6 cut out" | 0.9 → 1.1 s |
+| Another collage | 0.6 s | 0.5 s | the last one | 0.4 → 0.4 s |
+| A file with six cutouts | 5.3 s | 5.8 s | "Saving 3 of 6" | 1.5 → 1.3 s |
+
+Each number comes from one run. The two versions ran at the same time, each on 4 threads of a quiet machine.
+
+- **The models are downloaded ahead**: when somebody opens the dialog for photos, or while the page rests if the browser says
+  that the connection is good (`navigator.connection`: `effectiveType` is `4g`, at least 5 Mbit/s, and neither `saveData` nor
+  mobile data). So the first bird comes earlier by the time that somebody takes to choose the photos. The detector comes
+  together with ONNX Runtime, then the models for species, cutouts and quality.
+- **Beaker does not ask, except on mobile data or if the browser saves data.** The size and the progress are always visible, and
+  the download can be stopped. What has arrived is kept, and the next download goes on from there.
+- **The download does not slow down the page.** It has a low priority, and the models are only stored. Opening the detector ahead
+  as well would save about 1 s, or 4 s on a processor that is 4 times slower. But it would need its memory while somebody is still
+  in the dialog for photos, when phones like to end pages.
+- **In a browser that cannot store files**, such as WebKit in a private window, nothing is downloaded ahead.
+
 ### Previews and deployment
 
 Two workflows publish the site:

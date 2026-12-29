@@ -31,6 +31,7 @@
   const isolate = async () => {
     const [, line, numbers] = loading.childNodes;
     navigator.serviceWorker.onmessage = ({ data: { loaded, size } }) => {
+      if (!size) return; // From sw.js of an older version
       const megabytes = bytes => (bytes / 1e6).toFixed(1);
       if (loaded < size) line.value = loaded / size;
       else line.removeAttribute('value'); // Now it starts, and nobody knows how long that takes, so the line only moves
