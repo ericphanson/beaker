@@ -200,8 +200,11 @@ crop a photo slightly differently.
 
 ## The detector's own engine on an M5
 
-On Macs with an M5 or newer and macOS 26 or newer, the detector now runs in `beaker/src/engines/metal_detect` instead of
-Core ML. This engine is written for this one model and for the GPU of the M5. We measured it on 27 December 2026 on the
+**Historic.** This engine was part of beaker 0.7. It only supported version 2 of the detector, so we removed it when version 3
+replaced that model. All other results above and below that involve the detector are also from version 2, unless they say otherwise.
+
+On Macs with an M5 or newer and macOS 26 or newer, the detector of beaker 0.7 ran in `beaker/src/engines/metal_detect` instead of
+Core ML. This engine was written for this one model and for the GPU of the M5. We measured it on 27 December 2026 on the
 same Mac, following a [separate plan](METAL-PLAN.md). "Before" is commit ccaeb7e of `eph/ultra`, which runs the detector
 in Core ML, and "after" is the version with the new engine.
 

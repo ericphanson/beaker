@@ -84,22 +84,19 @@ Not all photo editors read these files automatically:
 
 ## Detections
 
-Beaker uses a separate confidence threshold for each class: 0.5 for birds, 0.42 for heads, 0.36 for eyes and 0.25 for beaks. `--confidence` changes the threshold for birds. Birds with a confidence below 0.7 are marked as doubtful.
+Beaker uses a separate confidence threshold for each class: 0.5 for birds, 0.38 for heads, 0.44 for eyes and 0.48 for beaks. `--confidence` changes the threshold for birds. Birds with a confidence below 0.7 are marked as doubtful.
 
-| In photos with birds | Default | With `--small-birds` |
-|---|---|---|
-| False positives among the doubtful birds | about 1 in 3 | about 1 in 2 |
-| False positives among the others | about 2% | 2 to 3% |
+In photos with birds, about half of the doubtful birds are false positives, and about 5% of the others. With `--small-birds`, there are more of them, but we haven't measured how many for the present detector.
 
-`--small-birds` also runs the detector on a grid of overlapping tiles that covers the whole photo, with two or three tiles along the longer side. Small birds take up more of a tile than of the whole photo, so the detector is more likely to find them. A large photo with an aspect ratio of 3:2 is split into 6 tiles, so detection takes several times as long. The option has no effect if the longer side of the photo is 1035 pixels or less.
+`--small-birds` also runs the detector on a grid of overlapping tiles that covers the whole photo, with two or three tiles along the longer side. Small birds take up more of a tile than of the whole photo, so the detector is more likely to find them. A large photo with an aspect ratio of 3:2 is split into 6 tiles, so detection takes several times as long. The option has no effect if the longer side of the photo is 1,150 pixels or less.
 
-`--close-ups` runs the detector again on enlarged crops of the 8 largest birds, mainly to find more eyes. It skips birds that already fill most of the photo, since a crop would hardly enlarge them. For the other birds, this increased the percentage with a correctly detected eye by about 5 points in our tests.
+`--close-ups` runs the detector again on enlarged crops of the 8 largest birds, mainly to find more eyes. It skips birds that already fill most of the photo, since a crop would hardly enlarge them. For the other birds, this increased the percentage with a correctly detected eye by about 5 points in our tests with the detector of beaker 0.7.
 
 Orientations are given as angles in degrees, measured clockwise from the positive horizontal axis: 0 means facing right, 90 facing down, 180 facing left, and 270 facing up. For a bird, this is the direction from the tail to the head, and for a head, the direction from the eye to the beak.
 
-The pose of a bird is reported if its confidence is at least 0.589, or 0.61 for flying birds. For the habitat, the threshold is 0.464. These thresholds can't be changed, but you can filter the [JSON output](json.md#recipes) if you need a higher confidence. We evaluated both without the options above ([results](../evaluation/pose/RESULTS.md)). With `--close-ups`, a bird keeps the pose from the full photo. With `--small-birds`, the pose of a bird that was found in a tile is based on that tile. The habitat always comes from the full photo.
+The pose of a bird is reported if its confidence is at least 0.502, or 0.72 for flying birds. For the habitat, the threshold is 0.322. These thresholds can't be changed, but you can filter the [JSON output](json.md#recipes) if you need a higher confidence. We evaluated both without the options above ([results](../evaluation/detector/PLAN-small.md#thresholds-for-poses-and-habitats)). With `--close-ups`, a bird keeps the pose from the full photo. With `--small-birds`, the pose of a bird that was found in a tile is based on that tile. The habitat always comes from the full photo.
 
-The [evaluation of the detector](../evaluation/detector/RESULTS.md) explains how we chose these rules and how well they work.
+The [evaluation of the rules](../evaluation/detector/RESULTS.md) explains how we chose them and how well they worked with the detector of beaker 0.7. We chose the thresholds again for the [present detector](../evaluation/detector/PLAN-small.md).
 
 ## Flowers and wallpaper
 
@@ -134,7 +131,6 @@ If a photo fails, beaker prints the error to stderr and continues with the other
 By default, beaker uses the fastest device that is available for each model:
 
 - **Macs with Apple silicon and macOS 15 or newer:** The detector, the species model and both cutout models run on the GPU, using Core ML. The quality model is small and runs on the CPU. When you use a model for the first time, macOS has to prepare it, which usually takes about a second, but we have seen up to 15 seconds. This happens again after an update of macOS.
-- **Macs with an M5 or newer and macOS 26 or newer:** <!-- metal_detect --> The detector uses beaker's own implementation for these GPUs instead of Core ML, which reduces the time for `detect` by 32 to 56% on an M5 Max. If this implementation doesn't work on your computer, beaker prints a warning and falls back to Core ML. To always use Core ML, pass `--device coreml`.
 - **NVIDIA GPUs:** Build beaker with `--features cuda`.
 - **Everything else:** The CPU, with all cores. Use `--threads 4`, for example, to leave some of them for other programs.
 

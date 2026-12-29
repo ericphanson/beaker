@@ -68,11 +68,3 @@ On Macs with Apple silicon and macOS 15 or newer, the detector, the species mode
 - **Later runs.** The model is loaded in the background while the first photo is decoded. Core ML has a cache of its own that can become corrupted, for example if several programs load a new model at the same time. Beaker therefore runs the test image again and compares a checksum of the output. If it is wrong, beaker rebuilds the model. A lock file ensures that only one instance of beaker loads a model at a time.
 - **New models need a new plan.** Without one, a model still works, but runs on the CPU. A test fails if there is a plan for a model that beaker doesn't download.
 
-### The detector on an M5
-
-On Macs with an M5 or newer and macOS 26 or newer, `engines/metal_detect` runs the released detector. Its shaders are written for this one model, and use the matrix hardware of these GPUs. The output is as close to that of ONNX Runtime as with Core ML, and the detector takes about half the time ([results](../evaluation/speed/RESULTS.md#the-detectors-own-engine-on-an-m5)).
-
-- **Files.** `network.rs` lists the passes of the network and the weights that each of them needs. `weights.rs` reads the weights from the ONNX file on every run. `gpu.rs` runs the passes, for up to three photos at once.
-- **Supported model.** The engine only supports one model file, which it identifies by its MD5 checksum. A new detector runs through Core ML or ONNX Runtime instead, and a test fails until this directory is removed or updated.
-- **Options.** `--device coreml` avoids this engine. There is no option to request it.
-- **Tests.** GitHub's Macs don't have an M5, so the tests that need one end early there. Run `just ci` on an M5 before each release.

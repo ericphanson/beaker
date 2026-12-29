@@ -36,7 +36,7 @@ pub fn agree(ours: &Answer, theirs: &Answer) -> bool {
                     // shaders changed at least one row of the test image by 0.32 or more.
                     && near(&a[3][j], &b[3][k], 0.2)
             };
-            // Before the sigmoid: a confidence of 0.23. Beaker reports nothing below 0.25.
+            // Before the sigmoid: a confidence of 0.23. By default, beaker reports nothing below 0.38.
             let count = |row: &[f32]| row.iter().any(|&sure| sure > -1.2 || sure.is_nan());
             let (ours, theirs) = (rows(ours), rows(theirs));
             let all_in = |a: &[Vec<Vec<f32>>], b: &[Vec<Vec<f32>>]| {
