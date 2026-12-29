@@ -718,43 +718,44 @@ What is left, with what we expect from it:
 
 ### Waiting
 
-`just web-waits` does everything that a visitor may wait for, and measures how long each wait is and the longest time in which
-nothing on the screen changes. These are the results of December 29, 2026 for Chromium at the size of a phone, with a processor
-that was 4 times slower, six photos, and the models that beaker had then: 31 MB for the detector and 30 MB for species. The still
-time is given before and after the changes in this section.
+`just web-waits` goes through every step of a visit that can take a while. It measures how long each step takes, and the longest
+time in which nothing on the screen changes. We ran it on December 29, 2026, in Chromium at the size of a phone, on a simulated
+processor 4 times slower than the test machine, with six photos and the models of that day (31 MB for the detector, 30 MB for
+species). The last column compares the site before and after the changes in this section, on the poor connection.
 
-| Wait | Poor connection | 4G | What the screen shows | Nothing changed, poor connection |
+| Step | Poor connection | 4G | What the screen shows | Longest time without a change |
 |---|---|---|---|---|
-| The first visit, until the GUI is there | 16 s | 3.2 s | "1.2 of 2.9 MB" and a bar | 0.3 → 0.4 s |
-| Then the photos of the first page | 2.1 s | 1.2 s | a moving line in each empty tile | 1.2 → 0.6 s |
-| A later visit | 0.5 s | 0.8 s | "Loading beaker" after 0.3 s | 0.2 → 0.2 s |
-| Own photos are added, until the first one is shown | 0.5 s | 0.4 s | their places | 0.4 → 0.3 s |
+| First visit, until the GUI appears | 16 s | 3.2 s | "1.2 of 2.9 MB" and a progress bar | 0.3 → 0.4 s |
+| Photos on the first page | 2.1 s | 1.2 s | a moving line in each empty tile | 1.2 → 0.6 s |
+| Later visit | 0.5 s | 0.8 s | "Loading beaker" after 0.3 s | 0.2 → 0.2 s |
+| Adding photos, until the first one appears | 0.5 s | 0.4 s | empty tiles | 0.4 → 0.3 s |
 | Until the first bird is found | 168 s | 30 s | "Models 12 of 31 MB", then "Loading the models" | 8.9 → 0.5 s |
 | Then until the first name | 132 s | 32 s | "Birds in 3 of 6", then "Models 12 of 30 MB" | 4.7 → 0.5 s |
 | Then until all photos have names and scores | 11 s | 13 s | "Names in 3 of 6" | 3.6 → 0.5 s |
-| The first birds in a collage | 0.9 s | 0.9 s | an empty sheet of paper | 0.5 → 0.5 s |
+| First birds in a collage | 0.9 s | 0.9 s | an empty sheet | 0.5 → 0.5 s |
 | Then until all six are cut out | 4.4 s | 4.1 s | "3 of 6 cut out" | 0.9 → 1.1 s |
-| Another collage | 0.6 s | 0.5 s | the last one | 0.4 → 0.4 s |
-| A file with six cutouts | 5.3 s | 5.8 s | "Saving 3 of 6" and a bar | 1.2 → 0.3 s, both on 4G |
+| Switching to another collage | 0.6 s | 0.5 s | the previous collage | 0.4 → 0.4 s |
+| Saving six cutouts | 5.3 s | 5.8 s | "Saving 3 of 6" and a progress bar | 1.2 → 0.3 s (on 4G) |
 
-Each number comes from one run. The two versions ran at the same time, each on 4 threads of a quiet machine.
+These are single runs. The old and the new site ran at the same time, each on 4 threads of an otherwise idle machine.
 
-- **The models are downloaded ahead** as soon as somebody opens the dialog for photos or drags files onto the page. So the first
-  bird comes earlier by the time that somebody takes to choose the photos. The detector comes together with ONNX Runtime, then
-  the models for species, cutouts and quality.
-- **The detector and ONNX Runtime come even earlier**, while the page rests, if the browser says that the connection is good
-  (`navigator.connection`: `effectiveType` is `4g`, at least 5 Mbit/s, and neither `saveData` nor mobile data). The other models
-  wait for the dialog, because many visitors only look at the examples.
-- **Beaker does not ask, except on mobile data or if the browser saves data.** The size and the progress are always visible, and
-  the download can be stopped. What has arrived is kept, and the next download goes on from there.
-  If the connection breaks, the download is tried again for about 30 s, and again when photos need a model.
-- **The download ahead does not make the page slow.** The smaller versions of all examples are stored first, so most tiles do not
-  share the connection with the models. While somebody scrolled through the examples on 4G with a processor 4 times slower, half
-  of the tiles were there within 0.14 s, compared with 0.26 s without the download (medians of 2 and 3 visits). The slowest tile
-  took 0.8 to 1.0 s instead of 0.7 to 0.8 s. The page drew 26 to 27 frames per second instead of 27 to 28.
-- **The models are only stored ahead, not opened.** Opening the detector as well would save about 1 s, or 4 s on a processor that is
-  4 times slower. But it would need its memory while somebody is still in the dialog for photos, when phones like to end pages.
-- **In a browser that cannot store files**, such as WebKit in a private window, nothing is downloaded ahead.
+- **Models are downloaded ahead of time**, as soon as somebody opens the file dialog or drags files onto the page, so choosing
+  photos and downloading happen in parallel. The detector and ONNX Runtime come first, then the models for species, cutouts and
+  quality.
+- **On a good connection, the detector and ONNX Runtime are downloaded even earlier**, once the page has been idle for 3
+  seconds. A connection counts as good if `navigator.connection` reports an `effectiveType` of `4g`, at least 5 Mbit/s, no
+  `saveData` and no mobile data. Safari and Firefox don't have this API. The other models still wait for the file dialog,
+  because many visitors only look at the examples.
+- **Beaker only asks before the download on mobile data or if `saveData` is on.** Otherwise it shows the size and the progress,
+  and a button to stop. A stopped download resumes where it left off. If the connection drops, beaker retries for about 30
+  seconds, and again when photos need a model.
+- **Downloading ahead has little effect on the page.** Beaker first stores the small versions of all examples, so that most tiles
+  don't compete with the models for bandwidth. We scrolled through the examples on 4G with the slower processor. The median tile
+  appeared after 0.14 s, compared with 0.26 s without the download, but the slowest one took 0.8 to 1.0 s instead of 0.7 to
+  0.8 s. The page drew 26 to 27 frames per second instead of 27 to 28. There were two visits with the download and three without.
+- **Models are only stored ahead of time, not opened.** Opening the detector as well would save about 1 s, or 4 s on the slower
+  processor. But it would use a lot of memory while the file dialog is open, which is when phones tend to close pages.
+- **Browsers that can't store files**, such as WebKit in a private window, download nothing ahead of time.
 
 ### Previews and deployment
 
