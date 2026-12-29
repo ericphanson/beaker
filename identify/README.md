@@ -21,9 +21,9 @@ This directory contains the training code for the model behind `beaker identify`
 
 The photos and labels are from the [iNaturalist open data](https://github.com/inaturalist/inaturalist-open-data). We use research-grade observations with a photo that is licensed under CC0, CC BY or CC BY-NC. The photos remain under their own licenses, so beaker does not redistribute them.
 
-The model covers the 7,306 bird species that have at least 30 training photos. We use up to 130 photos per species, from as many observers, places and months as possible.
+The model covers the 7,306 bird species for which we selected at least 30 training photos. Some of them have fewer, because the detector didn't find the bird in every photo. We use up to 130 photos per species, from as many observers, places and months as possible.
 
-The data is split by observer: 12% of the observers are in the test set, and 6% are in the validation set ("dev" in the scripts), which we used for all choices. No observer is in more than one split. This also applies to the observations that the location network was trained on.
+The data is split by observer: 12% of the observers are in the test set, and 6% are in the validation set ("dev" in the scripts), which we used for all choices. No observer is in more than one split. This also applies to the observations that the location network was trained on, but not to the photos of species that the model doesn't cover (`unlisted`): 7,530 of these 9,335 photos are by observers who also have training photos.
 
 There are three sets of test photos:
 
@@ -89,7 +89,7 @@ On the balanced photos, the accuracy of the species names is within 0.4 percenta
 
 ![Left: the more photos get a species name, the fewer of the names are correct. Without location, 98% of the names are correct if 70% of the photos get one, and 87% if all of them do. With location, 98% are correct if 85% of the photos get a name, and 94% if all do. Right: the share of photos of species that the model doesn't cover that get a wrong species name. It increases from about 10% at the default setting to 54% at the 90% setting without location, and to 99% with location.](../docs/models/species-thresholds.svg)
 
-The curves show what happens at other thresholds for the species, and the dots are the three settings of `--accuracy`. The horizontal axis is the same in both plots, namely how many of the natural test photos get a species name. The left plot shows how many of these names are correct, and the right one how many of the photos of unknown species also get a name, which is always wrong. Note that the vertical axis of the left plot starts at 86%. If beaker knows the location, it makes fewer errors of both kinds for the same number of names.
+The curves show what happens at other thresholds for the species, and the dots are the targets of 90%, 95% and 98%. `--accuracy` only offers the last two, because with a location, a target of 90% gives a species name to almost every photo of an unknown species. The horizontal axis is the same in both plots, namely how many of the natural test photos get a species name. The left plot shows how many of these names are correct, and the right one how many of the photos of unknown species also get a name, which is always wrong. Note that the vertical axis of the left plot starts at 86%. If beaker knows the location, it makes fewer errors of both kinds for the same number of names.
 
 [`curves.py`](curves.py) computes the data for the last two plots, [`results/curves.csv`](results/curves.csv), from the test photos. The thresholds themselves were chosen on the validation set.
 
@@ -105,14 +105,14 @@ The complete pipeline, which starts from the full-size photo, is at least as acc
 
 ### Design choices
 
-We made these comparisons on the validation set:
+We made these comparisons on the validation set, except for the last one, which used 400 test photos. [How the species model was trained](../docs/training/species.md) explains these decisions, and what we didn't compare.
 
 - DINOv2 ViT-S was better than ConvNeXt-Tiny pretrained on ImageNet-22k, with an accuracy of 83.6% compared to 82.6% after training on 650,000 photos of 1,133 species.
 - Continuing the training with an input size of 336 px instead of 224 px increased the accuracy from 87.5% to 88.4% (balanced photos, without the location network). The larger input doubles the time per bird.
 - The margin around the bird hardly matters. Margins from 0 to 20% of the bounding box are within about 0.4 percentage points of each other.
 - If the location is unknown, taking into account how common each species is increases the accuracy on natural photos from 82.3% to 87.5%, and lowers it by 0.9 percentage points on balanced photos.
 - If the location is known, the weight we chose is within 0.2 percentage points of the optimum for both kinds of photos.
-- Doing the calculations in 8 bits as well (dynamic quantization in ONNX Runtime) was 1.7 times faster on an earlier checkpoint, but changed the confidences nine times as much as storing the weights in 8 bits.
+- Doing the calculations in 8 bits as well (dynamic quantization in ONNX Runtime) was 1.7 times faster with half-trained weights, but changed the confidences nine times as much as storing the weights in 8 bits.
 
 ## Limitations
 
@@ -190,6 +190,8 @@ The same differences apply to the other species of *Alcippe*, and to all jacamar
 
 ## Training
 
+[How the species model was trained](../docs/training/species.md) explains why we trained it like this.
+
 ```sh
 # Download the iNaturalist tables (35 GB)
 B=https://inaturalist-open-data.s3.amazonaws.com
@@ -237,6 +239,6 @@ Each blue point is an average over 200 steps, which are 76,800 photos in the fir
 
 **The network memorizes some of the training photos.** The loss falls in steps, at the start of a new pass through the training photos. For example, it is 2.11 at the end of the sixth pass and 1.99 at the start of the seventh, and then stays between 1.99 and 2.01 until the end of that pass. If the network only learned what birds of a species have in common, it wouldn't matter whether it has seen a photo before. At the end of the first run, it identifies 93% of the training photos, but only 87.5% of the validation photos. The real difference is probably larger, because the training photos are cropped, rotated, blurred and recolored at random, which makes them harder, and the validation photos aren't.
 
-This doesn't mean that the last passes were useless, since the validation accuracy can still increase while the network memorizes photos. We don't know whether it did, because `train.py` only evaluates the network at the end of a run.
+This doesn't mean that the last passes were useless. After 3.8 of the 9 million photos, we evaluated the weights by hand, and 85.3% of the validation photos were correct, 2.2 percentage points fewer than at the end of the run. We don't have any other results during the training, because `train.py` only evaluates the network at the end.
 
 **The second run increased the validation accuracy by 0.9 percentage points.** We can't tell how much of that is due to the higher resolution and how much to the additional training, because we didn't continue at 224 px for comparison. The accuracy on the training photos drops at the start of this run, probably because the network has to adapt to the new input size, and because the learning rate goes up again.

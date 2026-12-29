@@ -22,7 +22,7 @@ This directory contains the training code for the model behind `beaker detect`, 
 | `cub/CUB_200_2011` | [CUB-200-2011](https://www.vision.caltech.edu/datasets/cub_200_2011/) | by people, along with 15 keypoints |
 | `inat17` | [iNaturalist 2017](https://github.com/visipedia/inat_comp/tree/master/2017): photos with small or several birds, and a sample of the others | by people |
 | `openimages` | [Open Images V7](https://storage.googleapis.com/openimages/web/index.html): photos with several birds | by people |
-| `inat-flocks`, `flocks-test` | iNaturalist open data: photos with several birds | proposed by two large detectors trained on COCO, then each box checked by an AI agent (Claude) |
+| `inat-flocks`, `flocks-test` | iNaturalist open data: photos with several birds | proposed by two large detectors trained on COCO. For the training photos, a classifier based on BioCLIP 2 confirmed them (in a sample of 400 photos, 0.4% of the boxes weren't birds). For the test photos, an AI agent (Claude) checked each box |
 | `coco` | [COCO 2017](https://cocodataset.org) | by people |
 | `nonbirds-train`, `nonbirds-test` | iNaturalist open data: photos of other organisms | none, since there are no birds |
 
@@ -89,6 +89,8 @@ The curves show the output of the network after removing duplicates, without the
 
 ## Training
 
+[Training the detector](../docs/training/detector.md) explains why we trained it like this.
+
 This takes about six hours on an RTX 4090, four of them for the last training run.
 
 ```sh
@@ -100,7 +102,7 @@ python train.py --data DATA --out warm --photos 107000 --sizes 448 512 576 640 7
 
 # Train the teacher for heads, eyes and beaks, and add the missing labels
 python teacher.py crops --data DATA
-python train.py --data DATA --labels crops.parquet --out teacher --photos 250000 --sizes 384 448 512 --mosaic 0
+python train.py --data DATA --labels crops.parquet --out teacher --photos 160000 --batch 16 --sizes 384 448 512 --mosaic 0
 python teacher.py label --data DATA --teacher teacher/final.pth
 
 # Train the final model, starting from the first detector
