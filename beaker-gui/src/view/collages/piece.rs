@@ -12,9 +12,10 @@ use beaker::overlay::shrunk;
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     pos2, vec2, Color32, ColorImage, Context, CursorIcon, Key, Painter, Pos2, Rect, Role, Sense,
-    Shape, Stroke, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo,
+    Shape, Stroke, TextureHandle, Ui, Vec2, WidgetInfo,
 };
 
+use super::stage::SMOOTH;
 use super::Collages;
 use crate::collage::studio::Desk;
 use crate::collage::{Choice, Closeness, Detail, Kind, Knob, Paper, Plan, SMALLEST};
@@ -246,7 +247,7 @@ impl Original {
                 let picture = shrunk(&detail.pixels, PICTURE);
                 let size = [picture.width() as usize, picture.height() as usize];
                 let picture = ColorImage::from_rgb(size, &picture);
-                let texture = ctx.load_texture("original", picture, TextureOptions::LINEAR);
+                let texture = ctx.load_texture("original", picture, SMOOTH);
                 self.details.insert(closeness, (detail, texture));
             }
             (_, Err(_)) => self.is_gone = true,
@@ -285,7 +286,7 @@ impl Original {
         bytes: &[u8],
     ) {
         let picture = ColorImage::from_rgba_premultiplied([width as usize, height as usize], bytes);
-        let texture = ctx.load_texture("cutout", picture, TextureOptions::LINEAR);
+        let texture = ctx.load_texture("cutout", picture, SMOOTH);
         let color = suiting(&[bird]).first().copied();
         self.cutout = Some((number, texture, area, color.unwrap_or(ground::PAPER)));
     }
@@ -396,7 +397,7 @@ impl Collages {
         let middle = self.original.middle.unwrap_or(known.part().center());
         let shown = window(middle, size, box_.grown(margin.min(0.1 * size.y)), photo);
         self.original.middle = Some(shown.center());
-        let rect = Rect::from_center_size(place.center(), vec2(size.x, size.y) / scale);
+        let rect = Rect::from_min_size(place.min, vec2(size.x, size.y) / scale);
         let on_screen = |at: Point| rect.min + vec2(at.x - shown.left, at.y - shown.top) / scale;
 
         self.drag_piece(ui, &response, bird, piece, |at: Pos2| {
@@ -433,7 +434,7 @@ impl Collages {
             painter.add(Shape::convex_polygon(corners.clone(), color, Stroke::NONE));
             show(&painter, texture, on_area(*area), &corners, dark);
         }
-        for (width, color) in [(4.5, Color32::from_black_alpha(150)), (2.0, Color32::WHITE)] {
+        for (width, color) in [(3.5, Color32::from_black_alpha(150)), (1.5, Color32::WHITE)] {
             painter.add(Shape::closed_line(
                 corners.clone(),
                 Stroke::new(width, color),

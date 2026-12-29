@@ -109,6 +109,12 @@ pub struct Wish<'a> {
     pub is_transparent: bool,
 }
 
+/// For pictures that are shown smaller than they are.
+pub const SMOOTH: TextureOptions = TextureOptions {
+    mipmap_mode: Some(egui::TextureFilter::Linear),
+    ..TextureOptions::LINEAR
+};
+
 impl Stage {
     /// Takes an answer of the studio.
     pub fn take(&mut self, ctx: &Context, birds: usize, (answer, bytes): Told) {
@@ -117,11 +123,7 @@ impl Stage {
             let size = [width as usize, height as usize];
             let bytes = bytes.filter(|bytes| !bytes.is_empty())?;
             let image = ColorImage::from_rgba_premultiplied(size, &bytes);
-            let options = TextureOptions {
-                mipmap_mode: Some(egui::TextureFilter::Linear),
-                ..TextureOptions::LINEAR
-            };
-            Some(ctx.load_texture(name, image, options))
+            Some(ctx.load_texture(name, image, SMOOTH))
         };
         match answer {
             Answer::Arranged(mut arranged) => {

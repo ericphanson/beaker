@@ -207,7 +207,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       };
       await until(() => asked.length === 1, `the detector is downloaded: ${asked}`);
       const bird = { bbox: { x1: 50, y1: 50, x2: 250, y2: 150 }, confidence: 0.9 };
-      const cut = { number: 0, path: 'image.jpg', index: 0, bird, has_round: false };
+      const cut = { number: 0, path: 'image.jpg', width: 300, index: 0, bird, has_round: false };
       await order(page, 1, { Cut: { cuts: [cut], options: {} } });
       await answer(page, 1, 'Cut');
       await order(page, 1, { Stop: 1 });

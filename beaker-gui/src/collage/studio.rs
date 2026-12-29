@@ -1040,10 +1040,10 @@ mod tests {
         let mut birds = made_up::birds(1);
         let head = Head::in_photo(&birds[0]);
         let mut studio = Studio::default();
-        studio.see(0, head, Closeness::Near, Layer::new(photo, area));
         studio.add(0, birds.remove(0));
         for kind in [Design::Flower, Design::Kaleidoscope] {
             for paper in [Paper::Auto, Paper::Color([30, 60, 90])] {
+                studio.see(0, head, Closeness::Near, Layer::new(photo.clone(), area));
                 for view in [[900, 1125], [1200, 800], [2400, 1600]] {
                     let mut choice = Choice::default();
                     choice.recipe.paper = paper;

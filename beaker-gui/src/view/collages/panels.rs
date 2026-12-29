@@ -189,18 +189,21 @@ impl Collages {
         let is_beside = kind.is_from_photo() && cx.frame == Frame::Hand;
         let across = ui.available_width();
         if is_beside {
-            let columns = vec2(2.0 * KNOB.x + 14.0, PICKER);
+            let two = 2.0 * KNOB.x + 6.0;
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                self.picker(ui, vec2(across - columns.x, PICKER));
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                    change = self.knobs(ui, shown, has_more);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                self.picker(ui, vec2(across - two - 10.0, PICKER));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    for two in shown.chunks(2) {
+                        let turned = ui.horizontal(|ui| self.knobs(ui, two, false)).inner;
+                        change = change.take().or(turned);
+                    }
                 });
             });
         } else {
             row(ui, "knobs", cx, 8.0, |ui, _| {
-                change = self.knobs(ui, shown, has_more);
+                change = self.knobs(ui, &shown, has_more);
             });
             if kind.is_from_photo() {
                 ui.add_space(10.0);
@@ -218,10 +221,10 @@ impl Collages {
     }
 
     /// Shows these knobs, and a button for the others. Returns what was done to one.
-    fn knobs(&mut self, ui: &mut Ui, shown: Vec<Knob>, has_more: bool) -> Option<(Knob, Turned)> {
+    fn knobs(&mut self, ui: &mut Ui, shown: &[Knob], has_more: bool) -> Option<(Knob, Turned)> {
         let kind = self.kind();
         let mut change = None;
-        for one in shown {
+        for &one in shown {
             if let Some(turned) = self.knob(ui, one, kind) {
                 change = Some((one, turned));
             }
