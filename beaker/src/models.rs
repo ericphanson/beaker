@@ -38,12 +38,22 @@ const KNOWN: &[Known] = &[
         md5: "b32cb822362984afa60a2b42c072dc73",
         bytes: 1_982_558,
     },
+    #[cfg(not(target_os = "macos"))]
     Known {
         role: Role::Identify,
         name: "bird-species-model-v2.0.0",
         url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0.onnx",
         md5: "7db2d82d47cedc5852911bd2816bf9f9",
         bytes: 21_143_738,
+    },
+    // The engine for Core ML only has a plan for this larger version so far.
+    #[cfg(target_os = "macos")]
+    Known {
+        role: Role::Identify,
+        name: "bird-species-model-v1.0.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v1.0.0/bird-species-model-v1.0.0.onnx",
+        md5: "d21f1df4a77821702f722920355fee03",
+        bytes: 29_795_770,
     },
 ];
 
