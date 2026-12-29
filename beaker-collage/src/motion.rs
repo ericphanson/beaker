@@ -338,7 +338,9 @@ mod tests {
         let poses = motion.step(&birds, Some((look, AIMING)), 0.0);
         let of = |bird: usize| poses.iter().find(|pose| pose.place.bird == bird).unwrap();
         assert!((of(2).place.turn - 33.0).abs() < 0.1 && of(2).place.is_mirrored);
-        assert!([0, 1, 3, 4, 5].iter().any(|bird| of(*bird).place.turn != 0.0));
+        assert!([0, 1, 3, 4, 5]
+            .iter()
+            .any(|bird| of(*bird).place.turn != 0.0));
         // Under a finger, it does not lag behind.
         let stance = Stance {
             turn: -80.0,
