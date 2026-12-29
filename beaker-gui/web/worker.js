@@ -95,7 +95,8 @@ const save = (name, bytes) => {
 };
 
 // A line break comes first, too, for a last line that was cut off.
-const append = (name, lines) => (root ? store(name, lines) : keepLines(name, lines));
+// The program waits for a promise, also if there is no storage.
+const append = async (name, lines) => (root ? store(name, lines) : keepLines(name, lines));
 
 function keepLines(name, lines) {
   site.lines[name] = `${site.lines[name] ?? ''}${lines}\n`;

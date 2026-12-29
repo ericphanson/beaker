@@ -65,6 +65,10 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
 test('a private window finds the birds in photos that are added later, too', async () => {
   const browser = await playwright.webkit.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const crashes = [];
+  page.on('console', message => {
+    if (message.text().includes('starting the worker again')) crashes.push(message.text());
+  });
   await page.addInitScript(() => {
     window.analyzed = new Set();
     const Real = Worker;
@@ -82,22 +86,24 @@ test('a private window finds the birds in photos that are added later, too', asy
   await page.goto(`${server.address}#photos`);
   await page.waitForFunction(() => crossOriginIsolated && window.started);
   const counts = [];
-  for (const some of [photos.slice(0, 2), photos.slice(2, 4)]) {
+  // More than the ten crashes after which beaker gives up
+  for (const some of [photos.slice(0, 6), photos.slice(6, 12)]) {
     await page.evaluate(() => { location.hash = '#photos'; });
     await add(page, some);
-    const wanted = counts.length * 2 + 2;
+    const wanted = counts.length * 6 + 6;
     let count = 0;
-    for (let wait = 0; wait < 90 && count < wanted; wait += 3) {
+    for (let wait = 0; wait < 180 && count < wanted; wait += 3) {
       await download(page);
       await page.waitForTimeout(3000);
       count = await page.evaluate(() => analyzed.size);
     }
     counts.push(count);
   }
-  if (counts[1] < 4) await page.screenshot({ path: join(SITE, '../photos-private.png') });
+  if (counts[1] < 12) await page.screenshot({ path: join(SITE, '../photos-private.png') });
   await browser.close();
   server.close();
-  assert.deepEqual(counts, [2, 4]);
+  assert.deepEqual(crashes, []);
+  assert.deepEqual(counts, [6, 12]);
 });
 
 // The memory of a phone has room for one large photo at a time.
