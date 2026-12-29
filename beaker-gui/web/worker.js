@@ -257,6 +257,7 @@ globalThis.beaker = {
     return fileOf(path, id).then(file => add(to, name, copy, file));
   },
   isOwn: path => own.has(path),
+  canStore: () => !!root,
   density: () => site.density,
   models: () => site.models,
   runtime: () => site.runtime,

@@ -137,6 +137,10 @@ web port="8080": web-build
     python3 scripts/pages.py models target/site
     node beaker-gui/web/serve.mjs target/site {{ port }}
 
+# Measure how long each wait of a visit to the website in target/site is, and whether anything moves (options: evaluation/web/waits.mjs)
+web-waits *options:
+    node evaluation/web/waits.mjs target/site {{ options }}
+
 # Measure visits to the website in target/site on slow connections and processors (options: evaluation/web/visit.mjs)
 web-visit *options:
     node evaluation/web/visit.mjs target/site {{ options }}
@@ -148,4 +152,4 @@ web-test:
 # Test that the website in target/site finds, names and cuts out the birds in photos that somebody adds. Downloads the models
 web-test-photos:
     python3 scripts/pages.py models target/site
-    node --test --test-concurrency=1 beaker-gui/web/photos.mjs beaker-gui/web/phone.mjs
+    node --test --test-concurrency=1 beaker-gui/web/photos.mjs beaker-gui/web/phone.mjs beaker-gui/web/models.mjs

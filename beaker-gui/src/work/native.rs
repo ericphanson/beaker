@@ -147,6 +147,19 @@ pub fn missing(role: Role) -> Option<u64> {
     models::missing(role, &Choice::from_env(role))
 }
 
+pub fn is_costly() -> bool {
+    false
+}
+
+pub fn is_fast() -> bool {
+    false
+}
+
+/// Only a browser downloads models before they are needed, because the first photos wait for that there.
+pub fn fetch(_: Options, _: Vec<Role>) {}
+pub fn look_ahead() {}
+pub fn stop_fetching() {}
+
 /// Describes the model that would be used, for `Line`.
 pub fn model_name(role: Role) -> String {
     let choice = Choice::from_env(role);
@@ -161,6 +174,7 @@ pub fn model_name(role: Role) -> String {
 pub fn open(
     paths: Vec<PathBuf>,
     options: Options,
+    _: bool,
     kept: Arc<Kept>,
     diary: Arc<Diary>,
     post: Post,

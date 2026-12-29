@@ -5,7 +5,7 @@ use egui::{pos2, vec2, Align2, Rect, RichText, Sense, Ui, UiBuilder, WidgetInfo}
 use super::{Action, Cx, Pick};
 use crate::flock::Flock;
 use crate::frame::Frame;
-use crate::nav::Place;
+use crate::nav::{Over, Place};
 use crate::save::What;
 use crate::style::{ink, medium, pencil, sans, serif, BODY, HEADLINE, TITLE};
 use crate::widgets::{self, Button, Icon, Look};
@@ -83,8 +83,23 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
     let headline = RichText::new("Have fun with your bird photos").font(serif(size));
     ui.add(egui::Label::new(headline.line_height(Some(line))).wrap());
     ui.add_space(if is_desk { 14.0 } else { 8.0 });
-    let text = RichText::new("They stay on this device.").font(sans(BODY));
-    ui.label(text.color(pencil()).line_height(Some(22.0)));
+    ui.horizontal(|ui| {
+        let text = RichText::new("They stay on this device.").font(sans(BODY));
+        ui.label(text.color(pencil()).line_height(Some(22.0)));
+        let models = cx.status.short().filter(|_| cx.status.is_fetching());
+        if let Some(text) = models {
+            ui.add_space(14.0);
+            // Lower than a link, so that nothing moves when it comes and goes.
+            let text = RichText::new(text)
+                .font(sans(BODY))
+                .color(ink())
+                .underline();
+            let text = egui::Label::new(text.line_height(Some(22.0)));
+            if ui.add(text.sense(Sense::click())).clicked() {
+                cx.act(Action::Show(Over::Work));
+            }
+        }
+    });
     ui.add_space(if is_desk { 20.0 } else { 12.0 });
     let button = Button::new("Add photos").look(Look::Main).height(50.0);
     // On a phone, either thumb reaches it.

@@ -154,6 +154,8 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     const browser = await playwright[name].launch();
     const server = await serve(() => versions[0]);
     const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+    // As in Safari and Firefox. Chromium says that the connection is good, and then the download of the models begins.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: undefined }));
     await page.goto(`${server.address}?frames#photos`);
     await page.waitForFunction(() => crossOriginIsolated && window.started);
     await page.waitForTimeout(3000); // The first tiles

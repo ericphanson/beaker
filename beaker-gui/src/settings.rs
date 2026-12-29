@@ -72,6 +72,8 @@ pub struct Settings {
     pub plan: Plan,
     /// The models that the owner has agreed to download, as `work::made_by` describes them.
     pub agreed_to: [String; 3],
+    /// Whether the owner has stopped or refused their download. Then beaker neither starts it by itself nor asks again.
+    pub has_declined: bool,
     #[serde(skip)]
     file: Option<PathBuf>,
 }

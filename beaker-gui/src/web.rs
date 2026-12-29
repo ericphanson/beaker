@@ -23,6 +23,13 @@ extern "C" {
     pub fn models() -> String;
     pub fn runtime() -> String;
 
+    /// Whether the browser says that downloads may cost money: on mobile data, or if somebody wants to save data.
+    #[wasm_bindgen(js_name = isCostly)]
+    pub fn is_costly() -> bool;
+    /// Whether the browser says that the connection is good and costs nothing.
+    #[wasm_bindgen(js_name = isFast)]
+    pub fn is_fast() -> bool;
+
     /// What is stored of the owner's photos, as JSON for `work::web::Own`.
     pub async fn own() -> JsValue;
     #[wasm_bindgen(js_name = removeOwn)]
