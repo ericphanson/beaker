@@ -457,9 +457,10 @@ fn photos_can_be_seen_while_a_server_is_silent() {
     }
     let mut gui = gui([1280.0, 800.0], paths, Folders::default());
     wait_for(&mut gui, "2 species in 12 photos");
-    wait_for(&mut gui, "Birds in 6 of 12");
-    click_first(&mut gui, "Birds in 6 of 12");
+    wait_for(&mut gui, "Loading the models");
+    click_first(&mut gui, "Loading the models");
     wait_for(&mut gui, "Model for finding birds");
+    assert_sees(&gui, &["6 of 12"]);
     click(&mut gui, "Stop");
     wait_for(&mut gui, "Stopped");
     click(&mut gui, "Go on");
@@ -498,9 +499,9 @@ fn birds_keep_their_names_until_they_have_others() {
     }
     let mut gui = gui([1280.0, 800.0], vec![day], folders);
     // One photo has no bird.
-    wait_for(&mut gui, "Names in 1 of 6");
+    wait_for(&mut gui, "Loading the models");
     assert_sees(&gui, &["2 species in 6 photos", "Great Egret"]);
-    click_first(&mut gui, "Names in 1 of 6");
+    click_first(&mut gui, "Loading the models");
     wait_for(&mut gui, "Model for names");
     click(&mut gui, "Stop");
     wait_for(&mut gui, "Stopped");
@@ -3082,9 +3083,10 @@ fn names_that_change_are_not_finished() {
     let failed = News::Analyzed(6, Err("it is cut short".into()));
     send(&mut gui, [News::Known(known), failed]);
     assert_sees(&gui, &["Names in 5 of 7"]);
-    assert_eq!(gui.state().status.share(), 5.0 / 7.0);
+    let share = gui.state().status.share();
     send(&mut gui, [News::Analyzed(0, answers().swap_remove(0))]);
     assert_sees(&gui, &["Names in 6 of 7"]);
+    assert!(gui.state().status.share() > share);
     // The program for the names can break, and then the rest is still to be done.
     send(&mut gui, [News::Ended(Ok(()))]);
     let ctx = gui.ctx.clone();

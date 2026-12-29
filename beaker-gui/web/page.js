@@ -7,6 +7,7 @@ const MODELS = new URL(/\/pr\/\d+\/$/.test(SITE.pathname) ? '../../models/' : 'm
 const RAW = '.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
+const { connection } = navigator;
 
 // With ?frames, a line says how smoothly the last scroll went.
 const frames = new URLSearchParams(location.search).has('frames') ? await import('./frames.js') : null;
@@ -362,6 +363,9 @@ export const beaker = {
   },
   openStudio, closeStudio, canShare, canShareFiles, handOver, share, download,
   askStudio: (id, text, bytes) => studios.get(id)?.postMessage([text, bytes], bytes ? [bytes.buffer] : []),
+  // Whether downloads may cost money here. Only some browsers tell.
+  isCostly: () => !!connection && (connection.saveData || connection.type === 'cellular'),
+  isFast: () => connection?.effectiveType === '4g' && connection.downlink >= 5 && !beaker.isCostly(),
   models: () => MODELS.href,
   runtime: () => ORT,
   order: text => send('order', text),

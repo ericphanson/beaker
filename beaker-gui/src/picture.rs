@@ -316,7 +316,10 @@ impl Picture {
         }
         let (slid, way) = (vec2(self.slid, 0.0), view.width() + GAP);
         let is_at_rest = self.flight.is_none() && self.slid == 0.0;
-        self.paint(ui, cx, view, scene, size, [goal, now], slid);
+        if self.paint(ui, cx, view, scene, size, [goal, now], slid) {
+            let line = view.with_min_y(view.bottom() - 3.0);
+            crate::widgets::alive(ui, line);
+        }
         if self.slid != 0.0 {
             let side = usize::from(self.slid < 0.0);
             if let Some(photo) = scene.beside[side] {
@@ -474,6 +477,7 @@ impl Picture {
         self.moved = real.min - home;
     }
 
+    /// Returns whether the right picture takes long.
     #[allow(clippy::too_many_arguments)]
     fn paint(
         &mut self,
@@ -484,7 +488,7 @@ impl Picture {
         size: Vec2,
         [goal, now]: [Rect; 2],
         slid: Vec2,
-    ) {
+    ) -> bool {
         let (photo, dots) = (scene.photo, ui.pixels_per_point());
         let painter = ui.painter().with_clip_rect(view);
         let draw = |texture: TextureId, uv: Rect, at: Rect| {
@@ -532,14 +536,15 @@ impl Picture {
         }
         let time = ui.input(|input| input.time);
         if is_there || now != goal {
-            return;
+            return is_whole && cx.tiles.is_slow(photo, None);
         }
         let scale = goal.width() / size.x * dots;
         if scale > 0.999 {
             if let Some(full) = full {
                 close(ui, &painter, &full, view, goal, size);
+                return false;
             }
-            return;
+            return cx.full.is_slow(photo);
         }
         let is_down = ui.input(|input| input.pointer.any_down());
         let since = time - self.moves;
@@ -547,13 +552,15 @@ impl Picture {
             // Making this takes a moment, so it waits until nothing moves.
             let left = std::time::Duration::from_secs_f64((REST - since).max(0.02));
             ui.ctx().request_repaint_after(left);
-            return;
+            return false;
         }
         if let Some((part, pixels, at)) = part(view, goal, size, dots) {
-            if let Some(texture) = cx.exact(photo, part, pixels) {
-                draw(texture, EVERYTHING, at);
+            match cx.exact(photo, part, pixels) {
+                Some(texture) => draw(texture, EVERYTHING, at),
+                None => return cx.tiles.is_slow(photo, Some(part)),
             }
         }
+        false
     }
 }
 

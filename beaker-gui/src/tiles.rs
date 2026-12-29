@@ -13,9 +13,12 @@ use egui::{pos2, vec2, ColorImage, Rect, TextureHandle, TextureId, TextureOption
 use crate::collection::Collection;
 use crate::kept::Kept;
 use crate::work::{self, Post, Queue, Want};
+use web_time::{Duration, Instant};
 
 /// Memory for textures. A window of 2560 x 1440 points with two pixels per point has 59 MB of pixels.
 const MOST_BYTES: usize = 200_000_000;
+/// How long a picture may take before there is a sign that beaker works on it.
+pub const PATIENCE: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub struct Tiles {
@@ -31,6 +34,8 @@ pub struct Tiles {
     seen_before: Vec<usize>,
     /// What the queue was told last.
     asked: Vec<Want>,
+    /// Since when that is missing.
+    since: HashMap<Want, Instant>,
     failed: HashSet<(usize, Option<PixelRect>)>,
     queue: Arc<Queue>,
 }
@@ -68,7 +73,7 @@ impl Tiles {
             return Some(Picture { texture, uv: all });
         }
         let other = self.other(want, size);
-        if !self.has_failed(want) {
+        if !self.has_failed(want.photo, want.part) {
             self.missing.push(want);
         }
         other
@@ -80,7 +85,7 @@ impl Tiles {
             texture.shown = self.frame;
             return Some(texture.handle.id());
         }
-        if !self.has_failed(want) {
+        if !self.has_failed(want.photo, want.part) {
             self.missing.push(want);
         }
         None
@@ -135,8 +140,20 @@ impl Tiles {
         Some(Picture { texture, uv })
     }
 
-    pub fn has_failed(&self, want: Want) -> bool {
-        self.failed.contains(&(want.photo, want.part))
+    /// Whether nothing was missing in the last frame.
+    pub fn is_complete(&self) -> bool {
+        self.asked.is_empty()
+    }
+
+    /// Whether this picture takes so long that somebody may think that nothing happens.
+    pub fn is_slow(&self, photo: usize, part: Option<PixelRect>) -> bool {
+        let is_it = |want: &Want| (want.photo, want.part) == (photo, part);
+        let mut since = self.since.iter();
+        since.any(|(want, since)| is_it(want) && since.elapsed() > PATIENCE)
+    }
+
+    pub fn has_failed(&self, photo: usize, part: Option<PixelRect>) -> bool {
+        self.failed.contains(&(photo, part))
     }
 
     /// Takes a picture that was made.
@@ -160,6 +177,12 @@ impl Tiles {
     pub fn end_frame(&mut self, collection: &Collection) {
         self.frame += 1;
         let missing = std::mem::take(&mut self.missing);
+        let mut since = std::mem::take(&mut self.since);
+        let times = missing.iter().map(|want| {
+            let time = since.remove(want);
+            (*want, time.unwrap_or_else(Instant::now))
+        });
+        self.since = times.collect();
         let seen = std::mem::take(&mut self.seen);
         if missing != self.asked || seen != self.seen_before {
             // The queue takes from the end.
