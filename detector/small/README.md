@@ -1,17 +1,17 @@
-# Small detector
+# Detector, version 3
 
-Can a 10 MB network replace the 31 MB detector of `beaker detect`, so that beaker runs faster on phones and in browsers? The
+This directory contains the training code for the model behind `beaker detect` since version 0.8. It replaces a detector of 31 MB ([version 2](../README.md)) with one of 10 MB, so that beaker runs faster on phones and in browsers. The
 [plan](../../evaluation/detector/PLAN-small.md) has the criteria, and [docs/training/small-detector.md](../../docs/training/small-detector.md) tells the story of the training.
 
-**The second attempt finds about as many birds as the present detector, and more in flocks, on photos that neither of them had seen. It is 2.9 times as fast in WebAssembly.** It passes 9 of the 14 criteria that we had fixed before the training. It is worse at beaks and
-habitats, and its file can't be opened with WebGPU yet. The first attempt wasn't good enough, so we never used it.
+**The second attempt finds about as many birds as version 2, and more in flocks, on photos that neither of them had seen. It is 2.9 times as fast in WebAssembly.** It passes 9 of the 14 criteria that we had fixed before the training, and is worse at beaks, false positives and culling
+and with WebGPU. The first attempt wasn't good enough, so we never used it. On this page, "the present detector" is version 2.1.0, as in the plan.
 
 | | Present detector | Small detector |
 |---|---|---|
-| File | `bird-orientation-detector-v2.1.0` | `bird-orientation-detector-v3.0.0-640.onnx` |
-| MD5 | `1320f5f27b3682a1837531ac303c54ea` | `804e33ce62c2341e55e71f6f4e4fd770` |
+| File | `bird-orientation-detector-v2.1.0` | `bird-orientation-detector-v3.0.0` |
+| MD5 | `1320f5f27b3682a1837531ac303c54ea` | `66be2e328a101abbcda009b87d947df4` |
 | Input | 576 × 576 pixels | 640 × 640 pixels |
-| Size, with gzip | 31.6 MB, 28.4 MB | 9.80 MB, 8.55 MB |
+| Size, with gzip | 31.6 MB, 28.4 MB | 9.83 MB, 8.51 MB |
 | WebAssembly with 2 threads | 1,022 ms, 440 MB of memory | 358 ms, 181 MB of memory |
 | Birds found in `test2` | 89.1% | 89.7% (+0.6 [−1.0, +2.5]) |
 | Birds found per photo in 589 photos of flocks | 82.5% | 85.2% (+2.7 [+1.5, +4.0]) |
@@ -26,7 +26,7 @@ habitats, and its file can't be opened with WebGPU yet. The first attempt wasn't
 | `pod/supervise.sh` | A training on a rented machine that nobody watches: restarts, status, final evaluation |
 | `export.py` | Export to ONNX, with the inputs, outputs and metadata of the present detector |
 | `choose.py` | Choose the thresholds of the exported file, by the rules of the plan |
-| `as_bytes.py` | Store the 5-bit weights as bytes, so that ONNX Runtime Web can open the file with WebGPU |
+| `release.py` | Make the file that beaker downloads: thresholds for poses and habitats, and the outputs with which browsers check a GPU |
 | `plots.py` | Plot the losses and the recall of all trainings from the logs in `results/` |
 | `candidates.py`, `speed.mjs`, `speed.py`, `webgpu.mjs` | Speed of possible networks, measured before the training |
 
@@ -59,12 +59,22 @@ Mean recall at eight rates of false positives, in percent. The present detector 
 | **The file, 5 or 8 bits** | 86.7 | 88.5 | 97.9 |
 | 8 bits everywhere (10.77 MB) | 87.0 | 88.1 | 97.8 |
 
-**Export.** Most weights have 8 bits, and the 33 tensors that are least affected have about 5 (`tools/shrink.py --most 9.9`), in the same format as the file of the first attempt. We chose this file and not the one with 8 bits everywhere, because
+**Export.** Most weights have 8 bits, and the 33 tensors that are least affected have about 5 (`tools/shrink.py --most 9.9`), in the same format as the file of the first attempt, with three weights in two bytes. We chose this file and not the one with 8 bits everywhere, because
 that one isn't better on the second validation set. On dev, both are 0.7 to 0.9 points worse than the 32-bit weights, or about 0.5 points if false positives in the flocks and the training sources don't count. The rule for the choice doesn't look at dev, and we haven't found the reason. On 60 dev photos, the 32-bit file finds
 the same 92 birds as PyTorch with the same scores. The small file finds 90 of them and one other, with a mean IoU of 0.99 and a mean difference of 0.010 in the score.
 
-**WebGPU.** ONNX Runtime Web 1.31.1 can't open the file with WebGPU, because this engine has no conversion from UINT16 to INT32, which unpacks the 5-bit weights. This applies to every file with 5-bit weights from `tools/shrink.py`. `as_bytes.py` stores the
-same weights as bytes. The result (9.80 MB, 8.49 MB with gzip, MD5 `e88dcee55b64caa0ab597cff9f8b6d80`) opens and gives identical outputs on the CPU. We only ran the tests with the original file.
+**The released file.** The tested file (MD5 `804e33ce62c2341e55e71f6f4e4fd770`) stored the two bytes as one 16-bit integer. ONNX Runtime Web 1.31.1 can't open it with WebGPU, because this engine has no conversion from UINT16 to INT32. `tools/shrink.py` now writes two tensors of 8-bit
+integers instead. `release.py` then adds the thresholds for poses and habitats and the check of a GPU to the metadata. The result has the same weights, gives identical outputs on the CPU, and runs everywhere, so there is only one file for native programs and browsers. With beaker's code for browsers and an emulated
+GPU (SwiftShader), the boxes of 20 detections in four photos were the same as on the CPU to within 0.0001 of the photo's size. The commands:
+
+```bash
+NAME=bird-orientation-detector-v3.0.0
+python export.py --checkpoint final.pth --dfine D-FINE --side 640 --out DIR --name $NAME \
+    --others 0 --birds 0.526 0.635 --thresholds 0.5 0.38 0.44 0.48  # also runs tools/shrink.py --most 9.9
+./release.py DIR/$NAME-640.onnx --scene-thresholds 0.502 0.72 0.322 --out $NAME.onnx
+```
+
+**Thresholds for poses and habitats.** The tested file still had those of version 2. We [chose new ones](../../evaluation/detector/PLAN-small.md#thresholds-for-poses-and-habitats) on 1,475 validation photos of [evaluation/pose](../../evaluation/pose/PLAN.md) with the rule of version 2.
 
 **Range of the values.** The largest attention score in the decoder is now 574 on 300 photos. But one layer of the encoder reaches 19,654, and an intermediate value of the decoder reaches 100,000, because it divides by a number that is at least 0.00001. That is more than a
 16-bit float can store. We haven't tested an engine that computes with 16 bits.
@@ -80,7 +90,7 @@ On an EPYC 9575F, medians of three runs in turn, and on an RTX 3090 for WebGPU (
 | WebAssembly, 4 threads | 608 ms | 258 ms | 2.4 times as fast |
 | WebAssembly, memory with 2 or 4 threads | 440 or 444 MB | 181 or 217 MB | |
 | Native, 4 threads | 126.6 ms, 544 MB | 79.6 ms, 332 MB | 1.6 times as fast |
-| WebGPU | 28.9 ms | can't be opened; 30.2 ms with `as_bytes.py` | 4% slower |
+| WebGPU | 28.9 ms | 30.2 ms | 4% slower |
 
 So the small detector helps on devices without a usable GPU, and makes the download smaller, but it isn't faster with WebGPU.
 
@@ -112,7 +122,7 @@ shows something clearly worse, or clearly more false positives. It shows neither
 
 - **Beaks.** It misses more beaks (13.5% instead of 10.0%). On dev, the difference was the same (−4.0 [−5.7, −2.3]).
 - **Boxes.** On dev, slightly fewer boxes are close to the size of the label (−1.2 [−2.4, −0.1]). In the test, the difference is −0.9 [−2.7, +0.6].
-- **Habitats.** It reports a habitat in 70% of the photos instead of 74%, but is right as often when it does (88.6% and 88.0%). The file still has the threshold of the present detector. One chosen for this network on validation photos may close the gap.
+- **Habitats.** In the test, it reported a habitat in 70% of the photos instead of 74%, and was right as often when it did (88.6% and 88.0%). With the thresholds of the released file, it reports one in 80% of the same photos, and 85.3% of them are right. That was a second look at these photos, so it isn't a passed test.
 - **Birds right in front of a camera trap.** Of 77 birds that are 20% of the photo or larger in the photos from Doñana, it finds 56 and the present detector 69 (−17 points [−28, −10], dev and `test2` together). Most of those that it misses are blurred by motion or cut off by the edge of the photo. In the other photos, large birds are found equally often. We only noticed this after the test.
 - **Confidence.** Its scores are higher, also when it is wrong. In the 5,000 photos of other animals and COCO, 24 have a box with a score of 0.7 or more, which beaker doesn't mark as doubtful. With the present detector, there are 7.
 - **Second boxes.** Of 100 birds that are 20% of the photo or larger, 2.2 get another box, usually around a part of the bird, instead of 1.0 (+1.1 [+0.3, +2.2]). On dev, the difference was similar (+1.0 [+0.3, +1.8]).

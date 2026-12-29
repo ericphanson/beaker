@@ -1,6 +1,6 @@
 # Detector
 
-This directory contains the training code for the model behind `beaker detect`, from data preparation to evaluation and ONNX export. The model is an RF-DETR Medium with four classes (bird, head, eye and beak) that also predicts the orientation of birds and heads. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one.
+This directory contains the training code for version 2 of the model behind `beaker detect`, which beaker 0.7 used, from data preparation to evaluation and ONNX export. Beaker now uses [version 3](small/README.md), a smaller network that learned from this one. Version 2 is an RF-DETR Medium with four classes (bird, head, eye and beak) that also predicts the orientation of birds and heads. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one.
 
 | File | Purpose |
 |---|---|

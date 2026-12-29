@@ -266,7 +266,10 @@ def main() -> None:
         help="maximum price per hour in dollars",
     )
     make.add_argument(
-        "--count", type=int, default=1, help="number of GPUs; --vcpu and --ram are per GPU"
+        "--count",
+        type=int,
+        default=1,
+        help="number of GPUs; --vcpu and --ram are per GPU",
     )
     make.add_argument("--disk", type=int, default=60, help="disk size in GB")
     make.add_argument(

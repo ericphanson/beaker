@@ -18,14 +18,10 @@ use crate::watch::Watch;
 mod check;
 mod coreml;
 mod metadata;
-mod metal_detect;
 
 /// All of them, the fastest first.
 #[cfg(target_os = "macos")]
-pub const WAYS: &[Way] = &[
-    (Device::Metal, metal_detect::open),
-    (Device::Coreml, coreml::open),
-];
+pub const WAYS: &[Way] = &[(Device::Coreml, coreml::open)];
 #[cfg(not(target_os = "macos"))]
 pub const WAYS: &[Way] = &[];
 

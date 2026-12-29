@@ -286,7 +286,7 @@ pub struct Search {
     pub confidence: Option<f32>,
 
     /// Also run the detector on overlapping tiles of the photo, to find birds that are small in the frame. This
-    /// is slower and gives more false positives. It has no effect if the longer side of the photo is 1035 pixels
+    /// is slower and gives more false positives. It has no effect if the longer side of the photo is 1150 pixels
     /// or less
     #[arg(long)]
     pub small_birds: bool,

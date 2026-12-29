@@ -41,8 +41,7 @@ use super::check::{Check, Verdict, WRONG};
 use super::metadata::metadata;
 use super::{Answer, Engine, Opened, Other};
 
-const PLANS: [&[u8]; 4] = [
-    include_bytes!("coreml/detect.plan"),
+const PLANS: [&[u8]; 3] = [
     include_bytes!("coreml/cutout.plan"),
     include_bytes!("coreml/any_subject.plan"),
     include_bytes!("coreml/identify.plan"),

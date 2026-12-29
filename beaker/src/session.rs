@@ -38,8 +38,6 @@ pub enum Device {
     Cpu,
     Coreml,
     Cuda,
-    /// An engine of beaker's own, which is written for one model. `Auto` chooses it where there is one.
-    Metal,
 }
 
 impl fmt::Display for Device {
@@ -49,7 +47,6 @@ impl fmt::Display for Device {
             Device::Cpu => "the CPU",
             Device::Coreml => "CoreML",
             Device::Cuda => "CUDA",
-            Device::Metal => "Metal",
         })
     }
 }
@@ -391,9 +388,6 @@ fn open_session(file: &ModelFile, device: Device, threads: Option<usize>) -> Res
             }
             Device::Cuda => "beaker was built without its feature `cuda`",
             Device::Coreml => "CoreML is part of macOS",
-            Device::Metal => {
-                "only some models have an engine for it, and it runs only on some Macs"
-            }
             Device::Auto | Device::Cpu => {
                 "is this a whole ONNX file? If beaker downloaded it, delete it to download it again"
             }

@@ -450,3 +450,30 @@ showed that the small detector is as often right as the present one when it repo
 - **P4 again:** then we compute P4 once more on the same 1,525 test photos. This is a second look at photos that we have already used, so P4 stays failed.
 
 **Expectation:** a lower threshold for habitats, between 0.40 and 0.45, and shown habitats in about 74% of the test photos. The thresholds for poses change by less than 0.05.
+
+**Thresholds** (29 December 2026, 18:19 UTC, computed by [small/scenes.py](small/scenes.py)): 0.502 for poses, 0.72 for `flying` and 0.322 for habitats. The expectation was wrong in two of three cases: the threshold for habitats is lower than 0.40, and the one for
+`flying` changes by 0.11. On the 1,475 photos on which they were chosen:
+
+| | | Shown (%) | Right, of those shown (%) | Shown and right (%) |
+|---|---|---|---|---|
+| Pose | old thresholds | 89.2 | 94.8 | 84.5 |
+| | **new** | 92.0 | 94.0 | 86.5 |
+| `flying` | old | 9.4 | 94.2 | 8.9 |
+| | **new** | 9.2 | 96.3 | 8.8 |
+| Habitat | old | 68.5 | 90.7 | 62.2 |
+| | **new** | 78.2 | 87.1 | 68.1 |
+
+Without the 605 photos of people who also took training photos, the new thresholds show 92.0, 9.0 and 77.4%, of which 94.9, 96.2 and 86.5% are right.
+
+**P4 again, a second look** (29 December 2026, 18:32 UTC). `beaker detect` 0.7.0 with the released file (`bird-orientation-detector-v3.0.0.onnx`, MD5 66be2e328a101abbcda009b87d947df4), on the same 1,525 test photos. The records of the present detector are those of the test.
+We had already used these photos, so this isn't a passed test, and P4 stays failed:
+
+| | Present | Small, tested file | Small, released file | Released − present |
+|---|---|---|---|---|
+| Pose shown and right (%) | 84.5 | 85.0 | 87.1 | +2.7 [+1.2, +4.1] |
+| Right, of the poses shown (%) | 93.6 | 94.5 | 93.4 | −0.2 [−1.4, +1.0] |
+| Habitat shown and right (%) | 65.5 | 62.1 | 68.0 | +2.5 [+0.7, +4.3] |
+| Right, of the habitats shown (%) | 88.0 | 88.6 | 85.3 | −2.7 [−4.5, −0.7] |
+
+- **Poses:** shown for 93.3% of the photos instead of 90.2%, and as often right. All 149 birds that are reported as flying really are.
+- **Habitats:** shown for 79.7% of the photos instead of 74.4%, more than the 74% that we expected, but wrong more often. The threshold should give 87% right answers, as it does on the photos on which it was chosen. On the test photos it is 85.3% [83.3, 87.3].
