@@ -83,6 +83,26 @@ export class WebModel {
     return this.runtime?.model === this;
   }
 
+  // Starts ONNX Runtime, because `open` can only come after the whole file is here. If this fails, `open` tries again.
+  begin() {
+    inTurn(async () => {
+      while (!this.isClosed && !(LITTLE_MEMORY && shared)) {
+        this.skipMissing();
+        const { way } = this;
+        this.takeRuntime();
+        try {
+          await this.runtime.ask(['begin', way, this.ort, MOST_MEMORY]);
+          this.begun = way;
+          return;
+        } catch (error) {
+          this.stop();
+          if (!error.isMissing) return;
+          this.giveUp(error);
+        }
+      }
+    }).catch(() => {});
+  }
+
   // Downloads for about 100 ms and returns the number of bytes that are here, or undefined once the file is complete.
   async load() {
     if (this.content) return;
@@ -163,6 +183,10 @@ export class WebModel {
     console.warn(`beaker: cannot run ${this.file.name} with ${failed}, trying ${this.way}: ${error.message}`);
   }
 
+  skipMissing() {
+    while (this.ways.length > 1 && missing.has(this.way)) this.ways.shift();
+  }
+
   // Returns whether ONNX Runtime has to start.
   takeRuntime() {
     if (!LITTLE_MEMORY) {
@@ -185,11 +209,12 @@ export class WebModel {
   async start() {
     for (let tries = 0, most = MOST_MEMORY; ; ) {
       if (this.isClosed) throw new Error('the model was closed');
-      while (this.ways.length > 1 && missing.has(this.way)) this.ways.shift();
+      this.skipMissing();
       while ((await this.load()) !== undefined);
       const { content } = this;
       this.content = undefined;
-      const isNew = this.takeRuntime();
+      const isNew = !(this.begun === this.way && this.isInMemory) && this.takeRuntime();
+      this.begun = undefined;
       try {
         const facts = await this.runtime.ask(['open', this.file, content, this.way, this.ort, most], [content.buffer]);
         working.add(this.way);
@@ -244,6 +269,13 @@ if (globalThis.name === WORKER) {
     async load(wanted) {
       loading ??= download(wanted);
       return (await loading.next()).value;
+    },
+    async begin(way, ort, most) {
+      mostMemory = most;
+      if (way === 'webgpu') return void await findGpu();
+      const { InferenceSession } = await startOnCpu(ort, way);
+      // There is no function for this. A file that is not a model fails, but only after the start.
+      await InferenceSession.create(new Uint8Array(8), ON_CPU).catch(() => {});
     },
     // Takes the place of the model before.
     async open(wanted, content, way, ort, most) {
@@ -415,7 +447,9 @@ function metadata(file) {
 
 const shapes = values => values.map(({ shape }) => shape);
 
-async function openOnCpu(content, path, way) {
+const ON_CPU = { executionProviders: ['wasm'], logSeverityLevel: 3 }; // Only errors
+
+async function startOnCpu(path, way) {
   if (way === 'threads' && !crossOriginIsolated) throw missingHere('this page may not use threads');
   const ort = await import(`${path}ort.wasm.min.mjs`);
   ort.env.wasm.wasmPaths = path;
@@ -423,7 +457,12 @@ async function openOnCpu(content, path, way) {
   // after a few models. With 2, none of 5 did.
   if (way === 'thread') ort.env.wasm.numThreads = 1;
   else if (IS_WEBKIT) ort.env.wasm.numThreads = 2;
-  const session = await ort.InferenceSession.create(content, { executionProviders: ['wasm'], logSeverityLevel: 3 });
+  return ort;
+}
+
+async function openOnCpu(content, path, way) {
+  const ort = await startOnCpu(path, way);
+  const session = await ort.InferenceSession.create(content, ON_CPU);
   const run = async inputs => {
     const tensors = session.inputMetadata.map(({ name, shape }, i) => [name, new ort.Tensor('float32', inputs[i], shape)]);
     const outputs = await session.run(Object.fromEntries(tensors));
@@ -432,13 +471,17 @@ async function openOnCpu(content, path, way) {
   return { inputs: shapes(session.inputMetadata), outputs: shapes(session.outputMetadata), run, release: () => session.release() };
 }
 
+async function findGpu() {
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) throw missingHere('WebGPU is not available');
+  if (adapter.info.isFallbackAdapter) throw missingHere('the browser only emulates a GPU');
+  return adapter.info;
+}
+
 // Uses graph capture: ONNX Runtime records the GPU commands of the first run and replays them in later runs, which saves
 // much of the time. The inputs and outputs have to stay in the same buffers for that.
 async function openOnGpu(content, path) {
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw missingHere('WebGPU is not available');
-  const { vendor, architecture, device: model, description, isFallbackAdapter } = adapter.info;
-  if (isFallbackAdapter) throw missingHere('the browser only emulates a GPU');
+  const { vendor, architecture, device: model, description } = await findGpu();
   // The JSPI build is smaller and starts faster, but not all browsers support it
   const ort = await import(`${path}${'Suspending' in WebAssembly ? 'ort.jspi.min.mjs' : 'ort.webgpu.min.mjs'}`);
   ort.env.wasm.wasmPaths = path;

@@ -95,6 +95,8 @@ extern "C" {
     ) -> WebModel;
     #[wasm_bindgen(method, getter)]
     fn way(this: &WebModel) -> String;
+    #[wasm_bindgen(method)]
+    fn begin(this: &WebModel);
     #[wasm_bindgen(method, catch)]
     async fn load(this: &WebModel) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch)]
@@ -123,8 +125,7 @@ fn error(error: JsValue) -> anyhow::Error {
 struct Engine(WebModel);
 
 impl Engine {
-    /// Downloads the file unless it is stored.
-    async fn load(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
+    fn new(role: Role, options: &Options) -> Self {
         let known = default_model(role);
         let ways = match options.device {
             Device::Auto => "webgpu threads thread",
@@ -133,7 +134,7 @@ impl Engine {
         };
         let mut address = known.url.rsplit('/');
         let (file, release) = (address.next(), address.next());
-        let engine = Self(WebModel::new(
+        Self(WebModel::new(
             role.name(),
             &file_name(role),
             &[
@@ -147,8 +148,12 @@ impl Engine {
             known.sha256,
             ways,
             &options.runtime,
-        ));
-        while let Some(done) = engine
+        ))
+    }
+
+    /// Downloads the file unless it is stored.
+    async fn load(&self, role: Role, watch: &Watch<'_>) -> Result<()> {
+        while let Some(done) = self
             .0
             .load()
             .await
@@ -159,10 +164,10 @@ impl Engine {
             watch.tell(Event::Downloading {
                 role,
                 done: done as u64,
-                total: Some(known.bytes),
+                total: Some(default_model(role).bytes),
             });
         }
-        Ok(engine)
+        Ok(())
     }
 }
 
@@ -198,7 +203,7 @@ pub async fn missing(role: Role) -> Option<u64> {
 /// Downloads beaker's model for `role` without opening it, so that `Model::open` finds it in the storage of the browser.
 /// Another model can run meanwhile. If the browser stores nothing, this has no effect.
 pub async fn download(role: Role, options: &Options, watch: &Watch<'_>) -> Result<()> {
-    Engine::load(role, options, watch).await.map(drop)
+    Engine::new(role, options).load(role, watch).await
 }
 
 fn file_name(role: Role) -> String {
@@ -211,7 +216,9 @@ impl Model {
     pub async fn open(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
         let start = Instant::now();
         let known = default_model(role);
-        let engine = Engine::load(role, options, watch).await?;
+        let engine = Engine::new(role, options);
+        engine.0.begin();
+        engine.load(role, watch).await?;
         let failed = |e| error(e).context(format!("cannot load {}", role.title()));
         let mut model = Self {
             run: ModelRun {
