@@ -1,6 +1,6 @@
 """Train the small quality model to copy the scores of the present one.
 
-    python train.py DATA --present quality-model-v1-web.onnx --out RUN [--samples 3000000]
+    python train.py DATA... --present quality-model-v1-web.onnx --out RUN [--samples 3000000]
 
 DATA comes from prepare.py. RUN/last.pt has the averaged weights, and RUN/log.jsonl the losses and the results on the
 validation photos.
@@ -87,16 +87,16 @@ def vary(x, share):
     return torch.cat([(worse(x[:k]) * 255).round() / 255, x[k:]])  # beaker's input has 8 bits
 
 
-def batches(store, size: int, count: int, crops: float, seed: int = 0, readers: int = 6):
-    """Random photos, some of them as crops. Threads read ahead from the disk."""
+def batches(places: list, size: int, count: int, crops: float, seed: int = 0, readers: int = 6):
+    """Random photos, some of them as crops. `places` lists them as (file, row). Threads read ahead from the disk."""
     queues = [Queue(6) for _ in range(readers)]
 
     def fill(who: int):
         rng = np.random.default_rng((seed, who))
         for _ in range(who, count, readers):
-            which = np.sort(rng.integers(0, len(store), size))
+            which = np.sort(rng.integers(0, len(places), size))
             part = (rng.random(size) < crops).astype(int)
-            some = torch.from_numpy(np.stack([store[i, p] for i, p in zip(which, part)]))
+            some = torch.from_numpy(np.stack([places[i][0][places[i][1], p] for i, p in zip(which, part)]))
             queues[who].put(some[torch.from_numpy(rng.permutation(size))].pin_memory())
 
     for who in range(readers):
@@ -126,10 +126,11 @@ def compared(theirs: np.ndarray, mine: np.ndarray) -> dict:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("data", type=Path)
+    parser.add_argument("data", type=Path, nargs="+", help="directories of prepare.py; the first one has the validation photos")
     parser.add_argument("--present", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--encoder", default="mobilenetv4_conv_small.e2400_r224_in1k")
+    parser.add_argument("--sources", nargs="+", help="only train with photos of these sources")
     parser.add_argument("--samples", type=int, default=3_000_000)
     parser.add_argument("--batch", type=int, default=256)
     parser.add_argument("--rate", type=float, default=2e-3)
@@ -141,9 +142,13 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     torch.backends.cudnn.benchmark = True
     torch.set_float32_matmul_precision("high")
-    store = np.load(args.data / "train.npy", mmap_mode="r")
-    store = store[: len(pd.read_parquet(args.data / "train.parquet"))]
-    check = np.load(args.data / "val2.npy")[: len(pd.read_parquet(args.data / "val2.parquet"))]
+    places = []
+    for folder in args.data:
+        store = np.load(folder / "train.npy", mmap_mode="r")
+        for row, source in enumerate(pd.read_parquet(folder / "train.parquet").source):
+            if not args.sources or source in args.sources:
+                places.append((store, row))
+    check = np.load(args.data[0] / "val2.npy")[: len(pd.read_parquet(args.data[0] / "val2.parquet"))]
     present = Present(args.present).cuda().eval()
     truth = np.stack([scores(present, check[:, k]) for k in (0, 1)], 1)
     model = Small(args.encoder).cuda().to(memory_format=torch.channels_last)
@@ -162,12 +167,12 @@ def main():
     )
     see, know = torch.compile(model.features), present.to(memory_format=torch.channels_last)
     log, start, waited, seen, before = (args.out / "log.jsonl").open("a"), time.time(), 0.0, {}, time.time()
-    print(json.dumps(vars(args), default=str), file=log, flush=True)
+    print(json.dumps(vars(args) | dict(photos=len(places)), default=str), file=log, flush=True)
 
     def save():
         torch.save(dict(about=model.about, model=average.state_dict()), args.out / "last.pt")
 
-    for step, photos in enumerate(batches(store, args.batch, steps, args.crops)):
+    for step, photos in enumerate(batches(places, args.batch, steps, args.crops)):
         waited += time.time() - before
         with torch.no_grad(), torch.autocast("cuda", torch.bfloat16):
             x = photos.cuda(non_blocking=True).permute(0, 3, 1, 2).float() / 255

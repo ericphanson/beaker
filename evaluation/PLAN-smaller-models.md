@@ -94,6 +94,12 @@ We checked this part of the plan on 29 December 2026, before the training and be
   by 1 point or more; and the rank correlation with people on the validation photos of `sharpness/` from BID and SPAQ. If the best of two training runs
   has a rank correlation below 0.965, we stop without the test.
 
+**Second training run,** decided on the validation photos and before the test: the first run (3 million samples) reached a rank correlation of 0.967 and
+a mean difference of 0.64 points, and was still improving. The second run is three times as long (9 million samples). It also uses other photos, for
+a reason that has nothing to do with validation: the present model has an MIT license, but 56,167 of the training photos were from iNaturalist
+collections that include photos for non-commercial use. A model trained on them would have to carry this restriction. The new list only has photos
+under CC BY or CC0: 103,941 from Open Images and 17,513 from iNaturalist, again without the photographers in `evaluation/`.
+
 ## Species model
 
 **Why train, if coarser weights halve the download already?** They change neither the time nor the memory. Networks with convolutions are 3 to 8 times as fast with one
