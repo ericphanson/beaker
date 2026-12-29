@@ -18,17 +18,24 @@
   #loading { position: fixed; z-index: 1; inset: 0; background: inherit; display: grid; place-content: center; gap: 16px; font: 17px/1.4 system-ui, sans-serif; color: #454545; text-align: center; padding: 24px; animation: appear 0s 0.3s backwards }
   @media (prefers-color-scheme: dark) { #loading { color: #c8c8c8 } }
   progress { width: 200px; accent-color: currentcolor }
+  small { font-size: 14px; font-variant-numeric: tabular-nums }
   @keyframes appear { from { visibility: hidden } }
 </style>
 <div id="safe"></div>
-<div id="loading">Loading beaker<progress hidden></progress></div>
+<div id="loading">Loading beaker<progress></progress><small>&nbsp;</small></div>
 <canvas id="beaker"></canvas>
 <script type="module">
   const loading = document.getElementById('loading');
   const program = './app/beaker-gui_bg.wasm';
   // Threads need headers that only the service worker adds here, so the first visit loads the page a second time.
   const isolate = async () => {
-    navigator.serviceWorker.onmessage = ({ data }) => Object.assign(loading.lastChild, { hidden: false, value: data.loaded });
+    const [, line, numbers] = loading.childNodes;
+    navigator.serviceWorker.onmessage = ({ data: { loaded, size } }) => {
+      const megabytes = bytes => (bytes / 1e6).toFixed(1);
+      if (loaded < size) line.value = loaded / size;
+      else line.removeAttribute('value'); // Now it starts, and nobody knows how long that takes, so the line only moves
+      numbers.textContent = loaded < size ? `${megabytes(loaded)} of ${megabytes(size)} MB` : 'Starting';
+    };
     const reloaded = `reloaded ${location.pathname}`;
     if (crossOriginIsolated) return sessionStorage.removeItem(reloaded);
     const { installing, waiting, active } = await navigator.serviceWorker.register('sw.js');

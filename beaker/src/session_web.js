@@ -211,6 +211,16 @@ export class WebModel {
   }
 }
 
+// Downloads the files of ONNX Runtime that this browser is going to need. A service worker or the browser's cache keeps them.
+export async function fetchRuntime(ways, ort) {
+  const hasGpu = ways.includes('webgpu') && await findGpu().then(() => true, () => false);
+  const [script, engine] = hasGpu ? gpuFiles() : ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded'];
+  await Promise.all([script, `${engine}.mjs`, `${engine}.wasm`].map(async file => {
+    const { body } = await fetch(ort + file, { priority: 'low' });
+    await body.pipeTo(new WritableStream()); // Whoever keeps it needs all of it
+  }));
+}
+
 // The size of the part of a file that was downloaded before.
 export async function stored(role, name) {
   try {
@@ -301,13 +311,16 @@ async function digest(bytes) {
 async function* download({ role, name, url, bytes, sha256 }) {
   const content = new Uint8Array(bytes);
   let disk;
-  for (const start = performance.now(); !disk; ) {
+  for (let there = 0, moved = performance.now(); !disk; ) {
     try {
       disk = await (await (await directory(role)).getFileHandle(name, { create: true })).createSyncAccessHandle();
     } catch (error) {
-      // Another tab is downloading it, or this browser does not store files
-      if (error.name !== 'NoModificationAllowedError' || performance.now() - start > 60_000) break;
-      yield 0;
+      if (error.name !== 'NoModificationAllowedError') break; // This browser does not store files
+      // Another tab or another worker is downloading it
+      const now = await stored(role, name);
+      if (now > there) [there, moved] = [now, performance.now()];
+      if (performance.now() - moved > 60_000) break;
+      yield there;
       await sleep(100);
     }
   }
@@ -349,9 +362,9 @@ function another(url) {
 
 // Yields the number of bytes that are here, and at last all of them.
 async function* fetched(url, content, have, disk) {
-  // Without `no-store`, the browser's cache would keep a second copy
+  // Without `no-store`, the browser's cache would keep a second copy. Photos on the screen are more urgent.
   const headers = have ? { Range: `bytes=${have}-` } : {};
-  const response = await fetch(url, { headers, cache: disk ? 'no-store' : 'default' });
+  const response = await fetch(url, { headers, cache: disk ? 'no-store' : 'default', priority: 'low' });
   if (!response.ok) throw new Error(`the server responds with status ${response.status}`);
   if (response.status !== 206) have = 0;
   const reader = response.body.getReader();
@@ -432,15 +445,22 @@ async function openOnCpu(content, path, way) {
   return { inputs: shapes(session.inputMetadata), outputs: shapes(session.outputMetadata), run, release: () => session.release() };
 }
 
+async function findGpu() {
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) throw missingHere('WebGPU is not available');
+  if (adapter.info.isFallbackAdapter) throw missingHere('the browser only emulates a GPU');
+  return adapter.info;
+}
+
+// The JSPI build is smaller and starts faster, but not all browsers support it
+const gpuFiles = () => ('Suspending' in WebAssembly
+  ? ['ort.jspi.min.mjs', 'ort-wasm-simd-threaded.jspi'] : ['ort.webgpu.min.mjs', 'ort-wasm-simd-threaded.asyncify']);
+
 // Uses graph capture: ONNX Runtime records the GPU commands of the first run and replays them in later runs, which saves
 // much of the time. The inputs and outputs have to stay in the same buffers for that.
 async function openOnGpu(content, path) {
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw missingHere('WebGPU is not available');
-  const { vendor, architecture, device: model, description, isFallbackAdapter } = adapter.info;
-  if (isFallbackAdapter) throw missingHere('the browser only emulates a GPU');
-  // The JSPI build is smaller and starts faster, but not all browsers support it
-  const ort = await import(`${path}${'Suspending' in WebAssembly ? 'ort.jspi.min.mjs' : 'ort.webgpu.min.mjs'}`);
+  const { vendor, architecture, device: model, description } = await findGpu();
+  const ort = await import(path + gpuFiles()[0]);
   ort.env.wasm.wasmPaths = path;
   ort.env.wasm.numThreads = 1;
   ort.env.webgpu.powerPreference = 'high-performance';

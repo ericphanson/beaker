@@ -454,9 +454,10 @@ fn photos_can_be_seen_while_a_server_is_silent() {
     }
     let mut gui = gui([1280.0, 800.0], paths, Folders::default());
     wait_for(&mut gui, "2 species in 12 photos");
-    wait_for(&mut gui, "Birds in 6 of 12");
-    click_first(&mut gui, "Birds in 6 of 12");
+    wait_for(&mut gui, "Loading the models");
+    click_first(&mut gui, "Loading the models");
     wait_for(&mut gui, "Model for finding birds");
+    assert_sees(&gui, &["6 of 12"]);
     click(&mut gui, "Stop");
     wait_for(&mut gui, "Stopped");
     click(&mut gui, "Go on");
@@ -495,9 +496,9 @@ fn birds_keep_their_names_until_they_have_others() {
     }
     let mut gui = gui([1280.0, 800.0], vec![day], folders);
     // One photo has no bird.
-    wait_for(&mut gui, "Names in 1 of 6");
+    wait_for(&mut gui, "Loading the models");
     assert_sees(&gui, &["2 species in 6 photos", "Great Egret"]);
-    click_first(&mut gui, "Names in 1 of 6");
+    click_first(&mut gui, "Loading the models");
     wait_for(&mut gui, "Model for names");
     click(&mut gui, "Stop");
     wait_for(&mut gui, "Stopped");

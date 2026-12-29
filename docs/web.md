@@ -72,7 +72,9 @@ copies the latter into the package, so a page has nothing to add but the files o
 - **Downloads** go into the origin private file system. An interrupted download continues where it stopped, on the next visit
   if necessary. The SHA-256 is checked whenever a model is opened, and a damaged file is downloaded again. In a private window
   without storage, the model is only kept in memory. The `Watch` receives the progress. `session::missing(role)` returns the
-  size of a model that still has to be downloaded, so that the page can ask first, for example on a phone. `session::download` only downloads a model, while another one runs.
+  size of a model that still has to be downloaded, so that the page can ask first, for example on mobile data.
+  `session::download` only stores a model, for example while another one runs, and `session::download_runtime` does the same
+  for ONNX Runtime. If two workers or tabs want the same model, one of them downloads it and the other one waits.
 - **On devices with 4 GB of memory or less, and on phones that do not tell, only one model is open at a time.** Opening the
   species model then closes the detector, which is opened again for the next photo that needs it. It is therefore faster to
   detect the birds in all photos first and then to name them. The models take turns in the same worker, so that ONNX Runtime

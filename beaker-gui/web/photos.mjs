@@ -19,7 +19,6 @@ async function add(page, photos) {
   clearInterval(clicks);
   await chooser.setFiles(photos);
 }
-const download = page => page.mouse.click(285, 790); // In the question that comes up
 
 // What the site has stored about each photo; the last line about a photo counts
 const records = page => page.evaluate(async () => {
@@ -48,7 +47,6 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
     const isDone = ({ record, named_by }) => record.birds?.length === 0 || (record.birds && named_by);
     const end = Date.now() + 240_000;
     while (Date.now() < end && found.filter(isDone).length < photos.length) {
-      if (!found.length) await download(page);
       await page.waitForTimeout(3000);
       found = await records(page);
     }
@@ -93,7 +91,6 @@ test('a private window finds the birds in photos that are added later, too', asy
     const wanted = counts.length * 6 + 6;
     let count = 0;
     for (let wait = 0; wait < 180 && count < wanted; wait += 3) {
-      await download(page);
       await page.waitForTimeout(3000);
       count = await page.evaluate(() => analyzed.size);
     }

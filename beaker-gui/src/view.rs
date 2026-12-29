@@ -192,14 +192,22 @@ impl Cx<'_> {
             Some(Picture { texture, uv }) => {
                 ui.painter().image(texture, rect, uv, Color32::WHITE);
             }
-            None if self.collection.photos[photo].problem.is_some() => {
+            None if self.has_failed(photo, part) => {
                 let painter = ui.painter();
                 let width = rect.width();
                 let text = widgets::elided(painter, "Failed", sans(SMALL), pencil(), width);
                 painter.galley(rect.center() - text.size() / 2.0, text, pencil());
             }
+            None if self.tiles.is_slow(photo, part) => {
+                let size = vec2(rect.width().min(96.0) / 2.0, 3.0);
+                widgets::alive(ui, Rect::from_center_size(rect.center(), size));
+            }
             None => {}
         }
+    }
+
+    fn has_failed(&self, photo: usize, part: Option<PixelRect>) -> bool {
+        self.collection.photos[photo].problem.is_some() || self.tiles.has_failed(photo, part)
     }
 
     /// Notes that a picture is on the screen, so that it can move from here to the next page.
@@ -737,6 +745,11 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
             (
                 "Nothing matches these filters",
                 "Remove one of them, or all.",
+            )
+        } else if cx.status.is_working() && cx.status.is_fetching && !is_gone {
+            (
+                "No birds yet",
+                "Beaker downloads its models first. You can already look at your photos.",
             )
         } else if cx.status.is_working() && !is_gone {
             (

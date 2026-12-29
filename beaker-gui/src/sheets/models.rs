@@ -11,9 +11,11 @@ use crate::work;
 #[derive(Default)]
 pub struct Models;
 
-/// The models that beaker needs for these options, with their sizes if they still have to be downloaded.
+/// The models that beaker uses with these options, with their sizes if they still have to be downloaded.
 pub fn needed(cx: &Cx) -> Vec<(Role, Option<u64>)> {
-    let roles = cx.settings.options.roles().into_iter();
+    let mut roles = Vec::from_iter(cx.settings.options.roles());
+    roles.push(Role::Cutout);
+    let roles = roles.into_iter();
     roles.map(|role| (role, work::missing(role))).collect()
 }
 

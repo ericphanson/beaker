@@ -10,7 +10,7 @@ use std::future::poll_fn;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::task::{Poll, Waker};
 
 use anyhow::{anyhow, Context, Result};
@@ -24,7 +24,7 @@ use beaker::quality::Scorer;
 use beaker::record::Record;
 use beaker::session::{self, Model};
 use beaker::species::Namer;
-use beaker::watch::Watch;
+use beaker::watch::{megabytes, Watch};
 use egui::ColorImage;
 use image::{ImageReader, RgbImage};
 use js_sys::Uint8Array;
@@ -71,6 +71,9 @@ extern "C" {
     /// Whether what is found out about a photo is stored. The examples come with the site.
     #[wasm_bindgen(js_name = isOwn)]
     fn is_own(path: &str) -> bool;
+    /// Whether this browser stores files. In a private window, some do not.
+    #[wasm_bindgen(js_name = canStore)]
+    fn can_store() -> bool;
     /// The pixels of the screen for each point.
     fn density() -> f64;
     /// Nothing is left to do.
@@ -108,8 +111,9 @@ struct State {
     photos: Vec<(PathBuf, Rc<Photo>)>,
     is_decoding: bool,
     copies: HashMap<String, Vec<u8>>,
-    /// The models that are being downloaded for later.
-    downloading: HashSet<Role>,
+    /// The models that are downloaded one after the other, the present one first, and what stops this.
+    downloading: VecDeque<Role>,
+    fetching: Option<Rc<AtomicBool>>,
     waiting: Vec<Waker>,
     cutting: Option<Rc<Cutting>>,
 }
@@ -185,6 +189,10 @@ pub fn start() {
     });
 }
 
+fn is_downloading(role: Role) -> bool {
+    with(|state| state.downloading.contains(&role))
+}
+
 fn rest_if_idle() {
     if with(|state| state.is_idle()) {
         rest();
@@ -227,6 +235,13 @@ pub fn take_order(text: &str) {
                 spawn_local(run.work(is_first, may_download));
             }
             Order::Stop(number) => state.stop(|run| run.number == number),
+            Order::Fetch(Some(options)) => fetch(state, options),
+            Order::Fetch(None) => {
+                if let Some(stop) = state.fetching.take() {
+                    stop.store(true, Ordering::Relaxed);
+                    state.downloading.clear();
+                }
+            }
             Order::Cut { cuts, options } => {
                 let is_same = |cutting: &&Rc<Cutting>| {
                     cutting.collection == collection && cutting.options == options
@@ -287,7 +302,8 @@ pub fn forget_photos() {
 impl State {
     fn is_idle(&self) -> bool {
         let is_seen = self.tiles.is_empty() && self.large.is_empty();
-        is_seen && self.run.is_none() && self.saving.is_none() && self.cutting.is_none()
+        let is_working = self.run.is_some() || self.saving.is_some() || self.cutting.is_some();
+        is_seen && !is_working && self.fetching.is_none()
     }
 
     fn stop(&self, which: impl Fn(&Run) -> bool) {
@@ -309,6 +325,90 @@ impl State {
         self.photos.push(known);
         Some(photo)
     }
+}
+
+// Models --------------------------------------------------------------------------------------------------------------
+
+fn model_options(options: &Options) -> session::Options {
+    session::Options {
+        device: options.device,
+        models: web::models(),
+        runtime: web::runtime(),
+    }
+}
+
+/// Downloads the models that these options need and the one for cutouts, in the order in which their results are wanted.
+/// They are only stored, because open models take a lot of memory. Without storage this would be of no use.
+fn fetch(state: &mut State, options: Options) {
+    let needed = options.roles();
+    let all = [Role::Detect, Role::Identify, Role::Cutout, Role::Quality];
+    for role in all {
+        let is_needed = role == Role::Cutout || needed.contains(&role);
+        if can_store() && is_needed && !state.downloading.contains(&role) {
+            state.downloading.push_back(role);
+        }
+    }
+    if state.downloading.is_empty() {
+        return answer(state.collection, &Answer::Fetched(Ok(())), None);
+    }
+    if state.fetching.is_none() {
+        let stop = Rc::new(AtomicBool::new(false));
+        state.fetching = Some(stop.clone());
+        spawn_local(async move {
+            let result = fetch_all(&model_options(&options), &stop).await;
+            if !stop.load(Ordering::Relaxed) {
+                let collection = with(|state| {
+                    state.fetching = None;
+                    state.downloading.clear();
+                    state.collection
+                });
+                let result = result.map_err(|error| format!("{error:#}"));
+                answer(collection, &Answer::Fetched(result), None);
+            }
+            ring();
+            rest_if_idle();
+        });
+    }
+}
+
+async fn fetch_all(options: &session::Options, stop: &AtomicBool) -> Result<()> {
+    // The page draws a frame for each event, so it hears of each megabyte, and once a second while nothing arrives.
+    let (last, times) = (AtomicU64::new(0), AtomicU64::new(0));
+    let tell = |event| {
+        let beaker::watch::Event::Downloading { role, done, .. } = event else {
+            return;
+        };
+        let now = 1 + megabytes(done) + ((role as u64) << 32);
+        let is_new = last.swap(now, Ordering::Relaxed) != now;
+        if is_new || times.fetch_add(1, Ordering::Relaxed) % 10 == 9 {
+            answer(
+                with(|state| state.collection),
+                &Answer::Fetching(event),
+                None,
+            );
+        }
+    };
+    let mut has_runtime = false;
+    while let Some(role) = with(|state| state.downloading.front().copied()) {
+        if session::missing(role).await.is_some() {
+            // Nothing works without ONNX Runtime, so it comes together with the first model.
+            if !std::mem::replace(&mut has_runtime, true) {
+                let options = options.clone();
+                spawn_local(async move { session::download_runtime(&options).await.unwrap_or(()) });
+            }
+            let watch = Watch { tell: &tell, stop };
+            session::download(role, options, &watch).await?;
+        }
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        with(|state| {
+            state.downloading.pop_front();
+            answer(state.collection, &Answer::Here(role), None);
+        });
+        ring();
+    }
+    Ok(())
 }
 
 // Photos --------------------------------------------------------------------------------------------------------------
@@ -680,7 +780,7 @@ impl Run {
             for (role, _) in &roles {
                 if session::missing(*role).await.is_some() {
                     self.glance().await;
-                    return self.look_at_all().await;
+                    return self.look_at_all(|| true).await;
                 }
             }
         }
@@ -689,6 +789,8 @@ impl Run {
         }
 
         self.glance().await;
+        // The photos can be read while the detector is downloaded.
+        self.look_at_all(|| is_downloading(Role::Detect)).await?;
         let mut models = Models::default();
         let has_little_memory = session::has_little_memory();
         let is_small = |count: usize| if has_little_memory { count } else { 1 };
@@ -701,7 +803,6 @@ impl Run {
                 if models.detector.is_none() {
                     self.look(photo).await.ok();
                     models.detector = Some(Detector::new(self.open(Role::Detect).await?)?);
-                    self.clone().download_the_others(&roles).await;
                 }
                 self.turn().await?;
                 let detector = models.detector.as_ref().expect("it was just opened");
@@ -712,7 +813,9 @@ impl Run {
 
             let open = self
                 .left(|line| has_names && line.record.birds.is_some() && line.needs_names(options));
-            if !open.is_empty() && self.is_here(Role::Identify, is_last).await {
+            // While a model is downloaded, there may be something else to do.
+            let is_here = |role| is_last || !is_downloading(role);
+            if !open.is_empty() && is_here(Role::Identify) {
                 if models.namer.is_none() {
                     let namer = self.open(Role::Identify).await;
                     match namer.and_then(|model| Namer::new(model, &options.sure)) {
@@ -736,10 +839,7 @@ impl Run {
             let open = self.left(|line| {
                 has_scores && line.record.birds.is_some() && line.needs_score(options)
             });
-            if !open.is_empty()
-                && (is_last || !has_little_memory)
-                && self.is_here(Role::Quality, is_last).await
-            {
+            if !open.is_empty() && (is_last || !has_little_memory) && is_here(Role::Quality) {
                 if models.scorer.is_none() {
                     let scorer = self.open(Role::Quality).await;
                     // Nothing else depends on it.
@@ -774,8 +874,13 @@ impl Run {
     }
 
     async fn open(&self, role: Role) -> Result<Model> {
-        until(|state| (!state.downloading.contains(&role)).then_some(())).await;
-        Model::open(role, &self.model_options(), &self.watch(&self.teller())).await
+        until(|state| {
+            let is_free = !state.downloading.contains(&role) || self.is_stopped();
+            is_free.then_some(())
+        })
+        .await;
+        let options = model_options(&self.options);
+        Model::open(role, &options, &self.watch(&self.teller())).await
     }
 
     fn teller(&self) -> impl Fn(beaker::watch::Event) + Sync {
@@ -788,43 +893,6 @@ impl Run {
             tell,
             stop: &self.stop,
         }
-    }
-
-    fn model_options(&self) -> session::Options {
-        session::Options {
-            device: self.options.device,
-            models: web::models(),
-            runtime: web::runtime(),
-        }
-    }
-
-    /// Whether a model can be opened now, or whether there is something else to do while it is being downloaded.
-    async fn is_here(&self, role: Role, is_last: bool) -> bool {
-        is_last || !with(|state| state.downloading.contains(&role))
-    }
-
-    /// Downloads the models that are needed later while the detector works.
-    async fn download_the_others(self: Rc<Self>, roles: &[&(Role, bool)]) {
-        // Without storage they would only have to be downloaded again.
-        if session::missing(Role::Detect).await.is_some() {
-            return;
-        }
-        let mut wanted = Vec::new();
-        for (role, _) in roles {
-            if session::missing(*role).await.is_some() {
-                wanted.push(*role);
-            }
-        }
-        with(|state| state.downloading.extend(wanted.iter().copied()));
-        spawn_local(async move {
-            for role in wanted {
-                let tell = self.teller();
-                // If this fails, it is tried again when the model is needed.
-                let _ = session::download(role, &self.model_options(), &self.watch(&tell)).await;
-                with(|state| state.downloading.remove(&role));
-                ring();
-            }
-        });
     }
 
     /// Tells what became of a photo, and stores it.
@@ -867,9 +935,12 @@ impl Run {
         }
     }
 
-    /// Reads all photos that are new, so that they can be seen and have dates before there is a model.
-    async fn look_at_all(&self) -> Result<()> {
+    /// Reads photos that are new while `goes_on`, so that they can be seen and have dates before there is a model.
+    async fn look_at_all(&self, goes_on: impl Fn() -> bool) -> Result<()> {
         for photo in self.left(|line| line.record.width.is_none()) {
+            if !goes_on() {
+                break;
+            }
             self.turn().await?;
             if let Err(error) = self.look(photo).await {
                 self.finish(photo, Err(error));
@@ -1044,11 +1115,7 @@ impl Cutting {
                     (has_room || is_over || has_new).then_some(has_room)
                 });
                 if has_room.await {
-                    let options = session::Options {
-                        device: self.options.device,
-                        models: web::models(),
-                        runtime: web::runtime(),
-                    };
+                    let options = model_options(&self.options);
                     let model = Model::open(Role::Cutout, &options, &watch).await?;
                     cutter = Some(Cutter::new(model)?);
                 }

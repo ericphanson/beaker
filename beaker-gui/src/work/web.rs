@@ -31,6 +31,7 @@ use crate::kept::{Diary, Entry, Kept};
 use crate::save::{Plan, Shot};
 use crate::view::Pick;
 use crate::web;
+pub use crate::web::{is_costly, is_fast};
 
 pub mod worker;
 
@@ -59,6 +60,8 @@ enum Order {
     },
     /// Stops the work of an `Open`, unless there was another one since.
     Stop(u32),
+    /// Downloads the models for these options that are not here yet, or stops that.
+    Fetch(Option<Options>),
     /// Replaces the list of tiles, most urgent last. `seen` are the photos on the screen.
     Tiles {
         wants: Vec<(Want, PathBuf)>,
@@ -94,6 +97,12 @@ enum Answer {
     Analyzed(usize, Result<Record, String>),
     Nameless(String),
     Ended(Result<(), String>),
+    /// A model is being downloaded for later.
+    Fetching(Event),
+    /// It has been downloaded, or was here.
+    Here(Role),
+    /// Nothing is downloaded any more.
+    Fetched(Result<(), String>),
     /// Pixels come beside the text.
     Tile(Want, Result<(), String>),
     /// The size of the photo and that of the picture.
@@ -117,6 +126,7 @@ struct Page {
     run: u32,
     /// What a new worker has to hear again.
     open: Option<Order>,
+    fetch: Option<Order>,
     tiles: Option<Order>,
     unanswered: Vec<Order>,
     /// The birds that are not cut out yet, to the best of this device.
@@ -232,6 +242,24 @@ pub fn missing(role: Role) -> Option<u64> {
     with(|page| page.missing.get(&role).copied())
 }
 
+/// Downloads the models that these options need, while somebody still looks at something else. Photos that are opened
+/// meanwhile wait for them.
+pub fn fetch(options: Options) {
+    with(|page| {
+        let order = Order::Fetch(Some(options));
+        page.send(&order);
+        page.fetch = Some(order);
+    });
+}
+
+/// What has arrived stays, and the next download goes on from there.
+pub fn stop_fetching() {
+    with(|page| {
+        page.fetch = None;
+        page.send(&Order::Fetch(None));
+    });
+}
+
 /// Describes the model that would be used, for `Line`.
 pub fn model_name(role: Role) -> String {
     models::default_model(role).md5.into()
@@ -300,7 +328,7 @@ fn stay_awake(is_wanted: bool) {
     spawn_local(web::stay_awake(is_wanted));
 }
 
-fn begin(paths: Vec<PathBuf>, options: Options, is_first: bool) -> Handle {
+fn begin(paths: Vec<PathBuf>, options: Options, is_first: bool, may_download: bool) -> Handle {
     with(|page| {
         page.run += 1;
         let run = page.run;
@@ -308,7 +336,7 @@ fn begin(paths: Vec<PathBuf>, options: Options, is_first: bool) -> Handle {
             paths,
             options,
             failed: Vec::new(),
-            may_download: !is_first,
+            may_download,
             is_first,
             run,
         });
@@ -316,11 +344,12 @@ fn begin(paths: Vec<PathBuf>, options: Options, is_first: bool) -> Handle {
     })
 }
 
-/// Shows the photos with everything that is known about them, and analyzes the others if the models are here. Otherwise it
-/// only looks at them, so that they can be seen before somebody agrees to the download.
+/// Shows the photos with everything that is known about them, and analyzes the others if the models are here or may be
+/// downloaded. Otherwise it only looks at them, so that they can be seen before somebody agrees to the download.
 pub fn open(
     paths: Vec<PathBuf>,
     options: Options,
+    may_download: bool,
     _: Arc<Kept>,
     _: Arc<Diary>,
     post: Post,
@@ -340,7 +369,7 @@ pub fn open(
         ..Found::default()
     })));
     stay_awake(true);
-    begin(photos, options, true)
+    begin(photos, options, true, may_download)
 }
 
 /// Goes on with all photos that are not finished. The first time, this downloads the models.
@@ -353,7 +382,7 @@ pub fn analyze(
 ) -> Handle {
     stay_awake(true);
     let paths = found.photos.iter().map(|photo| photo.path.clone());
-    begin(paths.collect(), options, false)
+    begin(paths.collect(), options, false, true)
 }
 
 /// The pictures that are wanted now, for the worker.
@@ -477,13 +506,19 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
         ColorImage::new(size, all)
     };
     // Whatever is downloaded stays, also if other photos are open by now.
-    if let Answer::Doing(Event::Opened { role, .. }) | Answer::Cutting(Event::Opened { role, .. }) =
-        &answer
+    if let Answer::Here(role)
+    | Answer::Doing(Event::Opened { role, .. })
+    | Answer::Cutting(Event::Opened { role, .. }) = &answer
     {
         with(|page| page.missing.remove(role));
     }
     with(|page| {
-        if collection != page.collection {
+        // Models do not belong to the photos that were open.
+        let is_model = matches!(
+            answer,
+            Answer::Fetching(_) | Answer::Here(_) | Answer::Fetched(_)
+        );
+        if collection != page.collection && !is_model || is_model && page.fetch.is_none() {
             return;
         }
         let news = match answer {
@@ -498,7 +533,12 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                     ..Known::default()
                 })
             }
-            Answer::Doing(event) => News::Doing(event),
+            Answer::Doing(event) | Answer::Fetching(event) => News::Doing(event),
+            Answer::Here(role) => News::Here(role),
+            Answer::Fetched(result) => {
+                page.fetch = None;
+                News::Fetched(result)
+            }
             Answer::Glanced(all) => News::Glanced(all),
             Answer::Read(photo, record) => News::Read(photo, record),
             Answer::Analyzed(photo, record) => {
@@ -610,8 +650,9 @@ pub fn resume() {
     with(|page| {
         // Finished photos cost nothing, so this only goes on with the others.
         let open = page.open.iter().filter(|_| !page.is_idle);
-        let cuts = page.cuts.iter();
-        for order in open.chain(&page.tiles).chain(&page.unanswered).chain(cuts) {
+        // Photos wait for the models that are on their way, so these are first.
+        let work = page.fetch.iter().chain(open).chain(&page.tiles);
+        for order in work.chain(&page.unanswered).chain(&page.cuts) {
             page.send(order);
         }
     });

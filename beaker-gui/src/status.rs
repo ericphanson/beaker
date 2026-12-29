@@ -4,10 +4,14 @@ use std::collections::HashSet;
 
 use beaker::models::Role;
 use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
+use web_time::{Duration, Instant};
 
 use crate::collection::{Collection, Item, Photo};
 use crate::save::Plan;
 use crate::work::Saved;
+
+/// How long no data may arrive before beaker says so.
+const PATIENCE: Duration = Duration::from_secs(4);
 
 #[derive(Debug, Default, PartialEq)]
 pub enum State {
@@ -27,13 +31,15 @@ pub struct Load {
     /// In bytes, if it is being downloaded.
     pub done: u64,
     pub total: Option<u64>,
+    /// When the last byte arrived.
+    moved: Instant,
 }
 
 impl Load {
     /// `24 of 61 MB`
     pub fn numbers(&self) -> String {
         match self.total {
-            Some(all) if self.done < all => {
+            Some(all) if self.is_downloading() => {
                 format!("{} of {} MB", megabytes(self.done), megabytes(all))
             }
             _ => "Loading".into(),
@@ -41,8 +47,17 @@ impl Load {
     }
 
     pub fn share(&self) -> f32 {
-        let all = self.total.unwrap_or(self.done).max(1);
-        self.done.max(u64::from(self.total.is_none())) as f32 / all as f32
+        self.total
+            .map_or(0.0, |all| self.done as f32 / all.max(1) as f32)
+    }
+
+    /// Whether the connection seems to be gone.
+    pub fn is_stuck(&self) -> bool {
+        self.is_downloading() && self.moved.elapsed() > PATIENCE
+    }
+
+    fn is_downloading(&self) -> bool {
+        self.total.is_some_and(|all| self.done < all)
     }
 }
 
@@ -52,6 +67,9 @@ pub struct Status {
     /// Finding photos, or downloading and opening models.
     pub stage: Stage,
     pub loads: Vec<Load>,
+    /// Whether models are being downloaded, also without photos that need them. If that did not work, this is why.
+    pub is_fetching: bool,
+    pub unfetched: Option<String>,
     is_loading_detector: bool,
     pace: Pace,
     /// How many photos there are, how many are analyzed, and how many of them failed.
@@ -113,36 +131,41 @@ impl Status {
                 self.loads.retain(|load| load.role != role);
                 return;
             }
-            Event::Downloading { role, done, total } => Load { role, done, total },
+            Event::Downloading { role, done, total } => Load {
+                role,
+                done,
+                total,
+                moved: Instant::now(),
+            },
             Event::Waiting { role } | Event::Opening { role } | Event::Preparing { role } => Load {
                 role,
                 done: 0,
                 total: None,
+                moved: Instant::now(),
             },
             _ => return,
         };
         match self.loads.iter_mut().find(|one| one.role == load.role) {
+            Some(one) if (one.done, one.total) == (load.done, load.total) => {}
             Some(one) => *one = load,
             None => self.loads.push(load),
         }
     }
 
-    /// What is done before the first photo, for a button: `Models 24 of 61 MB`.
+    /// The model that is being downloaded, `Models 24 of 31 MB`, if the photos wait for it or if there are none.
     pub fn short(&self) -> Option<String> {
-        let loads = self.loads.iter().filter(|load| load.total.is_some());
-        let (done, all) = loads.fold((0, 0), |(done, all), load| {
-            (done + load.done, all + load.total.unwrap_or(0))
-        });
-        match (all, self.stage.text()) {
-            (1.., _) if done < all => {
-                let (done, all) = (megabytes(done), megabytes(all));
-                Some(format!("Models {done} of {all} MB"))
-            }
-            // Birds appear while the names are still on their way.
-            _ if self.done > 0 || self.loads.is_empty() => None,
-            (_, Some(_)) => Some("Loading the models".into()),
-            _ => None,
-        }
+        let load = |role| self.loads.iter().find(|load| load.role == role);
+        // Birds appear while the names are still on their way.
+        let awaited = match self.done < self.all {
+            true => load(Role::Detect),
+            false if self.unnamed > 0 => load(Role::Identify),
+            false => self.loads.first(),
+        };
+        awaited.map(|load| match load.is_downloading() {
+            true if load.is_stuck() => "Waiting for data".into(),
+            true => format!("Models {}", load.numbers()),
+            false => "Loading the models".into(),
+        })
     }
 
     /// Counts the photos after a change.
@@ -166,7 +189,9 @@ impl Status {
     pub fn begin(&mut self) {
         self.state = State::Working;
         self.stage = Stage::default();
-        self.loads.clear();
+        if !self.is_fetching {
+            self.loads.clear();
+        }
         self.is_loading_detector = false;
         self.pace = Pace::default();
         self.is_seen = false;
@@ -295,19 +320,24 @@ mod tests {
             done,
             total: Some(30_000_000),
         };
+        status.all = 3;
         status.hear(download(Role::Detect, 20_000_000));
         status.hear(download(Role::Identify, 5_000_000));
-        assert_eq!(status.short().unwrap(), "Models 25 of 60 MB");
+        assert_eq!(status.short().unwrap(), "Models 20 of 30 MB");
+        status.hear(Event::Opening { role: Role::Detect });
+        assert_eq!(status.short().unwrap(), "Loading the models");
         status.hear(Event::Opened {
             role: Role::Detect,
             device: Device::Cpu,
             seconds: 0.1,
         });
-        assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
-        status.hear(Event::Opening {
-            role: Role::Identify,
-        });
-        status.done = 1;
+        // The numbers of the photos are what matters now.
         assert_eq!(status.short(), None);
+        (status.done, status.unnamed) = (3, 2);
+        assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
+        status.unnamed = 0;
+        assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
+        status.loads[0].moved -= 2 * PATIENCE;
+        assert_eq!(status.short().unwrap(), "Waiting for data");
     }
 }

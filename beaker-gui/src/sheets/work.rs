@@ -1,16 +1,17 @@
 //! What beaker is doing, what it saved, and which photos failed.
 
-use beaker::watch::grouped;
+use beaker::watch::{grouped, megabytes};
 use beaker::{count, models::Role};
 use egui::{RichText, Ui};
 
 use super::{bar, line, main, quiet, say, End, Sheet};
 use crate::collection::Item;
 use crate::nav::Step;
-use crate::status::State;
+use crate::status::{Load, State, Status};
 use crate::style::{field, medium, pencil, red, sans, BODY};
 use crate::view::{Action, Cx, Verb};
 use crate::widgets::Button;
+use crate::work;
 
 #[derive(Default)]
 pub struct Work;
@@ -21,6 +22,8 @@ impl Sheet for Work {
         let photos = count(status.all, "photo");
         let left = status.all - status.done;
         match &status.state {
+            State::Idle if status.is_fetching => "Downloading models".into(),
+            State::Idle if status.unfetched.is_some() => "The models are missing".into(),
             State::Working if status.all == 0 => "Looking for photos".into(),
             State::Working => format!("Finding birds in {photos}"),
             State::Stopping => "Stopping".into(),
@@ -39,7 +42,8 @@ impl Sheet for Work {
         saving(ui, cx);
         problems(ui, cx);
         let status = cx.status;
-        let is_done = status.state == State::Idle && !status.has_rest();
+        let is_open = status.is_fetching || status.unfetched.is_some();
+        let is_done = status.state == State::Idle && !status.has_rest() && !is_open;
         if is_done && status.failed + status.lost.len() == 0 {
             say(
                 ui,
@@ -49,10 +53,19 @@ impl Sheet for Work {
     }
 
     fn foot(&self, cx: &Cx) -> Vec<Verb> {
-        let look = main("Look at the birds", Action::Close);
+        let what = if cx.status.done > 0 {
+            "birds"
+        } else {
+            "photos"
+        };
+        let look = main(format!("Look at the {what}"), Action::Close);
         let has_rest = cx.status.has_rest();
         match &cx.status.state {
             State::Working => vec![Verb::new("Stop", Action::Stop), look],
+            State::Idle if cx.status.is_fetching => vec![Verb::new("Stop", Action::Stop)],
+            State::Idle if cx.status.unfetched.is_some() => {
+                vec![main("Try again", Action::Download(true))]
+            }
             State::Failed(_) => vec![main("Try again", Action::GoOn)],
             State::Stopped | State::Idle if has_rest => vec![main("Go on", Action::GoOn)],
             _ => Vec::new(),
@@ -75,7 +88,17 @@ fn small_button(ui: &mut Ui, text: &str, name: &str) -> bool {
 
 fn progress(ui: &mut Ui, cx: &mut Cx) {
     let status = cx.status;
+    let mut loads = status.loads.iter();
+    let is_waiting = loads.any(|load| load.role == Role::Detect || status.state == State::Idle);
     match &status.state {
+        State::Working | State::Idle if is_waiting => {
+            let mut text = "Beaker downloads its models once, and then works offline.".to_string();
+            text += match status.state {
+                State::Idle => " You don't have to wait before you add photos.",
+                _ => " Meanwhile you can look at your photos.",
+            };
+            say(ui, &text);
+        }
         State::Working => {
             let left = status.left().map(|left| format!("About {left}. "));
             let mut text = left.unwrap_or_default() + "You can look at everything that is done.";
@@ -88,16 +111,10 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         State::Failed(problem) => failed(ui, problem),
         State::Stopped | State::Idle => {}
     }
-    if status.is_working() {
-        for load in &status.loads {
-            let title = match load.role {
-                Role::Detect => "Model for finding birds",
-                Role::Identify => "Model for names",
-                Role::Quality => "Model for technical quality",
-                Role::Cutout => "Model for cutouts",
-            };
-            bar(ui, title, &load.numbers(), load.share());
-        }
+    if status.is_working() || status.is_fetching {
+        models(ui, status);
+    } else if let Some(problem) = &status.unfetched {
+        failed(ui, problem);
     }
     if status.all > 0 && status.done < status.all {
         let numbers = status.numbers();
@@ -107,7 +124,12 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         } else {
             "Finding and naming birds"
         };
-        bar(ui, title, &numbers, status.share());
+        // A bar moves, which would say that something happens there.
+        if status.is_working() && !is_waiting {
+            bar(ui, title, &numbers, status.share());
+        } else {
+            line(ui, title, "", End::Text(&numbers));
+        }
     }
     if status.is_working() && status.done == status.all && status.unnamed > 0 {
         let named = status.all - status.unnamed;
@@ -123,6 +145,32 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         let can_retry = !status.is_working();
         if can_retry && small_button(ui, "Try again", "Try to name them again") {
             cx.act(Action::GoOn);
+        }
+    }
+}
+
+/// The models that are on their way, and what comes after them.
+fn models(ui: &mut Ui, status: &Status) {
+    let title = |role| match role {
+        Role::Detect => "Model for finding birds",
+        Role::Identify => "Model for names",
+        Role::Quality => "Model for technical quality",
+        Role::Cutout => "Model for cutouts",
+    };
+    for load in &status.loads {
+        bar(ui, title(load.role), &load.numbers(), load.share());
+    }
+    if status.loads.iter().any(Load::is_stuck) {
+        quiet(ui, "No data arrives. What has arrived is kept.", pencil());
+    }
+    if !status.is_fetching {
+        return;
+    }
+    for role in [Role::Detect, Role::Identify, Role::Cutout, Role::Quality] {
+        let is_loading = status.loads.iter().any(|load| load.role == role);
+        if let Some(bytes) = work::missing(role).filter(|_| !is_loading) {
+            let size = format!("{} MB", megabytes(bytes));
+            line(ui, title(role), "", End::Text(&size));
         }
     }
 }

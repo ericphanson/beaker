@@ -18,6 +18,7 @@ use egui::{
     Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::frame::Frame;
 use crate::style::{
@@ -37,6 +38,47 @@ pub use index::Index;
 pub use knob::{knob, Turned};
 pub use slider::Slider;
 pub use stars::{star, stars};
+
+/// How often something moves that says that beaker is alive. More would cost battery.
+pub const ALIVE: Duration = Duration::from_millis(250);
+
+/// A line that says that something is on its way, where nobody knows how long it takes.
+pub fn alive(ui: &Ui, line: Rect) {
+    ui.painter()
+        .rect_filled(line, 0.0, rail().gamma_multiply(0.5));
+    progress(ui, line, 0.0);
+}
+
+/// Fills a line up to `share`, from the left or from below. A short piece moves along the rest, because one photo or model
+/// can take long. For those who want less motion, the rest only becomes lighter and darker.
+pub fn progress(ui: &Ui, line: Rect, share: f32) {
+    let part = |from: f32, to: f32| match line.width() > line.height() {
+        true => Rect::from_x_y_ranges(
+            line.left() + from * line.width()..=line.left() + to * line.width(),
+            line.y_range(),
+        ),
+        false => Rect::from_x_y_ranges(
+            line.x_range(),
+            line.bottom() - to * line.height()..=line.bottom() - from * line.height(),
+        ),
+    };
+    let share = share.clamp(0.0, 1.0);
+    ui.painter().rect_filled(part(0.0, share), 0.0, ink());
+    if share == 1.0 {
+        return;
+    }
+    ui.ctx().request_repaint_after(ALIVE);
+    let step = (ui.input(|input| input.time) / ALIVE.as_secs_f64()) as u64;
+    let (from, to, strength) = if crate::is_calm() {
+        (share, 1.0, [0.1, 0.25][(step / 6 % 2) as usize])
+    } else {
+        const STEPS: u64 = 10;
+        let at = |step: u64| share + (1.0 - share) * step as f32 / STEPS as f32;
+        (at(step % STEPS), at(step % STEPS + 1), 0.4)
+    };
+    ui.painter()
+        .rect_filled(part(from, to), 0.0, ink().gamma_multiply(strength));
+}
 
 /// Whether keys are for the view: nobody is typing, and no menu or dialog is open.
 pub fn has_keys(ctx: &egui::Context) -> bool {
