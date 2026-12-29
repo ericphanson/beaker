@@ -34,8 +34,7 @@ points, and 1.0 ± 0.7 with location.
 | Now | 28.4 MB | 11.3% | 20.8% | 92.8% | 91.8% |
 | **Coarser** | **20.1 MB** | +0.2 [−0.2, +0.5] | −0.2 [−1.7, +1.5] | −0.4 [−1.0, +0.0] | +0.1 [−0.5, +0.8] |
 
-The coarser detector reports 1.4 fewer false birds per 100 photos, but misses 1.0 point more beaks [+0.2, +1.9]. We chose it on these photos.
-
+- **The coarser detector** also reports 1.4 fewer false birds per 100 photos, but misses 1.0 point more beaks [+0.2, +1.9]. We chose it on these photos.
 - **All models together** are a download of 65 MB in a browser now, and 44 MB without training (20.1 + 14.9 + 6.4 for quality + 2.2 for cutouts).
 - **Speed, memory and the time to open a file don't change** in WebAssembly, and native ONNX Runtime opens the files. We didn't try them with WebGPU, but the graph is the
   same.
@@ -72,29 +71,25 @@ switching the score off by default. Coarser weights only save 1.4 MB here, at a 
   series, two shots that differ by 1 point or more are in the same order in at least 90% of the pairs. (Q3) On the photos of SPAQ that `sharpness/` doesn't use (about
   10,800 with ratings by people, new to beaker), the rank correlation with people is at most 0.01 lower, with no interval below −0.02. (Q4) The file has at most 3 MB, and
   is at least 3 times as fast. Choices use the training photos of other photographers, so each test runs once.
-- **Not chosen:** layers on the detector's features, which would need a new training for each new detector.
-- **Cost:** $0.50, at most $1.00. If Q1 fails, HGNetV2 b0 gets one attempt.
+- **Cost:** $0.50, at most $1.00. If Q1 fails, HGNetV2 b0 gets one attempt. Layers on the detector's features would need a new training for each new detector.
 
 ## Species model
 
 **Why train, if coarser weights halve the download already?** They change neither the time nor the memory. Networks with convolutions are 3 to 8 times as fast with one
-thread as the present vision transformer, and need about 60% of the memory:
+thread as the present vision transformer, and the smaller ones need about 60% of the memory:
 
 | Network, input | File¹ | wasm, 1 / 2 / 4 threads | Memory | Native, 4 | WebGPU |
 |---|---|---|---|---|---|
 | Present: DINOv2 ViT-S/14, 336 | 29.7 MB | 842 / 427 / 247 ms | 352 MB | 75 ms | 13 ms |
-| the same, 280 | 29.7 MB | 546 / 282 / 217 ms | 352 MB | 46 ms | |
 | **8 of its 12 blocks, 280** | 20 MB | 365 / 187 / 147 ms | 276 MB | 31 ms | 8 ms |
 | **TinyViT 11M, 224** | 17 MB | 148 / 77 / 61 ms | 213 MB | 13 ms | 11 ms |
 | **MobileNetV4 medium, 320** | 15 MB | 106 / 61 / 44 ms | 196 MB | 7 ms | 7 ms |
 | HGNetV2 b2 / b4, 288 | 16 / 24 MB | 104 / 60 / 44, 243 / 126 / 101 ms | 203 / 312 MB | 9 / 18 ms | 7 / 8 ms |
-| ConvNeXt nano, 288 | 21 MB | 281 / 156 / 101 ms | 244 MB | 19 ms | 7 ms |
-| EVA-02 tiny, 336 / ViT-Tiny, 384 | 13 / 11 MB | 270 / 159 / 114, 273 / 148 / 113 ms | 168 / 148 MB | 36 / 23 ms | 18 ms / |
 
 ¹ In 8 bits. File and memory include the location network (4 and 43 MB). Coarser weights halve the download. The new networks have a classifier with 192 or 256 values
-before the 7,306 species. EfficientViT b1 and RepViT are as fast, but only trained on ImageNet-1k. FastViT's weights are under Apple's license.
+before the 7,306 species. ConvNeXt nano and ViT-Tiny are slower. EfficientViT b1 and RepViT were only trained on ImageNet-1k. FastViT's weights are under Apple's license.
 
-**Changes without training lose too much.** Without and with location, 280 pixels lose 1.0 and 0.3 points, 252 pixels 1.3 and 0.5, a single block less 2 to 3 and 1, a
+**Changes without training lose too much.** Without and with location, 280 pixels (1.5 times as fast) lose 1.0 and 0.3 points, 252 pixels 1.3 and 0.5, a single block less 2 to 3 and 1, a
 classifier with 256 values 0.6 to 1.1 and 0.2 to 0.8, and arithmetic in 8 bits 1.5 and 0.8 (simulated).
 
 - **Teacher:** the present model, for the same view of each bird (3/4 of the loss; the label is the rest). Without training, BioCLIP 2 is worse on our photos (84.6%).
