@@ -1,0 +1,2 @@
+{"points": 1.6636, "features": 0.2094, "step": 1000, "of": 2000, "per_second": 1713, "waited": 0.0, "rank": 0.9483, "off": 0.835, "bias": -0.134, "worst": 2.36, "crops": 0.9534, "order": 0.8901, "pairs": 764}
+{"points": 0.9875, "features": 0.1134, "step": 2000, "of": 2000, "per_second": 2833, "waited": 0.0, "rank": 0.9586, "off": 0.731, "bias": 0.004, "worst": 2.04, "crops": 0.9631, "order": 0.9071, "pairs": 764}

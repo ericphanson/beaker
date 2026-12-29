@@ -115,6 +115,22 @@ in Open Images that we train on, and 6 photos are the same. Q2 leaves out all th
 ([list](quality/left-out.csv)). We compared the names and photo numbers on Flickr and Wikimedia Commons, and small gray versions of all test photos,
 including those of SPAQ, with the training photos.
 
+**The file to test** is `quality-model-v2.onnx`, 1.98 MB, MD5 `b32cb822362984afa60a2b42c072dc73`. On the validation photos:
+
+| Measure | Result |
+|---|---|
+| Rank correlation with the present score, 1,648 photos | 0.976 |
+| Mean difference | 0.56 points |
+| Same order of two crops that differ by 1 point or more, 764 pairs | 94.6% |
+| Rank correlation with people, KonIQ-10k (present model: 0.527) | +0.001 [−0.003, +0.004] |
+| LIVE in the Wild (present: 0.590) | −0.006 [−0.017, +0.003] |
+| BID and SPAQ, only 158 and 82 photos of `sharpness/` (present: 0.498 and 0.705) | −0.023 [−0.058, +0.010] and −0.011 [−0.050, +0.025] |
+| WebAssembly with one and two threads | 35 and 25 ms instead of 165 and 97 ms |
+| ONNX Runtime with one and four threads | 10 and 10 ms instead of 65 and 64 ms |
+| WebAssembly memory | 35 MB instead of 231 MB |
+
+The speed was measured on an AMD EPYC 7702. Q4 is met, and the other questions have a fair chance, so we run the test.
+
 ## Species model
 
 **Why train, if coarser weights halve the download already?** They change neither the time nor the memory. Networks with convolutions are 3 to 8 times as fast with one

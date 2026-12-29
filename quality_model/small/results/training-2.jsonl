@@ -1,0 +1,15 @@
+{"points": 1.4417, "features": 0.1898, "step": 2500, "of": 35156, "per_second": 1597, "waited": 0.0, "rank": 0.962, "off": 0.724, "bias": -0.214, "worst": 1.98, "crops": 0.9658, "order": 0.9071, "pairs": 764}
+{"points": 0.9604, "features": 0.1252, "step": 5000, "of": 35156, "per_second": 2153, "waited": 0.0, "rank": 0.967, "off": 0.686, "bias": -0.218, "worst": 1.87, "crops": 0.9705, "order": 0.9188, "pairs": 764}
+{"points": 0.8915, "features": 0.1183, "step": 7500, "of": 35156, "per_second": 2151, "waited": 0.0, "rank": 0.9701, "off": 0.653, "bias": -0.191, "worst": 1.78, "crops": 0.9728, "order": 0.9241, "pairs": 764}
+{"points": 0.8581, "features": 0.1149, "step": 10000, "of": 35156, "per_second": 2154, "waited": 0.0, "rank": 0.9718, "off": 0.636, "bias": -0.197, "worst": 1.74, "crops": 0.9728, "order": 0.9437, "pairs": 764}
+{"points": 0.8174, "features": 0.1118, "step": 12500, "of": 35156, "per_second": 2151, "waited": 0.0, "rank": 0.9726, "off": 0.615, "bias": -0.167, "worst": 1.63, "crops": 0.9746, "order": 0.9385, "pairs": 764}
+{"points": 0.7912, "features": 0.1095, "step": 15000, "of": 35156, "per_second": 2150, "waited": 0.0, "rank": 0.9734, "off": 0.611, "bias": -0.17, "worst": 1.62, "crops": 0.9755, "order": 0.9437, "pairs": 764}
+{"points": 0.7561, "features": 0.1072, "step": 17500, "of": 35156, "per_second": 1879, "waited": 0.0, "rank": 0.9738, "off": 0.6, "bias": -0.153, "worst": 1.61, "crops": 0.9765, "order": 0.9411, "pairs": 764}
+{"points": 0.7174, "features": 0.1051, "step": 20000, "of": 35156, "per_second": 1969, "waited": 0.0, "rank": 0.9749, "off": 0.58, "bias": -0.125, "worst": 1.51, "crops": 0.9767, "order": 0.9463, "pairs": 764}
+{"points": 0.6874, "features": 0.1033, "step": 22500, "of": 35156, "per_second": 2083, "waited": 0.0, "rank": 0.9752, "off": 0.572, "bias": -0.104, "worst": 1.52, "crops": 0.9768, "order": 0.9424, "pairs": 764}
+{"points": 0.6495, "features": 0.102, "step": 25000, "of": 35156, "per_second": 2136, "waited": 0.0, "rank": 0.9754, "off": 0.567, "bias": -0.079, "worst": 1.54, "crops": 0.9768, "order": 0.9398, "pairs": 764}
+{"points": 0.6186, "features": 0.1006, "step": 27500, "of": 35156, "per_second": 2150, "waited": 0.0, "rank": 0.9751, "off": 0.568, "bias": -0.052, "worst": 1.55, "crops": 0.9771, "order": 0.9398, "pairs": 764}
+{"points": 0.5885, "features": 0.0999, "step": 30000, "of": 35156, "per_second": 1892, "waited": 0.0, "rank": 0.9753, "off": 0.564, "bias": -0.034, "worst": 1.5, "crops": 0.9772, "order": 0.9476, "pairs": 764}
+{"points": 0.5733, "features": 0.0994, "step": 32500, "of": 35156, "per_second": 2000, "waited": 0.0, "rank": 0.9753, "off": 0.564, "bias": -0.026, "worst": 1.54, "crops": 0.9772, "order": 0.9411, "pairs": 764}
+{"points": 0.5638, "features": 0.0992, "step": 35000, "of": 35156, "per_second": 2091, "waited": 0.0, "rank": 0.9753, "off": 0.563, "bias": -0.019, "worst": 1.53, "crops": 0.9772, "order": 0.945, "pairs": 764}
+{"points": 0.5564, "features": 0.0993, "step": 35156, "of": 35156, "per_second": 2135, "waited": 0.0, "rank": 0.9753, "off": 0.563, "bias": -0.019, "worst": 1.52, "crops": 0.9772, "order": 0.9463, "pairs": 764}
