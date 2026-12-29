@@ -130,7 +130,8 @@ and RAF were not tested.
 
 ### How long it takes
 
-All times are from a rented server with an EPYC 9575F and no GPU, of which we had 16 cores and which ran nothing else. The
+The times of the species model on this page are for version 1, which browsers used until version 0.7. [Version 2](../identify/README.md#small-model)
+takes less than half the time in WebAssembly. All times are from a rented server with an EPYC 9575F and no GPU, of which we had 16 cores and which ran nothing else. The
 browsers are those of Playwright 1.66.1 on Linux: Chromium 161, Firefox 162 and WebKit 27.2, which is not quite Safari.
 
 Without a model, in milliseconds per photo, on one thread in the browser and with all cores in the native build:
@@ -167,7 +168,7 @@ on an NVIDIA RTX A4000, the detector took 32 ms, the species model 15 ms and the
 different machine, so the times cannot be compared directly with the table. The first photo there took about 6 s, because the browser first has to start the runtime, open the model and compile its shaders.
 
 **A complete visit**, measured with `evaluation/web/whole.mjs` in Chromium 161. The browser got the files from the same
-machine, so add the time for the download: 63 MB take 10 s at 50 Mbit/s. The first two rows are the sum for the detector, the
+machine, so add the time for the download: the three models have 54 MB, which take 9 s at 50 Mbit/s without compression. The first two rows are the sum for the detector, the
 species model and the quality model:
 
 | | RTX 4090, WebGPU | RTX 3090, WebGPU | EPYC, 4 threads |
@@ -296,8 +297,12 @@ the same answers as the native program. The scripts are in [evaluation/web/model
   [tools/web_models.py](../tools/web_models.py) makes.
 - **Without WebGPU, all models are usable on the CPU**: with 4 threads, the detector takes 0.6 to 0.9 s, the species model 0.3 s
   and the others 0.1 s.
-- **The first visit downloads 63 MB** for the detector, species and quality models, and another 2.6 MB for cutouts. ONNX
-  Runtime adds 15 to 29 MB before compression. Each model is only downloaded when it is needed.
+- **The first visit downloads 54 MB** for the detector, species and quality models, and another 2.6 MB for cutouts. The
+  compression of GitHub Pages reduces this, for example from 21.1 to 12.7 MB for the species model. ONNX Runtime adds 15 to 29 MB
+  before compression. Each model is only downloaded when it is needed.
+- **The times and memory of the species model on this page are for version 1**, which browsers used until version 0.7. On a different
+  processor (EPYC 9554), version 2 took 278 instead of 633 ms per bird with two threads, and 275 instead of 352 MB of memory
+  ([comparison](../evaluation/species/RESULTS.md#speed)).
 - **The times and memory of the quality model on this page are for PaQ-2-PiQ**, which beaker used until version 0.7. The present
   model takes about a quarter of the time in WebAssembly and needs less memory
   ([comparison](../evaluation/quality/RESULTS.md)).
@@ -307,13 +312,14 @@ the same answers as the native program. The scripts are in [evaluation/web/model
 ### The files for browsers
 
 [tools/web_models.py](../tools/web_models.py) makes them from the released models, and checks that both give the same answers.
-They are in the release `beaker-web-models-v1`. The cutout model and the quality model need no changes for browsers, so they
+The one for the detector is in the release `beaker-web-models-v1`, and the one for the species model is next to the released
+model, in `bird-species-model-v2.0.0`. The cutout model and the quality model need no changes for browsers, so browsers
 download the same files as the command, from the releases `beaker-cutout-model-v4` and `quality-model-v2`:
 
 | | Released file | For browsers | Brotli |
 |---|---|---|---|
 | Detector | 31.6 MB | 31.4 MB | 27.8 MB |
-| Species | 29.8 MB | 29.7 MB | 26.3 MB |
+| Species | 21.1 MB | 21.1 MB | 11.4 MB |
 | Cutout | 2.6 MB | the same file | 2.2 MB |
 | Quality | 2.0 MB | the same file | 1.7 MB |
 | ONNX Runtime Web 1.31.1 | | 14.8 MB (`wasm`, CPU only), 17.9 MB (`jspi`) or 28.7 MB (`asyncify`) | from jsDelivr 3.3 MB (`jspi`) or 6.0 MB (`asyncify`) |
@@ -367,7 +373,7 @@ AMD EPYC 9575F, with onnxruntime-web 1.31.1:
 | Model | wasm memory | Process |
 |---|---|---|
 | Detector | 444 MB | 0.6 to 0.8 GB |
-| Species | 355 MB | 0.5 to 0.75 GB |
+| Species, version 1 | 355 MB | 0.5 to 0.75 GB |
 | Cutout | 87 MB | 0.4 to 0.6 GB |
 | Quality | 45 MB | 0.3 to 0.4 GB |
 

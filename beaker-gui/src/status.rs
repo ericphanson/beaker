@@ -30,7 +30,7 @@ pub struct Load {
 }
 
 impl Load {
-    /// `24 of 61 MB`
+    /// `24 of 52 MB`
     pub fn numbers(&self) -> String {
         match self.total {
             Some(all) if self.done < all => {
@@ -127,7 +127,7 @@ impl Status {
         }
     }
 
-    /// What is done before the first photo, for a button: `Models 24 of 61 MB`.
+    /// What is done before the first photo, for a button: `Models 24 of 52 MB`.
     pub fn short(&self) -> Option<String> {
         let loads = self.loads.iter().filter(|load| load.total.is_some());
         let (done, all) = loads.fold((0, 0), |(done, all), load| {
