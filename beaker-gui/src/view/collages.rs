@@ -1693,10 +1693,6 @@ impl Collages {
         self.cast.is_busy()
     }
 
-    pub fn keep_cutouts(&mut self) {
-        self.cast.keep_cutouts();
-    }
-
     /// The last birds in the collage are not cut out yet. With 0, all are.
     pub fn hold_back(&mut self, birds: usize) {
         let left_out = |bird: &u32| self.stage.left_out().iter().any(|(out, _)| out == bird);

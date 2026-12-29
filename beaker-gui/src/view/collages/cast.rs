@@ -414,16 +414,6 @@ impl Cast {
         true
     }
 
-    /// Takes no better cutouts, which would come in the middle of a test.
-    #[cfg(test)]
-    pub fn keep_cutouts(&mut self) {
-        let is_round = |member: &&mut Member| member.picture == Picture::Round;
-        for member in self.members.iter_mut().filter(is_round) {
-            (member.picture, member.known) = (Picture::Cut, Known::Cut(None));
-        }
-        self.has_better = false;
-    }
-
     /// These birds have no picture until the next call, which gives it back to them.
     #[cfg(test)]
     pub fn hold_back(&mut self, birds: Vec<u32>) {

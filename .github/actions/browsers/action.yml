@@ -1,0 +1,27 @@
+name: Install browsers
+description: Installs the browsers of Playwright. The Ubuntu packages that they need are cached, because the mirror can take 20 minutes for them.
+inputs:
+  browsers:
+    description: Such as `chromium webkit`. By default all.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - id: image
+      shell: bash
+      run: |
+        echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+        mkdir -p ~/browser-packages
+    - uses: actions/cache@v6
+      with:
+        path: ~/browser-packages
+        key: browser-packages-${{ steps.image.outputs.os }}-${{ inputs.browsers }}-${{ hashFiles('beaker-gui/web/package-lock.json') }}
+    - shell: bash
+      run: |
+        mkdir -p ~/browser-packages/partial
+        echo "Dir::Cache::Archives \"$HOME/browser-packages/\";" | sudo tee /etc/apt/apt.conf.d/99browser-packages
+        npx --prefix beaker-gui/web playwright install --with-deps ${{ inputs.browsers }}
+        # What belongs to root here cannot be cached.
+        sudo rm -rf ~/browser-packages/{partial,lock}
+        sudo chown -R "$USER" ~/browser-packages
+        du -sh ~/browser-packages

@@ -39,8 +39,8 @@ beaker-cli = { path = "../beaker-cli" }
 egui_kittest = { version = "0.38", features = ["eframe"] }
 tempfile = "3.8"
 
-# The tests make many collages, which takes minutes without optimization
-[profile.dev.package.beaker-collage]
+# The tests cut out many birds and arrange many collages, which takes minutes without optimization
+[profile.dev.package."*"]
 opt-level = 2
 
 # For `just web-build`: a smaller download that also compiles faster in the browser
