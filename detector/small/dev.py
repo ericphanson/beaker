@@ -26,7 +26,7 @@ import teachers  # noqa: E402
 from data import BIRD, CLASSES, Labels  # noqa: E402
 from teachers import distinct  # noqa: E402
 
-LEAST, FALSE = 0.05, 0.158
+LEAST, FALSE = 0.05, 0.142
 MEAN, STD = np.float32([0.485, 0.456, 0.406]), np.float32([0.229, 0.224, 0.225])
 
 
@@ -233,6 +233,13 @@ def birds(
     return line | {"threshold": round(float(threshold), 3)}, seen
 
 
+def false_rate(found: pd.DataFrame, chosen: list[dict], most: int | None = None):
+    """False boxes per photo with a score of 0.5 or more, at most `most` of them in a photo."""
+    _, wrong = teachers.results(chosen, found[found.kind == BIRD])
+    many = wrong[wrong.score >= 0.5].groupby("id").size()
+    return float(many.clip(upper=most).sum() / sum(p["whole"] for p in chosen))
+
+
 def differences(
     first: pd.DataFrame,
     second: pd.DataFrame,
@@ -242,8 +249,7 @@ def differences(
 ) -> dict:
     """How many more birds (in points) `second` finds than `first`, each at `false` false boxes per photo, with 95%
     intervals from drawing photographers and places again. The threshold is chosen again in each draw. With `most`, no
-    more false boxes than that count in a photo, because five photos of flowers have half of them all, and the rate is
-    that of `first` at a score of 0.5."""
+    more false boxes than that count in a photo, because five photos of flowers have half of them all."""
     files = pd.read_parquet(teachers.HERE.parent / "files.parquet")
     group = dict(zip(files.id, files.source + files.group.astype(str), strict=True))
     order = {p["id"]: k for k, p in enumerate(chosen)}
@@ -255,8 +261,6 @@ def differences(
         wrong = wrong.sort_values("score", ascending=False)
         if most:
             wrong = wrong[wrong.groupby("id").cumcount() < most]
-            if not tables:
-                false = (wrong.score >= 0.5).sum() / whole.sum()
         own = ~seen.set.str.startswith("pack ") & (seen.set != "flocks")
         masks = {
             "all": seen.score >= 0,
@@ -370,11 +374,17 @@ def main() -> None:
     parser.add_argument("detectors", nargs="+", metavar="NAME=FILE[@SIDE]")
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--dfine", type=Path)
-    parser.add_argument("--false", type=float, help="false boxes per photo")
+    parser.add_argument(
+        "--false",
+        type=float,
+        nargs=2,
+        help="false boxes per photo: all, and with at most 5 in a photo",
+    )
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
     data = args.data.resolve()
-    chosen, lines, false, first = teachers.photos(data), {}, args.false, None
+    chosen, lines, first = teachers.photos(data), {}, None
+    false = tuple(args.false) if args.false else None
     for detector in args.detectors:
         name, path = detector.split("=", 1)
         saved = data / f"dev-{name}.parquet"
@@ -385,18 +395,18 @@ def main() -> None:
             ).to_parquet(saved)
         found = pd.read_parquet(saved)
         if false is None:
-            _, wrong = teachers.results(chosen, found[found.kind == BIRD])
-            false = (wrong.score >= 0.5).sum() / sum(p["whole"] for p in chosen)
-            print(f"{false:.3f} false boxes per photo")
-        lines[name] = birds(found, chosen, false)[0] | parts(found, data)
+            false = false_rate(found, chosen), false_rate(found, chosen, 5)
+            print("false boxes per photo: %.4f, with at most 5 a photo %.4f" % false)
+        lines[name] = birds(found, chosen, false[0])[0] | parts(found, data)
         print(name, json.dumps(lines[name]), flush=True)
         if first is None:
             first = found
         else:
-            print("    more than the first:", differences(first, found, chosen, false))
-            print(
-                "    at most 5 a photo:  ", differences(first, found, chosen, false, 5)
-            )
+            for title, rate, most in (
+                ("more than the first:", false[0], None),
+                ("at most 5 a photo:  ", false[1], 5),
+            ):
+                print("   ", title, differences(first, found, chosen, rate, most))
     print(pd.DataFrame(lines).to_string())
 
 

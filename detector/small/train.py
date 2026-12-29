@@ -164,6 +164,12 @@ def main() -> None:
         "--learn", nargs="+", default=["scores", "features"], help="what from it"
     )
     parser.add_argument(
+        "--crowd",
+        type=int,
+        default=1000,
+        help="no soft labels for birds in photos with more labeled birds than this",
+    )
+    parser.add_argument(
         "--plain",
         action="store_true",
         help="do not compile the network: slower, but on some processors compiling takes a quarter of an hour",
@@ -195,7 +201,7 @@ def main() -> None:
         if not a.is_floating_point()
     ]
     loss_of = Criterion(matchability=args.matchability)
-    teacher = args.teacher and Teacher(args.teacher, model, args.learn)
+    teacher = args.teacher and Teacher(args.teacher, model, args.learn, args.crowd)
     optimizer = torch.optim.AdamW(
         parameter_groups(model, args.lr, args.encoder_lr, 1.25e-4), fused=True
     )

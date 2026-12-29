@@ -24,10 +24,10 @@ def corners(boxes: torch.Tensor) -> torch.Tensor:
 
 
 class Teacher:
-    def __init__(self, path: Path, model, learn: list[str]):
+    def __init__(self, path: Path, model, learn: list[str], crowd: int = 1000):
         from model import load, normalise
 
-        self.learn, self.normalise = learn, normalise
+        self.learn, self.normalise, self.crowd = learn, normalise, crowd
         self.net = load(path).cuda().eval().requires_grad_(False)
         self.maps = []
         self.net.backbone.register_forward_hook(
@@ -56,7 +56,8 @@ class Teacher:
 
     def softened(self, targets: dict, boxes: torch.Tensor, scores: torch.Tensor):
         keep = scores >= LEAST
-        keep[..., 0] &= ~targets["empty"].bool()[:, None]
+        many = targets["photo"][targets["labels"] == 0].bincount(minlength=len(scores))
+        keep[..., 0] &= (~targets["empty"].bool() & (many <= self.crowd))[:, None]
         photo, query, kind = keep.nonzero(as_tuple=True)
         found, score = boxes[photo, query], scores[photo, query, kind]
         labels, owner, truth = (targets[k] for k in ("labels", "photo", "boxes"))
