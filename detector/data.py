@@ -29,14 +29,18 @@ WEIGHTS = {
 
 
 class Labels:
-    """The labeled objects and ignored regions of a photo, which can be transformed along with the photo."""
+    """The labeled objects and ignored regions of a photo, which can be transformed along with the photo.
 
-    def __init__(self, boxes, classes, orient, ignore, ignore_classes):
+    `extra` has a row of further numbers for each object, which stay as they are. The small detector uses them."""
+
+    def __init__(self, boxes, classes, orient, ignore, ignore_classes, extra=None):
         self.boxes = np.asarray(boxes, np.float32).reshape(-1, 4)
         self.classes = np.asarray(classes, np.int64)
         self.orient = np.asarray(orient, np.float32)
         self.ignore = np.asarray(ignore, np.float32).reshape(-1, 4)
         self.ignore_classes = np.asarray(ignore_classes, np.int64)
+        empty = np.zeros((len(self.classes), 0), np.float32)
+        self.extra = empty if extra is None else np.asarray(extra, np.float32)
 
     def map(self, scale, offset) -> "Labels":
         """Transforms every box by `new = old * scale + offset`, where `scale` and `offset` are (x, y) pairs.
@@ -54,6 +58,7 @@ class Labels:
             orient,
             self.ignore * scale + offset,
             self.ignore_classes,
+            self.extra,
         )
 
     def flip(self, width: float) -> "Labels":
@@ -68,6 +73,7 @@ class Labels:
             np.arctan2(np.sin(self.orient), -np.cos(self.orient)),
             mirrored(self.ignore),
             self.ignore_classes,
+            self.extra,
         )
 
     def clip(
@@ -91,12 +97,15 @@ class Labels:
             orient[keep],
             ignore[real],
             ignore_classes[real],
+            self.extra[keep],
         )
 
     def __add__(self, other: "Labels") -> "Labels":
         names = ("boxes", "classes", "orient", "ignore", "ignore_classes")
+        extras = [e for e in (self.extra, other.extra) if len(e)] or [self.extra]
         return Labels(
-            *(np.concatenate([getattr(self, n), getattr(other, n)]) for n in names)
+            *(np.concatenate([getattr(self, n), getattr(other, n)]) for n in names),
+            np.concatenate(extras),
         )
 
 

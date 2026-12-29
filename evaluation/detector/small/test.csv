@@ -1,0 +1,34 @@
+criterion,measure,n,present,small,change,low,high,result
+B1,"test2: birds found, %",1277,89.12,89.74,0.63,-0.97,2.48,passes
+,"  of these, 10% of the photo or larger",921,96.96,96.31,-0.65,-1.89,0.44,
+B3,"test2: birds under 10% of the photo found, %",356,68.82,72.75,3.93,-0.59,9.74,passes
+F1,"test2: photos without birds with a box, %",285,23.51,17.19,-6.32,-11.11,-1.43,passes
+F2,test2: false and double birds per 100 photos,906,22.41,23.73,1.32,-6.11,10.54,fails
+P1,"test2: heads right, %",459,91.5,93.68,2.18,0.22,4.38,passes
+P2,"test2: eyes right, %",384,92.45,94.53,2.08,0.0,4.23,passes
+P2,"test2: beaks right, %",429,89.98,86.48,-3.5,-6.03,-0.95,fails
+P1,"test2: box size within 20%, % of all birds",1277,78.54,77.6,-0.94,-2.66,0.62,passes
+,"  the same, % of the birds that both find",1104,88.32,87.41,-0.91,-2.27,0.3,
+B2,"flocks: birds found, mean per photo, %",589,82.45,85.18,2.73,1.46,4.0,passes
+,"  the same, all birds together",9560,67.64,77.18,9.54,7.12,11.98,
+B3,"flocks: birds under 10% of the photo found, %",8738,65.11,75.67,10.56,8.16,13.13,passes
+F1,"other animals: photos with a box, %",2000,1.65,1.45,-0.2,-0.8,0.4,passes
+F1,"COCO: photos with a box, %",3000,0.47,0.83,0.37,0.0,0.77,passes
+F2,photos of one bird: false and double birds per 100 photos,400,3.75,3.5,-0.25,-2.0,1.5,passes
+,"  birds found, %",390,94.62,94.62,0.0,-1.29,1.3,
+P3,"CUB: median error of the head's direction, degrees",5611,2.94,2.81,-0.13,-0.22,-0.04,passes
+P3,"CUB: head over 30° off or missing, %",5611,1.8,1.66,-0.14,-0.43,0.14,passes
+,"  over 30° off, of the reported ones",5597,1.55,1.53,-0.02,-0.29,0.25,
+P3,"CUB: median error of the body's direction, degrees",5301,2.28,2.79,0.51,0.41,0.61,passes
+P3,"CUB: body over 30° off or missing, %",5301,1.13,1.36,0.23,-0.08,0.53,passes
+,"  over 30° off, of the reported ones",5296,1.04,1.32,0.28,-0.0,0.57,
+P4,"pose: shown and right, %",1525,84.46,84.98,0.52,-0.93,2.02,passes
+,"  right, of those shown, %",1376,93.6,94.46,0.86,-0.18,1.92,
+P4,"habitat: shown and right, %",1525,65.51,62.1,-3.41,-5.43,-1.45,fails
+,"  right, of those shown, %",1135,88.02,88.59,0.57,-1.22,2.46,
+D1,"cull: marked or finished shots above others, %",494,61.48,59.72,-1.76,-4.1,0.54,fails
+,  commons,386,59.52,57.48,-2.04,-4.91,0.66,
+,  archive,108,68.51,67.73,-0.78,-3.26,1.76,
+D2,"collage: birds left out or kept as people did, %",618,86.62,86.24,-0.39,-1.95,1.14,passes
+D3,"cutout: spoiled cutouts, %",2450,11.14,10.65,-0.49,-1.47,0.44,passes
+D4,"identify: same species as with the labeled box, %",1062,94.07,93.88,-0.19,-1.49,0.99,passes

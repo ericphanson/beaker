@@ -1,0 +1,11 @@
+criterion,measure,n,present,small,change,low,high,result
+B1,"dev: birds found, %",2642,88.83,89.1,0.26,-0.74,1.21,passes
+,"  of these, 10% of the photo or larger",1976,95.9,95.9,0.0,-0.79,0.8,
+B3,"dev: birds under 10% of the photo found, %",660,68.48,69.55,1.06,-1.89,3.78,passes
+F1,"dev: photos without birds with a box, %",594,20.37,20.2,-0.17,-3.75,3.32,passes
+F2,dev: false and double birds per 100 photos,1905,20.1,16.75,-3.36,-17.0,5.09,undecided
+P1,"dev: heads right, %",947,92.82,94.3,1.48,0.42,2.6,passes
+P2,"dev: eyes right, %",813,91.76,94.34,2.58,1.26,4.02,passes
+P2,"dev: beaks right, %",875,90.74,86.74,-4.0,-5.7,-2.35,fails
+P1,"dev: box size within 20%, % of all birds",2636,79.36,78.15,-1.21,-2.38,-0.07,fails
+,"  the same, % of the birds that both find",2288,89.42,88.2,-1.22,-2.13,-0.29,
