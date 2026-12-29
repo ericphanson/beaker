@@ -31,7 +31,7 @@ curl -L https://github.com/ericphanson/beaker/releases/latest/download/beaker-x8
 sudo mv beaker /usr/local/bin/
 ```
 
-On a Mac, run the same commands with `beaker-aarch64-apple-darwin.tar.gz`. The binary is not notarized by Apple, so macOS may refuse to open it if you download it with a browser instead of `curl`. In that case, run `xattr -d com.apple.quarantine beaker`. On Windows, download `beaker-x86_64-pc-windows-msvc.tar.gz` and extract `beaker.exe`.
+On a Mac, run the same commands with `beaker-aarch64-apple-darwin.tar.gz`. The binary is not notarized by Apple, so macOS may refuse to open it if you download it with a browser instead of `curl`. In that case, run `xattr -d com.apple.quarantine beaker`. On Windows, download `beaker-x86_64-pc-windows-msvc.tar.gz` and extract `beaker.exe`. If Windows says that `MSVCP140.dll` is missing, install the [Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) from Microsoft.
 
 You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 
@@ -249,8 +249,8 @@ All coordinates are in pixels, after applying the EXIF orientation.
 It also runs as a normal program on your computer, which is faster for many photos. From version 0.8 on, you can download it from the [releases](https://github.com/ericphanson/beaker/releases/latest):
 
 - **Mac with Apple silicon:** extract `beaker-gui-mac.zip` and move Beaker to your applications. Apple has not notarized it, so macOS refuses to open it the first time. In System Settings, go to "Privacy & Security" and click on "Open Anyway".
-- **Windows:** extract `beaker-gui-windows.zip` and open `Beaker.exe`. If Windows says that it protected your PC, click on "More info" and then on "Run anyway".
-- **Linux:** extract `beaker-gui-linux.tar.gz` and run `beaker-gui`.
+- **Windows:** extract `beaker-gui-windows.zip` and open `Beaker.exe`. If Windows says that it protected your PC, click on "More info" and then on "Run anyway". It also needs the Visual C++ runtime, see [Installation](#installation).
+- **Linux:** extract `beaker-gui-linux.tar.gz` and run `beaker-gui`. It is for x86-64 and needs glibc 2.39 or newer.
 
 Or build it with [Rust](https://rustup.rs) from a clone of this repository:
 
