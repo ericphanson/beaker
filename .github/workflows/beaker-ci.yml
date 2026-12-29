@@ -172,9 +172,10 @@ jobs:
           key: models-${{ hashFiles('beaker/src/models.rs') }}
           restore-keys: models-
 
-      - run: |
-          npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
-          npx --prefix beaker-gui/web playwright install --with-deps chromium webkit
+      - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/browsers
+        with:
+          browsers: chromium webkit
       - run: just web-compare
 
   # A tag beaker-v1.2.3 puts the programs on the release of that name, which is created if missing.
