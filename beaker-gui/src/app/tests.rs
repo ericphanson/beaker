@@ -955,8 +955,6 @@ fn late_birds_wait(is_selected: bool) {
     click(&mut gui, "Done");
     assert_sees(&gui, &["4 birds not in it yet"]);
     click(&mut gui, "Add");
-    // The birds would look at a mouse that stays there.
-    gui.event(Event::PointerGone);
     rest(&mut gui);
     assert!(!sees(&gui, "not in it yet"));
     let after = birds(&gui);
@@ -1089,26 +1087,70 @@ fn a_collage_that_breaks_once_stays() {
 }
 
 #[test]
-fn birds_look_at_a_finger_beside_them() {
-    use egui::TouchPhase::{End, Start};
+fn birds_look_only_at_the_circle() {
+    use egui::TouchPhase::{End, Move, Start};
     let mut gui = collages_at(60.0, [390.0, 664.0]);
     rest(&mut gui);
     let first = birds(&gui);
-    let at = gui.state().views.collages.a_gap();
-    touch(&mut gui, Start, at);
+    assert!(first.iter().all(|one| one.2 == 0.0 && !one.3));
+    // Neither a finger nor a mouse beside the birds changes anything.
+    let gap = gui.state().views.collages.a_gap();
+    let other = [390.0 - gap[0], 300.0];
+    touch(&mut gui, Start, gap);
+    touch(&mut gui, Move, other);
     gui.run_steps(30);
+    assert_eq!(birds(&gui), first);
+    touch(&mut gui, End, other);
+    gui.hover_at(egui::Pos2::from(gap));
+    gui.run_steps(30);
+    rest(&mut gui);
+    assert_eq!(birds(&gui), first);
+
+    click(&mut gui, "Where I point");
+    rest(&mut gui);
     let looking = birds(&gui);
     assert_ne!(looking, first);
-    // They still do after a while.
-    gui.run_steps(60);
-    let other = [390.0 - at[0], 300.0];
-    touch(&mut gui, egui::TouchPhase::Move, other);
+    gui.hover_at(egui::Pos2::from(other));
     gui.run_steps(30);
-    assert_ne!(birds(&gui), looking);
-    touch(&mut gui, End, other);
-    gui.run_steps(70);
+    assert_eq!(birds(&gui), looking);
+
+    // The circle can lie on a bird, which stays where it is.
+    let from = gui.state().views.collages.pin_on_screen().unwrap();
+    let to = [from[0] - 120.0, from[1] + 90.0];
+    touch(&mut gui, Start, from);
+    for k in 1..=10 {
+        let part = k as f32 / 10.0;
+        touch(
+            &mut gui,
+            Move,
+            [from[0] - 120.0 * part, from[1] + 90.0 * part],
+        );
+        gui.step();
+    }
+    gui.run_steps(60);
+    let turned = birds(&gui);
+    assert_ne!(turned, looking);
+    touch(&mut gui, End, to);
+    let pin = gui.state().views.collages.pin_on_screen().unwrap();
+    assert!((egui::Pos2::from(pin) - egui::Pos2::from(to)).length() < 1.0);
     rest(&mut gui);
-    assert_eq!(moved(&first, &birds(&gui)), 0);
+    assert_eq!(
+        moved(&turned, &birds(&gui)),
+        0,
+        "the picture is what was seen"
+    );
+    assert!(!sees(&gui, "Take out"));
+    gui.state_mut().views.collages.undo();
+    rest(&mut gui);
+    assert_eq!(moved(&looking, &birds(&gui)), 0);
+
+    // A touch beside the birds brings it there.
+    let gap = gui.state().views.collages.a_gap();
+    touch(&mut gui, Start, gap);
+    touch(&mut gui, End, gap);
+    rest(&mut gui);
+    let pin = gui.state().views.collages.pin_on_screen().unwrap();
+    assert!((egui::Pos2::from(pin) - egui::Pos2::from(gap)).length() < 1.0);
 }
 
 #[test]

@@ -51,7 +51,7 @@ pub struct Settings {
     pub options: Options,
     /// The design of collages.
     pub collage: crate::collage::Recipe,
-    /// Whether somebody has found out that the birds of a collage look at a finger.
+    /// Whether somebody has found out that the birds of a collage can be touched.
     pub knows_collages: bool,
     /// How shots are chosen.
     pub rules: Rules,
