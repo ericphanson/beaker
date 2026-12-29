@@ -17,11 +17,11 @@ Here is a record from `beaker detect`. To make it easier to read, we added line 
 
 ```json
 {"photo":"example.jpg","width":1280,"height":960,"taken":"2025-07-25T15:14:38.999","focal_mm":400.0,
- "birds":[{"bbox":{"x1":358.3,"y1":379.3,"x2":1010.9,"y2":777.7},"confidence":0.95,"angle_degrees":323.7,
-           "pose":{"name":"on_ground","confidence":1.00},
-           "head":{"bbox":{"x1":811.4,"y1":378.4,"x2":939.2,"y2":459.5},"confidence":0.89,"angle_degrees":12.9},
-           "sharpness":{"part":"head","verdict":"soft","blur":43.8,"resolved":40.8,"pixels":50,"detail":8.2}}],
- "habitat":{"name":"town_or_garden","confidence":0.69}}
+ "birds":[{"bbox":{"x1":359.4,"y1":379.0,"x2":1006.4,"y2":776.2},"confidence":0.99,"angle_degrees":323.6,
+           "pose":{"name":"on_ground","confidence":0.99},
+           "head":{"bbox":{"x1":802.1,"y1":376.9,"x2":941.7,"y2":465.1},"confidence":0.88,"angle_degrees":8.2},
+           "sharpness":{"part":"head","verdict":"soft","blur":43.3,"resolved":44.6,"pixels":54,"detail":8.7}}],
+ "habitat":{"name":"town_or_garden","confidence":0.84}}
 ```
 
 ## Fields
