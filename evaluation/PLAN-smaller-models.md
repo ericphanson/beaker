@@ -110,6 +110,11 @@ We checked this part of the plan on 29 December 2026, before the training and be
 
 The criteria stay as they are.
 
+**Leaks,** found before the test: our list of excluded photographers didn't cover all of the validation set of `series/`. 43 of its photographers also have photos
+in Open Images that we train on, and 6 photos are the same. Q2 leaves out all their series, 73 of 893, along with 4 photos of Q1 for the same reason
+([list](quality/left-out.csv)). We compared the names and photo numbers on Flickr and Wikimedia Commons, and small gray versions of all test photos,
+including those of SPAQ, with the training photos.
+
 ## Species model
 
 **Why train, if coarser weights halve the download already?** They change neither the time nor the memory. Networks with convolutions are 3 to 8 times as fast with one

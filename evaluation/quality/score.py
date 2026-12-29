@@ -10,8 +10,9 @@
     uv run evaluation/quality/score.py series present.jsonl new.jsonl       # Q2: the series of series/
     uv run evaluation/quality/score.py people present.jsonl new.jsonl --people people.csv      # Q3: SPAQ
 
-Intervals are 95% intervals from 2,000 resamples of photographers, or of neighboring photos for SPAQ. --save writes the
-scores of both models to a CSV file.
+left-out.csv has the photographers who also took training photos. Their photos and series don't count. Intervals are 95%
+intervals from 2,000 resamples of photographers, or of neighboring photos for SPAQ. --save writes the scores of both models
+to a CSV file.
 """
 
 import argparse
@@ -80,6 +81,9 @@ def main():
         files = pl.read_csv(args.people, schema_overrides={"photo": pl.String})
         table = table.join(files.rename({"score": "people"}), on="photo")
         table = table.with_columns(source=pl.lit("spaq"), group=pl.col("photo").cast(pl.Int64) // 10)
+    out = pl.read_csv(Path(__file__).with_name("left-out.csv")).filter(pl.col("question") == args.question)
+    if len(out):
+        table = table.filter(~pl.col("group").is_in(out["group"].to_list()))
     table = table.sort("photo")
     print(len(table), "photos of", len(files), "in", table["group"].n_unique(), "groups; present scores:",
           f"mean {table['present'].mean():.1f}, standard deviation {table['present'].std():.2f}")  # fmt: skip
