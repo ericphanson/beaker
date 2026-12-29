@@ -40,6 +40,8 @@ CORNERS = ["x0", "y0", "x1", "y1"]
 CLOSE_ENOUGH = 0.25
 NO_QUARTERS = ("inat-other", "coco-other", "nonbirds", "coco-nobird")
 SURELY = ("openimages-2", "openimages-said", "inat-birds", "coco-bird-2")  # have birds
+# Where people say that there is a bird, the best box of the teachers is a label from this score on, not only from 0.7 on.
+BEST = 0.5
 BATCH = 32
 
 
@@ -357,11 +359,55 @@ LIKE = {
 }
 
 
+COULD_BE_BIRDS = [
+    "Bird",
+    "Blue jay",
+    "Canary",
+    "Chicken",
+    "Duck",
+    "Eagle",
+    "Falcon",
+    "Goose",
+    "Magpie",
+    "Ostrich",
+    "Owl",
+    "Parrot",
+    "Penguin",
+    "Raven",
+    "Sparrow",
+    "Swan",
+    "Turkey",
+    "Woodpecker",
+    "Animal",
+    "Toy",
+    "Doll",
+    "Sculpture",
+    "Bronze sculpture",
+]
+
+
 def rules(table: pd.DataFrame) -> pd.Series:
     like = table.source.map(LIKE).fillna(table.source)
     traps = table.source == "camera-traps"
     birds = table.what.fillna("").str.startswith("bird")
-    return like.mask(traps & birds, "inat-flocks-2").mask(traps & ~birds, "coco-bird")
+    like = like.mask(traps & birds, "inat-flocks-2")
+    return like.mask(traps & ~birds, "openimages-nobird")
+
+
+def not_explained(found: pd.DataFrame, data: Path) -> pd.DataFrame:
+    """Leave out what a teacher took for a bird where people drew a box and said it is a fish, a plane or something else."""
+    path = data / "people-boxes.parquet"  # id, class name and corners as shares
+    if not path.exists():
+        return found
+    people = pd.read_parquet(path)
+    people = people[~people.name.isin(COULD_BE_BIRDS)]
+    both = found.reset_index()[["index", "id", *CORNERS]].merge(people, on="id")
+    a, b = (both[[f"{c}_{k}" for c in CORNERS]].to_numpy(float) for k in "xy")
+    low, high = np.maximum(a[:, :2], b[:, :2]), np.minimum(a[:, 2:], b[:, 2:])
+    common = (high - low).clip(0).prod(1)
+    areas = [(c[:, 2:] - c[:, :2]).prod(1) for c in (a, b)]
+    same = common / (sum(areas) - common).clip(1e-9) >= 0.5
+    return found.drop(index=both["index"][same].unique())
 
 
 def seen(data: Path, name: str) -> pd.DataFrame:
@@ -377,15 +423,21 @@ def label_all(args) -> None:
     names = table.source.copy()
     work = args.data / f"label-{args.out.removesuffix('.parquet')}"
     work.mkdir(exist_ok=True)
-    like = table.assign(source=rules(table), known=1, split="train")
-    like["classes"] = [np.zeros(len(b) // 4, np.int8) for b in table.boxes]
-    like["orient"] = [np.full(len(b) // 4, np.nan, np.float32) for b in table.boxes]
-    like["ignore"] = table["skip"]
-    like["ignore_classes"] = [np.full(len(b) // 4, -1, np.int8) for b in table["skip"]]
+    labeled = "trust" in table  # photos of the first attempt keep their labels
+    like = table.assign(split="train")
+    if not labeled:
+        like["source"], like["known"] = rules(table), 1
+        like["classes"] = [np.zeros(len(b) // 4, np.int8) for b in table.boxes]
+        like["orient"] = [np.full(len(b) // 4, np.nan, np.float32) for b in table.boxes]
+        like["ignore"] = table["skip"]
+        like["ignore_classes"] = [
+            np.full(len(b) // 4, -1, np.int8) for b in table["skip"]
+        ]
     like.to_parquet(work / "train-all.parquet")
     photos = work / "train.bin"
     if not photos.exists():
-        photos.symlink_to((args.data / args.list).with_suffix(".bin"))
+        name = args.list.partition(".")[0].partition("-")[0]
+        photos.symlink_to(args.data / f"{name}.bin")
     row = pd.Series(np.arange(len(table)), index=table.id)
     files = {
         "now": "now-whole",
@@ -397,6 +449,9 @@ def label_all(args) -> None:
     for name, file in files.items():
         one = seen(args.data, name)
         one = one[one.id.isin(row.index)]
+        if name in ("now", "quarters", "x"):
+            before, one = len(one), not_explained(one, args.data)
+            print(name, before - len(one), "of", before, "boxes are other things")
         one.insert(0, "row", row[one.pop("id")].to_numpy())
         one.to_parquet(work / f"{file}.parquet")
 
@@ -410,8 +465,26 @@ def label_all(args) -> None:
         if some:
             yield some
 
-    label.loader = loader
-    args.data, out = work, args.data / args.out
+    if labeled:
+        table["soft"] = soft(work, table)
+        table["missed"], table["wrong"] = mistakes(table, seen(args.data, "small"))
+        table.to_parquet(args.data / args.out)
+        return
+    every = label.teacher_birds
+    said = np.flatnonzero(like.source == "inat-flocks-2")
+
+    def with_the_best(data: Path) -> dict[int, np.ndarray]:
+        found = every(data)
+        for i in said:
+            if i in found and len(found[i]):
+                best = found[i][:, 4].argmax()
+                if found[i][best, 4] >= BEST:
+                    found[i][best, 4] = max(found[i][best, 4], label.SURE)
+        return found
+
+    label.loader, label.teacher_birds = loader, with_the_best
+    folder, args.data = args.data, work
+    out = folder / args.out
     args.out = "small.parquet"
     if not (work / "close-ups.parquet").exists():
         label.parts(args)
@@ -419,8 +492,9 @@ def label_all(args) -> None:
     done = pd.read_parquet(work / "small.parquet")
     done["source"] = names.to_numpy()
     done["split"] = table.split.to_numpy()
+    label.teacher_birds = every
     done["soft"] = soft(work, table)
-    done["missed"], done["wrong"] = mistakes(done, seen(args.data, "small"))
+    done["missed"], done["wrong"] = mistakes(done, seen(folder, "small"))
     done.to_parquet(out)
     print(done.groupby(["split", "source"]).size().to_string())
 
@@ -437,24 +511,26 @@ def soft(work: Path, table: pd.DataFrame) -> list[np.ndarray]:
     ]
 
 
-def mistakes(table: pd.DataFrame, found: pd.DataFrame, least: float = 0.35):
-    """How many labeled birds the first small detector missed, and how many of its boxes are on no bird."""
+def mistakes(table: pd.DataFrame, found: pd.DataFrame):
+    """How many labeled birds the first small detector has not found with a score of 0.5, and how many boxes with 0.2 or
+    more it has on no bird. These are stricter than the thresholds in use, so that near mistakes count too."""
     from teachers import iou, shared
 
-    found = found[found.score >= least].drop_duplicates(["id", *CORNERS])
-    found = {k: g[CORNERS].to_numpy(float) for k, g in found.groupby("id")}
-    none, missed, wrong = np.zeros((0, 4)), [], []
+    found = found[found.score >= 0.2].drop_duplicates(["id", *CORNERS])
+    found = {k: g[[*CORNERS, "score"]].to_numpy(float) for k, g in found.groupby("id")}
+    none, missed, wrong = np.zeros((0, 5)), [], []
     for r in table.itertuples():
         size = np.array([r.width, r.height] * 2, float)
         boxes = np.reshape(r.boxes, (-1, 4)).astype(float)
         birds = boxes[(np.asarray(r.classes) == BIRD) & (np.asarray(r.trust) >= 0.5)]
         free = np.isin(r.ignore_classes, (BIRD, -1))
         free = np.reshape(r.ignore, (-1, 4)).astype(float)[free]
-        mine = found.get(r.id, none) * size
+        mine = found.get(r.id, none)
+        sure, mine = mine[:, 4] >= 0.5, mine[:, :4] * size
         fit = iou(birds, mine) >= 0.5
         area = (mine[:, 2:] - mine[:, :2]).prod(1).clip(1)
         excused = (shared(mine, free) >= 0.5 * area[:, None]).any(1)
-        missed.append(int((~fit.any(1)).sum()))
+        missed.append(int((~fit[:, sure].any(1)).sum()))
         wrong.append(int((~fit.any(0) & ~excused).sum()))
     return missed, wrong
 
