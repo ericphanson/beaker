@@ -28,8 +28,8 @@ didn't measurably help to find the best shot.
 But the score is on by default in browsers, so every visitor downloaded the model. The new [cutout model](cutouts.md) had just replaced one
 of 46 MB with 2.6 MB, and the author asked us to shrink the others as well where possible. We considered three ways:
 
-- **Store the weights more coarsely.** This needs no training, but it only saved 1.4 MB, and the rank correlation with the original scores
-  fell to 0.983.
+- **Store the weights more coarsely.** This needs no training, but it only saved 1.4 MB of a compressed download of 7.8 MB, and the rank
+  correlation with the original scores was only 0.983.
 - **Switch the score off by default.** This was our plan if the training failed.
 - **Train a small copy.** We expected it to cost $0.50, allowed $1.00, and thought that this was worth it to keep the feature.
 
@@ -39,7 +39,8 @@ The task was to make the existing model smaller, so a copy was the only kind of 
 training on ratings by people.
 
 Copying has practical advantages. Any photo can be used for training, because PaQ-2-PiQ provides the target. It can also score every altered
-version of a photo during the training, for example a blurred one. We only used datasets with ratings by people to check the result.
+version of a photo during the training, for example a blurred one. We only used datasets with ratings by people to choose the network and to
+check the result.
 
 We rejected one other design, a few layers on top of the detector's features. It would have needed a new training for each new detector, and
 a smaller detector was being trained at the time.
@@ -63,7 +64,7 @@ people, it seemed to agree with them less than PaQ-2-PiQ does. With only 240 pho
 started a longer run with MobileNetV4, but stopped it and trained both networks for 512,000 samples. We then compared them on 11,242 photos
 with ratings (KonIQ-10k and LIVE in the Wild):
 
-| | Copy of PaQ-2-PiQ | Agreement with people, KonIQ | LIVE |
+| | Correlation with PaQ-2-PiQ | Agreement with people, KonIQ | LIVE |
 |---|---|---|---|
 | Run 1, MobileNetV4 | 0.968 | −0.002 | −0.020 |
 | Pilot, MobileNetV4 | 0.959 | +0.004 | −0.013 |
@@ -74,14 +75,14 @@ All values are rank correlations, and those for people are differences from PaQ-
 HGNetV2 agreed better with people, so we accepted another 0.6 MB.
 
 **This advantage became smaller during the long run.** On KonIQ, it was +0.014 after 0.5 million samples, +0.005 about halfway, and +0.001
-at the end. A closer copy may also copy more of the original's errors, but that is a guess that we only made for this page. Since we never
-trained MobileNetV4 for as long, we don't know whether the larger network was necessary.
+at the end. A closer copy may also copy more of the original's errors, but that is a guess that we only made for this page. We never trained
+MobileNetV4 for as long and didn't repeat the pilots, so we don't know whether the larger network was necessary.
 
 ## The data
 
-The first list had 142,000 photos, from Open Images and from the training data of the detector. Before the training, we noticed that it
-contained photographers whose photos we use for evaluation, and replaced it. The new list also has no photos from COCO and CUB-200-2011,
-because they don't name their photographers.
+Our first plan was to use 142,000 training photos of the detector. Before the training, we noticed that they included photographers whose
+photos we use for evaluation, and photos from COCO and CUB-200-2011, which don't name their photographers. We replaced them with a list of
+the same length: 80,126 other photos from Open Images, and 61,874 photos from iNaturalist and Open Images that the detector had used.
 
 **Licenses.** While run 1 was training, we noticed that 56,167 of its photos came from iNaturalist collections that include photos for
 non-commercial use. PaQ-2-PiQ has an MIT license, so our model would have been more restricted than the original. For run 2, we only used
@@ -132,14 +133,15 @@ removed 73 of 893 series and 4 other photos from the test instead of changing th
 
 ## Expected and actual results
 
-We wrote down the criteria before the training, and ran the test once.
+We wrote down the criteria before the training, and ran the test once. By then we knew that the file was small and fast enough, and thought
+that the other criteria had "a fair chance". There were limits for the 95% intervals as well, which the model also passed.
 
 | | Criterion | Result |
 |---|---|---|
 | Rank correlation with PaQ-2-PiQ | at least 0.97 | 0.978 |
 | Mean difference | at most 1 point | 0.59 points |
-| Same order of two shots in a series | at least 90% | 95.5% |
-| Agreement with people, 10,794 photos | at most 0.01 lower | 0.005 higher |
+| Same order of two shots in a series that differ by 1 point or more | at least 90% | 95.5% |
+| Agreement with people, 10,794 phone photos | at most 0.01 lower | 0.005 higher |
 | File | at most 3 MB | 2.0 MB |
 | Speed in browsers, 1 and 2 threads | at least 3 times | 4.7 and 3.8 times |
 
@@ -150,4 +152,5 @@ The file is larger than the 1.3 MB that we had hoped for, because we changed the
 - **Check licenses and photographers before the first run.** We could only have released the model from run 1 for non-commercial use.
 - **Change one thing at a time.** Run 2 had another network, other photos and more samples, so we can't tell how much each of them helped.
 - **Use more photos and not a longer training** for a closer copy.
-- **Test the score itself.** We still don't know how well PaQ-2-PiQ or its copy rates photos of birds.
+- **Test the score itself.** We still don't know how well PaQ-2-PiQ or its copy rates photos of birds. When the copy
+  replaced it, we also hadn't run the trained model on a phone, on a Mac or with WebGPU.
