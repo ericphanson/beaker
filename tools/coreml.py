@@ -5,7 +5,7 @@
 # ///
 """Convert beaker's released models to Core ML "plans", which beaker uses to run them on the GPU of a Mac.
 
-    tools/coreml.py detect|small_detect|cutout|any_subject|identify [--model FILE.onnx] [--package FOLDER]
+    tools/coreml.py detect|cutout|any_subject|identify [--model FILE.onnx] [--package FOLDER]
 
 This writes `beaker/src/engines/coreml/MODEL.plan`, which is embedded in the binary. A plan is a compiled Core ML model
 without its weights. It contains the position of each weight in the released ONNX file instead, so that users don't have

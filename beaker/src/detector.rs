@@ -1062,7 +1062,7 @@ mod tests {
     fn other_outputs_are_an_error() {
         let query = ([0.5, 0.5, 0.2, 0.2], [0.9; 4], [1.0, 0.0]);
         let mut wrong = outputs(&[query]);
-        wrong.swap(0, 1);
+        wrong.swap(1, 2);
         assert!(network().read(&wrong, PHOTO, None).is_err());
         assert!(network().read(&wrong[..2], PHOTO, None).is_err());
     }

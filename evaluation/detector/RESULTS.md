@@ -8,6 +8,9 @@ We simplified the rules of beaker 0.7 on a validation set, wrote down pass crite
 old and new once on a held-out test set. The questions and criteria are in [PLAN.md](PLAN.md), and
 [OPENED.md](OPENED.md) records when the test set was used. The results are from 26 December 2026.
 
+All results on this page are from version 2 of the detector. Beaker has used the smaller version 3 since version 0.8, with the
+same rules but other confidence thresholds. [PLAN-small.md](PLAN-small.md) compares the two versions.
+
 ## Summary
 
 "Before" is beaker 0.7 and "after" is the new set of rules. Changes are in percentage points, with 95% confidence

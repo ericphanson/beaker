@@ -1,5 +1,7 @@
 # Plan: the hand-written detector in beaker
 
+**Historic.** Beaker 0.7 contained this engine. It only supported version 2 of the detector, so we removed it together with that model.
+
 Written on 27 December 2026, before the work, and changed after two reviews and before any measurement.
 
 The engine is the experiment on the branch `eph/metal-detect`, commit 84f5802: Metal shaders and a host in C++ for one model, the
