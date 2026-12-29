@@ -208,6 +208,43 @@ None of the test photos have been looked at. "Behind" means the difference to th
 
 The times are from the rented machine on which we also trained, so only their ratios mean something.
 
+### Choice of the files for the test
+
+The training ended on 29 December at 12:10 UTC, after 12 million samples. We chose everything in this section with the validation photos, before opening the test photos.
+
+- **The image network alone** gets 88.6% of the balanced validation photos right, and the present one 88.4%. The gap that we expected to be 1.0 point is gone.
+- **A correction for rare species.** The first version of the file would probably have failed S2: for species with fewer than 100 observations, it lost 2.0 points
+  without location [−2.8, −1.2] and 1.0 with it [−1.6, −0.4]. We had raised the limit from 130 to 300 photos per species, but there are no more photos of
+  rare species. So common species were up to 2.3 times as frequent as in the training of the present network, and the new network preferred them. We
+  subtract the logarithm of this ratio from the bias of each species ([`rebalance.py`](../identify/rebalance.py)). This undoes the change of the
+  frequencies and has no parameter to choose. Half of the correction helped half as much, and one and a half times as much would have helped rare species a little more,
+  but we kept the exact one.
+- **Coarser weights:** 4 levels (the root mean square of the weights in rounding steps), with [`coarsen.py`](../identify/coarsen.py). This is the finest rounding
+  below the limit of 13 MB. With 3 levels (11.9 MB), the results are almost the same. The present network has 2 levels, as decided
+  [above](#coarser-weights-without-training).
+- **The temperature and the thresholds** of the small network are fitted again after rounding, as in `evaluate.py`. The present network with coarser weights keeps its old ones.
+
+| Validation photos, species right | Download | natural | with location | balanced | with location | rare | with location |
+|---|---|---|---|---|---|---|---|
+| Present file | 26.6 MB | 87.5% | 93.7% | 87.5% | 93.1% | 83.8% | 89.4% |
+| Present, coarser weights | 14.9 MB | −0.5 | −0.3 | −0.6 | −0.2 | −0.7 | −0.6 |
+| Small, without the correction | 12.7 MB | +0.7 | +0.4 | −0.2 | −0.1 | **−2.0** | −1.0 |
+| **Small** | **12.7 MB** | +0.8 [+0.4, +1.1] | +0.5 [+0.2, +0.7] | +0.1 [−0.1, +0.3] | +0.4 [+0.2, +0.6] | +0.2 [−0.6, +0.8] | +0.9 [+0.2, +1.7] |
+
+These are 19,350 natural and 36,404 balanced photos, 4,027 of them of species with fewer than 100 observations. The small network's "sure" answers are wrong in 1.8 to 2.0% of the
+cases, as before (at most +0.12 points), and 0.8 to 3.6 points more birds get a species.
+
+The small network is 2.3 times as fast as the present one with one and two threads in WebAssembly and natively, needs 78% of the memory (275 instead of 352 MB), and takes 5.5 instead of 6.7 ms with WebGPU.
+So it meets S1, S2, S3 and S5 on the validation photos, and we open the test photos.
+
+**Files of the test**, run by `compare.py` in ONNX Runtime on a GPU:
+
+| | File | MD5 |
+|---|---|---|
+| Present | `bird-species-model-v1.0.0-web.onnx` | `5dc3c508016858c61633f890ac523579` |
+| Small | `balanced-c4-web.onnx` | `ff106e5db84fa35fa48a44fc0b0be5a4` |
+| Present, coarser weights | `species-c2-336.onnx` | `0090b73996f482e16c26a05e0b7355bb` |
+
 ### Test
 
 The test photos of [identify/](../identify/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They

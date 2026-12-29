@@ -3,13 +3,15 @@
     python compare.py run bird-species.onnx --data DIR --split dev --out present.parquet
     python compare.py report --present present.parquet --new new.parquet --out compare.json
 
-`run` identifies the bird in each crop from pack.py twice, without and with the location. `report` computes the criteria of
-evaluation/PLAN-smaller-models.md. The intervals contain 95% of 2,000 random samples of observers.
+`run` identifies the bird in each crop from pack.py twice, without and with the location. It accepts the files for browsers as
+well, which take one bird at a time. `report` computes the criteria of evaluation/PLAN-smaller-models.md. The intervals contain
+95% of 2,000 random samples of observers.
 """
 
 import argparse
 import json
 import math
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +24,25 @@ LEVELS = ("species", "genus", "family")
 KINDS = ("plain", "place")
 TARGETS = (90, 95, 98)
 RARE = 100
+# Files for browsers have a fixed batch size of one, and stand for an unknown location with this number instead of NaN.
+UNKNOWN = -9999
+THREADS = 6
+
+
+def answer_all(
+    session: onnxruntime.InferenceSession, photos: np.ndarray, place: np.ndarray
+) -> np.ndarray:
+    if session.get_inputs()[0].shape[0] != 1:
+        return session.run(None, {"photo": photos, "place": place})[0]
+    place = np.where(np.isnan(place), np.float32(UNKNOWN), place)
+    feeds = (
+        {"photo": photos[k : k + 1], "place": place[k : k + 1]}
+        for k in range(len(photos))
+    )
+    with ThreadPoolExecutor(THREADS) as pool:
+        return np.concatenate(
+            [a[0] for a in pool.map(lambda f: session.run(None, f), feeds)]
+        )
 
 
 def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
@@ -54,9 +75,7 @@ def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
                 if kind == "place"
                 else np.full_like(place[chosen], np.nan)
             )
-            chance = torch.from_numpy(
-                session.run(None, {"photo": photos, "place": where})[0]
-            )
+            chance = torch.from_numpy(answer_all(session, photos, where))
             chance = chance.cuda()
             top = chance.topk(5, 1)
             answer = {
@@ -123,9 +142,18 @@ def change(who, new, present, new_of=None, present_of=None) -> dict:
     }
 
 
-def report(present: Path, new: Path, strangers: Path | None, out: Path | None) -> None:
+def report(
+    present: Path,
+    new: Path,
+    strangers: Path | None,
+    left_out: Path | None,
+    out: Path | None,
+) -> None:
     a, b = pd.read_parquet(new), pd.read_parquet(present)
     assert (a.photo == b.photo).all() and (a["sample"] == b["sample"]).all()
+    if left_out:
+        gone = a.photo.isin(pd.read_csv(left_out).photo)
+        a, b = (t[~gone].reset_index(drop=True) for t in (a, b))
     found = {}
     listed = (a.label >= 0).to_numpy()
     for kind in KINDS:
@@ -189,12 +217,13 @@ def main() -> None:
     two.add_argument(
         "--known", type=Path, help="photos of the other sets, to find new observers"
     )
+    two.add_argument("--left-out", type=Path, help="CSV file with photos to ignore")
     two.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.command == "run":
         run(args.file, args.data, args.split, args.out, args.batch)
     else:
-        report(args.present, args.new, args.known, args.out)
+        report(args.present, args.new, args.known, args.left_out, args.out)
 
 
 if __name__ == "__main__":

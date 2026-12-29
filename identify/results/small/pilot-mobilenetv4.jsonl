@@ -1,0 +1,58 @@
+{"args": {"data": "/work/pilot", "teacher": "/work/old/picture-336.pth", "out": "/work/p-mnv4", "model": "mobilenetv4_conv_medium.e250_r384_in12k", "depth": "None", "init": "None", "side": "320", "photos": "1500000", "batch": "192", "lr": "0.001", "body_rate": "0.5", "layer_decay": "0.9", "weight_decay": "0.05", "warmup": "300", "label": "0.25", "features": "1.0", "fit": "200", "drop_path": "0.0", "smallest": "0.35", "workers": "7", "checks": "10", "seed": "0"}, "photos": 669330, "after_step": 0, "parameters": 11739226}
+{"bridge_explains": 0.279}
+{"step": 200, "of": 7812, "loss": 4.4388, "teacher": 3.0515, "label": 3.9154, "features": 1.1713, "right": 0.3932, "teacher_right": 0.9512, "same": 0.3974, "photos_per_s": 322, "waiting_for_data": 0.005, "gpu_gb": 10.0}
+{"step": 400, "of": 7812, "loss": 3.813, "teacher": 2.2987, "label": 2.9994, "features": 1.3391, "right": 0.4233, "teacher_right": 0.9501, "same": 0.4274, "photos_per_s": 458, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 600, "of": 7812, "loss": 3.3764, "teacher": 2.0565, "label": 2.7186, "features": 1.1544, "right": 0.4623, "teacher_right": 0.9494, "same": 0.4676, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 781, "dev": {"top1": 0.6534, "top5": 0.8568}}
+{"step": 800, "of": 7812, "loss": 2.9685, "teacher": 1.7838, "label": 2.3765, "features": 1.0365, "right": 0.5147, "teacher_right": 0.9514, "same": 0.5202, "photos_per_s": 4715, "waiting_for_data": 0.003, "gpu_gb": 10.0}
+{"step": 1000, "of": 7812, "loss": 2.7483, "teacher": 1.6375, "label": 2.2036, "features": 0.9692, "right": 0.5472, "teacher_right": 0.9503, "same": 0.5531, "photos_per_s": 449, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 1200, "of": 7812, "loss": 2.6195, "teacher": 1.5566, "label": 2.0985, "features": 0.9274, "right": 0.5619, "teacher_right": 0.9502, "same": 0.5682, "photos_per_s": 548, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 1400, "of": 7812, "loss": 2.5009, "teacher": 1.4829, "label": 2.0041, "features": 0.8877, "right": 0.5824, "teacher_right": 0.9499, "same": 0.5886, "photos_per_s": 448, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"args": {"data": "/work/pilot", "teacher": "/work/old/picture-336.pth", "out": "/work/p-mnv4", "model": "mobilenetv4_conv_medium.e250_r384_in12k", "depth": "None", "init": "None", "side": "320", "photos": "1500000", "batch": "192", "lr": "0.001", "body_rate": "0.5", "layer_decay": "0.9", "weight_decay": "0.05", "warmup": "300", "label": "0.25", "features": "1.0", "fit": "200", "drop_path": "0.0", "smallest": "0.35", "workers": "7", "checks": "10", "seed": "0"}, "photos": 669330, "after_step": 781, "parameters": 11739226}
+{"step": 800, "of": 7812, "loss": 2.8758, "teacher": 1.7291, "label": 2.2918, "features": 1.006, "right": 0.5282, "teacher_right": 0.9542, "same": 0.5365, "photos_per_s": 52, "waiting_for_data": 0.012, "gpu_gb": 10.0}
+{"step": 1000, "of": 7812, "loss": 2.7431, "teacher": 1.6343, "label": 2.1991, "features": 0.9676, "right": 0.5445, "teacher_right": 0.9506, "same": 0.5495, "photos_per_s": 449, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 1200, "of": 7812, "loss": 2.5985, "teacher": 1.5415, "label": 2.0844, "features": 0.9213, "right": 0.5653, "teacher_right": 0.9507, "same": 0.5707, "photos_per_s": 448, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 1400, "of": 7812, "loss": 2.4969, "teacher": 1.4797, "label": 1.9983, "features": 0.8876, "right": 0.5833, "teacher_right": 0.9504, "same": 0.5909, "photos_per_s": 448, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 1562, "dev": {"top1": 0.7107, "top5": 0.8911}}
+{"step": 1600, "of": 7812, "loss": 2.384, "teacher": 1.404, "label": 1.9022, "features": 0.8554, "right": 0.5976, "teacher_right": 0.9511, "same": 0.6033, "photos_per_s": 2407, "waiting_for_data": 0.002, "gpu_gb": 10.0}
+{"step": 1800, "of": 7812, "loss": 2.2889, "teacher": 1.3399, "label": 1.8349, "features": 0.8252, "right": 0.609, "teacher_right": 0.9491, "same": 0.6163, "photos_per_s": 448, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 2000, "of": 7812, "loss": 2.2172, "teacher": 1.2923, "label": 1.7828, "features": 0.8022, "right": 0.6233, "teacher_right": 0.9503, "same": 0.6311, "photos_per_s": 448, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 2200, "of": 7812, "loss": 2.1428, "teacher": 1.2441, "label": 1.7124, "features": 0.7816, "right": 0.6316, "teacher_right": 0.9508, "same": 0.6388, "photos_per_s": 449, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 2343, "dev": {"top1": 0.7477, "top5": 0.909}}
+{"step": 2400, "of": 7812, "loss": 2.0902, "teacher": 1.2089, "label": 1.6762, "features": 0.7645, "right": 0.6422, "teacher_right": 0.951, "same": 0.6499, "photos_per_s": 1570, "waiting_for_data": 0.001, "gpu_gb": 10.0}
+{"step": 2600, "of": 7812, "loss": 2.0093, "teacher": 1.1533, "label": 1.6001, "features": 0.7442, "right": 0.6546, "teacher_right": 0.9512, "same": 0.6635, "photos_per_s": 449, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 2800, "of": 7812, "loss": 1.959, "teacher": 1.1146, "label": 1.5525, "features": 0.7349, "right": 0.6651, "teacher_right": 0.9516, "same": 0.6748, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 3000, "of": 7812, "loss": 1.9004, "teacher": 1.0757, "label": 1.5135, "features": 0.7153, "right": 0.674, "teacher_right": 0.9521, "same": 0.6834, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 3124, "dev": {"top1": 0.7701, "top5": 0.921}}
+{"step": 3200, "of": 7812, "loss": 1.8464, "teacher": 1.0342, "label": 1.4735, "features": 0.7024, "right": 0.6849, "teacher_right": 0.9497, "same": 0.6942, "photos_per_s": 1176, "waiting_for_data": 0.001, "gpu_gb": 10.0}
+{"step": 3400, "of": 7812, "loss": 1.8175, "teacher": 1.0195, "label": 1.4507, "features": 0.6902, "right": 0.6875, "teacher_right": 0.951, "same": 0.6974, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 3600, "of": 7812, "loss": 1.6502, "teacher": 0.8842, "label": 1.2634, "features": 0.6712, "right": 0.7312, "teacher_right": 0.9507, "same": 0.7402, "photos_per_s": 467, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 3800, "of": 7812, "loss": 1.5577, "teacher": 0.8107, "label": 1.1714, "features": 0.6569, "right": 0.7501, "teacher_right": 0.9498, "same": 0.7613, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 3905, "dev": {"top1": 0.786, "top5": 0.9267}}
+{"step": 4000, "of": 7812, "loss": 1.5289, "teacher": 0.7924, "label": 1.1649, "features": 0.6433, "right": 0.7551, "teacher_right": 0.9478, "same": 0.7655, "photos_per_s": 983, "waiting_for_data": 0.001, "gpu_gb": 10.0}
+{"step": 4200, "of": 7812, "loss": 1.484, "teacher": 0.763, "label": 1.1257, "features": 0.6302, "right": 0.7624, "teacher_right": 0.9525, "same": 0.7731, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 4400, "of": 7812, "loss": 1.4616, "teacher": 0.7479, "label": 1.1177, "features": 0.6213, "right": 0.7638, "teacher_right": 0.9481, "same": 0.7749, "photos_per_s": 478, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 4600, "of": 7812, "loss": 1.4274, "teacher": 0.726, "label": 1.0894, "features": 0.6105, "right": 0.769, "teacher_right": 0.949, "same": 0.7807, "photos_per_s": 454, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 4686, "dev": {"top1": 0.7936, "top5": 0.9306}}
+{"step": 4800, "of": 7812, "loss": 1.3963, "teacher": 0.7047, "label": 1.0651, "features": 0.6015, "right": 0.7758, "teacher_right": 0.95, "same": 0.7869, "photos_per_s": 792, "waiting_for_data": 0.001, "gpu_gb": 10.0}
+{"step": 5000, "of": 7812, "loss": 1.3591, "teacher": 0.681, "label": 1.0323, "features": 0.5903, "right": 0.7833, "teacher_right": 0.9511, "same": 0.7946, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 5200, "of": 7812, "loss": 1.331, "teacher": 0.6634, "label": 1.0104, "features": 0.5808, "right": 0.7884, "teacher_right": 0.9514, "same": 0.8001, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 5400, "of": 7812, "loss": 1.2976, "teacher": 0.6402, "label": 0.9862, "features": 0.5709, "right": 0.7942, "teacher_right": 0.9524, "same": 0.8068, "photos_per_s": 453, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 5467, "dev": {"top1": 0.8046, "top5": 0.9352}}
+{"step": 5600, "of": 7812, "loss": 1.2742, "teacher": 0.6239, "label": 0.9788, "features": 0.5616, "right": 0.7952, "teacher_right": 0.9501, "same": 0.8071, "photos_per_s": 672, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 5800, "of": 7812, "loss": 1.2444, "teacher": 0.6025, "label": 0.9552, "features": 0.5537, "right": 0.8028, "teacher_right": 0.9505, "same": 0.8144, "photos_per_s": 451, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 6000, "of": 7812, "loss": 1.221, "teacher": 0.5871, "label": 0.9324, "features": 0.5476, "right": 0.807, "teacher_right": 0.9498, "same": 0.8209, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 6200, "of": 7812, "loss": 1.2021, "teacher": 0.5742, "label": 0.9238, "features": 0.5405, "right": 0.8097, "teacher_right": 0.9506, "same": 0.8234, "photos_per_s": 484, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 6248, "dev": {"top1": 0.8108, "top5": 0.9374}}
+{"step": 6400, "of": 7812, "loss": 1.1762, "teacher": 0.5561, "label": 0.8999, "features": 0.5342, "right": 0.8154, "teacher_right": 0.9513, "same": 0.8286, "photos_per_s": 589, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 6600, "of": 7812, "loss": 1.164, "teacher": 0.5474, "label": 0.8964, "features": 0.5294, "right": 0.818, "teacher_right": 0.9507, "same": 0.8321, "photos_per_s": 451, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 6800, "of": 7812, "loss": 1.1565, "teacher": 0.5433, "label": 0.8934, "features": 0.5257, "right": 0.82, "teacher_right": 0.9504, "same": 0.8341, "photos_per_s": 477, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 7000, "of": 7812, "loss": 1.128, "teacher": 0.5232, "label": 0.8593, "features": 0.5207, "right": 0.8257, "teacher_right": 0.9507, "same": 0.8387, "photos_per_s": 464, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 7029, "dev": {"top1": 0.8139, "top5": 0.9388}}
+{"step": 7200, "of": 7812, "loss": 1.0461, "teacher": 0.4556, "label": 0.752, "features": 0.5164, "right": 0.8566, "teacher_right": 0.9494, "same": 0.8696, "photos_per_s": 545, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 7400, "of": 7812, "loss": 1.0417, "teacher": 0.4524, "label": 0.7506, "features": 0.5148, "right": 0.8562, "teacher_right": 0.9502, "same": 0.8695, "photos_per_s": 862, "waiting_for_data": 0.001, "gpu_gb": 10.0}
+{"step": 7600, "of": 7812, "loss": 1.03, "teacher": 0.4439, "label": 0.7413, "features": 0.5118, "right": 0.8582, "teacher_right": 0.9507, "same": 0.8717, "photos_per_s": 865, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 7800, "of": 7812, "loss": 1.0266, "teacher": 0.4423, "label": 0.7348, "features": 0.5111, "right": 0.8613, "teacher_right": 0.9505, "same": 0.8733, "photos_per_s": 864, "waiting_for_data": 0.001, "gpu_gb": 10.0}
+{"step": 7810, "dev": {"top1": 0.8158, "top5": 0.9398}}
+{"step": 7812, "of": 7812, "loss": 1.036, "teacher": 0.4555, "label": 0.7358, "features": 0.5104, "right": 0.8555, "teacher_right": 0.9505, "same": 0.8637, "photos_per_s": 5288, "waiting_for_data": 0.002, "gpu_gb": 10.0}
+{"dev": {"top1": 0.8156, "top5": 0.94}}

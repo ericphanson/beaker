@@ -489,6 +489,59 @@ def species_training() -> Figure:
     return fig
 
 
+@plot
+def species_small_training() -> Figure:
+    """The training of the smaller image network, which imitates the present one."""
+    path = ROOT / "identify" / "results" / "small" / "training.jsonl"
+    about, *rows = map(json.loads, path.read_text().splitlines())
+    batch = int(about["args"]["batch"])
+    log = [row for row in rows if "loss" in row]
+    checks = [row for row in rows if "dev" in row and "step" in row]
+    # Each value is the average over the 200 steps before it, so it belongs to the middle of them.
+    seen = np.array([row["step"] - 100 for row in log]) * batch / 1e6
+    present = 88.4  # the present network on the same validation photos, see identify/README.md
+    fig, (right, loss) = figure(2, 1, height=7.2, sharex=True)
+    for key, color, name in (
+        ("teacher_right", LIGHT_BLUE, "present network, training photos"),
+        ("right", BLUE, "small network, training photos"),
+    ):
+        values = running_median(np.array([100 * row[key] for row in log]), 5)
+        right.plot(seen, values, color=color, label=name)
+    ends = [row["step"] * batch / 1e6 for row in checks]
+    scores = [100 * row["dev"]["top1"] for row in checks]
+    right.plot(ends, scores, color=ORANGE)
+    dot(right, ends, scores, ORANGE, size=7, label="small network, validation photos")
+    label(right, ends[-1], scores[-1], f"{scores[-1]:.1f}%", dx=-4, dy=-12, ha="center")
+    right.axhline(present, color=GRAY, linewidth=1, linestyle=(0, (5, 4)))
+    text = f"present network, validation photos: {present}%"
+    label(right, 0.2, present, text, dx=0, dy=8, color=GRAY)
+    for (key, name), color in zip(
+        (
+            ("label", "label of the photo"),
+            ("teacher", "answers of the present network"),
+            ("features", "features of the present network"),
+        ),
+        (AQUA, BLUE, YELLOW),
+        strict=True,
+    ):
+        values = running_median(np.array([row[key] for row in log]), 5)
+        loss.plot(seen, values, color=color, label=name)
+    for x in np.arange(0, seen[-1], about["photos"] / 1e6)[1:]:
+        for axes in (right, loss):
+            axes.axvline(x, color=GRID, linewidth=1, zorder=0)
+    right.set_title("Species correct (%)")
+    loss.set_title("Loss")
+    right.set_ylim(74, 94)
+    loss.set_ylim(0, 1.8)
+    loss.set_xlim(0, 12.2)
+    loss.set_xlabel("Samples seen in training (millions)")
+    right.legend(loc="lower right")
+    loss.legend(loc="upper right")
+    for axes in (right, loss):
+        axes.grid(axis="x", visible=False)
+    return fig
+
+
 def read_species_curves() -> dict[tuple[str, str], np.ndarray]:
     """For each kind of test photo and `with` or `without` location: threshold, photos, named, correct, expected."""
     curves = {}
