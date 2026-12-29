@@ -551,7 +551,7 @@ fn another_setting_reads_the_photos_again_and_stays() {
     wait_for_end(&mut gui);
     click(&mut gui, "Settings");
     let mut settings = gui.state().settings.clone();
-    settings.rules.keep += 1;
+    settings.rules = crate::sheets::rules::with_limit(settings.rules, Some(12.0));
     settings.size = crate::settings::Size::Large;
     let ctx = gui.ctx.clone();
     gui.state_mut()
@@ -955,8 +955,6 @@ fn late_birds_wait(is_selected: bool) {
     click(&mut gui, "Done");
     assert_sees(&gui, &["4 birds not in it yet"]);
     click(&mut gui, "Add");
-    // The birds would look at a mouse that stays there.
-    gui.event(Event::PointerGone);
     rest(&mut gui);
     assert!(!sees(&gui, "not in it yet"));
     let after = birds(&gui);
@@ -1089,26 +1087,68 @@ fn a_collage_that_breaks_once_stays() {
 }
 
 #[test]
-fn birds_look_at_a_finger_beside_them() {
-    use egui::TouchPhase::{End, Start};
+fn birds_look_only_at_the_circle() {
+    use egui::TouchPhase::{End, Move, Start};
     let mut gui = collages_at(60.0, [390.0, 664.0]);
     rest(&mut gui);
     let first = birds(&gui);
-    let at = gui.state().views.collages.a_gap();
-    touch(&mut gui, Start, at);
+    assert!(first.iter().all(|one| one.2 == 0.0 && !one.3));
+    // Neither a finger nor a mouse beside the birds changes anything.
+    let gap = gui.state().views.collages.a_gap();
+    let other = [390.0 - gap[0], 300.0];
+    touch(&mut gui, Start, gap);
+    touch(&mut gui, Move, other);
     gui.run_steps(30);
+    assert_eq!(birds(&gui), first);
+    touch(&mut gui, End, other);
+    gui.hover_at(egui::Pos2::from(gap));
+    gui.run_steps(30);
+    rest(&mut gui);
+    assert_eq!(birds(&gui), first);
+
+    click(&mut gui, "Adjust");
+    // It is the last one in a row that a phone scrolls.
+    gui.get_by_label("Where I point").click_accesskit();
+    rest(&mut gui);
     let looking = birds(&gui);
     assert_ne!(looking, first);
-    // They still do after a while.
-    gui.run_steps(60);
-    let other = [390.0 - at[0], 300.0];
-    touch(&mut gui, egui::TouchPhase::Move, other);
+    gui.hover_at(egui::Pos2::from(other));
     gui.run_steps(30);
-    assert_ne!(birds(&gui), looking);
-    touch(&mut gui, End, other);
-    gui.run_steps(70);
+    assert_eq!(birds(&gui), looking);
+
+    // The circle can lie on a bird, which stays where it is.
+    let from = gui.state().views.collages.pin_on_screen().unwrap();
+    let to = [from[0] - 80.0, from[1] + 40.0];
+    touch(&mut gui, Start, from);
+    for part in [0.25, 0.5, 0.75, 1.0] {
+        let at = [from[0] - 80.0 * part, from[1] + 40.0 * part];
+        touch(&mut gui, Move, at);
+        gui.step();
+    }
+    gui.run_steps(60);
+    let turned = birds(&gui);
+    assert_ne!(turned, looking);
+    touch(&mut gui, End, to);
+    let pin = gui.state().views.collages.pin_on_screen().unwrap();
+    assert!((egui::Pos2::from(pin) - egui::Pos2::from(to)).length() < 1.0);
     rest(&mut gui);
-    assert_eq!(moved(&first, &birds(&gui)), 0);
+    assert_eq!(
+        moved(&turned, &birds(&gui)),
+        0,
+        "the picture is what was seen"
+    );
+    assert!(!sees(&gui, "Take out"));
+    gui.state_mut().views.collages.undo();
+    rest(&mut gui);
+    assert_eq!(moved(&looking, &birds(&gui)), 0);
+
+    // A touch beside the birds brings it there.
+    let gap = gui.state().views.collages.a_gap();
+    touch(&mut gui, Start, gap);
+    touch(&mut gui, End, gap);
+    rest(&mut gui);
+    let pin = gui.state().views.collages.pin_on_screen().unwrap();
+    assert!((egui::Pos2::from(pin) - egui::Pos2::from(gap)).length() < 1.0);
 }
 
 #[test]
@@ -1792,6 +1832,24 @@ fn a_limit_for_the_detail_leaves_out_a_series() {
 }
 
 #[test]
+fn beaker_keeps_the_best_shot_or_all_sharp_ones() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let kept = |gui: &Gui| [0, 1, 2].map(|photo| gui.state().collection.keeps(photo));
+    assert_eq!(kept(&gui), [false, false, true]);
+    gui.state_mut().apply(Action::Show(Over::Rules), &ctx);
+    step(&mut gui);
+    assert!(!sees(&gui, "Least sharpness"));
+    click(&mut gui, "All sharp ones");
+    assert_eq!(gui.state().settings.rules.detail, Some(11.5));
+    assert_sees(&gui, &["Least sharpness"]);
+    assert_eq!(kept(&gui), [true; 3]);
+    click(&mut gui, "The best shot");
+    assert_eq!(gui.state().settings.rules, Default::default());
+    assert_eq!(kept(&gui), [false, false, true]);
+}
+
+#[test]
 fn a_series_is_split_by_pose() {
     let mut gui = analyzed();
     let ctx = gui.ctx.clone();
@@ -1811,6 +1869,40 @@ fn a_series_is_split_by_pose() {
     gui.state_mut().apply(go, &ctx);
     step(&mut gui);
     assert_sees(&gui, &["This photo is in no series", "show another pose"]);
+}
+
+#[test]
+fn choosing_the_best_shot_keeps_the_one_beside_it() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let go = Action::Visit(Place::Series, Step::Series(0, 0));
+    gui.state_mut().apply(go, &ctx);
+    step(&mut gui);
+    // The name of what is over a picture, and not of the shot in the film
+    let pictures = |gui: &Gui| [1, 2, 3].map(|shot| sees(gui, &format!("Shot {shot}, ")));
+    assert_eq!(pictures(&gui), [true, false, true]);
+    let click_on = |gui: &mut Gui, shot: &str| {
+        let at = gui.get_by_label_contains(shot).rect().center();
+        gui.event(Event::PointerMoved(at));
+        gui.event(button(at, true));
+        step(gui);
+        gui.event(button(at, false));
+        step(gui);
+    };
+    for _ in 0..2 {
+        click_on(&mut gui, "Shot 3 of 3");
+        let last = gui.state().nav.steps().last().cloned();
+        assert_eq!(last, Some(Step::Series(0, 2)));
+        assert_eq!(pictures(&gui), [true, false, true]);
+    }
+    click_on(&mut gui, "Shot 2 of 3");
+    assert_eq!(pictures(&gui), [false, true, true]);
+
+    // The button says what it will do.
+    click(&mut gui, "Show only the current shot");
+    assert_eq!(pictures(&gui), [false, true, false]);
+    click(&mut gui, "Compare with the best shot");
+    assert_eq!(pictures(&gui), [false, true, true]);
 }
 
 #[test]
@@ -1918,7 +2010,7 @@ fn open_a_bird(gui: &mut Gui) {
 }
 
 #[test]
-fn boxes_and_directions_are_shown_and_hidden() {
+fn one_button_shows_and_hides_boxes_and_directions() {
     let mut gui = opened([390.0, 844.0]);
     let answers = answers().into_iter().enumerate();
     let news = answers.map(|(photo, answer)| News::Analyzed(photo, answer));
@@ -1927,22 +2019,21 @@ fn boxes_and_directions_are_shown_and_hidden() {
     gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
     step(&mut gui);
     open_a_bird(&mut gui);
-    let chosen = |gui: &Gui| (gui.state().settings.boxes, gui.state().settings.directions);
-    assert_eq!(chosen(&gui), (None, None));
-    click(&mut gui, "Boxes");
-    assert_eq!(chosen(&gui), (Some(true), None));
-    click(&mut gui, "Direction");
-    click(&mut gui, "Boxes");
-    assert_eq!(chosen(&gui), (Some(false), Some(true)));
+    let chosen = |gui: &Gui| gui.state().settings.boxes;
+    assert_eq!(chosen(&gui), None);
+    click(&mut gui, "Show boxes");
+    assert_eq!(chosen(&gui), Some(true));
+    click(&mut gui, "Hide boxes");
+    assert_eq!(chosen(&gui), Some(false));
     // On a computer, a single photo has them until somebody hides them.
     let mut gui = analyzed();
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
     step(&mut gui);
     open_a_bird(&mut gui);
-    press(&mut gui, Key::D);
+    assert_sees(&gui, &["Hide boxes"]);
     press(&mut gui, Key::B);
-    assert_eq!(chosen(&gui), (Some(false), Some(false)));
+    assert_eq!(chosen(&gui), Some(false));
 }
 
 /// Files that are being written.
@@ -2229,7 +2320,10 @@ fn the_command_of_a_collage_leaves_out_what_was_taken_out() {
     click(&mut gui, "Save");
     let before = file(&mut gui).command;
     press(&mut gui, Key::Escape);
-    let at = gui.state().views.collages.a_bird();
+    // One that is alone in its photo.
+    let all = places(&gui);
+    let is_alone = |bird: &Item| all.keys().filter(|one| one.photo == bird.photo).count() == 1;
+    let at = *all.iter().find(|(bird, _)| is_alone(bird)).unwrap().1;
     gui.event(Event::PointerMoved(at.into()));
     gui.event(button(at.into(), true));
     gui.event(button(at.into(), false));

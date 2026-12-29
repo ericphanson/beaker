@@ -13,7 +13,6 @@ pub enum Icon {
     Back,
     Scissors,
     Boxes,
-    Direction,
 }
 
 impl Icon {
@@ -81,7 +80,7 @@ impl Icon {
                     }
                 }
             }
-            // The corners around a bird, and the arrow at its head, as `parts` draws them.
+            // The corners around a bird, as `parts` draws them. Without the bird, they would mean the full screen.
             Icon::Boxes => {
                 for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                     line(&[
@@ -90,10 +89,7 @@ impl Icon {
                         at(8.5 * x, 2.5 * y),
                     ]);
                 }
-            }
-            Icon::Direction => {
-                line(&[at(-8.0, 5.0), at(8.0, -5.0)]);
-                line(&[at(1.0, -6.0), at(8.0, -5.0), at(5.0, 1.4)]);
+                painter.circle_filled(at(0.0, 0.0), 2.6, color);
             }
             Icon::Find => {
                 painter.circle_stroke(at(-1.5, -1.5), 5.6, stroke);

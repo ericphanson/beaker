@@ -648,6 +648,7 @@ dependencies = [
  "log",
  "rayon",
  "rustix 1.1.2",
+ "serde_json",
 ]
 
 [[package]]

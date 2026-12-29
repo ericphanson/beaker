@@ -535,7 +535,9 @@ impl Plan {
             if rules.by_pose {
                 say("--by-pose");
             }
-            if rules.keep != KEEP {
+            if rules.keep == u16::MAX {
+                say("--keep all");
+            } else if rules.keep != KEEP {
                 say(&format!("--keep {}", rules.keep));
             }
             if let Some(least) = rules.detail {
@@ -848,13 +850,13 @@ mod tests {
         let rules = Rules {
             gap: 30.0,
             by_pose: true,
-            keep: 2,
+            keep: u16::MAX,
             detail: Some(11.5),
         };
         let best = best.command(&["a".into()], &Options::default(), &rules);
         assert_eq!(
             best.unwrap(),
-            "beaker cull -o best --gap 30 --by-pose --keep 2 --min-detail 11.5 a"
+            "beaker cull -o best --gap 30 --by-pose --keep all --min-detail 11.5 a"
         );
         let ratings = Plan {
             what: What::Ratings,

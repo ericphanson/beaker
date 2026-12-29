@@ -124,6 +124,7 @@ beaker cull --sheet choice.html photos/    # show which shots would be kept, on 
 beaker cull -o best/ photos/               # copy the photos to keep to another directory
 beaker cull --xmp photos/                  # save star ratings in XMP sidecar files
 beaker cull --min-detail 11.5 photos/      # also reject the best shot of a series if it is blurry
+beaker cull --keep all --min-detail 11.5 photos/   # keep every sharp shot instead of the best one
 beaker cull --by-pose photos/              # keep the best shot of each pose in a series
 ```
 
@@ -245,11 +246,22 @@ All coordinates are in pixels, after applying the EXIF orientation.
 
 **Try it in your browser: [ericphanson.github.io/beaker](https://ericphanson.github.io/beaker/).** It works on phones as well as on computers, opens with example photos, and your own photos stay on your device.
 
-It also runs as a normal program on your computer, which is faster for many photos. The releases don't include it yet, so you need to build it from a clone of this repository:
+It also runs as a normal program on your computer, which is faster for many photos. The releases don't include it yet, so you need to build it with [Rust](https://rustup.rs) from a clone of this repository:
 
 ```bash
-cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
+cargo run --release --manifest-path beaker-gui/Cargo.toml
 ```
+
+Once it is open, choose photos or folders, or drop them on it.
+
+You can also run the web version on your own computer. This needs Rust, [just](https://just.systems), Python 3 and [Node.js](https://nodejs.org):
+
+```bash
+just web-setup    # only once: installs the tools that compile Rust for browsers
+just web
+```
+
+Then open <http://localhost:8080/beaker/>.
 
 ## Rust library
 

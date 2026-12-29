@@ -317,7 +317,7 @@ impl Film {
         };
         response
             .on_hover_and_drag_cursor(CursorIcon::ResizeVertical)
-            .on_hover_text("Drag it up: beaker keeps no shot below the line");
+            .on_hover_text("Drag it up, and beaker keeps every shot above the line");
         let (new, is_held) = new?;
         let new = new.round().min(MOST);
         let least = scale.start().max(1.0);

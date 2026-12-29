@@ -6,13 +6,14 @@ use beaker::session::Device;
 use beaker::watch::megabytes;
 use egui::{Color32, RichText, Sense, Ui};
 
+use super::rules::Choosing;
 use super::{choice, line, quiet, section, End, Sheet};
 use crate::style::{bold, field, ink, pencil, red, SMALL, STAGES};
 use crate::view::{Action, Cx};
 use crate::widgets::{self, Button};
 use crate::work::{self, Options};
 
-const KEYS: [(&str, &str); 15] = [
+const KEYS: [(&str, &str); 14] = [
     ("/", "Find by name"),
     ("F", "Show or hide the filters"),
     ("Esc", "Back"),
@@ -26,8 +27,7 @@ const KEYS: [(&str, &str); 15] = [
     ("K  X  U", "Keep, reject, or leave the choice to beaker"),
     ("V", "Show only the best shots of each series"),
     ("1 to 5", "Give stars"),
-    ("B", "Show or hide the boxes around birds"),
-    ("D", "Show or hide where head and body point"),
+    ("B", "Show or hide boxes and directions of birds"),
     ("Ctrl Z", "Undo; with Shift, redo"),
     (
         "Ctrl S",
@@ -53,12 +53,12 @@ const THREADS: [(Option<usize>, &str); 4] = [
 
 /// Seconds after which a new series begins, and how many shots to keep of each.
 const GAPS: [(f64, &str); 4] = [(1.0, "1 s"), (2.0, "2 s"), (5.0, "5 s"), (30.0, "30 s")];
-const KEEPS: [(u16, &str); 4] = [(1, "1"), (2, "2"), (3, "3"), (5, "5")];
 
 /// The size of the kept files is worked out once each time the sheet is opened.
 #[derive(Default)]
 pub struct Page {
     bytes: Option<u64>,
+    choosing: Choosing,
     /// The place for photos without one, as it was typed.
     near: Option<String>,
     /// Whether to begin there.
@@ -94,11 +94,7 @@ impl Sheet for Page {
         if let Some(k) = choice(ui, title, &GAPS.map(|(_, text)| text), chosen(gap)) {
             change(cx, |settings| settings.rules.gap = GAPS[k].0);
         }
-        let keep = KEEPS.iter().position(|(keep, _)| *keep == rules.keep);
-        let title = "Shots to keep of each series";
-        if let Some(k) = choice(ui, title, &KEEPS.map(|(_, text)| text), chosen(keep)) {
-            change(cx, |settings| settings.rules.keep = KEEPS[k].0);
-        }
+        self.choosing.keep(ui, cx);
         section(ui, "Appearance");
         let looks = [None, Some(false), Some(true)];
         let own = looks
