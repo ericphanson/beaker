@@ -54,7 +54,8 @@ pub fn knob(
     if let (true, Some((from, origin)), Some(at)) = (
         response.dragged() || response.drag_stopped(),
         start(ui),
-        ui.input(|input| input.pointer.latest_pos()),
+        // A finger that lets go has no latest position.
+        ui.input(|input| input.pointer.interact_pos()),
     ) {
         let moved = at - origin;
         let to = from + (moved.x - moved.y) / TRAVEL * (most - least);

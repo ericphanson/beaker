@@ -1466,6 +1466,29 @@ fn a_touch_brings_the_piece_and_knobs_shape_it() {
 }
 
 #[test]
+fn a_finger_turns_a_knob() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = flower(PHONE);
+    let piece = |gui: &Gui| gui.state().views.collages.piece();
+    let first = piece(&gui);
+    let knob = gui.get_by_label_contains("Turn: ").rect().center();
+    touch(&mut gui, Start, [knob.x, knob.y]);
+    for y in [10.0, 20.0, 30.0] {
+        touch(&mut gui, Move, [knob.x, knob.y - y]);
+    }
+    let turned = piece(&gui);
+    assert!(turned != first);
+    touch(&mut gui, End, [knob.x, knob.y - 30.0]);
+    settle(&mut gui);
+    // It is over, and can be undone.
+    assert_eq!(piece(&gui), turned);
+    gui.get_by_label("Flower");
+    click(&mut gui, "Undo");
+    settle(&mut gui);
+    assert_eq!(piece(&gui), first);
+}
+
+#[test]
 fn a_flower_of_another_bird_begins_with_its_own_piece() {
     let mut gui = flower([1440.0, 900.0]);
     let photo = "The piece of the photo that is repeated";

@@ -457,7 +457,7 @@ impl Collages {
         in_photo: impl Fn(Pos2) -> Point,
     ) {
         let start = response.id.with("start");
-        let at = ui.input(|input| input.pointer.latest_pos());
+        let at = ui.input(|input| input.pointer.interact_pos());
         if response.drag_started() {
             let origin = ui.input(|input| input.pointer.press_origin());
             if let Some(origin) = origin {
