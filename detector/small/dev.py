@@ -25,8 +25,10 @@ import metrics  # noqa: E402
 import teachers  # noqa: E402
 from data import BIRD, CLASSES, Labels  # noqa: E402
 from teachers import distinct  # noqa: E402
+from val2 import photos as second  # noqa: E402
 
 LEAST, FALSE = 0.05, 0.142
+RATES, MOST = np.geomspace(0.05, 0.3, 8), 5
 MEAN, STD = np.float32([0.485, 0.456, 0.406]), np.float32([0.229, 0.224, 0.225])
 
 
@@ -240,6 +242,26 @@ def false_rate(found: pd.DataFrame, chosen: list[dict], most: int | None = None)
     return float(many.clip(upper=most).sum() / sum(p["whole"] for p in chosen))
 
 
+def levels(found: pd.DataFrame, chosen: list[dict]) -> dict:
+    """The mean share of birds found (%) at eight rates from 0.05 to 0.3 false boxes per photo, like in compare.py. No more
+    than five of them count in a photo. A single rate is a noisier measure, because it depends on a few photos."""
+    seen, wrong = teachers.results(chosen, found[found.kind == BIRD])
+    wrong = wrong.sort_values("score", ascending=False)
+    wrong = np.append(wrong.score[wrong.groupby("id").cumcount() < MOST], 0.0)
+    many = (RATES * sum(p["whole"] for p in chosen)).astype(int)
+    limits = wrong[np.minimum(many, len(wrong) - 1)]
+    share = (seen.score.to_numpy()[:, None] > limits).mean(1)
+    own = ~seen.set.str.startswith("pack ") & (seen.set != "flocks")
+    groups = {"dev": own, "flocks": seen.set == "flocks"}
+    if seen.set.str.startswith("val2").all():
+        # Everyday photos and those from nature count the same.
+        groups = {name: seen.set == name for name in ("val2 everyday", "val2 nature")}
+    line = {name: 100 * float(share[mask].mean()) for name, mask in groups.items()}
+    if "dev" not in line:
+        line["val2"] = sum(line.values()) / len(line)
+    return {name: round(value, 2) for name, value in line.items()}
+
+
 def differences(
     first: pd.DataFrame,
     second: pd.DataFrame,
@@ -345,10 +367,17 @@ def parts(found: pd.DataFrame, data: Path) -> dict:
     return {short: round(float(said[name]), 3) for short, name in names.items()}
 
 
-def summary(network, data: Path, workers: int = 8, false: float = FALSE) -> dict:
-    chosen = teachers.photos(data)
-    found = predict(network, data / "photos", [p["id"] for p in chosen], workers)
-    return birds(found, chosen, false)[0] | parts(found, data)
+def summary(
+    network, data: Path, workers: int = 8, false: float = FALSE
+) -> tuple[dict, dict]:
+    """What the network finds on the first validation set, and its levels on both."""
+    chosen, more = teachers.photos(data), second(data / "val2")
+    found, other = (
+        predict(network, folder / "photos", [p["id"] for p in photos], workers)
+        for folder, photos in ((data, chosen), (data / "val2", more))
+    )
+    line = birds(found, chosen, false)[0] | parts(found, data)
+    return line, levels(found, chosen) | levels(other, more)
 
 
 def opened(path: str, dfine: Path):
@@ -381,8 +410,19 @@ def main() -> None:
         help="false boxes per photo: all, and with at most 5 in a photo",
     )
     parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument(
+        "--levels",
+        action="store_true",
+        help="only the mean recall at eight rates of false boxes, on both validation sets",
+    )
     args = parser.parse_args()
     data = args.data.resolve()
+    if args.levels:
+        for detector in args.detectors:
+            name, path = detector.split("=", 1)
+            network = opened(path, args.dfine and args.dfine.resolve())
+            print(name, json.dumps(summary(network, data, args.workers)), flush=True)
+        return
     chosen, lines, first = teachers.photos(data), {}, None
     false = tuple(args.false) if args.false else None
     for detector in args.detectors:

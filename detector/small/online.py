@@ -2,7 +2,8 @@
 
 The present detector sees each batch, after cropping and mosaics. Its boxes without a label become soft labels: their score
 is the goal for the query that fits best. Photos in which people found no bird get none. Its feature map, which has a
-stride of 16 pixels, is the goal for the map of the small detector with the same stride.
+stride of 16 pixels, is the goal for the map of the small detector with the same stride. Without the features, the present
+detector only sees the photos that can get soft labels, which saves half of its time.
 """
 
 from pathlib import Path
@@ -46,20 +47,30 @@ class Teacher:
         view = photos
         if view.shape[-1] != SIDE:
             view = F.interpolate(photos, SIDE, mode="bilinear", antialias=True)
+        birds = targets["photo"][targets["labels"] == 0].bincount(minlength=len(photos))
+        fit = ~targets["empty"].bool() & (birds <= self.crowd)
+        rows = torch.arange(len(photos), device=photos.device)
+        if "features" not in self.learn:
+            rows = fit.nonzero()[:, 0]
+            if not len(rows):
+                return targets
+            view = view[rows]
         with torch.autocast("cuda", torch.bfloat16):
             out = self.net(self.normalise(view * 255))
-        targets = dict(targets, features=self.maps[0].float())
+        targets = dict(targets)
+        if "features" in self.learn:
+            targets["features"] = self.maps[0].float()
         if "scores" in self.learn:
             scores = out["pred_logits"].float().sigmoid()[..., : len(CLASSES)]
-            targets |= self.softened(targets, out["pred_boxes"].float(), scores)
+            scores[..., 0] *= fit[rows][:, None]
+            boxes = out["pred_boxes"].float()
+            targets |= self.softened(targets, boxes, scores, rows, len(photos))
         return targets
 
-    def softened(self, targets: dict, boxes: torch.Tensor, scores: torch.Tensor):
-        keep = scores >= LEAST
-        many = targets["photo"][targets["labels"] == 0].bincount(minlength=len(scores))
-        keep[..., 0] &= (~targets["empty"].bool() & (many <= self.crowd))[:, None]
-        photo, query, kind = keep.nonzero(as_tuple=True)
-        found, score = boxes[photo, query], scores[photo, query, kind]
+    def softened(self, targets: dict, boxes, scores, rows, photos: int) -> dict:
+        """`rows` are the photos that the present detector has seen."""
+        row, query, kind = (scores >= LEAST).nonzero(as_tuple=True)
+        found, score, photo = boxes[row, query], scores[row, query, kind], rows[row]
         labels, owner, truth = (targets[k] for k in ("labels", "photo", "boxes"))
         # Boxes of another photo or kind lie elsewhere, so one comparison serves for all.
         away = lambda photo, kind: (4.0 * photo + 1000.0 * kind)[:, None]  # noqa: E731
@@ -89,7 +100,7 @@ class Teacher:
             "has_orient": both("has_orient", score.new_zeros(n)),
             "pose": both("pose", score.new_full((n, 6), float("nan"))),
             "soft": order >= len(owner),
-            "counts": places.bincount(minlength=len(scores)).cpu().numpy(),
+            "counts": places.bincount(minlength=photos).cpu().numpy(),
             "denoised": [moved[rows] for rows in targets["denoised"]],
         }
 
