@@ -68,6 +68,8 @@ pub struct About {
     /// The size of the head divided by the width of its edges. It tells how large the bird can be shown
     /// before it looks blurry.
     pub detail: Option<f32>,
+    /// The part of the photo that the picture shows, in widths of the photo. `None` if the picture is all there is.
+    pub part: Option<Rect>,
     /// The sides (left, top, right, bottom) on which the picture ends where the photo ended.
     pub at_edge: [bool; 4],
     /// `None` until somebody or a model has looked.
@@ -230,6 +232,13 @@ impl Bird {
         (pixel - self.middle) / self.unit
     }
 
+    /// The part of the photo that the picture shows, in widths of the photo.
+    pub fn part(&self) -> Rect {
+        let (width, height) = self.pixels.dimensions();
+        let whole = Rect::of_size(Point::new(1.0, height as f32 / width as f32));
+        self.about.part.unwrap_or(whole)
+    }
+
     /// See [`About::looks_at_us`].
     pub fn looks_at_us(&self) -> bool {
         self.about.looks_at_us()
@@ -329,6 +338,13 @@ fn trimmed(pixels: RgbaImage, mut about: About) -> Option<(RgbaImage, About)> {
     for part in parts.chain(&mut about.eyes) {
         part.area = part.area.map(|p| p - corner);
     }
+    let whole = Point::new(pixels.width() as f32, pixels.height() as f32);
+    let part = about.part;
+    let part = part.unwrap_or(Rect::of_size(whole / whole.x));
+    let scale = part.size().x / whole.x;
+    let from = Point::new(part.left, part.top) + corner * scale;
+    let size = Point::new(width as f32, height as f32) * scale;
+    about.part = Some(Rect::around([from, from + size]));
     Some((
         crop_imm(&pixels, left, top, width, height).to_image(),
         about,

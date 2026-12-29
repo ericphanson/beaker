@@ -1377,6 +1377,40 @@ fn collage_has_patterns_and_prints() {
 }
 
 #[test]
+fn collage_repeats_a_piece_that_is_chosen_by_hand() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
+    let make = |options: &[&str]| {
+        folder.json(&[&["collage", "a.jpg", "--size=300x200"], options].concat());
+        image::open(folder.path("collage.png")).unwrap()
+    };
+    // On a plain color, it is the same part of the photo.
+    for layout in ["--layout=flower", "--layout=tiles"] {
+        for paper in ["--background=auto", "--background=white"] {
+            let made = [
+                &[][..],
+                &["--piece=0.7,0.35,0.2,180"],
+                &["--piece=0.7,0.35,0.2,-270"],
+            ];
+            let made = made.map(|piece| make(&[&[layout, paper], piece].concat()));
+            assert!(made[0] != made[1], "{layout} {paper}");
+            assert!(made[1] != made[2], "{layout} {paper}");
+        }
+    }
+    let squares = make(&["--layout=tiles", "--piece=0.7,0.35,0.2,180,p4m"]);
+    assert!(squares != make(&["--layout=tiles", "--piece=0.7,0.35,0.2,180"]));
+    for wrong in [
+        &["--piece=0.7,0.35,0.2,180"][..],
+        &["--layout=flower", "--piece=0.7,0.35,0.2"],
+        &["--layout=flower", "--piece=0.7,0.35,0,180"],
+        &["--layout=tiles", "--piece=0.7,0.35,0.2,180,p7"],
+        &["--layout=flower", "--piece=0.7,0.35,0.2,180", "b.jpg"],
+    ] {
+        let told = folder.beaker(&[&["collage", "a.jpg"], wrong].concat());
+        assert_eq!(told.status.code(), Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
 fn collage_keeps_the_colors_of_cutouts() {
     let folder = Folder::new();
     // Dark, with a yellow rim that one can see through.

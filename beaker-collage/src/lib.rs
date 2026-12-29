@@ -33,7 +33,9 @@
 //! few [`pattern::Choices`]. The modules of [`pattern`] have more to choose from, for a program in which a
 //! person changes a pattern. Flowers and tiles look best with the leaves and the sky of the photo, for which
 //! [`pattern::kaleidoscope::Source`] needs the part of the photo around the head
-//! ([`pattern::kaleidoscope::Head::surroundings`]).
+//! ([`pattern::kaleidoscope::Head::surroundings`]). A person can choose the piece that is repeated
+//! ([`Choices::piece`](pattern::Choices::piece)), and [`pattern::kaleidoscope::Kaleidoscope::area`] tells which part
+//! of the photo it needs.
 //!
 //! [`print::print`] prints a [`print::Scene`] in a few inks. A scene is an arrangement or any picture with a
 //! transparent background, and has a center from which the lines start.

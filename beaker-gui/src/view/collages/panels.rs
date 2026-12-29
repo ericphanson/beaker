@@ -11,10 +11,11 @@ use super::choose::close_up;
 use super::film::tile;
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
+use crate::frame::Frame;
 use crate::nav::Step;
 use crate::style::{blue, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Action, Cx, Drawer, Tab, Tone};
-use crate::widgets::{self, knob, Button, Turned};
+use crate::widgets::{self, knob, Button, Turned, KNOB};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -59,6 +60,9 @@ pub const PRINTS: u32 = 100;
 const TILE: f32 = 84.0;
 const TILE_ON_DESK: f32 = 96.0;
 const PORTRAIT: f32 = 56.0;
+/// The height of the picture on which the piece of a photo is dragged.
+const PICKER: f32 = 156.0;
+const PICKER_ON_DESK: f32 = 220.0;
 
 impl Drawer for Collages {
     fn tabs(&self, cx: &Cx) -> Vec<Tab> {
@@ -93,7 +97,7 @@ impl Drawer for Collages {
     }
 
     fn is_low(&self) -> bool {
-        true
+        !self.kind().is_from_photo()
     }
 }
 
@@ -171,26 +175,41 @@ impl Collages {
             }
             ui.add_space(10.0);
         }
-        let (first, more) = self.choice.recipe.knobs(kind);
+        let (mut first, more) = self.choice.recipe.knobs(kind);
+        if kind.is_from_photo() {
+            first.extend([Knob::Piece, Knob::Angle]);
+        }
         let has_more = !more.is_empty();
         let mut change = None;
         let shown = first
             .into_iter()
             .chain(more.into_iter().filter(|_| self.is_more));
         let shown = Vec::from_iter(shown);
-        row(ui, "knobs", cx, 8.0, |ui, _| {
-            for one in shown {
-                if let Some(turned) = self.knob(ui, one, kind) {
-                    change = Some((one, turned));
-                }
+        // On a phone, the picker is beside the knobs, because a finger on it moves the piece, and cannot scroll to it.
+        let is_beside = kind.is_from_photo() && cx.frame == Frame::Hand;
+        let across = ui.available_width();
+        if is_beside {
+            let two = 2.0 * KNOB.x + 6.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                self.picker(ui, vec2(across - two - 10.0, PICKER));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    for two in shown.chunks(2) {
+                        let turned = ui.horizontal(|ui| self.knobs(ui, two, false)).inner;
+                        change = change.take().or(turned);
+                    }
+                });
+            });
+        } else {
+            row(ui, "knobs", cx, 8.0, |ui, _| {
+                change = self.knobs(ui, &shown, has_more);
+            });
+            if kind.is_from_photo() {
+                ui.add_space(10.0);
+                self.picker(ui, vec2(across, (0.75 * across).min(PICKER_ON_DESK)));
             }
-            if has_more && !self.is_more {
-                let more = Button::new("More").look(widgets::Look::Bare);
-                if more.height(56.0).show(ui).clicked() {
-                    self.is_more = true;
-                }
-            }
-        });
+        }
         if let Some((one, turned)) = change {
             self.turn(one, turned);
         }
@@ -201,8 +220,26 @@ impl Collages {
         }
     }
 
+    /// Shows these knobs, and a button for the others. Returns what was done to one.
+    fn knobs(&mut self, ui: &mut Ui, shown: &[Knob], has_more: bool) -> Option<(Knob, Turned)> {
+        let kind = self.kind();
+        let mut change = None;
+        for &one in shown {
+            if let Some(turned) = self.knob(ui, one, kind) {
+                change = Some((one, turned));
+            }
+        }
+        if has_more && !self.is_more {
+            let more = Button::new("More").look(widgets::Look::Bare);
+            if more.height(56.0).show(ui).clicked() {
+                self.is_more = true;
+            }
+        }
+        change
+    }
+
     fn knob(&self, ui: &mut Ui, one: Knob, kind: Kind) -> Option<Turned> {
-        let (value, is_own) = self.choice.recipe.value(one, kind, self.size);
+        let (value, is_own) = self.knob_value(one);
         let range = one.range(kind);
         // While one is turned, the others are quiet.
         let is_quiet = self.turning.is_some_and(|turning| turning != one);
@@ -211,7 +248,8 @@ impl Collages {
                 ui.multiply_opacity(0.3);
             }
             let text = one.text(value);
-            knob(ui, one.title(kind), &text, value, range, is_own)
+            let goes_round = one == Knob::Angle;
+            knob(ui, one.title(kind), &text, value, range, goes_round, is_own)
         })
         .inner
     }
@@ -255,8 +293,7 @@ impl Collages {
         let fixed = PAPERS.into_iter();
         papers.extend(fixed.map(|(name, color)| (Paper::Color(color), color, name.into())));
         // The paper is a part of a print, and some patterns fill the picture.
-        let can_be_empty = self.choice.recipe.print.is_none()
-            && !matches!(kind, Kind::Flower | Kind::Kaleidoscope);
+        let can_be_empty = self.choice.recipe.print.is_none() && !kind.is_from_photo();
         let now = self.choice.recipe.paper;
         let mut chosen = None;
         row(ui, "papers", cx, 4.0, |ui, _| {

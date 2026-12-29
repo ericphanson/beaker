@@ -351,6 +351,7 @@ impl Cast {
             Some(Cut {
                 number,
                 path: photo.source.path.clone(),
+                width: photo.size()?[0],
                 index: item.bird?,
                 bird: photo.birds().get(item.bird?)?.clone(),
                 has_round: *picture == Picture::Round,

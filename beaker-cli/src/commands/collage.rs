@@ -30,6 +30,9 @@ use crate::progress;
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     check(args)?;
     let found = find(&args.photos, None, standard_input())?;
+    let is_single = found.photos.len() < 2 && found.input.is_none();
+    let why = "--piece is a part of one photo, so give only that photo";
+    check_usage(args.piece.is_none() || is_single, why)?;
     let output = Some(&args.output);
     let mut job = Job::of_found(found, &args.photos, general, output, |record| {
         record.collage = None;
@@ -76,8 +79,9 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                     record.set_made_by("identify", &namer.model.run, ());
                 }
             }
-            let piece =
-                |pattern: Pattern| from_photo(photo, record.birds(), pattern, &choices(args));
+            let piece = |pattern: Pattern| {
+                from_photo(photo, record.birds(), pattern, args.size, &choices(args))
+            };
             let cut = |cutter: &Cutter| cut_out(photo, record.birds(), cutter);
             let cut = cutter.as_ref().map(cut).transpose()?;
             Ok((cut.unwrap_or_default(), of_photo.and_then(piece)))
@@ -105,10 +109,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
 
     let watch = progress::watch();
     watch.tell(Event::Arranging);
-    let made = if of_photo.is_some() && best.is_none() {
-        let why = "no bird shows its eye and its bill, so there is no collage";
-        Err(anyhow!("{why}; use another --layout"))
-    } else if best.is_none() && birds.is_empty() {
+    let made = if best.is_none() && birds.is_empty() {
         Err(anyhow!("no birds, so there is no collage"))
     } else {
         // An interruption is an error at once, and other errors are reported after the photos.
@@ -207,6 +208,10 @@ fn check(args: &Collage) -> Result<()> {
             "flowers and tiles cannot be transparent",
         ),
         (
+            args.piece.is_none() || is_from_photo,
+            "--piece needs --layout flower or --layout tiles",
+        ),
+        (
             !args.output.is_svg() || has_vectors,
             "an SVG needs --print lines or --print spiral",
         ),
@@ -259,7 +264,7 @@ fn make(
         .unwrap_or_else(|| Design::of(birds.len()));
     let (picture, scene, shown) = match (piece, design) {
         (Some((photo, piece)), _) => {
-            let picture = piece.source.picture(&piece.kaleidoscope, args.size);
+            let picture = piece.source.picture(&piece.piece, args.size);
             (picture, None, Shown::Photo(photo))
         }
         (None, Design::Pattern(pattern)) => {
@@ -354,6 +359,7 @@ fn choices(args: &Collage) -> Choices {
         border: args.border.unwrap_or(0.0),
         shadow: args.shadow.unwrap_or(0.0),
         star: None,
+        piece: args.piece,
         seed: args.seed,
     }
 }

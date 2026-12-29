@@ -33,10 +33,11 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
-    Options, Want, LEVELS, NO_OUTLINE,
+    Excerpt, Options, Want, LEVELS, NO_OUTLINE,
 };
 use super::{Answer, Order, BLOCK};
 use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::Detail;
 use crate::collection::portrait;
 use crate::examples::{self, Example};
 use crate::kept::{id, Entry, Line};
@@ -425,6 +426,21 @@ async fn make_picture(collection: u32, order: Order) {
                 &Answer::Block(photo, at, block.resolution()),
                 Some(&block),
             );
+        }
+        Order::Excerpt(Excerpt { bird, path, parts }) => {
+            let photo = photo_at(&path).await;
+            for (closeness, area, density) in parts {
+                let detail = photo.as_ref().map(|photo| Detail::of(photo, area, density));
+                let detail = detail.map_err(|error| format!("{error:#}"));
+                let size = |detail: &Detail| (detail.area, detail.pixels.dimensions().into());
+                let result = detail.as_ref().map(size).map_err(String::clone);
+                let pixels = detail.as_ref().ok().map(|detail| &*detail.pixels);
+                answer_with(
+                    collection,
+                    &Answer::Excerpt(bird, closeness, result),
+                    pixels,
+                );
+            }
         }
         _ => {}
     }
@@ -1094,7 +1110,7 @@ async fn known(cut: &Cut) -> Result<Cutout> {
     if let Some(example) = example(&cut.path).filter(|_| cut.index == 0) {
         let file = format!("{}/cutouts/{}", examples::FOLDER, example.file);
         if let Some(file) = example_file(&file).await {
-            return Cutout::stored(&file, &example.cutout, &cut.bird);
+            return Cutout::stored(&file, &example.cutout, cut.width, &cut.bird);
         }
     }
     let photo = photo_at(&cut.path).await?;

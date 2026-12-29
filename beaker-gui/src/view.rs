@@ -38,7 +38,7 @@ use crate::status::Status;
 use crate::style::{field, pencil, sans, serif, BODY, INDEX, SMALL, TITLE};
 use crate::tiles::{Picture, Tiles};
 use crate::widgets::{self, Button, Icon, Layout, Look};
-use crate::work::Want;
+use crate::work::{Excerpt, Want};
 
 /// What to choose in a dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +114,8 @@ pub enum Action {
     Make(Make),
     /// Cuts out these birds for the collage, and downloads the model for it if that is allowed.
     Cut(Vec<Cut>),
+    /// Reads parts of a photo for a collage.
+    Excerpt(Excerpt),
     /// Gives a finished file to the owner: its name, its type and what is in it. On a phone it can go to the share sheet.
     Give(String, &'static str, Arc<Vec<u8>>, bool),
 

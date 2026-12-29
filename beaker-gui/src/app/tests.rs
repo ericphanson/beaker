@@ -608,6 +608,7 @@ fn cutouts() -> Folders {
         let cuts = birds.zip(0..).map(|((photo, (index, bird)), number)| Cut {
             number,
             path: photo.source.path.clone(),
+            width: photo.size().unwrap()[0],
             index,
             bird: bird.clone(),
             has_round: true,
@@ -1411,6 +1412,138 @@ fn a_finger_on_a_knob_changes_the_collage_once() {
     assert!(gui.state().views.collages.is_new());
 }
 
+/// A flower of the examples, with the knobs and the photo.
+fn flower(size: [f32; 2]) -> Gui<'static> {
+    let mut gui = collages(size);
+    gui.state_mut().views.collages.choose_design(Kind::Flower);
+    settle(&mut gui);
+    if size[0] < 760.0 {
+        click(&mut gui, "Adjust");
+        settle(&mut gui);
+    }
+    gui
+}
+
+/// The picture as a file.
+fn picture(gui: &mut Gui) -> Vec<u8> {
+    click(gui, "Save");
+    let bytes = file(gui).file.expect("it is finished");
+    press(gui, Key::Escape);
+    settle(gui);
+    bytes.to_vec()
+}
+
+#[test]
+fn a_piece_of_the_photo_is_dragged() {
+    for size in [PHONE, [1440.0, 900.0]] {
+        let mut gui = flower(size);
+        let piece = |gui: &Gui| {
+            gui.state()
+                .views
+                .collages
+                .piece()
+                .expect("there is a piece")
+        };
+        let (first, before) = (piece(&gui), picture(&mut gui));
+        let photo = gui.get_by_label("The piece of the photo that is repeated");
+        let photo = photo.rect();
+        let at = |x: f32| [photo.center().x + x, photo.center().y];
+        touch(&mut gui, egui::TouchPhase::Start, at(0.0));
+        for x in [-10.0, -20.0, -30.0] {
+            touch(&mut gui, egui::TouchPhase::Move, at(x));
+        }
+        // It moves with the finger, whatever it was before.
+        let on_the_way = piece(&gui);
+        let moved = on_the_way.at - first.at;
+        assert!(moved.x < -0.01 && moved.y.abs() < 1e-4, "{moved:?}");
+        assert_eq!(
+            (on_the_way.side, on_the_way.angle),
+            (first.side, first.angle)
+        );
+        touch(&mut gui, egui::TouchPhase::End, at(-30.0));
+        settle(&mut gui);
+        assert_eq!(piece(&gui), on_the_way);
+        assert!(picture(&mut gui) != before);
+        // One drag is one step.
+        click(&mut gui, "Undo");
+        settle(&mut gui);
+        assert_eq!(piece(&gui), first);
+        assert!(picture(&mut gui) == before);
+    }
+}
+
+#[test]
+fn a_touch_brings_the_piece_and_knobs_shape_it() {
+    let mut gui = flower([1440.0, 900.0]);
+    let piece = |gui: &Gui| {
+        gui.state()
+            .views
+            .collages
+            .piece()
+            .expect("there is a piece")
+    };
+    let first = piece(&gui);
+    let photo = gui.get_by_label("The piece of the photo that is repeated");
+    photo.click();
+    settle(&mut gui);
+    let there = piece(&gui);
+    assert!(there != first);
+    let turn = |gui: &mut Gui, name: &str, key: Key| {
+        let knob = gui.get_by(|node| node.label().is_some_and(|label| label.starts_with(name)));
+        knob.focus();
+        step(gui);
+        press(gui, key);
+        settle(gui);
+    };
+    turn(&mut gui, "Piece: ", Key::ArrowUp);
+    let larger = piece(&gui);
+    assert!(larger.side > there.side && larger.angle == there.angle);
+    assert!((larger.middle() - there.middle()).length() < 1e-4);
+    turn(&mut gui, "Turn: ", Key::ArrowUp);
+    let turned = piece(&gui);
+    assert!((turned.angle - larger.angle - 5.0).abs() < 0.01);
+    assert!((turned.middle() - there.middle()).length() < 1e-4);
+    // The piece is the same on a color, and another flower begins with another piece.
+    click(&mut gui, "Black");
+    settle(&mut gui);
+    assert_eq!(piece(&gui), turned);
+    click(&mut gui, "Shuffle");
+    settle(&mut gui);
+    let another = piece(&gui);
+    assert!(another != turned && another != first);
+    click(&mut gui, "Suits the birds");
+    settle(&mut gui);
+    assert_eq!(piece(&gui), another);
+}
+
+#[test]
+fn a_flower_of_another_bird_begins_with_its_own_piece() {
+    let mut gui = flower([1440.0, 900.0]);
+    let photo = "The piece of the photo that is repeated";
+    let mut pieces = Vec::new();
+    for bird in ["Killdeer", "Red Kite", "Killdeer"] {
+        gui.get_by_label(bird).click_accesskit();
+        step(&mut gui);
+        click(&mut gui, "Use it");
+        settle(&mut gui);
+        pieces.push(gui.state().views.collages.piece());
+        gui.get_by_label(photo).click();
+        settle(&mut gui);
+        assert!(gui.state().views.collages.piece() != *pieces.last().unwrap());
+    }
+    assert!(pieces[0].is_some() && pieces[0] != pieces[1]);
+    assert_eq!(pieces[0], pieces[2]);
+}
+
+#[test]
+fn the_command_of_a_flower_has_its_piece_and_its_photo() {
+    let mut gui = flower([1440.0, 900.0]);
+    click(&mut gui, "Save");
+    let command = file(&mut gui).command;
+    assert_eq!(command.matches(".webp").count(), 1, "{command}");
+    assert!(command.contains("--layout flower") && command.contains("--piece "));
+}
+
 #[test]
 fn every_view_fits_every_size() {
     for size in [
@@ -1527,9 +1660,11 @@ fn touch(gui: &mut Gui, phase: egui::TouchPhase, at: [f32; 2]) {
             gui.event(button(pos, true));
         }
         egui::TouchPhase::Move => gui.event(Event::PointerMoved(pos)),
+        // In a browser, both come in the same frame.
         _ => {
-            gui.event(button(pos, false));
-            gui.event(Event::PointerGone);
+            let events = [button(pos, false), Event::PointerGone];
+            gui.input_mut().events.extend(events);
+            gui.run_steps(2);
         }
     }
     gui.step();

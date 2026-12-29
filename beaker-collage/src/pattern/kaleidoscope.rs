@@ -3,8 +3,13 @@
 //! piece has its eye.
 //!
 //! Unlike the other patterns, this needs the photo itself and not only the cutout, because the leaves and
-//! the sky around the head become part of the ornament. A crop with a margin is enough. If there is no
-//! photo, or if its background is dull, [`Source::on_plain`] puts the bird on a plain color.
+//! the sky around the head become part of the ornament. If there is no photo, or if its background is
+//! dull, [`Source::on_plain`] puts the bird on a plain color.
+//!
+//! All lengths are fractions of the width of the photo, so a piece stays the same in a smaller copy of the
+//! photo, in a crop and on a plain color.
+
+use std::sync::Arc;
 
 use image::imageops::overlay;
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
@@ -13,20 +18,20 @@ use serde::{Deserialize, Serialize};
 
 use super::Choices;
 use crate::bird::{About, Bird};
-use crate::geometry::{wrap, Dice, Point, Rect};
+use crate::geometry::{mirrored, wrap, Dice, Point, Rect};
 use crate::ground::{lab, liveliness};
 
 /// The root of 3, and one divided by it.
 const R3: f32 = 1.732_050_8;
 const T3: f32 = 1.0 / R3;
 
-/// The least side of a piece, in pixels of the photo. Less is only blur.
+/// The least side of a proposal, in pixels of the photo. Less is only blur.
 const LEAST: f32 = 40.0;
 /// Below this score, a proposal is dull. Then a [flower](Kaleidoscope::flower) or a plain background is
 /// better. In a blind comparison of 48 photos, only 3 proposals were dull, all with less than this.
 pub const DULL: f32 = 0.35;
 
-/// The head of a bird in a photo. Lengths are in pixels.
+/// The head of a bird in a photo.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Head {
     pub eye: Point,
@@ -39,7 +44,33 @@ pub struct Head {
 }
 
 impl Head {
-    /// `None` if the eye or the bill was not found.
+    /// The head of a bird in its photo, or where it could be if the eye or the bill was not found.
+    pub fn in_photo(bird: &Bird) -> Self {
+        let (width, height) = bird.pixels.dimensions();
+        let whole = Rect::of_size(Point::new(width as f32, height as f32));
+        let part = bird.part();
+        let scale = part.size().x / width as f32;
+        let corner = Point::new(part.left, part.top);
+        Self::guess(&bird.about, whole).moved(corner / scale, scale)
+    }
+
+    /// The head, or if the eye or the bill was not found, the middle of the head, or of the bird in this box.
+    pub fn guess(about: &About, bird: Rect) -> Self {
+        Self::of(about).unwrap_or_else(|| {
+            let (middle, reach) = match about.head {
+                Some(head) => (head.area.center(), 0.5 * head.area.side()),
+                None => (bird.center(), 0.2 * bird.side()),
+            };
+            Self {
+                eye: middle,
+                bill: [middle; 2],
+                angle: about.head_angle.or(about.body_angle).unwrap_or(0.0),
+                reach: reach.max(1.0),
+            }
+        })
+    }
+
+    /// The head in the units of `about`. `None` if the eye or the bill was not found.
     pub fn of(about: &About) -> Option<Self> {
         let (eye, bill, angle) = (about.eyes.first()?, about.bill?, about.head_angle?);
         let along = Point::toward(angle);
@@ -73,6 +104,17 @@ impl Head {
         }
     }
 }
+
+/// The ways to try for wallpaper, and how good they are. Those that please most are tried more often.
+const WAYS: [(Way, f32); 7] = [
+    (Way::P6m, 1.0),
+    (Way::P6m, 1.0),
+    (Way::P4m, 0.92),
+    (Way::P6, 0.95),
+    (Way::P4g, 0.85),
+    (Way::P31m, 0.7),
+    (Way::P3m1, 0.9),
+];
 
 /// How a piece is repeated. All but the flower are wallpaper, and have the names of their groups in
 /// crystallography. `P6m`, with six mirrored petals, pleases most.
@@ -117,6 +159,22 @@ impl Way {
         Self::Cmm,
         Self::Pmm,
     ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Flower(_) => "flower",
+            Self::P6m => "p6m",
+            Self::P4m => "p4m",
+            Self::P3m1 => "p3m1",
+            Self::P31m => "p31m",
+            Self::P4g => "p4g",
+            Self::P6 => "p6",
+            Self::P4 => "p4",
+            Self::P3 => "p3",
+            Self::Cmm => "cmm",
+            Self::Pmm => "pmm",
+        }
+    }
 }
 
 /// Which piece of the photo is repeated, and how.
@@ -125,7 +183,7 @@ pub struct Kaleidoscope {
     pub way: Way,
     /// The point in the photo that becomes the middle of a flower.
     pub at: Point,
-    /// The length of a petal in the photo, in pixels.
+    /// The length of a petal in the photo.
     pub side: f32,
     /// The direction in which a petal lies in the photo.
     pub angle: f32,
@@ -136,6 +194,8 @@ pub struct Kaleidoscope {
 
 /// The length of a petal of the flower, as a multiple of the reach of the head.
 const FLOWER: f32 = 2.6;
+/// The usual number of petals.
+const PETALS: u32 = 9;
 /// The usual [`Kaleidoscope::scale`].
 const SCALE: f32 = 1.0 / 7.0;
 /// Along edges that are joined by turning, both sides are mixed over a strip of this width, on both sides
@@ -146,12 +206,26 @@ impl Kaleidoscope {
     /// A flower of heads: their bills meet in the middle, and each has its eye.
     pub fn flower(head: &Head) -> Self {
         Self {
-            way: Way::Flower(9),
+            way: Way::Flower(PETALS),
             at: head.bill[1],
             side: FLOWER * head.reach,
             angle: wrap(head.angle + 180.0),
             scale: 1.0,
         }
+    }
+
+    /// The same piece as wallpaper with so many flowers from side to side, or as a flower with so many petals.
+    pub fn repeated(self, is_wallpaper: bool, copies: Option<usize>) -> Self {
+        let copies = copies.map(|copies| copies.clamp(1, 1000));
+        let (way, scale) = match self.way {
+            // Each flower is two petals wide.
+            way if is_wallpaper => (way, copies.map_or(SCALE, |copies| 0.5 / copies as f32)),
+            _ => (
+                Way::Flower(copies.map_or(PETALS, |copies| copies as u32)),
+                1.0,
+            ),
+        };
+        Self { way, scale, ..self }
     }
 
     /// The corners of the piece in the photo, to show it there. The first is the middle of the flower.
@@ -164,6 +238,53 @@ impl Kaleidoscope {
                 [[0.0, 0.0], [1.0, 0.0], [x, y]].map(in_photo).to_vec()
             }
         }
+    }
+
+    /// The middle of the piece in the photo.
+    pub fn middle(&self) -> Point {
+        let corners = self.corners();
+        let count = corners.len() as f32;
+        let sum = corners
+            .into_iter()
+            .fold(Point::default(), |sum, at| sum + at);
+        sum / count
+    }
+
+    /// The same piece with its middle at another point of the photo.
+    pub fn moved_to(self, middle: Point) -> Self {
+        let at = self.at + middle - self.middle();
+        Self { at, ..self }
+    }
+
+    /// The part of the photo that a picture of this size shows. It can reach beyond the edges of the photo, where the
+    /// photo is mirrored: see [`Rect::folded`].
+    pub fn area(&self, [width, height]: [u32; 2]) -> Rect {
+        let points = if let Some(tiling) = Tiling::new(self.way) {
+            let piece = Rect::around(tiling.corners.iter().map(|[u, v]| Point::new(*u, *v)));
+            Vec::from(piece.grown(SOFT).corners())
+        } else {
+            let half = Point::new(width as f32, height as f32) / 2.0;
+            let far = half.length() / half.x.min(half.y).max(0.5);
+            let wide = 180.0 / self.petals() as f32;
+            let rim = (0..=8).map(|k| Point::toward(k as f32 / 8.0 * wide) * far);
+            rim.chain([Point::default()]).collect()
+        };
+        Rect::around(points.iter().map(|point| self.in_photo(point.x, point.y)))
+    }
+
+    /// The length of a petal in a picture of this size, in pixels.
+    pub fn petal(&self, [width, height]: [u32; 2]) -> f32 {
+        match self.way {
+            Way::Flower(_) => width.min(height) as f32 / 2.0,
+            _ => (self.scale.clamp(0.01, 1.0) * width as f32)
+                .max(8.0)
+                .round(),
+        }
+    }
+
+    /// How many pixels per width of the photo a picture of this size needs. With more, it only takes longer.
+    pub fn density(&self, size: [u32; 2]) -> f32 {
+        1.2 * self.petal(size) / self.side
     }
 
     fn petals(&self) -> u32 {
@@ -196,7 +317,7 @@ fn turned(degrees: f32) -> Map {
 }
 
 /// Mirrored at a line through the origin, or through a point.
-fn mirrored(degrees: f32, [x, y]: [f32; 2]) -> Map {
+fn reflected(degrees: f32, [x, y]: [f32; 2]) -> Map {
     let Point { x: cos, y: sin } = Point::toward(2.0 * degrees);
     let (across, down) = (cos * x + sin * y, sin * x - cos * y);
     [cos, sin, sin, -cos, x - across, y - down]
@@ -246,7 +367,7 @@ impl Tiling {
             });
             Vec::from_iter(each)
         };
-        let mirror = Some(mirrored(0.0, ORIGIN));
+        let mirror = Some(reflected(0.0, ORIGIN));
         let (squares, hexagons) = ([2.0, 2.0], [2.0, 2.0 * R3]);
         let in_hexagons = vec![ORIGIN, [1.0, R3]];
         let square = vec![ORIGIN, [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
@@ -283,7 +404,7 @@ impl Tiling {
             Way::P31m => {
                 let (half, down) = (WIDE / 2.0, WIDE * T3 / 2.0);
                 let starts = vec![ORIGIN, [half, half * R3]];
-                let maps = turns(3, Some(mirrored(0.0, [0.0, down])));
+                let maps = turns(3, Some(reflected(0.0, [0.0, down])));
                 let corners = vec![ORIGIN, [half, down], [-half, down]];
                 (
                     [WIDE, WIDE * R3],
@@ -294,7 +415,7 @@ impl Tiling {
                 )
             }
             Way::P4g => {
-                let maps = turns(4, Some(mirrored(-45.0, [0.5, 0.5])));
+                let maps = turns(4, Some(reflected(-45.0, [0.5, 0.5])));
                 let corners = vec![ORIGIN, [1.0, 0.0], [0.0, 1.0]];
                 (
                     squares,
@@ -451,10 +572,69 @@ impl Tiling {
     }
 }
 
-/// A photo, ready for sampling pieces of any size.
-pub struct Source {
-    /// The photo and smaller copies, each half as large.
+/// A picture of a part of a photo, ready for sampling pieces of any size.
+#[derive(Debug)]
+pub struct Layer {
+    /// The picture and smaller copies, each half as large.
     levels: Vec<RgbImage>,
+    area: Rect,
+}
+
+impl Layer {
+    /// `pixels` are in sRGB, and show this area of the photo.
+    pub fn new(pixels: RgbImage, area: Rect) -> Self {
+        /// The smallest copy.
+        const SMALLEST: u32 = 48;
+        let pixels = if pixels.width().min(pixels.height()) < 2 {
+            RgbImage::new(2, 2)
+        } else {
+            pixels
+        };
+        let mut levels = vec![pixels];
+        while let Some(last) = levels.last() {
+            if last.width().min(last.height()) < SMALLEST {
+                break;
+            }
+            levels.push(halved(last));
+        }
+        Self { levels, area }
+    }
+
+    pub fn pixels(&self) -> &RgbImage {
+        &self.levels[0]
+    }
+
+    pub fn area(&self) -> Rect {
+        self.area
+    }
+
+    /// Pixels per width of the photo, from side to side and from top to bottom.
+    fn density(&self) -> Point {
+        let (size, (width, height)) = (self.area.size(), self.pixels().dimensions());
+        Point::new(width as f32 / size.x, height as f32 / size.y)
+    }
+
+    /// The layer in the size that suits a petal with this many pixels.
+    fn view(&self, side: f32, pixels: f32) -> View<'_> {
+        /// A petal that is enlarged by more than this needs a sharper filter.
+        const ENLARGED: f32 = 0.8;
+        let density = self.density();
+        let shrunk = density.x * side / pixels.max(1.0);
+        let level = libm::log2f(shrunk.max(1.0)).round() as usize;
+        let level = level.min(self.levels.len() - 1);
+        View {
+            photo: &self.levels[level],
+            area: self.area,
+            scale: density / (1_u32 << level) as f32,
+            is_enlarged: shrunk < ENLARGED,
+        }
+    }
+}
+
+/// A photo from which pieces are cut.
+#[derive(Debug, Clone)]
+pub struct Source {
+    layers: Vec<Arc<Layer>>,
     /// The color around a bird that is not on its photo.
     plain: Option<[u8; 3]>,
     pub head: Head,
@@ -469,82 +649,65 @@ pub struct Proposal {
 }
 
 impl Source {
-    /// `photo` is in sRGB. It should show the [surroundings](Head::surroundings) of the head. What is outside of
-    /// it is mirrored.
-    pub fn new(photo: RgbImage, head: Head) -> Self {
-        /// The smallest copy.
-        const SMALLEST: u32 = 48;
-        let photo = if photo.width().min(photo.height()) < 2 {
-            RgbImage::new(2, 2)
-        } else {
-            photo
-        };
-        let mut levels = vec![photo];
-        while let Some(last) = levels.last() {
-            if last.width().min(last.height()) < SMALLEST {
-                break;
-            }
-            levels.push(halved(last));
-        }
+    /// From pictures of the same photo. Of those that show a place, the last one is used, so the sharpest comes last.
+    /// What is outside of the first is mirrored. It should show the [surroundings](Head::surroundings) of the head.
+    pub fn new(layers: Vec<Arc<Layer>>, head: Head) -> Self {
+        assert!(!layers.is_empty(), "a photo has pixels");
         Self {
-            levels,
+            layers,
             plain: None,
             head,
         }
     }
 
-    /// A bird on a plain color instead of its photo. This looks like printed cloth. `None` if the eye or the
-    /// bill was not found.
-    pub fn on_plain(bird: &Bird, [r, g, b]: [u8; 3]) -> Option<Self> {
-        let head = Head::of(&bird.about)?;
+    /// A bird on a plain color instead of its photo. This looks like printed cloth.
+    pub fn on_plain(bird: &Bird, plain: [u8; 3]) -> Self {
+        /// Pixels around the bird, so that its edge is soft in the smaller copies too.
+        const MARGIN: u32 = 32;
         let (width, height) = bird.pixels.dimensions();
-        let far = head.surroundings();
-        let margin = |far: f32| far.max(0.0).ceil().min(4096.0) as u32;
-        let [left, top] = [margin(-far.left), margin(-far.top)];
-        let right = margin(far.right - width as f32);
-        let bottom = margin(far.bottom - height as f32);
-        let size = [width + left + right, height + top + bottom];
+        let size = [width, height].map(|side| side + 2 * MARGIN);
+        let [r, g, b] = plain;
         let mut picture = RgbaImage::from_pixel(size[0], size[1], Rgba([r, g, b, 255]));
-        overlay(&mut picture, &*bird.pixels, left.into(), top.into());
+        overlay(&mut picture, &*bird.pixels, MARGIN.into(), MARGIN.into());
         let photo = RgbImage::from_fn(size[0], size[1], |x, y| {
             let [r, g, b, _] = picture.get_pixel(x, y).0;
             Rgb([r, g, b])
         });
-        let head = head.moved(Point::new(left as f32, top as f32), 1.0);
-        Some(Self {
-            plain: Some([r, g, b]),
-            ..Self::new(photo, head)
-        })
+        let part = bird.part();
+        let area = part.grown(part.size().x / width as f32 * MARGIN as f32);
+        Self {
+            plain: Some(plain),
+            ..Self::new(vec![Layer::new(photo, area).into()], Head::in_photo(bird))
+        }
     }
 
-    /// The flower, or the best wallpaper, with what a person chose. The number tells how good it is, from 0 to 1.
-    pub fn pattern(&self, is_wallpaper: bool, choices: &Choices) -> (Kaleidoscope, f32) {
+    /// The piece for the flower, or for the best wallpaper, with what a person chose.
+    pub fn piece(&self, is_wallpaper: bool, choices: &Choices) -> Kaleidoscope {
         let flower = Kaleidoscope::flower(&self.head);
-        let copies = choices.copies.map(|copies| copies.max(1) as f32);
-        if !is_wallpaper {
-            let petals = choices.copies.unwrap_or(9).min(60) as u32;
-            let flower = Kaleidoscope {
-                way: Way::Flower(petals),
-                ..flower
-            };
-            let score = 0.3 + 0.7 * liveliness(&self.picture(&flower, [120, 80]));
-            return (flower, score);
-        }
-        // Each flower is two petals wide.
-        let scale = copies.map_or(SCALE, |copies| 0.5 / copies);
-        let best = self.propose(1, choices.seed, &[]).first().copied();
-        let best = best.unwrap_or(Proposal {
-            kaleidoscope: Kaleidoscope {
+        // A piece for hexagons has about the shape of a petal.
+        let ways = if is_wallpaper { &WAYS[..] } else { &WAYS[..1] };
+        let search = || {
+            let best = self.search(ways, 1, choices.seed, &[]);
+            best.first().map(|best| best.kaleidoscope)
+        };
+        let piece = match choices.piece {
+            Some(piece) => piece,
+            None if choices.seed == 0 && !is_wallpaper => flower,
+            None => search().unwrap_or(Kaleidoscope {
                 way: Way::P6m,
                 ..flower
-            },
-            score: 0.0,
-        });
-        let kaleidoscope = Kaleidoscope {
-            scale,
-            ..best.kaleidoscope
+            }),
         };
-        (kaleidoscope, best.score)
+        piece.repeated(is_wallpaper, choices.copies)
+    }
+
+    /// How good the flower or the wallpaper of a piece is, from 0 to 1, for choosing among photos.
+    pub fn score(&self, piece: &Kaleidoscope) -> f32 {
+        if let Way::Flower(_) = piece.way {
+            return 0.3 + 0.7 * liveliness(&self.picture(piece, [120, 80]));
+        }
+        let liking = WAYS.iter().find(|(way, _)| *way == piece.way);
+        Judge::new(piece.way, liking.map_or(0.7, |(_, liking)| *liking)).score(self, piece)
     }
 
     /// Draws a kaleidoscope. All pixels are opaque.
@@ -557,11 +720,9 @@ impl Source {
         let bytes: &mut [u8] = &mut picture;
         let rows = bytes.par_chunks_exact_mut(4 * width as usize).enumerate();
         if let Some(tiling) = Tiling::new(kaleidoscope.way) {
-            let side = (kaleidoscope.scale.clamp(0.01, 1.0) * width as f32).max(8.0);
-            let sampler = self.sampler(kaleidoscope, side.round());
-            let cell = tiling.cell(side.round(), |u, v| {
-                sampler.color(kaleidoscope.in_photo(u, v))
-            });
+            let side = kaleidoscope.petal([width, height]);
+            let sampler = self.sampler(kaleidoscope, side);
+            let cell = tiling.cell(side, |u, v| sampler.color(kaleidoscope.in_photo(u, v)));
             let (columns, lines) = cell.dimensions();
             // The middle of a flower is in the middle of the picture.
             let start = [width / 2, height / 2];
@@ -592,7 +753,9 @@ impl Source {
             });
             let outside = self.plain.zip(end);
             rows.for_each(|(y, row)| {
-                for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let row = row.as_chunks_mut::<4>().0;
+                let (left, right) = row.split_at_mut((width as usize).div_ceil(2));
+                for (x, pixel) in left.iter_mut().enumerate() {
                     let from = (Point::new(x as f32 + 0.5, y as f32 + 0.5) - half) / radius;
                     // One petal points up.
                     let around = (from.angle() + 90.0).rem_euclid(petal);
@@ -603,6 +766,10 @@ impl Source {
                     };
                     *pixel = [r, g, b, 255];
                 }
+                // Both sides of the flower are the same.
+                for (pixel, other) in right.iter_mut().rev().zip(left) {
+                    *pixel = *other;
+                }
             });
         }
         picture
@@ -610,36 +777,28 @@ impl Source {
 
     /// Reads the photo for a petal with this many pixels.
     fn sampler(&self, kaleidoscope: &Kaleidoscope, pixels: f32) -> Sampler<'_> {
-        /// A petal that is enlarged by more than this needs a sharper filter.
-        const ENLARGED: f32 = 0.8;
-        let shrunk = kaleidoscope.side / pixels.max(1.0);
-        let level = self.level(shrunk);
+        let layers = self.layers.iter().rev();
+        let views = layers.map(|layer| layer.view(kaleidoscope.side, pixels));
         Sampler {
-            photo: &self.levels[level],
-            scale: 1.0 / (1_u32 << level) as f32,
-            is_enlarged: shrunk < ENLARGED,
+            views: views.collect(),
+            whole: self.layers[0].area,
+            plain: self.plain,
         }
-    }
-
-    /// The level at which so many pixels of the photo are about one.
-    fn level(&self, pixels: f32) -> usize {
-        let level = libm::log2f(pixels.max(1.0)).round() as usize;
-        level.min(self.levels.len() - 1)
     }
 
     /// Finds up to `count` pieces that make good wallpaper, the best first. They differ from each other and
     /// from those to `avoid`. Another seed gives others.
     pub fn propose(&self, count: usize, seed: u64, avoid: &[Kaleidoscope]) -> Vec<Proposal> {
-        /// The ways to try, and how good they are. Those that please most are tried more often.
-        const WAYS: [(Way, f32); 7] = [
-            (Way::P6m, 1.0),
-            (Way::P6m, 1.0),
-            (Way::P4m, 0.92),
-            (Way::P6, 0.95),
-            (Way::P4g, 0.85),
-            (Way::P31m, 0.7),
-            (Way::P3m1, 0.9),
-        ];
+        self.search(&WAYS, count, seed, avoid)
+    }
+
+    fn search(
+        &self,
+        ways: &[(Way, f32)],
+        count: usize,
+        seed: u64,
+        avoid: &[Kaleidoscope],
+    ) -> Vec<Proposal> {
         const TRIED: usize = 1500;
         /// How far from the eye and the bill the middle of a flower is, in reaches.
         const NEAR: f32 = 0.06;
@@ -648,7 +807,7 @@ impl Source {
         /// By how many degrees a petal differs from the direction of the bill, at most.
         const ASIDE: f32 = 74.485;
         const MOVES: usize = 50;
-        let judges = WAYS.map(|(way, liking)| Judge::new(way, liking));
+        let judges = Vec::from_iter(ways.iter().map(|(way, liking)| Judge::new(*way, *liking)));
         let Head {
             eye,
             bill: [root, tip],
@@ -656,7 +815,8 @@ impl Source {
             reach,
         } = self.head;
         let middle = (root + tip) / 2.0;
-        let least = LEAST.max(0.42 * reach);
+        let density = self.layers.iter().map(|layer| layer.density().x);
+        let least = (LEAST / density.fold(0.0, f32::max)).max(0.42 * reach);
         let value = |judge: &Judge, piece: &Kaleidoscope| {
             let has_head = [middle, eye].iter().any(|part| judge.holds(piece, *part));
             if piece.side < least || !has_head {
@@ -679,12 +839,12 @@ impl Source {
                 angle: angle + back + (2.0 * dice.roll() - 1.0) * ASIDE,
                 scale: SCALE,
             };
-            let way = (WAYS.len() as f32 * dice.roll()) as usize;
-            let way = way.min(WAYS.len() - 1);
+            let way = (ways.len() as f32 * dice.roll()) as usize;
+            let way = way.min(ways.len() - 1);
             tries.push((
                 way,
                 Kaleidoscope {
-                    way: WAYS[way].0,
+                    way: ways[way].0,
                     ..piece
                 },
             ));
@@ -756,25 +916,71 @@ fn halved(photo: &RgbImage) -> RgbImage {
 }
 
 struct Sampler<'a> {
-    photo: &'a RgbImage,
-    /// Pixels of `photo` per pixel of the original.
-    scale: f32,
-    is_enlarged: bool,
+    /// The sharpest first.
+    views: Vec<View<'a>>,
+    whole: Rect,
+    plain: Option<[u8; 3]>,
 }
 
 impl Sampler<'_> {
-    /// The color at a point of the original. Outside, the photo is mirrored.
+    fn view(&self, at: Point) -> Option<&View<'_>> {
+        self.views.iter().find(|view| view.area.contains(at))
+    }
+
+    /// The color at a point of the photo. Outside, the photo is mirrored.
     fn color(&self, at: Point) -> [f32; 3] {
-        let (width, height) = self.photo.dimensions();
-        let place = |at: f32, count: u32| {
-            let last = (count - 1) as f32;
-            let at = (at * self.scale - 0.5).rem_euclid(2.0 * last);
-            let at = at.min(2.0 * last - at);
+        match (self.view(at), self.plain) {
+            (Some(view), _) => view.color(at),
+            (None, Some(plain)) => plain.map(f32::from),
+            (None, None) => {
+                let corner = Point::new(self.whole.left, self.whole.top);
+                let size = self.whole.size();
+                let from = at - corner;
+                let at = corner + Point::new(mirrored(from.x, size.x), mirrored(from.y, size.y));
+                self.view(at).unwrap_or(&self.views[0]).color(at)
+            }
+        }
+    }
+
+    /// The nearest pixel. `None` outside of the photo.
+    fn pixel(&self, at: Point) -> Option<[u8; 3]> {
+        self.view(at).map(|view| view.pixel(at)).or(self.plain)
+    }
+}
+
+/// A layer in a certain size.
+struct View<'a> {
+    photo: &'a RgbImage,
+    area: Rect,
+    /// Pixels of `photo` per width of the whole photo.
+    scale: Point,
+    is_enlarged: bool,
+}
+
+impl View<'_> {
+    /// Where a point is in the picture.
+    fn place(&self, at: Point) -> Point {
+        Point::new(
+            (at.x - self.area.left) * self.scale.x,
+            (at.y - self.area.top) * self.scale.y,
+        )
+    }
+
+    fn pixel(&self, at: Point) -> [u8; 3] {
+        let (at, (width, height)) = (self.place(at), self.photo.dimensions());
+        let (x, y) = ((at.x as u32).min(width - 1), (at.y as u32).min(height - 1));
+        self.photo.get_pixel(x, y).0
+    }
+
+    fn color(&self, at: Point) -> [f32; 3] {
+        let (at, (width, height)) = (self.place(at), self.photo.dimensions());
+        let near = |at: f32, count: u32| {
+            let at = (at - 0.5).clamp(0.0, (count - 1) as f32);
             let first = (at as u32).min(count - 2);
             (first, at - first as f32)
         };
-        let ((x, right), (y, down)) = (place(at.x, width), place(at.y, height));
-        if self.is_enlarged && width > 3 && height > 3 {
+        let ((x, right), (y, down)) = (near(at.x, width), near(at.y, height));
+        if self.is_enlarged {
             return self.sharp([x, y], [right, down]);
         }
         let mut sum = [0.0; 3];
@@ -862,22 +1068,17 @@ impl Judge {
 
     /// 0 if a part of the piece is outside of the photo.
     fn score(&self, source: &Source, piece: &Kaleidoscope) -> f32 {
-        let level = source.level(piece.side / Self::COLUMNS as f32);
-        let (photo, scale) = (&source.levels[level], 1.0 / (1_u32 << level) as f32);
+        let sampler = source.sampler(piece, Self::COLUMNS as f32);
         let mut colors = vec![[0.0; 3]; self.points.len()];
         let mut mean = [0.0; 3];
         for (color, point) in colors.iter_mut().zip(&self.points) {
             let Some(([u, v], _)) = point else {
                 continue;
             };
-            let at = piece.in_photo(*u, *v) * scale;
-            if at.x <= -1.0 || at.y <= -1.0 {
-                return 0.0;
-            }
-            let Some(pixel) = photo.get_pixel_checked(at.x as u32, at.y as u32) else {
+            let Some(pixel) = sampler.pixel(piece.in_photo(*u, *v)) else {
                 return 0.0;
             };
-            *color = lab(pixel.0);
+            *color = lab(pixel);
             (0..3).for_each(|k| mean[k] += color[k]);
         }
         let count = self.points.iter().flatten().count() as f32;
@@ -1012,27 +1213,39 @@ mod tests {
     use crate::made_up;
 
     /// Smooth, so that small errors of the position do not matter.
-    fn smooth() -> RgbImage {
-        RgbImage::from_fn(200, 160, |x, y| {
-            Rgb([x as u8, y as u8, (100 + x / 2 - y / 4) as u8])
-        })
+    fn smooth(area: Rect) -> Layer {
+        let pixels = RgbImage::from_fn(
+            (200.0 * area.size().x).round() as u32,
+            (200.0 * area.size().y).round() as u32,
+            |x, y| {
+                let [x, y] =
+                    [(x, area.left), (y, area.top)].map(|(at, from)| at as f32 + from * 200.0);
+                Rgb([x, y, 100.0 + x / 2.0 - y / 4.0].map(|value| value as u8))
+            },
+        );
+        Layer::new(pixels, area)
+    }
+
+    fn source() -> Source {
+        let whole = Rect::of_size(Point::new(1.0, 0.8));
+        Source::new(vec![smooth(whole).into()], HEAD)
     }
 
     const HEAD: Head = Head {
-        eye: Point::new(100.0, 80.0),
-        bill: [Point::new(110.0, 82.0), Point::new(130.0, 84.0)],
+        eye: Point::new(0.5, 0.4),
+        bill: [Point::new(0.55, 0.41), Point::new(0.65, 0.42)],
         angle: 5.0,
-        reach: 30.0,
+        reach: 0.15,
     };
 
     #[test]
     fn wallpaper_has_no_holes_and_no_seams() {
-        let source = Source::new(smooth(), HEAD);
+        let source = source();
         for way in Way::WALLPAPER {
             let piece = Kaleidoscope {
                 way,
                 at: HEAD.eye,
-                side: 40.0,
+                side: 0.2,
                 angle: 20.0,
                 scale: 0.2,
             };
@@ -1055,7 +1268,7 @@ mod tests {
 
     #[test]
     fn a_flower_has_petals_around_its_middle() {
-        let source = Source::new(smooth(), HEAD);
+        let source = source();
         let mut flower = Kaleidoscope::flower(&HEAD);
         flower.way = Way::Flower(4);
         let picture = source.picture(&flower, [100, 100]);
@@ -1072,8 +1285,8 @@ mod tests {
     fn nothing_is_around_a_flower_on_a_plain_color() {
         let bird = made_up::birds(1).remove(0);
         let plain = [1, 2, 3];
-        let source = Source::on_plain(&bird, plain).unwrap();
-        let (flower, _) = source.pattern(false, &Choices::default());
+        let source = Source::on_plain(&bird, plain);
+        let flower = source.piece(false, &Choices::default());
         let picture = source.picture(&flower, [900, 200]);
         let is_plain = |x: u32| picture.get_pixel(x, 100).0[..3] == plain;
         assert!((0..150).chain(750..900).all(is_plain));
@@ -1085,7 +1298,7 @@ mod tests {
         let birds = made_up::birds(12);
         let mut found = 0;
         for bird in birds.iter().filter(|bird| Head::of(&bird.about).is_some()) {
-            let source = Source::on_plain(bird, [240, 230, 200]).unwrap();
+            let source = Source::on_plain(bird, [240, 230, 200]);
             let proposals = source.propose(4, 1, &[]);
             assert_eq!(proposals, source.propose(4, 1, &[]));
             assert!(proposals
@@ -1106,11 +1319,79 @@ mod tests {
     fn odd_photos_do_no_harm() {
         for size in [[0, 0], [1, 50], [3, 3], [49, 2]] {
             let photo = RgbImage::from_pixel(size[0], size[1], Rgb([9, 9, 9]));
-            let source = Source::new(photo, HEAD);
+            let layer = Layer::new(photo, Rect::of_size(Point::new(1.0, 0.8)));
+            let source = Source::new(vec![layer.into()], HEAD);
             assert!(source.propose(3, 0, &[]).is_empty());
             for size in [[0, 0], [1, 1], [40, 7]] {
                 source.picture(&Kaleidoscope::flower(&HEAD), size);
             }
         }
+    }
+    #[test]
+    fn a_picture_needs_only_the_area_of_its_piece() {
+        let whole = Rect::of_size(Point::new(1.0, 0.8));
+        for way in [Way::Flower(3), Way::P6m, Way::P4, Way::P31m] {
+            for (x, y, side) in [(0.5, 0.4, 0.1), (0.95, 0.05, 0.2), (0.1, 0.7, 0.3)] {
+                let piece = Kaleidoscope {
+                    way,
+                    at: Point::new(x, y),
+                    side,
+                    angle: 200.0,
+                    scale: 0.2,
+                };
+                // Nothing in it is from the first layer, which is black.
+                let black = Layer::new(RgbImage::new(200, 160), whole);
+                let area = piece.area([90, 60]).folded(whole.size()).grown(0.01);
+                let layers = vec![black.into(), smooth(area).into()];
+                let picture = Source::new(layers, HEAD).picture(&piece, [90, 60]);
+                assert!(picture.pixels().all(|pixel| pixel.0[2] > 50), "{piece:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_piece_is_the_same_on_a_plain_color() {
+        let mut bird = made_up::birds(1).remove(0);
+        bird.about.part = None;
+        // The bird is a small part of its photo.
+        let mut far = bird.clone();
+        let part = Rect {
+            left: 0.5,
+            top: 0.2,
+            right: 0.6,
+            bottom: 0.2 + 0.1 * bird.part().size().y,
+        };
+        far.about.part = Some(part);
+        let [near, far] = [bird, far].map(|bird| Source::on_plain(&bird, [9, 9, 9]));
+        let piece = Kaleidoscope::flower(&far.head);
+        assert!((piece.side * 10.0 - Kaleidoscope::flower(&near.head).side).abs() < 1e-3);
+        assert!(part.contains(far.head.eye));
+        let mean = |source: &Source, head: &Head| {
+            let picture = source.picture(&Kaleidoscope::flower(head), [60, 60]);
+            picture
+                .pixels()
+                .map(|pixel| u32::from(pixel.0[0]))
+                .sum::<u32>()
+        };
+        let [near, far] = [mean(&near, &near.head), mean(&far, &far.head)];
+        assert!(near.abs_diff(far) < near / 50, "{near} {far}");
+    }
+
+    #[test]
+    fn another_seed_gives_another_flower() {
+        let bird = made_up::birds(1).remove(0);
+        let source = Source::on_plain(&bird, [240, 230, 200]);
+        let flower = |seed| {
+            let choices = Choices {
+                seed,
+                copies: Some(7),
+                ..Choices::default()
+            };
+            source.piece(false, &choices)
+        };
+        assert_eq!(flower(0).at, Kaleidoscope::flower(&source.head).at);
+        assert_ne!(flower(1).at, flower(0).at);
+        assert_ne!(flower(1).at, flower(2).at);
+        assert!((0..3).all(|seed| flower(seed).way == Way::Flower(7)));
     }
 }
