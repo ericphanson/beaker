@@ -3,27 +3,24 @@
 # requires-python = ">=3.12,<3.14"
 # dependencies = ["numpy==2.5.2", "onnx==1.24.0", "onnxruntime==1.32.0", "pillow==12.2.0"]
 # ///
-"""Make the model files that beaker uses in a browser.
+"""Make the file of the species model that beaker uses in a browser, and the masks for its check of the cutout model.
 
-    tools/web_models.py --out DIR [detect] [identify] [masks]
+    tools/web_models.py --out DIR [identify] [masks]
 
-They are the released models with the same weights, still stored in 8 bits, and the same arithmetic. Some steps are
-rewritten because ONNX Runtime Web has no WebGPU shader for them: it would run them on the CPU and copy the data back
-and forth. A graph that stays on the GPU can also be recorded once and
-replayed ("graph capture"), which is the fastest way to run it.
+`identify` is the released species model with the same weights, still stored in 8 bits, and the same arithmetic. Some steps
+are rewritten because ONNX Runtime Web has no WebGPU shader for them: it would run them on the CPU and copy the data back
+and forth. A graph that stays on the GPU can also be recorded once and replayed ("graph capture"), which is the fastest
+way to run it. The new file identifies one bird at a time. Unknown values of the place are -9999 instead of NaN, which
+shaders cannot test for.
 
-- detect: `Gather` instead of `Tile` and `GatherElements` of 64-bit integers. No `Reshape` at the end, because ONNX Runtime
-  Web does not record one there, and every later photo would get the output of the first.
-- identify: one bird at a time. Unknown values of the place are -9999 instead of NaN, which shaders cannot test for.
-
-Each file also contains the outputs of the released model for the two photos in `beaker/src/engines/`. Beaker compares
+The file also contains the outputs of the released model for the two photos in `beaker/src/engines/`. Beaker compares
 them with the outputs in the browser before it uses a GPU.
 
-The cutout model and the quality model work in browsers as they are, so they need no other files. The file of the quality
-model already contains its outputs for these photos. `masks` saves those of the cutout model as
+The other models work in browsers as they are, so they need no other files. The files of the detector and the quality model
+already contain their outputs for these photos. `masks` saves those of the cutout model as
 `beaker/src/engines/check-masks.png`, which is part of beaker.
 
-The script compares the new files with the released ones, on these photos and on the example photos. It needs the
+The script compares the new file with the released one, on these photos and on the example photos. It needs the
 released models in beaker's cache: `beaker models --download`.
 """
 
@@ -166,28 +163,6 @@ def fold(model: ModelProto, shapes: dict[str, list[int]]) -> ModelProto:
 # What is rewritten ----------------------------------------------------------------------------------------------------
 
 
-def detect(model: ModelProto) -> ModelProto:
-    best, boxes = (f"/transformer/{x}_output_0" for x in ("GatherElements", "Concat_8"))
-    count = add_constant(model, "count", np.int64([300]))
-    maker = {output: n for n in model.graph.node for output in n.output}
-    last = []
-    for output in ("pose", "habitat"):
-        reshape = maker[output]
-        softmax = maker[reshape.input[0]]
-        inputs = [softmax.input[0], reshape.input[1]]
-        last += [
-            node("Reshape", inputs, [f"{output}.scores"]),
-            node("Softmax", [f"{output}.scores"], [output], axis=-1),
-        ]
-    return replace(
-        model,
-        *last,
-        node("Cast", ["/transformer/TopK_output_1"], ["best.32"], to=TensorProto.INT32),
-        node("Reshape", ["best.32", count], ["best"]),
-        node("Gather", [boxes, "best"], [best], axis=1),
-    )
-
-
 def identify(model: ModelProto) -> ModelProto:
     weights = constants(model)
 
@@ -227,8 +202,8 @@ def session(path: Path) -> ort.InferenceSession:
 
 
 def answers(
-    model: Model,
     runs: ort.InferenceSession,
+    side: int,
     photos: list[Path],
     unknown: float = np.nan,
     noise: int = 0,
@@ -238,7 +213,7 @@ def answers(
     mean, sd = np.float32(IMAGENET)
     result = []
     for photo, place in zip(photos, PLACES):
-        size = (model.side, model.side)
+        size = (side, side)
         pixels = (
             Image.open(photo).convert("RGB").resize(size, Image.Resampling.BILINEAR)
         )
@@ -275,12 +250,6 @@ def is_same(ours: list[np.ndarray], theirs: list[np.ndarray]) -> bool:
 
 
 MODELS = {
-    "detect": Model(
-        "bird-orientation-detector-v2.1.0-1320f5f27b3682a1837531ac303c54ea",
-        "bird-orientation-detector-v2.1.0-web",
-        detect,
-        576,
-    ),
     "identify": Model(
         "bird-species-model-v2.0.0-7db2d82d47cedc5852911bd2816bf9f9",
         "bird-species-model-v2.0.0-web",
@@ -297,7 +266,7 @@ def make(role: str, folder: Path) -> None:
     released = session(path)
 
     def expected(photos: list[Path], noise: int = 0) -> list[list[np.ndarray]]:
-        return answers(model, released, photos, noise=noise)
+        return answers(released, model.side, photos, noise=noise)
 
     rewritten = onnx.load(path)
     metadata = {p.key: p.value for p in rewritten.metadata_props}
@@ -315,7 +284,8 @@ def make(role: str, folder: Path) -> None:
     onnx.save(rewritten, file)
 
     for photos in (CHECK_PHOTOS, EXAMPLES):
-        ours, theirs = answers(model, session(file), photos, UNKNOWN), expected(photos)
+        ours = answers(session(file), model.side, photos, UNKNOWN)
+        theirs = expected(photos)
         if not all(map(is_same, ours, theirs)):
             raise SystemExit(f"{file} and {path} give different outputs")
         gaps = [abs(a - b).max() for x, y in zip(ours, theirs) for a, b in zip(x, y)]

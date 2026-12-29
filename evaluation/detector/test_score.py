@@ -175,6 +175,18 @@ def test_judged_photos():
     assert measure("false birds per 100 photos", empty, answer([LEFT])) is None
 
 
+def test_an_unlabeled_bird_excuses_the_photo():
+    piece, other = [110, 110, 200, 200], [600, 600, 700, 700]
+    for box, said, complete in (
+        (other, "neither", True),
+        (piece, "living", True),
+        (other, "living", False),
+    ):
+        it = truth([LEFT])
+        score.correct(it, judged("extra", [box], said, more="1"))
+        assert it.birds_complete == complete
+
+
 def test_intervals_come_from_groups():
     # 40 groups of 5 equal photos: the interval is that of 40 draws, not of 200.
     files = pd.DataFrame(

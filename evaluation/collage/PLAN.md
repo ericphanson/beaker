@@ -335,3 +335,25 @@ some small spirals looked like hooks. In the third version, a small spiral gets 
 It is compared with the old version again, on the largest bird in the first photo of each of the other 85 people in
 [`species.csv`](species.csv), with the same questions, criteria and instructions. There is no fourth version: if the judges like it less
 again, we report that, and the person who asked for faithful prints decides. Written before anybody looked at these prints.
+
+# Birds in the background
+
+`beaker collage` leaves birds in the background where they are: those whose bounding box has less than a quarter of the area of the
+largest one in the photo. This limit was set by eye and never tested. With version 3 of the detector, it drops the second parakeet of
+`example-2-birds.jpg`, because the box of the first one now includes its long tail. **Which birds belong in a cutout of the main
+birds?** Written on 29 December 2026, before anybody looked at the birds below.
+
+- **Photos:** `dev` of [`../detector`](../detector/PLAN.md) and the photos of `dev` above that don't come from iNaturalist. All of them
+  are validation photos. There is no test set, because this only decides between a few simple limits.
+- **Birds:** found by version 3 of the detector with its default thresholds, in photos with at least two birds, with 10 to 40% of the area
+  of the largest box. We draw 80 photos at random, and one such bird from each.
+- **Judgment:** one AI judge (Claude) sees the photo with a red box around this bird and a yellow one around the largest bird, in random
+  order and without the numbers: `with` if the bird belongs in a cutout of the main birds, because it looks like one of the subjects of
+  the photo; `background` if it is farther away, out of focus, or there by chance; `none` if the box shows no bird, or a bird that has
+  another box. The judge can add a question mark in doubt.
+- **Rules:** a bird is kept if its box has at least 1/4 (today), 1/5, 1/6 or 1/8 of the largest area, or if the shorter side of its box is
+  at least 1/2, 0.45, 0.4 or 1/3 of the longest shorter side in the photo. A long tail or spread wings change the shorter side less.
+- **Measure:** how often a rule agrees with the judge, without `none`. Intervals are 95%, from drawing the birds again.
+- **Choice:** the rule that agrees most often. Within 2 points of it, an area is simpler than a side, and a rule closer to today's
+  is better. If the interval of its difference to today's rule includes 0, we choose 1/5, because it is worse to lose a bird than to get
+  one too many, which can be removed.

@@ -7,8 +7,8 @@ comparison with simpler alternatives.
 
 | Directory | What is evaluated | Report |
 |---|---|---|
-| `detector/` | confidence thresholds, duplicate removal, tiling, close-ups, and how heads, eyes and beaks are assigned to birds | [results](detector/RESULTS.md) |
-| `pose/` | the pose of each bird and the habitat of the photo, which small classifiers predict from the detector's features | [results](pose/RESULTS.md) |
+| `detector/` | confidence thresholds, duplicate removal, tiling, close-ups, and how heads, eyes and beaks are assigned to birds, with version 2 of the detector; and whether the smaller version 3 is as good | [rules](detector/RESULTS.md), [version 3](detector/PLAN-small.md) |
+| `pose/` | the pose of each bird and the habitat of the photo, which small classifiers predicted from the features of version 2 of the detector | [results](pose/RESULTS.md), [version 3](detector/PLAN-small.md#thresholds-for-poses-and-habitats) |
 | `cutout/` | the choice of segmentation model, the margin around each bird, what to remove from a mask, opacity, edge colors | [results](./cutout/RESULTS.md) |
 | `sharpness/` | the blur score and the labels "sharp", "soft" and "blurred" | [results](sharpness/RESULTS.md) |
 | `series/` | which photos are grouped into a series, and which shot is kept | [results](series/RESULTS.md) |
@@ -79,3 +79,4 @@ decides whether we adopt them.
 | Use a larger input for the cutout model, or check the mask against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence in 1 of 24 photos | `cutout/`: [both rejected](./cutout/RESULTS.md#alternatives-we-rejected). The larger input was no better, and the check gave too many false alarms |
 | Leave fewer small birds, swimming birds and birds without the end of their tail out of collages, and more blurry and hidden ones | On the validation birds, today's limits left out too many of the former, and kept too many of the latter | `collage/`: [not adopted](collage/RESULTS.md#the-new-limits). It needed fewer corrections in the test, but not significantly fewer in ordinary photos |
 | Try up to four birds of a species until one has no missing part, by stricter rules than today's | Beaker's author does not want birds with missing parts in a collage if beaker chooses the birds | `collage/`: [not adopted](collage/RESULTS.md#choosing-one-bird-of-each-species). It lost fewer species, but did not show significantly fewer birds with a missing part |
+| In collages, treat birds as background if their box has less than a fifth of the largest area instead of a quarter | With version 3 of the detector, the second bird of an example photo was left out | `collage/`: [adopted, based on limited evidence](collage/RESULTS.md#birds-in-the-background). No limit was clearly better than the old one, but this one loses fewer birds |

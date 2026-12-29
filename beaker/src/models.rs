@@ -13,37 +13,52 @@ use serde::{Deserialize, Serialize};
 
 use crate::watch::{Event, Watch, WAKE};
 
-/// The models that beaker can download. The first one of each role is the default.
-#[cfg(not(target_arch = "wasm32"))]
+/// The models that beaker can download. The first one of each role is the default. They are the same everywhere, but browsers
+/// need the species model in another file, which `tools/web_models.py` makes.
 const KNOWN: &[Known] = &[
     Known {
         role: Role::Detect,
-        name: "bird-orientation-detector-v2.1.0",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v2.1.0/bird-orientation-detector-v2.1.0.onnx",
-        md5: "1320f5f27b3682a1837531ac303c54ea",
-        bytes: 31_600_161,
+        name: "bird-orientation-detector-v3.0.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v3.0.0/bird-orientation-detector-v3.0.0.onnx",
+        md5: "66be2e328a101abbcda009b87d947df4",
+        sha256: "795898ebb79ddd19eaa7331791ae92171aba015b0d22301b94cafd965b235245",
+        bytes: 9_834_725,
     },
     Known {
         role: Role::Cutout,
         name: "bird-cutout-768",
         url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v4/bird-cutout-768.onnx",
         md5: "f67809ebe33d592aea3d6ba982b127a1",
+        sha256: "1edea4a002e62fddfa534e847f8c9c632b51645f282c490a848788dbfee9bbbc",
         bytes: 2_556_792,
     },
+    #[cfg(not(target_arch = "wasm32"))]
     ANY_SUBJECT,
     Known {
         role: Role::Quality,
         name: "quality-model-v2",
         url: "https://github.com/ericphanson/beaker/releases/download/quality-model-v2/quality-model-v2.onnx",
         md5: "b32cb822362984afa60a2b42c072dc73",
+        sha256: "6b895f6760225f3aff2096998413bc4623a7617e2af9f76a5ff0e795346847a8",
         bytes: 1_982_558,
     },
+    #[cfg(not(target_arch = "wasm32"))]
     Known {
         role: Role::Identify,
         name: "bird-species-model-v2.0.0",
         url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0.onnx",
         md5: "7db2d82d47cedc5852911bd2816bf9f9",
+        sha256: "085eda94de66e055882a95a7d201b26846cbb127559b2b0788098a022509c085",
         bytes: 21_143_738,
+    },
+    #[cfg(target_arch = "wasm32")]
+    Known {
+        role: Role::Identify,
+        name: "bird-species-model-v2.0.0-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0-web.onnx",
+        md5: "becfc1af0286b0212b44b2c77a2e11fa",
+        sha256: "3e272a9faa4e48e9207e1121d5a2bc9b84c5f5b5ce8bc0ca6a92ae568ad88269",
+        bytes: 21_095_227,
     },
 ];
 
@@ -54,45 +69,9 @@ pub const ANY_SUBJECT: Known = Known {
     name: "birefnet-lite-768-8-bit",
     url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v3/birefnet-lite-768-8-bit.onnx",
     md5: "466128ea8a8ad1c282b6338b65ef0d05",
+    sha256: "ef6e3428b0bfba40b3b1fa02ba041df02a6934669c951cd086d02042e7226a36",
     bytes: 46_401_051,
 };
-
-/// The same models for browsers. `tools/web_models.py` makes the files, except for the cutout model, which needs no changes.
-#[cfg(target_arch = "wasm32")]
-const KNOWN: &[Known] = &[
-    Known {
-        role: Role::Detect,
-        name: "bird-orientation-detector-v2.1.0-web",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/bird-orientation-detector-v2.1.0-web.onnx",
-        md5: "64d4e72d30937e741ff586f33c33ce9b",
-        sha256: "05ddb97e757e244bb2f70eb05044a3424cb77f52290f9f7020ac34e219f61d4a",
-        bytes: 31_388_382,
-    },
-    Known {
-        role: Role::Cutout,
-        name: "bird-cutout-768",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v4/bird-cutout-768.onnx",
-        md5: "f67809ebe33d592aea3d6ba982b127a1",
-        sha256: "1edea4a002e62fddfa534e847f8c9c632b51645f282c490a848788dbfee9bbbc",
-        bytes: 2_556_792,
-    },
-    Known {
-        role: Role::Quality,
-        name: "quality-model-v2",
-        url: "https://github.com/ericphanson/beaker/releases/download/quality-model-v2/quality-model-v2.onnx",
-        md5: "b32cb822362984afa60a2b42c072dc73",
-        sha256: "6b895f6760225f3aff2096998413bc4623a7617e2af9f76a5ff0e795346847a8",
-        bytes: 1_982_558,
-    },
-    Known {
-        role: Role::Identify,
-        name: "bird-species-model-v2.0.0-web",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0-web.onnx",
-        md5: "becfc1af0286b0212b44b2c77a2e11fa",
-        sha256: "3e272a9faa4e48e9207e1121d5a2bc9b84c5f5b5ce8bc0ca6a92ae568ad88269",
-        bytes: 21_095_227,
-    },
-];
 
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) fn is_known(md5: &str) -> bool {
@@ -136,8 +115,7 @@ pub struct Known {
     pub name: &'static str,
     pub url: &'static str,
     pub md5: &'static str,
-    /// Browsers can compute this checksum, but not MD5.
-    #[cfg(target_arch = "wasm32")]
+    /// For browsers, which can compute this checksum but not MD5.
     pub sha256: &'static str,
     pub bytes: u64,
 }

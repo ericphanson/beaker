@@ -274,6 +274,13 @@ def correct(truth: Truth, judged: pd.DataFrame) -> None:
                 truth.skip[:] = True
             if r["more"] in ("1", "2", "3"):
                 truth.birds_complete = False
+        elif r["question"] == "extra" and answer == "living":
+            # A bird without a label, unless the box only shows a piece of a labeled one.
+            if (
+                share_inside(boxes, truth.birds).max(initial=0) < 0.5
+                and iou(boxes, truth.birds).max(initial=0) < 0.3
+            ):
+                truth.birds_complete = False
         elif r["question"] == "whole" and answer != "unsure":
             told = json.loads(answer)  # numbers of boxes, from 1
             left_out = {n - 1 for n in (*told["wrong"], *told["extra"])}

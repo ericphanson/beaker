@@ -1882,6 +1882,22 @@ impl Collages {
         Some(on_canvas(self.stage.canvas?, self.pin()?).into())
     }
 
+    /// The bird on whose head the circle lies.
+    pub fn bird_under_pin(&self) -> Option<usize> {
+        let pin = self.stage.point(self.pin()?)?;
+        let is_under = |place: &&beaker::collage::Place| {
+            let head = self.cast.birds[place.bird].head;
+            head.is_some_and(|(at, size)| {
+                (place.frame().to_canvas(at) - pin).length() < 0.5 * size * place.size
+            })
+        };
+        self.stage
+            .poses()
+            .iter()
+            .find(is_under)
+            .map(|place| place.bird)
+    }
+
     pub fn birds(&self) -> usize {
         let arranged = self.stage.arranged.as_ref();
         arranged.map_or(0, |arranged| arranged.places.len())

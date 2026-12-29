@@ -1327,7 +1327,7 @@ fn undo_goes_back_to_the_places_before() {
     // One that comes for another one gets its place, and keeps it when others are moved.
     click(&mut gui, "Birds");
     click_first(&mut gui, "Killdeer");
-    click(&mut gui, "Photo 3 of 10 of Killdeer");
+    click(&mut gui, "Photo 3 of 9 of Killdeer");
     cut_out(&mut gui);
     rest(&mut gui);
     let after = birds(&gui);
@@ -1411,15 +1411,18 @@ fn birds_look_only_at_the_circle() {
     let pin = gui.state().views.collages.pin_on_screen().unwrap();
     assert!((egui::Pos2::from(pin) - egui::Pos2::from(to)).length() < 1.0);
     rest(&mut gui);
-    // The picture is what was seen. Only a bird for which both sides are about as good can end on the other one, because it
-    // does not turn over all the time while the circle moves.
+    // The picture is what was seen, with two exceptions. A bird for which both sides are about as good can end on the other
+    // one, because it does not turn over all the time while the circle moves. And a bird with the circle on its head only
+    // turns to it when the circle is released.
     let end = birds(&gui);
     let is_there = |one: &&Pose| {
         end.iter()
             .any(|other| one.0 == other.0 && (one.1 - other.1).length() < 0.5)
     };
     assert_eq!(turned.iter().filter(is_there).count(), end.len());
-    assert!(moved(&turned, &end) <= 1, "{turned:?}\n{end:?}");
+    let under = gui.state().views.collages.bird_under_pin();
+    let others = Vec::from_iter(turned.iter().copied().filter(|one| Some(one.0) != under));
+    assert!(moved(&others, &end) <= 1, "{turned:?}\n{end:?}");
     assert!(!sees(&gui, "Take out"));
     gui.state_mut().views.collages.undo();
     rest(&mut gui);
@@ -1491,7 +1494,7 @@ fn birds_are_chosen_beside_the_collage() {
         click(&mut gui, "Choose birds");
         assert_eq!(gui.state().nav.address(), "#collages/birds");
         // One touch takes a bird out, and another one puts it back.
-        let bird = "Killdeer, 1 of 10";
+        let bird = "Killdeer, 1 of 9";
         click_first(&mut gui, bird);
         assert_eq!(chosen(&gui).len(), before.len() - 1, "{size:?}");
         click_first(&mut gui, bird);
@@ -1505,10 +1508,10 @@ fn birds_are_chosen_beside_the_collage() {
         settle(&mut gui);
         assert!(places(&gui).is_empty());
         assert_sees(&gui, &["No birds yet"]);
-        click(&mut gui, "Killdeer, 1 of 10");
+        click(&mut gui, "Killdeer, 1 of 9");
         settle(&mut gui);
         assert_sees(&gui, &["Side by side: 1 bird"]);
-        click(&mut gui, "Killdeer, 2 of 10");
+        click(&mut gui, "Killdeer, 2 of 9");
         settle(&mut gui);
         assert_eq!(places(&gui).len(), 2);
         click(&mut gui, "Done");
@@ -1539,7 +1542,7 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         click_first(&mut gui, "Killdeer");
         assert_sees(&gui, &["Other photos of", "Take out"]);
         let before = places(&gui);
-        let third = "Photo 3 of 10 of Killdeer";
+        let third = "Photo 3 of 9 of Killdeer";
         let place = |gui: &Gui| gui.get_by_label(third).rect();
         let row = place(&gui);
         click(&mut gui, third);

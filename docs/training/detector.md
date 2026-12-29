@@ -1,6 +1,6 @@
 # Training the detector
 
-This page explains the decisions behind the detector of beaker 0.7, and what we got wrong. [docs/models.md](../models.md#detector) describes the results, and [detector/README.md](../../detector/README.md) has the commands and measurements.
+This page explains the decisions behind version 2 of the detector, which beaker 0.7 used, and what we got wrong. Since version 0.8, beaker has used a [smaller version](small-detector.md) that learned from it. [detector/README.md](../../detector/README.md) has the commands and measurements.
 
 Claude, an AI model, made almost all of these decisions, most of them in the night of 25 December 2026. The author of beaker had asked for improvements in general, and provided the budget.
 

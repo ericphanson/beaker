@@ -6,6 +6,8 @@ On the test photos, beaker reports a pose in 90% of cases, and 94% of those are 
 
 After the test, we renamed some classes, decided not to report the class `sky`, and corrected several statements in this report. [Changes after the test](#changes-after-the-test) lists them all.
 
+**Beaker 0.8 has version 3 of the detector**, which learned the poses and habitats from version 2.1.0. Its results are in [PLAN-small.md](../detector/PLAN-small.md#thresholds-for-poses-and-habitats). This page is about version 2.1.0.
+
 Limitations:
 
 - **It is less reliable on photos that don't come from iNaturalist.** Of the poses shown for 109 photos from Flickr and Wikimedia Commons, 84% were right, which is below the 85% at which the plan asks for a warning. For the everyday photos from Flickr alone (VOC 2012), it was 79%, or 37 of 47.

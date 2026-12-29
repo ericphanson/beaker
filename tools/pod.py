@@ -12,10 +12,17 @@
     tools/pod.py push NAME LOCAL... REMOTE  copy to the pod
     tools/pod.py pull NAME REMOTE LOCAL     copy from the pod
     tools/pod.py down NAME                  terminate
+    tools/pod.py volume NAME [--data-center EU-RO-1 --size 150]     create a volume that outlives the pods
+    tools/pod.py volumes                    list the volumes
 
 The main process of a pod runs under `timeout` with the number of --hours, and the pod is terminated when this process
 exits. This way it ends on time even if you forget about it or lose your connection. Pods are always terminated and never
 just stopped, because you would still have to pay for the disk of a stopped pod.
+
+`up --volume ID` mounts a volume at /volume. Volumes keep data between pods, and you pay for them until you delete them in
+RunPod's console. A global volume (without --data-center) can be mounted anywhere. The first 100 GB are free, and it is made
+for a few large files that are written once. A network volume is an ordinary disk in one data center, so its pods have to
+be there too.
 
 This script never sends credentials to a pod. Machines in the Community Cloud belong to third parties, so don't put
 anything on them that their owners shouldn't see. The credentials for RunPod are read from environment variables (see
@@ -129,7 +136,7 @@ def create(args: argparse.Namespace, kind: str) -> dict | None:
         machine = {
             "gpu": {
                 "id": kind,
-                "count": 1,
+                "count": args.count,
                 "minCudaVersion": "12.8",
                 "minVcpuCountPerGpu": args.vcpu,
                 "minRamPerGpu": args.ram,
@@ -151,6 +158,15 @@ def create(args: argparse.Namespace, kind: str) -> dict | None:
             timespec="seconds"
         ),
     }
+    if args.volume:
+        mount = {"volumeId": args.volume, "path": "/volume"}
+        if args.volume.startswith("gsb"):
+            body["mounts"] = {"global": [mount]}
+        else:
+            center = call("GET", f"/network-volumes/{args.volume}")["dataCenter"]
+            body["mounts"] = {"network": [mount]}
+            body["dataCenterIds"] = [center]
+            body["cloud"] = "SECURE"
     key = os.environ.get("RUNPOD_FULL_ACCESS_API_KEY") or sys.exit(
         "RUNPOD_FULL_ACCESS_API_KEY is not set"
     )
@@ -211,6 +227,15 @@ def up(args: argparse.Namespace) -> None:
     sys.exit(f"no SSH within {args.boot_minutes} minutes")
 
 
+def volumes() -> None:
+    for kind in ("network", "global"):
+        for v in call("GET", f"/{kind}-volumes")[f"{kind}Volumes"]:
+            where = (
+                f"{v['size']} GB in {v['dataCenter']}" if "size" in v else "anywhere"
+            )
+            print(v["id"], v["name"], kind, where)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -240,6 +265,12 @@ def main() -> None:
         default=0.40,
         help="maximum price per hour in dollars",
     )
+    make.add_argument(
+        "--count",
+        type=int,
+        default=1,
+        help="number of GPUs; --vcpu and --ram are per GPU",
+    )
     make.add_argument("--disk", type=int, default=60, help="disk size in GB")
     make.add_argument(
         "--vcpu",
@@ -258,6 +289,7 @@ def main() -> None:
         action="store_true",
         help="only use RunPod's own data centers, which cost more",
     )
+    make.add_argument("--volume", metavar="ID", help="mount this volume at /volume")
     make.add_argument("--boot-minutes", type=float, default=10)
     make.add_argument(
         "--wait-minutes",
@@ -266,6 +298,11 @@ def main() -> None:
         help="how long to keep trying if no machine is available",
     )
     commands.add_parser("list")
+    commands.add_parser("volumes")
+    volume = commands.add_parser("volume")
+    volume.add_argument("name")
+    volume.add_argument("--data-center", help="create a network volume there")
+    volume.add_argument("--size", type=int, default=150, help="GB of a network volume")
     run = commands.add_parser("ssh")
     run.add_argument("name")
     run.add_argument("remote_command", nargs=argparse.REMAINDER)
@@ -295,6 +332,14 @@ def main() -> None:
                 pod["createdAt"],
             )
         print(f"balance ${balance():.2f}")
+    elif args.command == "volumes":
+        volumes()
+    elif args.command == "volume":
+        body, kind = {"name": PREFIX + args.name}, "global"
+        if args.data_center:
+            body |= {"size": args.size, "dataCenter": args.data_center}
+            kind = "network"
+        print("created", call("POST", f"/{kind}-volumes", json=body)["id"])
     elif args.command == "down":
         terminate(find(args.name)["id"])
     elif args.command == "ssh":

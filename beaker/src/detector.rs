@@ -17,16 +17,11 @@ use crate::session::{image_input, Model};
 use crate::sharpness::{measure, Sharpness, Verdict};
 use crate::species::Answer;
 
-// Defaults for the first released model, which has no metadata.
-const CLASSES: &str = "bird,head,eye,beak";
-const THRESHOLDS: &str = "0.4,0.4,0.4,0.4";
-const SIDE: usize = 576;
-
-/// Birds with a lower confidence are reported as doubtful. In photos with birds, about a third of the detections below
-/// this value are wrong, compared to about 2% of those above it.
+/// Birds with a lower confidence are reported as doubtful. In photos with birds, about half of the detections below this
+/// value are wrong, compared to about 5% of those above it.
 const SURE: f32 = 0.7;
 
-// Mean and standard deviation of ImageNet, which all RF-DETR models are trained with.
+// Mean and standard deviation of ImageNet, by which the input is normalized.
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const SD: [f32; 3] = [0.229, 0.224, 0.225];
 
@@ -84,7 +79,7 @@ pub struct Found {
     /// Only birds (from tail to head) and heads (from the eye to the beak) have a direction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angle_degrees: Option<f32>,
-    /// Only birds have a pose. `None` if it is uncertain, or if the model does not predict it.
+    /// Only birds have a pose. `None` if it is uncertain.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pose: Option<Label<Pose>>,
 }
@@ -349,7 +344,7 @@ fn in_decimals<S: Serializer>(value: &Option<f32>, output: S) -> Result<S::Ok, S
 pub struct Detections {
     /// Sorted by decreasing confidence.
     pub birds: Vec<Bird>,
-    /// `None` if it is uncertain, if there are no birds, or if the model does not predict it.
+    /// `None` if it is uncertain, or if there are no birds.
     pub habitat: Option<Label<Habitat>>,
 }
 
@@ -360,19 +355,13 @@ pub struct Detector {
 
 impl Detector {
     pub fn new(model: Model) -> Result<Self> {
-        let ranks = model.output_ranks();
-        let has_scene = ranks == [3, 3, 3, 3, 2];
+        // Boxes, confidences, directions and poses, each with one row per box, and the habitat
         ensure!(
-            has_scene || ranks == [3, 3, 3],
+            model.output_ranks() == [3, 3, 3, 3, 2],
             "{} is not a compatible bird detector",
             model.run.name
         );
         let network = Network::new(model.input_size(), |key| model.metadata(key))?;
-        ensure!(
-            has_scene == network.scene.is_some(),
-            "the outputs of {} do not match its metadata",
-            model.run.name
-        );
         Ok(Self { model, network })
     }
 
@@ -420,8 +409,8 @@ struct Network {
     classes: Vec<Option<(usize, f32)>>,
     /// Whether the angles refer to the square input of the network, and not to the photo.
     squashed_angles: bool,
-    /// The classes of the pose and the habitat, if the model predicts them.
-    scene: Option<(Classes<Pose>, Classes<Habitat>)>,
+    poses: Classes<Pose>,
+    habitats: Classes<Habitat>,
 }
 
 impl Network {
@@ -429,14 +418,16 @@ impl Network {
         input: Option<(usize, usize)>,
         metadata: impl Fn(&str) -> Option<String>,
     ) -> Result<Self> {
-        let value = |key: &str, default: &str| metadata(key).unwrap_or_else(|| default.to_string());
-        let side = value("beaker.input_size", &SIDE.to_string());
+        let value = |key: &str| {
+            metadata(key).with_context(|| format!("the model has no {key} in its metadata"))
+        };
+        let side = value("beaker.input_size")?;
         let side: usize = side
             .trim()
             .parse()
             .with_context(|| format!("invalid beaker.input_size in the model: \"{side}\""))?;
-        let names = value("beaker.classes", CLASSES);
-        let thresholds = value("beaker.thresholds", THRESHOLDS);
+        let names = value("beaker.classes")?;
+        let thresholds = value("beaker.thresholds")?;
         let thresholds: Vec<f32> = thresholds
             .split(',')
             .map(|text| text.trim().parse())
@@ -449,15 +440,12 @@ impl Network {
                 && thresholds.iter().all(|t| (0.0..=1.0).contains(t)),
             "invalid classes or thresholds in the model: {names:?}, {thresholds:?}"
         );
-        let known: Vec<&str> = CLASSES.split(',').collect();
-        let index = |name| known.iter().position(|k| k == name);
-        let squashed_angles = match value("beaker.angle_space", "squashed").as_str() {
+        let index = |name: &str| Class::ALL.iter().position(|class| class.name() == name);
+        let squashed_angles = match value("beaker.angle_space")?.as_str() {
             "squashed" => true,
             "photo" => false,
             other => bail!("invalid beaker.angle_space in the model: \"{other}\""),
         };
-        let poses = Classes::new("pose", &metadata)?;
-        let habitats = Classes::new("habitat", &metadata)?;
         Ok(Self {
             input: input.unwrap_or((side, side)),
             classes: names
@@ -466,13 +454,13 @@ impl Network {
                 .map(|(name, threshold)| Some((index(name)?, threshold)))
                 .collect(),
             squashed_angles,
-            scene: poses.zip(habitats),
+            poses: Classes::new("pose", &metadata)?,
+            habitats: Classes::new("habitat", &metadata)?,
         })
     }
 
     fn habitat(&self, outputs: &[ArrayD<f32>]) -> Option<Label<Habitat>> {
-        let ((_, habitats), probabilities) = self.scene.as_ref().zip(outputs.get(4))?;
-        habitats.best(probabilities.iter().copied())
+        self.habitats.best(outputs.get(4)?.iter().copied())
     }
 
     /// Converts the output for `region` to boxes in pixel coordinates of the photo.
@@ -482,40 +470,22 @@ impl Network {
         region: PixelRect,
         bird_threshold: Option<f32>,
     ) -> Result<Boxes> {
-        let [boxes, logits, directions, others @ ..] = outputs else {
+        let [boxes, logits, directions, poses, habitat] = outputs else {
             bail!(
-                "a detector has at least 3 outputs, but this model has {}",
+                "a detector has 5 outputs, but this model has {}",
                 outputs.len()
             );
-        };
-        let poses = match (&self.scene, others) {
-            (Some((classes, habitats)), [poses, habitat]) => {
-                ensure!(
-                    habitat.shape() == [1, habitats.len()],
-                    "unexpected output shape {:?} for the habitat",
-                    habitat.shape()
-                );
-                Some((classes, poses))
-            }
-            _ => None,
         };
         let queries = boxes.shape().get(1).copied().unwrap_or(0);
         ensure!(
             boxes.shape() == [1, queries, 4]
+                && logits.shape() == [1, queries, self.classes.len()]
                 && directions.shape() == [1, queries, 2]
-                && matches!(logits.shape(), [1, q, c] if *q == queries && *c >= self.classes.len()),
-            "unexpected output shapes {:?}, {:?} and {:?}",
-            boxes.shape(),
-            logits.shape(),
-            directions.shape()
+                && poses.shape() == [1, queries, self.poses.len()]
+                && habitat.shape() == [1, self.habitats.len()],
+            "unexpected output shapes: {:?}",
+            Vec::from_iter(outputs.iter().map(|output| output.shape()))
         );
-        if let Some((classes, probabilities)) = poses {
-            ensure!(
-                probabilities.shape() == [1, queries, classes.len()],
-                "unexpected output shape {:?} for the poses",
-                probabilities.shape()
-            );
-        }
         let (width, height) = (region.width as f32, region.height as f32);
         let mut found = Boxes::default();
         for query in 0..queries {
@@ -555,9 +525,11 @@ impl Network {
                             HEAD => degrees(direction),
                             _ => None,
                         },
-                        pose: poses.filter(|_| class == BIRD).and_then(|(classes, all)| {
-                            classes.best((0..classes.len()).map(|k| all[[0, query, k]]))
-                        }),
+                        pose: match class {
+                            BIRD => (self.poses)
+                                .best((0..self.poses.len()).map(|k| poses[[0, query, k]])),
+                            _ => None,
+                        },
                     });
                 }
             }
@@ -853,12 +825,33 @@ mod tests {
         }
     }
 
-    fn first_model() -> Network {
-        Network::new(Some((576, 576)), |_| None).unwrap()
+    /// The metadata of a model with two poses and two habitats.
+    fn metadata(key: &str) -> Option<String> {
+        let value = match key {
+            "beaker.input_size" => "640",
+            "beaker.classes" => "bird,head,eye,beak",
+            "beaker.thresholds" => "0.4,0.4,0.4,0.4",
+            "beaker.angle_space" => "squashed",
+            "beaker.pose" => "flying,in_water",
+            "beaker.habitat" => "forest,shore",
+            "beaker.pose_threshold" | "beaker.habitat_threshold" => "0.6",
+            _ => return None,
+        };
+        Some(value.to_string())
+    }
+
+    /// The same with another value.
+    fn network_with(key: &str, value: &str) -> Result<Network> {
+        let changed = |k: &str| (k == key).then(|| value.to_string());
+        Network::new(None, |k| changed(k).or_else(|| metadata(k)))
+    }
+
+    fn network() -> Network {
+        Network::new(None, metadata).unwrap()
     }
 
     /// The output of the network for one query: box, probability of each class, direction.
-    type Query = ([f32; 4], [f32; 5], [f32; 2]);
+    type Query = ([f32; 4], [f32; 4], [f32; 2]);
 
     fn outputs(queries: &[Query]) -> Vec<ArrayD<f32>> {
         let logit = |p: f32| (p / (1.0 - p)).ln();
@@ -867,8 +860,10 @@ mod tests {
         };
         vec![
             table(4, queries.iter().flat_map(|q| q.0).collect()),
-            table(5, queries.iter().flat_map(|q| q.1.map(logit)).collect()),
+            table(4, queries.iter().flat_map(|q| q.1.map(logit)).collect()),
             table(2, queries.iter().flat_map(|q| q.2).collect()),
+            table(2, vec![0.5; 2 * queries.len()]),
+            ArrayD::from_shape_vec(vec![1, 2], vec![0.5; 2]).unwrap(),
         ]
     }
 
@@ -879,16 +874,15 @@ mod tests {
                 // A step in this direction in the photo, in the coordinates of the square input of the network.
                 let (sin, cos) = truth.to_radians().sin_cos();
                 let squashed = [cos / width as f32, sin / height as f32];
-                let query = ([0.5, 0.5, 0.2, 0.2], [0.9, 0.9, 0.9, 0.0, 0.0], squashed);
+                let query = ([0.5, 0.5, 0.2, 0.2], [0.9, 0.9, 0.9, 0.0], squashed);
                 let region = PixelRect {
                     x: 70,
                     y: 30,
                     width,
                     height,
                 };
-                let [birds, heads, eyes, _] = first_model()
-                    .read(&outputs(&[query]), region, None)
-                    .unwrap();
+                let [birds, heads, eyes, _] =
+                    network().read(&outputs(&[query]), region, None).unwrap();
                 let head = heads[0].angle_degrees.unwrap();
                 assert!((head - truth).abs() < 0.01, "{head} is not {truth}");
                 // The network returns the direction from head to tail.
@@ -904,40 +898,18 @@ mod tests {
 
     #[test]
     fn a_model_can_measure_angles_in_the_photo() {
-        let network = Network::new(None, |key| {
-            (key == "beaker.angle_space").then(|| "photo".into())
-        })
-        .unwrap();
-        let query = ([0.5, 0.5, 0.2, 0.2], [0.0, 0.9, 0.0, 0.0, 0.0], [0.7, 0.7]);
+        let network = network_with("beaker.angle_space", "photo").unwrap();
+        let query = ([0.5, 0.5, 0.2, 0.2], [0.0, 0.9, 0.0, 0.0], [0.7, 0.7]);
         let boxes = network.read(&outputs(&[query]), PHOTO, None).unwrap();
         assert!((boxes[HEAD][0].angle_degrees.unwrap() - 45.0).abs() < 0.01);
     }
 
     #[test]
-    fn a_model_without_metadata_is_the_first_one() {
-        let network = Network::new(None, |_| None).unwrap();
-        assert_eq!(network.input, (576, 576));
-        assert_eq!(
-            network
-                .classes
-                .iter()
-                .map(|c| c.unwrap().0)
-                .collect::<Vec<_>>(),
-            [0, 1, 2, 3]
-        );
-        assert!(network.squashed_angles);
-    }
-
-    #[test]
     fn a_model_describes_itself() {
-        let describe = |key: &str| {
-            let value = match key {
-                "beaker.classes" => "background, bird,beak",
-                "beaker.thresholds" => "0.5, 0.42,0.3",
-                "beaker.input_size" => "640",
-                _ => return None,
-            };
-            Some(value.to_string())
+        let describe = |key: &str| match key {
+            "beaker.classes" => Some("background, bird,beak".into()),
+            "beaker.thresholds" => Some("0.5, 0.42,0.3".into()),
+            _ => metadata(key),
         };
         let network = Network::new(None, describe).unwrap();
         assert_eq!(network.input, (640, 640));
@@ -949,38 +921,19 @@ mod tests {
         );
     }
 
-    /// A model that also predicts two poses and two habitats.
-    fn model_with_scene() -> Network {
-        let describe = |key: &str| {
-            let value = match key {
-                "beaker.pose" => "flying,in_water",
-                "beaker.habitat" => "forest,shore",
-                "beaker.pose_threshold" | "beaker.habitat_threshold" => "0.6",
-                _ => return None,
-            };
-            Some(value.to_string())
-        };
-        Network::new(None, describe).unwrap()
-    }
-
     #[test]
     fn birds_get_the_pose_of_their_query() {
-        let sure = |x, p| ([x, 0.5, 0.1, 0.1], [p, 0.9, 0.0, 0.0, 0.0], [1.0, 0.0]);
+        let sure = |x, p| ([x, 0.5, 0.1, 0.1], [p, 0.9, 0.0, 0.0], [1.0, 0.0]);
         let mut outputs = outputs(&[sure(0.2, 0.7), sure(0.5, 0.9), sure(0.8, 0.8)]);
-        let network = model_with_scene();
         let poses = vec![0.1, 0.9, 0.5, 0.5, 0.8, 0.2];
-        outputs.push(ArrayD::from_shape_vec(vec![1, 3, 2], poses).unwrap());
-        outputs.push(ArrayD::from_shape_vec(vec![1, 2], vec![0.3, 0.7]).unwrap());
+        outputs[3] = ArrayD::from_shape_vec(vec![1, 3, 2], poses).unwrap();
+        outputs[4] = ArrayD::from_shape_vec(vec![1, 2], vec![0.3, 0.7]).unwrap();
+        let network = network();
         let [birds, heads, ..] = network.read(&outputs, PHOTO, None).unwrap();
         let poses = Vec::from_iter(birds.iter().map(|bird| bird.pose.map(|pose| pose.name)));
         assert_eq!(poses, [None, Some(Pose::Flying), Some(Pose::InWater)]);
         assert!(heads.len() == 3 && heads.iter().all(|head| head.pose.is_none()));
         assert_eq!(network.habitat(&outputs).unwrap().name, Habitat::Shore);
-
-        // An older model has neither.
-        let [birds, ..] = first_model().read(&outputs[..3], PHOTO, None).unwrap();
-        assert!(birds.iter().all(|bird| bird.pose.is_none()));
-        assert_eq!(first_model().habitat(&outputs[..3]), None);
 
         for (output, shape) in [(3, vec![1, 3, 6]), (4, vec![1, 10])] {
             let mut wrong = outputs.clone();
@@ -1022,8 +975,11 @@ mod tests {
             ("beaker.classes", "dog,cat,cow,hen"),
             ("beaker.pose", "dancing"),
         ] {
-            let network = Network::new(None, |k| (k == key).then(|| value.to_string()));
-            assert!(network.is_err(), "{key} = {value}");
+            assert!(network_with(key, value).is_err(), "{key} = {value}");
+        }
+        for missing in ["beaker.classes", "beaker.thresholds", "beaker.pose"] {
+            let network = Network::new(None, |key| metadata(key).filter(|_| key != missing));
+            assert!(network.is_err(), "no {missing}");
         }
     }
 
@@ -1031,11 +987,10 @@ mod tests {
     fn every_query_counts_and_may_be_several_things() {
         let query = |i: usize| {
             let cx = 0.02 + 0.03 * i as f32;
-            ([cx, 0.5, 0.02, 0.1], [0.9, 0.9, 0.2, 0.0, 0.0], [1.0, 0.0])
+            ([cx, 0.5, 0.02, 0.1], [0.9, 0.9, 0.2, 0.0], [1.0, 0.0])
         };
         let queries: Vec<Query> = (0..30).map(query).collect();
-        let [birds, heads, eyes, beaks] =
-            first_model().read(&outputs(&queries), PHOTO, None).unwrap();
+        let [birds, heads, eyes, beaks] = network().read(&outputs(&queries), PHOTO, None).unwrap();
         assert_eq!(
             [birds.len(), heads.len(), eyes.len(), beaks.len()],
             [30, 30, 0, 0]
@@ -1044,8 +999,8 @@ mod tests {
 
     #[test]
     fn the_callers_threshold_is_for_birds_only() {
-        let query = ([0.5, 0.5, 0.2, 0.2], [0.1, 0.1, 0.1, 0.1, 0.1], [1.0, 0.0]);
-        let boxes = first_model()
+        let query = ([0.5, 0.5, 0.2, 0.2], [0.1, 0.1, 0.1, 0.1], [1.0, 0.0]);
+        let boxes = network()
             .read(&outputs(&[query]), PHOTO, Some(0.05))
             .unwrap();
         assert_eq!(boxes.map(|b| b.len()), [1, 0, 0, 0]);
@@ -1053,7 +1008,7 @@ mod tests {
 
     #[test]
     fn boxes_are_clipped_and_nonsense_is_dropped() {
-        let sure = [0.9, 0.0, 0.0, 0.0, 0.0];
+        let sure = [0.9, 0.0, 0.0, 0.0];
         let east = [1.0, 0.0];
         let queries = [
             ([0.0, 0.5, 0.5, 0.5], sure, [f32::NAN, 0.0]),
@@ -1062,7 +1017,7 @@ mod tests {
             ([0.5, 0.5, 0.0, 0.5], sure, east),
             ([0.5, 0.5, -0.5, 0.5], sure, east),
             ([1.5, 0.5, 0.5, 0.5], sure, east),
-            ([0.5, 0.5, 0.5, 0.5], [f32::NAN; 5], east),
+            ([0.5, 0.5, 0.5, 0.5], [f32::NAN; 4], east),
         ];
         let region = PixelRect {
             x: 1000,
@@ -1070,9 +1025,7 @@ mod tests {
             width: 400,
             height: 200,
         };
-        let [birds, heads, ..] = first_model()
-            .read(&outputs(&queries), region, None)
-            .unwrap();
+        let [birds, heads, ..] = network().read(&outputs(&queries), region, None).unwrap();
         assert_eq!(birds.len(), 1);
         assert_eq!(birds[0].bbox, BBox::new(1000.0, 550.0, 1100.0, 650.0));
         assert_eq!(birds[0].angle_degrees, None);
@@ -1081,13 +1034,13 @@ mod tests {
 
     #[test]
     fn a_bird_found_twice_is_one_bird() {
-        let sure = |p| [p, 0.0, 0.0, 0.0, 0.0];
+        let sure = |p| [p, 0.0, 0.0, 0.0];
         let queries = [
             ([0.50, 0.5, 0.2, 0.2], sure(0.6), [1.0, 0.0]),
             ([0.51, 0.5, 0.2, 0.2], sure(0.9), [1.0, 0.0]),
             ([0.60, 0.5, 0.2, 0.2], sure(0.5), [1.0, 0.0]),
         ];
-        let [birds, ..] = first_model().read(&outputs(&queries), PHOTO, None).unwrap();
+        let [birds, ..] = network().read(&outputs(&queries), PHOTO, None).unwrap();
         let confidences: Vec<f32> = birds.iter().map(|b| b.confidence).collect();
         assert!((confidences[0] - 0.9).abs() < 1e-5 && (confidences[1] - 0.5).abs() < 1e-5);
         assert_eq!(confidences.len(), 2);
@@ -1095,23 +1048,23 @@ mod tests {
 
     #[test]
     fn an_eye_is_not_boxed_loosely_as_well() {
-        let eye = |p| [0.0, 0.0, p, 0.0, 0.0];
+        let eye = |p| [0.0, 0.0, p, 0.0];
         let queries = [
             ([0.50, 0.5, 0.04, 0.05], eye(0.5), [1.0, 0.0]),
             ([0.51, 0.5, 0.08, 0.05], eye(0.6), [1.0, 0.0]),
             ([0.60, 0.5, 0.04, 0.05], eye(0.7), [1.0, 0.0]),
         ];
-        let [_, _, eyes, _] = first_model().read(&outputs(&queries), PHOTO, None).unwrap();
+        let [_, _, eyes, _] = network().read(&outputs(&queries), PHOTO, None).unwrap();
         assert_eq!(eyes.len(), 2);
     }
 
     #[test]
     fn other_outputs_are_an_error() {
-        let query = ([0.5, 0.5, 0.2, 0.2], [0.9; 5], [1.0, 0.0]);
+        let query = ([0.5, 0.5, 0.2, 0.2], [0.9; 4], [1.0, 0.0]);
         let mut wrong = outputs(&[query]);
-        wrong.swap(0, 1);
-        assert!(first_model().read(&wrong, PHOTO, None).is_err());
-        assert!(first_model().read(&wrong[..2], PHOTO, None).is_err());
+        wrong.swap(1, 2);
+        assert!(network().read(&wrong, PHOTO, None).is_err());
+        assert!(network().read(&wrong[..2], PHOTO, None).is_err());
     }
 
     #[test]
@@ -1193,10 +1146,10 @@ mod tests {
             (2600, 2600, 9),
             (1000, 700, 0),
         ] {
-            let tiles = tiles((width, height), (576, 576));
+            let tiles = tiles((width, height), (640, 640));
             assert_eq!(tiles.len(), count, "{width} x {height}");
             for t in &tiles {
-                assert!(t.width >= 576 && t.height >= 576.min(height));
+                assert!(t.width >= 640 && t.height >= 640.min(height));
                 assert!(t.x + t.width <= width && t.y + t.height <= height);
             }
             let holds = |(x, y): (u32, u32)| {
@@ -1265,7 +1218,7 @@ mod tests {
             looks += 1;
             look(region)
         };
-        let birds = now(search((3000, 2000), (576, 576), options, counted)).unwrap();
+        let birds = now(search((3000, 2000), (640, 640), options, counted)).unwrap();
         (birds, looks)
     }
 
@@ -1414,7 +1367,7 @@ mod tests {
             close_ups: 2,
             ..Options::default()
         };
-        let birds = now(search((3000, 2000), (576, 576), options, look)).unwrap();
+        let birds = now(search((3000, 2000), (640, 640), options, look)).unwrap();
         assert_eq!((birds[0].body, birds[1].body), (sure, unsure));
         assert_eq!((birds[0].head, birds[1].head), (Some(head), None));
         assert_eq!((birds[0].eyes.len(), birds[1].eyes.len()), (1, 0));
