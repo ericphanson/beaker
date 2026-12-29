@@ -369,12 +369,13 @@ Differences are small minus present, with 95% intervals.
 | D4 | `identify`: same species as with the labeled box (%) | 1,062 | 94.1 | 93.9 | −0.2 [−1.5, +1.0] | passes |
 
 A criterion with several rows passes only if all of them pass, so **S, F2, P2, P4 and D1 fail, and B1, B2, B3, F1, P1, P3, D2, D3 and D4 pass.** By the table of outcomes above, a detector that fails F2 isn't used. The author's decision
-of 13:45 UTC replaces this: the small detector is used unless the test shows something clearly worse than the validation results, or clearly more false birds. It shows neither. Recall is higher than on the validation photos (compared to the
-present detector), fewer photos without birds get a box, and the interval of F2 includes zero. But the file has to be stored differently before a browser can use it with WebGPU.
+of 13:45 UTC replaces this: the small detector is used unless the test shows something clearly worse than the validation results, or clearly more false birds. It shows neither. Compared to the present detector, recall is about the same as on the
+validation photos, fewer photos without birds get a box, and the interval of F2 includes zero. But the file has to be stored differently before a browser can use it with WebGPU.
 
 - **F2.** The small detector has 215 false or double birds in 906 photos, and the present one 203. They are in 84 and 87 photos. One photo of a beach with dozens of seals accounts for 28 more boxes (44 instead of 16), and one of swimmers for 10 more;
   another photo has 14 fewer. We found this after the test, and it doesn't change the verdict.
-- **Habitat.** The small detector is right as often as the present one when it reports a habitat (88.6% and 88.0%), but it reports one less often (70% and 74% of the photos), because its score is more often below the limit in beaker.
+- **Habitat.** The small detector is right as often as the present one when it reports a habitat (88.6% and 88.0%), but it reports one less often (70% and 74% of the photos), because its score is more often below the
+  threshold in the file. That is still the threshold of the present detector: we didn't choose a new one for the small detector.
 - **Cull.** The rules of `cull` were developed on some of these series with the heads of the present detector, which may favor it. The interval is also compatible with no difference.
 - **WebGPU.** ONNX Runtime Web 1.31.1 can't open files with weights in our 5-bit format, because the WebGPU engine has no conversion from 16-bit to 32-bit integers. If the same weights are stored as single bytes, the file opens, has 9.80 MB and
   gives identical results on the CPU. It takes 30.2 ms on an RTX 3090, and the present detector 28.9 ms (medians of 4 and 6 runs), so it would still fail this criterion, by 4%.
@@ -387,6 +388,39 @@ present detector), fewer photos without birds get a box, and the interval of F2 
 - P3 for bodies had the wrong sign. Our labels point from the head to the tail, and beaker reports the opposite, so both detectors were about 177° off. Now 180° are added for both.
 - D1 assumed that `cull` keeps each known series together, but it starts another one when the focal length changes. We now count the series that `cull` makes, as `evaluation/series/score.py` does. They are the same for both detectors. If the focal
   length is ignored instead, the difference is −1.5 [−3.7, +0.9], which also fails.
+
+## Second check of the test
+
+Another Claude agent checked the test on 29 December 2026, after the results above. It computed all rows except S again from the stored boxes and labels with its own scripts. It wrote the one for D1 to D3 after it had
+read `test.py`, and the other one before. All values and verdicts agree. The thresholds and the file were committed before the small detector ran on a sealed photo, and no criterion was changed afterwards. Forty photos of `test2` gave identical results when it ran both files again.
+
+- **Disputed boxes.** It judged 80 of the 148 disputed boxes and photos again, without seeing the detector or our answers. The kind of object was the same for 73, and whether it is a living bird for 75. With its answers, the difference is
+  +1.4 [−5.8, +10.2] for F2 and −6.0 [−10.6, −1.4] for F1, so both verdicts stay.
+- **Training photos.** No photo of `test2`, the sets of 2026, CUB (test), the other animals, COCO or the collages is a training photo, and no known photographer of `test2`, the sets of 2026 or the collages took one. But P4 and D3 aren't completely
+  separate, which we had overlooked. 451 of the 1,525 photos of P4 are by photographers who also took training photos. Without them, the difference is +0.4 [−1.3, +2.2] for poses and −3.7 [−5.9, −1.6] for habitats. 7 of the 2,450 photos of D3
+  are training photos of the small detector. Without them, the difference is still −0.5 [−1.5, +0.5].
+- **F2 depends on a few photos.** Without the photo of the seals, the difference in `test2` is −1.8 [−7.2, +3.2], and F2 would pass there. The photos of one bird have regions that are marked as uncertain, although no labeler called them a bird. If
+  boxes in these regions counted as false, the difference would be +1.5 [−1.3, +5.0] instead of −0.3, and F2 would fail there.
+- **Beaks.** `score.py` accepts a beak that was assigned to the wrong bird. If it has to belong to the right one, the difference is −4.2 [−6.7, −1.9] instead of −3.5.
+
+It also looked for kinds of photos in which the small detector is worse, on `dev` and `test2`. These comparisons were chosen after the test, so they aren't part of the criteria:
+
+| | Photos | n | Present | Small | Difference |
+|---|---|---|---|---|---|
+| Birds of 20% of the photo or larger found, camera traps of Doñana (%) | `dev` | 53 | 86.8 | 71.7 | −15.1 [−30.3, −6.5] |
+| | `test2` | 24 | 95.8 | 75.0 | −20.8 [−38.9, −7.7] |
+| The same, all other sources (%) | `dev` | 1,348 | 97.4 | 97.7 | +0.3 [−0.4, +1.0] |
+| | `test2` | 672 | 97.5 | 97.5 | 0.0 [−1.2, +1.2] |
+| Second boxes and boxes around parts, per 100 birds of 20% or larger | `dev` | 1,462 | 1.2 | 2.3 | +1.0 [+0.3, +1.8] |
+| | `test2` | 696 | 1.0 | 2.2 | +1.1 [+0.3, +2.2] |
+| False and double birds with a score of 0.7 or more, per 100 photos | `dev` | 1,905 | 6.5 | 8.9 | +2.4 [+0.5, +4.3] |
+| | `test2` | 906 | 10.5 | 14.9 | +4.4 [−2.0, +13.0] |
+| Photos without a labeled bird that get a box with 0.7 or more (%) | other animals | 2,000 | 0.30 | 0.80 | +0.50 [+0.10, +0.95] |
+| | COCO | 3,000 | 0.03 | 0.27 | +0.23 [+0.07, +0.40] |
+
+- **Camera traps.** Large birds in these photos are close to the camera. The 14 that only the present detector finds are blurred by motion, cut off by the edge of the photo, in fog, or lit by infrared light. The small detector has a box for nearly
+  all of them, but with a score that is too low.
+- **Scores.** The small detector is more confident than the present one, for birds and for its mistakes. Beaker marks birds below 0.7 as doubtful, so users will see fewer of its false positives marked.
 
 **Coarser weights of the present detector.** It ran on the same photos and isn't part of the criteria. This isn't exactly the file from `PLAN-smaller-models.md`, whose step sizes were lost: we made it with `coarsen.py --levels 6`, and it has
 20.25 MB with gzip instead of 20.1. Differences to the present detector:

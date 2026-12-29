@@ -42,7 +42,7 @@ That was the first attempt. The second network has learned this difference by it
 
 ## Second attempt
 
-This is the detector that we tested. It has the same network as the first one, and was trained on 410,237 photos ([DATA.md](DATA.md)) for much longer.
+This is the detector that we tested. It has the same network as the first one, and was trained on 410,197 photos ([DATA.md](DATA.md)) for much longer.
 
 **Training.** We trained on an RTX 5090 with batches of 56, starting from the experiment that trained the first detector with the same recipe for [300,000 more samples](#what-limited-the-first-attempt). The soft labels of the present detector are part of the loss, except in photos without birds or with more than four.
 
@@ -60,7 +60,7 @@ Mean recall at eight rates of false positives, in percent. The present detector 
 | 8 bits everywhere (10.77 MB) | 87.0 | 88.1 | 97.8 |
 
 **Export.** Most weights have 8 bits, and the 33 tensors that are least affected have about 5 (`tools/shrink.py --most 9.9`), in the same format as the file of the first attempt. We chose this file and not the one with 8 bits everywhere, because
-that one isn't better on the second validation set. On dev, both are 0.7 to 0.9 points worse than the 32-bit weights, or about 0.5 points without the flocks and the training sources. The rule for the choice doesn't look at dev, and we haven't found the reason. On 60 dev photos, the 32-bit file finds
+that one isn't better on the second validation set. On dev, both are 0.7 to 0.9 points worse than the 32-bit weights, or about 0.5 points if false positives in the flocks and the training sources don't count. The rule for the choice doesn't look at dev, and we haven't found the reason. On 60 dev photos, the 32-bit file finds
 the same 92 birds as PyTorch with the same scores. The small file finds 90 of them and one other, with a mean IoU of 0.99 and a mean difference of 0.010 in the score.
 
 **WebGPU.** ONNX Runtime Web 1.31.1 can't open the file with WebGPU, because this engine has no conversion from UINT16 to INT32, which unpacks the 5-bit weights. This applies to every file with 5-bit weights from `tools/shrink.py`. `as_bytes.py` stores the
@@ -94,7 +94,7 @@ We ran both detectors once on the test photos, with `beaker detect` and the othe
 | B1 | Birds found, `test2` (%) | 89.1 | 89.7 | +0.6 [−1.0, +2.5] | passes |
 | B2 | Birds found per photo, flocks (%) | 82.5 | 85.2 | +2.7 [+1.5, +4.0] | passes |
 | B3 | Birds under 10% of the photo found, `test2` / flocks (%) | 68.8 / 65.1 | 72.8 / 75.7 | +3.9 [−0.6, +9.7] / +10.6 [+8.2, +13.1] | passes |
-| F1 | Photos without birds with a false positive, `test2` / other animals / COCO (%) | 23.5 / 1.6 / 0.5 | 17.2 / 1.4 / 0.8 | −6.3 [−11.1, −1.4] / −0.2 [−0.8, +0.4] / +0.4 [0.0, +0.8] | passes |
+| F1 | Photos without birds with a false positive, `test2` / other animals / COCO (%) | 23.5 / 1.65 / 0.47 | 17.2 / 1.45 / 0.83 | −6.3 [−11.1, −1.4] / −0.20 [−0.80, +0.40] / +0.37 [0.00, +0.77] | passes |
 | F2 | False and double birds per 100 photos, `test2` / one bird | 22.4 / 3.8 | 23.7 / 3.5 | +1.3 [−6.1, +10.5] / −0.3 [−2.0, +1.5] | **fails** (limit +1) |
 | P1 | Heads right / box size within 20% (%) | 91.5 / 78.5 | 93.7 / 77.6 | +2.2 [+0.2, +4.4] / −0.9 [−2.7, +0.6] | passes |
 | P2 | Eyes right / beaks right (%) | 92.4 / 90.0 | 94.5 / 86.5 | +2.1 [0.0, +4.2] / −3.5 [−6.0, −0.9] | **fails** (beaks) |
@@ -112,10 +112,14 @@ shows something clearly worse, or clearly more false positives. It shows neither
 
 - **Beaks.** It misses more beaks (13.5% instead of 10.0%). On dev, the difference was the same (−4.0 [−5.7, −2.3]).
 - **Boxes.** On dev, slightly fewer boxes are close to the size of the label (−1.2 [−2.4, −0.1]). In the test, the difference is −0.9 [−2.7, +0.6].
-- **Habitats.** It reports a habitat in 70% of the photos instead of 74%, but is right as often when it does (88.6% and 88.0%).
-- **Animals in groups** still look like birds to both detectors. In a photo of a beach with dozens of seals, the small one reports 44 birds, and the present one 16. This single photo is the reason why F2 fails.
+- **Habitats.** It reports a habitat in 70% of the photos instead of 74%, but is right as often when it does (88.6% and 88.0%). The file still has the threshold of the present detector. One chosen for this network on validation photos may close the gap.
+- **Birds right in front of a camera trap.** Of 77 birds that are 20% of the photo or larger in the photos from Doñana, it finds 56 and the present detector 69 (−17 points [−28, −10], dev and `test2` together). Most of those that it misses are blurred by motion or cut off by the edge of the photo. In the other photos, large birds are found equally often. We only noticed this after the test.
+- **Confidence.** Its scores are higher, also when it is wrong. In the 5,000 photos of other animals and COCO, 24 have a box with a score of 0.7 or more, which beaker doesn't mark as doubtful. With the present detector, there are 7.
+- **Second boxes.** Of 100 birds that are 20% of the photo or larger, 2.2 get another box, usually around a part of the bird, instead of 1.0 (+1.1 [+0.3, +2.2]). On dev, the difference was similar (+1.0 [+0.3, +1.8]).
+- **Animals in groups** still look like birds to both detectors. In a photo of a beach with dozens of seals, the small one reports 44 birds, and the present one 16. This single photo is the reason why F2 fails: without it, the difference is −1.8 [−7.2, +3.2].
 - **Large birds.** Of the birds that are 10% of the photo or larger, it finds 96.3% instead of 97.0% (−0.7 [−1.9, +0.4]). Its advantage comes from small birds and flocks.
 - **The labels of the flock photos** were made by models, one of which is similar to the small detector, so they may favor it a little.
+- **Shared photographers.** 451 of the 1,525 photos of P4 are by photographers who also took training photos, and 7 of the 2,450 photos of D3 are training photos themselves. Without them, the results are nearly the same ([details](../../evaluation/detector/PLAN-small.md#second-check-of-the-test)).
 - **One judge** decided the 148 disputed boxes of `test2`, twice and in different orders. Both times, the judge gave the same kind of object for 144 of them.
 - **Not tested:** phones, WebGPU with real photos, and engines that compute with 16 bits.
 

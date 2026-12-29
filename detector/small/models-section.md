@@ -21,7 +21,7 @@ The faint lines are the values in the log, and the strong lines are running medi
 | Birds found | 89.1% | 89.7% | +0.6 [−1.0, +2.5] |
 | Birds found in photos of flocks | 82.5% | 85.2% | +2.7 [+1.5, +4.0] |
 | Photos without birds that get one, difficult ones | 23.5% | 17.2% | −6.3 [−11.1, −1.4] |
-| The same, 2,000 photos of other animals | 1.6% | 1.4% | −0.2 [−0.8, +0.4] |
+| The same, 2,000 photos of other animals | 1.65% | 1.45% | −0.20 [−0.80, +0.40] |
 | False positives per 100 photos | 22.4 | 23.7 | +1.3 [−6.1, +10.5] |
 | Beaks right | 90.0% | 86.5% | −3.5 [−6.0, −0.9] |
 | Median error of the orientation, head and body | 2.9° and 2.3° | 2.8° and 2.8° | |
@@ -31,4 +31,4 @@ Cutouts, collages and species are about as good as before. The [test](../evaluat
 
 **What didn't work.** Nine [short experiments](../detector/small/README.md#what-limited-the-first-attempt) with other losses, other shares of the photos and a second network for uncertain birds improved the first detector by less than a point.
 
-**Weaknesses.** The detector misses 13% of the visible beaks, and it reports a habitat in 70% instead of 74% of the photos. `beaker cull` agrees with the choices of photographers slightly less often (60% instead of 61% of the comparisons, which may be chance). Dense groups of other animals, such as seals on a beach, can still result in dozens of false positives. With WebGPU, it isn't faster than the old one.
+**Weaknesses.** The detector misses 14% of the visible beaks instead of 10%, and it reports a habitat in 70% instead of 74% of the photos. `beaker cull` agrees with the choices of photographers slightly less often (60% instead of 61% of the comparisons, which may be chance). Dense groups of other animals, such as seals on a beach, can still result in dozens of false positives. The new detector misses more birds that are right in front of a camera trap, and it is more confident when it is wrong, so beaker marks fewer false positives as doubtful. With WebGPU, it isn't faster than the old one.

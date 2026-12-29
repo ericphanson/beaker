@@ -10,9 +10,9 @@ Claude, an AI model, made almost all of the decisions, on 28 and 29 December 202
 |---|---|---|
 | Network | D-FINE-S, 10.2 million weights | the same |
 | Starts from | Objects365 and COCO weights | the first attempt and 300,000 more samples |
-| Photos | 125,600, later 28,404 more | 410,237 |
+| Photos | 125,600, later 28,404 more | 410,197 |
 | Samples | 0.6 + 1.5 million | 7.6 million, and 1.3 million that were [lost](#the-overflow) |
-| GPU | RTX 3090, about 7 hours | RTX 5090, about 12 hours |
+| GPU | RTX 3090, about 5 hours of training | RTX 5090, about 12 hours of training |
 | Cost | about $2 | about $15 with all experiments and the test (estimate) |
 | Result | 2.6 times as fast, but not good enough | 2.9 times as fast, and finds about as many birds, or more in flocks; [details](#result) |
 
@@ -20,7 +20,7 @@ We fixed 14 criteria before the first training. The first detector failed two of
 
 ## The problem
 
-The present detector takes most of the time per photo on a phone. Its file has 31 MB, and without a GPU it needs 440 MB of memory and at least 0.75 seconds per photo in the browser. For the cutouts, a network of 2.6 MB had just replaced a much larger one, so the author asked whether this would also work for other models, and chose the detector.
+The present detector takes most of the time per photo on a phone. Its file has 31 MB, and without a GPU it needs 440 MB of memory and 0.6 to 2 seconds per photo in the browser, depending on the number of threads. For the cutouts, a network of 2.6 MB had just replaced a much larger one, so the author asked whether this would also work for other models, and chose the detector.
 
 The goal was a file of at most 10 MB that is at least 2.5 times as fast and about as good. We didn't record why we chose these two numbers. "About as good" was defined by 14 criteria. For example, the small detector may find at most 2 percentage points fewer birds.
 
@@ -127,11 +127,11 @@ The faint lines are the values in the log, and the strong lines are running medi
 
 After 7.1 million samples, the training broke, and we only noticed it more than an hour later.
 
-**What we saw.** The recall in flocks fell from 88% to 85% and then to 81%, while the other results hardly changed. At first, we took this for a normal effect of the end of the schedule: D-FINE's own recipe has a last phase with other augmentations, after which results can dip. But our recipe has no such phase. Then we looked at the loss. At 7.1 million samples it had jumped to 3.6 times its value and stayed there.
+**What we saw.** The recall in flocks fell from 88% to 85% and then to 82%, while recall on the other validation photos fell by one point or less. At first, we took this for a normal effect of the end of the schedule: D-FINE's own recipe has a last phase with other augmentations, after which results can dip. But our recipe has no such phase. Then we looked at the loss. At 7.1 million samples it had jumped to 3.6 times its value and stayed there.
 
 **The cause.** To save time, we train with 16-bit numbers, the largest of which is 65,504. The attention scores in the last layer of the decoder were already at 61,700 in the first small detector and grew by a few percent during the long training, until some of them became infinite. The training skips a step whose loss isn't a number, and also halves the factor by which the loss is multiplied to keep small gradients above zero. After many skipped steps, this factor was so small that all gradients became zero. From then on, the network didn't learn anything, and its weights drifted.
 
-**Why nothing stopped it.** The training was supposed to end by itself if the loss wasn't a number, or if the results fell by 3 points twice in a row. But the loss of the steps that weren't skipped was a number, just a large one, and the results fell slowly, because we evaluate a running average of the weights.
+**Why nothing stopped it.** The training was supposed to end by itself if the loss wasn't a number, or if the results fell by 3 points twice in a row. But the loss of the steps that weren't skipped was a number, just a large one. And the check of the results only looked at the evaluation photos and the second validation set, where recall fell by one point or less. The flocks fell by 4 and 7 points, but we had left them out of this check.
 
 **The fix.** We stopped the training at 8.1 million samples. Then we trained for 800,000 more samples from the average after 6.8 million, which was intact, with the attention in 32 bits and the learning rate that the schedule had at that point. The program now also stops if the factor becomes too small.
 
@@ -149,7 +149,7 @@ Before the first attempt, we knew that D-FINE-S was fast, and the small network 
 | A long training for nothing | short experiments first, and the check at 40% | average recall rose from 85.2% to 87.4% by then, so it went on |
 | Training photos too close to validation or test photos | compared pictures and photographers | 4,381 copies left out, and 40 photos in a last check |
 | Choices fit the validation photos too well | 1,947 new validation photos | the first detector is behind there, too (94.1% and 97.2%); the final test agrees with the validation of the second one |
-| A failure at night, with nobody watching | the training ends if the loss isn't a number or the results fall twice | neither happened when the training [broke](#the-overflow), which cost more than an hour |
+| A failure at night, with nobody watching | the training ends if the loss isn't a number or the results fall twice | neither happened when the training [broke](#the-overflow), partly because the check left out the flocks. This cost more than an hour |
 | The small file is worse than the trained network | both possible files compared with the 32-bit weights | recall on one of three validation sets is almost a point lower, and we don't know why |
 | The file doesn't run everywhere | speed measured in WebAssembly, natively and with WebGPU | WebGPU can't open it, which we only noticed in the last measurement |
 
@@ -157,9 +157,8 @@ Before the first attempt, we knew that D-FINE-S was fast, and the small network 
 
 - Compare the length with the published recipe before the first training, not after it.
 - Use a second validation set from the start. We chose the input size and the thresholds of the first detector on the same photos that we used to judge it.
-
 - Open the packed file with every engine before the training. A file of the first attempt would have shown the problem with WebGPU a day earlier.
-- Record the largest values inside the network during a long training with 16-bit numbers.
+- Record the largest values inside the network during a long training with 16-bit numbers, and let the automatic check look at all validation sets.
 
 The second attempt worked, but we don't know which change helped. The budget only allowed one long training, and we changed the photos, the length and the teacher at the same time.
 
@@ -189,6 +188,8 @@ Most of the photos without birds in this test are difficult on purpose: they sho
 - **Habitats.** It reports one less often, but it isn't wrong more often when it does.
 - **Culling.** `beaker cull` puts the shots that people preferred above others in 59.7% of the comparisons instead of 61.5%. The limit was 1 point, and the interval includes no difference.
 - **WebGPU.** The file can't be opened with it, because the engine is missing one conversion that our 5-bit weights need. With the weights stored in another way, the file opens, but it takes 30.2 ms instead of 28.9.
+
+**What we noticed later.** A second check of the test found three weaknesses that the criteria don't cover. The small detector misses more birds that are right in front of a camera trap, where they are often blurred or cut off by the edge of the photo: it finds 56 of 77, and the present detector 69. It draws a second box around a part of a large bird about twice as often, in 2% instead of 1% of the cases. It is also more confident when it is wrong, so beaker marks fewer of its false positives as doubtful. The numbers are in the [plan](../../evaluation/detector/PLAN-small.md#second-check-of-the-test).
 
 So the small detector mainly helps phones and computers without a fast GPU, and it makes the download smaller. It doesn't make beaker faster where WebGPU works.
 

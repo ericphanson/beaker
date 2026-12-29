@@ -1,6 +1,6 @@
 # Photos for the second small detector
 
-The first small detector finds nearly as many birds as the present one, but takes many more other things for birds. The new photos are chosen against this. In all, 410,237 photos are for training: 148,420 of the first attempt and 261,817 new ones.
+The first small detector finds nearly as many birds as the present one, but takes many more other things for birds. The new photos are chosen against this. In all, the table has 410,237 photos: 148,420 of the first attempt and 261,817 new ones. A last check found 40 that are too close to validation or test photos (`without.txt`), so the training used 410,197.
 
 | Source | Photos (first + new) | Birds, as said by | License | Share |
 | --- | ---: | --- | --- | ---: |
@@ -17,7 +17,7 @@ The first small detector finds nearly as many birds as the present one, but take
 | iNaturalist, mammals, insects, plants, fungi, sea animals | 20,316 + 107,187 | none | CC BY-NC, CC BY, CC0 | 9% |
 
 - **Hard photos.** Sources ending in `-hard` have the photos in which the first small detector misses a labeled bird at a score of 0.5, or has a box with 0.2 or more on no bird. They get 40% of the training and the others keep it from forgetting. `assemble.py` has the share of each source.
-- **Kept apart.** We left out all photographers of the evaluation, which includes the pool of the collages (23,132 photos, some of which the first attempt trained on), and 4,381 copies, found with small gray pictures of the photos. COCO names no photographers, so for COCO only the photos themselves are kept apart. For the iNaturalist sets of 2026 we only used the numbers of photos and photographers.
+- **Kept apart.** We left out all photographers of the photos in `evaluation/detector` and of the pool of the collages (23,132 photos, some of which the first attempt trained on), and 4,381 copies, found with small gray pictures of the photos. We overlooked two evaluations of other models: 451 of the 1,525 test photos for poses are by photographers who also took training photos, and 10 validation photos for cutouts are training photos. COCO names no photographers, so for COCO only the photos themselves are kept apart. For the iNaturalist sets of 2026 we only used the numbers of photos and photographers.
 - **Not used.** Objects365 is over 300 GB, names no photographers, and D-FINE has already learned from it.
 - **Labels.** `teach.py` runs both teachers, the quarters and the first small detector at 84 to 88 photos per second on one GPU. The column `soft` has every box to which a teacher gave 0.05 or more, with the mean score of both, also for the photos of the first attempt.
 
