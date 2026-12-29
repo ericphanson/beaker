@@ -2,6 +2,7 @@
 //! place of photos. The fields are described in `docs/json.md`.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::io::{self, BufReader, Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
@@ -10,13 +11,15 @@ use chrono::NaiveDateTime;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::ser::{Formatter, Serializer};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::detector::{or_default, Bird, Detections};
 use crate::geometry::PixelRect;
+use crate::models;
 use crate::photo::{is_photo, name_of, Input, Photo, Source, INPUT};
 use crate::scene::{Habitat, Label};
 use crate::series::Place;
+use crate::session::ModelRun;
 use crate::sharpness::Sharpness;
 use crate::species::LocationSource;
 
@@ -25,6 +28,19 @@ pub const MISSING: &str = "no such file";
 
 /// The error for a record that no longer matches its photo.
 pub const CHANGED: &str = "the photo has changed since its birds were detected";
+
+/// How the results of a command were computed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MadeBy {
+    /// The version of beaker.
+    pub version: String,
+    /// See [`models::id`].
+    pub model: String,
+    /// The options that were used and change the results.
+    #[serde(flatten)]
+    pub options: Map<String, Value>,
+}
 
 /// The results for one photo. A field is `None` until a command has computed it. If `width` is set, the metadata has
 /// been read, so `taken` and `focal_mm` are only `None` if the photo does not have them. In the same way, if a bird has
@@ -75,6 +91,13 @@ pub struct Record {
     /// Sharpness of the whole photo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<Sharpness>,
+    /// How the results of each command, such as `detect`, were computed.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub made_by: BTreeMap<String, MadeBy>,
     /// Why the photo could not be processed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -222,8 +245,25 @@ impl Record {
         (self.birds, self.habitat) = (Some(found.birds), found.habitat);
     }
 
+    /// Notes how the results of `command` were computed: with this version of beaker, a model, and the options that
+    /// change the results, such as [`detector::Options`](crate::detector::Options). An option that was not used is
+    /// null, false, 0 or empty.
+    pub fn set_made_by(&mut self, command: &str, model: &ModelRun, options: impl Serialize) {
+        let options = serde_json::to_value(options).unwrap_or_default();
+        let mut options = options.as_object().cloned().unwrap_or_default();
+        let unused = [json!(null), json!(false), json!(0), json!([])];
+        options.retain(|_, value| !unused.contains(value));
+        let made_by = MadeBy {
+            version: env!("CARGO_PKG_VERSION").into(),
+            model: models::id(&model.name, &model.md5),
+            options,
+        };
+        self.made_by.insert(command.into(), made_by);
+    }
+
     /// Removes the results of `beaker detect`, and all results that depend on them.
     pub fn forget_birds(&mut self) {
+        self.made_by.retain(|command, _| command == "quality");
         *self = Self {
             width: None,
             height: None,
