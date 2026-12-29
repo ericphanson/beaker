@@ -89,6 +89,9 @@ def main() -> None:
         "--model", required=True, help="name of a pretrained model in timm, or teacher"
     )
     parser.add_argument("--depth", type=int, help="only the first blocks, with teacher")
+    parser.add_argument(
+        "--init", type=Path, help="final.pth of a shorter run to start from"
+    )
     parser.add_argument("--side", type=int, required=True)
     parser.add_argument(
         "--photos", type=int, required=True, help="total number of training samples"
@@ -141,6 +144,8 @@ def main() -> None:
     model.copy_classifier(teacher)
     if args.model == "teacher":
         model.copy_body(teacher)
+    if args.init:
+        model.load_state_dict(torch.load(args.init, map_location="cpu")["ema"])
     teacher.cuda().requires_grad_(False)
     model.cuda().to(memory_format=torch.channels_last)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
@@ -197,7 +202,7 @@ def main() -> None:
         view = view.to(memory_format=torch.channels_last)
         return view, goal.float(), wanted.float().log_softmax(-1)
 
-    if step == 0 and args.model != "teacher" and args.fit:
+    if step == 0 and args.fit and args.model != "teacher" and not args.init:
         first = loader(path, train, batches[-args.fit :], args.workers)
         explained = fit_bridge(model, (lesson(photos)[:2] for photos, _ in first))
         ema.load_state_dict(model.state_dict())

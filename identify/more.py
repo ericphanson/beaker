@@ -63,7 +63,9 @@ def join(sources: list[Path], out: Path) -> None:
     with (out / "crops.bin").open("wb") as file:
         for source in sources:
             table = read(source.parent, source.name)
-            table = table[(table.split != "test") & (table.label >= 0)]
+            table = table[
+                (table.split != "test") & ((table.label >= 0) | (table.split == "dev"))
+            ]
             table = table.sort_values("offset").reset_index(drop=True)
             data = np.memmap(source.with_suffix(".bin"), np.uint8, "r")
             size = table["size"].to_numpy(np.int64)
