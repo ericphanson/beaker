@@ -27,6 +27,9 @@ impl Sheet for Work {
             State::Stopped => "Stopped".into(),
             State::Failed(_) => "Beaker had to stop".into(),
             State::Idle if left > 0 => format!("{} not analyzed yet", count(left, "photo")),
+            State::Idle if status.unnamed > 0 => {
+                format!("{} not named yet", count(status.unnamed, "photo"))
+            }
             State::Idle => format!("Finished {photos}"),
         }
     }
@@ -36,7 +39,7 @@ impl Sheet for Work {
         saving(ui, cx);
         problems(ui, cx);
         let status = cx.status;
-        let is_done = status.state == State::Idle && status.done == status.all;
+        let is_done = status.state == State::Idle && !status.has_rest();
         if is_done && status.failed + status.lost.len() == 0 {
             say(
                 ui,

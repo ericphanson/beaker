@@ -2756,6 +2756,13 @@ fn names_that_change_are_not_finished() {
     assert_eq!(gui.state().status.share(), 5.0 / 7.0);
     send(&mut gui, [News::Analyzed(0, answers().swap_remove(0))]);
     assert_sees(&gui, &["Names in 6 of 7"]);
+    // The program for the names can break, and then the rest is still to be done.
+    send(&mut gui, [News::Ended(Ok(()))]);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Show(Over::Work), &ctx);
+    step(&mut gui);
+    assert_sees(&gui, &["1 photo not named yet", "Go on"]);
+    assert!(!sees(&gui, "Finished"), "{}", all(&gui));
 }
 
 /// The command knows neither ratings that are not in XMP files nor corrected names.
