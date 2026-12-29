@@ -1,0 +1,367 @@
+// What the page does for beaker: files, the web worker, the history, and what browsers know about the screen. It has the
+// functions of beaker-gui/src/web.rs.
+
+// A preview is in pr/<number>/ and uses the models of the main site.
+const SITE = new URL('./', location.href.replace(/[?#].*/, ''));
+const MODELS = new URL(/\/pr\/\d+\/$/.test(SITE.pathname) ? '../../models/' : 'models/', SITE);
+const RAW = '.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw';
+
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+// With ?frames, a line says how smoothly the last scroll went.
+const frames = new URLSearchParams(location.search).has('frames') ? await import('./frames.js') : null;
+
+// ── Files ──────────────────────────────────────────────────────────────────
+
+// The sizes of the owner's photos, by the paths that beaker knows them by. The worker has the files.
+const known = new Map();
+
+// Call `own` before, because another tab may have added photos.
+function keep(chosen) {
+  const added = [];
+  const paths = [...chosen].map(file => {
+    const name = file.webkitRelativePath || file.name;
+    // Phones call every photo "image.jpg", so other files get other names. The time of a file is no help, because phones
+    // make a new copy each time.
+    for (let k = 1; ; k++) {
+      const path = k === 1 ? name : name.replace(/(\.[^.]*)?$/, ` (${k})$1`);
+      if (known.has(path) && known.get(path) !== file.size) continue;
+      known.set(path, file.size);
+      added.push([path, file]);
+      return path;
+    }
+  });
+  send('files', added);
+  given.push(...added);
+  // Or the browser may delete them when it needs the room.
+  navigator.storage?.persist?.().catch(() => {});
+  return [...new Set(paths)].sort();
+}
+
+function pick(folder) {
+  return new Promise(resolve => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, webkitdirectory: folder });
+    if (!folder) input.accept = isTouch ? 'image/jpeg,image/png,image/webp,image/tiff' : `image/*,${RAW}`;
+    input.onchange = () => own().then(() => resolve(keep(input.files)));
+    input.oncancel = () => resolve([]);
+    beaker.input = input; // Safari drops the dialog if nothing holds the element
+    input.click();
+  });
+}
+
+let dropped = [];
+for (const type of ['dragenter', 'dragover']) {
+  addEventListener(type, event => event.preventDefault());
+}
+addEventListener('drop', event => {
+  event.preventDefault();
+  event.stopImmediatePropagation(); // Or egui reads all of them into its memory
+  const files = [...event.dataTransfer.files]; // They are only there now
+  own().then(() => {
+    dropped.push(...keep(files));
+    beaker.wake?.();
+  });
+}, { capture: true });
+
+// ── The worker ─────────────────────────────────────────────────────────────
+
+const ORT = new URL('./ort/', SITE).href;
+const EXAMPLES = new URL('./examples/', SITE).href;
+const HOLDS = 'beaker large photo';
+const AVOID = 'beaker photos to avoid';
+let worker, module, app, isReady, isRunning = false;
+let sent = 0;
+// For the next worker: all files that were chosen, and what cannot be stored
+const given = [];
+let lines = {};
+
+function send(...message) {
+  sent++;
+  worker.postMessage(message);
+}
+
+// Photos that ended the page or a worker for lack of memory are not tried again.
+const avoid = JSON.parse(stored(AVOID) ?? '[]');
+
+function avoids(path) {
+  avoid.push(path);
+  store(AVOID, JSON.stringify(avoid));
+}
+
+// Phones reload a page that has used too much memory. The first time, something else may have been the reason.
+function look() {
+  const { path, times } = JSON.parse(stored(HOLDS) ?? '{}');
+  if (path && times > 1) avoids(path);
+  return path && times < 2 ? times : 0;
+}
+const reloads = look();
+if (!reloads) store(HOLDS, '{}');
+let holding; // The large photo in the worker
+function noteLarge() {
+  const isAtWork = holding && !document.hidden;
+  store(HOLDS, JSON.stringify(isAtWork ? { path: holding, times: reloads + 1 } : {}));
+}
+addEventListener('pagehide', () => store(HOLDS, '{}')); // Closed by somebody, not by a lack of memory
+// Phones also close pages that nobody looks at.
+document.addEventListener('visibilitychange', noteLarge);
+
+function startWorker() {
+  worker?.terminate();
+  worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'beaker photos' });
+  sent = 0;
+  send('start', module, { models: MODELS.href, runtime: ORT, examples: EXAMPLES, density: devicePixelRatio, avoid, lines });
+  if (given.length) send('files', given);
+  worker.onmessage = ({ data }) => (isRunning ? hear(data) : isReady.then(() => hear(data)));
+  worker.onerror = event => {
+    event.preventDefault();
+    fail({ failed: event.message ?? 'the worker does not start' });
+  };
+}
+
+function hear(data) {
+  if (data.made) made = data.made;
+  if (data.text) app.hear(data.text, data.pixels);
+  if (data.own) app.hear_own(data.own);
+  if (data.lines) {
+    const [name, more] = data.lines;
+    lines[name] = `${lines[name] ?? ''}${more}\n`;
+  }
+  if ('holds' in data) {
+    holding = data.holds;
+    noteLarge();
+  }
+  if (data.failed) fail(data);
+  // Nothing is on the way, so a new worker can take over.
+  if (data.rests === sent && data.bytes > (isTouch ? 150e6 : 300e6)) restart();
+}
+
+function restart() {
+  startWorker();
+  app.resume();
+}
+
+let failures = 0;
+function fail({ failed, held }) {
+  console.warn(`beaker: starting the worker again: ${failed}`);
+  if (held) avoids(held);
+  holding = undefined;
+  noteLarge();
+  if (++failures < 10 || held) restart();
+  else app.give_up(failed);
+}
+
+// The workers that make collages, by their numbers, and what they were told before they started.
+const studios = new Map();
+let lastStart = Promise.resolve();
+
+// One after the other: WebKit refuses to import beaker-gui.js for two workers that start at the same moment.
+function openStudio(id) {
+  const told = [[null, null, module]];
+  studios.set(id, { postMessage: message => told.push(message), terminate() {} });
+  lastStart = lastStart.then(() => studios.has(id) && new Promise(started => {
+    const studio = new Worker(new URL('studio.js', import.meta.url), { type: 'module', name: 'beaker collages' });
+    studio.onmessage = ({ data: [text, bytes] }) => (text ? app.hear_studio(id, text, bytes) : started());
+    studio.onerror = event => {
+      event.preventDefault();
+      console.warn(`beaker: a collage failed: ${event.message ?? 'the worker does not start'}`);
+      started();
+      closeStudio(id);
+      app.hear_studio(id);
+    };
+    told.forEach(message => studio.postMessage(message));
+    studios.set(id, studio);
+  }));
+}
+
+function closeStudio(id) {
+  studios.get(id)?.terminate();
+  studios.delete(id);
+}
+
+// ── Finished files ─────────────────────────────────────────────────────────
+
+let made; // The files that the worker has made, and an archive of them
+const MOST_TO_SHARE = 100;
+
+// Browsers only share files right after a touch, so the file has to be there before.
+function canShare(name, type) {
+  return isTouch && !!quietly(() => navigator.canShare?.({ files: [new File(['x'], name, { type })] }));
+}
+
+function share(name, type, bytes) {
+  navigator.share({ files: [new File([bytes], name, { type })] }).catch(() => {}); // Closed by somebody
+}
+
+const canShareFiles = () => isTouch && made?.files.length <= MOST_TO_SHARE && !!quietly(() => navigator.canShare?.({ files: made.files }));
+
+function handOver(isShared) {
+  if (!made?.files.length) return;
+  const { files, archive } = made;
+  if (isShared) navigator.share({ files }).catch(() => {}); // Closed by somebody
+  else give(files.length > 1 ? archive : files[0]);
+}
+
+const download = (name, type, bytes) => give(new File([bytes], name, { type }));
+
+function give(file) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+// The paths of the photos that are stored, as JSON for `work::web::Own`. The worker counts their sizes later.
+async function own() {
+  try {
+    let directory = await navigator.storage.getDirectory();
+    for (const name of ['beaker', 'gui']) directory = await directory.getDirectoryHandle(name);
+    const list = await (await (await directory.getFileHandle('photos.jsonl')).getFile()).text();
+    for (const line of list.split('\n')) {
+      try {
+        const { path, size } = JSON.parse(line);
+        known.set(path, size);
+      } catch {} // Cut off when the page was closed
+    }
+  } catch {} // Nothing is stored
+  return JSON.stringify({ paths: [...known.keys()].sort(), bytes: 0, without_original: 0 });
+}
+
+function removeOwn(kept) {
+  for (const path of known.keys()) if (!kept.includes(path)) known.delete(path);
+  given.splice(0, given.length, ...given.filter(([path]) => kept.includes(path)));
+  avoid.length = 0;
+  lines = {};
+  store(AVOID, '[]');
+  send('removeOwn');
+  if (given.length) send('files', given);
+}
+
+// ── The history ────────────────────────────────────────────────────────────
+
+const VIA = ['in', 'tab'];
+
+const address = () => location.hash || '#species';
+const via = () => Math.max(0, VIA.indexOf(history.state?.via ?? 'tab'));
+const push = (address, via) => history.pushState({ via: VIA[via] }, '', address);
+const replace = (address, via) => history.replaceState({ via: VIA[via] }, '', address);
+
+// ── The screen ─────────────────────────────────────────────────────────────
+
+const canvas = document.getElementById('beaker');
+// By default, browsers draw every pixel with four samples. That is more than half of the work of the graphics chip, and
+// egui smooths its edges by itself.
+canvas.getContext = kind => HTMLCanvasElement.prototype.getContext.call(canvas, kind, { antialias: false, alpha: false, depth: false });
+
+const probe = document.getElementById('safe');
+let safe = [0, 0, 0, 0];
+
+function measure() {
+  const style = getComputedStyle(probe);
+  safe = ['Top', 'Right', 'Bottom', 'Left'].map(side => parseFloat(style[`padding${side}`]) || 0);
+  // Above the keyboard, the canvas is as high as what can be seen.
+  const view = visualViewport;
+  const isTyping = view && view.scale === 1 && innerHeight - view.height > 100;
+  canvas.style.height = isTyping ? `${view.height}px` : '100%';
+  if (isTyping) {
+    scrollTo(0, 0);
+    safe[2] = 0;
+  }
+}
+for (const target of [window, visualViewport]) target?.addEventListener('resize', measure);
+visualViewport?.addEventListener('scroll', () => scrollTo(0, 0));
+measure();
+
+// A mouse wheel moves by notches, and egui turns each of them into a short movement. A trackpad already moves smoothly.
+let hasNotches = false;
+addEventListener('wheel', ({ deltaMode, wheelDeltaY }) => {
+  hasNotches = deltaMode !== 0 || (!!wheelDeltaY && wheelDeltaY % 120 === 0);
+}, { capture: true, passive: true });
+
+// iPhones only show the keyboard if a field gets the focus while a finger is lifted. In egui, a field that a button
+// opens gets it some frames later. So the hidden field of eframe gets it at once, and keeps it until egui follows.
+let field = null; // The sides of a button that opens a text field
+let start = null;
+addEventListener('touchstart', ({ touches }) => {
+  start = touches.length === 1 ? { x: touches[0].clientX, y: touches[0].clientY, time: Date.now() } : null;
+}, { capture: true, passive: true });
+addEventListener('touchend', ({ changedTouches: [{ clientX: x, clientY: y }] }) => {
+  const isTap = start && Math.hypot(x - start.x, y - start.y) < 6 && Date.now() - start.time < 400;
+  if (!isTap || !field || x < field[0] || y < field[1] || x > field[2] || y > field[3]) return;
+  const input = canvas.parentNode.querySelector('input[type=text]');
+  if (!input) return;
+  input.focus({ preventScroll: true });
+  input.blur = canvas.focus = () => {};
+  setTimeout(() => { delete input.blur; delete canvas.focus; }, 500);
+}, { capture: true, passive: true });
+
+// Safari enlarges the page with two fingers, and a long touch opens a menu.
+for (const type of ['gesturestart', 'contextmenu', 'dblclick']) {
+  addEventListener(type, event => event.preventDefault(), { passive: false });
+}
+
+// The browser releases the lock when the page is hidden.
+let lock, isWorking = false;
+async function stayAwake(isWanted) {
+  isWorking = isWanted;
+  if (!isWanted) {
+    await lock?.release().catch(() => {});
+    lock = null;
+  } else if (!lock || lock.released) {
+    lock = await navigator.wakeLock?.request('screen').catch(() => null);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (isWorking && !document.hidden) stayAwake(true); });
+
+// WebKit runs a frame while a link opens a new tab. eframe is busy at that moment, and never draws again. It starts anew
+// when it hears that the page was hidden or shown.
+const { open } = window;
+window.open = (...link) => {
+  setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 100);
+  return open.apply(window, link);
+};
+
+// ── Settings ───────────────────────────────────────────────────────────────
+
+function quietly(act) {
+  try {
+    return act();
+  } catch {
+    return undefined; // Without cookies there is no storage
+  }
+}
+
+function stored(key) {
+  return quietly(() => localStorage.getItem(key)) ?? undefined;
+}
+
+function store(key, text) {
+  quietly(() => localStorage.setItem(key, text));
+}
+
+export const beaker = {
+  keep, pick, own, removeOwn, address, via, push, replace, stayAwake, stored, store,
+  // Starts the worker with the compiled program. `program` has the functions that beaker-gui exports, once `ready` is
+  // resolved.
+  begin: (compiled, program, ready) => {
+    [module, app] = [compiled, frames?.watch(canvas, program) ?? program];
+    isReady = ready.then(() => { isRunning = true; });
+    startWorker();
+  },
+  openStudio, closeStudio, canShare, canShareFiles, handOver, share, download,
+  askStudio: (id, text, bytes) => studios.get(id)?.postMessage([text, bytes], bytes ? [bytes.buffer] : []),
+  models: () => MODELS.href,
+  runtime: () => ORT,
+  order: text => send('order', text),
+  append: (name, lines) => send('append', name, lines),
+  back: () => history.back(),
+  hasNotches: () => hasNotches,
+  report: () => frames?.report(),
+  dropped: () => dropped.splice(0),
+  covered: () => safe,
+  canPickFolders: () => !isTouch && 'webkitdirectory' in HTMLInputElement.prototype,
+  typing: (...sides) => { field = sides[2] > sides[0] ? sides : null; },
+  isCalm: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  hasFinger: () => matchMedia('(pointer: coarse)').matches,
+  buzz: time => quietly(() => navigator.vibrate?.(time)),
+};

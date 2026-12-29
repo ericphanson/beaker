@@ -1,0 +1,18 @@
+{
+ "model": "hf-hub:imageomics/bioclip-2",
+ "parameters": 303966208,
+ "balanced": {
+  "photos": 63391,
+  "top1": 0.6986,
+  "top5": 0.8982,
+  "genus": 0.8621,
+  "family": 0.9355
+ },
+ "natural": {
+  "photos": 19344,
+  "top1": 0.8463,
+  "top5": 0.9446,
+  "genus": 0.9318,
+  "family": 0.965
+ }
+}

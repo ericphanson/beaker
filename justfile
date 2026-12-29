@@ -1,234 +1,106 @@
-# Beaker CI/CD justfile
-# Common tasks for CI workflows and local development
+# Tasks for development and CI. CI runs these same recipes.
 
-# Import GUI commands from beaker-gui/justfile
 import? 'beaker-gui/justfile'
 
-# Default recipe shows available commands
+# List the recipes
 default:
     @just --list
 
-# ─────────────────────────────────────────────────────────────
-# Linting & Formatting
-# ─────────────────────────────────────────────────────────────
+# ── Checks ───────────────────────────────────────────────────
 
 # Check code formatting
 fmt-check:
     cargo fmt --all --check
 
-# Format code
+# Format the code
 fmt:
     cargo fmt --all
 
-# Run clippy with strict settings
+# Run clippy; every warning is an error
 clippy target="":
-    #!/usr/bin/env bash
-    if [ -n "{{target}}" ]; then
-        cargo clippy --all-targets --target {{target}} -- -D warnings
-    else
-        cargo clippy --all-targets -- -D warnings
-    fi
+    cargo clippy --all-targets {{ if target != "" { "--target " + target } else { "" } }} -- -D warnings
 
-# Run all lint checks
-lint target="":
-    @echo "Running format check..."
-    @just fmt-check
-    @echo "Running clippy..."
-    @just clippy "{{target}}"
+# Check formatting and run clippy
+lint target="": fmt-check (clippy target)
 
-# ─────────────────────────────────────────────────────────────
-# Building
-# ─────────────────────────────────────────────────────────────
+# ── Build and test ───────────────────────────────────────────
 
-# Build release binary for target
+# Build the release binary
 build-release target="":
-    #!/usr/bin/env bash
-    if [ -n "{{target}}" ]; then
-        cargo build --release --target {{target}}
-    else
-        cargo build --release
-    fi
+    cargo build --release {{ if target != "" { "--target " + target } else { "" } }}
 
-# Build and show binary info (Unix-like systems)
-build-info target="":
-    #!/usr/bin/env bash
-    just build-release {{target}}
-
-    if [ -n "{{target}}" ]; then
-        BINARY="target/{{target}}/release/beaker"
-    else
-        BINARY="target/release/beaker"
-    fi
-
-    if [ -f "$BINARY" ]; then
-        echo "Binary information:"
-        ls -lh "$BINARY"
-        echo "Binary size: $(du -h "$BINARY" | cut -f1)"
-        if command -v strip &> /dev/null; then
-            strip "$BINARY" -o /tmp/beaker-stripped 2>/dev/null || true
-            if [ -f /tmp/beaker-stripped ]; then
-                echo "Stripped size: $(du -h /tmp/beaker-stripped | cut -f1)"
-                rm /tmp/beaker-stripped
-            fi
-        fi
-    fi
-
-# ─────────────────────────────────────────────────────────────
-# Testing
-# ─────────────────────────────────────────────────────────────
-
-# Run all tests with nextest (recommended - ~5x faster via parallelization)
+# Run all tests, among them those with the real models
 test target="":
-    #!/usr/bin/env bash
-    if [ -n "{{target}}" ]; then
-        cargo nextest run --release --all --target {{target}}
-    else
-        cargo nextest run --release --all
-    fi
+    cargo nextest run --cargo-profile fast --all --run-ignored all -E 'not test(=cutout::tests::speed)' --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
+    cargo test --profile fast --doc {{ if target != "" { "--target " + target } else { "" } }}
 
-# Run all tests with standard cargo test (legacy - slower but works without nextest)
-test-legacy target="":
-    #!/usr/bin/env bash
-    if [ -n "{{target}}" ]; then
-        cargo test --release --all --target {{target}} --verbose
-    else
-        cargo test --release --all --verbose
-    fi
+# Check that the collage maker also builds for web browsers
+check-web:
+    rustup target add wasm32-unknown-unknown
+    cargo check -p beaker-collage --target wasm32-unknown-unknown
 
-# Pre-download models by running a simple detect command
-preload-models target="" device="auto":
-    #!/usr/bin/env bash
-    set +e  # Don't exit on error
+# Download beaker's models
+models:
+    cargo run --profile fast --bin beaker -- models --download
 
-    if [ -n "{{target}}" ]; then
-        BINARY="target/{{target}}/release/beaker"
-    else
-        BINARY="target/release/beaker"
-    fi
-
-    if [ -f "$BINARY" ] && [ -f "example.jpg" ]; then
-        echo "Pre-downloading models..."
-        "$BINARY" cutout example.jpg --device {{device}} > /dev/null 2>&1 || true
-        echo "Model preload completed"
-    else
-        echo "Skipping model preload (binary or example image not found)"
-    fi
-
-# Test CLI help command
-test-cli-help target="":
-    #!/usr/bin/env bash
-    if [ -n "{{target}}" ]; then
-        BINARY="target/{{target}}/release/beaker"
-    else
-        BINARY="target/release/beaker"
-    fi
-
-    echo "Testing CLI help..."
-    "$BINARY" --help
-    echo "CLI help works"
-
-# Test CLI detect command
-test-cli-detect target="" device="auto":
-    #!/usr/bin/env bash
-    if [ -n "{{target}}" ]; then
-        BINARY="target/{{target}}/release/beaker"
-    else
-        BINARY="target/release/beaker"
-    fi
-
-    echo "Testing CLI detect command..."
-    echo "Device: {{device}}, Target: {{target}}"
-    "$BINARY" detect example.jpg --confidence 0.5 --device {{device}} --metadata
-    echo "CLI detect command works"
-
-# Test execution providers with different devices
-test-execution-providers target="" os="linux":
-    #!/usr/bin/env bash
-    if [ -n "{{target}}" ]; then
-        BINARY="target/{{target}}/release/beaker"
-    else
-        BINARY="target/release/beaker"
-    fi
-
-    echo "Testing execution provider details..."
-    echo "Platform: {{os}}, Target: {{target}}"
-
-    if [ "{{os}}" = "macos" ]; then
-        echo "Expected: CoreML available and used"
-    else
-        echo "Expected: CoreML not available, fallback to CPU"
-    fi
-
-    echo ""
-    echo "=== Testing with --device auto ==="
-    "$BINARY" detect example.jpg --confidence 0.5 --device auto --metadata
-
-    echo ""
-    echo "=== Testing with --device cpu ==="
-    "$BINARY" detect example.jpg --confidence 0.5 --device cpu --metadata
-
-    echo "Execution provider testing complete"
-
-# Test CLI cutout command
-test-cli-cutout target="" device="auto":
-    #!/usr/bin/env bash
-    if [ -n "{{target}}" ]; then
-        BINARY="target/{{target}}/release/beaker"
-    else
-        BINARY="target/release/beaker"
-    fi
-
-    echo "Testing CLI cutout command..."
-    echo "Device: {{device}}, Target: {{target}}"
-    "$BINARY" cutout example.jpg --device {{device}}
-    echo "CLI cutout command works"
-
-# Run smoke tests (basic validation that binary and models work)
+# Run the release binary on the example photos
 smoke-test target="" device="auto":
-    @echo "Running smoke tests..."
-    @just test-cli-help "{{target}}"
-    @just preload-models "{{target}}" "{{device}}"
-    @just test-cli-detect "{{target}}" "{{device}}"
-    @just test-cli-cutout "{{target}}" "{{device}}"
-    @echo "All smoke tests passed!"
-
-# Run full CLI test suite
-test-cli-full target="" device="auto" os="linux":
-    @just test-cli-help "{{target}}"
-    @just preload-models "{{target}}" "{{device}}"
-    @just test-cli-detect "{{target}}" "{{device}}"
-    @just test-execution-providers "{{target}}" "{{os}}"
-
-# ─────────────────────────────────────────────────────────────
-# CI Workflows
-# ─────────────────────────────────────────────────────────────
-
-# Full CI workflow: lint, build, test
-ci target="" device="auto" os="linux":
-    @echo "Running full CI workflow..."
-    @just build-release "{{target}}"
-    @just test "{{target}}"
-    @just test-cli-full "{{target}}" "{{device}}" "{{os}}"
-    @echo "CI workflow complete!"
-
-# Lint-only workflow (typically run once on Linux)
-ci-lint target="":
-    @echo "Running lint checks..."
-    @just lint "{{target}}"
-    @echo "Lint checks complete!"
-
-# Fast CI for incremental development (REQUIRED before pushing)
-# Runs clippy + lib/bin tests, skips slow integration tests
-# Timing: ~80s with code changes, ~3s without changes (vs 213s for full incremental ci)
-# NOTE: Full 'just ci' is still required before creating PR
-ci-dev target="":
     #!/usr/bin/env bash
-    echo "Running developer CI (incremental, skips integration tests)..."
-    if [ -n "{{target}}" ]; then
-        cargo clippy --all-targets --target {{target}} -- -D warnings
-        cargo nextest run --release --lib --bins --target {{target}} --failure-output=immediate-final
-    else
-        cargo clippy --all-targets -- -D warnings
-        cargo nextest run --release --lib --bins --failure-output=immediate-final
-    fi
-    echo "✓ Dev CI passed! Run 'just ci' before finalizing PR."
+    set -euo pipefail
+    beaker="{{ justfile_directory() }}/target/{{ if target != "" { target + "/" } else { "" } }}release/beaker"
+    [ -n "${CARGO_TARGET_DIR:-}" ] && beaker="$CARGO_TARGET_DIR/{{ if target != "" { target + "/" } else { "" } }}release/beaker"
+    out=$(mktemp -d)
+    trap 'rm -rf "$out"' EXIT
+    cp example.jpg example-2-birds.jpg "$out"
+    cd "$out"
+    set -x
+    "$beaker" version
+    "$beaker" models --download
+    "$beaker" detect --device {{ device }} --close-ups --json . > lines.jsonl
+    "$beaker" crop --part=head lines.jsonl
+    "$beaker" boxes lines.jsonl
+    "$beaker" cutout --device {{ device }} --trim .
+    "$beaker" quality --device {{ device }} .
+    "$beaker" cull --device {{ device }} --sheet=sheet.html .
+    test -s example_crop-head.jpg && test -s example_boxes.jpg && test -s example_cutout.png && test -s sheet.html
+    grep verdict lines.jsonl
+
+# Check that the library and the window compile for browsers (needs `rustup target add wasm32-unknown-unknown`)
+web-check:
+    cd beaker-web && cargo fmt --check && cargo clippy --target wasm32-unknown-unknown -- -D warnings
+    cd beaker-gui && cargo clippy --target wasm32-unknown-unknown -- -D warnings
+
+# Test how browsers download and open the models, and compare the results for the example photos with the native program. Needs npm and the wasm-bindgen version of beaker-web/Cargo.lock
+web-compare browsers="chromium,webkit":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --release --bin beaker
+    bash evaluation/web/build.sh beaker-web beaker_web target/compare/pkg none
+    npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+    mkdir -p target/compare/photos
+    cp example.jpg example-2-birds.jpg target/compare/photos
+    cp beaker-gui/web/models.md5 target/compare
+    python3 scripts/pages.py models target/compare
+    export NODE_PATH=beaker-gui/web/node_modules
+    node evaluation/web/engine.mjs target/compare/models "$NODE_PATH/onnxruntime-web/dist" "{{ browsers }}"
+    for device in threads thread; do
+        node evaluation/web/whole.mjs target/compare/pkg target/compare/models "$NODE_PATH/onnxruntime-web/dist" \
+            target/compare/photos "${CARGO_TARGET_DIR:-target}/release/beaker" 2 "$device" "{{ browsers }}"
+    done
+
+# ── Documentation ────────────────────────────────────────────
+
+# Make the plots in docs/models from the data in the repository, or only those with the given names
+plots *names:
+    uv run tools/plots.py {{ names }}
+
+# ── What CI runs ─────────────────────────────────────────────
+
+# Everything (REQUIRED before a pull request)
+ci target="" device="auto": (lint target) (build-release target) (test target) (smoke-test target device)
+    @echo "✓ CI passed"
+
+# Clippy and the unit tests (REQUIRED before pushing)
+ci-dev target="": (clippy target)
+    cargo nextest run --cargo-profile fast --lib --bins --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
+    @echo "✓ Dev CI passed! Run 'just ci' before finalizing PR."

@@ -1,0 +1,72 @@
+<!doctype html>
+<!--
+{{mark}}
+-->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Contact sheet</title>
+<style>
+/* Grey, so that the page does not tint the photos. Red is the grease pencil. */
+:root { --side: 260px; --pencil: #ff5a45; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #2e2e2e; color: #e6e6e6; font: 14px/1.4 system-ui, sans-serif; }
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px 24px;
+  align-items: center; padding: 10px 16px; background: #1f1f1f; }
+h1 { font-size: 16px; margin: 0 auto 0 0; }
+header button { font: inherit; color: #1f1f1f; background: #e6e6e6; border: 0; border-radius: 4px;
+  padding: 5px 12px; cursor: pointer; }
+main { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; align-items: flex-start; }
+section { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px; background: #1f1f1f; }
+figure { margin: 0; width: var(--side); }
+figure > button { position: relative; display: grid; place-items: center; width: 100%;
+  aspect-ratio: 1; padding: 0; border: 0; background: #111; cursor: pointer; }
+figure > button:empty::before { content: "no bird found"; color: #a8a8a8; }
+img { display: block; width: 100%; }
+.head { height: 100%; object-fit: contain; }
+.whole { margin-top: 6px; }
+[aria-pressed=false] img, [aria-pressed=false] ~ .whole { opacity: .5; }
+[aria-pressed=true]::after { content: ""; position: absolute; inset: 2%;
+  border: calc(var(--side) / 60) solid var(--pencil);
+  border-radius: 48% 52% 55% 45% / 52% 46% 54% 48%; transform: rotate(-4deg); }
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; margin-top: 6px; }
+a { color: inherit; overflow-wrap: anywhere; }
+figcaption span { color: #b8b8b8; }
+</style>
+<header>
+  <h1 aria-live="polite"></h1>
+  <label>Size <input type="range" min="120" max="640" value="260"></label>
+  <button>Copy the names to keep</button>
+</header>
+<main>
+{{series}}</main>
+<script>
+const photos = [...document.querySelectorAll("figure")];
+const names = () => photos.filter(kept).map(f => f.querySelector("a").textContent);
+const kept = f => f.firstChild.ariaPressed === "true";
+const count = () => {
+  document.querySelector("h1").textContent =
+    `${names().length} of ${photos.length} photos to keep. Click a head to change your mind.`;
+};
+document.querySelector("main").onclick = e => {
+  const button = e.target.closest("button");
+  if (!button) return;
+  button.ariaPressed = button.ariaPressed !== "true";
+  count();
+};
+document.querySelector("input").oninput = e =>
+  document.documentElement.style.setProperty("--side", e.target.value + "px");
+document.querySelector("header button").onclick = async e => {
+  const button = e.target, label = button.textContent;
+  try {
+    await navigator.clipboard.writeText(names().join("\n"));
+    button.textContent = "Copied";
+  } catch {
+    prompt("The names to keep", names().join(" "));
+  }
+  setTimeout(() => button.textContent = label, 1500);
+};
+count();
+</script>
+</html>

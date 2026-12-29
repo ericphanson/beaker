@@ -8,9 +8,9 @@
 gui-build:
     cd beaker-gui && cargo build --release
 
-# Run GUI tests
+# Run GUI tests, one of which needs the model that finds birds
 gui-test:
-    cd beaker-gui && cargo test --verbose
+    cd beaker-gui && cargo test --verbose -- --include-ignored
 
 # Format GUI code
 gui-fmt:
@@ -24,9 +24,9 @@ gui-fmt-check:
 gui-lint:
     cd beaker-gui && cargo clippy --all-targets -- -D warnings
 
-# Run GUI with test image
+# Open the window with an example
 gui-run:
-    cd beaker-gui && cargo run --release -- --image ../example.jpg
+    cd beaker-gui && cargo run --release -- ../example.jpg
 
 # Full GUI CI workflow
 gui-ci:
@@ -36,3 +36,60 @@ gui-ci:
     @just gui-build
     @just gui-test
     @echo "GUI CI workflow complete!"
+
+# Make the example photos of the website and let beaker analyze them. Needs uv, a network and the models
+examples:
+    cargo build --release
+    uv run scripts/examples.py beaker-gui/examples --beaker "${CARGO_TARGET_DIR:-target}/release/beaker"
+    cd beaker-gui && BEAKER_WRITE_EXAMPLES=1 cargo test --release beaker_still_finds_the_same -- --include-ignored
+
+# ── Website ──────────────────────────────────────────────────
+
+# Build the website into target/site. Needs npm, and wasm-bindgen in the version of beaker-gui/Cargo.lock
+web-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    site=target/site wasm="${CARGO_TARGET_DIR:-beaker-gui/target}/wasm32-unknown-unknown/web/beaker-gui.wasm"
+    export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" # Browsers have it since 2023
+    cargo build --profile web --target wasm32-unknown-unknown --manifest-path beaker-gui/Cargo.toml
+    npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+    mkdir -p "$site"
+    rm -rf "${site:?}"/app* "${site:?}"/ort* "${site:?}"/examples*
+    wasm-bindgen --target web --no-typescript --out-dir "$site/app" "$wasm"
+    # Directories are named after their version, because browsers and sw.js keep the files in them
+    version() { find "$1" -type f | sort | xargs cat | git hash-object --stdin | cut -c1-12; }
+    runtime=beaker-gui/web/node_modules/onnxruntime-web
+    ort=ort-$(node -p "JSON.parse(fs.readFileSync('$runtime/package.json')).version")
+    mkdir "$site/$ort"
+    # Three builds: for the CPU, and for WebGPU in browsers with and without JSPI. A visitor downloads one of them
+    cp "$runtime"/dist/{ort.{wasm,jspi,webgpu}.min.mjs,ort-wasm-simd-threaded{,.jspi,.asyncify}.{mjs,wasm}} "$site/$ort"
+    mkdir "$site/examples"
+    cp -r beaker-gui/examples/{*.webp,cutouts} "$site/examples"
+    examples=examples-$(version "$site/examples")
+    mv "$site/examples" "$site/$examples"
+    sed "s|\./ort/|./$ort/|g; s|\./examples|./$examples|g" beaker-gui/web/page.js > "$site/app/page.js"
+    cp beaker-gui/web/{worker,frames,studio}.js "$site/app"
+    app=app-$(version "$site/app")
+    mv "$site/app" "$site/$app"
+    # sw.js drops the directories that the page does not name
+    sed "s|\./app/|./$app/|g; s|</html>|<!-- $ort $examples -->\n</html>|" beaker-gui/web/index.html > "$site/index.html"
+    cp beaker-gui/web/{sw.js,models.md5} LICENSE NOTICE "$site"
+    du -h "$site"/*
+
+# Add the licenses of everything in target/site to it, as for each published version. Needs cargo-about and a network
+web-licenses:
+    bash scripts/licences/collect.sh web > target/site/THIRD-PARTY.txt
+
+# Build the website and serve it on this computer as GitHub Pages would
+web port="8080": web-build
+    python3 scripts/pages.py models target/site
+    node beaker-gui/web/serve.mjs target/site {{ port }}
+
+# Test how the website in target/site loads and what it stores. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
+web-test:
+    node --test --test-concurrency=1 beaker-gui/web/test.mjs beaker-gui/web/storage.mjs
+
+# Test that the website in target/site finds, names and cuts out the birds in photos that somebody adds. Downloads the models
+web-test-photos:
+    python3 scripts/pages.py models target/site
+    node --test --test-concurrency=1 beaker-gui/web/photos.mjs beaker-gui/web/phone.mjs

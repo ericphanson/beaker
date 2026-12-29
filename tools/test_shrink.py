@@ -1,0 +1,28 @@
+"""Tests for shrink.py. Run them with `uv run --with pytest,numpy,onnx pytest tools/test_shrink.py`."""
+
+import numpy as np
+import onnx.reference
+import pytest
+from onnx import TensorProto, helper, numpy_helper
+from shrink import shrink, widen
+
+
+@pytest.mark.parametrize("shape", [(64, 32), (8, 32, 3, 3)])
+def test_shrunk_weights_stay_close(shape):
+    values = np.random.default_rng(0).normal(size=shape).astype(np.float32)
+    # The columns have very different magnitudes, so each of them needs its own scale.
+    scales = np.geomspace(0.01, 10, 32, dtype=np.float32)
+    values *= scales.reshape(-1, *[1] * (len(shape) - 2))
+    node = helper.make_node("Identity", ["w"], ["y"])
+    out = helper.make_tensor_value_info("y", TensorProto.FLOAT, shape)
+    tensors = [numpy_helper.from_array(values, "w")]
+    graph = helper.make_graph([node], "g", [], [out], tensors)
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    # In the second case, the weights are already stored with 16 bits.
+    for bits, most in ((16, 0.001), (8, 0.01)):
+        widen(model)
+        shrink(model, bits)
+        found = onnx.reference.ReferenceEvaluator(model).run(None, {})[0]
+        others = tuple(k for k in range(len(shape)) if k != 1)
+        gap = np.abs(found - values).max(others) / np.abs(values).max(others)
+        assert gap.max() < most

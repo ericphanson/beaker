@@ -1,20 +1,28 @@
 [workspace]
 resolver = "2"
-members = [
-    "beaker",
-]
+members = ["beaker", "beaker-cli", "beaker-collage"]
 
-[workspace.dependencies]
+[workspace.package]
+version      = "0.7.0"
+edition      = "2021"
+rust-version = "1.93"
+license      = "Apache-2.0"
+repository   = "https://github.com/ericphanson/beaker"
+authors      = ["Eric Hanson"]
 
-# ───────────────────────────────────────────────────────────────
-# Profiles (moved from beaker/Cargo.toml for workspace compatibility)
-# ───────────────────────────────────────────────────────────────
 [profile.release]
 lto            = true
 codegen-units  = 1
-panic          = "abort"
 strip          = true
 rpath          = true
+
+# Optimized like a release build, but without link-time optimization. This is for the tests: every
+# integration test links its own binary, which would be slow with LTO.
+[profile.fast]
+inherits       = "release"
+lto            = false
+codegen-units  = 16
+strip          = false
 
 [profile.dev]
 rpath = true

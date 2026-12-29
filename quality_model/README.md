@@ -1,5 +1,7 @@
 # Quality model
 
+This directory exports PaQ-2-PiQ, the model behind `beaker quality`, to ONNX. It scores the technical quality of a whole photo. We didn't train it, and it isn't specific to birds. [docs/models.md](../docs/models.md#quality) describes what we know about its results.
+
 ## Source code
 
 paq2piq comes from:
@@ -17,5 +19,6 @@ Supplied by paq2piq, `RoIPoolModel-fit.10.bs.120.pth`.
 1. download model
 2. `uv run python export.py` - creates `RoIPoolModel.onnx`
 3. `uv run run_onnx.py` - check onnx model works
-4. in `../quantizations`, run `quality.py` to quantize
+4. quantize: ONNX Runtime's `quantize_dynamic(..., weight_type=QuantType.QUInt8)`, last done with
+   [`quantizations/quality.py`](https://github.com/ericphanson/beaker/tree/221631b/quantizations/quality.py)
 5. Can use this with `run_onnx.py` to check results

@@ -1,0 +1,402 @@
+Fits commit 94b289a.
+
+diff --git a/beaker/src/commands/cutout.rs b/beaker/src/commands/cutout.rs
+index 0e9ab1e..e670f42 100644
+--- a/beaker/src/commands/cutout.rs
++++ b/beaker/src/commands/cutout.rs
+@@ -9,7 +9,7 @@ use serde::Serialize;
+ 
+ use super::{name_of, open, Job, Saver};
+ use crate::cli::{Cutout, General, ModelArgs};
+-use crate::cutout::{cut, on_background, Cutter, Mask};
++use crate::cutout::{cut, on_background, try_number, Cutter, Mask};
+ use crate::detector::Detector;
+ use crate::geometry::{BBox, PixelRect};
+ use crate::mask_encoding::{encode_mask_to_entry, MaskEntry};
+@@ -80,7 +80,9 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
+             Ok((Some(mask), birds))
+         },
+         |saver, photo, (mask, birds)| match mask {
+-            Some(mask) if mask.peak >= LEAST_PEAK => save(args, saver, photo, mask, birds),
++            Some(mask) if mask.peak >= try_number("peak", LEAST_PEAK) => {
++                save(args, saver, photo, mask, birds)
++            }
+             mask => Ok(Cut {
+                 birds,
+                 peak: mask.map(|mask| mask.peak),
+diff --git a/beaker/src/cutout.rs b/beaker/src/cutout.rs
+index cc92d1d..55d6926 100644
+--- a/beaker/src/cutout.rs
++++ b/beaker/src/cutout.rs
+@@ -26,6 +26,38 @@ const SUBJECT: f32 = 0.5;
+ /// Opacity that counts as part of the subject for `Mask::bounds`: a tenth can hardly be seen.
+ pub const VISIBLE: u8 = 25;
+ 
++/// For the evaluation only: `BEAKER_TRY="margin=0.5,join=mean"` changes rules and constants.
++pub fn try_text(key: &str) -> Option<&'static str> {
++    static ALL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
++    let known = [
++        "margin",
++        "look",
++        "join",
++        "outside",
++        "strangers",
++        "low",
++        "high",
++        "peak",
++        "color",
++        "block",
++        "reach",
++        "near",
++        "visible",
++        "clip",
++    ];
++    ALL.get_or_init(|| std::env::var("BEAKER_TRY").unwrap_or_default())
++        .split(',')
++        .filter(|pair| !pair.is_empty())
++        .map(|pair| pair.split_once('=').expect("key=value"))
++        .inspect(|(name, _)| assert!(known.contains(name), "no such rule: {name}"))
++        .find(|(name, _)| *name == key)
++        .map(|(_, value)| value)
++}
++
++pub fn try_number(key: &str, usual: f32) -> f32 {
++    try_text(key).map_or(usual, |value| value.parse().expect("a number"))
++}
++
+ /// Which pixels belong to the subject: 0 is background, 255 is subject. As large as the photo.
+ #[derive(Debug, Clone)]
+ pub struct Mask {
+@@ -83,13 +115,73 @@ impl Cutter {
+             let opacity = self.look(pixels, whole)?;
+             mask.join(whole, opacity.view())?;
+         }
++        let one;
++        let regions = match try_text("look") {
++            None => regions,
++            Some("once") if regions.is_empty() => regions,
++            Some("once") => {
++                let x = regions.iter().map(|r| r.x).min().unwrap();
++                let y = regions.iter().map(|r| r.y).min().unwrap();
++                let right = regions.iter().map(|r| r.x + r.width).max().unwrap();
++                let bottom = regions.iter().map(|r| r.y + r.height).max().unwrap();
++                one = [PixelRect {
++                    x,
++                    y,
++                    width: right - x,
++                    height: bottom - y,
++                }];
++                &one[..]
++            }
++            Some(other) => panic!("look={other}"),
++        };
++        let mean = match try_text("join") {
++            None => false,
++            Some("mean") => true,
++            Some(other) => panic!("join={other}"),
++        };
++        let mut sums = vec![
++            (0_u32, 0_u32);
++            if mean {
++                pixels.width() as usize * pixels.height() as usize
++            } else {
++                0
++            }
++        ];
+         for region in regions {
+             let Some(view) = with_margin(region, width, height) else {
+                 continue;
+             };
+             let mut opacity = self.look(pixels, view)?;
+-            remove_strangers(&mut opacity, region, view);
+-            mask.join(view, opacity.view())?;
++            match try_text("strangers") {
++                None => remove_strangers(&mut opacity, region, view),
++                Some("boxes") => remove_from_other_boxes(&mut opacity, region, regions, view),
++                Some(other) => panic!("strangers={other}"),
++            }
++            if try_text("clip").is_some() {
++                clear_outside(&mut opacity, region, view, try_number("clip", 0.0));
++            }
++            if mean {
++                let mut single = Mask {
++                    alpha: GrayImage::new(width, height),
++                    peak: 0.0,
++                };
++                single.join(view, opacity.view())?;
++                mask.peak = mask.peak.max(single.peak);
++                if single.peak >= try_number("peak", SUBJECT) {
++                    for y in view.y..view.y + view.height {
++                        for x in view.x..view.x + view.width {
++                            let sum = &mut sums[(y * width + x) as usize];
++                            sum.0 += u32::from(single.alpha.get_pixel(x, y).0[0]);
++                            sum.1 += 1;
++                        }
++                    }
++                }
++            } else {
++                mask.join(view, opacity.view())?;
++            }
++        }
++        for (alpha, (sum, count)) in mask.alpha.iter_mut().zip(sums) {
++            *alpha = ((2 * sum + count) / (2 * count).max(1)) as u8;
+         }
+         Ok(mask)
+     }
+@@ -127,10 +219,59 @@ fn with_margin(region: &PixelRect, width: u32, height: u32) -> Option<PixelRect>
+         (region.x + region.width) as f32,
+         (region.y + region.height) as f32,
+     )
+-    .padded(MARGIN)
++    .padded(try_number("margin", MARGIN))
+     .pixels(width, height)
+ }
+ 
++/// Clears what lies outside the region and `room` round it, a share of its longer side.
++fn clear_outside(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect, room: f32) {
++    let (rows, columns) = opacity.dim();
++    let room = room * region.width.max(region.height) as f32;
++    let is_in = |index: usize, count: usize, start: u32, length: u32, from: u32, size: u32| {
++        let place = start as f32 + (index as f32 + 0.5) * length as f32 / count as f32;
++        place >= from as f32 - room && place <= (from + size) as f32 + room
++    };
++    for ((y, x), value) in opacity.indexed_iter_mut() {
++        if !is_in(x, columns, view.x, view.width, region.x, region.width)
++            || !is_in(y, rows, view.y, view.height, region.y, region.height)
++        {
++            *value = 0.0;
++        }
++    }
++}
++
++/// Clears the pieces that lie mostly in the box of another bird, and not mostly in this one's.
++fn remove_from_other_boxes(
++    opacity: &mut Array2<f32>,
++    region: &PixelRect,
++    regions: &[PixelRect],
++    view: PixelRect,
++) {
++    let (rows, columns) = opacity.dim();
++    let seen = GrayImage::from_fn(columns as u32, rows as u32, |x, y| {
++        Luma([u8::from(opacity[[y as usize, x as usize]] > LEVELS.0)])
++    });
++    let pieces = connected_components(&seen, Connectivity::Eight, Luma([0]));
++    let count = pieces.iter().max().map_or(0, |last| *last as usize + 1);
++    let (mut own, mut others, mut size) = (vec![0_u32; count], vec![0_u32; count], vec![0; count]);
++    for (x, y, piece) in pieces.enumerate_pixels() {
++        let x = view.x + (u64::from(x) * u64::from(view.width) / columns as u64) as u32;
++        let y = view.y + (u64::from(y) * u64::from(view.height) / rows as u64) as u32;
++        let is_in =
++            |r: &PixelRect| (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y);
++        let piece = piece.0[0] as usize;
++        size[piece] += 1_u32;
++        own[piece] += u32::from(is_in(region));
++        others[piece] += u32::from(regions.iter().any(|r| r != region && is_in(r)));
++    }
++    for ((y, x), value) in opacity.indexed_iter_mut() {
++        let piece = pieces.get_pixel(x as u32, y as u32).0[0] as usize;
++        if own[piece] * 2 < size[piece] && others[piece] * 2 >= size[piece] {
++            *value = 0.0;
++        }
++    }
++}
++
+ /// Clears what stands apart from the bird in `region`, such as half of a neighbour at the border of
+ /// the view. Pieces that lie mostly in the region stay: a branch may cut a bird in two.
+ fn remove_strangers(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect) {
+@@ -154,9 +295,11 @@ fn remove_strangers(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRe
+     let bird = (1..count)
+         .filter(|piece| inside[*piece] > 0)
+         .max_by_key(|piece| inside[*piece]);
++    // Pieces with more than this share outside go; with 1, all stay.
++    let outside = try_number("outside", 0.5);
+     for ((y, x), value) in opacity.indexed_iter_mut() {
+         let piece = pieces.get_pixel(x as u32, y as u32).0[0] as usize;
+-        if Some(piece) != bird && inside[piece] * 2 < size[piece] {
++        if Some(piece) != bird && (inside[piece] as f32) < (1.0 - outside) * size[piece] as f32 {
+             *value = 0.0;
+         }
+     }
+@@ -168,11 +311,11 @@ impl Mask {
+     fn join(&mut self, view: PixelRect, opacity: ArrayView2<f32>) -> Result<()> {
+         let peak = opacity.iter().copied().fold(0.0, f32::max);
+         self.peak = self.peak.max(peak.min(1.0));
+-        if peak < SUBJECT {
++        if peak < try_number("peak", SUBJECT) {
+             return Ok(());
+         }
+         let opacity = enlarge(opacity, view.width, view.height)?;
+-        let (dark, light) = LEVELS;
++        let (dark, light) = (try_number("low", LEVELS.0), try_number("high", LEVELS.1));
+         let stride = self.alpha.width() as usize;
+         self.alpha
+             .par_chunks_mut(stride)
+@@ -189,7 +332,8 @@ impl Mask {
+ 
+     /// The smallest rectangle round the subject.
+     pub fn bounds(&self) -> Option<PixelRect> {
+-        let visible = |alpha: &u8| *alpha >= VISIBLE;
++        let least = try_number("visible", f32::from(VISIBLE)) as u8;
++        let visible = |alpha: &u8| *alpha >= least;
+         let rows = self.alpha.par_chunks(self.alpha.width().max(1) as usize);
+         let (left, right, top, bottom) = rows
+             .enumerate()
+@@ -228,6 +372,20 @@ fn enlarge(map: ArrayView2<f32>, width: u32, height: u32) -> Result<Vec<F32>> {
+ pub fn cut(pixels: &RgbImage, mask: &GrayImage) -> RgbaImage {
+     assert_eq!(pixels.dimensions(), mask.dimensions());
+     let mut cutout = RgbaImage::new(pixels.width(), pixels.height());
++    if try_text("color") == Some("photo") {
++        cutout.par_enumerate_pixels_mut().for_each(|(x, y, out)| {
++            let alpha = mask.get_pixel(x, y).0[0];
++            let [r, g, b] = pixels.get_pixel(x, y).0;
++            if alpha > 0 {
++                *out = Rgba([r, g, b, alpha]);
++            }
++        });
++        return cutout;
++    }
++    if try_text("color") == Some("nearest") {
++        return nearest_colors(pixels, mask);
++    }
++    assert!(matches!(try_text("color"), None | Some("wide" | "local")));
+     let wide = wide_averages(pixels, mask);
+     cutout.par_enumerate_pixels_mut().for_each(|(x, y, out)| {
+         let alpha = mask.get_pixel(x, y).0[0];
+@@ -241,6 +399,63 @@ pub fn cut(pixels: &RgbImage, mask: &GrayImage) -> RgbaImage {
+     cutout
+ }
+ 
++/// Every soft pixel gets the colour of the nearest one with an opacity over 0.95.
++fn nearest_colors(pixels: &RgbImage, mask: &GrayImage) -> RgbaImage {
++    let (width, height) = (mask.width() as usize, mask.height() as usize);
++    let is_solid = |alpha: u8| f32::from(alpha) / 255.0 > 0.95;
++    // The nearest solid row in each column, and then the nearest of those along each row
++    // (Felzenszwalb and Huttenlocher's exact distance transform, by plain search).
++    let mut up: Vec<Option<usize>> = vec![None; width * height];
++    for x in 0..width {
++        let mut last = None;
++        for y in 0..height {
++            if is_solid(mask.as_raw()[y * width + x]) {
++                last = Some(y);
++            }
++            up[y * width + x] = last;
++        }
++        let mut next: Option<usize> = None;
++        for y in (0..height).rev() {
++            if is_solid(mask.as_raw()[y * width + x]) {
++                next = Some(y);
++            }
++            let above = up[y * width + x];
++            up[y * width + x] = match (above, next) {
++                (Some(a), Some(b)) => Some(if y - a <= b - y { a } else { b }),
++                (a, b) => a.or(b),
++            };
++        }
++    }
++    let mut cutout = RgbaImage::new(mask.width(), mask.height());
++    cutout.par_enumerate_pixels_mut().for_each(|(px, py, out)| {
++        let alpha = mask.get_pixel(px, py).0[0];
++        if alpha == 0 {
++            return;
++        }
++        let (x, y) = (px as usize, py as usize);
++        let mut best = (usize::MAX, x, y);
++        if !is_solid(alpha) {
++            for step in 0..width {
++                if step * step >= best.0 {
++                    break;
++                }
++                for x2 in [x.checked_sub(step), Some(x + step)].into_iter().flatten() {
++                    if x2 >= width {
++                        continue;
++                    }
++                    if let Some(y2) = up[y * width + x2] {
++                        let distance = step * step + y.abs_diff(y2).pow(2);
++                        best = best.min((distance, x2, y2));
++                    }
++                }
++            }
++        }
++        let [r, g, b] = pixels.get_pixel(best.1 as u32, best.2 as u32).0;
++        *out = Rgba([r, g, b, alpha]);
++    });
++    cutout
++}
++
+ /// The subject on a plain background.
+ pub fn on_background(cutout: &RgbaImage, color: [u8; 3]) -> RgbImage {
+     let mut flat = RgbImage::new(cutout.width(), cutout.height());
+@@ -254,11 +469,27 @@ pub fn on_background(cutout: &RgbaImage, color: [u8; 3]) -> RgbImage {
+ }
+ 
+ /// Side of the blocks that the wide averages are made of.
+-const BLOCK: u32 = 8;
++const USUAL_BLOCK: u32 = 8;
+ /// Blocks in each direction that a wide average takes in: 44 pixels, wider than most soft edges.
+-const REACH: u32 = 5;
++const USUAL_REACH: u32 = 5;
+ /// Where the second estimate looks: skipping every other pixel costs no accuracy.
+-const NEAR: [i64; 5] = [-4, -2, 0, 2, 4];
++const USUAL_NEAR: i64 = 4;
++
++#[allow(non_snake_case)]
++fn constants() -> (u32, u32, &'static [i64]) {
++    static ALL: std::sync::OnceLock<(u32, u32, Vec<i64>)> = std::sync::OnceLock::new();
++    let (block, reach, near) = ALL.get_or_init(|| {
++        let near = try_number("near", USUAL_NEAR as f32) as i64;
++        let mut places = vec![-near, -near / 2, 0, near / 2, near];
++        places.dedup();
++        (
++            try_number("block", USUAL_BLOCK as f32) as u32,
++            try_number("reach", USUAL_REACH as f32) as u32,
++            places,
++        )
++    });
++    (*block, *reach, near)
++}
+ 
+ type Color = [f32; 3];
+ 
+@@ -287,7 +518,9 @@ impl Sum {
+ }
+ 
+ /// The colours round each block of the photo, block rows from the top.
++#[allow(non_snake_case)]
+ fn wide_averages(pixels: &RgbImage, mask: &GrayImage) -> Vec<Pair> {
++    let (BLOCK, REACH, _) = constants();
+     let (width, height) = pixels.dimensions();
+     let (columns, rows) = (width.div_ceil(BLOCK), height.div_ceil(BLOCK));
+     let place = |index: usize| (index as u32 % columns, index as u32 / columns);
+@@ -325,15 +558,30 @@ fn wide_averages(pixels: &RgbImage, mask: &GrayImage) -> Vec<Pair> {
+         .collect()
+ }
+ 
++#[allow(non_snake_case)]
+ fn subject_color(pixels: &RgbImage, mask: &GrayImage, wide: &[Pair], x: u32, y: u32) -> [u8; 3] {
++    let (BLOCK, _, NEAR) = constants();
++    if try_text("color") == Some("wide") {
++        let block = y / BLOCK * pixels.width().div_ceil(BLOCK) + x / BLOCK;
++        let (color, alpha) = look(pixels, mask, x, y);
++        let (subject, _) = unmix(color, alpha, wide[block as usize]);
++        return subject.map(|value| value.round() as u8);
++    }
+     let (width, height) = pixels.dimensions();
+     let mut sums = (Sum::default(), Sum::default());
+-    for dy in NEAR {
+-        for dx in NEAR {
++    let is_local = try_text("color") == Some("local");
++    for &dy in NEAR {
++        for &dx in NEAR {
+             let x = (i64::from(x) + dx).clamp(0, i64::from(width) - 1) as u32;
+             let y = (i64::from(y) + dy).clamp(0, i64::from(height) - 1) as u32;
+             let block = y / BLOCK * width.div_ceil(BLOCK) + x / BLOCK;
+             let (color, alpha) = look(pixels, mask, x, y);
++            if is_local {
++                // One estimate, from the pixels close by.
++                sums.0.add(color, alpha * alpha);
++                sums.1.add(color, (1.0 - alpha) * (1.0 - alpha));
++                continue;
++            }
+             let (subject, background) = unmix(color, alpha, wide[block as usize]);
+             sums.0.add(subject, alpha);
+             sums.1.add(background, 1.0 - alpha);

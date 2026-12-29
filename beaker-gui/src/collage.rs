@@ -1,0 +1,1160 @@
+//! What a person can choose about a collage. This is plain data without egui or threads. A `Recipe` with some birds
+//! becomes a `Plan`, from which `studio` makes the picture. docs/window.md describes the whole maker.
+
+pub mod cutouts;
+pub mod studio;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use beaker::collage::pattern::border::Borders;
+use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
+use beaker::collage::print::{Inks, Print, Technique};
+use beaker::collage::{ground, text, Design, Finish, Flaw, Gaze, Layout, Point, Shape, Style};
+use serde::{Deserialize, Serialize};
+
+use crate::collection::Item;
+
+/// The designs, by what somebody sees. Most are layouts of `beaker::collage`, and the others are patterns.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+pub enum Kind {
+    #[default]
+    Page,
+    Circle,
+    Group,
+    Heart,
+    Rosette,
+    Flower,
+    Guide,
+    Star,
+    Word,
+    Silhouette,
+    Pairs,
+    Class,
+    Wires,
+    Mosaic,
+    Kaleidoscope,
+    Flock,
+    Ribbons,
+    Puzzle,
+    Counterchange,
+    Wrapping,
+}
+
+impl Kind {
+    /// The first ones are seen without scrolling, so they are as different as possible.
+    pub const ALL: [Self; 20] = [
+        Self::Page,
+        Self::Circle,
+        Self::Group,
+        Self::Heart,
+        Self::Rosette,
+        Self::Flower,
+        Self::Guide,
+        Self::Star,
+        Self::Word,
+        Self::Silhouette,
+        Self::Pairs,
+        Self::Class,
+        Self::Wires,
+        Self::Mosaic,
+        Self::Kaleidoscope,
+        Self::Flock,
+        Self::Ribbons,
+        Self::Puzzle,
+        Self::Counterchange,
+        Self::Wrapping,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Page => "Side by side",
+            Self::Circle => "Circle",
+            Self::Group => "Group photo",
+            Self::Heart => "Heart",
+            Self::Rosette => "Rosette",
+            Self::Flower => "Flower",
+            Self::Guide => "Field guide",
+            Self::Star => "Around one",
+            Self::Word => "Word",
+            Self::Silhouette => "Silhouette",
+            Self::Pairs => "Pairs",
+            Self::Class => "Class photo",
+            Self::Wires => "On wires",
+            Self::Mosaic => "Bird of birds",
+            Self::Kaleidoscope => "Kaleidoscope",
+            Self::Flock => "Flock",
+            Self::Ribbons => "Ribbons",
+            Self::Puzzle => "Puzzle",
+            Self::Counterchange => "Light, dark",
+            Self::Wrapping => "Gift wrap",
+        }
+    }
+
+    /// The fewest birds with which it looks like its name.
+    pub fn least(self) -> usize {
+        match self {
+            Self::Page | Self::Pairs | Self::Group | Self::Wires | Self::Star => 2,
+            Self::Circle | Self::Class | Self::Heart | Self::Flock | Self::Mosaic => 4,
+            Self::Silhouette | Self::Word => 6,
+            _ => 1,
+        }
+    }
+
+    /// The designs for this many birds, the best first. A single bird is repeated.
+    pub fn suiting(count: usize) -> Vec<Self> {
+        let fits = Self::ALL.into_iter().filter(|kind| kind.least() <= count);
+        let mut fits = Vec::from_iter(fits);
+        fits.sort_by_key(|kind| {
+            // For one bird, one that shows it once would not be a collage.
+            count < 2 && matches!(kind, Self::Guide | Self::Wrapping)
+        });
+        fits
+    }
+
+    pub fn pattern(self) -> Option<Pattern> {
+        Some(match self {
+            Self::Rosette => Pattern::Rosette,
+            Self::Flower => Pattern::Flower,
+            Self::Kaleidoscope => Pattern::Tiles,
+            Self::Puzzle => Pattern::Fit,
+            Self::Counterchange => Pattern::Escher,
+            Self::Mosaic => Pattern::Mosaic,
+            Self::Ribbons => Pattern::Border,
+            _ => return None,
+        })
+    }
+
+    /// `star` is the position of the bird in the middle, or of the one that lends its shape.
+    fn layout(self, word: &str, star: Option<usize>) -> Layout {
+        match self {
+            Self::Circle => Layout::Ring,
+            Self::Group => Layout::Group,
+            Self::Heart => Layout::Shape(Shape::Heart),
+            Self::Guide => Layout::Plate,
+            Self::Star => Layout::Stare(star),
+            Self::Word => Layout::Shape(Shape::Text(word.into())),
+            Self::Silhouette => Layout::Shape(Shape::Bird(star)),
+            Self::Pairs => Layout::Pairs,
+            Self::Class => Layout::Class,
+            Self::Wires => Layout::Wires,
+            Self::Flock => Layout::FLOCK,
+            Self::Wrapping => Layout::Repeat,
+            _ => Layout::Packed,
+        }
+    }
+
+    fn style(self) -> Style {
+        Style::of(self.layout(WORD, None))
+    }
+
+    /// Whether the birds lie on a sheet of paper in some shape, which has a color of its own.
+    pub fn has_sheet(self) -> bool {
+        matches!(
+            self,
+            Self::Heart | Self::Word | Self::Silhouette | Self::Class
+        )
+    }
+
+    /// The word for making a bird the special one, if this design has one.
+    pub fn star(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Star => "Center",
+            Self::Silhouette => "Its shape",
+            Self::Mosaic => "The large one",
+            kind if kind.is_of_one() => "Use it",
+            _ => return None,
+        })
+    }
+
+    /// Whether the birds that beaker likes best make all of the picture, or the one that a person has chosen.
+    pub fn is_of_one(self) -> bool {
+        matches!(
+            self,
+            Self::Rosette
+                | Self::Flower
+                | Self::Kaleidoscope
+                | Self::Ribbons
+                | Self::Puzzle
+                | Self::Counterchange
+        )
+    }
+
+    pub fn has_names(self) -> bool {
+        matches!(self, Self::Guide | Self::Class)
+    }
+
+    pub fn can_shuffle(self) -> bool {
+        self != Self::Guide
+    }
+
+    /// What can be adjusted. The first ones matter most.
+    pub fn knobs(self) -> &'static [Knob] {
+        match self {
+            Self::Circle | Self::Star | Self::Heart | Self::Flock => &[Knob::Turn, Knob::Space],
+            Self::Page | Self::Pairs | Self::Group | Self::Silhouette | Self::Wrapping => {
+                &[Knob::Space, Knob::Turn]
+            }
+            Self::Word | Self::Class | Self::Guide | Self::Wires => &[Knob::Space],
+            Self::Rosette | Self::Ribbons => &[Knob::Copies, Knob::Space],
+            Self::Flower | Self::Kaleidoscope | Self::Mosaic => &[Knob::Copies],
+            Self::Puzzle => &[Knob::Copies, Knob::Space, Knob::Turn],
+            Self::Counterchange => &[Knob::Copies, Knob::Turn],
+        }
+    }
+}
+
+/// The word until somebody writes another one.
+pub const WORD: &str = "BIRD";
+/// The time for a text grows quickly with its length.
+pub const MOST_LETTERS: usize = 40;
+
+/// Something to turn. All values are what the knob shows, such as percent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Knob {
+    Turn,
+    Space,
+    Copies,
+    Border,
+    Shadow,
+    Coarse,
+    Inks,
+}
+
+impl Knob {
+    pub fn title(self, kind: Kind) -> &'static str {
+        match self {
+            Self::Turn => "Turn",
+            Self::Space => "Space",
+            Self::Copies => match kind {
+                Kind::Flower => "Petals",
+                Kind::Kaleidoscope => "Repeats",
+                Kind::Ribbons => "Rows",
+                _ => "Birds",
+            },
+            Self::Border => "Border",
+            Self::Shadow => "Shadow",
+            Self::Coarse => "Coarse",
+            Self::Inks => "Inks",
+        }
+    }
+
+    /// The least and the greatest value, and the step for keys.
+    pub fn range(self, kind: Kind) -> [f32; 3] {
+        match self {
+            Self::Turn => [0.0, 90.0, 5.0],
+            Self::Space => match kind {
+                Kind::Rosette => [-40.0, 60.0, 5.0],
+                Kind::Ribbons => [-30.0, 100.0, 5.0],
+                Kind::Puzzle => [0.0, 40.0, 2.0],
+                _ => [-60.0, 60.0, 2.0],
+            },
+            Self::Copies => match kind {
+                Kind::Rosette => [4.0, 40.0, 1.0],
+                Kind::Flower => [3.0, 24.0, 1.0],
+                Kind::Kaleidoscope => [1.0, 12.0, 1.0],
+                Kind::Ribbons => [1.0, 24.0, 1.0],
+                Kind::Mosaic => [60.0, 1200.0, 60.0],
+                _ => [4.0, 80.0, 4.0],
+            },
+            Self::Border => [0.0, 8.0, 0.5],
+            Self::Shadow => [0.0, 100.0, 10.0],
+            Self::Coarse => [40.0, 300.0, 20.0],
+            Self::Inks => [1.0, 4.0, 1.0],
+        }
+    }
+
+    pub fn text(self, value: f32) -> String {
+        let value = value.round_ties_even();
+        match self {
+            Self::Turn => format!("{value:.0}°"),
+            Self::Copies | Self::Inks => format!("{value:.0}"),
+            _ => format!("{value:.0}%"),
+        }
+    }
+}
+
+/// Where the birds look, if nobody points at something.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Looks {
+    Middle,
+    Outward,
+    OneWay,
+    Left,
+    Right,
+    Along,
+    Photo,
+    /// At this point, in fractions of the width and height.
+    At(Point),
+}
+
+impl Looks {
+    fn of(kind: Kind) -> Self {
+        match kind.style().gaze {
+            Gaze::In => Self::Middle,
+            Gaze::Out => Self::Outward,
+            Gaze::Left => Self::Left,
+            Gaze::Right => Self::Right,
+            Gaze::Around => Self::Along,
+            Gaze::AsPhotographed => Self::Photo,
+            Gaze::OneWay | Gaze::At(_) => Self::OneWay,
+        }
+    }
+
+    fn gaze(self, kind: Kind) -> Gaze {
+        match self {
+            Self::Middle => Gaze::In,
+            Self::Outward => Gaze::Out,
+            Self::OneWay => Gaze::OneWay,
+            Self::Left => Gaze::Left,
+            Self::Right => Gaze::Right,
+            Self::Along => Gaze::Around,
+            Self::Photo => Gaze::AsPhotographed,
+            // They only turn, because a finger must not move them.
+            Self::At(_) => kind.style().gaze,
+        }
+    }
+}
+
+/// The background.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Paper {
+    /// A color that suits the birds.
+    #[default]
+    Auto,
+    Transparent,
+    Color([u8; 3]),
+}
+
+/// The shape and the size of the picture. The pixels of `Screen` are those of the screen in front of the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Format {
+    Portrait,
+    Square,
+    Landscape,
+    Screen,
+    Story,
+    Wide,
+    A4,
+    A4Landscape,
+    Banner,
+}
+
+impl Format {
+    pub const ALL: [Self; 9] = [
+        Self::Portrait,
+        Self::Square,
+        Self::Landscape,
+        Self::Screen,
+        Self::Story,
+        Self::Wide,
+        Self::A4,
+        Self::A4Landscape,
+        Self::Banner,
+    ];
+
+    pub fn title(self, is_phone: bool) -> &'static str {
+        match self {
+            Self::Portrait => "4 : 5",
+            Self::Square => "Square",
+            Self::Landscape => "3 : 2",
+            Self::Screen if is_phone => "This phone",
+            Self::Screen => "This screen",
+            Self::Story => "9 : 16",
+            Self::Wide => "16 : 9",
+            Self::A4 => "A4 upright",
+            Self::A4Landscape => "A4 across",
+            Self::Banner => "Banner",
+        }
+    }
+
+    /// In pixels. Paper has 300 for each inch.
+    pub fn size(self, screen: [u32; 2]) -> [u32; 2] {
+        match self {
+            Self::Portrait => [2400, 3000],
+            Self::Square => [3000, 3000],
+            Self::Landscape => [3000, 2000],
+            Self::Screen => screen.map(|side| side.clamp(320, 4096)),
+            Self::Story => [1440, 2560],
+            Self::Wide => [3840, 2160],
+            Self::A4 => [2480, 3508],
+            Self::A4Landscape => [3508, 2480],
+            Self::Banner => [3600, 1200],
+        }
+    }
+
+    /// Whether only the exact number of pixels will do, so that small birds are enlarged.
+    pub fn is_exact(self) -> bool {
+        matches!(self, Self::Screen)
+    }
+}
+
+/// What was changed about one design. `None` is the default of `beaker::collage`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tuning {
+    pub turn: Option<f32>,
+    pub space: Option<f32>,
+    pub copies: Option<usize>,
+    pub looks: Option<Looks>,
+    pub seed: u64,
+}
+
+/// Everything that a person chose, apart from the birds. It is kept in the settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Recipe {
+    /// `None` for what suits the number of birds.
+    pub kind: Option<Kind>,
+    pub tuned: BTreeMap<Kind, Tuning>,
+    pub word: String,
+    /// `None` for what suits the screen.
+    pub format: Option<Format>,
+    pub paper: Paper,
+    /// The color of a heart, for example.
+    pub sheet: Option<[u8; 3]>,
+    /// In fractions, as in `Finish`. Patterns have none until somebody turns the knob.
+    pub border: Option<f32>,
+    pub shadow: Option<f32>,
+    pub is_never_mirrored: bool,
+    pub is_nameless: bool,
+    pub title: String,
+    pub print: Option<Technique>,
+    pub coarseness: f32,
+    pub inks: Option<usize>,
+}
+
+impl Default for Recipe {
+    fn default() -> Self {
+        Self {
+            kind: None,
+            tuned: BTreeMap::new(),
+            word: WORD.into(),
+            format: None,
+            paper: Paper::Auto,
+            sheet: None,
+            border: None,
+            shadow: None,
+            is_never_mirrored: false,
+            is_nameless: false,
+            title: String::new(),
+            print: None,
+            coarseness: 1.0,
+            inks: None,
+        }
+    }
+}
+
+impl Recipe {
+    pub fn kind(&self, count: usize) -> Kind {
+        let known = self.kind.filter(|kind| kind.least() <= count);
+        known.unwrap_or(match count {
+            0 | 1 => Kind::Rosette,
+            2 => Kind::Pairs,
+            _ => Kind::Page,
+        })
+    }
+
+    pub fn tuning(&self, kind: Kind) -> Tuning {
+        self.tuned.get(&kind).cloned().unwrap_or_default()
+    }
+
+    pub fn tune(&mut self, kind: Kind) -> &mut Tuning {
+        self.tuned.entry(kind).or_default()
+    }
+
+    pub fn looks(&self, kind: Kind) -> Looks {
+        self.tuning(kind).looks.unwrap_or(Looks::of(kind))
+    }
+
+    pub fn max_turn(&self, kind: Kind) -> f32 {
+        self.tuning(kind).turn.unwrap_or(kind.style().max_turn)
+    }
+
+    /// The value of a knob for a picture of this size, and whether somebody has turned it.
+    pub fn value(&self, knob: Knob, kind: Kind, size: [u32; 2]) -> (f32, bool) {
+        let tuning = self.tuning(kind);
+        let (own, usual) = match knob {
+            Knob::Turn => (
+                tuning.turn,
+                match kind {
+                    Kind::Puzzle | Kind::Counterchange => 20.0,
+                    _ => kind.style().max_turn,
+                },
+            ),
+            Knob::Space => (
+                tuning.space.map(|space| 100.0 * space),
+                match kind.pattern() {
+                    None => 100.0 * kind.style().spacing,
+                    Some(_) => 0.0,
+                },
+            ),
+            Knob::Copies => (
+                tuning.copies.map(|copies| copies as f32),
+                match kind {
+                    Kind::Rosette => 16.0,
+                    Kind::Flower => 9.0,
+                    Kind::Kaleidoscope => 3.0,
+                    Kind::Ribbons => Borders::filling(size) as f32,
+                    Kind::Puzzle => fit::Look::default().count as f32,
+                    Kind::Mosaic => 300.0,
+                    _ => 24.0,
+                },
+            ),
+            Knob::Border => (self.border.map(|part| 100.0 * part), {
+                let has = kind.pattern().is_none();
+                if has {
+                    100.0 * Finish::default().border
+                } else {
+                    0.0
+                }
+            }),
+            Knob::Shadow => (
+                self.shadow.map(|part| 100.0 * part),
+                if kind.pattern().is_none() { 100.0 } else { 0.0 },
+            ),
+            Knob::Coarse => (
+                (self.coarseness != 1.0).then_some(100.0 * self.coarseness),
+                100.0,
+            ),
+            Knob::Inks => (self.inks.map(|inks| inks as f32), 3.0),
+        };
+        (own.unwrap_or(usual), own.is_some())
+    }
+
+    /// Turns a knob, or puts it back with `None`.
+    pub fn turn(&mut self, knob: Knob, kind: Kind, value: Option<f32>) {
+        let part = value.map(|value| value / 100.0);
+        let count = value.map(|value| value.round().max(1.0) as usize);
+        match knob {
+            Knob::Turn => self.tune(kind).turn = value,
+            Knob::Space => self.tune(kind).space = part,
+            Knob::Copies => self.tune(kind).copies = count,
+            Knob::Border => self.border = part,
+            Knob::Shadow => self.shadow = part,
+            Knob::Coarse => self.coarseness = part.unwrap_or(1.0),
+            Knob::Inks => self.inks = count,
+        }
+    }
+
+    /// The knobs of a design with its print: those that matter, and the others.
+    pub fn knobs(&self, kind: Kind) -> (Vec<Knob>, Vec<Knob>) {
+        let mut first = kind.knobs().to_vec();
+        match self.print {
+            Some(Technique::Cyanotype) => first.push(Knob::Coarse),
+            Some(Technique::Engraving) => first.push(Knob::Coarse),
+            Some(_) => first.extend([Knob::Coarse, Knob::Inks]),
+            None => {}
+        }
+        // Borders and shadows are not printed, and a flower has none.
+        let has_edges = self.print.is_none()
+            && !matches!(kind, Kind::Flower | Kind::Kaleidoscope | Kind::Mosaic);
+        let more = if has_edges {
+            vec![Knob::Border, Knob::Shadow]
+        } else {
+            Vec::new()
+        };
+        (first, more)
+    }
+
+    /// The word in letters that can be drawn.
+    fn letters(&self) -> String {
+        let missing = text::missing(&self.word);
+        let letters = self.word.chars().filter(|c| !missing.contains(c));
+        let word = String::from_iter(letters.take(MOST_LETTERS));
+        if word.trim().is_empty() {
+            WORD.into()
+        } else {
+            word
+        }
+    }
+}
+
+/// How a person changed the place of a bird.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Hand {
+    /// In fractions of the width and height of the picture.
+    pub at: Option<Point>,
+    /// Compared with the size that the bird had.
+    pub grown: f32,
+    pub is_flipped: bool,
+    /// The bird that was changed last has the highest number, and is in front.
+    pub raised: u32,
+}
+
+impl Default for Hand {
+    fn default() -> Self {
+        Self {
+            at: None,
+            grown: 1.0,
+            is_flipped: false,
+            raised: 0,
+        }
+    }
+}
+
+/// Which birds beaker chooses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Source {
+    /// One of each species, or of each series if there are few species.
+    #[default]
+    Auto,
+    Species,
+    Series,
+    /// The person chooses all of them.
+    Nobody,
+}
+
+/// A collage as far as it can be undone. Birds are numbers, which stay the same as long as the photos are open.
+///
+/// Every bird has a seat with the number of the bird that was meant for it first. If beaker chose it, and it turns out to
+/// have a missing part, another photo takes the seat (see `view::collages::cast`). So everything that belongs to a place in
+/// the collage is stored by the number of the seat.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Choice {
+    pub recipe: Recipe,
+    pub source: Source,
+    /// The seats, once the person has chosen a bird. `None` leaves them to beaker.
+    pub seats: Option<Vec<u32>>,
+    /// The seats of birds that the person has chosen. They stay whatever they look like.
+    pub wanted: BTreeSet<u32>,
+    /// Birds that the person has taken out.
+    pub out: Vec<u32>,
+    pub hands: BTreeMap<u32, Hand>,
+    /// The bird in the middle.
+    pub star: Option<u32>,
+}
+
+impl Choice {
+    /// Gives a seat to another bird, with everything that was done to the one before.
+    pub fn replace(&mut self, seat: u32, bird: u32) {
+        for one in self.seats.iter_mut().flatten() {
+            if *one == seat {
+                *one = bird;
+            }
+        }
+        self.wanted.remove(&seat);
+        self.want(bird);
+        if seat != bird {
+            if let Some(hand) = self.hands.remove(&seat) {
+                self.hands.insert(bird, hand);
+            }
+            if self.star == Some(seat) {
+                self.star = Some(bird);
+            }
+        }
+    }
+
+    /// Forgets birds whose photos are not open any more.
+    pub fn drop(&mut self, gone: &BTreeSet<u32>) {
+        for birds in self.seats.iter_mut().chain([&mut self.out]) {
+            birds.retain(|bird| !gone.contains(bird));
+        }
+        self.wanted.retain(|bird| !gone.contains(bird));
+        self.hands.retain(|bird, _| !gone.contains(bird));
+        self.star = self.star.filter(|star| !gone.contains(star));
+    }
+
+    pub fn want(&mut self, bird: u32) {
+        self.wanted.insert(bird);
+        self.out.retain(|out| *out != bird);
+    }
+}
+
+/// What buttons outside of the view ask for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Make {
+    /// A collage of these birds.
+    Of(Vec<Item>),
+    /// Another photo in place of the bird that was touched.
+    Swap(Item),
+    Shuffle,
+    Undo,
+    Redo,
+    /// For the bird that was touched.
+    TakeOut,
+    Flip,
+    Grow(f32),
+    /// Puts it in the middle, or makes it the one whose shape is filled.
+    Star,
+    /// Lets go of it.
+    Done,
+    /// The kind of file to save.
+    File(studio::Kind),
+}
+
+/// What can be saved, for `sheets::collage`.
+#[derive(Debug, Clone, Default)]
+pub struct Offer {
+    pub kinds: Vec<studio::Kind>,
+    pub kind: studio::Kind,
+    /// In pixels.
+    pub size: Option<[u32; 2]>,
+    /// The finished file. `None` while it is being made.
+    pub file: Option<Arc<Vec<u8>>>,
+    pub problem: Option<String>,
+    pub name: String,
+    /// The same collage in a terminal.
+    pub command: String,
+    /// Whether birds were moved, enlarged or flipped by hand, which the command cannot do.
+    pub has_hands: bool,
+}
+
+/// Everything that determines a picture, for `studio`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    /// The numbers of the birds.
+    pub birds: Vec<u32>,
+    pub wanted: Vec<u32>,
+    pub design: Design,
+    pub style: Style,
+    pub choices: Choices,
+    /// The size at which it is arranged and saved, in pixels.
+    pub size: [u32; 2],
+    pub paper: Paper,
+    pub finish: Finish,
+    pub print: Option<Print>,
+    pub title: String,
+    pub hands: Vec<(u32, Hand)>,
+    /// Where the birds look instead, in fractions.
+    pub look: Option<Point>,
+    /// Enlarge birds rather than make the picture smaller.
+    pub is_exact: bool,
+}
+
+/// How much of the shorter side a title takes.
+const TITLE: f32 = 0.11;
+
+impl Choice {
+    /// To change the bird of a seat, which comes to the front.
+    pub fn hand(&mut self, seat: u32) -> &mut Hand {
+        let others = self.hands.iter().filter(|(other, _)| **other != seat);
+        let highest = others.map(|(_, hand)| hand.raised).max().unwrap_or(0);
+        let hand = self.hands.entry(seat).or_default();
+        hand.raised = highest + 1;
+        hand
+    }
+
+    /// The picture of these birds in a design, which is not always the chosen one. The birds come with their seats.
+    pub fn plan(&self, kind: Kind, birds: &[(u32, u32)], size: [u32; 2]) -> Plan {
+        let recipe = &self.recipe;
+        let tuning = recipe.tuning(kind);
+        let place = |star: u32| birds.iter().position(|(seat, _)| *seat == star);
+        let (birds, star) = match self.star.and_then(place) {
+            Some(star) if kind.is_of_one() => (&birds[star..=star], Some(0)),
+            star => (birds, star),
+        };
+        let layout = kind.layout(&recipe.letters(), star);
+        let usual = Style::of(layout.clone());
+        let style = Style {
+            gaze: recipe.looks(kind).gaze(kind),
+            max_turn: tuning.turn.unwrap_or(usual.max_turn),
+            may_mirror: !recipe.is_never_mirrored,
+            spacing: tuning.space.unwrap_or(usual.spacing),
+            has_names: !recipe.is_nameless,
+            seed: tuning.seed,
+            ..usual
+        };
+        let design = match kind.pattern() {
+            Some(pattern) => Design::Pattern(pattern),
+            None => Design::Layout(layout),
+        };
+        let choices = Choices {
+            ground: match recipe.paper {
+                Paper::Auto => Ground::Suiting,
+                Paper::Transparent => Ground::Transparent,
+                Paper::Color(color) => Ground::Plain(color),
+            },
+            // The screen has whole pixels, so its shape is not quite that of the file, which must have as many rows.
+            copies: match kind {
+                Kind::Ribbons => tuning.copies.or(Some(Borders::filling(size))),
+                _ => tuning.copies,
+            },
+            spacing: tuning.space,
+            max_turn: tuning.turn,
+            may_mirror: !recipe.is_never_mirrored,
+            border: recipe.border.unwrap_or(0.0),
+            shadow: recipe.shadow.unwrap_or(0.0),
+            star,
+            seed: tuning.seed,
+        };
+        let finish = Finish {
+            border: recipe.border.unwrap_or(Finish::default().border),
+            shadow: recipe.shadow.unwrap_or(Finish::default().shadow),
+            paper: recipe.sheet,
+            ..Finish::default()
+        };
+        let print = recipe.print.map(|technique| Print {
+            inks: recipe.inks.map_or(Inks::Auto, Inks::Count),
+            paper: match recipe.paper {
+                Paper::Color(color) => Some(color),
+                _ => None,
+            },
+            coarseness: recipe.coarseness,
+            seed: tuning.seed,
+            ..Print::of(technique)
+        });
+        let is_layout = kind.pattern().is_none();
+        let hand = |(seat, bird): &(u32, u32)| {
+            let hand = self.hands.get(seat).filter(|_| is_layout)?;
+            Some((*bird, *hand))
+        };
+        let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
+        hands.sort_by_key(|(_, hand)| hand.raised);
+        let wanted = birds.iter().filter(|(seat, _)| self.wanted.contains(seat));
+        Plan {
+            wanted: wanted.map(|(_, bird)| *bird).collect(),
+            hands,
+            birds: birds.iter().map(|(_, bird)| *bird).collect(),
+            design,
+            style,
+            choices,
+            size,
+            paper: match recipe.paper {
+                // The paper is a part of the print, and flowers fill the picture.
+                Paper::Transparent
+                    if print.is_some() || matches!(kind, Kind::Flower | Kind::Kaleidoscope) =>
+                {
+                    Paper::Auto
+                }
+                paper => paper,
+            },
+            finish,
+            print,
+            title: match is_layout {
+                true => recipe.title.trim().into(),
+                false => String::new(),
+            },
+            look: match recipe.looks(kind) {
+                Looks::At(point) => Some(point),
+                _ => None,
+            },
+            // Dots and lines hide the pixels.
+            is_exact: recipe.print.is_some() || recipe.format.is_some_and(Format::is_exact),
+        }
+    }
+}
+
+impl Plan {
+    /// Whether the birds of both can have the same places.
+    pub fn is_like(&self, other: &Self) -> bool {
+        let key = |plan: &Self| {
+            let mut style = plan.style.clone();
+            let star = style
+                .layout
+                .star()
+                .map(|star| plan.birds.get(std::mem::take(star)).copied());
+            (style, star, plan.size)
+        };
+        key(self) == key(other)
+    }
+
+    /// The height of the title, in pixels.
+    pub fn room(&self) -> f32 {
+        let [width, height] = self.size;
+        if self.title.is_empty() {
+            0.0
+        } else {
+            (TITLE * width.min(height) as f32).round()
+        }
+    }
+
+    /// The same picture as a command for the terminal, without what only the GUI can do.
+    pub fn command(&self, photos: &[String]) -> String {
+        let usual = Style::of(self.style.layout.clone());
+        let mut command = String::from("beaker collage");
+        let mut add = |text: String| {
+            command.push(' ');
+            command.push_str(&text);
+        };
+        add(format!("--size {}x{}", self.size[0], self.size[1]));
+        let percent = |part: f32| (100.0 * part).round();
+        let color = |[r, g, b]: [u8; 3]| format!("{r},{g},{b}");
+        let mut seed = self.style.seed;
+        match &self.design {
+            Design::Layout(layout) => {
+                match layout {
+                    Layout::Shape(Shape::Heart) => add("--layout heart".into()),
+                    Layout::Shape(Shape::Bird(_)) => add("--layout silhouette".into()),
+                    Layout::Shape(Shape::Text(text)) => {
+                        add(format!("--layout text --text {}", quoted(text)));
+                    }
+                    _ => add(format!("--layout {}", layout.name())),
+                }
+                if let Some(look) = self.look {
+                    add(format!("--gaze {:.2},{:.2}", look.x, look.y));
+                } else if self.style.gaze != usual.gaze {
+                    let gaze = match self.style.gaze {
+                        Gaze::In => "in",
+                        Gaze::Out => "out",
+                        Gaze::Left => "left",
+                        Gaze::Right => "right",
+                        Gaze::Around => "around",
+                        Gaze::AsPhotographed => "as-photographed",
+                        Gaze::OneWay | Gaze::At(_) => "one-way",
+                    };
+                    add(format!("--gaze {gaze}"));
+                }
+                if self.style.max_turn != usual.max_turn {
+                    add(format!("--max-turn {:.0}", self.style.max_turn));
+                }
+                if self.style.spacing != usual.spacing {
+                    add(format!("--spacing {:.0}", percent(self.style.spacing)));
+                }
+                if !self.style.has_names {
+                    add("--no-names".into());
+                }
+                if self.print.is_none() {
+                    let finish = Finish::default();
+                    if self.finish.border != finish.border {
+                        add(format!("--border {:.1}", 100.0 * self.finish.border));
+                    }
+                    if self.finish.shadow != finish.shadow {
+                        add(format!("--shadow {:.0}", percent(self.finish.shadow)));
+                    }
+                }
+                if let Some(paper) = self.finish.paper {
+                    add(format!("--paper {}", color(paper)));
+                }
+            }
+            Design::Pattern(pattern) => {
+                add(format!("--layout {}", pattern.name()));
+                seed = self.choices.seed;
+                if let Some(copies) = self.choices.copies {
+                    add(format!("--copies {copies}"));
+                }
+                if let Some(spacing) = self.choices.spacing {
+                    add(format!("--spacing {:.0}", percent(spacing)));
+                }
+                if let Some(turn) = self.choices.max_turn {
+                    add(format!("--max-turn {turn:.0}"));
+                }
+                if self.choices.border > 0.0 {
+                    add(format!("--border {:.1}", 100.0 * self.choices.border));
+                }
+                if self.choices.shadow > 0.0 {
+                    add(format!("--shadow {:.0}", percent(self.choices.shadow)));
+                }
+            }
+        }
+        if !self.style.may_mirror {
+            add("--no-mirror".into());
+        }
+        match self.paper {
+            Paper::Auto => {}
+            Paper::Transparent => add("--background transparent".into()),
+            Paper::Color(ground) => add(format!("--background {}", color(ground))),
+        }
+        if let Some(print) = &self.print {
+            add(format!("--print {}", print.technique.name()));
+            if let Inks::Count(inks) = print.inks {
+                if print.technique != Technique::Cyanotype {
+                    add(format!("--inks {inks}"));
+                }
+            }
+        }
+        if seed != 0 {
+            add(format!("--seed {seed}"));
+        }
+        for photo in photos {
+            add(quoted(photo));
+        }
+        command
+    }
+}
+
+fn quoted(text: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "/._-+,:@%".contains(c);
+    if !text.is_empty() && text.chars().all(is_plain) {
+        text.into()
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
+    }
+}
+
+/// Why beaker leaves a bird out, in words for a label.
+pub fn reason(flaw: Flaw) -> &'static str {
+    match flaw {
+        Flaw::Torn => "Partly hidden",
+        Flaw::Headless => "No head",
+        Flaw::Blurred => "Blurred",
+        Flaw::TooSmall => "Too small",
+        Flaw::CutOff => "Cut off",
+    }
+}
+
+/// Plain papers that suit everything.
+pub const PAPERS: [(&str, [u8; 3]); 3] = [
+    ("White", [255; 3]),
+    ("Paper", ground::PAPER),
+    ("Black", [0x22; 3]),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use beaker_cli::cli::{Cli, Command};
+    use clap::Parser;
+
+    /// Birds in the seats that were meant for them.
+    fn seats(birds: std::ops::Range<u32>) -> Vec<(u32, u32)> {
+        birds.map(|bird| (bird, bird)).collect()
+    }
+
+    #[test]
+    fn a_bird_that_takes_a_seat_gets_what_belongs_to_it() {
+        let hand = Hand {
+            grown: 2.0,
+            ..Hand::default()
+        };
+        let mut choice = Choice {
+            seats: Some(vec![1, 2, 3]),
+            hands: [(2, hand)].into(),
+            star: Some(2),
+            out: vec![7],
+            ..Choice::default()
+        };
+        choice.replace(2, 7);
+        assert_eq!(choice.seats, Some(vec![1, 7, 3]));
+        let plan = choice.plan(Kind::Page, &[(1, 1), (7, 5), (3, 3)], [300, 200]);
+        // Until its picture is there, another bird is in its seat.
+        assert_eq!((plan.birds, plan.hands), (vec![1, 5, 3], vec![(5, hand)]));
+        assert_eq!((plan.wanted, plan.choices.star), (vec![5], Some(1)));
+        assert!(choice.out.is_empty() && choice.hands.contains_key(&7));
+    }
+
+    #[test]
+    fn every_design_has_a_name_and_a_command_that_works() {
+        let size = [3000, 2000];
+        for kind in Kind::ALL {
+            let mut choice = Choice::default();
+            choice.recipe.kind = Some(kind);
+            choice.recipe.word = "It's 2026".into();
+            choice.recipe.paper = Paper::Color([1, 2, 3]);
+            for (part, print) in [(0.0, None), (0.7, None), (1.0, Some(Technique::Lines))] {
+                for knob in kind.knobs() {
+                    let [least, most, _] = knob.range(kind);
+                    let value = least + part * (most - least);
+                    choice.recipe.turn(*knob, kind, Some(value));
+                }
+                choice.recipe.print = print;
+                choice.recipe.inks = print.map(|_| 2);
+                choice.recipe.tune(kind).looks = Some(Looks::Left);
+                let plan = choice.plan(kind, &seats(0..7), size);
+                let command = plan.command(&["a bird.jpg".into()]);
+                let words = shell_words(&command);
+                let cli = Cli::try_parse_from(words).unwrap_or_else(|e| panic!("{command}: {e}"));
+                let Command::Collage(args) = cli.command else {
+                    panic!("{command}");
+                };
+                assert_eq!(args.size, size);
+                assert_eq!(args.print, print);
+                match args.text {
+                    Some(text) => assert_eq!((text.as_str(), kind), ("It's 2026", Kind::Word)),
+                    None => assert_eq!(args.layout, Some(plan.design)),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_pattern_of_one_bird_uses_the_chosen_one() {
+        let choice = Choice {
+            star: Some(3),
+            ..Choice::default()
+        };
+        for kind in Kind::ALL {
+            let birds = choice.plan(kind, &seats(1..5), [300, 200]).birds;
+            let is_alone = birds == [3];
+            assert_eq!(is_alone, kind.is_of_one(), "{kind:?}: {birds:?}");
+        }
+    }
+
+    /// As a shell takes a command apart.
+    fn shell_words(command: &str) -> Vec<String> {
+        let (mut words, mut is_quoted, mut is_escaped) = (vec![String::new()], false, false);
+        for c in command.chars() {
+            let word = words.last_mut().unwrap();
+            match c {
+                _ if std::mem::take(&mut is_escaped) => word.push(c),
+                '\'' => is_quoted = !is_quoted,
+                '\\' if !is_quoted => is_escaped = true,
+                ' ' if !is_quoted => words.push(String::new()),
+                _ => word.push(c),
+            }
+        }
+        words
+    }
+
+    #[test]
+    fn knobs_go_where_they_are_turned_and_back() {
+        for kind in Kind::ALL {
+            let mut recipe = Recipe {
+                print: Some(Technique::Inks),
+                ..Recipe::default()
+            };
+            let (first, more) = recipe.knobs(kind);
+            for knob in first
+                .into_iter()
+                .chain(more)
+                .chain([Knob::Border, Knob::Shadow])
+            {
+                let [least, most, _] = knob.range(kind);
+                let value = |recipe: &Recipe| recipe.value(knob, kind, [2400, 3000]);
+                let (usual, is_own) = value(&recipe);
+                assert!(
+                    !is_own && least <= usual && usual <= most,
+                    "{kind:?} {knob:?}"
+                );
+                recipe.turn(knob, kind, Some(most));
+                assert!((value(&recipe).0 - most).abs() < 0.01);
+                recipe.turn(knob, kind, None);
+                assert_eq!(value(&recipe), (usual, false));
+            }
+        }
+    }
+
+    #[test]
+    fn a_recipe_survives_being_stored() {
+        let mut recipe = Recipe {
+            kind: Some(Kind::Heart),
+            ..Recipe::default()
+        };
+        recipe.tune(Kind::Heart).looks = Some(Looks::At(Point::new(0.2, 0.3)));
+        let text = serde_json::to_string(&recipe).unwrap();
+        assert_eq!(serde_json::from_str::<Recipe>(&text).unwrap(), recipe);
+        assert_eq!(
+            serde_json::from_str::<Recipe>("{}").unwrap(),
+            Recipe::default()
+        );
+    }
+
+    #[test]
+    fn a_long_text_is_cut_off() {
+        let recipe = Recipe {
+            word: "a bird in the hand ".repeat(20),
+            ..Recipe::default()
+        };
+        assert_eq!(recipe.letters().chars().count(), 40);
+    }
+
+    #[test]
+    fn a_knob_shows_what_is_drawn_before_it_is_turned() {
+        let recipe = Recipe::default();
+        let copies = |kind| recipe.value(Knob::Copies, kind, [2400, 3000]).0;
+        assert_eq!(copies(Kind::Puzzle), fit::Look::default().count as f32);
+        assert_eq!(copies(Kind::Ribbons), 13.0);
+    }
+
+    /// The screen has whole pixels, so its shape is not quite that of the file.
+    #[test]
+    fn ribbons_have_as_many_rows_on_the_screen_as_in_the_file() {
+        let birds = beaker::collage::made_up::birds(3);
+        let plan = Choice::default().plan(Kind::Ribbons, &[(0, 0), (1, 1), (2, 2)], [2400, 3000]);
+        let rows = [[2400, 3000], [390, 487], [390, 488], [195, 243]]
+            .map(|size| Borders::of(&birds, size, plan.choices.copies).0.len());
+        assert_eq!(rows, [rows[0]; 4]);
+    }
+}

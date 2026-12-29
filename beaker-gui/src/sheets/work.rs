@@ -1,0 +1,186 @@
+//! What beaker is doing, what it saved, and which photos failed.
+
+use beaker::watch::grouped;
+use beaker::{count, models::Role};
+use egui::{RichText, Ui};
+
+use super::{bar, line, main, quiet, say, End, Sheet};
+use crate::collection::Item;
+use crate::nav::Step;
+use crate::status::State;
+use crate::style::{field, medium, pencil, red, sans, BODY};
+use crate::view::{Action, Cx, Verb};
+use crate::widgets::Button;
+
+#[derive(Default)]
+pub struct Work;
+
+impl Sheet for Work {
+    fn title(&self, cx: &Cx) -> String {
+        let status = cx.status;
+        let photos = count(status.all, "photo");
+        let left = status.all - status.done;
+        match &status.state {
+            State::Working if status.all == 0 => "Looking for photos".into(),
+            State::Working => format!("Finding birds in {photos}"),
+            State::Stopping => "Stopping".into(),
+            State::Stopped => "Stopped".into(),
+            State::Failed(_) => "Beaker had to stop".into(),
+            State::Idle if left > 0 => format!("{} not analyzed yet", count(left, "photo")),
+            State::Idle => format!("Finished {photos}"),
+        }
+    }
+
+    fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        progress(ui, cx);
+        saving(ui, cx);
+        problems(ui, cx);
+        let status = cx.status;
+        let is_done = status.state == State::Idle && status.done == status.all;
+        if is_done && status.failed + status.lost.len() == 0 {
+            say(
+                ui,
+                "Beaker has looked at every photo, and none of them failed.",
+            );
+        }
+    }
+
+    fn foot(&self, cx: &Cx) -> Vec<Verb> {
+        let look = main("Look at the birds", Action::Close);
+        let has_rest = cx.status.has_rest();
+        match &cx.status.state {
+            State::Working => vec![Verb::new("Stop", Action::Stop), look],
+            State::Failed(_) => vec![main("Try again", Action::GoOn)],
+            State::Stopped | State::Idle if has_rest => vec![main("Go on", Action::GoOn)],
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn failed(ui: &mut Ui, text: &str) {
+    let text = RichText::new(text).font(sans(BODY)).color(red());
+    ui.add(egui::Label::new(text.line_height(Some(20.0))).wrap());
+}
+
+fn small_button(ui: &mut Ui, text: &str, name: &str) -> bool {
+    ui.add_space(8.0);
+    let button = Button::new(text).fill(field()).name(name);
+    let is_clicked = button.show(ui).clicked();
+    ui.add_space(8.0);
+    is_clicked
+}
+
+fn progress(ui: &mut Ui, cx: &mut Cx) {
+    let status = cx.status;
+    match &status.state {
+        State::Working => {
+            let left = status.left().map(|left| format!("About {left}. "));
+            let mut text = left.unwrap_or_default() + "You can look at everything that is done.";
+            if cfg!(target_arch = "wasm32") {
+                text += " The work stops when you leave this page, and goes on when you come back.";
+            }
+            say(ui, &text);
+        }
+        State::Stopping => say(ui, "Beaker finishes the photos it has started."),
+        State::Failed(problem) => failed(ui, problem),
+        State::Stopped | State::Idle => {}
+    }
+    if status.is_working() {
+        for load in &status.loads {
+            let title = match load.role {
+                Role::Detect => "Model for finding birds",
+                Role::Identify => "Model for names",
+                Role::Quality => "Model for technical quality",
+                Role::Cutout => "Model for cutouts",
+            };
+            bar(ui, title, &load.numbers(), load.share());
+        }
+    }
+    if status.all > 0 && status.done < status.all {
+        let numbers = status.numbers();
+        // In a browser, names come later.
+        let title = if cfg!(target_arch = "wasm32") || !cx.settings.options.names {
+            "Finding birds"
+        } else {
+            "Finding and naming birds"
+        };
+        bar(ui, title, &numbers, status.share());
+    }
+    if status.is_working() && status.done == status.all && status.unnamed > 0 {
+        let named = status.all - status.unnamed;
+        let of = [named, status.all]
+            .map(|count| grouped(count as u64))
+            .join(" of ");
+        bar(ui, "Naming birds", &of, named as f32 / status.all as f32);
+    }
+    if let Some(problem) = &status.nameless {
+        ui.add_space(10.0);
+        failed(ui, "Species are not named");
+        quiet(ui, problem, pencil());
+        let can_retry = !status.is_working();
+        if can_retry && small_button(ui, "Try again", "Try to name them again") {
+            cx.act(Action::GoOn);
+        }
+    }
+}
+
+fn saving(ui: &mut Ui, cx: &mut Cx) {
+    let status = cx.status;
+    if let Some(stage) = &status.saving {
+        let (text, share) = stage.text().unwrap_or(("Saving".into(), None));
+        ui.add_space(8.0);
+        bar(ui, &text, "", share.unwrap_or(0.0));
+        if small_button(ui, "Stop", "Stop saving") {
+            cx.act(Action::StopSaving);
+        }
+    }
+    let Some(saved) = &status.saved else {
+        return;
+    };
+    super::section(ui, "Saved files");
+    ui.add_space(6.0);
+    match saved {
+        Ok(saved) => {
+            say(ui, &saved.text);
+            for error in &saved.errors {
+                failed(ui, error);
+            }
+        }
+        Err(problem) => failed(ui, problem),
+    }
+    if small_button(ui, "Dismiss", "Dismiss") {
+        cx.act(Action::Dismiss);
+    }
+}
+
+fn problems(ui: &mut Ui, cx: &mut Cx) {
+    for trouble in cx.status.trouble.iter().chain(&cx.status.lost) {
+        ui.add_space(10.0);
+        failed(ui, trouble);
+    }
+    let failed = cx.status.failed;
+    if failed == 0 {
+        return;
+    }
+    ui.add_space(12.0);
+    let title = format!("{} could not be read", count(failed, "photo"));
+    ui.label(RichText::new(title).color(red()).font(medium(BODY)));
+    ui.add_space(4.0);
+    // Nobody reads hundreds of them, and each takes time to draw.
+    const MOST: usize = 100;
+    for (photo, problem) in cx.collection.failed().take(MOST) {
+        let name = cx.collection.photos[photo].file_name();
+        if line(ui, &name, problem, End::Nothing) {
+            cx.act(Action::Enter(Step::Photo(Item { photo, bird: None })));
+        }
+    }
+    if failed > MOST {
+        let text = format!("and {} more", grouped((failed - MOST) as u64));
+        quiet(ui, &text, pencil());
+    }
+    let name = "Read the failed photos again";
+    if !cx.status.is_working() && small_button(ui, "Try again", name) {
+        cx.act(Action::TryAgain);
+    }
+    quiet(ui, "Beaker never changes your photos.", pencil());
+}

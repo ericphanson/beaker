@@ -1,0 +1,15 @@
+# Openings of the sealed parts
+
+A part is opened once, for all questions of [PLAN.md](PLAN.md) together. Failures are listed too.
+
+| Date | Part | Commit of beaker | Commit of the plan | Rule | Result |
+|---|---|---|---|---|---|
+| 2026-12-26 | test1 | dd8e043 | ff45f3e | all | 7 rules of 16 passed, 8 are undecided, and the bird threshold failed: 21% [16, 26] of the photos without birds get one. The third judge had evaluated dev; it answered its 15 items before the opening. [Results](RESULTS.md) |
+
+Changed since, with test2 and test3 shut:
+
+- `score.py` leaves photos "without birds" that show one out of F1 and false birds, as the plan says. No verdict changed.
+- 5 photos of test2 and 14 of test3 were dropped, unseen: their photographers have other photos in the training data
+  (`TRAINED_ON` in `fetch.py`).
+- `curves.py` computes precision and recall at every threshold for dev and test1, from the stored output of the
+  network, for a plot in the detector's README. No threshold was chosen from it.

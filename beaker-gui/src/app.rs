@@ -1,238 +1,1423 @@
-use crate::recent_files::{RecentFiles, RecentItemType};
-use crate::views::{DetectionView, WelcomeAction, WelcomeView};
+//! The app: it holds everything that is open, listens to the work in the background, puts the views into the frame, and
+//! applies their actions.
+
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::Arc;
 
-pub trait View {
-    #[allow(dead_code)]
-    fn show(&mut self, ctx: &egui::Context, ui: &mut egui::Ui);
-    #[allow(dead_code)]
-    fn name(&self) -> &str;
+use beaker::photo::{is_photo, real, Found, Why};
+use beaker::watch::Stage;
+use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
+
+use crate::collage::Make;
+use crate::collection::{title, Collection, Edit, Filter, Item, Query, Shown, Within};
+use crate::examples;
+use crate::flight::Flights;
+use crate::frame::{self, Away, DrawerSize, Frame, Message};
+use crate::full::FullPhotos;
+use crate::kept::{self, Diary, Entry, Kept};
+use crate::nav::{Nav, Over, Place, Step};
+use crate::recent::Recent;
+use crate::save::{self, Plan, What};
+use crate::settings::Settings;
+use crate::sheets::Sheets;
+use crate::status::{State, Status};
+use crate::style::{self, ground, serif, TITLE};
+use crate::tiles::Tiles;
+use crate::view::{self, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View};
+use crate::widgets;
+use crate::work::{self, Handle, Job, Known, News, Post, Saved};
+
+/// The folders for beaker's own files. In a browser and in tests there are none, and then nothing is kept.
+#[derive(Default)]
+pub struct Folders {
+    /// For settings and the list of what was opened.
+    pub config: Option<PathBuf>,
+    /// For what can be computed again.
+    pub cache: Option<PathBuf>,
+    /// For what cannot.
+    pub data: Option<PathBuf>,
 }
 
-impl View for DetectionView {
-    fn show(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        DetectionView::show(self, ctx, ui);
-    }
-
-    fn name(&self) -> &str {
-        "Detection"
-    }
+#[derive(Default)]
+struct Views {
+    start: view::start::Start,
+    species: view::species::Species,
+    photos: view::photos::Photos,
+    photo: view::photo::OnePhoto,
+    all_series: view::all_series::AllSeries,
+    series: view::series::OneSeries,
+    end: view::all_series::End,
+    collages: Collages,
+    filters: Filters,
 }
 
-enum AppState {
-    Welcome(WelcomeView),
-    Detection(DetectionView),
+/// Which tab of a drawer is open on a phone.
+struct Open {
+    filters: Option<usize>,
+    view: Option<usize>,
+    collage: Option<usize>,
 }
 
-pub struct BeakerApp {
-    state: AppState,
-    recent_files: RecentFiles,
-    use_native_menu: bool,
-    /// Pending file dialog result from menu (None = no dialog, Some(paths) = selected files)
-    pending_menu_file_dialog: Arc<Mutex<Option<Vec<PathBuf>>>>,
-    #[cfg(target_os = "macos")]
-    menu: Option<muda::Menu>,
-    #[cfg(target_os = "macos")]
-    menu_rx: Option<std::sync::mpsc::Receiver<muda::MenuEvent>>,
-}
-
-impl BeakerApp {
-    pub fn new(use_native_menu: bool, image_path: Option<String>) -> Self {
-        let mut recent_files = RecentFiles::default();
-
-        let state = if let Some(path) = image_path {
-            match DetectionView::new(&path) {
-                Ok(view) => {
-                    // Add to recent files
-                    let _ = recent_files.add(PathBuf::from(&path), RecentItemType::Image);
-                    AppState::Detection(view)
-                }
-                Err(e) => {
-                    eprintln!("Failed to load image: {e}");
-                    AppState::Welcome(WelcomeView::new())
-                }
-            }
-        } else {
-            AppState::Welcome(WelcomeView::new())
-        };
-
+impl Default for Open {
+    fn default() -> Self {
+        // A photo gets all of the room until somebody touches a tab.
         Self {
-            state,
-            recent_files,
-            use_native_menu,
-            pending_menu_file_dialog: Arc::new(Mutex::new(None)),
-            #[cfg(target_os = "macos")]
-            menu: None,
-            #[cfg(target_os = "macos")]
-            menu_rx: None,
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn set_menu(&mut self, menu: muda::Menu, rx: std::sync::mpsc::Receiver<muda::MenuEvent>) {
-        self.menu = Some(menu);
-        self.menu_rx = Some(rx);
-    }
-
-    #[cfg(target_os = "macos")]
-    fn poll_menu_events(&mut self, _ctx: &egui::Context) {
-        if let Some(rx) = &self.menu_rx {
-            while let Ok(event) = rx.try_recv() {
-                if event.id == muda::MenuId::new("quit") {
-                    std::process::exit(0);
-                } else if event.id == muda::MenuId::new("open") {
-                    eprintln!("[BeakerApp] Native menu: Open clicked");
-                    self.spawn_menu_file_dialog();
-                }
-            }
-        }
-    }
-
-    fn show_menu_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
-                ui.menu_button("File", |ui| {
-                    if ui.button("Open...").clicked() {
-                        eprintln!("[BeakerApp] Menu: Open... clicked");
-                        self.spawn_menu_file_dialog();
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    if ui.button("Quit").clicked() {
-                        std::process::exit(0);
-                    }
-                });
-                ui.menu_button("View", |ui| {
-                    if ui.button("Detection").clicked() {
-                        ui.close_menu();
-                    }
-                });
-                ui.menu_button("Help", |ui| {
-                    if ui.button("About").clicked() {
-                        ui.close_menu();
-                    }
-                });
-            });
-        });
-    }
-
-    /// Spawn a file dialog from menu in a separate thread to avoid blocking the UI
-    /// Supports multi-select for both files and folders
-    fn spawn_menu_file_dialog(&self) {
-        let dialog_result = Arc::clone(&self.pending_menu_file_dialog);
-        std::thread::spawn(move || {
-            eprintln!("[BeakerApp] Menu file dialog thread started (multi-select)");
-            let paths = rfd::FileDialog::new()
-                .add_filter("Images", &["jpg", "jpeg", "png"])
-                .add_filter("Beaker metadata", &["toml"])
-                .pick_files();
-
-            let paths_vec: Vec<PathBuf> = paths.unwrap_or_default();
-
-            eprintln!(
-                "[BeakerApp] Menu file dialog result: {} file(s) selected",
-                paths_vec.len()
-            );
-            *dialog_result.lock().unwrap() = Some(paths_vec);
-        });
-    }
-
-    fn open_image(&mut self, path: PathBuf) {
-        eprintln!("[BeakerApp] Opening image: {path:?}");
-        match DetectionView::new(path.to_str().unwrap()) {
-            Ok(view) => {
-                eprintln!("[BeakerApp] Image loaded successfully, switching to Detection view");
-                let _ = self.recent_files.add(path.clone(), RecentItemType::Image);
-                self.state = AppState::Detection(view);
-            }
-            Err(e) => {
-                eprintln!("[BeakerApp] ERROR: Failed to load image: {e}");
-            }
-        }
-    }
-
-    fn open_folder(&mut self, path: PathBuf) {
-        eprintln!("[BeakerApp] Opening folder: {path:?}");
-        // TODO: Implement folder/bulk mode in future (Proposal A)
-        let _ = self.recent_files.add(path.clone(), RecentItemType::Folder);
-        eprintln!("[BeakerApp] WARNING: Folder mode not yet implemented");
-    }
-
-    fn open_paths(&mut self, paths: Vec<PathBuf>) {
-        eprintln!("[BeakerApp] Opening {} path(s)", paths.len());
-
-        // For now, handle each path individually
-        // In the future, we can implement batch processing for multiple files
-        for path in paths {
-            if path.is_file() {
-                eprintln!("[BeakerApp] Opening file: {path:?}");
-                self.open_image(path);
-                // For now, just open the first file
-                break;
-            } else if path.is_dir() {
-                eprintln!("[BeakerApp] Opening folder: {path:?}");
-                self.open_folder(path);
-                break;
-            }
+            filters: Some(0),
+            view: None,
+            collage: Some(0),
         }
     }
 }
 
-impl eframe::App for BeakerApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Check for completed menu dialogs (non-blocking)
-        // Extract paths first, then process after releasing the lock
-        let paths = if let Ok(mut result) = self.pending_menu_file_dialog.try_lock() {
-            if let Some(paths) = result.take() {
-                if !paths.is_empty() {
-                    eprintln!(
-                        "[BeakerApp] Menu file dialog completed with {} path(s)",
-                        paths.len()
-                    );
-                    Some(paths)
-                } else {
-                    eprintln!("[BeakerApp] Menu file dialog cancelled");
-                    None
-                }
-            } else {
-                None
-            }
-        } else {
-            None
+/// When so many photos can be seen, beaker asks for its models.
+const ENOUGH: usize = 8;
+
+pub struct App {
+    /// What was opened. Nothing if the first screen is shown.
+    paths: Vec<PathBuf>,
+    found: Option<Arc<Found>>,
+    /// Whether what earlier sessions left behind has arrived.
+    is_known: bool,
+    collection: Collection,
+    nav: Nav,
+    filter: Filter,
+    /// Whether the photos are the examples of the site.
+    has_examples: bool,
+    /// Whether beaker has asked for the models that these photos need, and how many photos it has read since the start.
+    has_asked: bool,
+    read: usize,
+    /// Whether touching a tile selects it.
+    is_selecting: bool,
+    /// The first photos of the series that the owner is done with.
+    passed: HashSet<usize>,
+
+    /// What is shown, for which version of the collection and which query.
+    shown: Shown,
+    shown_for: Option<(u64, Query)>,
+    neighbors: [Option<String>; 2],
+    views: Views,
+    sheets: Sheets,
+    open: Open,
+    message: Option<Message>,
+    /// The collage of the photos before, until those that are open now have been found.
+    last_collage: Option<(Collages, Vec<PathBuf>)>,
+    /// The photos that were open before somebody started over, as long as that can be undone.
+    left: Option<Vec<PathBuf>>,
+    /// How far the view was scrolled in the last frame.
+    scrolled: f32,
+    /// Whether it has scrolled since the frame before.
+    is_moving: bool,
+    away: Away,
+    /// The place and the level for which `away` holds.
+    away_at: (Place, usize),
+    flights: Flights,
+    tiles: Tiles,
+    full: FullPhotos,
+
+    settings: Settings,
+    recent: Recent,
+    kept: Arc<Kept>,
+    diary: Arc<Diary>,
+    /// What the diary said when the photos were opened.
+    entries: HashMap<PathBuf, Entry>,
+
+    status: Status,
+    work: Option<Handle>,
+    saving: Option<Saving>,
+    /// Cuts out the birds of the collage.
+    cutting: Option<work::Cutting>,
+    /// What is being written.
+    wanted: Option<(Plan, Vec<Item>)>,
+    dialog: Option<(Pick, Receiver<Vec<PathBuf>>)>,
+    news: Receiver<News>,
+    post: Post,
+    /// Waits until everything is saved.
+    is_closing: bool,
+}
+
+/// Files that are being written. This goes on when other photos are opened, so it has news of its own.
+struct Saving {
+    /// The work stops when this is dropped, and then says how far it has come.
+    handle: Option<Handle>,
+    /// A browser sends them with the others.
+    news: Receiver<News>,
+    /// Whether the photos are not open any more.
+    is_past: bool,
+}
+
+impl App {
+    pub fn new(ctx: &egui::Context, paths: Vec<PathBuf>, folders: Folders) -> Self {
+        crate::style::apply(ctx);
+        let (sender, news) = channel();
+        let post = Post {
+            news: sender,
+            ctx: ctx.clone(),
         };
-
-        // Process paths after releasing locks
-        if let Some(paths) = paths {
-            self.open_paths(paths);
+        let config = |name: &str| folders.config.as_ref().map(|folder| folder.join(name));
+        let kept = Arc::new(Kept::new(folders.cache.clone()));
+        let settings = Settings::load(config("settings.json"));
+        let mut app = Self {
+            paths: Vec::new(),
+            found: None,
+            is_known: false,
+            collection: Collection::default(),
+            nav: Nav::default(),
+            filter: Filter::default(),
+            has_examples: false,
+            has_asked: false,
+            read: 0,
+            is_selecting: false,
+            passed: HashSet::new(),
+            shown: Shown::default(),
+            shown_for: None,
+            neighbors: [None, None],
+            views: Views::default(),
+            sheets: Sheets::default(),
+            open: Open::default(),
+            message: None,
+            last_collage: None,
+            left: None,
+            scrolled: 0.0,
+            is_moving: false,
+            away: Away::default(),
+            away_at: (Place::Species, 0),
+            flights: Flights::default(),
+            tiles: Tiles::default(),
+            full: FullPhotos::new(post.clone()),
+            settings,
+            recent: Recent::load(config("recent.json")),
+            kept,
+            diary: Arc::new(Diary::new(
+                folders.data.map(|folder| folder.join("decisions.jsonl")),
+            )),
+            entries: HashMap::new(),
+            status: Status::default(),
+            work: None,
+            saving: None,
+            cutting: None,
+            wanted: None,
+            dialog: None,
+            news,
+            post,
+            is_closing: false,
+        };
+        if paths.is_empty() && work::HAS_EXAMPLES {
+            app.show_examples();
+        } else {
+            app.open(paths);
         }
+        app
+    }
 
-        // Handle native menu events on macOS
-        #[cfg(target_os = "macos")]
-        self.poll_menu_events(ctx);
-
-        // Show egui menu if not using native
-        if !self.use_native_menu {
-            self.show_menu_bar(ctx);
+    fn open(&mut self, mut paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
         }
+        if work::ADDS {
+            // On a phone, photos are chosen a few at a time.
+            paths.retain(|path| !self.paths.contains(path));
+            if paths.is_empty() {
+                return;
+            }
+            #[cfg(target_arch = "wasm32")]
+            if self.left.take().is_some() {
+                work::remove_own(&paths);
+            }
+            paths.extend(self.paths.iter().cloned());
+            // Those that this browser has kept, if the examples were shown.
+            #[cfg(target_arch = "wasm32")]
+            paths.extend(work::own().paths);
+            paths.sort();
+            paths.dedup();
+        }
+        let absolute = |path: &PathBuf| std::path::absolute(path).unwrap_or(path.clone());
+        let paths = Vec::from_iter(paths.iter().map(absolute));
+        // The list is a convenience, so failing to write it is no reason to stop.
+        let _ = self.recent.add(paths.clone());
+        // An address that was opened stays, but the examples lead nowhere in other photos.
+        // Whoever adds photos to make a collage goes on with that.
+        if !self.paths.is_empty() || self.has_examples {
+            self.nav.restart(self.nav.place);
+        }
+        let collage = self.collage();
+        self.close();
+        self.last_collage = collage;
+        self.filter = Filter::default();
+        (self.paths, self.has_examples, self.left) = (paths, false, None);
+        self.start();
+    }
 
-        egui::CentralPanel::default().show(ctx, |ui| match &mut self.state {
-            AppState::Welcome(welcome_view) => {
-                let action = welcome_view.show(ctx, ui);
-                match action {
-                    WelcomeAction::OpenPaths(paths) => {
-                        eprintln!(
-                            "[BeakerApp] Received action: OpenPaths({} path(s))",
-                            paths.len()
-                        );
-                        self.open_paths(paths);
-                    }
-                    WelcomeAction::None => {}
+    /// Opens the photos that come with the site. Nothing has to be computed or downloaded for them but their pixels.
+    fn show_examples(&mut self) {
+        if !self.paths.is_empty() {
+            self.nav.restart(Place::default());
+        }
+        self.close();
+        self.filter = Filter::default();
+        (self.paths, self.has_examples) = (Vec::new(), true);
+        examples::open(&self.post);
+    }
+
+    fn start_over(&mut self, ctx: &egui::Context) {
+        let left = std::mem::take(&mut self.paths);
+        self.nav.restart(Place::default());
+        self.close();
+        self.filter = Filter::default();
+        if work::HAS_EXAMPLES {
+            self.show_examples();
+        }
+        self.left = Some(left);
+        self.say(ctx, "Started over".into(), true);
+    }
+
+    /// Once "Undo" is gone, a browser deletes the photos that were left.
+    #[cfg(target_arch = "wasm32")]
+    fn forget_left(&mut self) {
+        if self.message.is_none() && self.left.take().is_some() {
+            work::remove_own(&[]);
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.paths.is_empty() && !self.has_examples
+    }
+
+    /// The collage, and the paths of the photos that it is made of. It stays when photos are added.
+    fn collage(&mut self) -> Option<(Collages, Vec<PathBuf>)> {
+        let photos = self.collection.photos.iter();
+        let paths = Vec::from_iter(photos.map(|photo| photo.source.path.clone()));
+        if paths.is_empty() {
+            // The last photos have not been read yet.
+            return self.last_collage.take();
+        }
+        Some((std::mem::take(&mut self.views.collages), paths))
+    }
+
+    /// Forgets what is open, together with all news about it.
+    fn close(&mut self) {
+        let (sender, news) = channel();
+        self.news = news;
+        self.post.news = sender;
+        self.tiles = Tiles::new(self.kept.clone(), self.post.clone());
+        self.full = FullPhotos::new(self.post.clone());
+        if cfg!(target_arch = "wasm32") {
+            // The files are not finished, and nobody waits for them any more.
+            self.saving = None;
+        }
+        let progress = self.status.saving.take();
+        (self.work, self.found, self.status) = (None, None, Status::default());
+        if let Some(saving) = &mut self.saving {
+            saving.is_past = true;
+            self.status.saving = progress;
+        }
+        // The numbers of the photos are other ones now.
+        self.wanted = None;
+        self.dialog.take_if(|(pick, _)| *pick == Pick::Target);
+        self.cutting = None;
+        (self.collection, self.is_known) = (Collection::default(), false);
+        (self.shown, self.shown_for) = (Shown::default(), None);
+        (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
+        self.last_collage = None;
+        self.passed.clear();
+    }
+
+    fn start(&mut self) {
+        self.status.begin();
+        self.status.needs_models = work::ASKS && !self.has_agreed() && self.missing() > 0;
+        (self.has_asked, self.read) = (false, 0);
+        let (kept, diary, options) = (
+            self.kept.clone(),
+            self.diary.clone(),
+            self.settings.options.clone(),
+        );
+        self.work = Some(work::open(
+            self.paths.clone(),
+            options,
+            kept,
+            diary,
+            self.post.clone(),
+        ));
+    }
+
+    /// Analyzes the photos that are left, or asks for the models that this needs.
+    fn go_on(&mut self) {
+        if work::ASKS && !self.has_agreed() && self.missing() > 0 {
+            self.has_asked = true;
+            self.nav.open(Over::Models);
+            return;
+        }
+        self.analyze();
+    }
+
+    /// How many bytes have to be downloaded for the present settings.
+    fn missing(&self) -> u64 {
+        let needed = self.settings.options.roles();
+        needed.into_iter().filter_map(work::missing).sum()
+    }
+
+    /// Whether the owner has agreed to download the models of this version of beaker. If the page was closed during the
+    /// download, it goes on without asking again.
+    fn has_agreed(&self) -> bool {
+        self.settings.agreed_to == work::made_by(&Default::default())
+    }
+
+    /// Whether a photo has not been searched for birds, or has birds that nobody has tried to name.
+    fn is_unfinished(&self) -> bool {
+        let is_nameless = |photo: &crate::collection::Photo| {
+            let mut birds = photo.birds().iter();
+            self.settings.options.names && birds.any(|bird| bird.species.is_none())
+        };
+        !self.collection.unanalyzed().is_empty() || self.collection.photos.iter().any(is_nameless)
+    }
+
+    fn analyze(&mut self) {
+        let Some(found) = self.found.clone() else {
+            self.start();
+            return;
+        };
+        let has_names = |photo: usize| {
+            self.collection.photos[photo]
+                .birds()
+                .iter()
+                .all(|bird| bird.species.is_some())
+        };
+        let mut photos = self.collection.unanalyzed();
+        if self.status.nameless.take().is_some() {
+            let all = 0..self.collection.photos.len();
+            let nameless =
+                |&photo: &usize| self.collection.photos[photo].is_analyzed() && !has_names(photo);
+            photos.extend(all.filter(nameless));
+        }
+        self.status.begin();
+        let (options, kept) = (self.settings.options.clone(), self.kept.clone());
+        self.work = Some(work::analyze(
+            found,
+            photos,
+            options,
+            kept,
+            self.post.clone(),
+        ));
+    }
+
+    /// Takes the news from the background.
+    fn hear(&mut self, ctx: &egui::Context) {
+        // What somebody clicks or types is about what was on the screen, so nothing changes in that moment.
+        let acts = |event: &Event| matches!(event, Event::Key { .. } | Event::PointerButton { .. });
+        if ctx.input(|input| input.events.iter().any(acts)) {
+            ctx.request_repaint();
+            return;
+        }
+        // Uploading many pictures at once would stop the scrolling. While the view moves, one large tile fills the room.
+        let mut room = if self.is_moving { 50 } else { 400 };
+        let mut has_changed = false;
+        while room > 0 {
+            let news = self.news.try_recv().ok();
+            let of_save = || self.saving.as_ref()?.news.try_recv().ok();
+            let Some(news) = news.or_else(of_save) else {
+                break;
+            };
+            // Phones take a millisecond for a picture of 500 x 500 pixels.
+            room -= match &news {
+                News::Tile(_, Ok(picture)) => 25 + (picture.pixels().len() / 5000) as i32,
+                News::Tile(..) | News::Full(..) => 25,
+                News::Cut(..) => 100,
+                _ => 1,
+            };
+            has_changed |= !matches!(
+                news,
+                News::Tile(..)
+                    | News::Full(..)
+                    | News::Doing(_)
+                    | News::Saving(_)
+                    | News::Cut(..)
+                    | News::Cutting(_)
+            );
+            self.take(ctx, news);
+        }
+        if room <= 0 {
+            ctx.request_repaint();
+        }
+        if has_changed {
+            self.status
+                .count(&self.collection, self.settings.options.names);
+        }
+    }
+
+    fn take(&mut self, ctx: &egui::Context, news: News) {
+        match news {
+            News::Doing(event) => self.status.hear(event),
+            News::Found(found) => {
+                self.collection = Collection::new(found.photos.clone());
+                self.collection.set_rules(self.settings.rules);
+                if let Some((collage, paths)) = self.last_collage.take() {
+                    self.views.collages = collage.move_to(&paths, &self.collection);
+                }
+                let problem = |(path, error): &(String, _)| format!("{path}: {error:#}");
+                self.status.lost = found.problems.iter().map(problem).collect();
+                // Others were left out for a reason that nobody needs to know, such as a RAW file beside its JPEG.
+                let unreadable = found.left_out.iter();
+                let unreadable = unreadable.filter(|(_, why)| **why == Why::Unreadable);
+                let unreadable = unreadable.map(|(path, why)| (path.clone(), *why)).collect();
+                self.status
+                    .lost
+                    .extend(beaker::photo::left_out(&unreadable));
+                self.found = Some(found);
+            }
+            News::Known(known) => self.know(known),
+            News::Glanced(all) => {
+                let photos = Vec::from_iter(all.iter().map(|(photo, _)| *photo));
+                self.collection.note_glances(all);
+                self.forget_others(photos);
+            }
+            News::Read(photo, mut record) => {
+                // Birds that are only named again can be selected, so they stay.
+                let known = &self.collection.photos[photo].record.birds;
+                record.birds = record.birds.or_else(|| known.clone());
+                self.collection.note(photo, record);
+                self.forget_others([photo]);
+                self.read += 1;
+                // Nobody should wait for the question until all of many photos have been read.
+                let is_time = self.read >= ENOUGH.min(self.collection.photos.len());
+                if self.status.needs_models && !self.has_asked && is_time {
+                    self.go_on();
                 }
             }
-            AppState::Detection(detection_view) => {
-                detection_view.show(ctx, ui);
+            News::Analyzed(photo, Ok(record)) => {
+                self.collection.note(photo, record);
+                self.forget_others([photo]);
+                let own = kept::own(&self.collection, [photo], &self.entries);
+                if !own.names.is_empty() {
+                    self.collection.note_own(own);
+                }
             }
+            News::Analyzed(photo, Err(problem)) => self.collection.note_problem(photo, problem),
+            News::Nameless(problem) => self.status.nameless = Some(problem),
+            News::Ended(result) => {
+                self.work = None;
+                let was_idle = self.status.nameless.is_none() && self.status.is_working();
+                self.status.state = match result {
+                    _ if self.status.state == State::Stopping => State::Stopped,
+                    Err(problem) => {
+                        self.nav.open(Over::Work);
+                        State::Failed(problem)
+                    }
+                    Ok(()) => State::Idle,
+                };
+                // In a browser, the photos can be seen before the models are there.
+                let is_waiting = work::ASKS && self.status.state == State::Idle && was_idle;
+                let is_own = !self.has_examples;
+                let is_new = !self.has_asked || self.has_agreed();
+                if is_waiting && is_own && is_new && self.missing() > 0 && self.is_unfinished() {
+                    self.go_on();
+                }
+            }
+            News::Tile(want, picture) => self.tiles.take(ctx, want, picture),
+            News::Full(photo, full) => self.full.take(photo, full),
+            #[cfg(target_arch = "wasm32")]
+            News::Block(photo, block, pixels) => {
+                if let Some(Ok(full)) = self.full.get(photo) {
+                    full.take(ctx, block, pixels);
+                }
+            }
+            News::Saving(event) => self.status.saving.get_or_insert_default().hear(event),
+            News::Saved(result) => self.saved(result),
+            News::Cut(number, cutout) => self.views.collages.put(ctx, number, cutout),
+            News::Cutting(event) => self.status.hear(event),
+            News::AllCut(result) => {
+                self.cutting = None;
+                self.views.collages.end(result);
+            }
+            News::Given(Ok(name)) => self.say(ctx, format!("Saved {name}"), false),
+            News::Given(Err(problem)) => {
+                (self.status.trouble, self.status.is_seen) = (Some(problem), false);
+                self.nav.open(Over::Work);
+            }
+            News::Trouble(problem) => {
+                (self.status.trouble, self.status.is_seen) = (Some(problem), false);
+                self.nav.open(Over::Work);
+            }
+        }
+    }
+
+    fn know(&mut self, known: Known) {
+        self.is_known = true;
+        for (photo, record) in known.records {
+            self.collection.note(photo, record);
+        }
+        self.collection.note_saved_stars(&known.stars);
+        self.entries = known.diary;
+        let own = kept::own(
+            &self.collection,
+            0..self.collection.photos.len(),
+            &self.entries,
+        );
+        self.collection.note_own(own);
+    }
+
+    /// Forgets the ratings of other photos that had the same paths, once it is known when these were taken.
+    fn forget_others(&mut self, photos: impl IntoIterator<Item = usize>) {
+        if self.entries.is_empty() {
+            return;
+        }
+        for photo in photos {
+            let one = &self.collection.photos[photo];
+            let entry = self.entries.get(&real(&one.source.path));
+            if entry.is_some_and(|entry| entry.is_of_another(&one.record)) {
+                self.collection.forget_stars(photo);
+            }
+        }
+    }
+
+    /// Saves what is wanted. Everything but XMP files goes into the folder.
+    fn save(&mut self, folder: Option<PathBuf>) {
+        // On a computer, what is being saved is finished first. In a browser, the new files replace the others.
+        if self.saving.is_some() && !cfg!(target_arch = "wasm32") {
+            return;
+        }
+        let Some((plan, items)) = self.wanted.clone() else {
+            return;
+        };
+        let shots = save::shots(&self.collection, &items, &plan);
+        if shots.is_empty() {
+            return;
+        }
+        let photos = self.collection.photos.iter();
+        let job = Job {
+            shots,
+            options: self.settings.options.clone(),
+            photos: photos.map(|photo| photo.source.clone()).collect(),
+            plan,
+        };
+        self.status.saving = Some(Stage::default());
+        self.status.saved = None;
+        self.status.saved_what = self.wanted.clone();
+        // The one before stops first.
+        self.saving = None;
+        let (sender, news) = channel();
+        let post = Post {
+            news: sender,
+            ctx: self.post.ctx.clone(),
+        };
+        self.saving = Some(Saving {
+            handle: Some(work::save(job, folder, post)),
+            news,
+            is_past: false,
         });
     }
+
+    fn saved(&mut self, result: Result<Saved, String>) {
+        self.status.saving = None;
+        let is_past = self.saving.take().is_some_and(|saving| saving.is_past);
+        if let Some(saved) = result.as_ref().ok().filter(|_| !is_past) {
+            self.collection.note_written_stars(&saved.written);
+            let photos = saved.written.iter().map(|(photo, _)| *photo);
+            self.write_down(&Vec::from_iter(photos));
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let (Ok(_), Some((plan, _))) = (&result, &self.status.saved_what) {
+            // A share sheet opens only after a touch.
+            if !crate::sheets::save::shares(plan) {
+                crate::web::hand_over(false);
+            }
+        }
+        // The sheet in which somebody saves says what became of it.
+        self.status.is_seen = self.nav.over == Some(Over::Save);
+        if result.is_err() && !self.status.is_seen {
+            self.nav.open(Over::Work);
+        }
+        self.status.saved = Some(result);
+    }
+
+    /// Writes what the owner decided about these photos into the diary.
+    fn write_down(&mut self, photos: &[usize]) {
+        let entries = kept::entries(&self.collection, photos, &self.entries);
+        // A photo can be analyzed again, or get its names later.
+        let known = entries
+            .iter()
+            .map(|entry| (entry.photo.clone(), entry.clone()));
+        self.entries.extend(known);
+        work::keep(self.diary.clone(), entries, self.post.clone());
+    }
+
+    fn query(&self) -> Query {
+        Query {
+            filter: self.filter.clone(),
+            within: self.nav.within(),
+            kinds: self.settings.kinds,
+            photos: self.settings.photos,
+        }
+    }
+
+    /// Works out what is shown, if anything changed.
+    fn update(&mut self) {
+        self.collection.refresh();
+        let now = (self.collection.version(), self.query());
+        if self.shown_for.as_ref() == Some(&now) {
+            return;
+        }
+        self.shown = self.collection.shown(&now.1);
+        self.neighbors = [None, None];
+        if let Within::Kind(key) = &now.1.within {
+            let within = self.nav.steps().iter().find_map(|step| match step {
+                Step::Family(family) => Some(Within::Family(family.clone())),
+                _ => None,
+            });
+            let all = self.collection.shown(&Query {
+                within: within.unwrap_or_default(),
+                ..now.1.clone()
+            });
+            let here = all.kinds.iter().position(|kind| kind.key() == key);
+            let key = |k: Option<usize>| Some(all.kinds.get(k?)?.key().to_string());
+            self.neighbors = [
+                key(here.and_then(|here| here.checked_sub(1))),
+                key(here.map(|here| here + 1)),
+            ];
+        }
+        self.shown_for = Some(now);
+    }
+
+    /// The only place where the owner's actions change anything.
+    fn apply(&mut self, action: Action, ctx: &egui::Context) {
+        match action {
+            // A collage of the selected birds.
+            Action::Go(Place::Collages) if self.collection.selected_photos() > 0 => {
+                let items = self.collection.selection.iter().copied().collect();
+                self.apply(Action::Make(Make::Of(items)), ctx);
+            }
+            Action::Go(place) => {
+                let is_other = self.nav.place != place;
+                if self.nav.go(place) {
+                    if is_other {
+                        self.end_selecting();
+                    }
+                } else {
+                    // A touch on the tab that is open leads to the top.
+                    self.views.species.scroll_to_top();
+                    self.views.photos.scroll_to_top();
+                    self.views.all_series.scroll_to_top();
+                }
+            }
+            Action::Enter(step) => self.nav.enter(step),
+            Action::Up => {
+                if self.nav.over.is_some() {
+                    self.nav.close();
+                } else if self.is_collage() && self.views.collages.let_go() {
+                    // A bird was selected.
+                } else if self.is_selecting || !self.collection.selection.is_empty() {
+                    self.end_selecting();
+                } else {
+                    self.nav.up();
+                }
+            }
+            Action::BackTo(steps, step) => self.nav.back_to(steps, step),
+            Action::Visit(place, step) => self.nav.visit(place, vec![step]),
+            Action::Show(over) if self.nav.over == Some(over) => self.nav.close(),
+            Action::Show(over) => self.nav.open(over),
+            Action::ShowSave(what) => {
+                self.sheets.save.wanted = Some(what);
+                self.nav.open(Over::Save);
+            }
+            Action::Close => self.nav.close(),
+            Action::Beside(by) => self.go_beside(by),
+            Action::Choose(item) => self.nav.enter(Step::Photo(item)),
+            Action::Home(place) => {
+                self.nav.visit(place, Vec::new());
+                self.views.photos.scroll_to_top();
+            }
+
+            Action::Ask(pick) => self.ask(pick, ctx),
+            Action::Open(paths) => self.open(paths),
+            Action::StartOver => self.start_over(ctx),
+            Action::Download(is_wanted) => {
+                self.nav.close();
+                if is_wanted {
+                    let agreed_to = work::made_by(&Default::default());
+                    self.set(|settings| settings.agreed_to = agreed_to);
+                    self.analyze();
+                }
+            }
+            Action::Stop => {
+                // Dropping it stops the work.
+                self.work = None;
+                self.status.state = State::Stopping;
+            }
+            Action::GoOn => self.go_on(),
+            Action::TryAgain => {
+                self.full.forget_failures();
+                for photo in self.collection.forget_problems() {
+                    self.tiles.forget(photo);
+                }
+                self.status
+                    .count(&self.collection, self.settings.options.names);
+                self.go_on();
+            }
+
+            Action::Toggle(items) => {
+                let selection = &mut self.collection.selection;
+                let is_on = items.iter().any(|item| selection.contains(item));
+                for item in items {
+                    if is_on {
+                        selection.remove(&item);
+                    } else {
+                        selection.insert(item);
+                    }
+                }
+                self.is_selecting |= !self.collection.selection.is_empty();
+            }
+            Action::Select(items) => {
+                self.is_selecting |= !items.is_empty();
+                self.collection.selection.extend(items);
+            }
+            Action::Selecting(true) => self.is_selecting = true,
+            Action::Selecting(false) => self.end_selecting(),
+
+            Action::Filter(filter) => self.filter = filter,
+            Action::SortKinds(order) => self.set(|settings| settings.kinds = order),
+            Action::SortPhotos(order) => self.set(|settings| settings.photos = order),
+            Action::Resize(size) => self.set(|settings| settings.size = size),
+            Action::Set(settings) => {
+                let has_other_options = settings.options != self.settings.options;
+                self.set(|own| *own = *settings);
+                self.collection.set_rules(self.settings.rules);
+                if has_other_options && !self.paths.is_empty() {
+                    // The parts that were made in the same way are kept, so this can be over at once.
+                    self.reopen();
+                }
+            }
+
+            Action::Rate(photos, stars) => {
+                let edit = Edit {
+                    stars: photos.iter().map(|&photo| (photo, stars)).collect(),
+                    ..Edit::default()
+                };
+                if self.collection.edit(edit) {
+                    self.write_down(&photos);
+                    // In a series, one sees what has changed, and "Undo" is a button.
+                    let is_series = matches!(self.nav.steps().last(), Some(Step::Series(..)));
+                    if is_series {
+                        self.message = None;
+                        self.end_selecting();
+                    } else if self.is_selecting {
+                        let photos = beaker::count(photos.len(), "photo");
+                        let text = match stars {
+                            Some(5) => format!("{photos} kept"),
+                            Some(1) => format!("{photos} rejected"),
+                            _ => format!("{photos} rated"),
+                        };
+                        self.end_selecting();
+                        self.say(ctx, text, true);
+                    }
+                }
+            }
+            Action::Undo if self.is_collage() => self.views.collages.undo(),
+            Action::Redo if self.is_collage() => self.views.collages.redo(),
+            Action::Name(names) => {
+                let photos = Vec::from_iter(names.iter().map(|(item, _)| item.photo));
+                let edit = Edit {
+                    names,
+                    ..Edit::default()
+                };
+                let new = edit.names.first().cloned();
+                if self.collection.edit(edit) {
+                    self.write_down(&photos);
+                    if let Some((item, _)) = new {
+                        let title = self.collection.title_of(item);
+                        self.say(ctx, format!("Named {title}"), true);
+                    }
+                }
+            }
+            Action::Only(photo) => {
+                let shots = self
+                    .collection
+                    .series_of(photo)
+                    .cloned()
+                    .unwrap_or_default();
+                let stars = |shot: usize| (shot, Some(if shot == photo { 5 } else { 1 }));
+                let edit = Edit {
+                    stars: shots.iter().copied().map(stars).collect(),
+                    ..Edit::default()
+                };
+                if self.collection.edit(edit) {
+                    self.write_down(&shots);
+                }
+            }
+            Action::Accept(series) => {
+                self.passed.extend(series);
+                self.end_selecting();
+                self.nav.visit(Place::Series, vec![Step::End]);
+            }
+            Action::Done(series, next) => {
+                self.passed.insert(series);
+                self.end_selecting();
+                match next {
+                    Step::End => {
+                        self.nav.visit(Place::Series, vec![Step::End]);
+                        let mut photos = 0..self.collection.photos.len();
+                        if photos.any(|photo| self.collection.keeps(photo)) {
+                            self.nav.open(Over::Save);
+                        }
+                    }
+                    next => self.nav.enter(next),
+                }
+            }
+            Action::Undo if self.left.is_some() => {
+                let left = self.left.take().unwrap_or_default();
+                self.open(left);
+            }
+            Action::Undo => {
+                if let Some(photos) = self.collection.undo() {
+                    self.write_down(&photos);
+                    self.go_to_series(&photos);
+                    self.say(ctx, changed(&photos, "undone"), false);
+                }
+            }
+            Action::Redo => {
+                if let Some(photos) = self.collection.redo() {
+                    self.write_down(&photos);
+                    self.say(ctx, changed(&photos, "redone"), false);
+                }
+            }
+
+            Action::Make(make) => {
+                if matches!(make, Make::Of(_)) {
+                    self.end_selecting();
+                    self.nav.go(Place::Collages);
+                }
+                self.views.collages.make(make, &self.collection);
+            }
+            Action::Cut(cuts) => {
+                // This stops the work before it.
+                self.cutting = Some(work::cut(
+                    cuts,
+                    self.settings.options.clone(),
+                    self.kept.clone(),
+                    self.post.clone(),
+                ));
+            }
+            Action::Give(name, mime, bytes, is_shared) => {
+                self.nav.close();
+                work::give(name, mime, bytes.to_vec(), is_shared, self.post.clone());
+            }
+
+            Action::Save(plan, items) => {
+                let is_folder = plan.what != What::Ratings && !cfg!(target_arch = "wasm32");
+                self.wanted = Some((*plan, items));
+                if is_folder {
+                    self.ask(Pick::Target, ctx);
+                } else {
+                    self.save(None);
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            Action::HandOver(is_shared) => crate::web::hand_over(is_shared),
+            Action::CopyText(text) => {
+                ctx.copy_text(text);
+                self.say(ctx, "Copied".into(), false);
+            }
+            Action::StopSaving => {
+                // On a computer, `News::Saved` still says how much there is. A browser has no files before the end.
+                if cfg!(target_arch = "wasm32") {
+                    (self.saving, self.status.saving) = (None, None);
+                } else if let Some(saving) = &mut self.saving {
+                    saving.handle = None;
+                }
+            }
+            Action::Dismiss => {
+                self.status.saved = None;
+                self.nav.close();
+            }
+            Action::DeleteKept => self.kept.shrink(0),
+        }
+    }
+
+    fn is_collage(&self) -> bool {
+        self.nav.place == Place::Collages && matches!(self.nav.steps(), [] | [Step::Birds])
+    }
+
+    fn end_selecting(&mut self) {
+        self.is_selecting = false;
+        self.collection.selection.clear();
+    }
+
+    /// Shows a message for a few seconds.
+    fn say(&mut self, ctx: &egui::Context, text: String, can_undo: bool) {
+        let now = ctx.input(|input| input.time);
+        let until = now + if can_undo { 6.0 } else { 3.0 };
+        self.message = Some(Message {
+            text,
+            can_undo,
+            until,
+        });
+    }
+
+    /// Whoever takes back a decision about a series sees it.
+    fn go_to_series(&mut self, photos: &[usize]) {
+        let is_series = matches!(self.nav.steps().last(), Some(Step::Series(..) | Step::End));
+        let Some(&photo) = photos.first().filter(|_| is_series) else {
+            return;
+        };
+        let Some(first) = self
+            .collection
+            .series_of(photo)
+            .and_then(|all| all.iter().min())
+        else {
+            return;
+        };
+        let first = *first;
+        self.passed.remove(&first);
+        let step = Step::Series(first, photo);
+        match self.nav.steps().last() {
+            Some(Step::End) => self.nav.visit(Place::Series, vec![step]),
+            _ => self.nav.enter(step),
+        }
+    }
+
+    /// Goes to the photo or species before or after the one that is open.
+    fn go_beside(&mut self, by: i32) {
+        match self.nav.steps().last() {
+            Some(Step::Photo(item)) => {
+                let photos = &self.shown.photos;
+                let here = photos.iter().position(|&photo| photo == item.photo);
+                let next = here.and_then(|here| here.checked_add_signed(by as isize));
+                if let Some(&photo) = next.and_then(|next| photos.get(next)) {
+                    let within = self.nav.within();
+                    // On the pages of a species, the bird of that species is in the focus.
+                    let items = self.collection.items(photo);
+                    let is_own = |item: &&crate::collection::Item| match &within {
+                        Within::Kind(key) => {
+                            let name = self.collection.name(**item).1;
+                            name.is_some_and(|name| name.scientific == *key)
+                        }
+                        _ => item.bird == self.collection.photos[photo].best_bird(),
+                    };
+                    let item = items.iter().find(is_own).or(items.first()).copied();
+                    if let Some(item) = item {
+                        self.nav.enter(Step::Photo(item));
+                    }
+                }
+            }
+            Some(Step::Kind(_)) => {
+                if let Some(key) = &self.neighbors[usize::from(by > 0)] {
+                    self.nav.enter(Step::Kind(key.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn set(&mut self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings);
+        if let Err(error) = self.settings.save() {
+            let problem = format!("Beaker cannot save its settings: {error}");
+            (self.status.trouble, self.status.is_seen) = (Some(problem), false);
+        }
+    }
+
+    /// Starts the work again with other options, without going anywhere else.
+    fn reopen(&mut self) {
+        self.close();
+        // The numbers of photos can be other ones after the search.
+        self.nav.leave_photos();
+        self.start();
+    }
+
+    fn ask(&mut self, pick: Pick, ctx: &egui::Context) {
+        if self.dialog.is_none() {
+            let start = self
+                .paths
+                .first()
+                .and_then(|path| Some(path.parent()?.to_path_buf()));
+            self.dialog = Some((pick, work::ask(ctx, pick, start)));
+        }
+    }
+
+    /// Opens or saves what was chosen in a dialog.
+    fn answer(&mut self) {
+        let Some((pick, dialog)) = &self.dialog else {
+            return;
+        };
+        let (pick, paths) = match dialog.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            answer => (*pick, answer.unwrap_or_default()),
+        };
+        self.dialog = None;
+        match (pick, paths.first()) {
+            (_, None) => {}
+            (Pick::Target, Some(folder)) => self.save(Some(folder.clone())),
+            _ => self.open(paths),
+        }
+    }
+
+    /// Keys that work everywhere, dropped files, and the end.
+    fn events(&mut self, ctx: &egui::Context) {
+        // A key that is held down moves on through the photos, but it decides and presses buttons only once.
+        let arrows = [
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::ArrowUp,
+            Key::ArrowDown,
+        ];
+        let is_typing = ctx.text_edit_focused();
+        ctx.input_mut(|input| {
+            input.events.retain(|event| match event {
+                Event::Key { key, repeat, .. } => !repeat || is_typing || arrows.contains(key),
+                _ => true,
+            })
+        });
+        #[cfg(target_arch = "wasm32")]
+        let dropped = crate::web::dropped();
+        #[cfg(not(target_arch = "wasm32"))]
+        let dropped = ctx.input(|input| {
+            let files = input.raw.dropped_files.iter();
+            Vec::from_iter(files.map(|file| file.path().to_path_buf()))
+        });
+        self.open(dropped);
+        self.answer();
+
+        let pressed = |modifiers: Modifiers, key: Key| {
+            ctx.input_mut(|input| input.consume_key(modifiers, key))
+        };
+        let redo = Modifiers::COMMAND | Modifiers::SHIFT;
+        for (modifiers, key, action) in [
+            (Modifiers::COMMAND, Key::O, Action::Ask(Pick::Folder)),
+            (Modifiers::COMMAND, Key::S, Action::Show(Over::Save)),
+        ]
+        .into_iter()
+        .chain(frame::keys().map(|(key, place)| (Modifiers::COMMAND, key, Action::Go(place))))
+        {
+            if pressed(modifiers, key) {
+                self.apply(action, ctx);
+            }
+        }
+        if !is_typing {
+            if pressed(redo, Key::Z) || pressed(Modifiers::COMMAND, Key::Y) {
+                self.apply(Action::Redo, ctx);
+            } else if pressed(Modifiers::COMMAND, Key::Z) {
+                self.apply(Action::Undo, ctx);
+            }
+        }
+        if pressed(Modifiers::COMMAND, Key::Q) {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        if widgets::has_keys(ctx) {
+            // The arrow keys are for the view. egui would also move the focus to the next button with them.
+            if ctx.input(|input| arrows.iter().any(|&key| input.key_pressed(key))) {
+                ctx.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+            }
+            if pressed(Modifiers::NONE, Key::Escape) {
+                self.apply(Action::Up, ctx);
+            }
+            if pressed(Modifiers::NONE, Key::Slash) && !self.is_empty() {
+                self.apply(Action::Show(Over::Find), ctx);
+            }
+            for (key, by) in [(Key::OpenBracket, -1), (Key::CloseBracket, 1)] {
+                if pressed(Modifiers::NONE, key) {
+                    self.go_beside(by);
+                }
+            }
+        }
+
+        if ctx.input(|input| input.viewport().close_requested()) && self.saving.is_some() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.is_closing = true;
+        }
+        if self.is_closing && self.saving.is_none() {
+            self.is_closing = false;
+            // If something went wrong, it can be read first.
+            let is_fine = matches!(&self.status.saved, Some(Ok(saved)) if saved.errors.is_empty());
+            if is_fine {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        self.events(&ctx);
+        self.hear(&ctx);
+        // The steps of an address are only understood once the photos are known.
+        let is_known = self.is_known || self.is_empty();
+        let before = (self.nav.place, self.nav.steps().to_vec());
+        let is_other = is_known && self.nav.follow(&self.collection);
+        // What a sheet has changed is still true when the sheet is gone.
+        if is_other && before != (self.nav.place, self.nav.steps().to_vec()) {
+            self.message = None;
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.forget_left();
+        self.update();
+        let actions = self.draw(ui);
+        if let Some(recipe) = self.views.collages.recipe(&self.settings.collage) {
+            self.set(|settings| settings.collage = recipe);
+        }
+        self.tiles.end_frame(&self.collection);
+        self.full.end_frame(&self.collection);
+        let has_actions = !actions.is_empty();
+        for action in actions {
+            self.apply(action, &ctx);
+        }
+        if has_actions {
+            // What they changed is shown at once.
+            ctx.request_repaint();
+        } else if self.status.is_working() || self.saving.is_some() {
+            // The time left changes also while there are no news.
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        if can_drop() && ctx.input(|input| !input.raw.hovered_files.is_empty()) {
+            drop_here(&ctx);
+        }
+    }
+
+    fn draw(&mut self, ui: &mut Ui) -> Vec<Action> {
+        self.status.is_seen |= self.nav.over == Some(Over::Work) && !self.status.is_working();
+        let area = ui.ctx().content_rect();
+        let frame = Frame::of(area.size());
+        style::follow(ui.ctx(), self.settings.is_dark);
+        let mut views = std::mem::take(&mut self.views);
+        let mut sheets = std::mem::take(&mut self.sheets);
+        let is_empty = self.is_empty();
+        let name = if self.has_examples {
+            "Examples".into()
+        } else {
+            // Pickers of phones make up the names of files.
+            match self.paths.len() {
+                2.. if work::ADDS => "Your photos".into(),
+                _ => title(&self.paths),
+            }
+        };
+        let mut cx = Cx {
+            frame,
+            collection: &self.collection,
+            shown: &self.shown,
+            query: self
+                .shown_for
+                .as_ref()
+                .map(|(_, query)| query)
+                .expect("`update` was called"),
+            nav: &self.nav,
+            settings: &self.settings,
+            status: &self.status,
+            recent: &self.recent,
+            kept: &self.kept,
+            name: &name,
+            folder: match &self.paths[..] {
+                [folder] if !is_photo(folder) => Some(folder),
+                _ => None,
+            },
+            has_examples: self.has_examples,
+            is_selecting: self.is_selecting,
+            passed: &self.passed,
+            room: 0.0,
+            foot: 0.0,
+            above: 0.0,
+            scrolled: self.scrolled,
+            tiles: &mut self.tiles,
+            full: &mut self.full,
+            painted: Vec::new(),
+            actions: Vec::new(),
+        };
+        if is_empty {
+            frame::within(ui, area, "start", |ui| views.start.show(ui, &mut cx));
+            sheets.show(ui, &mut cx, area, &[]);
+        } else {
+            let place = cx.nav.place;
+            let steps = cx.nav.steps();
+            let view: &mut dyn View = match (place, steps.last()) {
+                (_, Some(Step::Photo(_))) => &mut views.photo,
+                _ if view::shows_photos(&cx) => &mut views.photos,
+                (Place::Photos, _) => &mut views.photos,
+                (Place::Species, _) => &mut views.species,
+                (Place::Series, Some(Step::Series(..))) => &mut views.series,
+                (Place::Series, Some(Step::End)) => &mut views.end,
+                (Place::Series, _) => &mut views.all_series,
+                (Place::Collages, _) => &mut views.collages,
+            };
+            let has_filters = cx.nav.over == Some(Over::Filter) && view.has_filters();
+            let verbs = if has_filters && !frame.is_desk() {
+                view::filter_verbs(&cx)
+            } else {
+                view.verbs(&cx)
+            };
+            let is_collage = place == Place::Collages && steps.is_empty();
+            let is_low = view.drawer(&cx).is_some_and(|drawer| drawer.is_low());
+            let size = |tab: Option<usize>| match tab {
+                Some(_) if is_low => DrawerSize::Low,
+                Some(_) => DrawerSize::Open,
+                None => DrawerSize::Tabs,
+            };
+            let drawer = if has_filters {
+                if frame.is_desk() {
+                    DrawerSize::Left
+                } else {
+                    size(self.open.filters)
+                }
+            } else if view.drawer(&cx).is_some() {
+                size(if is_collage {
+                    self.open.collage
+                } else {
+                    self.open.view
+                })
+            } else {
+                DrawerSize::None
+            };
+            let scrolls = view.scrolls();
+            let parts = frame::parts(frame, area, scrolls, !verbs.is_empty(), drawer);
+            if scrolls {
+                cx.room = parts.line.height();
+                cx.foot = parts.strip.intersect(parts.body).height().max(0.0);
+                cx.above = match drawer {
+                    DrawerSize::None => view.above(&cx, area),
+                    // Whoever filters looks at the tiles.
+                    _ => 0.0,
+                };
+            } else {
+                cx.scrolled = 0.0;
+            }
+            let before = cx.scrolled;
+            let all = view.all(&cx);
+            frame::within(ui, parts.body, "view", |ui| view.body(ui, &mut cx));
+            self.flights.draw(ui, &mut cx, parts.body);
+            let place = (cx.nav.place, steps.len());
+            if frame.is_desk() || !scrolls || cx.is_selecting || drawer != DrawerSize::None {
+                self.away = Away::default();
+            } else if self.away_at != place {
+                (self.away, self.away_at) = (Away::default(), place);
+            } else {
+                let (by, past) = (cx.scrolled - before, cx.scrolled - cx.above);
+                self.away.follow(ui, by, past);
+            }
+            let title = view.title(&cx);
+            frame::line(ui, &mut cx, &parts, &title, &self.away);
+            if !verbs.is_empty() {
+                frame::strip(ui, &mut cx, parts.strip, verbs, &self.away);
+            }
+            // The strip goes down behind the places.
+            frame::band(ui, &mut cx, parts.band);
+            if has_filters {
+                let (filters, open) = (&mut views.filters, &mut self.open.filters);
+                frame::drawer(ui, &mut cx, parts.drawer, filters, open);
+            } else if let Some(drawer) = view.drawer(&cx).filter(|_| drawer != DrawerSize::None) {
+                let drawer: &mut dyn Drawer = drawer;
+                let open = if is_collage {
+                    &mut self.open.collage
+                } else {
+                    &mut self.open.view
+                };
+                frame::drawer(ui, &mut cx, parts.drawer, drawer, open);
+            }
+            if let Some(message) = &self.message {
+                let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);
+                if frame::message(ui, &mut cx, place, message) {
+                    self.message = None;
+                    // Photos that were left are deleted in the next frame.
+                    ui.ctx().request_repaint();
+                }
+            }
+            if cx.nav.over == Some(Over::Collage) {
+                sheets.collage.offer = views.collages.offer(cx.collection);
+            }
+            sheets.show(ui, &mut cx, area, &all);
+        }
+        if self.is_closing {
+            egui::Modal::new(egui::Id::unique("closing")).show(ui.ctx(), |ui| {
+                ui.set_width(380.0);
+                ui.label(egui::RichText::new("Beaker is still saving").font(serif(TITLE)));
+                ui.label("It closes as soon as that is done.");
+            });
+        }
+        self.is_moving = cx.scrolled != self.scrolled;
+        self.scrolled = cx.scrolled;
+        let actions = cx.actions;
+        (self.views, self.sheets) = (views, sheets);
+        actions
+    }
 }
+
+fn drop_here(ctx: &egui::Context) {
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop"));
+    let (painter, screen) = (ctx.layer_painter(layer), ctx.content_rect());
+    painter.rect_filled(screen, 0.0, ground().gamma_multiply(0.94));
+    let middle = egui::Align2::CENTER_CENTER;
+    painter.text(
+        screen.center(),
+        middle,
+        "Drop to open",
+        serif(TITLE),
+        crate::style::ink(),
+    );
+}
+
+/// Lifts a finger that the system has taken away, for example because it opened the list of apps. eframe leaves it down,
+/// and then whatever it held would jump to the next touch. The small step to the side keeps this from being a click.
+#[cfg(any(target_arch = "wasm32", test))]
+fn lift_cancelled(events: &mut Vec<egui::Event>) {
+    use egui::{Event, PointerButton, TouchPhase};
+    let all = std::mem::take(events).into_iter();
+    *events = Vec::from_iter(all.flat_map(|event| {
+        let lift = match event {
+            Event::Touch {
+                phase: TouchPhase::Cancel,
+                pos,
+                ..
+            } => Some([
+                Event::PointerMoved(pos + egui::vec2(8.0, 0.0)),
+                Event::PointerButton {
+                    pos: pos + egui::vec2(8.0, 0.0),
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                Event::PointerGone,
+            ]),
+            _ => None,
+        };
+        std::iter::once(event).chain(lift.into_iter().flatten())
+    }));
+}
+
+impl eframe::App for App {
+    /// The ground of every view. Painting it would take a graphics chip as long as everything else together.
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        ground().to_normalized_gamma_f32()
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        #[cfg(target_arch = "wasm32")]
+        crate::web::typing(0.0, 0.0, 0.0, 0.0);
+        self.show(ui);
+    }
+
+    /// The parts of the screen that a phone covers, such as the line at the bottom.
+    #[cfg(target_arch = "wasm32")]
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        input.safe_area_insets = Some(crate::web::covered());
+        crate::web::follow_trackpad(&mut input.events);
+        lift_cancelled(&mut input.events);
+    }
+
+    /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which crashes.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        let _ = self.diary.write();
+        // SAFETY: it ends the process, and nothing runs after it.
+        unsafe { libc::_exit(0) }
+    }
+}
+
+/// What a message says after an edit was taken back, or made again.
+fn changed(photos: &[usize], how: &str) -> String {
+    match photos.len() {
+        0 => format!("Change {how}"),
+        photos => format!("Change to {} {how}", beaker::count(photos, "photo")),
+    }
+}
+
+/// egui receives no files on Wayland.
+pub fn can_drop() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_none()
+}
+
+#[cfg(test)]
+mod tests;

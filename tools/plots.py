@@ -1,0 +1,650 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["matplotlib==3.10.8", "numpy>=2"]
+# ///
+"""Make the plots of the model documentation in docs/models.
+
+    tools/plots.py                             make all plots
+    tools/plots.py detector-training           make some of them
+    tools/plots.py --png DIR ...               also write PNG files to DIR, to check the result
+
+All data comes from files in this repository, so the plots can be made again without the photos or the models.
+
+To add a plot, write a function that returns a figure, and put `@plot` above it. A function called `detector_training`
+makes `docs/models/detector-training.svg`. Start with `figure()`, which sets the width and the background, and take the
+colors from `COLORS`, in that order. Text is always gray, so use `label()` or a legend to say which line is which.
+Then look at the PNG file: labels must not touch lines, other labels or the edge.
+"""
+
+import argparse
+import csv
+import io
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import matplotlib as mpl
+import numpy as np
+
+mpl.use("svg")
+from matplotlib import pyplot as plt
+from matplotlib.axes import Axes
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.figure import Figure
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "docs" / "models"
+PLOTS: dict[str, Callable[[], Figure]] = {}
+
+# Shared style -------------------------------------------------------------------------------------------
+
+# Neighbors in this order can also be told apart with color blindness. Use at most four in one panel.
+BLUE, ORANGE, AQUA, YELLOW = COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600")
+LIGHT_BLUE = "#84b9f3"  # a second version of what is blue
+# For heat maps, from 0 to 100%. A cell with 0% is still visible on the white background.
+BLUES = LinearSegmentedColormap.from_list(
+    "blues", ("#f1f6fd", "#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e")
+)
+INK, GRAY, AXIS, GRID = "#191919", "#666666", "#c2c2c2", "#e7e7e7"
+WIDTH = 8.85  # inches, which are 850 pixels in a browser
+
+plt.rcParams.update(
+    {
+        "font.family": "DejaVu Sans",  # matplotlib includes this font, so the result is the same everywhere
+        "font.size": 12,
+        "text.color": INK,
+        "axes.edgecolor": AXIS,
+        "axes.labelcolor": GRAY,
+        "axes.titlecolor": INK,
+        "axes.titlesize": 12,
+        "axes.titlelocation": "left",
+        "axes.titlepad": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "axes.axisbelow": True,
+        "grid.color": GRID,
+        "grid.linewidth": 0.75,
+        "xtick.color": AXIS,
+        "ytick.color": AXIS,
+        "xtick.labelcolor": GRAY,
+        "ytick.labelcolor": GRAY,
+        "lines.linewidth": 1.5,
+        "lines.solid_capstyle": "round",
+        "lines.solid_joinstyle": "round",
+        "legend.frameon": False,
+        "legend.labelcolor": INK,
+        "svg.fonttype": "path",
+        "svg.hashsalt": "beaker",  # otherwise, the IDs in the file are random
+    }
+)
+
+
+def plot(function: Callable[[], Figure]) -> Callable[[], Figure]:
+    """Registers a function that makes a plot."""
+    PLOTS[function.__name__.replace("_", "-")] = function
+    return function
+
+
+def figure(rows: int = 1, columns: int = 1, height: float = 4, **options):
+    """A figure with the width of a page on GitHub, and its axes. `height` is in inches."""
+    return plt.subplots(
+        rows, columns, figsize=(WIDTH, height), layout="constrained", **options
+    )
+
+
+def label(axes: Axes, x: float, y: float, text: str, dx=6, dy=0, **options) -> None:
+    """Writes a text next to a point of the plot. `dx` and `dy` are the distance in points."""
+    options = {"ha": "left" if dx >= 0 else "right", "va": "center"} | options
+    axes.annotate(text, (x, y), (dx, dy), textcoords="offset points", **options)
+
+
+def dot(axes: Axes, x, y, color: str, size: float = 9, **options) -> None:
+    """Draws points with a white ring, so that they stay visible on top of a line or of each other."""
+    style = {"markeredgecolor": "white", "markeredgewidth": 1.5, "zorder": 3}
+    axes.plot(x, y, "o", color=color, markersize=size, **style | options)
+
+
+def running_median(values: np.ndarray, window: int) -> np.ndarray:
+    """The median of the `window` values around each value. At the start, it uses fewer values on both sides, so that it
+    follows a steep start. At the end, there are only values on the left."""
+    half = [min(window // 2, i) for i in range(len(values))]
+    return np.array([np.median(values[i - h : i + h + 1]) for i, h in enumerate(half)])
+
+
+def save(figure: Figure, name: str, png: Path | None) -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    # The computed layout varies by tiny amounts from run to run, which would change the file.
+    figure.canvas.draw()
+    figure.set_layout_engine("none")
+    for axes in figure.axes:
+        axes.set_position([round(x, 4) for x in axes.get_position().bounds])
+    # Without the date and the version, the file only changes if the plot changes. The pre-commit hook doesn't allow
+    # spaces at the end of a line.
+    text = io.StringIO()
+    figure.savefig(text, format="svg", metadata={"Date": None, "Creator": None})
+    lines = [line.rstrip() for line in text.getvalue().splitlines()]
+    (OUT / f"{name}.svg").write_text("\n".join(lines) + "\n")
+    if png:
+        png.mkdir(parents=True, exist_ok=True)
+        figure.savefig(png / f"{name}.png", dpi=96)
+    plt.close(figure)
+
+
+# Detector -----------------------------------------------------------------------------------------------
+
+
+@plot
+def detector_training() -> Figure:
+    """The training loss of the three runs behind the detector."""
+    runs = []
+    for number in (1, 2, 3):
+        path = ROOT / "detector" / "results" / f"training-{number}.jsonl"
+        about, *rows = map(json.loads, path.read_text().splitlines())
+        # The first run used an older version of train.py, which logged only steps. All its batches had the same size.
+        batch = int(about["args"]["batch"])
+        seen = np.array([row.get("photos", row["step"] * batch) for row in rows])
+        runs.append((seen / 1000, rows))
+    losses = {
+        "loss_ce": "Classification loss",
+        "loss_giou": "Box overlap loss",
+        "loss_bbox": "Box distance loss",
+        "loss_orient": "Direction loss",
+    }
+    fig, grid = figure(
+        4, 2, height=9.6, sharey="row", sharex="col", width_ratios=(1, 2)
+    )
+    second_starts = runs[0][0][-1]
+    for (name, title), (left, right) in zip(losses.items(), grid, strict=True):
+        for axes, (seen, rows), start, window in (
+            (left, runs[0], 0, 5),
+            (left, runs[1], second_starts, 5),
+            (right, runs[2], 0, 15),
+        ):
+            values = np.array([row[name] for row in rows])
+            axes.plot(seen + start, values, color=BLUE, alpha=0.35, linewidth=0.8)
+            axes.plot(seen + start, running_median(values, window), color=BLUE)
+        left.axvline(second_starts, color=GRAY, linewidth=1, linestyle=(0, (5, 4)))
+        left.set_title(title)
+        left.set_xlim(0, 108)
+        left.set_xticks([0, 50, 100])
+        right.set_xlim(0, 755)
+        left.locator_params(axis="y", nbins=5)
+    grid[3, 0].set_ylim(bottom=0)
+    top = 0.675
+    grid[0, 0].set_ylim(top=top)
+    for axes, x, text in (
+        (grid[0, 0], 0, "run 1"),
+        (grid[0, 0], second_starts, "run 2"),
+        (grid[0, 1], 0, "run 3, with the labels added by the teacher"),
+    ):
+        label(axes, x, top, text, dy=-2, color=GRAY, va="top")
+    logged, smoothed = grid[0, 1].lines
+    grid[0, 1].legend(
+        (logged, smoothed),
+        ("values in the log", "running median"),
+        loc="upper right",
+        bbox_to_anchor=(1, 0.93),
+    )
+    fig.supxlabel("Photos seen in training (thousands)", color=GRAY, fontsize=12)
+    return fig
+
+
+@plot
+def detector_precision_recall() -> Figure:
+    """Precision and recall on photos from other datasets, with the thresholds of beaker."""
+    curves = {}
+    with (ROOT / "evaluation" / "detector" / "curves.csv").open() as file:
+        for row in csv.DictReader(file):
+            if row["split"] == "test1" and float(row["precision"] or "nan") > 0:
+                point = [float(row[k]) for k in ("threshold", "recall", "precision")]
+                curves.setdefault((row["class"], row["photos"]), []).append(point)
+    fig, (birds, parts) = figure(1, 2, height=4.6, sharey=True)
+    lines = (
+        # axes, class, photos, threshold, color, name
+        (birds, "bird", "with birds", 0.5, LIGHT_BLUE, "photos with birds"),
+        (birds, "bird", "all", 0.5, BLUE, "all photos"),
+        (parts, "head", "with birds", 0.42, ORANGE, "heads"),
+        (parts, "eye", "with birds", 0.36, AQUA, "eyes"),
+        (parts, "beak", "with birds", 0.25, YELLOW, "beaks"),
+    )
+    for axes, kind, photos, threshold, color, name in lines:
+        t, recall, precision = np.array(curves[kind, photos]).T
+        at = int(np.argmin(abs(t - threshold)))
+        name = f"{name}, {threshold}"
+        dot(axes, recall, precision, color, linestyle="-", markevery=[at], label=name)
+    for axes, title in ((birds, "Birds"), (parts, "Heads, eyes and beaks")):
+        axes.set_title(title)
+        axes.set_xlim(50, 100)
+        axes.set_ylim(50, 101)
+        axes.set_xlabel("Recall (%)")
+        axes.legend(
+            loc="lower left", title="Dots: beaker's threshold", alignment="left"
+        )
+    birds.set_ylabel("Precision (%)")
+    return fig
+
+
+@plot
+def detector_v1_v2() -> Figure:
+    """The detector of beaker 0.6 (v1) and the current one (v2) on the test sets."""
+    results = json.loads((ROOT / "detector" / "results" / "test.json").read_text())
+    groups = {
+        "Birds found (higher is better)": (
+            ("Single large birds (CUB)", "cub", "recall"),
+            ("Field photos (iNaturalist 2017)", "inat17", "recall"),
+            ("Everyday scenes (COCO)", "coco-bird", "recall"),
+            ("Flocks (iNaturalist)", "flocks", "recall"),
+        ),
+        "Parts found at the right place (higher is better)": (
+            ("Heads (CUB)", "cub parts", "head within 0.1 head"),
+            ("Eyes (CUB)", "cub parts", "eye within 0.1 head"),
+            ("Beaks (CUB)", "cub parts", "beak within 0.1 head"),
+        ),
+        "Photos without birds in which a bird is detected (lower is better)": (
+            ("Other animals (iNaturalist)", "nonbirds", "with a bird box"),
+            ("Everyday scenes (COCO)", "coco-nobird", "with a bird box"),
+        ),
+    }
+    sizes = [len(rows) for rows in groups.values()]
+    fig, grid = figure(len(groups), 1, height=6.4, sharex=True, height_ratios=sizes)
+    fig.get_layout_engine().set(h_pad=0.09)
+    for axes, (title, rows) in zip(grid, groups.items(), strict=True):
+        axes.set_title(title)
+        axes.set_yticks(range(len(rows)), [name for name, *_ in rows])
+        axes.set_ylim(len(rows) - 0.5, -0.5)
+        axes.tick_params(axis="y", length=0, labelcolor=INK)
+        axes.spines["left"].set_visible(False)
+        axes.grid(axis="y", visible=False)
+        for y, (_, source, metric) in enumerate(rows):
+            old, new = (results[v][source][metric] * 100 for v in ("v1", "v2"))
+            axes.plot([old, new], [y, y], color=AXIS, linewidth=2, zorder=1)
+            dot(axes, old, y, ORANGE, size=10, label="v1 (beaker 0.6)")
+            dot(axes, new, y, BLUE, size=10, label="v2 (current)")
+            texts = f"{old:.0f}", f"{new:.{int(new < 10)}f}"
+            away = 9 if new >= old else -9
+            if abs(new - old) < 1:  # the points cover each other
+                label(axes, new, y, f"both {texts[1]}", dx=-9)
+            else:
+                label(axes, old, y, texts[0], dx=-away)
+                label(axes, new, y, texts[1], dx=away)
+    axes.set_xlim(-11, 107)
+    axes.set_xticks(range(0, 101, 20))
+    axes.set_xlabel("Percentage of the birds, parts or photos")
+    handles, names = axes.get_legend_handles_labels()
+    fig.legend(
+        handles[:2], names[:2], loc="outside upper left", ncols=2, handletextpad=0.2
+    )
+    return fig
+
+
+# Cutout model, pose and habitat --------------------------------------------------------------------------
+
+
+@plot
+def cutout_training() -> Figure:
+    """The losses of the cutout model, and its results on validation photos during training."""
+    folder, batch = ROOT / "cutout-model" / "results", 32
+    lines = (folder / "training.jsonl").read_text().splitlines()
+    log = [json.loads(line) for line in lines]
+    with (folder / "checkpoints.csv").open() as file:
+        checks = [
+            {k: float(v or "nan") for k, v in row.items()}
+            for row in csv.DictReader(file)
+        ]
+    rows = (
+        (BLUE, "Training", log)
+        + (
+            ("cross", "Cross-entropy", 0.38, 2),
+            ("overlap", "Overlap loss", 0.38, 2),
+            ("edge", "Edge loss", 0.38, 2),
+        ),
+        (ORANGE, "Validation", checks)
+        + (
+            ("failed", "Failures (%)", 14, 2),
+            ("hazy", "Hazy photos (%)", 14, 1),
+            ("outline_error", "Error at the outline", 0.28, 3),
+        ),
+    )
+    fig, grid = figure(2, 3, height=5.2, sharex=True)
+    for line, (color, kind, points, *panels) in zip(grid, rows, strict=True):
+        seen = [row["step"] * batch / 1000 for row in points]
+        for axes, (name, title, top, digits) in zip(line, panels, strict=True):
+            values = [row[name] for row in points]
+            dot(axes, seen, values, color, clip_on=False)
+            first, last = (f"{values[i]:.{digits}f}" for i in (0, -1))
+            above = {"dx": 0, "dy": 13, "ha": "center"}
+            # The curves of the first row are steep at the start, so there is only space on the right
+            beside = {"dx": 8} if kind == "Training" else above
+            label(axes, seen[0], values[0], first, **beside)
+            label(axes, seen[-1], values[-1], last, **above)
+            axes.set_title(title)
+            axes.set_ylim(0, top)
+            axes.locator_params(axis="y", nbins=4)
+        line[0].set_ylabel(kind)
+    grid[0, 0].set_xlim(0, 1450)
+    grid[0, 0].set_xticks([0, 500, 1000])
+    fig.supxlabel("Crops seen in training (thousands)", color=GRAY, fontsize=12)
+    return fig
+
+
+@plot
+def cutout_comparison() -> Figure:
+    """Failure rate against download size and run time, for the cutout models in the final test."""
+    with (ROOT / "cutout-model" / "results" / "test.csv").open() as file:
+        rows = list(csv.DictReader(file))
+    fig, (size, time) = figure(1, 2, height=4.6, sharey=True)
+    for row in rows:
+        ours = row["model"] in ("This model", "MobileNetV4, 512 pixels")
+        color, kind = (BLUE, "trained by us") if ours else (ORANGE, "existing models")
+        rate, low, high = (float(row[k]) for k in ("failed", "low", "high"))
+        for axes, name in ((size, "megabytes"), (time, "seconds_4_threads")):
+            x = float(row[name])
+            axes.plot([x, x], [low, high], color=color)
+            dot(axes, x, rate, color, label=kind)
+            # MobileNetV4 is so close that there is only space for one of the names above
+            y, dy = (low, -10) if row["model"] == "This model" else (high, 10)
+            label(axes, x, y, row["model"].split(",")[0], 0, dy, ha="center")
+    for axes, title, ticks, limits in (
+        (size, "Download size (MB)", (1, 3, 10, 30, 100, 300), (0.7, 500)),
+        (time, "Time per bird (seconds, 4 threads)", (0.01, 0.03, 0.1, 0.3, 1, 3, 10), (0.01, 10)),
+    ):  # fmt: skip
+        axes.set_xscale("log")
+        axes.set_xlim(limits)
+        axes.set_xticks(ticks, [f"{tick:g}" for tick in ticks])
+        axes.set_xticks([], minor=True)
+        axes.set_xlabel(title)
+    size.set_ylim(0, 48)
+    size.set_ylabel("Failures on the test photos (%)")
+    handles = dict(zip(*size.get_legend_handles_labels()[::-1], strict=True))
+    size.legend(handles.values(), handles.keys(), loc="lower left", handletextpad=0.2)
+    return fig
+
+
+def confusion_matrix(task: str, names: tuple[str, ...], hidden: tuple[str, ...]):
+    """A heat map with a row for each label, and a column for each answer. The classes in `hidden` are never shown, so they
+    have no column."""
+    counts = {}
+    with (ROOT / "evaluation" / "pose" / "confusion.csv").open() as file:
+        for row in csv.DictReader(file):
+            if row["task"] == task:
+                counts[row["label"], row["answer"]] = int(row["photos"])
+    labels, answers = names + hidden, (*names, "none")
+    table = np.array([[counts.get((x, y), 0) for y in answers] for x in labels])
+    photos = table.sum(1)
+    assert photos.sum() == sum(counts.values())
+    percent = 100 * table / photos[:, None]
+    fig, axes = figure(height=1.35 + 0.46 * len(labels))
+    # The last column and the rows of the hidden classes are set apart a bit
+    left = [*range(len(names)), len(names) + 0.15]
+    top = [i + 0.15 * (i >= len(names)) for i in range(len(labels))]
+    for y, row in zip(top, zip(table, percent, strict=True), strict=True):
+        for x, count, value in zip(left, *row, strict=True):
+            axes.add_patch(
+                plt.Rectangle((x, y), 1, 1, facecolor=BLUES(value / 100), edgecolor="white", linewidth=2)
+            )  # fmt: skip
+            text = "" if not count else "<1" if value < 0.5 else f"{value:.0f}"
+            color = "white" if value > 65 else INK
+            axes.text(
+                x + 0.5, y + 0.5, text, color=color, ha="center", va="center_baseline"
+            )
+    axes.set_xlim(0, left[-1] + 1)
+    axes.set_ylim(top[-1] + 1, 0)
+    words = [" ".join(x.split("_")).rsplit(" ", 1) for x in (*names, "no_answer")]
+    words = ["\n".join(some) for some in words]
+    axes.set_xticks([x + 0.5 for x in left], words)
+    words = [
+        f"{x.replace('_', ' ')} ({n})" for x, n in zip(labels, photos, strict=True)
+    ]
+    axes.set_yticks([y + 0.5 for y in top], words)
+    axes.xaxis.tick_top()
+    axes.xaxis.set_label_position("top")
+    axes.tick_params(length=0, labelcolor=INK)
+    axes.grid(visible=False)
+    axes.spines[:].set_visible(False)
+    axes.set_xlabel("Answer of the model (percentage of the row)", labelpad=8)
+    axes.set_ylabel("Label (number of photos)")
+    return fig
+
+
+@plot
+def pose_confusion() -> Figure:
+    """The poses that the model gives to the test photos, by label."""
+    names = ("flying", "in_water", "on_ground", "in_vegetation", "on_structure")
+    return confusion_matrix("pose", names, ("in_hand",))
+
+
+@plot
+def habitat_confusion() -> Figure:
+    """The habitats that the model gives to the test photos, by the first choice of the labeler."""
+    water = ("open_water", "wetland", "shore")
+    land = ("forest", "open_land", "rock_or_snow", "town_or_garden")
+    return confusion_matrix("habitat", water + land, ("sky", "captive", "no_scene"))
+
+
+# Species model ------------------------------------------------------------------------------------------
+
+
+def read_species_results() -> dict:
+    path = ROOT / "identify" / "results" / "results.json"
+    return json.loads(path.read_text())
+
+
+@plot
+def species_training() -> Figure:
+    """The training of the image network, as far as its progress is known, and its learning rate."""
+    # Image size, number of steps, and the settings in identify/README.md: batch size, warm-up and learning rate
+    stages = ((224, 23437, 384, 1000, 1e-3), (336, 11875, 160, 300, 3e-4))
+    photos = 779_386  # in the training set, without the ones in which the detector found no bird
+    fig, (loss, accuracy, rate) = figure(
+        3, 1, height=8.4, sharex=True, height_ratios=(5, 5, 3)
+    )
+    top, start = 4.0, 0.0
+    for side, steps, batch, warmup, peak in stages:
+        path = ROOT / "identify" / "results" / f"training-{side}px.jsonl"
+        *rows, last = map(json.loads, path.read_text().splitlines())
+        # Each value is the average over the 200 steps before it, so it belongs to the middle of them.
+        seen = start + np.array([row["step"] - 100 for row in rows]) * batch / 1e6
+        end = start + steps * batch / 1e6
+        for axes in (loss, accuracy, rate):
+            for x in np.arange(start, end, photos / 1e6)[1:]:
+                axes.axvline(x, color=GRID, linewidth=1, zorder=0)
+            if start:
+                axes.axvline(start, color=GRAY, linewidth=1, linestyle=(0, (5, 4)))
+        dot(loss, seen, [row["loss"] for row in rows], BLUE, size=7)
+        right = [100 * row["right"] for row in rows]
+        dot(accuracy, seen, right, BLUE, size=7, label="training photos")
+        score = 100 * last["dev"]["top1"]
+        dot(accuracy, end, score, ORANGE, size=10, label="validation photos")
+        label(accuracy, end, score, f"{score:.1f}%", dx=-8, dy=-9)
+        step = np.arange(steps)
+        factor = 0.01 + 0.99 * 0.5 * (1 + np.cos(np.pi * step / steps))
+        factor *= np.minimum(1, (step + 1) / warmup)
+        rate.plot(start + step * batch / 1e6, factor * peak * 1000, color=BLUE)
+        label(loss, start, top, f"{side} px", dy=-2, color=GRAY, va="top")
+        if (
+            rows[0]["loss"] > top
+        ):  # the first value would hide the changes of the others
+            label(loss, seen[0], 3.72, f"↑ first value: {rows[0]['loss']:.1f}", dx=0)
+            label(accuracy, seen[0], 43, f"↓ first value: {right[0]:.0f}%", dx=0)
+        start = end
+    text = "Vertical lines: another pass through\nall training photos begins"
+    label(loss, 4.75, 3.3, text, dx=0, color=GRAY)
+    for axes, title in (
+        (loss, "Loss"),
+        (accuracy, "Species correct (%)"),
+        (rate, "Learning rate of the last layer (× 10⁻³), computed and not from a log"),
+    ):
+        axes.set_title(title)
+        axes.grid(axis="x", visible=False)
+    loss.set_ylim(1.5, top)
+    accuracy.set_ylim(40, 100)
+    rate.set_ylim(0, 1.05)
+    rate.set_xlim(0, start + 0.25)
+    rate.set_xticks(range(0, 11, 2))
+    rate.set_xlabel("Photos seen in training (millions)")
+    handles, names = accuracy.get_legend_handles_labels()
+    accuracy.legend(handles[:2], names[:2], loc="lower center", handletextpad=0.2)
+    return fig
+
+
+def read_species_curves() -> dict[tuple[str, str], np.ndarray]:
+    """For each kind of test photo and `with` or `without` location: threshold, photos, named, correct, expected."""
+    curves = {}
+    with (ROOT / "identify" / "results" / "curves.csv").open() as file:
+        for sample, location, *numbers in list(csv.reader(file))[1:]:
+            curves.setdefault((sample, location), []).append([*map(float, numbers)])
+    return {key: np.array(rows).T for key, rows in curves.items()}
+
+
+@plot
+def species_confidence() -> Figure:
+    """How often the species is correct at each confidence, and how often each confidence occurs."""
+    curves = read_species_curves()
+    fig, (right, often) = figure(1, 2, height=4.6)
+    right.plot([0, 100], [0, 100], color=GRAY, linewidth=1, linestyle=(0, (5, 4)))
+    edges = np.arange(0, 100, 10)
+    for i, (location, color) in enumerate((("without", ORANGE), ("with", BLUE))):
+        threshold, photos, *counts = curves["natural", location]
+        above = np.array(counts)[:, np.isin(threshold, edges / 100)]
+        named, correct, expected = above - np.c_[above[:, 1:], np.zeros(3)]
+        some = named >= 100
+        x, y = 100 * expected[some] / named[some], 100 * correct[some] / named[some]
+        name = f"{location} location"
+        dot(right, x, y, color, linestyle="-", label=name)
+        share = 100 * named / photos[0]
+        often.bar(edges + 3 + 4 * i, share, 3.6, color=color, label=name)
+        side = "left" if i else "right"
+        label(often, 95, share[-1], f"{share[-1]:.0f}", 0, 8, ha=side)
+    label(right, 62, 62, "confidence\n= accuracy", dx=9, dy=-26, color=GRAY)
+    right.set_title("Species correct (%)")
+    often.set_title("Photos with this confidence (%)")
+    for axes in (right, often):
+        axes.set_xlabel("Confidence (%)")
+        axes.set_xlim(0, 101)
+        axes.set_ylim(0, 101)
+        axes.legend(loc="upper left")
+    often.grid(axis="x", visible=False)
+    return fig
+
+
+@plot
+def species_thresholds() -> Figure:
+    """What different confidence thresholds mean for species that the model covers and for others."""
+    curves, results = read_species_curves(), read_species_results()
+    fig, (known, unknown) = figure(1, 2, height=4.8, sharex=True)
+    for location, color in (("without", ORANGE), ("with", BLUE)):
+        _, photos, named, correct, _ = curves["natural", location]
+        _, others, wrong, *_ = curves["unlisted", location]
+        name = f"{location} location"
+        x = 100 * named / photos
+        known.plot(x, 100 * correct / named, color=color, label=name)
+        unknown.plot(x, 100 * wrong / others, color=color, label=name)
+        test = results[f"test, {location} place"]
+        for target in ("90%", "95%", "98%"):
+            answer = test["natural"]["answers"][target]["species"]
+            other = test["species without a label"]["answers"][target]["species"]
+            for axes, y in ((known, answer["right"]), (unknown, other["named"])):
+                x, y = 100 * answer["named"], 100 * y
+                dot(axes, x, y, color)
+                text = target
+                if axes == known and target == "98%":
+                    text += " (default)"
+                # The labels are on the side on which the other curve isn't.
+                side = 1 if location == "with" else -1
+                up = side if axes == known else -side
+                label(axes, x, y, text, dx=8 * side, dy=8 * up)
+    known.set_title("Species names that are correct (%)")
+    unknown.set_title("Other species that get a wrong name (%)")
+    for axes in (known, unknown):
+        axes.set_xlabel("Photos that get a species name (%)")
+    known.set_xlim(50, 109)
+    known.set_xticks(range(50, 101, 10))
+    known.set_ylim(86, 100)
+    unknown.set_ylim(0, 101)
+    known.legend(loc="lower left")
+    return fig
+
+
+@plot
+def species_difficulty() -> Figure:
+    """The accuracy for different kinds of birds and photos, without and with the location."""
+    results = read_species_results()
+    groups = {
+        "Longer side of the bird (pixels)": (
+            ("under 60", "0-60 px"),
+            ("60 to 120", "60-120 px"),
+            ("120 to 240", "120-240 px"),
+            ("240 to 480", "240-480 px"),
+            ("480 or more", "480+ px"),
+        ),
+        "Birds in the photo": (
+            ("1", "1-2 birds"),
+            ("2 to 4", "2-5 birds"),
+            ("5 or more", "5+ birds"),
+        ),
+        "Observations of the species worldwide": (
+            ("30 to 100", "30-100 observations"),
+            ("100 to 300", "100-300 observations"),
+            ("300 to 1,000", "300-1000 observations"),
+            ("1,000 to 10,000", "1000-10000 observations"),
+            ("more than 10,000", "10000+ observations"),
+        ),
+    }
+    kinds = (
+        "longer side of the bird",
+        "birds in the photo",
+        "observations of the species",
+    )
+    sizes = [len(rows) for rows in groups.values()]
+    fig, grid = figure(len(groups), 1, height=7.4, sharex=True, height_ratios=sizes)
+    fig.get_layout_engine().set(h_pad=0.09)
+    for axes, kind, (title, rows) in zip(grid, kinds, groups.items(), strict=True):
+        axes.set_title(title)
+        axes.set_yticks(range(len(rows)), [name for name, _ in rows])
+        axes.set_ylim(len(rows) - 0.5, -0.5)
+        axes.tick_params(axis="y", length=0, labelcolor=INK)
+        axes.spines["left"].set_visible(False)
+        axes.grid(axis="y", visible=False)
+        for y, (_, key) in enumerate(rows):
+            without, with_location = (
+                100
+                * results[f"test, {name} place"]["balanced"]["by"][kind][key]["top1"]
+                for name in ("without", "with")
+            )
+            axes.plot(
+                [without, with_location], [y, y], color=AXIS, linewidth=2, zorder=1
+            )
+            dot(axes, without, y, ORANGE, size=10, label="without location")
+            dot(axes, with_location, y, BLUE, size=10, label="with location")
+            # 0.7685 * 100 is a bit less than 76.85, which would be rounded down
+            label(axes, without, y, f"{without + 1e-6:.1f}", dx=-9)
+            label(axes, with_location, y, f"{with_location + 1e-6:.1f}", dx=9)
+    axes.set_xlim(50, 100)
+    axes.set_xlabel("Species correct (%)")
+    handles, names = axes.get_legend_handles_labels()
+    fig.legend(
+        handles[:2], names[:2], loc="outside upper left", ncols=2, handletextpad=0.2
+    )
+    return fig
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "names", nargs="*", metavar="NAME", help=f"plots to make: {', '.join(PLOTS)}"
+    )
+    parser.add_argument("--png", type=Path, metavar="DIR", help="also write PNG files")
+    args = parser.parse_args()
+    if unknown := set(args.names) - set(PLOTS):
+        parser.error(f"unknown plot: {', '.join(sorted(unknown))}")
+    for name in args.names or PLOTS:
+        save(PLOTS[name](), name, args.png)
+        print(f"docs/models/{name}.svg")
+
+
+if __name__ == "__main__":
+    main()

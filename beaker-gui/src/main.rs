@@ -1,111 +1,119 @@
+//! beaker's GUI: name the birds in a set of photos, pick the best shots, cut the birds out and make collages. See
+//! docs/window.md for how it is built.
+
 mod app;
-mod recent_files;
+mod collage;
+mod collection;
+// Only the site has them, but tests and the list of sources use them everywhere.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+mod examples;
+mod flight;
+mod flock;
+mod frame;
+mod full;
+// Browsers keep the same lines, but `work/web` stores them, so the part for files is not used there.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+mod kept;
+mod names;
+mod nav;
+mod parts;
+mod picture;
+mod recent;
+mod save;
+mod settings;
+mod sheets;
+mod status;
 mod style;
-mod views;
+mod tiles;
+mod view;
+mod widgets;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+mod work;
 
-use app::BeakerApp;
-use clap::Parser;
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod zip;
 
-#[derive(Parser)]
-#[command(name = "beaker-gui")]
-#[command(about = "Beaker GUI - Bird Image Analysis Tool", long_about = None)]
-struct Args {
-    /// Path to image file
-    #[arg(long)]
-    image: Option<String>,
-
-    /// View to open (detection, etc.)
-    #[arg(long, default_value = "detection")]
-    view: String,
+/// Buzzes for this many milliseconds, if this device can.
+fn buzz(milliseconds: u32) {
+    #[cfg(target_arch = "wasm32")]
+    web::buzz(milliseconds);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = milliseconds;
 }
 
-#[cfg(target_os = "macos")]
-fn create_native_menu() -> (muda::Menu, std::sync::mpsc::Receiver<muda::MenuEvent>) {
-    use muda::accelerator::{Accelerator, Code, Modifiers};
-    use muda::MenuId;
-
-    let menu = muda::Menu::new();
-
-    // Application menu (first menu on macOS, automatically named after the app)
-    let app_menu = muda::Submenu::new("Beaker", true);
-    let quit_item = muda::MenuItem::with_id(
-        MenuId::new("quit"),
-        "Quit Beaker",
-        true,
-        Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyQ)),
-    );
-    app_menu.append(&quit_item).unwrap();
-    menu.append(&app_menu).unwrap();
-
-    // File menu
-    let file_menu = muda::Submenu::new("File", true);
-    let open_item = muda::MenuItem::with_id(
-        MenuId::new("open"),
-        "Open...",
-        true,
-        Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyO)),
-    );
-    file_menu.append(&open_item).unwrap();
-    menu.append(&file_menu).unwrap();
-
-    // View menu
-    let view_menu = muda::Submenu::new("View", true);
-    let detection_item = muda::MenuItem::new("Detection", true, None);
-    view_menu.append(&detection_item).unwrap();
-    menu.append(&view_menu).unwrap();
-
-    // Help menu
-    let help_menu = muda::Submenu::new("Help", true);
-    let about_item = muda::MenuItem::new("About", true, None);
-    help_menu.append(&about_item).unwrap();
-    menu.append(&help_menu).unwrap();
-
-    let (tx, rx) = std::sync::mpsc::channel();
-    muda::MenuEvent::set_event_handler(Some(move |event: muda::MenuEvent| {
-        let _ = tx.send(event);
-    }));
-
-    (menu, rx)
+/// Whether somebody has asked their system for less motion.
+fn is_calm() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::is_calm();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
 }
 
+/// Whether this device is mainly used with fingers.
+fn has_finger() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::has_finger();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    web::start();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
-    let args = Args::parse();
+    native::main()
+}
 
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1200.0, 800.0])
-            .with_min_inner_size([
-                crate::style::MIN_WINDOW_WIDTH,
-                crate::style::MIN_WINDOW_HEIGHT,
-            ]),
-        ..Default::default()
-    };
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use std::path::PathBuf;
 
-    eframe::run_native(
-        "Beaker - Bird Image Analysis",
-        options,
-        Box::new(move |cc| {
-            style::setup_custom_style(&cc.egui_ctx);
+    use clap::Parser;
 
-            let use_native_menu =
-                cfg!(target_os = "macos") && std::env::var("USE_EGUI_MENU").is_err();
+    use crate::app::{App, Folders};
 
-            #[cfg(target_os = "macos")]
-            {
-                let mut app = BeakerApp::new(use_native_menu, args.image);
-                if use_native_menu {
-                    let (menu, rx) = create_native_menu();
-                    menu.init_for_nsapp();
-                    app.set_menu(menu, rx);
-                }
-                Ok(Box::new(app))
-            }
+    /// Name the birds in your photos, pick the best shots, cut the birds out and make collages
+    #[derive(Parser)]
+    #[command(version)]
+    struct Args {
+        /// Photos and folders to open, or files with the output of `beaker --json`
+        photos: Vec<PathBuf>,
+    }
 
-            #[cfg(not(target_os = "macos"))]
-            {
-                let app = BeakerApp::new(use_native_menu, args.image);
-                Ok(Box::new(app))
-            }
-        }),
-    )
+    pub fn main() -> eframe::Result {
+        let args = Args::parse();
+        let folder = |folder: Option<PathBuf>| Some(folder?.join("beaker-gui"));
+        let folders = Folders {
+            config: folder(dirs::config_dir()),
+            cache: folder(dirs::cache_dir()),
+            data: folder(dirs::data_dir()),
+        };
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_inner_size([1280.0, 800.0])
+                .with_min_inner_size([360.0, 480.0]),
+            ..Default::default()
+        };
+        // The menu that a Mac gets otherwise would quit while beaker is saving.
+        #[cfg(target_os = "macos")]
+        let options = eframe::NativeOptions {
+            event_loop_builder: Some(Box::new(|builder| {
+                use winit::platform::macos::EventLoopBuilderExtMacOS;
+                builder.with_default_menu(false);
+            })),
+            ..options
+        };
+        let app = |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, _> {
+            // X11 ignores this among the options.
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            Ok(Box::new(App::new(&cc.egui_ctx, args.photos, folders)))
+        };
+        eframe::run_native("Beaker", options, Box::new(app))
+    }
 }

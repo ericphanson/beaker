@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e1e1e" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Beaker">
+<meta name="description" content="Name the birds in your photos, pick the sharpest shots, cut the birds out and make collages. It all runs in your browser, and your photos stay on your device.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' blob: 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'">
+<title>Beaker</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fafafa; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; -webkit-tap-highlight-color: transparent }
+  @media (prefers-color-scheme: dark) { html, body { background: #1e1e1e; color: #f0f0f0 } }
+  #safe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+  #loading { position: fixed; inset: 0; display: grid; place-content: center; font: 17px/1.4 system-ui, sans-serif; color: #454545; text-align: center; padding: 24px }
+</style>
+<div id="safe"></div>
+<div id="loading"></div>
+<canvas id="beaker"></canvas>
+<script type="module">
+  const loading = document.getElementById('loading');
+  setTimeout(() => { loading.textContent ||= 'Loading beaker'; }, 700);
+  // Threads need headers that only the service worker adds here, so the first visit loads the page a second time.
+  const isolate = async () => {
+    const reloaded = `reloaded ${location.pathname}`;
+    if (crossOriginIsolated) return sessionStorage.removeItem(reloaded);
+    const { installing, waiting, active } = await navigator.serviceWorker.register('sw.js');
+    if (sessionStorage.getItem(reloaded)) return; // It did not help, so go on without threads
+    const worker = installing ?? waiting ?? active;
+    while (!['activated', 'redundant'].includes(worker.state)) {
+      await new Promise(resolve => worker.addEventListener('statechange', resolve, { once: true }));
+    }
+    sessionStorage.setItem(reloaded, 'yes');
+    location.reload();
+    await new Promise(() => {}); // Nothing may start before that
+  };
+  await isolate().catch(error => console.warn('No threads:', error));
+
+  try {
+    const { beaker } = await import('./app/page.js');
+    window.beaker = beaker;
+    const start = performance.now();
+    // The page and its worker run the same program.
+    const compiling = WebAssembly.compileStreaming(fetch('./app/beaker-gui_bg.wasm'));
+    const program = await import('./app/beaker-gui.js');
+    const compiled = await compiling;
+    const ready = program.default({ module_or_path: compiled });
+    beaker.wake = program.wake;
+    beaker.begin(compiled, program, ready);
+    await ready;
+    window.started = performance.now() - start;
+    loading.remove();
+    navigator.serviceWorker?.controller?.postMessage({ started: './app/' });
+  } catch (error) {
+    loading.textContent = 'Beaker cannot start in this browser. It needs WebAssembly and WebGL 2.';
+    throw error;
+  }
+</script>
+</html>

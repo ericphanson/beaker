@@ -1,0 +1,17 @@
+{
+  "pose": {
+    "inputs": "box+below:b9+b12",
+    "hidden": 32,
+    "pool_weight": 0.1,
+    "strength": 1e-3,
+    "threshold": 0.589,
+    "flight_threshold": 0.61
+  },
+  "habitat": {
+    "inputs": "all:b9+b12",
+    "hidden": 0,
+    "pool_weight": 0.3,
+    "strength": 1e-3,
+    "threshold": 0.464
+  }
+}

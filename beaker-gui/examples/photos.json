@@ -1,0 +1,327 @@
+[
+ {
+  "file": "african-oystercatcher-464715792.webp",
+  "title": "African Oystercatcher",
+  "author": "Andrew Deacon",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/464715792",
+  "cutout": {
+   "x": 346,
+   "y": 126,
+   "width": 888,
+   "height": 455
+  }
+ },
+ {
+  "file": "black-headed-lapwing-336495148.webp",
+  "title": "Black-headed Lapwing",
+  "author": "bobhunter2",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/336495148",
+  "cutout": {
+   "x": 511,
+   "y": 349,
+   "width": 340,
+   "height": 324
+  }
+ },
+ {
+  "file": "black-necked-woodpecker-316563191.webp",
+  "title": "Black-necked Woodpecker",
+  "author": "Manuel Roncal",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/316563191",
+  "cutout": {
+   "x": 38,
+   "y": 73,
+   "width": 842,
+   "height": 1327
+  }
+ },
+ {
+  "file": "boat-billed-heron-283675835.webp",
+  "title": "Boat-billed Heron",
+  "author": "Hugo Hulsberg",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/283675835",
+  "cutout": {
+   "x": 88,
+   "y": 280,
+   "width": 921,
+   "height": 787
+  }
+ },
+ {
+  "file": "brown-pelican-344553268.webp",
+  "title": "Brown Pelican",
+  "author": "Roxanne L",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/344553268",
+  "cutout": {
+   "x": 401,
+   "y": 45,
+   "width": 551,
+   "height": 1144
+  }
+ },
+ {
+  "file": "fasciated-tiger-heron-356713273.webp",
+  "title": "Fasciated Tiger-Heron",
+  "author": "Manuel Roncal",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/356713273",
+  "cutout": {
+   "x": 130,
+   "y": 415,
+   "width": 657,
+   "height": 687
+  }
+ },
+ {
+  "file": "green-backed-kingfisher-477467504.webp",
+  "title": "Green-backed Kingfisher",
+  "author": "Justin Philbois",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/477467504",
+  "cutout": {
+   "x": 220,
+   "y": 165,
+   "width": 689,
+   "height": 872
+  }
+ },
+ {
+  "file": "javan-banded-pitta-740805620.webp",
+  "title": "Javan Banded Pitta",
+  "author": "Don Wellmann",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/740805620",
+  "cutout": {
+   "x": 273,
+   "y": 315,
+   "width": 518,
+   "height": 328
+  }
+ },
+ {
+  "file": "killdeer-197056271.webp",
+  "title": "Killdeer",
+  "author": "Chrissy McClarren and Andy Reago",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/197056271",
+  "cutout": {
+   "x": 338,
+   "y": 291,
+   "width": 397,
+   "height": 443
+  }
+ },
+ {
+  "file": "killdeer-197056456.webp",
+  "title": "Killdeer",
+  "author": "Chrissy McClarren and Andy Reago",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/197056456",
+  "cutout": {
+   "x": 509,
+   "y": 284,
+   "width": 520,
+   "height": 565
+  }
+ },
+ {
+  "file": "killdeer-197056477.webp",
+  "title": "Killdeer",
+  "author": "Chrissy McClarren and Andy Reago",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/197056477",
+  "cutout": {
+   "x": 354,
+   "y": 310,
+   "width": 456,
+   "height": 464
+  }
+ },
+ {
+  "file": "killdeer-197056497.webp",
+  "title": "Killdeer",
+  "author": "Chrissy McClarren and Andy Reago",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/197056497",
+  "cutout": {
+   "x": 345,
+   "y": 289,
+   "width": 381,
+   "height": 418
+  }
+ },
+ {
+  "file": "killdeer-197056501.webp",
+  "title": "Killdeer",
+  "author": "Chrissy McClarren and Andy Reago",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/197056501",
+  "cutout": {
+   "x": 163,
+   "y": 272,
+   "width": 608,
+   "height": 545
+  }
+ },
+ {
+  "file": "killdeer-197056506.webp",
+  "title": "Killdeer",
+  "author": "Chrissy McClarren and Andy Reago",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/197056506",
+  "cutout": {
+   "x": 588,
+   "y": 130,
+   "width": 493,
+   "height": 584
+  }
+ },
+ {
+  "file": "lesson-s-motmot-174568487.webp",
+  "title": "Lesson's Motmot",
+  "author": "Dario Taraborelli",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/174568487",
+  "cutout": {
+   "x": 469,
+   "y": 137,
+   "width": 449,
+   "height": 756
+  }
+ },
+ {
+  "file": "little-lorikeet-671956215.webp",
+  "title": "Little Lorikeet",
+  "author": "Adam Jackson",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/671956215",
+  "cutout": {
+   "x": 647,
+   "y": 292,
+   "width": 403,
+   "height": 341
+  }
+ },
+ {
+  "file": "madagascar-jacana-452184974.webp",
+  "title": "Madagascar Jacana",
+  "author": "Лариса Артемьева",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/452184974",
+  "cutout": {
+   "x": 456,
+   "y": 112,
+   "width": 706,
+   "height": 766
+  }
+ },
+ {
+  "file": "north-island-robin-7682348.webp",
+  "title": "North Island Robin",
+  "author": "Peter de Lange",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/7682348",
+  "cutout": {
+   "x": 251,
+   "y": 83,
+   "width": 712,
+   "height": 1083
+  }
+ },
+ {
+  "file": "pale-yellow-robin-458573194.webp",
+  "title": "Pale-yellow Robin",
+  "author": "andrew2285",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/458573194",
+  "cutout": {
+   "x": 379,
+   "y": 79,
+   "width": 571,
+   "height": 899
+  }
+ },
+ {
+  "file": "puerto-rican-owl-341343748.webp",
+  "title": "Puerto Rican Owl",
+  "author": "Adam Jackson",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/341343748",
+  "cutout": {
+   "x": 471,
+   "y": 136,
+   "width": 416,
+   "height": 608
+  }
+ },
+ {
+  "file": "red-breasted-nuthatch-738809291.webp",
+  "title": "Red-breasted Nuthatch",
+  "author": "Adam Jackson",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/738809291",
+  "cutout": {
+   "x": 177,
+   "y": 258,
+   "width": 722,
+   "height": 466
+  }
+ },
+ {
+  "file": "red-capped-cardinal-86951171.webp",
+  "title": "Red-capped Cardinal",
+  "author": "Naturalist Tours",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/86951171",
+  "cutout": {
+   "x": 287,
+   "y": 239,
+   "width": 721,
+   "height": 451
+  }
+ },
+ {
+  "file": "red-kite-715111857.webp",
+  "title": "Red Kite",
+  "author": "Gordon Best",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/715111857",
+  "cutout": {
+   "x": 126,
+   "y": 49,
+   "width": 1172,
+   "height": 1048
+  }
+ },
+ {
+  "file": "rock-kestrel-595260035.webp",
+  "title": "Rock Kestrel",
+  "author": "Лариса Артемьева",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/595260035",
+  "cutout": {
+   "x": 254,
+   "y": 104,
+   "width": 902,
+   "height": 845
+  }
+ },
+ {
+  "file": "southern-lapwing-262790996.webp",
+  "title": "Southern Lapwing",
+  "author": "Hugo Hulsberg",
+  "license": "CC0 1.0",
+  "source": "https://www.inaturalist.org/photos/262790996",
+  "cutout": {
+   "x": 207,
+   "y": 0,
+   "width": 825,
+   "height": 1400
+  }
+ }
+]

@@ -1,0 +1,499 @@
+name,kind,repeat,control,truth,extra,photo,other,box,other_box,shows_1,sharpness_1,cause_1,grain_1,plumage_1,elsewhere_1,shows_2,sharpness_2,cause_2,grain_2,plumage_2,elsewhere_2,sharper_1,keep_1,sharper_2,keep_2
+028b80926dfa,one,0,,,,test1/inat/127621555.jpeg,,709.7 564.2 1070.2 811.1,,head,blurred,focus,some,plain,no,head,blurred,focus,some,plain,no,,,,
+0300ae3d14dd,one,0,,,,test1/inat/56232258.jpg,,443.5 296.9 1824.5 874.3,,head,sharp,none,none,patterned,no,head,soft,other,none,patterned,no,,,,
+0300ae3d14dd+,one,1,,,,test1/inat/56232258.jpg,,443.5 296.9 1824.5 874.3,,head,sharp,none,none,patterned,no,head,soft,other,none,patterned,no,,,,
+03c45f6d427c,one,0,,,headless,test1/inat/114794610.jpg,,776.7 1243.1 994.8 1407.6,,none,soft,other,none,unsure,no,body,soft,other,none,plain,no,,,,
+04a693498e6c,one,0,,,headless,test1/inat/582462526.jpg,,723.8 623.5 799.7 704.1,,body,soft,motion,some,plain,no,body,soft,motion,some,plain,no,,,,
+053e1ba32fd5,one,0,,,headless,test1/inat/274584331.jpg,,1340.7 751.3 1442.3 825.7,,body,blurred,focus,some,plain,no,head,soft,other,some,plain,no,,,,
+05d1e63360da,one,0,,,,test1/inat/12858845.jpeg,,402.4 333.6 695.5 432.3,,none,blurred,focus,some,unsure,no,none,blurred,focus,some,unsure,no,,,,
+0664b8561dc4,one,0,,,,test1/inat/337503244.jpeg,,312.6 162.1 1712.0 1213.3,,body,blurred,focus,some,plain,yes,body,blurred,focus,some,plain,yes,,,,
+06db80e1c52a,one,0,,,,test1/inat/61407042.jpeg,,623.5 451.7 1434.9 1244.2,,head,soft,focus,some,plain,no,head,soft,focus,some,plain,no,,,,
+0779b65c766e,one,0,,,headless,test1/inat/407424223.jpeg,,9.0 5.3 1939.8 1534.5,,none,sharp,none,none,unsure,no,body,sharp,none,none,plain,no,,,,
+078b063af38c,one,0,,,,test1/inat/575149865.jpg,,922.2 408.2 1217.6 1088.8,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+089dafe37df5,one,0,,,,test1/inat/83822259.jpg,,986.6 482.3 1243.8 707.7,,head,soft,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+089dafe37df5+,one,1,,,,test1/inat/83822259.jpg,,986.6 482.3 1243.8 707.7,,head,soft,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+0940b7dc61ab,one,0,,,,test1/inat/295529371.jpg,,833.9 759.0 899.5 952.7,,head,soft,other,none,patterned,no,head,soft,other,none,patterned,no,,,,
+0944801b22c8,one,0,,,small,test1/inat/62211839.jpg,,200.0 212.1 646.0 531.6,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+0b3edcfdf066,one,0,,,,test1/inat/272111543.jpg,,1424.4 88.0 1673.1 305.8,,none,blurred,focus,none,unsure,no,head,blurred,focus,none,plain,no,,,,
+0c1e39f94754,one,0,made blurred,blurred,,test1/inat/323632973.jpeg,,,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+0c516495eed7,one,0,,,,test1/inat/239938967.jpeg,,464.3 838.5 670.4 1011.4,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+0ce2f23d89a2,one,0,made sharp,sharp,,test1/inat/358881256.jpeg,,,,body,sharp,none,none,plain,no,body,sharp,none,none,plain,no,,,,
+0d0a627cd5c1,one,0,,,small,test1/inat/504870159.jpg,,651.1 266.2 1032.7 683.5,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+0d768a2a308d,one,0,,,,test1/inat/297164449.jpg,,296.2 500.2 1304.9 1061.1,,head,blurred,focus,none,plain,yes,head,blurred,focus,none,plain,yes,,,,
+0d803ba72f70,one,0,,,,test1/inat/484117811.jpg,,134.8 501.6 1924.7 1165.7,,none,sharp,none,none,unsure,no,body,sharp,none,none,plain,no,,,,
+0dee71fab6fe,one,0,,,,test1/inat/211202465.jpeg,,958.7 596.5 1187.9 755.4,,head,sharp,none,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+0e8cfe706491,one,0,,,,test1/inat/12215747.jpeg,,1297.9 547.5 1400.7 748.1,,body,blurred,other,none,plain,no,head,blurred,focus,none,plain,no,,,,
+0f67eb2f6356,one,0,,,,test1/inat/441069341.jpeg,,600.0 449.9 912.1 707.4,,head,soft,other,none,plain,no,head,sharp,none,none,plain,no,,,,
+0f67eb2f6356+,one,1,,,,test1/inat/441069341.jpeg,,600.0 449.9 912.1 707.4,,head,soft,other,none,plain,no,head,sharp,none,none,plain,no,,,,
+1072100ece80,one,0,,,,test1/inat/266280840.jpg,,659.9 1020.0 906.8 1239.8,,none,blurred,focus,none,unsure,no,head,blurred,focus,none,plain,no,,,,
+1072100ece80+,one,1,,,,test1/inat/266280840.jpg,,659.9 1020.0 906.8 1239.8,,none,blurred,focus,none,unsure,no,head,blurred,focus,none,plain,no,,,,
+10cbf75170e1,one,0,,,,test1/inat/320278387.jpg,,613.2 868.3 967.1 1426.0,,head,soft,focus,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+10f03a60d61a,one,0,,,small,test1/inat/111944958.jpeg,,950.8 440.8 1044.6 572.6,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+10fdcbdbd98d,one,0,,,,test1/inat/412041704.jpeg,,374.5 383.0 518.9 534.5,,head,soft,focus,some,plain,no,head,sharp,none,none,plain,no,,,,
+11fa22d59d6d,one,0,,,,test1/inat/332722649.jpg,,1016.2 645.2 1400.4 1041.9,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+1222bb0fd93e,one,0,,,,test1/inat/299894748.jpeg,,762.7 1113.5 876.8 1222.4,,head,soft,other,none,plain,no,head,soft,focus,none,plain,no,,,,
+12cc05909119,one,0,made blurred,blurred,,test1/inat/147946884.jpg,,,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+12f50b352674,one,0,,,headless,test1/inat/407424314.jpeg,,522.8 642.3 1704.0 1526.9,,none,sharp,none,none,unsure,no,body,sharp,none,none,plain,no,,,,
+14ea82248ebb,one,0,,,,test1/inat/6402348.jpg,,395.2 358.5 468.7 515.3,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+151d753478c4,one,0,,,,test1/inat/133490897.jpg,,268.7 340.3 287.6 370.2,,none,unsure,other,none,unsure,no,body,unsure,other,none,unsure,no,,,,
+156ae720fc7b,one,0,,,small,test1/inat/579496063.jpg,,979.3 1305.6 1090.5 1349.2,,head,sharp,none,none,plain,no,head,soft,focus,none,plain,no,,,,
+1794015af357,one,0,,,,test1/inat/574396941.jpg,,799.2 991.8 986.1 1137.7,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+18091e72806b,one,0,,,headless,test1/inat/187798311.jpeg,,589.1 907.3 645.2 985.4,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+188ce68e2d3e,one,0,,,,test1/inat/307220257.jpg,,312.1 440.3 912.8 777.4,,head,sharp,none,none,plain,no,head,sharp,none,none,patterned,no,,,,
+18cf77118cc1,one,0,,,,test1/inat/202267122.jpeg,,681.7 699.4 1018.6 929.6,,none,blurred,other,some,unsure,no,body,blurred,focus,none,unsure,no,,,,
+18fdf9591f37,one,0,,,headless,test1/inat/61108993.jpg,,359.5 780.7 709.8 1000.0,,head,soft,other,none,plain,no,head,soft,other,none,plain,no,,,,
+1ba6525be61d,one,0,,,,test1/inat/61666122.jpeg,,519.9 506.8 1578.1 915.9,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+1bb8c8cd65f0,one,0,,,headless,test1/inat/17954133.jpg,,721.0 320.8 1854.9 1276.9,,body,sharp,none,none,plain,no,body,sharp,none,none,plain,no,,,,
+1c0e6a197f69,one,0,,,headless,test1/inat/299303155.jpeg,,4.9 5.5 1080.4 1756.1,,head,sharp,none,none,plain,no,body,sharp,none,none,plain,no,,,,
+1cb802aac577,one,0,,,small,test1/inat/44854105.jpeg,,890.4 512.2 1017.8 758.9,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+1cfdcd3b4118,one,0,made sharp,sharp,,test1/inat/119736264.jpg,,,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+1e0e5cad98bc,one,0,,,,test1/inat/471611332.jpg,,572.1 215.6 1098.4 734.4,,head,blurred,focus,some,plain,no,head,blurred,focus,some,patterned,no,,,,
+1e3b2c8e843e,one,0,,,,test1/inat/156811085.jpeg,,9.5 226.7 1369.6 1835.8,,none,sharp,none,none,unsure,no,body,sharp,none,none,patterned,no,,,,
+1f197208affc,one,0,,,,test1/inat/416058988.jpeg,,558.3 524.6 1202.8 1290.7,,head,blurred,focus,some,patterned,no,head,blurred,focus,some,patterned,no,,,,
+2093db2ba45d,one,0,,,,test1/inat/380341793.jpg,,460.1 451.1 920.5 1458.6,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+2157d855d385,one,0,,,,test1/inat/442063866.jpg,,429.7 443.1 903.1 669.9,,head,soft,other,none,plain,no,head,soft,focus,none,plain,no,,,,
+223185eeee12,one,0,,,,test1/inat/7588614.jpeg,,975.0 422.2 1199.5 662.6,,body,blurred,motion,none,plain,no,body,blurred,focus,none,plain,no,,,,
+22bc7e11c68e,one,0,,,,test1/inat/179608767.jpg,,680.0 968.3 796.2 1028.7,,body,soft,other,none,plain,no,body,soft,other,none,plain,no,,,,
+246e0a5fe01f,one,0,,,,test1/inat/312307993.jpg,,518.7 544.5 877.6 1512.2,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+24d5fd32cdd7,one,0,,,,test1/inat/283812788.jpg,,356.0 482.0 991.8 1942.1,,body,soft,focus,none,plain,no,body,soft,focus,some,plain,no,,,,
+269a506afb74,one,0,made sharp,sharp,,test1/inat/431564599.jpg,,,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+26ee4d356c1c,one,0,,,,test1/inat/441824926.jpeg,,751.5 1038.7 1059.4 1203.2,,body,blurred,motion,none,unsure,yes,body,blurred,motion,none,unsure,yes,,,,
+26ee4d356c1c+,one,1,,,,test1/inat/441824926.jpeg,,751.5 1038.7 1059.4 1203.2,,body,blurred,motion,none,unsure,yes,body,blurred,motion,none,unsure,yes,,,,
+278ffbf0fdb7,one,0,,,,test1/inat/478837038.jpeg,,352.0 283.3 1006.2 1422.4,,none,sharp,none,none,unsure,no,body,sharp,none,none,plain,no,,,,
+27aa2e9bd1d9,one,0,,,,test1/inat/561857579.jpg,,676.2 467.5 751.2 596.3,,body,blurred,focus,some,plain,no,body,blurred,focus,some,plain,no,,,,
+2aa3ee40a4d9,one,0,made sharp,sharp,,test1/inat/67263117.jpg,,,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+2aaad43b9a1f,one,0,,,,test1/inat/29813889.jpeg,,874.7 721.6 1143.9 913.8,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+2cc636b3e071,one,0,,,small,test1/inat/4027580.jpg,,369.9 285.2 531.6 461.6,,body,soft,focus,some,plain,no,body,soft,focus,none,plain,no,,,,
+2daf2d7a4a83,one,0,,,,test1/inat/63303021.jpeg,,297.8 705.8 798.6 854.7,,head,soft,focus,some,plain,no,head,soft,focus,some,plain,no,,,,
+302423e9e61f,one,0,,,,test1/inat/1557803.jpg,,342.1 138.9 572.0 565.6,,head,soft,focus,none,patterned,no,head,sharp,none,none,plain,no,,,,
+31030b5b8588,one,0,,,,test1/inat/254100755.jpg,,74.7 757.7 272.3 1141.5,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+3175849727dd,one,0,,,,test1/inat/518546200.jpg,,1099.0 1016.6 1296.4 1362.6,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+322fe5103a0a,one,0,,,,test1/inat/531495710.jpg,,825.0 1301.3 1049.2 1588.7,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+322fe5103a0a+,one,1,,,,test1/inat/531495710.jpg,,825.0 1301.3 1049.2 1588.7,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+32ff4839e017,one,0,,,,test1/inat/473660551.jpeg,,1311.2 737.8 1422.0 841.6,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+34ba5a1e3e29,one,0,,,small,test1/inat/97734042.jpeg,,372.3 318.6 494.6 412.8,,body,blurred,focus,some,plain,no,head,blurred,focus,none,plain,no,,,,
+34f3c1b0b5b5,one,0,,,,test1/inat/148829330.jpg,,894.3 531.8 1133.9 1010.7,,body,soft,focus,strong,plain,no,body,unsure,other,strong,unsure,no,,,,
+34f3c1b0b5b5+,one,1,,,,test1/inat/148829330.jpg,,894.3 531.8 1133.9 1010.7,,body,soft,focus,strong,plain,no,body,unsure,other,strong,unsure,no,,,,
+365a6c6bcd9e,one,0,,,headless,test1/inat/53529970.jpg,,350.7 764.3 532.3 931.2,,body,soft,other,none,plain,no,body,blurred,focus,none,plain,no,,,,
+369a02b743f5,one,0,,,,test1/inat/354782283.jpeg,,417.1 244.0 565.7 414.3,,head,blurred,motion,some,plain,no,head,blurred,focus,none,plain,no,,,,
+3783bbd09262,one,0,,,,test1/inat/2512423.jpg,,1103.0 810.0 1281.2 1063.1,,head,soft,other,none,patterned,no,head,soft,other,none,patterned,no,,,,
+3897cc661abe,one,0,,,,test1/inat/144459299.jpg,,876.9 470.8 937.6 507.6,,body,soft,other,none,unsure,no,body,soft,other,none,plain,no,,,,
+3a0a03bf1056,one,0,,,,test1/inat/138474408.jpeg,,575.5 597.7 1042.5 906.6,,head,soft,focus,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+3b087f63b333,one,0,,,,test1/inat/3537236.jpg,,242.0 159.0 947.8 581.2,,head,blurred,motion,none,plain,no,head,blurred,focus,none,patterned,no,,,,
+3c333b592a4e,one,0,,,,test1/inat/70321590.jpg,,552.4 422.4 1011.6 683.3,,head,sharp,none,none,plain,no,head,soft,focus,none,plain,no,,,,
+3c826ba77796,one,0,,,,test1/inat/54553175.jpg,,263.3 268.1 589.6 804.2,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+3fa0ad22fee5,one,0,,,,test1/inat/259079657.jpg,,877.5 604.4 1177.1 796.5,,head,soft,focus,none,plain,no,head,sharp,none,none,plain,no,,,,
+40871167890d,one,0,,,,test1/inat/135944871.jpeg,,566.9 628.6 669.5 725.4,,body,blurred,focus,some,plain,no,body,blurred,focus,some,plain,no,,,,
+40871167890d+,one,1,,,,test1/inat/135944871.jpeg,,566.9 628.6 669.5 725.4,,body,blurred,focus,some,plain,no,body,blurred,focus,some,plain,no,,,,
+40ee7ffbd197,one,0,,,,test1/inat/39011348.jpeg,,387.0 284.1 669.5 474.4,,head,blurred,focus,some,plain,no,head,blurred,motion,some,plain,no,,,,
+42abe52d0ae5,one,0,,,,test1/inat/278386866.jpg,,136.5 1563.8 798.9 1882.8,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+42b2edc31bde,one,0,,,,test1/inat/213397148.jpeg,,869.8 722.3 1367.3 858.3,,head,blurred,focus,none,plain,no,head,blurred,motion,some,patterned,no,,,,
+447bae901999,one,0,,,,test1/inat/191836602.jpg,,507.5 422.8 623.4 499.6,,none,blurred,motion,none,unsure,no,none,blurred,motion,none,unsure,no,,,,
+44c7e80ebc0b,one,0,,,,test1/inat/22440301.jpeg,,690.0 984.1 738.6 1130.2,,head,blurred,focus,none,plain,no,body,blurred,focus,none,plain,no,,,,
+452207c5883e,one,0,,,,test1/inat/240864835.jpeg,,778.6 550.8 970.3 775.3,,head,soft,focus,some,plain,no,head,soft,focus,some,plain,no,,,,
+45ee34ad7e9b,one,0,,,headless,test1/inat/387540938.jpg,,100.7 202.0 697.8 347.0,,head,sharp,none,none,plain,no,head,sharp,none,none,patterned,no,,,,
+47ee7e97518e,one,0,,,,test1/inat/107017990.jpg,,610.5 1271.8 766.8 1503.9,,head,soft,other,some,plain,no,head,soft,focus,some,plain,no,,,,
+4955d67e5d7a,one,0,,,,test1/inat/583070449.jpg,,473.5 296.5 1556.2 764.5,,head,blurred,focus,none,plain,no,head,blurred,focus,some,plain,no,,,,
+4955d67e5d7a+,one,1,,,,test1/inat/583070449.jpg,,473.5 296.5 1556.2 764.5,,head,blurred,focus,none,plain,no,head,blurred,focus,some,plain,no,,,,
+49609a80e471,one,0,,,small,test1/inat/102594493.jpeg,,1053.2 722.5 1140.8 760.1,,head,sharp,none,none,patterned,no,body,sharp,none,none,patterned,no,,,,
+4966a92f0d3e,one,0,,,,test1/inat/4242795.jpg,,569.4 400.3 776.0 716.7,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+49ea5dc02f21,one,0,made blurred,blurred,,test1/inat/147586135.jpeg,,,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+49f1313d9211,one,0,,,,test1/inat/251580496.jpg,,96.6 887.1 1312.6 1550.2,,head,soft,motion,none,plain,yes,head,soft,motion,none,plain,yes,,,,
+4a63dfa17064,one,0,,,,test1/inat/253315841.jpg,,471.2 480.8 1342.8 1025.7,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+4a6762991d89,one,0,,,,test1/inat/15383199.jpg,,337.7 164.1 717.6 411.8,,head,soft,focus,none,plain,no,head,blurred,motion,none,plain,yes,,,,
+4ad95ff99cb0,one,0,,,headless,test1/inat/17954112.jpg,,522.9 490.8 1912.4 1399.9,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+4b21c7d31730,one,0,made blurred,blurred,,test1/inat/370027442.jpg,,,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+4ec0f4d0df9a,one,0,,,,test1/inat/192004781.jpg,,785.5 399.7 1307.2 795.4,,head,soft,other,none,plain,no,head,soft,other,none,plain,no,,,,
+4fa9e7adba49,one,0,,,,test1/inat/292169564.jpg,,17.2 591.3 930.1 1333.6,,head,soft,other,none,patterned,no,head,soft,other,none,patterned,no,,,,
+4fd58abb3703,one,0,,,,test1/inat/92838747.jpg,,709.3 489.0 1125.2 769.0,,head,soft,other,none,plain,no,head,soft,other,none,patterned,no,,,,
+5021197f7982,one,0,,,,test1/inat/314207593.jpeg,,302.3 398.4 1468.5 1530.8,,head,blurred,focus,none,plain,yes,head,blurred,focus,none,plain,yes,,,,
+50fb6ebf39f3,one,0,,,,test1/inat/157005931.jpeg,,481.8 509.2 680.5 711.7,,head,blurred,focus,none,unsure,no,head,blurred,focus,none,plain,no,,,,
+52db0ce01e52,one,0,,,,test1/inat/227784939.jpeg,,402.0 628.3 573.0 739.5,,head,soft,other,none,patterned,no,head,soft,other,none,plain,no,,,,
+52db0ce01e52+,one,1,,,,test1/inat/227784939.jpeg,,402.0 628.3 573.0 739.5,,head,soft,other,none,patterned,no,head,soft,other,none,plain,no,,,,
+54fef1284561,one,0,,,headless,test1/inat/358881228.jpeg,,390.4 733.3 594.9 988.9,,body,sharp,none,none,plain,no,body,sharp,none,none,plain,no,,,,
+55f80ba00082,one,0,,,,test1/inat/462356371.jpeg,,488.1 528.3 1364.2 1362.3,,head,sharp,none,none,plain,no,head,soft,focus,none,plain,no,,,,
+580ee30d99c4,one,0,,,,test1/inat/172425771.jpg,,912.2 465.3 1556.4 1049.0,,head,soft,focus,none,plain,no,head,soft,motion,none,plain,no,,,,
+5924de9c9e49,one,0,,,,test1/inat/177139696.jpeg,,652.8 464.8 1086.8 691.6,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+596b8c21ba56,one,0,,,,test1/inat/19036178.jpeg,,278.1 162.5 1281.0 655.2,,head,soft,focus,none,plain,yes,head,blurred,motion,none,plain,yes,,,,
+59ee11057341,one,0,,,headless,test1/inat/15419475.jpg,,904.2 346.1 1115.3 598.8,,body,blurred,motion,none,plain,no,body,soft,motion,none,plain,no,,,,
+59ee11057341+,one,1,,,headless,test1/inat/15419475.jpg,,904.2 346.1 1115.3 598.8,,body,blurred,motion,none,plain,no,body,soft,motion,none,plain,no,,,,
+5ab1d6fd5c0e,one,0,,,headless,test1/inat/361758530.jpeg,,766.8 969.8 948.1 1045.8,,head,sharp,none,none,plain,no,head,sharp,none,some,plain,no,,,,
+5af4985f8769,one,0,,,,test1/inat/186327988.jpeg,,555.2 938.5 640.3 1014.6,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+5e037210613a,one,0,,,,test1/inat/1574856.jpg,,371.8 501.7 1365.6 1135.8,,head,soft,focus,none,plain,no,body,blurred,focus,none,unsure,no,,,,
+6089c1495666,one,0,made sharp,sharp,,test1/inat/177992069.jpeg,,,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+638967ada7f9,one,0,,,,test1/inat/477406515.jpeg,,916.1 816.5 1294.8 1361.4,,head,soft,other,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+64cd6da78227,one,0,,,,test1/inat/225972503.jpeg,,606.2 549.3 1070.1 817.2,,body,soft,focus,some,plain,yes,body,soft,focus,none,plain,yes,,,,
+64d4c2bd7e41,one,0,,,,test1/inat/459087498.jpeg,,282.2 285.9 755.8 797.0,,head,soft,focus,none,patterned,no,head,soft,other,none,patterned,no,,,,
+65847bdf2ab9,one,0,,,,test1/inat/462746799.jpg,,697.3 606.4 1074.1 822.7,,none,soft,other,none,unsure,no,none,soft,other,none,unsure,no,,,,
+66f5357a0001,one,0,,,small,test1/inat/184364953.jpg,,702.0 998.7 802.0 1054.8,,body,soft,other,none,patterned,no,body,blurred,focus,none,unsure,no,,,,
+66ffdfc88dfb,one,0,,,,test1/inat/168442200.jpeg,,1337.9 1141.9 1594.7 1274.4,,head,blurred,focus,some,plain,no,head,blurred,focus,some,plain,no,,,,
+678bc95ef704,one,0,,,,test1/inat/104603382.jpg,,361.5 333.1 861.8 759.1,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+68a6f5b4c8c0,one,0,,,,test1/inat/432318809.jpg,,735.9 908.6 1355.9 1357.3,,none,blurred,focus,some,unsure,no,none,blurred,focus,strong,unsure,no,,,,
+694e7cc1ccb1,one,0,,,,test1/inat/427104449.jpeg,,526.5 871.7 1103.4 1100.6,,head,soft,other,none,plain,no,head,soft,other,none,plain,no,,,,
+6aec1b0cd1b7,one,0,,,,test1/inat/62120760.jpeg,,367.7 838.7 553.7 970.0,,body,blurred,focus,none,plain,no,body,blurred,focus,none,plain,no,,,,
+6cabc556acc2,one,0,,,,test1/inat/40111638.jpeg,,593.9 442.2 797.6 587.8,,head,soft,other,none,plain,no,head,soft,other,none,plain,no,,,,
+6e45fd945f51,one,0,,,,test1/inat/116316712.jpg,,288.9 329.2 819.1 797.3,,head,blurred,motion,none,patterned,no,head,blurred,motion,none,plain,no,,,,
+6ebe41c3aa71,one,0,,,small,test1/inat/397493824.jpg,,120.4 705.2 245.1 899.9,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+6fc90456fb82,one,0,,,,test1/inat/60116016.jpg,,568.9 374.3 1333.3 940.0,,head,blurred,focus,none,plain,yes,head,blurred,focus,none,plain,yes,,,,
+7042f82523cf,one,0,,,,test1/inat/304835497.jpeg,,789.6 508.0 856.2 550.4,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+72626ff412e3,one,0,,,headless,test1/inat/102594467.jpeg,,1072.7 673.0 1164.3 750.7,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+73abfd59ee7c,one,0,,,,test1/inat/446183170.jpeg,,190.9 684.2 1618.5 1484.5,,head,soft,focus,some,patterned,no,head,soft,focus,none,patterned,no,,,,
+743316c644b5,one,0,,,,test1/inat/490486517.jpg,,293.9 445.8 1250.1 1015.4,,body,blurred,other,none,patterned,no,body,soft,other,none,plain,no,,,,
+743e338be0ae,one,0,,,,test1/inat/406369867.jpg,,320.7 212.5 1665.5 1240.6,,head,soft,focus,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+743e338be0ae+,one,1,,,,test1/inat/406369867.jpg,,320.7 212.5 1665.5 1240.6,,head,soft,focus,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+75d5443e2a0c,one,0,,,,test1/inat/288675825.jpg,,963.4 693.0 1042.7 772.1,,body,blurred,focus,none,plain,yes,head,blurred,focus,none,plain,yes,,,,
+7609592849aa,one,0,,,,test1/inat/167895307.jpg,,638.6 993.1 828.5 1239.5,,none,blurred,other,none,unsure,no,body,blurred,focus,none,unsure,no,,,,
+77665956fba8,one,0,,,,test1/inat/269010990.jpg,,598.2 191.0 822.0 409.8,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+78449fb10a6c,one,0,,,,test1/inat/363978896.jpeg,,856.7 503.3 1627.6 814.7,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+7952fcaa2535,one,0,,,,test1/inat/62211826.jpg,,308.4 526.8 1482.8 1296.9,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+79c3db0398a3,one,0,,,,test1/inat/338191869.jpg,,1103.3 98.5 1461.9 555.5,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+7c2705a55e33,one,0,,,small,test1/inat/528186124.jpg,,641.7 1266.8 730.1 1371.5,,none,blurred,other,none,unsure,no,body,blurred,focus,none,plain,no,,,,
+7c8193e8ca82,one,0,,,small,test1/inat/361616629.jpeg,,932.0 372.1 1372.9 610.3,,none,blurred,focus,none,unsure,no,body,blurred,focus,some,unsure,no,,,,
+7d0dfd56a0b5,one,0,,,small,test1/inat/499925569.jpg,,856.0 1140.4 996.1 1384.5,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+7d4b349a7fc4,one,0,,,,test1/inat/192018056.jpg,,518.9 310.9 669.0 497.6,,head,soft,focus,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+7ee6fc45c68d,one,0,,,,test1/inat/146282103.jpeg,,471.4 128.4 867.0 331.7,,none,blurred,focus,some,unsure,no,none,blurred,focus,some,unsure,no,,,,
+7f92c11c7b30,one,0,made sharp,sharp,,test1/inat/326176960.jpg,,,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+7fbfdc08a380,one,0,made blurred,blurred,,test1/inat/15053210.jpg,,,,body,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+80fe6242bae7,one,0,,,,test1/inat/64998083.jpg,,193.4 631.6 1721.0 1373.2,,head,soft,focus,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+822918d8767b,one,0,,,,test1/commons/0a1773a0da64.jpg,,851.8 435.1 1560.7 1328.6,,head,sharp,none,none,patterned,no,head,sharp,none,none,plain,no,,,,
+82c353aa364e,one,0,,,headless,test1/inat/105813183.jpeg,,834.6 577.2 1226.6 838.6,,body,sharp,none,none,patterned,no,body,sharp,none,none,patterned,no,,,,
+830015594ea2,one,0,,,,test1/inat/53251818.jpg,,383.4 943.9 650.1 1123.3,,none,blurred,other,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+8430b30b74c2,one,0,,,headless,test1/inat/1487629.jpg,,649.1 729.9 975.1 1001.2,,body,soft,focus,none,plain,no,body,blurred,motion,none,plain,no,,,,
+84783dacdd6d,one,0,,,,test1/inat/596736498.jpg,,441.4 460.8 1622.9 1173.9,,head,blurred,motion,none,patterned,yes,head,blurred,motion,none,patterned,yes,,,,
+854e2b2f7a0b,one,0,,,,test1/inat/69604092.jpeg,,907.6 1010.5 1258.9 1264.8,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+857ff5c70f9f,one,0,,,small,test1/inat/120559364.jpg,,942.1 349.2 1134.4 546.7,,head,soft,focus,none,plain,no,head,soft,focus,some,plain,no,,,,
+8626c9d30d2d,one,0,,,,test1/inat/203872.jpg,,697.5 722.1 1018.9 913.4,,head,blurred,focus,some,plain,yes,head,blurred,focus,none,plain,no,,,,
+8626c9d30d2d+,one,1,,,,test1/inat/203872.jpg,,697.5 722.1 1018.9 913.4,,head,blurred,focus,some,plain,yes,head,blurred,focus,none,plain,no,,,,
+86def64d47ca,one,0,,,small,test1/inat/44854115.jpeg,,658.9 290.6 917.7 472.7,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+87a9171f4a10,one,0,,,,test1/inat/70052049.jpeg,,1053.5 382.9 1167.3 510.2,,head,blurred,focus,none,plain,no,head,blurred,focus,none,patterned,no,,,,
+88c745f72b18,one,0,,,,test1/inat/501821718.jpeg,,500.4 723.8 1187.7 1246.8,,none,blurred,focus,some,unsure,no,head,blurred,focus,some,unsure,no,,,,
+890f016dfeb0,one,0,,,,test1/inat/300850488.jpeg,,858.8 481.6 1173.3 834.3,,head,soft,other,none,plain,no,head,soft,other,none,plain,no,,,,
+890f016dfeb0+,one,1,,,,test1/inat/300850488.jpeg,,858.8 481.6 1173.3 834.3,,head,soft,other,none,plain,no,head,soft,other,none,plain,no,,,,
+894c3ec4a12d,one,0,,,,test1/inat/505089891.jpg,,325.0 1177.8 957.7 1548.8,,head,soft,other,none,patterned,no,head,soft,other,none,patterned,no,,,,
+894c3ec4a12d+,one,1,,,,test1/inat/505089891.jpg,,325.0 1177.8 957.7 1548.8,,head,soft,other,none,patterned,no,head,soft,other,none,patterned,no,,,,
+896ed3b20358,one,0,,,,test1/inat/190378769.jpg,,656.2 635.6 1187.2 1003.3,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+899d00db5e5b,one,0,,,,test1/inat/124275558.jpg,,409.7 469.7 983.1 770.0,,head,soft,focus,none,plain,no,head,soft,motion,none,plain,no,,,,
+8ac29c38e099,one,0,,,headless,test1/inat/240310773.jpeg,,1109.0 747.3 1363.0 845.4,,head,soft,focus,some,patterned,no,head,soft,focus,some,patterned,no,,,,
+8b6e215010f6,one,0,,,,test1/inat/103322707.jpeg,,1126.3 877.1 1515.7 1023.0,,head,soft,focus,some,plain,no,head,soft,focus,some,plain,no,,,,
+8db18f41dd96,one,0,made blurred,blurred,,test1/inat/3795756.jpg,,,,head,blurred,focus,none,patterned,no,head,blurred,focus,none,patterned,no,,,,
+8de143cc7100,one,0,,,,test1/inat/56263687.jpeg,,792.7 465.6 974.9 1054.7,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+8f1cc73f24b7,one,0,,,,test1/inat/286006996.jpg,,290.8 663.2 516.7 784.2,,body,soft,other,none,plain,no,body,soft,focus,none,plain,no,,,,
+9071b85fd5fb,one,0,,,,test1/inat/74014593.jpeg,,667.3 995.2 800.6 1153.6,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+90ad3c566a48,one,0,,,,test1/inat/576500907.jpg,,1408.3 740.6 1912.2 1039.5,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+90ad3c566a48+,one,1,,,,test1/inat/576500907.jpg,,1408.3 740.6 1912.2 1039.5,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+90d2f081687f,one,0,,,,test1/inat/361753205.jpeg,,724.3 533.0 1087.3 1154.9,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+916ae30f8359,one,0,,,,test1/inat/122167898.jpeg,,449.9 1142.3 598.6 1247.4,,body,blurred,other,none,plain,no,head,blurred,other,none,plain,no,,,,
+950207ce36f6,one,0,,,small,test1/inat/535356499.jpg,,1045.5 710.0 1119.0 847.6,,head,soft,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+96ca7b1b31d2,one,0,,,,test1/inat/20258150.jpg,,631.1 336.0 711.2 491.3,,body,soft,focus,none,plain,no,body,soft,focus,none,plain,no,,,,
+96f6991cd642,one,0,,,,test1/inat/106437208.jpeg,,791.0 599.8 1257.3 984.0,,head,soft,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+97674a6aa1ea,one,0,,,,test1/inat/435992040.jpeg,,478.0 487.4 719.7 955.1,,head,soft,focus,some,plain,no,head,soft,focus,some,plain,no,,,,
+97e759b34bfc,one,0,,,small,test1/inat/304853215.jpeg,,482.5 279.6 568.1 459.4,,head,soft,focus,none,patterned,no,head,blurred,other,none,patterned,no,,,,
+98bd2857503e,one,0,,,,test1/inat/366101021.jpeg,,361.9 368.0 858.5 1677.5,,head,sharp,none,some,plain,no,head,sharp,none,none,plain,no,,,,
+9989bd31823a,one,0,,,,test1/inat/326508480.jpg,,328.0 370.8 1494.3 944.4,,head,blurred,motion,some,plain,no,head,blurred,motion,some,plain,no,,,,
+99c2d2469b2f,one,0,,,,test1/inat/175573675.jpeg,,692.7 542.5 826.2 968.2,,head,blurred,focus,none,patterned,no,head,blurred,focus,none,patterned,no,,,,
+99d1c368c770,one,0,,,,test1/inat/534496199.jpg,,1072.8 691.1 1110.6 738.3,,body,soft,other,none,patterned,no,head,soft,focus,none,plain,no,,,,
+9a0a786d87d6,one,0,,,,test1/inat/37659003.jpg,,349.5 190.7 425.1 344.8,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+9b1e8860610c,one,0,,,headless,test1/inat/387540943.jpg,,223.7 326.0 407.3 409.5,,body,sharp,none,none,plain,no,body,soft,focus,none,patterned,no,,,,
+9d0c4ddd234d,one,0,,,,test1/inat/337409398.jpeg,,269.4 161.9 721.4 1668.8,,body,blurred,focus,some,plain,no,body,blurred,focus,some,plain,no,,,,
+9de309ad3b11,one,0,made blurred,blurred,,test1/inat/257290555.jpeg,,,,head,blurred,focus,none,patterned,no,head,blurred,focus,none,patterned,no,,,,
+9e6cd9c9506b,one,0,,,,test1/inat/326115842.jpg,,537.3 534.0 1558.7 835.7,,head,sharp,none,some,plain,no,head,soft,focus,none,plain,no,,,,
+9e6cd9c9506b+,one,1,,,,test1/inat/326115842.jpg,,537.3 534.0 1558.7 835.7,,head,sharp,none,some,plain,no,head,soft,focus,none,plain,no,,,,
+9e748615cde0,one,0,,,,test1/inat/271962313.jpeg,,524.9 1056.7 625.6 1100.3,,body,blurred,focus,none,plain,no,body,blurred,focus,none,unsure,no,,,,
+9eba447dcbad,one,0,,,,test1/inat/56737379.jpeg,,917.6 800.8 1077.7 846.3,,head,blurred,motion,none,plain,no,head,blurred,motion,none,plain,no,,,,
+9ee834089bc9,one,0,,,,test1/inat/399906294.jpeg,,626.5 529.4 823.0 1006.1,,head,blurred,focus,none,patterned,no,head,blurred,motion,none,patterned,no,,,,
+9f2121c5262f,one,0,,,small,test1/inat/504870133.jpg,,682.6 232.5 1027.5 637.5,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+9fd21141d0ba,one,0,,,,test1/inat/28033184.jpeg,,0.5 130.5 208.8 294.8,,head,blurred,motion,some,plain,no,head,blurred,motion,none,plain,no,,,,
+9fe167367baf,one,0,,,,test1/inat/12608338.jpeg,,948.5 562.6 1126.8 675.7,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+9fe167367baf+,one,1,,,,test1/inat/12608338.jpeg,,948.5 562.6 1126.8 675.7,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+9ffc03e04432,one,0,,,,test1/inat/359230038.jpg,,766.8 33.9 1112.7 712.9,,head,soft,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+a0be39136ee8,one,0,,,,test1/inat/172996197.jpeg,,357.7 143.3 615.4 359.1,,none,blurred,focus,some,unsure,no,none,blurred,other,none,unsure,no,,,,
+a0be39136ee8+,one,1,,,,test1/inat/172996197.jpeg,,357.7 143.3 615.4 359.1,,none,blurred,focus,some,unsure,no,none,blurred,other,none,unsure,no,,,,
+a0eeb01d34c5,one,0,,,,test1/inat/403809220.jpg,,1150.4 486.4 1328.6 734.9,,none,sharp,none,none,unsure,no,none,sharp,none,none,unsure,no,,,,
+a16eb2d4fc04,one,0,,,,test1/inat/174960831.jpeg,,294.0 840.7 466.1 1110.9,,none,blurred,other,none,unsure,no,body,blurred,focus,none,plain,no,,,,
+a176ad5a4d4e,one,0,,,,test1/inat/357561509.jpeg,,621.3 755.4 1199.0 916.3,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+a176ad5a4d4e+,one,1,,,,test1/inat/357561509.jpeg,,621.3 755.4 1199.0 916.3,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+a1c0b3d105d6,one,0,,,,test1/inat/496842420.jpeg,,773.0 530.5 879.1 592.0,,head,soft,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+a2ff179fb8bf,one,0,,,,test1/inat/104329412.jpeg,,433.8 762.2 811.4 1144.5,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+a38e6d3a2c4b,one,0,,,,test1/inat/105618874.jpeg,,751.7 722.7 950.0 942.1,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+a3ff4710f72e,one,0,made sharp,sharp,,test1/inat/15053199.jpg,,,,head,sharp,none,none,patterned,no,head,sharp,none,none,plain,no,,,,
+a6196848d146,one,0,,,,test1/inat/67373247.jpg,,730.2 315.2 1763.7 862.3,,head,soft,motion,none,plain,no,head,soft,focus,some,plain,no,,,,
+a645aa9369e4,one,0,,,headless,test1/inat/187798266.jpeg,,568.3 946.2 617.1 1014.9,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+a645aa9369e4+,one,1,,,headless,test1/inat/187798266.jpeg,,568.3 946.2 617.1 1014.9,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+a67f59dff371,one,0,,,,test1/inat/344800170.jpeg,,949.3 685.6 1087.7 858.1,,body,blurred,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+a6e44deb1e24,one,0,,,,test1/inat/4043512.jpg,,512.2 331.7 641.5 481.7,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+a73435ae79c3,one,0,,,small,test1/inat/535130115.jpg,,1076.8 756.5 1201.9 900.5,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+a9e4c992bce3,one,0,,,,test1/inat/257654975.jpeg,,116.4 851.5 1090.9 1463.9,,head,sharp,none,none,patterned,no,head,soft,other,none,patterned,no,,,,
+a9e4c992bce3+,one,1,,,,test1/inat/257654975.jpeg,,116.4 851.5 1090.9 1463.9,,head,sharp,none,none,patterned,no,head,soft,other,none,patterned,no,,,,
+ac730e9141b8,one,0,,,,test1/inat/129716583.jpeg,,223.3 450.3 905.0 860.3,,head,soft,focus,none,plain,no,head,sharp,none,none,plain,no,,,,
+ac9c492f7d58,one,0,,,,test1/inat/507142163.jpg,,224.4 966.5 399.7 1072.2,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+ad23c6283d98,one,0,,,small,test1/inat/62702956.jpeg,,564.9 971.0 684.4 1245.8,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+ad474725463f,one,0,,,,test1/inat/365146570.jpg,,545.0 600.6 1329.0 1560.6,,body,blurred,focus,some,patterned,no,body,blurred,focus,some,plain,no,,,,
+ad4eb980d137,one,0,,,,test1/inat/259964361.jpeg,,402.9 509.4 841.1 977.2,,head,blurred,other,none,unsure,no,body,blurred,other,none,plain,no,,,,
+b0695816bb43,one,0,,,,test1/inat/61938151.jpeg,,1116.6 740.8 1148.4 813.6,,head,soft,other,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+b16db568ebb6,one,0,made blurred,blurred,,test1/inat/106064849.jpg,,,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+b1e299204aff,one,0,,,small,test1/inat/103575866.jpeg,,840.6 700.9 975.1 832.9,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+b3cad91f462f,one,0,,,,test1/inat/504195498.jpg,,707.7 758.5 1026.3 932.8,,head,sharp,none,none,plain,no,head,soft,focus,none,plain,no,,,,
+b4ab30ea2b89,one,0,,,,test1/inat/14241234.jpg,,905.9 606.8 1122.7 782.4,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+b541e1c02b8c,one,0,,,,test1/inat/14221434.jpg,,582.0 398.6 1727.7 774.4,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+b6cfca535eb0,one,0,,,,test1/inat/174479124.jpeg,,627.1 292.5 835.8 449.2,,body,blurred,focus,none,plain,no,body,blurred,focus,some,plain,no,,,,
+b7257f708f92,one,0,,,headless,test1/inat/322576.jpg,,674.2 763.1 1030.3 1194.5,,none,blurred,motion,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+b79ea48b2908,one,0,made sharp,sharp,,test1/inat/185298887.jpg,,,,head,soft,focus,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+bad0af4fab60,one,0,,,,test1/inat/161186968.jpg,,172.7 385.9 463.4 527.5,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+bb1f01b7fe73,one,0,,,,test1/inat/285159072.jpg,,408.6 326.3 541.8 492.4,,head,soft,focus,strong,plain,no,head,soft,focus,strong,plain,no,,,,
+bb1f01b7fe73+,one,1,,,,test1/inat/285159072.jpg,,408.6 326.3 541.8 492.4,,head,soft,focus,strong,plain,no,head,soft,focus,strong,plain,no,,,,
+bb2bdf9a8379,one,0,,,,test1/inat/73723088.jpg,,548.8 910.3 740.8 989.9,,none,blurred,other,strong,unsure,no,none,blurred,other,some,unsure,no,,,,
+bc5ab5c64617,one,0,,,,test1/inat/402958710.jpeg,,523.9 915.3 673.5 1397.8,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+bce2e1927cee,one,0,,,,test1/inat/499624183.jpeg,,835.9 751.9 1239.1 1037.4,,none,soft,other,none,unsure,no,body,soft,other,none,plain,no,,,,
+bcfeb733cd5e,one,0,,,,test1/inat/390312476.jpeg,,817.9 692.7 874.8 782.1,,body,soft,other,none,plain,no,body,soft,other,none,plain,no,,,,
+bda4f3466a33,one,0,,,,test1/inat/463268734.jpeg,,1092.6 500.0 1483.8 711.7,,body,sharp,none,none,patterned,no,head,sharp,none,none,plain,no,,,,
+bfd64ccf8131,one,0,,,,test1/inat/482235776.jpeg,,540.5 414.6 731.5 660.2,,head,blurred,focus,none,patterned,no,body,blurred,focus,none,unsure,no,,,,
+c011e581de51,one,0,,,headless,test1/inat/61109004.jpg,,445.4 800.3 897.2 1063.8,,head,soft,other,none,plain,no,head,soft,other,none,plain,no,,,,
+c0499215f2a1,one,0,,,,test1/inat/459452932.jpeg,,628.3 858.2 1070.5 1386.8,,head,soft,focus,none,plain,no,head,soft,other,none,plain,no,,,,
+c22b03f340af,one,0,,,,test1/inat/67362567.jpg,,449.0 480.3 1272.2 1337.4,,head,sharp,none,some,patterned,no,head,sharp,none,none,plain,no,,,,
+c27c5dd157e9,one,0,,,small,test1/inat/304853218.jpeg,,647.3 446.7 743.8 580.2,,head,soft,focus,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+c2bcd6b8c842,one,0,,,,test1/inat/18055909.jpg,,818.7 983.8 1713.9 1554.4,,head,blurred,focus,some,plain,no,head,blurred,motion,some,plain,no,,,,
+c3d41cbe912e,one,0,,,,test1/inat/355408088.jpeg,,810.3 412.4 1032.6 735.1,,none,blurred,focus,some,unsure,no,none,blurred,focus,none,unsure,no,,,,
+c479da5700a7,one,0,,,,test1/inat/348632880.jpeg,,1.4 704.7 658.3 978.2,,body,soft,focus,none,patterned,no,head,soft,focus,none,plain,no,,,,
+c4fdec307ced,one,0,,,,test1/inat/188180764.jpeg,,1262.0 633.1 1701.0 1112.0,,body,blurred,focus,none,patterned,no,body,blurred,focus,none,patterned,no,,,,
+c710782e0ed3,one,0,,,,test1/inat/49072300.jpg,,1215.2 884.1 1276.2 920.1,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+c7733b4acbc0,one,0,,,,test1/inat/456484133.jpg,,855.6 436.1 1379.0 666.9,,head,soft,focus,none,patterned,yes,head,soft,focus,none,patterned,no,,,,
+c77f7e73c6e0,one,0,,,,test1/inat/579463989.jpg,,376.9 180.4 545.9 477.9,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+c83b5665fc3b,one,0,,,,test1/inat/497865944.jpg,,484.7 257.1 882.0 486.0,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+c846795b631a,one,0,made sharp,sharp,,test1/inat/172425821.jpg,,,,head,sharp,none,none,patterned,no,head,sharp,none,none,patterned,no,,,,
+c8bd2bae068c,one,0,,,,test1/inat/263167838.jpg,,719.2 1795.1 805.8 1844.9,,head,blurred,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+c8cb2a3ea1eb,one,0,,,,test1/inat/118504339.jpg,,351.9 1154.0 431.0 1273.6,,none,blurred,focus,some,unsure,no,none,blurred,focus,none,unsure,no,,,,
+c8cb2a3ea1eb+,one,1,,,,test1/inat/118504339.jpg,,351.9 1154.0 431.0 1273.6,,none,blurred,focus,some,unsure,no,none,blurred,focus,none,unsure,no,,,,
+c94c60d01b55,one,0,,,,test1/inat/240981820.jpeg,,751.0 756.4 881.9 914.2,,head,blurred,focus,none,plain,yes,head,blurred,focus,none,plain,yes,,,,
+c94f4173cfc6,one,0,,,,test1/inat/548958792.jpg,,522.9 746.8 653.6 995.0,,body,soft,other,none,patterned,no,body,soft,other,none,patterned,no,,,,
+c964f7969d00,one,0,,,,test1/inat/564106.jpg,,562.1 42.0 1121.1 1354.2,,head,sharp,none,some,patterned,no,head,sharp,none,some,patterned,no,,,,
+c9d50aa7423a,one,0,,,,test1/inat/293050498.jpeg,,904.8 702.4 1066.2 895.4,,head,blurred,focus,some,plain,no,head,blurred,focus,none,plain,no,,,,
+ca652b26d100,one,0,,,,test1/inat/177770035.jpeg,,717.1 284.6 1201.7 1171.3,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+cb03243b3582,one,0,,,,test1/inat/579493290.jpg,,8.5 433.8 460.0 685.2,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,yes,,,,
+cb48dbe9900b,one,0,,,,test1/inat/385702659.jpeg,,339.7 743.4 591.7 1025.8,,body,soft,other,none,plain,no,body,soft,other,none,plain,no,,,,
+ce39af297c4d,one,0,,,,test1/inat/36757887.jpg,,573.8 318.9 889.0 538.0,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+cec12d5b889f,one,0,,,,test1/inat/69897528.jpeg,,810.2 446.9 1590.5 1364.0,,none,blurred,focus,some,unsure,yes,body,blurred,focus,some,unsure,yes,,,,
+cec12d5b889f+,one,1,,,,test1/inat/69897528.jpeg,,810.2 446.9 1590.5 1364.0,,none,blurred,focus,some,unsure,yes,body,blurred,focus,some,unsure,yes,,,,
+ced8f6407dea,one,0,,,,test1/inat/24371618.jpg,,194.1 508.7 605.3 818.1,,head,soft,focus,none,patterned,no,head,soft,focus,none,patterned,no,,,,
+cfab2449217e,one,0,,,,test1/inat/91103823.jpeg,,917.5 554.8 1167.0 1130.3,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+cff9970e6830,one,0,,,,test1/inat/324857236.jpeg,,276.5 951.1 484.7 1107.4,,head,blurred,other,none,plain,no,head,blurred,focus,none,unsure,no,,,,
+d07e5ef8c987,one,0,,,,test1/inat/104331037.jpeg,,1078.4 726.1 1138.7 817.5,,none,soft,focus,some,unsure,no,none,soft,focus,none,unsure,no,,,,
+d3e6cea21e58,one,0,,,,test1/inat/598692537.jpg,,41.7 384.4 551.3 756.0,,none,soft,other,none,unsure,no,none,soft,other,none,unsure,no,,,,
+d4464a6730c7,one,0,,,,test1/inat/36304052.jpg,,660.9 382.4 966.2 588.2,,head,sharp,none,none,plain,no,head,soft,focus,none,plain,no,,,,
+d4a2b2a6415a,one,0,,,small,test1/inat/564772527.jpg,,758.9 1117.6 803.4 1198.4,,none,unsure,other,none,unsure,no,body,unsure,other,none,plain,no,,,,
+d64d560bd464,one,0,,,headless,test1/inat/30411579.jpg,,1111.3 134.2 1980.3 849.9,,head,soft,motion,none,plain,no,body,soft,motion,none,plain,no,,,,
+d681cf67bfdc,one,0,,,,test1/inat/212873203.jpg,,337.9 403.6 794.9 1303.3,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+d6866063847e,one,0,,,,test1/inat/378605911.jpeg,,518.4 537.1 726.4 723.0,,body,blurred,other,none,plain,yes,body,soft,other,none,unsure,yes,,,,
+d6ea0634db8a,one,0,,,,test1/inat/108843.jpg,,979.6 632.4 1150.2 1068.4,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+d6ea0634db8a+,one,1,,,,test1/inat/108843.jpg,,979.6 632.4 1150.2 1068.4,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+d94e4c7e9828,one,0,,,,test1/inat/38519304.jpg,,422.4 230.6 719.8 584.6,,head,blurred,focus,none,plain,no,head,blurred,focus,some,plain,no,,,,
+d94e4c7e9828+,one,1,,,,test1/inat/38519304.jpg,,422.4 230.6 719.8 584.6,,head,blurred,focus,none,plain,no,head,blurred,focus,some,plain,no,,,,
+d9aa3ec0fb91,one,0,,,,test1/inat/578299737.jpg,,589.5 858.8 801.6 1111.8,,none,blurred,focus,none,unsure,no,body,blurred,focus,none,plain,no,,,,
+da883ba5e66f,one,0,,,headless,test1/inat/74910607.jpeg,,107.7 88.2 1542.4 1548.2,,body,soft,focus,strong,plain,no,body,soft,focus,strong,plain,yes,,,,
+dac847a7adda,one,0,made sharp,sharp,,test1/inat/53972396.jpg,,,,head,sharp,none,none,patterned,no,head,sharp,none,none,plain,no,,,,
+db96e7d4b52a,one,0,,,,test1/inat/180226527.jpg,,947.8 986.6 1011.6 1051.0,,body,soft,other,none,plain,no,body,soft,other,none,plain,no,,,,
+dca66cf12601,one,0,,,,test1/inat/106402066.jpg,,832.2 804.0 1028.1 1043.1,,none,blurred,focus,none,unsure,no,none,blurred,focus,none,unsure,no,,,,
+ddcec4b4d80f,one,0,,,,test1/inat/368226007.jpeg,,943.0 450.7 1335.7 1147.2,,head,sharp,none,none,patterned,no,head,sharp,none,none,plain,no,,,,
+de659b5b3361,one,0,,,,test1/inat/363625193.jpeg,,342.5 129.2 1018.0 1010.0,,head,sharp,none,none,patterned,no,head,sharp,none,none,plain,no,,,,
+deb84d58f51f,one,0,,,,test1/inat/363434675.jpg,,507.1 296.7 1618.9 1800.9,,head,sharp,none,some,plain,no,head,sharp,none,some,plain,no,,,,
+dfc2b891cd4f,one,0,,,,test1/inat/21794161.jpg,,837.0 556.1 1592.1 1066.8,,head,blurred,motion,none,patterned,no,head,blurred,motion,none,patterned,no,,,,
+dfe347d7ee90,one,0,,,,test1/inat/147251377.jpg,,758.8 580.0 1329.7 830.3,,head,soft,focus,strong,plain,no,head,soft,focus,strong,plain,no,,,,
+e0ffa9ede972,one,0,,,,test1/inat/313741736.jpg,,891.2 391.4 1319.6 976.9,,body,blurred,focus,some,plain,no,body,blurred,focus,some,plain,no,,,,
+e2f773119bc5,one,0,,,,test1/inat/346261736.jpeg,,710.6 635.3 1129.3 843.3,,head,blurred,focus,none,patterned,no,body,blurred,focus,some,patterned,no,,,,
+e58613a4b1dd,one,0,,,headless,test1/inat/478837144.jpeg,,179.3 759.5 256.6 841.2,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+e6ff9a0008e9,one,0,,,,test1/inat/405784096.jpeg,,1180.3 597.2 2028.4 906.9,,head,soft,other,none,plain,no,head,soft,focus,none,plain,no,,,,
+e7c64cda1d9e,one,0,,,headless,test1/inat/273408797.jpeg,,904.7 516.6 1078.1 762.5,,none,blurred,focus,some,unsure,no,body,blurred,focus,some,plain,yes,,,,
+e9605db03071,one,0,,,,test1/inat/269904615.jpeg,,916.8 570.3 1060.4 810.8,,head,soft,focus,some,patterned,no,head,soft,focus,some,patterned,no,,,,
+e9c524524a74,one,0,,,,test1/inat/43912395.jpg,,727.2 908.8 913.3 1413.9,,none,blurred,focus,none,unsure,no,none,blurred,other,none,unsure,no,,,,
+ec795b047d3a,one,0,,,,test1/inat/555670.jpg,,138.0 149.8 1807.8 997.8,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+ed1efaeb65c7,one,0,,,,test1/inat/36760334.jpg,,905.6 306.9 1251.2 814.8,,head,soft,other,none,patterned,no,head,blurred,focus,none,patterned,no,,,,
+ee00e1ed48d8,one,0,,,,test1/inat/33891609.jpg,,809.6 1071.7 920.9 1210.5,,body,blurred,other,none,plain,no,body,soft,focus,none,plain,no,,,,
+ee033dee3d55,one,0,made blurred,blurred,,test1/inat/67263113.jpg,,,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+f03d863c251f,one,0,,,headless,test1/inat/240310715.jpeg,,1076.1 757.0 1323.3 951.7,,head,sharp,none,some,patterned,no,head,soft,focus,some,patterned,no,,,,
+f1a9ffbac19c,one,0,,,,test1/inat/324205927.jpeg,,323.8 200.7 866.9 677.3,,head,soft,other,none,plain,no,head,sharp,none,none,plain,no,,,,
+f1ffa9515c78,one,0,,,,test1/inat/469067296.jpg,,415.3 578.6 773.1 874.9,,head,blurred,focus,some,plain,yes,head,blurred,focus,some,plain,yes,,,,
+f23aaa720fc3,one,0,,,,test1/inat/34149894.jpeg,,340.2 72.7 790.4 872.1,,none,blurred,focus,some,unsure,no,head,blurred,focus,none,plain,no,,,,
+f263260df9f2,one,0,,,,test1/inat/27805325.jpeg,,557.9 492.1 827.1 800.4,,head,blurred,focus,none,plain,no,head,blurred,focus,some,plain,no,,,,
+f263260df9f2+,one,1,,,,test1/inat/27805325.jpeg,,557.9 492.1 827.1 800.4,,head,blurred,focus,none,plain,no,head,blurred,focus,some,plain,no,,,,
+f363856bf0f4,one,0,,,,test1/inat/275225150.jpeg,,985.3 478.3 1207.7 974.9,,head,soft,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+f3b370071af5,one,0,,,,test1/inat/338371415.jpeg,,763.7 697.5 1166.3 944.3,,head,sharp,none,none,patterned,no,head,sharp,none,none,plain,no,,,,
+f4a25bccbaf6,one,0,,,,test1/inat/594442231.jpg,,902.3 936.7 1472.3 1477.4,,head,sharp,none,none,plain,no,head,sharp,none,none,plain,no,,,,
+f76951b1f38d,one,0,made blurred,blurred,,test1/inat/170141022.jpeg,,,,head,blurred,focus,none,plain,no,head,blurred,focus,none,plain,no,,,,
+f7b1b79ca233,one,0,,,headless,test1/inat/39412186.jpeg,,889.4 868.5 1110.7 1115.2,,head,soft,other,none,plain,no,head,soft,other,none,plain,no,,,,
+f8e1b04e7ee6,one,0,,,,test1/inat/29457671.jpg,,486.2 1140.0 605.7 1210.4,,none,blurred,focus,some,unsure,no,none,blurred,focus,none,unsure,no,,,,
+f92bf6dc3469,one,0,,,,test1/inat/32384118.jpg,,505.3 1639.7 923.2 2019.5,,none,sharp,none,none,unsure,no,none,sharp,none,none,unsure,no,,,,
+f9843a9305a3,one,0,,,,test1/inat/12315463.jpg,,686.5 427.1 864.5 524.8,,none,soft,other,some,unsure,no,head,blurred,other,some,unsure,no,,,,
+fade55047577,one,0,,,,test1/inat/578296606.jpg,,284.8 954.9 1174.9 1615.4,,head,soft,other,none,plain,no,head,soft,focus,none,plain,no,,,,
+fb6c09406647,one,0,,,,test1/inat/459476427.jpeg,,1035.2 841.8 1161.8 996.2,,body,blurred,focus,none,plain,no,body,blurred,focus,some,plain,no,,,,
+fd76e27be734,one,0,,,headless,test1/inat/299303186.jpeg,,7.9 0.4 2040.6 1275.4,,body,sharp,none,none,plain,no,body,sharp,none,none,plain,no,,,,
+fdb0e6803f92,one,0,,,,test1/inat/529374711.jpg,,381.4 950.2 568.3 1106.2,,body,blurred,focus,none,plain,no,body,blurred,focus,none,plain,no,,,,
+ff42ee79555c,one,0,,,,test1/inat/6408900.jpeg,,1184.2 474.0 1421.2 936.3,,head,blurred,focus,none,plain,yes,head,blurred,focus,none,plain,yes,,,,
+ff8524596847,one,0,,,,test1/inat/188374897.jpeg,,1071.5 520.9 1152.6 608.9,,head,soft,focus,none,plain,no,head,soft,focus,none,plain,no,,,,
+0036a42069a5,two,0,,,,test1/inat/136653537.jpg,test1/inat/136653556.jpg,594.5 408.4 1259.2 1410.9,272.4 612.3 1256.0 1543.8,,,,,,,,,,,,,first,first,first,first
+0036a42069a5+,two,1,,,,test1/inat/136653537.jpg,test1/inat/136653556.jpg,594.5 408.4 1259.2 1410.9,272.4 612.3 1256.0 1543.8,,,,,,,,,,,,,first,first,first,first
+0130ec260f81,two,0,,,,test1/inat/136653284.jpg,test1/inat/136654978.jpg,735.2 459.7 960.0 1038.4,909.4 608.4 1131.1 1005.5,,,,,,,,,,,,,second,second,second,second
+0130ec260f81+,two,1,,,,test1/inat/136653284.jpg,test1/inat/136654978.jpg,735.2 459.7 960.0 1038.4,909.4 608.4 1131.1 1005.5,,,,,,,,,,,,,second,second,second,second
+01c85a5ef3c2,two,0,blurred on purpose,first,,test1/inat/145224112.jpeg,test1/inat/145224112.jpeg,,,,,,,,,,,,,,,first,first,first,first
+02cfd84a448e,two,0,,,,test1/inat/500510857.jpg,test1/inat/500510817.jpg,602.1 760.4 1236.6 1467.3,444.5 1031.4 1078.2 1322.3,,,,,,,,,,,,,second,second,second,second
+041ae6b968db,two,0,,,,test1/inat/326176911.jpg,test1/inat/326176919.jpg,586.1 226.8 1600.8 1205.5,478.4 117.5 1572.0 1164.2,,,,,,,,,,,,,first,first,first,first
+07b18be63799,two,0,dpdd,first,,dpdd-1P0A1015/1280-768/sharp,dpdd-1P0A1015/1280-768/blurred,,,,,,,,,,,,,,,first,first,first,first
+0825a9cba98f,two,0,,,,test1/inat/172490859.jpg,test1/inat/172490854.jpg,295.5 526.3 1008.1 988.1,425.0 456.0 954.5 957.7,,,,,,,,,,,,,first,first,first,first
+09cd3f4adb51,two,0,,,,test1/inat/167977405.jpg,test1/inat/167977425.jpg,811.5 428.3 1755.5 1077.1,708.0 221.9 1919.1 1049.9,,,,,,,,,,,,,same,same,second,second
+0b259f722fe1,two,0,,,,test1/inat/114329937.jpg,test1/inat/114329874.jpg,902.2 698.4 1081.8 920.7,949.9 508.4 1135.1 724.3,,,,,,,,,,,,,second,second,second,second
+0fe7cb41fc88,two,0,,,one head,test1/inat/182619664.jpeg,test1/inat/182619672.jpeg,493.0 219.5 2041.6 1355.8,335.8 373.3 1933.9 1053.8,,,,,,,,,,,,,same,second,same,second
+12728feaafd7,two,0,,,one head,test1/inat/148859604.jpg,test1/inat/148859596.jpg,857.9 577.7 1017.8 690.7,945.6 576.2 1055.8 664.4,,,,,,,,,,,,,same,first,same,first
+12fa674d976e,two,0,,,,test1/inat/337002467.jpeg,test1/inat/337002502.jpeg,338.1 299.6 1247.3 1135.3,274.5 223.0 1306.5 1077.9,,,,,,,,,,,,,second,second,second,second
+12fa674d976e+,two,1,,,,test1/inat/337002467.jpeg,test1/inat/337002502.jpeg,338.1 299.6 1247.3 1135.3,274.5 223.0 1306.5 1077.9,,,,,,,,,,,,,second,second,second,second
+13e624b19e16,two,0,blurred on purpose,first,,test1/inat/184582109.jpg,test1/inat/184582109.jpg,,,,,,,,,,,,,,,first,first,first,first
+14e774b14dcc,two,0,realblur,first,,realblur-160-18/512-256/sharp,realblur-160-18/512-256/blurred,,,,,,,,,,,,,,,first,first,first,first
+180319728c65,two,0,blurred on purpose,first,,test1/inat/114634571.jpg,test1/inat/114634571.jpg,,,,,,,,,,,,,,,first,first,first,first
+1908070c1e6e,two,0,,,,test1/inat/114629528.jpg,test1/inat/114629531.jpg,156.9 202.7 1103.5 1032.0,232.2 215.8 1187.8 1071.9,,,,,,,,,,,,,second,second,same,second
+1b36e11fc6c0,two,0,,,,test1/inat/21065186.jpg,test1/inat/21065327.jpg,853.8 532.6 1166.2 1323.8,854.8 527.0 1159.1 1321.6,,,,,,,,,,,,,same,first,same,first
+1f26b0c57833,two,0,,,,test1/inat/38105850.jpeg,test1/inat/38105843.jpeg,695.6 583.4 1333.3 822.8,506.5 540.8 1216.7 721.9,,,,,,,,,,,,,first,first,first,first
+1f542748821c,two,0,,,,test1/inat/113757134.jpeg,test1/inat/113757131.jpeg,894.0 737.6 1227.6 1146.8,902.0 708.7 1257.4 1090.9,,,,,,,,,,,,,second,second,second,second
+208e257a0d2b,two,0,,,,test1/inat/304845092.jpeg,test1/inat/304844820.jpeg,555.2 494.7 653.2 721.7,577.3 496.6 678.5 724.5,,,,,,,,,,,,,same,second,same,second
+20908b255df2,two,0,,,,test1/inat/61109294.jpg,test1/inat/61109283.jpg,120.4 830.6 295.5 1005.3,327.0 942.0 469.7 1064.4,,,,,,,,,,,,,first,first,first,first
+20908b255df2+,two,1,,,,test1/inat/61109294.jpg,test1/inat/61109283.jpg,120.4 830.6 295.5 1005.3,327.0 942.0 469.7 1064.4,,,,,,,,,,,,,first,first,first,first
+233230d4fc51,two,0,,,,test1/inat/147946114.jpg,test1/inat/147946045.jpg,877.3 575.1 1177.0 903.0,851.4 584.5 1147.5 920.7,,,,,,,,,,,,,same,same,same,first
+24321bd8affb,two,0,,,,test1/inat/478187270.jpeg,test1/inat/478187274.jpeg,490.9 359.7 804.9 712.1,495.4 358.4 805.6 704.9,,,,,,,,,,,,,same,same,second,second
+25e22030a598,two,0,,,,test1/inat/4242850.jpg,test1/inat/4242851.jpg,258.8 294.1 423.8 471.3,418.1 335.9 553.4 576.7,,,,,,,,,,,,,second,second,second,second
+28422ab42c62,two,0,,,,test1/inat/317920563.jpg,test1/inat/317921705.jpg,607.5 538.7 1146.5 1032.6,548.0 583.0 1087.8 1058.8,,,,,,,,,,,,,same,second,same,second
+29299df5500f,two,0,the same twice,same,,test1/inat/441534515.jpeg,test1/inat/441534515.jpeg,,,,,,,,,,,,,,,same,same,first,first
+2a06655cfc69,two,0,,,,test1/inat/59933508.jpeg,test1/inat/59933367.jpeg,875.0 144.7 1228.7 1043.9,894.6 305.0 1145.1 1014.9,,,,,,,,,,,,,second,second,same,second
+2ace73d72002,two,0,,,,test1/inat/182338595.jpeg,test1/inat/182338608.jpeg,198.2 96.2 1102.0 1073.9,181.5 133.3 1100.2 962.4,,,,,,,,,,,,,second,second,same,second
+2e32b99845e0,two,0,dpdd,first,,dpdd-1P0A2501/1280-768/sharp,dpdd-1P0A2501/1280-768/blurred,,,,,,,,,,,,,,,first,first,first,first
+2ed92c3c9ae0,two,0,,,,test1/inat/398329998.jpg,test1/inat/398329958.jpg,1011.2 585.8 1433.0 780.6,1014.8 525.7 1463.7 727.6,,,,,,,,,,,,,same,first,same,first
+2ed92c3c9ae0+,two,1,,,,test1/inat/398329998.jpg,test1/inat/398329958.jpg,1011.2 585.8 1433.0 780.6,1014.8 525.7 1463.7 727.6,,,,,,,,,,,,,same,first,same,first
+2f13eb42d6c4,two,0,,,,test1/inat/488347400.jpeg,test1/inat/488347386.jpeg,76.9 395.3 1234.7 1107.2,447.0 615.1 1462.6 1522.2,,,,,,,,,,,,,first,first,first,first
+305645b24715,two,0,,,,test1/inat/429711122.jpg,test1/inat/429711149.jpg,100.8 762.5 1651.1 1297.7,155.1 802.5 1511.1 1287.8,,,,,,,,,,,,,second,second,second,second
+3282741f8869,two,0,dpdd,first,,dpdd-1P0A2167/1280-768/sharp,dpdd-1P0A2167/1280-768/blurred,,,,,,,,,,,,,,,first,first,first,first
+383b46410eea,two,0,blurred on purpose,first,,test1/inat/259181157.jpeg,test1/inat/259181157.jpeg,,,,,,,,,,,,,,,first,first,first,first
+39eabfe18aaf,two,0,,,,test1/inat/368550253.jpeg,test1/inat/368550208.jpeg,922.9 688.0 1148.4 796.3,864.7 713.7 1120.2 824.3,,,,,,,,,,,,,second,second,second,second
+3b1058e0d506,two,0,,,,test1/inat/431637067.jpeg,test1/inat/431637095.jpeg,317.9 468.5 473.5 772.2,316.2 594.4 448.7 868.9,,,,,,,,,,,,,first,first,first,first
+3bca865b530d,two,0,,,,test1/inat/319177379.jpeg,test1/inat/319177319.jpeg,769.4 988.2 1111.4 1367.9,800.6 1068.1 1134.0 1433.2,,,,,,,,,,,,,same,first,same,first
+3cefdcf5c66a,two,0,,,,test1/inat/145037039.jpeg,test1/inat/145037028.jpeg,135.0 144.7 1002.1 994.2,141.9 254.8 982.6 1108.5,,,,,,,,,,,,,first,first,same,first
+3d2243974073,two,0,,,,test1/inat/4553997.jpg,test1/inat/3648347.jpg,54.7 488.1 2005.1 941.4,124.2 409.7 1874.5 925.3,,,,,,,,,,,,,second,second,second,second
+3d5e0a97a987,two,0,realblur,first,,realblur-253-18/512-256/sharp,realblur-253-18/512-256/blurred,,,,,,,,,,,,,,,first,first,first,first
+3e6912bde94b,two,0,,,,test1/inat/187818504.jpeg,test1/inat/187818752.jpeg,616.5 902.5 840.4 1011.3,650.8 778.7 811.2 877.4,,,,,,,,,,,,,second,second,same,second
+3f52352de3b1,two,0,,,,test1/inat/37646571.jpg,test1/inat/37646511.jpg,577.1 520.5 759.2 714.1,539.0 573.3 763.9 728.7,,,,,,,,,,,,,second,second,second,second
+414f8a457052,two,0,realblur,first,,realblur-078-15/512-256/sharp,realblur-078-15/512-256/blurred,,,,,,,,,,,,,,,first,first,first,first
+41cf6ab36b40,two,0,,,,test1/inat/274428656.jpg,test1/inat/274429170.jpg,705.0 617.2 1273.5 1050.0,814.4 626.5 1116.5 1101.0,,,,,,,,,,,,,second,second,second,second
+4742ec34ec49,two,0,,,,test1/inat/53250596.jpg,test1/inat/53250600.jpg,681.3 974.6 858.9 1201.2,658.7 950.7 828.1 1199.1,,,,,,,,,,,,,second,second,second,second
+4742ec34ec49+,two,1,,,,test1/inat/53250596.jpg,test1/inat/53250600.jpg,681.3 974.6 858.9 1201.2,658.7 950.7 828.1 1199.1,,,,,,,,,,,,,second,second,second,second
+47d9e5f900e6,two,0,,,,test1/inat/28011695.jpg,test1/inat/28011701.jpg,650.9 148.8 1194.2 1244.9,311.8 155.4 1172.2 1080.2,,,,,,,,,,,,,same,second,first,second
+4843e3f9e8c5,two,0,,,,test1/inat/42965471.jpg,test1/inat/42965494.jpg,511.7 882.4 701.1 981.0,646.7 788.5 875.1 893.4,,,,,,,,,,,,,first,first,first,first
+48b69712ee20,two,0,dpdd,first,,dpdd-1P0A2507/1280-768/sharp,dpdd-1P0A2507/1280-768/blurred,,,,,,,,,,,,,,,first,first,first,first
+4989a8a80578,two,0,,,,test1/inat/466200696.jpg,test1/inat/466200701.jpg,0.0 814.3 1406.9 1304.0,77.7 382.5 1527.2 1343.1,,,,,,,,,,,,,first,first,first,first
+4b5f1bf5afa3,two,0,,,one head,test1/inat/555350053.jpg,test1/inat/555350023.jpg,665.5 537.3 1097.1 736.7,730.2 562.1 1156.4 901.1,,,,,,,,,,,,,same,first,same,first
+504af52f081e,two,0,,,,test1/inat/56441342.jpeg,test1/inat/56441334.jpeg,768.8 445.4 923.6 796.1,777.6 395.6 1186.5 887.5,,,,,,,,,,,,,second,second,same,second
+50547dda83d2,two,0,,,,test1/inat/255298158.jpg,test1/inat/255298151.jpg,619.4 687.4 811.0 1054.5,747.3 760.2 1162.6 1169.8,,,,,,,,,,,,,second,second,same,second
+5449b41a4b02,two,0,,,,test1/inat/435928255.jpeg,test1/inat/435928270.jpeg,382.0 282.6 565.7 708.1,480.3 250.3 852.9 1068.1,,,,,,,,,,,,,second,second,second,second
+54ad89ca3398,two,0,blurred on purpose,first,,test1/inat/213125369.jpeg,test1/inat/213125369.jpeg,,,,,,,,,,,,,,,first,first,first,first
+5a4bf7b598f8,two,0,,,,test1/inat/475920864.jpeg,test1/inat/475920884.jpeg,838.9 478.7 1418.7 1110.9,831.9 483.0 1161.3 1263.1,,,,,,,,,,,,,same,first,first,first
+5b04c9f1fb17,two,0,,,,test1/inat/34297042.jpg,test1/inat/34297063.jpg,261.7 295.7 861.6 1004.3,556.7 292.6 1018.5 1254.6,,,,,,,,,,,,,second,second,second,second
+5b2225b5033c,two,0,,,,test1/inat/7482898.jpeg,test1/inat/7482926.jpeg,704.4 199.6 1180.9 838.6,708.1 284.4 1168.0 903.0,,,,,,,,,,,,,first,first,same,first
+5bbde76342c6,two,0,,,,test1/inat/344798414.jpeg,test1/inat/344798426.jpeg,854.6 725.0 1121.0 897.2,836.3 645.4 1102.0 800.5,,,,,,,,,,,,,same,first,first,first
+5c6f28cd52b4,two,0,,,,test1/inat/564345289.jpg,test1/inat/564345272.jpg,816.4 1012.9 883.2 1170.2,788.6 1004.1 862.7 1158.5,,,,,,,,,,,,,first,first,same,first
+6066555e3a12,two,0,,,,test1/inat/215494525.jpeg,test1/inat/215494559.jpeg,271.0 848.4 638.0 1113.3,215.6 707.3 463.3 957.0,,,,,,,,,,,,,first,first,first,first
+606a73bfffa1,two,0,,,,test1/inat/267973070.jpg,test1/inat/267973089.jpg,390.0 714.3 991.3 1404.2,393.9 777.5 1058.2 1379.7,,,,,,,,,,,,,first,first,first,first
+60c0ef9c9d7e,two,0,,,,test1/inat/581072731.jpg,test1/inat/581072704.jpg,506.6 152.8 923.9 2039.0,331.9 93.4 1037.1 2043.8,,,,,,,,,,,,,same,same,same,second
+6121a32018cc,two,0,,,,test1/inat/172092897.jpeg,test1/inat/172092881.jpeg,998.7 663.7 1129.1 746.7,982.0 684.4 1131.1 766.1,,,,,,,,,,,,,same,second,same,second
+62df2087a1d7,two,0,,,,test1/inat/97754975.jpeg,test1/inat/97754915.jpeg,838.2 752.6 1164.2 984.8,692.0 547.5 1044.0 797.5,,,,,,,,,,,,,same,second,first,first
+64895daff696,two,0,,,one head,test1/inat/7506263.jpeg,test1/inat/7506265.jpeg,921.5 733.2 1073.4 854.2,1040.8 680.8 1298.9 781.6,,,,,,,,,,,,,second,second,second,second
+64a6ba3c93d0,two,0,,,,test1/inat/462356509.jpeg,test1/inat/462356547.jpeg,635.0 598.0 1006.0 1058.6,731.6 562.6 1124.7 1076.6,,,,,,,,,,,,,first,first,same,first
+64df8442791f,two,0,,,,test1/inat/255742420.jpeg,test1/inat/255742411.jpeg,601.1 477.6 852.8 786.9,497.0 465.4 829.9 724.9,,,,,,,,,,,,,same,first,first,first
+6721f57efe08,two,0,,,one head,test1/inat/156421207.jpg,test1/inat/156421189.jpg,622.2 1002.2 722.9 1146.1,625.6 958.9 751.1 1079.7,,,,,,,,,,,,,first,first,same,first
+67e1f6e279a3,two,0,,,,test1/inat/184074137.jpeg,test1/inat/184074211.jpeg,8.1 378.3 1985.4 1016.9,199.4 505.7 1923.7 1218.6,,,,,,,,,,,,,same,same,same,second
+69643792173e,two,0,,,,test1/inat/134134974.jpeg,test1/inat/134135009.jpeg,799.2 748.9 1102.0 879.9,812.8 830.4 1088.1 967.0,,,,,,,,,,,,,second,second,second,second
+69a1e2b71512,two,0,blurred on purpose,first,,test1/inat/172425804.jpg,test1/inat/172425804.jpg,,,,,,,,,,,,,,,first,first,first,first
+6a616ca75227,two,0,,,,test1/inat/377448004.jpg,test1/inat/377447985.jpg,348.8 583.4 469.5 644.5,301.1 561.4 444.5 638.5,,,,,,,,,,,,,same,second,same,second
+6b367054caf9,two,0,,,,test1/inat/27373730.jpeg,test1/inat/27373727.jpeg,587.8 3.7 1557.9 1147.2,639.6 340.8 1264.0 1339.9,,,,,,,,,,,,,second,second,second,second
+6c13b6a74195,two,0,,,one head,test1/inat/240860362.jpeg,test1/inat/240860468.jpeg,809.0 289.6 959.9 450.8,382.8 278.4 567.6 447.1,,,,,,,,,,,,,same,second,second,second
+6eb53ed4ef3c,two,0,,,,test1/inat/108174303.jpeg,test1/inat/108174606.jpeg,904.0 540.1 1256.1 950.3,937.0 541.9 1208.9 941.3,,,,,,,,,,,,,first,first,first,first
+70f185e65ea0,two,0,,,,test1/inat/562140005.jpg,test1/inat/562139970.jpg,924.3 733.4 1097.8 1065.6,854.5 1104.8 1291.8 1386.9,,,,,,,,,,,,,first,first,first,first
+712a12d8343f,two,0,,,,test1/inat/178619660.jpeg,test1/inat/178619647.jpeg,532.1 441.9 1411.1 1244.6,490.8 509.4 1367.1 1228.1,,,,,,,,,,,,,second,second,second,second
+7254d58cfd18,two,0,dpdd,first,,dpdd-1P0A2114/1280-256/sharp,dpdd-1P0A2114/1280-256/blurred,,,,,,,,,,,,,,,first,first,first,first
+73014b4ae066,two,0,the same twice,same,,test1/inat/71915332.jpeg,test1/inat/71915332.jpeg,,,,,,,,,,,,,,,same,same,second,second
+77ca22384c3a,two,0,,,,test1/inat/37659108.jpg,test1/inat/37659068.jpg,357.6 278.8 692.5 614.3,362.5 219.9 624.1 672.5,,,,,,,,,,,,,same,second,same,second
+79a1b8a075f9,two,0,,,one head,test1/inat/206508661.jpg,test1/inat/206508640.jpg,486.6 565.4 819.5 790.1,452.1 460.4 831.9 914.2,,,,,,,,,,,,,same,second,same,second
+7df36c8d59ad,two,0,,,,test1/inat/61617997.jpeg,test1/inat/61617986.jpeg,638.3 656.6 704.2 727.8,688.6 723.6 981.8 999.3,,,,,,,,,,,,,first,first,first,first
+7df36c8d59ad+,two,1,,,,test1/inat/61617997.jpeg,test1/inat/61617986.jpeg,638.3 656.6 704.2 727.8,688.6 723.6 981.8 999.3,,,,,,,,,,,,,first,first,first,first
+7e0c66f075f3,two,0,,,,test1/inat/313958542.jpeg,test1/inat/313958468.jpeg,892.5 608.2 1174.9 848.1,837.0 589.4 1075.3 808.6,,,,,,,,,,,,,same,first,first,first
+7e28fa420576,two,0,,,,test1/inat/384933566.jpeg,test1/inat/384933489.jpeg,1231.4 547.2 1855.8 1026.2,736.9 670.5 1101.5 869.4,,,,,,,,,,,,,first,first,first,first
+8276748978f0,two,0,,,,test1/inat/67263895.jpg,test1/inat/67263888.jpg,7.8 295.8 1994.7 1533.5,40.3 315.0 2041.7 1533.3,,,,,,,,,,,,,same,first,same,first
+8478148a5d8c,two,0,,,,test1/inat/447086124.jpeg,test1/inat/447086034.jpeg,262.0 814.1 1335.3 1358.6,197.3 760.1 1571.7 1373.3,,,,,,,,,,,,,same,second,second,second
+86bc7f9ef5db,two,0,realblur,first,,realblur-240-15/512-256/sharp,realblur-240-15/512-256/blurred,,,,,,,,,,,,,,,first,first,first,first
+87908e621dbf,two,0,,,,test1/inat/578295028.jpg,test1/inat/578295042.jpg,581.9 1018.4 809.9 1416.9,560.6 1089.5 915.0 1411.0,,,,,,,,,,,,,first,first,first,first
+8f18a877958f,two,0,,,,test1/inat/313896766.jpeg,test1/inat/313896685.jpeg,1131.8 417.9 1459.5 871.6,765.6 723.2 1150.0 1368.6,,,,,,,,,,,,,first,first,first,second
+911e01df1c97,two,0,,,,test1/inat/218882221.jpeg,test1/inat/218882196.jpeg,1000.9 632.6 1099.5 749.0,1011.2 628.2 1181.5 834.0,,,,,,,,,,,,,second,second,second,second
+915e2df97b42,two,0,,,,test1/inat/323621970.jpeg,test1/inat/323621914.jpeg,765.0 904.5 970.3 1145.4,608.0 864.3 806.5 1105.8,,,,,,,,,,,,,first,first,same,same
+966c38ad2115,two,0,,,,test1/inat/98700312.jpg,test1/inat/98700322.jpg,819.2 579.9 1087.3 831.0,738.1 910.4 1079.6 1082.6,,,,,,,,,,,,,same,first,second,first
+9b35c20e99a4,two,0,,,,test1/inat/389292363.jpg,test1/inat/389292392.jpg,933.8 690.2 1093.2 963.6,908.4 882.7 1071.7 1062.8,,,,,,,,,,,,,same,same,same,same
+9c07a219f5e3,two,0,,,,test1/inat/177140207.jpeg,test1/inat/177140121.jpeg,690.6 840.1 825.8 1118.5,612.2 869.9 767.3 1145.2,,,,,,,,,,,,,same,first,same,first
+9d6e8da79043,two,0,,,,test1/inat/347265224.jpg,test1/inat/347265217.jpg,604.5 410.0 892.9 752.4,365.7 508.5 736.8 945.9,,,,,,,,,,,,,same,second,second,second
+9dbf75d67ac0,two,0,,,,test1/inat/338191885.jpg,test1/inat/338191899.jpg,279.2 386.3 798.3 798.7,367.5 409.6 786.3 1112.7,,,,,,,,,,,,,first,first,first,first
+9f0c85ec1272,two,0,,,,test1/inat/493129748.jpg,test1/inat/493137158.jpg,698.4 735.3 1321.4 1332.2,627.7 810.8 1512.1 1279.2,,,,,,,,,,,,,first,first,first,first
+a1a652573538,two,0,the same twice,same,,test1/inat/250885162.jpg,test1/inat/250885162.jpg,,,,,,,,,,,,,,,same,same,first,first
+a1d14220e12d,two,0,,,,test1/inat/147387939.jpeg,test1/inat/178844729.jpeg,444.6 91.1 994.8 697.9,291.1 143.7 1198.8 676.5,,,,,,,,,,,,,same,second,same,second
+a224e0cfa631,two,0,,,,test1/inat/347265130.jpg,test1/inat/347265128.jpg,502.3 669.6 775.9 941.4,487.9 721.9 765.4 952.2,,,,,,,,,,,,,same,first,same,first
+a48ae93a0a80,two,0,,,one head,test1/inat/111944537.jpeg,test1/inat/111944541.jpeg,753.8 459.3 1154.8 821.3,629.5 445.0 914.2 812.8,,,,,,,,,,,,,second,second,second,second
+a48ae93a0a80+,two,1,,,one head,test1/inat/111944537.jpeg,test1/inat/111944541.jpeg,753.8 459.3 1154.8 821.3,629.5 445.0 914.2 812.8,,,,,,,,,,,,,second,second,second,second
+a4d265856de6,two,0,,,,test1/inat/410427790.jpeg,test1/inat/410427780.jpeg,617.2 601.8 915.2 833.5,439.7 441.7 749.2 631.1,,,,,,,,,,,,,same,first,second,first
+a5c9e9a55c14,two,0,,,,test1/inat/71161538.jpeg,test1/inat/71161558.jpeg,555.1 685.5 615.0 776.3,492.9 786.5 572.0 909.8,,,,,,,,,,,,,same,same,same,second
+a759ec08d0fd,two,0,realblur,first,,realblur-124-18/512-256/sharp,realblur-124-18/512-256/blurred,,,,,,,,,,,,,,,first,first,first,first
+a84f1f28582b,two,0,,,,test1/inat/562061433.jpg,test1/inat/562061399.jpg,783.2 782.7 898.3 915.0,674.4 678.1 866.5 790.8,,,,,,,,,,,,,second,second,second,second
+a8d4012b50f9,two,0,dpdd,first,,dpdd-1P0A2163/768-768/sharp,dpdd-1P0A2163/768-768/blurred,,,,,,,,,,,,,,,first,first,first,first
+aca36450fc77,two,0,,,,test1/inat/303515253.jpeg,test1/inat/303515199.jpeg,1235.5 211.3 1386.4 608.8,1140.8 401.6 1443.0 1224.9,,,,,,,,,,,,,second,second,same,second
+ace53813e186,two,0,realblur,first,,realblur-089-21/512-256/sharp,realblur-089-21/512-256/blurred,,,,,,,,,,,,,,,first,first,first,first
+ae5f32c5355b,two,0,,,,test1/inat/414010940.jpeg,test1/inat/414010954.jpeg,476.2 726.1 521.9 753.3,504.7 735.2 552.7 766.1,,,,,,,,,,,,,first,first,first,first
+af1faa7c5de6,two,0,,,,test1/inat/206251710.jpg,test1/inat/206251703.jpg,375.3 306.6 521.1 597.6,627.5 509.7 829.5 938.2,,,,,,,,,,,,,second,second,second,second
+b36eacf6859e,two,0,the same twice,same,,test1/inat/147946861.jpg,test1/inat/147946861.jpg,,,,,,,,,,,,,,,same,same,first,first
+b541a86aad4d,two,0,,,,test1/inat/324152127.jpeg,test1/inat/324152159.jpeg,201.1 92.3 764.0 781.2,315.1 106.8 788.8 856.8,,,,,,,,,,,,,same,first,same,first
+b55fd8995ffe,two,0,,,,test1/inat/337410382.jpeg,test1/inat/337410415.jpeg,143.3 86.4 1408.3 1445.9,91.3 107.5 1336.9 1376.9,,,,,,,,,,,,,second,second,second,second
+b5c4ed6f5923,two,0,,,,test1/inat/286000586.jpg,test1/inat/286000707.jpg,1128.7 652.9 1292.6 913.4,1106.4 745.4 1269.1 906.3,,,,,,,,,,,,,second,second,second,second
+b5c4ed6f5923+,two,1,,,,test1/inat/286000586.jpg,test1/inat/286000707.jpg,1128.7 652.9 1292.6 913.4,1106.4 745.4 1269.1 906.3,,,,,,,,,,,,,second,second,second,second
+b77d2bf4cf37,two,0,,,,test1/inat/594562819.jpg,test1/inat/594562818.jpg,617.8 353.3 1510.6 1632.7,463.9 376.8 1326.0 1656.9,,,,,,,,,,,,,second,second,second,second
+b8214a498541,two,0,,,,test1/inat/235012019.jpeg,test1/inat/235012057.jpeg,307.0 565.6 1156.0 1360.7,206.5 565.6 1168.2 1360.7,,,,,,,,,,,,,same,first,second,first
+b949c0c6837d,two,0,,,,test1/inat/111673193.jpg,test1/inat/111673191.jpg,164.7 176.3 743.0 354.5,183.2 192.7 451.8 363.8,,,,,,,,,,,,,first,first,first,first
+b96662a73ffa,two,0,,,,test1/inat/448930391.jpeg,test1/inat/448930424.jpeg,467.6 751.8 1039.4 1081.5,468.7 665.1 1086.5 1044.8,,,,,,,,,,,,,same,second,same,first
+bc83507ca942,two,0,,,,test1/inat/497362492.jpeg,test1/inat/497362471.jpeg,849.1 481.5 1395.2 882.3,711.4 545.0 1339.5 948.8,,,,,,,,,,,,,first,first,first,first
+bcd0440652bf,two,0,,,,test1/inat/29813887.jpeg,test1/inat/29813890.jpeg,319.4 277.6 517.2 365.9,272.6 286.8 475.5 388.8,,,,,,,,,,,,,same,same,same,first
+bcd0440652bf+,two,1,,,,test1/inat/29813887.jpeg,test1/inat/29813890.jpeg,319.4 277.6 517.2 365.9,272.6 286.8 475.5 388.8,,,,,,,,,,,,,same,same,same,first
+bda4234c933b,two,0,,,,test1/inat/1494979.jpg,test1/inat/1494981.jpg,824.3 356.0 1522.6 862.9,1260.6 253.8 1539.0 719.5,,,,,,,,,,,,,second,first,second,first
+bfbdae5594db,two,0,,,,test1/inat/143872664.jpeg,test1/inat/143872681.jpeg,372.1 301.2 987.6 594.5,535.9 286.8 823.2 670.8,,,,,,,,,,,,,same,first,same,first
+c25c5f425dd8,two,0,,,,test1/inat/38110233.jpeg,test1/inat/38110224.jpeg,536.8 472.3 1204.8 757.2,643.5 524.0 1303.6 815.9,,,,,,,,,,,,,same,second,second,second
+c301c2199e90,two,0,,,,test1/inat/294632434.jpeg,test1/inat/294632395.jpeg,722.6 446.7 1496.7 858.3,690.5 428.5 1524.9 899.0,,,,,,,,,,,,,same,second,second,second
+c301c2199e90+,two,1,,,,test1/inat/294632434.jpeg,test1/inat/294632395.jpeg,722.6 446.7 1496.7 858.3,690.5 428.5 1524.9 899.0,,,,,,,,,,,,,same,second,second,second
+c3ddbdff0ca3,two,0,,,,test1/inat/60417373.jpeg,test1/inat/60417375.jpeg,346.9 73.2 1013.5 743.7,603.7 147.7 1510.2 973.0,,,,,,,,,,,,,same,second,second,second
+c517cb59db77,two,0,,,,test1/inat/290781749.jpeg,test1/inat/290781798.jpeg,567.3 1069.0 761.8 1177.1,630.6 1055.3 797.8 1197.7,,,,,,,,,,,,,same,same,second,second
+c8073060c89b,two,0,,,,test1/inat/183085916.jpg,test1/inat/183085899.jpg,538.0 1026.8 1021.1 1478.0,466.3 1083.0 1054.6 1636.5,,,,,,,,,,,,,same,second,second,second
+c8073060c89b+,two,1,,,,test1/inat/183085916.jpg,test1/inat/183085899.jpg,538.0 1026.8 1021.1 1478.0,466.3 1083.0 1054.6 1636.5,,,,,,,,,,,,,same,second,second,second
+c85588a63be1,two,0,,,,test1/inat/392063990.jpeg,test1/inat/392063954.jpeg,763.2 540.1 1242.2 939.3,533.5 412.9 1122.4 933.0,,,,,,,,,,,,,first,first,first,first
+c95f29c1311b,two,0,,,,test1/inat/358879437.jpeg,test1/inat/358879459.jpeg,583.0 613.8 1053.5 882.6,461.6 549.8 1076.6 1116.6,,,,,,,,,,,,,same,second,same,second
+cadb59156060,two,0,dpdd,first,,dpdd-1P0A2105/1280-768/sharp,dpdd-1P0A2105/1280-768/blurred,,,,,,,,,,,,,,,first,first,first,first
+ce3629085481,two,0,realblur,first,,realblur-124-04/256-0/sharp,realblur-124-04/256-0/blurred,,,,,,,,,,,,,,,first,first,first,first
+cf21ae4d7e72,two,0,,,,test1/inat/475214622.jpg,test1/inat/475214831.jpg,668.0 682.2 1287.4 1401.7,696.3 477.7 1190.7 1433.6,,,,,,,,,,,,,same,first,same,first
+cf743ff1975b,two,0,,,,test1/inat/56366772.jpeg,test1/inat/56366776.jpeg,374.9 453.5 1059.6 885.6,333.4 377.2 1008.3 902.0,,,,,,,,,,,,,first,first,first,first
+d2dcc022cdf9,two,0,,,,test1/inat/20064719.jpeg,test1/inat/20064717.jpeg,794.8 575.5 1562.2 1300.0,899.5 332.9 1350.3 1167.5,,,,,,,,,,,,,second,second,second,second
+d4f7c3cec597,two,0,,,,test1/inat/368314217.jpeg,test1/inat/368314180.jpeg,816.4 538.2 1734.8 1180.1,664.1 503.5 1607.5 1115.8,,,,,,,,,,,,,second,second,second,second
+d6a34c5f6c7a,two,0,,,,test1/inat/103477357.jpeg,test1/inat/103477332.jpeg,782.5 583.4 1081.2 738.7,791.2 575.3 1094.5 741.3,,,,,,,,,,,,,same,second,second,second
+d6a34c5f6c7a+,two,1,,,,test1/inat/103477357.jpeg,test1/inat/103477332.jpeg,782.5 583.4 1081.2 738.7,791.2 575.3 1094.5 741.3,,,,,,,,,,,,,same,second,second,second
+d6f803e0ce47,two,0,,,,test1/inat/204975842.jpeg,test1/inat/204975780.jpeg,854.7 458.2 1110.4 835.3,821.5 465.3 1059.5 874.0,,,,,,,,,,,,,same,first,same,first
+d8c0efff6a16,two,0,,,,test1/inat/370531271.jpg,test1/inat/370531288.jpg,809.0 364.4 1052.5 818.0,956.8 499.5 1366.9 912.3,,,,,,,,,,,,,same,second,second,second
+dc0c90cbeec1,two,0,,,,test1/inat/61407395.jpeg,test1/inat/61407345.jpeg,454.3 319.3 1068.4 751.5,1191.7 571.6 1543.7 756.6,,,,,,,,,,,,,same,first,same,first
+ddb152a48c97,two,0,,,,test1/inat/290664992.jpeg,test1/inat/290665052.jpeg,921.2 569.8 1036.9 845.8,1261.7 661.2 1368.4 831.5,,,,,,,,,,,,,same,first,first,first
+df2f7e4294f2,two,0,blurred on purpose,first,,test1/inat/458858637.jpg,test1/inat/458858637.jpg,,,,,,,,,,,,,,,first,first,first,first
+e0e2d77496b3,two,0,blurred on purpose,first,,test1/inat/260148511.jpeg,test1/inat/260148511.jpeg,,,,,,,,,,,,,,,first,first,first,first
+e1a21293802a,two,0,,,,test1/inat/214243119.jpeg,test1/inat/214243138.jpeg,472.8 492.5 858.9 715.8,727.2 432.2 927.3 547.7,,,,,,,,,,,,,second,second,second,second
+e3363c216540,two,0,,,,test1/inat/481346186.jpg,test1/inat/481346097.jpg,1157.0 377.1 1506.2 1206.4,1131.0 421.3 1489.8 1134.3,,,,,,,,,,,,,same,same,same,first
+e4ea20ff8d14,two,0,,,,test1/inat/183085737.jpg,test1/inat/183085756.jpg,419.3 1061.9 1204.0 1577.2,480.4 1176.5 928.1 1796.5,,,,,,,,,,,,,second,second,same,first
+e51d31126ce7,two,0,,,,test1/inat/29782432.jpeg,test1/inat/29782387.jpeg,798.6 639.3 1454.2 1183.6,417.5 271.6 1146.3 962.2,,,,,,,,,,,,,second,second,second,second
+edcff34f2e4d,two,0,,,,test1/inat/240866369.jpeg,test1/inat/240866448.jpeg,1046.1 428.0 1235.9 577.9,978.8 400.6 1244.9 552.3,,,,,,,,,,,,,second,second,second,second
+ee1b19923506,two,0,,,,test1/inat/145360571.jpeg,test1/inat/145360556.jpeg,515.7 275.7 695.1 546.0,369.4 249.7 846.9 519.2,,,,,,,,,,,,,first,first,first,first
+ef6148c7011a,two,0,,,,test1/inat/471604419.jpg,test1/inat/471604436.jpg,708.2 438.0 1615.2 958.5,702.6 444.4 1732.6 970.8,,,,,,,,,,,,,same,second,same,first
+f41b4f70346b,two,0,,,,test1/inat/131154887.jpg,test1/inat/131154902.jpg,411.6 663.6 801.9 1341.1,520.0 537.7 878.1 1018.1,,,,,,,,,,,,,second,second,second,second
+f86591653424,two,0,,,,test1/inat/201079181.jpeg,test1/inat/201078972.jpeg,503.5 717.4 915.9 1229.2,528.6 740.3 934.8 1257.5,,,,,,,,,,,,,same,first,same,first
+fab95c84a6ba,two,0,,,,test1/inat/462356529.jpeg,test1/inat/462356517.jpeg,214.3 300.5 1800.9 1196.6,182.7 338.2 1769.0 1226.2,,,,,,,,,,,,,same,second,same,second
+fbab2aede6ac,two,0,dpdd,first,,dpdd-1P0A2098/1280-512/sharp,dpdd-1P0A2098/1280-512/blurred,,,,,,,,,,,,,,,first,first,first,first
+fbf149da3243,two,0,,,,test1/inat/473511849.jpeg,test1/inat/473511867.jpeg,238.8 369.1 1570.9 1530.9,372.2 116.5 1515.6 1533.6,,,,,,,,,,,,,first,first,first,first
+fc4c16313070,two,0,,,,test1/inat/485170405.jpg,test1/inat/485171291.jpg,826.5 439.9 1414.4 880.0,896.1 450.0 1313.3 838.1,,,,,,,,,,,,,same,first,same,first
+feaa4e1878c9,two,0,realblur,first,,realblur-247-18/256-256/sharp,realblur-247-18/256-256/blurred,,,,,,,,,,,,,,,first,first,first,first

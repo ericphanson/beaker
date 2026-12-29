@@ -1,0 +1,11 @@
+# Photos of Open Images in which the "bird" is food. Found by looking at the photos of dev and sealed-1 in
+# which beaker shows nothing.
+dev oi-2eb806ea6284ca7a
+dev oi-cfa7ba128ef488a1
+dev oi-d5e6795afde9b260
+dev oi-ea0dc9e6742ec0d9
+sealed-1 oi-02a0f2858f27a7ba
+sealed-1 oi-57b41218d68bfd63
+sealed-1 oi-d3bb3abcc802d041
+sealed-1 oi-dcdf581831e14697
+sealed-1 oi-eeee909587ad3889

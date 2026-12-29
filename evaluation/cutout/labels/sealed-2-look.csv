@@ -1,0 +1,81 @@
+row,photo,ground,ranking,defects
+1,oi-60bd3a82fad0bc31,dark,small-768>small=isnet>edgetam=lite,edgetam:m lite:m isnet:h
+2,oi-a73ecb69e9f63601,red,edgetam=lite>small-768>small>isnet,small:x isnet:mh
+3,oi-af0d63e6fe6ebc2b,light,small-768>small=isnet>edgetam>lite,lite:m isnet:h edgetam:r
+4,voc-2008_007501,dark,small=small-768=lite>edgetam>isnet,isnet:mh edgetam:x
+5,oi-cc3b79e9d49e9cc4,red,isnet>small=small-768=lite>edgetam,small-768:m lite:m small:m edgetam:x
+6,voc-2010_003119,light,small-768=lite=small=isnet>edgetam,edgetam:r
+7,coco-72012,dark,small-768=lite>isnet=edgetam=small,isnet:h edgetam:r small:m
+8,oi-a1c9575fbfe2a509,red,small=small-768=lite=edgetam>isnet,isnet:h
+9,ovis-106d33db-img_0000040,light,small-768=small=lite=isnet>edgetam,edgetam:r
+10,coco-42043,dark,edgetam>small-768>small>isnet>lite,lite:m isnet:x small:x
+11,coco-452569,red,lite=small-768=isnet>small=edgetam,small:m edgetam:r
+12,oi-0a451ad29b8506c9,light,lite>small-768=small>edgetam>isnet,isnet:h edgetam:mr
+13,oi-bfc07bd7f3f0139d,dark,lite>small>small-768=edgetam=isnet,small-768:x isnet:x edgetam:x
+14,coco-423347,red,lite>edgetam=small>small-768>isnet,isnet:h small-768:m
+15,coco-57799,light,small-768>small>edgetam>lite>isnet,isnet:m lite:m edgetam:mr
+16,oi-f36b098e3f8625f2,dark,lite=small-768=isnet>edgetam=small,edgetam:m small:m
+17,cod-3-Flying-65-Owl-4663,red,lite=small-768>small=edgetam>isnet,isnet:mh
+18,oi-301b467afcbbe806,light,isnet=lite>small-768>edgetam=small,edgetam:r small:r small-768:r
+19,oi-08832ed6554cc6eb,dark,lite=isnet>small-768>small>edgetam,edgetam:m small:m
+20,coco-229085,red,small-768=lite=small>edgetam>isnet,edgetam:m isnet:h
+21,coco-378687,light,small-768=lite>small>isnet>edgetam,edgetam:m isnet:x
+22,ovis-843d3bf7-img_0000012,dark,small-768=small>edgetam>lite>isnet,isnet:m lite:x
+23,voc-2008_003580,red,lite=isnet>small=small-768=edgetam,small-768:r edgetam:r
+24,voc-2008_005303,light,lite=small>small-768>isnet>edgetam,isnet:x edgetam:m small-768:x
+25,voc-2009_001607,dark,small-768>lite>small>isnet>edgetam,isnet:mh edgetam:m
+26,cod-3-Flying-63-Mockingbird-4405,red,lite=small-768=edgetam>small>isnet,isnet:mh small:x
+27,coco-514225,light,small=edgetam=small-768=lite>isnet,isnet:mh
+28,coco-101941,dark,small=small-768>edgetam>isnet>lite,lite:m
+29,coco-379418,red,lite>edgetam>small=isnet>small-768,small-768:m
+30,coco-343560,light,lite=small-768=small=isnet=edgetam,
+31,coco-126295,dark,lite>small-768>edgetam>small>isnet,small-768:x edgetam:x isnet:x small:x
+32,voc-2008_007656,red,small-768=isnet>lite>small>edgetam,edgetam:m small:x
+33,cod-3-Flying-53-Bird-3023,light,small-768>small=edgetam>lite>isnet,lite:x isnet:h
+34,cod-3-Flying-53-Bird-3232,dark,small-768=edgetam=lite>small>isnet,isnet:mh
+35,oi-0cb3adf44d3ca506,red,small=isnet=lite=small-768>edgetam,edgetam:m
+36,oi-9fede3163fb3dcd9,light,small-768=lite>small=isnet>edgetam,edgetam:mr
+37,oi-8c036c7641349cdb,dark,small-768=lite=isnet>small>edgetam,small:r edgetam:r
+38,coco-503603,red,small-768=lite=small>edgetam>isnet,isnet:m edgetam:m
+39,coco-38243,light,isnet=lite>small>small-768>edgetam,small-768:m edgetam:m
+40,oi-b7861fb64c59875f,dark,small-768=isnet=small=edgetam=lite,
+41,oi-e8286561e708febc,red,isnet=small=lite=small-768>edgetam,edgetam:r
+42,voc-2009_000579,light,lite>small>isnet>small-768>edgetam,small-768:m edgetam:mr isnet:h
+43,oi-0187938d277188fa,dark,small-768=small=lite=isnet>edgetam,edgetam:r
+44,cod-3-Flying-58-Frogmouth-3597,red,edgetam=small=small-768>lite>isnet,lite:m isnet:mh
+45,coco-571993,light,lite>small-768>isnet=small>edgetam,edgetam:mr isnet:h small:x
+46,oi-b906e2e3d3381e7d,dark,small-768=small=lite>isnet>edgetam,isnet:x edgetam:r
+47,coco-67177,red,small-768=lite=small>isnet>edgetam,isnet:m edgetam:m
+48,ovis-7bfe9b57-img_0000015,light,small-768>small=lite>edgetam>isnet,lite:x edgetam:mr isnet:h
+49,oi-eb421cb6136592be,dark,lite=isnet>small=edgetam=small-768,small:x edgetam:x small-768:x
+50,oi-49712e87a377380c,red,lite=small-768=small>edgetam>isnet,isnet:xh edgetam:r
+51,entity-unsplash_12_hunting_lodge_outdoor_19,light,lite=isnet>edgetam>small>small-768,small-768:m small:h
+52,oi-c732909a21348e7a,dark,lite=isnet=small=small-768>edgetam,edgetam:r
+53,oi-c9f74d6afa07ee25,red,small-768=lite=small>isnet>edgetam,edgetam:r isnet:h
+54,oi-f449063f1c558e7f,light,small=small-768>lite>isnet>edgetam,isnet:m edgetam:m lite:m
+55,coco-368832,dark,small-768=small>lite>edgetam>isnet,edgetam:mr isnet:x
+56,voc-2008_000960,red,small=lite=small-768>isnet>edgetam,isnet:x edgetam:m
+57,voc-2011_000269,light,lite=small-768=small=isnet>edgetam,edgetam:x
+58,oi-a18eddc466ba52c4,dark,small=lite>small-768>isnet>edgetam,edgetam:m isnet:h small-768:r
+59,voc-2008_002784,red,small-768>lite>isnet>small>edgetam,isnet:x edgetam:m small:m
+60,oi-81775d2b8430a138,light,small-768=lite=small>edgetam>isnet,edgetam:r isnet:mh
+61,oi-7c3129a463fc94b1,dark,lite>isnet=small-768=small>edgetam,edgetam:r
+62,oi-6cf06720076b3c31,red,small-768=lite>edgetam=small>isnet,isnet:h
+63,oi-da1c81d54c60ef85,light,lite>small-768>small=edgetam>isnet,isnet:h small:m edgetam:m
+64,voc-2009_005262,dark,small-768=small=lite>edgetam>isnet,isnet:m edgetam:x
+65,coco-135622,red,small-768=lite=small>edgetam>isnet,edgetam:mr isnet:h
+66,coco-78932,light,small-768>edgetam>small>lite>isnet,small:x lite:m isnet:h
+67,coco-236975,dark,small-768=lite=edgetam>isnet>small,small:x isnet:h
+68,oi-0c47d142e83b9a1f,red,lite=small-768=isnet=edgetam>small,small:m
+69,oi-9972a95f4cf493ac,light,lite>small-768>small>isnet>edgetam,edgetam:x small:x small-768:x isnet:x
+70,coco-103054,dark,small=lite>small-768>isnet>edgetam,edgetam:r isnet:x
+71,voc-2008_002983,red,lite>edgetam>small-768=isnet>small,small-768:x edgetam:x small:x isnet:mh
+72,cod-2-Terrestrial-33-Grouse-1963,light,small>lite=small-768>edgetam>isnet,isnet:h edgetam:xr lite:x
+73,ovis-a966d7fd-img_0000023,dark,small=small-768>lite>isnet>edgetam,isnet:x edgetam:r
+74,cod-3-Flying-53-Bird-3117,red,small>edgetam=isnet>small-768>lite,edgetam:x lite:m small-768:mr isnet:h
+75,oi-22cbd7a80ea2537e,light,small-768=small=lite=edgetam=isnet,
+76,oi-845ec7c188738322,dark,small=lite=isnet=small-768>edgetam,edgetam:r
+77,oi-57989a55338f27fc,red,isnet=small-768=edgetam=lite>small,small:m
+78,oi-af1a774291e5c33d,light,isnet=small>small-768>edgetam>lite,isnet:x small-768:m lite:x edgetam:xr small:x
+79,ovis-34535f5f-img_0000044,dark,small-768=small>edgetam>isnet>lite,lite:m isnet:h edgetam:r
+80,oi-49770a400ec6c9c9,red,edgetam=lite>small-768=small>isnet,isnet:mh

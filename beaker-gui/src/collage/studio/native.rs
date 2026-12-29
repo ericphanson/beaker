@@ -1,0 +1,110 @@
+//! The studio on a thread.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::thread;
+
+use super::{Order, Studio, Told};
+use crate::collage::cutouts::Cutout;
+
+enum Message {
+    Bird(u32, Box<Cutout>),
+    Order(Order),
+}
+
+/// Where orders are given and pictures are picked up. The work ends when this is dropped.
+pub struct Desk {
+    orders: Sender<Message>,
+    answers: Receiver<Told>,
+    is_open: Arc<AtomicBool>,
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        self.is_open.store(false, Ordering::Relaxed);
+    }
+}
+
+impl Desk {
+    pub fn open(ctx: &egui::Context) -> Self {
+        let (orders, inbox) = channel();
+        let (outbox, answers) = channel();
+        let is_open = Arc::new(AtomicBool::new(true));
+        let (ctx, is_wanted) = (ctx.clone(), is_open.clone());
+        thread::spawn(move || work(&inbox, &outbox, &ctx, &is_wanted));
+        Self {
+            orders,
+            answers,
+            is_open,
+        }
+    }
+
+    /// One that a browser has stopped.
+    #[cfg(test)]
+    pub fn broken() -> Self {
+        let (outbox, answers) = channel();
+        let _ = outbox.send((super::Answer::Broken, None));
+        Self {
+            orders: channel().0,
+            answers,
+            is_open: Arc::default(),
+        }
+    }
+
+    pub fn add(&self, number: u32, cutout: &Cutout) {
+        let _ = self
+            .orders
+            .send(Message::Bird(number, cutout.clone().into()));
+    }
+
+    pub fn order(&self, order: Order) {
+        let _ = self.orders.send(Message::Order(order));
+    }
+
+    pub fn answer(&self) -> Option<Told> {
+        self.answers.try_recv().ok()
+    }
+}
+
+fn work(
+    inbox: &Receiver<Message>,
+    outbox: &Sender<Told>,
+    ctx: &egui::Context,
+    is_open: &AtomicBool,
+) {
+    let mut studio = Studio::default();
+    let mut is_idle = true;
+    loop {
+        let mut message = if is_idle {
+            inbox.recv().ok()
+        } else {
+            inbox.try_recv().ok()
+        };
+        if is_idle && message.is_none() {
+            return;
+        }
+        while let Some(new) = message {
+            match new {
+                Message::Bird(number, cutout) => {
+                    if let Some(bird) = cutout.bird() {
+                        studio.add(number, bird);
+                    }
+                }
+                Message::Order(order) => studio.take(order),
+            }
+            message = inbox.try_recv().ok();
+        }
+        if !is_open.load(Ordering::Relaxed) {
+            return;
+        }
+        let told = studio.step(&|| is_open.load(Ordering::Relaxed));
+        is_idle = told.is_none();
+        for told in told.into_iter().flatten() {
+            if outbox.send(told).is_err() {
+                return;
+            }
+            ctx.request_repaint();
+        }
+    }
+}

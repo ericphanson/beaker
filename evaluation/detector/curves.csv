@@ -1,0 +1,951 @@
+split,class,photos,number,threshold,correct,wrong,missed,precision,recall
+dev,bird,with birds,1345,0.05,1761,4687,112,27.3,94.0
+dev,bird,with birds,1345,0.06,1755,3502,118,33.4,93.7
+dev,bird,with birds,1345,0.07,1747,2745,126,38.9,93.3
+dev,bird,with birds,1345,0.08,1737,2259,136,43.5,92.7
+dev,bird,with birds,1345,0.09,1730,1865,143,48.1,92.4
+dev,bird,with birds,1345,0.10,1727,1564,146,52.5,92.2
+dev,bird,with birds,1345,0.11,1725,1311,148,56.8,92.1
+dev,bird,with birds,1345,0.12,1723,1165,150,59.7,92.0
+dev,bird,with birds,1345,0.13,1717,1028,156,62.6,91.7
+dev,bird,with birds,1345,0.14,1713,931,160,64.8,91.5
+dev,bird,with birds,1345,0.15,1708,831,165,67.3,91.2
+dev,bird,with birds,1345,0.16,1706,771,167,68.9,91.1
+dev,bird,with birds,1345,0.17,1702,707,171,70.7,90.9
+dev,bird,with birds,1345,0.18,1697,657,176,72.1,90.6
+dev,bird,with birds,1345,0.19,1696,599,177,73.9,90.5
+dev,bird,with birds,1345,0.20,1693,560,180,75.1,90.4
+dev,bird,with birds,1345,0.21,1690,517,183,76.6,90.2
+dev,bird,with birds,1345,0.22,1687,476,186,78.0,90.1
+dev,bird,with birds,1345,0.23,1682,442,191,79.2,89.8
+dev,bird,with birds,1345,0.24,1681,411,192,80.4,89.7
+dev,bird,with birds,1345,0.25,1678,380,195,81.5,89.6
+dev,bird,with birds,1345,0.26,1676,347,197,82.8,89.5
+dev,bird,with birds,1345,0.27,1669,328,204,83.6,89.1
+dev,bird,with birds,1345,0.28,1667,313,206,84.2,89.0
+dev,bird,with birds,1345,0.29,1665,296,208,84.9,88.9
+dev,bird,with birds,1345,0.30,1661,276,212,85.8,88.7
+dev,bird,with birds,1345,0.31,1658,263,215,86.3,88.5
+dev,bird,with birds,1345,0.32,1654,250,219,86.9,88.3
+dev,bird,with birds,1345,0.33,1651,239,222,87.4,88.1
+dev,bird,with birds,1345,0.34,1647,226,226,87.9,87.9
+dev,bird,with birds,1345,0.35,1642,207,231,88.8,87.7
+dev,bird,with birds,1345,0.36,1638,194,235,89.4,87.5
+dev,bird,with birds,1345,0.37,1637,185,236,89.8,87.4
+dev,bird,with birds,1345,0.38,1632,173,241,90.4,87.1
+dev,bird,with birds,1345,0.39,1630,164,243,90.9,87.0
+dev,bird,with birds,1345,0.40,1627,158,246,91.1,86.9
+dev,bird,with birds,1345,0.41,1626,149,247,91.6,86.8
+dev,bird,with birds,1345,0.42,1622,145,251,91.8,86.6
+dev,bird,with birds,1345,0.43,1619,139,254,92.1,86.4
+dev,bird,with birds,1345,0.44,1612,134,261,92.3,86.1
+dev,bird,with birds,1345,0.45,1611,131,262,92.5,86.0
+dev,bird,with birds,1345,0.46,1607,124,266,92.8,85.8
+dev,bird,with birds,1345,0.47,1602,116,271,93.2,85.5
+dev,bird,with birds,1345,0.48,1599,114,274,93.3,85.4
+dev,bird,with birds,1345,0.49,1595,110,278,93.5,85.2
+dev,bird,with birds,1345,0.50,1591,104,282,93.9,84.9
+dev,bird,with birds,1345,0.51,1586,99,287,94.1,84.7
+dev,bird,with birds,1345,0.52,1582,96,291,94.3,84.5
+dev,bird,with birds,1345,0.53,1575,95,298,94.3,84.1
+dev,bird,with birds,1345,0.54,1571,87,302,94.8,83.9
+dev,bird,with birds,1345,0.55,1566,79,307,95.2,83.6
+dev,bird,with birds,1345,0.56,1556,75,317,95.4,83.1
+dev,bird,with birds,1345,0.57,1546,71,327,95.6,82.5
+dev,bird,with birds,1345,0.58,1544,70,329,95.7,82.4
+dev,bird,with birds,1345,0.59,1539,67,334,95.8,82.2
+dev,bird,with birds,1345,0.60,1527,64,346,96.0,81.5
+dev,bird,with birds,1345,0.61,1524,60,349,96.2,81.4
+dev,bird,with birds,1345,0.62,1517,55,356,96.5,81.0
+dev,bird,with birds,1345,0.63,1513,52,360,96.7,80.8
+dev,bird,with birds,1345,0.64,1505,50,368,96.8,80.4
+dev,bird,with birds,1345,0.65,1499,48,374,96.9,80.0
+dev,bird,with birds,1345,0.66,1485,46,388,97.0,79.3
+dev,bird,with birds,1345,0.67,1478,42,395,97.2,78.9
+dev,bird,with birds,1345,0.68,1465,39,408,97.4,78.2
+dev,bird,with birds,1345,0.69,1459,37,414,97.5,77.9
+dev,bird,with birds,1345,0.70,1457,33,416,97.8,77.8
+dev,bird,with birds,1345,0.71,1446,30,427,98.0,77.2
+dev,bird,with birds,1345,0.72,1432,28,441,98.1,76.5
+dev,bird,with birds,1345,0.73,1414,28,459,98.1,75.5
+dev,bird,with birds,1345,0.74,1399,27,474,98.1,74.7
+dev,bird,with birds,1345,0.75,1387,23,486,98.4,74.1
+dev,bird,with birds,1345,0.76,1374,23,499,98.4,73.4
+dev,bird,with birds,1345,0.77,1351,23,522,98.3,72.1
+dev,bird,with birds,1345,0.78,1329,19,544,98.6,71.0
+dev,bird,with birds,1345,0.79,1305,18,568,98.6,69.7
+dev,bird,with birds,1345,0.80,1273,17,600,98.7,68.0
+dev,bird,with birds,1345,0.81,1238,15,635,98.8,66.1
+dev,bird,with birds,1345,0.82,1208,13,665,98.9,64.5
+dev,bird,with birds,1345,0.83,1174,12,699,99.0,62.7
+dev,bird,with birds,1345,0.84,1138,10,735,99.1,60.8
+dev,bird,with birds,1345,0.85,1085,10,788,99.1,57.9
+dev,bird,with birds,1345,0.86,1023,8,850,99.2,54.6
+dev,bird,with birds,1345,0.87,968,4,905,99.6,51.7
+dev,bird,with birds,1345,0.88,904,4,969,99.6,48.3
+dev,bird,with birds,1345,0.89,834,4,1039,99.5,44.5
+dev,bird,with birds,1345,0.90,761,3,1112,99.6,40.6
+dev,bird,with birds,1345,0.91,640,3,1233,99.5,34.2
+dev,bird,with birds,1345,0.92,539,3,1334,99.4,28.8
+dev,bird,with birds,1345,0.93,437,1,1436,99.8,23.3
+dev,bird,with birds,1345,0.94,305,1,1568,99.7,16.3
+dev,bird,with birds,1345,0.95,207,0,1666,100.0,11.1
+dev,bird,with birds,1345,0.96,100,0,1773,100.0,5.3
+dev,bird,with birds,1345,0.97,34,0,1839,100.0,1.8
+dev,bird,with birds,1345,0.98,1,0,1872,100.0,0.1
+dev,bird,with birds,1345,0.99,0,0,1873,0.0,0.0
+dev,bird,all,1942,0.05,1761,10570,112,14.3,94.0
+dev,bird,all,1942,0.06,1755,8228,118,17.6,93.7
+dev,bird,all,1942,0.07,1747,6683,126,20.7,93.3
+dev,bird,all,1942,0.08,1737,5578,136,23.7,92.7
+dev,bird,all,1942,0.09,1730,4722,143,26.8,92.4
+dev,bird,all,1942,0.10,1727,4087,146,29.7,92.2
+dev,bird,all,1942,0.11,1725,3568,148,32.6,92.1
+dev,bird,all,1942,0.12,1723,3192,150,35.1,92.0
+dev,bird,all,1942,0.13,1717,2857,156,37.5,91.7
+dev,bird,all,1942,0.14,1713,2601,160,39.7,91.5
+dev,bird,all,1942,0.15,1708,2370,165,41.9,91.2
+dev,bird,all,1942,0.16,1706,2196,167,43.7,91.1
+dev,bird,all,1942,0.17,1702,2028,171,45.6,90.9
+dev,bird,all,1942,0.18,1697,1899,176,47.2,90.6
+dev,bird,all,1942,0.19,1696,1776,177,48.8,90.5
+dev,bird,all,1942,0.20,1693,1658,180,50.5,90.4
+dev,bird,all,1942,0.21,1690,1557,183,52.0,90.2
+dev,bird,all,1942,0.22,1687,1465,186,53.5,90.1
+dev,bird,all,1942,0.23,1682,1382,191,54.9,89.8
+dev,bird,all,1942,0.24,1681,1312,192,56.2,89.7
+dev,bird,all,1942,0.25,1678,1231,195,57.7,89.6
+dev,bird,all,1942,0.26,1676,1165,197,59.0,89.5
+dev,bird,all,1942,0.27,1669,1107,204,60.1,89.1
+dev,bird,all,1942,0.28,1667,1057,206,61.2,89.0
+dev,bird,all,1942,0.29,1665,1003,208,62.4,88.9
+dev,bird,all,1942,0.30,1661,950,212,63.6,88.7
+dev,bird,all,1942,0.31,1658,916,215,64.4,88.5
+dev,bird,all,1942,0.32,1654,872,219,65.5,88.3
+dev,bird,all,1942,0.33,1651,833,222,66.5,88.1
+dev,bird,all,1942,0.34,1647,795,226,67.4,87.9
+dev,bird,all,1942,0.35,1642,762,231,68.3,87.7
+dev,bird,all,1942,0.36,1638,723,235,69.4,87.5
+dev,bird,all,1942,0.37,1637,689,236,70.4,87.4
+dev,bird,all,1942,0.38,1632,654,241,71.4,87.1
+dev,bird,all,1942,0.39,1630,627,243,72.2,87.0
+dev,bird,all,1942,0.40,1627,603,246,73.0,86.9
+dev,bird,all,1942,0.41,1626,580,247,73.7,86.8
+dev,bird,all,1942,0.42,1622,561,251,74.3,86.6
+dev,bird,all,1942,0.43,1619,543,254,74.9,86.4
+dev,bird,all,1942,0.44,1612,529,261,75.3,86.1
+dev,bird,all,1942,0.45,1611,509,262,76.0,86.0
+dev,bird,all,1942,0.46,1607,493,266,76.5,85.8
+dev,bird,all,1942,0.47,1602,475,271,77.1,85.5
+dev,bird,all,1942,0.48,1599,466,274,77.4,85.4
+dev,bird,all,1942,0.49,1595,447,278,78.1,85.2
+dev,bird,all,1942,0.50,1591,430,282,78.7,84.9
+dev,bird,all,1942,0.51,1586,409,287,79.5,84.7
+dev,bird,all,1942,0.52,1582,395,291,80.0,84.5
+dev,bird,all,1942,0.53,1575,384,298,80.4,84.1
+dev,bird,all,1942,0.54,1571,365,302,81.1,83.9
+dev,bird,all,1942,0.55,1566,347,307,81.9,83.6
+dev,bird,all,1942,0.56,1556,324,317,82.8,83.1
+dev,bird,all,1942,0.57,1546,309,327,83.3,82.5
+dev,bird,all,1942,0.58,1544,296,329,83.9,82.4
+dev,bird,all,1942,0.59,1539,279,334,84.7,82.2
+dev,bird,all,1942,0.60,1527,263,346,85.3,81.5
+dev,bird,all,1942,0.61,1524,242,349,86.3,81.4
+dev,bird,all,1942,0.62,1517,226,356,87.0,81.0
+dev,bird,all,1942,0.63,1513,212,360,87.7,80.8
+dev,bird,all,1942,0.64,1505,197,368,88.4,80.4
+dev,bird,all,1942,0.65,1499,190,374,88.8,80.0
+dev,bird,all,1942,0.66,1485,179,388,89.2,79.3
+dev,bird,all,1942,0.67,1478,167,395,89.8,78.9
+dev,bird,all,1942,0.68,1465,158,408,90.3,78.2
+dev,bird,all,1942,0.69,1459,151,414,90.6,77.9
+dev,bird,all,1942,0.70,1457,137,416,91.4,77.8
+dev,bird,all,1942,0.71,1446,127,427,91.9,77.2
+dev,bird,all,1942,0.72,1432,121,441,92.2,76.5
+dev,bird,all,1942,0.73,1414,117,459,92.4,75.5
+dev,bird,all,1942,0.74,1399,114,474,92.5,74.7
+dev,bird,all,1942,0.75,1387,104,486,93.0,74.1
+dev,bird,all,1942,0.76,1374,100,499,93.2,73.4
+dev,bird,all,1942,0.77,1351,95,522,93.4,72.1
+dev,bird,all,1942,0.78,1329,87,544,93.9,71.0
+dev,bird,all,1942,0.79,1305,82,568,94.1,69.7
+dev,bird,all,1942,0.80,1273,73,600,94.6,68.0
+dev,bird,all,1942,0.81,1238,66,635,94.9,66.1
+dev,bird,all,1942,0.82,1208,61,665,95.2,64.5
+dev,bird,all,1942,0.83,1174,54,699,95.6,62.7
+dev,bird,all,1942,0.84,1138,49,735,95.9,60.8
+dev,bird,all,1942,0.85,1085,44,788,96.1,57.9
+dev,bird,all,1942,0.86,1023,39,850,96.3,54.6
+dev,bird,all,1942,0.87,968,28,905,97.2,51.7
+dev,bird,all,1942,0.88,904,24,969,97.4,48.3
+dev,bird,all,1942,0.89,834,21,1039,97.5,44.5
+dev,bird,all,1942,0.90,761,16,1112,97.9,40.6
+dev,bird,all,1942,0.91,640,11,1233,98.3,34.2
+dev,bird,all,1942,0.92,539,8,1334,98.5,28.8
+dev,bird,all,1942,0.93,437,3,1436,99.3,23.3
+dev,bird,all,1942,0.94,305,1,1568,99.7,16.3
+dev,bird,all,1942,0.95,207,0,1666,100.0,11.1
+dev,bird,all,1942,0.96,100,0,1773,100.0,5.3
+dev,bird,all,1942,0.97,34,0,1839,100.0,1.8
+dev,bird,all,1942,0.98,1,0,1872,100.0,0.1
+dev,bird,all,1942,0.99,0,0,1873,0.0,0.0
+dev,head,with birds,873,0.05,930,337,17,73.4,98.2
+dev,head,with birds,873,0.06,930,271,17,77.4,98.2
+dev,head,with birds,873,0.07,930,206,17,81.9,98.2
+dev,head,with birds,873,0.08,928,170,19,84.5,98.0
+dev,head,with birds,873,0.09,927,139,20,87.0,97.9
+dev,head,with birds,873,0.10,926,124,21,88.2,97.8
+dev,head,with birds,873,0.11,926,110,21,89.4,97.8
+dev,head,with birds,873,0.12,925,97,22,90.5,97.7
+dev,head,with birds,873,0.13,925,88,22,91.3,97.7
+dev,head,with birds,873,0.14,923,80,24,92.0,97.5
+dev,head,with birds,873,0.15,922,75,25,92.5,97.4
+dev,head,with birds,873,0.16,922,73,25,92.7,97.4
+dev,head,with birds,873,0.17,921,69,26,93.0,97.3
+dev,head,with birds,873,0.18,920,62,27,93.7,97.1
+dev,head,with birds,873,0.19,917,59,30,94.0,96.8
+dev,head,with birds,873,0.20,916,54,31,94.4,96.7
+dev,head,with birds,873,0.21,915,49,32,94.9,96.6
+dev,head,with birds,873,0.22,915,46,32,95.2,96.6
+dev,head,with birds,873,0.23,915,46,32,95.2,96.6
+dev,head,with birds,873,0.24,913,41,34,95.7,96.4
+dev,head,with birds,873,0.25,912,38,35,96.0,96.3
+dev,head,with birds,873,0.26,911,35,36,96.3,96.2
+dev,head,with birds,873,0.27,911,32,36,96.6,96.2
+dev,head,with birds,873,0.28,909,28,38,97.0,96.0
+dev,head,with birds,873,0.29,908,26,39,97.2,95.9
+dev,head,with birds,873,0.30,906,23,41,97.5,95.7
+dev,head,with birds,873,0.31,906,22,41,97.6,95.7
+dev,head,with birds,873,0.32,904,22,43,97.6,95.5
+dev,head,with birds,873,0.33,904,22,43,97.6,95.5
+dev,head,with birds,873,0.34,903,21,44,97.7,95.4
+dev,head,with birds,873,0.35,902,20,45,97.8,95.2
+dev,head,with birds,873,0.36,901,20,46,97.8,95.1
+dev,head,with birds,873,0.37,901,18,46,98.0,95.1
+dev,head,with birds,873,0.38,901,15,46,98.4,95.1
+dev,head,with birds,873,0.39,899,15,48,98.4,94.9
+dev,head,with birds,873,0.40,898,15,49,98.4,94.8
+dev,head,with birds,873,0.41,898,15,49,98.4,94.8
+dev,head,with birds,873,0.42,896,15,51,98.4,94.6
+dev,head,with birds,873,0.43,895,14,52,98.5,94.5
+dev,head,with birds,873,0.44,895,13,52,98.6,94.5
+dev,head,with birds,873,0.45,895,12,52,98.7,94.5
+dev,head,with birds,873,0.46,893,12,54,98.7,94.3
+dev,head,with birds,873,0.47,893,12,54,98.7,94.3
+dev,head,with birds,873,0.48,890,12,57,98.7,94.0
+dev,head,with birds,873,0.49,888,12,59,98.7,93.8
+dev,head,with birds,873,0.50,888,12,59,98.7,93.8
+dev,head,with birds,873,0.51,887,12,60,98.7,93.7
+dev,head,with birds,873,0.52,885,12,62,98.7,93.5
+dev,head,with birds,873,0.53,884,12,63,98.7,93.3
+dev,head,with birds,873,0.54,881,12,66,98.7,93.0
+dev,head,with birds,873,0.55,878,12,69,98.7,92.7
+dev,head,with birds,873,0.56,874,11,73,98.8,92.3
+dev,head,with birds,873,0.57,870,10,77,98.9,91.9
+dev,head,with birds,873,0.58,870,10,77,98.9,91.9
+dev,head,with birds,873,0.59,868,9,79,99.0,91.7
+dev,head,with birds,873,0.60,865,9,82,99.0,91.3
+dev,head,with birds,873,0.61,864,9,83,99.0,91.2
+dev,head,with birds,873,0.62,862,9,85,99.0,91.0
+dev,head,with birds,873,0.63,859,8,88,99.1,90.7
+dev,head,with birds,873,0.64,854,8,93,99.1,90.2
+dev,head,with birds,873,0.65,853,8,94,99.1,90.1
+dev,head,with birds,873,0.66,851,8,96,99.1,89.9
+dev,head,with birds,873,0.67,847,8,100,99.1,89.4
+dev,head,with birds,873,0.68,845,8,102,99.1,89.2
+dev,head,with birds,873,0.69,838,8,109,99.1,88.5
+dev,head,with birds,873,0.70,835,8,112,99.1,88.2
+dev,head,with birds,873,0.71,829,8,118,99.0,87.5
+dev,head,with birds,873,0.72,827,7,120,99.2,87.3
+dev,head,with birds,873,0.73,820,5,127,99.4,86.6
+dev,head,with birds,873,0.74,814,5,133,99.4,86.0
+dev,head,with birds,873,0.75,810,5,137,99.4,85.5
+dev,head,with birds,873,0.76,802,5,145,99.4,84.7
+dev,head,with birds,873,0.77,800,4,147,99.5,84.5
+dev,head,with birds,873,0.78,789,4,158,99.5,83.3
+dev,head,with birds,873,0.79,773,4,174,99.5,81.6
+dev,head,with birds,873,0.80,759,4,188,99.5,80.1
+dev,head,with birds,873,0.81,742,4,205,99.5,78.4
+dev,head,with birds,873,0.82,724,3,223,99.6,76.5
+dev,head,with birds,873,0.83,702,3,245,99.6,74.1
+dev,head,with birds,873,0.84,671,3,276,99.6,70.9
+dev,head,with birds,873,0.85,634,3,313,99.5,66.9
+dev,head,with birds,873,0.86,589,3,358,99.5,62.2
+dev,head,with birds,873,0.87,517,3,430,99.4,54.6
+dev,head,with birds,873,0.88,435,2,512,99.5,45.9
+dev,head,with birds,873,0.89,305,1,642,99.7,32.2
+dev,head,with birds,873,0.90,203,1,744,99.5,21.4
+dev,head,with birds,873,0.91,104,0,843,100.0,11.0
+dev,head,with birds,873,0.92,35,0,912,100.0,3.7
+dev,head,with birds,873,0.93,5,0,942,100.0,0.5
+dev,head,with birds,873,0.94,0,0,947,0.0,0.0
+dev,head,with birds,873,0.95,0,0,947,0.0,0.0
+dev,head,with birds,873,0.96,0,0,947,0.0,0.0
+dev,head,with birds,873,0.97,0,0,947,0.0,0.0
+dev,head,with birds,873,0.98,0,0,947,0.0,0.0
+dev,head,with birds,873,0.99,0,0,947,0.0,0.0
+dev,eye,with birds,873,0.05,851,414,14,67.3,98.4
+dev,eye,with birds,873,0.06,850,363,15,70.1,98.3
+dev,eye,with birds,873,0.07,849,310,16,73.3,98.2
+dev,eye,with birds,873,0.08,849,274,16,75.6,98.2
+dev,eye,with birds,873,0.09,848,241,17,77.9,98.0
+dev,eye,with birds,873,0.10,848,225,17,79.0,98.0
+dev,eye,with birds,873,0.11,847,202,18,80.7,97.9
+dev,eye,with birds,873,0.12,846,186,19,82.0,97.8
+dev,eye,with birds,873,0.13,844,169,21,83.3,97.6
+dev,eye,with birds,873,0.14,842,162,23,83.9,97.3
+dev,eye,with birds,873,0.15,839,152,26,84.7,97.0
+dev,eye,with birds,873,0.16,836,138,29,85.8,96.6
+dev,eye,with birds,873,0.17,836,133,29,86.3,96.6
+dev,eye,with birds,873,0.18,836,126,29,86.9,96.6
+dev,eye,with birds,873,0.19,833,123,32,87.1,96.3
+dev,eye,with birds,873,0.20,827,117,38,87.6,95.6
+dev,eye,with birds,873,0.21,825,110,40,88.2,95.4
+dev,eye,with birds,873,0.22,822,106,43,88.6,95.0
+dev,eye,with birds,873,0.23,821,100,44,89.1,94.9
+dev,eye,with birds,873,0.24,820,97,45,89.4,94.8
+dev,eye,with birds,873,0.25,820,88,45,90.3,94.8
+dev,eye,with birds,873,0.26,818,86,47,90.5,94.6
+dev,eye,with birds,873,0.27,817,81,48,91.0,94.5
+dev,eye,with birds,873,0.28,815,79,50,91.2,94.2
+dev,eye,with birds,873,0.29,812,76,53,91.4,93.9
+dev,eye,with birds,873,0.30,810,74,55,91.6,93.6
+dev,eye,with birds,873,0.31,808,72,57,91.8,93.4
+dev,eye,with birds,873,0.32,808,71,57,91.9,93.4
+dev,eye,with birds,873,0.33,803,69,62,92.1,92.8
+dev,eye,with birds,873,0.34,802,68,63,92.2,92.7
+dev,eye,with birds,873,0.35,799,64,66,92.6,92.4
+dev,eye,with birds,873,0.36,798,63,67,92.7,92.3
+dev,eye,with birds,873,0.37,796,61,69,92.9,92.0
+dev,eye,with birds,873,0.38,792,60,73,93.0,91.6
+dev,eye,with birds,873,0.39,788,56,77,93.4,91.1
+dev,eye,with birds,873,0.40,787,52,78,93.8,91.0
+dev,eye,with birds,873,0.41,784,48,81,94.2,90.6
+dev,eye,with birds,873,0.42,784,45,81,94.6,90.6
+dev,eye,with birds,873,0.43,783,43,82,94.8,90.5
+dev,eye,with birds,873,0.44,781,43,84,94.8,90.3
+dev,eye,with birds,873,0.45,777,40,88,95.1,89.8
+dev,eye,with birds,873,0.46,775,40,90,95.1,89.6
+dev,eye,with birds,873,0.47,774,40,91,95.1,89.5
+dev,eye,with birds,873,0.48,770,40,95,95.1,89.0
+dev,eye,with birds,873,0.49,768,39,97,95.2,88.8
+dev,eye,with birds,873,0.50,766,36,99,95.5,88.6
+dev,eye,with birds,873,0.51,758,36,107,95.5,87.6
+dev,eye,with birds,873,0.52,755,32,110,95.9,87.3
+dev,eye,with birds,873,0.53,753,31,112,96.0,87.1
+dev,eye,with birds,873,0.54,751,29,114,96.3,86.8
+dev,eye,with birds,873,0.55,746,29,119,96.3,86.2
+dev,eye,with birds,873,0.56,744,28,121,96.4,86.0
+dev,eye,with birds,873,0.57,742,27,123,96.5,85.8
+dev,eye,with birds,873,0.58,738,26,127,96.6,85.3
+dev,eye,with birds,873,0.59,731,22,134,97.1,84.5
+dev,eye,with birds,873,0.60,726,22,139,97.1,83.9
+dev,eye,with birds,873,0.61,717,21,148,97.2,82.9
+dev,eye,with birds,873,0.62,712,19,153,97.4,82.3
+dev,eye,with birds,873,0.63,706,19,159,97.4,81.6
+dev,eye,with birds,873,0.64,694,18,171,97.5,80.2
+dev,eye,with birds,873,0.65,690,16,175,97.7,79.8
+dev,eye,with birds,873,0.66,685,16,180,97.7,79.2
+dev,eye,with birds,873,0.67,678,13,187,98.1,78.4
+dev,eye,with birds,873,0.68,668,13,197,98.1,77.2
+dev,eye,with birds,873,0.69,661,11,204,98.4,76.4
+dev,eye,with birds,873,0.70,651,10,214,98.5,75.3
+dev,eye,with birds,873,0.71,637,9,228,98.6,73.6
+dev,eye,with birds,873,0.72,628,7,237,98.9,72.6
+dev,eye,with birds,873,0.73,617,5,248,99.2,71.3
+dev,eye,with birds,873,0.74,604,5,261,99.2,69.8
+dev,eye,with birds,873,0.75,589,5,276,99.2,68.1
+dev,eye,with birds,873,0.76,570,4,295,99.3,65.9
+dev,eye,with birds,873,0.77,543,4,322,99.3,62.8
+dev,eye,with birds,873,0.78,516,4,349,99.2,59.7
+dev,eye,with birds,873,0.79,471,3,394,99.4,54.5
+dev,eye,with birds,873,0.80,409,3,456,99.3,47.3
+dev,eye,with birds,873,0.81,342,3,523,99.1,39.5
+dev,eye,with birds,873,0.82,264,3,601,98.9,30.5
+dev,eye,with birds,873,0.83,186,2,679,98.9,21.5
+dev,eye,with birds,873,0.84,117,1,748,99.2,13.5
+dev,eye,with birds,873,0.85,64,0,801,100.0,7.4
+dev,eye,with birds,873,0.86,29,0,836,100.0,3.4
+dev,eye,with birds,873,0.87,3,0,862,100.0,0.3
+dev,eye,with birds,873,0.88,1,0,864,100.0,0.1
+dev,eye,with birds,873,0.89,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.90,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.91,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.92,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.93,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.94,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.95,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.96,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.97,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.98,0,0,865,0.0,0.0
+dev,eye,with birds,873,0.99,0,0,865,0.0,0.0
+dev,beak,with birds,873,0.05,847,187,28,81.9,96.8
+dev,beak,with birds,873,0.06,844,158,31,84.2,96.5
+dev,beak,with birds,873,0.07,839,132,36,86.4,95.9
+dev,beak,with birds,873,0.08,836,112,39,88.2,95.5
+dev,beak,with birds,873,0.09,835,97,40,89.6,95.4
+dev,beak,with birds,873,0.10,833,86,42,90.6,95.2
+dev,beak,with birds,873,0.11,831,79,44,91.3,95.0
+dev,beak,with birds,873,0.12,830,71,45,92.1,94.9
+dev,beak,with birds,873,0.13,826,68,49,92.4,94.4
+dev,beak,with birds,873,0.14,823,63,52,92.9,94.1
+dev,beak,with birds,873,0.15,822,58,53,93.4,93.9
+dev,beak,with birds,873,0.16,819,52,56,94.0,93.6
+dev,beak,with birds,873,0.17,816,49,59,94.3,93.3
+dev,beak,with birds,873,0.18,814,45,61,94.8,93.0
+dev,beak,with birds,873,0.19,811,43,64,95.0,92.7
+dev,beak,with birds,873,0.20,810,40,65,95.3,92.6
+dev,beak,with birds,873,0.21,805,38,70,95.5,92.0
+dev,beak,with birds,873,0.22,802,33,73,96.0,91.7
+dev,beak,with birds,873,0.23,801,30,74,96.4,91.5
+dev,beak,with birds,873,0.24,799,28,76,96.6,91.3
+dev,beak,with birds,873,0.25,798,28,77,96.6,91.2
+dev,beak,with birds,873,0.26,795,27,80,96.7,90.9
+dev,beak,with birds,873,0.27,790,24,85,97.1,90.3
+dev,beak,with birds,873,0.28,787,22,88,97.3,89.9
+dev,beak,with birds,873,0.29,786,22,89,97.3,89.8
+dev,beak,with birds,873,0.30,782,22,93,97.3,89.4
+dev,beak,with birds,873,0.31,777,20,98,97.5,88.8
+dev,beak,with birds,873,0.32,775,18,100,97.7,88.6
+dev,beak,with birds,873,0.33,774,18,101,97.7,88.5
+dev,beak,with birds,873,0.34,768,17,107,97.8,87.8
+dev,beak,with birds,873,0.35,763,15,112,98.1,87.2
+dev,beak,with birds,873,0.36,758,15,117,98.1,86.6
+dev,beak,with birds,873,0.37,756,15,119,98.1,86.4
+dev,beak,with birds,873,0.38,753,15,122,98.0,86.1
+dev,beak,with birds,873,0.39,749,15,126,98.0,85.6
+dev,beak,with birds,873,0.40,745,15,130,98.0,85.1
+dev,beak,with birds,873,0.41,740,15,135,98.0,84.6
+dev,beak,with birds,873,0.42,733,15,142,98.0,83.8
+dev,beak,with birds,873,0.43,727,15,148,98.0,83.1
+dev,beak,with birds,873,0.44,723,14,152,98.1,82.6
+dev,beak,with birds,873,0.45,720,14,155,98.1,82.3
+dev,beak,with birds,873,0.46,718,13,157,98.2,82.1
+dev,beak,with birds,873,0.47,715,12,160,98.3,81.7
+dev,beak,with birds,873,0.48,711,12,164,98.3,81.3
+dev,beak,with birds,873,0.49,708,12,167,98.3,80.9
+dev,beak,with birds,873,0.50,705,11,170,98.5,80.6
+dev,beak,with birds,873,0.51,702,11,173,98.5,80.2
+dev,beak,with birds,873,0.52,698,10,177,98.6,79.8
+dev,beak,with birds,873,0.53,694,10,181,98.6,79.3
+dev,beak,with birds,873,0.54,688,10,187,98.6,78.6
+dev,beak,with birds,873,0.55,679,8,196,98.8,77.6
+dev,beak,with birds,873,0.56,674,7,201,99.0,77.0
+dev,beak,with birds,873,0.57,672,7,203,99.0,76.8
+dev,beak,with birds,873,0.58,667,7,208,99.0,76.2
+dev,beak,with birds,873,0.59,660,5,215,99.2,75.4
+dev,beak,with birds,873,0.60,652,4,223,99.4,74.5
+dev,beak,with birds,873,0.61,650,4,225,99.4,74.3
+dev,beak,with birds,873,0.62,645,4,230,99.4,73.7
+dev,beak,with birds,873,0.63,635,3,240,99.5,72.6
+dev,beak,with birds,873,0.64,626,3,249,99.5,71.5
+dev,beak,with birds,873,0.65,622,3,253,99.5,71.1
+dev,beak,with birds,873,0.66,615,2,260,99.7,70.3
+dev,beak,with birds,873,0.67,602,2,273,99.7,68.8
+dev,beak,with birds,873,0.68,589,2,286,99.7,67.3
+dev,beak,with birds,873,0.69,575,1,300,99.8,65.7
+dev,beak,with birds,873,0.70,567,1,308,99.8,64.8
+dev,beak,with birds,873,0.71,556,0,319,100.0,63.5
+dev,beak,with birds,873,0.72,539,0,336,100.0,61.6
+dev,beak,with birds,873,0.73,517,0,358,100.0,59.1
+dev,beak,with birds,873,0.74,499,0,376,100.0,57.0
+dev,beak,with birds,873,0.75,466,0,409,100.0,53.3
+dev,beak,with birds,873,0.76,426,0,449,100.0,48.7
+dev,beak,with birds,873,0.77,371,0,504,100.0,42.4
+dev,beak,with birds,873,0.78,306,0,569,100.0,35.0
+dev,beak,with birds,873,0.79,235,0,640,100.0,26.9
+dev,beak,with birds,873,0.80,161,0,714,100.0,18.4
+dev,beak,with birds,873,0.81,100,0,775,100.0,11.4
+dev,beak,with birds,873,0.82,43,0,832,100.0,4.9
+dev,beak,with birds,873,0.83,19,0,856,100.0,2.2
+dev,beak,with birds,873,0.84,1,0,874,100.0,0.1
+dev,beak,with birds,873,0.85,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.86,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.87,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.88,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.89,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.90,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.91,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.92,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.93,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.94,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.95,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.96,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.97,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.98,0,0,875,0.0,0.0
+dev,beak,with birds,873,0.99,0,0,875,0.0,0.0
+test1,bird,with birds,696,0.05,934,2837,75,24.8,92.6
+test1,bird,with birds,696,0.06,930,2158,79,30.1,92.2
+test1,bird,with birds,696,0.07,926,1698,83,35.3,91.8
+test1,bird,with birds,696,0.08,921,1398,88,39.7,91.3
+test1,bird,with birds,696,0.09,918,1172,91,43.9,91.0
+test1,bird,with birds,696,0.10,916,1014,93,47.5,90.8
+test1,bird,with birds,696,0.11,914,868,95,51.3,90.6
+test1,bird,with birds,696,0.12,913,748,96,55.0,90.5
+test1,bird,with birds,696,0.13,912,671,97,57.6,90.4
+test1,bird,with birds,696,0.14,912,607,97,60.0,90.4
+test1,bird,with birds,696,0.15,912,559,97,62.0,90.4
+test1,bird,with birds,696,0.16,911,514,98,63.9,90.3
+test1,bird,with birds,696,0.17,910,478,99,65.6,90.2
+test1,bird,with birds,696,0.18,909,442,100,67.3,90.1
+test1,bird,with birds,696,0.19,908,412,101,68.8,90.0
+test1,bird,with birds,696,0.20,907,389,102,70.0,89.9
+test1,bird,with birds,696,0.21,904,362,105,71.4,89.6
+test1,bird,with birds,696,0.22,904,337,105,72.8,89.6
+test1,bird,with birds,696,0.23,904,314,105,74.2,89.6
+test1,bird,with birds,696,0.24,904,297,105,75.3,89.6
+test1,bird,with birds,696,0.25,904,278,105,76.5,89.6
+test1,bird,with birds,696,0.26,903,255,106,78.0,89.5
+test1,bird,with birds,696,0.27,902,248,107,78.4,89.4
+test1,bird,with birds,696,0.28,902,230,107,79.7,89.4
+test1,bird,with birds,696,0.29,900,217,109,80.6,89.2
+test1,bird,with birds,696,0.30,899,199,110,81.9,89.1
+test1,bird,with birds,696,0.31,897,190,112,82.5,88.9
+test1,bird,with birds,696,0.32,893,178,116,83.4,88.5
+test1,bird,with birds,696,0.33,888,170,121,83.9,88.0
+test1,bird,with birds,696,0.34,886,156,123,85.0,87.8
+test1,bird,with birds,696,0.35,883,145,126,85.9,87.5
+test1,bird,with birds,696,0.36,882,138,127,86.5,87.4
+test1,bird,with birds,696,0.37,880,131,129,87.0,87.2
+test1,bird,with birds,696,0.38,879,119,130,88.1,87.1
+test1,bird,with birds,696,0.39,877,116,132,88.3,86.9
+test1,bird,with birds,696,0.40,876,111,133,88.8,86.8
+test1,bird,with birds,696,0.41,876,103,133,89.5,86.8
+test1,bird,with birds,696,0.42,874,92,135,90.5,86.6
+test1,bird,with birds,696,0.43,874,85,135,91.1,86.6
+test1,bird,with birds,696,0.44,874,79,135,91.7,86.6
+test1,bird,with birds,696,0.45,872,74,137,92.2,86.4
+test1,bird,with birds,696,0.46,871,66,138,93.0,86.3
+test1,bird,with birds,696,0.47,870,61,139,93.4,86.2
+test1,bird,with birds,696,0.48,867,54,142,94.1,85.9
+test1,bird,with birds,696,0.49,864,50,145,94.5,85.6
+test1,bird,with birds,696,0.50,862,50,147,94.5,85.4
+test1,bird,with birds,696,0.51,859,44,150,95.1,85.1
+test1,bird,with birds,696,0.52,859,43,150,95.2,85.1
+test1,bird,with birds,696,0.53,859,41,150,95.4,85.1
+test1,bird,with birds,696,0.54,855,38,154,95.7,84.7
+test1,bird,with birds,696,0.55,854,38,155,95.7,84.6
+test1,bird,with birds,696,0.56,849,35,160,96.0,84.1
+test1,bird,with birds,696,0.57,847,32,162,96.4,83.9
+test1,bird,with birds,696,0.58,842,31,167,96.4,83.4
+test1,bird,with birds,696,0.59,835,30,174,96.5,82.8
+test1,bird,with birds,696,0.60,828,30,181,96.5,82.1
+test1,bird,with birds,696,0.61,825,28,184,96.7,81.8
+test1,bird,with birds,696,0.62,824,27,185,96.8,81.7
+test1,bird,with birds,696,0.63,823,27,186,96.8,81.6
+test1,bird,with birds,696,0.64,822,25,187,97.0,81.5
+test1,bird,with birds,696,0.65,818,25,191,97.0,81.1
+test1,bird,with birds,696,0.66,813,24,196,97.1,80.6
+test1,bird,with birds,696,0.67,808,24,201,97.1,80.1
+test1,bird,with birds,696,0.68,800,23,209,97.2,79.3
+test1,bird,with birds,696,0.69,795,20,214,97.5,78.8
+test1,bird,with birds,696,0.70,784,18,225,97.8,77.7
+test1,bird,with birds,696,0.71,776,17,233,97.9,76.9
+test1,bird,with birds,696,0.72,765,17,244,97.8,75.8
+test1,bird,with birds,696,0.73,757,17,252,97.8,75.0
+test1,bird,with birds,696,0.74,747,16,262,97.9,74.0
+test1,bird,with birds,696,0.75,734,13,275,98.3,72.7
+test1,bird,with birds,696,0.76,726,11,283,98.5,72.0
+test1,bird,with birds,696,0.77,715,10,294,98.6,70.9
+test1,bird,with birds,696,0.78,699,10,310,98.6,69.3
+test1,bird,with birds,696,0.79,683,9,326,98.7,67.7
+test1,bird,with birds,696,0.80,664,7,345,99.0,65.8
+test1,bird,with birds,696,0.81,651,3,358,99.5,64.5
+test1,bird,with birds,696,0.82,634,3,375,99.5,62.8
+test1,bird,with birds,696,0.83,618,2,391,99.7,61.2
+test1,bird,with birds,696,0.84,590,2,419,99.7,58.5
+test1,bird,with birds,696,0.85,569,2,440,99.6,56.4
+test1,bird,with birds,696,0.86,542,2,467,99.6,53.7
+test1,bird,with birds,696,0.87,519,2,490,99.6,51.4
+test1,bird,with birds,696,0.88,481,2,528,99.6,47.7
+test1,bird,with birds,696,0.89,433,2,576,99.5,42.9
+test1,bird,with birds,696,0.90,383,2,626,99.5,38.0
+test1,bird,with birds,696,0.91,337,2,672,99.4,33.4
+test1,bird,with birds,696,0.92,296,2,713,99.3,29.3
+test1,bird,with birds,696,0.93,236,1,773,99.6,23.4
+test1,bird,with birds,696,0.94,183,1,826,99.5,18.1
+test1,bird,with birds,696,0.95,128,1,881,99.2,12.7
+test1,bird,with birds,696,0.96,64,0,945,100.0,6.3
+test1,bird,with birds,696,0.97,21,0,988,100.0,2.1
+test1,bird,with birds,696,0.98,1,0,1008,100.0,0.1
+test1,bird,with birds,696,0.99,0,0,1009,0.0,0.0
+test1,bird,all,977,0.05,934,5570,75,14.4,92.6
+test1,bird,all,977,0.06,930,4316,79,17.7,92.2
+test1,bird,all,977,0.07,926,3436,83,21.2,91.8
+test1,bird,all,977,0.08,921,2859,88,24.4,91.3
+test1,bird,all,977,0.09,918,2410,91,27.6,91.0
+test1,bird,all,977,0.10,916,2077,93,30.6,90.8
+test1,bird,all,977,0.11,914,1787,95,33.8,90.6
+test1,bird,all,977,0.12,913,1544,96,37.2,90.5
+test1,bird,all,977,0.13,912,1385,97,39.7,90.4
+test1,bird,all,977,0.14,912,1252,97,42.1,90.4
+test1,bird,all,977,0.15,912,1155,97,44.1,90.4
+test1,bird,all,977,0.16,911,1062,98,46.2,90.3
+test1,bird,all,977,0.17,910,982,99,48.1,90.2
+test1,bird,all,977,0.18,909,893,100,50.4,90.1
+test1,bird,all,977,0.19,908,815,101,52.7,90.0
+test1,bird,all,977,0.20,907,765,102,54.2,89.9
+test1,bird,all,977,0.21,904,719,105,55.7,89.6
+test1,bird,all,977,0.22,904,665,105,57.6,89.6
+test1,bird,all,977,0.23,904,626,105,59.1,89.6
+test1,bird,all,977,0.24,904,588,105,60.6,89.6
+test1,bird,all,977,0.25,904,550,105,62.2,89.6
+test1,bird,all,977,0.26,903,517,106,63.6,89.5
+test1,bird,all,977,0.27,902,501,107,64.3,89.4
+test1,bird,all,977,0.28,902,467,107,65.9,89.4
+test1,bird,all,977,0.29,900,443,109,67.0,89.2
+test1,bird,all,977,0.30,899,416,110,68.4,89.1
+test1,bird,all,977,0.31,897,399,112,69.2,88.9
+test1,bird,all,977,0.32,893,376,116,70.4,88.5
+test1,bird,all,977,0.33,888,358,121,71.3,88.0
+test1,bird,all,977,0.34,886,331,123,72.8,87.8
+test1,bird,all,977,0.35,883,314,126,73.8,87.5
+test1,bird,all,977,0.36,882,296,127,74.9,87.4
+test1,bird,all,977,0.37,880,280,129,75.9,87.2
+test1,bird,all,977,0.38,879,266,130,76.8,87.1
+test1,bird,all,977,0.39,877,259,132,77.2,86.9
+test1,bird,all,977,0.40,876,248,133,77.9,86.8
+test1,bird,all,977,0.41,876,237,133,78.7,86.8
+test1,bird,all,977,0.42,874,222,135,79.7,86.6
+test1,bird,all,977,0.43,874,212,135,80.5,86.6
+test1,bird,all,977,0.44,874,201,135,81.3,86.6
+test1,bird,all,977,0.45,872,191,137,82.0,86.4
+test1,bird,all,977,0.46,871,179,138,83.0,86.3
+test1,bird,all,977,0.47,870,170,139,83.7,86.2
+test1,bird,all,977,0.48,867,163,142,84.2,85.9
+test1,bird,all,977,0.49,864,159,145,84.5,85.6
+test1,bird,all,977,0.50,862,157,147,84.6,85.4
+test1,bird,all,977,0.51,859,147,150,85.4,85.1
+test1,bird,all,977,0.52,859,141,150,85.9,85.1
+test1,bird,all,977,0.53,859,137,150,86.2,85.1
+test1,bird,all,977,0.54,855,131,154,86.7,84.7
+test1,bird,all,977,0.55,854,130,155,86.8,84.6
+test1,bird,all,977,0.56,849,123,160,87.3,84.1
+test1,bird,all,977,0.57,847,116,162,88.0,83.9
+test1,bird,all,977,0.58,842,111,167,88.4,83.4
+test1,bird,all,977,0.59,835,109,174,88.5,82.8
+test1,bird,all,977,0.60,828,106,181,88.7,82.1
+test1,bird,all,977,0.61,825,100,184,89.2,81.8
+test1,bird,all,977,0.62,824,98,185,89.4,81.7
+test1,bird,all,977,0.63,823,97,186,89.5,81.6
+test1,bird,all,977,0.64,822,94,187,89.7,81.5
+test1,bird,all,977,0.65,818,88,191,90.3,81.1
+test1,bird,all,977,0.66,813,86,196,90.4,80.6
+test1,bird,all,977,0.67,808,83,201,90.7,80.1
+test1,bird,all,977,0.68,800,80,209,90.9,79.3
+test1,bird,all,977,0.69,795,74,214,91.5,78.8
+test1,bird,all,977,0.70,784,72,225,91.6,77.7
+test1,bird,all,977,0.71,776,70,233,91.7,76.9
+test1,bird,all,977,0.72,765,69,244,91.7,75.8
+test1,bird,all,977,0.73,757,66,252,92.0,75.0
+test1,bird,all,977,0.74,747,61,262,92.5,74.0
+test1,bird,all,977,0.75,734,57,275,92.8,72.7
+test1,bird,all,977,0.76,726,51,283,93.4,72.0
+test1,bird,all,977,0.77,715,49,294,93.6,70.9
+test1,bird,all,977,0.78,699,48,310,93.6,69.3
+test1,bird,all,977,0.79,683,47,326,93.6,67.7
+test1,bird,all,977,0.80,664,42,345,94.1,65.8
+test1,bird,all,977,0.81,651,37,358,94.6,64.5
+test1,bird,all,977,0.82,634,37,375,94.5,62.8
+test1,bird,all,977,0.83,618,35,391,94.6,61.2
+test1,bird,all,977,0.84,590,34,419,94.6,58.5
+test1,bird,all,977,0.85,569,33,440,94.5,56.4
+test1,bird,all,977,0.86,542,30,467,94.8,53.7
+test1,bird,all,977,0.87,519,30,490,94.5,51.4
+test1,bird,all,977,0.88,481,29,528,94.3,47.7
+test1,bird,all,977,0.89,433,27,576,94.1,42.9
+test1,bird,all,977,0.90,383,26,626,93.6,38.0
+test1,bird,all,977,0.91,337,25,672,93.1,33.4
+test1,bird,all,977,0.92,296,23,713,92.8,29.3
+test1,bird,all,977,0.93,236,17,773,93.3,23.4
+test1,bird,all,977,0.94,183,9,826,95.3,18.1
+test1,bird,all,977,0.95,128,4,881,97.0,12.7
+test1,bird,all,977,0.96,64,1,945,98.5,6.3
+test1,bird,all,977,0.97,21,0,988,100.0,2.1
+test1,bird,all,977,0.98,1,0,1008,100.0,0.1
+test1,bird,all,977,0.99,0,0,1009,0.0,0.0
+test1,head,with birds,433,0.05,461,159,12,74.4,97.5
+test1,head,with birds,433,0.06,460,118,13,79.6,97.3
+test1,head,with birds,433,0.07,460,94,13,83.0,97.3
+test1,head,with birds,433,0.08,460,77,13,85.7,97.3
+test1,head,with birds,433,0.09,460,65,13,87.6,97.3
+test1,head,with birds,433,0.10,460,58,13,88.8,97.3
+test1,head,with birds,433,0.11,459,51,14,90.0,97.0
+test1,head,with birds,433,0.12,459,46,14,90.9,97.0
+test1,head,with birds,433,0.13,458,42,15,91.6,96.8
+test1,head,with birds,433,0.14,458,38,15,92.3,96.8
+test1,head,with birds,433,0.15,458,35,15,92.9,96.8
+test1,head,with birds,433,0.16,458,34,15,93.1,96.8
+test1,head,with birds,433,0.17,458,32,15,93.5,96.8
+test1,head,with birds,433,0.18,458,28,15,94.2,96.8
+test1,head,with birds,433,0.19,457,28,16,94.2,96.6
+test1,head,with birds,433,0.20,457,25,16,94.8,96.6
+test1,head,with birds,433,0.21,457,24,16,95.0,96.6
+test1,head,with birds,433,0.22,457,22,16,95.4,96.6
+test1,head,with birds,433,0.23,457,20,16,95.8,96.6
+test1,head,with birds,433,0.24,457,19,16,96.0,96.6
+test1,head,with birds,433,0.25,457,19,16,96.0,96.6
+test1,head,with birds,433,0.26,457,17,16,96.4,96.6
+test1,head,with birds,433,0.27,457,17,16,96.4,96.6
+test1,head,with birds,433,0.28,457,17,16,96.4,96.6
+test1,head,with birds,433,0.29,457,15,16,96.8,96.6
+test1,head,with birds,433,0.30,457,15,16,96.8,96.6
+test1,head,with birds,433,0.31,455,15,18,96.8,96.2
+test1,head,with birds,433,0.32,454,15,19,96.8,96.0
+test1,head,with birds,433,0.33,453,15,20,96.8,95.8
+test1,head,with birds,433,0.34,453,15,20,96.8,95.8
+test1,head,with birds,433,0.35,451,15,22,96.8,95.3
+test1,head,with birds,433,0.36,450,15,23,96.8,95.1
+test1,head,with birds,433,0.37,450,15,23,96.8,95.1
+test1,head,with birds,433,0.38,450,15,23,96.8,95.1
+test1,head,with birds,433,0.39,448,15,25,96.8,94.7
+test1,head,with birds,433,0.40,448,15,25,96.8,94.7
+test1,head,with birds,433,0.41,448,15,25,96.8,94.7
+test1,head,with birds,433,0.42,448,15,25,96.8,94.7
+test1,head,with birds,433,0.43,448,14,25,97.0,94.7
+test1,head,with birds,433,0.44,448,14,25,97.0,94.7
+test1,head,with birds,433,0.45,448,13,25,97.2,94.7
+test1,head,with birds,433,0.46,447,13,26,97.2,94.5
+test1,head,with birds,433,0.47,447,13,26,97.2,94.5
+test1,head,with birds,433,0.48,445,13,28,97.2,94.1
+test1,head,with birds,433,0.49,442,11,31,97.6,93.4
+test1,head,with birds,433,0.50,441,11,32,97.6,93.2
+test1,head,with birds,433,0.51,440,11,33,97.6,93.0
+test1,head,with birds,433,0.52,437,10,36,97.8,92.4
+test1,head,with birds,433,0.53,436,10,37,97.8,92.2
+test1,head,with birds,433,0.54,436,10,37,97.8,92.2
+test1,head,with birds,433,0.55,434,10,39,97.7,91.8
+test1,head,with birds,433,0.56,431,10,42,97.7,91.1
+test1,head,with birds,433,0.57,430,10,43,97.7,90.9
+test1,head,with birds,433,0.58,430,9,43,97.9,90.9
+test1,head,with birds,433,0.59,430,9,43,97.9,90.9
+test1,head,with birds,433,0.60,425,9,48,97.9,89.9
+test1,head,with birds,433,0.61,424,9,49,97.9,89.6
+test1,head,with birds,433,0.62,423,9,50,97.9,89.4
+test1,head,with birds,433,0.63,421,9,52,97.9,89.0
+test1,head,with birds,433,0.64,421,9,52,97.9,89.0
+test1,head,with birds,433,0.65,419,9,54,97.9,88.6
+test1,head,with birds,433,0.66,419,9,54,97.9,88.6
+test1,head,with birds,433,0.67,418,8,55,98.1,88.4
+test1,head,with birds,433,0.68,418,8,55,98.1,88.4
+test1,head,with birds,433,0.69,415,7,58,98.3,87.7
+test1,head,with birds,433,0.70,411,6,62,98.6,86.9
+test1,head,with birds,433,0.71,406,6,67,98.5,85.8
+test1,head,with birds,433,0.72,405,6,68,98.5,85.6
+test1,head,with birds,433,0.73,401,6,72,98.5,84.8
+test1,head,with birds,433,0.74,396,6,77,98.5,83.7
+test1,head,with birds,433,0.75,392,6,81,98.5,82.9
+test1,head,with birds,433,0.76,391,6,82,98.5,82.7
+test1,head,with birds,433,0.77,388,6,85,98.5,82.0
+test1,head,with birds,433,0.78,380,6,93,98.4,80.3
+test1,head,with birds,433,0.79,368,6,105,98.4,77.8
+test1,head,with birds,433,0.80,360,5,113,98.6,76.1
+test1,head,with birds,433,0.81,353,5,120,98.6,74.6
+test1,head,with birds,433,0.82,341,4,132,98.8,72.1
+test1,head,with birds,433,0.83,324,4,149,98.8,68.5
+test1,head,with birds,433,0.84,312,3,161,99.0,66.0
+test1,head,with birds,433,0.85,292,3,181,99.0,61.7
+test1,head,with birds,433,0.86,274,3,199,98.9,57.9
+test1,head,with birds,433,0.87,241,3,232,98.8,51.0
+test1,head,with birds,433,0.88,203,2,270,99.0,42.9
+test1,head,with birds,433,0.89,163,1,310,99.4,34.5
+test1,head,with birds,433,0.90,109,1,364,99.1,23.0
+test1,head,with birds,433,0.91,41,0,432,100.0,8.7
+test1,head,with birds,433,0.92,21,0,452,100.0,4.4
+test1,head,with birds,433,0.93,2,0,471,100.0,0.4
+test1,head,with birds,433,0.94,0,0,473,0.0,0.0
+test1,head,with birds,433,0.95,0,0,473,0.0,0.0
+test1,head,with birds,433,0.96,0,0,473,0.0,0.0
+test1,head,with birds,433,0.97,0,0,473,0.0,0.0
+test1,head,with birds,433,0.98,0,0,473,0.0,0.0
+test1,head,with birds,433,0.99,0,0,473,0.0,0.0
+test1,eye,with birds,433,0.05,436,215,5,67.0,98.9
+test1,eye,with birds,433,0.06,433,184,8,70.2,98.2
+test1,eye,with birds,433,0.07,432,164,9,72.5,98.0
+test1,eye,with birds,433,0.08,429,147,12,74.5,97.3
+test1,eye,with birds,433,0.09,428,129,13,76.8,97.1
+test1,eye,with birds,433,0.10,428,117,13,78.5,97.1
+test1,eye,with birds,433,0.11,426,108,15,79.8,96.6
+test1,eye,with birds,433,0.12,426,99,15,81.1,96.6
+test1,eye,with birds,433,0.13,425,94,16,81.9,96.4
+test1,eye,with birds,433,0.14,425,88,16,82.8,96.4
+test1,eye,with birds,433,0.15,425,81,16,84.0,96.4
+test1,eye,with birds,433,0.16,424,75,17,85.0,96.1
+test1,eye,with birds,433,0.17,423,64,18,86.9,95.9
+test1,eye,with birds,433,0.18,423,63,18,87.0,95.9
+test1,eye,with birds,433,0.19,423,61,18,87.4,95.9
+test1,eye,with birds,433,0.20,421,57,20,88.1,95.5
+test1,eye,with birds,433,0.21,420,55,21,88.4,95.2
+test1,eye,with birds,433,0.22,420,53,21,88.8,95.2
+test1,eye,with birds,433,0.23,419,51,22,89.1,95.0
+test1,eye,with birds,433,0.24,419,51,22,89.1,95.0
+test1,eye,with birds,433,0.25,416,47,25,89.8,94.3
+test1,eye,with birds,433,0.26,416,46,25,90.0,94.3
+test1,eye,with birds,433,0.27,414,38,27,91.6,93.9
+test1,eye,with birds,433,0.28,414,38,27,91.6,93.9
+test1,eye,with birds,433,0.29,414,37,27,91.8,93.9
+test1,eye,with birds,433,0.30,412,37,29,91.8,93.4
+test1,eye,with birds,433,0.31,412,36,29,92.0,93.4
+test1,eye,with birds,433,0.32,411,35,30,92.2,93.2
+test1,eye,with birds,433,0.33,409,31,32,93.0,92.7
+test1,eye,with birds,433,0.34,409,30,32,93.2,92.7
+test1,eye,with birds,433,0.35,406,30,35,93.1,92.1
+test1,eye,with birds,433,0.36,404,29,37,93.3,91.6
+test1,eye,with birds,433,0.37,404,28,37,93.5,91.6
+test1,eye,with birds,433,0.38,404,28,37,93.5,91.6
+test1,eye,with birds,433,0.39,403,25,38,94.2,91.4
+test1,eye,with birds,433,0.40,402,25,39,94.1,91.2
+test1,eye,with birds,433,0.41,400,23,41,94.6,90.7
+test1,eye,with birds,433,0.42,399,23,42,94.5,90.5
+test1,eye,with birds,433,0.43,396,21,45,95.0,89.8
+test1,eye,with birds,433,0.44,394,20,47,95.2,89.3
+test1,eye,with birds,433,0.45,393,20,48,95.2,89.1
+test1,eye,with birds,433,0.46,393,19,48,95.4,89.1
+test1,eye,with birds,433,0.47,392,19,49,95.4,88.9
+test1,eye,with birds,433,0.48,390,18,51,95.6,88.4
+test1,eye,with birds,433,0.49,387,16,54,96.0,87.8
+test1,eye,with birds,433,0.50,385,13,56,96.7,87.3
+test1,eye,with birds,433,0.51,383,13,58,96.7,86.8
+test1,eye,with birds,433,0.52,381,13,60,96.7,86.4
+test1,eye,with birds,433,0.53,379,12,62,96.9,85.9
+test1,eye,with birds,433,0.54,375,10,66,97.4,85.0
+test1,eye,with birds,433,0.55,374,8,67,97.9,84.8
+test1,eye,with birds,433,0.56,370,7,71,98.1,83.9
+test1,eye,with birds,433,0.57,368,7,73,98.1,83.4
+test1,eye,with birds,433,0.58,363,6,78,98.4,82.3
+test1,eye,with birds,433,0.59,359,6,82,98.4,81.4
+test1,eye,with birds,433,0.60,359,6,82,98.4,81.4
+test1,eye,with birds,433,0.61,354,6,87,98.3,80.3
+test1,eye,with birds,433,0.62,348,6,93,98.3,78.9
+test1,eye,with birds,433,0.63,340,6,101,98.3,77.1
+test1,eye,with birds,433,0.64,340,6,101,98.3,77.1
+test1,eye,with birds,433,0.65,338,6,103,98.3,76.6
+test1,eye,with birds,433,0.66,333,5,108,98.5,75.5
+test1,eye,with birds,433,0.67,326,5,115,98.5,73.9
+test1,eye,with birds,433,0.68,323,4,118,98.8,73.2
+test1,eye,with birds,433,0.69,318,4,123,98.8,72.1
+test1,eye,with birds,433,0.70,312,4,129,98.7,70.7
+test1,eye,with birds,433,0.71,308,4,133,98.7,69.8
+test1,eye,with birds,433,0.72,300,4,141,98.7,68.0
+test1,eye,with birds,433,0.73,296,4,145,98.7,67.1
+test1,eye,with birds,433,0.74,288,4,153,98.6,65.3
+test1,eye,with birds,433,0.75,280,4,161,98.6,63.5
+test1,eye,with birds,433,0.76,269,4,172,98.5,61.0
+test1,eye,with birds,433,0.77,256,4,185,98.5,58.0
+test1,eye,with birds,433,0.78,240,4,201,98.4,54.4
+test1,eye,with birds,433,0.79,220,2,221,99.1,49.9
+test1,eye,with birds,433,0.80,202,0,239,100.0,45.8
+test1,eye,with birds,433,0.81,170,0,271,100.0,38.5
+test1,eye,with birds,433,0.82,131,0,310,100.0,29.7
+test1,eye,with birds,433,0.83,90,0,351,100.0,20.4
+test1,eye,with birds,433,0.84,58,0,383,100.0,13.2
+test1,eye,with birds,433,0.85,36,0,405,100.0,8.2
+test1,eye,with birds,433,0.86,16,0,425,100.0,3.6
+test1,eye,with birds,433,0.87,3,0,438,100.0,0.7
+test1,eye,with birds,433,0.88,1,0,440,100.0,0.2
+test1,eye,with birds,433,0.89,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.90,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.91,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.92,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.93,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.94,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.95,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.96,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.97,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.98,0,0,441,0.0,0.0
+test1,eye,with birds,433,0.99,0,0,441,0.0,0.0
+test1,beak,with birds,433,0.05,423,104,13,80.3,97.0
+test1,beak,with birds,433,0.06,422,80,14,84.1,96.8
+test1,beak,with birds,433,0.07,417,65,19,86.5,95.6
+test1,beak,with birds,433,0.08,416,57,20,87.9,95.4
+test1,beak,with birds,433,0.09,414,51,22,89.0,95.0
+test1,beak,with birds,433,0.10,412,45,24,90.2,94.5
+test1,beak,with birds,433,0.11,410,40,26,91.1,94.0
+test1,beak,with birds,433,0.12,409,37,27,91.7,93.8
+test1,beak,with birds,433,0.13,407,32,29,92.7,93.3
+test1,beak,with birds,433,0.14,407,31,29,92.9,93.3
+test1,beak,with birds,433,0.15,407,29,29,93.3,93.3
+test1,beak,with birds,433,0.16,405,28,31,93.5,92.9
+test1,beak,with birds,433,0.17,403,26,33,93.9,92.4
+test1,beak,with birds,433,0.18,403,26,33,93.9,92.4
+test1,beak,with birds,433,0.19,401,25,35,94.1,92.0
+test1,beak,with birds,433,0.20,400,23,36,94.6,91.7
+test1,beak,with birds,433,0.21,398,22,38,94.8,91.3
+test1,beak,with birds,433,0.22,398,21,38,95.0,91.3
+test1,beak,with birds,433,0.23,396,19,40,95.4,90.8
+test1,beak,with birds,433,0.24,394,18,42,95.6,90.4
+test1,beak,with birds,433,0.25,391,18,45,95.6,89.7
+test1,beak,with birds,433,0.26,388,17,48,95.8,89.0
+test1,beak,with birds,433,0.27,387,15,49,96.3,88.8
+test1,beak,with birds,433,0.28,387,15,49,96.3,88.8
+test1,beak,with birds,433,0.29,385,14,51,96.5,88.3
+test1,beak,with birds,433,0.30,383,14,53,96.5,87.8
+test1,beak,with birds,433,0.31,382,14,54,96.5,87.6
+test1,beak,with birds,433,0.32,381,12,55,96.9,87.4
+test1,beak,with birds,433,0.33,378,12,58,96.9,86.7
+test1,beak,with birds,433,0.34,376,12,60,96.9,86.2
+test1,beak,with birds,433,0.35,373,12,63,96.9,85.6
+test1,beak,with birds,433,0.36,372,11,64,97.1,85.3
+test1,beak,with birds,433,0.37,369,9,67,97.6,84.6
+test1,beak,with birds,433,0.38,366,9,70,97.6,83.9
+test1,beak,with birds,433,0.39,365,9,71,97.6,83.7
+test1,beak,with birds,433,0.40,364,7,72,98.1,83.5
+test1,beak,with birds,433,0.41,362,6,74,98.4,83.0
+test1,beak,with birds,433,0.42,361,4,75,98.9,82.8
+test1,beak,with birds,433,0.43,360,4,76,98.9,82.6
+test1,beak,with birds,433,0.44,359,4,77,98.9,82.3
+test1,beak,with birds,433,0.45,357,4,79,98.9,81.9
+test1,beak,with birds,433,0.46,349,4,87,98.9,80.0
+test1,beak,with birds,433,0.47,347,3,89,99.1,79.6
+test1,beak,with birds,433,0.48,344,2,92,99.4,78.9
+test1,beak,with birds,433,0.49,341,2,95,99.4,78.2
+test1,beak,with birds,433,0.50,339,2,97,99.4,77.8
+test1,beak,with birds,433,0.51,339,2,97,99.4,77.8
+test1,beak,with birds,433,0.52,336,2,100,99.4,77.1
+test1,beak,with birds,433,0.53,333,2,103,99.4,76.4
+test1,beak,with birds,433,0.54,331,2,105,99.4,75.9
+test1,beak,with birds,433,0.55,330,2,106,99.4,75.7
+test1,beak,with birds,433,0.56,325,2,111,99.4,74.5
+test1,beak,with birds,433,0.57,324,2,112,99.4,74.3
+test1,beak,with birds,433,0.58,321,2,115,99.4,73.6
+test1,beak,with birds,433,0.59,319,2,117,99.4,73.2
+test1,beak,with birds,433,0.60,317,2,119,99.4,72.7
+test1,beak,with birds,433,0.61,313,2,123,99.4,71.8
+test1,beak,with birds,433,0.62,311,2,125,99.4,71.3
+test1,beak,with birds,433,0.63,308,2,128,99.4,70.6
+test1,beak,with birds,433,0.64,300,2,136,99.3,68.8
+test1,beak,with birds,433,0.65,296,2,140,99.3,67.9
+test1,beak,with birds,433,0.66,295,2,141,99.3,67.7
+test1,beak,with birds,433,0.67,292,2,144,99.3,67.0
+test1,beak,with birds,433,0.68,286,2,150,99.3,65.6
+test1,beak,with birds,433,0.69,279,2,157,99.3,64.0
+test1,beak,with birds,433,0.70,269,2,167,99.3,61.7
+test1,beak,with birds,433,0.71,261,2,175,99.2,59.9
+test1,beak,with birds,433,0.72,254,2,182,99.2,58.3
+test1,beak,with birds,433,0.73,245,2,191,99.2,56.2
+test1,beak,with birds,433,0.74,235,1,201,99.6,53.9
+test1,beak,with birds,433,0.75,218,1,218,99.5,50.0
+test1,beak,with birds,433,0.76,201,1,235,99.5,46.1
+test1,beak,with birds,433,0.77,181,1,255,99.5,41.5
+test1,beak,with birds,433,0.78,160,1,276,99.4,36.7
+test1,beak,with birds,433,0.79,125,1,311,99.2,28.7
+test1,beak,with birds,433,0.80,88,1,348,98.9,20.2
+test1,beak,with birds,433,0.81,50,1,386,98.0,11.5
+test1,beak,with birds,433,0.82,25,1,411,96.2,5.7
+test1,beak,with birds,433,0.83,9,1,427,90.0,2.1
+test1,beak,with birds,433,0.84,1,0,435,100.0,0.2
+test1,beak,with birds,433,0.85,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.86,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.87,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.88,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.89,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.90,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.91,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.92,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.93,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.94,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.95,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.96,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.97,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.98,0,0,436,0.0,0.0
+test1,beak,with birds,433,0.99,0,0,436,0.0,0.0

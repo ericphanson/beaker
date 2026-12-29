@@ -1,0 +1,129 @@
+Fits commit 1cb0024.
+
+diff --git a/beaker-collage/src/bird.rs b/beaker-collage/src/bird.rs
+index e9eb475..6af4ad0 100644
+--- a/beaker-collage/src/bird.rs
++++ b/beaker-collage/src/bird.rs
+@@ -85,6 +85,8 @@ pub struct About {
+     pub surroundings: Option<[u8; 3]>,
+     /// The species, for captions.
+     pub names: Option<Names>,
++    /// For evaluation/collage: where the picture was in the photo.
++    pub corner: [u32; 2],
+     /// The position of the species in a field guide, for sorting birds by family.
+     pub order: Option<u32>,
+ }
+@@ -146,7 +148,7 @@ pub struct Bird {
+     /// The average color.
+     pub color: [f32; 3],
+     /// The fraction of the bird that is in its largest piece.
+-    whole: f32,
++    pub whole: f32,
+ }
+ 
+ impl Bird {
+diff --git a/beaker/examples/facts.rs b/beaker/examples/facts.rs
+new file mode 100644
+index 0000000..392aa40
+--- /dev/null
++++ b/beaker/examples/facts.rs
+@@ -0,0 +1,87 @@
++//! For evaluation/collage: cuts out the only bird of each record, saves the cutout, and prints what the rules of a collage look at.
++//!
++//! `cargo run --release --example facts -- one.jsonl cutouts > facts.jsonl`
++
++use std::fs;
++use std::path::Path;
++use std::slice::from_ref;
++
++use beaker::collage::{cut_out, Bird};
++use beaker::cutout::Cutter;
++use beaker::models::{self, Choice, Role};
++use beaker::photo;
++use beaker::record::Record;
++use beaker::session::{Model, Options};
++use beaker::watch::Watch;
++use image::imageops::crop_imm;
++use serde_json::json;
++
++fn main() -> anyhow::Result<()> {
++    let args = Vec::from_iter(std::env::args().skip(1));
++    let watch = Watch::default();
++    let role = Role::Cutout;
++    let file = models::locate(role, &Choice::from_env(role), &watch)?;
++    let options = Options {
++        threads: Some(4),
++        ..Options::default()
++    };
++    let cutter = Cutter::new(Model::open(&file, options, &watch)?)?;
++    for line in fs::read_to_string(&args[0])?.lines() {
++        let record: Record = serde_json::from_str(line)?;
++        let path = Path::new(&record.photo);
++        let id = path.file_stem().unwrap_or_default().to_string_lossy();
++        let photo = photo::read(path)?;
++        let found = &record.birds()[0];
++        let cut = cut_out(&photo, from_ref(found), &cutter)?;
++        let mut facts = json!({
++            "id": id,
++            "photo_width": record.width,
++            "photo_height": record.height,
++            "box": [found.body.bbox.x1, found.body.bbox.y1, found.body.bbox.x2, found.body.bbox.y2],
++            "confidence": found.body.confidence,
++            "blur": found.sharpness.map(|judged| judged.sharpness.blur),
++            "is_clear": false,
++        });
++        if let Some(bird) = cut.into_iter().flatten().next() {
++            let own = json!({
++                "is_clear": true,
++                "unit": bird.unit,
++                "crisp": bird.crisp(),
++                "whole": bird.whole,
++                "has_head": bird.head.is_some(),
++                "head_size": bird.head.map(|(_, size)| size * bird.unit),
++                "detail": bird.about.detail,
++                "at_edge": bird.about.at_edge,
++                "is_cut": bird.is_cut,
++                "is_torn": bird.is_torn(),
++                "solid": solid(&bird),
++                "corner": bird.about.corner,
++                "width": bird.pixels.width(),
++                "height": bird.pixels.height(),
++            });
++            let own = own.as_object().into_iter().flatten();
++            for (name, value) in own {
++                facts[name] = value.clone();
++            }
++            bird.pixels.save(Path::new(&args[1]).join(format!("{id}.png")))?;
++        }
++        println!("{facts}");
++    }
++    Ok(())
++}
++
++/// How much of each side (left, top, right, bottom) the bird touches, as a fraction of its length: what `cut_sides` compares.
++fn solid(bird: &Bird) -> [f32; 4] {
++    let (width, height) = bird.pixels.dimensions();
++    let lines = [
++        (2.min(width - 1), 0, 1, height),
++        (0, 2.min(height - 1), width, 1),
++        (width.saturating_sub(3), 0, 1, height),
++        (0, height.saturating_sub(3), width, 1),
++    ];
++    lines.map(|(x, y, across, down)| {
++        let line = crop_imm(&*bird.pixels, x, y, across, down).to_image();
++        let solid = line.pixels().filter(|pixel| pixel.0[3] >= 128).count();
++        solid as f32 / width.max(height) as f32
++    })
++}
+diff --git a/beaker/src/collage.rs b/beaker/src/collage.rs
+index 58ee719..ba42bf1 100644
+--- a/beaker/src/collage.rs
++++ b/beaker/src/collage.rs
+@@ -134,6 +134,7 @@ async fn cut_group(
+     // The edges of a trimmed cutout say nothing about the photo.
+     let is_trimmed = photo.alpha.is_some() && at_edge == [true; 4];
+     let about = About {
++        corner: [x, y],
+         at_edge: at_edge.map(|at_edge| at_edge && !is_trimmed),
+         surroundings: photo
+             .alpha

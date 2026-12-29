@@ -1,137 +1,77 @@
 # Beaker GUI
 
-A graphical user interface for the Beaker bird image analysis toolkit, built with egui.
+The GUI makes beaker easy to use without the command line: add some photos, and name the birds, pick the best shots, cut the birds out, or make a collage. Beaker detects the birds, identifies the species and measures how sharp they are, and shows the best photo of each species.
 
-## Features
+![The website's opening, with the first species below it](docs/species.jpg)
 
-- **Detection View**: Visualize bird detections with bounding boxes
-- **High-DPI Support**: Optimized for retina displays with 2x pixel scaling
-- **Native macOS Menu**: Full macOS menu bar integration
-- **CLI Integration**: Launch with specific images via command-line flags
-- **Runtime Asserts**: Comprehensive validation for reliability
-
-## Building
+(The photos are in the public domain, from [iNaturalist](https://www.inaturalist.org/).)
 
 ```bash
-cargo build --release
+cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
 ```
 
-## Running
+You can also start it without arguments and open or drop folders and photos. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
 
-### Launch with an image
+The GUI also runs in browsers, on phones as well as on computers. It opens with example photos there, and your own photos stay on your device. Browsers download the files that you save, and phones can also share them.
+
+![A phone: the opening, the head of a bird, and a series](docs/phone.jpg)
+
+![A computer: a photo with what beaker found in it](docs/photo.jpg)
+
+There are four tabs:
+
+- **Species** shows the best photo of each species, sorted by family, name, date or number of photos. Click on a species to see all photos of it.
+- **Photos** shows all photos. A slider goes from the whole photos to the birds and to their heads, for all of them at once. Open a photo to see what beaker found in it, to zoom to the eye, and to correct the name. Switches on the photo show or hide the boxes around birds and heads, and the direction in which they point.
+- **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. The eye of the bird stays in the same place on the screen as you go from shot to shot, or compare each shot with the best one. "Rules" sets how many shots of a series beaker keeps, whether each pose of the bird is a series of its own, and how much detail a head needs.
+- **Collages** opens with a collage of your birds, one of each species, or of the photos you have selected. The birds look at your pointer, or at a finger beside them. Choose one of 20 designs, a print such as a blueprint or an engraving, the paper and the format, and shuffle until you like it. Drag a bird to move it, or touch it to flip it, enlarge it or take it out. Save the picture, or copy the command that makes the same collage.
+
+  ![A computer and a phone: a collage of 17 birds, the same one printed with dots, and a bird that was touched](docs/collage.jpg)
+
+You can search for species and families, including scientific names, and for names of folders and files. "Find" filters by how certain the identification is, how sharp the head is, what the bird is doing, the direction in which it looks, the date, and your ratings.
+
+| Key | Action |
+|---|---|
+| Arrows, Enter, Esc | Move between pictures, open one, go back |
+| Space | Select a picture. If a single photo is open, switch between the whole photo and the eye |
+| +, - | Go closer to the bird, its head and its eye, or back |
+| Z | Hold it over a photo to see its pixels |
+| / | Search |
+| F | Show or hide the filters |
+| [ ] | Previous and next species |
+| K, X, U | Keep, reject, or leave the choice to beaker |
+| 1 to 5 | Set a star rating |
+| B, D | Show or hide the boxes around birds and heads, and the direction in which they point |
+| Left, right, up, down | In a series, go to the next shot or to the next series |
+| T, O, Enter | In a series, compare two shots, keep only this shot, go on |
+| S, Backspace | In a collage, shuffle, or take out the bird you have touched |
+| Ctrl+1 to Ctrl+4 | Switch tabs |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| Ctrl+S | Save your ratings |
+| Ctrl+O, Ctrl+Q | Open a folder, quit |
+
+On a Mac, use Cmd instead of Ctrl.
+
+## Ratings
+
+Keeping a photo gives it 5 stars, and rejecting it gives it 1 star. Beaker remembers your ratings automatically. To use them in other programs, save them to XMP sidecar files with "Save…". You can also save the suggestions of beaker for all photos in "Series", or copy the photos to keep to another folder, just like `beaker cull --xmp` and `beaker cull -o` do. Beaker reads your ratings back from the sidecar files, and `beaker cull --xmp` does not change them. It never modifies the photos themselves.
+
+Beaker suggests keeping the best shot of a series, even if it is blurry. To reject shots with too little detail, set the least detail in "Rules", or drag the line at the bars below a series. This is the option `--min-detail` of [`beaker cull`](../README.md#culling).
+
+To keep the best shot of each pose instead of only one per series, switch on "Split series by pose" in "Rules". Poses with a single shot then leave "Series", because there is nothing to choose, but they are still kept. This is the option `--by-pose`.
+
+## Opening results from the command line
+
+The GUI can open the JSON Lines output of `beaker detect --json` and the other commands. It reuses the detections and names in it, so it doesn't need the models:
 
 ```bash
-cargo run --release -- --image path/to/bird.jpg
+beaker identify --json photos/ > birds.jsonl
+beaker-gui birds.jsonl
 ```
 
-### Launch without an image
+## Requirements
 
-```bash
-cargo run --release
-```
-
-Then use File > Open to load an image (coming soon).
-
-### Specify view
-
-```bash
-cargo run --release -- --image path/to/bird.jpg --view detection
-```
-
-## Testing
-
-```bash
-# Run all tests
-cargo test
-
-# Run with verbose output
-cargo test --verbose
-```
-
-## Architecture
-
-### Structure
-
-- `src/main.rs` - Application entry point with CLI argument parsing
-- `src/app.rs` - Main app state and eframe::App implementation
-- `src/style.rs` - Theme and styling configuration
-- `src/views/` - View implementations (detection, etc.)
-- `src/lib.rs` - Library exports for testing
-
-### Views
-
-The GUI uses a trait-based view system. Each view implements the `View` trait:
-
-```rust
-pub trait View {
-    fn show(&mut self, ctx: &egui::Context, ui: &mut egui::Ui);
-    fn name(&self) -> &str;
-}
-```
-
-Currently implemented views:
-- **DetectionView**: Displays images with bird detection bounding boxes
-
-### Testing Strategy
-
-The MVP uses a two-layer validation approach:
-
-1. **Runtime Asserts**: Strategic `assert!` calls in view code validate invariants during operation and testing
-2. **Integration Tests**: Exercise GUI views and verify runtime asserts don't panic
-
-Runtime asserts validate:
-- Detection results are not empty if they exist
-- Selected detections are in bounds
-- Confidence scores are in [0.0, 1.0]
-- Bounding boxes are within image dimensions
-- Image dimensions are non-zero
-- Rendered textures match original image sizes
-
-## Platform Notes
-
-### macOS
-
-The app uses native macOS menu bars via the `muda` crate. To use egui's built-in menu instead:
-
-```bash
-USE_EGUI_MENU=1 cargo run
-```
-
-### Linux
-
-Requires Vulkan for GPU acceleration:
-
-```bash
-sudo apt-get install mesa-vulkan-drivers libvulkan1
-```
+The GUI needs OpenGL. On Linux, the file dialogs need a desktop portal or `zenity`, and dropping files does not work on Wayland.
 
 ## Development
 
-### Adding a New View
-
-1. Create a new file in `src/views/` (e.g., `segmentation.rs`)
-2. Implement the `View` trait
-3. Add to `src/views/mod.rs`
-4. Update CLI args in `src/main.rs` to allow selection
-5. Add tests in `tests/gui_tests.rs`
-
-### Style Customization
-
-Edit `src/style.rs` to customize:
-- Color scheme
-- Spacing and padding
-- Border radius
-- Shadows
-- DPI scaling
-
-## CI/CD
-
-The project includes a GitHub Actions workflow (`.github/workflows/beaker-gui-ci.yml`) that:
-- Builds on Ubuntu and macOS
-- Runs all tests
-- Checks formatting with `cargo fmt`
-- Runs `cargo clippy` for linting
-
-## License
-
-See the main Beaker project for license information.
+See [docs/window.md](../docs/window.md) for how the GUI is built. Run `just gui-ci` to check the format and run clippy, the build and the tests. Two tests need the bird detector, but none of them needs a screen.

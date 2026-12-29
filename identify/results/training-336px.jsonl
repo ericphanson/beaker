@@ -1,0 +1,4 @@
+{"step": 400, "of": 11875, "loss": 1.746, "right": 0.911, "photos_per_s": 786, "waiting_for_data": 0.0, "gpu_gb": 18.2}
+{"step": 1600, "of": 11875, "loss": 1.838, "right": 0.884, "photos_per_s": 791, "waiting_for_data": 0.0, "gpu_gb": 18.2}
+{"step": 7000, "of": 11875, "loss": 1.737, "right": 0.911, "photos_per_s": 791, "waiting_for_data": 0.0, "gpu_gb": 18.2}
+{"dev": {"top1": 0.8841, "top5": 0.964}}

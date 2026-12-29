@@ -1,0 +1,559 @@
+Fits commit 12114b3.
+
+diff --git a/beaker/src/commands/detect.rs b/beaker/src/commands/detect.rs
+index ced34b0..16c73ee 100644
+--- a/beaker/src/commands/detect.rs
++++ b/beaker/src/commands/detect.rs
+@@ -8,7 +8,7 @@ use serde::Serialize;
+
+ use super::{name_of, open, Job, Saver};
+ use crate::cli::{Detect, General, Parts};
+-use crate::detector::{Bird, Class, Detector, Found};
++use crate::detector::{looks, Bird, Class, Detector, Found, Look};
+ use crate::models::Role;
+ use crate::outputs::save_rgb;
+ use crate::overlay;
+@@ -24,6 +24,8 @@ pub struct Birds {
+     birds: Vec<Seen>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+     boxes_image: Option<String>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    looks: Option<Vec<Look>>,
+ }
+
+ /// A bird, how sharp it is, and the crops made of it.
+@@ -78,12 +80,18 @@ pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
+     let options = args.search.options(usize::from(!args.crop.is_empty()) * 8);
+     job.run(
+         vec![model],
+-        |photo| detector.find(&photo.pixels, options),
+-        |saver, photo, birds| save(args, saver, photo, birds),
++        |photo| Ok((detector.find(&photo.pixels, options)?, looks())),
++        |saver, photo, (birds, looks)| save(args, saver, photo, birds, looks),
+     )
+ }
+
+-fn save(args: &Detect, saver: &Saver, photo: &Photo, birds: Vec<Bird>) -> Result<Birds> {
++fn save(
++    args: &Detect,
++    saver: &Saver,
++    photo: &Photo,
++    birds: Vec<Bird>,
++    looks: Option<Vec<Look>>,
++) -> Result<Birds> {
+     let boxes_image = if args.boxes && !birds.is_empty() {
+         let labels: Vec<String> = birds
+             .iter()
+@@ -117,7 +125,11 @@ fn save(args: &Detect, saver: &Saver, photo: &Photo, birds: Vec<Bird>) -> Result
+             })
+         })
+         .collect::<Result<_>>()?;
+-    Ok(Birds { birds, boxes_image })
++    Ok(Birds {
++        birds,
++        boxes_image,
++        looks,
++    })
+ }
+
+ /// Saves the crops of one bird and returns their names.
+diff --git a/beaker/src/detector.rs b/beaker/src/detector.rs
+index fdb363e..2862b30 100644
+--- a/beaker/src/detector.rs
++++ b/beaker/src/detector.rs
+@@ -1,6 +1,10 @@
+ //! Boxes round birds and their heads, eyes and beaks.
+
+-use std::{array, mem};
++use std::collections::HashMap;
++use std::hash::Hasher;
++use std::path::PathBuf;
++use std::sync::{Mutex, OnceLock};
++use std::{array, env, fs, mem};
+
+ use anyhow::{bail, ensure, Context, Result};
+ use image::RgbImage;
+@@ -39,6 +43,119 @@ const CLOSE_UP_GAIN: f32 = 1.3;
+ /// The bird in a close-up is the same bird above this overlap.
+ const CLOSE_UP_AGREEMENT: f32 = 0.5;
+
++/// The names that `BEAKER_RULES` may use.
++const RULES: [&str; 27] = [
++    "bird",
++    "head",
++    "eye",
++    "beak", // least confidence
++    "lent", // least confidence for a bird with a head that no other bird has
++    "one",
++    "one_part",
++    "two",
++    "two_part", // IoU above which boxes are the same thing
++    "covered",  // CUT_AND_COVERED
++    "cut",      // 0: ignore boxes cut by a tile
++    "edge",     // how near the edge a box counts as cut, as a share of the tile
++    "tiles",
++    "overlap",
++    "margin",
++    "gain",
++    "agree",
++    "close_ups", // how many birds are looked at again
++    "inside",    // least share of a part that lies in its bird
++    "forward",   // weight of the direction
++    "trust",     // of a bird whose head was not found, when eyes and beaks are given away
++    "head_owner",
++    "part_owner", // 0: best total, 1: best first, 2: nearest
++    "settle",     // 0: two birds may keep one head
++    "keep",       // 1: a bird keeps its parts if its close-up shows no head
++    "looks",      // 1: report every box of every look
++    "floor",      // least confidence of the boxes that are kept in BEAKER_ANSWERS and `looks`
++];
++
++/// For the evaluation: `BEAKER_RULES="tiles=2,overlap=0"` changes rules by name.
++fn rule(name: &str, usual: f32) -> f32 {
++    static CHANGED: OnceLock<HashMap<String, f32>> = OnceLock::new();
++    let changed = CHANGED.get_or_init(|| {
++        let text = env::var("BEAKER_RULES").unwrap_or_default();
++        text.split(',')
++            .filter(|rule| !rule.is_empty())
++            .map(|rule| {
++                let (name, value) = rule.split_once('=').expect("NAME=VALUE");
++                assert!(RULES.contains(&name), "no rule is called {name}");
++                (name.to_string(), value.parse().expect("a number"))
++            })
++            .collect()
++    });
++    debug_assert!(RULES.contains(&name), "{name}");
++    changed.get(name).copied().unwrap_or(usual)
++}
++
++fn floor() -> f32 {
++    rule("floor", 0.05)
++}
++
++/// One look: where, and all it saw, before any rule.
++#[derive(Debug, Clone, Serialize)]
++pub struct Look {
++    region: PixelRect,
++    boxes: Vec<(Class, Found)>,
++}
++
++/// The looks at the current photo.
++static LOOKS: Mutex<Vec<Look>> = Mutex::new(Vec::new());
++
++pub fn looks() -> Option<Vec<Look>> {
++    (rule("looks", 0.0) != 0.0).then(|| mem::take(&mut *LOOKS.lock().unwrap()))
++}
++
++/// Where the network's answers are kept.
++fn answers() -> Option<PathBuf> {
++    env::var_os("BEAKER_ANSWERS").map(PathBuf::from)
++}
++
++/// Boxes, logits and directions of the queries that are not all below the floor.
++fn keep_answer(path: &std::path::Path, outputs: &[ArrayD<f32>]) -> Result<()> {
++    let least = (floor() / (1.0 - floor())).ln(); // of a logit
++    let logits = &outputs[1];
++    let classes = logits.shape()[2];
++    let queries: Vec<usize> = (0..logits.shape()[1])
++        .filter(|&q| (0..classes).any(|c| logits[[0, q, c]] >= least))
++        .collect();
++    let mut bytes = Vec::new();
++    for output in outputs {
++        for &q in &queries {
++            for i in 0..output.shape()[2] {
++                bytes.extend(output[[0, q, i]].to_le_bytes());
++            }
++        }
++    }
++    fs::create_dir_all(path.parent().context("no folder")?)?;
++    let part = path.with_extension(format!("part{}", std::process::id()));
++    fs::write(&part, bytes)?;
++    Ok(fs::rename(part, path)?)
++}
++
++fn kept_answer(path: &std::path::Path) -> Option<Vec<ArrayD<f32>>> {
++    const CLASSES: usize = 4;
++    let bytes = fs::read(path).ok()?;
++    let values: Vec<f32> = bytes
++        .chunks_exact(4)
++        .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
++        .collect();
++    let queries = values.len() / (4 + CLASSES + 2);
++    let mut rest = values.as_slice();
++    [4, CLASSES, 2]
++        .into_iter()
++        .map(|width| {
++            let (table, after) = rest.split_at(queries * width);
++            rest = after;
++            ArrayD::from_shape_vec(vec![1, queries, width], table.to_vec()).ok()
++        })
++        .collect()
++}
++
+ /// What a box is round.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+ #[serde(rename_all = "lowercase")]
+@@ -128,9 +245,44 @@ impl Detector {
+     /// The birds in a photo, most confident first.
+     pub fn find(&mut self, pixels: &RgbImage, options: Options) -> Result<Vec<Bird>> {
+         let Self { model, network } = self;
++        LOOKS.lock().unwrap().clear();
++        let folder = answers().map(|folder| {
++            let mut hash = std::hash::DefaultHasher::new();
++            hash.write(pixels.as_raw());
++            let name = format!(
++                "{:016x}-{}x{}",
++                hash.finish(),
++                pixels.width(),
++                pixels.height()
++            );
++            folder.join(&model.run.md5[..8]).join(&name[..2]).join(name)
++        });
+         let look = |region: PixelRect| {
+-            let input = image_input(pixels, Some(region), network.input, MEAN, SD)?;
+-            network.read(&model.infer(input)?, region, options.confidence)
++            let PixelRect {
++                x,
++                y,
++                width,
++                height,
++            } = region;
++            let path = folder
++                .as_ref()
++                .map(|f| f.join(format!("{x}-{y}-{width}-{height}")));
++            let outputs = match path.as_deref().and_then(kept_answer) {
++                Some(outputs) => outputs,
++                None => {
++                    ensure!(
++                        env::var_os("BEAKER_ANSWERS_ONLY").is_none(),
++                        "no answer for {path:?}"
++                    );
++                    let input = image_input(pixels, Some(region), network.input, MEAN, SD)?;
++                    let outputs = model.infer(input)?;
++                    if let Some(path) = path {
++                        keep_answer(&path, &outputs)?;
++                    }
++                    outputs
++                }
++            };
++            network.read(&outputs, region, options.confidence)
+         };
+         search(pixels.dimensions(), network.input, options, look)
+     }
+@@ -221,6 +373,8 @@ impl Network {
+         );
+         let (width, height) = (region.width as f32, region.height as f32);
+         let mut found = Boxes::default();
++        let mut faint = Vec::new();
++        let mut all = Vec::new();
+         for query in 0..queries {
+             let [cx, cy, w, h] = array::from_fn(|i| boxes[[0, query, i]]);
+             let [left, right] = [cx - w / 2.0, cx + w / 2.0].map(|x| x.clamp(0.0, 1.0) * width);
+@@ -246,29 +400,59 @@ impl Network {
+                 };
+                 let threshold = bird_threshold
+                     .filter(|_| class == BIRD)
+-                    .unwrap_or(threshold);
++                    .unwrap_or(rule(Class::ALL[class].name(), threshold));
+                 let confidence = 1.0 / (1.0 + (-logits[[0, query, column]]).exp());
++                let one = Found {
++                    bbox,
++                    confidence,
++                    angle_degrees: match class {
++                        // The models were taught the way from the crown to the tail.
++                        BIRD => degrees((-direction.0, -direction.1)),
++                        HEAD => degrees(direction),
++                        _ => None,
++                    },
++                };
++                if confidence >= floor() {
++                    all.push((Class::ALL[class], one));
++                }
+                 if confidence >= threshold {
+-                    found[class].push(Found {
+-                        bbox,
+-                        confidence,
+-                        angle_degrees: match class {
+-                            // The models were taught the way from the crown to the tail.
+-                            BIRD => degrees((-direction.0, -direction.1)),
+-                            HEAD => degrees(direction),
+-                            _ => None,
+-                        },
+-                    });
++                    found[class].push(one);
++                } else if class == BIRD && confidence >= rule("lent", threshold) {
++                    faint.push(one);
+                 }
+             }
+         }
+-        Ok(array::from_fn(|class| {
+-            let same = |a: &Found, b: &Found| a.bbox.iou(&b.bbox) > SAME_IN_ONE_LOOK[class];
++        LOOKS.lock().unwrap().push(Look { region, boxes: all });
++        let mut found: Boxes = array::from_fn(|class| {
++            let same = |a: &Found, b: &Found| a.bbox.iou(&b.bbox) > same_in_one_look(class);
+             distinct(mem::take(&mut found[class]), |f| f.confidence, same)
+-        }))
++        });
++        // A head that no bird has is evidence for a faint bird round it.
++        faint.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
++        for bird in faint {
++            let has = |bird: &Found, head: &Found| head.bbox.share_inside(&bird.bbox) >= 0.5;
++            let [birds, heads, ..] = &mut found;
++            if heads
++                .iter()
++                .any(|h| has(&bird, h) && !birds.iter().any(|b| has(b, h)))
++            {
++                birds.push(bird);
++            }
++        }
++        Ok(found)
+     }
+ }
+
++fn same_in_one_look(class: usize) -> f32 {
++    let name = if class <= HEAD { "one" } else { "one_part" };
++    rule(name, SAME_IN_ONE_LOOK[class])
++}
++
++fn same_in_two_looks(class: usize) -> f32 {
++    let name = if class <= HEAD { "two" } else { "two_part" };
++    rule(name, SAME_IN_TWO_LOOKS[class])
++}
++
+ /// The angle of a vector, from 0 up to 360, or `None` if it has no direction.
+ fn degrees((x, y): (f32, f32)) -> Option<f32> {
+     let some = x.is_finite() && y.is_finite() && (x, y) != (0.0, 0.0);
+@@ -314,10 +498,11 @@ fn search(
+     }
+     let mut birds = attach(join(looks, (width, height)));
+
++    let close_ups = rule("close_ups", options.close_ups as f32) as usize;
+     let size = |i: &usize| birds[*i].body.bbox.area();
+     let mut largest: Vec<usize> = (0..birds.len()).collect();
+     largest.sort_by(|a, b| size(b).total_cmp(&size(a)));
+-    for i in largest.into_iter().take(options.close_ups) {
++    for i in largest.into_iter().take(close_ups) {
+         if let Some(region) = close_up(birds[i].body.bbox, &regions, (width, height)) {
+             let closer = attach(look(region)?);
+             refine(&mut birds, i, closer);
+@@ -332,16 +517,18 @@ fn search(
+ /// has fewer or none.
+ fn tiles((width, height): (u32, u32), (rows, columns): (usize, usize)) -> Vec<PixelRect> {
+     let longest = width.max(height) as f32;
+-    let side = (2..=MOST_TILES)
++    let most_tiles = rule("tiles", MOST_TILES as f32) as u32;
++    let tile_overlap = rule("overlap", TILE_OVERLAP);
++    let side = (2..=most_tiles)
+         .rev()
+-        .map(|count| (longest / (count as f32 - (count - 1) as f32 * TILE_OVERLAP)).ceil() as u32)
++        .map(|count| (longest / (count as f32 - (count - 1) as f32 * tile_overlap)).ceil() as u32)
+         .find(|&side| side as usize >= rows.max(columns));
+     let Some(side) = side else {
+         return Vec::new();
+     };
+     let starts = |length: u32| {
+         // How many tiles reach over this side of the photo; a pixel less overlap does not matter.
+-        let count = (length as f32 / side as f32 - TILE_OVERLAP) / (1.0 - TILE_OVERLAP);
++        let count = (length as f32 / side as f32 - tile_overlap) / (1.0 - tile_overlap);
+         let count = (count - 0.01).ceil().max(1.0) as u32;
+         let last = length.saturating_sub(side);
+         (0..count).map(move |i| last * i / (count - 1).max(1))
+@@ -369,9 +556,14 @@ fn join(looks: Vec<(PixelRect, Boxes)>, photo: (u32, u32)) -> Boxes {
+         let confidence = |seen: &Seen| seen.1.confidence;
+         // Boxes from one look were told apart when it was read.
+         let same =
+-            |a: &Seen, b: &Seen| a.0 != b.0 && a.1.bbox.iou(&b.1.bbox) > SAME_IN_TWO_LOOKS[class];
+-        let covers = |a: &Seen, b: &Seen| b.1.bbox.share_inside(&a.1.bbox) > CUT_AND_COVERED;
++            |a: &Seen, b: &Seen| a.0 != b.0 && a.1.bbox.iou(&b.1.bbox) > same_in_two_looks(class);
++        let covers = |a: &Seen, b: &Seen| {
++            b.1.bbox.share_inside(&a.1.bbox) > rule("covered", CUT_AND_COVERED)
++        };
+         let mut kept = distinct(whole, confidence, same);
++        if rule("cut", 1.0) == 0.0 {
++            cut.clear();
++        }
+         cut.retain(|part| !kept.iter().any(|whole| covers(whole, part)));
+         // Two tiles can each show another piece of one bird
+         let pieces = |a: &Seen, b: &Seen| a.0 != b.0 && (covers(a, b) || covers(b, a));
+@@ -383,7 +575,8 @@ fn join(looks: Vec<(PixelRect, Boxes)>, photo: (u32, u32)) -> Boxes {
+ /// Whether the box touches an edge of the region that lies inside the photo.
+ fn is_cut(bbox: &BBox, region: PixelRect, (width, height): (u32, u32)) -> bool {
+     let (right, bottom) = (region.x + region.width, region.y + region.height);
+-    let (dx, dy) = (region.width as f32 * 0.01, region.height as f32 * 0.01);
++    let edge = rule("edge", 0.01);
++    let (dx, dy) = (region.width as f32 * edge, region.height as f32 * edge);
+     (region.x > 0 && bbox.x1 < region.x as f32 + dx)
+         || (region.y > 0 && bbox.y1 < region.y as f32 + dy)
+         || (right < width && bbox.x2 > right as f32 - dx)
+@@ -393,13 +586,15 @@ fn is_cut(bbox: &BBox, region: PixelRect, (width, height): (u32, u32)) -> bool {
+ /// A square round the bird, unless the closest look so far showed it almost as large.
+ fn close_up(bird: BBox, regions: &[PixelRect], (width, height): (u32, u32)) -> Option<PixelRect> {
+     let area = |r: &PixelRect| r.width as f32 * r.height as f32;
+-    let region = bird.padded(CLOSE_UP_MARGIN).square_pixels(width, height)?;
++    let region = bird
++        .padded(rule("margin", CLOSE_UP_MARGIN))
++        .square_pixels(width, height)?;
+     let seen = regions
+         .iter()
+         .filter(|r| !is_cut(&bird, **r, (width, height)))
+         .map(area)
+         .fold(f32::INFINITY, f32::min);
+-    ((seen / area(&region)).sqrt() >= CLOSE_UP_GAIN).then_some(region)
++    ((seen / area(&region)).sqrt() >= rule("gain", CLOSE_UP_GAIN)).then_some(region)
+ }
+
+ /// Replace a bird by the same bird in a close-up, if it is there.
+@@ -407,24 +602,31 @@ fn refine(birds: &mut [Bird], i: usize, closer: Vec<Bird>) {
+     let overlap = |bird: &Bird, j: usize| bird.body.bbox.iou(&birds[j].body.bbox);
+     let same = closer
+         .into_iter()
+-        .filter(|bird| overlap(bird, i) > CLOSE_UP_AGREEMENT)
++        .filter(|bird| overlap(bird, i) > rule("agree", CLOSE_UP_AGREEMENT))
+         // Not if it is rather one of its neighbours, or that bird would be reported twice.
+         .filter(|bird| (0..birds.len()).all(|j| overlap(bird, j) <= overlap(bird, i)))
+         .max_by(|a, b| overlap(a, i).total_cmp(&overlap(b, i)));
+     if let Some(mut bird) = same {
+-        bird.body.confidence = bird.body.confidence.max(birds[i].body.confidence);
++        let known = &birds[i];
++        bird.body.confidence = bird.body.confidence.max(known.body.confidence);
++        if rule("keep", 0.0) == 1.0 && bird.head.is_none() && known.head.is_some() {
++            (bird.head, bird.eyes, bird.beak) = (known.head, known.eyes.clone(), known.beak);
++        }
+         birds[i] = bird;
+     }
+ }
+
+ /// Close-ups may give one head to two neighbours. The more certain bird, which comes first, keeps it.
+ fn settle(birds: &mut [Bird]) {
++    if rule("settle", 1.0) == 0.0 {
++        return;
++    }
+     for i in 1..birds.len() {
+         let (before, rest) = birds.split_at_mut(i);
+         let bird = &mut rest[0];
+         let is_taken = |head: Found| {
+             let mut heads = before.iter().filter_map(|other| other.head);
+-            heads.any(|other| other.bbox.iou(&head.bbox) > SAME_IN_ONE_LOOK[HEAD])
++            heads.any(|other| other.bbox.iou(&head.bbox) > same_in_one_look(HEAD))
+         };
+         if bird.head.is_some_and(is_taken) {
+             (bird.head, bird.eyes, bird.beak) = (None, Vec::new(), None);
+@@ -443,26 +645,91 @@ fn attach([bodies, heads, eyes, beaks]: Boxes) -> Vec<Bird> {
+             beak: None,
+         })
+         .collect();
+-    for (head, i) in assign(&heads, birds.len(), |head, i| {
+-        head_fits(head, &birds[i].body)
++    let head_owner = rule("head_owner", 0.0);
++    let near = |part: &Found, whole: &Found, score: f32| {
++        let ((x, y), (to_x, to_y)) = (part.bbox.center(), whole.bbox.center());
++        // Above 0 where the score is, and larger for nearer ones.
++        if score > 0.0 {
++            1.0 / (1.0 + (x - to_x).hypot(y - to_y))
++        } else {
++            0.0
++        }
++    };
++    for (head, i) in give(head_owner, &heads, birds.len(), |head, i| {
++        let score = head_fits(head, &birds[i].body);
++        match head_owner {
++            NEAREST => near(head, &birds[i].body, score),
++            _ => score,
++        }
+     }) {
+         birds[i].head = Some(head);
+     }
+-    for (eye, i) in assign(&eyes, birds.len() * 2, |eye, i| {
+-        part_fits(eye, &birds[i / 2])
++    let part_owner = rule("part_owner", 0.0);
++    let fits = |part: &Found, bird: &Bird| {
++        let score = part_fits(part, bird);
++        match part_owner {
++            NEAREST => near(part, &bird.head.unwrap_or(bird.body), score),
++            _ => score,
++        }
++    };
++    for (eye, i) in give(part_owner, &eyes, birds.len() * 2, |eye, i| {
++        fits(eye, &birds[i / 2])
+     }) {
+         birds[i / 2].eyes.push(eye);
+     }
+-    for (beak, i) in assign(&beaks, birds.len(), |beak, i| part_fits(beak, &birds[i])) {
++    for (beak, i) in give(part_owner, &beaks, birds.len(), |beak, i| {
++        fits(beak, &birds[i])
++    }) {
+         birds[i].beak = Some(beak);
+     }
+     birds
+ }
+
++const BEST_FIRST: f32 = 1.0;
++const NEAREST: f32 = 2.0;
++
++/// The rule for owners, or one of its plain alternatives.
++fn give(
++    rule: f32,
++    parts: &[Found],
++    places: usize,
++    score: impl Fn(&Found, usize) -> f32,
++) -> Vec<(Found, usize)> {
++    if rule != BEST_FIRST && rule != NEAREST {
++        return assign(parts, places, score);
++    }
++    let mut pairs: Vec<(usize, usize, f32)> = (0..parts.len())
++        .flat_map(|i| (0..places).map(move |j| (i, j)))
++        .map(|(i, j)| (i, j, score(&parts[i], j)))
++        .filter(|pair| pair.2 > 0.0)
++        .collect();
++    if rule == NEAREST {
++        // A part knows only its nearest bird. That bird keeps the surest, which come first.
++        pairs.sort_by(|a, b| parts[b.0].confidence.total_cmp(&parts[a.0].confidence));
++        let nearest = |i| {
++            let own = pairs.iter().filter(|pair| pair.0 == i);
++            own.map(|pair| pair.2).fold(0.0, f32::max)
++        };
++        let nearest: Vec<f32> = (0..parts.len()).map(nearest).collect();
++        pairs.retain(|pair| pair.2 == nearest[pair.0]);
++    } else {
++        pairs.sort_by(|a, b| b.2.total_cmp(&a.2));
++    }
++    let (mut given, mut taken) = (vec![false; parts.len()], vec![false; places]);
++    let mut result = Vec::new();
++    for (i, j, _) in pairs {
++        if !given[i] && !taken[j] {
++            (given[i], taken[j]) = (true, true);
++            result.push((parts[i], j));
++        }
++    }
++    result
++}
++
+ /// How well a head fits a bird: it lies in the bird's box, towards the end the bird points to.
+ fn head_fits(head: &Found, bird: &Found) -> f32 {
+     let inside = head.bbox.share_inside(&bird.bbox);
+-    if inside < 0.5 {
++    if inside < rule("inside", 0.5) || inside == 0.0 {
+         return 0.0;
+     }
+     let ((x, y), (bird_x, bird_y)) = (head.bbox.center(), bird.bbox.center());
+@@ -474,15 +741,17 @@ fn head_fits(head: &Found, bird: &Found) -> f32 {
+         (across * cos + down * sin).clamp(-1.0, 1.0)
+     });
+     // The direction is wrong now and then, so it decides only between birds.
+-    inside * (2.0 + forward) * head.confidence
++    inside * (2.0 + rule("forward", 1.0) * forward) * head.confidence
+ }
+
+ /// How well an eye or beak fits a bird: by its head, or a bit less well by its body if no head was
+ /// found.
+ fn part_fits(part: &Found, bird: &Bird) -> f32 {
+-    let (whole, trust) = bird.head.map_or((bird.body, 0.5), |head| (head, 1.0));
++    let (whole, trust) = bird
++        .head
++        .map_or((bird.body, rule("trust", 0.5)), |head| (head, 1.0));
+     let inside = part.bbox.share_inside(&whole.bbox);
+-    if inside < 0.5 {
++    if inside < rule("inside", 0.5) {
+         0.0
+     } else {
+         inside * trust * part.confidence

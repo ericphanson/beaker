@@ -5,11 +5,19 @@ on:
     branches: [ main ]
     paths:
       - 'beaker-gui/**'
+      - 'beaker/**'
+      - 'beaker-collage/**'
+      - 'beaker-cli/**'
+      - 'Cargo.toml'
       - '.github/workflows/beaker-gui-ci.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'beaker-gui/**'
+      - 'beaker/**'
+      - 'beaker-collage/**'
+      - 'beaker-cli/**'
+      - 'Cargo.toml'
       - '.github/workflows/beaker-gui-ci.yml'
   workflow_dispatch:
 
@@ -22,6 +30,7 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
 
@@ -34,7 +43,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
@@ -49,10 +58,7 @@ jobs:
 
       - name: Test
         working-directory: beaker-gui
-        run: cargo test --verbose
-        env:
-          # Use software rendering for tests in CI
-          WGPU_BACKEND: vulkan
+        run: cargo test --verbose -- --include-ignored
 
   lint:
     runs-on: ubuntu-latest

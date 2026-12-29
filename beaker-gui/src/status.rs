@@ -1,0 +1,272 @@
+//! What beaker is doing in the background, for the views to show.
+
+use beaker::models::Role;
+use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
+
+use crate::collection::{Collection, Item, Photo};
+use crate::save::Plan;
+use crate::work::Saved;
+
+#[derive(Debug, Default, PartialEq)]
+pub enum State {
+    #[default]
+    Idle,
+    Working,
+    /// beaker finishes the photos it has started.
+    Stopping,
+    Stopped,
+    Failed(String),
+}
+
+/// A model that is being downloaded or opened.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Load {
+    pub role: Role,
+    /// In bytes, if it is being downloaded.
+    pub done: u64,
+    pub total: Option<u64>,
+}
+
+impl Load {
+    /// `24 of 61 MB`
+    pub fn numbers(&self) -> String {
+        match self.total {
+            Some(all) if self.done < all => {
+                format!("{} of {} MB", megabytes(self.done), megabytes(all))
+            }
+            _ => "Loading".into(),
+        }
+    }
+
+    pub fn share(&self) -> f32 {
+        let all = self.total.unwrap_or(self.done).max(1);
+        self.done.max(u64::from(self.total.is_none())) as f32 / all as f32
+    }
+}
+
+#[derive(Default)]
+pub struct Status {
+    pub state: State,
+    /// Finding photos, or downloading and opening models.
+    pub stage: Stage,
+    pub loads: Vec<Load>,
+    is_loading_detector: bool,
+    pace: Pace,
+    /// How many photos there are, how many are analyzed, and how many of them failed.
+    pub all: usize,
+    pub done: usize,
+    pub failed: usize,
+    /// How many of those that are analyzed have birds that nobody has tried to name. In a browser, names come later.
+    pub unnamed: usize,
+    /// Why birds get no names.
+    pub nameless: Option<String>,
+    pub saving: Option<Stage>,
+    pub saved: Option<Result<Saved, String>>,
+    /// What is being saved, or was saved last.
+    pub saved_what: Option<(Plan, Vec<Item>)>,
+    /// Something that could not be written.
+    pub trouble: Option<String>,
+    /// What was opened but has no photos, with the reasons.
+    pub lost: Vec<String>,
+    /// Whether the owner has seen what failed since the work began.
+    pub is_seen: bool,
+    /// Whether beaker only reads the photos, because it needs models that the owner has not agreed to download.
+    pub needs_models: bool,
+}
+
+impl Status {
+    /// Also while it stops.
+    pub fn is_working(&self) -> bool {
+        matches!(self.state, State::Working | State::Stopping)
+    }
+
+    /// Models can be loaded at the same time. The bird detector is shown first, because all new photos wait for it.
+    pub fn hear(&mut self, event: Event) {
+        self.note_load(event);
+        match event {
+            Event::Waiting { role }
+            | Event::Downloading { role, .. }
+            | Event::Opening { role }
+            | Event::Preparing { role }
+            | Event::Opened { role, .. } => {
+                if role == Role::Detect {
+                    self.is_loading_detector = !matches!(event, Event::Opened { .. });
+                } else if self.is_loading_detector {
+                    return;
+                }
+            }
+            _ => {}
+        }
+        self.stage.hear(event);
+    }
+
+    fn note_load(&mut self, event: Event) {
+        let load = match event {
+            Event::Opened { role, .. } => {
+                self.loads.retain(|load| load.role != role);
+                return;
+            }
+            Event::Downloading { role, done, total } => Load { role, done, total },
+            Event::Waiting { role } | Event::Opening { role } | Event::Preparing { role } => Load {
+                role,
+                done: 0,
+                total: None,
+            },
+            _ => return,
+        };
+        match self.loads.iter_mut().find(|one| one.role == load.role) {
+            Some(one) => *one = load,
+            None => self.loads.push(load),
+        }
+    }
+
+    /// What is done before the first photo, for a button: `Models 24 of 61 MB`.
+    pub fn short(&self) -> Option<String> {
+        let loads = self.loads.iter().filter(|load| load.total.is_some());
+        let (done, all) = loads.fold((0, 0), |(done, all), load| {
+            (done + load.done, all + load.total.unwrap_or(0))
+        });
+        match (all, self.stage.text()) {
+            (1.., _) if done < all => {
+                let (done, all) = (megabytes(done), megabytes(all));
+                Some(format!("Models {done} of {all} MB"))
+            }
+            // Birds appear while the names are still on their way.
+            _ if self.done > 0 || self.loads.is_empty() => None,
+            (_, Some(_)) => Some("Loading the models".into()),
+            _ => None,
+        }
+    }
+
+    /// Counts the photos after a change.
+    pub fn count(&mut self, collection: &Collection, with_names: bool) {
+        self.all = collection.photos.len();
+        let is_unnamed = |photo: &&Photo| {
+            let mut birds = photo.birds().iter();
+            birds.any(|bird| bird.species.is_none())
+        };
+        let unnamed = collection.photos.iter().filter(is_unnamed);
+        self.unnamed = if with_names { unnamed.count() } else { 0 };
+        self.failed = collection.failed().count();
+        let done = self.all - collection.unanalyzed().len();
+        if self.is_working() && done != self.done {
+            self.pace.note(done as u64);
+        }
+        self.done = done;
+    }
+
+    /// The numbers restart when work begins.
+    pub fn begin(&mut self) {
+        self.state = State::Working;
+        self.stage = Stage::default();
+        self.loads.clear();
+        self.is_loading_detector = false;
+        self.pace = Pace::default();
+        self.is_seen = false;
+        self.needs_models = false;
+    }
+
+    pub fn share(&self) -> f32 {
+        self.done as f32 / self.all.max(1) as f32
+    }
+
+    /// `Birds in 412 of 1,204`, and once these are found, `Names in 30 of 1,204`
+    pub fn short_numbers(&self) -> String {
+        if self.done < self.all || self.unnamed == 0 {
+            return format!("Birds in {}", self.numbers());
+        }
+        let (done, all) = (self.all - self.unnamed, self.all);
+        format!(
+            "Names in {} of {}",
+            grouped(done as u64),
+            grouped(all as u64)
+        )
+    }
+
+    /// Whether there is anything left to do for the photos.
+    pub fn has_rest(&self) -> bool {
+        self.done < self.all || self.unnamed > 0
+    }
+
+    /// `412 of 1,204`
+    pub fn numbers(&self) -> String {
+        format!(
+            "{} of {}",
+            grouped(self.done as u64),
+            grouped(self.all as u64)
+        )
+    }
+
+    /// `3 min left`, once that is known.
+    pub fn left(&self) -> Option<String> {
+        self.pace
+            .left(self.all as u64)
+            .filter(|_| self.state == State::Working && self.done < self.all)
+    }
+
+    /// Whether there are photos that nobody has asked beaker to look at yet, or not anymore.
+    pub fn is_waiting(&self) -> bool {
+        let is_idle = matches!(self.state, State::Idle | State::Stopped);
+        (is_idle || self.needs_models) && self.done < self.all
+    }
+
+    /// Whether there is anything to say about it.
+    pub fn is_quiet(&self) -> bool {
+        let is_idle = matches!(self.state, State::Idle);
+        let is_fine = self.failed == 0
+            && self.nameless.is_none()
+            && self.trouble.is_none()
+            && self.lost.is_empty();
+        is_idle && (is_fine || self.is_seen) && self.saving.is_none() && self.saved.is_none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use beaker::session::Device;
+
+    use super::*;
+
+    #[test]
+    fn the_detector_is_shown_while_other_models_are_loading() {
+        let mut status = Status::default();
+        let mut hear = |event| {
+            status.hear(event);
+            status.stage.text().map_or(String::new(), |(text, _)| text)
+        };
+        let loading = |role| Event::Opening { role };
+        assert!(hear(loading(Role::Identify)).contains("species"));
+        assert!(hear(loading(Role::Detect)).contains("detector"));
+        assert!(hear(loading(Role::Identify)).contains("detector"));
+        hear(Event::Opened {
+            role: Role::Detect,
+            device: Device::Cpu,
+            seconds: 0.1,
+        });
+        assert!(hear(loading(Role::Identify)).contains("species"));
+    }
+
+    #[test]
+    fn a_button_says_how_much_of_the_models_is_there() {
+        let mut status = Status::default();
+        let download = |role, done| Event::Downloading {
+            role,
+            done,
+            total: Some(30_000_000),
+        };
+        status.hear(download(Role::Detect, 20_000_000));
+        status.hear(download(Role::Identify, 5_000_000));
+        assert_eq!(status.short().unwrap(), "Models 25 of 60 MB");
+        status.hear(Event::Opened {
+            role: Role::Detect,
+            device: Device::Cpu,
+            seconds: 0.1,
+        });
+        assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
+        status.hear(Event::Opening {
+            role: Role::Identify,
+        });
+        status.done = 1;
+        assert_eq!(status.short(), None);
+    }
+}

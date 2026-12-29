@@ -26,7 +26,7 @@ All development workflows use `just` commands, and tests require `cargo-nextest`
 
 ## Focus Areas
 
-- **Rust CLI (`beaker/`)**: Focus on the `beaker/` subdirectory for CLI app changes. Check `beaker-ci.yml` workflow.
+- **Rust (`beaker/`, `beaker-cli/`, `beaker-gui/`)**: `beaker/` is the library, `beaker-cli/` the command-line tool, and `beaker-gui/` the desktop app. Check the `beaker-ci.yml` and `beaker-gui-ci.yml` workflows.
 - **Python/Training**: Separate top-level environments. New models test against CLI requiring both directories.
 
 ## Proposal Planning & Technical Decision Making
@@ -81,9 +81,7 @@ When developing proposals, technical plans, or architectural changes, align with
 3. **REQUIRED before creating PR: `just ci`** - Full CI validation ensures changes will pass CI on first attempt
 4. The justfile is the single source of truth for all development workflows
 
-**For complete build/test commands and validated timings, see [copilot-instructions.md](.github/copilot-instructions.md).**
-
-**For pre-commit troubleshooting and pushing changes, see [copilot-instructions.md](.github/copilot-instructions.md).**
+**All commands, and where things are: [copilot-instructions.md](.github/copilot-instructions.md).**
 
 ### Quick Reference
 
@@ -132,6 +130,10 @@ just --list
 3. Create the pull request
 
 **Never skip these validation steps** - they prevent CI failures and wasted time.
+## Writing
+
+Read [docs/writing.md](docs/writing.md) before you write documentation, help texts, messages, reports or comments.
+
 ## Coding Standards
 
 ### DRY (Don't Repeat Yourself)
@@ -147,7 +149,7 @@ just --list
 - **Inline trivial wrappers**: Replace 1-line wrapper functions with direct calls to avoid unnecessary indirection
 
 ### Code Style Standards for Rust code
-- **Emoji handling**: All emojis must go through `color_utils::symbols` functions to respect no-color settings
+- **Output**: No emojis. Use color only through `env_logger` styles, which respect `NO_COLOR`, `--no-color` and pipes
 - **Consistent formatting**: Use `cargo fmt` for automatic code formatting
 - **Clear error messages**: Include context and suggestions in error messages
 
@@ -155,8 +157,8 @@ just --list
 - **Small diff**: Minimize the number of changed lines
 - **Simple and targeted**: Address one specific issue per PR
 - **Breaking changes are acceptable**: Don't prioritize backwards compatibility at this development stage
-- **Preserve example files**: Do not delete `example-no-bg.png` and `example_crop.jpg` as they are used in README and documentation
-- **No test artifacts**: Do not commit test output files (*.beaker.toml, *.beaker.json), temporary files, or build artifacts
+- **Preserve example files**: Do not delete `example-no-bg.png`, `example_cutout.png` and the `example*.jpg` files, which the README and the tests use
+- **No test artifacts**: Do not commit test output files (crops, cutouts, JSON Lines), temporary files, or build artifacts
 - **CI validation**: Always run `just ci` before finalizing to ensure CI passes on first attempt
 
 ### Test Environment Variable Isolation
@@ -176,7 +178,7 @@ If you encounter download or connection issues:
 1. **Request allowlisting** for these URLs:
    - `api.github.com` (for GitHub API access)
    - `github.com` (for repository access)
-   - `objects.githubusercontent.com` (for asset downloads)
+   - `release-assets.githubusercontent.com` (for asset downloads)
    - Any ONNX Runtime download URLs
 
 2. **Common Error Messages**:
@@ -193,30 +195,24 @@ If you encounter download or connection issues:
 Contact your network administrator to allowlist the required URLs.
 
 ### Build Failures
-- **Network Issues**: Build script downloads ONNX models. For network/firewall errors, see Network and Firewall Issues above.
+- **Network Issues**: `ort` downloads ONNX Runtime during the first build. For network/firewall errors, see Network and Firewall Issues above.
 - **Update toolchain**: `rustup update`
 - **Clear build cache**: `cargo clean` then rebuild
 - **Try offline mode**: `cargo build --offline` (may fail if dependencies missing)
 
 ### Test Failures
 - **Check test images**: Ensure `example.jpg`, `example-2-birds.jpg` are present
-- **Check disk space**: Model caching requires ~100MB
+- **Check the models**: `beaker models` lists them; `just models` downloads them (~120 MB)
 - **Verify environment**: Check `ONNX_MODEL_CACHE_DIR` if set
 
 ### Pre-commit Issues
 
-**For detailed pre-commit troubleshooting, see [copilot-instructions.md](.github/copilot-instructions.md).**
-
-Brief summary:
 - **Emergency bypass**: Use `git commit --no-verify` sparingly, then immediately fix issues
 - **Common fixes**: Run `cargo fmt`, `cargo clippy --fix --allow-dirty`, `ruff format`, `ruff check --fix`
 - **Reinstall hooks**: `pre-commit clean && pre-commit install`
 
 ### PR Conflicts and Pushing Changes
 
-**For complete pushing workflow and troubleshooting, see [copilot-instructions.md](.github/copilot-instructions.md).**
-
-**Key points:**
 - **Always push your work**: Use `report_progress` before finishing
 - **Resolve conflicts**: Merge `origin/main`, fix conflicts, use `report_progress` again
 - **Fix commit failures**: Address pre-commit issues, then retry `report_progress`

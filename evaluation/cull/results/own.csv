@@ -1,0 +1,4 @@
+rule,"keep, thrown out","keep, all","unsure, thrown out","unsure, all","delete, thrown out","delete, all","dev, small heads","dev, large heads",the author's shots,mean
+1/e < 0.65,6,15,4,6,11,13,0.4307,0.9355,0.8462,0.7374
+s/e < 150,0,15,0,6,0,13,0.9934,0.7867,0.0,0.5934
+√s/e < 11.5,0,15,0,6,5,13,0.9479,0.9355,0.3846,0.756

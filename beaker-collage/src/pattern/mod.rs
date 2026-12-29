@@ -1,0 +1,379 @@
+//! Patterns: a bird, or a few, repeated until they look like something else.
+//!
+//! Each pattern has a small struct with what a person can choose. Its function `of` finds good values for
+//! some birds, and `picture` draws it. Drawing a small picture is fast enough to follow a slider.
+//!
+//! * [`rosette`] has rings of birds, each of which lies on the next all the way round.
+//! * [`kaleidoscope`] has flowers of heads and wallpaper, both cut from a photo.
+//! * [`fit`] has birds that interlock like pieces of a puzzle.
+//! * [`mosaic`] is a bird made of birds.
+//! * [`border`] has friezes.
+//!
+//! They can also be [printed](crate::print), with [`Scene::new`](crate::print::Scene::new).
+
+pub mod border;
+pub mod fit;
+pub mod kaleidoscope;
+pub mod mosaic;
+pub mod rosette;
+
+use std::cell::Cell;
+
+use anyhow::{ensure, Context, Result};
+use image::{Rgba, RgbaImage};
+use serde::{Deserialize, Serialize};
+
+use self::border::Borders;
+use self::fit::{Fit, Look};
+use self::kaleidoscope::{Head, Source};
+use self::mosaic::Mosaic;
+use self::rosette::Rosette;
+use crate::bird::Bird;
+use crate::draw::Finish;
+use crate::geometry::Point;
+use crate::ground::{liveliness, suiting};
+
+/// The patterns, for programs that offer them by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pattern {
+    /// A ring of one bird, or a mandala of up to three.
+    Rosette,
+    /// A flower whose petals are heads.
+    Flower,
+    /// Wallpaper from a piece of a photo.
+    Tiles,
+    /// One to three birds that interlock.
+    Fit,
+    /// One bird that interlocks with itself, on light and dark.
+    Escher,
+    /// A bird made of birds.
+    Mosaic,
+    /// Friezes, one above the other.
+    Border,
+}
+
+/// What is behind the birds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ground {
+    /// A strong color that suits the birds.
+    #[default]
+    Suiting,
+    Transparent,
+    Plain([u8; 3]),
+}
+
+/// What a person can choose. Whatever is `None` depends on the pattern and the birds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choices {
+    pub ground: Ground,
+    /// Birds in each ring, petals of the flower, flowers from side to side, rows of borders, or about how many
+    /// birds there are with the others.
+    pub copies: Option<usize>,
+    /// The gap between birds, as a fraction of their size. Negative if they overlap. A rosette with -0.4 is as
+    /// close as leaves the faces free. The flower, tiles and the mosaic do not use it.
+    pub spacing: Option<f32>,
+    /// By how many degrees birds that interlock may be turned.
+    pub max_turn: Option<f32>,
+    /// Whether birds that interlock may be mirrored.
+    pub may_mirror: bool,
+    /// See [`Finish::border`] and [`Finish::shadow`].
+    pub border: f32,
+    pub shadow: f32,
+    /// Position of the bird whose flower it is, or of the large one that is made of the others.
+    pub star: Option<usize>,
+    /// Another number gives another picture, but the first is the best guess.
+    pub seed: u64,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self {
+            ground: Ground::default(),
+            copies: None,
+            spacing: None,
+            star: None,
+            max_turn: None,
+            may_mirror: true,
+            border: 0.0,
+            shadow: 0.0,
+            seed: 0,
+        }
+    }
+}
+
+/// A drawn pattern.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawn {
+    pub picture: RgbaImage,
+    /// Positions of the birds that it shows.
+    pub birds: Vec<usize>,
+}
+
+impl Pattern {
+    pub const ALL: [Self; 7] = [
+        Self::Rosette,
+        Self::Flower,
+        Self::Tiles,
+        Self::Fit,
+        Self::Escher,
+        Self::Mosaic,
+        Self::Border,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Rosette => "rosette",
+            Self::Flower => "flower",
+            Self::Tiles => "tiles",
+            Self::Fit => "fit",
+            Self::Escher => "escher",
+            Self::Mosaic => "mosaic",
+            Self::Border => "border",
+        }
+    }
+
+    /// Whether [`Source`] can cut the pattern from a photo. This is usually more beautiful than from a cutout.
+    pub fn is_from_photo(self) -> bool {
+        matches!(self, Self::Flower | Self::Tiles)
+    }
+
+    /// Draws a pattern of the birds that suit it best. `progress` gets the fraction of the work that is done,
+    /// and stops it by returning `false`, which is reported as an error.
+    pub fn picture(
+        self,
+        birds: &[Bird],
+        size: [u32; 2],
+        choices: &Choices,
+        progress: &dyn Fn(f32) -> bool,
+    ) -> Result<Drawn> {
+        ensure!(!birds.is_empty(), "there are no birds");
+        let finish = |chosen: &[usize]| Finish {
+            border: choices.border,
+            shadow: choices.shadow,
+            ground: match choices.ground {
+                Ground::Suiting => {
+                    let chosen = Vec::from_iter(chosen.iter().map(|bird| &birds[*bird]));
+                    suiting(&chosen).first().copied()
+                }
+                Ground::Transparent => None,
+                Ground::Plain(color) => Some(color),
+            },
+            ..Finish::PLAIN
+        };
+        let seed = choices.seed;
+        let (picture, chosen) = match self {
+            Self::Rosette => {
+                let mut rosette = Rosette::variant(birds, seed);
+                for ring in &mut rosette.rings {
+                    ring.count = choices.copies.unwrap_or(ring.count);
+                    let distance = choices.spacing.map(|spacing| 1.0 + spacing / 0.4);
+                    ring.distance = distance.or(ring.distance);
+                }
+                let chosen = Vec::from_iter(rosette.rings.iter().map(|ring| ring.bird));
+                (rosette.picture(birds, size, &finish(&chosen)), chosen)
+            }
+            Self::Flower | Self::Tiles => {
+                let has_head = |bird: &usize| Head::of(&birds[*bird].about).is_some();
+                let own = choices.star.filter(|star| *star < birds.len());
+                let all = own.into_iter().chain(best(birds, birds.len()));
+                let bird = all.into_iter().find(has_head);
+                let bird = bird.context("there is no bird whose eye and bill are visible")?;
+                let ground = finish(&[bird]).ground;
+                let ground = ground.context("flowers and tiles cannot be transparent")?;
+                let source = Source::on_plain(&birds[bird], ground);
+                let source = source.context("the eye and the bill are not visible")?;
+                let (kaleidoscope, _) = source.pattern(self == Self::Tiles, choices);
+                (source.picture(&kaleidoscope, size), vec![bird])
+            }
+            Self::Fit | Self::Escher => {
+                let (mut fit, mut look) = if self == Self::Escher {
+                    Fit::alternating(best(birds, 1)[0])
+                } else {
+                    (Fit::of(birds), Look::default())
+                };
+                fit.turn = choices.max_turn.unwrap_or(fit.turn);
+                fit.may_mirror = choices.may_mirror;
+                look.count = choices.copies.unwrap_or(look.count);
+                look.gap = choices.spacing.unwrap_or(look.gap);
+                let is_stopped = Cell::new(false);
+                let found = fit.search(birds, seed, &mut |done, _| {
+                    is_stopped.set(!progress(done));
+                    !is_stopped.get()
+                })?;
+                ensure!(!is_stopped.get(), "stopped");
+                let finish = finish(&fit.birds);
+                (found.picture(birds, size, &look, &finish), fit.birds)
+            }
+            Self::Mosaic => {
+                let usual = Mosaic::of(birds);
+                let mosaic = Mosaic {
+                    bird: choices.star.unwrap_or(usual.bird).min(birds.len() - 1),
+                    seed,
+                    size: choices.copies.map_or(usual.size, Mosaic::size_for),
+                    ..usual
+                };
+                let picture = mosaic.picture(birds, size, &finish(&[mosaic.bird]));
+                (picture, (0..birds.len()).collect())
+            }
+            Self::Border => {
+                let mut borders = Borders::of(birds, size, choices.copies);
+                for band in &mut borders.0 {
+                    band.distance = choices
+                        .spacing
+                        .map_or(band.distance, |spacing| 1.0 + spacing);
+                    if choices.ground != Ground::Suiting {
+                        band.ground = None;
+                    }
+                }
+                let chosen = Vec::from_iter(borders.0.iter().map(|band| band.bird));
+                (borders.picture(birds, size, &finish(&chosen)), chosen)
+            }
+        };
+        ensure!(progress(1.0), "stopped");
+        Ok(Drawn {
+            picture,
+            birds: chosen,
+        })
+    }
+}
+
+/// The distance between points that stand for a bird, in units.
+const GRAIN: f32 = 0.05;
+
+/// Points spread evenly over a bird, in units.
+fn points(bird: &Bird) -> Vec<Point> {
+    let bounds = crate::Rect::around(bird.outline.extremes.iter().copied());
+    let steps = |low: f32, high: f32| {
+        let count = ((high - low) / GRAIN) as i32;
+        (0..=count).map(move |k| low + (k as f32 + 0.5) * GRAIN)
+    };
+    let rows = steps(bounds.top, bounds.bottom);
+    let all = rows.flat_map(|y| steps(bounds.left, bounds.right).map(move |x| Point::new(x, y)));
+    all.filter(|point| bird.outline.distance(*point) < 0.0)
+        .collect()
+}
+
+/// How far a bird reaches from its middle, as a multiple of what a disc with its area would. It is about
+/// 1.5 for a compact bird, and 2 or more for one with spread wings or long legs.
+pub(crate) fn sprawl(bird: &Bird) -> f32 {
+    let area = points(bird).len() as f32 * GRAIN * GRAIN;
+    let far = bird.outline.extremes.iter().map(|point| point.length());
+    far.fold(0.0, f32::max) / (area / std::f32::consts::PI).sqrt()
+}
+
+/// The birds that suit a pattern best, at most this many: whole, sharp and colorful ones that differ in color. The
+/// best one comes first.
+pub fn best(birds: &[Bird], count: usize) -> Vec<usize> {
+    /// A bird in a color that is this far from those of the others, from 0 to 255, is different enough.
+    const APART: f32 = 90.0;
+    let score = |bird: &Bird| {
+        let flaws = [
+            bird.is_cut.contains(&true),
+            bird.is_torn(),
+            bird.about.others > 0,
+            bird.face.is_empty(),
+            bird.looks_at_us(),
+        ];
+        let flaws = flaws.into_iter().filter(|has| *has).count();
+        // Most patterns do not show a bird larger than this, so more pixels do not help.
+        let sharp = (bird.crisp() / 350.0).min(1.0);
+        sharp * liveliness(&bird.pixels) * libm::powf(0.4, flaws as f32)
+    };
+    let scores = Vec::from_iter(birds.iter().map(score));
+    let mut chosen: Vec<usize> = Vec::new();
+    while chosen.len() < count.min(birds.len()) {
+        let new = |bird: usize| {
+            let from = |other: &usize| {
+                let [one, two] = [birds[bird].color, birds[*other].color];
+                let square: f32 = (0..3).map(|k| (one[k] - two[k]) * (one[k] - two[k])).sum();
+                square.sqrt()
+            };
+            let apart = chosen.iter().map(from).fold(APART, f32::min) / APART;
+            scores[bird] * (0.3 + 0.7 * apart)
+        };
+        let left = (0..birds.len()).filter(|bird| !chosen.contains(bird));
+        // Of equal ones, the first.
+        let next = left.map(|bird| (new(bird), bird));
+        let next = next.reduce(|a, b| if b.0 > a.0 { b } else { a });
+        chosen.extend(next.map(|(_, bird)| bird));
+    }
+    chosen
+}
+
+/// A canvas with the background of a finish.
+fn canvas([width, height]: [u32; 2], finish: &Finish) -> RgbaImage {
+    let color = finish.ground.map(|[r, g, b]| Rgba([r, g, b, 255]));
+    RgbaImage::from_pixel(width, height, color.unwrap_or(Rgba([0; 4])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::made_up;
+
+    const SIZE: [u32; 2] = [150, 100];
+
+    #[test]
+    fn every_pattern_is_drawn_and_stays_the_same() -> Result<()> {
+        let birds = made_up::birds(3);
+        for pattern in Pattern::ALL {
+            let choices = Choices {
+                ground: Ground::Plain([250, 240, 230]),
+                ..Choices::default()
+            };
+            let draw = || pattern.picture(&birds, SIZE, &choices, &|_| true);
+            let (first, second) = (draw()?, draw()?);
+            assert!(first.picture == second.picture, "{pattern:?} differs");
+            assert_eq!(first.picture.dimensions(), SIZE.into(), "{pattern:?}");
+            assert!(first.picture.pixels().all(|pixel| pixel.0[3] == 255));
+            let ground = first.picture.get_pixel(0, 0);
+            assert!(first.picture.pixels().any(|pixel| pixel != ground));
+            assert!(first.birds.iter().all(|bird| *bird < birds.len()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn colorful_birds_come_first() {
+        let mut birds = made_up::birds(8);
+        let gray = |bird: &mut Bird| {
+            let mut pixels = RgbaImage::clone(&bird.pixels);
+            pixels.pixels_mut().for_each(|pixel| {
+                let [.., opacity] = pixel.0;
+                pixel.0 = [40, 40, 40, opacity];
+            });
+            bird.pixels = pixels.into();
+        };
+        birds[..5].iter_mut().for_each(gray);
+        let mut chosen = best(&birds, 3);
+        chosen.sort_unstable();
+        assert_eq!(chosen, [5, 6, 7]);
+    }
+
+    #[test]
+    fn a_ground_can_be_transparent_except_in_a_photo() {
+        let birds = made_up::birds(2);
+        for pattern in Pattern::ALL {
+            let choices = Choices {
+                ground: Ground::Transparent,
+                ..Choices::default()
+            };
+            let drawn = pattern.picture(&birds, SIZE, &choices, &|_| true);
+            assert_eq!(drawn.is_err(), pattern.is_from_photo(), "{pattern:?}");
+        }
+    }
+
+    #[test]
+    fn impossible_patterns_are_errors() {
+        let choices = Choices::default();
+        for pattern in Pattern::ALL {
+            assert!(pattern.picture(&[], SIZE, &choices, &|_| true).is_err());
+            // A disc has no head, so it has no petals.
+            let drawn = pattern.picture(&[made_up::disc(20.0)], SIZE, &choices, &|_| true);
+            assert_eq!(drawn.is_err(), pattern.is_from_photo(), "{pattern:?}");
+        }
+    }
+}

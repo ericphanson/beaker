@@ -1,0 +1,237 @@
+# How the GUI is built
+
+`beaker-gui/` is a single program that runs natively and in browsers. It uses [egui](https://github.com/emilk/egui), an immediate-mode GUI library: the code that draws the screen runs from top to bottom for every frame, and there are no widget objects to keep in sync with the data. This only works if drawing is fast, so everything slow runs in the background.
+
+## Modules
+
+All paths are relative to `beaker-gui/src/`.
+
+| File | Contents |
+|---|---|
+| `app.rs` | `App`, which owns all state. It receives results from the background, draws the frame, the view and the open sheet, and applies their actions |
+| `frame.rs` | Where everything goes on a phone, on a phone on its side, and on a computer: the places, the buttons, the first line, the drawer and the messages |
+| `sheets.rs`, `sheets/` | What comes from below on a phone, and is a dialog on a computer: settings, search, saving, progress, models, licenses |
+| `collection.rs`, `collection/` | The photos and everything beaker has found out about them, plus ratings, corrected names, series, selection, undo, filtering and sorting. Plain data without egui, threads or files |
+| `work.rs`, `work/native.rs`, `work/web.rs`, `work/web/worker.rs` | Everything slow: finding and analyzing photos, making thumbnails, file dialogs, saving. The same functions exist for threads and for browsers, where a web worker does the work |
+| `save.rs`, `zip.rs` | What can be saved, under which names, and as which command, see [Saving](#saving) |
+| `kept.rs` | The cache of records and thumbnails, and the log of ratings and names |
+| `tiles.rs` | Thumbnails of photos and crops as textures, using at most 200 MB |
+| `full.rs` | Photos at full resolution, for pages that show a single photo. It holds at most 200 megapixels |
+| `nav.rs` | The current location, its address, and the history of the browser |
+| `examples.rs` | The photos that the website opens with, and their results |
+| `status.rs` | Progress, failed photos, and what was saved |
+| `settings.rs`, `recent.rs` | Settings and recently opened folders |
+| `style.rs` | Fonts, colors and sizes. Colors are functions, because there is a light and a dark set |
+| `flock.rs`, `view/welcome.rs` | The opening of the website: birds that look at the button, and at the finger or pointer when it moves. `examples/flock.json` says where they are; run the ignored test `arrange_the_flock` with `BEAKER_WRITE_EXAMPLES=1` to arrange them again |
+| `flight.rs` | The picture that grows from its tile into its place on the next page, and shrinks back. Views do nothing for it |
+| `widgets.rs`, `widgets/` | Everything that more than one view draws |
+| `picture.rs`, `parts.rs` | The large photo, from all of it to the eye at 100%, with zoom and pan, and what beaker found drawn on it |
+| `collage.rs`, `collage/`, `view/collages.rs`, `view/collages/` | The collage maker, see [collage.md](collage.md#the-collage-maker-of-beakers-gui) |
+| `names.rs` | The names of all species that beaker knows |
+| `view.rs`, `view/` | One module per view |
+
+## How data flows
+
+```
+work ──News──▶ App ──Collection, Shown──▶ view ──Action──▶ App::apply ──▶ Collection, work
+```
+
+Each frame, `App::show` does the following:
+
+1. `events` handles global shortcuts, dropped files and dialogs.
+2. `hear` applies results from the background. It skips frames with a click or a key press, because the user reacted to what was on the screen before the results came in.
+3. `update` applies the filters and the sorting again if the query or the collection has changed.
+4. `draw` draws the frame and the current view, and collects the actions of the view.
+5. `apply` carries out the actions. This is the only place where views change anything.
+
+A view implements the trait `View`. It only says what there is, and the frame decides where it goes:
+
+| Method | Returns or draws |
+|---|---|
+| `title` | The first line, such as "209 species in 3,000 photos", and what is at its other end: a button or a number |
+| `body` | The main area |
+| `verbs` | What can be done, as `Verb`s. They are at the bottom, or at the side of a phone that is held sideways |
+| `drawer` | More about what is shown, in tabs of at most 160 points in height: the filters of a list, the facts about a photo. A phone shows one tab at a time, and a computer has all of them beside the view. A single tab can take their place for a while, such as the other photos of a bird in a collage |
+| `all` | The items that the buttons act on if nothing is selected |
+| `scrolls`, `has_filters` | Whether the content scrolls, and whether there are filters. A view that scrolls has the whole area: its content also lies behind the first line and, on a phone, behind the buttons, which both go away while one scrolls down |
+| `above` | The height of a picture above the first line, such as the best photo of a species on a phone. The first line stays at the top once it gets there |
+
+A sheet implements `Sheet`, with a `title`, a `body` and up to two buttons in `foot`. There is no "Cancel": what somebody does in a sheet happens at once. `Over` in `nav.rs` lists the sheets.
+
+Every method gets a `Cx`, which has everything a view can read:
+
+- **`collection`** has all photos. A photo is an index into `collection.photos`, and an `Item` is a photo together with the index of a bird in it. `collection.name(item)` returns the name to display, which may be a correction by the user. `stars`, `decision`, `keeps`, `place`, `series` and `fate` return how the user and beaker rate a photo.
+- **`shown`** has what is left after filtering, already sorted. `photos` and `kinds` are lists, `photo_groups` and `kind_groups` divide them for the headings and the index, and `facets` has the number of photos that each filter option would leave.
+- **`query`, `nav`, `settings`, `status`** are the current filters and sorting, the location, the settings and the progress. **`frame`** is `Hand`, `Side` or `Desk`. Use it to choose sizes, not to leave something out.
+- **`cx.paint(ui, rect, photo, part)`** draws a photo, or a crop of it, into `rect`. If the thumbnail isn't ready, it draws the best one available and requests the right one. The view is redrawn when it arrives. A view that draws a photo in another way calls `cx.note`, so that a picture can grow into it.
+- **`cx.room` and `cx.foot`** are the parts of a scrolling view that lie behind the first line and the buttons. `Grid` leaves them free. A view that scrolls without `Grid` has to do that itself, and sets `cx.scrolled`.
+- **`cx.full`** loads photos at full resolution. Call `cx.full.want(photos)` in every frame with the photos you need, most urgent first. `cx.full.get(photo)` returns a photo once it is loaded.
+
+To change something, a view calls `cx.act(Action::...)`. Its own struct only holds state that nothing else needs, such as the scroll position. `App::close` resets the views when the user opens other photos.
+
+## Locations and the back button
+
+Every location has an address, such as `#species/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead.
+
+## Adding a view
+
+1. Create `view/<name>.rs` with a struct that implements `Default` and `View`.
+2. Add it to `Views` in `app.rs`, and to the `match` in `draw` that picks the view for the current location. A sheet goes into `Sheets` and `Over` instead.
+3. If users get there from another view, add a variant to `Step` in `nav.rs`. `Nav::within` determines which photos a page is about.
+4. If it does something new, add an `Action` and handle it in `App::apply`. Changes to ratings and names are an `Edit`: `Collection::edit` makes them undoable, and `write_down` saves them.
+5. If it needs something slow, add a function with the same signature to `work/native.rs` and `work/web.rs`, and a variant to `News` for the result. If browsers can't do it, hide the button there or explain why it doesn't work.
+6. Add it to the test `every_view_fits_every_size` in `app/tests.rs`, and test its behavior through labels and keys.
+
+## A single photo and a series
+
+Both pages show photos with `Picture` in `picture.rs`. It has four steps, `Near::{Photo, Bird, Head, Eye}`, and what the user adds with two fingers or the wheel is on top of a step. Each step has a fixed place on the screen, which `Collection::sight` provides, so the exact pixels of a step can be made in the background: `picture::prepare` requests them for the photos that may come next, and `Tiles::exact` returns them. Only if the user has moved the photo by hand does it use `cx.full`.
+
+- **Series:** `Collection::sight_in_series` follows the bird by which the best shot is judged, and shows it at the same scale in every shot. The eye is always at the same point, so that only what differs changes. `widgets/film.rs` draws the shots with their detail.
+- **Poses:** with "Split series by pose" in the rules (`Rules::by_pose`), each pose is a series of its own, as in `beaker cull --by-pose`, and not a group within the film. A series is always a set of shots of which you need one, so the rank, "2 of 5 kept", the comparison with the best shot, and "Next" mean the same with and without the option. The poses of a series follow each other in the list. The shots of a pose need not be neighbors: if the bird looks away and back, the shots before and after are in the same film.
+- **Decisions about a series** are the user's stars, as everywhere else. `App::passed` additionally remembers, until the photos are closed, which series the user has left with "Next".
+- **`parts::draw`** marks what beaker found on any picture, given the place of the whole photo. A tab of the photo page is a note about some of these parts; `OnePhoto::draw_parts` draws them while the tab is open. Two switches on the photo, "Boxes" and "Direction", show them on every photo, also in the grid and in series (`view::marks`). Until one of them is used, only a single photo on a computer has them, with lines to the notes.
+- **Names:** `names.rs` searches the 7,306 species of the species model. Its list, `assets/species.txt`, has to be made again if a new model has other species.
+- **`photos::near`** is the slider for how close the tiles are. While it is dragged, tiles are cut out of the thumbnails that are there (`Cx::paint_roughly`), and the exact ones are made when it stops.
+
+## Widgets
+
+Use the widgets in `widgets.rs` instead of styling egui's own, so that everything looks and behaves consistently. They all have accessible names, work with the keyboard and show the focus.
+
+| Widget | Purpose |
+|---|---|
+| `Button` | A button. `key` shows its shortcut; see also `look`, `wide`, `height`, `count` and `menu` |
+| `Segmented` | A choice between a few options |
+| `option`, `check_box`, `search`, `link`, `heading`, `key` | A tile that switches a filter, a checkbox, a text field for searching, a link, a heading, and a key cap |
+| `grid::columns`, `grid::justified` | Compute the layout of a grid with equal tiles, or of rows of photos that keep their aspect ratio |
+| `Grid` | `show` handles scrolling, the keyboard cursor and selection, only draws the visible tiles, and returns what the user did as a `Did`. On a touch screen, a long touch begins a selection, sliding extends it, and two fingers change the size. `index` draws the list on the right, which is also the scroll bar |
+| `view::tiles_of` | The place of a grid, and of its index if the list is long enough for one: two screens on a computer, three on a phone |
+| `Icon` | The icons of the places and of "Find". They always stand with a word |
+| `Fate`, `flag` | Marks on tiles. `Fate` is the same everywhere: a round sign for a kept photo, blue if the user has decided it, and a pale tile with a cross for a rejected one |
+| `scroll` | Everything that scrolls and isn't a `Grid`, such as lists, sheets and drawers. Its content is where the finger is in the same frame, which it isn't in a `ScrollArea` |
+| `Slider`, `stars` | A value on a line with a handle that says what it is, and five stars to touch |
+| `Film` | The shots of a series. A finger that slides along it flips through them, and holding selects |
+| `knob` | A round knob for a number. A finger that moves up or to the right turns it, and a double click returns to the usual value. `Turned` says whether it is still being turned |
+| `histogram`, `dial`, `calendar` | Filters for sharpness, direction and date |
+| `elided`, `lines`, `line`, `painted_title` | Text and lines that are painted directly |
+
+Some conventions:
+
+- Blue is reserved for the user's own choices: selection, kept photos, and the limits of filters. Red is only for errors and rejected photos.
+- Use `pressed(ui, key)` for single-letter shortcuts. It returns `false` while the user is typing or a menu is open.
+- `Tab`s of a drawer have a second title for computers, `Drawer::heading`, which says the result already: "The head is soft".
+- The arrow keys belong to the view and don't move the keyboard focus. Tab does.
+- The texts follow the [writing style](writing.md). Buttons say what they do.
+
+## Design
+
+The photos are the only thing on the screen with color and weight, and everything else is quiet. After each change, look at the GUI at 390 x 844 and 1440 x 900 and ask what one sees first, what can be left out, and whether a stranger would know what to do next.
+
+- **Grounds:** `ground()` is for browsing. It is almost white, or dark if the system is. A single photo and the shots of a series lie on `STAGES`, a neutral gray by default, in both appearances. `field()` is the only other surface, for what can be touched. No gradients, no shadows, no tinted grays, no cards.
+- **Type:** serif for names of birds and titles (`NAME` 17, `TITLE` 23, `HEADLINE` 36 only in the opening), sans for the rest (`BODY` 16, `SMALL` 14, and nothing smaller). `ink()` is for what one reads, `pencil()` for what one may skip.
+- **Spacing:** `frame.margin()` at the edges, 8 between what belongs together, 16 between groups, 24 or more before something new. Photos have square corners and buttons have `CORNER`. Prefer space to a line. `hair()` is only for the edge below which content scrolls, and between the lines of a sheet.
+- **Buttons:** one `Look::Main` per screen, in ink. The others lie on `field()`, and those that are always there are `Look::Bare`. At least 44 points high, and 48 where a mistake costs something. A disabled button must be able to become enabled; otherwise leave it out.
+- **Words:** say each thing once. No labels for what a photo shows anyway, no count of one, no verdict that is the same for every photo, no numbers of a scale that nobody knows.
+- **Motion:** 150 to 250 ms, only to show where something comes from or goes to, always as an answer to a touch. It follows the finger and can be interrupted. `is_calm()` turns it off. Only the birds of the opening move for their own sake.
+- **Work:** photos look the same while beaker works on them. Progress is in one place, at the right of the first line and as a line at the tabs. The user can go on with everything else.
+- **Undo:** offer to take something back instead of asking whether somebody is sure, and say what was changed.
+
+## Phones and browsers
+
+Everything that can be touched is at least 44 points high on a phone, and within reach of a thumb. `widgets::touch_height` returns the height, and `every_view_fits_every_size` tests it. Nothing may be drawn while nothing changes, because it drains the battery.
+
+`web/page.js` has everything that only the browser can do: files, the web worker, the history, the on-screen keyboard and the parts of the screen that a phone covers. `src/web.rs` declares its functions. Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing.
+
+If eframe is busy when the browser wants a frame, it never draws again. This happened in WebKit when a link opened a new tab, so `page.js` wakes it up afterwards. If the screen stands still while the address changes, look for something similar.
+
+### The web worker
+
+Nothing slow runs on the page. `web/worker.js` starts a second instance of the same program in a web worker, where `work/web/worker.rs` decodes and measures the photos, makes all pictures and runs the models. Each model has a worker of its own ([web.md](web.md)), so pictures are made while a model runs.
+
+- **Messages:** `work/web.rs` sends an `Order` and gets `Answer`s, which it turns into `News`. To add something slow, add a variant to both, and handle the order in `take_order`. If it needs an answer, send it with `Page::ask`, so that it survives a change of the worker.
+- **Before anything is decoded**, `photo::glance` reads the date and the shape of all photos from the first 256 kB of each file. Otherwise photos would move to another place in the list one by one.
+- **Models are downloaded** after the user has agreed once, except for the cutout model, which has less than 3 MB and is downloaded when the first bird is cut out. The question comes when the first 8 photos can be seen. Until it is answered, `Status::needs_models` is set and the button at the top is "Find birds".
+- **Order of the work:** pictures first, then the photos on the screen, then the others. Each photo is searched for birds, then the birds are named, then the photo is scored. Phones have one model open at a time, so they do this in batches, which grow from 8 to 64 photos. Cutouts wait until all of that is done. With one open model at a time, a phone could not do both, and the collage starts with round pieces of the photos anyway.
+- **Memory:** one photo is decoded at a time, and the decoder waits until the photos in use leave enough room (30 megapixels on phones, 120 elsewhere, or a single larger one). WebAssembly never returns memory, so `page.js` replaces a large worker after 5 idle seconds. It also replaces a worker that has crashed, and doesn't open the photo again on which that happened, or on which a phone has closed the page twice.
+- **Photos at 100%** stay in the worker. `Full::close` returns the blocks of 512 pixels that are there, and requests the others.
+- **Storage:** the browser's private file system has `photos.jsonl`, `records.jsonl`, `decisions.jsonl`, `originals/` and `copies/` in `beaker/gui/`. The photos themselves are stored until the site uses half of its quota or 10 GB. After a reload, the program opens them again and continues where it stopped. A photo is recognized by its name and size, because phones give a new date to every copy. Photos are copied one after the other in a queue of their own (`copying` in `worker.js`), and a copy counts only if it has the size of the photo. A browser without storage, such as WebKit in a private window, keeps the lines of the files in the page (`lines` in `page.js`), which gives them to each new worker.
+- **What views can call:** `work::own()` returns the stored photos and their size, `Action::StartOver` forgets them, which can be undone until something else is opened or a few seconds have passed, and `work::missing(role)` returns the size of a model that has to be downloaded.
+
+### Scrolling
+
+egui draws everything again in every frame, so nothing in a frame may be slow. Measured in Chromium with an NVIDIA RTX 2000 Ada at its lowest clock and a processor slowed 6 times, at 1170 x 2532 pixels, before and after 28 December 2026:
+
+- **Drawing:** 2.2 ms per frame, now 0.5 ms (3.4 and 1.0 ms at 2880 x 1800). The canvas has one sample per pixel instead of four, the background is the clear color instead of a rectangle, and there is no dithering. Don't fill the whole screen in a view.
+- **Delay behind the finger:** one frame, now none, in WebKit too. A `ScrollArea` moves its content only in the next frame, so `widgets/follow.rs` sets the offset itself, for `Grid` and for `scroll`. Fast movements on a trackpad were also spread over 100 ms, see `web::follow_trackpad`.
+- **beaker's own work:** 2.3 ms per frame, as before, and 0.6 ms in WebKit without slowing. The worst frame took 9 ms.
+- **Tiles:** up to two uploads per frame on a phone, now one while the list moves. Their pixels are copied once instead of three times.
+- **The birds of the opening** rest while the page moves.
+
+The address with `?frames` shows how the last scroll went on any device, and copies the details (`web/frames.js`). `?frames&density=2` draws with two pixels per point. `just web-test` fails if a frame has too many draw calls, triangles or uploads, or if anything is drawn while nothing changes.
+
+### The example photos
+
+The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file.
+
+## Saving
+
+`save.rs` knows nothing of the screen: a `Plan` says what to save (photos, birds, heads, cutouts, boxes, names, ratings or data) and how. `Plan::names` returns the names of all files before anything is written, with the same functions as the command, `Plan::bytes` estimates their size, and `Plan::command` returns the command that does the same, if there is one. `sheets/save.rs` shows this, and `Save::begin` chooses the defaults for each page. To add something to save, add a variant to `What`, and handle it in `save.rs`, `work/native/save.rs` and `work/web/worker/save.rs`.
+
+- **On a computer**, a save has a channel of its own (`Saving` in `app.rs`), so it goes on when other photos are opened, and only one runs at a time. Four threads write the files. Files from an earlier time are replaced only if beaker wrote the same ones, and others get a number.
+- **In a browser**, the worker makes the files, and `page.js` hands them over: a single file as it is, several files as a zip, which `zip.rs` describes and which is made of parts of files, so that it never is in memory.
+- **On a phone**, files can go to the share sheet, but only right after a touch and only if they exist already. That is why up to 40 photos are made ready as soon as the sheet opens, and why the button says "Prepare" for anything that takes longer. A share sheet takes no folders and at most 100 files.
+
+### Options of the command
+
+The GUI can do almost everything that the command can. These options have no place in it:
+
+| Option | Reason |
+|---|---|
+| `--any-subject` | Everything in the GUI is about the birds that were found |
+| `--sheet` | The page "Series" shows the same |
+| `--recursive` | The GUI always includes subdirectories |
+| `--only` | The filters do this |
+| `--permissive` | The GUI always continues, and lists the photos that failed |
+| `--model-path`, `--model-url`, `--model-checksum` | These are for the development of models |
+
+## Files
+
+| Location | Contents |
+|---|---|
+| Cache directory | `records/` has a JSON Lines file per directory of photos, with the record of each photo and the models and settings that produced it. `photos/` has thumbnails. The cache is limited to 2 GB, and there is a button in the settings to delete it |
+| Data directory | `decisions.jsonl` is a log of all ratings and corrected names. Each change is appended immediately, and the last entry for a photo wins |
+| Config directory | `settings.json` and `recent.json` |
+| Next to the photos | `.xmp` files with star ratings, only when the user saves them |
+
+Cached records are looked up by the path, size and modification time of the photo, so a photo is analyzed again after it has changed. If the user changes a setting, only the affected part of the record is recomputed. If a new version of beaker computes something differently with the same model, increase the number at the start of the strings in `made_by` in `work/native.rs`, because the cached results would be reused otherwise.
+
+## Development
+
+```bash
+just gui-ci      # format, clippy, build and tests
+just web-check   # clippy for browsers
+```
+
+`app/tests.rs` drives the whole GUI without a screen, using [egui_kittest](https://docs.rs/egui_kittest). `opened` and `analyzed` start it with a few photos and made-up detections, and `photos_with_lines` creates files that can be opened without a model. The tests find buttons by their accessible names, so a button without one can't be tested. Two tests need the bird detector.
+
+`just web-check` only finds code that doesn't compile. To see whether the GUI works in Chromium, Firefox and WebKit, install the tools with `evaluation/web/setup.sh`, build it with `just web-build`, and run `evaluation/web/window.mjs`. It adds photos at desktop and phone size, reloads the page while it works, measures the time between frames, and saves screenshots and errors.
+
+A test can also give orders to the web worker directly, without the page: `web/orders.mjs` has the functions for this, and `web/storage.mjs` uses them for what goes wrong only at certain moments, such as a photo that was copied by half. `just web-test-photos` runs the models as well, also in a private window.
+
+To print how long it takes to filter and draw 3,000 photos, run:
+
+```bash
+cargo test --release -- --nocapture thousands
+```
+
+## What is missing
+
+- **Opening other photos** in a browser ends a save that is running. On a computer, it goes on.
+- **Saving** in a browser makes copies at the size of the original. There is no choice of a smaller size yet, and none in the command either.
+- **Models** cannot be deleted one by one, and the settings do not say how large they are once they are downloaded.
+- **Series:** a computer has no list of the other series beside the film.
+- **The eye at 100%** is three touches away from the list of species: the species, its photo, and "Eye".
+- **Filters** have nothing for photos without birds, photos that failed, or the technical quality.
+- **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
+- **Memory on a computer** is not limited while the models run on many cores: with 3,000 photos of 12 megapixels and a collage, it took 4 GB on 16 cores.
+- **WebKit crashes** if a model runs on more than two threads ([web.md](web.md#how-the-library-runs-a-model)). Two are enough to go from ten photos to a saved collage and saved cutouts at 390 x 844, 9 times out of 9. Nobody knows about Safari.
+- Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780: 200 photos of 12 megapixels, HEIC files and damaged ones, no network, a reload in the middle, and two tabs.

@@ -1,0 +1,88 @@
+Fits commit 17c501b.
+
+diff --git a/beaker/src/commands/detect.rs b/beaker/src/commands/detect.rs
+index 22e6ad2..35ffa97 100644
+--- a/beaker/src/commands/detect.rs
++++ b/beaker/src/commands/detect.rs
+@@ -9,6 +9,7 @@ use serde::Serialize;
+ use super::{name_of, open, Job, Saver};
+ use crate::cli::{Detect, General, Parts};
+ use crate::detector::{Bird, Class, Detector, Found};
++use crate::geometry::BBox;
+ use crate::models::Role;
+ use crate::outputs::save_rgb;
+ use crate::overlay;
+@@ -28,6 +29,7 @@ pub struct Birds {
+     birds: Vec<Seen>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+     boxes_image: Option<String>,
++    focal_mm: Option<f32>,
+ }
+ 
+ /// A bird, how sharp it is, and the crops made of it.
+@@ -39,6 +41,12 @@ struct Seen {
+     sharpness: Option<Judged>,
+     #[serde(skip_serializing_if = "Vec::is_empty")]
+     crops: Vec<String>,
++    /// For the evaluation: of the whole box of the head, of the whole bird, of each eye, and of three
++    /// times the box of each eye.
++    whole_sharpness: Option<Judged>,
++    body_sharpness: Option<Judged>,
++    eye_sharpness: Vec<Option<Judged>>,
++    eye3_sharpness: Vec<Option<Judged>>,
+ }
+ 
+ /// The sharpness of a bird's head, or of all of it when no head was found.
+@@ -61,15 +69,18 @@ impl std::fmt::Display for Judged {
+ 
+ /// Measures the head, or all of a bird without one, which gets no verdict.
+ pub fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
++    match bird.head {
++        Some(head) => judge_part(Class::Head, head.bbox.scaled(MIDDLE), photo),
++        None => judge_part(Class::Bird, bird.body.bbox, photo),
++    }
++}
++
++fn judge_part(part: Class, bbox: BBox, photo: &Photo) -> Option<Judged> {
+     let (width, height) = photo.pixels.dimensions();
+-    let (part, bbox) = match bird.head {
+-        Some(head) => (Class::Head, head.bbox.scaled(MIDDLE)),
+-        None => (Class::Bird, bird.body.bbox),
+-    };
+     let sharpness = measure(&photo.pixels, Some(bbox.pixels(width, height)?), None)?;
+     let verdict = match part {
+-        Class::Head => sharpness.verdict(),
+-        _ => Verdict::NoHead,
++        Class::Bird => Verdict::NoHead,
++        _ => sharpness.verdict(),
+     };
+     Some(Judged {
+         part,
+@@ -120,11 +131,26 @@ fn save(args: &Detect, saver: &Saver, photo: &Photo, birds: Vec<Bird>) -> Result
+             Ok(Seen {
+                 sharpness: judge(&bird, photo),
+                 crops: crops(args, saver, photo, &bird, &number)?,
++                whole_sharpness: match bird.head {
++                    Some(head) => judge_part(Class::Head, head.bbox, photo),
++                    None => judge(&bird, photo),
++                },
++                body_sharpness: judge_part(Class::Bird, bird.body.bbox, photo),
++                eye_sharpness: (bird.eyes.iter())
++                    .map(|eye| judge_part(Class::Eye, eye.bbox, photo))
++                    .collect(),
++                eye3_sharpness: (bird.eyes.iter())
++                    .map(|eye| judge_part(Class::Eye, eye.bbox.padded(1.0), photo))
++                    .collect(),
+                 bird,
+             })
+         })
+         .collect::<Result<_>>()?;
+-    Ok(Birds { birds, boxes_image })
++    Ok(Birds {
++        birds,
++        boxes_image,
++        focal_mm: photo.focal_mm,
++    })
+ }
+ 
+ /// Saves the crops of one bird and returns their names.

@@ -18,10 +18,6 @@ target/
 example-raw.rw2
 beaker/*-notes.md
 
-# Beaker output files - test artifacts that should not be committed
-*.beaker.toml
-*.beaker.json
-
 # Stamp files - test artifacts that should not be committed
 *.stamp
 
@@ -35,10 +31,13 @@ beaker/*.webp
 beaker/*.tiff
 beaker/*.tif
 *.png
-*_bounding-box.jpg
+*_boxes.*
+*_crop-*.*
 *_cutout.*
+*.xmp
 *.pth
+*.onnx
+.models
 
-# Exception: example_crop.jpg and example_bounding-box.jpg are shown in README.md and should be committed
-!/example_crop.jpg
-!/example_bounding-box.jpg
+# The website
+node_modules
