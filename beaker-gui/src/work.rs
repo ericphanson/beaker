@@ -39,9 +39,9 @@ use web::model_name;
 pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    analyze, ask, can_pick_folders, cut, fetch, give, is_costly, is_fast, keep, make_tiles,
-    missing, open, own, read, remove_own, save, stop_fetching, Cutting, Full, Handle, Queue, ADDS,
-    ASKS, HAS_EXAMPLES,
+    analyze, ask, can_pick_folders, cut, fetch, give, is_costly, is_fast, keep, look_ahead,
+    make_tiles, missing, open, own, read, remove_own, save, stop_fetching, Cutting, Full, Handle,
+    Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
 
 pub enum News {

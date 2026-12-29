@@ -426,6 +426,9 @@ impl App {
         if left > 0.0 {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
         } else {
+            if self.has_examples && self.missing_in_all() > 0 {
+                work::look_ahead();
+            }
             self.fetch();
         }
     }

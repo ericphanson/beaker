@@ -114,6 +114,8 @@ struct State {
     /// The models that are downloaded one after the other, the present one first, and what stops this.
     downloading: VecDeque<Role>,
     fetching: Option<Rc<AtomicBool>>,
+    /// Examples that are more urgent than the models.
+    ahead: Vec<String>,
     waiting: Vec<Waker>,
     cutting: Option<Rc<Cutting>>,
 }
@@ -236,6 +238,10 @@ pub fn take_order(text: &str) {
             }
             Order::Stop(number) => state.stop(|run| run.number == number),
             Order::Fetch(Some(options)) => fetch(state, options),
+            Order::LookAhead => {
+                state.ahead = examples::list().iter().map(small_file).collect();
+                look_ahead(state.ahead.clone());
+            }
             Order::Fetch(None) => {
                 if let Some(stop) = state.fetching.take() {
                     stop.store(true, Ordering::Relaxed);
@@ -388,6 +394,9 @@ async fn fetch_all(options: &session::Options, stop: &AtomicBool) -> Result<()> 
             );
         }
     };
+    for file in with(|state| std::mem::take(&mut state.ahead)) {
+        example_file(&file).await; // The service worker keeps it
+    }
     let mut has_runtime = false;
     while let Some(role) = with(|state| state.downloading.front().copied()) {
         if session::missing(role).await.is_some() {
@@ -595,7 +604,11 @@ fn small_example(want: Want, path: &Path) -> Option<String> {
     let part = want.part.map_or(whole, |part| part.width.max(part.height));
     let pixels = part * examples::SMALL_SIDE / whole;
     let is_sharp = pixels * 4 >= want.width.max(want.height) * 3;
-    is_sharp.then(|| format!("{}/{}/{}", examples::FOLDER, examples::SMALL, example.file))
+    is_sharp.then(|| small_file(example))
+}
+
+fn small_file(example: &Example) -> String {
+    format!("{}/{}/{}", examples::FOLDER, examples::SMALL, example.file)
 }
 
 /// `scale` is the size of `copy`, compared with the photo.

@@ -89,6 +89,8 @@ test('on a good connection the models come after the examples', async context =>
   await heard('Fetched');
   assert.deepEqual(asked(), ALL);
   const isModel = ({ path }) => path.startsWith('models/');
+  const small = readdirSync(join(PHOTOS, 'small')).filter(name => log.some(({ path }) => path.endsWith(`small/${name}`)));
+  assert.deepEqual(small, readdirSync(join(PHOTOS, 'small')), 'so that no tile waits beside the models');
   const examples = log.filter(({ path }) => path.startsWith('examples'));
   assert.ok(Math.max(...examples.map(({ end }) => end)) < log.find(isModel).start);
 });

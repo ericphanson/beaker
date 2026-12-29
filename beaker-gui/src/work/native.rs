@@ -156,6 +156,7 @@ pub fn is_fast() -> bool {
 
 /// Only a browser downloads models before they are needed, because the first photos wait for that there.
 pub fn fetch(_: Options) {}
+pub fn look_ahead() {}
 pub fn stop_fetching() {}
 
 /// Describes the model that would be used, for `Line`.

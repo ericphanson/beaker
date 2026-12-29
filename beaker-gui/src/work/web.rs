@@ -62,6 +62,8 @@ enum Order {
     Stop(u32),
     /// Downloads the models for these options that are not here yet, or stops that.
     Fetch(Option<Options>),
+    /// Downloads the smaller versions of all examples before the next `Fetch`.
+    LookAhead,
     /// Replaces the list of tiles, most urgent last. `seen` are the photos on the screen.
     Tiles {
         wants: Vec<(Want, PathBuf)>,
@@ -250,6 +252,11 @@ pub fn fetch(options: Options) {
         page.send(&order);
         page.fetch = Some(order);
     });
+}
+
+/// Downloads the smaller versions of all examples before the models, so that no tile has to share the connection with them.
+pub fn look_ahead() {
+    with(|page| page.send(&Order::LookAhead));
 }
 
 /// What has arrived stays, and the next download goes on from there.
