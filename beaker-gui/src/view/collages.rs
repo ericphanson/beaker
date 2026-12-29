@@ -1606,7 +1606,11 @@ impl Collages {
         let is_whole = (self.stage.is_whole(), self.stage.poses().len());
         let [shown, outdated] = [self.stage.shown, self.outdated];
         let problem = &self.stage.problem;
-        format!("ordered {ordered:?}, shown {shown}, outdated {outdated}, whole {is_whole:?}, {problem:?}")
+        let waits = (self.is_waiting(), self.original.is_waiting());
+        format!(
+            "ordered {ordered:?}, shown {shown}, outdated {outdated}, whole {is_whole:?}, waits for birds or a \
+             photo {waits:?}, {problem:?}"
+        )
     }
 
     /// The piece of the photo that is repeated.
