@@ -162,6 +162,27 @@ classifier with 256 values 0.6 to 1.1 and 0.2 to 0.8, and arithmetic in 8 bits 1
 - **Expected:** 1 to 2.5 points fewer right answers without location, 0.5 to 1.3 with it. This is a guess until the pilot.
 - **Cost:** data $0.30, pilots $0.40, training $1.00, tests $0.40: about $2.10, at most $4.00.
 
+### Corrections before the training of the species model
+
+We checked this part of the plan on 29 December 2026, before the training:
+
+- **Test photos of `unlisted`** aren't all by new photographers, as claimed below and in [identify/](../identify/README.md#data). 7,530 of the 9,335 photos are by
+  photographers who also have photos in the training set, of other species. In `natural` and `balanced`, there are none. S4 is still a fair comparison, since both
+  networks were trained on photos by the same people. We also report it for the other 1,805 photos.
+- **The pilot's limit of 3 points** is too high. After the longer training, a gap of 3 points would shrink to 1.2, and coarser weights add another 0.3 to 0.4, so the
+  network would just miss S1. We continue with the fastest network that is at most 2.5 points behind. If there is none, we take the best one, but only if it is at most
+  3 points behind.
+- **More photos.** The present model has seen its training photos so often that it knows 93% of the labels, so there is less to learn from its answers than for new
+  photos. In another project of ours, a student with twice as many different photos was 0.4 points better after the same number of samples. So the long run gets up to
+  300 photos per species instead of 130, about 1.5 million in all. The new ones are by photographers of the training set, except those who have photos in `unlisted`.
+  The pilots use the 804,839 photos as planned.
+- **The classifier** has 384 inputs instead of 192 or 256, and starts as a copy of the teacher's. The student learns to predict the teacher's last layer of features as
+  well, if a short run confirms that this helps. This adds about 1 MB to the 8-bit file.
+- **What the test runs:** the ONNX files that a browser would download, in 8 bits and including the location network, for the present network as well. Speed and memory
+  are measured with the trained file, not with an untrained one as in the table above.
+- **S2** uses `balanced`, with 8,167 photos of these species. `natural` has only 51.
+- **S3** applies to `natural` and `balanced`, without and with location. "Wrong" means the fraction of the species names that are wrong.
+
 ### Test
 
 The test photos of [identify/](../identify/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They
