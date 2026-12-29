@@ -258,8 +258,8 @@ impl Model {
         Ok(model)
     }
 
-    /// Compares the outputs for two photos with those of the original model in ONNX Runtime on the CPU. `tools/web_models.py`
-    /// stored them in the file, or for the cutout model in an image, one mask above the other.
+    /// Compares the outputs for two photos with those of the original model in ONNX Runtime on the CPU. The scripts that
+    /// made the files stored them there, or for the cutout model in an image, one mask above the other.
     async fn is_right(&self, role: Role) -> Result<bool> {
         let photos: [&[u8]; 2] = [
             include_bytes!("engines/check.jpg"),
