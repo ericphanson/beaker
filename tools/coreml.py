@@ -683,23 +683,26 @@ def compiled(program, exact, folder: Path, package: Path) -> dict[str, bytes]:
     }
 
 
-def unpacked(values: np.ndarray, columns: int) -> np.ndarray:
-    """The integers that `in_thirds` in tools/shrink.py has stored as digits of numbers with the base 40."""
-    digits = values.astype(np.int32)[..., None] // [1600, 40, 1] % 40 - 19
+def unpacked(high: np.ndarray, low: np.ndarray, columns: int) -> np.ndarray:
+    """The integers that `in_thirds` in tools/shrink.py has stored as digits of numbers with the base 40. Each number has
+    two bytes, which are in separate tensors."""
+    values = high.astype(np.int32) * 256 + low
+    digits = values[..., None] // [1600, 40, 1] % 40 - 19
     return digits.reshape(len(values), -1)[:, :columns].astype(np.float32)
 
 
 def tensors(model: onnx.ModelProto, file: bytes):
     """Returns the weights of the ONNX file and their positions. tools/shrink.py stores most of them as 8-bit integers with
-    scales, and some as three integers from -19 to 19 in 16 bits."""
+    scales, and some as three integers from -19 to 19 in two bytes."""
     stored = {t.name: t for t in model.graph.initializer}
-    kinds = {1: "f32", 3: "i8", 4: "thirds", 10: "f16"}
+    kinds = {1: "f32", 2: "thirds", 3: "i8", 10: "f16"}
 
     def place(name):
         raw = stored[name].raw_data
         return file.index(raw) if raw else None
 
     uses = {}
+    makers = {name: node for node in model.graph.node for name in node.output}
     for node in model.graph.node:
         for name in node.input:
             uses.setdefault(name, []).append(node)
@@ -709,13 +712,24 @@ def tensors(model: onnx.ModelProto, file: bytes):
         values = numpy_helper.to_array(tensor)
         source = {"from": place(name), "type": kinds[tensor.data_type]}
         wide = values.astype(np.float32)
-        if tensor.data_type in (3, 4):
+        if tensor.data_type in (2, 3):
             (times,) = uses[name]
+            if tensor.data_type == 2:
+                (join,) = uses[times.output[0]]
+                if join.op_type != "Mul":
+                    continue  # the low bytes, which are read together with the high ones
+                (times,) = uses[join.output[0]]
+                (low,) = (
+                    makers[part].input[0]
+                    for part in times.input
+                    if part != join.output[0]
+                )
+                source["low"] = place(low)
+                low = numpy_helper.to_array(stored[low])
             while times.op_type != "Mul":
                 if times.op_type == "Slice":
-                    wide = unpacked(
-                        values, *numpy_helper.to_array(stored[times.input[2]])
-                    )
+                    columns = numpy_helper.to_array(stored[times.input[2]])
+                    wide = unpacked(values, low, *columns)
                 if times.op_type == "Reshape":
                     wide = wide.reshape(numpy_helper.to_array(stored[times.input[1]]))
                 (times,) = uses[times.output[0]]
