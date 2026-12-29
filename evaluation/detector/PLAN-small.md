@@ -302,3 +302,18 @@ photographers (or of places, series or photos, where the photographer is unknown
   present detector's number of false boxes, at most five per photo. The bird thresholds, which become 0.5 and 0.7, follow from the second validation set as planned. Heads, eyes and beaks get the threshold with the best F1 on the validation
   photos of CUB, as for the present detector.
 - **A third file.** The present detector with coarser weights (20 MB, `evaluation/PLAN-smaller-models.md`) also runs on `test2`, because the photos are opened only once. It isn't part of these criteria.
+
+**Choice of the file and the thresholds** (29 December 2026, 16:35 UTC, before `beaker detect` ran with the small detector):
+
+| At 640 pixels | Size | Second validation set | `dev` | Flocks | Second set at the present detector's threshold |
+|---|---|---|---|---|---|
+| 32-bit weights, PyTorch | | 97.87 | 87.64 | 88.33 | |
+| **Some tensors with 5 bits** (`--most 9.9`) | 9.80 MB | 97.86 | 86.72 | 88.47 | 93.62 |
+| 8 bits everywhere (`--most 12`) | 10.77 MB | 97.84 | 86.95 | 88.07 | 93.64 |
+| Present detector | 31.60 MB | 97.19 | 88.84 | 85.19 | 92.85 |
+
+- **File:** the smaller one. The larger one is not 0.3 points better on the second validation set.
+- **The packed files lose about 0.8 points on `dev`** compared to the PyTorch weights, although the second validation set shows no loss. The rule doesn't look at `dev`, so the choice stays, and we look for the reason after the test.
+- **Thresholds:** `--others 0 --birds 0.526 0.635 --thresholds 0.5 0.38 0.44 0.48`, from `detector/small/choose.py`. So the three extra classes no longer lower the score of a bird: the network has learned this difference by itself.
+- **Expected problem:** on `dev`, the raw threshold for the present detector's number of false boxes is 0.634, not 0.526. With the threshold that the plan prescribes, the small detector will therefore have more false boxes on `dev` than the
+  present one, and find more birds.
