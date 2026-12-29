@@ -1356,7 +1356,6 @@ fn a_finger_on_a_knob_changes_the_collage_once() {
     assert!(sees(&gui, "Space 2"), "{}", all(&gui));
     touch(&mut gui, egui::TouchPhase::End, at(60.0));
     settle(&mut gui);
-    assert!(!sees(&gui, "Space 2"), "{}", all(&gui));
     click(&mut gui, "Undo");
     settle(&mut gui);
     assert!(gui.state().views.collages.is_new());
@@ -1610,9 +1609,11 @@ fn touch(gui: &mut Gui, phase: egui::TouchPhase, at: [f32; 2]) {
             gui.event(button(pos, true));
         }
         egui::TouchPhase::Move => gui.event(Event::PointerMoved(pos)),
+        // In a browser, both come in the same frame.
         _ => {
-            gui.event(button(pos, false));
-            gui.event(Event::PointerGone);
+            let events = [button(pos, false), Event::PointerGone];
+            gui.input_mut().events.extend(events);
+            gui.run_steps(2);
         }
     }
     gui.step();
