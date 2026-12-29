@@ -41,6 +41,7 @@ CLOSE_ENOUGH = 0.25
 NO_QUARTERS = ("inat-other", "coco-other", "nonbirds", "coco-nobird")
 SURELY = ("openimages-2", "openimages-said", "inat-birds", "coco-bird-2")  # have birds
 # Where people say that there is a bird, the best box of the teachers is a label from this score on, not only from 0.7 on.
+# In Open Images it is not: a third of such boxes there are on drawings and sculptures of birds.
 BEST = 0.5
 BATCH = 32
 
@@ -471,7 +472,8 @@ def label_all(args) -> None:
         table.to_parquet(args.data / args.out)
         return
     every = label.teacher_birds
-    said = np.flatnonzero(like.source == "inat-flocks-2")
+    drawn = names == "openimages-said"
+    said = np.flatnonzero((like.source == "inat-flocks-2") & ~drawn)
 
     def with_the_best(data: Path) -> dict[int, np.ndarray]:
         found = every(data)

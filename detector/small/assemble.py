@@ -15,38 +15,43 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# What each source should be of the photos that the training sees. Where people drew the boxes, they are worth more.
+# What each source should be of the photos that the training sees.
 SHARES = {
-    "openimages": 0.06,
-    "openimages-2-hard": 0.07,
-    "openimages-2": 0.03,
-    "coco-bird": 0.01,
-    "coco-bird-2": 0.025,
-    "cub": 0.04,
-    "inat17": 0.15,
-    "inat-flocks": 0.05,
-    "inat-flocks-2": 0.10,
-    "inat-birds-hard": 0.09,
-    "inat-birds": 0.045,
+    # Boxes by people
+    "openimages": 0.05,
+    "openimages-2": 0.035,
+    "openimages-2-hard": 0.045,
+    "coco-bird": 0.007,
+    "coco-bird-2": 0.008,
+    "coco-bird-2-hard": 0.015,
+    "cub": 0.03,
+    "inat17": 0.13,
+    # Boxes by both teachers
+    "inat-flocks": 0.04,
+    "inat-flocks-2": 0.09,
+    "inat-birds": 0.06,
+    "inat-birds-hard": 0.08,
+    "openimages-said": 0.03,
     "openimages-said-hard": 0.06,
-    "openimages-said": 0.02,
-    "camera-traps-hard": 0.02,
     "camera-traps": 0.01,
-    "openimages-nobird-hard": 0.01,
+    "camera-traps-hard": 0.025,
+    # No birds
     "openimages-nobird": 0.02,
-    "openimages-nobird-2-hard": 0.02,
+    "openimages-nobird-hard": 0.02,
     "openimages-nobird-2": 0.015,
-    "openimages-other-hard": 0.03,
-    "openimages-other": 0.015,
-    "coco-nobird-hard": 0.005,
-    "coco-nobird": 0.01,
-    "coco-other-hard": 0.01,
+    "openimages-nobird-2-hard": 0.03,
+    "openimages-other": 0.02,
+    "openimages-other-hard": 0.04,
+    "coco-nobird": 0.015,
+    "coco-nobird-hard": 0.01,
     "coco-other": 0.01,
-    "nonbirds-hard": 0.01,
+    "coco-other-hard": 0.015,
     "nonbirds": 0.01,
-    "inat-other-hard": 0.04,
-    "inat-other": 0.015,
+    "nonbirds-hard": 0.015,
+    "inat-other": 0.02,
+    "inat-other-hard": 0.045,
 }
+SAID = ("openimages-said", "inat-birds")  # people say that there is a bird
 LABELS = [
     "boxes",
     "classes",
@@ -91,9 +96,11 @@ def main() -> None:
 
     # Later tables replace earlier ones.
     labels = [pd.read_parquet(p) for p in args.labels]
+    if "what" not in labels[0]:
+        labels[0]["what"] = ""
     was_old = set(labels[0].id)
     labels = pd.concat(labels, ignore_index=True).drop_duplicates("id", keep="last")
-    old_soft = pd.read_parquet(args.soft).set_index("id").soft
+    old_soft = pd.read_parquet(args.soft).drop_duplicates("id").set_index("id").soft
     lacking = labels.soft.isna()
     labels.loc[lacking, "soft"] = labels.id[lacking].map(old_soft)
     photos = pd.read_parquet(args.photos).drop_duplicates("id").set_index("id")
@@ -109,11 +116,30 @@ def main() -> None:
     double = copies(table, args.copies)
     apart = set(json.loads(args.left_out.read_text()))
     print("copies", len(double), "photographers of the evaluation", len(apart))
-    table = table[~table.id.isin(double | apart)]
+    # The validation photos of the first attempt all stay, so that results can be compared.
+    table = table[~table.id.isin(double | apart) | (table.split == "dev")]
+    # A photo that must have a bird, but in which no teacher is sure enough of one, would teach that there is none.
+    said = table.source.isin(SAID) | (
+        (table.source == "camera-traps") & table.what.fillna("").str.startswith("bird")
+    )
+    found = np.array([(np.asarray(c) == 0).any() for c in table.classes])
+    lost = said & ~found & (table.split == "train")
+    print("photos without their bird", table.source[lost].value_counts().to_dict())
+    table = table[~lost]
 
     val2 = pd.concat([pd.read_parquet(p) for p in args.val2], ignore_index=True)
     val2 = val2.drop_duplicates("id").set_index("id")
-    second = table[table.id.isin(val2.index) & (table.split == "val2")].copy()
+    second = table[table.id.isin(val2.index)].copy()
+    second["split"] = "val2"
+    # Photos of a bird on which nobody could agree where it is
+    unclear = (second.source == "inat-birds") & (
+        second.id.map(val2.boxes).map(len) == 0
+    )
+    second = second[~unclear]
+    # Some of its photos were taken from those for training: their photographers' other photos cannot be used.
+    theirs = table.who.isin(set(second.who.dropna())) & ~table.id.isin(val2.index)
+    print("photos by photographers of the second set:", int(theirs.sum()))
+    table = table[~theirs & ~table.id.isin(val2.index)]
     val2 = val2.loc[second.id]
     second["boxes"], second["ignore"] = val2.boxes.to_numpy(), val2["skip"].to_numpy()
     second["classes"] = [np.zeros(len(b) // 4, np.int8) for b in second.boxes]

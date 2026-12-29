@@ -1,8 +1,13 @@
 """The second validation set ("val2"): find the boxes on which people and detectors disagree, show them, and use the answers.
 
-    python second.py doubts --data DIR --list val2.parquet --out doubts.parquet
-    python second.py sheets --data DIR --list val2.parquet --doubts doubts.parquet --out sheets/
-    python second.py settle --data DIR --list val2.parquet --doubts doubts.parquet --answers answers.txt --out val2.parquet
+    python val2.py doubts --data DIR --list val2.parquet --out doubts.parquet
+    python val2.py sheets --data DIR --list val2.parquet --doubts doubts.parquet --out sheets/
+    python val2.py settle --data DIR --list val2.parquet --doubts doubts.parquet --answers answers.txt --out val2.parquet
+
+    python val2.py export --data DIR --list small-val2.parquet --out val2/
+
+`export` writes the photos as single files with their boxes for dev.py: `chosen = val2.photos(Path("val2"))` gives the same
+kind of list as `teachers.photos`, and `dev.predict` reads the photos in val2/photos.
 
 A box is in doubt if people and detectors disagree about it: a labeled bird that no detector finds, or a box of the present
 detector, D-FINE-X or the small detector (score of 0.35 or more) without a label. In the photos from nature, which have no
@@ -16,6 +21,7 @@ m  the photo has many birds without a box and is left out
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -208,11 +214,38 @@ def settle(args) -> None:
     )
 
 
+GROUPS = {"inat-birds": "nature", "openimages-2": "everyday"}
+
+
+def export(args) -> None:
+    pack = Pack(args.data / args.list)
+    (args.out / "photos").mkdir(parents=True, exist_ok=True)
+    every = []
+    for i, r in enumerate(pack.table.itertuples()):
+        (args.out / "photos" / f"{r.id}.jpg").write_bytes(pack.jpeg(i))
+        size = np.array([r.width, r.height] * 2, float)
+        birds, skip = (np.reshape(b, (-1, 4)) / size for b in (r.boxes, r.ignore))
+        group = GROUPS.get(r.source, "hard no birds")
+        boxes = {"birds": birds.round(5).tolist(), "skip": skip.round(5).tolist()}
+        every.append({"id": r.id, "set": f"val2 {group}", **boxes, "whole": True})
+    (args.out / "val2.json").write_text(json.dumps(every))
+    print(len(every), "photos")
+
+
+def photos(folder: Path) -> list[dict]:
+    """The photos that `export` wrote, like those of teachers.photos."""
+    every = json.loads((folder / "val2.json").read_text())
+    for photo in every:
+        for name in ("birds", "skip"):
+            photo[name] = np.reshape(photo[name], (-1, 4)).astype(float)
+    return every
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    steps = {"doubts": doubts, "sheets": sheets, "settle": settle}
+    steps = {"doubts": doubts, "sheets": sheets, "settle": settle, "export": export}
     parser.add_argument("what", choices=steps)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--list", required=True)
