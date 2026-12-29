@@ -95,6 +95,8 @@ IMAGENET_BIRDS = ((1514668, 1622779), (1795545, 1860187), (2002556, 2058221))
 IMAGENET_OPEN = 1000
 # The largest bird covers at least this share of a photo from Objects365. Most show only dots.
 OBJECTS_LEAST = 0.01
+# Also in Open Images (eee078ed7ecd3b5d), among the photos on which the cutout model may have been trained
+ELSEWHERE = {"o365-02258833"}
 COCO_WITHOUT = 3000
 OVIS_FRAMES = 4
 PHONE, NIGHT = 600, 400
@@ -1435,7 +1437,7 @@ def add(data: Path, pack: Path, files: pl.DataFrame) -> pl.DataFrame:
     """The photos of LATER: all from its sources, except those that are in an earlier part or in the
     detector's pack, or twice."""
     raw, shelf = data / "raw", Shelf(data / "all")
-    entries = collect_later(raw, shelf)
+    entries = [e for e in collect_later(raw, shelf) if e["id"] not in ELSEWHERE]
     names = {path.stem: path.name for path in shelf.photos.iterdir()}
     for entry in entries:
         entry |= measured(shelf, names[entry["id"]], entry["birds"])

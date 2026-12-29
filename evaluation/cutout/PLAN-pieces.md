@@ -8,6 +8,11 @@ mask. The constants of the rule for collages were chosen by eye.
 This plan replaces both with one rule and sets the criteria for its test. It was committed before anybody opened the test photos. The
 photos, labels and measures are those of [PLAN.md](./PLAN.md), unless stated otherwise.
 
+An AI agent wrote this plan, and a second one checked it before the opening. The second agent measured the validation photos again with the
+released version 0.7.0, a build of the new version and its own script, and found the same numbers. It made three changes, which are
+described below: the criterion for looking at the cutouts is stricter, lost parts of at least 0.1% are reported as well, and one more test
+photo was left out because it is a duplicate.
+
 ## The question
 
 Should beaker remove small separate pieces from a cutout, and is one small limit for all cutouts better than what version 0.7.0 does?
@@ -85,7 +90,14 @@ The differences are against `before`, in percentage points with 95% intervals, f
 - **A limit of 0.5% removes nearly as much background and keeps those parts.** The 5 birds (0.2%) that still lost at least 1% are in groups:
   in the view of one bird, the rule removed a bit of its neighbor, which the model had missed almost completely in any case.
 - **The size of the limit matters.** With half of it, much more background stays. With twice as much, 123 birds instead of 51 lose a part of
-  at least 0.3%. We chose 0.5% because up to this size, we found nothing that looked like a lost part among the pieces that were removed.
+  at least 0.3%. Of the 40 birds with the largest lost parts at a limit of 0.5%, about half lost claws, toes or shreds of a leg, mostly
+  below a perch and already separate from the foot. About 10 are in groups, and the model had missed most of them in any case. The most
+  visible loss is the second leg of a goose.
+- **The numbers alone don't show that the rule helps.** Loose background counts from 0.1% of the bird, but lost parts only from 0.3%. With
+  the same limit of 0.1%, `pieces` removes background from 4.4% of the birds, but also a part of the bird from 7.0%. These parts are bits of
+  claws and feathers that look like dirt, so what matters is which cutout looks better.
+- **The cutouts look better.** We compared 60 random birds for which `before` and `pieces` differ by at least 0.1% of the bird's area, in
+  random order and without names ([compare.py](./compare.py)). `pieces` looked better for 38 birds and worse for 3, and 19 looked the same.
 - **The price** is background between 0.5% and 3% of the bird, which `tidy` removes from about 1% of the birds.
 
 **The parts of `tidy`.** We ran the function itself on 3,544 single birds and changed one constant at a time. Here, a piece of background of
@@ -123,14 +135,14 @@ The parts `sealed-1` to `sealed-3` have been used for other questions, so there 
 | Source | Photos | Birds with an outline | Outlines |
 |---|---|---|---|
 | [ImageNet-S](https://github.com/LUSSeg/ImageNet-S), validation photos of 59 kinds of birds | 747 | 799 | by people, for the kind of bird. If a photo has several birds, we use the bounding boxes of ImageNet to separate them, and leave out photos with overlapping boxes |
-| [Objects365](https://www.objects365.org), one of its 51 archives, with the outlines of [COCONut-L](https://github.com/bytedance/coconut_cvpr2024) | 391 | 1,752 | by a model, checked and corrected by people, like those of COCONut in the other parts. We only use photos in which a bird covers at least 1% of the photo, since most of the others only show dots |
+| [Objects365](https://www.objects365.org), one of its 51 archives, with the outlines of [COCONut-L](https://github.com/bytedance/coconut_cvpr2024) | 390 | 1,751 | by a model, checked and corrected by people, like those of COCONut in the other parts. We only use photos in which a bird covers at least 1% of the photo, since most of the others only show dots |
 
 - **Training photos:** the cutout model wasn't trained on photos from these sources. Its encoder started with weights from ImageNet, but the
   validation photos aren't used for those. The network of the detector was pretrained on Objects365, probably including these photos, so the
   detector may find more birds there than elsewhere. Since all runs use the same boxes, this hardly affects the comparison.
 - **Duplicates:** we left out 4 photos that look like a photo in an earlier part or among the 117,067 training photos of the detector
-  (`fetch.py --add`), most of which the cutout model was trained on as well. We haven't compared them with the photos of Open Images that
-  only the cutout model was trained on.
+  (`fetch.py --add`), most of which the cutout model was trained on as well. We then compared the rest with all 28,173 training photos of
+  Open Images in which a bird has an outline, which include those that only the cutout model was trained on, and left out one more.
 - **Photographers:** neither source says who took a photo. Each photo counts as a group of its own, except for photos that look alike. This
   may make the intervals slightly too narrow.
 - **Before the opening,** the labels are checked as those of `sealed-3` were: at least one AI judge looks at all photos and outlines without
@@ -190,7 +202,7 @@ Differences are in percentage points on the same birds or photos, with 95% inter
 
 - **The limit in question 1** is the smallest gain for which a rule is worth its code: one bird in 100. It is higher than the limit in
   question 2, because a lost tail is worse than a leaf that stays.
-- **The limit in question 2** allows for bits of neighbors, as described above. Of the 391 test photos from Objects365, 252 show several
+- **The limit in question 2** allows for bits of neighbors, as described above. Of the 390 test photos from Objects365, 252 show several
   birds.
 - **The limits in questions 3 and 4** are higher than the validation photos suggest, because the intervals will be wider. They are
   acceptable because the pieces are so small. We looked at 16 of the 29 validation birds that `pieces` counts as having lost a thin part. In
@@ -203,17 +215,20 @@ both, and nothing is removed from cutouts. The old rule doesn't come back in eit
 Questions 6 and 7 tell whether collages got better or worse compared to version 0.7.0. If 7 fails, the results say so and collages need a
 rule of their own.
 
-**Looking at the cutouts.** Before the numbers are computed, 60 birds that are at least 200 pixels long are shown on a plain background,
-with `before`, `pieces` and `tidy` side by side in random order and without names: 30 random birds for which `before` and `pieces` differ in
-at least 0.1% of the bird's area, and 30 for which `pieces` and `tidy` do. A judge says which looks better. If `pieces` looks worse than
-`before` on more birds than it looks better, with a 95% interval that excludes a tie, the rule fails, whatever the numbers say.
+**Looking at the cutouts.** Before anybody sees the numbers, an AI judge compares `before` and `pieces` for 60 random birds, as for the
+validation photos above. The birds are at least 200 pixels long, and the cutouts differ by at least 0.1% of the bird's area. The answers go
+to `labels/sealed-4-look.csv`. Unless `pieces` looks better for more birds than it looks worse, with a 95% interval that excludes a tie, the
+rule fails, whatever the numbers say. The judge compares `tidy` and `pieces` for 30 birds in the same way, which is only reported.
+
+    compare.py make --data DATA --part sealed-4 --out LOOK before pieces
+    compare.py make --data DATA --part sealed-4 --out LOOK-TIDY --count 30 tidy pieces
 
 **Subgroups.** If the failure rate of `pieces` is higher than that of `before` in one of the subgroups of `score.py` with at least 100
 photos, with a 99% interval that excludes 0, the rule fails. `pieces.py report --kinds` shows its measures by source, by the length of the
 bird (up to 100, 101 to 300 and over 300 pixels), for photos with one bird and with several, and by surroundings. These are only reported.
 ImageNet-S has no information about the surroundings.
 
-We also report, without a criterion: all measures with half and twice the limit, loose background of at least 1%, lost parts of at least 3%,
-legs, and hazy photos.
+We also report, without a criterion: all measures with half and twice the limit, loose background of at least 1%, lost parts of at least
+0.1% and 3%, legs, and hazy photos.
 
 `sealed-4` can be used once for these questions, and `OPENED.md` will list the use.

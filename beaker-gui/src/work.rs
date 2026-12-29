@@ -215,11 +215,11 @@ fn copy_name(id: &str, part: Option<PixelRect>, level: u32) -> String {
 const NO_OUTLINE: &str = "it has no clear outline";
 
 /// The name under which a cutout is kept. Another model makes another one. The number goes up when `About` has more to
-/// tell.
+/// tell, or when beaker makes other cutouts with the same model.
 fn cutout_name(cut: &Cut) -> String {
     let model = model_name(Role::Cutout);
     let model = &model[..model.len().min(8)];
-    format!("{}-{}-2-{model}", crate::kept::id(&cut.path), cut.index)
+    format!("{}-{}-3-{model}", crate::kept::id(&cut.path), cut.index)
 }
 
 /// Makes a picture from a copy that was kept as JPEG.

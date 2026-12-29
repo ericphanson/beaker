@@ -65,9 +65,10 @@ impl Cutter {
     }
 
     /// Computes a mask with the size of the photo, in which 0 is background and 255 is opaque. With `boxes`, the model
-    /// is run once for each bird, small pieces apart from the bird are removed, and the results are merged. Without `boxes`, the mask shows the main subject of the
-    /// whole photo. For that, use `models::ANY_SUBJECT`: the default model takes the whole photo for the bounding box of a
-    /// bird, which often leaves parts of the background. Areas that are transparent in the photo are always 0.
+    /// is run once for each bird, small separate pieces are removed, and the results are merged. Without `boxes`, the mask
+    /// shows the main subject of the whole photo. For that, use `models::ANY_SUBJECT`: the default model takes the whole
+    /// photo for the bounding box of a bird, which often leaves parts of the background. Areas that are transparent in the
+    /// photo are always 0.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn mask(&self, photo: &Photo, boxes: Option<&[BBox]>) -> Result<GrayImage> {
         crate::ask::now(self.mask_async(photo, boxes))

@@ -745,6 +745,8 @@ SUBGROUPS: dict[str, pl.Expr] = {
     "VOC": pl.col("source").str.starts_with("voc-"),
     "OVIS": pl.col("source") == "ovis",
     "EntitySeg and BIG": pl.col("source").is_in(["entityseg", "big"]),
+    "ImageNet-S": pl.col("source") == "imagenet-s",
+    "Objects365": pl.col("source") == "objects365",
 }
 
 

@@ -14,7 +14,7 @@ detector found. All shares are of the area inside its outline.
 - `loose`: a separate piece of the cutout, at an opacity of 50%, is mostly background and covers at least 0.1%. It lies
   farther than 2% of the bird's length from every outline (half of its pixels do), and belongs to the bird that is nearest.
   Only photos in which all birds have an outline count. `loose 1%` is the same for pieces of at least 1%.
-- `lost 0.3%`, `lost 1%`, `lost 3%`: a connected part of the bird of at least this size is in FIRST but not in the run.
+- `lost 0.1%`, `lost 0.3%`, `lost 1%`, `lost 3%`: a connected part of the bird of at least this size is in FIRST but not in the run.
 
 Photos that the judges rejected do not count.
 """
@@ -34,7 +34,7 @@ import score  # noqa: E402
 import thin  # noqa: E402
 
 LOOSE = {"loose": 0.001, "loose 1%": 0.01}
-LOST = {"lost 0.3%": 0.003, "lost 1%": 0.01, "lost 3%": 0.03}
+LOST = {"lost 0.1%": 0.001, "lost 0.3%": 0.003, "lost 1%": 0.01, "lost 3%": 0.03}
 
 
 def largest_piece(shape: np.ndarray) -> int:
