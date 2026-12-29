@@ -156,6 +156,19 @@ test('a download that breaks is tried again', async context => {
   assert.deepEqual(asked().slice(0, 2), ALL.slice(0, 2));
 });
 
+test('after a break, the other models follow as soon as there is a connection', async context => {
+  const { state, asked, heard, choose, wait } = await visit(context);
+  state.isOffline = true;
+  const add = await choose();
+  await heard('Fetched', 120_000);
+  await add();
+  await wait(2000);
+  state.isOffline = false;
+  assert.ok((await heard('Ended')).Ok === null);
+  await wait(3000);
+  assert.deepEqual(asked(), ALL);
+});
+
 test('a private window that stores nothing downloads only what its photos need', async context => {
   const { asked, heard, choose, wait } = await visit(context, { name: 'webkit', isPrivate: true });
   const add = await choose();

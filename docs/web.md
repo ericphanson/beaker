@@ -729,7 +729,7 @@ section.
 | The first birds in a collage | 0.9 s | 0.9 s | an empty sheet of paper | 0.5 → 0.5 s |
 | Then until all six are cut out | 4.4 s | 4.1 s | "3 of 6 cut out" | 0.9 → 1.1 s |
 | Another collage | 0.6 s | 0.5 s | the last one | 0.4 → 0.4 s |
-| A file with six cutouts | 5.3 s | 5.8 s | "Saving 3 of 6" | 1.5 → 1.3 s |
+| A file with six cutouts | 5.3 s | 5.8 s | "Saving 3 of 6" and a bar | 1.2 → 0.3 s, both on 4G |
 
 Each number comes from one run. The two versions ran at the same time, each on 4 threads of a quiet machine.
 
@@ -739,9 +739,13 @@ Each number comes from one run. The two versions ran at the same time, each on 4
   together with ONNX Runtime, then the models for species, cutouts and quality.
 - **Beaker does not ask, except on mobile data or if the browser saves data.** The size and the progress are always visible, and
   the download can be stopped. What has arrived is kept, and the next download goes on from there.
-- **The download does not slow down the page.** It has a low priority, and the models are only stored. Opening the detector ahead
-  as well would save about 1 s, or 4 s on a processor that is 4 times slower. But it would need its memory while somebody is still
-  in the dialog for photos, when phones like to end pages.
+  If the connection breaks, the download is tried again for about 30 s, and again when photos need a model.
+- **The download ahead does not make the page slow.** The smaller versions of all examples are stored first, so most tiles do not
+  share the connection with the models. While somebody scrolled through the examples on 4G with a processor 4 times slower, half
+  of the tiles were there within 0.14 s, compared with 0.26 s without the download (medians of 2 and 3 visits). The slowest tile
+  took 0.8 to 1.0 s instead of 0.7 to 0.8 s. The page drew 26 to 27 frames per second instead of 27 to 28.
+- **The models are only stored ahead, not opened.** Opening the detector as well would save about 1 s, or 4 s on a processor that is
+  4 times slower. But it would need its memory while somebody is still in the dialog for photos, when phones like to end pages.
 - **In a browser that cannot store files**, such as WebKit in a private window, nothing is downloaded ahead.
 
 ### Previews and deployment

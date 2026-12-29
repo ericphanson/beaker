@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use beaker::models::Role;
 use beaker::photo::{is_photo, real, Found, Why};
-use beaker::watch::{megabytes, Stage};
+use beaker::watch::{self, megabytes, Stage};
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
 use crate::collage::Make;
@@ -535,7 +535,20 @@ impl App {
 
     fn take(&mut self, ctx: &egui::Context, news: News) {
         match news {
-            News::Doing(event) => self.status.hear(event),
+            News::Doing(event) => {
+                // If the download ahead broke, the other models follow as soon as the connection is back.
+                let has_detector = matches!(
+                    event,
+                    watch::Event::Opened {
+                        role: Role::Detect,
+                        ..
+                    }
+                );
+                if has_detector && !self.status.is_fetching {
+                    self.fetch();
+                }
+                self.status.hear(event);
+            }
             News::Here(role) => self.status.loads.retain(|load| load.role != role),
             News::Fetched(result) => {
                 self.status.is_fetching = false;
