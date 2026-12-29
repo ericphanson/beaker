@@ -80,11 +80,11 @@ With a budget of $24 for the whole project, we planned 600,000 to 1 million samp
 
 We stopped run 1 early to make the training faster, and run 2 only kept the GPU busy until the teacher's labels were ready. The direction loss jumps where run 3 starts to use them: before, only 9% of the objects had a direction, and then 61% did.
 
-The long run didn't help to find more birds in flocks: 77% before and 76% after it, each at its own threshold. But false positives on other animals fell from 5% to 1.8%, the median error of the body's direction from 8.1° to 2.2°, and the average precision rose on every source. The loss was still falling at the end, by 0.6% in the last tenth of the run, so a longer one might help a little.
+The long run didn't help to find more birds in flocks: 77% before and 76% after it, each at its own threshold. But false positives on other animals fell from 5% to 1.8%, the median error of the body's direction from 8.1° to 2.2°, and the average precision rose on every source. The loss was still falling at the end, by 0.6% in the last tenth, so a longer one might help a little.
 
 ## What gave us confidence, and what were the risks
 
-Before the training, we only had the results of the other project and of the COCO weights. The first good sign was a checkpoint after 85,000 samples, which found 73% of the birds in flocks at a threshold of 0.5. Its directions were still worse than v1's (5.5° instead of 3.6°), because only CUB's labels had taught them. These numbers didn't influence the long run, which we had started a few minutes earlier.
+Before the training, we only had the results of the other project and of the COCO weights. The first good sign was a checkpoint after 85,000 samples, which found 73% of the birds in flocks at a threshold of 0.5. Its directions, measured on 1,000 photos, were worse than v1's (5.5° instead of 3.6°), because only CUB's labels had taught them. These numbers didn't influence the long run, which we had started a few minutes earlier.
 
 Our records of that night mention the first four of these risks, but not overfitting:
 
