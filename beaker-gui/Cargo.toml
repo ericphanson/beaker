@@ -44,6 +44,9 @@ egui_kittest = { version = "0.38", features = ["eframe"] }
 tempfile = "3.8"
 
 # The tests cut out many birds and arrange many collages, which takes minutes without optimization
+[profile.release]
+strip = true
+
 [profile.dev.package."*"]
 opt-level = 2
 
