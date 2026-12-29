@@ -1473,10 +1473,13 @@ fn the_gui_saves_what_cull_does() {
     gui.state_mut().settings.options = options;
     gui.state_mut().open(vec![at("gui")]);
     wait_for_end(&mut gui);
-    for (what, folder) in [(What::Ratings, None), (What::Photos, Some("best of gui"))] {
+    for (what, part, folder) in [
+        (What::Ratings, save::Part::All, None),
+        (What::Photos, save::Part::Best, Some("best of gui")),
+    ] {
         let plan = Plan {
             what,
-            is_best: true,
+            part,
             ..Plan::default()
         };
         let items = (0..4).flat_map(|photo| gui.state().collection.items(photo));
@@ -2361,6 +2364,45 @@ fn nothing_moves_under_the_finger_in_the_sheet_for_saving() {
     gui.run_steps(3);
     assert_sees(&gui, &["Preparing 2 of 7"]);
     assert_eq!(places(&gui), before);
+}
+
+#[test]
+fn the_photos_that_are_not_kept_can_be_saved_too() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = analyzed_at(size);
+        let ctx = gui.ctx.clone();
+        for act in [
+            Action::Visit(Place::Series, Step::End),
+            Action::Show(Over::Save),
+        ] {
+            gui.state_mut().apply(act, &ctx);
+            step(&mut gui);
+        }
+        assert_sees(
+            &gui,
+            &["Save 3 photos", "All 7", "The best 3", "The other 4"],
+        );
+        // Stars are for all photos, as long as nobody has chosen some.
+        click(&mut gui, "Ratings");
+        assert_sees(&gui, &["Save 7 photos", "Write 5 XMP files"]);
+        click(&mut gui, "The other 4");
+        assert_sees(&gui, &["Save 4 photos", "Write 2 XMP files"]);
+        click(&mut gui, "Data");
+        assert_sees(&gui, &["Save 4 photos"]);
+    }
+}
+
+#[test]
+fn the_end_says_what_happened_to_photos_without_birds() {
+    let mut gui = analyzed();
+    let ctx = gui.ctx.clone();
+    let end = Action::Visit(Place::Series, Step::End);
+    gui.state_mut().apply(end, &ctx);
+    step(&mut gui);
+    assert_sees(&gui, &["1 photo without a bird is not among them."]);
+    gui.state_mut().apply(Action::Rate(vec![5], Some(5)), &ctx);
+    step(&mut gui);
+    assert!(!sees(&gui, "without a bird"), "{}", all(&gui));
 }
 
 /// The command knows neither ratings that are not in XMP files nor corrected names.

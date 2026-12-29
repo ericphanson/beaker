@@ -106,10 +106,7 @@ impl View for AllSeries {
     }
 
     fn all(&self, cx: &Cx) -> Vec<Item> {
-        let photos = cx.shown.photos.iter();
-        photos
-            .flat_map(|&photo| cx.collection.items(photo))
-            .collect()
+        all_items(cx)
     }
 
     fn verbs(&self, cx: &Cx) -> Vec<Verb> {
@@ -288,6 +285,13 @@ fn none(ui: &mut Ui, cx: &mut Cx) {
 #[derive(Default)]
 pub struct End;
 
+fn all_items(cx: &Cx) -> Vec<Item> {
+    let photos = cx.shown.photos.iter();
+    photos
+        .flat_map(|&photo| cx.collection.items(photo))
+        .collect()
+}
+
 /// The best shots, and the photos that are in no series.
 fn kept(cx: &Cx) -> Vec<usize> {
     let photos = cx.shown.photos.iter().copied();
@@ -364,7 +368,19 @@ impl View for End {
                         beaker::count(others, "photo")
                     ),
                 };
-                let text = format!("{text} Nothing was deleted.");
+                let empty = cx.shown.photos.iter().filter(|&&photo| {
+                    let one = &cx.collection.photos[photo];
+                    one.is_analyzed() && one.birds().is_empty() && !cx.collection.keeps(photo)
+                });
+                let empty = match empty.count() {
+                    0 => String::new(),
+                    1 => " 1 photo without a bird is not among them.".into(),
+                    empty => format!(
+                        " {} photos without birds are not among them.",
+                        grouped(empty as u64)
+                    ),
+                };
+                let text = format!("{text}{empty} Nothing was deleted.");
                 let text = RichText::new(text).font(sans(BODY)).color(ink());
                 ui.add(egui::Label::new(text.line_height(Some(22.0))).wrap());
                 ui.add_space(16.0);
@@ -383,11 +399,9 @@ impl View for End {
         });
     }
 
+    // Also what is not kept, because somebody may want to save or rate exactly that.
     fn all(&self, cx: &Cx) -> Vec<Item> {
-        let photos = kept(cx).into_iter();
-        photos
-            .flat_map(|photo| cx.collection.items(photo))
-            .collect()
+        all_items(cx)
     }
 
     fn verbs(&self, cx: &Cx) -> Vec<Verb> {

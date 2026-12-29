@@ -9,7 +9,7 @@ use super::{bar, choice, line, main, quiet, End, Sheet};
 use crate::collection::{around, photos_of, Item, Within};
 use crate::flock;
 use crate::nav::Place;
-use crate::save::{shots, Called, Plan, What};
+use crate::save::{shots, Called, Part, Plan, What};
 use crate::style::{blue, bold, field, ink, medium, pencil, red, sans, serif, SMALL};
 use crate::view::{Action, Cx, Verb};
 use crate::widgets::{self, link, Look};
@@ -39,6 +39,9 @@ pub struct Save {
     /// What to begin with, if the button that opened the sheet has said so.
     pub wanted: Option<What>,
     plan: Plan,
+    /// The photos that somebody has chosen, and otherwise those that the page suggests.
+    part: Option<Part>,
+    usual: Part,
     /// On the page of species: the best photo of each instead of all.
     is_one_each: bool,
     is_more: bool,
@@ -81,12 +84,15 @@ impl Save {
         *self = Self {
             plan: Plan {
                 what: self.wanted.take().unwrap_or(what),
-                is_best: is_series && one.is_none(),
                 called: match is_species && one.is_none() {
                     true => Called::BySpecies,
                     false => Called::AsBefore,
                 },
                 ..plan
+            },
+            usual: match is_series && one.is_none() {
+                true => Part::Best,
+                false => Part::All,
             },
             ..Self::default()
         };
@@ -101,6 +107,14 @@ impl Save {
 
     fn look(&mut self, cx: &Cx) {
         let items = self.chosen(cx);
+        let all = photos_of(items.iter().copied());
+        let best = all.iter().filter(|&&photo| cx.collection.keeps(photo));
+        let best = [best.count(), all.len()];
+        self.plan.part = self.part.unwrap_or(match self.plan.what {
+            // Whoever wants to know which photos are bad needs a list of all.
+            what if best[0] == 0 || !what.is_picture() => Part::All,
+            _ => self.usual,
+        });
         let version = cx.collection.version();
         let is_known = |known: &Known| {
             known.version == version && known.plan == self.plan && known.items == items
@@ -110,8 +124,6 @@ impl Save {
         }
         let shots = shots(cx.collection, &items, &self.plan);
         let names = Vec::from_iter(self.plan.names(&shots).into_iter().flatten());
-        let all = photos_of(items.iter().copied());
-        let best = all.iter().filter(|&&photo| cx.collection.keeps(photo));
         let is_all = all.len() == cx.collection.photos.len();
         let folder = cx
             .folder
@@ -145,7 +157,7 @@ impl Save {
                 String::from_utf8_lossy(&text).into()
             }),
             sample: sample(cx, &items),
-            best: [best.count(), all.len()],
+            best,
             has_species: items
                 .iter()
                 .any(|&item| cx.collection.name(item).1.is_some()),
@@ -207,11 +219,10 @@ impl Sheet for Save {
         } else {
             "selected "
         };
-        let best = self.known.as_ref().map(|known| known.best[0]);
-        let is_best = self.plan.what == What::Photos && self.plan.is_best && !has_species_page(cx);
-        let photos = match best.filter(|best| is_best && *best > 0) {
-            Some(best) => best,
-            None => photos_of(items).len(),
+        let photos = match (&self.known, self.plan.part) {
+            (Some(known), Part::Best) => known.best[0],
+            (Some(known), Part::Others) => known.best[1] - known.best[0],
+            _ => photos_of(items).len(),
         };
         format!("Save {}", count(photos, &format!("{selected}photo")))
     }
@@ -222,7 +233,7 @@ impl Sheet for Save {
         ui.add_space(6.0);
         self.kinds(ui, cx);
         self.which(ui, cx);
-        self.options(ui, has_species_page(cx));
+        self.options(ui);
         self.look(cx);
         self.result(ui, cx);
         if self.plan != before {
@@ -384,47 +395,44 @@ impl Save {
     }
 
     fn which(&mut self, ui: &mut Ui, cx: &Cx) {
-        if !has_species_page(cx) || !cx.collection.selection.is_empty() {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let title = "Which photos";
+        let number = |start: &str, photos: usize| format!("{start} {}", grouped(photos as u64));
+        if !has_species_page(cx) {
+            let [best, all] = self.known.as_ref().map_or([0; 2], |known| known.best);
+            if best > 0 && best < all {
+                let texts = [
+                    number("All", all),
+                    number("The best", best),
+                    number("The other", all - best),
+                ];
+                let texts = texts.each_ref().map(String::as_str);
+                let chosen = Part::ALL.iter().position(|part| *part == self.plan.part);
+                if let Some(k) = choice(ui, title, &texts, chosen.unwrap_or(0)) {
+                    self.part = Some(Part::ALL[k]);
+                }
+            }
             return;
         }
-        ui.spacing_mut().item_spacing.y = 4.0;
+        if !cx.collection.selection.is_empty() {
+            return;
+        }
         let [one_each, all] =
             [&self.items, &all_of(cx)].map(|items| photos_of(items.iter().copied()).len());
         if one_each < all {
-            let texts = [
-                format!("All {}", grouped(all as u64)),
-                "The best of each".into(),
-            ];
-            let texts = texts.each_ref().map(String::as_str);
-            let title = "Which photos";
+            let texts = [&number("All", all), "The best of each"];
             if let Some(k) = choice(ui, title, &texts, usize::from(self.is_one_each)) {
                 self.is_one_each = k == 1;
             }
         }
     }
 
-    fn options(&mut self, ui: &mut Ui, is_species: bool) {
-        let (best, has_species) = match &self.known {
-            Some(known) => (known.best, known.has_species),
-            None => ([0; 2], false),
-        };
+    fn options(&mut self, ui: &mut Ui) {
+        let has_species = self.known.as_ref().is_some_and(|known| known.has_species);
         let plan = &mut self.plan;
         let place = |found: Option<usize>| found.unwrap_or(usize::MAX);
         ui.spacing_mut().item_spacing.y = 4.0;
         match plan.what {
-            What::Photos => {
-                let [some, all] = best;
-                if some > 0 && some < all && !is_species {
-                    let texts = [
-                        format!("All {}", grouped(all as u64)),
-                        format!("The best {some}"),
-                    ];
-                    let texts = texts.each_ref().map(String::as_str);
-                    if let Some(k) = choice(ui, "Which photos", &texts, usize::from(plan.is_best)) {
-                        plan.is_best = k == 1;
-                    }
-                }
-            }
             What::Birds | What::Heads => {
                 let chosen = MARGINS
                     .iter()
@@ -451,7 +459,11 @@ impl Save {
             }
             What::Ratings => {
                 ui.add_space(6.0);
-                let note = "5 for the photos to keep, 1 for the others";
+                let note = match plan.part {
+                    Part::All => "5 for the photos to keep, 1 for the others",
+                    Part::Best => "5, because you keep these photos",
+                    Part::Others => "1, because you do not keep these photos",
+                };
                 if line(ui, "Stars", note, End::Check(plan.stars)) {
                     plan.stars = !plan.stars;
                 }
@@ -460,7 +472,7 @@ impl Save {
                     plan.keywords = !plan.keywords;
                 }
             }
-            What::Boxes | What::Data => {}
+            What::Photos | What::Boxes | What::Data => {}
         }
         if !plan.what.is_picture() {
             return;
