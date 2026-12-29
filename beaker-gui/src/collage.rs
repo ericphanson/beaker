@@ -12,7 +12,8 @@ use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::{
-    ground, part_of, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect, Shape, Style,
+    ground, part_of, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect, Shape, Stance,
+    Style,
 };
 use beaker::photo::Photo;
 use image::RgbImage;
@@ -608,7 +609,8 @@ pub struct Hand {
     pub at: Option<Point>,
     /// Compared with the size that the bird had.
     pub grown: f32,
-    pub is_flipped: bool,
+    /// How it is turned, wherever the others look.
+    pub stance: Option<Stance>,
     /// The bird that was changed last has the highest number, and is in front.
     pub raised: u32,
 }
@@ -618,7 +620,7 @@ impl Default for Hand {
         Self {
             at: None,
             grown: 1.0,
-            is_flipped: false,
+            stance: None,
             raised: 0,
         }
     }
@@ -677,7 +679,9 @@ impl Choice {
         self.want(bird);
         if seat != bird {
             if let Some(hand) = self.hands.remove(&seat) {
-                self.hands.insert(bird, hand);
+                // On another photo it looks elsewhere.
+                let stance = None;
+                self.hands.insert(bird, Hand { stance, ..hand });
             }
             if self.star == Some(seat) {
                 self.star = Some(bird);
