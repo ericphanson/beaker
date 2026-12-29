@@ -20,7 +20,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 SAME_PICTURE = 0.9
@@ -67,10 +66,11 @@ def edges(pictures, mirror: bool = False):
     """Rows whose product is the correlation of two pictures' edges, which flat skies share less."""
     import torch
 
-    x = torch.from_numpy(pictures).cuda().float()
+    x = torch.from_numpy(pictures)
+    x = x.cuda().half() if torch.cuda.is_available() else x.float()
     x = x.flip(2) if mirror else x
     x = torch.cat([x.diff(dim=1).flatten(1), x.diff(dim=2).flatten(1)], 1)
-    return (x / x.norm(dim=1, keepdim=True).clamp(min=1e-6)).half()
+    return (x / x.float().norm(dim=1, keepdim=True).clamp(min=1e-3)).to(x.dtype)
 
 
 def apart(args) -> None:
@@ -84,8 +84,8 @@ def apart(args) -> None:
             other = np.load(path)
             right, names = edges(other["thumb"]).T, other["id"]
             for mirror in (False, True):
-                for start in range(0, len(mine), 4096):
-                    match = edges(mine[start : start + 4096], mirror) @ right
+                for start in range(0, len(mine), 2048):
+                    match = edges(mine[start : start + 2048], mirror) @ right
                     for i, j in (match > SAME_PICTURE).nonzero().tolist():
                         copies.setdefault(str(ids[start + i]), str(names[j]))
             every.append((path.stem, len(names), len(copies)))
@@ -93,8 +93,8 @@ def apart(args) -> None:
         # In the list itself, the later one of two is left out.
         right = edges(mine)
         for mirror in (False, True):
-            for start in range(0, len(mine), 4096):
-                match = edges(mine[start : start + 4096], mirror) @ right.T
+            for start in range(0, len(mine), 2048):
+                match = edges(mine[start : start + 2048], mirror) @ right.T
                 for i, j in (match > SAME_PICTURE).nonzero().tolist():
                     if start + i > j:
                         copies.setdefault(str(ids[start + i]), str(ids[j]))

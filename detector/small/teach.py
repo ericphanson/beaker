@@ -28,8 +28,8 @@ sys.path[:0] = [
     str(HERE.parent),
     str(HERE.parents[1] / "evaluation" / "detector" / "small"),
 ]
-from data import BIRD, Pack, decode  # noqa: E402
-from teachers import LEAST, QUARTERS, WHOLE  # noqa: E402
+from data import BIRD, Pack, decode
+from teachers import LEAST, QUARTERS, WHOLE
 
 NOW, LARGE, SMALL = 576, 640, 672
 OTHER = 0.15  # the least score of other classes than birds
@@ -420,6 +420,7 @@ def label_all(args) -> None:
     done["source"] = names.to_numpy()
     done["split"] = table.split.to_numpy()
     done["soft"] = soft(work, table)
+    done["missed"], done["wrong"] = mistakes(done, seen(args.data, "small"))
     done.to_parquet(out)
     print(done.groupby(["split", "source"]).size().to_string())
 
@@ -434,6 +435,28 @@ def soft(work: Path, table: pd.DataFrame) -> list[np.ndarray]:
         (said[i] * [w, h, w, h, 1]).astype(np.float32).ravel() if i in said else none
         for i, (w, h) in enumerate(sizes)
     ]
+
+
+def mistakes(table: pd.DataFrame, found: pd.DataFrame, least: float = 0.35):
+    """How many labeled birds the first small detector missed, and how many of its boxes are on no bird."""
+    from teachers import iou, shared
+
+    found = found[found.score >= least].drop_duplicates(["id", *CORNERS])
+    found = {k: g[CORNERS].to_numpy(float) for k, g in found.groupby("id")}
+    none, missed, wrong = np.zeros((0, 4)), [], []
+    for r in table.itertuples():
+        size = np.array([r.width, r.height] * 2, float)
+        boxes = np.reshape(r.boxes, (-1, 4)).astype(float)
+        birds = boxes[(np.asarray(r.classes) == BIRD) & (np.asarray(r.trust) >= 0.5)]
+        free = np.isin(r.ignore_classes, (BIRD, -1))
+        free = np.reshape(r.ignore, (-1, 4)).astype(float)[free]
+        mine = found.get(r.id, none) * size
+        fit = iou(birds, mine) >= 0.5
+        area = (mine[:, 2:] - mine[:, :2]).prod(1).clip(1)
+        excused = (shared(mine, free) >= 0.5 * area[:, None]).any(1)
+        missed.append(int((~fit.any(1)).sum()))
+        wrong.append(int((~fit.any(0) & ~excused).sum()))
+    return missed, wrong
 
 
 def main() -> None:

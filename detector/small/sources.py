@@ -11,7 +11,6 @@ download it, its license, its photographer, the boxes of birds by people (as fra
 import argparse
 import hashlib
 import json
-import re
 import zipfile
 from pathlib import Path
 
@@ -50,7 +49,7 @@ VAL2 = {
 }
 # iNaturalist numbers its members in order. Those above joined after the photos of iNaturalist 2017 were collected.
 JOINED_LATER = 1_000_000
-COLUMNS = "id source url url2 license who what boxes skip".split()
+COLUMNS = ["id", "source", "url", "url2", "license", "who", "what", "boxes", "skip"]
 
 
 def order(key: str) -> str:
@@ -181,10 +180,20 @@ def coco(tables: Path) -> pd.DataFrame:
 
 
 def inaturalist(tables: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    names = (
-        "photo_id license observer_id observer_login observer_name taxon_name class_name order_name grp photo_url "
-        "extension quality_grade"
-    ).split()
+    names = [
+        "photo_id",
+        "license",
+        "observer_id",
+        "observer_login",
+        "observer_name",
+        "taxon_name",
+        "class_name",
+        "order_name",
+        "grp",
+        "photo_url",
+        "extension",
+        "quality_grade",
+    ]
     rows = pd.concat(
         [
             pd.read_parquet(path, columns=None)
@@ -194,6 +203,8 @@ def inaturalist(tables: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
         ],
         ignore_index=True,
     ).drop_duplicates("photo_id")
+    # Photos without a name have birds as often as not.
+    rows = rows[rows.taxon_name.notna() & rows.class_name.notna()].copy()
     rows["id"] = "inat-" + rows.photo_id.astype(str)
     rows["who"] = "inat " + rows.observer_id.astype(str)
     rows["url"] = f"{NATURE}/" + rows.photo_id.astype(str) + "/large." + rows.extension
