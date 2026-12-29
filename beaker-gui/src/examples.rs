@@ -146,9 +146,7 @@ mod tests {
         }
         let known = results();
         let again = "run `just examples`";
-        // Macs still use the first version of the species model. Its best guesses are the same.
-        let same = if cfg!(target_os = "macos") { 1 } else { 2 };
-        assert_eq!(known.made_by[..same], made_by[..same], "{again}");
+        assert_eq!(known.made_by, made_by, "{again}");
         for ((_, new), old) in records.iter().zip(&known.records) {
             let (name, new, old) = (&old.photo, new.birds.as_ref(), old.birds.as_ref());
             let (new, old) = (new.unwrap(), old.unwrap());
