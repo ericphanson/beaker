@@ -51,6 +51,7 @@ EXAMPLES = [ROOT / "example.jpg", ROOT / "example-2-birds.jpg"]
 # What is known of the place in each: latitude, longitude and day of the year
 PLACES = np.float32([[np.nan] * 3, [-33.87, 151.21, 98]])
 UNKNOWN = -9999.0
+# Mean and standard deviation of each channel
 IMAGENET = [[0.485, 0.456, 0.406], [0.229, 0.224, 0.225]]
 
 node = helper.make_node
@@ -65,8 +66,6 @@ class Model:
     side: int
     # Shapes of inputs whose size is free
     shapes: dict[str, list[int]] = field(default_factory=dict)
-    # Mean and standard deviation of each channel
-    scale: list[list[float]] = field(default_factory=lambda: IMAGENET)
 
 
 # Graphs -------------------------------------------------------------------------------------------------------------
@@ -236,7 +235,7 @@ def answers(
 ) -> list[list[np.ndarray]]:
     """The outputs for each photo, with the first place for the first photo and so on. `noise` changes each value of a
     pixel by at most that much, of 255."""
-    mean, sd = np.float32(model.scale)
+    mean, sd = np.float32(IMAGENET)
     result = []
     for photo, place in zip(photos, PLACES):
         size = (model.side, model.side)
