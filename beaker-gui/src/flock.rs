@@ -44,6 +44,8 @@ struct Canvas {
     places: Vec<Place>,
 }
 
+/// The birds that are decoded, in the order of `BIRDS`.
+#[derive(Default)]
 struct Ready {
     birds: Vec<Bird>,
     pictures: Vec<TextureHandle>,
@@ -51,7 +53,7 @@ struct Ready {
 
 thread_local! {
     // The start and the opening of the website show the same birds.
-    static READY: RefCell<Option<Ready>> = const { RefCell::new(None) };
+    static READY: RefCell<Ready> = RefCell::default();
 }
 
 #[derive(Default)]
@@ -83,7 +85,9 @@ fn corners(bird: &Bird, pose: &Pose) -> [(Pos2, Point); 4] {
 /// Paints one of the birds in the middle of `rect`: the one that was cut out of this photo, if it is among them.
 pub fn one(ui: &Ui, rect: Rect, photo: &str) {
     READY.with_borrow_mut(|ready| {
-        let ready = ready.get_or_insert_with(|| Ready::new(ui.ctx()));
+        if !ready.decode_next(ui.ctx()) {
+            return;
+        }
         let bird = BIRDS.iter().position(|(name, _)| *name == photo);
         let picture = &ready.pictures[bird.unwrap_or(2)];
         let size = picture.resolution_vec2();
@@ -105,8 +109,9 @@ impl Flock {
         let name = "Eight birds that were cut out of the example photos";
         response.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, name));
         READY.with_borrow_mut(|ready| {
-            let ready = ready.get_or_insert_with(|| Ready::new(ui.ctx()));
-            self.paint(ui, rect, goal, ready);
+            if ready.decode_next(ui.ctx()) {
+                self.paint(ui, rect, goal, ready);
+            }
         });
     }
 
@@ -207,31 +212,32 @@ impl Flock {
 }
 
 impl Ready {
-    fn new(ctx: &egui::Context) -> Self {
+    /// Decodes one more bird, unless all of them are there, which it returns. Decoding all at once would delay the first
+    /// frame, on an old phone by more than a second.
+    fn decode_next(&mut self, ctx: &egui::Context) -> bool {
+        let Some(name) = BIRDS.get(self.birds.len()) else {
+            return true;
+        };
+        ctx.request_repaint();
+        let bird = bird(name);
         let options = TextureOptions {
             mipmap_mode: Some(egui::TextureFilter::Linear),
             ..TextureOptions::LINEAR
         };
-        let picture = |bird: &Bird| {
-            let size = [bird.pixels.width() as usize, bird.pixels.height() as usize];
-            let image = egui::ColorImage::from_rgba_unmultiplied(size, &bird.pixels);
-            ctx.load_texture("bird", image, options)
-        };
-        let birds = birds();
-        let pictures = birds.iter().map(picture).collect();
-        Self { birds, pictures }
+        let size = [bird.pixels.width() as usize, bird.pixels.height() as usize];
+        let image = egui::ColorImage::from_rgba_unmultiplied(size, &bird.pixels);
+        self.pictures.push(ctx.load_texture("bird", image, options));
+        self.birds.push(bird);
+        false
     }
 }
 
-fn birds() -> Vec<Bird> {
+fn bird((file, bytes): &(&str, &[u8])) -> Bird {
     let known = crate::examples::birds();
-    let bird = |(file, bytes): &(&str, &[u8])| {
-        let (_, bounds, bird) = known.iter().find(|(name, ..)| name == file)?;
-        let pixels = image::load_from_memory(bytes).ok()?.into_rgba8();
-        from_cutout(pixels, bounds, bird)
-    };
-    let birds = BIRDS.iter().map(bird);
-    birds.map(|bird| bird.expect("all are there")).collect()
+    let bird = known.iter().find(|(name, ..)| name == file);
+    let (_, bounds, bird) = bird.expect("each has a photo with one bird");
+    let pixels = image::load_from_memory(bytes).expect("the file is part of beaker");
+    from_cutout(pixels.into_rgba8(), bounds, bird).expect("it shows a bird")
 }
 
 fn canvases() -> &'static [Canvas] {
@@ -249,7 +255,7 @@ mod tests {
 
     #[test]
     fn every_bird_is_in_every_canvas() {
-        assert_eq!(birds().len(), BIRDS.len());
+        BIRDS.iter().map(bird).for_each(drop); // Each of them can be decoded
         for canvas in canvases() {
             let mut birds = Vec::from_iter(canvas.places.iter().map(|place| place.bird));
             birds.sort();
@@ -265,7 +271,7 @@ mod tests {
         if std::env::var_os("BEAKER_WRITE_EXAMPLES").is_none() {
             return;
         }
-        let birds = birds();
+        let birds = Vec::from_iter(BIRDS.iter().map(bird));
         // The size, where the button is, and which arrangement looked best.
         let kinds = [
             ([1800, 940], Point::new(-0.2, 0.8), 8),
