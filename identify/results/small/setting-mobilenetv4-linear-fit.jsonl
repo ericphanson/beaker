@@ -1,0 +1,7 @@
+{"args": {"data": "/work/abl", "teacher": "/work/old/picture-336.pth", "out": "/work/abl-fit", "model": "mobilenetv4_conv_medium.e250_r384_in12k", "depth": "None", "side": "320", "photos": "150000", "batch": "192", "lr": "0.001", "body_rate": "1.0", "layer_decay": "0.9", "weight_decay": "0.05", "warmup": "100", "label": "0.25", "features": "1.0", "fit": "200", "drop_path": "0.0", "smallest": "0.35", "workers": "7", "checks": "1", "seed": "0"}, "photos": 42625, "after_step": 0, "parameters": 11739226}
+{"bridge_explains": 0.299}
+{"step": 200, "of": 781, "loss": 4.4903, "teacher": 2.8753, "label": 4.0931, "features": 1.3105, "right": 0.317, "teacher_right": 0.8422, "same": 0.3158, "photos_per_s": 304, "waiting_for_data": 0.004, "gpu_gb": 10.0}
+{"step": 400, "of": 781, "loss": 2.9738, "teacher": 1.6301, "label": 2.4861, "features": 1.1297, "right": 0.5405, "teacher_right": 0.8394, "same": 0.5439, "photos_per_s": 447, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 600, "of": 781, "loss": 1.9438, "teacher": 0.9008, "label": 1.4906, "features": 0.8955, "right": 0.7428, "teacher_right": 0.844, "same": 0.7408, "photos_per_s": 450, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"step": 781, "of": 781, "loss": 1.5079, "teacher": 0.6207, "label": 1.0942, "features": 0.7688, "right": 0.824, "teacher_right": 0.8385, "same": 0.8179, "photos_per_s": 501, "waiting_for_data": 0.0, "gpu_gb": 10.0}
+{"dev": {"top1": 0.6118, "top5": 0.8381}}

@@ -16,6 +16,7 @@ comparison with simpler alternatives.
 | `collage/` | which birds a collage leaves out because they are cut off, hidden, blurred or too small, and which of several birds of a species it shows | [results](collage/RESULTS.md) |
 | `outline/` | whether the outlines of birds help to tell poses apart, measure blur or find birds that are cut off | [results](outline/RESULTS.md) |
 | `quality/` | whether a small copy of the quality model gives the same scores and agrees as well with people | [results](quality/RESULTS.md) |
+| `species/` | whether a smaller species model is as accurate as the present one, and how it handles species that it doesn't cover | [results](species/RESULTS.md) |
 | `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
 | `web/` | whether beaker gives the same results in a browser as natively, and how long it takes | [report](../docs/web.md) |
 
