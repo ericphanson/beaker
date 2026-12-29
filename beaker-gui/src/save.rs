@@ -527,12 +527,12 @@ impl Plan {
         }
         if names {
             if options.anywhere {
-                say("--anywhere");
+                say("--ignore-location");
             } else if let Some([latitude, longitude]) = options.near {
-                say(&format!("--near {latitude},{longitude}"));
+                say(&format!("--location {latitude},{longitude}"));
             }
             if options.sure != SURE {
-                say(&format!("--sure {}", options.sure));
+                say(&format!("--accuracy {}", options.sure));
             }
         }
         if let Some(confidence) = options.confidence {

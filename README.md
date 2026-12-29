@@ -20,7 +20,7 @@ The models run locally, so your photos never leave your computer. Note that the 
 | `beaker quality` | Score the technical quality of whole photos |
 | `beaker models` | List the models, or download them for offline use |
 
-There is also a [GUI](#gui) for all of this, which also runs in a browser, and a [Rust library](#rust-library).
+There is also a [GUI](#gui) for all of this, which you can [try in your browser](https://ericphanson.github.io/beaker/), and a [Rust library](#rust-library).
 
 ## Installation
 
@@ -86,23 +86,23 @@ example.jpg: 1 bird cut out, saved example_cutout.png
 
 ```bash
 beaker identify photos/
-beaker identify --near 52.37,4.9 photos/       # set the location of photos that don't have one
+beaker identify --location 52.37,4.9 photos/   # set the location of photos that don't have one
 beaker identify --only osprey,larus photos/    # only list photos of ospreys, or of gulls in the genus Larus
 beaker identify --xmp photos/                  # save the names as keywords in XMP sidecar files
 ```
 
-If the photo's metadata contains the location and date, beaker uses them to narrow down the species. In our tests, this increased the accuracy from 87% to 94%, so it is worth adding `--near` if your camera doesn't record the location.
+If the photo's metadata contains the location and date, beaker uses them to narrow down the species. In our tests, this increased the accuracy from 87% to 94%, so it is worth adding `--location` if your camera doesn't record the location.
 
 By default, beaker is cautious: its confidence threshold is chosen so that about 98% of the species it reports are correct. If it is less certain than that, it only reports the genus or the family, or leaves the bird unidentified if even the family is uncertain:
 
 ```console
 $ beaker identify example.jpg
 example.jpg: genus Pica (True Magpies) 99%, species uncertain
-$ beaker identify --near 52.37,4.9 example.jpg
+$ beaker identify --location 52.37,4.9 example.jpg
 example.jpg: Eurasian Magpie (Pica pica) 98%
 ```
 
-Use `--sure 95` to get more species names, of which about 95% are correct. For photos from zoos and aviaries, use `--anywhere`, which ignores the location.
+Use `--accuracy 95` to get more species names, of which about 95% are correct. For photos from zoos and aviaries, use `--ignore-location`.
 
 ### Crops and cutouts
 
@@ -243,7 +243,9 @@ All coordinates are in pixels, after applying the EXIF orientation.
 
 ![The GUI on a phone: the opening, the head of a bird, and a series](./beaker-gui/docs/phone.jpg)
 
-The same program runs in browsers, on phones as well as on computers, and your photos stay on your device. It is not part of the releases yet, so you need to build it from a clone of this repository:
+**Try it in your browser: [ericphanson.github.io/beaker](https://ericphanson.github.io/beaker/).** It works on phones as well as on computers, opens with example photos, and your own photos stay on your device.
+
+It also runs as a normal program on your computer, which is faster for many photos. The releases don't include it yet, so you need to build it from a clone of this repository:
 
 ```bash
 cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
@@ -268,9 +270,10 @@ On Macs with Apple silicon and macOS 15 or newer, beaker runs its larger models 
 |---|---|---|---|
 | `detect`, `cull` | 0.1 s | 0.2 s | 1.2 s |
 | `identify` | 0.2 s | 0.4 s | 2.2 s |
+| `cutout` | 0.2 s | 0.5 s | 4.4 s |
 
 <!-- metal_detect: this paragraph, and the table -->
-Beaker has a faster implementation of the detector for Macs with an M5 or newer and macOS 26 or newer, which was used for these measurements. Other Macs use Core ML instead, which takes 0.2, 0.4 and 1.6 seconds for `detect` on the same MacBook. We have only measured an M5 Max with 40 GPU cores. `cutout` finds the birds in the same way, but its own model is small and runs on the CPU. We have not measured it on a Mac yet.
+Beaker has a faster implementation of the detector for Macs with an M5 or newer and macOS 26 or newer, which was used for these measurements. Other Macs use Core ML instead, which takes 0.2, 0.4 and 1.6 seconds for `detect` on the same MacBook. We have only measured an M5 Max with 40 GPU cores.
 
 On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about 10 times as long as its GPU. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect` and 2.3 seconds with `identify`. `cutout` takes about 30% longer than `detect`. [More on speed and devices](./docs/reference.md#speed-and-devices)
 
@@ -296,7 +299,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 **Species** ([evaluation](./identify/README.md#results))
 
 - The model covers 7,306 species, about two thirds of all bird species. Its training data contains hardly any pets or poultry. If a bird belongs to a species that is not covered, beaker reports a wrong species in about 10% of the cases. Otherwise, it falls back to a genus or a family, or leaves the bird unidentified.
-- A wrong location is worse than no location, so use `--anywhere` if the bird is not in the wild.
+- A wrong location is worse than no location, so use `--ignore-location` if the bird is not in the wild.
 
 **Sharpness** ([evaluation](./evaluation/sharpness/RESULTS.md))
 
@@ -318,6 +321,8 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 See [Culling](#culling) for the limitations of `beaker cull`.
 
 ## Models
+
+We trained all of beaker's models ourselves, except for the quality model and BiRefNet_lite. [docs/models.md](./docs/models.md) explains how they were made, how well the training went, and how far you can trust them.
 
 ### Detector
 
@@ -342,7 +347,7 @@ These are the results of `beaker detect` with its default settings on the held-o
 
 The precision for birds was measured only on photos that contain birds. The model also predicts an orientation: from the tail to the head for a bird, and from the eye to the beak for a head. The median error is 2.2° for birds and 2.9° for heads, measured on CUB-200-2011.
 
-The detector of beaker 0.6 was only trained on CUB-200-2011, which has mostly large birds and no photos without birds. The new one finds 92% of the birds in field photos (up from 62%), 76% in photos of flocks (up from 23%), and 63% in everyday scenes (up from 29%). It also has far fewer false positives: it reports a bird in 1.8% of the photos of other animals, down from 87%. [`detector/README.md`](./detector/README.md#results) has the full comparison, including the average precision.
+The detector of beaker 0.6 was only trained on CUB-200-2011, which has mostly large birds and no photos without birds. The new one finds 92% of the birds in field photos (up from 62%), 76% in photos of flocks (up from 23%), and 63% in everyday scenes (up from 29%). It also has far fewer false positives: it reports a bird in 1.8% of the photos of other animals, down from 86%. [`detector/README.md`](./detector/README.md#results) has the full comparison, including the average precision.
 
 We tested the poses and habitats on 1,525 other iNaturalist photos, by people whose photos were not used to train the classifiers:
 
@@ -370,7 +375,7 @@ The test photos are a random sample of 19,344 iNaturalist photos, by people whos
 | Without location and date | 87.3% | 95.8% | 93.4% | 96.4% |
 | With location and date | 93.6% | 97.7% | 95.4% | 97.4% |
 
-With the default setting of `--sure 98`, beaker reports a species for 85% of these photos, a genus or a family for 6%, and leaves 8% unidentified. Without a location and date, it reports a species for 70%, a genus or a family for 18%, and leaves 12% unidentified.
+With the default setting of `--accuracy 98`, beaker reports a species for 85% of these photos, a genus or a family for 6%, and leaves 8% unidentified. Without a location and date, it reports a species for 70%, a genus or a family for 18%, and leaves 12% unidentified.
 
 ### Cutout model
 
@@ -415,7 +420,7 @@ just ci          # all checks and tests, as in CI
 | [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/window.md)) |
 | [`detector/`](./detector/), [`identify/`](./identify/), [`cutout-model/`](./cutout-model/) | Data preparation, training and evaluation of the detector, the species model and the cutout model |
 | [`detect_rfdetr/`](./detect_rfdetr/) | The fork of RF-DETR that adds orientations, and the training code of the first detector |
-| [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Export of the quality model and of BiRefNet_lite |
+| [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Export of BiRefNet_lite and of the quality model |
 | [`evaluation/`](./evaluation/) | Tests of the hand-written rules |
 
 See [`.github/copilot-instructions.md`](./.github/copilot-instructions.md) for more on the development workflow.

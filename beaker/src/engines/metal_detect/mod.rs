@@ -76,7 +76,10 @@ pub fn open(file: &ModelFile, watch: &Watch, other: Other) -> Result<Option<Open
     let shape = [1, 3, SIDE as i64, SIDE as i64];
     let opened = Gpu::open(&gpu, SHADERS, fs::read(&file.path)?).and_then(|engine| {
         let ours = |images, facts| engine.infer(images, facts);
-        ensure!(check.is_right(shape, 1, ours, &other)?, Unfit::new(WRONG));
+        ensure!(
+            check.is_right(shape, None, ours, &other)?,
+            Unfit::new(WRONG)
+        );
         Ok(engine)
     });
     let engine = match opened {
@@ -155,10 +158,14 @@ mod tests {
         let processor = Model::open(&file, Options { device, threads }, &Watch::default()).unwrap();
         let other: Other = Box::new(move |images, facts| processor.infer(images, facts));
         let ours = |images, facts| engine.infer(images, facts);
-        assert!(check.is_right([1, 3, 576, 576], 1, ours, &other).unwrap());
+        assert!(check
+            .is_right([1, 3, 576, 576], None, ours, &other)
+            .unwrap());
         // The next time it is not asked
         let nobody: Other = Box::new(|_, _| bail!("asked"));
-        assert!(check.is_right([1, 3, 576, 576], 1, ours, &nobody).unwrap());
+        assert!(check
+            .is_right([1, 3, 576, 576], None, ours, &nobody)
+            .unwrap());
     }
 
     #[test]

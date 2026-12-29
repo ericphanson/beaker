@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::geometry::PixelRect;
 
-/// Gaussian weights from the centre outwards: 1 px wide to calm the pixels, and 2 px to blur again.
+/// Gaussian weights from the center outwards: 1 px wide to calm the pixels, and 2 px to blur again.
 const DENOISE: [f32; 4] = [0.399_050_3, 0.242_036_2, 0.054_005_6, 0.004_433];
 const REBLUR: [f32; 7] = [
     0.199_675_6,
@@ -505,7 +505,7 @@ mod tests {
         }
     }
 
-    /// Discs of many sizes and greys that hide each other, with sharp edges in all directions.
+    /// Discs of many sizes and grays that hide each other, with sharp edges in all directions.
     fn scene(width: u32, height: u32) -> RgbImage {
         let mut random = Random(1);
         let mut photo = RgbImage::from_pixel(width, height, Rgb([90; 3]));

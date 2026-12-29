@@ -312,6 +312,31 @@ additional passes, and there is a new Core ML plan. We compared both with the ol
 - **Wrong poses are detected.** We built a version with the patches in the wrong order, which only affects the pose.
   Beaker printed one warning and used Core ML.
 
+## The small cutout model
+
+On 29 December 2026, we compared the [cutout model for birds](../../cutout-model/README.md) on the GPU, through Core ML,
+with the same model in ONNX Runtime on the CPU. Both versions are builds of commit 2635cfb of `eph/ultra-window`, one of
+them with a plan for this model, and both find the birds with the engine for the M5. The other tables of this report are
+about BiRefNet_lite, which `cutout` used before.
+
+Total time in seconds for a run on the large photos, as the median of 9 rounds:
+
+| Command | Photos | CPU | GPU | Ratio, 95% CI | CPU time per photo, CPU | CPU time per photo, GPU |
+|---|---|---|---|---|---|---|
+| `cutout` | 1 | 0.192 | 0.167 | 0.88 (0.85 to 0.91) | 0.46 | 0.38 |
+| `cutout` | 24 | 1.04 | 0.53 | 0.51 (0.48 to 0.53) | 0.38 | 0.22 |
+| `cutout` | 192 | 9.25 | 4.43 | 0.48 (0.35 to 0.56) | 0.50 | 0.28 |
+
+- **Method:** macOS was analyzing the photo library at the time, so we repeated a run if other programs used more than 25%
+  of the GPU or 3 CPU cores. The CPU version under a second name had a ratio of 1.00 for each number of photos.
+- **A single prediction** takes 13 ms on the GPU and 16 ms on the CPU, called from Python on 40 birds. The difference is
+  larger in a run on many photos, probably because the CPU then only has to read, resize and write the photos.
+- **The first run** on one photo takes 0.59 s instead of 0.40 s, because Core ML has to prepare the model.
+- **The cutouts are practically the same.** On the 3,915 validation photos, both versions cut out the same birds, and the
+  same 272 of 2,450 photos with birds have a serious error. Of all pixels, 0.003% are on the other side of an opacity of
+  one half. The largest difference in opacity is 65 of 255, and the median of the largest difference per photo is 5.
+- **The output is reproducible.** Two runs on these photos gave the same masks, byte for byte.
+
 ## CPU and memory arena on the same Mac
 
 We measured `--device cpu` on 27 December 2026, on 24 large photos in 4 rounds, with the memory arena of ONNX Runtime

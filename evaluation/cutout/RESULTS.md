@@ -60,8 +60,9 @@ Both sets combine several public datasets. `files.parquet` lists the photos with
 | Photos without birds, from COCO and Open Images | 1,253 | 1,120 | mostly people, rooms and streets |
 
 The scripts call the validation set `dev`. The held-out test set consists of three parts, and this report uses only the
-first, `sealed-1`, except for the [small cutout model](#the-small-cutout-model), which was tested on the second. Photos by the same photographer, or from the same video or series, are always in the same set, if we
-know that they belong together. We found [one exception](#appendix-details-for-the-record) later.
+first, `sealed-1`, except for the [small cutout model](#the-small-cutout-model), whose two versions were tested on the
+second and the third part. Photos by the same photographer, or from the same video or series, are always in the same
+set, if we know that they belong together. We found [one exception](#appendix-details-for-the-record) later.
 
 The two sets do not have the same mix of sources, which explains most of the difference in their failure rates. The
 validation set has many more photos from Open Images, which are easy. Within each source the failure rates are similar,

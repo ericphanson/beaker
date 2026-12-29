@@ -114,6 +114,8 @@ pub struct Collages {
     /// The seat of the bird that was touched.
     held: Option<u32>,
     touch: Option<Touch>,
+    /// Whether a finger or a mouse button is down on a bird, which may be the start of a move.
+    is_pressed: bool,
     /// Whether a bird has got another place that the picture from the studio does not show yet.
     has_moved: bool,
     /// Whether birds that were cut out later may move the ones that a person has arranged.
@@ -785,8 +787,11 @@ impl Collages {
     /// Takes what the studio has made.
     fn hear(&mut self, ctx: &Context) {
         let mut is_broken = false;
-        // While a bird is moved, the others stay where they are.
-        let live = self.live.as_ref().filter(|_| !self.is_carrying());
+        // While a bird is moved, the others stay where they are. egui only reports a drag some frames after the finger has
+        // come down, and until then no bird may slip away from under it.
+        let is_pressed = self.is_pressed && ctx.input(|input| input.pointer.any_down());
+        let live = self.live.as_ref();
+        let live = live.filter(|_| !is_pressed && !self.is_carrying());
         while let Some(told) = live.and_then(Desk::answer) {
             match told {
                 (Answer::Broken, _) => is_broken = true,
@@ -995,6 +1000,7 @@ impl Collages {
             )
         });
         let is_touch = ui.input(|input| input.any_touches());
+        self.is_pressed = response.is_pointer_button_down_on() && self.seat_at(origin).is_some();
         let is_pinned = matches!(self.choice.recipe.looks(kind), Looks::At(_));
         if response.clicked() {
             let seat = self.seat_at(at);

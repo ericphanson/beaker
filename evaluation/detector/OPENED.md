@@ -11,3 +11,5 @@ Changed since, with test2 and test3 shut:
 - `score.py` leaves photos "without birds" that show one out of F1 and false birds, as the plan says. No verdict changed.
 - 5 photos of test2 and 14 of test3 were dropped, unseen: their photographers have other photos in the training data
   (`TRAINED_ON` in `fetch.py`).
+- `curves.py` computes precision and recall at every threshold for dev and test1, from the stored output of the
+  network, for a plot in the detector's README. No threshold was chosen from it.

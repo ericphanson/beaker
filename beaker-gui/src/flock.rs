@@ -257,10 +257,14 @@ mod tests {
         }
     }
 
-    /// Writes the places, and with `PICTURES` also pictures of other arrangements to choose from.
+    /// With `BEAKER_WRITE_EXAMPLES=1` it writes the places, and with `PICTURES` also pictures of other arrangements to
+    /// choose from. Otherwise it does nothing, because the places differ a little between computers.
     #[test]
     #[ignore = "writes a file"]
     fn arrange_the_flock() {
+        if std::env::var_os("BEAKER_WRITE_EXAMPLES").is_none() {
+            return;
+        }
         let birds = birds();
         // The size, where the button is, and which arrangement looked best.
         let kinds = [

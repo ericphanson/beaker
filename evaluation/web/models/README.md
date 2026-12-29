@@ -8,7 +8,7 @@ everything else inside that directory, on a machine that does nothing else while
 ```bash
 bash evaluation/web/models/setup.sh ~/work ~/photos
 cd ~/work
-beaker identify --json --device cpu --anywhere $(cat in/photos.txt) > ref/identify.jsonl
+beaker identify --json --device cpu --ignore-location $(cat in/photos.txt) > ref/identify.jsonl
 .venv/bin/python scripts/inputs.py
 .venv/bin/python scripts/serve.py 8471 isolated site out &
 ```

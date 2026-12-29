@@ -56,7 +56,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].species.guesses[]` | The five most likely species, regardless of how certain they are, each with `scientific`, `english` and `probability` | |
 | `habitat.name` | The surroundings: `open_water` (sea, lake or river), `wetland` (marsh, reedbed or flooded trees), `shore`, `forest`, `open_land` (scrub, grassland, farmland or desert), `rock_or_snow`, or `town_or_garden` (also parks and feeders). If it is uncertain, if the photo only shows the sky, or if no bird was detected, the record has no `habitat` | all but `quality` |
 | `habitat.confidence` | Confidence from 0 to 1, at least 0.464 | |
-| `place` | Source of the location that was used for the identification: `photo` (the EXIF metadata), `near` (the `--near` option), or `unknown` (no location was used). For privacy reasons, the location itself is not included | `identify` |
+| `location_source` | Source of the location that was used for the identification: `photo` (the EXIF metadata), `option` (the `--location` option), or `unknown` (no location was used). For privacy reasons, the location itself is not included | `identify` |
 | `birds[].crops[]` | Paths of the crops | `crop` |
 | `boxes` | Path of the copy with bounding boxes | `boxes` |
 | `cull.series` | Number of the series that the photo belongs to. With `--by-pose`, each pose in a series has its own number | `cull` |
@@ -65,7 +65,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `cull.lacks_detail` | Whether the photo was rejected because no head reaches `--min-detail` | |
 | `cutout.file` | Path of the cutout | `cutout` |
 | `cutout.mask` | Path of the mask | `cutout --mask` |
-| `cutout.share` | Fraction of the photo that the birds cover, from 0 to 1 | |
+| `cutout.fraction` | Fraction of the photo that the birds cover, from 0 to 1 | |
 | `cutout.bounds` | Bounding box of the birds in the photo, as `x`, `y`, `width` and `height`. With `--trim`, the file also shows a margin around it | |
 | `collage.file` | Path of the collage | `collage` |
 | `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry. In a pattern (`--layout repeat`), a bird can have several | |

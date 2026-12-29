@@ -7,6 +7,8 @@ Beaker consists of four packages:
 - **`beaker-cli/`** is the command-line tool `beaker`. It handles arguments, text output and the progress bar, and has one file per command.
 - **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [window.md](window.md) describes how it is built.
 
+[models.md](models.md) describes the models that the library runs, how we trained them, and how accurate they are.
+
 ## Design principles
 
 1. **Never overwrite the user's files.** Beaker never writes to one of the input photos, and only replaces a file if beaker created it and nobody has edited it since. The file also has to be from the same photo, unless the user specified the file name with `-o`. To check this, beaker adds a mark to its images that contains the name of the photo and a checksum of the rest of the file. Outputs are written to a temporary file, which is then renamed.
@@ -59,7 +61,7 @@ ONNX Runtime can run every model on every computer. `beaker/src/engines` contain
 
 ### Core ML
 
-On Macs with Apple silicon and macOS 15 or newer, the detector, the species model and BiRefNet_lite, the model of `cutout --any-subject`, run on the GPU through Core ML. The cutout model for birds has no plan yet and runs on the CPU, where it is fast enough. ONNX Runtime also has a Core ML backend, but it only runs parts of these models on Core ML, which was slower than using the CPU.
+On Macs with Apple silicon and macOS 15 or newer, the detector, the species model and both cutout models run on the GPU through Core ML. ONNX Runtime also has a Core ML backend, but it only runs parts of these models on Core ML, which was slower than using the CPU.
 
 - **Plans.** `tools/coreml.py` converts a released ONNX file to a *plan*: a compiled Core ML model without its weights, along with the position of each weight in the ONNX file. The plans are embedded in the binary and take up 0.4 MB in total. Models without a plan, for example those passed with `--model-path`, run in ONNX Runtime.
 - **First use.** When a model is used for the first time, `engines/coreml.rs` combines the plan and the weights in the user's cache directory and verifies the checksum. It then compares the output for a test image with that of ONNX Runtime. If the results differ, beaker uses the CPU on this Mac until macOS or beaker is updated.

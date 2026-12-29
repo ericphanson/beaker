@@ -22,7 +22,7 @@ All paths are relative to `beaker-gui/src/`.
 | `status.rs` | Progress, failed photos, and what was saved |
 | `settings.rs`, `recent.rs` | Settings and recently opened folders |
 | `style.rs` | Fonts, colors and sizes. Colors are functions, because there is a light and a dark set |
-| `flock.rs`, `view/welcome.rs` | The opening of the website: birds that look at the button, and at the finger or pointer when it moves. `examples/flock.json` says where they are; run the ignored test `arrange_the_flock` to arrange them again |
+| `flock.rs`, `view/welcome.rs` | The opening of the website: birds that look at the button, and at the finger or pointer when it moves. `examples/flock.json` says where they are; run the ignored test `arrange_the_flock` with `BEAKER_WRITE_EXAMPLES=1` to arrange them again |
 | `flight.rs` | The picture that grows from its tile into its place on the next page, and shrinks back. Views do nothing for it |
 | `widgets.rs`, `widgets/` | Everything that more than one view draws |
 | `picture.rs`, `parts.rs` | The large photo, from all of it to the eye at 100%, with zoom and pan, and what beaker found drawn on it |

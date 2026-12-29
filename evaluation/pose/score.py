@@ -5,6 +5,9 @@
 `answers.npz` comes from `answers.py`, and the classes and thresholds are read from the model file. `test` is the test half
 of the labeled photos. `birds` and `photos` are the small sets in `birds.csv` and `photos.csv`, whose labels are in
 `labels/`. The 95% confidence intervals come from 10,000 resamples of the photographers.
+
+`test` also writes `confusion.csv`: how many photos with each label got each answer (`none` if none was shown), and how
+many of these answers count as right. `tools/plots.py` makes the confusion matrices from it.
 """
 
 import argparse
@@ -118,6 +121,17 @@ def confusion(rows: pd.DataFrame) -> None:
     print(pd.crosstab(some.label, some.answer).to_string())
 
 
+def counts(task: str, rows: pd.DataFrame) -> pd.DataFrame:
+    """The number of photos for each label and answer, for `confusion.csv`."""
+    rows = rows.assign(
+        task=task,
+        answer=rows.answer.where(rows.shown, "none"),
+        right=rows.right & rows.shown,
+    )
+    groups = rows.groupby(["task", "label", "answer"], as_index=False)
+    return groups.agg(photos=("right", "size"), right=("right", "sum"))
+
+
 def main_bird(answers) -> tuple[np.ndarray, np.ndarray]:
     """The query of the most confident bird of each photo, and whether beaker reports it."""
     best = answers["scores"].argmax(1)
@@ -157,6 +171,7 @@ def score_test(data: Path, rule: Rule, file) -> None:
     count = pd.Series((answers["scores"] >= SURE).sum(1))
     kinds = {"size of the bird": size_of(answers["boxes"][every, best])}
     kinds["birds found"] = count.clip(upper=2).map({0: "none", 1: "one", 2: "several"})
+    tables = []
     for task in rule.classes:
         p = answers[task][every, best] if task == "pose" else answers[task]
         rows = rule.table(task, p, found).assign(photographer=labels.photographer)
@@ -177,11 +192,13 @@ def score_test(data: Path, rule: Rule, file) -> None:
         by("probability", some, sure.cat.remove_unused_categories())
         calibration(some)
         confusion(some)
+        tables.append(counts(task, some))
         for part in ("S", "C"):
             summary(f"Part {part}", rows[labels.part == part].reset_index(drop=True))
         rows.assign(item=labels.item, part=labels.part).to_csv(
             data / f"scored-test-{task}.csv", index=False
         )
+    pd.concat(tables).to_csv(HERE / "confusion.csv", index=False)
 
 
 def overlap(box: np.ndarray, others: np.ndarray) -> np.ndarray:
