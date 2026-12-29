@@ -13,8 +13,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use beaker::collage::geometry::wrap;
 use beaker::collage::print::Technique;
-use beaker::collage::{Aiming, Look, Names, Point};
+use beaker::collage::{Aiming, Look, Names, Point, Stance};
 use beaker::count;
 use egui::{
     pos2, vec2, Align2, Context, CursorIcon, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder,
@@ -46,6 +47,9 @@ const FEW: usize = 9;
 const SMALL_CUTOUT: u32 = 360;
 /// Birds that cannot turn far enough are given this turn, in degrees.
 const FAR: f32 = 60.0;
+/// How small and how large a person can make a bird, compared with the size that it had.
+const LEAST: f32 = 0.3;
+const MOST: f32 = 4.0;
 /// The first picture waits for so many birds, unless there are fewer.
 const FIRST: usize = 5;
 /// How long to wait before saying that it takes time, in seconds.
@@ -60,6 +64,11 @@ enum Touch {
     Aim(Point),
     /// It moves the bird of a seat, which was so far from it.
     Carry(u32, Point),
+    /// It turns the bird of a seat, which was turned so far from the direction in which the finger was, in degrees. The last
+    /// number is the size that the bird has on the stage if nobody has changed it.
+    Turn(u32, f32, f32),
+    /// Two fingers turn, enlarge and move the bird of a seat. The number is the same size.
+    Both(u32, f32),
 }
 
 /// A bird that comes in the place of another one. Until its picture is made, it is a piece of its photo.
@@ -117,6 +126,8 @@ pub struct Collages {
     /// The seat of the bird that was touched.
     held: Option<u32>,
     touch: Option<Touch>,
+    /// The side of a held bird on which its handle is, see `Wish::handle`.
+    grip: Option<(u32, f32)>,
     /// Whether a finger or a mouse button is down on a bird, which may be the start of a move.
     is_pressed: bool,
     /// Whether a bird or the circle has got another place that the picture from the studio does not show yet.
@@ -179,6 +190,19 @@ impl View for Collages {
                 aside: Aside::Nothing,
             };
         }
+        if let Some(Touch::Turn(seat, ..) | Touch::Both(seat, _)) = self.touch {
+            let hand = self.choice.hands.get(&seat);
+            if let Some(stance) = hand.and_then(|hand| hand.stance) {
+                return Title {
+                    text: match stance.turn.round() {
+                        0.0 => "Upright".into(),
+                        turn => format!("Turned {turn}°").replace('-', "−"),
+                    },
+                    note: String::new(),
+                    aside: Aside::Nothing,
+                };
+            }
+        }
         let seats = self.seats();
         let out = self.left_out(&seats).len();
         let birds = match seats.len() - out {
@@ -214,6 +238,17 @@ impl View for Collages {
             },
             aside,
         }
+    }
+
+    /// Birds that are being cut out, or a picture that takes longer than a moment.
+    fn progress(&self, now: f64) -> Option<f32> {
+        let [cut, all] = self.cast.cut(&self.seats());
+        if self.cast.is_busy() && cut < all {
+            return Some(cut as f32 / all as f32);
+        }
+        let (number, since, _) = self.ordered.as_ref()?;
+        let is_missing = *number > self.stage.shown.max(self.outdated);
+        (is_missing && now - since >= widgets::ALIVE.as_secs_f64()).then_some(0.0)
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -376,9 +411,17 @@ impl Collages {
                     });
                 }
             }
-            Make::Flip => self.handle(|hand| hand.is_flipped = !hand.is_flipped),
+            Make::Flip => {
+                let now = self.held.and_then(|held| self.stance(held));
+                self.handle(|hand| {
+                    hand.stance = now.map(|Stance { turn, is_mirrored }| Stance {
+                        turn: -turn,
+                        is_mirrored: !is_mirrored,
+                    });
+                });
+            }
             Make::Grow(times) => {
-                self.handle(|hand| hand.grown = (hand.grown * times).clamp(0.3, 4.0));
+                self.handle(|hand| hand.grown = (hand.grown * times).clamp(LEAST, MOST));
             }
         }
     }
@@ -986,7 +1029,9 @@ impl Collages {
         );
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
         if !is_choosing(cx) {
+            let is_on_handle = self.turn_by_handle(ui);
             self.touch(ui, cx, &response, canvas);
+            self.is_pressed |= is_on_handle;
         } else if let Some(at) = response
             .interact_pointer_pos()
             .filter(|_| response.clicked())
@@ -1029,6 +1074,12 @@ impl Collages {
             let is_there = seats.iter().any(|seat| seat.bird == fresh.bird);
             is_there && !self.stage.is_whole() && !self.stage.has_come(fresh.bird)
         });
+        let turning = match self.touch {
+            Some(Touch::Turn(.., size) | Touch::Both(_, size)) => held.zip(Some(size)),
+            _ => None,
+        };
+        let is_in_hand = matches!(self.touch, Some(Touch::Carry(..) | Touch::Both(..)));
+        let side = self.grip.filter(|_| self.can_move() && !is_in_hand);
         let wish = Wish {
             look,
             aiming,
@@ -1036,6 +1087,8 @@ impl Collages {
             hands: &hands,
             grown,
             held: held.filter(|_| self.has_birds() && self.fresh.is_none()),
+            handle: side.map(|(_, side)| side),
+            turning,
             hidden: self.fresh.as_ref().and_then(|fresh| {
                 let seat = seats.iter().find(|seat| seat.bird == fresh.bird)?;
                 seat.shown
@@ -1052,6 +1105,144 @@ impl Collages {
             choose::close_up(ui, cx, place, self.cast.item(*bird), 1.0);
         }
         self.say(ui, cx, canvas, pin, &aiming);
+    }
+
+    /// How the bird of a seat is turned, by a person or as it was arranged.
+    fn stance(&self, seat: u32) -> Option<Stance> {
+        let hand = self.choice.hands.get(&seat);
+        let own = hand.and_then(|hand| hand.stance);
+        own.or_else(|| {
+            let is_it = |one: &Seat| one.id == seat;
+            let shown = self.seats().into_iter().find(is_it)?.shown?;
+            Some(self.stage.home(shown)?.stance())
+        })
+    }
+
+    /// A finger or a mouse on the handle of the held bird, which goes around the bird and turns it. Returns whether it is
+    /// pressed.
+    fn turn_by_handle(&mut self, ui: &Ui) -> bool {
+        /// Small enough for a mouse, and large enough for a thumb.
+        const TOUCH: f32 = 44.0;
+        /// A bird that is so close to upright, or to lying on its side, is meant to be so, in degrees.
+        const NEAR: f32 = 3.0;
+        let held = self
+            .held_seat()
+            .filter(|_| self.can_move() && self.fresh.is_none());
+        let Some((seat, shown)) = held.and_then(|seat| Some((seat.id, seat.shown?))) else {
+            self.grip = None;
+            return false;
+        };
+        let handle = |side: f32| self.stage.handle(&self.cast.birds, shown, side);
+        let is_turning = matches!(self.touch, Some(Touch::Turn(..)));
+        let has_room = |side: &f32| handle(*side).is_some_and(|(_, _, has_room)| has_room);
+        // It stays on its side of the bird as long as there is room.
+        let last = self.grip.filter(|(own, _)| *own == seat);
+        let last = last.map(|(_, side)| side);
+        let side = last.filter(|side| is_turning || has_room(side));
+        // Above the bird, below it, or beside it.
+        let side = side.or_else(|| [-90.0, 90.0, 0.0, 180.0].into_iter().find(has_room));
+        let side = side.or(last).unwrap_or(-90.0);
+        let (place, stance) = (handle(side), self.stance(seat));
+        let Some(((_, place, _), stance)) = place.zip(stance) else {
+            self.grip = None;
+            return false;
+        };
+        self.grip = Some((seat, side));
+        let area = Rect::from_center_size(place, Vec2::splat(TOUCH));
+        let response = ui.interact(area, ui.scope_id().with("turn"), Sense::click_and_drag());
+        let response = response.on_hover_cursor(match is_turning {
+            true => CursorIcon::Grabbing,
+            false => CursorIcon::Grab,
+        });
+        response.widget_info(|| WidgetInfo::slider(true, stance.turn.into(), "Turn the bird"));
+        let ring = Rect::from_center_size(place, Vec2::splat(2.0 * stage::HANDLE + 4.0));
+        widgets::focus_ring(ui, &response, ring);
+        let keys = [Key::ArrowLeft, Key::ArrowUp];
+        let step = widgets::steps(ui, &response, keys, [Key::ArrowRight, Key::ArrowDown]);
+        if step != 0.0 {
+            let turn = wrap(stance.turn + 5.0 * step);
+            self.commit(|choice| choice.hand(seat).stance = Some(Stance { turn, ..stance }));
+        }
+        let middle = self.stage.on_screen(shown);
+        let (origin, at, is_down) = ui.input(|input| {
+            let pointer = &input.pointer;
+            let origin = pointer.press_origin();
+            (origin, pointer.interact_pos(), pointer.any_down())
+        });
+        let is_pressed = response.is_pointer_button_down_on();
+        let Some((middle, (origin, at))) = middle.zip(origin.zip(at)).filter(|_| is_down) else {
+            return is_pressed;
+        };
+        let angle = |at: Pos2| (at - middle).angle().to_degrees();
+        if is_pressed && self.touch.is_none() {
+            if let Some(size) = self.usual_size(seat, shown) {
+                // From here on, so that it does not jump.
+                let off = stance.turn - angle(origin);
+                self.touch = Some(Touch::Turn(seat, off, size));
+            }
+        }
+        // After a long touch, egui forgets that the finger is on the handle, so `response` is not enough.
+        if let Some(Touch::Turn(_, off, _)) = self.touch {
+            // Who only touches it does not want to turn the bird.
+            if self.before.is_some() || at.distance(origin) > 3.0 {
+                self.begin();
+                let turn = wrap(off + angle(at));
+                let right = 90.0 * (turn / 90.0).round();
+                let is_near = (turn - right).abs() < NEAR;
+                let turn = if is_near { wrap(right) } else { turn };
+                if is_near && stance.turn != turn {
+                    crate::buzz(8);
+                }
+                self.choice.hand(seat).stance = Some(Stance { turn, ..stance });
+            }
+        }
+        is_pressed
+    }
+
+    /// How large a bird is on the stage if nobody has changed it.
+    fn usual_size(&self, seat: u32, shown: u32) -> Option<f32> {
+        let grown = self.choice.hands.get(&seat).map_or(1.0, |hand| hand.grown);
+        Some(self.stage.place(shown)?.size / grown)
+    }
+
+    /// Two fingers on a held bird, or on one that they touch, turn it, enlarge it and move it.
+    fn turn_by_fingers(&mut self, ui: &Ui, canvas: Rect, origin: Option<Pos2>) {
+        let Some(fingers) = ui.input(|input| input.multi_touch()) else {
+            return;
+        };
+        if !matches!(self.touch, Some(Touch::Both(..))) {
+            let is_free = matches!(self.touch, None | Some(Touch::Carry(..)));
+            let is_here = canvas.contains(fingers.center_pos) && is_free && self.can_move();
+            let seat = self.held.or_else(|| self.seat_at(origin));
+            let seat = seat.filter(|_| is_here);
+            let shown = |seat| self.seats().into_iter().find(|one| one.id == seat)?.shown;
+            let size = seat.and_then(|seat| self.usual_size(seat, shown(seat)?));
+            let Some((seat, size)) = seat.zip(size) else {
+                return;
+            };
+            self.begin();
+            (self.held, self.fresh) = (Some(seat), None);
+            self.touch = Some(Touch::Both(seat, size));
+        }
+        let Some(Touch::Both(seat, _)) = self.touch else {
+            return;
+        };
+        let stance = self.stance(seat);
+        let is_it = |one: &Seat| one.id == seat;
+        let shown = self
+            .seats()
+            .into_iter()
+            .find(is_it)
+            .and_then(|seat| seat.shown);
+        let at = shown.and_then(|shown| self.stage.on_screen(shown));
+        let hand = self.choice.hand(seat);
+        hand.stance = stance.map(|stance| Stance {
+            turn: wrap(stance.turn + fingers.rotation_delta.to_degrees()),
+            ..stance
+        });
+        hand.grown = (hand.grown * fingers.zoom_delta).clamp(LEAST, MOST);
+        let at = at.map(|at| fraction(canvas, at + fingers.translation_delta));
+        hand.at = at.map(inside).or(hand.at);
     }
 
     /// The space between birds in the arrangement that is shown.
@@ -1072,6 +1263,7 @@ impl Collages {
             return;
         }
         let kind = self.kind();
+        let had_two = matches!(self.touch, Some(Touch::Both(..)));
         // After a long touch, egui forgets that the finger is on the canvas, so `response` is not enough.
         let (origin, at) =
             ui.input(|input| (input.pointer.press_origin(), input.pointer.interact_pos()));
@@ -1083,7 +1275,8 @@ impl Collages {
         });
         self.is_pressed = response.is_pointer_button_down_on() && self.seat_at(origin).is_some();
         let is_on_pin = self.is_on_pin(canvas, origin);
-        if response.clicked() {
+        self.turn_by_fingers(ui, canvas, origin);
+        if response.clicked() && !had_two {
             let seat = self.seat_at(at);
             let pin = self
                 .pin()
@@ -1121,6 +1314,7 @@ impl Collages {
             }
         }
         match (self.touch, at) {
+            (Some(Touch::Turn(..) | Touch::Both(..)), Some(_)) if is_down => {}
             (Some(touch), Some(at)) if is_down => {
                 if has_moved {
                     self.begin();
@@ -1130,6 +1324,7 @@ impl Collages {
                         Touch::Carry(bird, off) => {
                             self.choice.hand(bird).at = Some(inside(at + off));
                         }
+                        Touch::Turn(..) | Touch::Both(..) => {}
                     }
                 }
             }
@@ -1466,6 +1661,7 @@ impl Collages {
                 stays: stays.then_some((base, self.is_arranged())),
             });
             self.ordered = Some((number, time, asked));
+            ui.ctx().request_repaint_after(widgets::ALIVE);
             self.takes_new = takes_new;
             if let Some((_, by)) = &mut self.back {
                 *by = number;
@@ -1628,6 +1824,21 @@ impl Collages {
             .expect("there is a canvas")
             .center()
             .into()
+    }
+
+    pub fn canvas_on_screen(&self) -> Rect {
+        self.stage.canvas.expect("there is a canvas")
+    }
+
+    pub fn hold(&mut self, seat: u32) {
+        self.held = Some(seat);
+    }
+
+    pub fn is_out(&self, seat: u32) -> bool {
+        let seats = self.seats();
+        let own = seats.iter().find(|one| one.id == seat);
+        let shown = own.and_then(|seat| seat.shown);
+        shown.is_none_or(|shown| self.stage.place(shown).is_none())
     }
 
     /// Where a bird is that no other one covers.
