@@ -688,6 +688,7 @@ impl App {
             }
             Action::Go(place) => {
                 let is_other = self.nav.place != place;
+                self.nav.forget_empty(&self.collection);
                 if self.nav.go(place) {
                     if is_other {
                         self.end_selecting();

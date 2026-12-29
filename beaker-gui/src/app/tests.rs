@@ -83,7 +83,13 @@ fn opened(size: [f32; 2]) -> Gui<'static> {
 
 /// The GUI after the photos of `sources` are analyzed.
 fn analyzed() -> Gui<'static> {
-    let mut gui = opened([1280.0, 800.0]);
+    analyzed_at([1280.0, 800.0])
+}
+
+const PHONE: [f32; 2] = [390.0, 844.0];
+
+fn analyzed_at(size: [f32; 2]) -> Gui<'static> {
+    let mut gui = opened(size);
     let answers = answers().into_iter().enumerate();
     let news = answers.map(|(photo, answer)| News::Analyzed(photo, answer));
     send(&mut gui, news.chain([News::Ended(Ok(()))]));
@@ -2070,6 +2076,47 @@ fn the_command_of_a_collage_leaves_out_what_was_taken_out() {
     let after = file(&mut gui).command;
     let photos = |command: &str| command.matches(".webp").count();
     assert_eq!(photos(&after), photos(&before) - 1, "{after}");
+}
+
+#[test]
+fn back_never_leads_to_a_species_without_birds() {
+    let rename = |gui: &mut Gui, birds: &[Item]| {
+        let ctx = gui.ctx.clone();
+        let heron = crate::collection::tests::name(HERON, 1.0);
+        let names = birds.iter().map(|bird| (*bird, Some(heron.clone())));
+        gui.state_mut().apply(Action::Name(names.collect()), &ctx);
+        step(gui);
+    };
+    let magpies = [Item::bird(3, 0), Item::bird(4, 0)];
+    let mut gui = analyzed_at(PHONE);
+    click_first(&mut gui, "Eurasian Magpie");
+    click_first(&mut gui, "3.jpg");
+    rename(&mut gui, &magpies);
+    press(&mut gui, Key::Escape);
+    assert_eq!(gui.state().nav.address(), "#species");
+    assert_sees(&gui, &["2 species in 7 photos", "Gray Heron"]);
+    // The tab leads to where one was, unless that is gone.
+    let mut gui = analyzed();
+    click_first(&mut gui, "Eurasian Magpie");
+    command(&mut gui, Key::Num2);
+    rename(&mut gui, &magpies);
+    command(&mut gui, Key::Num1);
+    assert_eq!(gui.state().nav.address(), "#species");
+    // On a computer, the path does not lead there, either.
+    let mut gui = analyzed();
+    click_first(&mut gui, "Eurasian Magpie");
+    click_first(&mut gui, "3.jpg");
+    // Beaker's guess stays on the page, with its probability.
+    let is_named = |gui: &Gui| gui.query_all_by_label("Eurasian Magpie").count() > 0;
+    assert!(is_named(&gui));
+    rename(&mut gui, &magpies);
+    assert!(!is_named(&gui), "{}", all(&gui));
+    // Whoever is on the page while its last bird gets another name hears the truth, also while beaker still works.
+    let mut gui = analyzed();
+    click_first(&mut gui, "Eurasian Magpie");
+    gui.state_mut().status.state = State::Working;
+    rename(&mut gui, &magpies);
+    assert_sees(&gui, &["There is nothing here anymore"]);
 }
 
 /// The command knows neither ratings that are not in XMP files nor corrected names.

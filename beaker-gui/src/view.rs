@@ -526,6 +526,10 @@ pub fn path(ui: &mut Ui, cx: &mut Cx, here: &str) {
         let is_last = k + 1 == steps.len();
         // On the way to a species comes its family, also if one went there directly.
         if let Step::Kind(key) = step {
+            // Its birds can have other names by now.
+            if !cx.collection.has_kind(key) {
+                continue;
+            }
             let family = cx.collection.family(key);
             let is_new = k == 0 || !matches!(steps[k - 1], Step::Family(_));
             if let Some(family) = family.filter(|_| is_new && cx.nav.place == Place::Species) {
@@ -739,17 +743,21 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
         heading(ui, cx);
         let is_filtered = !cx.query.filter.is_empty();
+        let is_gone = match &cx.query.within {
+            Within::Kind(key) | Within::Family(key) => cx.collection.had(key),
+            Within::Everything => false,
+        };
         let (title, text) = if is_filtered && !cx.collection.photos.is_empty() {
             (
                 "Nothing matches these filters",
                 "Remove one of them, or all.",
             )
-        } else if cx.status.is_working() {
+        } else if cx.status.is_working() && !is_gone {
             (
                 "No birds yet",
                 "They appear here as soon as beaker has found them.",
             )
-        } else if cx.status.is_waiting() {
+        } else if cx.status.is_waiting() && !is_gone {
             (
                 "Beaker has not looked at these photos yet",
                 "It finds the birds, where their heads are, and how sharp they are.",

@@ -174,6 +174,17 @@ struct KindInfo {
     words: String,
 }
 
+impl KindInfo {
+    fn key(&self) -> &str {
+        self.name.as_ref().map_or("", |name| &name.scientific)
+    }
+
+    fn is_of(&self, family: &str) -> bool {
+        let own = self.name.as_ref().and_then(Name::family);
+        own.is_some_and(|own| own.scientific == family)
+    }
+}
+
 impl Collection {
     pub fn new(sources: Vec<Source>) -> Self {
         Self {
@@ -638,14 +649,24 @@ impl Collection {
         kinds
     }
 
-    /// Whether there is a kind with this scientific name, or "" for birds without a name.
+    /// Whether there are birds with this scientific name, or without a name for "".
     pub fn has_kind(&self, key: &str) -> bool {
-        key.is_empty() || self.kind_by_name.contains_key(key)
+        self.has(|kind| kind.key() == key)
     }
 
     pub fn has_family(&self, key: &str) -> bool {
-        let mut names = self.kinds.iter().filter_map(|kind| kind.name.as_ref());
-        names.any(|name| name.family().is_some_and(|family| family.scientific == key))
+        self.has(|kind| kind.is_of(key))
+    }
+
+    fn has(&self, is_it: impl Fn(&KindInfo) -> bool) -> bool {
+        let mut marks = self.photos.iter().flat_map(|photo| &photo.marks);
+        marks.any(|mark| is_it(&self.kinds[mark.kind]))
+    }
+
+    /// Whether there were birds of this species or family, although all may have other names by now.
+    pub fn had(&self, key: &str) -> bool {
+        let is_it = |kind: &KindInfo| kind.key() == key || kind.is_of(key);
+        self.kinds.iter().any(is_it)
     }
 
     pub fn family(&self, key: &str) -> Option<&'static Family> {

@@ -282,13 +282,35 @@ impl Nav {
 
     /// Goes to where the history is, if the back button was used. Returns whether that is somewhere else.
     pub fn follow(&mut self, collection: &Collection) -> bool {
-        let (address, _) = self.history.here();
+        let (address, via) = self.history.here();
         if address == self.known {
             return false;
         }
         self.read(&address, collection);
+        // Nobody goes back to a species whose birds have other names by now, but one step further.
+        let (path, _) = address.split_once('!').unwrap_or((&address, ""));
+        let last = path
+            .rsplit_once('/')
+            .map(|(_, last)| step(last, collection));
+        if via == Via::In && last == Some(None) {
+            self.history.back();
+        }
         self.known = address;
         true
+    }
+
+    /// Forgets the pages of species without birds in the places that are not open.
+    pub fn forget_empty(&mut self, collection: &Collection) {
+        let is_there = |step: &Step| match step {
+            Step::Kind(key) => collection.has_kind(key),
+            Step::Family(key) => collection.has_family(key),
+            _ => true,
+        };
+        for (place, steps) in Place::ALL.into_iter().zip(&mut self.steps) {
+            if place != self.place {
+                steps.retain(is_there);
+            }
+        }
     }
 
     /// Begins at the first level, and forgets where one was in all places.
@@ -513,6 +535,16 @@ mod tests {
         assert_eq!(nav.address(), "#species");
         assert!(!nav.go(Place::Species));
         assert_eq!(browser_back(&mut nav), "#species/s-Ardea_alba");
+    }
+
+    #[test]
+    fn a_species_without_birds_does_not_stay_in_the_history() {
+        let mut nav = Nav::default();
+        nav.enter(kind("Pica pica"));
+        nav.enter(Step::Photo(Item::bird(0, 0)));
+        assert_eq!(browser_back(&mut nav), "#species");
+        // Otherwise, the next "Back" would do nothing.
+        assert_eq!(nav.history.here().0, "#species");
     }
 
     #[test]
