@@ -1,6 +1,9 @@
 //! beaker's GUI: name the birds in a set of photos, pick the best shots, cut the birds out and make collages. See
 //! docs/window.md for how it is built.
 
+// Otherwise Windows opens a console beside it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod collage;
 mod collection;
@@ -85,6 +88,15 @@ mod native {
         photos: Vec<PathBuf>,
     }
 
+    /// A Mac takes the icon from the app, and `cargo run` has none there.
+    fn icon() -> egui::IconData {
+        if cfg!(target_os = "macos") {
+            return egui::IconData::default();
+        }
+        let png = include_bytes!("../assets/icon.png");
+        eframe::icon_data::from_png_bytes(png).expect("the icon is a PNG file")
+    }
+
     pub fn main() -> eframe::Result {
         let args = Args::parse();
         let folder = |folder: Option<PathBuf>| Some(folder?.join("beaker-gui"));
@@ -96,7 +108,8 @@ mod native {
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_inner_size([1280.0, 800.0])
-                .with_min_inner_size([360.0, 480.0]),
+                .with_min_inner_size([360.0, 480.0])
+                .with_icon(icon()),
             ..Default::default()
         };
         // The menu that a Mac gets otherwise would quit while beaker is saving.
