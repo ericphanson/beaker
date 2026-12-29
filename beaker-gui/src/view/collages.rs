@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use beaker::collage::print::Technique;
-use beaker::collage::{Aiming, Look, Point, Style};
+use beaker::collage::{Aiming, Look, Names, Point, Style};
 use beaker::count;
 use egui::{
     pos2, vec2, Align2, Context, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder, Vec2,
@@ -255,7 +255,7 @@ impl View for Collages {
                     }
                 });
             }
-            self.order(ui, canvas);
+            self.order(ui, cx.collection, canvas);
         }
         self.make_files(cx);
     }
@@ -457,6 +457,10 @@ impl Collages {
         let mut photos = Vec::from_iter(photos);
         photos.sort();
         photos.dedup();
+        let own = &collection.own().names;
+        let is_own = |number: &u32| own.contains_key(&self.cast.item(*number));
+        let has_names = plan.is_some_and(|plan| !plan.names.is_empty());
+        let is_corrected = has_names && birds.iter().any(is_own);
         Offer {
             kinds,
             kind,
@@ -481,7 +485,11 @@ impl Collages {
                     .replace("--", "-"),
                 kind.extension()
             ),
-            command: plan.map(|plan| plan.command(&photos)).unwrap_or_default(),
+            // It does not know the names that somebody has corrected.
+            command: plan
+                .filter(|_| !is_corrected)
+                .map(|plan| plan.command(&photos))
+                .unwrap_or_default(),
             has_hands: plan.is_some_and(|plan| !plan.hands.is_empty()),
         }
     }
@@ -1242,7 +1250,7 @@ impl Collages {
     }
 
     /// Orders what is not up to date.
-    fn order(&mut self, ui: &Ui, canvas: Rect) {
+    fn order(&mut self, ui: &Ui, collection: &Collection, canvas: Rect) {
         if self.is_carrying() {
             return;
         }
@@ -1269,7 +1277,20 @@ impl Collages {
             .as_ref()
             .is_some_and(|(number, ..)| *number > self.stage.shown.max(self.outdated));
         let kind = self.kind();
-        let plan = |birds: &[(u32, u32)]| self.choice.plan(kind, birds, self.size);
+        let named = |mut plan: Plan, kind: Kind| {
+            let names = |bird: &u32| {
+                let name = collection.name(self.cast.item(*bird)).1?;
+                Some(Names {
+                    english: name.english.clone(),
+                    scientific: name.scientific.clone(),
+                })
+            };
+            if kind.has_names() && plan.style.has_names {
+                plan.names = plan.birds.iter().map(names).collect();
+            }
+            plan
+        };
+        let plan = |birds: &[(u32, u32)]| named(self.choice.plan(kind, birds, self.size), kind);
         let last = self.ordered.as_ref().map(|(.., asked)| asked);
         let base = self.base();
         let is_in = |(seat, _): &(u32, u32)| self.is_in(*seat);
@@ -1353,7 +1374,7 @@ impl Collages {
                 }
             }
             choice.recipe.format = None;
-            choice.plan(kind, &few, size)
+            named(choice.plan(kind, &few, size), kind)
         };
         self.film.order(side, self.cast.round, plan);
     }
@@ -1535,6 +1556,15 @@ impl Collages {
             live.add(number, &cutout);
         }
         self.cast.round += 1;
+    }
+
+    /// The names below the birds of the picture and of its file.
+    pub fn names(&self) -> Vec<String> {
+        let plan = self.ordered.as_ref().map(|(.., asked)| &asked.plan);
+        let names = plan
+            .into_iter()
+            .flat_map(|plan| plan.names.iter().flatten());
+        names.map(|names| names.scientific.clone()).collect()
     }
 
     /// How many birds were moved, enlarged or flipped by hand.

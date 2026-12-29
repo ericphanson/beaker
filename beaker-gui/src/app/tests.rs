@@ -642,6 +642,34 @@ fn a_bird_can_be_taken_out_and_put_back() {
     assert_eq!(gui.state().nav.place, Place::Collages);
 }
 
+#[test]
+fn a_corrected_name_is_below_the_bird_at_once() {
+    let mut gui = collages([1280.0, 800.0]);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().views.collages.choose_design(Kind::Guide);
+    settle(&mut gui);
+    let names = |gui: &Gui| gui.state().views.collages.names();
+    let before = names(&gui);
+    assert_eq!(before.len(), gui.state().views.collages.birds());
+    assert!(!before.contains(&"Diomedea exulans".into()));
+    let birds = gui.state().views.collages.where_birds_are();
+    let bird = *birds.keys().next().unwrap();
+    let name = crate::collection::tests::name(("Diomedea exulans", "Snowy Albatross"), 1.0);
+    let name = Action::Name(vec![(bird, Some(name))]);
+    gui.state_mut().apply(Action::Show(Over::Collage), &ctx);
+    step(&mut gui);
+    assert_sees(&gui, &["Copy as a command"]);
+    gui.state_mut().apply(name, &ctx);
+    settle(&mut gui);
+    assert!(names(&gui).contains(&"Diomedea exulans".into()));
+    // The command would print the other name.
+    assert!(!sees(&gui, "Copy as a command"));
+    // Nothing is made again for a design without names.
+    gui.state_mut().views.collages.choose_design(Kind::Page);
+    settle(&mut gui);
+    assert!(names(&gui).is_empty());
+}
+
 /// A bird, where it is, how far it is turned, and whether it is mirrored.
 type Pose = (usize, egui::Pos2, f32, bool);
 

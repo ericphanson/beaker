@@ -10,7 +10,9 @@ use std::sync::Arc;
 use beaker::collage::pattern::border::Borders;
 use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
-use beaker::collage::{ground, text, Design, Finish, Flaw, Gaze, Layout, Point, Shape, Style};
+use beaker::collage::{
+    ground, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Shape, Style,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Item;
@@ -715,6 +717,9 @@ pub struct Plan {
     /// The numbers of the birds.
     pub birds: Vec<u32>,
     pub wanted: Vec<u32>,
+    /// What stands below the birds, in the same order, in a design that has names. Without them, these are the names that
+    /// beaker gave the birds when it cut them out.
+    pub names: Vec<Option<Names>>,
     pub design: Design,
     pub style: Style,
     pub choices: Choices,
@@ -813,6 +818,7 @@ impl Choice {
         let wanted = birds.iter().filter(|(seat, _)| self.wanted.contains(seat));
         Plan {
             wanted: wanted.map(|(_, bird)| *bird).collect(),
+            names: Vec::new(),
             hands,
             birds: birds.iter().map(|(_, bird)| *bird).collect(),
             design,
