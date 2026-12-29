@@ -20,7 +20,30 @@ pub struct Place {
     pub is_mirrored: bool,
 }
 
+/// How a person has turned a bird. Both are as in [`Place`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Stance {
+    pub turn: f32,
+    pub is_mirrored: bool,
+}
+
 impl Place {
+    pub fn stance(&self) -> Stance {
+        Stance {
+            turn: self.turn,
+            is_mirrored: self.is_mirrored,
+        }
+    }
+
+    /// The bird in the same place, but turned like this.
+    pub fn with(self, stance: Stance) -> Self {
+        Self {
+            turn: stance.turn,
+            is_mirrored: stance.is_mirrored,
+            ..self
+        }
+    }
+
     /// The bird as it was photographed.
     pub fn new(bird: usize, at: Point, size: f32) -> Self {
         Self {

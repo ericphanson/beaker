@@ -497,8 +497,8 @@ impl Studio {
                 place.at = Point::new(at.x * width, at.y * height);
             }
             place.size *= hand.grown;
-            if hand.is_flipped {
-                (place.is_mirrored, place.turn) = (!place.is_mirrored, -place.turn);
+            if let Some(stance) = hand.stance {
+                place = place.with(stance);
             }
             // Its name comes along.
             let by = foot(&place) - before;
@@ -511,7 +511,17 @@ impl Studio {
         }
         if let Some(look) = plan.look {
             let at = Look::At(Point::new(look.x * width, look.y * height));
+            let before = found.places.clone();
             found.look(&birds, at, &plan.style.aiming());
+            // What a person has turned stays so.
+            let turned = plan.hands.iter().filter(|(_, hand)| hand.stance.is_some());
+            for bird in turned.filter_map(|(number, _)| position(number)) {
+                let its = |place: &&mut Place| place.bird == bird;
+                let old = before.iter().find(|place| place.bird == bird);
+                if let Some((place, old)) = found.places.iter_mut().find(its).zip(old) {
+                    *place = *old;
+                }
+            }
         }
         Ok(Found {
             numbers,

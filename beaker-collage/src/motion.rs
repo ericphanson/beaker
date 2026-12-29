@@ -4,11 +4,13 @@
 //! This only computes where the birds are. Call [`Motion::step`] once for each frame and draw what it
 //! returns, for example [`Sticker`](crate::draw::Sticker)s as textures.
 
+use std::collections::BTreeMap;
+
 use crate::aim::{Aiming, Look};
 use crate::bird::Bird;
 use crate::faces::order;
 use crate::geometry::{wrap, Dice, Point};
-use crate::place::Place;
+use crate::place::{Place, Stance};
 
 /// How long a bird takes for most of a turn, in seconds, and how much this differs from bird to bird.
 const TURN: f32 = 0.12;
@@ -60,6 +62,8 @@ pub struct Motion {
     birds: Vec<Moving>,
     /// Whether birds move their heads in jerks, as real ones do.
     pub is_jerky: bool,
+    /// Birds that a person has turned. They stay so, wherever the others look.
+    pub turned: BTreeMap<usize, Stance>,
 }
 
 #[derive(Debug, Clone)]
@@ -87,7 +91,7 @@ impl Motion {
     pub fn new(places: &[Place]) -> Self {
         Self {
             birds: places.iter().map(|place| Moving::new(*place)).collect(),
-            is_jerky: false,
+            ..Self::default()
         }
     }
 
@@ -116,6 +120,17 @@ impl Motion {
         self.birds = old;
     }
 
+    /// Shows a bird at once as it is under a finger that turns and enlarges it.
+    pub fn follow(&mut self, bird: usize, stance: Stance, size: f32) {
+        for moving in self.birds.iter_mut().filter(|one| one.home.bird == bird) {
+            let sized = |place: Place| Place { size, ..place };
+            moving.home = sized(moving.home.with(stance));
+            moving.now = sized(moving.now.with(stance));
+            (moving.goal, moving.spin, moving.growth) = (stance.turn, 0.0, 0.0);
+            (moving.hesitated, moving.over) = (0.0, None);
+        }
+    }
+
     /// Moves everything on by some time, and returns the birds from back to front. With a target, birds
     /// look there. Without one, they return to how they were arranged.
     pub fn step(
@@ -127,6 +142,11 @@ impl Motion {
         // After a pause, for example of a hidden window, all is where it should be.
         let seconds = seconds.clamp(0.0, 1.0);
         for moving in &mut self.birds {
+            let own = self.turned.get(&moving.home.bird);
+            if let Some(own) = own {
+                moving.home = moving.home.with(*own);
+            }
+            let target = target.filter(|_| own.is_none());
             moving.step(&birds[moving.home.bird], target, self.is_jerky, seconds);
         }
         self.birds
@@ -300,6 +320,35 @@ mod tests {
     fn row(count: usize) -> Vec<Place> {
         let at = |k: usize| Point::new(100.0 + 150.0 * k as f32, 300.0);
         (0..count).map(|k| Place::new(k, at(k), 60.0)).collect()
+    }
+
+    #[test]
+    fn a_bird_that_a_person_has_turned_does_not_follow() {
+        let birds = made_up::birds(6);
+        let mut motion = Motion::new(&row(6));
+        let stance = Stance {
+            turn: 33.0,
+            is_mirrored: true,
+        };
+        motion.turned.insert(2, stance);
+        let look = Look::At(Point::new(300.0, -500.0));
+        for _ in 0..180 {
+            motion.step(&birds, Some((look, AIMING)), 1.0 / 60.0);
+        }
+        let poses = motion.step(&birds, Some((look, AIMING)), 0.0);
+        let of = |bird: usize| poses.iter().find(|pose| pose.place.bird == bird).unwrap();
+        assert!((of(2).place.turn - 33.0).abs() < 0.1 && of(2).place.is_mirrored);
+        assert!([0, 1, 3, 4, 5].iter().any(|bird| of(*bird).place.turn != 0.0));
+        // Under a finger, it does not lag behind.
+        let stance = Stance {
+            turn: -80.0,
+            ..stance
+        };
+        motion.turned.insert(2, stance);
+        motion.follow(2, stance, 90.0);
+        let poses = motion.step(&birds, None, 1.0 / 60.0);
+        let its = poses.iter().find(|pose| pose.place.bird == 2).unwrap();
+        assert_eq!((its.place.stance(), its.place.size), (stance, 90.0));
     }
 
     #[test]
