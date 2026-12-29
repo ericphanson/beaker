@@ -463,7 +463,7 @@ pub trait View {
     }
 
     /// How much is done of what the view waits for, from 0 to 1, if it waits.
-    fn progress(&self, _now: f64) -> Option<f32> {
+    fn progress(&self) -> Option<f32> {
         None
     }
 }

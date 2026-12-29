@@ -16,6 +16,9 @@ const TURNING: f32 = 0.25;
 const IN_FLIGHT: f32 = 2.0;
 /// How many degrees count as behind a bird, on each side, for birds that turn only a little.
 const BEHIND: f32 = 75.0;
+/// A target within this many head sizes of the middle of the head has less and less of an effect. The direction to it
+/// changes with every little movement, and a bird can't look at its own head anyway.
+const NEAR: f32 = 1.0;
 /// Rounds in which the turn and the position of the head are matched to each other, and how far they go
 /// each time. All the way would swing back and forth if the target is near the head.
 const ROUNDS: usize = 6;
@@ -131,14 +134,21 @@ impl Aiming {
         place.turn = 0.0;
         let mut miss = 0.0;
         for round in 0..ROUNDS {
-            let head = bird.head.map_or(Point::default(), |(center, _)| center);
-            let target = look.from(place.frame().to_canvas(head))?;
+            let (head, size) = bird.head.unwrap_or_default();
+            let head = place.frame().to_canvas(head);
+            let target = look.from(head)?;
+            let effect = match look {
+                Look::At(point) | Look::AwayFrom(point) => {
+                    ((point - head).length() / (NEAR * size * place.size).max(0.01)).min(1.0)
+                }
+                _ => 1.0,
+            };
             let needed = wrap(target - place.direction(gaze) + place.turn);
-            let turn = self.turn(bird, needed);
+            let turn = effect * self.turn(bird, needed);
             let is_direct = matches!(look, Look::Toward(_));
             let pace = if is_direct || round == 0 { 1.0 } else { PACE };
             place.turn = wrap(place.turn + pace * wrap(turn - place.turn));
-            miss = wrap(needed - place.turn).abs();
+            miss = effect * wrap(needed - place.turn).abs();
             if is_direct {
                 break;
             }
@@ -197,6 +207,30 @@ mod tests {
     /// Where the bird looks on the canvas.
     fn gaze(bird: &Bird, place: &Place) -> f32 {
         place.direction(bird.gaze.unwrap())
+    }
+
+    /// It turns back as the point comes to its head, instead of turning around when the point passes.
+    #[test]
+    fn a_point_that_passes_the_head_does_not_jerk_the_bird() {
+        for bird in made_up::birds(8) {
+            let Some((head, size)) = bird.head.filter(|_| bird.gaze.is_some()) else {
+                continue;
+            };
+            let place = Place::new(0, Point::new(300.0, 300.0), 100.0);
+            let head = place.frame().to_canvas(head);
+            for way in [0.0, 50.0, 100.0, 150.0] {
+                let turn = |away: f32| {
+                    let point = head + Point::toward(way) * (away * size * place.size);
+                    let aimed = aiming(20.0).on_side(&bird, place, Look::At(point));
+                    aimed.unwrap().place.turn
+                };
+                assert!(turn(0.0).abs() < 1.0, "{}", turn(0.0));
+                let turns = Vec::from_iter((-60..=60).map(|k| turn(k as f32 / 40.0)));
+                for pair in turns.windows(2) {
+                    assert!((pair[1] - pair[0]).abs() < 4.0, "{turns:?}");
+                }
+            }
+        }
     }
 
     #[test]

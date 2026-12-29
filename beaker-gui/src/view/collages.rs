@@ -240,15 +240,9 @@ impl View for Collages {
         }
     }
 
-    /// Birds that are being cut out, or a picture that takes longer than a moment.
-    fn progress(&self, now: f64) -> Option<f32> {
+    fn progress(&self) -> Option<f32> {
         let [cut, all] = self.cast.cut(&self.seats());
-        if self.cast.is_busy() && cut < all {
-            return Some(cut as f32 / all as f32);
-        }
-        let (number, since, _) = self.ordered.as_ref()?;
-        let is_missing = *number > self.stage.shown.max(self.outdated);
-        (is_missing && now - since >= widgets::ALIVE.as_secs_f64()).then_some(0.0)
+        (self.cast.is_busy() && cut < all).then_some(cut as f32 / all as f32)
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -1417,6 +1411,9 @@ impl Collages {
                 ui.painter()
                     .text(canvas.center(), middle, text, sans(BODY), color);
             }
+            if let Some(since) = waiting {
+                busy(ui, canvas, since);
+            }
             if self.is_waiting() || waiting.is_some() {
                 let soon = std::time::Duration::from_millis(300);
                 ui.ctx().request_repaint_after(soon);
@@ -1616,7 +1613,9 @@ impl Collages {
         let is_in = |(seat, _): &(u32, u32)| self.is_in(*seat);
         let (mut birds, new): (Vec<_>, Vec<_>) = ready.iter().copied().partition(is_in);
         let takes_new = self.takes_new && (is_waiting_for_birds || !new.is_empty());
-        let waits = if takes_new || !self.is_arranged() {
+        // Nothing may slip away from a finger that comes to the handle of the held bird.
+        let is_held = self.held.is_some();
+        let waits = if !is_held && (takes_new || !self.is_arranged()) {
             // Until many have come, so that the others are not moved all the time.
             is_waiting_for_birds
                 && birds.len() == self.base().seats.len()
@@ -1651,7 +1650,7 @@ impl Collages {
             let number = self.ordered.as_ref().map_or(0, |(number, ..)| *number);
             let number = number.max(self.stage.shown) + 1;
             let is_same_round = last.is_some_and(|last| last.round == asked.round);
-            let stays = self.back.is_some() || self.is_arranged() || is_same_round;
+            let stays = self.back.is_some() || self.is_arranged() || is_held || is_same_round;
             self.original.bring(live, Place::Large, is_from_photo);
             live.order(Order::Show {
                 number,
@@ -1661,7 +1660,6 @@ impl Collages {
                 stays: stays.then_some((base, self.is_arranged())),
             });
             self.ordered = Some((number, time, asked));
-            ui.ctx().request_repaint_after(widgets::ALIVE);
             self.takes_new = takes_new;
             if let Some((_, by)) = &mut self.back {
                 *by = number;

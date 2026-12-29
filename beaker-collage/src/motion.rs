@@ -39,8 +39,6 @@ const THINNEST: f32 = 0.025;
 /// Halfway, it is larger by this fraction and higher by this many sizes.
 const LARGER: f32 = 0.07;
 const HIGHER: f32 = 0.05;
-/// A bird does not try to look at a pointer that is this near to the center of its head, in head sizes.
-const TOO_NEAR: f32 = 0.6;
 
 /// How to draw a bird in one frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -216,37 +214,25 @@ impl Moving {
         self.waited += seconds;
         let wanted = match target {
             Some((look, aiming)) if bird.gaze.is_some() => {
-                let head = bird.head.map(|(center, size)| {
-                    (self.now.frame().to_canvas(center), size * self.now.size)
-                });
-                let is_near = |point: Point| {
-                    head.is_some_and(|(head, size)| (point - head).length() < TOO_NEAR * size)
-                };
-                match look {
-                    Look::At(point) | Look::AwayFrom(point) if is_near(point) => None,
-                    _ => Some(aiming.aim(bird, self.now, look, LOYALTY).place),
-                }
+                aiming.aim(bird, self.now, look, LOYALTY).place
             }
-            _ => Some(self.home),
+            _ => self.home,
         };
-        // Without a wish, it keeps the last one.
-        if let Some(wanted) = wanted {
-            let wants_over = wanted.is_mirrored != self.now.is_mirrored && self.over.is_none();
-            self.hesitated = if wants_over {
-                self.hesitated + seconds
-            } else {
-                0.0
-            };
-            if self.hesitated > self.hesitation {
-                self.hesitated = 0.0;
-                self.over = Some(0.0);
-            }
-            if !wants_over {
-                let is_new = wrap(wanted.turn - self.goal).abs() > JERK_AT;
-                if !is_jerky || target.is_none() || is_new || self.waited > JERK_AFTER {
-                    self.goal = wanted.turn;
-                    self.waited = 0.0;
-                }
+        let wants_over = wanted.is_mirrored != self.now.is_mirrored && self.over.is_none();
+        self.hesitated = if wants_over {
+            self.hesitated + seconds
+        } else {
+            0.0
+        };
+        if self.hesitated > self.hesitation {
+            self.hesitated = 0.0;
+            self.over = Some(0.0);
+        }
+        if !wants_over {
+            let is_new = wrap(wanted.turn - self.goal).abs() > JERK_AT;
+            if !is_jerky || target.is_none() || is_new || self.waited > JERK_AFTER {
+                self.goal = wanted.turn;
+                self.waited = 0.0;
             }
         }
         if let Some(over) = self.over {
