@@ -1694,6 +1694,36 @@ fn the_tiles_are_where_the_finger_is_in_every_frame() {
 }
 
 #[test]
+fn the_buttons_are_there_for_whoever_comes_back_to_a_list() {
+    let mut gui = opened(PHONE);
+    let app = gui.state_mut();
+    app.collection = crate::collection::tests::many(300);
+    app.status.state = State::Idle;
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    step(&mut gui);
+    gui.hover_at(egui::pos2(200.0, 400.0));
+    gui.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        source: egui::MouseWheelSource::Wheel,
+        delta: egui::vec2(0.0, -900.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    gui.run_steps(20);
+    let scrolled = gui.state().scrolled;
+    assert!(scrolled > 400.0, "{scrolled}");
+    assert_eq!(gui.state().away.share, 1.0);
+    let photo = Action::Enter(Step::Photo(Item::bird(20, 0)));
+    gui.state_mut().apply(photo, &ctx);
+    gui.run_steps(4);
+    press(&mut gui, Key::Escape);
+    gui.run_steps(4);
+    assert_eq!(gui.state().scrolled, scrolled);
+    assert_eq!(gui.state().away.share, 0.0);
+}
+
+#[test]
 fn a_series_is_decided_in_three_touches() {
     let mut gui = analyzed();
     command(&mut gui, Key::Num3);
@@ -1802,6 +1832,32 @@ fn a_name_is_corrected_with_any_species() {
     click(&mut gui, "Leave it to beaker");
     let name = gui.state().collection.name(item).1.unwrap();
     assert_eq!(name.scientific, EGRET.0);
+}
+
+#[test]
+fn a_long_name_uses_the_line_and_leaves_the_buttons_free() {
+    let mut gui = analyzed_at(PHONE);
+    let ctx = gui.ctx.clone();
+    let go = Action::Visit(Place::Photos, Step::Photo(Item::bird(0, 0)));
+    gui.state_mut().apply(go, &ctx);
+    step(&mut gui);
+    let name = "Middendorff's Grasshopper Warbler";
+    let own = crate::collection::tests::name(("Helopsaltes ochotensis", name), 1.0);
+    let act = Action::Name(vec![(Item::bird(0, 0), Some(own))]);
+    gui.state_mut().apply(act, &ctx);
+    step(&mut gui);
+    for width in [150.0, 200.0, 250.0, 300.0] {
+        let font = crate::style::serif(crate::style::TITLE);
+        let color = egui::Color32::BLACK;
+        let line = crate::widgets::elided(&ctx.debug_painter(), name, font, color, width);
+        let used = line.size().x;
+        assert!((width - 30.0..=width).contains(&used), "{used} of {width}");
+    }
+    let message = gui.get_by_label("Undo").rect();
+    for below in ["Bird", "Next photo"] {
+        let top = gui.get_by_label(below).rect().top();
+        assert!(message.bottom() < top, "{below} is covered");
+    }
 }
 
 #[test]
@@ -2657,7 +2713,19 @@ fn the_photos_that_are_not_kept_can_be_saved_too() {
         assert_sees(&gui, &["Save 4 photos", "Write 2 XMP files"]);
         click(&mut gui, "Data");
         assert_sees(&gui, &["Save 4 photos"]);
+        // Each row of choices says what it is about.
+        click(&mut gui, "Names");
+        assert_sees(&gui, &["Which photos", "Format"]);
     }
+    // The column of buttons beside a phone on its side is narrow.
+    let mut gui = analyzed_at([844.0, 390.0]);
+    let ctx = gui.ctx.clone();
+    let end = Action::Visit(Place::Series, Step::End);
+    gui.state_mut().apply(end, &ctx);
+    step(&mut gui);
+    let button = gui.get_by_label("Save").rect();
+    assert!(button.right() < 844.0, "{button}");
+    assert!(button.left() > 700.0, "{button}");
 }
 
 #[test]

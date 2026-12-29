@@ -103,6 +103,7 @@ impl View for OnePhoto {
         self.before = open;
 
         let area = ui.available_rect_before_wrap();
+        cx.foot = CONTROLS;
         ground(ui, cx, area);
         let sides = [beside(-1), beside(1)];
         let name = format!("{}. Touch it to go closer", one.file_name());
@@ -242,6 +243,9 @@ fn bird_at(birds: &[Bird], at: Pos2) -> Option<usize> {
     found.map(|(k, _)| k)
 }
 
+/// How far the controls reach up from the bottom of the picture.
+pub const CONTROLS: f32 = 54.0;
+
 /// What lies on the photo, at the bottom: how close it is, and the ways to the photos beside it. Returns its place.
 pub fn controls(
     ui: &mut Ui,
@@ -252,7 +256,7 @@ pub fn controls(
     sides: Option<[Option<usize>; 2]>,
 ) -> Rect {
     let line = Rect::from_min_max(
-        pos2(area.left() + 10.0, area.bottom() - 54.0),
+        pos2(area.left() + 10.0, area.bottom() - CONTROLS),
         pos2(area.right() - 10.0, area.bottom() - 10.0),
     );
     let builder = UiBuilder::new().max_rect(line).id_salt("controls");

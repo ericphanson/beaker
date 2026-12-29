@@ -1337,10 +1337,11 @@ impl App {
             frame::within(ui, parts.body, "view", |ui| view.body(ui, &mut cx));
             self.flights.draw(ui, &mut cx, parts.body);
             let place = (cx.nav.place, steps.len());
-            if frame.is_desk() || !scrolls || cx.is_selecting || drawer != DrawerSize::None {
+            let is_other = std::mem::replace(&mut self.away_at, place) != place;
+            let is_fixed =
+                frame.is_desk() || !scrolls || cx.is_selecting || drawer != DrawerSize::None;
+            if is_other || is_fixed {
                 self.away = Away::default();
-            } else if self.away_at != place {
-                (self.away, self.away_at) = (Away::default(), place);
             } else {
                 let (by, past) = (cx.scrolled - before, cx.scrolled - cx.above);
                 self.away.follow(ui, by, past);

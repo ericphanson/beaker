@@ -434,6 +434,8 @@ pub fn lines(
 ) -> Arc<Galley> {
     let mut job = LayoutJob::simple(text.into(), font, color, width);
     job.wrap.max_rows = most;
+    // One line is filled to its end, even if the next word is long.
+    job.wrap.break_anywhere = most == 1;
     if let Some(section) = job.sections.first_mut() {
         section.format.line_height = line_height;
     }
