@@ -622,8 +622,8 @@ on the CPU of a phone. If the browser closes the page for lack of memory, it say
 ## The site on GitHub Pages
 
 `just web` builds the site and serves it at http://localhost:8080/beaker/, in the same way as GitHub Pages: under a path,
-behind a cache, and without the headers for shared memory. You need npm, `rustup target add wasm32-unknown-unknown`,
-and the wasm-bindgen version from `beaker-gui/Cargo.lock` (`cargo install wasm-bindgen-cli --version ... --locked`).
+behind a cache, and without the headers for shared memory. You need npm and Python, and `just web-setup` installs the other
+tools: Rust's target for wasm, and wasm-bindgen in the version of `beaker-gui/Cargo.lock`.
 `just web-build` only builds, into `target/site`, and `just web-test` checks how the result loads in Chromium, Firefox and
 WebKit (`test.mjs`), and that it stores photos and decisions correctly (`storage.mjs`).
 

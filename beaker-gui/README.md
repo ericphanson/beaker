@@ -6,13 +6,15 @@ The GUI makes beaker easy to use without the command line: add some photos, and 
 
 (The photos are in the public domain, from [iNaturalist](https://www.inaturalist.org/).)
 
+To start it, run this in a clone of the repository:
+
 ```bash
-cargo run --release --manifest-path beaker-gui/Cargo.toml -- photos/
+cargo run --release --manifest-path beaker-gui/Cargo.toml
 ```
 
-You can also start it without arguments and open or drop folders and photos. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
+Then open folders or photos, or drop them on it. Subdirectories are included. The first start downloads the models. You can look at the results while beaker is still working, and stop it at any time. The results are cached, so a folder opens immediately the next time.
 
-The GUI also runs in browsers, on phones as well as on computers. It opens with example photos there, and your own photos stay on your device. Browsers download the files that you save, and phones can also share them.
+The GUI also runs in browsers, on phones as well as on computers. [Open it](https://ericphanson.github.io/beaker/), or [run it on your own computer](../README.md#gui). It opens with example photos there, and your own photos stay on your device. Browsers download the files that you save, and phones can also share them.
 
 ![A phone: the opening, the head of a bird, and a series](docs/phone.jpg)
 
@@ -21,9 +23,9 @@ The GUI also runs in browsers, on phones as well as on computers. It opens with 
 There are four tabs:
 
 - **Species** shows the best photo of each species, sorted by family, name, date or number of photos. Click on a species to see all photos of it.
-- **Photos** shows all photos. A slider goes from the whole photos to the birds and to their heads, for all of them at once. Open a photo to see what beaker found in it, to zoom to the eye, and to correct the name. Switches on the photo show or hide the boxes around birds and heads, and the direction in which they point.
-- **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. The eye of the bird stays in the same place on the screen as you go from shot to shot, or compare each shot with the best one. "Rules" sets how many shots of a series beaker keeps, whether each pose of the bird is a series of its own, and how much detail a head needs.
-- **Collages** opens with a collage of your birds, one of each species, or of the photos you have selected. The birds look at your pointer, or at a finger beside them. Choose one of 20 designs, a print such as a blueprint or an engraving, the paper and the format, and shuffle until you like it. Drag a bird to move it, or touch it to flip it, enlarge it or take it out. Save the picture, or copy the command that makes the same collage.
+- **Photos** shows all photos. A slider goes from the whole photos to the birds and to their heads, for all of them at once. Open a photo to see what beaker found in it, to zoom to the eye, and to correct the name. A button on the photo shows or hides the boxes around birds and heads, with arrows for the direction in which they point.
+- **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. The eye of the bird stays in the same place on the screen as you go from shot to shot, or compare each shot with the best one. "Rules" sets whether beaker keeps the best shot of a series or all sharp ones, and whether each pose of the bird is a series of its own.
+- **Collages** opens with a collage of your birds, one of each species, or of the photos you have selected. Choose one of 20 designs, a print such as a blueprint or an engraving, the paper and the format, and shuffle until you like it. The birds look where they did in the photo, or to the middle, outward, one way, or at a circle that you can drag. Drag a bird to move it, or touch it to flip it, enlarge it or take it out. Save the picture, or copy the command that makes the same collage.
 
   ![A computer and a phone: a collage of 17 birds, the same one printed with dots, and a bird that was touched](docs/collage.jpg)
 
@@ -40,7 +42,7 @@ You can search for species and families, including scientific names, and for nam
 | [ ] | Previous and next species |
 | K, X, U | Keep, reject, or leave the choice to beaker |
 | 1 to 5 | Set a star rating |
-| B, D | Show or hide the boxes around birds and heads, and the direction in which they point |
+| B | Show or hide the boxes around birds and heads, and the direction in which they point |
 | Left, right, up, down | In a series, go to the next shot or to the next series |
 | T, O, Enter | In a series, compare two shots, keep only this shot, go on |
 | S, Backspace | In a collage, shuffle, or take out the bird you have touched |
@@ -55,7 +57,7 @@ On a Mac, use Cmd instead of Ctrl.
 
 Keeping a photo gives it 5 stars, and rejecting it gives it 1 star. Beaker remembers your ratings automatically. To use them in other programs, save them to XMP sidecar files with "Save…". You can also save the suggestions of beaker for all photos in "Series", or copy the photos to keep to another folder, just like `beaker cull --xmp` and `beaker cull -o` do. Beaker reads your ratings back from the sidecar files, and `beaker cull --xmp` does not change them. It never modifies the photos themselves.
 
-Beaker suggests keeping the best shot of a series, even if it is blurry. To reject shots with too little detail, set the least detail in "Rules", or drag the line at the bars below a series. This is the option `--min-detail` of [`beaker cull`](../README.md#culling).
+Beaker suggests keeping the best shot of a series, even if it is blurry. To keep every sharp shot instead, choose "All sharp ones" in "Rules", or drag the line up at the bars below a series: beaker then keeps the shots above it, and no others. The line is at the same height in all series, and distant birds show less detail. This is the same as `--keep all --min-detail 11.5` in [`beaker cull`](../README.md#culling), with the limit that you have set.
 
 To keep the best shot of each pose instead of only one per series, switch on "Split series by pose" in "Rules". Poses with a single shot then leave "Series", because there is nothing to choose, but they are still kept. This is the option `--by-pose`.
 

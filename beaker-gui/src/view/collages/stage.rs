@@ -1,4 +1,4 @@
-//! The canvas. Birds are textured meshes, so they can look at a finger sixty times a second. What lies below and above
+//! The canvas. Birds are textured meshes, so they can turn to a finger sixty times a second. What lies below and above
 //! them, patterns and prints are whole pictures from the studio, which fade in.
 
 use std::collections::{BTreeMap, HashMap};
@@ -15,9 +15,6 @@ use crate::collage::studio::{Answer, Arranged, Told};
 use crate::collage::Hand;
 use crate::style::{blue, hair, paper, rail};
 
-/// How long birds go on looking at a pointer that rests, and at the place that a finger has left, in seconds.
-const RESTS: f64 = 2.5;
-const LEFT: f64 = 0.9;
 /// Birds that are so close to a finger or a pointer are touched, in points.
 const REACH: f32 = 8.0;
 /// How long a picture takes to fade in, in seconds.
@@ -81,15 +78,13 @@ pub struct Stage {
     /// A pattern or a print.
     whole: Layer,
     is_whole: bool,
-    /// How much of `whole` is there. A finger that the birds of a print look at makes it go away.
+    /// How much of `whole` is there. A print goes away while something in it is moved.
     cover: f32,
     /// The size of the picture that would be saved.
     pub full: Option<[u32; 2]>,
     /// The number of the last picture that is there, and why there is none.
     pub shown: u64,
     pub problem: Option<String>,
-    /// What the pointer or the finger did last, and when.
-    seen: Option<(Pos2, f64)>,
     time: f64,
     /// Where the canvas was.
     pub canvas: Option<Rect>,
@@ -97,12 +92,10 @@ pub struct Stage {
 
 /// What the birds are to do in a frame.
 pub struct Wish<'a> {
-    /// What they look at unless there is a pointer, and how far they may turn.
+    /// What they look at if it is not as they were arranged, and how far they may turn.
     pub look: Option<Look>,
     pub aiming: Aiming,
-    /// Whether they follow a pointer over the canvas.
-    pub follows: bool,
-    /// Whether a bird is moved. A print would hide it.
+    /// Whether a bird is moved, or the point that they look at. A print would hide it.
     pub is_moving: bool,
     /// Places that a person has chosen.
     pub hands: &'a BTreeMap<u32, Hand>,
@@ -111,7 +104,7 @@ pub struct Wish<'a> {
     pub held: Option<u32>,
     /// A bird that is not painted, because another one is about to take its place.
     pub hidden: Option<u32>,
-    /// A point that they look at all the time.
+    /// A point that they look at, in fractions of the canvas.
     pub pin: Option<Point>,
     pub is_transparent: bool,
 }
@@ -258,6 +251,12 @@ impl Stage {
         vec2((AREA * shape).sqrt(), (AREA / shape).sqrt())
     }
 
+    /// A point in fractions of the canvas on the one on which the birds move.
+    pub fn point(&self, at: Point) -> Option<Point> {
+        let size = self.size(self.canvas?);
+        Some(Point::new(at.x * size.x, at.y * size.y))
+    }
+
     pub fn to_canvas(&self, canvas: Rect, at: Pos2) -> Point {
         let at = (at - canvas.min) / canvas.size() * self.size(canvas);
         Point::new(at.x, at.y)
@@ -267,15 +266,8 @@ impl Stage {
         canvas.min + vec2(at.x, at.y) / self.size(canvas) * canvas.size()
     }
 
-    /// Paints the collage, and moves the birds. `pointer` is over the canvas.
-    pub fn paint(
-        &mut self,
-        ui: &Ui,
-        canvas: Rect,
-        birds: &[Bird],
-        wish: &Wish,
-        pointer: Option<Pos2>,
-    ) {
+    /// Paints the collage, and moves the birds.
+    pub fn paint(&mut self, ui: &Ui, canvas: Rect, birds: &[Bird], wish: &Wish) {
         self.canvas = Some(canvas);
         let time = ui.input(|input| input.time);
         let seconds = (time - self.time).clamp(0.0, 0.1) as f32;
@@ -293,13 +285,12 @@ impl Stage {
                 painter.rect_filled(canvas, 0.0, paper());
             }
         }
-        let is_looking = self.looks(ui, wish, pointer, time);
         if self.arranged.is_some() {
             self.below.paint(&painter, canvas, 1.0);
-            self.paint_birds(ui, &painter, canvas, birds, wish, is_looking, seconds);
+            self.paint_birds(ui, &painter, canvas, birds, wish, seconds);
             self.above.paint(&painter, canvas, 1.0);
         }
-        let covers = !((is_looking || wish.is_moving) && self.arranged.is_some());
+        let covers = !(wish.is_moving && self.arranged.is_some());
         let step = if crate::is_calm() {
             1.0
         } else {
@@ -322,8 +313,10 @@ impl Stage {
         }
         if let Some(pin) = wish.pin {
             let at = canvas.min + vec2(pin.x, pin.y) * canvas.size();
-            painter.circle_stroke(at, 9.0, Stroke::new(4.0_f32, paper().gamma_multiply(0.8)));
-            painter.circle_stroke(at, 9.0, Stroke::new(2.0_f32, blue()));
+            for (width, color) in [(5.0, paper()), (2.5, blue())] {
+                painter.circle_stroke(at, 14.0, Stroke::new(width, color));
+                painter.circle_filled(at, 1.5 + 0.5 * width, color);
+            }
         }
         // Paper that is as light as the page needs an edge.
         let edge = Stroke::new(1.0_f32, hair());
@@ -331,27 +324,6 @@ impl Stage {
             .rect_stroke(canvas, 0.0, edge, egui::StrokeKind::Outside);
     }
 
-    /// Whether the birds look at a pointer or a finger.
-    fn looks(&mut self, ui: &Ui, wish: &Wish, pointer: Option<Pos2>, time: f64) -> bool {
-        if !wish.follows {
-            self.seen = None;
-            return false;
-        }
-        let is_active = ui.input(|input| input.pointer.is_moving() || input.pointer.any_down());
-        if let Some(pointer) = pointer.filter(|_| is_active) {
-            self.seen = Some((pointer, time));
-        }
-        let rests = if pointer.is_some() { RESTS } else { LEFT };
-        let Some((_, when)) = self.seen.filter(|(_, when)| time - when < rests) else {
-            self.seen = None;
-            return false;
-        };
-        let left = std::time::Duration::from_secs_f64(when + rests - time + 0.01);
-        ui.ctx().request_repaint_after(left);
-        true
-    }
-
-    #[allow(clippy::too_many_arguments)]
     fn paint_birds(
         &mut self,
         ui: &Ui,
@@ -359,12 +331,9 @@ impl Stage {
         canvas: Rect,
         birds: &[Bird],
         wish: &Wish,
-        is_looking: bool,
         seconds: f32,
     ) {
-        let at = self.seen.map(|(at, _)| self.to_canvas(canvas, at));
-        let look = at.filter(|_| is_looking).map(Look::At).or(wish.look);
-        let target = look.map(|look| (look, wish.aiming));
+        let target = wish.look.map(|look| (look, wish.aiming));
         if crate::is_calm() {
             for _ in 0..4 {
                 self.motion.step(birds, target, 1.0);
@@ -410,7 +379,7 @@ impl Stage {
             mesh.indices.extend([0, 1, 2, 0, 2, 3]);
             painter.add(mesh);
         }
-        if !self.motion.is_still() || is_looking && wish.follows {
+        if !self.motion.is_still() {
             ui.ctx().request_repaint();
         }
     }
@@ -442,11 +411,9 @@ impl Stage {
 
     /// How many birds would look past a point although they turn as far as they may.
     pub fn astray(&self, birds: &[Bird], at: Point, aiming: &Aiming) -> usize {
-        let Some(canvas) = self.canvas else {
+        let Some(at) = self.point(at).map(Look::At) else {
             return 0;
         };
-        let size = self.size(canvas);
-        let at = Look::At(Point::new(at.x * size.x, at.y * size.y));
         let places = self.arranged.iter().flat_map(|arranged| &arranged.places);
         let misses = places.filter(|place| {
             let aimed = aiming.aim(&birds[place.bird], **place, at, 0.0);
@@ -489,7 +456,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn birds_that_look_at_a_finger_cover_no_names() {
+    fn birds_that_look_at_a_point_cover_no_names() {
         let mut birds = made_up::birds(7);
         for bird in &mut birds {
             bird.about.names = Some(Names {

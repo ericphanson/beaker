@@ -869,6 +869,25 @@ fn cull_can_ask_for_a_minimum_of_detail() {
 }
 
 #[test]
+fn cull_can_keep_all_shots_with_enough_detail() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg"), (ONE, "c.jpg")]);
+    let kept = |arguments: &[&str]| {
+        let all = folder.json(&[&["cull", "."], arguments].concat());
+        assert!(all.iter().all(|shot| shot["cull"]["of"] == 3));
+        all.iter()
+            .filter(|shot| shot["cull"]["keep"] == true)
+            .count()
+    };
+    assert_eq!(kept(&[]), 1);
+    assert_eq!(kept(&["--keep=all"]), 3);
+    assert_eq!(kept(&["--keep=all", "--min-detail=1"]), 3);
+    assert_eq!(kept(&["--keep=all", "--min-detail=1000"]), 0);
+    for wrong in ["--keep=0", "--keep=some"] {
+        assert_eq!(folder.beaker(&["cull", ".", wrong]).status.code(), Some(2));
+    }
+}
+
+#[test]
 fn cull_copies_from_wherever_the_photos_are() {
     let folder = Folder::with(&[
         (ONE, "trip/raw/a.jpg"),

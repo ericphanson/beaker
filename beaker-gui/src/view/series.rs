@@ -5,7 +5,7 @@ use egui::{pos2, vec2, Key, Rect, Sense, Ui, WidgetInfo};
 
 use super::photo::{controls, go_with_keys, ground, next, ways, CONTROLS};
 use super::{Action, Aside, Cx, Title, Verb, View};
-use crate::collection::{Item, Rules};
+use crate::collection::Item;
 use crate::frame::Frame;
 use crate::nav::{Over, Place, Step};
 use crate::parts::{self, Parts};
@@ -98,6 +98,8 @@ pub struct OneSeries {
     other: Picture,
     /// Whether two shots are shown, if the owner chose it.
     two: Option<bool>,
+    /// The last shot in front that was not the best one.
+    compared: Option<usize>,
     film: Film,
     /// The limit while the pointer holds it.
     limit: Option<Option<f32>>,
@@ -111,6 +113,7 @@ impl Default for OneSeries {
             picture,
             other: Picture::default(),
             two: None,
+            compared: None,
             film: Film::default(),
             limit: None,
         }
@@ -203,7 +206,10 @@ impl View for OneSeries {
         go_with_keys(ui, &mut self.picture, ways);
 
         let has_two = self.has_two(cx);
-        let reference = reference(cx, photo).filter(|_| has_two);
+        if photo != ranked {
+            self.compared = Some(photo);
+        }
+        let reference = reference(cx, photo, self.compared).filter(|_| has_two);
         let mut panes = match (reference, cx.frame) {
             (None, _) => [above, Rect::NOTHING],
             (_, Frame::Hand) => {
@@ -263,13 +269,12 @@ impl View for OneSeries {
             if let Some(shot) = to.filter(|shot| *shot <= last) {
                 cx.act(go(shot));
             }
-            let what = super::marks(cx, false);
-            if what != Parts::default() && seen.is_at_rest {
+            if super::is_marked(cx, false) && seen.is_at_rest {
                 if let Some(bird) = cx.collection.best_bird_of_series(photo) {
                     let one = &cx.collection.photos[photo];
                     let scale = seen.place.width() / one.size().map_or(1.0, |size| size[0] as f32);
                     let painter = ui.painter().with_clip_rect(view);
-                    parts::draw(&painter, seen.place, scale, &one.birds()[bird], what);
+                    parts::draw(&painter, seen.place, scale, &one.birds()[bird], Parts::ALL);
                 }
             }
             label(ui, cx, view, row, photo, pane == 0);
@@ -277,7 +282,7 @@ impl View for OneSeries {
         self.prepare(ui, cx, panes[0], &rows, [k, shot], &model);
         controls(ui, cx, above, &mut self.picture, ways, None);
         if cx.collection.best_bird_of_series(row.shots[shot]).is_some() {
-            super::mark_with_buttons(ui, cx, above, false);
+            super::mark_with_button(ui, cx, above, false);
         }
         two(ui, above, has_two, &mut self.two);
 
@@ -304,7 +309,7 @@ impl View for OneSeries {
                 self.limit = is_held.then_some(detail);
                 let own = cx.settings.rules;
                 if own.detail != detail {
-                    rules::set(cx, Rules { detail, ..own });
+                    rules::set(cx, rules::with_limit(own, detail));
                 }
             }
             None => self.limit = None,
@@ -389,10 +394,15 @@ fn place(row: &Row, photo: usize) -> usize {
         .unwrap_or(0)
 }
 
-/// The shot to compare with: the best one, or the second if the best one is in front.
-fn reference(cx: &Cx, photo: usize) -> Option<usize> {
+/// The shot to compare with: the best one. If that is in front, the one it was `compared` with stays, or it is the
+/// second best.
+fn reference(cx: &Cx, photo: usize, compared: Option<usize>) -> Option<usize> {
     let ranked = cx.collection.series_of(photo)?;
-    ranked.iter().copied().find(|other| *other != photo)
+    let is_in_it = |other: &usize| *other != photo && ranked.contains(other);
+    match compared.filter(is_in_it) {
+        Some(compared) if photo == ranked[0] => Some(compared),
+        _ => ranked.iter().copied().find(|other| *other != photo),
+    }
 }
 
 /// What is decided about a shot, at its corner. It leads to the page of the photo.
@@ -447,7 +457,7 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_curre
     }
 }
 
-/// The button at the right that puts the best shot beside the one in front.
+/// The button at the right that puts the best shot beside the one in front, or takes it away. It says what it will do.
 fn two(ui: &mut Ui, area: Rect, has_two: bool, own: &mut Option<bool>) {
     let place = Rect::from_min_max(
         pos2(area.right() - 130.0, area.bottom() - 54.0),
@@ -456,8 +466,11 @@ fn two(ui: &mut Ui, area: Rect, has_two: bool, own: &mut Option<bool>) {
     let builder = egui::UiBuilder::new().max_rect(place).id_salt("two");
     let layout = egui::Layout::right_to_left(egui::Align::Center);
     ui.scope_builder(builder.layout(layout), |ui| {
-        let button = Button::new("Compare").height(44.0).on(has_two);
-        let button = button.name("Compare with the best shot");
+        let (text, name) = match has_two {
+            true => ("Show one", "Show only the current shot"),
+            false => ("Compare", "Compare with the best shot"),
+        };
+        let button = Button::new(text).height(44.0).name(name);
         if button.show(ui).clicked() || widgets::pressed(ui, Key::T) {
             *own = Some(!has_two);
         }
@@ -485,7 +498,7 @@ impl OneSeries {
                 }
             }
         }
-        super::mark_with_keys(ui, cx, false);
+        super::mark_with_key(ui, cx, false);
         let selected = crate::collection::photos_of(cx.collection.selection.iter().copied());
         let photos = match cx.is_selecting && !selected.is_empty() {
             true => selected,

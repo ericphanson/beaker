@@ -13,11 +13,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use beaker::collage::print::Technique;
-use beaker::collage::{Aiming, Look, Names, Point, Style};
+use beaker::collage::{Aiming, Look, Names, Point};
 use beaker::count;
 use egui::{
-    pos2, vec2, Align2, Context, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder, Vec2,
-    WidgetInfo,
+    pos2, vec2, Align2, Context, CursorIcon, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder,
+    Vec2, WidgetInfo,
 };
 
 use self::cast::{Cast, Seat};
@@ -53,8 +53,8 @@ const STOPPED: &str = "the browser stopped it";
 /// What the finger or the mouse does on the canvas.
 #[derive(Clone, Copy, PartialEq)]
 enum Touch {
-    /// The birds look at it.
-    Fly,
+    /// It moves the circle that the birds look at, which was so far from it.
+    Aim(Point),
     /// It moves the bird of a seat, which was so far from it.
     Carry(u32, Point),
 }
@@ -116,7 +116,7 @@ pub struct Collages {
     touch: Option<Touch>,
     /// Whether a finger or a mouse button is down on a bird, which may be the start of a move.
     is_pressed: bool,
-    /// Whether a bird has got another place that the picture from the studio does not show yet.
+    /// Whether a bird or the circle has got another place that the picture from the studio does not show yet.
     has_moved: bool,
     /// Whether birds that were cut out later may move the ones that a person has arranged.
     takes_new: bool,
@@ -820,7 +820,7 @@ impl Collages {
         // come down, and until then no bird may slip away from under it.
         let is_pressed = self.is_pressed && ctx.input(|input| input.pointer.any_down());
         let live = self.live.as_ref();
-        let live = live.filter(|_| !is_pressed && !self.is_carrying());
+        let live = live.filter(|_| !is_pressed && self.touch.is_none());
         while let Some(told) = live.and_then(Desk::answer) {
             match told {
                 (Answer::Broken, _) => is_broken = true,
@@ -888,14 +888,18 @@ impl Collages {
         let aiming = Aiming {
             max_turn: self.choice.recipe.max_turn(kind),
             may_mirror: !self.choice.recipe.is_never_mirrored,
-            slack: Style::of(beaker::collage::Layout::Packed).aiming().slack,
+            slack: kind.style().aiming().slack,
         };
+        if let Some(at) = self
+            .pin()
+            .filter(|_| self.touch.is_some() || self.has_moved)
+        {
+            return (self.stage.point(at).map(Look::At), aiming);
+        }
         let look = center.filter(|_| self.turning == Some(Knob::Turn));
         let look = look.and_then(|center| match self.choice.recipe.looks(kind) {
             Looks::Middle => Some(Look::At(center)),
             Looks::Outward => Some(Look::AwayFrom(center)),
-            Looks::Left => Some(Look::Toward(180.0)),
-            Looks::Right => Some(Look::Toward(0.0)),
             _ => None,
         });
         (look, aiming)
@@ -933,18 +937,6 @@ impl Collages {
             self.stage.leave_birds();
         }
 
-        // Birds look at a mouse, and at a finger beside them. A finger on a bird touches or moves it.
-        let is_touch = ui.input(|input| input.any_touches());
-        let pointer = match self.touch {
-            Some(Touch::Fly) => ui.input(|input| input.pointer.interact_pos()),
-            _ => response.hover_pos().filter(|_| !is_touch),
-        };
-        let follows = match self.touch {
-            Some(Touch::Fly) => true,
-            Some(Touch::Carry(..)) => false,
-            // Nothing covers the bird that somebody looks at.
-            None => self.held.is_none(),
-        };
         let (look, aiming) = self.aim();
         let grown = match (self.turning, &self.ordered) {
             // The birds answer at once, and are arranged a moment later.
@@ -955,10 +947,12 @@ impl Collages {
             }
             _ => 1.0,
         };
-        let pin = match self.choice.recipe.looks(kind) {
-            Looks::At(at) if kind.pattern().is_none() => Some(at),
-            _ => None,
-        };
+        let pin = self.pin();
+        if matches!(self.touch, Some(Touch::Aim(_))) {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else if self.is_on_pin(canvas, response.hover_pos()) {
+            ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        }
         let seats = self.seats();
         // Beaker can have given a seat to another bird that is not on the canvas yet.
         let before = self.ordered.iter().flat_map(|(.., asked)| {
@@ -977,8 +971,7 @@ impl Collages {
         let wish = Wish {
             look,
             aiming,
-            follows: follows && kind.pattern().is_none() && self.turning.is_none(),
-            is_moving: self.is_carrying() || self.has_moved,
+            is_moving: self.touch.is_some() || self.has_moved,
             hands: &hands,
             grown,
             held: held.filter(|_| self.has_birds() && self.fresh.is_none()),
@@ -989,8 +982,7 @@ impl Collages {
             pin,
             is_transparent: self.choice.recipe.paper == Paper::Transparent,
         };
-        self.stage
-            .paint(ui, canvas, &self.cast.birds, &wish, pointer);
+        self.stage.paint(ui, canvas, &self.cast.birds, &wish);
         if let Some(Fresh { bird, area }) = &self.fresh {
             let at = |at: Pos2| canvas.min + at.to_vec2() * canvas.size();
             let area = Rect::from_min_max(at(area.min), at(area.max));
@@ -1028,62 +1020,63 @@ impl Collages {
                 input.pointer.delta() != Vec2::ZERO,
             )
         });
-        let is_touch = ui.input(|input| input.any_touches());
         self.is_pressed = response.is_pointer_button_down_on() && self.seat_at(origin).is_some();
-        let is_pinned = matches!(self.choice.recipe.looks(kind), Looks::At(_));
+        let is_on_pin = self.is_on_pin(canvas, origin);
         if response.clicked() {
             let seat = self.seat_at(at);
-            if let Some(at) = at.filter(|_| seat.or(self.held).is_none() && is_pinned) {
-                self.pin(kind, canvas, at);
+            let pin = self
+                .pin()
+                .filter(|_| !is_on_pin && seat.or(self.held).is_none());
+            if let Some((_, at)) = pin.zip(at) {
+                self.begin();
+                self.look_at(kind, fraction(canvas, at));
+                self.settle();
             }
             // A second touch lets go of it.
             self.held = if seat == self.held { None } else { seat };
         } else if self.touch.is_none() {
             let (begins, is_long) = (response.drag_started(), response.long_touched());
-            let is_on_it = begins || is_long || response.is_pointer_button_down_on();
-            match self.seat_at(origin.filter(|_| is_on_it)) {
-                Some(seat) if begins && self.can_move() || is_long => {
+            let seat = self.seat_at(origin.filter(|_| begins || is_long));
+            match (seat, self.pin().zip(origin)) {
+                // The circle lies on the birds. Beside them, it comes to the finger.
+                (seat, Some((pin, origin)))
+                    if (begins || is_long) && (is_on_pin || seat.is_none()) =>
+                {
+                    let off = pin - fraction(canvas, origin);
+                    self.touch = Some(Touch::Aim(if is_on_pin { off } else { Point::default() }));
+                }
+                (Some(seat), _) if begins && self.can_move() || is_long => {
                     if !begins {
                         crate::buzz(10);
                     }
                     self.held = Some(seat);
                     // From here on, so that it does not jump.
                     self.touch = at.and_then(|at| self.carry(seat, canvas, at));
-                    if self.is_carrying() {
+                    if self.touch.is_some() {
                         self.fresh = None;
                     }
-                }
-                seat if begins || is_touch && is_on_it && seat.is_none() => {
-                    self.touch = Some(Touch::Fly);
                 }
                 _ => {}
             }
         }
         match (self.touch, at) {
-            (Some(Touch::Carry(bird, off)), Some(at)) if is_down => {
+            (Some(touch), Some(at)) if is_down => {
                 if has_moved {
                     self.begin();
-                    let at = fraction(canvas, at) + off;
-                    let at = Point::new(at.x.clamp(0.0, 1.0), at.y.clamp(0.0, 1.0));
-                    self.choice.hand(bird).at = Some(at);
+                    let at = fraction(canvas, at);
+                    match touch {
+                        Touch::Aim(off) => self.look_at(kind, at + off),
+                        Touch::Carry(bird, off) => {
+                            self.choice.hand(bird).at = Some(inside(at + off));
+                        }
+                    }
                 }
             }
-            (Some(Touch::Carry(..)), _) => {
+            (Some(_), _) => {
                 self.touch = None;
-                self.has_moved = self.before.is_some();
-                if self.has_moved {
-                    // What is being arranged would move all the others.
-                    self.outdated = self.ordered.as_ref().map_or(0, |(number, ..)| *number);
-                }
-                self.commit(|_| {});
+                self.settle();
             }
-            (Some(Touch::Fly), at) if !is_down => {
-                self.touch = None;
-                if let Some(at) = at.filter(|_| is_pinned && !response.clicked()) {
-                    self.pin(kind, canvas, at);
-                }
-            }
-            _ => {}
+            (None, _) => {}
         }
         if self.held.is_some() && !cx.settings.knows_collages {
             // The hint is not needed any more.
@@ -1101,8 +1094,14 @@ impl Collages {
         }
     }
 
-    fn is_carrying(&self) -> bool {
-        matches!(self.touch, Some(Touch::Carry(..)))
+    /// Keeps what was moved by hand, and has the picture made.
+    fn settle(&mut self) {
+        self.has_moved = self.before.is_some();
+        if self.has_moved {
+            // What is being arranged would move all the others.
+            self.outdated = self.ordered.as_ref().map_or(0, |(number, ..)| *number);
+        }
+        self.commit(|_| {});
     }
 
     fn carry(&self, seat: u32, canvas: Rect, at: Pos2) -> Option<Touch> {
@@ -1116,11 +1115,23 @@ impl Collages {
         Some(Touch::Carry(seat, off))
     }
 
-    /// Makes the birds look at a point all the time.
-    fn pin(&mut self, kind: Kind, canvas: Rect, at: Pos2) {
-        let at = fraction(canvas, at);
-        let at = Point::new(at.x.clamp(0.0, 1.0), at.y.clamp(0.0, 1.0));
-        self.commit(|choice| choice.recipe.tune(kind).looks = Some(Looks::At(at)));
+    /// The circle that the birds look at, in fractions of the canvas.
+    fn pin(&self) -> Option<Point> {
+        match self.choice.recipe.looks(self.kind()) {
+            Looks::At(at) if self.has_birds() => Some(at),
+            _ => None,
+        }
+    }
+
+    fn is_on_pin(&self, canvas: Rect, at: Option<Pos2>) -> bool {
+        /// How far from its middle the circle can be taken, in points.
+        const NEAR: f32 = 24.0;
+        let pin = self.pin().map(|pin| on_canvas(canvas, pin));
+        pin.zip(at).is_some_and(|(pin, at)| pin.distance(at) < NEAR)
+    }
+
+    fn look_at(&mut self, kind: Kind, at: Point) {
+        self.choice.recipe.tune(kind).looks = Some(Looks::At(inside(at)));
     }
 
     /// At most one line over the lower edge of the canvas: a problem, something to decide, or a hint.
@@ -1163,6 +1174,15 @@ impl Collages {
             return;
         }
         let kind = self.kind();
+        if pin == Some(self.middle()) {
+            pill(
+                ui,
+                canvas,
+                "Drag the circle, and the birds look at it",
+                None,
+            );
+            return;
+        }
         if let Some(pin) = pin.filter(|_| !self.stage.is_whole()) {
             let astray = self.stage.astray(&self.cast.birds, pin, aiming);
             if astray > 0 && 4 * astray >= self.count() && aiming.max_turn < FAR {
@@ -1272,7 +1292,7 @@ impl Collages {
 
     /// Orders what is not up to date.
     fn order(&mut self, ui: &Ui, collection: &Collection, canvas: Rect) {
-        if self.is_carrying() {
+        if self.touch.is_some() {
             return;
         }
         let ready = self.ready();
@@ -1516,6 +1536,11 @@ impl Collages {
         all.find(is_free).expect("there is a gap").into()
     }
 
+    /// Where the circle is that the birds look at.
+    pub fn pin_on_screen(&self) -> Option<[f32; 2]> {
+        Some(on_canvas(self.stage.canvas?, self.pin()?).into())
+    }
+
     pub fn birds(&self) -> usize {
         let arranged = self.stage.arranged.as_ref();
         arranged.map_or(0, |arranged| arranged.places.len())
@@ -1647,6 +1672,14 @@ fn fraction(canvas: Rect, at: Pos2) -> Point {
     Point::new(at.x, at.y)
 }
 
+fn on_canvas(canvas: Rect, at: Point) -> Pos2 {
+    canvas.min + vec2(at.x, at.y) * canvas.size()
+}
+
+fn inside(at: Point) -> Point {
+    Point::new(at.x.clamp(0.0, 1.0), at.y.clamp(0.0, 1.0))
+}
+
 /// A line of text over the lower edge of the canvas, with a button if there is something to do. Returns whether it was
 /// touched.
 fn pill(ui: &mut Ui, canvas: Rect, text: &str, button: Option<&str>) -> bool {
@@ -1690,9 +1723,7 @@ fn pill(ui: &mut Ui, canvas: Rect, text: &str, button: Option<&str>) -> bool {
     widgets::line(ui.painter(), at.x, right, bottom, ink());
     widgets::focus_ring(ui, &response, place);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 /// A line that moves along the lower edge of the canvas while the next picture is made.
