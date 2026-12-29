@@ -1200,6 +1200,27 @@ fn what_a_person_has_moved_is_not_arranged_anew() {
     assert!(moved(&third, &birds(&gui)) > 6);
 }
 
+/// The last cutouts can come while a finger is on its way to the handle.
+#[test]
+fn nothing_moves_away_while_a_bird_is_held() {
+    let mut gui = collages_at(60.0, [390.0, 664.0]);
+    rest(&mut gui);
+    let first = birds(&gui);
+    let (_, handle) = hold(&mut gui, None);
+    gui.state_mut().views.collages.cut_anew();
+    rest(&mut gui);
+    assert_eq!(moved(&first, &birds(&gui)), 0);
+    let now = gui.get_by_label("Turn the bird").rect().center();
+    assert!((now - handle).length() < 1.0, "{handle} {now}");
+    // Nor does it when the bird is let go.
+    click(&mut gui, "Done");
+    rest(&mut gui);
+    assert_eq!(moved(&first, &birds(&gui)), 0);
+    gui.state_mut().views.collages.cut_anew();
+    rest(&mut gui);
+    assert!(moved(&first, &birds(&gui)) > 6);
+}
+
 /// Birds that are cut out after a person has moved one would move all the others.
 #[test]
 fn late_birds_wait_until_they_are_asked_for() {

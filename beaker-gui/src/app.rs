@@ -1499,8 +1499,7 @@ impl App {
                 frame::strip(ui, &mut cx, parts.strip, verbs, &self.away);
             }
             // The strip goes down behind the places.
-            let progress = view.progress(ui.input(|input| input.time));
-            frame::band(ui, &mut cx, parts.band, progress);
+            frame::band(ui, &mut cx, parts.band, view.progress());
             if has_filters {
                 let (filters, open) = (&mut views.filters, &mut self.open.filters);
                 frame::drawer(ui, &mut cx, parts.drawer, filters, open);
