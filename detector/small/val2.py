@@ -34,8 +34,8 @@ sys.path[:0] = [
     str(HERE.parent),
     str(HERE.parents[1] / "evaluation" / "detector" / "small"),
 ]
-from data import Pack, decode
-from teachers import iou, shared
+from data import Pack, decode  # noqa: E402
+from teachers import iou, shared  # noqa: E402
 
 LOW, SURE = 0.35, 0.6
 CORNERS = ["x0", "y0", "x1", "y1"]

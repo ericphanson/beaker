@@ -26,9 +26,10 @@ if steps:
     if phase == "training":
         parts.append(f"training ends {end:%d %b %H:%MZ}")
 if levels:
-    show = lambda e: "/".join(
-        f"{e['levels'][k]:.1f}" for k in ("dev", "flocks", "val2")
-    )  # noqa: E731
+
+    def show(e):
+        return "/".join(f"{e['levels'][k]:.1f}" for k in ("dev", "flocks", "val2"))
+
     best = max(
         levels[1:] or levels, key=lambda e: e["levels"]["dev"] + e["levels"]["val2"]
     )

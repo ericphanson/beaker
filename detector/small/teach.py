@@ -28,8 +28,8 @@ sys.path[:0] = [
     str(HERE.parent),
     str(HERE.parents[1] / "evaluation" / "detector" / "small"),
 ]
-from data import BIRD, Pack, decode
-from teachers import LEAST, QUARTERS, WHOLE
+from data import BIRD, Pack, decode  # noqa: E402
+from teachers import LEAST, QUARTERS, WHOLE  # noqa: E402
 
 NOW, LARGE, SMALL = 576, 640, 672
 OTHER = 0.15  # the least score of other classes than birds
