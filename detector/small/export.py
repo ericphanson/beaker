@@ -119,6 +119,11 @@ def main() -> None:
     model.net.deploy()
     # Places at the edge of the photo have infinite anchors, which not every shader handles. 1e4 has the same effect.
     model.net.decoder.anchors = model.net.decoder.anchors.clamp(max=1e4)
+    # A bias of the keys adds the same number to all scores of a query, which the softmax cancels. In the published weights it
+    # is up to 159, and the scores are then close to the largest number in 16 bits, which some engines use.
+    for part in model.modules():
+        if isinstance(part, torch.nn.MultiheadAttention):
+            part.in_proj_bias.data[part.embed_dim : 2 * part.embed_dim] = 0
     network = Exported(model, args.others, args.birds).eval()
     photo = torch.randn(1, 3, args.side, args.side)
     with torch.inference_mode():

@@ -244,3 +244,11 @@ bits. At the end, that factor was 5e-29, all gradients were 0, and the weights d
 - **Unchanged:** the choices of the input size and thresholds, the criteria, and the use of the sealed photos.
 
 **Expectation:** at most 0.3 points more on both validation sets. The results had almost stopped rising, but the last part of a schedule usually helps a little.
+
+**Two changes of the export** (14:55 UTC, also before any result):
+
+- **No bias for the keys of the self-attention.** It adds the same number to all scores of a query, which the softmax cancels. Without it, the largest score in the decoder's last layer is 312 instead of 60,200, so that engines with 16
+  bits are safe. On 160 photos, the exported file with 32-bit weights finds the same 393 birds, and no box moves by more than 0.0004 pixels.
+- **5 or 8 bits.** To stay below 10 MB, some tensors get 5 bits. With the weights after 6.8 million samples, this file (9.8 MB) finds 382 birds in these photos, and a file with 8 bits everywhere (10.8 MB) finds 394, at the same threshold.
+  These photos are from the training, and the comparison is with the 32-bit file, not with labels. So we compare both files on `dev` and the second validation set, each with its own threshold. We take the larger one if it finds at least 0.3
+  points more on the second validation set. It would miss the limit of 10 MB, and we would report that.
