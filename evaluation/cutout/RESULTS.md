@@ -392,8 +392,24 @@ The second version looked better than the first in more photos than it looked wo
 failed criterion: the ranking could only have ruled out a version that looks worse.
 
 The complete tables are in [reports/sealed-3.md](./reports/sealed-3.md), and the ranking is in
-[labels/sealed-3-look.csv](./labels/sealed-3-look.csv). All parts of the test set have now been used, so the next model needs new test
-photos.
+[labels/sealed-3-look.csv](./labels/sealed-3-look.csv). All three parts of the test set have now been used. For later questions, there is a
+fourth part with photos from other sources ([PLAN-pieces.md](./PLAN-pieces.md#the-test-photos-sealed-4)).
+
+## Small separate pieces
+
+Beaker 0.7.0 kept all separate pieces inside the bounding box, while collages removed those with less than 3% of the bird's area and increased
+the contrast of the mask. Now there is one rule for both, which removes pieces with less than 0.5% of the area of the largest one. **It has only
+been evaluated on the validation photos so far.** The test photos have not been opened, and the criteria are in [PLAN-pieces.md](./PLAN-pieces.md).
+
+| 3,305 birds in the validation photos | Remove nothing | Below 0.5% (new) | Old rule for collages |
+|---|---|---|---|
+| Have a loose piece of background, at least 0.1% of the bird | 9.0% | 4.6% | 4.3% |
+| Have a loose piece of background, at least 1% of the bird | 2.8% | 2.8% | 1.8% |
+| Lost a part of at least 0.3% | – | 1.5% | 7.7% |
+| Lost a part of at least 1%, such as a foot or the end of the tail | – | 0.2% | 1.8% |
+
+Larger pieces of background remain, because pieces between 0.5% and 3% are more often a part of the bird than background, and we found no reliable way to
+tell them apart. The failure rate doesn't change.
 
 ## Limitations
 

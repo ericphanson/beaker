@@ -9,9 +9,11 @@
 
     uv run --with-requirements fetch.py python -I fetch.py DATA
 
-gets every photo of `files.parquet` into `DATA/dev`, `DATA/sealed-1`, `-2` and `-3`, and compares
-photos and labels with the list. `--rebuild PACK` makes the list anew: PACK is the folder with the
-packs of `detector/pack.py`, whose photos must not appear here.
+gets every photo of `files.parquet` into `DATA/dev`, `DATA/sealed-1`, `-2`, `-3` and `-4`, and
+compares photos and labels with the list. `--rebuild PACK` makes the list of the first four parts
+anew: PACK is the folder with the packs of `detector/pack.py`, whose photos must not appear here.
+`--add PACK` made the list of `sealed-4`, which came later and from other sources, and leaves the
+others as they are.
 
 A label is a PNG as large as its photo: 0 is background, 1 to 253 are birds, 254 is a bird that has
 only a box, 255 is a border that the annotators left open. Photos without birds have none, and
@@ -32,6 +34,7 @@ import zipfile
 from bisect import bisect
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -46,6 +49,7 @@ from scipy.io import loadmat
 
 HERE = Path(__file__).parent
 PARTS = ("dev", "sealed-1", "sealed-2", "sealed-3")
+LATER = "sealed-4"
 SALT = "beaker cutout 1"
 BOX_ONLY, OPEN = 254, 255
 
@@ -58,6 +62,14 @@ SBD = (
     "semantic_contours/benchmark.tgz"
 )
 COCO = "http://images.cocodataset.org/"
+IMAGENET_S = (
+    "https://github.com/LUSSeg/ImageNet-S/releases/download/ImageNet-S/"
+    "ImageNetS919-5f7f58ae1003d21da9409a8576bf7680.zip"
+)
+IMAGENET = f"{HUB}danaroth/imagenet_val/resolve/main/"
+IMAGENET_BOXES = f"{HUB}satabios/imagenet_val/resolve/main/ILSVRC2012_bbox_val_v3.tgz"
+OBJECTS_MASKS = f"{HUB}xdeng77/coconut_large/resolve/main/"
+OBJECTS_PHOTOS = f"{HUB}guozonghao96/objects365/resolve/main/patch50.tar.gz"
 
 BIRDS = {
     "Bird", "Blue jay", "Canary", "Chicken", "Duck", "Eagle", "Falcon", "Goose", "Magpie", "Ostrich",
@@ -77,6 +89,12 @@ SURROUND = {
 FORMATS = {".jpg": ("JPEG", "MPO"), ".png": ("PNG",)}
 SIDES = ("xmin", "ymin", "xmax", "ymax")
 COCO_BIRD, COCO_THINGS = 16, 90
+# WordNet's numbers of birds: from cock to hoatzin, from black grouse to toucan and duck to goose, and
+# from black swan to albatross. The mammals between them are not birds.
+IMAGENET_BIRDS = ((1514668, 1622779), (1795545, 1860187), (2002556, 2058221))
+IMAGENET_OPEN = 1000
+# The largest bird covers at least this share of a photo from Objects365. Most show only dots.
+OBJECTS_LEAST = 0.01
 COCO_WITHOUT = 3000
 OVIS_FRAMES = 4
 PHONE, NIGHT = 600, 400
@@ -438,28 +456,29 @@ def coconut(path: Path, wanted: set[int], shelf: Shelf) -> list[dict]:
                 size = (numbers.shape[1], numbers.shape[0])
                 label = numbered(shapes, size)
                 shelf.label(f"coco-{key}", label)
-                every = label > 0
-                near = max(3, round(0.03 * max(size)))
-                ring = (
-                    cv2.dilate(every.astype(np.uint8), np.ones((near, near), np.uint8))
-                    > 0
-                )
-                ring &= ~every
-                kinds = {s["id"]: s["category_id"] for s in segments}
-                counts = Counter(kinds.get(int(n), 0) for n in numbers[ring])
-                total = max(sum(counts.values()), 1)
-                share = {
-                    name: sum(counts[c] for c in classes) / total
-                    for name, classes in SURROUND.items()
-                }
-                entry |= dict(
-                    birds=count(label),
-                    flight=share["sky"] > 0.9,
-                    water=share["water"] > 0.5,
-                    branches=share["plants"] > 0.5,
-                )
+                entry |= dict(birds=count(label), **surroundings(numbers, segments))
             found.append(entry)
     return found
+
+
+def surroundings(numbers: np.ndarray, segments: list[dict]) -> dict[str, bool]:
+    """What lies round the birds of a photo of which every pixel has the number of a segment."""
+    kinds = {s["id"]: s["category_id"] for s in segments}
+    birds = [number for number, kind in kinds.items() if kind == COCO_BIRD]
+    every = np.isin(numbers, birds)
+    near = max(3, round(0.03 * max(numbers.shape)))
+    ring = cv2.dilate(every.astype(np.uint8), np.ones((near, near), np.uint8)) > 0
+    counts = Counter(kinds.get(int(n), 0) for n in numbers[ring & ~every])
+    total = max(sum(counts.values()), 1)
+    share = {
+        name: sum(counts[c] for c in classes) / total
+        for name, classes in SURROUND.items()
+    }
+    return dict(
+        flight=share["sky"] > 0.9,
+        water=share["water"] > 0.5,
+        branches=share["plants"] > 0.5,
+    )
 
 
 # ---------------------------------------------------------------- PASCAL VOC 2012, with SBD
@@ -556,9 +575,7 @@ def count(label: np.ndarray) -> int:
 
 def unpack(url: str, mode: str, raw: Path, folders: dict[str, str]):
     """Read an archive as it arrives, and keep what belongs to photos of birds."""
-    with get(url, stream=True) as answer, tarfile.open(
-        fileobj=answer.raw, mode=mode
-    ) as archive:
+    with streamed(url, mode) as archive:
         for member in archive:
             path = Path(member.name)
             folder = folders.get(path.parent.name)
@@ -800,6 +817,152 @@ def entity(raw: Path, shelf: Shelf):
             )
 
 
+# ---------------------------------------------------------------- ImageNet-S: the validation photos
+
+
+def imagenet(raw: Path, shelf: Shelf):
+    """Outlines of a kind of bird, not of single birds. Birds are told apart by their boxes, and
+    photos with boxes that meet are left out."""
+    raw = raw / "imagenet"
+    boxes = {}
+    with tarfile.open(table(IMAGENET_BOXES, raw / "boxes.tgz")) as archive:
+        for member in archive:
+            if member.isfile() and member.name.endswith(".xml"):
+                text = archive.extractfile(member).read().decode()
+                boxes[Path(member.name).stem] = [
+                    [int(re.search(f"<{side}>([^<]+)", bird)[1]) for side in SIDES]
+                    for bird in re.findall(r"<object>.*?</object>", text, re.S)
+                ]
+    archive = zipfile.ZipFile(table(IMAGENET_S, raw / "outlines.zip"))
+    drawn = {}
+    for name in archive.namelist():
+        found = re.search(
+            r"validation-segmentation/n(\d+)/ILSVRC2012_val_(\d+)\.png$", name
+        )
+        if found and any(a <= int(found[1]) <= b for a, b in IMAGENET_BIRDS):
+            around = boxes[f"ILSVRC2012_val_{found[2]}"]
+            if not any(meets(a, b) for i, a in enumerate(around) for b in around[:i]):
+                drawn[found[2]] = name, around
+
+    def fetch(key):
+        folder = f"ILSVRC2012_val_{(int(key) - 1) // 10000:04d}"
+        url = f"{IMAGENET}{folder}/ILSVRC2012_val_{key}.JPEG"
+        return shelf.photo(f"in-{key}.jpg", lambda: get(url).content)
+
+    with ThreadPoolExecutor(4) as pool:
+        data = list(pool.map(fetch, drawn))
+    for (key, (name, around)), photo in zip(drawn.items(), data):
+        if photo is None:
+            continue
+        colors = np.asarray(opened(archive.read(name)).convert("RGB")).astype(np.int64)
+        numbers = colors @ np.array([1, 256, 0])
+        size = opened(photo).size
+        if numbers.shape != (size[1], size[0]):
+            shelf.drop(f"in-{key}.jpg")
+            continue
+        bird = (numbers > 0) & (numbers != IMAGENET_OPEN)
+        shapes = [bird]
+        if len(around) > 1:
+            shapes = []
+            for left, top, right, bottom in around:
+                inside = np.zeros(bird.shape, bool)
+                inside[top : bottom + 1, left : right + 1] = True
+                shapes.append(bird & inside)
+        label = numbered(shapes, size)
+        # Outside of all boxes nobody knows which bird it is.
+        label[(numbers == IMAGENET_OPEN) | (bird & (label == 0))] = OPEN
+        if not count(label):
+            continue
+        shelf.label(f"in-{key}", label)
+        yield dict(
+            id=f"in-{key}",
+            source="imagenet-s",
+            licence="ImageNet terms; outlines: ImageNet-S",
+            group=f"photo in-{key}",
+            birds=count(label),
+            complete=count(label) == len(around),
+        )
+
+
+# ---------------------------------------------------------------- COCONut's photos of Objects365
+
+
+def objects365(raw: Path, shelf: Shelf):
+    """One of the archives with photos of Objects365, of which COCONut-L has the outlines."""
+    raw = raw / "objects365"
+    done = raw / "birds.json"
+    if not done.exists() or shelf.lacks("objects365", shelf.photos, ".jpg"):
+        truth = json.loads(
+            table(
+                OBJECTS_MASKS + "panseg_object365_train_v2.json", raw / "truth.json"
+            ).read_bytes()
+        )
+        segments = {}
+        for drawn in truth["annotations"]:
+            name = drawn.get("object365_file_name") or drawn.get("object365_name")
+            kinds = {s["category_id"] for s in drawn["segments_info"]}
+            if COCO_BIRD in kinds:
+                name = Path(name or drawn["file_name"]).stem
+                segments[name] = drawn["segments_info"]
+        maps = {}
+        with streamed(OBJECTS_MASKS + "panoptic_object365.tar", "r|") as archive:
+            for member in archive:
+                if member.isfile() and Path(member.name).stem in segments:
+                    maps[Path(member.name).stem] = archive.extractfile(member).read()
+        found = []
+        with streamed(OBJECTS_PHOTOS, "r|gz") as archive:
+            for member in archive:
+                name = Path(member.name).stem
+                if not member.isfile() or name not in maps:
+                    continue
+                colors = np.asarray(opened(maps[name]).convert("RGB")).astype(np.int64)
+                numbers = colors @ np.array([1, 256, 65536])
+                birds = [
+                    s["id"] for s in segments[name] if s["category_id"] == COCO_BIRD
+                ]
+                shapes = [numbers == bird for bird in birds]
+                if max(shape.mean() for shape in shapes) < OBJECTS_LEAST:
+                    continue
+                key = "o365-" + name.split("_")[-1]
+                photo = shelf.photo(
+                    key + ".jpg", lambda: archive.extractfile(member).read()
+                )
+                if photo is None:
+                    continue
+                size = opened(photo).size
+                height, width = numbers.shape
+                if abs(size[0] / size[1] / (width / height) - 1) > 0.01:
+                    shelf.drop(key + ".jpg")
+                    continue
+                label = numbered([resized(shape, size) for shape in shapes], size)
+                shelf.label(key, label)
+                around = surroundings(numbers, segments[name])
+                found.append(dict(id=key, birds=count(label), **around))
+        if shelf.wanted is None:
+            done.write_text(json.dumps(found))
+    else:
+        found = json.loads(done.read_text())
+    for entry in found:
+        yield dict(
+            entry,
+            source="objects365",
+            url=OBJECTS_PHOTOS,
+            licence="Flickr terms",
+            group="photo " + entry["id"],
+            complete=True,
+        )
+
+
+@contextmanager
+def streamed(url: str, mode: str):
+    """An archive that is read as it arrives and not kept."""
+    with (
+        get(url, stream=True) as answer,
+        tarfile.open(fileobj=answer.raw, mode=mode) as archive,
+    ):
+        yield archive
+
+
 # ---------------------------------------------------------------- iNaturalist: phones and nights
 
 
@@ -968,20 +1131,24 @@ def trained_thumbnails(raw: Path, pack: Path) -> tuple[list[str], np.ndarray]:
     """Thumbnails of what the detector was trained or tested on, and of what BiRefNet was trained
     on: DUTS, HRSOD and UHRSD. Its other sets are people, DIS5K, and HRS10K, which has no download.
     """
-    saved = []
-    for name, read in (("pack", packed), ("birefnet", of_birefnet)):
-        path = raw / f"thumbnails-{name}.npz"
-        if not path.exists():
-            names, small = zip(*read(raw, pack))
-            np.savez(path, names=np.array(names), small=np.stack(small))
-        saved.append(np.load(path))
-    return (
-        [name for part in saved for name in part["names"].tolist()],
-        np.concatenate([part["small"] for part in saved]),
-    )
+    sets = [
+        kept(raw, "pack", lambda: packed(pack)),
+        kept(raw, "birefnet", lambda: of_birefnet(raw)),
+    ]
+    return sum((names for names, _ in sets), []), np.concatenate([s for _, s in sets])
 
 
-def packed(_, pack: Path):
+def kept(raw: Path, name: str, read) -> tuple[list[str], np.ndarray]:
+    """Names and thumbnails, which are only made once."""
+    path = raw / f"thumbnails-{name}.npz"
+    if not path.exists():
+        names, small = zip(*read())
+        np.savez(path, names=np.array(names), small=np.stack(small))
+    saved = np.load(path)
+    return saved["names"].tolist(), saved["small"]
+
+
+def packed(pack: Path):
     for part in ("train", "test"):
         rows = pl.read_parquet(
             pack / f"{part}.parquet", columns=["offset", "size", "id"]
@@ -996,7 +1163,7 @@ def packed(_, pack: Path):
             yield from pool.map(read, rows.iter_rows())
 
 
-def of_birefnet(raw: Path, _):
+def of_birefnet(raw: Path):
     for part in ("TR", "TE"):
         url = f"https://saliencydetection.net/duts/download/DUTS-{part}.zip"
         archive = zipfile.ZipFile(table(url, raw / "duts" / f"{part}.zip"))
@@ -1140,6 +1307,10 @@ def collect(raw: Path, shelf: Shelf, trained: set[str]) -> list[dict]:
     return entries
 
 
+def collect_later(raw: Path, shelf: Shelf) -> list[dict]:
+    return [*imagenet(raw, shelf), *objects365(raw, shelf)]
+
+
 def rebuild(data: Path, pack: Path) -> pl.DataFrame:
     raw, shelf = data / "raw", Shelf(data / "all")
     rows = pl.concat(
@@ -1242,6 +1413,10 @@ def rebuild(data: Path, pack: Path) -> pl.DataFrame:
         # An address that follows from the id is not repeated.
         if row["source"] in PATTERNS:
             row["url"] = None
+    return listed(rows)
+
+
+def listed(rows: list[dict]) -> pl.DataFrame:
     columns = {
         "id": pl.String, "split": pl.String, "source": pl.String, "group": pl.Int32,
         "sha256": pl.String, "label": pl.String, "bytes": pl.Int32, "width": pl.Int16,
@@ -1256,12 +1431,46 @@ def rebuild(data: Path, pack: Path) -> pl.DataFrame:
     ).sort("source", "id")
 
 
+def add(data: Path, pack: Path, files: pl.DataFrame) -> pl.DataFrame:
+    """The photos of LATER: all from its sources, except those that are in an earlier part or in the
+    detector's pack, or twice."""
+    raw, shelf = data / "raw", Shelf(data / "all")
+    entries = collect_later(raw, shelf)
+    names = {path.stem: path.name for path in shelf.photos.iterdir()}
+    for entry in entries:
+        entry |= measured(shelf, names[entry["id"]], entry["birds"])
+    small = np.stack([entry.pop("small") for entry in entries])
+
+    def earlier():
+        for split in PARTS:
+            for path in sorted((data / split / "photos").iterdir()):
+                yield path.stem, thumbnail(path.read_bytes())
+
+    known = [kept(raw, "parts", earlier), kept(raw, "pack", lambda: packed(pack))]
+    out = {i for _, theirs in known for i, _, _ in twins(small, theirs)}
+    print("in an earlier part or known to the detector:", len(out))
+    group = list(range(len(entries)))
+    for i, j, alike in twins(small, small, same=True):
+        if alike > SAME:
+            out.add(j)
+        group = [group[i] if g == group[j] else g for g in group]
+    first = files["group"].max() + 1
+    rows = [
+        entry | dict(split=LATER, group=first + group[i])
+        for i, entry in enumerate(entries)
+        if i not in out
+    ]
+    print(LATER, Counter(row["source"] for row in rows), "left out:", len(out))
+    return pl.concat([files, listed(rows)])
+
+
 PATTERNS = {
     "open-images",
     "open-images-no-bird",
     "coconut",
     "coco-no-bird",
     "coco-no-object",
+    "imagenet-s",
 }
 
 
@@ -1290,7 +1499,7 @@ def check(data: Path, files: pl.DataFrame) -> dict[str, str]:
     wrong = {}
     found = {
         path.stem: path
-        for split in PARTS
+        for split in (*PARTS, LATER)
         for path in (data / split / "photos").glob("*")
     }
     for name, split, photo, drawn in files.select(
@@ -1317,18 +1526,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("data", type=Path)
     parser.add_argument("--rebuild", type=Path, metavar="PACK")
+    parser.add_argument("--add", type=Path, metavar="PACK")
     args = parser.parse_args()
     cv2.setNumThreads(2)
+    files = pl.read_parquet(HERE / "files.parquet")
     if args.rebuild:
         gather(args.data)
-        files = rebuild(args.data, args.rebuild)
+        later = files.filter(pl.col("split") == LATER)
+        files = pl.concat([rebuild(args.data, args.rebuild), later])
+    if args.add:
+        files = add(args.data, args.add, files.filter(pl.col("split") != LATER))
+    if args.rebuild or args.add:
         files.write_parquet(
             HERE / "files.parquet", compression="zstd", compression_level=19
         )
         place(args.data, files)
-    files = pl.read_parquet(HERE / "files.parquet")
     wrong = check(args.data, files)
-    if wrong and not args.rebuild:
+    if wrong and not args.rebuild and not args.add:
         chosen = args.data / "raw" / "inaturalist" / "chosen.json"
         if not chosen.exists():
             chosen.parent.mkdir(parents=True, exist_ok=True)
@@ -1344,7 +1558,11 @@ def main():
             chosen.write_text(json.dumps(found))
         sources = dict(files.select("id", "source").iter_rows())
         wanted = {name: sources[name] for name in wrong}
-        collect(args.data / "raw", Shelf(args.data / "all", wanted), set())
+        shelf = Shelf(args.data / "all", wanted)
+        if any(name.startswith(("in-", "o365-")) for name in wrong):
+            collect_later(args.data / "raw", shelf)
+        if any(not name.startswith(("in-", "o365-")) for name in wrong):
+            collect(args.data / "raw", shelf, set())
         place(args.data, files)
         wrong = check(args.data, files)
     raise SystemExit(1 if wrong else 0)

@@ -47,8 +47,8 @@ import numpy as np
 import polars as pl
 
 HERE = Path(__file__).resolve().parent
-PARTS = ("dev", "sealed-1", "sealed-2", "sealed-3")
-OUTLINED = ("coconut", "entityseg")
+PARTS = ("dev", "sealed-1", "sealed-2", "sealed-3", "sealed-4")
+OUTLINED = ("coconut", "entityseg", "imagenet-s", "objects365")
 WITHOUT = ("coco-no-bird", "coco-no-object")
 WITHOUT_BY_VOTE = "open-images-no-bird"
 SAMPLE = 240  # photos without birds on the sheets of a part

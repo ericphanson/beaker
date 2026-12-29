@@ -21,10 +21,7 @@
 
 use anyhow::Result;
 use image::imageops::{crop_imm, thumbnail};
-use image::{GrayImage, Luma, RgbImage, RgbaImage};
-use imageproc::distance_transform::Norm;
-use imageproc::morphology::dilate;
-use imageproc::region_labelling::{connected_components, Connectivity};
+use image::{GrayImage, RgbaImage};
 use moxcms::{CmsError, ColorProfile, Layout as Channels, TransformOptions};
 
 pub use beaker_collage::*;
@@ -47,15 +44,6 @@ const SPARE: f32 = 6.0;
 const PATTERN: f32 = 250_000.0;
 /// Opacity that counts as part of a bird: a tenth can hardly be seen.
 const VISIBLE: u8 = 25;
-/// Longest side of the picture on which pieces are found.
-const OUTLINE: f32 = 256.0;
-/// Below the first opacity there is haze, not bird, and above the second there is only bird.
-const LEVELS: [f32; 2] = [0.35, 0.8];
-/// A piece that stands apart and has less than this fraction of the bird is a leaf or a twig. Larger
-/// ones are the tail, or a wing, behind a branch.
-const SPECK: f32 = 0.03;
-/// How far soft edges reach out from solid parts, in pixels of the reduced picture.
-const SOFT: u8 = 3;
 
 /// Cuts the birds out of a photo. Birds that overlap stay together as one. `None` for those that do not
 /// stand out from the background.
@@ -116,8 +104,8 @@ async fn cut_group(
     } else {
         let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
         least = LEAST_SPAN * boxes.iter().map(|b| b.area()).sum::<f32>();
-        let mut mask = cutter.mask_async(photo, Some(&boxes)).await?;
-        (cut_tidily(&photo.pixels, &mut mask), mask)
+        let mask = cutter.mask_async(photo, Some(&boxes)).await?;
+        (cut(&photo.pixels, &mask), mask)
     };
     let is_clear = |span: &PixelRect| span.width as f32 * span.height as f32 >= least;
     let Some(bounds) = bounds(&mask, VISIBLE).filter(is_clear) else {
@@ -321,61 +309,9 @@ pub fn save_memory<'a>(
     }
 }
 
-/// Cuts out the bird that a mask shows, and tidies the mask.
-fn cut_tidily(photo: &RgbImage, alpha: &mut GrayImage) -> RgbaImage {
-    // First, as a harder edge hides which colours are partly those of the background.
-    let mut cutout = cut(photo, alpha);
-    tidy(alpha);
-    for (pixel, alpha) in cutout.pixels_mut().zip(alpha.iter()) {
-        pixel.0[3] = *alpha;
-    }
-    cutout
-}
-
-/// Clears haze, and specks that stand apart.
-fn tidy(alpha: &mut GrayImage) {
-    let [dark, light] = LEVELS;
-    let levels: [u8; 256] =
-        std::array::from_fn(|a| ((a as f32 / 255.0 - dark) / (light - dark) * 255.0) as u8);
-    alpha.iter_mut().for_each(|a| *a = levels[usize::from(*a)]);
-    let (width, height) = alpha.dimensions();
-    let solid = reduced(alpha);
-    let pieces = connected_components(&solid, Connectivity::Eight, Luma([0]));
-    let mut sizes = vec![0; pieces.iter().max().map_or(0, |last| *last as usize) + 1];
-    pieces.iter().for_each(|&piece| sizes[piece as usize] += 1);
-    sizes[0] = 0;
-    let least = SPECK * sizes.iter().sum::<i32>() as f32;
-    let bird = GrayImage::from_fn(solid.width(), solid.height(), |x, y| {
-        let size = sizes[pieces.get_pixel(x, y).0[0] as usize];
-        Luma([if size as f32 > least { 255 } else { 0 }])
-    });
-    let near = dilate(&bird, Norm::LInf, SOFT);
-    let visible = alpha.enumerate_pixels_mut().filter(|(.., a)| a.0[0] > 0);
-    for (x, y, a) in visible {
-        let (x, y) = (x * near.width() / width, y * near.height() / height);
-        a.0[0] = a.0[0].min(near.get_pixel(x, y).0[0]);
-    }
-}
-
-/// A small picture of where the bird is, with its thin parts.
-fn reduced(alpha: &GrayImage) -> GrayImage {
-    let (width, height) = alpha.dimensions();
-    let share = (OUTLINE / width.max(height) as f32).min(1.0);
-    let [columns, rows] = [width, height].map(|side| (side as f32 * share).ceil() as u32);
-    let mut small = GrayImage::new(columns, rows);
-    for (y, row) in alpha.rows().enumerate() {
-        for (x, _) in row.enumerate().filter(|(_, a)| a.0[0] >= 128) {
-            let (x, y) = (x as u32 * columns / width, y as u32 * rows / height);
-            small.put_pixel(x, y, Luma([255]));
-        }
-    }
-    small
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::Rgb;
 
     #[test]
     fn a_single_bird_brings_what_is_known_about_it() {
@@ -412,40 +348,6 @@ mod tests {
         assert!(width * height >= 200_000, "{width}x{height}");
     }
 
-    #[test]
-    fn a_dark_bird_brings_no_bright_edge_from_the_sky() {
-        // The edge gets softer from 100 on, over 20 pixels.
-        let opacity = |x: u32| 255 - (x.clamp(100, 120) - 100) * 255 / 20;
-        let photo = RgbImage::from_fn(200, 200, |x, _| Rgb([(255 - opacity(x)) as u8; 3]));
-        let mut alpha = GrayImage::from_fn(200, 200, |x, _| Luma([opacity(x) as u8]));
-        let cutout = cut_tidily(&photo, &mut alpha);
-        let seen = cutout.pixels().filter(|p| p.0[3] > 0);
-        let brightest = seen.map(|p| p.0[0]).max();
-        assert!(brightest < Some(20), "{brightest:?}");
-    }
-
-    #[test]
-    fn haze_and_specks_go_and_the_tail_behind_a_branch_stays() {
-        // A bird, its tail, a speck, thick haze round it, and thin haze.
-        let mut alpha = GrayImage::from_fn(600, 400, |x, y| {
-            let in_box = |left, top, side| {
-                (left..left + side).contains(&x) && (top..top + side).contains(&y)
-            };
-            Luma([match () {
-                () if in_box(100, 100, 200) => 250,
-                () if in_box(450, 100, 50) => 250,
-                () if in_box(580, 380, 15) => 250,
-                () if in_box(450, 250, 150) => 140,
-                () if x < 100 => 70,
-                () => 0,
-            }])
-        });
-        tidy(&mut alpha);
-        let at = |x, y| alpha.get_pixel(x, y).0[0];
-        assert_eq!((at(150, 150), at(475, 125)), (255, 255));
-        assert_eq!((at(50, 150), at(585, 385), at(500, 320)), (0, 0, 0));
-    }
-
     /// Where the time of a photo goes, with one thread as in many browsers:
     /// `RAYON_NUM_THREADS=1 cargo test --release --lib collage::tests::speed -- --ignored --nocapture`
     #[test]
@@ -468,15 +370,10 @@ mod tests {
             )];
             for _ in 0..3 {
                 let start = Instant::now();
-                let mut mask = cutter.mask(&photo, Some(&boxes)).unwrap();
+                let mask = cutter.mask(&photo, Some(&boxes)).unwrap();
                 let masked = start.elapsed();
-                let mut cutout = cut(&photo.pixels, &mask);
+                let cutout = cut(&photo.pixels, &mask);
                 let cleaned = start.elapsed();
-                tidy(&mut mask);
-                let tidied = start.elapsed();
-                for (pixel, alpha) in cutout.pixels_mut().zip(mask.iter()) {
-                    pixel.0[3] = *alpha;
-                }
                 let PixelRect {
                     x,
                     y,
@@ -486,11 +383,10 @@ mod tests {
                 let bird = crop_imm(&cutout, x, y, width, height).to_image();
                 assert!(Bird::new(bird, About::default()).is_some());
                 println!(
-                    "{:>2} MP: mask {masked:.1?}, colors {:.1?}, tidy {:.1?}, bird {:.1?}",
+                    "{:>2} MP: mask {masked:.1?}, colors {:.1?}, bird {:.1?}",
                     photo.pixels.width() * photo.pixels.height() / 1_000_000,
                     cleaned - masked,
-                    tidied - cleaned,
-                    start.elapsed() - tidied
+                    start.elapsed() - cleaned
                 );
             }
         }

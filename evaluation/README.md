@@ -49,8 +49,8 @@ Failures are documented where users will see them, together with the other limit
 
 ### Terms
 
-- The scripts and plans call the validation set `dev`. The three parts of the test set are called `test1` to `test3` or
-  `sealed-1` to `sealed-3`, and using one of them is called "opening" it.
+- The scripts and plans call the validation set `dev`. The parts of the test set are called `test1` to `test3` or
+  `sealed-1` to `sealed-4`, and using one of them is called "opening" it.
 - Each plan defines when exactly a rule *passes* or *fails*. If the confidence interval is too wide to tell, the result
   is *undecided*, which does not count as a pass.
 

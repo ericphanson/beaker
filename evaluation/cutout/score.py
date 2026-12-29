@@ -16,7 +16,7 @@
     measure VARIANT PART            compare with the outlines; writes a table with a row per photo
     report PART VARIANT [OTHER...]  sum up, OTHER against VARIANT; several parts: sealed-1+sealed-2
 
-PART is dev, sealed-1, sealed-2 or sealed-3. Results are in DATA/runs/VARIANT/PART. `report` shows a
+PART is dev or sealed-1 to sealed-4. Results are in DATA/runs/VARIANT/PART. `report` shows a
 sealed part only with `--open "QUESTION"`, and then notes that in OPENED.md. What is measured, and
 why, is in PLAN.md.
 """
@@ -43,7 +43,7 @@ import polars as pl
 from scipy.stats import beta
 
 HERE = Path(__file__).resolve().parent
-SEALED = ("sealed-1", "sealed-2", "sealed-3")
+SEALED = ("sealed-1", "sealed-2", "sealed-3", "sealed-4")
 PARTS = ("dev", *SEALED)
 BOX_ONLY, OPEN = 254, 255
 

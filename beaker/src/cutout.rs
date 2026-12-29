@@ -5,7 +5,8 @@ use fast_image_resize::images::TypedImage;
 use fast_image_resize::pixels::F32;
 use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
 use image::imageops::crop_imm;
-use image::{GrayImage, Rgb, RgbImage, RgbaImage};
+use image::{GrayImage, Luma, Rgb, RgbImage, RgbaImage};
+use imageproc::region_labelling::{connected_components, Connectivity};
 use ndarray::{Array2, ArrayView2, Axis, Ix4};
 use rayon::prelude::*;
 
@@ -23,6 +24,10 @@ const TRIM_MARGIN: f32 = 0.05;
 /// Boxes that end this close to the edge of the photo are extended to the edge, as a fraction of the longer side of the
 /// box. Boxes are not exact, so a strip would otherwise be missing from birds that are cut off by the edge.
 const AT_EDGE: f32 = 0.01;
+
+/// Pieces of a cutout that are smaller than this fraction of its largest piece are removed. They are bits of leaves and
+/// twigs, or claws behind a branch. Larger ones are more often a foot or the end of the tail than background.
+const SPECK: f32 = 0.005;
 
 /// Minimum opacity for a pixel to count as part of the subject.
 pub const HALF: u8 = 128;
@@ -60,7 +65,7 @@ impl Cutter {
     }
 
     /// Computes a mask with the size of the photo, in which 0 is background and 255 is opaque. With `boxes`, the model
-    /// is run once for each bird and the results are merged. Without `boxes`, the mask shows the main subject of the
+    /// is run once for each bird, small pieces apart from the bird are removed, and the results are merged. Without `boxes`, the mask shows the main subject of the
     /// whole photo. For that, use `models::ANY_SUBJECT`: the default model takes the whole photo for the bounding box of a
     /// bird, which often leaves parts of the background. Areas that are transparent in the photo are always 0.
     #[cfg(not(target_arch = "wasm32"))]
@@ -94,6 +99,7 @@ impl Cutter {
             };
             let mut opacity = self.look(pixels, view, region).await?;
             clear_outside(&mut opacity, &up_to_the_edge(&region, width, height), view);
+            clear_specks(&mut opacity);
             join(&mut mask, view, opacity.view())?;
         }
         for (seen, own) in mask
@@ -187,6 +193,43 @@ fn clear_outside(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect)
             *value = 0.0;
         }
     }
+}
+
+/// Clears pieces that are smaller than `SPECK`, along with their soft edges, and haze that is not connected to any piece.
+fn clear_specks(opacity: &mut Array2<f32>) {
+    let (rows, columns) = opacity.dim();
+    let solid = GrayImage::from_fn(columns as u32, rows as u32, |x, y| {
+        Luma([u8::from(opacity[(y as usize, x as usize)] >= 0.5)])
+    });
+    let pieces = connected_components(&solid, Connectivity::Eight, Luma([0])).into_raw();
+    let mut pieces = Array2::from_shape_vec((rows, columns), pieces).expect("the same size");
+    let mut sizes = vec![0_u32; pieces.iter().max().map_or(0, |last| *last as usize) + 1];
+    let mut reached = Vec::new();
+    for (place, &piece) in pieces.indexed_iter().filter(|(_, piece)| **piece > 0) {
+        sizes[piece as usize] += 1;
+        reached.push(place);
+    }
+    // A soft pixel belongs to the piece from which it is reached first.
+    let mut next = 0;
+    while let Some(&(y, x)) = reached.get(next) {
+        next += 1;
+        let piece = pieces[(y, x)];
+        for y in y.saturating_sub(1)..(y + 2).min(rows) {
+            for x in x.saturating_sub(1)..(x + 2).min(columns) {
+                if pieces[(y, x)] == 0 && opacity[(y, x)] > 0.0 {
+                    pieces[(y, x)] = piece;
+                    reached.push((y, x));
+                }
+            }
+        }
+    }
+    let least = SPECK * sizes.iter().max().map_or(0.0, |largest| *largest as f32);
+    opacity.zip_mut_with(&pieces, |value, &piece| {
+        // Haze has the number 0, and that no size.
+        if (sizes[piece as usize] as f32) < least {
+            *value = 0.0;
+        }
+    });
 }
 
 /// Merges the opacity from `view` into the mask. If views overlap, the higher opacity is used.
@@ -446,7 +489,7 @@ fn unmix(seen: Color, alpha: f32, (subject, background): Pair) -> Pair {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use image::{Luma, Rgba};
+    use image::Rgba;
 
     use super::*;
 
@@ -491,6 +534,36 @@ pub(crate) mod tests {
             let inside = (5..25).contains(&x) && (10..20).contains(&y);
             assert_eq!(*value, f32::from(u8::from(inside)), "{x}, {y}");
         }
+    }
+
+    #[test]
+    fn specks_and_haze_go_and_the_tail_behind_a_branch_stays() {
+        let bird = |x: usize, y: usize| {
+            let within = |left: usize, top: usize, side: usize| {
+                (left..left + side).contains(&x) && (top..top + side).contains(&y)
+            };
+            // The body has 1,600 pixels, the end of the tail 9 and the speck 4. Each has a soft edge.
+            if within(10, 10, 40) || within(60, 30, 3) || within(60, 60, 2) {
+                1.0
+            } else if within(9, 9, 42) || within(59, 29, 5) || within(59, 59, 4) {
+                0.3
+            } else if within(80, 0, 15) {
+                0.4
+            } else {
+                0.0
+            }
+        };
+        let mut opacity = Array2::from_shape_fn((70, 100), |(y, x)| bird(x, y));
+        clear_specks(&mut opacity);
+        for ((y, x), value) in opacity.indexed_iter() {
+            let is_gone = x >= 80 || (x >= 55 && y >= 55);
+            let expected = if is_gone { 0.0 } else { bird(x, y) };
+            assert_eq!(*value, expected, "{x}, {y}");
+        }
+        // Something that the model is not sure about anywhere stays.
+        let mut unsure = Array2::from_elem((5, 5), 0.4);
+        clear_specks(&mut unsure);
+        assert_eq!(unsure, Array2::from_elem((5, 5), 0.4));
     }
 
     #[test]
@@ -655,10 +728,13 @@ pub(crate) mod tests {
     #[ignore = "a measurement"]
     fn speed() {
         let (width, height) = (5184, 3888);
-        let small =
-            Array2::from_shape_fn((1024, 1024), |(y, x)| disk(x as u32, y as u32, 1024, 3.0));
+        let mut small =
+            Array2::from_shape_fn((768, 768), |(y, x)| disk(x as u32, y as u32, 768, 3.0));
         let photo = RgbImage::from_fn(width, height, |x, y| Rgb([x as u8, y as u8, (x ^ y) as u8]));
         for _ in 0..3 {
+            let start = std::time::Instant::now();
+            clear_specks(&mut small);
+            let cleared = start.elapsed();
             let start = std::time::Instant::now();
             let mut mask = GrayImage::new(width, height);
             join(&mut mask, rect(0, 0, width, height), small.view()).unwrap();
@@ -667,7 +743,7 @@ pub(crate) mod tests {
             let cut_time = start.elapsed() - joined;
             let flat = on_background(&cutout, [255; 3]);
             println!(
-                "20 MP: mask {joined:.0?}, cut {cut_time:.0?}, background {:.0?}, {} soft pixels",
+                "20 MP: specks {cleared:.1?}, mask {joined:.0?}, cut {cut_time:.0?}, background {:.0?}, {} soft pixels",
                 start.elapsed() - joined - cut_time,
                 mask.iter().filter(|a| (1..255).contains(*a)).count()
             );
