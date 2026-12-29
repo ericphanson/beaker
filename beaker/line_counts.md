@@ -1,7 +1,7 @@
 ## Summary
 
-- **Cutout Main Code**: 479 (Tests: 232)  
-- **Detect Main Code**: 888 (Tests: 875)  
-- **Common Main Code**: 46835 (Tests: 14186)  
-- **Total Main Code**: 48218 (Reported: 48218)  
+- **Cutout Main Code**: 483 (Tests: 232)  
+- **Detect Main Code**: 895 (Tests: 875)  
+- **Common Main Code**: 46897 (Tests: 14228)  
+- **Total Main Code**: 48291 (Reported: 48291)  
 ✅ Totals match.

@@ -5,7 +5,7 @@
 # ///
 """Convert beaker's released models to Core ML "plans", which beaker uses to run them on the GPU of a Mac.
 
-    tools/coreml.py detect|cutout|any_subject|identify [--model FILE.onnx] [--package FOLDER]
+    tools/coreml.py detect|small_detect|cutout|any_subject|identify [--model FILE.onnx] [--package FOLDER]
 
 This writes `beaker/src/engines/coreml/MODEL.plan`, which is embedded in the binary. A plan is a compiled Core ML model
 without its weights. It contains the position of each weight in the released ONNX file instead, so that users don't have
@@ -54,6 +54,7 @@ TARGET = ct.target.macOS15  # the first version with `scaled_dot_product_attenti
 # except for their features: values that depend on a `TopK` and have at most SMALL numbers.
 SMALL = 60_000
 MODELS = {
+    # A preview of the next detector, so pass the file with `--model`
     "small_detect": ("small-detector-preview-672.onnx", None, None),
     "detect": (
         "bird-orientation-detector-v2.1.0-1320f5f27b3682a1837531ac303c54ea.onnx",
@@ -343,7 +344,8 @@ class Converter:
         value = constant(self.values[self.node.input[1]])
         value = mb.const(val=value) if is_known(value) else value
         extra = {} if bias is None else {"attn_mask": bias.astype(np.float32)}
-        key = mb.transpose(x=key, perm=[*range(len(key.shape) - 2), -1, -2])
+        rank = len(key.shape)
+        key = mb.transpose(x=key, perm=[*range(rank - 2), rank - 1, rank - 2])
         return mb.scaled_dot_product_attention(
             query=query, key=key, value=value, **extra
         )
@@ -706,7 +708,7 @@ def tensors(model: onnx.ModelProto, file: bytes):
             scale = numpy_helper.to_array(stored[times.input[1]])
             wide = wide * scale
             source["scales"] = place(times.input[1])
-            source["by_column"] = scale.shape[0] == 1
+            source["by_column"] = scale.shape[1] > 1
         yield source, wide
 
 
