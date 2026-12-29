@@ -38,6 +38,16 @@ const KNOWN: &[Known] = &[
         md5: "b32cb822362984afa60a2b42c072dc73",
         bytes: 1_982_558,
     },
+    #[cfg(not(target_os = "macos"))]
+    Known {
+        role: Role::Identify,
+        name: "bird-species-model-v2.0.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0.onnx",
+        md5: "7db2d82d47cedc5852911bd2816bf9f9",
+        bytes: 21_143_738,
+    },
+    // The engine for Core ML only has a plan for this larger version so far.
+    #[cfg(target_os = "macos")]
     Known {
         role: Role::Identify,
         name: "bird-species-model-v1.0.0",
@@ -86,11 +96,11 @@ const KNOWN: &[Known] = &[
     },
     Known {
         role: Role::Identify,
-        name: "bird-species-model-v1.0.0-web",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/bird-species-model-v1.0.0-web.onnx",
-        md5: "5dc3c508016858c61633f890ac523579",
-        sha256: "27d45dfe27d4d51c871d188ece19287a0fc78417175ea2d2be2d811db64a8232",
-        bytes: 29_731_852,
+        name: "bird-species-model-v2.0.0-web",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0-web.onnx",
+        md5: "becfc1af0286b0212b44b2c77a2e11fa",
+        sha256: "3e272a9faa4e48e9207e1121d5a2bc9b84c5f5b5ce8bc0ca6a92ae568ad88269",
+        bytes: 21_095_227,
     },
 ];
 

@@ -133,7 +133,7 @@ const tests = {
     const [counts, scores] = await page.evaluate(async files => {
       const models = () => files.map(file => new WebModel(...file, 'thread', new URL('ort/', location).href));
       const [a, b] = models();
-      const pixels = Array.from([224, 336], side => new Float32Array(3 * side * side).fill(0.5));
+      const pixels = Array.from([224, 280], side => new Float32Array(3 * side * side).fill(0.5));
       const count = () => [a, b].filter(model => model.isInMemory).length;
       const counts = [];
       await a.open(), counts.push(count());
