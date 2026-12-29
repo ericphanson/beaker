@@ -24,17 +24,19 @@ For 0.6, `crop` stands for the equivalent `detect --crop=bird`.
 0.6 used 8-bit integers. `cutout` needs less memory than in 0.6, although it now runs the detector first, because its new
 model is much smaller.
 
-**The times depend on the load of the server.** Other customers used 16 to 43 of its 128 threads during these runs. On a quiet
-server on 27 December, `crop` on 12 photos took 3.41 seconds with 0.6 and 1.74 seconds with 0.7, which is a ratio of 0.50
-(0.47 to 0.53). To find out whether a change since then has made beaker slower, we compared the two versions of 0.7 directly, in 11
-rounds on one server. We found no clear difference: both used the same CPU time per photo, and the ratios of the total time were 0.97 (0.93 to 1.00) for `crop`,
-1.10 (0.94 to 1.13) for `detect` and 1.07 (0.98 to 1.11) for `identify` on 12 photos.
+**The times depend on the load of the server.** Other customers used 16 to 43 of its 128 threads during these runs. On a
+quiet server on 27 December, `crop` on 12 photos took 3.41 seconds with 0.6 and 1.74 seconds with 0.7, which is a ratio
+of 0.50 (0.47 to 0.53). To find out whether a change since then has made beaker slower, we compared the two versions of
+0.7 directly, in 11 rounds on one server. We found no clear difference: both used the same CPU time per photo, and the
+ratios of the total time were 0.97 (0.93 to 1.00) for `crop`, 1.10 (0.94 to 1.13) for `detect` and 1.07 (0.98 to 1.11)
+for `identify` on 12 photos.
 
 ## The memory arena of ONNX Runtime
 
-If its memory arena is turned on, ONNX Runtime keeps the memory of one prediction for the next one instead of returning it
-to the system. The table above was measured without the arena. On 27 December 2026, on a quiet server, we compared the time in seconds without it, with it,
-and with an arena that is released after each prediction. The ratios are relative to the time without the arena.
+If its memory arena is turned on, ONNX Runtime keeps the memory of one prediction for the next one instead of returning
+it to the system. The table above was measured without the arena. On 27 December 2026, on a quiet server, we compared
+the time in seconds without it, with it, and with an arena that is released after each prediction. The ratios are
+relative to the time without the arena.
 
 | Command | Photos | Without arena | With arena | Ratio | Arena released | Ratio |
 |---|---|---|---|---|---|---|
