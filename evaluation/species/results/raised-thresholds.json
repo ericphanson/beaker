@@ -1,0 +1,254 @@
+{
+ "90%, without place": {
+  "before": [
+   0.32483506202697754,
+   0.700209379196167,
+   0.6676483750343323
+  ],
+  "after": [
+   0.4099051356315613,
+   0.6451343297958374,
+   0.6207566261291504
+  ],
+  "balanced, present": {
+   "unknown species named": 46.8574881881112,
+   "named": 95.79167124491813,
+   "wrong": 9.83023629272769
+  },
+  "balanced, before": {
+   "unknown species named": 57.532139325348865,
+   "named": 96.4179760465883,
+   "wrong": 9.999999999999998
+  },
+  "balanced, after": {
+   "unknown species named": 46.8574881881112,
+   "named": 94.11877815624656,
+   "wrong": 8.706184513907134
+  },
+  "natural, present": {
+   "unknown species named": 58.59612903225806,
+   "named": 96.0,
+   "wrong": 9.999999999999998
+  },
+  "natural, before": {
+   "unknown species named": 66.33290322580645,
+   "named": 96.46451612903226,
+   "wrong": 9.486356340288927
+  },
+  "natural, after": {
+   "unknown species named": 55.38064516129032,
+   "named": 94.28645161290322,
+   "wrong": 8.254871907160066
+  }
+ },
+ "95%, without place": {
+  "before": [
+   0.6301823258399963,
+   0.7090296149253845,
+   0.7597628235816956
+  ],
+  "after": [
+   0.6981975436210632,
+   0.7282418608665466,
+   0.7528626918792725
+  ],
+  "balanced, present": {
+   "unknown species named": 20.088451818481484,
+   "named": 84.10614218217778,
+   "wrong": 4.997060552616106
+  },
+  "balanced, before": {
+   "unknown species named": 25.277442039336336,
+   "named": 84.8038677068454,
+   "wrong": 4.998056491318992
+  },
+  "balanced, after": {
+   "unknown species named": 20.085704867596966,
+   "named": 81.30699923085375,
+   "wrong": 3.9697287070509124
+  },
+  "natural, present": {
+   "unknown species named": 27.43741935483871,
+   "named": 84.76903225806451,
+   "wrong": 4.779590842669268
+  },
+  "natural, before": {
+   "unknown species named": 31.478709677419353,
+   "named": 85.61548387096774,
+   "wrong": 4.617795997106344
+  },
+  "natural, after": {
+   "unknown species named": 25.6,
+   "named": 82.58064516129032,
+   "wrong": 3.674999999999995
+  }
+ },
+ "98%, without place": {
+  "before": [
+   0.8831697702407837,
+   0.9102879762649536,
+   0.9492807984352112
+  ],
+  "after": [
+   0.9168154001235962,
+   0.9014113545417786,
+   0.9482390284538269
+  ],
+  "balanced, present": {
+   "unknown species named": 5.840017580485661,
+   "named": 66.3608394681903,
+   "wrong": 1.9993376935176776
+  },
+  "balanced, before": {
+   "unknown species named": 8.001867926601472,
+   "named": 68.278211185584,
+   "wrong": 1.9995172191824895
+  },
+  "balanced, after": {
+   "unknown species named": 5.840017580485661,
+   "named": 63.41061421821778,
+   "wrong": 1.633165829145733
+  },
+  "natural, present": {
+   "unknown species named": 9.20258064516129,
+   "named": 69.15096774193549,
+   "wrong": 1.9704433497536922
+  },
+  "natural, before": {
+   "unknown species named": 11.009032258064517,
+   "named": 70.09032258064516,
+   "wrong": 1.8262150220913154
+  },
+  "natural, after": {
+   "unknown species named": 8.129032258064516,
+   "named": 65.85290322580646,
+   "wrong": 1.5596833607649518
+  }
+ },
+ "90%, with place": {
+  "before": [
+   0.059237271547317505,
+   1.0,
+   1.0
+  ],
+  "after": [
+   0.059237271547317505,
+   1.0,
+   1.0
+  ],
+  "balanced, present": {
+   "unknown species named": 98.72541478958357,
+   "named": 100.0,
+   "wrong": 6.908581474563236
+  },
+  "balanced, before": {
+   "unknown species named": 98.34358861663553,
+   "named": 99.98626524557741,
+   "wrong": 6.480947278771398
+  },
+  "balanced, after": {
+   "unknown species named": 98.34358861663553,
+   "named": 99.98626524557741,
+   "wrong": 6.480947278771398
+  },
+  "natural, present": {
+   "unknown species named": 99.55612903225807,
+   "named": 99.99483870967742,
+   "wrong": 6.420976566532466
+  },
+  "natural, before": {
+   "unknown species named": 99.10193548387097,
+   "named": 100.0,
+   "wrong": 6.023225806451615
+  },
+  "natural, after": {
+   "unknown species named": 99.10193548387097,
+   "named": 100.0,
+   "wrong": 6.023225806451615
+  }
+ },
+ "95%, with place": {
+  "before": [
+   0.3896251618862152,
+   1.0,
+   0.8223884701728821
+  ],
+  "after": [
+   0.4779893159866333,
+   0.7460049390792847,
+   0.8287935853004456
+  ],
+  "balanced, present": {
+   "unknown species named": 35.45489506647621,
+   "named": 96.76409185803757,
+   "wrong": 4.9991483563277095
+  },
+  "balanced, before": {
+   "unknown species named": 44.714866498187014,
+   "named": 97.62938138666081,
+   "wrong": 4.999859317408061
+  },
+  "balanced, after": {
+   "unknown species named": 35.45489506647621,
+   "named": 96.32732666739919,
+   "wrong": 4.454330282031538
+  },
+  "natural, present": {
+   "unknown species named": 38.78193548387097,
+   "named": 96.97548387096774,
+   "wrong": 4.444089626909364
+  },
+  "natural, before": {
+   "unknown species named": 45.85806451612903,
+   "named": 97.62064516129033,
+   "wrong": 4.49402558951042
+  },
+  "natural, after": {
+   "unknown species named": 35.32387096774194,
+   "named": 96.47483870967741,
+   "wrong": 3.9535630216135265
+  }
+ },
+ "98%, with place": {
+  "before": [
+   0.8428630232810974,
+   0.9000225067138672,
+   0.9009099006652832
+  ],
+  "after": [
+   0.9042730927467346,
+   0.9133672714233398,
+   0.9173620343208313
+  ],
+  "balanced, present": {
+   "unknown species named": 7.026700362597517,
+   "named": 82.14207229974728,
+   "wrong": 1.9997993512356649
+  },
+  "balanced, before": {
+   "unknown species named": 10.419184704977475,
+   "named": 86.07021206460828,
+   "wrong": 1.9978935946127097
+  },
+  "balanced, after": {
+   "unknown species named": 7.026700362597517,
+   "named": 81.83441380068125,
+   "wrong": 1.6414353328186415
+  },
+  "natural, present": {
+   "unknown species named": 6.689032258064516,
+   "named": 85.39870967741936,
+   "wrong": 1.7768644989725635
+  },
+  "natural, before": {
+   "unknown species named": 9.51741935483871,
+   "named": 87.64903225806452,
+   "wrong": 1.9137910729007168
+  },
+  "natural, after": {
+   "unknown species named": 6.307096774193548,
+   "named": 84.02064516129032,
+   "wrong": 1.5910068186006487
+  }
+ }
+}

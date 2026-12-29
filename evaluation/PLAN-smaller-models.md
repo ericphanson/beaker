@@ -265,3 +265,19 @@ during the training, and without looking at any answers for these photos.
 
 If S1, S2, S3 or S5 fails, beaker doesn't use the network. If only S4 fails, we raise the thresholds on the validation photos and document it. Macs keep the present network
 until their engines support the new one.
+
+### After the test: higher thresholds
+
+The test ran on 29 December ([log](species/OPENED.md), [results](species/RESULTS.md)). The small model passed all criteria except S4, so we raise its thresholds, as planned above.
+We wrote this section before applying the new thresholds to the test photos.
+
+- **Rule:** the validation photos have hardly any species that the model doesn't cover, so we simulate them. For each photo, we remove the correct species
+  from the list of answers, so that every species name is wrong. We raise the threshold for the species until this happens at most as often as with the present model, for the natural and
+  for the balanced photos. The thresholds for the genus and the family are chosen again for the remaining photos, as before
+  ([`unknown.py`](../identify/unknown.py)). This only uses validation photos, and the same rule applies to all six settings.
+- **On the validation photos**, the simulation shows the same weakness as the test: at the default setting, the small model named 8.0% of the simulated unknown species instead of 5.8% (balanced,
+  without location), and 10.4% instead of 7.0% with location. We could have found this before the test. With the new thresholds, it names 5.8% and 7.0%. The species
+  names that it gives for known species are wrong in 1.6% of the cases instead of 2.0%, and 63.4% of the balanced photos get a species instead of 66.4% with the present model
+  (with location, 81.8% instead of 82.1%).
+- **This is not a second test.** The weights and the most likely species don't change, so S1, S2 and S5 stay as they are. We apply the thresholds once to the
+  answers from the test and report the result, but S4 counts as failed. A real test would need new photos of species that the model doesn't cover.
