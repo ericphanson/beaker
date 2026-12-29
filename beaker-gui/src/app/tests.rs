@@ -1050,7 +1050,7 @@ fn undo_goes_back_to_the_places_before() {
     // One that comes for another one gets its place, and keeps it when others are moved.
     click(&mut gui, "Birds");
     click_first(&mut gui, "Killdeer");
-    click(&mut gui, "Photo 3 of 9 of Killdeer");
+    click(&mut gui, "Photo 3 of 10 of Killdeer");
     cut_out(&mut gui);
     rest(&mut gui);
     let after = birds(&gui);
@@ -1168,7 +1168,7 @@ fn birds_are_chosen_beside_the_collage() {
         click(&mut gui, "Choose birds");
         assert_eq!(gui.state().nav.address(), "#collages/birds");
         // One touch takes a bird out, and another one puts it back.
-        let bird = "Killdeer, 1 of 9";
+        let bird = "Killdeer, 1 of 10";
         click_first(&mut gui, bird);
         assert_eq!(chosen(&gui).len(), before.len() - 1, "{size:?}");
         click_first(&mut gui, bird);
@@ -1182,10 +1182,10 @@ fn birds_are_chosen_beside_the_collage() {
         settle(&mut gui);
         assert!(places(&gui).is_empty());
         assert_sees(&gui, &["No birds yet"]);
-        click(&mut gui, "Killdeer, 1 of 9");
+        click(&mut gui, "Killdeer, 1 of 10");
         settle(&mut gui);
         assert_sees(&gui, &["Side by side: 1 bird"]);
-        click(&mut gui, "Killdeer, 2 of 9");
+        click(&mut gui, "Killdeer, 2 of 10");
         settle(&mut gui);
         assert_eq!(places(&gui).len(), 2);
         click(&mut gui, "Done");
@@ -1216,7 +1216,7 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         click_first(&mut gui, "Killdeer");
         assert_sees(&gui, &["Other photos of", "Take out"]);
         let before = places(&gui);
-        let third = "Photo 3 of 9 of Killdeer";
+        let third = "Photo 3 of 10 of Killdeer";
         let place = |gui: &Gui| gui.get_by_label(third).rect();
         let row = place(&gui);
         click(&mut gui, third);
@@ -1876,7 +1876,7 @@ fn the_opening_is_gone_while_filtering_and_with_own_photos() {
     let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
     gui.state_mut().show_examples();
     let headline = "Have fun with your bird photos";
-    wait_until(&mut gui, |gui| sees(gui, "17 species"));
+    wait_until(&mut gui, |gui| sees(gui, "16 species"));
     assert_sees(&gui, &[headline, "in 25 example photos"]);
     click(&mut gui, "Find");
     assert!(!sees(&gui, headline));
@@ -1892,7 +1892,7 @@ fn the_list_ends_with_its_last_tile() {
     let folder = tempfile::tempdir().unwrap();
     let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));
     gui.state_mut().show_examples();
-    wait_until(&mut gui, |gui| sees(gui, "17 species"));
+    wait_until(&mut gui, |gui| sees(gui, "16 species"));
     gui.hover_at(egui::pos2(200.0, 400.0));
     for _ in 0..60 {
         gui.event(Event::MouseWheel {
@@ -2221,6 +2221,11 @@ fn the_last_bird_cannot_be_taken_out() {
 #[test]
 fn the_command_of_a_collage_leaves_out_what_was_taken_out() {
     let mut gui = collages([1280.0, 800.0]);
+    // Each is alone in its photo.
+    let ctx = gui.ctx.clone();
+    let of = Action::Make(Make::Of((1..5).map(|photo| Item::bird(photo, 0)).collect()));
+    gui.state_mut().apply(of, &ctx);
+    settle(&mut gui);
     click(&mut gui, "Save");
     let before = file(&mut gui).command;
     press(&mut gui, Key::Escape);
