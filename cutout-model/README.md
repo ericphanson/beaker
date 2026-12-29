@@ -21,14 +21,14 @@ ISNet (18.2 to 22.7). In 158 of the 268 photos that still fail, the detector mis
 
 ![Failures on the test photos against download size and time per bird, with 95% intervals. This model fails on 20.0% of the photos with 2.6 MB and 0.07 s, MobileNetV4 on 20.2% with 1.9 MB and 0.03 s, EdgeTAM on 22.6% with 9.8 MB and 0.15 s, BiRefNet_lite on 25.1% with 46 MB and 2.9 s, and ISNet on 40.4% with 179 MB and 2.2 s.](../docs/models/cutout-comparison.svg)
 
-In this comparison, larger models don't cut out birds better. A likely reason is that the three existing models are made for any subject,
-while ours only have to learn birds. MobileNetV4 is the smaller network that we [trained as well](#choosing-the-network). The lines are 95%
+In this comparison, the larger models fail more often. A likely reason is that the three existing models are made for any subject, while
+ours only have to learn birds. MobileNetV4 is the smaller network that we [trained as well](#choosing-the-network). The lines are 95%
 intervals. All models ran on the same photos, so the differences between them are more certain than the intervals suggest: this model fails
 on 2.6 points fewer than EdgeTAM (1.3 to 3.9). [`results/test.csv`](results/test.csv) contains the data.
 
-Times for this model were measured with onnxruntime-web in Node.js on an AMD EPYC 9554, without preparing the photo or writing the
-result. Those for the other two are from Chromium on a different machine and come from our comparison of existing models
-([MODELS.md](../evaluation/cutout/MODELS.md)).
+The times come from two different machines, so small differences between them don't mean much. Those for this model and MobileNetV4 were
+measured with onnxruntime-web in Node.js on an AMD EPYC 9554, without preparing the photo or writing the result. Those for the existing
+models were measured in Chromium on an AMD EPYC 4564P for our earlier comparison ([MODELS.md](../evaluation/cutout/MODELS.md)).
 
 **What goes wrong:** parts of large birds are missing now and then, such as the head of a gannet behind its own wing. In front of a bird,
 driftwood or a tree trunk of the same color may be kept. A clear reflection in the water may be kept as well.
@@ -88,7 +88,7 @@ and a second bird pasted in front of or behind the first one.
 
 The complete log of this training run was not kept. The blue points are the nine lines of it that we had printed to the terminal while the
 training was running ([`results/training.jsonl`](results/training.jsonl)). Each one is an average over 200 steps, or 6,400 crops. The orange
-points also come from terminal output: we evaluated four checkpoints on a quarter of the validation photos, which are 613
+points also come from terminal output: we evaluated four checkpoints on 613 photos, which is a quarter of the validation set
 ([`results/checkpoints.csv`](results/checkpoints.csv)).
 
 - The **cross-entropy** compares the opacity of each pixel with the label. Pixels along the outline count five times as much.
@@ -96,6 +96,8 @@ points also come from terminal output: we evaluated four checkpoints on a quarte
 - The **edge loss** is the mean difference in opacity along the outline.
 - The total loss, which is also in the log, has two more terms: one for the sharpness of the edges and one for the coarse masks inside the
   decoder. It falls from 0.96 to 0.33.
+- A photo is **hazy** if more than 1% of its background has an opacity between 0.02 and 0.5.
+- The **error at the outline** is the mean difference in opacity close to the outline, on a scale from 0 to 1.
 
 **The failure rate hardly changes after the first 160,000 crops:** 61, 60, 60 and 59 of the 613 photos fail. A cutout only fails if a large
 part is wrong, and most of the failures on the test set are photos in which the detector missed a bird. More training mostly improved the

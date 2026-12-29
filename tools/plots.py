@@ -180,6 +180,13 @@ def detector_training() -> Figure:
         (grid[0, 1], 0, "run 3, with the labels added by the teacher"),
     ):
         label(axes, x, top, text, dy=-2, color=GRAY, va="top")
+    logged, smoothed = grid[0, 1].lines
+    grid[0, 1].legend(
+        (logged, smoothed),
+        ("values in the log", "running median"),
+        loc="upper right",
+        bbox_to_anchor=(1, 0.93),
+    )
     fig.supxlabel("Photos seen in training (thousands)", color=GRAY, fontsize=12)
     return fig
 
@@ -459,15 +466,15 @@ def species_training() -> Figure:
         if (
             rows[0]["loss"] > top
         ):  # the first value would hide the changes of the others
-            label(loss, seen[0], 3.72, f"↑ {rows[0]['loss']:.1f}", dx=0)
-            label(accuracy, seen[0], 43, f"↓ {right[0]:.0f}", dx=0)
+            label(loss, seen[0], 3.72, f"↑ first value: {rows[0]['loss']:.1f}", dx=0)
+            label(accuracy, seen[0], 43, f"↓ first value: {right[0]:.0f}%", dx=0)
         start = end
     text = "Vertical lines: another pass through\nall training photos begins"
     label(loss, 4.75, 3.3, text, dx=0, color=GRAY)
     for axes, title in (
         (loss, "Loss"),
         (accuracy, "Species correct (%)"),
-        (rate, "Learning rate of the last layer (thousandths)"),
+        (rate, "Learning rate of the last layer (× 10⁻³), computed and not from a log"),
     ):
         axes.set_title(title)
         axes.grid(axis="x", visible=False)
@@ -611,8 +618,9 @@ def species_difficulty() -> Figure:
             )
             dot(axes, without, y, ORANGE, size=10, label="without location")
             dot(axes, with_location, y, BLUE, size=10, label="with location")
-            label(axes, without, y, f"{without:.1f}", dx=-9)
-            label(axes, with_location, y, f"{with_location:.1f}", dx=9)
+            # 0.7685 * 100 is a bit less than 76.85, which would be rounded down
+            label(axes, without, y, f"{without + 1e-6:.1f}", dx=-9)
+            label(axes, with_location, y, f"{with_location + 1e-6:.1f}", dx=9)
     axes.set_xlim(50, 100)
     axes.set_xlabel("Species correct (%)")
     handles, names = axes.get_legend_handles_labels()

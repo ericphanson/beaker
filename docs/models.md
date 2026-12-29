@@ -9,23 +9,23 @@ This page explains how beaker's models were made, how well their training went, 
 | **Parameters** | 30 million | 57,000 | 29 million | 2.3 million | 12 million |
 | **Input (pixels)** | Photo, 576×576 | Same as the detector | Bird, 336×336, and location and date if known | Bird, 768×768, and its bounding box | Photo, 224×224 |
 | **File size** | 32 MB | 0.2 MB of the detector's file | 30 MB | 2.6 MB | 12 MB |
-| **Training data** | 117,000 photos | 28,000 photos | 779,000 photos, and 29 million observations for the location | 30,000 birds | 40,000 photos and 120,000 parts of photos |
+| **Training data** | 115,000 photos | 28,000 photos | 779,000 photos, and 29 million observations for the location | 30,000 birds | 40,000 photos and 120,000 parts of photos |
 | **Result on test photos** | Finds 89% of the birds (80 to 95%), and 97% (96 to 98%) of those that span at least a tenth of the photo | 94% of the reported poses (92 to 95%) and 88% of the habitats (86 to 90%) are correct | 87.3% correct, or 93.6% with location and date | 20.0% have a serious error (17.6 to 22.5%) | [Not tested as a quality score](#quality) |
 | **License** | Non-commercial | Non-commercial | Non-commercial | Non-commercial | MIT |
 
-The percentages in parentheses are 95% confidence intervals. We haven't computed any for the species model. "Non-commercial" means that you may only use the model for non-commercial research and education, because of the [licenses of the training photos](../README.md#license). Smaller versions of some models are being worked on for a later release.
+The percentages in parentheses are 95% confidence intervals. We haven't computed any for the species model. "Non-commercial" means that you may only use the model for non-commercial research and education, because of the [licenses of the training photos](../README.md#license). We are working on smaller versions of some models for a later release.
 
 ## Detector
 
-Every command except `beaker quality` starts by detecting the birds, so all other results depend on it. The detector of beaker 0.6 missed most of the birds in flocks, and reported birds in most photos of other animals. It was only trained on CUB-200-2011, which has mostly large birds.
+All commands that work on birds start by detecting them, so their results depend on the detector. The detector of beaker 0.6 missed most of the birds in flocks, and reported birds in most photos of other animals. It was only trained on CUB-200-2011, which has mostly large birds.
 
-**Labels.** We added photos from iNaturalist 2017, Open Images and COCO, in which people have drawn the bounding boxes, and 42,000 photos without birds. For additional photos of flocks, two existing detectors proposed the boxes, and an AI agent (Claude) checked each of them. Only CUB-200-2011 has labels for heads, eyes, beaks and orientations. We trained a second detector on them, the "teacher", which labeled the other photos.
+**Labels.** We added photos from iNaturalist 2017, Open Images and COCO, in which people have drawn the bounding boxes, and 41,000 photos without birds. For additional photos of flocks, two existing detectors proposed the boxes, and an AI agent (Claude) checked each of them. Only CUB-200-2011 has labels for heads, eyes, beaks and orientations. We trained a second detector on them, the "teacher", which labeled the other photos.
 
 **Training.** We trained the detector in three consecutive runs, the last of which took four hours on an RTX 4090.
 
 ![Four losses during the three training runs. In run 3, all of them fall quickly over the first 20,000 photos, and then slowly until the end. The direction loss is near zero in run 2, jumps to 0.15 at the start of run 3, and ends at 0.065.](models/detector-training.svg)
 
-The direction loss jumps at the start of run 3 because the teacher's labels are first used there. Run 3 improved the detection of birds in every kind of photo that we tested, and reduced the median error of their orientation from 8.1° to 2.2°. The loss was [still falling slightly at the end](../detector/README.md#training-curves), so a longer training might help a little.
+The faint lines are the values in the log, and the strong lines are running medians. The horizontal axis is more compressed for run 3. The direction loss jumps at the start of that run because the teacher's labels are first used there. Run 3 increased the average precision for birds in every kind of photo that we tested, and reduced the median error of their orientation from 8.1° to 2.2°. The loss was [still falling slightly at the end](../detector/README.md#training-curves), so a longer training might help a little.
 
 **Results.** This plot shows the trade-off between missed birds and false positives on photos that weren't used for training:
 
@@ -51,7 +51,7 @@ At beaker's threshold, 95% of the detections in photos with birds are correct. T
 
 There is a [similar plot for the habitats](../detector/README.md#pose-and-habitat). The most common mistake there is that open land is reported as forest.
 
-**What didn't work.** The features from which the detector predicts the bounding boxes contain little information about the pose. In cross-validation, classifiers that use them got 69% of the poses right, compared with 86% for features from [an earlier stage of the network](../evaluation/pose/RESULTS.md#what-made-a-difference).
+**What didn't work.** The features from which the detector predicts the bounding boxes are not well suited for predicting the pose. In cross-validation, classifiers that use them got 69% of the poses right, compared with 86% for features from [an earlier stage of the network](../evaluation/pose/RESULTS.md#what-made-a-difference).
 
 **Weaknesses.** Birds on a wire, fence or post are often reported as "in vegetation". If a bird does something unusual for its species, only 88% of the reported poses are correct. For photos from Flickr and Wikimedia Commons, it is 84%, and for poses with a confidence below 0.7, about 60%.
 
@@ -65,7 +65,7 @@ The species model distinguishes 7,306 species. If the location and date of the p
 
 ![Loss, accuracy and learning rate during the two runs. The accuracy on the training photos rises from 2% to 61% within the first 1.2 million photos and to 93% after 9 million. It drops to 88% early in the second run and is back at 91% in the middle of it. On the validation photos, it is 87.5% after the first run and 88.4% after the second.](models/species-training.svg)
 
-Only a part of the logs was kept, so there are gaps between the points. At the end of the first run, the network identified 93% of the training photos but only 87.5% of the validation photos, which means that it [memorized some of the training photos](../identify/README.md#training-curves).
+Only a part of the logs was kept, so there are gaps between the points. Each blue point is an average over 200 steps. At the end of the first run, the network identified 93% of the training photos but only 87.5% of the validation photos, which means that it [memorized some of the training photos](../identify/README.md#training-curves).
 
 **Results.** By default, beaker only reports a species if about 98% of such answers are correct. Otherwise, it reports the genus, the family, or no name at all. The dots in this plot are the three settings of `--accuracy`:
 
@@ -79,7 +79,7 @@ At the default setting, 85% of the photos get a species name with location and d
 
 ## Cutouts
 
-`beaker cutout` and `beaker collage` need the exact outline of each bird. Beaker 0.6 used ISNet, which is a download of 179 MB and takes about 2 seconds per bird in a browser. We replaced it with a small network that only has to know birds.
+`beaker cutout` and `beaker collage` need the exact outline of each bird. Beaker 0.6 used ISNet, which is a download of 179 MB and takes about 2 seconds per bird in a browser with four threads. We replaced it with a small network that only has to know birds.
 
 **Labels.** Two much larger models made the labels. SAM 2.1 finds the right bird, and BiRefNet provides the precise edges. If a person had already drawn an outline, we used it instead of the one from SAM.
 
@@ -93,7 +93,7 @@ The complete log was not kept, so the plot only has nine points for each loss. A
 
 ![Failures on the test photos against download size and time per bird, with 95% intervals. This model fails on 20.0% of the photos with 2.6 MB and 0.07 s, MobileNetV4 on 20.2% with 1.9 MB and 0.03 s, EdgeTAM on 22.6% with 9.8 MB and 0.15 s, BiRefNet_lite on 25.1% with 46 MB and 2.9 s, and ISNet on 40.4% with 179 MB and 2.2 s.](models/cutout-comparison.svg)
 
-Our model fails less often than the larger ones. We also trained a smaller one, MobileNetV4, which fails about as often, but its cutouts were less clean in a blind comparison.
+Our model fails less often than the larger ones. The times come from two different machines, so small differences between them don't mean much. We also trained a smaller model, MobileNetV4, which fails about as often, but its cutouts were less clean in a blind comparison.
 
 **What didn't work.** We trained a [second version](../cutout-model/README.md#version-2-fewer-lost-legs) to keep more of the legs. It lost a leg of 22.4% of the birds instead of 25.1%, but narrowly missed two of the criteria that we had set before the test, for failures and for leftover background. Beaker therefore still uses the first version.
 
@@ -111,7 +111,7 @@ The model isn't specific to birds, and we haven't tested how well its score matc
 
 - **Separate photos.** We choose thresholds and rules on a validation set. The test photos are by other photographers, as far as we know their names.
 - **The plan comes first.** We set the metrics and pass criteria before anybody looks at the test photos.
-- **Each part of the test set is used once.** `OPENED.md` in each directory records every use, including failures.
+- **Each part of the test set is meant for a single test.** `OPENED.md` in each directory records every use, including failures and later uses.
 - **Results have confidence intervals**, which we compute by resampling whole photographers or series instead of single photos.
 - **Labels are made by people if possible.** Otherwise, two AI judges label the photos independently, and we report how often they agree. Both are instances of the same model, so they may make the same mistakes.
 

@@ -85,7 +85,7 @@ At beaker's threshold, the recall for all 1,401 labeled birds of the test set is
 
 A lower threshold for birds doesn't help much: at 0.3 instead of 0.5, the detector finds 89% of the birds instead of 85%, but 32% of its detections are wrong instead of 15%. It gives 7% of the birds a confidence below 0.05 or misses them completely.
 
-The curves show the output of the network after removing duplicates, without the options `--small-birds` and `--close-ups`. We didn't use them to choose the thresholds. [`curves.py`](../evaluation/detector/curves.py) computes them.
+The curves show the output of the network after removing duplicates, without the options `--small-birds` and `--close-ups`. Heads, eyes and beaks outside of the labeled birds are not counted as errors. We didn't use the curves to choose the thresholds. [`curves.py`](../evaluation/detector/curves.py) computes them.
 
 ## Training
 
@@ -121,7 +121,7 @@ python export.py --checkpoint long/final.pth --out onnx --name NAME --thresholds
 
 ## Training curves
 
-We trained the detector in three runs. Each one started from the weights of the previous one, with the same settings for the learning rate: 1,000 steps of warm-up, then a cosine schedule that ends at 2% of the maximum.
+We trained the detector in three runs. The second and the third one started from the weights of the run before. The settings for the learning rate were the same in all of them: 1,000 steps of warm-up, then a cosine schedule that ends at 2% of the maximum.
 
 | Run | Starts from | Labels | Photos seen | Batch size | Photos per second | Time |
 |---|---|---|---|---|---|---|
@@ -133,7 +133,7 @@ The time is computed from the logged speed, so it doesn't include the start of t
 
 ![Four losses during the three training runs. In run 3, all of them fall quickly over the first 20,000 photos, and then slowly until the end. The direction loss is near zero in run 2, jumps to 0.15 at the start of run 3, and ends at 0.065.](../docs/models/detector-training.svg)
 
-The faint lines are the values in the logs, which are averages over 100 steps (about 2,100 photos, or 1,600 in run 1). The strong lines are running medians over 5 of these values in runs 1 and 2, and over 15 in run 3. Only the axis of the direction loss starts at zero. The training of the teacher is missing from the plot, because we don't have its log.
+The faint lines are the values in the logs, which are averages over 100 steps (about 2,100 photos, or 1,600 in run 1). The strong lines are running medians over 5 of these values in runs 1 and 2, and over 15 in run 3 (fewer at both ends). The horizontal axis is more compressed for run 3 than for the other two, and only the vertical axis of the direction loss starts at zero. The training of the teacher is missing from the plot, because we don't have its log.
 
 All losses are averages over the labeled objects:
 
@@ -142,13 +142,13 @@ All losses are averages over the labeled objects:
 - The **box distance loss** is the error of the box's center and size, as a fraction of the image size.
 - The **direction loss** is 1 minus the cosine of the angle between the predicted and the labeled orientation. It is zero for objects without an orientation label.
 
-**The values of run 3 can't be compared with the ones before.** With the labels from the teacher, heads, eyes and beaks make up about 48% of the labeled objects instead of 14%. They are small, so their boxes overlap less with the labels, but the distances are shorter. (We estimated these percentages from the label tables and the weights of the sources.)
+**The values of run 3 can't be compared with the ones before.** With the labels from the teacher, heads, eyes and beaks make up about 48% of the labeled objects instead of 14%. They are small, which is probably why the box overlap loss starts at a higher value than at the end of run 2, and the box distance loss at a lower one. (We estimated these percentages from the label tables and the weights of the sources.)
 
-**The direction loss drops quickly twice.** The first time is at the start of run 1, because RF-DETR has no output for the orientation, and the new layers start from random weights. The second time is at the start of run 3. Until then, only CUB-200-2011 had labels for the orientation, so about 9% of the labeled objects had one. With the labels from the teacher, 61% do. Most of the new labels are in kinds of photos for which the model had not learned the orientation before, so the loss jumps from 0.004 to 0.15. It falls to 0.10 within 10,500 photos.
+**The direction loss drops quickly twice.** The first time is at the start of run 1, because RF-DETR has no output for the orientation, and the new layers start from random weights. The second time is at the start of run 3. Until then, only CUB-200-2011 had labels for the orientation, so about 9% of the labeled objects had one. With the labels from the teacher, 61% do. Since the loss is an average over all labeled objects, this alone would raise it by a factor of seven, from 0.004 to about 0.03. It actually jumps to 0.15, probably because more than 90% of the orientation labels are now in kinds of photos for which the model had not learned the orientation before. It falls to 0.10 within 10,500 photos.
 
-**The loss was still falling slightly at the end.** The sum of the four losses, weighted as in `model.py`, was 0.6% lower in the last tenth of run 3 than in the tenth before. For comparison, it was 2.8% lower in the second tenth than in the first. This is partly due to the learning rate, which is close to its minimum at the end. A longer run might give a slightly better model, but we haven't tried it.
+**The loss was still falling slightly at the end.** The sum of the four losses, weighted as in `model.py`, was 0.6% lower in the last tenth of run 3 than in the tenth before. For comparison, it was 2.8% lower in the second tenth than in the first. The learning rate is close to its minimum at the end, which probably explains part of the slowdown. A longer run might give a slightly better model, but we haven't tried it.
 
-The logs only contain the loss on the training photos, so they don't show whether the model overfits. We didn't evaluate it during training, but we did before and after run 3, and it improved on every source of the test set:
+The logs only contain the loss on the training photos, so they don't show whether the model overfits. We didn't evaluate it during training, but we did before and after run 3. The average precision for birds improved on every source of the test set, although the difference for COCO is small and based on only 125 photos:
 
 | Test photos | Metric | Before run 3 | After run 3 |
 |---|---|---|---|
@@ -159,7 +159,7 @@ The logs only contain the loss on the training photos, so they don't show whethe
 | Orientation of the body (CUB) | median error | 8.1° | 2.2° |
 | Orientation of the head (CUB) | median error | 5.1° | 2.9° |
 
-`results/training-1.jsonl` to `training-3.jsonl` are the complete logs. The last one is also part of the [release](https://github.com/ericphanson/beaker/releases/tag/bird-orientation-detector-v2.0.0), as `log.jsonl`.
+`results/training-1.jsonl` to `training-3.jsonl` are the complete logs. We only shortened the paths in their first lines. The last one is also part of the [release](https://github.com/ericphanson/beaker/releases/tag/bird-orientation-detector-v2.0.0), as `log.jsonl`.
 
 ## Pose and habitat
 
@@ -186,7 +186,7 @@ The next two plots show which classes are confused. Each row contains the test p
 
 [`confusion.csv`](../evaluation/pose/confusion.csv) has the numbers of photos.
 
-There are no training curves for the two classifiers, because we didn't log their loss. The habitat classifier is a logistic regression, fitted with L-BFGS in up to 100 iterations. The pose classifier has one hidden layer with 32 units, and was trained with AdamW for about 12 passes over the training data.
+There are no training curves for the two classifiers, because we didn't log their loss. The habitat classifier is a logistic regression, fitted with L-BFGS in up to 100 iterations. The pose classifier has one hidden layer with 32 units, and was trained with AdamW, on about 12 times as many samples as there are training examples.
 
 The detector itself wasn't trained again. Its existing nodes and weights are the same as in version 2.0.0, so `boxes`, `logits` and `directions` are bit-identical, and it takes about 0.5% longer to run. Beaker accepts files with and without the two new outputs, but builds from before they were added reject this one.
 
