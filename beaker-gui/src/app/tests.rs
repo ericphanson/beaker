@@ -608,6 +608,7 @@ fn cutouts() -> Folders {
         let cuts = birds.zip(0..).map(|((photo, (index, bird)), number)| Cut {
             number,
             path: photo.source.path.clone(),
+            width: photo.size().unwrap()[0],
             index,
             bird: bird.clone(),
             has_round: true,
