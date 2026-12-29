@@ -305,7 +305,7 @@ impl View for Collages {
         verbs.push(shuffle.enabled(self.kind().can_shuffle()));
         verbs.push(Verb::Space);
         let save = Verb::new("Save", Action::Show(Over::Collage)).look(Tone::Main);
-        verbs.push(save.enabled(!self.stage.is_empty()));
+        verbs.push(save.enabled(self.can_be_saved()));
         verbs
     }
 
@@ -411,6 +411,10 @@ impl Collages {
     /// Lets go of a bird. Returns whether there was one.
     pub fn let_go(&mut self) -> bool {
         self.held.take().is_some()
+    }
+
+    pub fn can_be_saved(&self) -> bool {
+        !self.stage.is_empty()
     }
 
     /// What to keep in the settings, if it has changed. Titles belong to one collage.

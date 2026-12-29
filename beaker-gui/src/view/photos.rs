@@ -527,13 +527,18 @@ fn about(ui: &mut Ui, cx: &mut Cx, kind: &Kind) {
     if !kind.is_species() {
         return;
     }
-    for (other, photos) in cx.collection.candidates(key) {
+    let candidates = cx.collection.candidates(key);
+    let is_alone = candidates.len() == 1;
+    for (other, photos) in candidates {
+        let species = with_article(kind.title());
         let text = match photos {
-            1 => format!("1 more photo may show {}", with_article(kind.title())),
-            _ => format!(
-                "{photos} more photos may show {}",
-                with_article(kind.title())
-            ),
+            _ if !is_alone => {
+                let title = cx.collection.title(&other).unwrap_or_default();
+                let photos = beaker::count(photos, "photo");
+                format!("{title}: {photos} may show {species}")
+            }
+            1 => format!("1 more photo may show {species}"),
+            _ => format!("{photos} more photos may show {species}"),
         };
         if widgets::link(ui, &text).clicked() {
             cx.act(Action::Enter(Step::Kind(other)));

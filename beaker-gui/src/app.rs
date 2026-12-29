@@ -1121,12 +1121,18 @@ impl App {
             ctx.input_mut(|input| input.consume_key(modifiers, key))
         };
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;
-        for (modifiers, key, action) in [
-            (Modifiers::COMMAND, Key::O, Action::Ask(Pick::Folder)),
-            (Modifiers::COMMAND, Key::S, Action::Show(Over::Save)),
-        ]
-        .into_iter()
-        .chain(frame::keys().map(|(key, place)| (Modifiers::COMMAND, key, Action::Go(place))))
+        // As the button "Save" does there
+        let save = match self.nav.place {
+            Place::Collages => Over::Collage,
+            _ => Over::Save,
+        };
+        let can_save = save == Over::Save || self.views.collages.can_be_saved();
+        if pressed(Modifiers::COMMAND, Key::S) && can_save {
+            self.apply(Action::Show(save), ctx);
+        }
+        for (modifiers, key, action) in [(Modifiers::COMMAND, Key::O, Action::Ask(Pick::Folder))]
+            .into_iter()
+            .chain(frame::keys().map(|(key, place)| (Modifiers::COMMAND, key, Action::Go(place))))
         {
             if pressed(modifiers, key) {
                 self.apply(action, ctx);

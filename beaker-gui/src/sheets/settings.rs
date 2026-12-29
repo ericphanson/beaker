@@ -29,7 +29,10 @@ const KEYS: [(&str, &str); 15] = [
     ("B", "Show or hide the boxes around birds"),
     ("D", "Show or hide where head and body point"),
     ("Ctrl Z", "Undo; with Shift, redo"),
-    ("Ctrl S", "Save photos, cutouts, names or ratings"),
+    (
+        "Ctrl S",
+        "Save photos, cutouts, names, ratings or the collage",
+    ),
     ("Ctrl O", "Open a folder"),
 ];
 

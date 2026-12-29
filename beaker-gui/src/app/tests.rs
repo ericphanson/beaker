@@ -2322,6 +2322,54 @@ fn unsure(count: usize) -> Vec<(usize, Record)> {
     (0..count).map(record).collect()
 }
 
+/// Birds of which beaker knows the genus and those of which it only knows the family are in different places.
+#[test]
+fn links_to_unsure_birds_can_be_told_apart() {
+    use beaker::species::Rank;
+    let texts = |photos: Vec<(usize, Record)>| {
+        let mut gui = analyzed();
+        let news = photos.into_iter();
+        send(
+            &mut gui,
+            news.map(|(photo, record)| News::Analyzed(photo, Ok(record))),
+        );
+        let ctx = gui.ctx.clone();
+        let page = Step::Kind(EGRET.0.into());
+        gui.state_mut().apply(Action::Enter(page), &ctx);
+        step(&mut gui);
+        let links = gui.query_all_by_label_contains("may show a Great Egret");
+        Vec::from_iter(links.map(|link| link.accesskit_node().label().unwrap()))
+    };
+    assert_eq!(texts(unsure(1)), ["1 more photo may show a Great Egret"]);
+    let mut photos = unsure(2);
+    let birds = photos[1].1.birds.as_mut().unwrap();
+    let answer = birds[0].species.as_mut().unwrap();
+    let herons = crate::collection::tests::name(("Ardeidae", "Herons"), 0.99);
+    (answer.rank, answer.name) = (Rank::Family, Some(herons));
+    let texts = texts(photos);
+    let is_link = |text: &String| text.ends_with(": 1 photo may show a Great Egret");
+    assert!(texts.len() == 2 && texts.iter().all(is_link), "{texts:?}");
+    assert_ne!(texts[0], texts[1]);
+}
+
+/// As the button does there.
+#[test]
+fn the_key_for_saving_saves_the_collage_on_its_page() {
+    let mut gui = analyzed();
+    command(&mut gui, Key::S);
+    assert_eq!(gui.state().nav.over, Some(Over::Save));
+    let mut gui = collages([1280.0, 800.0]);
+    command(&mut gui, Key::S);
+    assert_eq!(gui.state().nav.over, Some(Over::Collage));
+    // Without birds there is nothing to save.
+    let mut gui = opened([1280.0, 800.0]);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Collages), &ctx);
+    step(&mut gui);
+    command(&mut gui, Key::S);
+    assert_eq!(gui.state().nav.over, None);
+}
+
 #[test]
 fn an_unsure_species_comes_with_the_best_guess() {
     for (count, guess) in [
