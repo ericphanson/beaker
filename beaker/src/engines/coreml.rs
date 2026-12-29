@@ -84,6 +84,8 @@ struct Part {
     /// Where it belongs among Core ML's weights.
     at: usize,
     from: usize,
+    /// Where the low bytes are, if `from` only has the high ones.
+    low: Option<usize>,
     r#type: Kind,
     rows: usize,
     columns: usize,
@@ -106,7 +108,7 @@ enum Kind {
     I8,
     F16,
     F32,
-    /// Three numbers from -19 to 19 in 16 bits, as digits with the base 40. Each row starts anew.
+    /// Three numbers from -19 to 19 in two bytes, as digits with the base 40. Each row starts anew.
     Thirds,
 }
 
@@ -429,14 +431,19 @@ impl Part {
             Kind::Thirds => {
                 let across = columns * depth;
                 let stored = across.div_ceil(3);
-                let (values, _) = bytes(self.from, rows * stored, 2)?.as_chunks();
-                let row = |row: &[[u8; 2]]| {
-                    let values = row.iter().map(|&value| u16::from_le_bytes(value));
+                let low = self
+                    .low
+                    .context("the plan has no place for the low bytes")?;
+                let high = bytes(self.from, rows * stored, 1)?.chunks_exact(stored);
+                let low = bytes(low, rows * stored, 1)?.chunks_exact(stored);
+                let row = |(high, low): (&[u8], &[u8])| {
+                    let values = high.iter().zip(low);
+                    let values = values.map(|(&high, &low)| u16::from_be_bytes([high, low]));
                     let digits = values.flat_map(|v| [v / 1600, v / 40 % 40, v % 40]);
                     let digits = digits.take(across).map(|digit| f32::from(digit) - 19.0);
                     digits.collect::<Vec<_>>()
                 };
-                values.chunks_exact(stored).flat_map(row).collect()
+                high.zip(low).flat_map(row).collect()
             }
         };
         if let Some(from) = self.scales {
@@ -621,18 +628,13 @@ mod tests {
     }
 
     #[test]
-    fn three_numbers_can_share_16_bits() {
+    fn three_numbers_can_share_two_bytes() {
         // 2 x 2 numbers; the third of each row is only there to fill it
         let packed = |[a, b, c]: [i16; 3]| ((a + 19) * 40 + b + 19) as u16 * 40 + (c + 19) as u16;
-        let mut file = vec![9];
-        file.extend(
-            [[-19, 19, 0], [3, -4, 0]]
-                .map(packed)
-                .map(u16::to_le_bytes)
-                .concat(),
-        );
+        let [[a, b], [c, d]] = [[-19, 19, 0], [3, -4, 0]].map(|row| packed(row).to_be_bytes());
+        let mut file = vec![9, a, c, b, d];
         file.extend([0.5_f32, 10.0].map(f32::to_le_bytes).concat());
-        let part = r#""type": "thirds", "rows": 2, "bits": 16, "scales": 5"#;
+        let part = r#""type": "thirds", "low": 3, "rows": 2, "bits": 16, "scales": 5"#;
         assert_eq!(copied_by(part, &file), [-9.5, 9.5, 30.0, -40.0]);
     }
 
