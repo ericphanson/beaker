@@ -657,17 +657,23 @@ fn moved(before: &[Pose], now: &[Pose]) -> usize {
     before.iter().filter(has_moved).count()
 }
 
-/// Waits until the birds of the collage are still.
+/// Waits until the collage is finished and its birds are still.
 fn rest(gui: &mut Gui) {
     settle(gui);
     be_still(gui);
+    // A better cutout can have come in the meantime, after which all are arranged anew.
+    while !gui.state().views.collages.is_done() {
+        settle(gui);
+        be_still(gui);
+    }
 }
 
+/// Also waits for birds that are leaving. They stay where they are, but become smaller until they are gone.
 fn be_still(gui: &mut Gui) {
     loop {
-        let before = birds(gui);
+        let before = gui.state().views.collages.poses();
         gui.run_steps(5);
-        if before == birds(gui) {
+        if before == gui.state().views.collages.poses() {
             return;
         }
     }
