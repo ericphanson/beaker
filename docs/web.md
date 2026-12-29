@@ -487,9 +487,9 @@ are coarser, though, and leave a pale rim around feathers against the sky. The S
 instead of the bird, when the box is nearly the whole crop. U²-Net does not know what a bird is and picks whatever stands
 out.
 
-The best candidate of these was **a mask head on our own detector**. The detector is an RF-DETR too, and RF-DETR Seg is the same
-network with a small head on the same features. In RF-DETR Seg, the masks take 17 to 24% of the time, natively on one thread.
-So one network could find the birds and cut them out, without a second download. This needs training on masks of birds, for
+The best candidate of these was **a mask head on our own detector**. Version 2 of the detector was an RF-DETR too, and RF-DETR
+Seg is the same network with a small head on the same features. In RF-DETR Seg, the masks take 17 to 24% of the time, natively
+on one thread. So one network could find the birds and cut them out, without a second download. This needs training on masks of birds, for
 which BiRefNet's masks that pass a check could serve, and it should run on a crop of the bird: on the whole photo, the median
 IoU fell from 0.94 to 0.89, because the mask has too few pixels per bird. We trained a small network of its own instead.
 

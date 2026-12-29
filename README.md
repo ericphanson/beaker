@@ -441,7 +441,7 @@ just ci          # all checks and tests, as in CI
 | [`beaker-cli/`](./beaker-cli/) | The command-line tool |
 | [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/window.md)) |
 | [`detector/`](./detector/), [`identify/`](./identify/), [`cutout-model/`](./cutout-model/) | Data preparation, training and evaluation of the detector, the species model and the cutout model |
-| [`detect_rfdetr/`](./detect_rfdetr/) | The fork of RF-DETR that adds orientations, and the training code of the first detector |
+| [`detect_rfdetr/`](./detect_rfdetr/) | The fork of RF-DETR that adds orientations, for versions 1 and 2 of the detector, and the training code of version 1 |
 | [`quality_model/`](./quality_model/) | Training of the quality model, and export of PaQ-2-PiQ |
 | [`cutout_model/`](./cutout_model/) | Export of BiRefNet_lite |
 | [`evaluation/`](./evaluation/) | Tests of the hand-written rules |
