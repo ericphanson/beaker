@@ -1,7 +1,7 @@
-// Measures every wait of a visit to the website: how long it is, when something on the screen changes for the first time
+// Measures every wait of a visit to the website on a phone: how long it is, when something on the screen changes for the first time
 // after somebody has done something, and the longest time in which nothing changes. In seconds.
 //
-//   node waits.mjs SITE [--line poor] [--slower 4] [--size phone] [--photos 6] [--shots DIRECTORY] [--dark] [--json FILE]
+//   node waits.mjs SITE [--line poor] [--slower 4] [--shots DIRECTORY] [--json FILE]
 //
 // SITE is the output of `just web-build` with the models (`python3 scripts/pages.py models SITE`). The browser is Chromium,
 // which sends a picture whenever something on the screen has changed. --shots writes those of a wait after 0.5 seconds, 2.5
@@ -19,19 +19,16 @@ import { LINES, sleep } from './slow.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const EXAMPLES = join(import.meta.dirname, '../../beaker-gui/examples');
-const SIZES = { phone: [390, 844], desktop: [1440, 900] };
 
 const { positionals: [site], values } = parseArgs({
   allowPositionals: true,
   options: {
     line: { type: 'string', default: 'poor' }, slower: { type: 'string', default: '4' },
-    size: { type: 'string', default: 'phone' }, photos: { type: 'string', default: '6' },
-    shots: { type: 'string' }, dark: { type: 'boolean' }, json: { type: 'string' },
+    shots: { type: 'string' }, json: { type: 'string' },
   },
 });
-const [width, height] = SIZES[values.size];
 const profile = mkdtempSync(join(tmpdir(), 'waits-'));
-const examples = readdirSync(EXAMPLES).filter(name => name.endsWith('.webp')).map(name => join(EXAMPLES, name));
+const examples = readdirSync(EXAMPLES).filter(name => name.endsWith('.webp')).slice(0, 6).map(name => join(EXAMPLES, name));
 
 // Runs in the page before anything else, and notes what its workers answer.
 const listen = () => {
@@ -68,8 +65,7 @@ const listen = () => {
 const connection = { ...LINES[values.line] };
 const server = await serve(() => site, 0, { line: connection });
 const context = await chromium.launchPersistentContext(profile, {
-  args: ['--enable-unsafe-swiftshader', `--window-size=${width},${height}`], viewport: null,
-  hasTouch: values.size === 'phone', colorScheme: values.dark ? 'dark' : 'light',
+  args: ['--enable-unsafe-swiftshader', '--window-size=390,844'], viewport: null, hasTouch: true,
 });
 await context.addInitScript(listen);
 const slower = Number(values.slower);
@@ -127,7 +123,8 @@ const go = address => async () => {
   await forget();
   await page.evaluate(address => { location.hash = address; }, address);
 };
-const click = (x, y) => (values.size === 'phone' ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+// Elements on a canvas cannot be found by their names.
+const tap = (x, y) => page.touchscreen.tap(x, y);
 
 try {
   await show();
@@ -141,24 +138,33 @@ try {
   await wait('collage of the examples', go('#collages'), () => heard.includes('Layer') || heard.includes('Sticker'), 60_000);
 
   await go('#photos')();
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
+  let chooser;
+  page.once('filechooser', found => { chooser = found; });
+  while (!chooser) {
+    await tap(320, 25); // "Add photos", once it is there
+    await sleep(2000);
+  }
   await sleep(5000); // Somebody chooses
   await forget();
-  await wait('photos are added', () => chooser.setFiles(examples.slice(0, Number(values.photos))), () => heard.includes('Tile'));
+  await wait('photos are added', () => chooser.setFiles(examples), () => heard.includes('Tile'));
   // Versions before 0.8 ask before they download the models.
   const asks = setInterval(async () => {
-    if (!page.url().endsWith('!models')) return;
-    await click(...(values.size === 'phone' ? [285, 790] : [835, 610]));
+    if (page.url().endsWith('!models')) await tap(285, 811);
   }, 3000);
   await wait('first bird', null, () => heard.includes('box'));
   clearInterval(asks);
+  await forget(); // Those versions have ended once before the question
   await wait('first name', null, () => heard.includes('name') || heard.includes('Ended'));
   await wait('all names and scores', null, () => heard.includes('Ended'));
   await wait('first birds in a collage', go('#collages'), () => heard.includes('Layer') || heard.includes('Sticker'));
   await wait('complete collage', null, () => heard.includes('AllCut'));
   await sleep(3000 * slower);
   await wait('another collage', async () => { await forget(); await page.keyboard.press('s'); }, () => heard.includes('Layer'));
-  await wait('file with cutouts', go('#collages!save'), () => heard.includes('Saved'), 20_000);
+  await go('#photos!save')();
+  await sleep(1000 * slower);
+  await tap(331, 287); // "Cutouts"
+  await sleep(1000 * slower);
+  await wait('six cutouts are saved', () => tap(195, 811), () => heard.includes('Saved'), 60_000);
 } finally {
   if (values.json) writeFileSync(values.json, JSON.stringify(waits));
   await context.close();

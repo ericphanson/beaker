@@ -122,11 +122,10 @@ test('a download that somebody stops goes on only when they want it, where it wa
   await page.evaluate(() => { location.hash = '#photos!work'; });
   await wait(1000);
   await page.mouse.click(...LEFT); // "Stop"
+  await wait(1000);
+  const [{ bytes }] = log.filter(({ path }) => path.includes('detector'));
   await wait(2000);
-  const files = log.length;
-  await choose();
-  await wait(3000);
-  assert.equal(log.length, files, 'nothing is downloaded after a stop');
+  assert.deepEqual([asked().length, log.find(({ path }) => path.includes('detector')).bytes], [1, bytes], 'nothing is downloaded after a stop');
   await page.reload();
   await page.waitForFunction(() => window.started);
   await (await choose())();
