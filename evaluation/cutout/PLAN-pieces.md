@@ -13,6 +13,8 @@ released version 0.7.0, a build of the new version and its own script, and found
 described below: the criterion for looking at the cutouts is stricter, lost parts of at least 0.1% are reported as well, and one more test
 photo was left out because it is a duplicate.
 
+**Outcome:** the rule passed all criteria, so it stays ([RESULTS.md](./RESULTS.md#small-separate-pieces)).
+
 ## The question
 
 Should beaker remove small separate pieces from a cutout, and is one small limit for all cutouts better than what version 0.7.0 does?
@@ -149,7 +151,8 @@ The parts `sealed-1` to `sealed-3` have been used for other questions, so there 
   any cutout (`sheets.py make sealed-4 --birds`), following [INSTRUCTIONS.md](./INSTRUCTIONS.md), and the answers go to
   `labels/sealed-4.csv` and `checks/sealed-4.csv`, which are committed first. Rejected photos don't count.
 
-So far, nobody has looked at these photos, and no program has been run on them other than `fetch.py`, which checks the files.
+When this plan was committed, nobody had looked at these photos, and no program had been run on them other than `fetch.py`, which checks the
+files.
 
 ## Runs
 

@@ -192,7 +192,7 @@ def report(args):
             "up to 100 pixels long": length <= 100,
             "101 to 300 pixels": (length > 100) & (length <= 300),
             "over 300 pixels": length > 300,
-            **{kind: pl.col(kind) for kind in KINDS},
+            **{kind: pl.col(kind).cast(pl.Boolean) for kind in KINDS},
         }  # fmt: skip
         for kind, chosen in kinds.items():
             few = [frame.filter(chosen) for frame in frames]

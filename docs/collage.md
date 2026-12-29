@@ -72,6 +72,7 @@ What is missing:
 - Flowers and kaleidoscopes use the cutout on a plain color. `beaker::collage::from_photo` would look better, but the studio does not have the photos.
 - `Format::size` has the size of the files, about 3,000 pixels. They get smaller if the birds have few pixels. Posters need the command that the page copies.
 - Birds behind twigs come out in pieces, because the cutout model removes what is in front of them. The round piece of the photo might look better for these. The model also loses thin legs and claws, or keeps them apart from the bird.
+- Collages have no rule of their own for loose pieces. `beaker::cutout` removes those below 0.5% of the bird ([test](../evaluation/cutout/RESULTS.md#small-separate-pieces)). Larger pieces of leaves can remain, and about 1% of the photos have a faint haze next to the bird.
 - It has been tested with emulated touches and without a GPU, not on a real phone.
 
 ## How to judge a change

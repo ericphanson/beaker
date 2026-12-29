@@ -311,7 +311,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 
 - About 1 in 5 cutouts has a serious error: more than 10% of the bird is missing, a similar amount of background is left, or one of several birds is missing. The error rate depends on the photo. It is 8% if the bird fills most of the frame, about 35% if there are several birds or something is in front of the bird, and 53% if all birds are shorter than a tenth of the photo's longer side. Beaker can't tell which cutouts are affected, so check them yourself.
 - If a bird is missing from a cutout, it is usually because the detector didn't find it. Occasionally, this happens to a large bird with a confidence just below 0.5. In that case, try again with a lower `--confidence`.
-- Everything outside the detected bounding box is removed, so toes, a tail or a wing that stick out of the box are cut off. Beaker also removes separate pieces with less than 0.5% of the bird's area, such as bits of leaves, but larger ones may remain, and so may things that touch the bird, such as a branch.
+- Everything outside the detected bounding box is removed, so toes, a tail or a wing that stick out of the box are cut off. Beaker also removes separate pieces with less than 0.5% of the bird's area. They are mostly bits of leaves or claws behind a branch. Larger pieces of the background may remain, and so may things that touch the bird, such as a branch.
 - About 1 in 4 birds with thin legs loses at least part of a leg.
 
 **Collages** ([evaluation](./evaluation/collage/RESULTS.md))

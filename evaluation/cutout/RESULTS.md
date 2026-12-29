@@ -6,8 +6,8 @@ outlines drawn or checked by people.
 
 We changed the rules on a validation set, wrote down pass criteria, and then used a held-out test set. The questions and
 criteria are in [PLAN.md](./PLAN.md), [OPENED.md](./OPENED.md) records each use of the test set, and
-[reports/](./reports/) has the full tables. The results are from 26 December 2026, and those for the
-[small cutout model](#the-small-cutout-model) from 28 December.
+[reports/](./reports/) has the full tables. The results are from 26 December 2026, those for the
+[small cutout model](#the-small-cutout-model) from 28 December, and those for [separate pieces](#small-separate-pieces) from 29 December.
 
 ## Summary
 
@@ -40,6 +40,8 @@ The numbers in parentheses are 95% confidence intervals.
 - **Our own small model is better than BiRefNet_lite.** With a download of 2.6 MB, its failure rate is 5 points lower on new test
   photos ([details](#the-small-cutout-model)). Beaker has used it since 28 December 2026. The numbers in the other sections are
   from before that, with BiRefNet_lite.
+- **Beaker now removes small separate pieces.** On new test photos, this halved the number of birds with loose pieces of background, and
+  hardly any bird lost a visible part ([details](#small-separate-pieces)).
 - **The color correction at soft edges failed its original criterion**, which was for very narrow edges. It is still
   better than both alternatives there.
 
@@ -61,7 +63,7 @@ Both sets combine several public datasets. `files.parquet` lists the photos with
 
 The scripts call the validation set `dev`. The held-out test set consists of three parts, and this report uses only the
 first, `sealed-1`, except for the [small cutout model](#the-small-cutout-model), whose two versions were tested on the
-second and the third part. Photos by the same photographer, or from the same video or series, are always in the same
+second and the third part, and for [separate pieces](#small-separate-pieces), which were tested on photos from other sources. Photos by the same photographer, or from the same video or series, are always in the same
 set, if we know that they belong together. We found [one exception](#appendix-details-for-the-record) later.
 
 The two sets do not have the same mix of sources, which explains most of the difference in their failure rates. The
@@ -398,18 +400,56 @@ fourth part with photos from other sources ([PLAN-pieces.md](./PLAN-pieces.md#th
 ## Small separate pieces
 
 Beaker 0.7.0 kept all separate pieces inside the bounding box, while collages removed those with less than 3% of the bird's area and increased
-the contrast of the mask. Now there is one rule for both, which removes pieces with less than 0.5% of the area of the largest one. **It has only
-been evaluated on the validation photos so far.** The test photos have not been opened, and the criteria are in [PLAN-pieces.md](./PLAN-pieces.md).
+the contrast of the mask. Now both use the same rule, which removes pieces with less than 0.5% of the area of the largest one. **It passed all
+criteria on new test photos** ([PLAN-pieces.md](./PLAN-pieces.md)).
 
-| 3,305 birds in the validation photos | Remove nothing | Below 0.5% (new) | Old rule for collages |
+The test photos (`sealed-4`) come from [two sources](./PLAN-pieces.md#the-test-photos-sealed-4) that we had not used before. We left out 105 of
+1,137 photos, most of which show statues, toys or other animals instead of birds. The table covers the 2,121 birds in 1,019 photos that are at
+least 32 pixels long and that the detector found:
+
+| | Remove nothing | Below 0.5% (new) | Old rule for collages |
 |---|---|---|---|
-| Have a loose piece of background, at least 0.1% of the bird | 9.0% | 4.6% | 4.3% |
-| Have a loose piece of background, at least 1% of the bird | 2.8% | 2.8% | 1.8% |
-| Lost a part of at least 0.3% | – | 1.5% | 7.7% |
-| Lost a part of at least 1%, such as a foot or the end of the tail | – | 0.2% | 1.8% |
+| Have a loose piece of background, at least 0.1% of the bird | 7.8% | **3.8%** | 3.7% |
+| Have a loose piece of background, at least 1% of the bird | 2.3% | 2.3% | 1.7% |
+| Lost a part of at least 0.1% | – | 4.6% | 24.9% |
+| Lost a part of at least 0.3% | – | 1.0% | 6.6% |
+| Lost a part of at least 1%, such as a foot or the end of the tail | – | **0.1%** | 1.3% |
+| Lost a thin part, of 450 birds | 30.9% | 33.1% | 35.1% |
+| Hazy, of 1,027 photos | 1.1% | 0.9% | 0.1% |
+| Failure rate, of 1,032 photos | 10.6% | 10.7% | 10.9% |
 
-Larger pieces of background remain, because pieces between 0.5% and 3% are more often a part of the bird than background, and we found no reliable way to
-tell them apart. The failure rate doesn't change.
+| Criterion | Difference in points | |
+|---|---|---|
+| Loose background: the whole interval is below -1 | -4.0 (-5.0 to -3.2) | passed |
+| Lost at least 1%: the upper end is at most 0.75 | 0.1 (0.0 to 0.3) | passed |
+| Lost at least 0.3%: the upper end is at most 2.5 | 1.0 (0.6 to 1.5) | passed |
+| Lost a thin part: the upper end is at most 5 | 2.2 (1.0 to 3.7) | passed |
+| Failure rate: the upper end is at most 0.5 | 0.1 (0.0 to 0.3) | passed |
+| Lost at least 1%, compared with the old rule: the whole interval is below 0 | -1.1 (-1.7 to -0.7) | passed |
+| Loose background, compared with the old rule: the upper end is at most 2 | 0.1 (-0.6 to 0.8) | passed |
+| The cutouts look better more often than worse | 55 (38 to 72) | passed |
+| The failure rate is not higher in any subgroup of at least 100 photos | at most 0.3 (0.0 to 1.1) | passed |
+
+The results on the validation photos were similar: loose background fell from 9.0% to 4.6% of the birds, and 1.5% lost a part of at least 0.3%.
+
+- **What gets lost:** three birds lost at least 1%. All of them are mostly hidden behind another bird. Of the 21 birds that lost at least
+  0.3%, the most visible losses are a foot of a goldfinch and what the model had found of a crane's leg behind a fence.
+- **Failures:** only one cutout fails because of the rule. It shows a black grouse behind branches, which was just below the limit before.
+- **Looking at the cutouts:** an AI judge compared 60 random birds for which the two versions differ, without knowing which was which. The new
+  version looked better for 38 birds and worse for 5, and 17 looked the same. Since the new version has fewer pieces, one can often guess which
+  one it is, so this comparison isn't completely blind.
+- **Collages:** the new rule keeps more of the birds than the old one, but this is hard to see. Of 30 birds, 26 looked the same, 2 better and
+  2 worse. The haze that the old rule removed is back in about 1% of the photos. The number of birds that collages leave out because something
+  in front of them has torn the cutout hardly changes (29 instead of 28 of 791).
+- **Single birds and groups:** loose background fell by 8.2 points (6.4 to 10.2) in photos with one bird, but only by 1.7 points (1.0 to 2.5)
+  in those with several.
+- **The limit:** with half of it, loose background would only fall by 2.5 points. With twice as much, it would fall by 5.1 points, but 3.2%
+  of the birds would lose a part of at least 0.3%.
+- **What the rule can't do:** larger pieces of background remain, because pieces between 0.5% and 3% are more often a part of the bird than
+  background, and we found no reliable way to tell them apart.
+
+The complete tables are in [reports/sealed-4.md](./reports/sealed-4.md), and the comparison of the 60 birds is in
+[labels/sealed-4-look.csv](./labels/sealed-4-look.csv).
 
 ## Limitations
 
