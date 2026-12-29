@@ -128,6 +128,22 @@ const tests = {
     }, QUALITY);
     assert.equal(way, process.env.GPU ? 'webgpu' : 'thread');
   },
+  async 'ONNX Runtime starts before the model is here, and only once'(open) {
+    for (const memory of [8, 4]) {
+      reserved = [];
+      const page = await open({ memory });
+      const way = await page.evaluate(async file => {
+        const model = new WebModel(...file, 'threads thread', new URL('ort/', location).href);
+        model.begin();
+        while (!model.begun) await new Promise(resolve => setTimeout(resolve, 20));
+        const way = model.begun;
+        await model.open();
+        return way;
+      }, QUALITY);
+      assert.equal(way, 'thread');
+      assert.deepEqual(reserved, [2 ** 30]);
+    }
+  },
   async 'with little memory, only one model is open at a time, and the memory is reserved once'(open) {
     const page = await open({ memory: 4 });
     const [counts, scores] = await page.evaluate(async files => {
@@ -256,6 +272,7 @@ if (process.env.GPU) {
 async function score(file) {
   try {
     const model = new WebModel(...file, 'thread', new URL('ort/', location).href);
+    model.begin();
     while ((await model.load()) !== undefined);
     const { inputs, outputs, metadata } = JSON.parse(await model.open());
     const [[score]] = await model.run(inputs.map(shape => new Float32Array(shape.reduce((a, b) => a * b)).fill(0.5)));

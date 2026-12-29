@@ -98,6 +98,11 @@ web port="8080": web-build
 web-visit *options:
     node evaluation/web/visit.mjs target/site {{ options }}
 
+# Compare what a visit to the website in target/site costs with other websites: NAME=URL ... (options: evaluation/web/compare.mjs)
+web-compare-sites *sites:
+    node evaluation/web/compare.mjs target/sites beaker=target/site {{ sites }}
+    uv run evaluation/web/compare.py target/sites
+
 # Test how the website in target/site loads and what it stores. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
 web-test:
     node --test --test-concurrency=1 beaker-gui/web/test.mjs beaker-gui/web/storage.mjs
