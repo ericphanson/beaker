@@ -1,0 +1,201 @@
+"""Compare two species models photo by photo, as the ONNX files that beaker uses.
+
+    python compare.py run bird-species.onnx --data DIR --split dev --out present.parquet
+    python compare.py report --present present.parquet --new new.parquet --out compare.json
+
+`run` identifies the bird in each crop from pack.py twice, without and with the location. `report` computes the criteria of
+evaluation/PLAN-smaller-models.md. The intervals contain 95% of 2,000 random samples of observers.
+"""
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import onnxruntime
+import pandas as pd
+import torch
+from data import as_run, loader, read
+
+LEVELS = ("species", "genus", "family")
+KINDS = ("plain", "place")
+TARGETS = (90, 95, 98)
+RARE = 100
+
+
+def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
+    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    session = onnxruntime.InferenceSession(file, providers=providers)
+    facts = session.get_modelmeta().custom_metadata_map
+    side = int(facts["beaker.input_size"])
+    names = [line.split("\t") for line in facts["beaker.species"].split("\n")]
+    family = np.array([name[2] for name in names])
+    genus = np.array([name[0].split(" ")[0] for name in names])
+    table = read(data)
+    table = table[table.split == split].reset_index(drop=True)
+    species = pd.read_parquet(data / "species.parquet").set_index("label")
+    assert [n[0] for n in names] == species.scientific.sort_index().to_list()
+    place = table[["lat", "lon"]].astype(np.float32)
+    place["day"] = pd.to_datetime(table.day).dt.day_of_year.astype(np.float32)
+    place = place.to_numpy(np.float32)
+    own = table[["photo", "sample", "observer", "label"]].copy()
+    own["rare"] = species.sightings.reindex(table.label).to_numpy() < RARE
+    groups = {"genus": pd.factorize(genus), "family": pd.factorize(family)}
+    rows = np.array_split(np.arange(len(table)), math.ceil(len(table) / batch))
+    found = {kind: [] for kind in KINDS}
+    for (photos, _), chosen in zip(
+        loader(data / "crops.bin", table, rows, 14), rows, strict=True
+    ):
+        photos = as_run(photos.cuda(), side).cpu().numpy()
+        for kind in KINDS:
+            where = (
+                place[chosen]
+                if kind == "place"
+                else np.full_like(place[chosen], np.nan)
+            )
+            chance = torch.from_numpy(
+                session.run(None, {"photo": photos, "place": where})[0]
+            )
+            chance = chance.cuda()
+            top = chance.topk(5, 1)
+            answer = {
+                "species_sure": top.values[:, 0],
+                "species_best": top.indices[:, 0],
+            }
+            truth = torch.from_numpy(table.label.to_numpy(np.int64)[chosen]).cuda()
+            answer["top5"] = (top.indices == truth[:, None]).any(1)
+            for level, (index, _) in groups.items():
+                summed = chance.new_zeros(len(chosen), index.max() + 1)
+                summed.index_add_(1, torch.from_numpy(index).cuda(), chance)
+                answer[f"{level}_sure"], answer[f"{level}_best"] = summed.max(1)
+            found[kind].append(
+                pd.DataFrame({k: v.cpu().numpy() for k, v in answer.items()})
+            )
+    for kind in KINDS:
+        result = pd.concat(found[kind], ignore_index=True)
+        result["species_right"] = result.species_best == own.label
+        for level, (_, values) in groups.items():
+            result[f"{level}_right"] = values[result[f"{level}_best"]] == table[level]
+        for target in TARGETS:
+            key = f"beaker.thresholds_{target}" + ("_place" if kind == "place" else "")
+            cuts = [float(cut) for cut in facts[key].split(",")]
+            rank = np.full(len(result), "bird")
+            for level, cut in reversed(list(zip(LEVELS, cuts, strict=True))):
+                rank = np.where(result[f"{level}_sure"] >= cut, level, rank)
+            result[f"rank_{target}"] = rank
+        own = own.join(result.add_prefix(f"{kind}_"))
+    own.to_parquet(out)
+    print(
+        out,
+        len(own),
+        {k: round(float(own[f"{k}_species_right"].mean()), 4) for k in KINDS},
+    )
+
+
+def interval(who: np.ndarray, top: list, bottom: list) -> list[float]:
+    """The interval for sum(top[0]) / sum(bottom[0]) - sum(top[1]) / sum(bottom[1]), for random samples of observers."""
+    index, people = pd.factorize(who)
+    sums = [np.bincount(index, v, len(people)) for v in (*top, *bottom)]
+    dice = np.random.default_rng(0)
+    values = []
+    for _ in range(2000):
+        picked = np.bincount(
+            dice.integers(0, len(people), len(people)), minlength=len(people)
+        )
+        a, b, n, m = (float(picked @ s) for s in sums)
+        values.append(a / n - b / m)
+    return [round(100 * float(v), 2) for v in np.percentile(values, [2.5, 97.5])]
+
+
+def change(who, new, present, new_of=None, present_of=None) -> dict:
+    """The percentages of both models, and the difference in points."""
+    ones = np.ones(len(who))
+    n, m = (ones if v is None else np.asarray(v, float) for v in (new_of, present_of))
+    a, b = np.asarray(new, float) * n, np.asarray(present, float) * m
+    rates = [100 * a.sum() / n.sum(), 100 * b.sum() / m.sum()]
+    return {
+        "photos": len(who),
+        "present": round(rates[1], 2),
+        "new": round(rates[0], 2),
+        "change": round(rates[0] - rates[1], 2),
+        "interval": interval(np.asarray(who), [a, b], [n, m]),
+    }
+
+
+def report(present: Path, new: Path, strangers: Path | None, out: Path | None) -> None:
+    a, b = pd.read_parquet(new), pd.read_parquet(present)
+    assert (a.photo == b.photo).all() and (a["sample"] == b["sample"]).all()
+    found = {}
+    listed = (a.label >= 0).to_numpy()
+    for kind in KINDS:
+        name = "with location" if kind == "place" else "without location"
+        for sample in ("natural", "balanced"):
+            rows = (a["sample"] == sample).to_numpy() & listed
+            for level in ("species", "genus", "family"):
+                own = change(
+                    a.observer[rows],
+                    *(t[f"{kind}_{level}_right"][rows] for t in (a, b)),
+                )
+                found[f"{level} right, {sample}, {name}"] = own
+            if sample == "balanced":
+                few = rows & a.rare.to_numpy()
+                own = change(
+                    a.observer[few], *(t[f"{kind}_species_right"][few] for t in (a, b))
+                )
+                found[f"species right, rare, {name}"] = own
+            rows = (a["sample"] == sample).to_numpy()
+            for target in TARGETS:
+                sure = [(t[f"{kind}_rank_{target}"][rows] == "species") for t in (a, b)]
+                wrong = [~t[f"{kind}_species_right"][rows] for t in (a, b)]
+                own = change(a.observer[rows], *wrong, *sure)
+                found[f"wrong species names at {target}%, {sample}, {name}"] = own
+                own = change(a.observer[rows], *sure)
+                found[f"gets a species at {target}%, {sample}, {name}"] = own
+        parts = {"unlisted": (a["sample"] == "unlisted").to_numpy()}
+        if strangers:
+            known = set(pd.read_parquet(strangers, columns=["observer"]).observer)
+            parts["unlisted, new observers"] = (
+                parts["unlisted"] & ~a.observer.isin(known).to_numpy()
+            )
+        for part, rows in parts.items():
+            for target in TARGETS if rows.any() else ():
+                sure = [(t[f"{kind}_rank_{target}"][rows] == "species") for t in (a, b)]
+                found[f"gets a species at {target}%, {part}, {name}"] = change(
+                    a.observer[rows], *sure
+                )
+    for key, value in found.items():
+        print(
+            f"{key}: {value['present']} -> {value['new']}  {value['change']:+} {value['interval']} ({value['photos']})"
+        )
+    if out:
+        out.write_text(json.dumps(found, indent=1) + "\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    one = commands.add_parser("run")
+    one.add_argument("file", type=Path)
+    one.add_argument("--data", type=Path, required=True)
+    one.add_argument("--split", required=True, choices=["dev", "test"])
+    one.add_argument("--out", type=Path, required=True)
+    one.add_argument("--batch", type=int, default=64)
+    two = commands.add_parser("report")
+    two.add_argument("--present", type=Path, required=True)
+    two.add_argument("--new", type=Path, required=True)
+    two.add_argument(
+        "--known", type=Path, help="photos of the other sets, to find new observers"
+    )
+    two.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    if args.command == "run":
+        run(args.file, args.data, args.split, args.out, args.batch)
+    else:
+        report(args.present, args.new, args.known, args.out)
+
+
+if __name__ == "__main__":
+    main()

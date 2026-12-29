@@ -214,16 +214,22 @@ def main() -> None:
         target=detect, args=(args.detector, slots, shared, args.workers), daemon=True
     )
     gpu.start()
+
+    def table() -> pd.DataFrame:
+        done = pd.DataFrame(rows).set_index("row").sort_index()
+        return photos.reset_index(drop=True).join(done, how="inner")
+
     rows, started, told = [], time.time(), 0
     while len(rows) < len(photos):
         rows += shared["done"].get(timeout=600)
-        if len(rows) - told >= 20000 or len(rows) == len(photos):
+        if len(rows) - told >= 40000 or len(rows) == len(photos):
             told = len(rows)
             speed = told / (time.time() - started)
             print(f"{told} of {len(photos)}, {speed:.0f} photos/s", flush=True)
-    rows = pd.DataFrame(rows).set_index("row").sort_index()
-    table = pd.concat([photos.reset_index(drop=True), rows], axis=1)
-    table.to_parquet(args.out / f"{args.name}.parquet")
+            # So that you can start to train before the rest is ready.
+            table().to_parquet(args.out / f"{args.name}.tmp")
+            (args.out / f"{args.name}.tmp").rename(args.out / f"{args.name}.parquet")
+    table = table()
     print(
         f"gone {(~table.seen).mean():.2%}, no bird {(table.seen & (table.birds == 0)).mean():.2%}, "
         f"several birds {(table.birds > 1).mean():.2%}, {path.stat().st_size / 1e9:.1f} GB"
