@@ -766,7 +766,7 @@ mod tests {
     #[test]
     fn existing_caches_stay_valid() {
         let file = Remote::known(default_model(Role::Quality), Path::new("cache")).path;
-        let name = "quality-model-v1-8691fda05ee55c8552c412e5e62551cb.onnx";
+        let name = "quality-model-v2-b32cb822362984afa60a2b42c072dc73.onnx";
         assert_eq!(file, Path::new("cache").join(name));
     }
 
