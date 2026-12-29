@@ -24,7 +24,7 @@ The most important decisions were to change the photos instead of the network, a
 
 RF-DETR is a transformer-based object detector, published with weights trained on COCO, a dataset of everyday photos. The detector of beaker 0.6 (v1) was an RF-DETR Medium, fine-tuned on 5,994 photos from CUB-200-2011 that each show one large bird. Another project of the author had found that v1 missed most birds in flocks, and that the network with its COCO weights found many more.
 
-We built the test set first: 19,138 photos from six sources, each chosen to show a different failure. At a confidence threshold of 0.5, this confirmed the problem:
+We built the test set first: 19,138 photos from six sources, each chosen to show a different failure. At a confidence threshold of 0.5, it confirmed the problem:
 
 | | v1 | COCO weights |
 |---|---|---|
@@ -62,12 +62,12 @@ From iNaturalist 2017, we took nearly every photo with several birds or a small 
 
 We trained another RF-DETR Medium on close-ups of the birds in CUB (160,000 samples on an RTX 3090) and let it label close-ups of the birds in the other photos.
 
-The first labels were bad. Their number looked fine, with a head on 90% of the birds. But samples showed that the heads, for which a score of 0.08 was enough, included tails, prey, a wire and whole birds, and that blurred eyes and beaks were marked as absent. We changed the rules: a head needs a score of 0.5, a part only counts as absent below 0.1, and the loss ignores everything in between. In a new sample of 48 birds, we counted two clear mistakes. The teacher only learned from CUB's large, clear birds, so its labels may still be worse for unusual views.
+The first labels were bad. Their number looked fine, with a head on 90% of the birds. But samples showed that the heads, accepted from a score of 0.08, included tails, prey and whole birds, and that blurred eyes and beaks were marked as absent. We changed the rules: a head needs a score of 0.5, a part counts as absent below 0.1, and the loss ignores the rest. In a new sample of 48 birds, we counted two clear mistakes. The teacher only learned from CUB's large, clear birds, so its labels may still be worse for unusual views.
 
 ## The recipe
 
 - **Taken over from RF-DETR or v1:** the learning rates (1e-4, and 1.5e-4 for the backbone), the weights of the losses, and the direction loss, which is 1 minus the cosine of the error.
-- **Changed for a reason:** 15% of the samples are mosaics of four photos, for more small birds and different backgrounds. The "bird" class starts from COCO's, so that it works from the first step.
+- **Changed for a reason:** 15% of the samples are mosaics of four photos, for more small birds and different backgrounds. The "bird" class starts from COCO's, so it works from the first step.
 - **Fixed:** photos are squeezed into a square, which changes angles. v1 ignored this, so its directions were wrong unless the photo was square.
 - **Limited by the GPU's memory:** batches of 20 photos at 576 pixels.
 - **Not compared with alternatives:** input sizes from 448 to 704 pixels, the share of mosaics, and the averaging of the weights.
@@ -135,4 +135,4 @@ On 27 December, the author suggested predicting the pose of each bird and the ha
 
 **Labels.** A Claude model had labeled 2,046 training photos for the author's other project. Doubling the number of labels still raised the accuracy by 1.1 points, so we added about 26,000 photos labeled by other models. This helped poses by 1 point and habitats by 3.
 
-**Result.** We wrote down the [criteria](../../evaluation/pose/PLAN.md) before the test, and [all were met](../../evaluation/pose/RESULTS.md): 90% of the test photos get a pose, 94% of those poses agree with the Claude model's label, and the detector takes 0.5% longer. With BioCLIP 2, which is about ten times as large, the accuracy is 4 points higher for poses and 7 for habitats. On photos from other sites, only 84% of the poses are right.
+**Result.** We wrote down the [criteria](../../evaluation/pose/PLAN.md) before the test, and [all were met](../../evaluation/pose/RESULTS.md): 90% of the test photos get a pose, 94% of those poses agree with the Claude model's label, and the detector takes 0.5% longer. With BioCLIP 2, about ten times as large, the accuracy is 4 points higher for poses and 7 for habitats. On photos from other sites, only 84% of the poses are right.
