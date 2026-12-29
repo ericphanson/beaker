@@ -7,6 +7,9 @@ for a part of a larger file. {PACK}, {FLOCK} and similar names in a URL come fro
 private addresses. `most` is the longest side: larger photos are shrunk, all others are kept as they are. Boxes in the
 list are in pixels of the packed photo if it has a width, and fractions of the photo otherwise.
 
+With --labels, tables of labels that were made for another pack of the same photos (small.parquet, small-val2.parquet) are
+written next to the new pack with the places of its photos.
+
 Photos that cannot be downloaded any more are left out. If you start it again with the same arguments, it only downloads
 what is missing.
 """
@@ -155,6 +158,7 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=24, help="of each process")
     parser.add_argument("--only", nargs="+", help="sources")
     parser.add_argument("--first", type=int, help="only so many photos, for a trial")
+    parser.add_argument("--labels", type=Path, nargs="+", default=[])
     args = parser.parse_args()
     table = pd.read_parquet(args.list)
     if args.only:
@@ -245,6 +249,16 @@ def main() -> None:
                 ]
     new = new.merge(every.drop(columns="sha"), on="id")
     new.to_parquet(args.out)
+    for path in args.labels:
+        labels = pd.read_parquet(path)
+        places = facts.reindex(labels.id)
+        same = (places.width.to_numpy() == labels.width) & (
+            places.height.to_numpy() == labels.height
+        )
+        print(path.name, len(labels), "photos,", int((~same).sum()), "of them missing")
+        for name in ("offset", "size"):
+            labels[name] = places[name].fillna(0).to_numpy().astype(np.int64)
+        labels[same].reset_index(drop=True).to_parquet(args.out.parent / path.name)
     print(
         new.groupby("source").agg(
             photos=("id", "size"), gb=("size", lambda s: s.sum() / 1e9)
