@@ -250,7 +250,7 @@ It also runs as a normal program on your computer, which is faster for many phot
 
 - **Mac with Apple silicon:** extract `beaker-gui-mac.zip` and move Beaker to your applications. Apple has not notarized it, so macOS refuses to open it the first time. In System Settings, go to "Privacy & Security" and click on "Open Anyway".
 - **Windows:** extract `beaker-gui-windows.zip` and open `Beaker.exe`. If Windows says that it protected your PC, click on "More info" and then on "Run anyway". It also needs the Visual C++ runtime, see [Installation](#installation).
-- **Linux:** extract `beaker-gui-linux.tar.gz` and run `beaker-gui`. It is for x86-64 and needs glibc 2.39 or newer.
+- **Linux:** extract `beaker-gui-linux.tar.gz` and run `beaker-gui`. It is for x86-64 and needs glibc 2.39 or newer. Its file dialogs need a desktop portal, which GNOME and KDE include, or `zenity`.
 
 Or build it with [Rust](https://rustup.rs) from a clone of this repository:
 
