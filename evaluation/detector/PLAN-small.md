@@ -170,3 +170,64 @@ We checked the plan on 28 December 2026, before anything was trained, and change
   boxes are not birds, and 1.5% of the birds are neither labeled nor ignored. Our teachers only add to them, as in the old flock photos.
 - **Close-ups are 448 pixels wide,** not 576, for at most 12 birds per photo that are at least 24 pixels long. Parts of all other birds are ignored.
   Quarters are only used for flocks and Open Images, because people labeled the birds in the other sources.
+
+# Second attempt
+
+Written on 29 December 2026, before the long training started. The first detector failed B1 and F2 on dev ([results](../../detector/small/README.md)).
+**The criteria above, the table of outcomes and the use of the sealed photos stay as they are:** `test2` and the three sets of 2026 are opened once,
+if dev allows it, and `test3` stays sealed.
+
+**What changes.** The first detector finds the birds, but gives them scores that are too low, and it takes other things for birds. Nine short
+trainings with other losses, shares or a teacher changed the mean recall by at most 0.7 points, and only that one, with the present detector as
+teacher, by more than its interval. So we change what these short trainings could not test:
+
+- **Photos:** 410,000 instead of 148,000 ([DATA.md](../../detector/small/DATA.md)). 28.5% of the samples have no bird, and 40% come from photos on
+  which the first detector made a mistake. Fewer samples come from flocks, where it was already better than the present detector.
+- **Length:** 8.5 million samples in one schedule instead of 1.5 million, 21 passes.
+- **Teacher:** the present detector gives soft labels during the training (`--teacher --learn scores --crowd 4`), but none for birds in photos without
+  birds or with more than four, because that cost 2.7 points in flocks. We leave out its features, which gained nothing. This combination is untested.
+
+## Checked before the training
+
+- **Copies.** We compared small gray pictures of all training photos with 4,387 photos of `dev` and `test1`, 1,242 of the collages, and all three
+  validation sets, mirrored ones included. 26 photos of the old training set are copies of its own validation photos (25) and of a validation flock.
+  There are no others. For `test2` and `test3` we rely on the comparison in DATA.md.
+- **Photographers.** All authors of the Open Images photos are known now. 14 training photos were by authors of photos in `dev` (12) and `test2` (2).
+  No training photo is known to be by a photographer of the second validation set, the collages or the sets of 2026. COCO names no authors.
+- **These 40 photos are left out** (`detector/small/without.txt`). They are too few to change the earlier results.
+- **Labels.** In 40 random training samples with about 150 birds, after cropping and mosaics, every labeled bird was one, except for a drawing. In 20
+  photos without a bird in which the teachers are sure of one, one had a bird, a tiny one in the sky.
+- **Fairness.** We judged 30 of the 226 new judgments of `judged.csv` again without seeing the answers. 28 agree.
+
+## Training
+
+D-FINE-S at 512 to 768 pixels, from `control-300k.pth` (first attempt and 300,000 more samples). A batch has 56 photos (576 pixels) instead of 40. One
+RTX 5090 processes about 205 photos per second. Compiling the network would add 5% and take 5 minutes at every start, so we leave it out. At $0.69 per
+hour, this is what 9 dollars allow, with the setup and the evaluation. The learning rate is 3e-4, 1.5e-4 for the backbone, and falls along a cosine to
+2%. The weights are averaged as before (0.9998). Every 400,000 samples, we measure on both validation sets the mean recall at eight rates from 0.05 to
+0.3 false boxes per photo (`dev.levels`): on the evaluation photos of `dev`, on the flocks, and on the second validation set (mean of everyday photos
+and nature).
+
+It ends early if the loss is not a number, if two results in a row are 3 points below the best one, or if after 40% of the samples the mean of `dev`
+and the second set is no better than at the start. The first attempt gained 0.7 points in the second half of its schedule, which would not be enough
+then.
+
+| | dev | Flocks | Second set |
+|---|---|---|---|
+| Present detector, 576 pixels | 88.9 | 85.2 | 97.2 |
+| First small detector, 672 pixels | 85.2 | 85.9 | 94.1 |
+| Weights at the start, 640 pixels | 85.2 | 85.6 | 94.2 |
+
+## Choices
+
+- **Weights:** the average at the end of the schedule, or the one with the best second set if the training ended early.
+- **Input size:** 576, 640 or 672 pixels, by the second validation set. A larger one has to be at least 0.3 points better. 704 is too slow for S.
+- **Threshold for birds:** the one with as many false boxes on the second validation set as the present detector at its threshold, at most five per
+  photo. This set has no parts, so the thresholds for heads, eyes and beaks and the effect of the three extra classes are chosen on `dev`, as before.
+- **`dev` is only reported,** through `beaker detect` with both files. Before that, all photos in which only one of the two detectors has an unlabeled
+  bird and that nobody has judged are judged as for the first attempt (`disagree.py`), without showing which detector it was. The same happens after
+  the test on `test2`, by two judges, with a third for disputes.
+- **Test:** if B1, F1 and F2 pass on `dev`, or are undecided, and S passes, we open `test2` and the sets of 2026. Otherwise we report the numbers and
+  do not open them.
+
+**Expectation:** 1 to 2 points more recall on `dev` at the same false boxes. We put the chance that B1 and F2 both pass at one in four.

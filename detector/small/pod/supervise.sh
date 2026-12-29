@@ -10,6 +10,7 @@
 out=$1 photos=$2 gpus=$3
 shift 3
 here=$(cd "$(dirname "$0")" && pwd)
+small=$(dirname "$here")
 mkdir -p "$out"
 say() { echo "$(date -u +%FT%TZ) $*" >> "$out/supervisor.log"; }
 rm -f "$out/done.txt"
@@ -20,7 +21,7 @@ echo 0 > "$out/crashes.txt"
     sleep 60
 done) &
 # The validation, in a process of its own. If it crashes, it goes on with the weights that it has not measured yet.
-(until python "$here/../follow.py" "$out" --data data --dfine D-FINE --photos "$photos" >> "$out/follow.log" 2>&1; do sleep 60; done) &
+(until python "$small/follow.py" "$out" --data data --dfine D-FINE --photos "$photos" >> "$out/follow.log" 2>&1; do sleep 60; done) &
 follower=$!
 ended() { [ -e "$out/final.pth" ] || [ -e "$out/stop.txt" ]; }
 until ended; do
@@ -28,7 +29,7 @@ until ended; do
     say "starting, crashes so far: $(cat "$out/crashes.txt")"
     start=(python)
     [ "$gpus" -gt 1 ] && start=(torchrun --standalone --nproc-per-node "$gpus")
-    setsid "${start[@]}" "$here/../train.py" --data data --dfine D-FINE --out "$out" --photos "$photos" "$@" >> "$out/train.log" 2>&1 &
+    setsid "${start[@]}" "$small/train.py" --data data --dfine D-FINE --out "$out" --photos "$photos" "$@" >> "$out/train.log" 2>&1 &
     run=$!
     touch "$out/alive"
     while kill -0 $run 2> /dev/null; do
