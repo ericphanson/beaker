@@ -30,6 +30,7 @@ WEIGHTS = {
     "direction": 0.5,
     "pose": 0.2,
     "habitat": 0.2,
+    "features": 4.0,
 }
 DENOISED = 60  # labels per photo that get denoising queries
 
@@ -166,8 +167,9 @@ class Criterion:
     """D-FINE's loss for a batch, with three changes: queries in a region where labels may be missing aren't penalized,
     a label's score target is at most the teacher's own score, and directions, poses and habitats are learned as well."""
 
-    def __init__(self, reg_max: int = 32):
+    def __init__(self, reg_max: int = 32, matchability: bool = False):
         self.reg_max, self.threads = reg_max, ThreadPoolExecutor(8)
+        self.matchability = matchability  # DEIM's loss for the scores
         from src.zoo.dfine.dfine_utils import bbox2distance
 
         self.distances = bbox2distance
@@ -182,7 +184,10 @@ class Criterion:
         logits = torch.stack([s["pred_logits"] for s in stages]).float()
         boxes = torch.stack([s["pred_boxes"] for s in stages]).float()
         labels, truth = targets["labels"], targets["boxes"]
-        count = max(1, len(labels))
+        # Labels that only a teacher gave have its score as goal, and count by it.
+        soft = targets.get("soft", torch.zeros_like(labels, dtype=torch.bool))
+        counts = torch.where(soft, targets["trust"], 1.0)
+        count = max(1, int((~soft).sum()))
         stage, query, label = self.match(logits.detach(), boxes.detach(), targets)
         total = {}
 
@@ -192,21 +197,25 @@ class Criterion:
         score = torch.minimum(iou, targets["trust"][label]).clamp(min=0).detach()
         taught = self.taught(boxes.detach(), targets)
         total["vfl"] = (
-            self.scores(logits, (stage, photo, query, labels[label]), score, taught)
+            self.scores(
+                logits, (stage, photo, query, labels[label]), score, taught, soft[label]
+            )
             / count
         )
 
         # Boxes: every query learns the label that most stages matched it with.
         photo, query_all, label_all = self.united(photo, query, label, boxes.shape[2])
-        united = max(1, len(label_all))
-        goal = truth[label_all]
+        goal, each = truth[label_all], counts[label_all]
+        united = max(1.0, float(each.sum()))
         found = boxes[:, photo, query_all]
-        total["bbox"] = (found - goal).abs().sum() / united
+        total["bbox"] = ((found - goal).abs() * each[:, None]).sum() / united
         overlap, giou = overlaps(corners(found), corners(goal))
-        total["giou"] = (1 - giou).sum() / united
+        total["giou"] = ((1 - giou) * each).sum() / united
         fine = [s["pred_corners"][photo, query_all].float() for s in layers]
         start = out["ref_points"][photo, query_all].float()
-        total["fgl"] = self.edges(fine, start, goal, overlap.detach(), out) / united
+        total["fgl"] = (
+            self.edges(fine, start, goal, overlap.detach() * each, out) / united
+        )
         total["ddf"] = self.imitate(layers, (photo, query_all), overlap.detach())
 
         # Directions and poses: with the matches of their own layer.
@@ -225,6 +234,11 @@ class Criterion:
         total["pose"] = -(pose[keep] * said.log_softmax(-1)).sum() / max(
             1, int(keep.sum())
         )
+        if "pred_features" in out:  # as in the teacher, up to their length
+            alike = F.cosine_similarity(
+                out["pred_features"].float(), targets["features"].float(), dim=1
+            )
+            total["features"] = (1 - alike).mean()
         keep = targets["habitat"].isfinite().all(-1)
         said = out["pred_habitat"][keep].float().log_softmax(-1)
         total["habitat"] = -(targets["habitat"][keep] * said).sum() / max(
@@ -237,11 +251,21 @@ class Criterion:
         loss = sum(WEIGHTS[name] * value for name, value in total.items())
         return loss, {name: value.detach() for name, value in total.items()}
 
-    def scores(self, logits, at, score, taught=None) -> torch.Tensor:
-        """The varifocal loss: a match shall have its IoU as score, and everything else 0."""
+    def scores(self, logits, at, score, taught=None, soft=None) -> torch.Tensor:
+        """The varifocal loss: a match shall have its IoU as score, and everything else 0. For a match with a soft label,
+        the weight is the squared error, as for everything that has no match."""
+        if self.matchability:
+            score = score**1.5
         goal = torch.zeros_like(logits).index_put(at, score)
         hit = torch.zeros_like(logits).index_put(at, torch.ones_like(score))
-        weight = 0.75 * logits.detach().sigmoid() ** 2 * (1 - hit) + goal
+        said = logits.detach().sigmoid()
+        if self.matchability:
+            weight = said**1.5 * (1 - hit) + hit
+        else:
+            weight = 0.75 * said**2 * (1 - hit) + goal
+        if soft is not None and soft.any():
+            unsure = torch.zeros_like(logits).index_put(at, soft.to(logits.dtype))
+            weight = torch.where(unsure > 0, 0.75 * (said - goal) ** 2, weight)
         if taught is not None:
             weight = weight * torch.maximum(taught, hit)
         return F.binary_cross_entropy_with_logits(logits, goal, weight, reduction="sum")

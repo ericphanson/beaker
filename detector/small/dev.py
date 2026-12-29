@@ -44,7 +44,7 @@ class Network:
             out = self.model(batch.to(memory_format=torch.channels_last))
         found = (
             out["pred_boxes"],
-            out["pred_logits"][..., : len(CLASSES)].float().sigmoid(),
+            out["pred_logits"].float().sigmoid(),
             out["pred_direction"],
             out["pred_pose"].float().softmax(-1),
         )
@@ -152,7 +152,8 @@ def predict(
             angles = np.arctan2(
                 o[:, 1] * height, o[:, 0] * width
             )  # the photo was squeezed into a square
-            for kind in range(4):
+            other = s[:, len(CLASSES) :].max(1, initial=0)  # people, animals, things
+            for kind in range(len(CLASSES)):
                 good = np.flatnonzero(s[:, kind] >= LEAST)
                 good = good[distinct(b[good], s[good, kind], 0.7)]
                 rows += [
@@ -161,6 +162,7 @@ def predict(
                         kind,
                         *b[k],
                         s[k, kind],
+                        other[k],
                         angles[k],
                         int(p[k].argmax()),
                         p[k].max(),
@@ -179,6 +181,7 @@ def predict(
             "x1",
             "y1",
             "score",
+            "other",
             "angle",
             "pose",
             "pose_chance",
@@ -228,6 +231,72 @@ def birds(
         some = wrong[wrong.id.isin(empty) & (wrong.score > threshold)]
         line[f"false {name}"] = round(100 * some.id.nunique() / max(1, len(empty)), 1)
     return line | {"threshold": round(float(threshold), 3)}, seen
+
+
+def differences(
+    first: pd.DataFrame,
+    second: pd.DataFrame,
+    chosen: list[dict],
+    false: float,
+    most: int | None = None,
+) -> dict:
+    """How many more birds (in points) `second` finds than `first`, each at `false` false boxes per photo, with 95%
+    intervals from drawing photographers and places again. The threshold is chosen again in each draw. With `most`, no
+    more false boxes than that count in a photo, because five photos of flowers have half of them all, and the rate is
+    that of `first` at a score of 0.5."""
+    files = pd.read_parquet(teachers.HERE.parent / "files.parquet")
+    group = dict(zip(files.id, files.source + files.group.astype(str), strict=True))
+    order = {p["id"]: k for k, p in enumerate(chosen)}
+    owner = pd.factorize(pd.Series([group.get(p["id"], p["id"]) for p in chosen]))[0]
+    whole = np.array([p["whole"] for p in chosen], float)
+    tables = []
+    for found in (first, second):
+        seen, wrong = teachers.results(chosen, found[found.kind == BIRD])
+        wrong = wrong.sort_values("score", ascending=False)
+        if most:
+            wrong = wrong[wrong.groupby("id").cumcount() < most]
+            if not tables:
+                false = (wrong.score >= 0.5).sum() / whole.sum()
+        own = ~seen.set.str.startswith("pack ") & (seen.set != "flocks")
+        masks = {
+            "all": seen.score >= 0,
+            "dev": own,
+            "dev, 10% or larger": own & (seen["size"] >= 0.1),
+            "flocks": seen.set == "flocks",
+        }
+        tables.append(
+            (
+                seen.id.map(order).to_numpy(),
+                seen.score.to_numpy(),
+                wrong.id.map(order).to_numpy(),
+                np.append(wrong.score.to_numpy(), 0.0),
+                {name: mask.to_numpy() for name, mask in masks.items()},
+            )
+        )
+    rng, draws = np.random.default_rng(0), []
+    for draw in range(1001):
+        times = np.ones(owner.max() + 1)
+        if draw:
+            times = np.bincount(
+                rng.integers(0, len(times), len(times)), None, len(times)
+            )
+        weight = times[owner]
+        line = []
+        for photo, score, bad, falls, masks in tables:
+            many = np.searchsorted(np.cumsum(weight[bad]), false * (weight @ whole))
+            hit = score > falls[min(many, len(falls) - 1)]
+            line.append(
+                [
+                    100 * np.average(hit[m], weights=weight[photo[m]])
+                    for m in masks.values()
+                ]
+            )
+        draws.append(np.subtract(line[1], line[0]))
+    low, high = np.percentile(draws[1:], [2.5, 97.5], axis=0)
+    return {
+        name: f"{d:+.1f} [{a:+.1f}, {b:+.1f}]"
+        for name, d, a, b in zip(tables[0][4], draws[0], low, high, strict=True)
+    }
 
 
 def parts(found: pd.DataFrame, data: Path) -> dict:
@@ -305,7 +374,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
     data = args.data.resolve()
-    chosen, lines, false = teachers.photos(data), {}, args.false
+    chosen, lines, false, first = teachers.photos(data), {}, args.false, None
     for detector in args.detectors:
         name, path = detector.split("=", 1)
         saved = data / f"dev-{name}.parquet"
@@ -321,6 +390,13 @@ def main() -> None:
             print(f"{false:.3f} false boxes per photo")
         lines[name] = birds(found, chosen, false)[0] | parts(found, data)
         print(name, json.dumps(lines[name]), flush=True)
+        if first is None:
+            first = found
+        else:
+            print("    more than the first:", differences(first, found, chosen, false))
+            print(
+                "    at most 5 a photo:  ", differences(first, found, chosen, false, 5)
+            )
     print(pd.DataFrame(lines).to_string())
 
 

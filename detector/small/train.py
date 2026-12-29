@@ -8,8 +8,10 @@ saved to `last.pth` regularly. To resume an interrupted run, start it again with
 
 import argparse
 import copy
+import faulthandler
 import json
 import math
+import signal
 import sys
 import time
 from pathlib import Path
@@ -22,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import data
 import dev
 from network import DENOISED, Criterion, Small, load, published
+from online import Teacher
 
 # The share of each source in the training samples.
 SHARES = {
@@ -35,6 +38,8 @@ SHARES = {
     "openimages-nobird": 0.10,
     "nonbirds": 0.08,
 }
+# Photos in which people looked for birds and found none.
+EMPTY = ("nonbirds", "coco-nobird", "openimages-nobird")
 data.WEIGHTS.clear()
 data.WEIGHTS.update(SHARES)
 
@@ -56,26 +61,33 @@ class TrainSet(data.TrainSet):
         # The same first number as in the parent class, which decides about a mosaic. A mosaic has no habitat.
         mosaic = np.random.default_rng((self.seed, i, draw)).random() < self.mosaic
         habitat = np.asarray(self.pack.table.habitat.iat[i], np.float32)
-        return *super().__getitem__(item), np.full(
-            10, np.nan, np.float32
-        ) if mosaic else habitat
+        empty = not mosaic and self.pack.table.source.iat[i] in EMPTY
+        nothing = np.full(10, np.nan, np.float32)
+        return *super().__getitem__(item), nothing if mosaic else habitat, empty
 
 
 def collate(batch):
-    photos, targets = data.collate([(pixels, labels) for pixels, labels, _ in batch])
+    photos, targets = data.collate([(pixels, labels) for pixels, labels, *_ in batch])
     extra = torch.from_numpy(
-        np.concatenate([labels.extra.reshape(-1, 7) for _, labels, _ in batch])
+        np.concatenate([labels.extra.reshape(-1, 7) for _, labels, *_ in batch])
     )
     targets |= {"trust": extra[:, 0], "pose": extra[:, 1:]}
     targets["habitat"] = torch.from_numpy(
-        np.stack([habitat for _, _, habitat in batch])
+        np.stack([habitat for _, _, habitat, _ in batch])
     )
+    targets["empty"] = torch.tensor([empty for *_, empty in batch])
     start, chosen = 0, []
     for n in targets["counts"]:  # the labels that get denoising queries
         chosen.append(torch.from_numpy(start + np.random.permutation(n)[:DENOISED]))
         start += n
     targets["denoised"] = chosen
     return photos, targets
+
+
+def shares(text: str) -> dict:
+    """`cub=0.05,nonbirds=0.2` replaces the shares of these sources."""
+    pairs = (pair.split("=") for pair in text.split(",") if pair)
+    return {name: float(share) for name, share in pairs}
 
 
 def parameter_groups(
@@ -138,13 +150,33 @@ def main() -> None:
         help="train on this many photos only, to see if the network can learn them",
     )
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--shares", type=shares, default={})
+    parser.add_argument(
+        "--smoothing", type=float, default=0.9998, help="of the average"
+    )
+    parser.add_argument(
+        "--matchability", action="store_true", help="use DEIM's loss for the scores"
+    )
+    parser.add_argument(
+        "--teacher", type=Path, help="checkpoint of the present detector, to learn from"
+    )
+    parser.add_argument(
+        "--learn", nargs="+", default=["scores", "features"], help="what from it"
+    )
+    parser.add_argument(
+        "--plain",
+        action="store_true",
+        help="do not compile the network: slower, but on some processors compiling takes a quarter of an hour",
+    )
     args = parser.parse_args()
+    faulthandler.register(signal.SIGUSR1)  # kill -USR1 shows what a slow run is doing
     for name in ("data", "dfine", "out"):
         setattr(args, name, getattr(args, name).resolve())
     args.out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
     torch.set_float32_matmul_precision("high")
 
+    data.WEIGHTS.update(args.shares)
     model = published(args.dfine)
     if args.init:
         load(model, torch.load(args.init, map_location="cpu")["ema"])
@@ -162,10 +194,15 @@ def main() -> None:
         )
         if not a.is_floating_point()
     ]
-    loss_of = Criterion()
+    loss_of = Criterion(matchability=args.matchability)
+    teacher = args.teacher and Teacher(args.teacher, model, args.learn)
     optimizer = torch.optim.AdamW(
         parameter_groups(model, args.lr, args.encoder_lr, 1.25e-4), fused=True
     )
+    if teacher:
+        optimizer.add_param_group(
+            {"params": list(teacher.parameters()), "lr": 1e-3, "weight_decay": 0.0}
+        )
     rates = [group["lr"] for group in optimizer.param_groups]
     scaler = torch.amp.GradScaler()
 
@@ -177,6 +214,7 @@ def main() -> None:
             (ema, "ema"),
             (optimizer, "optimizer"),
             (scaler, "scaler"),
+            *([(teacher.bridge, "bridge")] if teacher else []),
         ):
             part.load_state_dict(saved[name])
         step, seen = saved["step"], saved["photos"]
@@ -209,7 +247,7 @@ def main() -> None:
         print(entry, flush=True)
 
     write({"args": {k: str(v) for k, v in vars(args).items()}, "photos": len(pack)})
-    for part in (model.net.backbone, model.net.encoder):
+    for part in () if args.plain else (model.net.backbone, model.net.encoder):
         part.compile(dynamic=False)  # once for each size
     totals, count, waited, since, before = {}, 0, 0.0, time.time(), seen
     ready = time.time()
@@ -236,8 +274,12 @@ def main() -> None:
             {"labels": targets["labels"][rows], "boxes": targets["boxes"][rows]}
             for rows in targets["denoised"]
         ]
+        if teacher:
+            targets = teacher.teach(photos, targets)
         with torch.autocast("cuda", torch.float16):
             out = model(photos, noisy)
+        if teacher:
+            out |= teacher.compared(model.maps[0])
         loss, parts = loss_of(out, targets)
         optimizer.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
@@ -249,7 +291,7 @@ def main() -> None:
         seen += len(photos)
         with torch.no_grad():
             torch._foreach_lerp_(
-                averages, lives, 1 - 0.9998 * (1 - math.exp(-step / 1000))
+                averages, lives, 1 - args.smoothing * (1 - math.exp(-step / 1000))
             )
             for a, b in others:
                 a.copy_(b)
@@ -281,6 +323,8 @@ def main() -> None:
                 "optimizer": optimizer.state_dict(),
                 "scaler": scaler.state_dict(),
             }
+            if teacher:
+                state["bridge"] = teacher.bridge.state_dict()
             torch.save(state | {"step": step, "photos": seen}, args.out / "last.tmp")
             (args.out / "last.tmp").rename(args.out / "last.pth")
         if crossed(args.dev_every) and not args.few:
