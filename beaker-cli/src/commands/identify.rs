@@ -10,7 +10,8 @@ use beaker::count;
 use beaker::models::Role;
 use beaker::record::Record;
 use beaker::sidecar;
-use beaker::species::{keywords, line, short, LocationSource, Namer, Rank};
+use beaker::species::{self, keywords, line, short, LocationSource, Namer, Rank};
+use serde_json::json;
 
 use super::{check_input, find, open, standard_input, usage_error, Finder, Job};
 use crate::cli::{General, Identify, ModelArgs};
@@ -20,7 +21,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     let clears = args.xmp && args.only.is_empty();
     let plan = move |record: &mut Record| {
         record.location_source = None;
-        record.models.remove("identify");
+        record.made_by.remove("identify");
         for bird in record.birds.iter_mut().flatten() {
             bird.species = None;
         }
@@ -65,7 +66,12 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
                     unplaced.fetch_add(1, Ordering::Relaxed);
                 }
                 record.location_source = Some(source);
-                record.set_model("identify", &namer.model.run);
+                let options = json!({
+                    "accuracy": (args.accuracy != species::SURE).then_some(&args.accuracy),
+                    "ignore_location": args.ignore_location,
+                    "only": args.only,
+                });
+                record.set_made_by("identify", &namer.model.run, options);
             }
             if let (Some(only), Some(birds)) = (&only, &mut record.birds) {
                 birds.retain(|bird| {

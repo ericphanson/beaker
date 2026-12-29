@@ -33,7 +33,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     let output = Some(&args.output);
     let mut job = Job::of_found(found, &args.photos, general, output, |record| {
         record.collage = None;
-        record.models.remove("collage");
+        record.made_by.remove("collage");
         // Also without a bird, as a ready cutout has none that the detector sees.
         true
     })?;
@@ -73,7 +73,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 if birds.iter().any(|bird| bird.species.is_none()) {
                     record.location_source =
                         Some(namer.name(photo, record.taken, birds, None, false)?);
-                    record.set_model("identify", &namer.model.run);
+                    record.set_made_by("identify", &namer.model.run, ());
                 }
             }
             let piece =
@@ -138,7 +138,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         first = end;
         let line = of_photo.as_ref().map_or("no birds".to_string(), line);
         if let (Some(_), Some(cutter)) = (&of_photo, &cutter) {
-            record.set_model("collage", &cutter.model.run);
+            record.set_made_by("collage", &cutter.model.run, ());
         }
         record.collage = of_photo;
         told = told.and_then(|()| job.tell(&record, &line));

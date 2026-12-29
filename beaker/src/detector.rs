@@ -6,7 +6,7 @@ use std::{array, fmt, mem};
 
 use anyhow::{bail, ensure, Context, Result};
 use ndarray::ArrayD;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::count;
@@ -324,15 +324,24 @@ impl Bird {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+/// In [`Record::made_by`](crate::record::Record::made_by), they have the names of the options on the command line.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct Options {
     /// Minimum confidence for birds. `None` uses the default for the model.
+    #[serde(serialize_with = "in_decimals")]
     pub confidence: Option<f32>,
     /// Also run the detector on overlapping tiles of the photo, to find birds that are too small in the full photo.
+    #[serde(rename = "small_birds")]
     pub tiles: bool,
     /// Run the detector again on close-ups of this many birds, starting with the largest, to locate their parts more
     /// accurately.
     pub close_ups: usize,
+}
+
+/// 0.3 and not 0.30000001192092896, which is the same number with 64 bits.
+fn in_decimals<S: Serializer>(value: &Option<f32>, output: S) -> Result<S::Ok, S::Error> {
+    let value = value.and_then(|value| value.to_string().parse::<f64>().ok());
+    value.serialize(output)
 }
 
 /// What the detector found in a photo.

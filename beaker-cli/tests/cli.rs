@@ -1443,46 +1443,50 @@ fn a_model_for_another_job_is_refused() {
 }
 
 #[test]
-fn records_name_the_models_that_were_used() {
+fn records_say_how_their_results_were_computed() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     let own = fs::read(own_model(Role::Quality)).unwrap();
     fs::write(folder.path("renamed.onnx"), &own).unwrap();
     // The same model with one more entry in its metadata
     let entry = b"\x72\x06\x0a\x01x\x12\x01y";
     fs::write(folder.path("mine.onnx"), [&own, &entry[..]].concat()).unwrap();
-    let name = |role: Role| default_model(role).name;
+    let with = |model: &str| json!({ "version": env!("CARGO_PKG_VERSION"), "model": model });
+    let own = |role: Role| with(default_model(role).name);
 
-    let run = |arguments: &[&str]| folder.json(arguments)[0]["models"].clone();
-    let expected = json!({ "quality": name(Role::Quality) });
-    assert_eq!(run(&["quality", "a.jpg"]), expected);
-    let renamed = run(&["quality", "--model-path=renamed.onnx", "a.jpg"]);
-    assert_eq!(renamed, expected, "it is the same model");
+    let expected = json!({ "quality": own(Role::Quality) });
+    let renamed = &folder.json(&["quality", "--model-path=renamed.onnx", "a.jpg"])[0];
+    assert_eq!(renamed["made_by"], expected, "it is the same model");
 
     // Each command only changes its own entry.
-    let steps: [&[&str]; 4] = [
-        &["detect", "a.jpg"],
+    let steps: [&[&str]; 5] = [
+        &["detect", "--confidence=0.3", "--small-birds", "a.jpg"],
         &["quality", "--model-path=mine.onnx"],
         &["collage", "-o", "collage.png"],
         &["quality"],
+        &["identify", "--accuracy=95"],
     ];
-    let mut models = Vec::new();
-    let mut record = Vec::new();
+    let (mut all, mut record) = (Vec::new(), Vec::new());
     for step in steps {
         let output = fed(&folder, &[step, &["--json"]].concat(), &record);
         assert!(output.status.success(), "{}", errors(&output));
-        models.push(lines(&output)[0]["models"].clone());
+        all.push(lines(&output)[0]["made_by"].clone());
         record = output.stdout;
     }
-    assert_eq!(models[0], json!({ "detect": name(Role::Detect) }));
-    let mine = models[1]["quality"].as_str().unwrap();
+    let mut expected = json!({ "detect": own(Role::Detect) });
+    expected["detect"]["confidence"] = json!(0.3);
+    expected["detect"]["small_birds"] = json!(true);
+    assert_eq!(all[0], expected);
+    let mine = all[1]["quality"]["model"].as_str().unwrap();
     let md5 = mine.strip_prefix("mine-").unwrap();
     assert!(md5.len() == 32 && !own_model(Role::Quality).contains(md5));
-    let (detect, cutout) = (name(Role::Detect), name(Role::Cutout));
-    let collage = json!({ "detect": detect, "quality": mine, "collage": cutout });
-    assert_eq!(models[2], collage);
-    let quality = name(Role::Quality);
-    let last = json!({ "detect": detect, "quality": quality, "collage": cutout });
-    assert_eq!(models[3], last);
+    expected["quality"] = with(mine);
+    expected["collage"] = own(Role::Cutout);
+    assert_eq!(all[2], expected);
+    expected["quality"] = own(Role::Quality);
+    assert_eq!(all[3], expected);
+    expected["identify"] = own(Role::Identify);
+    expected["identify"]["accuracy"] = json!("95");
+    assert_eq!(all[4], expected);
 }
 
 /// The paths of all fields in `value`, such as `.birds[].bbox.x1`.

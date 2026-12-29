@@ -679,7 +679,7 @@ impl<'a> Finder<'a> {
         if record.birds.is_none() {
             let detector = self.detector()?;
             record.set_detections(detector.find(photo, self.options)?);
-            record.set_model("detect", &detector.model.run);
+            record.set_made_by("detect", &detector.model.run, self.options);
         }
         Ok(())
     }

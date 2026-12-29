@@ -8,6 +8,7 @@ use beaker::cutout::{on_background, Cutter, Subject};
 use beaker::models::{fetch, Role, ANY_SUBJECT};
 use beaker::record;
 use beaker::session::Model;
+use serde_json::json;
 
 use super::{check_usage, open, Finder, Job};
 use crate::cli::{Cutout, General, ModelArgs, Target};
@@ -26,7 +27,7 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     let any_subject = args.any_subject;
     let job = Job::of_pictures(&args.to, &args.photos, general, move |record| {
         record.cutout = None;
-        record.models.remove("cutout");
+        record.made_by.remove("cutout");
         record.may_have_birds() || any_subject
     })?;
     let finder =
@@ -67,7 +68,8 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
                 fraction: subject.fraction,
                 bounds: subject.bounds,
             });
-            record.set_model("cutout", &cutter.model.run);
+            let options = json!({ "any_subject": args.any_subject });
+            record.set_made_by("cutout", &cutter.model.run, options);
             Ok(())
         },
         |record| match &record.cutout {

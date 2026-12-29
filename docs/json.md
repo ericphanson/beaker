@@ -75,7 +75,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
-| `models` | The model behind each result: `detect`, `identify`, `cutout`, `collage` (its cutout model) and `quality`, each with the name of the model, such as `quality-model-v2`. If you use your own model, this is its file name without the extension, followed by its MD5 checksum | all |
+| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v2.1.0","small_birds":true}}`. `version` is the version of beaker. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, and `any_subject` for `cutout` | all |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
 
 A field is omitted if the command did not compute it, or if there is nothing to report. For example, if a record has a `width` but no `taken`, the photo has no capture time.
