@@ -70,12 +70,14 @@ pub async fn cut_out_async(
     Ok(cuts)
 }
 
-/// The birds, together where their boxes overlap, or all together. Those less than half as long as
-/// the largest are in the background and stay there.
+/// The birds, together where their boxes overlap, or all together. Those whose box has less than a
+/// fifth of the largest area are in the background and stay there. We compared this limit with others
+/// on 66 birds (evaluation/collage/RESULTS.md). None was clearly better than the old one, a quarter, so
+/// we chose the one that loses fewer birds.
 fn groups(birds: &[detector::Bird], all_together: bool) -> Vec<Vec<&detector::Bird>> {
     let area = |bird: &detector::Bird| bird.body.bbox.area();
     let largest = birds.iter().map(area).fold(0.0, f32::max);
-    let birds = birds.iter().filter(|bird| area(bird) >= largest / 4.0);
+    let birds = birds.iter().filter(|bird| area(bird) >= largest / 5.0);
     if all_together {
         return vec![birds.collect()];
     }

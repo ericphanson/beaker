@@ -269,3 +269,35 @@ The numbers are the share of the votes for the new version, where "equal" counts
 Both judges are copies of one model with the same instructions. They gave the same answer to the first question for 88 to 93% of the
 pairs, and to the second for 82 to 97%. Whether people share their taste is unknown. The pairs show only the head, larger than it is in
 a collage.
+
+# Birds in the background
+
+`beaker collage` leaves out birds whose bounding box is much smaller than the largest one in the photo. The limit was a quarter of its
+area, set by eye. We compared it with others on birds that have 10 to 40% of the largest area, as described in
+[PLAN.md](PLAN.md#birds-in-the-background). One AI judge looked at 80 birds in 80 validation photos on 29 December 2026: 50 belong in a
+cutout of the main birds, 16 are in the background, and 14 boxes show no bird, or one that has another box. The table is without these 14.
+
+| A bird is kept if its box has at least | Agrees with the judge | Difference to 1/4 | Birds missing | Too many |
+|---|---|---|---|---|
+| 1/4 of the largest area (before) | 64% | | 20 | 4 |
+| **1/5 of it (now)** | 68% | +5 [−5, +14] | 14 | 7 |
+| 1/6 of it | 71% | +8 [−5, +20] | 8 | 11 |
+| 1/8 of it | 74% | +11 [−5, +26] | 2 | 15 |
+| 1/2 of the longest shorter side | 53% | −11 [−23, +2] | 27 | 4 |
+| 0.45 of it | 65% | +2 [−8, +12] | 19 | 4 |
+| 0.4 of it | 68% | +5 [−9, +18] | 10 | 11 |
+| 1/3 of it | 73% | +9 [−6, +24] | 4 | 14 |
+
+- **No rule is clearly better than the old one**, because all intervals include 0. For this case, we had decided on 1/5 before we saw the
+  birds: it is worse to lose a bird than to get one too many, which can be removed. Without the answers that have a question mark, 1/5 and
+  1/4 agree with the judge equally often (69% of 49).
+- **Lower limits might be better still.** The size says little about whether a bird belongs to the others, and three quarters of these
+  birds do. Keeping all of them would be right for 76%. To decide this, we would need several hundred birds.
+- **The shorter side is no better than the area**, although a long tail or spread wings change it less. We also tried the height of the
+  box, which wasn't in the plan. A third of the largest height agrees most often (76%), but its interval includes 0, too.
+- **Effect:** in all 845 validation photos with at least two birds, the largest bird aside, a collage now uses 74% of the birds instead
+  of 69%. In `example-2-birds.jpg`, the second parakeet is back. Its box has 24% of the area of the first one, whose box includes its long
+  tail since version 3 of the detector. With version 2, it was 37%.
+
+The judge is a copy of the model that wrote the rules, and saw the boxes, so it could guess the size. It judged each photo once. The
+answers are in [`background.csv`](background.csv), and [`background.py`](background.py) computes the table.
